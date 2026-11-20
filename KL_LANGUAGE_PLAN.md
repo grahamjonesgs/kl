@@ -4,7 +4,7 @@ Kl (working name) is a small compiled language with Rust-like syntax. Its
 front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
 end (klausscpu-llvm, through clang) turns that into code for the board.
 
-Status: plan written 2026-11-20. K1 done on x86_64 (2026-11-20): `cargo
+Status: plan written 2026-11-20. K1 done on x86_64 and on the board (2026-11-20): `cargo
 test` green, and every test program builds for klausscpu-linux; the run on
 the board's Linux (tests/board.sh) is Graham's next step.
 
@@ -44,6 +44,15 @@ libc.
   with no change to Kl programs.
 - **Compiler written in Rust** (`klc`, a cargo crate in this repo).
 - **Process:** write this plan, then start.
+
+Later the same evening, before an unattended night:
+- **Scope:** go "Through K5", interrupts included.
+- **Closures:** "No captures for now". Functions are values that can be
+  passed, stored and called, but don't capture locals; context is passed
+  explicitly.
+- **Generics:** "Built-in containers only". Growable arrays and strings
+  (perhaps a map) are built in; no user-defined generics.
+- **GitHub:** "Yes, private repo": grahamjonesgs/kl.
 
 ## 3. The language (target design; the milestones add it in stages)
 
@@ -178,7 +187,7 @@ prog.ll + klrt (runtime) ──► clang --target=… ──► executable
 
 | | Contents | Done when |
 |---|---|---|
-| **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions. **x86_64: done 2026-11-20** (README.md lists the language as built; tests/run and tests/fail). **Board: built, not yet run** (tests/board.sh) |
+| **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions. **x86_64: done 2026-11-20** (README.md lists the language as built; tests/run and tests/fail). **Board: done 2026-11-20**: tests/board.sh's 50 binaries (25 programs at -O2 and -O0) all pass on the board's Linux |
 | **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test |
 | **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo |
 | **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught |
@@ -209,4 +218,4 @@ Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
   generic containers, as Go and Odin do.
 - **Modules:** files as modules with `use`; packages later.
 - **Name:** "Kl" is a placeholder.
-- **Repository:** local only so far; ask Graham before creating a GitHub repo.
+- **Repository:** private GitHub grahamjonesgs/kl (Graham, 2026-11-20).
