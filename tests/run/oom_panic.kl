@@ -1,0 +1,12 @@
+// An allocation that can't be satisfied panics instead of returning null.
+fn main() {
+    let ok = alloc([]u8, 1000);
+    print(ok.len, "\n");
+    free(ok);
+    let huge = alloc([]u64, 0x1000_0000_0000_0000);
+    print(huge.len, "\n");
+}
+
+// out: 1000
+// exit: 101
+// stderr: oom_panic.kl:6:16: out of memory

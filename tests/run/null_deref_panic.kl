@@ -1,0 +1,13 @@
+// Dereferencing null panics with the position, exit status 101.
+struct Node { value: i64, next: *Node }
+
+fn main() {
+    let n = alloc(Node);
+    n.value = 1;
+    print(n.value, "\n");
+    print(n.next.value, "\n");
+}
+
+// out: 1
+// exit: 101
+// stderr: null_deref_panic.kl:8:11: null pointer dereference

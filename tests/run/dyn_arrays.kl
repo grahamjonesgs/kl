@@ -1,0 +1,93 @@
+// Growable arrays [dyn]T: append, len, cap (doubling from 4), indexing,
+// slicing, for, element writes, elements of struct, pointer and [dyn]
+// type, passing by pointer, and free.
+struct Item { id: i32, name: str }
+
+fn fill(a: *[dyn]i64, n: i64) {
+    for i in 0..n { append(a, i * 3); }
+}
+
+fn total(xs: []i64) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    t
+}
+
+fn main() {
+    var a: [dyn]i64 = [];
+    print(a.len, " ", a.cap, "\n");
+    for i in 0..9 {
+        append(&a, i);
+        print(a.cap, " ");
+    }
+    print("\n");
+    a[0] = 100;
+    a[8] += 1;
+    print(a[0], " ", a[8], " ", a.len, " ", total(a[..]), " ", total(a[2..4]), "\n");
+    append(&a, 1, 2, 3);
+    print(a.len, " ", a[11], "\n");
+
+    // Appending an element of the array to itself while it grows.
+    var b: [dyn]i64 = [];
+    append(&b, 7);
+    for i in 0..20 { append(&b, b[i] + 1); }
+    print(b.len, " ", b[20], "\n");
+
+    var c: [dyn]i64 = [];
+    fill(&c, 5);
+    for x in c { print(x, " "); }
+    print("\n");
+
+    // Structs, pointers and nested arrays as elements.
+    var items: [dyn]Item = [];
+    append(&items, Item { id: 1, name: "one" }, Item { id: 2, name: "two" });
+    items[1].id = 20;
+    for it in items { print(it.id, ":", it.name, " "); }
+    print("\n");
+
+    var ptrs: [dyn]*i64 = [];
+    var x: i64 = 5;
+    append(&ptrs, &x, &x);
+    *ptrs[1] = 6;
+    print(x, "\n");
+
+    var grid: [dyn][dyn]i32 = [];
+    for r in 0..3 {
+        var row: [dyn]i32 = [];
+        for k in 0..r + 1 { append(&row, (r * 10 + k) as i32); }
+        append(&grid, row);
+    }
+    for row in grid {
+        for v in row { print(v, " "); }
+        print("| ");
+    }
+    print("\n");
+    // Appending inside a loop over the same array: the loop sees the
+    // elements present when it started.
+    var d: [dyn]i64 = [];
+    append(&d, 1, 2, 3);
+    for v in d { append(&d, v * 10); }
+    print(d.len, " ", d[5], "\n");
+
+    for row in grid { free(row); }
+    free(grid);
+    free(a);
+    free(b);
+    free(c);
+    free(d);
+    free(items);
+    free(ptrs);
+}
+
+// flags: --leak-check
+// out: 0 0
+// out: 4 4 4 4 8 8 8 8 16 
+// out: 100 9 9 137 5
+// out: 12 3
+// out: 21 27
+// out: 0 3 6 9 12 
+// out: 1:one 20:two 
+// out: 6
+// out: 0 | 10 11 | 20 21 22 | 
+// out: 6 30
+// stderr: leak check: 0 allocations outstanding

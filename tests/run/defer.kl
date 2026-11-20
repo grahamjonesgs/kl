@@ -1,0 +1,94 @@
+// defer: last in first out at block exit, also on return, break and
+// continue; the return value is computed before deferred statements run.
+fn say(s: str) { print(s, " "); }
+
+fn early(n: i64) -> i64 {
+    defer say("d1");
+    if n < 0 {
+        defer say("neg");
+        return 0;
+    }
+    defer say("d2");
+    if n == 0 { return 10; }
+    say("body");
+    n
+}
+
+fn value_first() -> i64 {
+    var x = 1;
+    defer x = 100;          // runs after the value is taken
+    defer say("set");
+    return x;
+}
+
+fn loops() {
+    for i in 0..4 {
+        defer say("iter-end");
+        if i == 1 { continue; }
+        if i == 3 { break; }
+        say("i");
+    }
+    var n = 0;
+    while true {
+        defer say("w");
+        n += 1;
+        if n == 2 { break; }
+    }
+    loop {
+        defer say("l");
+        {
+            defer say("inner");
+            break;
+        }
+    }
+}
+
+struct Buf { data: []u8 }
+
+// The block's value is computed before its deferred free runs.
+fn sum_then_free(n: i64) -> i64 {
+    let total = {
+        let b = alloc([]i64, n);
+        defer free(b);
+        for i in 0..n { b[i] = i; }
+        var t = 0;
+        for x in b { t += x; }
+        t
+    };
+    total
+}
+
+fn main() {
+    print(early(-1), "\n");
+    print(early(0), "\n");
+    print(early(5), "\n");
+    print(value_first(), "\n");
+    loops();
+    print("\n");
+    print(sum_then_free(10), "\n");
+    {
+        defer print("block 1\n");
+        defer {
+            print("block 2a\n");
+            print("block 2b\n");
+        }
+        print("block body\n");
+    }
+    let b = Buf { data: alloc([]u8, 8) };
+    defer free(b.data);
+    defer print("main ends\n");
+}
+
+// flags: --leak-check
+// out: neg d1 0
+// out: d2 d1 10
+// out: body d2 d1 5
+// out: set 1
+// out: i iter-end iter-end i iter-end iter-end w w inner l 
+// out: 45
+// out: block body
+// out: block 2a
+// out: block 2b
+// out: block 1
+// out: main ends
+// stderr: leak check: 0 allocations outstanding (2 allocated, 2 freed)

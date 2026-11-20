@@ -1,0 +1,78 @@
+// Pointers: &place, *p reads and writes, p.field through a pointer,
+// pointers as parameters and struct fields, null and comparisons.
+struct Point { x: i32, y: i32 }
+struct Pair { a: *Point, b: *Point }
+
+fn swap(a: *i64, b: *i64) {
+    let t = *a;
+    *a = *b;
+    *b = t;
+}
+
+fn move_by(p: *Point, dx: i32, dy: i32) {
+    p.x += dx;      // the same as (*p).x += dx
+    (*p).y += dy;
+}
+
+fn longer(a: *Point, b: *Point) -> *Point {
+    if a.x * a.x + a.y * a.y >= b.x * b.x + b.y * b.y { a } else { b }
+}
+
+fn first_zero(xs: []i64) -> *i64 {
+    for i in 0..xs.len {
+        if xs[i] == 0 { return &xs[i]; }
+    }
+    null
+}
+
+fn main() {
+    var x: i64 = 1;
+    var y: i64 = 2;
+    swap(&x, &y);
+    print(x, " ", y, "\n");
+
+    var p = Point { x: 1, y: 2 };
+    move_by(&p, 10, 20);
+    print(p.x, " ", p.y, "\n");
+
+    // A pointer to a field and to an array element.
+    let px = &p.x;
+    *px = 99;
+    var arr = [5, 6, 7];
+    let e = &arr[1];
+    *e *= 10;
+    print(p.x, " ", arr[1], "\n");
+
+    // Pointer to pointer.
+    var q = Point { x: 3, y: 4 };
+    var pp = &p;
+    let ppp = &pp;
+    (*ppp).x = 7;
+    *ppp = &q;
+    print(p.x, " ", pp.x, "\n");
+
+    // Pointers in structs; comparison.
+    let pair = Pair { a: &p, b: &q };
+    let l = longer(pair.a, pair.b);
+    print(l == pair.a, " ", l != &q, " ", l.y, "\n");
+
+    // null.
+    var z = [1, 2, 0, 4];
+    let f = first_zero(z[..]);
+    if f != null { *f = 3; }
+    let none: *i64 = first_zero(z[..]);
+    print(z[2], " ", none == null, " ", null == none, "\n");
+
+    // A pointer to an array, indexed and sliced through the pointer.
+    let pa = &arr;
+    pa[0] = 50;
+    print(pa[0], " ", pa.len, " ", pa[1..].len, " ", arr[0], "\n");
+}
+
+// out: 2 1
+// out: 11 22
+// out: 99 60
+// out: 7 3
+// out: true true 22
+// out: 3 true true
+// out: 50 3 2 50

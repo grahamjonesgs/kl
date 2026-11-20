@@ -1,0 +1,23 @@
+// panic("message") prints the message with its position; exit status 101.
+// Deferred statements don't run on a panic.
+fn check(x: i64) -> i64 {
+    if x > 2 {
+        panic("x is too big");
+    }
+    x * 2
+}
+
+fn main() {
+    defer print("never printed\n");
+    print(check(1), "\n");
+    var msg: String = [];
+    append(&msg, "built message ", 42);
+    if check(2) == 4 { print("ok\n"); }
+    let y = check(3);
+    print(y, "\n");
+}
+
+// out: 2
+// out: ok
+// exit: 101
+// stderr: panic_builtin.kl:5:9: x is too big

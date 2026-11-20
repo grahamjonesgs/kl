@@ -1,0 +1,58 @@
+// alloc: zeroed heap objects and slices, freed with free.
+struct Big { a: i64, flags: [4]bool, p: *Big, name: str, items: [dyn]i32 }
+
+fn make_squares(n: i64) -> []i64 {
+    let s = alloc([]i64, n);
+    for i in 0..n { s[i] = i * i; }
+    s
+}
+
+fn main() {
+    // Everything starts zeroed: 0, false, null, "" and an empty [dyn].
+    let b = alloc(Big);
+    print(b.a, " ", b.flags[3], " ", b.p == null, " ", b.name.len, " ", b.items.len, "\n");
+    b.name = "big";
+    append(&b.items, 5);
+    b.p = b;
+    print(b.p.p.name, " ", b.items[0], "\n");
+    free(b.items);
+    free(b);
+
+    let sq = make_squares(6);
+    for v in sq { print(v, " "); }
+    print("\n");
+    free(sq);
+
+    let bytes = alloc([]u8, 3 as u16);
+    bytes[2] = 'z';
+    print(bytes.len, " ", bytes[0], " ", bytes[2], "\n");
+    free(bytes);
+
+    // Zero elements is fine too.
+    let none = alloc([]i64, 0);
+    print(none.len, "\n");
+    free(none);
+
+    let n = alloc(i64);
+    *n = 41;
+    *n += 1;
+    print(*n, "\n");
+    free(n);
+    let arr = alloc([8]u16);
+    arr[7] = 7;
+    print(arr.len, " ", arr[7], "\n");
+    free(arr);
+    // free(null) does nothing.
+    let nothing: *i64 = null;
+    free(nothing);
+}
+
+// flags: --leak-check
+// out: 0 false true 0 0
+// out: big 5
+// out: 0 1 4 9 16 25 
+// out: 3 0 122
+// out: 0
+// out: 42
+// out: 8 7
+// stderr: leak check: 0 allocations outstanding (7 allocated, 7 freed)

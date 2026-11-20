@@ -1,0 +1,55 @@
+// A growable array of structs, sorted by two keys through a slice
+// (insertion sort with a comparison function), then searched.
+struct Person { name: str, age: u8, score: i32 }
+
+fn before(a: Person, b: Person) -> bool {
+    if a.age != b.age { a.age < b.age } else { a.score > b.score }
+}
+
+fn sort(xs: []Person) {
+    for i in 1..xs.len {
+        let v = xs[i];
+        var j = i;
+        while j > 0 && before(v, xs[j - 1]) {
+            xs[j] = xs[j - 1];
+            j -= 1;
+        }
+        xs[j] = v;
+    }
+}
+
+fn oldest(xs: []Person) -> *Person {
+    if xs.len == 0 { return null; }
+    var best = &xs[0];
+    for i in 1..xs.len {
+        if xs[i].age > best.age { best = &xs[i]; }
+    }
+    best
+}
+
+fn main() {
+    var people: [dyn]Person = [];
+    defer free(people);
+    append(&people, Person { name: "Ada", age: 36, score: 90 });
+    append(&people, Person { name: "Bob", age: 25, score: 70 });
+    append(&people, Person { name: "Cy", age: 36, score: 95 });
+    append(&people, Person { name: "Di", age: 19, score: 88 });
+    append(&people, Person { name: "Ed", age: 25, score: 75 });
+    append(&people, Person { name: "Flo", age: 61, score: 60 });
+    sort(people[..]);
+    for p in people {
+        print(p.name, "(", p.age, ",", p.score, ") ");
+    }
+    print("\n");
+    let o = oldest(people[..]);
+    o.score += 1;
+    print("oldest: ", o.name, " ", people[people.len - 1].score, "\n");
+    var empty: [dyn]Person = [];
+    print(oldest(empty[..]) == null, "\n");
+}
+
+// flags: --leak-check
+// out: Di(19,88) Ed(25,75) Bob(25,70) Cy(36,95) Ada(36,90) Flo(61,60) 
+// out: oldest: Flo 61
+// out: true
+// stderr: leak check: 0 allocations outstanding

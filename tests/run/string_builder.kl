@@ -1,0 +1,67 @@
+// String, the growable string builder: append formats values like print
+// (integers in decimal, bools, str and String); s[..] is a str; elements
+// are bytes.
+fn add_line(out: *String, label: str, v: i64) {
+    append(out, label, ": ", v, "\n");
+}
+
+fn join(words: []str, sep: str) -> String {
+    var s: String = [];
+    for i in 0..words.len {
+        if i > 0 { append(&s, sep); }
+        append(&s, words[i]);
+    }
+    s
+}
+
+fn main() {
+    var s: String = [];
+    defer free(s);
+    let small: i8 = -128;
+    let big: u64 = 18446744073709551615;
+    append(&s, small, " ", big, " ", 0, " ", true, " ", false, " ", 'A');
+    print(s, "\n");
+    print(s.len, " ", s.cap >= s.len, "\n");
+
+    var report: String = [];
+    defer free(report);
+    add_line(&report, "apples", 3);
+    add_line(&report, "pears", -2);
+    print(report);
+
+    // A String appended to itself, and a str sliced from it.
+    var echo: String = [];
+    defer free(echo);
+    append(&echo, "ab");
+    append(&echo, echo, "|", echo[..1]);
+    print(echo, "\n");
+
+    // Bytes: read, write, iterate; s[..] is a str.
+    echo[0] = 'A';
+    var upper = 0;
+    for c in echo { if c >= 'A' && c <= 'Z' { upper += 1; } }
+    let view: str = echo[1..4];
+    print(echo[0], " ", upper, " ", view, "\n");
+
+    let words = ["red", "green", "blue"];
+    let j = join(words[..], ", ");
+    defer free(j);
+    print("[", j, "] ", j.len, "\n");
+
+    // Building a long string grows it repeatedly.
+    var long: String = [];
+    defer free(long);
+    for i in 0..1000 { append(&long, i % 10); }
+    print(long.len, " ", long[..10], " ", long[990..], "\n");
+}
+
+// flags: --leak-check
+// out: -128 18446744073709551615 0 true false 65
+// out: 41 true
+// out: apples: 3
+// out: pears: -2
+// out: abab|a
+// out: 65 1 bab
+// out: [red, green, blue] 16
+// out: 1000 0123456789 0123456789
+// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)

@@ -1,0 +1,12 @@
+// Indexing a [dyn] array is bounds-checked against its length (not its
+// capacity).
+fn main() {
+    var a: [dyn]i32 = [];
+    append(&a, 1, 2, 3);
+    print(a[2], " ", a.cap, "\n");
+    print(a[3], "\n");
+}
+
+// out: 3 4
+// exit: 101
+// stderr: dyn_index_panic.kl:7:11: index out of bounds: the len is 3 but the index is 3

@@ -1,0 +1,86 @@
+// A singly linked list on the heap: built with alloc, reversed in place,
+// filtered, and freed. The leak checker confirms nothing is left.
+struct Node { value: i64, next: *Node }
+
+fn push_front(head: *Node, v: i64) -> *Node {
+    let n = alloc(Node);    // zeroed: n.next is null
+    n.value = v;
+    n.next = head;
+    n
+}
+
+fn show(head: *Node) {
+    var p = head;
+    print("[");
+    while p != null {
+        print(p.value);
+        if p.next != null { print(" "); }
+        p = p.next;
+    }
+    print("]\n");
+}
+
+fn reverse(head: *Node) -> *Node {
+    var prev: *Node = null;
+    var cur = head;
+    while cur != null {
+        let next = cur.next;
+        cur.next = prev;
+        prev = cur;
+        cur = next;
+    }
+    prev
+}
+
+// Remove the odd values; returns the new head.
+fn remove_odd(head: *Node) -> *Node {
+    var h = head;
+    while h != null && h.value % 2 != 0 {
+        let dead = h;
+        h = h.next;
+        free(dead);
+    }
+    var p = h;
+    while p != null && p.next != null {
+        if p.next.value % 2 != 0 {
+            let dead = p.next;
+            p.next = dead.next;
+            free(dead);
+        } else {
+            p = p.next;
+        }
+    }
+    h
+}
+
+fn length(head: *Node) -> i64 {
+    if head == null { 0 } else { 1 + length(head.next) }
+}
+
+fn free_all(head: *Node) {
+    var p = head;
+    while p != null {
+        let next = p.next;
+        free(p);
+        p = next;
+    }
+}
+
+fn main() {
+    var list: *Node = null;
+    for i in 1..11 { list = push_front(list, i); }
+    show(list);
+    list = reverse(list);
+    show(list);
+    list = remove_odd(list);
+    show(list);
+    print("length ", length(list), "\n");
+    free_all(list);
+}
+
+// flags: --leak-check
+// out: [10 9 8 7 6 5 4 3 2 1]
+// out: [1 2 3 4 5 6 7 8 9 10]
+// out: [2 4 6 8 10]
+// out: length 5
+// stderr: leak check: 0 allocations outstanding (10 allocated, 10 freed)

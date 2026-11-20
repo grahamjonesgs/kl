@@ -1,0 +1,35 @@
+struct P { x: i32 }
+
+fn get() -> i64 { 1 }
+
+fn main() {
+    let a = &5;
+    let b = &get();
+    let c = &P { x: 1 };
+    let k = 3;
+    let d = &k;
+    var n: i64 = 1;
+    let p = &n;
+    let e = *n;
+    let f = p + 1;
+    let g = p < p;
+    let h = null;
+    let i: i64 = null;
+    var q: *i32 = &n;
+    print(p, "\n");
+    let s = "text";
+    let t = &s[0];
+}
+
+// error: pointer_errors.kl:6:14: error: cannot take the address of a temporary value
+// error: pointer_errors.kl:7:14: error: cannot take the address of a temporary value
+// error: pointer_errors.kl:8:14: error: cannot take the address of a temporary value
+// error: pointer_errors.kl:10:14: error: cannot take the address of `k`, which is not declared with `var`
+// error: pointer_errors.kl:13:13: error: cannot dereference a value of type i64 (not a pointer)
+// error: pointer_errors.kl:14:13: error: mismatched types for `+`: *i64 and i64
+// error: pointer_errors.kl:15:13: error: operator `<` can't be applied to *i64
+// error: pointer_errors.kl:16:13: error: can't tell which pointer type `null` is here
+// error: pointer_errors.kl:17:18: error: can't tell which pointer type `null` is here
+// error: pointer_errors.kl:18:19: error: mismatched types: expected *i32, found *i64
+// error: pointer_errors.kl:19:11: error: `print` takes integers, bools and strings, not *i64
+// error: pointer_errors.kl:21:14: error: cannot take the address of an element of a `str`

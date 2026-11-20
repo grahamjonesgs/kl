@@ -1,0 +1,39 @@
+struct P { x: i32 }
+
+fn main() {
+    let a = alloc(Nope);
+    let b = alloc([]i32);
+    let c = alloc(i32, 4);
+    let d = alloc([]i32, true);
+    free(5);
+    free("text");
+    var arr = [1, 2];
+    free(arr);
+    free();
+    var xs: [dyn]i32 = [];
+    append(xs, 1);
+    append(&xs, "one");
+    append(&xs);
+    let ys: [dyn]i32 = [1, 2];
+    var s: String = [];
+    append(&s, P { x: 1 });
+    panic(42);
+    let z: [dyn]i32 = [];
+    print(z.cap, s.cap, arr.cap, "\n");
+}
+
+// error: heap_errors.kl:4:19: error: unknown type `Nope`
+// error: heap_errors.kl:5:13: error: `alloc([]T, n)` needs the number of elements
+// error: heap_errors.kl:6:19: error: `alloc(T, n)` needs a slice type `[]T`, not i32
+// error: heap_errors.kl:7:26: error: a length must be an integer, found bool
+// error: heap_errors.kl:8:10: error: `free` takes a pointer, a slice from `alloc`, a [dyn] array or a String, not i64
+// error: heap_errors.kl:9:10: error: `free` takes a pointer
+// error: heap_errors.kl:11:10: error: `free` takes a pointer
+// error: heap_errors.kl:12:5: error: `free` takes one argument
+// error: heap_errors.kl:14:12: error: the first argument of `append` must point to a [dyn] array or String (`&a`), not [dyn]i32
+// error: heap_errors.kl:15:17: error: mismatched types: expected i32, found str
+// error: heap_errors.kl:16:5: error: `append` takes a pointer and values
+// error: heap_errors.kl:17:24: error: mismatched types: expected [dyn]i32, found [2]i64
+// error: heap_errors.kl:19:16: error: `append` to a String takes integers, bools and strings, not P
+// error: heap_errors.kl:20:11: error: `panic` takes a message (str or String), not i64
+// error: heap_errors.kl:22:29: error: type [2]i64 has no field `cap`

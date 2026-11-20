@@ -1,0 +1,15 @@
+// The leak checker reports what a program forgot to free.
+struct Node { v: i64, next: *Node }
+
+fn main() {
+    let a = alloc(Node);
+    a.next = alloc(Node);
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    free(a);            // a.next and xs leak
+    print("done\n");
+}
+
+// flags: --leak-check
+// out: done
+// stderr: leak check: 2 allocations outstanding (3 allocated, 1 freed)

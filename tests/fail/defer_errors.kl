@@ -1,0 +1,22 @@
+fn f() -> i64 {
+    defer return 1;
+    for i in 0..3 {
+        defer break;
+        defer { if i > 0 { continue; } }
+        defer for j in 0..2 { if j == 1 { break; } }
+    }
+    defer let x = 1;
+    defer 5
+}
+
+fn main() {
+    defer var y = 2;
+    defer;
+}
+
+// error: defer_errors.kl:2:11: error: `return` can't be used in a deferred statement
+// error: defer_errors.kl:4:15: error: `break` can't leave a deferred statement
+// error: defer_errors.kl:5:28: error: `continue` can't leave a deferred statement
+// error: defer_errors.kl:8:11: error: `let` can't be deferred; defer an expression, assignment or block
+// error: defer_errors.kl:13:11: error: `var` can't be deferred
+// error: defer_errors.kl:14:5: error: `defer` needs a statement

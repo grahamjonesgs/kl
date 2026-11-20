@@ -1,0 +1,62 @@
+// A binary search tree with pointers: insert, in-order walk into a
+// [dyn] array, height, and a recursive free.
+struct Tree { key: i64, left: *Tree, right: *Tree }
+
+fn insert(t: *Tree, key: i64) -> *Tree {
+    if t == null {
+        let n = alloc(Tree);
+        n.key = key;
+        return n;
+    }
+    if key < t.key {
+        t.left = insert(t.left, key);
+    } else if key > t.key {
+        t.right = insert(t.right, key);
+    }
+    t
+}
+
+fn walk(t: *Tree, out: *[dyn]i64) {
+    if t == null { return; }
+    walk(t.left, out);
+    append(out, t.key);
+    walk(t.right, out);
+}
+
+fn height(t: *Tree) -> i64 {
+    if t == null { return 0; }
+    let l = height(t.left);
+    let r = height(t.right);
+    1 + if l > r { l } else { r }
+}
+
+fn destroy(t: *Tree) {
+    if t == null { return; }
+    destroy(t.left);
+    destroy(t.right);
+    free(t);
+}
+
+fn main() {
+    var root: *Tree = null;
+    var x: u32 = 12345;
+    for i in 0..50 {
+        x = x * 1103515245 + 12345;
+        root = insert(root, ((x >> 16) % 100) as i64);
+    }
+    var keys: [dyn]i64 = [];
+    defer free(keys);
+    walk(root, &keys);
+    var sorted = true;
+    for i in 1..keys.len {
+        if keys[i - 1] >= keys[i] { sorted = false; }
+    }
+    print(keys.len, " keys, sorted ", sorted, ", height ", height(root), "\n");
+    print(keys[0], " .. ", keys[keys.len - 1], "\n");
+    destroy(root);
+}
+
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding
+// out: 38 keys, sorted true, height 10
+// out: 1 .. 98

@@ -1,0 +1,62 @@
+// A word count with the String builder: split a text into words, count
+// them in a growable array of (word, count) records, and build a report.
+struct Count { word: str, n: i64 }
+
+fn is_letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+fn lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+fn same_word(a: str, b: str) -> bool {
+    if a.len != b.len { return false; }
+    for i in 0..a.len {
+        if lower(a[i]) != lower(b[i]) { return false; }
+    }
+    true
+}
+
+fn add_word(counts: *[dyn]Count, w: str) {
+    for i in 0..counts.len {
+        if same_word(counts[i].word, w) {
+            counts[i].n += 1;
+            return;
+        }
+    }
+    append(counts, Count { word: w, n: 1 });
+}
+
+fn main() {
+    let text = "The quick brown fox jumps over the lazy dog. The dog sleeps; the fox runs!";
+    var counts: [dyn]Count = [];
+    defer free(counts);
+    var start = -1;
+    for i in 0..text.len + 1 {
+        let letter = i < text.len && is_letter(text[i]);
+        if letter && start < 0 { start = i; }
+        if !letter && start >= 0 {
+            add_word(&counts, text[start..i]);
+            start = -1;
+        }
+    }
+
+    var report: String = [];
+    defer free(report);
+    var words = 0;
+    for c in counts {
+        words += c.n;
+        if c.n > 1 {
+            append(&report, c.word, "=", c.n, " ");
+        }
+    }
+    append(&report, "(", words, " words, ", counts.len, " distinct)");
+    print(report, "\n");
+    print("report is ", report.len, " bytes; first word: ", report[..3], "\n");
+}
+
+// flags: --leak-check
+// out: The=4 fox=2 dog=2 (15 words, 10 distinct)
+// out: report is 41 bytes; first word: The
+// stderr: leak check: 0 allocations outstanding (2 allocated, 2 freed)

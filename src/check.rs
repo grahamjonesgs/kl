@@ -329,7 +329,7 @@ impl FnChecker<'_> {
     fn memory_builtin(&mut self, name: &str, args: &[ast::Expr], span: Span) -> hir::Expr {
         let mk = |kind, ty| hir::Expr { kind, ty, span };
         let arity_ok = match name {
-            "append" => !args.is_empty(),
+            "append" => args.len() >= 2,
             _ => args.len() == 1,
         };
         if !arity_ok {
