@@ -12,6 +12,9 @@ pub struct Ident {
 #[derive(Debug, Default)]
 pub struct Module {
     pub items: Vec<Item>,
+    /// Names of items that failed to parse. Uses of them aren't reported
+    /// again as unknown names.
+    pub broken: Vec<String>,
 }
 
 #[derive(Debug)]

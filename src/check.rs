@@ -570,7 +570,9 @@ impl FnChecker<'_> {
 
     fn struct_lit(&mut self, name: &ast::Ident, fields: &[(ast::Ident, ast::Expr)], span: Span) -> hir::Expr {
         let Some(&id) = self.g.struct_ids.get(&name.name) else {
-            self.error(name.span, format!("unknown struct `{}`", name.name));
+            if !self.g.broken.contains(&name.name) {
+                self.error(name.span, format!("unknown struct `{}`", name.name));
+            }
             for (_, v) in fields {
                 self.expr(v, None);
             }
@@ -751,7 +753,9 @@ impl FnChecker<'_> {
             return hir::Expr { kind: H::Print(out), ty: Type::Unit, span };
         }
         let Some(&id) = self.g.func_ids.get(name) else {
-            self.error(callee.span, format!("unknown function `{name}`"));
+            if !self.g.broken.contains(name) {
+                self.error(callee.span, format!("unknown function `{name}`"));
+            }
             for a in args {
                 self.expr(a, None);
             }

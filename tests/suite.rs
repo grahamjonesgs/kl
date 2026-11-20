@@ -2,10 +2,13 @@
 //!
 //! - `tests/run/*.kl` are built for x86_64-linux at -O0 and -O2 and run.
 //!   Expectations are comment lines, by convention at the end of the file:
-//!     `// out: TEXT`    one line of expected stdout (`// out:` alone is an
-//!                       empty line); stdout must match exactly
-//!     `// exit: N`      expected exit status (default 0)
-//!     `// stderr: TEXT` a substring that stderr must contain
+//!
+//!   ```text
+//!   // out: TEXT     one line of expected stdout (`// out:` alone is an
+//!                    empty line); stdout must match exactly
+//!   // exit: N       expected exit status (default 0)
+//!   // stderr: TEXT  a substring that stderr must contain
+//!   ```
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain.
 //! - When the KlaussCPU clang is available, every run test is also built

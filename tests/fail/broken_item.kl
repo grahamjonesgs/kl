@@ -1,0 +1,17 @@
+// A function or struct with a syntax error isn't reported again where it
+// is used.
+struct Point { x: i32 y: i32 }
+
+fn helper(a: i32 -> i32 { a }
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    let q: Point = p;
+    print(helper(1), "\n");
+    let bad: i32 = "still checked";
+}
+
+// error: broken_item.kl:3:23: error: expected `}` or `,`, found identifier `y`
+// error: broken_item.kl:5:18: error: expected `)` or `,`, found `->`
+// error: broken_item.kl:11:20: error: mismatched types: expected i32, found str
+// error: 3 errors found

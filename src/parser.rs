@@ -37,6 +37,10 @@ impl Parser<'_> {
         &self.toks[self.pos].tok
     }
 
+    fn peek_at(&self, k: usize) -> &Tok {
+        &self.toks[(self.pos + k).min(self.toks.len() - 1)].tok
+    }
+
     fn span(&self) -> Span {
         self.toks[self.pos].span
     }
@@ -130,7 +134,13 @@ impl Parser<'_> {
 
     fn module(&mut self) -> Module {
         let mut items = Vec::new();
+        let mut broken = Vec::new();
         while !self.at(&Tok::Eof) {
+            // The item's name, if the parse gets that far.
+            let name = match self.peek_at(1) {
+                Tok::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
             let r = match self.peek() {
                 Tok::Fn => self.fn_decl().map(Item::Fn),
                 Tok::Struct => self.struct_decl().map(Item::Struct),
@@ -141,10 +151,13 @@ impl Parser<'_> {
             };
             match r {
                 Ok(item) => items.push(item),
-                Err(()) => self.sync_item(),
+                Err(()) => {
+                    broken.extend(name);
+                    self.sync_item();
+                }
             }
         }
-        Module { items }
+        Module { items, broken }
     }
 
     /// After an error at item level: skip to the next `fn` or `struct` that

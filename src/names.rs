@@ -29,6 +29,8 @@ pub struct Globals {
     pub funcs: Vec<FnSig>,
     pub func_ids: HashMap<String, FuncId>,
     pub main: Option<FuncId>,
+    /// Items that failed to parse (ast::Module::broken).
+    pub broken: Vec<String>,
 }
 
 impl Globals {
@@ -49,6 +51,7 @@ impl Globals {
                     "str" => Type::Str,
                     _ => match self.struct_ids.get(n) {
                         Some(&id) => Type::Struct(id),
+                        None if self.broken.contains(n) => Type::Error,
                         None => {
                             diags.error(te.span, format!("unknown type `{n}`"));
                             Type::Error
@@ -74,6 +77,7 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         funcs: Vec::new(),
         func_ids: HashMap::new(),
         main: None,
+        broken: module.broken.clone(),
     };
 
     // 1. Struct names, so field types and signatures can refer to any struct.
