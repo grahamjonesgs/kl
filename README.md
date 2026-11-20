@@ -7,8 +7,9 @@ KlaussCPU fork of LLVM for the board, the host clang for x86_64) turns that
 into an executable linked with a small C runtime.
 
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md).
-This README describes what is implemented: milestone **K1**, the core
-language.
+This README describes what is implemented: milestones **K1**, the core
+language, and **K2**, memory: pointers, the heap, `defer`, and growable
+arrays and strings.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -26,6 +27,14 @@ fn main() {
     print("p = ", p.x, ",", p.y, "\n");
     let nums = [1, 2, 3, 4];                // [4]i64
     print("sum = ", sum(nums[..]), "\n");
+
+    var names: [dyn]str = [];               // growable, on the heap
+    defer free(names);
+    append(&names, "ada", "bob");
+    var s: String = [];
+    defer free(s);
+    append(&s, names.len, " names, first ", names[0]);
+    print(s, "\n");
 }
 ```
 
@@ -44,7 +53,7 @@ target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
 Options: `--target x86_64-linux|klausscpu-linux` (default `klausscpu-linux`),
 `-o OUT` (default: the input's name without `.kl`, or `.ll` with
 `--emit-ll`), `--emit-ll` (write IR instead of an executable), `-O0`..`-O3`
-(clang's level, default `-O2`). `klc run` builds for x86_64 only and exits
+(clang's level, default `-O2`), `--leak-check` (see Memory below). `klc run` builds for x86_64 only and exits
 with the program's status.
 
 Toolchains:
@@ -58,7 +67,9 @@ Toolchains:
 The runtime (`runtime/klrt.c`) is compiled into klc and built with every
 program, so klc works from any directory.
 
-## The language in K1
+## The language
+
+### Core (K1)
 
 **Types.**
 - Integers `i8 i16 i32 i64 u8 u16 u32 u64`, and `bool`.
@@ -136,8 +147,8 @@ program, so klc works from any directory.
 - `main` takes no parameters and returns nothing or `i32` (the exit
   status).
 
-**`print(a, b, ...)`.** A built-in taking any number of integers, bools
-and strs, printed with no separators (bools as `true`/`false`).
+**`print(a, b, ...)`.** A built-in taking any number of integers, bools,
+strs and Strings, printed with no separators (bools as `true`/`false`).
 
 **Slices are unchecked views (no borrow checker).** A slice doesn't keep
 its storage alive. A slice of a local array returned from its function
@@ -146,8 +157,107 @@ valid until the function returns, but the temporary is reused each time
 that expression runs, for example in a loop. Writing through a slice
 also changes an array declared with `let`.
 
-**Not in K1** (see the plan): pointers, alloc/free and `defer`, function
-values, enums and `match`, floats, modules, hardware registers.
+### Memory (K2)
+
+Memory is managed by hand, with `defer` to keep it tidy. There is no
+garbage collector and no borrow checker.
+
+**Pointers.**
+- `*T` is a pointer to a T. `&place` takes the address of a variable, a
+  field or an element (`&x`, `&p.pos`, `&arr[i]`).
+  - The place must be mutable: rooted in a `var`, or reached through a
+    pointer, slice, `[dyn]T` or String.
+  - The address of a temporary (`&f()`, `&5`) is an error.
+- `*p` reads or writes the target. `p.field`, `p[i]` and `p[a..b]` look
+  through a pointer to a struct, array, slice, `[dyn]T` or String (one
+  level).
+- `null` is the null pointer; its type comes from the context
+  (`var head: *Node = null;`, `p == null`). Pointers of the same type
+  compare with `==` and `!=`; there is no pointer arithmetic.
+- Every dereference is checked: dereferencing null panics with
+  `null pointer dereference` and the position.
+- Pointers can be struct fields and parameters, so a struct may refer to
+  itself through `*Self`, `[]Self` or `[dyn]Self`.
+
+**The heap.**
+- `alloc(T)` returns a `*T` to a zeroed T on the heap. `alloc([]T, n)`
+  returns a slice of n zeroed elements (n of any integer type).
+- Zero means 0, false, null, empty slices and strs, and empty `[dyn]T` and
+  String, so every type has a valid zero value.
+- `free(x)` frees a pointer from `alloc`, a slice from `alloc`, a `[dyn]T`
+  or a String; `free` of null (or of an empty `[dyn]`) does nothing.
+- Freeing anything else (a slice of a stack array, say), freeing twice, and
+  using freed memory are not detected.
+- Running out of memory panics (`out of memory`), as does a negative
+  length.
+
+**`defer stmt;`** runs `stmt` when the enclosing block is left, last
+deferred first:
+- at the end of the block;
+- on `return`, after the return value has been computed;
+- on `break` and `continue` out of the block.
+
+A block's value is also taken before its deferred statements run. Panics
+don't run deferred statements (the process exits). The statement is an
+expression, an assignment or a block; it runs with the variables' values
+at exit time, and it can't `return` or `break`/`continue` out of itself.
+
+```
+let buf = alloc([]u8, 4096);
+defer free(buf);
+```
+
+**Growable arrays `[dyn]T`.**
+- A `[dyn]T` is a handle `{ data, len, cap }` to elements on the heap.
+  - `[]` is the empty one, with no allocation:
+    `var xs: [dyn]i64 = [];`.
+  - The element type can be anything, including structs, pointers and
+    other `[dyn]` arrays.
+- `append(&xs, a, b, ...)` adds elements; it takes a pointer, so a function
+  can append to a caller's array (`fn fill(xs: *[dyn]i64)`). The capacity
+  starts at 4 and doubles.
+- `xs.len` and `xs.cap` are i64. `xs[i]` is bounds-checked against `len`
+  and can be assigned. `xs[a..b]` is a `[]T` slice. `for x in xs` visits
+  the elements present when the loop starts; appending in the body is
+  allowed.
+- `free(xs)` frees the elements.
+- `append` evaluates all its values, in order, before it appends any.
+  They may come from the array itself (`append(&a, a[0])`), and a String
+  may be appended to itself.
+- **Growing moves the elements.** An `append` that grows the array
+  invalidates everything that still points at the old elements:
+  - other copies of the handle (copying a `[dyn]T` copies the handle, not
+    the elements);
+  - slices of it (`a[..]`, and strs sliced from a String);
+  - pointers to its elements (`&a[i]`).
+
+  Using any of them afterwards reads freed memory, which isn't detected.
+
+**String** is the growable string builder: a `[dyn]u8` with string
+formatting.
+- `var s: String = [];` makes an empty one.
+- `append(&s, ...)` takes the same values as `print`: integers (in
+  decimal), bools and strs or Strings. A String may be appended to itself.
+- `s[..]` or `s[a..b]` is a `str` view. `s[i]` is a byte you can read and
+  write. `s.len` and `s.cap` work as for `[dyn]T`.
+- `print(s)` prints it; `free(s)` frees it.
+
+I chose a separate String type over a bare `[dyn]u8` because `append` on a
+`[dyn]u8` must add one byte per u8, while a builder should format integers
+in decimal. One type can't do both without a second function name.
+
+**`panic(msg)`** (msg a str or String) prints `panic at FILE:LINE:COL:
+msg` on stderr and exits with status 101.
+
+**The leak checker.** `klc build --leak-check` (or `klc run
+--leak-check`) builds the runtime counting every heap block allocated and
+freed. At exit it reports on stderr:
+`leak check: 0 allocations outstanding (12 allocated, 12 freed)`.
+
+### Not yet
+
+See the plan for: function values, enums and `match` (K3), floats,
+modules, and hardware registers (K4).
 
 ## Diagnostics
 
@@ -177,7 +287,7 @@ src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
 src/target.rs   triples and data layouts
-runtime/klrt.c  print and panic, on libc
+runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to
@@ -190,7 +300,8 @@ functions are `internal`; only the `main` wrapper uses the C ABI.
 
 - `tests/run/*.kl`: programs with their expected stdout (`// out:` lines),
   exit status (`// exit:`) and stderr substrings (`// stderr:`) in comments
-  at the end.
+  at the end. `// flags:` passes extra klc options (the heap tests use
+  `--leak-check` and expect 0 allocations outstanding).
 - `tests/fail/*.kl`: programs that must be rejected; each `// error:` line
   is a substring of the expected diagnostics.
 

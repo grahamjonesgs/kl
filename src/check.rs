@@ -154,7 +154,19 @@ impl FnChecker<'_> {
 
     // ---- scopes --------------------------------------------------------
 
+    /// Report a type too big to be a value (types::MAX_SIZE).
+    fn check_size(&mut self, ty: &Type, span: Span) -> bool {
+        let (size, _) = crate::types::size_align(ty, &self.g.structs);
+        if size > crate::types::MAX_SIZE {
+            let msg = format!("type {} is too large ({} bytes; the limit is 1 TiB)", self.show(ty), size);
+            self.error(span, msg);
+            return false;
+        }
+        true
+    }
+
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
+        let ty = if self.check_size(&ty, span) { ty } else { Type::Error };
         let id = self.locals.len();
         self.locals.push(hir::Local { name: name.to_string(), ty });
         self.local_info.push(LocalInfo { mutable, span });
@@ -470,7 +482,8 @@ impl FnChecker<'_> {
                 _ => self.check_mutable(base, span, what),
             },
             _ if p.ty == Type::Error => {}
-            _ => self.error(span, "invalid left-hand side of assignment"),
+            _ if what == "assign to" => self.error(span, "invalid left-hand side of assignment"),
+            _ => self.error(span, format!("cannot {what} a temporary value; store it in a `var` first")),
         }
     }
 
@@ -590,7 +603,11 @@ impl FnChecker<'_> {
                     self.error(v.span, "array elements must have a value");
                     return err_expr(span);
                 }
-                mk(H::ArrayRepeat(Box::new(x), *n), Type::Array(Box::new(t), *n))
+                let ty = Type::Array(Box::new(t), *n);
+                if !self.check_size(&ty, span) {
+                    return err_expr(span);
+                }
+                mk(H::ArrayRepeat(Box::new(x), *n), ty)
             }
             A::Unary(op, x) => self.unary(*op, x, expected, span),
             A::Binary(op, l, r) => self.binary(*op, l, r, expected, span),
@@ -668,6 +685,26 @@ impl FnChecker<'_> {
             }
             A::If(cond, then, els) => {
                 let c = self.expr_as(cond, &Type::Bool);
+                // `if c { null } else { p }` with no expected type: the else
+                // branch types the literal, as `p == null` does.
+                let then_literal = then.stmts.is_empty() && then.tail.as_deref().is_some_and(literal_like);
+                let else_typed = els.as_deref().filter(|x| match &x.kind {
+                    A::Block(b) => !b.tail.as_deref().is_some_and(literal_like),
+                    _ => true,
+                });
+                if let (None, true, Some(x)) = (expected, then_literal, else_typed) {
+                    let else_span = x.span;
+                    let x = self.expr(x, None);
+                    let want = if x.ty.is_flexible() { None } else { Some(x.ty.clone()) };
+                    let t = self.block(then, want.as_ref());
+                    let ty = if x.ty == Type::Never { t.ty.clone() } else { x.ty.clone() };
+                    if !self.compatible(&t.ty, &x.ty) {
+                        let msg = format!("`if` and `else` have different types: {} and {}", self.show(&t.ty), self.show(&x.ty));
+                        self.error(else_span, msg);
+                        return mk(H::If(Box::new(c), t, Some(Box::new(x))), Type::Error);
+                    }
+                    return mk(H::If(Box::new(c), t, Some(Box::new(x))), ty);
+                }
                 let t = self.block(then, expected);
                 let Some(els) = els else {
                     if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
@@ -817,6 +854,7 @@ impl FnChecker<'_> {
                     Box::new(v)
                 });
                 match (&t, &n) {
+                    (Type::Slice(e), Some(_)) if !self.check_size(&e.clone(), te.span) => err_expr(span),
                     (Type::Slice(_), Some(_)) => mk(H::Alloc(n), t),
                     (Type::Slice(_), None) => {
                         self.error(span, "`alloc([]T, n)` needs the number of elements");
@@ -827,6 +865,7 @@ impl FnChecker<'_> {
                         self.error(te.span, msg);
                         err_expr(span)
                     }
+                    (_, None) if !self.check_size(&t, te.span) => err_expr(span),
                     (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t))),
                 }
             }

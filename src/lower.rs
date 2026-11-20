@@ -797,6 +797,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     self.copy(&seq.ty, &tmp, &src.clone());
                     sv = Val::M(tmp);
                 }
+                // A [dyn]T or String may grow (and move) in the body: its
+                // data pointer is read again for every element, through the
+                // handle, while the length is the one at the start.
+                let growable = seq.ty.is_growable();
+                let hdr = if growable { Some(sv.clone().m()) } else { None };
                 let (data, len) = self.ptr_len(&seq.ty, sv);
                 let et = seq.ty.elem().unwrap();
                 let ell = self.llty(&et);
@@ -813,6 +818,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let c = self.val(format!("icmp ult i64 {i}, {len}"));
                 self.cond_br(&c, &bodyl, &end);
                 self.start(&bodyl);
+                let data = match &hdr {
+                    Some(h) => self.header_field(&seq.ty, h, 0),
+                    None => data,
+                };
                 let p = self.val(format!("getelementptr inbounds {ell}, ptr {data}, i64 {i}"));
                 let v = self.load(&et, p);
                 let slot = self.slots[*id].clone();
@@ -906,7 +915,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let (elem, count) = match (ty, n) {
             (Type::Slice(t), Some(n)) => {
                 let v = self.expr(n).s();
-                ((**t).clone(), self.widen_i64(v, &n.ty))
+                let mut count = self.widen_i64(v, &n.ty);
+                if n.ty.int().is_some_and(|t| !t.signed()) {
+                    // A u64 above i64's range is a huge length, not a
+                    // negative one: make it one the runtime can't satisfy.
+                    let neg = self.val(format!("icmp slt i64 {count}, 0"));
+                    count = self.val(format!("select i1 {neg}, i64 9223372036854775807, i64 {count}"));
+                }
+                ((**t).clone(), count)
             }
             (Type::Ptr(t), _) => ((**t).clone(), "1".to_string()),
             _ => unreachable!("alloc's type is checked"),
@@ -932,11 +948,28 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let hdr = self.expr(p).s();
         // Evaluate every value first. Aggregates are copied, since one may
         // live in the very array that growing is about to move.
+        // A String target formats str and String values: a str is taken
+        // as (data, len) now; a String's length is taken now and its data
+        // at the append (it may be the target itself, which may have grown
+        // since). Other aggregates (also str and String elements of a
+        // [dyn]) are copied now.
+        let to_string = matches!(&p.ty, Type::Ptr(t) if **t == Type::String);
         let mut vs = Vec::new();
+        let mut snaps: Vec<Option<(String, String)>> = Vec::new();
         for a in vals {
             let v = self.expr(a);
+            let mut snap = None;
             let v = match v {
-                Val::M(src) if !matches!(a.ty, Type::Str | Type::String) => {
+                Val::M(src) if to_string && a.ty == Type::Str => {
+                    snap = Some(self.ptr_len(&Type::Str, Val::M(src.clone())));
+                    Val::M(src)
+                }
+                Val::M(src) if to_string && a.ty == Type::String => {
+                    let len = self.header_field(&Type::String, &src, 1);
+                    snap = Some((String::new(), len));
+                    Val::M(src)
+                }
+                Val::M(src) => {
                     let tmp = self.alloca(&a.ty, "app");
                     self.copy(&a.ty, &tmp, &src);
                     Val::M(tmp)
@@ -944,6 +977,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 v => v,
             };
             vs.push(v);
+            snaps.push(snap);
         }
         if self.terminated {
             return;
@@ -973,14 +1007,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 // so a value that points into the String itself survives
                 // the String growing.
                 let parts = self.alloca_ll(&format!("[{} x {{ i64, ptr, i64 }}]", vs.len()), "parts");
-                for (i, (a, v)) in vals.iter().zip(vs).enumerate() {
-                    let (kind, p, n) = match &a.ty {
-                        Type::Str | Type::String => {
-                            let (sp, sl) = self.ptr_len(&a.ty, v);
+                for (i, ((a, v), snap)) in vals.iter().zip(vs).zip(snaps).enumerate() {
+                    let (kind, p, n) = match (&a.ty, snap) {
+                        (Type::Str, Some((sp, sl))) => (0, sp, sl),
+                        (Type::String, Some((_, sl))) => {
+                            let sp = self.header_field(&Type::String, &v.m(), 0);
                             (0, sp, sl)
                         }
-                        Type::Bool => (3, "null".into(), self.val(format!("zext i1 {} to i64", v.s()))),
-                        Type::Int(t) => (if t.signed() { 1 } else { 2 }, "null".into(), self.widen_i64(v.s(), &a.ty)),
+                        (Type::Bool, _) => (3, "null".into(), self.val(format!("zext i1 {} to i64", v.s()))),
+                        (Type::Int(t), _) => (if t.signed() { 1 } else { 2 }, "null".into(), self.widen_i64(v.s(), &a.ty)),
                         _ => continue,
                     };
                     let base = format!("getelementptr inbounds [{} x {{ i64, ptr, i64 }}], ptr {parts}, i64 0, i64 {i}", vals.len());
@@ -1302,9 +1337,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     fn slice(&mut self, base: &'a hir::Expr, lo: Option<&'a hir::Expr>, hi: Option<&'a hir::Expr>, e: &'a hir::Expr) -> Val {
         let bv = self.expr(base);
-        let (data, len) = self.ptr_len(&base.ty, bv);
+        // The bounds are evaluated before the header is read: evaluating
+        // them may grow (and move) a [dyn]T or String.
         let a = self.bound(lo, "0");
-        let b = self.bound(hi, &len);
+        let b_given = hi.map(|h| self.bound(Some(h), ""));
+        let (data, len) = self.ptr_len(&base.ty, bv);
+        let b = b_given.unwrap_or_else(|| len.clone());
         // 0 <= lo <= hi <= len, as unsigned compares (a negative bound
         // becomes huge and fails).
         let c1 = self.val(format!("icmp ule i64 {a}, {b}"));

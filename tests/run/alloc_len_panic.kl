@@ -1,0 +1,14 @@
+// A length beyond what can be allocated panics, also when it comes from a
+// u64 above i64's range.
+fn main() {
+    let n: u64 = 18446744073709551615;
+    let ok = alloc([]u8, 16 as u64);
+    print(ok.len, "\n");
+    free(ok);
+    let big = alloc([]u8, n);
+    print(big.len, "\n");
+}
+
+// out: 16
+// exit: 101
+// stderr: alloc_len_panic.kl:8:15: out of memory

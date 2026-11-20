@@ -139,6 +139,16 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         }
     }
 
+    // A struct can't be larger than any value may be.
+    for id in 0..g.structs.len() {
+        let (size, _) = crate::types::size_align(&Type::Struct(id), &g.structs);
+        if size > crate::types::MAX_SIZE {
+            let name = g.structs[id].name.clone();
+            diags.error(g.struct_spans[id], format!("struct `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
+            g.structs[id].fields.iter_mut().for_each(|f| f.1 = Type::Error);
+        }
+    }
+
     // 4. Function signatures.
     for item in &module.items {
         if let Item::Fn(f) = item {

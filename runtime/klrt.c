@@ -147,7 +147,7 @@ void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 	if (n < 0)
 		panic_msg("alloc with a negative length", loc);
 	int64_t bytes;
-	if (__builtin_mul_overflow(n, size, &bytes))
+	if (size < 0 || __builtin_mul_overflow(n, size, &bytes))
 		panic_msg("out of memory", loc);
 	/* At least one byte, so every alloc gives a distinct, freeable block. */
 	void *p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
@@ -186,7 +186,7 @@ void kl_dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 		if (__builtin_mul_overflow(cap, 2, &cap))
 			panic_msg("out of memory", loc);
 	int64_t bytes;
-	if (__builtin_mul_overflow(cap, size, &bytes))
+	if (size < 0 || __builtin_mul_overflow(cap, size, &bytes))
 		panic_msg("out of memory", loc);
 	char *p = realloc(d->data, bytes > 0 ? (size_t)bytes : 1);
 	if (!p)
@@ -250,6 +250,8 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
 			continue;
 		}
 		const char *p = pt->p;
+		if (pt->n == 0)
+			continue;
 		if (old && p >= old && p < old + old_len)
 			p = s->data + (p - old);
 		memcpy(s->data + s->len, p, (size_t)pt->n);

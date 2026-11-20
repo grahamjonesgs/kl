@@ -1,0 +1,67 @@
+// Values taken before a [dyn] array or String grows stay valid: append
+// evaluates its values first (copying them), a for loop over a growing
+// array reads its data afresh, and slice bounds are evaluated before the
+// array is read.
+fn grow(a: *[dyn]i64) -> i64 {
+    for i in 0..100 { append(a, i); }
+    1
+}
+
+fn pick(c: bool, p: *i64) -> *i64 {
+    if c { null } else { p }
+}
+
+fn main() {
+    // An element of the array itself, while the array moves.
+    var words: [dyn]str = [];
+    append(&words, "w0", "w1", "w2", "w3");
+    append(&words, words[1]);
+    print(words[4], "\n");
+
+    // Values are evaluated, in order, before anything is appended.
+    var x: str = "first";
+    var names: [dyn]str = [];
+    append(&names, x, { x = "second"; "third" });
+    print(names[0], " ", names[1], "\n");
+
+    // A String appended to itself, after a later value grew it: its length
+    // is the one when it was evaluated.
+    var s: String = [];
+    append(&s, "xy");
+    append(&s, s, { append(&s, "abc"); 1 });
+    print(s, "\n");
+
+    // A loop over an array that its body grows (to 2048 elements).
+    var a: [dyn]i64 = [];
+    for i in 0..1024 { append(&a, i); }
+    var sum = 0;
+    for v in a {
+        append(&a, v);
+        sum += v;
+    }
+    print(a.len, " ", sum, "\n");
+
+    // A slice bound that grows the array.
+    var b: [dyn]i64 = [];
+    append(&b, 10, 20, 30);
+    let sl = b[grow(&b)..2];
+    print(sl.len, " ", sl[0], " ", b.len, "\n");
+
+    var n: i64 = 5;
+    print(pick(true, &n) == null, " ", *pick(false, &n), "\n");
+
+    free(words);
+    free(names);
+    free(s);
+    free(a);
+    free(b);
+}
+
+// flags: --leak-check
+// out: w1
+// out: first third
+// out: xyabcxy1
+// out: 2048 523776
+// out: 1 20 103
+// out: true 5
+// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)

@@ -1,0 +1,17 @@
+struct Huge { a: [1099511627776]u8, b: u8 }
+
+struct P { x: i32 }
+fn mk() -> P { P { x: 1 } }
+
+fn main() {
+    let p = alloc([1152921504606846976]i64);
+    let q = alloc([][2305843009213693952]i64, 1);
+    let r = [0; 2305843009213693952];
+    let t = &mk().x;
+}
+
+// error: size_errors.kl:1:8: error: struct `Huge` is too large (1099511627777 bytes; the limit is 1 TiB)
+// error: size_errors.kl:7:19: error: type [1152921504606846976]i64 is too large
+// error: size_errors.kl:8:19: error: type [2305843009213693952]i64 is too large
+// error: size_errors.kl:9:13: error: type [2305843009213693952]i64 is too large
+// error: size_errors.kl:10:14: error: cannot take the address of a temporary value

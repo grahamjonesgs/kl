@@ -149,6 +149,37 @@ impl Type {
     }
 }
 
+/// The largest value klc accepts (1 TiB). Bigger types can't be allocated
+/// anyway, and LLVM's size arithmetic overflows near 2^63 bytes.
+pub const MAX_SIZE: u128 = 1 << 40;
+
+/// Size and alignment in bytes, the same on both targets (LP64, natural
+/// alignment). Saturates far above MAX_SIZE.
+pub fn size_align(t: &Type, structs: &[StructDef]) -> (u128, u128) {
+    const HUGE: u128 = 1 << 100;
+    match t {
+        Type::Int(i) => (i.bits() as u128 / 8, i.bits() as u128 / 8),
+        Type::Bool => (1, 1),
+        Type::Ptr(_) => (8, 8),
+        Type::Str | Type::Slice(_) => (16, 8),
+        Type::Dyn(_) | Type::String => (24, 8),
+        Type::Array(e, n) => {
+            let (s, a) = size_align(e, structs);
+            ((s * *n as u128).min(HUGE), a)
+        }
+        Type::Struct(id) => {
+            let (mut size, mut align) = (0u128, 1u128);
+            for (_, f) in &structs[*id].fields {
+                let (s, a) = size_align(f, structs);
+                size = (size.div_ceil(a) * a + s).min(HUGE);
+                align = align.max(a);
+            }
+            (size.div_ceil(align) * align, align)
+        }
+        Type::Unit | Type::Never | Type::Error => (0, 1),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StructDef {
     pub name: String,
