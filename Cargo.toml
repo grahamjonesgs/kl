@@ -1,0 +1,12 @@
+[package]
+name = "klc"
+version = "0.1.0"
+edition = "2024"
+description = "Compiler for Kl, a small Rust-like language for KlaussCPU"
+
+[dependencies]
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+harness = false

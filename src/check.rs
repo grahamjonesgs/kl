@@ -1,0 +1,839 @@
+//! Type checking of function bodies, with local name resolution: the
+//! syntax tree (ast.rs) to the typed tree (hir.rs).
+//!
+//! Types flow both ways in a simple form ("bidirectional" checking):
+//! `expr(e, expected)` gets an optional expected type, which integer
+//! literals take on (otherwise they are i64). There is no other inference;
+//! `let x = e` takes the type of `e`.
+//!
+//! After an error the offending expression gets `Type::Error`, which is
+//! compatible with everything, so checking continues without cascades.
+
+use std::collections::HashMap;
+
+use crate::ast::{self, BinOp, ExprKind as A, ForIter, UnOp};
+use crate::diag::{Diag, Diags, Span};
+use crate::hir::{self, ExprKind as H, LocalId};
+use crate::names::Globals;
+use crate::types::{IntTy, Type, I64};
+
+pub fn check(module: &ast::Module, g: Globals, diags: &mut Diags) -> Option<hir::Program> {
+    let mut funcs = Vec::new();
+    for item in &module.items {
+        if let ast::Item::Fn(f) = item {
+            // Skip duplicates and built-in names that `names` rejected.
+            let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
+            if g.funcs[id].span != f.name.span {
+                continue;
+            }
+            let mut c = FnChecker {
+                g: &g,
+                diags: &mut *diags,
+                locals: Vec::new(),
+                local_info: Vec::new(),
+                scopes: Vec::new(),
+                ret: g.funcs[id].ret.clone(),
+                loops: Vec::new(),
+            };
+            funcs.push((id, c.func(f, id)));
+        }
+    }
+    if diags.has_errors() {
+        return None;
+    }
+    // Order the functions by id so `Call(id)` indexes `funcs`.
+    funcs.sort_by_key(|(id, _)| *id);
+    let funcs = funcs.into_iter().map(|(_, f)| f).collect();
+    Some(hir::Program { structs: g.structs, funcs, main: g.main.unwrap() })
+}
+
+struct LocalInfo {
+    mutable: bool,
+    span: Span,
+}
+
+struct FnChecker<'a> {
+    g: &'a Globals,
+    diags: &'a mut Diags,
+    locals: Vec<hir::Local>,
+    local_info: Vec<LocalInfo>,
+    /// Innermost scope last; a name maps to its newest local.
+    scopes: Vec<HashMap<String, LocalId>>,
+    ret: Type,
+    /// For each enclosing loop: has a `break` been seen? (A `loop` without
+    /// one never finishes, so its type is Never.)
+    loops: Vec<bool>,
+}
+
+/// Is `e` built only from integer literals? Then its type comes from the
+/// other operand of a binary operator: in `1 + x` the `1` takes `x`'s type.
+fn literal_like(e: &ast::Expr) -> bool {
+    match &e.kind {
+        A::Int(_) => true,
+        A::Unary(_, x) => literal_like(x),
+        A::Binary(op, l, r) => match op {
+            BinOp::Shl | BinOp::Shr => literal_like(l),
+            op if op.is_comparison() || matches!(op, BinOp::LogAnd | BinOp::LogOr) => false,
+            _ => literal_like(l) && literal_like(r),
+        },
+        _ => false,
+    }
+}
+
+/// The value of an integer literal, or of `-literal`.
+fn literal_value(e: &ast::Expr) -> Option<i128> {
+    match &e.kind {
+        A::Int(v) => Some(*v as i128),
+        A::Unary(UnOp::Neg, x) => match &x.kind {
+            A::Int(v) => Some(-(*v as i128)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn err_expr(span: Span) -> hir::Expr {
+    hir::Expr { kind: H::Int(0), ty: Type::Error, span }
+}
+
+impl FnChecker<'_> {
+    fn show(&self, t: &Type) -> String {
+        self.g.show(t).to_string()
+    }
+
+    fn error(&mut self, span: Span, msg: impl Into<String>) {
+        self.diags.error(span, msg);
+    }
+
+    // ---- scopes --------------------------------------------------------
+
+    fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
+        let id = self.locals.len();
+        self.locals.push(hir::Local { name: name.to_string(), ty });
+        self.local_info.push(LocalInfo { mutable, span });
+        self.scopes.last_mut().unwrap().insert(name.to_string(), id);
+        id
+    }
+
+    fn lookup(&self, name: &str) -> Option<LocalId> {
+        self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+    }
+
+    // ---- functions, blocks, statements --------------------------------
+
+    fn func(&mut self, f: &ast::FnDecl, id: usize) -> hir::Func {
+        let sig = &self.g.funcs[id];
+        self.scopes.push(HashMap::new());
+        let mut params = Vec::new();
+        for (p, ty) in f.params.iter().zip(sig.params.clone()) {
+            if self.scopes[0].contains_key(&p.name.name) {
+                self.error(p.name.span, format!("parameter `{}` is declared twice", p.name.name));
+            }
+            params.push(self.declare(&p.name.name, ty, false, p.name.span));
+        }
+        let ret = self.ret.clone();
+        let body = self.block(&f.body, Some(&ret));
+        if !self.compatible(&body.ty, &ret) {
+            match &f.body.tail {
+                Some(t) => self.mismatch(t.span, &ret, &body.ty),
+                None if body.ty == Type::Unit => {
+                    let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
+                    self.diags.push(
+                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", f.name.name, self.show(&ret)))
+                            .note(Some(f.name.span), "the function is declared here"),
+                    );
+                }
+                None => self.mismatch(f.body.span, &ret, &body.ty),
+            }
+        }
+        self.scopes.pop();
+        hir::Func {
+            name: f.name.name.clone(),
+            params,
+            ret,
+            locals: std::mem::take(&mut self.locals),
+            body,
+        }
+    }
+
+    /// Can a value of type `found` be used where `want` is expected?
+    fn compatible(&self, found: &Type, want: &Type) -> bool {
+        found == want || found.is_flexible() || want.contains_error() || found.contains_error()
+    }
+
+    fn mismatch(&mut self, span: Span, want: &Type, found: &Type) {
+        let msg = format!("mismatched types: expected {}, found {}", self.show(want), self.show(found));
+        self.error(span, msg);
+    }
+
+    /// Check `e` against a required type.
+    fn expr_as(&mut self, e: &ast::Expr, want: &Type) -> hir::Expr {
+        let x = self.expr(e, Some(want));
+        if !self.compatible(&x.ty, want) {
+            self.mismatch(e.span, want, &x.ty);
+        }
+        x
+    }
+
+    fn block(&mut self, b: &ast::Block, expected: Option<&Type>) -> hir::Block {
+        self.scopes.push(HashMap::new());
+        let mut stmts = Vec::new();
+        let mut diverges = false;
+        for s in &b.stmts {
+            let (st, d) = self.stmt(s);
+            diverges |= d;
+            stmts.push(st);
+        }
+        let tail = b.tail.as_ref().map(|t| Box::new(self.expr(t, expected)));
+        self.scopes.pop();
+        let ty = match &tail {
+            Some(t) if !diverges => t.ty.clone(),
+            _ if diverges => Type::Never,
+            _ => Type::Unit,
+        };
+        hir::Block { stmts, tail, ty }
+    }
+
+    /// Returns the statement and whether it never completes.
+    fn stmt(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
+        match s {
+            ast::Stmt::Let { name, mutable, ty, init } => {
+                let (value, ty) = match ty {
+                    Some(te) => {
+                        let ty = self.g.resolve_type(te, self.diags);
+                        (self.expr_as(init, &ty), ty)
+                    }
+                    None => {
+                        let v = self.expr(init, None);
+                        let ty = match &v.ty {
+                            Type::Unit => {
+                                self.error(init.span, "this expression has no value to bind (its type is ())");
+                                Type::Error
+                            }
+                            Type::Never => Type::Error,
+                            t => t.clone(),
+                        };
+                        (v, ty)
+                    }
+                };
+                let d = value.ty == Type::Never;
+                let id = self.declare(&name.name, ty, *mutable, name.span);
+                (hir::Stmt::Let(id, value), d)
+            }
+            ast::Stmt::Assign { op, place, value, span } => {
+                let p = self.expr(place, None);
+                self.check_assignable(&p, place.span);
+                let st = match op {
+                    None => {
+                        let v = self.expr_as(value, &p.ty.clone());
+                        hir::Stmt::Assign(p, v)
+                    }
+                    Some(op) => {
+                        let v = self.compound_operand(*op, &p, value, *span);
+                        hir::Stmt::CompoundAssign(*op, p, v)
+                    }
+                };
+                let d = match &st {
+                    hir::Stmt::Assign(p, v) | hir::Stmt::CompoundAssign(_, p, v) => {
+                        p.ty == Type::Never || v.ty == Type::Never
+                    }
+                    _ => false,
+                };
+                (st, d)
+            }
+            ast::Stmt::Expr(e) => {
+                let x = self.expr(e, None);
+                let d = x.ty == Type::Never;
+                (hir::Stmt::Expr(x), d)
+            }
+        }
+    }
+
+    /// The right operand of `place op= value`.
+    fn compound_operand(&mut self, op: BinOp, p: &hir::Expr, value: &ast::Expr, span: Span) -> hir::Expr {
+        let pt = p.ty.clone();
+        if pt.is_flexible() {
+            return self.expr(value, None);
+        }
+        match op {
+            BinOp::Shl | BinOp::Shr => {
+                if !pt.is_int() {
+                    self.error(span, format!("`{}=` needs an integer, found {}", op.symbol(), self.show(&pt)));
+                }
+                let v = self.expr(value, None);
+                self.require_int(&v, value.span, "shift amount");
+                v
+            }
+            BinOp::And | BinOp::Or | BinOp::Xor => {
+                if !(pt.is_int() || pt == Type::Bool) {
+                    self.error(span, format!("`{}=` needs an integer or bool, found {}", op.symbol(), self.show(&pt)));
+                }
+                self.expr_as(value, &pt)
+            }
+            _ => {
+                if !pt.is_int() {
+                    self.error(span, format!("`{}=` needs an integer, found {}", op.symbol(), self.show(&pt)));
+                }
+                self.expr_as(value, &pt)
+            }
+        }
+    }
+
+    /// May `p` appear on the left of `=`?
+    fn check_assignable(&mut self, p: &hir::Expr, span: Span) {
+        match &p.kind {
+            H::Local(id) => {
+                if !self.local_info[*id].mutable {
+                    let name = self.locals[*id].name.clone();
+                    let decl = self.local_info[*id].span;
+                    self.diags.push(
+                        Diag::error(span, format!("cannot assign to `{name}`, which is not declared with `var`"))
+                            .note(Some(decl), format!("`{name}` is declared here; use `var` to make it mutable")),
+                    );
+                }
+            }
+            H::Field(base, _) => self.check_assignable(base, span),
+            H::Index(base, _) => match &base.ty {
+                // A slice is a view: its elements can be written whatever
+                // the slice variable itself is.
+                Type::Slice(_) => {}
+                Type::Str => self.error(span, "cannot assign to an element of a `str` (strings are read-only)"),
+                _ => self.check_assignable(base, span),
+            },
+            _ if p.ty == Type::Error => {}
+            _ => self.error(span, "invalid left-hand side of assignment"),
+        }
+    }
+
+    fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
+        if !x.ty.is_int() && !x.ty.is_flexible() {
+            let msg = format!("{what} must be an integer, found {}", self.show(&x.ty));
+            self.error(span, msg);
+        }
+    }
+
+    // ---- expressions ---------------------------------------------------
+
+    fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
+        let span = e.span;
+        let mk = |kind, ty| hir::Expr { kind, ty, span };
+        match &e.kind {
+            A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() => {
+                let v = literal_value(e).unwrap();
+                let t = match expected.and_then(|t| t.int()) {
+                    Some(t) => t,
+                    None => IntTy::I64,
+                };
+                self.int_literal(v, t, span)
+            }
+            A::Char(c) => mk(H::Int(*c as u64), Type::Int(IntTy::U8)),
+            A::Bool(b) => mk(H::Bool(*b), Type::Bool),
+            A::Str(s) => mk(H::Str(s.clone()), Type::Str),
+            A::Name(n) => match self.lookup(n) {
+                Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
+                None => {
+                    if self.g.func_ids.contains_key(n) || n == "print" {
+                        self.error(span, format!("`{n}` is a function; functions can only be called (function values come in K3)"));
+                    } else {
+                        self.error(span, format!("unknown name `{n}`"));
+                    }
+                    err_expr(span)
+                }
+            },
+            A::StructLit { name, fields } => self.struct_lit(name, fields, span),
+            A::ArrayLit(elems) => {
+                let want_elem = match expected {
+                    Some(Type::Array(t, _)) => Some((**t).clone()),
+                    _ => None,
+                };
+                let mut out = Vec::new();
+                let mut elem_ty = want_elem.clone();
+                for el in elems {
+                    let x = match &elem_ty {
+                        Some(t) if !t.is_flexible() => self.expr_as(el, &t.clone()),
+                        _ => self.expr(el, None),
+                    };
+                    if elem_ty.as_ref().is_none_or(|t| t.is_flexible()) && !x.ty.is_flexible() {
+                        elem_ty = Some(x.ty.clone());
+                    }
+                    out.push(x);
+                }
+                let elem_ty = match elem_ty {
+                    Some(t) => t,
+                    None => {
+                        self.error(span, "can't tell the element type of an empty array here; give the variable a type");
+                        Type::Error
+                    }
+                };
+                if elem_ty == Type::Unit {
+                    self.error(span, "array elements must have a value");
+                }
+                let n = out.len() as u64;
+                mk(H::ArrayLit(out), Type::Array(Box::new(elem_ty), n))
+            }
+            A::ArrayRepeat(v, n) => {
+                let x = match expected {
+                    Some(Type::Array(t, _)) => self.expr_as(v, &t.clone()),
+                    _ => self.expr(v, None),
+                };
+                let t = x.ty.clone();
+                if t == Type::Unit {
+                    self.error(v.span, "array elements must have a value");
+                }
+                mk(H::ArrayRepeat(Box::new(x), *n), Type::Array(Box::new(t), *n))
+            }
+            A::Unary(op, x) => self.unary(*op, x, expected, span),
+            A::Binary(op, l, r) => self.binary(*op, l, r, expected, span),
+            A::Cast(x, te) => self.cast(x, te, span),
+            A::Call(callee, args) => self.call(callee, args, span),
+            A::Field(base, field) => {
+                let b = self.expr(base, None);
+                match &b.ty {
+                    Type::Struct(id) => {
+                        let def = &self.g.structs[*id];
+                        match def.fields.iter().position(|(n, _)| *n == field.name) {
+                            Some(i) => {
+                                let t = def.fields[i].1.clone();
+                                mk(H::Field(Box::new(b), i), t)
+                            }
+                            None => {
+                                let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
+                                let msg = format!("struct `{}` has no field `{}`", def.name, field.name);
+                                let note = format!("its fields are: {}", names.join(", "));
+                                self.diags.push(Diag::error(field.span, msg).note(None, note));
+                                err_expr(span)
+                            }
+                        }
+                    }
+                    Type::Array(..) | Type::Slice(_) | Type::Str if field.name == "len" => {
+                        mk(H::Len(Box::new(b)), I64)
+                    }
+                    t if t.is_flexible() => err_expr(span),
+                    t => {
+                        let msg = format!("type {} has no field `{}`", self.show(t), field.name);
+                        self.error(field.span, msg);
+                        err_expr(span)
+                    }
+                }
+            }
+            A::Index(base, idx) => {
+                let b = self.expr(base, None);
+                let i = self.expr(idx, None);
+                self.require_int(&i, idx.span, "an index");
+                match b.ty.elem() {
+                    Some(t) => mk(H::Index(Box::new(b), Box::new(i)), t),
+                    None => {
+                        if !b.ty.is_flexible() {
+                            let msg = format!("cannot index a value of type {}", self.show(&b.ty));
+                            self.error(base.span, msg);
+                        }
+                        err_expr(span)
+                    }
+                }
+            }
+            A::Slice(base, lo, hi) => {
+                let b = self.expr(base, None);
+                let lo = self.slice_bound(lo);
+                let hi = self.slice_bound(hi);
+                let ty = match &b.ty {
+                    Type::Array(t, _) | Type::Slice(t) => Type::Slice(t.clone()),
+                    Type::Str => Type::Str,
+                    t if t.is_flexible() => Type::Error,
+                    t => {
+                        let msg = format!("cannot slice a value of type {}", self.show(t));
+                        self.error(base.span, msg);
+                        Type::Error
+                    }
+                };
+                mk(H::Slice(Box::new(b), lo, hi), ty)
+            }
+            A::If(cond, then, els) => {
+                let c = self.expr_as(cond, &Type::Bool);
+                let t = self.block(then, expected);
+                let Some(els) = els else {
+                    if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
+                        let at = then.tail.as_ref().map_or(then.span, |t| t.span);
+                        let msg = format!("`if` without `else` can't produce a value (found {})", self.show(&t.ty));
+                        self.error(at, msg);
+                    }
+                    return mk(H::If(Box::new(c), t, None), Type::Unit);
+                };
+                // The else branch is checked against the then branch's type,
+                // so `if c { x } else { 0 }` types the 0 like x.
+                let want = if t.ty.is_flexible() { expected.cloned() } else { Some(t.ty.clone()) };
+                let x = self.expr(els, want.as_ref());
+                let ty = if t.ty == Type::Never {
+                    x.ty.clone()
+                } else if x.ty == Type::Never {
+                    t.ty.clone()
+                } else if self.compatible(&x.ty, &t.ty) {
+                    if t.ty == Type::Error { x.ty.clone() } else { t.ty.clone() }
+                } else {
+                    let msg = format!(
+                        "`if` and `else` have different types: {} and {}",
+                        self.show(&t.ty),
+                        self.show(&x.ty)
+                    );
+                    self.error(els.span, msg);
+                    Type::Error
+                };
+                mk(H::If(Box::new(c), t, Some(Box::new(x))), ty)
+            }
+            A::While(cond, body) => {
+                let c = self.expr_as(cond, &Type::Bool);
+                self.loops.push(false);
+                let b = self.unit_block(body);
+                self.loops.pop();
+                mk(H::While(Box::new(c), b), Type::Unit)
+            }
+            A::Loop(body) => {
+                self.loops.push(false);
+                let b = self.unit_block(body);
+                let has_break = self.loops.pop().unwrap();
+                mk(H::Loop(b), if has_break { Type::Unit } else { Type::Never })
+            }
+            A::For(var, iter, body) => self.for_loop(var, iter, body, span),
+            A::Block(b) => {
+                let b = self.block(b, expected);
+                let ty = b.ty.clone();
+                mk(H::Block(b), ty)
+            }
+            A::Return(v) => {
+                let ret = self.ret.clone();
+                let v = match v {
+                    Some(v) => {
+                        if ret == Type::Unit {
+                            self.error(v.span, "this function returns nothing, so `return` takes no value");
+                            Some(Box::new(self.expr(v, None)))
+                        } else {
+                            Some(Box::new(self.expr_as(v, &ret)))
+                        }
+                    }
+                    None => {
+                        if ret != Type::Unit && !ret.is_flexible() {
+                            let msg = format!("`return` needs a value of type {}", self.show(&ret));
+                            self.error(span, msg);
+                        }
+                        None
+                    }
+                };
+                mk(H::Return(v), Type::Never)
+            }
+            A::Break | A::Continue => {
+                let is_break = matches!(e.kind, A::Break);
+                match self.loops.last_mut() {
+                    Some(seen) => {
+                        if is_break {
+                            *seen = true;
+                        }
+                    }
+                    None => {
+                        let w = if is_break { "break" } else { "continue" };
+                        self.error(span, format!("`{w}` outside of a loop"));
+                    }
+                }
+                mk(if is_break { H::Break } else { H::Continue }, Type::Never)
+            }
+            A::Int(_) => unreachable!("integer literals are handled above"),
+        }
+    }
+
+    fn slice_bound(&mut self, x: &Option<Box<ast::Expr>>) -> Option<Box<hir::Expr>> {
+        x.as_ref().map(|x| {
+            let v = self.expr(x, None);
+            self.require_int(&v, x.span, "a slice bound");
+            Box::new(v)
+        })
+    }
+
+    /// A loop body: its value, if any, is discarded, as in Rust it must be ().
+    fn unit_block(&mut self, b: &ast::Block) -> hir::Block {
+        let blk = self.block(b, Some(&Type::Unit));
+        if !matches!(blk.ty, Type::Unit | Type::Never | Type::Error) {
+            let at = b.tail.as_ref().map_or(b.span, |t| t.span);
+            let msg = format!("a loop body can't produce a value (found {}); add `;`", self.show(&blk.ty));
+            self.error(at, msg);
+        }
+        blk
+    }
+
+    /// An integer literal of value `v` given type `t`, with a range check.
+    fn int_literal(&mut self, v: i128, t: IntTy, span: Span) -> hir::Expr {
+        let (lo, hi) = t.range();
+        if v < lo || v > hi {
+            self.error(span, format!("literal {v} is out of range for {} ({lo}..={hi})", t.name()));
+            return err_expr(span);
+        }
+        hir::Expr { kind: H::Int(v as i64 as u64), ty: Type::Int(t), span }
+    }
+
+    fn struct_lit(&mut self, name: &ast::Ident, fields: &[(ast::Ident, ast::Expr)], span: Span) -> hir::Expr {
+        let Some(&id) = self.g.struct_ids.get(&name.name) else {
+            self.error(name.span, format!("unknown struct `{}`", name.name));
+            for (_, v) in fields {
+                self.expr(v, None);
+            }
+            return err_expr(span);
+        };
+        let def = &self.g.structs[id];
+        let mut seen = vec![false; def.fields.len()];
+        let mut out = Vec::new();
+        for (f, v) in fields {
+            match def.fields.iter().position(|(n, _)| *n == f.name) {
+                Some(i) => {
+                    if seen[i] {
+                        self.error(f.span, format!("field `{}` is given twice", f.name));
+                    }
+                    seen[i] = true;
+                    let t = def.fields[i].1.clone();
+                    out.push((i, self.expr_as(v, &t)));
+                }
+                None => {
+                    let msg = format!("struct `{}` has no field `{}`", def.name, f.name);
+                    self.error(f.span, msg);
+                    self.expr(v, None);
+                }
+            }
+        }
+        let missing: Vec<_> = def
+            .fields
+            .iter()
+            .zip(&seen)
+            .filter(|(_, s)| !**s)
+            .map(|((n, _), _)| format!("`{n}`"))
+            .collect();
+        if !missing.is_empty() {
+            let msg = format!("missing field{} {} in `{}` literal", if missing.len() > 1 { "s" } else { "" }, missing.join(", "), def.name);
+            self.error(span, msg);
+        }
+        hir::Expr { kind: H::StructLit(out), ty: Type::Struct(id), span }
+    }
+
+    fn unary(&mut self, op: UnOp, x: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let v = self.expr(x, expected);
+        let ty = v.ty.clone();
+        match (op, &ty) {
+            (_, t) if t.is_flexible() => {}
+            (UnOp::Neg, Type::Int(t)) if t.signed() => {}
+            (UnOp::Neg, Type::Int(t)) => {
+                self.error(span, format!("cannot negate a value of unsigned type {}", t.name()));
+            }
+            (UnOp::Not, Type::Int(_) | Type::Bool) => {}
+            (op, t) => {
+                let what = if op == UnOp::Neg { "negate" } else { "apply `!` to" };
+                let msg = format!("cannot {what} a value of type {}", self.show(t));
+                self.error(span, msg);
+            }
+        }
+        hir::Expr { kind: H::Unary(op, Box::new(v)), ty, span }
+    }
+
+    fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let mk = |kind, ty| hir::Expr { kind, ty, span };
+        match op {
+            BinOp::LogAnd | BinOp::LogOr => {
+                let a = self.expr_as(l, &Type::Bool);
+                let b = self.expr_as(r, &Type::Bool);
+                mk(H::Binary(op, Box::new(a), Box::new(b)), Type::Bool)
+            }
+            BinOp::Shl | BinOp::Shr => {
+                let a = self.expr(l, expected.filter(|t| t.is_int()));
+                let b = self.expr(r, None);
+                self.require_int(&a, l.span, &format!("the left operand of `{}`", op.symbol()));
+                self.require_int(&b, r.span, "a shift amount");
+                let ty = a.ty.clone();
+                mk(H::Binary(op, Box::new(a), Box::new(b)), ty)
+            }
+            _ => {
+                // Both operands have one type. A side made only of literals
+                // takes the other side's type.
+                let cmp = op.is_comparison();
+                let hint = if cmp { None } else { expected.filter(|t| t.is_int() || **t == Type::Bool) };
+                let (a, b) = if literal_like(l) && !literal_like(r) {
+                    let b = self.expr(r, hint);
+                    let a = self.operand_like(l, &b, hint);
+                    (a, b)
+                } else {
+                    let a = self.expr(l, hint);
+                    let b = self.operand_like(r, &a, hint);
+                    (a, b)
+                };
+                let t = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
+                if !self.compatible(&b.ty, &a.ty) {
+                    let msg = format!(
+                        "mismatched types for `{}`: {} and {} (convert one with `as`)",
+                        op.symbol(),
+                        self.show(&a.ty),
+                        self.show(&b.ty)
+                    );
+                    self.error(span, msg);
+                    return err_expr(span);
+                }
+                let ok = match op {
+                    BinOp::Eq | BinOp::Ne => t.is_int() || t == Type::Bool,
+                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int(),
+                    BinOp::And | BinOp::Or | BinOp::Xor => t.is_int() || t == Type::Bool,
+                    _ => t.is_int(),
+                };
+                if !ok && !t.is_flexible() {
+                    let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
+                    self.error(span, msg);
+                    return err_expr(span);
+                }
+                let ty = if cmp { Type::Bool } else { t };
+                mk(H::Binary(op, Box::new(a), Box::new(b)), ty)
+            }
+        }
+    }
+
+    /// Check the second operand with the first operand's type as the hint.
+    fn operand_like(&mut self, e: &ast::Expr, other: &hir::Expr, hint: Option<&Type>) -> hir::Expr {
+        if other.ty.is_flexible() {
+            self.expr(e, hint)
+        } else {
+            let t = other.ty.clone();
+            self.expr(e, Some(&t))
+        }
+    }
+
+    fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
+        let target = self.g.resolve_type(te, self.diags);
+        // A literal operand takes the target type when it fits, else i64 (or
+        // u64 above i64's range): `300 as u8` is 44, `-1 as u64` is all ones.
+        let v = if let Some(n) = literal_value(x) {
+            let t = match target.int() {
+                Some(t) if n >= t.range().0 && n <= t.range().1 => t,
+                _ if n > i64::MAX as i128 => IntTy::U64,
+                _ => IntTy::I64,
+            };
+            self.int_literal(n, t, x.span)
+        } else {
+            self.expr(x, None)
+        };
+        let ok = match (&v.ty, &target) {
+            (a, b) if a.is_flexible() || b.is_flexible() => true,
+            (Type::Int(_) | Type::Bool, Type::Int(_)) => true,
+            (Type::Bool, Type::Bool) => true,
+            _ => false,
+        };
+        if !ok {
+            let msg = format!("cannot cast {} to {} (`as` converts between integer types)", self.show(&v.ty), self.show(&target));
+            self.error(span, msg);
+            return err_expr(span);
+        }
+        hir::Expr { kind: H::Cast(Box::new(v)), ty: target, span }
+    }
+
+    fn call(&mut self, callee: &ast::Expr, args: &[ast::Expr], span: Span) -> hir::Expr {
+        let A::Name(name) = &callee.kind else {
+            self.error(callee.span, "only named functions can be called (function values come in K3)");
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        };
+        if let Some(id) = self.lookup(name) {
+            let msg = format!("`{name}` is a variable of type {}, not a function", self.show(&self.locals[id].ty.clone()));
+            self.error(callee.span, msg);
+            return err_expr(span);
+        }
+        if name == "print" {
+            let mut out = Vec::new();
+            for a in args {
+                let x = self.expr(a, None);
+                if !(x.ty.is_int() || x.ty == Type::Bool || x.ty == Type::Str || x.ty.is_flexible()) {
+                    let msg = format!("`print` takes integers, bools and strings, not {}", self.show(&x.ty));
+                    self.error(a.span, msg);
+                }
+                out.push(x);
+            }
+            return hir::Expr { kind: H::Print(out), ty: Type::Unit, span };
+        }
+        let Some(&id) = self.g.func_ids.get(name) else {
+            self.error(callee.span, format!("unknown function `{name}`"));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        };
+        let sig = &self.g.funcs[id];
+        let params = sig.params.clone();
+        let ret = sig.ret.clone();
+        if args.len() != params.len() {
+            let msg = format!(
+                "`{name}` takes {} argument{} but {} {} given",
+                params.len(),
+                if params.len() == 1 { "" } else { "s" },
+                args.len(),
+                if args.len() == 1 { "was" } else { "were" }
+            );
+            let decl = sig.span;
+            self.diags.push(Diag::error(span, msg).note(Some(decl), "the function is declared here"));
+        }
+        let mut out = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            out.push(match params.get(i) {
+                Some(t) => self.expr_as(a, t),
+                None => self.expr(a, None),
+            });
+        }
+        if out.len() != params.len() {
+            return err_expr(span);
+        }
+        hir::Expr { kind: H::Call(id, out), ty: ret, span }
+    }
+
+    fn for_loop(&mut self, var: &ast::Ident, iter: &ForIter, body: &ast::Block, span: Span) -> hir::Expr {
+        let mk = |kind| hir::Expr { kind, ty: Type::Unit, span };
+        match iter {
+            ForIter::Range(lo, hi) => {
+                let (a, b) = if literal_like(lo) && !literal_like(hi) {
+                    let b = self.expr(hi, None);
+                    let a = self.operand_like(lo, &b, None);
+                    (a, b)
+                } else {
+                    let a = self.expr(lo, None);
+                    let b = self.operand_like(hi, &a, None);
+                    (a, b)
+                };
+                self.require_int(&a, lo.span, "a range bound");
+                self.require_int(&b, hi.span, "a range bound");
+                if !self.compatible(&b.ty, &a.ty) {
+                    let msg = format!("range bounds have different types: {} and {}", self.show(&a.ty), self.show(&b.ty));
+                    self.error(lo.span.to(hi.span), msg);
+                }
+                let ty = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
+                self.scopes.push(HashMap::new());
+                let id = self.declare(&var.name, ty, false, var.span);
+                self.loops.push(false);
+                let blk = self.unit_block(body);
+                self.loops.pop();
+                self.scopes.pop();
+                mk(H::ForRange(id, Box::new(a), Box::new(b), blk))
+            }
+            ForIter::Each(seq) => {
+                let s = self.expr(seq, None);
+                let elem = match s.ty.elem() {
+                    Some(t) => t,
+                    None => {
+                        if !s.ty.is_flexible() {
+                            let msg = format!(
+                                "cannot iterate over {} (use an array, slice, str or a range `a..b`)",
+                                self.show(&s.ty)
+                            );
+                            self.error(seq.span, msg);
+                        }
+                        Type::Error
+                    }
+                };
+                self.scopes.push(HashMap::new());
+                let id = self.declare(&var.name, elem, false, var.span);
+                self.loops.push(false);
+                let blk = self.unit_block(body);
+                self.loops.pop();
+                self.scopes.pop();
+                mk(H::ForEach(id, Box::new(s), blk))
+            }
+        }
+    }
+}
