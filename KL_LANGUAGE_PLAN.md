@@ -4,9 +4,9 @@ Kl (working name) is a small compiled language with Rust-like syntax. Its
 front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
 end (klausscpu-llvm, through clang) turns that into code for the board.
 
-Status: plan written 2026-11-20. K1 done on x86_64 and on the board (2026-11-20): `cargo
-test` green, and every test program builds for klausscpu-linux; the run on
-the board's Linux (tests/board.sh) is Graham's next step.
+Status: plan written 2026-11-20. K1 done on x86_64 and on the board
+(2026-11-20): `cargo test` 93/93, and tests/board.sh 50/50 on the board's
+Linux. K2 in progress.
 
 ## 1. Goal
 
