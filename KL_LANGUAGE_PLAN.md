@@ -4,7 +4,9 @@ Kl (working name) is a small compiled language with Rust-like syntax. Its
 front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
 end (klausscpu-llvm, through clang) turns that into code for the board.
 
-Status: plan written 2026-11-20; milestone K1 started.
+Status: plan written 2026-11-20. K1 done on x86_64 (2026-11-20): `cargo
+test` green, and every test program builds for klausscpu-linux; the run on
+the board's Linux (tests/board.sh) is Graham's next step.
 
 ## 1. Goal
 
@@ -176,7 +178,7 @@ prog.ll + klrt (runtime) ──► clang --target=… ──► executable
 
 | | Contents | Done when |
 |---|---|---|
-| **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions |
+| **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions. **x86_64: done 2026-11-20** (README.md lists the language as built; tests/run and tests/fail). **Board: built, not yet run** (tests/board.sh) |
 | **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test |
 | **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo |
 | **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught |
@@ -188,15 +190,15 @@ Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 
 ## 7. Testing
 
-- **The test suite.** `tests/*.kl`, each with an expected-output comment
-  block, run by `cargo test`: compile, run, compare.
+- **The test suite.** `tests/run/*.kl`, each with an expected-output
+  comment block, run by `cargo test`: compile, run, compare.
 - **Where tests run:**
   - every test on x86_64 (fast, no board);
   - the same set on the board's Linux (over SSH, with the board protocol)
     before each milestone closes;
   - bare-metal tests on the klausscc emulator, then the board.
 - **Negative tests:** programs that must fail to compile, with the expected
-  error text.
+  error text (`tests/fail/*.kl`).
 
 ## 8. Open questions (decide later)
 
