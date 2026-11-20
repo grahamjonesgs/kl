@@ -1,0 +1,210 @@
+# Kl: a language for programming KlaussCPU's hardware
+
+Kl (working name) is a small compiled language with Rust-like syntax. Its
+front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
+end (klausscpu-llvm, through clang) turns that into code for the board.
+
+Status: plan written 2026-11-20; milestone K1 started.
+
+## 1. Goal
+
+Graham's brief (2026-11-20): "something nicer for programming the hardware";
+"This rust like syntax is good. Yes we need to handle strings, arrays,
+structures. Maybe also first class functions. Target is to run in Linux, with
+bare metal as a secondary ability."
+
+So the priorities are:
+1. **Hardware access that is pleasant and hard to get wrong.**
+   - Devices, registers and bit fields are typed objects generated from
+     klaussCPU's MMIO_MAP.md.
+   - Access rules (read-only, write-only, consuming reads, shadowed
+     registers) are checked by the compiler.
+2. **A general-purpose core:** integers, structs, arrays, slices, strings and
+   first-class functions, with manual memory management.
+3. **Linux programs on the board first**, then bare-metal programs from the
+   same source.
+
+Not goals: compiling fast on the board (the compiler runs on the PC first),
+a borrow checker, garbage collection, or C/Rust compatibility beyond calling
+libc.
+
+## 2. Decisions (Graham, 2026-11-20)
+
+- **Syntax:** Rust-like.
+- **Memory:** manual, with `defer` ("Manual + defer"). Explicit alloc/free,
+  `defer free(x)`, bounds-checked slices. No GC, no borrow checker.
+- **Hardware access from Linux:** a small kernel driver, "Kernel driver (A)".
+  `/dev/mem` was tried first and cannot work on this CPU: a PTE has no
+  cache-inhibit bit, and its page-frame field covers RAM only. The attempt
+  showed a kernel bug, fixed in runtime b585eb8. A user program asks the
+  driver for each register access, a system call of a few µs. If the CPU
+  ever gains an uncached PTE bit, the runtime can switch to direct mappings
+  with no change to Kl programs.
+- **Compiler written in Rust** (`klc`, a cargo crate in this repo).
+- **Process:** write this plan, then start.
+
+## 3. The language (target design; the milestones add it in stages)
+
+```
+use board;                                  // devices generated from MMIO_MAP.md
+
+struct Point { x: i32, y: i32 }
+
+fn add(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y } }
+
+fn sum(xs: []i64) -> i64 {                  // a slice: pointer + length
+    var total: i64 = 0;
+    for x in xs { total += x; }
+    return total;
+}
+
+fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // first-class functions
+
+fn main() {
+    let p = add(Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+    print("p = ", p.x, ",", p.y, "\n");
+
+    let nums = [1, 2, 3, 4];                // [4]i64
+    print("sum = ", sum(nums[..]), "\n");
+
+    let buf = alloc([]u8, 64);              // heap slice
+    defer free(buf);
+
+    Board.leds = Board.switches;            // hardware: typed register access
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 'A';
+}
+```
+
+### Types
+- **Integers:** `i8 i16 i32 i64 u8 u16 u32 u64`. Literals take `_`, `0x`
+  and `0b`.
+- **Other scalars:** `bool`, and `f64`, which is soft float on KlaussCPU via
+  compiler-rt (later).
+- **Strings:** `str` is a read-only byte slice (UTF-8 by convention, not
+  enforced). Literals live in rodata.
+- **Arrays and slices:** `[N]T` is a fixed array, a value type. `[]T` is a
+  slice (pointer + length). Indexing is bounds-checked and panics when out
+  of range.
+- **Pointers:** `*T`. `&x` takes an address and `*p` dereferences. There is
+  no pointer arithmetic outside slices.
+- **Structs:** named fields and value semantics. Enums: C-like first, tagged
+  unions with `match` later.
+- **Functions:** `fn(A, B) -> R` is a function type. Non-capturing functions
+  are values from K3. Capturing closures are an open question (§8).
+
+### Statements and expressions
+- `let` (immutable), `var` (mutable), `if`/`else` as expressions, `while`,
+  `loop`, `for x in slice`, `for i in 0..n`, `break`, `continue`, `return`.
+- `defer stmt` runs at scope exit, last in first out.
+- `wait until cond;` is a polling loop.
+- Operators as in Rust. Integer overflow wraps; no implicit numeric
+  conversions; `as` casts.
+
+### Hardware (K4, K5)
+A device description, generated, never hand-written:
+```
+device Uart at 0xF001_0000 {
+    reg tx_data : W  u8 @ 0x00;
+    reg rx_data : R  u8 @ 0x08 consuming;
+    reg status  : R     @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 }
+}
+```
+- **Access modes:** `R`, `W`, `RW`; `consuming` (a read has a side effect);
+  `trigger` (any write acts, the value is ignored); `shadowed` (the compiler
+  keeps a copy, so a field write sends the whole register; the SD driver's
+  "every SDM_CFG write carries the HS fields" rule).
+- **Compile-time errors:** writing a read-only register or field, reading a
+  write-only one, values too wide for a field, and unknown fields.
+- **Warnings:** a consuming register read twice in one expression.
+- **Interrupts:** `interrupt Timer.tick { ... }` is a handler, and the
+  compiler generates the save/restore and the vector set-up (bare metal; for
+  Linux see K5).
+- **Lowering:** every register access is a 64-bit load or store at the
+  register's address (MMIO_MAP.md: registers are 64-bit doublewords).
+  - Bare metal: a `volatile` load or store.
+  - Linux: a call into the runtime, which asks the kernel driver.
+
+## 4. The compiler (`klc`, Rust)
+
+```
+source.kl ──► lexer ──► parser ──► AST ──► names + types ──► IR lowering ──► prog.ll
+prog.ll + klrt (runtime) ──► clang --target=… ──► executable
+```
+- **Hand-written lexer and recursive-descent parser.** Errors carry file,
+  line and column, with a caret under the problem.
+- **Checking:** a separate name-resolution and type-checking pass. No type
+  inference beyond `let x = expr`.
+- **Output:** LLVM IR as text. No LLVM library dependency, so `klc` builds
+  in seconds and could later be cross-built to run on the board.
+- **Targets** (`--target`):
+  - `x86_64-linux` (fast tests on the PC);
+  - `klausscpu-linux` (`klausscpu-unknown-linux-musl`, the board's Linux;
+    the default);
+  - `klausscpu-none` (bare metal, K4).
+
+  The IR is the same apart from the target triple and datalayout.
+- **Linking:** `klc` runs clang. It uses the PC's KlaussCPU clang
+  (klausscpu-llvm/build) with the board sysroot
+  (klausscpu-runtime/linux-ws/dyn/sysroot), or the host `cc` for x86_64.
+- **Runtime (`runtime/klrt.c`, then Kl itself where possible):** print,
+  alloc/free (malloc), panic (message plus exit 101 on Linux; message plus
+  halt on bare metal), and the MMIO backend.
+
+## 5. Hardware access under Linux: the kernel driver (K4)
+
+- **The device.** `/dev/klausscpu-mmio`, a misc device, root-only (0600) at
+  first. Its ioctl takes `{addr, value, op}`, with op READ64 or WRITE64.
+- **A whitelist of device windows** that no kernel driver owns, so a Kl
+  program can't disturb Linux:
+  - LEDs and switches (0xF004);
+  - 7-segment (0xF003);
+  - RGB LEDs (0xF002);
+  - TRNG (0xF00C) and the read-only timer registers (CLOCK_MS, TIMER_COUNT).
+
+  The UART (the console), SD, Ethernet, cache control, QSPI and the
+  interrupt controller are refused unless explicitly unlocked for testing.
+- **Accesses** go through the kernel's uncached MMIO segment (readq/writeq),
+  so they are correct by construction.
+- **Interrupts (K5, optional):** a `read()` on the device blocks until a
+  chosen, otherwise unused source fires. Only sources Linux doesn't use.
+- **Where the driver lives.** In klausscpu-runtime's
+  `linux/arch/klausscpu/kernel`, with the usual reviews, emulator test and
+  board-check.
+
+## 6. Milestones
+
+| | Contents | Done when |
+|---|---|---|
+| **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions |
+| **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test |
+| **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo |
+| **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught |
+| **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done |
+| **K6 extras** | `klc` cross-built to run on the board; editor syntax highlighting; maybe self-hosting later | — |
+
+Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
+2–3 days including the driver; K5 about 1 day.
+
+## 7. Testing
+
+- **The test suite.** `tests/*.kl`, each with an expected-output comment
+  block, run by `cargo test`: compile, run, compare.
+- **Where tests run:**
+  - every test on x86_64 (fast, no board);
+  - the same set on the board's Linux (over SSH, with the board protocol)
+    before each milestone closes;
+  - bare-metal tests on the klausscc emulator, then the board.
+- **Negative tests:** programs that must fail to compile, with the expected
+  error text.
+
+## 8. Open questions (decide later)
+
+- **Capturing closures.** Under manual memory management, who frees the
+  environment? Options: no captures; captures by explicit allocation
+  (`closure(alloc) |x| ...`); or arena-scoped closures.
+- **Generics.** User-defined generics are a big feature; K2 uses built-in
+  generic containers, as Go and Odin do.
+- **Modules:** files as modules with `use`; packages later.
+- **Name:** "Kl" is a placeholder.
+- **Repository:** local only so far; ask Graham before creating a GitHub repo.
