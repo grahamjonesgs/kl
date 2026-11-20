@@ -47,7 +47,11 @@ impl Source {
 
     /// 1-based line and column (column counted in characters) of a byte offset.
     pub fn line_col(&self, pos: u32) -> (usize, usize) {
-        let pos = (pos as usize).min(self.text.len());
+        let mut pos = (pos as usize).min(self.text.len());
+        // A span end can fall inside a multi-byte character.
+        while !self.text.is_char_boundary(pos) {
+            pos -= 1;
+        }
         let line = match self.line_starts.binary_search(&pos) {
             Ok(i) => i,
             Err(i) => i - 1,

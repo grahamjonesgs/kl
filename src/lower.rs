@@ -70,7 +70,7 @@ declare void @kl_print_u64(i64) #0
 declare void @kl_print_bool(i64) #0
 declare void @kl_panic(ptr, i64, ptr) #1
 declare void @kl_panic_bounds(i64, i64, i64, ptr) #1
-declare void @kl_panic_slice(i64, i64, i64, ptr) #1
+declare void @kl_panic_slice(i64, i64, i64, i64, ptr) #1
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 ";
 
@@ -208,6 +208,8 @@ impl Val {
 struct LoopLabels {
     continue_to: String,
     break_to: String,
+    /// A reachable `break` jumps to `break_to`.
+    broke: bool,
 }
 
 struct FnLower<'a, 'm> {
@@ -278,10 +280,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         self.terminated = true;
     }
 
-    fn br(&mut self, label: &str) {
-        if !self.terminated {
-            self.terminate(format!("br label %{label}"));
+    /// Branch to `label` unless the block has ended; says whether it did.
+    fn br(&mut self, label: &str) -> bool {
+        if self.terminated {
+            return false;
         }
+        self.terminate(format!("br label %{label}"));
+        true
     }
 
     fn cond_br(&mut self, cond: &str, then: &str, els: &str) {
@@ -386,7 +391,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     self.slots.push(slot);
                 }
                 None => {
-                    let slot = if local.ty == Type::Error {
+                    // A Never local (`let x = return;`) is only used in
+                    // unreachable code, which isn't generated.
+                    let slot = if matches!(local.ty, Type::Error | Type::Never) {
                         String::new()
                     } else {
                         self.alloca(&local.ty, &local.name)
@@ -438,11 +445,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     fn block(&mut self, b: &hir::Block) -> Val {
         for s in &b.stmts {
+            if self.terminated {
+                // A statement never completed: the rest is unreachable.
+                return Val::None;
+            }
             self.stmt(s);
         }
         match &b.tail {
-            Some(t) => self.expr(t),
-            None => Val::None,
+            Some(t) if !self.terminated => self.expr(t),
+            _ => Val::None,
         }
     }
 
@@ -450,24 +461,46 @@ impl<'a, 'm> FnLower<'a, 'm> {
         match s {
             Stmt::Let(id, e) => {
                 let v = self.expr(e);
+                if self.terminated {
+                    return;
+                }
                 let slot = self.slots[*id].clone();
                 let t = self.f.locals[*id].ty.clone();
-                if t != Type::Error {
-                    self.store(&t, v, &slot);
-                }
+                self.store(&t, v, &slot);
             }
             Stmt::Assign(place, e) => {
-                // As in Rust, the value is evaluated before the place.
-                let v = self.expr(e);
+                // As in Rust, the value is evaluated before the place. An
+                // aggregate value may still be a variable's storage, which
+                // evaluating the place could change: take a copy first
+                // unless the place is a plain variable.
+                let mut v = self.expr(e);
+                if let (Val::M(src), false) = (&v, matches!(place.kind, H::Local(_))) {
+                    let tmp = self.alloca(&e.ty, "val");
+                    self.copy(&e.ty, &tmp, &src.clone());
+                    v = Val::M(tmp);
+                }
+                if self.terminated {
+                    return;
+                }
                 let addr = self.place(place);
+                if self.terminated {
+                    return;
+                }
                 self.store(&place.ty, v, &addr);
             }
             Stmt::CompoundAssign(op, place, e) => {
                 let rhs = self.expr(e).s();
+                if self.terminated {
+                    return;
+                }
                 let addr = self.place(place);
+                if self.terminated {
+                    return;
+                }
                 let ll = self.llty(&place.ty);
                 let cur = self.val(format!("load {ll}, ptr {addr}"));
-                let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, e.span);
+                // A division by zero is reported at the statement.
+                let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, place.span);
                 self.emit(format!("store {ll} {r}, ptr {addr}"));
             }
             Stmt::Expr(e) => {
@@ -480,6 +513,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// The address of an assignable expression (local, field, element).
     fn place(&mut self, e: &hir::Expr) -> String {
+        if e.ty == Type::Never {
+            self.diverging(e);
+            return "poison".into();
+        }
         match &e.kind {
             H::Local(id) => self.slots[*id].clone(),
             H::Field(base, i) => {
@@ -528,6 +565,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
     // ---- expressions ---------------------------------------------------
 
     fn expr(&mut self, e: &hir::Expr) -> Val {
+        if e.ty == Type::Never && !matches!(e.kind, H::If(..) | H::Loop(_) | H::Block(_) | H::Return(_) | H::Break | H::Continue | H::Local(_)) {
+            // An operand never completes (the checker's `operands_diverge`).
+            return self.diverging(e);
+        }
         match &e.kind {
             H::Int(v) => {
                 let bits = e.ty.int().map_or(64, IntTy::bits);
@@ -538,6 +579,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Bool(b) => Val::S(b.to_string()),
             H::Str(bytes) => Val::M(self.m.str_value(bytes)),
+            H::Local(_) if e.ty == Type::Never => Val::None,
             H::Local(id) => {
                 let slot = self.slots[*id].clone();
                 self.load(&e.ty, slot)
@@ -608,7 +650,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let c = self.expr(cond).s();
                 self.cond_br(&c, &bodyl, &end);
                 self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone() });
+                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false });
                 self.block(body);
                 self.loops.pop();
                 self.br(&head);
@@ -618,12 +660,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Loop(body) => {
                 let (head, end) = (self.new_label("loop.body"), self.new_label("loop.end"));
                 self.start(&head);
-                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone() });
+                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false });
                 self.block(body);
-                self.loops.pop();
+                let broke = self.loops.pop().unwrap().broke;
                 self.br(&head);
-                if e.ty == Type::Never {
-                    // No break: nothing jumps to `end`, so don't open it.
+                if !broke {
+                    // Nothing jumps to `end`, so don't open it.
                     return Val::None;
                 }
                 self.start(&end);
@@ -648,7 +690,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let c = self.val(format!("icmp {lt} {ll} {i}, {b}"));
                 self.cond_br(&c, &bodyl, &end);
                 self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone() });
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false });
                 self.block(body);
                 self.loops.pop();
                 self.start(&step);
@@ -662,7 +704,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::ForEach(id, seq, body) => {
-                let sv = self.expr(seq);
+                let mut sv = self.expr(seq);
+                if let (Type::Array(..), Val::M(src)) = (&seq.ty, &sv) {
+                    // `for x in a` iterates over a copy of the array, so the
+                    // body may change `a` without affecting the loop.
+                    let tmp = self.alloca(&seq.ty, "seq");
+                    self.copy(&seq.ty, &tmp, &src.clone());
+                    sv = Val::M(tmp);
+                }
                 let (data, len) = self.ptr_len(&seq.ty, sv);
                 let et = seq.ty.elem().unwrap();
                 let ell = self.llty(&et);
@@ -683,7 +732,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let v = self.load(&et, p);
                 let slot = self.slots[*id].clone();
                 self.store(&et, v, &slot);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone() });
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false });
                 self.block(body);
                 self.loops.pop();
                 self.start(&step);
@@ -706,7 +755,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Break => {
                 let l = self.loops.last().unwrap().break_to.clone();
-                self.br(&l);
+                if self.br(&l) {
+                    self.loops.last_mut().unwrap().broke = true;
+                }
                 Val::None
             }
             H::Continue => {
@@ -715,6 +766,29 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
         }
+    }
+
+    /// An expression whose operand never completes: evaluate the operands
+    /// in order up to that one; nothing after it is generated.
+    fn diverging(&mut self, e: &hir::Expr) -> Val {
+        let kids: Vec<&hir::Expr> = match &e.kind {
+            H::Unary(_, x) | H::Cast(x) | H::Field(x, _) | H::Len(x) | H::ArrayRepeat(x, _) => vec![x],
+            H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
+            H::Call(_, args) | H::Print(args) | H::ArrayLit(args) => args.iter().collect(),
+            H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
+            H::Slice(b, lo, hi) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
+            H::ForRange(_, lo, hi, _) => vec![lo, hi],
+            H::ForEach(_, seq, _) => vec![seq],
+            _ => vec![],
+        };
+        for k in kids {
+            self.expr(k);
+            if self.terminated {
+                return Val::None;
+            }
+        }
+        self.terminate("unreachable");
+        Val::None
     }
 
     fn array_repeat(&mut self, x: &hir::Expr, n: u64, ty: &Type) -> Val {
@@ -754,21 +828,24 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let c = self.expr(cond).s();
         let (tl, el, end) = (self.new_label("if.then"), self.new_label("if.else"), self.new_label("if.end"));
         self.cond_br(&c, &tl, if els.is_some() { &el } else { &end });
+        // Is `end` reachable? Always without an else; otherwise only from a
+        // branch that completes.
+        let mut reach_end = els.is_none();
         self.start(&tl);
         let v = self.block(then);
-        if let Some(s) = slot.as_ref().filter(|_| then.ty != Type::Never) {
+        if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
             self.store(ty, v, s);
         }
-        self.br(&end);
+        reach_end |= self.br(&end);
         if let Some(x) = els {
             self.start(&el);
             let v = self.expr(x);
-            if let Some(s) = slot.as_ref().filter(|_| x.ty != Type::Never) {
+            if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
                 self.store(ty, v, s);
             }
-            self.br(&end);
+            reach_end |= self.br(&end);
         }
-        if *ty == Type::Never {
+        if !reach_end {
             return Val::None;
         }
         self.start(&end);
@@ -998,7 +1075,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
         self.cond_br(&ok, &good, &bad);
         self.start(&bad);
         let loc = self.m.loc(e.span);
-        self.panic_call(format!("call void @kl_panic_slice(i64 {a}, i64 {b}, i64 {len}, ptr {loc})"));
+        // Which bounds are signed, for the message: bit 0 lo, bit 1 hi.
+        let signed = |x: Option<&hir::Expr>| x.is_some_and(|x| x.ty.int().is_some_and(IntTy::signed)) as i32;
+        let flags = signed(lo) | signed(hi) << 1;
+        self.panic_call(format!("call void @kl_panic_slice(i64 {a}, i64 {b}, i64 {len}, i64 {flags}, ptr {loc})"));
         self.start(&good);
         let et = self.llty(&base.ty.elem().unwrap());
         let p = self.val(format!("getelementptr inbounds {et}, ptr {data}, i64 {a}"));

@@ -318,7 +318,9 @@ impl Parser<'_> {
                 }
                 self.bump();
                 let init = self.expr()?;
-                self.expect(&Tok::Semi, "`;`")?;
+                // Keep the declaration even without its `;`, so later uses
+                // of the name aren't reported as unknown.
+                let _ = self.expect(&Tok::Semi, "`;`");
                 Ok(StmtOrTail::Stmt(Stmt::Let { name, mutable, ty, init }))
             }
             Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace => {
@@ -326,11 +328,11 @@ impl Parser<'_> {
                 // needed), unless it is the last thing in the block.
                 let e = self.block_like()?;
                 if self.eat(&Tok::Semi) {
-                    Ok(StmtOrTail::Stmt(Stmt::Expr(e)))
+                    Ok(StmtOrTail::Stmt(Stmt::Expr { expr: e, semi: true }))
                 } else if self.at(&Tok::RBrace) {
                     Ok(StmtOrTail::Tail(e))
                 } else {
-                    Ok(StmtOrTail::Stmt(Stmt::Expr(e)))
+                    Ok(StmtOrTail::Stmt(Stmt::Expr { expr: e, semi: false }))
                 }
             }
             _ => {
@@ -360,7 +362,7 @@ impl Parser<'_> {
                     return Ok(StmtOrTail::Stmt(Stmt::Assign { op, place: e, value, span }));
                 }
                 if self.eat(&Tok::Semi) {
-                    Ok(StmtOrTail::Stmt(Stmt::Expr(e)))
+                    Ok(StmtOrTail::Stmt(Stmt::Expr { expr: e, semi: true }))
                 } else if self.at(&Tok::RBrace) {
                     Ok(StmtOrTail::Tail(e))
                 } else {

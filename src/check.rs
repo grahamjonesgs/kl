@@ -92,6 +92,23 @@ fn literal_value(e: &ast::Expr) -> Option<i128> {
     }
 }
 
+/// Does an operand that is always evaluated have type Never?
+fn operands_diverge(e: &hir::Expr) -> bool {
+    let never = |x: &hir::Expr| x.ty == Type::Never;
+    match &e.kind {
+        H::Unary(_, x) | H::Cast(x) | H::Field(x, _) | H::Len(x) | H::ArrayRepeat(x, _) => never(x),
+        // Only the left operand of `&&` and `||` always runs.
+        H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
+        H::Binary(_, l, r) | H::Index(l, r) => never(l) || never(r),
+        H::Call(_, args) | H::Print(args) | H::ArrayLit(args) => args.iter().any(never),
+        H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
+        H::Slice(b, lo, hi) => never(b) || lo.as_deref().is_some_and(never) || hi.as_deref().is_some_and(never),
+        H::ForRange(_, lo, hi, _) => never(lo) || never(hi),
+        H::ForEach(_, seq, _) => never(seq),
+        _ => false,
+    }
+}
+
 fn err_expr(span: Span) -> hir::Expr {
     hir::Expr { kind: H::Int(0), ty: Type::Error, span }
 }
@@ -185,6 +202,13 @@ impl FnChecker<'_> {
             stmts.push(st);
         }
         let tail = b.tail.as_ref().map(|t| Box::new(self.expr(t, expected)));
+        if let (true, Some(t), Some(want)) = (diverges, &tail, expected) {
+            // Unreachable, but still checked, as in Rust.
+            if !self.compatible(&t.ty, want) {
+                let span = b.tail.as_ref().unwrap().span;
+                self.mismatch(span, want, &t.ty);
+            }
+        }
         self.scopes.pop();
         let ty = match &tail {
             Some(t) if !diverges => t.ty.clone(),
@@ -210,7 +234,8 @@ impl FnChecker<'_> {
                                 self.error(init.span, "this expression has no value to bind (its type is ())");
                                 Type::Error
                             }
-                            Type::Never => Type::Error,
+                            // `let x = return;`: x is never used (what
+                            // follows is unreachable), so Never is fine.
                             t => t.clone(),
                         };
                         (v, ty)
@@ -225,7 +250,11 @@ impl FnChecker<'_> {
                 self.check_assignable(&p, place.span);
                 let st = match op {
                     None => {
-                        let v = self.expr_as(value, &p.ty.clone());
+                        let v = if p.ty == Type::Never {
+                            self.expr(value, None) // never reached
+                        } else {
+                            self.expr_as(value, &p.ty.clone())
+                        };
                         hir::Stmt::Assign(p, v)
                     }
                     Some(op) => {
@@ -241,8 +270,15 @@ impl FnChecker<'_> {
                 };
                 (st, d)
             }
-            ast::Stmt::Expr(e) => {
+            ast::Stmt::Expr { expr: e, semi } => {
                 let x = self.expr(e, None);
+                if !semi && !matches!(x.ty, Type::Unit | Type::Never | Type::Error) {
+                    let msg = format!(
+                        "this has a value of type {} but isn't the block's last expression; add `;` to discard it",
+                        self.show(&x.ty)
+                    );
+                    self.error(e.span, msg);
+                }
                 let d = x.ty == Type::Never;
                 (hir::Stmt::Expr(x), d)
             }
@@ -281,6 +317,9 @@ impl FnChecker<'_> {
 
     /// May `p` appear on the left of `=`?
     fn check_assignable(&mut self, p: &hir::Expr, span: Span) {
+        if p.ty == Type::Never {
+            return; // `(return)[0] = 1`: the assignment is never reached
+        }
         match &p.kind {
             H::Local(id) => {
                 if !self.local_info[*id].mutable {
@@ -314,7 +353,18 @@ impl FnChecker<'_> {
 
     // ---- expressions ---------------------------------------------------
 
+    /// Check an expression. When an operand that is always evaluated never
+    /// completes (`f(return)`, `x + loop {}`), neither does the expression:
+    /// its type becomes Never, and lowering stops after that operand.
     fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
+        let mut x = self.expr_inner(e, expected);
+        if x.ty != Type::Never && operands_diverge(&x) {
+            x.ty = Type::Never;
+        }
+        x
+    }
+
+    fn expr_inner(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
         let span = e.span;
         let mk = |kind, ty| hir::Expr { kind, ty, span };
         match &e.kind {
@@ -346,9 +396,21 @@ impl FnChecker<'_> {
                     Some(Type::Array(t, _)) => Some((**t).clone()),
                     _ => None,
                 };
-                let mut out = Vec::new();
+                let mut out: Vec<Option<hir::Expr>> = elems.iter().map(|_| None).collect();
                 let mut elem_ty = want_elem.clone();
-                for el in elems {
+                // Without an expected type, the first element that isn't
+                // just literals sets the type: `[1, x]` with x: u8 is [2]u8.
+                if let (None, Some(k)) = (&elem_ty, elems.iter().position(|el| !literal_like(el))) {
+                    let x = self.expr(&elems[k], None);
+                    if !x.ty.is_flexible() {
+                        elem_ty = Some(x.ty.clone());
+                    }
+                    out[k] = Some(x);
+                }
+                for (k, el) in elems.iter().enumerate() {
+                    if out[k].is_some() {
+                        continue;
+                    }
                     let x = match &elem_ty {
                         Some(t) if !t.is_flexible() => self.expr_as(el, &t.clone()),
                         _ => self.expr(el, None),
@@ -356,17 +418,30 @@ impl FnChecker<'_> {
                     if elem_ty.as_ref().is_none_or(|t| t.is_flexible()) && !x.ty.is_flexible() {
                         elem_ty = Some(x.ty.clone());
                     }
-                    out.push(x);
+                    out[k] = Some(x);
                 }
+                // Elements run in source order whatever order they were checked in.
+                let out: Vec<hir::Expr> = out.into_iter().map(Option::unwrap).collect();
                 let elem_ty = match elem_ty {
                     Some(t) => t,
-                    None => {
+                    None if out.iter().any(|x| x.ty == Type::Never) => Type::Never,
+                    None if out.is_empty() && expected.is_some() => {
+                        let msg = format!(
+                            "an empty array literal is a fixed array such as `[0]i64`, not {}",
+                            self.show(expected.unwrap())
+                        );
+                        self.error(span, msg);
+                        Type::Error
+                    }
+                    None if out.is_empty() => {
                         self.error(span, "can't tell the element type of an empty array here; give the variable a type");
                         Type::Error
                     }
+                    None => Type::Error,
                 };
                 if elem_ty == Type::Unit {
                     self.error(span, "array elements must have a value");
+                    return err_expr(span);
                 }
                 let n = out.len() as u64;
                 mk(H::ArrayLit(out), Type::Array(Box::new(elem_ty), n))
@@ -379,6 +454,7 @@ impl FnChecker<'_> {
                 let t = x.ty.clone();
                 if t == Type::Unit {
                     self.error(v.span, "array elements must have a value");
+                    return err_expr(span);
                 }
                 mk(H::ArrayRepeat(Box::new(x), *n), Type::Array(Box::new(t), *n))
             }
@@ -408,7 +484,8 @@ impl FnChecker<'_> {
                     Type::Array(..) | Type::Slice(_) | Type::Str if field.name == "len" => {
                         mk(H::Len(Box::new(b)), I64)
                     }
-                    t if t.is_flexible() => err_expr(span),
+                    Type::Never => b,
+                    Type::Error => err_expr(span),
                     t => {
                         let msg = format!("type {} has no field `{}`", self.show(t), field.name);
                         self.error(field.span, msg);
@@ -422,6 +499,7 @@ impl FnChecker<'_> {
                 self.require_int(&i, idx.span, "an index");
                 match b.ty.elem() {
                     Some(t) => mk(H::Index(Box::new(b), Box::new(i)), t),
+                    None if b.ty == Type::Never => b,
                     None => {
                         if !b.ty.is_flexible() {
                             let msg = format!("cannot index a value of type {}", self.show(&b.ty));
@@ -438,7 +516,8 @@ impl FnChecker<'_> {
                 let ty = match &b.ty {
                     Type::Array(t, _) | Type::Slice(t) => Type::Slice(t.clone()),
                     Type::Str => Type::Str,
-                    t if t.is_flexible() => Type::Error,
+                    Type::Never => return b,
+                    Type::Error => Type::Error,
                     t => {
                         let msg = format!("cannot slice a value of type {}", self.show(t));
                         self.error(base.span, msg);
@@ -504,8 +583,12 @@ impl FnChecker<'_> {
                 let v = match v {
                     Some(v) => {
                         if ret == Type::Unit {
-                            self.error(v.span, "this function returns nothing, so `return` takes no value");
-                            Some(Box::new(self.expr(v, None)))
+                            // `return f();` with f returning nothing is fine.
+                            let x = self.expr(v, None);
+                            if !matches!(x.ty, Type::Unit | Type::Never | Type::Error) {
+                                self.error(v.span, "this function returns nothing, so `return` takes no value");
+                            }
+                            Some(Box::new(x))
                         } else {
                             Some(Box::new(self.expr_as(v, &ret)))
                         }
@@ -626,6 +709,7 @@ impl FnChecker<'_> {
                 let what = if op == UnOp::Neg { "negate" } else { "apply `!` to" };
                 let msg = format!("cannot {what} a value of type {}", self.show(t));
                 self.error(span, msg);
+                return err_expr(span);
             }
         }
         hir::Expr { kind: H::Unary(op, Box::new(v)), ty, span }
@@ -662,7 +746,7 @@ impl FnChecker<'_> {
                     (a, b)
                 };
                 let t = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
-                if !self.compatible(&b.ty, &a.ty) {
+                if !self.compatible(&b.ty, &a.ty) && !self.compatible(&a.ty, &b.ty) {
                     let msg = format!(
                         "mismatched types for `{}`: {} and {} (convert one with `as`)",
                         op.symbol(),

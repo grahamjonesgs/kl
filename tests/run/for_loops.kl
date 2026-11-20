@@ -43,8 +43,8 @@ fn main() {
         if ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u' { vowels += 1; }
     }
     print("vowels ", vowels, "\n");
-    // The loop variable is a copy; changing the array inside doesn't
-    // change the element already read.
+    // The loop runs over a copy of the array: changing the array inside
+    // the body doesn't change the elements the loop sees (as in Rust).
     var grid = [[1, 2], [3, 4]];
     for row in grid {
         grid[1][0] = 99;
@@ -62,4 +62,4 @@ fn main() {
 // out: alpha/beta/gamma/
 // out: 20 30 40 
 // out: vowels 4
-// out: 1 99 
+// out: 1 3 

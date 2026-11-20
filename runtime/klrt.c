@@ -73,15 +73,30 @@ _Noreturn void kl_panic_bounds(int64_t index, int64_t len, int64_t index_signed,
 	panic_exit();
 }
 
+/* Print a bound: signed or unsigned, as its Kl type was. */
+static void print_bound(int64_t v, int is_signed)
+{
+	if (is_signed)
+		fprintf(stderr, "%" PRId64, v);
+	else
+		fprintf(stderr, "%" PRIu64, (uint64_t)v);
+}
+
+/* signed_flags: bit 0 when lo has a signed type, bit 1 when hi has. */
 _Noreturn void kl_panic_slice(int64_t lo, int64_t hi, int64_t len,
-			      const struct kl_loc *loc)
+			      int64_t signed_flags, const struct kl_loc *loc)
 {
 	panic_head(loc);
-	if ((uint64_t)lo > (uint64_t)hi)
-		fprintf(stderr, "slice index starts at %" PRId64
-			" but ends at %" PRId64 "\n", lo, hi);
-	else
-		fprintf(stderr, "range end index %" PRId64
-			" out of range for slice of length %" PRId64 "\n", hi, len);
+	if ((uint64_t)lo > (uint64_t)hi) {
+		fputs("slice index starts at ", stderr);
+		print_bound(lo, signed_flags & 1);
+		fputs(" but ends at ", stderr);
+		print_bound(hi, signed_flags & 2);
+	} else {
+		fputs("range end index ", stderr);
+		print_bound(hi, signed_flags & 2);
+		fprintf(stderr, " out of range for slice of length %" PRId64, len);
+	}
+	fputc('\n', stderr);
 	panic_exit();
 }

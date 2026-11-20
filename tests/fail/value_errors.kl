@@ -1,0 +1,15 @@
+// Values that are silently dropped or unreachable are still checked.
+fn f() -> i64 {
+    return 1;
+    "dead"
+}
+
+fn main() {
+    if true { 1 } else { 2 }
+    let y = 0;
+    let s: []i64 = [];
+}
+
+// error: value_errors.kl:4:5: error: mismatched types: expected i64, found str
+// error: value_errors.kl:8:5: error: this has a value of type i64 but isn't the block's last expression; add `;` to discard it
+// error: value_errors.kl:10:20: error: an empty array literal is a fixed array such as `[0]i64`, not []i64

@@ -79,8 +79,10 @@ pub enum Stmt {
     Let { name: Ident, mutable: bool, ty: Option<TypeExpr>, init: Expr },
     /// `place = e;`, or a compound assignment `place op= e;` when `op` is set.
     Assign { op: Option<BinOp>, place: Expr, value: Expr, span: Span },
-    /// An expression evaluated for its effect.
-    Expr(Expr),
+    /// An expression evaluated for its effect. `semi` is false for a
+    /// block-like expression (`if`, `while`, ...) written without `;`, whose
+    /// value must then be ().
+    Expr { expr: Expr, semi: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,0 +1,84 @@
+// Expressions that never complete (return, break, continue, loop without
+// break) are allowed anywhere a value is, and code after them is never run.
+fn g() -> i64 {
+    print("g must not run\n");
+    1
+}
+
+fn early(c: bool) -> i64 {
+    if c {
+        return 1;
+        print("unreachable\n");
+    } else {
+        return 2;
+        g()
+    }
+}
+
+fn in_operands(n: i64) -> i64 {
+    let x: i64 = (return n * 10) + g();
+    x
+}
+
+fn in_args(v: i64) -> i64 {
+    show(v, return v + 1);
+    0
+}
+
+fn show(a: i64, b: i64) {
+    print(a, b, "\n");
+}
+
+fn in_index(xs: []i64) -> i64 {
+    var total = 0;
+    for i in 0..10 {
+        total += xs[if i < xs.len { i } else { break }];
+    }
+    total
+}
+
+fn in_let() -> i32 {
+    let x = return 7;
+    print(x);
+    0
+}
+
+fn loop_value(limit: i64) -> i64 {
+    var i = 0;
+    loop {
+        if i * i > limit { return i; }
+        i += 1;
+    }
+}
+
+fn unit_return() {
+    return show(1, 2);
+}
+
+fn main() {
+    print(early(true), early(false), "\n");
+    print(in_operands(4), "\n");
+    print(in_args(5), "\n");
+    let xs = [1, 2, 3];
+    print(in_index(xs[..]), "\n");
+    print(in_let(), "\n");
+    print(loop_value(50), "\n");
+    unit_return();
+    var n = 0;
+    while true {
+        n += 1;
+        if n < 3 { continue; print("no"); }
+        break;
+        print("no");
+    }
+    print(n, "\n");
+}
+
+// out: 12
+// out: 40
+// out: 6
+// out: 6
+// out: 7
+// out: 8
+// out: 12
+// out: 3

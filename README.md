@@ -119,8 +119,15 @@ program, so klc works from any directory.
   `;`.
 - `while c { }`, `loop { }`, `for i in a..b { }` (the variable has the
   bounds' type; the bounds are evaluated once), and `for x in xs { }` over
-  an array, slice or str (`x` is a copy of each element).
-- `break`, `continue`, `return [e]`.
+  an array, slice or str. `x` is a copy of each element; a loop over an
+  array runs over a copy of it, so the body may change the array.
+- `break`, `continue`, `return [e]`. These, and `loop` without `break`,
+  never complete, so they fit where any value is expected
+  (`let x = if ok { 1 } else { return; };`); code after them is never
+  run, but it is still checked.
+- A block-like expression (`if`, `while`, `{ }`, ...) followed by more
+  statements needs no `;`, but then it must not produce a value.
+- Assignment evaluates the value first, then the place, as in Rust.
 
 **Functions.**
 - `fn name(a: T, b: U) -> R { ... }`, recursion, and items in any order.
@@ -131,6 +138,13 @@ program, so klc works from any directory.
 
 **`print(a, b, ...)`.** A built-in taking any number of integers, bools
 and strs, printed with no separators (bools as `true`/`false`).
+
+**Slices are unchecked views (no borrow checker).** A slice doesn't keep
+its storage alive. A slice of a local array returned from its function
+points into a dead stack frame. A slice of a temporary (`[a, b][..]`) is
+valid until the function returns, but the temporary is reused each time
+that expression runs, for example in a loop. Writing through a slice
+also changes an array declared with `let`.
 
 **Not in K1** (see the plan): pointers, alloc/free and `defer`, function
 values, enums and `match`, floats, modules, hardware registers.

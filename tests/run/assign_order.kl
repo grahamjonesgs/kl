@@ -1,0 +1,34 @@
+// Assignment evaluates the value, then the place; an aggregate value is
+// copied before the place's side effects can change it.
+fn idx(i: i64) -> i64 {
+    print("place ");
+    i
+}
+
+fn val(v: i64) -> i64 {
+    print("value ");
+    v
+}
+
+fn main() {
+    var arr = [[0, 0], [0, 0]];
+    var b = [1, 1];
+    arr[{ b = [9, 9]; 0 }] = b;
+    print(arr[0][0], " ", b[0], "\n");
+
+    var xs = [0, 0, 0];
+    xs[idx(1)] = val(5);
+    print(xs[1], "\n");
+    xs[idx(2)] += val(3);
+    print(xs[2], "\n");
+
+    // Swapping through literals.
+    var p = [1, 2];
+    p = [p[1], p[0]];
+    print(p[0], p[1], "\n");
+}
+
+// out: 1 9
+// out: value place 5
+// out: value place 3
+// out: 21
