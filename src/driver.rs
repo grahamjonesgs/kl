@@ -19,6 +19,8 @@ pub struct BuildOptions {
     pub emit_ll: bool,
     /// clang's optimisation level, 0 to 3.
     pub opt: u8,
+    /// Build the runtime with the leak checker (KL_LEAK_CHECK).
+    pub leak_check: bool,
 }
 
 /// Compile a Kl file to LLVM IR text. On errors, returns the rendered
@@ -101,6 +103,9 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         .arg(&rt_path)
         .arg("-o")
         .arg(&opts.output);
+    if opts.leak_check {
+        cmd.arg("-DKL_LEAK_CHECK");
+    }
     if opts.target == Target::KlausscpuLinux {
         // The board runs static executables without a dynamic loader setup.
         cmd.arg("-static");

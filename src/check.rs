@@ -34,6 +34,7 @@ pub fn check(module: &ast::Module, g: Globals, diags: &mut Diags) -> Option<hir:
                 scopes: Vec::new(),
                 ret: g.funcs[id].ret.clone(),
                 loops: Vec::new(),
+                in_defer: false,
             };
             funcs.push((id, c.func(f, id)));
         }
@@ -53,6 +54,9 @@ struct LocalInfo {
 }
 
 struct FnChecker<'a> {
+    /// Checking the statement of a `defer`, which may not `return` or
+    /// `break`/`continue` out of itself.
+    in_defer: bool,
     g: &'a Globals,
     diags: &'a mut Diags,
     locals: Vec<hir::Local>,
@@ -69,7 +73,7 @@ struct FnChecker<'a> {
 /// other operand of a binary operator: in `1 + x` the `1` takes `x`'s type.
 fn literal_like(e: &ast::Expr) -> bool {
     match &e.kind {
-        A::Int(_) => true,
+        A::Int(_) | A::Null => true,
         A::Unary(_, x) => literal_like(x),
         A::Binary(op, l, r) => match op {
             BinOp::Shl | BinOp::Shr => literal_like(l),
@@ -96,7 +100,17 @@ fn literal_value(e: &ast::Expr) -> Option<i128> {
 fn operands_diverge(e: &hir::Expr) -> bool {
     let never = |x: &hir::Expr| x.ty == Type::Never;
     match &e.kind {
-        H::Unary(_, x) | H::Cast(x) | H::Field(x, _) | H::Len(x) | H::ArrayRepeat(x, _) => never(x),
+        H::Unary(_, x)
+        | H::Cast(x)
+        | H::Field(x, _)
+        | H::Len(x)
+        | H::Cap(x)
+        | H::ArrayRepeat(x, _)
+        | H::AddrOf(x)
+        | H::Deref(x)
+        | H::Free(x) => never(x),
+        H::Alloc(n) => n.as_deref().is_some_and(never),
+        H::Append(p, args) => never(p) || args.iter().any(never),
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) => never(l) || never(r),
@@ -107,6 +121,22 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::ForEach(_, seq, _) => never(seq),
         _ => false,
     }
+}
+
+/// `p.field`, `p[i]` and `p[a..b]` on a pointer look through it (once).
+fn auto_deref(b: hir::Expr) -> hir::Expr {
+    match &b.ty {
+        Type::Ptr(t) => {
+            let (ty, span) = ((**t).clone(), b.span);
+            hir::Expr { kind: H::Deref(Box::new(b)), ty, span }
+        }
+        _ => b,
+    }
+}
+
+/// What `print`, `append` to a String and `panic` accept.
+fn printable(t: &Type) -> bool {
+    t.is_int() || matches!(t, Type::Bool | Type::Str | Type::String) || t.is_flexible()
 }
 
 fn err_expr(span: Span) -> hir::Expr {
@@ -270,6 +300,16 @@ impl FnChecker<'_> {
                 };
                 (st, d)
             }
+            ast::Stmt::Defer(inner) => {
+                // The deferred statement runs at block exit, so it can't
+                // leave its own code: loops outside it aren't visible.
+                let saved_loops = std::mem::take(&mut self.loops);
+                let saved = std::mem::replace(&mut self.in_defer, true);
+                let (st, _) = self.stmt(inner);
+                self.in_defer = saved;
+                self.loops = saved_loops;
+                (hir::Stmt::Defer(Box::new(st)), false)
+            }
             ast::Stmt::Expr { expr: e, semi } => {
                 let x = self.expr(e, None);
                 if !semi && !matches!(x.ty, Type::Unit | Type::Never | Type::Error) {
@@ -281,6 +321,87 @@ impl FnChecker<'_> {
                 }
                 let d = x.ty == Type::Never;
                 (hir::Stmt::Expr(x), d)
+            }
+        }
+    }
+
+    /// `free(x)`, `append(&a, values...)` and `panic(message)`.
+    fn memory_builtin(&mut self, name: &str, args: &[ast::Expr], span: Span) -> hir::Expr {
+        let mk = |kind, ty| hir::Expr { kind, ty, span };
+        let arity_ok = match name {
+            "append" => !args.is_empty(),
+            _ => args.len() == 1,
+        };
+        if !arity_ok {
+            let want = if name == "append" { "a pointer and values" } else { "one argument" };
+            self.error(span, format!("`{name}` takes {want}"));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        match name {
+            "free" => {
+                let x = self.expr(&args[0], None);
+                let ok = matches!(x.ty, Type::Ptr(_) | Type::Slice(_) | Type::Dyn(_) | Type::String) || x.ty.is_flexible();
+                if !ok {
+                    let msg = format!(
+                        "`free` takes a pointer, a slice from `alloc`, a [dyn] array or a String, not {}",
+                        self.show(&x.ty)
+                    );
+                    self.error(args[0].span, msg);
+                    return err_expr(span);
+                }
+                mk(H::Free(Box::new(x)), Type::Unit)
+            }
+            "panic" => {
+                let x = self.expr(&args[0], None);
+                if !matches!(x.ty, Type::Str | Type::String) && !x.ty.is_flexible() {
+                    let msg = format!("`panic` takes a message (str or String), not {}", self.show(&x.ty));
+                    self.error(args[0].span, msg);
+                }
+                mk(H::Panic(Box::new(x)), Type::Never)
+            }
+            _ => {
+                let p = self.expr(&args[0], None);
+                let target = match &p.ty {
+                    Type::Ptr(t) if t.is_growable() => Some((**t).clone()),
+                    t if t.is_flexible() => None,
+                    t => {
+                        let msg = format!(
+                            "the first argument of `append` must point to a [dyn] array or String (`&a`), not {}",
+                            self.show(t)
+                        );
+                        self.error(args[0].span, msg);
+                        None
+                    }
+                };
+                let mut vals = Vec::new();
+                for a in &args[1..] {
+                    vals.push(match &target {
+                        Some(Type::Dyn(t)) => {
+                            let t = (**t).clone();
+                            self.expr_as(a, &t)
+                        }
+                        Some(_) => {
+                            // A String: values are formatted like `print`.
+                            let x = self.expr(a, None);
+                            if !printable(&x.ty) {
+                                let msg = format!(
+                                    "`append` to a String takes integers, bools and strings, not {}",
+                                    self.show(&x.ty)
+                                );
+                                self.error(a.span, msg);
+                            }
+                            x
+                        }
+                        None => self.expr(a, None),
+                    });
+                }
+                if target.is_none() && !p.ty.is_flexible() {
+                    return err_expr(span);
+                }
+                mk(H::Append(Box::new(p), vals), Type::Unit)
             }
         }
     }
@@ -317,8 +438,16 @@ impl FnChecker<'_> {
 
     /// May `p` appear on the left of `=`?
     fn check_assignable(&mut self, p: &hir::Expr, span: Span) {
+        self.check_mutable(p, span, "assign to");
+    }
+
+    /// Is the place `p` mutable, so that we may `what` it ("assign to",
+    /// "take the address of")? A place is mutable when it is rooted in a
+    /// `var`, or reached through a view: a slice, `[dyn]T`, String or
+    /// pointer, whose elements can always be written.
+    fn check_mutable(&mut self, p: &hir::Expr, span: Span, what: &str) {
         if p.ty == Type::Never {
-            return; // `(return)[0] = 1`: the assignment is never reached
+            return; // `(return)[0] = 1`: never reached
         }
         match &p.kind {
             H::Local(id) => {
@@ -326,18 +455,19 @@ impl FnChecker<'_> {
                     let name = self.locals[*id].name.clone();
                     let decl = self.local_info[*id].span;
                     self.diags.push(
-                        Diag::error(span, format!("cannot assign to `{name}`, which is not declared with `var`"))
+                        Diag::error(span, format!("cannot {what} `{name}`, which is not declared with `var`"))
                             .note(Some(decl), format!("`{name}` is declared here; use `var` to make it mutable")),
                     );
                 }
             }
-            H::Field(base, _) => self.check_assignable(base, span),
+            H::Field(base, _) => self.check_mutable(base, span, what),
+            H::Deref(_) => {}
             H::Index(base, _) => match &base.ty {
-                // A slice is a view: its elements can be written whatever
-                // the slice variable itself is.
-                Type::Slice(_) => {}
-                Type::Str => self.error(span, "cannot assign to an element of a `str` (strings are read-only)"),
-                _ => self.check_assignable(base, span),
+                Type::Slice(_) | Type::Dyn(_) | Type::String => {}
+                Type::Str => {
+                    self.error(span, format!("cannot {what} an element of a `str` (strings are read-only)"))
+                }
+                _ => self.check_mutable(base, span, what),
             },
             _ if p.ty == Type::Error => {}
             _ => self.error(span, "invalid left-hand side of assignment"),
@@ -392,6 +522,10 @@ impl FnChecker<'_> {
             },
             A::StructLit { name, fields } => self.struct_lit(name, fields, span),
             A::ArrayLit(elems) => {
+                if let (true, Some(t)) = (elems.is_empty(), expected.filter(|t| t.is_growable())) {
+                    // `[]` is the empty `[dyn]T` or String (no allocation).
+                    return mk(H::EmptyGrowable, t.clone());
+                }
                 let want_elem = match expected {
                     Some(Type::Array(t, _)) => Some((**t).clone()),
                     _ => None,
@@ -464,6 +598,7 @@ impl FnChecker<'_> {
             A::Call(callee, args) => self.call(callee, args, span),
             A::Field(base, field) => {
                 let b = self.expr(base, None);
+                let b = auto_deref(b);
                 match &b.ty {
                     Type::Struct(id) => {
                         let def = &self.g.structs[*id];
@@ -481,9 +616,12 @@ impl FnChecker<'_> {
                             }
                         }
                     }
-                    Type::Array(..) | Type::Slice(_) | Type::Str if field.name == "len" => {
+                    Type::Array(..) | Type::Slice(_) | Type::Str | Type::Dyn(_) | Type::String
+                        if field.name == "len" =>
+                    {
                         mk(H::Len(Box::new(b)), I64)
                     }
+                    Type::Dyn(_) | Type::String if field.name == "cap" => mk(H::Cap(Box::new(b)), I64),
                     Type::Never => b,
                     Type::Error => err_expr(span),
                     t => {
@@ -495,6 +633,7 @@ impl FnChecker<'_> {
             }
             A::Index(base, idx) => {
                 let b = self.expr(base, None);
+                let b = auto_deref(b);
                 let i = self.expr(idx, None);
                 self.require_int(&i, idx.span, "an index");
                 match b.ty.elem() {
@@ -511,11 +650,12 @@ impl FnChecker<'_> {
             }
             A::Slice(base, lo, hi) => {
                 let b = self.expr(base, None);
+                let b = auto_deref(b);
                 let lo = self.slice_bound(lo);
                 let hi = self.slice_bound(hi);
                 let ty = match &b.ty {
-                    Type::Array(t, _) | Type::Slice(t) => Type::Slice(t.clone()),
-                    Type::Str => Type::Str,
+                    Type::Array(t, _) | Type::Slice(t) | Type::Dyn(t) => Type::Slice(t.clone()),
+                    Type::Str | Type::String => Type::Str,
                     Type::Never => return b,
                     Type::Error => Type::Error,
                     t => {
@@ -579,6 +719,9 @@ impl FnChecker<'_> {
                 mk(H::Block(b), ty)
             }
             A::Return(v) => {
+                if self.in_defer {
+                    self.error(span, "`return` can't be used in a deferred statement");
+                }
                 let ret = self.ret.clone();
                 let v = match v {
                     Some(v) => {
@@ -613,10 +756,79 @@ impl FnChecker<'_> {
                     }
                     None => {
                         let w = if is_break { "break" } else { "continue" };
-                        self.error(span, format!("`{w}` outside of a loop"));
+                        if self.in_defer {
+                            self.error(span, format!("`{w}` can't leave a deferred statement"));
+                        } else {
+                            self.error(span, format!("`{w}` outside of a loop"));
+                        }
                     }
                 }
                 mk(if is_break { H::Break } else { H::Continue }, Type::Never)
+            }
+            A::Null => match expected {
+                Some(t @ Type::Ptr(_)) => mk(H::Null, t.clone()),
+                _ => {
+                    self.error(span, "can't tell which pointer type `null` is here; give the variable a type");
+                    err_expr(span)
+                }
+            },
+            A::AddrOf(x) => {
+                let hint = match expected {
+                    Some(Type::Ptr(t)) => Some((**t).clone()),
+                    _ => None,
+                };
+                let p = self.expr(x, hint.as_ref());
+                match (&p.kind, &p.ty) {
+                    (_, Type::Never) => p,
+                    (_, Type::Error) => err_expr(span),
+                    (H::Local(_) | H::Field(..) | H::Index(..) | H::Deref(_), _) => {
+                        self.check_mutable(&p, x.span, "take the address of");
+                        let ty = Type::Ptr(Box::new(p.ty.clone()));
+                        mk(H::AddrOf(Box::new(p)), ty)
+                    }
+                    _ => {
+                        self.error(x.span, "cannot take the address of a temporary value; store it in a `var` first");
+                        err_expr(span)
+                    }
+                }
+            }
+            A::Deref(x) => {
+                let hint = expected.map(|t| Type::Ptr(Box::new(t.clone())));
+                let p = self.expr(x, hint.as_ref());
+                match &p.ty {
+                    Type::Ptr(t) => {
+                        let t = (**t).clone();
+                        mk(H::Deref(Box::new(p)), t)
+                    }
+                    Type::Never => p,
+                    Type::Error => err_expr(span),
+                    t => {
+                        let msg = format!("cannot dereference a value of type {} (not a pointer)", self.show(t));
+                        self.error(span, msg);
+                        err_expr(span)
+                    }
+                }
+            }
+            A::Alloc(te, n) => {
+                let t = self.g.resolve_type(te, self.diags);
+                let n = n.as_ref().map(|n| {
+                    let v = self.expr(n, None);
+                    self.require_int(&v, n.span, "a length");
+                    Box::new(v)
+                });
+                match (&t, &n) {
+                    (Type::Slice(_), Some(_)) => mk(H::Alloc(n), t),
+                    (Type::Slice(_), None) => {
+                        self.error(span, "`alloc([]T, n)` needs the number of elements");
+                        err_expr(span)
+                    }
+                    (_, Some(_)) => {
+                        let msg = format!("`alloc(T, n)` needs a slice type `[]T`, not {}", self.show(&t));
+                        self.error(te.span, msg);
+                        err_expr(span)
+                    }
+                    (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t))),
+                }
             }
             A::Int(_) => unreachable!("integer literals are handled above"),
         }
@@ -757,7 +969,7 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let ok = match op {
-                    BinOp::Eq | BinOp::Ne => t.is_int() || t == Type::Bool,
+                    BinOp::Eq | BinOp::Ne => t.is_int() || t == Type::Bool || matches!(t, Type::Ptr(_)),
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int(),
                     BinOp::And | BinOp::Or | BinOp::Xor => t.is_int() || t == Type::Bool,
                     _ => t.is_int(),
@@ -828,13 +1040,16 @@ impl FnChecker<'_> {
             let mut out = Vec::new();
             for a in args {
                 let x = self.expr(a, None);
-                if !(x.ty.is_int() || x.ty == Type::Bool || x.ty == Type::Str || x.ty.is_flexible()) {
+                if !printable(&x.ty) {
                     let msg = format!("`print` takes integers, bools and strings, not {}", self.show(&x.ty));
                     self.error(a.span, msg);
                 }
                 out.push(x);
             }
             return hir::Expr { kind: H::Print(out), ty: Type::Unit, span };
+        }
+        if matches!(name.as_str(), "free" | "append" | "panic") {
+            return self.memory_builtin(name, args, span);
         }
         let Some(&id) = self.g.func_ids.get(name) else {
             if !self.g.broken.contains(name) {

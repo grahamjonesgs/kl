@@ -13,7 +13,7 @@ use crate::hir::FuncId;
 use crate::types::{IntTy, StructDef, StructId, Type, TypeDisplay};
 
 /// Names the language reserves for built-in functions.
-pub const BUILTIN_FUNCS: &[&str] = &["print"];
+pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic"];
 
 pub struct FnSig {
     pub params: Vec<Type>,
@@ -49,6 +49,7 @@ impl Globals {
                 match n.as_str() {
                     "bool" => Type::Bool,
                     "str" => Type::Str,
+                    "String" => Type::String,
                     _ => match self.struct_ids.get(n) {
                         Some(&id) => Type::Struct(id),
                         None if self.broken.contains(n) => Type::Error,
@@ -61,12 +62,14 @@ impl Globals {
             }
             TypeExprKind::Array(n, elem) => Type::Array(Box::new(self.resolve_type(elem, diags)), *n),
             TypeExprKind::Slice(elem) => Type::Slice(Box::new(self.resolve_type(elem, diags))),
+            TypeExprKind::Ptr(elem) => Type::Ptr(Box::new(self.resolve_type(elem, diags))),
+            TypeExprKind::Dyn(elem) => Type::Dyn(Box::new(self.resolve_type(elem, diags))),
         }
     }
 }
 
 fn is_builtin_type(n: &str) -> bool {
-    IntTy::from_name(n).is_some() || n == "bool" || n == "str"
+    IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String")
 }
 
 pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
@@ -198,6 +201,8 @@ fn type_contains(structs: &[StructDef], t: &Type, target: StructId, path: &mut V
     match t {
         Type::Struct(s) => *s == target || contains_struct(structs, *s, target, path),
         Type::Array(e, _) => type_contains(structs, e, target, path),
-        _ => false, // slices hold a pointer, so `[]Self` is fine
+        // Slices, pointers and growable arrays hold a pointer, so `[]Self`,
+        // `*Self` and `[dyn]Self` are fine.
+        _ => false,
     }
 }

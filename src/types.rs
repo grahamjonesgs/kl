@@ -80,6 +80,14 @@ pub enum Type {
     /// `[]T`: pointer + length, a view of elements stored elsewhere.
     Slice(Box<Type>),
     Struct(StructId),
+    /// `*T`: an address, or null.
+    Ptr(Box<Type>),
+    /// `[dyn]T`: a growable array, a handle `{ data, len, cap }` to heap
+    /// elements. Copies of the handle share the elements.
+    Dyn(Box<Type>),
+    /// The growable string builder: like `[dyn]u8`, with `append` that
+    /// formats like `print`.
+    String,
     /// The type of statements and of functions that return nothing.
     Unit,
     /// The type of expressions that never produce a value (`return`,
@@ -112,22 +120,30 @@ impl Type {
     /// Stored in memory and handled by address in the generated code
     /// (structs, arrays, slices, str), as opposed to a scalar in a register.
     pub fn is_aggregate(&self) -> bool {
-        matches!(self, Type::Str | Type::Array(..) | Type::Slice(_) | Type::Struct(_))
+        matches!(
+            self,
+            Type::Str | Type::Array(..) | Type::Slice(_) | Type::Struct(_) | Type::Dyn(_) | Type::String
+        )
     }
 
     /// The element type when indexing or iterating.
     pub fn elem(&self) -> Option<Type> {
         match self {
-            Type::Array(t, _) | Type::Slice(t) => Some((**t).clone()),
-            Type::Str => Some(Type::Int(IntTy::U8)),
+            Type::Array(t, _) | Type::Slice(t) | Type::Dyn(t) => Some((**t).clone()),
+            Type::Str | Type::String => Some(Type::Int(IntTy::U8)),
             _ => None,
         }
+    }
+
+    /// A growable sequence: `[dyn]T` or String (same layout).
+    pub fn is_growable(&self) -> bool {
+        matches!(self, Type::Dyn(_) | Type::String)
     }
 
     pub fn contains_error(&self) -> bool {
         match self {
             Type::Error => true,
-            Type::Array(t, _) | Type::Slice(t) => t.contains_error(),
+            Type::Array(t, _) | Type::Slice(t) | Type::Ptr(t) | Type::Dyn(t) => t.contains_error(),
             _ => false,
         }
     }
@@ -155,6 +171,9 @@ impl fmt::Display for TypeDisplay<'_> {
             Type::Array(t, n) => write!(f, "[{n}]{}", sub(t)),
             Type::Slice(t) => write!(f, "[]{}", sub(t)),
             Type::Struct(id) => write!(f, "{}", self.structs[*id].name),
+            Type::Ptr(t) => write!(f, "*{}", sub(t)),
+            Type::Dyn(t) => write!(f, "[dyn]{}", sub(t)),
+            Type::String => write!(f, "String"),
             Type::Unit => write!(f, "()"),
             Type::Never => write!(f, "!"),
             Type::Error => write!(f, "{{error}}"),

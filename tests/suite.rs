@@ -8,6 +8,7 @@
 //!                    empty line); stdout must match exactly
 //!   // exit: N       expected exit status (default 0)
 //!   // stderr: TEXT  a substring that stderr must contain
+//!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   ```
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain.
@@ -27,10 +28,11 @@ struct Expect {
     exit: i32,
     stderr: Vec<String>,
     errors: Vec<String>,
+    flags: Vec<String>,
 }
 
 fn parse_expect(src: &str) -> Expect {
-    let mut e = Expect { stdout: String::new(), exit: 0, stderr: Vec::new(), errors: Vec::new() };
+    let mut e = Expect { stdout: String::new(), exit: 0, stderr: Vec::new(), errors: Vec::new(), flags: Vec::new() };
     for line in src.lines() {
         let line = line.trim_start();
         if let Some(rest) = line.strip_prefix("// out:") {
@@ -40,6 +42,8 @@ fn parse_expect(src: &str) -> Expect {
             e.exit = rest.trim().parse().expect("bad `// exit:` line");
         } else if let Some(rest) = line.strip_prefix("// stderr:") {
             e.stderr.push(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("// flags:") {
+            e.flags.extend(rest.split_whitespace().map(String::from));
         } else if let Some(rest) = line.strip_prefix("// error:") {
             e.errors.push(rest.trim().to_string());
         }
@@ -72,7 +76,9 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
     let exp = parse_expect(&src);
     let stem = path.file_stem().unwrap().to_string_lossy();
     let exe = out_dir.join(format!("{stem}{opt}"));
-    let b = klc(&["build", path.to_str().unwrap(), "--target", "x86_64-linux", opt, "-o", exe.to_str().unwrap()]);
+    let mut args = vec!["build", path.to_str().unwrap(), "--target", "x86_64-linux", opt, "-o", exe.to_str().unwrap()];
+    args.extend(exp.flags.iter().map(String::as_str));
+    let b = klc(&args);
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
@@ -118,7 +124,10 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
 /// Build (don't run) a program for the board.
 fn board_build(path: &Path, out_dir: &Path) -> Result<(), String> {
     let exe = out_dir.join(format!("{}.klausscpu", path.file_stem().unwrap().to_string_lossy()));
-    let b = klc(&["build", path.to_str().unwrap(), "--target", "klausscpu-linux", "-o", exe.to_str().unwrap()]);
+    let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
+    let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-linux", "-o", exe.to_str().unwrap()];
+    args.extend(exp.flags.iter().map(String::as_str));
+    let b = klc(&args);
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
 }
 

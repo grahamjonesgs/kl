@@ -41,10 +41,12 @@ n=0
 for src in run/*.kl; do
 	name=$(basename "$src" .kl)
 	exit_status=$(sed -n 's|^[[:space:]]*// exit:[[:space:]]*||p' "$src" | tail -n 1)
+	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
 	for variant in "$name:-O2" "$name-O0:-O0"; do
 		bin=${variant%%:*}
 		opt=${variant#*:}
-		"$KLC" build "$src" --target "$TARGET" "$opt" -o "$OUT/$bin"
+		# shellcheck disable=SC2086 # the flags are split on purpose
+		"$KLC" build "$src" --target "$TARGET" "$opt" -o "$OUT/$bin" $flags
 		sed -n 's|^[[:space:]]*// out: \{0,1\}||p' "$src" > "$OUT/$bin.out"
 		sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" > "$OUT/$bin.stderr"
 		[ -s "$OUT/$bin.stderr" ] || rm "$OUT/$bin.stderr"

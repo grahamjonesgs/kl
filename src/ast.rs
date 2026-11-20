@@ -63,6 +63,10 @@ pub enum TypeExprKind {
     Array(u64, Box<TypeExpr>),
     /// `[]T`.
     Slice(Box<TypeExpr>),
+    /// `*T`.
+    Ptr(Box<TypeExpr>),
+    /// `[dyn]T`, a growable array.
+    Dyn(Box<TypeExpr>),
 }
 
 #[derive(Debug)]
@@ -79,6 +83,8 @@ pub enum Stmt {
     Let { name: Ident, mutable: bool, ty: Option<TypeExpr>, init: Expr },
     /// `place = e;`, or a compound assignment `place op= e;` when `op` is set.
     Assign { op: Option<BinOp>, place: Expr, value: Expr, span: Span },
+    /// `defer stmt;`: run `stmt` when the enclosing block is left.
+    Defer(Box<Stmt>),
     /// An expression evaluated for its effect. `semi` is false for a
     /// block-like expression (`if`, `while`, ...) written without `;`, whose
     /// value must then be ().
@@ -157,6 +163,14 @@ pub enum ExprKind {
     Bool(bool),
     Str(Vec<u8>),
     Name(String),
+    /// `null`, a pointer of the expected type.
+    Null,
+    /// `&place`.
+    AddrOf(Box<Expr>),
+    /// `*pointer`.
+    Deref(Box<Expr>),
+    /// `alloc(T)` or `alloc([]T, n)`: the first argument is a type.
+    Alloc(TypeExpr, Option<Box<Expr>>),
     /// `Name { field: e, ... }`.
     StructLit { name: Ident, fields: Vec<(Ident, Expr)> },
     /// `[a, b, c]`.

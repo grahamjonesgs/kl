@@ -22,8 +22,8 @@ use driver::BuildOptions;
 use target::Target;
 
 const USAGE: &str = "\
-usage: klc build FILE.kl [-o OUT] [--target TARGET] [--emit-ll] [-O0|-O1|-O2|-O3]
-       klc run FILE.kl [-O0|-O1|-O2|-O3]
+usage: klc build FILE.kl [-o OUT] [--target TARGET] [--emit-ll] [-O0|-O1|-O2|-O3] [--leak-check]
+       klc run FILE.kl [-O0|-O1|-O2|-O3] [--leak-check]
 
   build      compile FILE.kl to an executable (default name: FILE)
   run        build for x86_64-linux and run the program; exits with its status
@@ -31,6 +31,7 @@ usage: klc build FILE.kl [-o OUT] [--target TARGET] [--emit-ll] [-O0|-O1|-O2|-O3
   --target   x86_64-linux or klausscpu-linux (default: klausscpu-linux)
   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
   -O<n>      clang optimisation level (default: -O2)
+  --leak-check  count heap allocations and frees; report what is left at exit
 ";
 
 fn usage_error(msg: &str) -> ExitCode {
@@ -58,6 +59,7 @@ fn main() -> ExitCode {
     let mut target = None;
     let mut emit_ll = false;
     let mut opt = 2;
+    let mut leak_check = false;
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -71,6 +73,7 @@ fn main() -> ExitCode {
                 None => return usage_error("--target needs a target name"),
             },
             "--emit-ll" => emit_ll = true,
+            "--leak-check" => leak_check = true,
             "-O0" | "-O1" | "-O2" | "-O3" => opt = a.as_bytes()[2] - b'0',
             s if s.starts_with('-') && s != "-" => return usage_error(&format!("unknown option `{s}`")),
             s => {
@@ -89,12 +92,12 @@ fn main() -> ExitCode {
         if target.is_some_and(|t| t != Target::X86_64Linux) || emit_ll || output.is_some() {
             return usage_error("`run` builds for x86_64-linux only and takes no -o, --target or --emit-ll");
         }
-        return run_program(input, opt);
+        return run_program(input, opt, leak_check);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
     let output = output.unwrap_or_else(|| input.with_extension(if emit_ll { "ll" } else { "" }));
-    let opts = BuildOptions { input, output, target, emit_ll, opt };
+    let opts = BuildOptions { input, output, target, emit_ll, opt, leak_check };
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
@@ -112,9 +115,9 @@ fn with_newline(mut s: String) -> String {
 }
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
-fn run_program(input: PathBuf, opt: u8) -> ExitCode {
+fn run_program(input: PathBuf, opt: u8, leak_check: bool) -> ExitCode {
     let exe = std::env::temp_dir().join(format!("klc-run-{}", std::process::id()));
-    let opts = BuildOptions { input, output: exe.clone(), target: Target::X86_64Linux, emit_ll: false, opt };
+    let opts = BuildOptions { input, output: exe.clone(), target: Target::X86_64Linux, emit_ll: false, opt, leak_check };
     if let Err(msg) = driver::build(&opts) {
         eprint!("{}", with_newline(msg));
         return ExitCode::from(1);

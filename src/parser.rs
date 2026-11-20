@@ -229,8 +229,21 @@ impl Parser<'_> {
                 let id = self.ident("a type")?;
                 Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span })
             }
+            Tok::Star => {
+                self.bump();
+                let elem = self.type_expr()?;
+                let span = start.to(elem.span);
+                Ok(TypeExpr { kind: TypeExprKind::Ptr(Box::new(elem)), span })
+            }
             Tok::LBracket => {
                 self.bump();
+                if matches!(self.peek(), Tok::Ident(d) if d == "dyn") {
+                    self.bump();
+                    self.expect(&Tok::RBracket, "`]`")?;
+                    let elem = self.type_expr()?;
+                    let span = start.to(elem.span);
+                    return Ok(TypeExpr { kind: TypeExprKind::Dyn(Box::new(elem)), span });
+                }
                 if self.eat(&Tok::RBracket) {
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
@@ -307,6 +320,23 @@ impl Parser<'_> {
             Tok::Semi => {
                 self.bump();
                 Ok(StmtOrTail::Empty)
+            }
+            Tok::Defer => {
+                let start = self.bump().span;
+                if matches!(self.peek(), Tok::Let | Tok::Var | Tok::Defer) {
+                    let what = self.peek().describe();
+                    self.diags.error(self.span(), format!("{what} can't be deferred; defer an expression, assignment or block"));
+                    return Err(());
+                }
+                let s = match self.stmt()? {
+                    StmtOrTail::Stmt(s) => s,
+                    StmtOrTail::Tail(e) => Stmt::Expr { expr: e, semi: true },
+                    StmtOrTail::Empty => {
+                        self.diags.error(start, "`defer` needs a statement");
+                        return Err(());
+                    }
+                };
+                Ok(StmtOrTail::Stmt(Stmt::Defer(Box::new(s))))
             }
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;
@@ -420,6 +450,14 @@ impl Parser<'_> {
         let op = match self.peek() {
             Tok::Minus => UnOp::Neg,
             Tok::Bang => UnOp::Not,
+            Tok::Amp | Tok::Star => {
+                let addr = self.bump().tok == Tok::Amp;
+                let start = self.prev_span();
+                let e = self.unary()?;
+                let span = start.to(e.span);
+                let kind = if addr { ExprKind::AddrOf(Box::new(e)) } else { ExprKind::Deref(Box::new(e)) };
+                return Ok(Expr { kind, span });
+            }
             _ => return self.postfix(),
         };
         let start = self.bump().span;
@@ -497,6 +535,24 @@ impl Parser<'_> {
                 ExprKind::Str(s)
             }
             Tok::True | Tok::False => ExprKind::Bool(self.bump().tok == Tok::True),
+            Tok::Null => {
+                self.bump();
+                ExprKind::Null
+            }
+            Tok::Ident(name) if name == "alloc" && *self.peek_at(1) == Tok::LParen => {
+                // `alloc(T)` / `alloc([]T, n)`: the first argument is a type.
+                self.bump();
+                self.bump();
+                let ty = self.type_expr()?;
+                let n = if self.eat(&Tok::Comma) && !self.at(&Tok::RParen) {
+                    Some(Box::new(self.with_no_struct(false, |p| p.expr())?))
+                } else {
+                    None
+                };
+                self.eat(&Tok::Comma);
+                let end = self.expect(&Tok::RParen, "`)`")?;
+                return Ok(Expr { kind: ExprKind::Alloc(ty, n), span: span.to(end) });
+            }
             Tok::Ident(name) => {
                 self.bump();
                 if self.at(&Tok::LBrace) && !self.no_struct {

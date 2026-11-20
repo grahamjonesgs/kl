@@ -33,6 +33,8 @@ pub enum Tok {
     As,
     True,
     False,
+    Defer,
+    Null,
 
     // Punctuation.
     LParen,
@@ -116,6 +118,8 @@ impl Tok {
             Tok::As => "as",
             Tok::True => "true",
             Tok::False => "false",
+            Tok::Defer => "defer",
+            Tok::Null => "null",
             Tok::LParen => "(",
             Tok::RParen => ")",
             Tok::LBrace => "{",
@@ -187,6 +191,8 @@ fn keyword(s: &str) -> Option<Tok> {
         "as" => Tok::As,
         "true" => Tok::True,
         "false" => Tok::False,
+        "defer" => Tok::Defer,
+        "null" => Tok::Null,
         _ => return None,
     })
 }

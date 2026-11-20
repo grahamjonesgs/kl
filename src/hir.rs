@@ -46,6 +46,8 @@ pub enum Stmt {
     Assign(Expr, Expr),
     /// `place op= value`: the place is evaluated once.
     CompoundAssign(BinOp, Expr, Expr),
+    /// `defer stmt`: lowered at every exit from the enclosing block.
+    Defer(Box<Stmt>),
     Expr(Expr),
 }
 
@@ -62,6 +64,23 @@ pub enum ExprKind {
     Bool(bool),
     Str(Vec<u8>),
     Local(LocalId),
+    /// The null pointer (`ty` is the pointer type).
+    Null,
+    /// `&place`.
+    AddrOf(Box<Expr>),
+    /// `*pointer`, null-checked. Also inserted for `p.field`, `p[i]`.
+    Deref(Box<Expr>),
+    /// `alloc(T)` (`ty` is `*T`) or `alloc([]T, n)` (`ty` is `[]T`):
+    /// zeroed heap memory.
+    Alloc(Option<Box<Expr>>),
+    /// `free(x)` of a pointer, slice, `[dyn]T` or String.
+    Free(Box<Expr>),
+    /// `append(p, values...)`, p pointing to a `[dyn]T` or String.
+    Append(Box<Expr>, Vec<Expr>),
+    /// `panic(message)`.
+    Panic(Box<Expr>),
+    /// `[]` as an empty `[dyn]T` or String.
+    EmptyGrowable,
     /// Field initialisers in source order (they run in that order), each
     /// with its field index.
     StructLit(Vec<(usize, Expr)>),
@@ -82,8 +101,10 @@ pub enum ExprKind {
     Index(Box<Expr>, Box<Expr>),
     /// `base[lo..hi]`; missing bounds mean 0 and the length.
     Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
-    /// `x.len` of an array, slice or str (i64).
+    /// `x.len` of an array, slice, str, `[dyn]T` or String (i64).
     Len(Box<Expr>),
+    /// `x.cap` of a `[dyn]T` or String (i64).
+    Cap(Box<Expr>),
     If(Box<Expr>, Block, Option<Box<Expr>>),
     While(Box<Expr>, Block),
     Loop(Block),
