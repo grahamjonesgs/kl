@@ -1,0 +1,5 @@
+fn main() {
+    let x: i32 = true;
+}
+
+// error: type_mismatch.kl:2:18: error: mismatched types: expected i32, found bool

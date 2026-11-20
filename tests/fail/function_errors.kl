@@ -1,0 +1,33 @@
+fn f(a: i32, b: bool) -> i32 { a }
+fn f() {}
+fn print(x: i64) {}
+fn no_value() -> i64 {
+    let x = 1;
+}
+fn unit_returns() {
+    return 5;
+}
+fn needs_value() -> u8 {
+    return;
+}
+
+fn main() {
+    f(1);
+    f(true, 1);
+    let g = f;
+    let v = 3;
+    v(1);
+    nothing(2);
+}
+
+// error: function_errors.kl:2:4: error: function `f` is defined twice
+// error: function_errors.kl:3:4: error: `print` is a built-in function and can't be redefined
+// error: function_errors.kl:6:1: error: function `no_value` must return i64, but its body can end without a value
+// error: function_errors.kl:8:12: error: this function returns nothing, so `return` takes no value
+// error: function_errors.kl:11:5: error: `return` needs a value of type u8
+// error: function_errors.kl:15:5: error: `f` takes 2 arguments but 1 was given
+// error: function_errors.kl:16:7: error: mismatched types: expected i32, found bool
+// error: function_errors.kl:16:13: error: mismatched types: expected bool, found i64
+// error: function_errors.kl:17:13: error: `f` is a function; functions can only be called
+// error: function_errors.kl:19:5: error: `v` is a variable of type i64, not a function
+// error: function_errors.kl:20:5: error: unknown function `nothing`

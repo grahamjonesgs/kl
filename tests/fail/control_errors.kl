@@ -1,0 +1,24 @@
+fn main() {
+    break;
+    continue;
+    let x = if true { 1 };
+    let y = if true { 1 } else { "one" };
+    while 1 { }
+    if 0 { }
+    for i in 0..true { }
+    for c in 5 { }
+    let i: i32 = 0;
+    for j in i..10 as i64 { }
+    while true { 5 }
+}
+
+// error: control_errors.kl:2:5: error: `break` outside of a loop
+// error: control_errors.kl:3:5: error: `continue` outside of a loop
+// error: control_errors.kl:4:23: error: `if` without `else` can't produce a value (found i64)
+// error: control_errors.kl:5:32: error: `if` and `else` have different types: i64 and str
+// error: control_errors.kl:6:11: error: mismatched types: expected bool, found i64
+// error: control_errors.kl:7:8: error: mismatched types: expected bool, found i64
+// error: control_errors.kl:8:17: error: a range bound must be an integer, found bool
+// error: control_errors.kl:9:14: error: cannot iterate over i64 (use an array, slice, str or a range `a..b`)
+// error: control_errors.kl:11:14: error: range bounds have different types: i32 and i64
+// error: control_errors.kl:12:18: error: a loop body can't produce a value (found i64); add `;`

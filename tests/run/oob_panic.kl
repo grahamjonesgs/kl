@@ -1,0 +1,15 @@
+// An out-of-bounds index panics: message with file:line, exit status 101.
+fn get(xs: []i32, i: i64) -> i32 {
+    xs[i]
+}
+
+fn main() {
+    let a: [3]i32 = [10, 20, 30];
+    print(get(a[..], 2), "\n");
+    print(get(a[..], 3), "\n");
+    print("not reached\n");
+}
+
+// out: 30
+// exit: 101
+// stderr: oob_panic.kl:3:5: index out of bounds: the len is 3 but the index is 3

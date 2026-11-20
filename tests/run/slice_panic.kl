@@ -1,0 +1,12 @@
+// A slice range outside the array panics.
+fn main() {
+    let a = [1, 2, 3, 4];
+    let n = a.len;
+    print(a[1..n].len, "\n");
+    let s = a[2..n + 1];
+    print("not reached ", s.len, "\n");
+}
+
+// out: 3
+// exit: 101
+// stderr: slice_panic.kl:6:13: range end index 5 out of range for slice of length 4

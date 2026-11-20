@@ -1,0 +1,39 @@
+// let/var, block scopes and shadowing.
+fn main() {
+    let x = 1;
+    print(x, " ");
+    let x = x + 10;          // shadows, may change type too
+    print(x, " ");
+    {
+        let x = "inner";
+        print(x, " ");
+    }
+    print(x, "\n");
+
+    var total = 0;
+    for i in 0..3 {
+        let total = i * 100;  // a new variable in the loop body
+        print(total, " ");
+    }
+    print(total, "\n");
+
+    let y: u8 = 7;
+    let y = y as i64 * 1000;
+    print(y, "\n");
+
+    var v = 1;
+    v = v + 1;
+    v = v * 10;
+    print(v, "\n");
+
+    // Functions may be declared after their use.
+    print(later(), "\n");
+}
+
+fn later() -> i64 { 99 }
+
+// out: 1 11 inner 11
+// out: 0 100 200 0
+// out: 7000
+// out: 20
+// out: 99

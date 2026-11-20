@@ -1,0 +1,15 @@
+fn main() {
+    let a = 5 @ 3;
+    let b = 'ab';
+    let c = '';
+    let d = "bad \q escape";
+    let e = 0b102;
+    let f = 0x;
+}
+
+// error: lexer_errors.kl:2:15: error: unexpected character `@`
+// error: lexer_errors.kl:3:13: error: a character literal holds one byte (use a string for more)
+// error: lexer_errors.kl:4:13: error: empty character literal
+// error: lexer_errors.kl:5:18: error: unknown escape `\q`
+// error: lexer_errors.kl:6:17: error: invalid digit for a base 2 literal
+// error: lexer_errors.kl:7:13: error: integer literal has no digits

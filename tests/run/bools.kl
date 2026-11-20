@@ -1,0 +1,46 @@
+// bool values, logical operators with short-circuit evaluation, and
+// comparisons.
+fn t(name: str) -> bool {
+    print(name, " ");
+    true
+}
+
+fn f(name: str) -> bool {
+    print(name, " ");
+    false
+}
+
+fn main() {
+    print(true, " ", false, " ", !true, " ", true == false, " ", true != false, "\n");
+    // Only the needed operands are evaluated.
+    print(f("a") && t("b"), "\n");
+    print(t("a") && f("b"), "\n");
+    print(t("a") || t("b"), "\n");
+    print(f("a") || f("b"), "\n");
+    print(f("a") || t("b") && f("c"), "\n");
+    // Non-short-circuit bitwise operators on bools evaluate both sides.
+    print(f("a") & t("b"), " ", t("a") | f("b"), " ", t("a") ^ t("b"), "\n");
+    var flag = false;
+    flag |= true;
+    flag &= true;
+    flag ^= false;
+    print(flag, "\n");
+    let x = 5;
+    let in_range = x > 0 && x < 10;
+    print(in_range, " ", !in_range, " ", in_range as u8 + 1, "\n");
+    let bs = [true, false, true];
+    var n = 0;
+    for b in bs { if b { n += 1; } }
+    print(n, "\n");
+}
+
+// out: true false false false true
+// out: a false
+// out: a b false
+// out: a true
+// out: a b false
+// out: a b c false
+// out: a b false a b true a b false
+// out: true
+// out: true false 2
+// out: 2

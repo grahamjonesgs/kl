@@ -1,0 +1,99 @@
+// Structs: nested structs, arrays in structs, pass and return by value,
+// value semantics, struct arrays, field assignment.
+struct Point { x: i32, y: i32 }
+
+struct Rect { min: Point, max: Point }
+
+struct Particle {
+    pos: Point,
+    vel: Point,
+    alive: bool,
+    tag: u8,
+    history: [4]i64,
+    name: str,
+}
+
+fn add(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y } }
+
+fn scale(p: Point, k: i32) -> Point {
+    Point { x: p.x * k, y: p.y * k }
+}
+
+fn area(r: Rect) -> i64 {
+    let w = (r.max.x - r.min.x) as i64;
+    let h = (r.max.y - r.min.y) as i64;
+    w * h
+}
+
+fn grow(r: Rect, by: i32) -> Rect {
+    var out = r;
+    out.min.x -= by;
+    out.min.y -= by;
+    out.max = add(out.max, Point { x: by, y: by });
+    out
+}
+
+fn show(p: Point) {
+    print("(", p.x, ", ", p.y, ")");
+}
+
+fn step(p: Particle) -> Particle {
+    var q = p;
+    q.pos = add(q.pos, q.vel);
+    q.history[q.tag as i64 % 4] = q.pos.x as i64;
+    q.tag += 1;
+    if q.pos.x > 10 { q.alive = false; }
+    return q;
+}
+
+fn main() {
+    let p = add(Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
+    show(p);
+    print("\n");
+    show(scale(p, -3));
+    print("\n");
+
+    // Field order in a literal doesn't matter.
+    let r = Rect { max: Point { y: 5, x: 10 }, min: Point { x: 2, y: 1 } };
+    print("area ", area(r), "\n");
+    let g = grow(r, 2);
+    print("grown area ", area(g), ", original still ", area(r), "\n");
+
+    // Copies are independent.
+    var a = Point { x: 7, y: 8 };
+    let b = a;
+    a.x = 100;
+    print("a.x=", a.x, " b.x=", b.x, "\n");
+
+    // Struct arrays.
+    var pts = [Point { x: 0, y: 0 }, Point { x: 1, y: 1 }, Point { x: 2, y: 4 }];
+    pts[1].y = 10;
+    pts[2] = add(pts[2], pts[1]);
+    for q in pts { show(q); }
+    print("\n");
+
+    var part = Particle {
+        pos: Point { x: 0, y: 0 },
+        vel: Point { x: 3, y: -1 },
+        alive: true,
+        tag: 0,
+        history: [0; 4],
+        name: "dot",
+    };
+    while part.alive {
+        part = step(part);
+    }
+    print(part.name, " stopped at ");
+    show(part.pos);
+    print(" after ", part.tag, " steps; history");
+    for h in part.history { print(" ", h); }
+    print("\n");
+}
+
+// out: (4, 6)
+// out: (-12, -18)
+// out: area 32
+// out: grown area 96, original still 32
+// out: a.x=100 b.x=7
+// out: (0, 0)(1, 10)(3, 14)
+// out: dot stopped at (12, -4) after 4 steps; history 3 6 9 12

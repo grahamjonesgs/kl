@@ -1,0 +1,23 @@
+struct P { x: i32, y: i32 }
+struct Q { p: P, p: P }
+struct R { r: R }
+struct P { z: i32 }
+
+fn main() {
+    let a = P { x: 1 };
+    let b = P { x: 1, y: 2, z: 3 };
+    let c = P { x: 1, x: 2, y: 3 };
+    let d = Nope { x: 1 };
+    print(a.w, "\n");
+    let e: Missing = 1;
+}
+
+// error: struct_errors.kl:2:18: error: field `p` is declared twice
+// error: struct_errors.kl:3:8: error: struct `R` contains itself, so its size would be infinite
+// error: struct_errors.kl:4:8: error: struct `P` is defined twice
+// error: struct_errors.kl:7:13: error: missing field `y` in `P` literal
+// error: struct_errors.kl:8:29: error: struct `P` has no field `z`
+// error: struct_errors.kl:9:23: error: field `x` is given twice
+// error: struct_errors.kl:10:13: error: unknown struct `Nope`
+// error: struct_errors.kl:11:13: error: struct `P` has no field `w`
+// error: struct_errors.kl:12:12: error: unknown type `Missing`

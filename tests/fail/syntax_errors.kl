@@ -1,0 +1,17 @@
+// The parser recovers at the next statement or item.
+fn main() {
+    let x = 1
+    let y = 2;
+    print(y +, "\n");
+}
+
+fn other( {
+}
+
+struct S { a: i32 }
+
+fn g() -> S { S { a: 1 } }
+
+// error: syntax_errors.kl:3:14: error: expected `;`, found `let`
+// error: syntax_errors.kl:5:14: error: expected an expression, found `,`
+// error: syntax_errors.kl:8:11: error: expected a parameter name, found `{`

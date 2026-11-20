@@ -1,0 +1,18 @@
+// String printing: literals, escapes, several arguments, no separators.
+fn main() {
+    print("Hello, world!\n");
+    print("a", "b", "c", "\n");
+    print("tab:\t|", " quote:\"", " backslash:\\", " hex:\x41\x42", "\n");
+    print("");
+    print("number ", 42, " bool ", true, "\n");
+    let s = "a str variable";
+    print(s, "\n");
+    print("bytes: ", s.len, "\n");
+}
+
+// out: Hello, world!
+// out: abc
+// out: tab:	| quote:" backslash:\ hex:AB
+// out: number 42 bool true
+// out: a str variable
+// out: bytes: 14

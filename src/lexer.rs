@@ -78,6 +78,9 @@ pub enum Tok {
     ShlEq,
     ShrEq,
 
+    /// A character that can't start a token. The lexer has reported it;
+    /// the parser stops at it without another message.
+    Error,
     Eof,
 }
 
@@ -90,6 +93,7 @@ impl Tok {
             Tok::Char(_) => "character literal".into(),
             Tok::Str(_) => "string literal".into(),
             Tok::Eof => "end of file".into(),
+            Tok::Error => "an invalid character".into(),
             t => format!("`{}`", t.text()),
         }
     }
@@ -154,7 +158,7 @@ impl Tok {
             Tok::CaretEq => "^=",
             Tok::ShlEq => "<<=",
             Tok::ShrEq => ">>=",
-            Tok::Ident(_) | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::Eof => "",
+            Tok::Ident(_) | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::Error | Tok::Eof => "",
         }
     }
 }
@@ -204,9 +208,8 @@ pub fn lex(text: &str, diags: &mut Diags) -> Vec<Token> {
             out.push(Token { tok: Tok::Eof, span: Span::new(start, start) });
             return out;
         };
-        if let Some(tok) = lx.token(c) {
-            out.push(Token { tok, span: Span::new(start, lx.pos) });
-        }
+        let tok = lx.token(c);
+        out.push(Token { tok, span: Span::new(start, lx.pos) });
     }
 }
 
@@ -259,25 +262,25 @@ impl Lexer<'_> {
         }
     }
 
-    /// Lex one token starting with byte `c`. Returns None after reporting an
-    /// error for a byte that can't start a token (the byte is skipped).
-    fn token(&mut self, c: u8) -> Option<Tok> {
+    /// Lex one token starting with byte `c`. A byte that can't start a token
+    /// is reported and becomes `Tok::Error`.
+    fn token(&mut self, c: u8) -> Tok {
         let start = self.pos;
         if c.is_ascii_alphabetic() || c == b'_' {
             while matches!(self.peek(0), Some(c) if c.is_ascii_alphanumeric() || c == b'_') {
                 self.pos += 1;
             }
             let s = std::str::from_utf8(&self.src[start..self.pos]).unwrap();
-            return Some(keyword(s).unwrap_or_else(|| Tok::Ident(s.to_string())));
+            return keyword(s).unwrap_or_else(|| Tok::Ident(s.to_string()));
         }
         if c.is_ascii_digit() {
-            return Some(self.number());
+            return self.number();
         }
         if c == b'\'' {
-            return Some(self.char_lit());
+            return self.char_lit();
         }
         if c == b'"' {
-            return Some(self.str_lit());
+            return self.str_lit();
         }
         // Punctuation: longest match first.
         let three = [self.peek(0), self.peek(1), self.peek(2)];
@@ -330,11 +333,11 @@ impl Lexer<'_> {
                 let ch = text.chars().next().unwrap_or('?');
                 self.pos += ch.len_utf8().max(1);
                 self.err(start, self.pos, format!("unexpected character `{ch}`"));
-                return None;
+                return Tok::Error;
             }
         };
         self.pos += len;
-        Some(tok)
+        tok
     }
 
     /// Integer literal: decimal, `0x`, `0b` or `0o`, with `_` separators.
@@ -381,6 +384,8 @@ impl Lexer<'_> {
             self.err(start, self.pos, "integer literal has no digits");
         } else if overflow || value > u64::MAX as u128 {
             self.err(start, self.pos, "integer literal is too large (more than 64 bits)");
+            // Reported once; 0 keeps the checker from complaining again.
+            return Tok::Int(0);
         }
         Tok::Int(value)
     }
@@ -427,8 +432,13 @@ impl Lexer<'_> {
         self.pos += 1;
         let value = match self.peek(0) {
             Some(b'\\') => self.escape(),
-            Some(b'\'') | Some(b'\n') | None => {
+            Some(b'\'') => {
+                self.pos += 1;
                 self.err(start, self.pos, "empty character literal");
+                return Tok::Char(0);
+            }
+            Some(b'\n') | None => {
+                self.err(start, self.pos, "unterminated character literal");
                 return Tok::Char(0);
             }
             Some(c) => {
@@ -447,8 +457,18 @@ impl Lexer<'_> {
         };
         if self.peek(0) == Some(b'\'') {
             self.pos += 1;
-        } else {
-            self.err(start, self.pos, "unterminated character literal");
+            return Tok::Char(value);
+        }
+        // More than one character: skip to the closing quote on this line,
+        // if there is one, so lexing resumes after the literal.
+        let rest = &self.src[self.pos..];
+        let line_end = rest.iter().position(|&c| c == b'\n').unwrap_or(rest.len());
+        match rest[..line_end].iter().position(|&c| c == b'\'') {
+            Some(q) => {
+                self.pos += q + 1;
+                self.err(start, self.pos, "a character literal holds one byte (use a string for more)");
+            }
+            None => self.err(start, self.pos, "unterminated character literal"),
         }
         Tok::Char(value)
     }

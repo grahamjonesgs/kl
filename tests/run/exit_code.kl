@@ -1,0 +1,10 @@
+// main returning i32 sets the exit status.
+fn code() -> i32 { 6 * 7 }
+
+fn main() -> i32 {
+    print("exiting with ", code(), "\n");
+    return code();
+}
+
+// out: exiting with 42
+// exit: 42

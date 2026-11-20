@@ -1,0 +1,11 @@
+// Division by zero panics (exit status 101) instead of being undefined.
+fn div(a: i32, b: i32) -> i32 { a / b }
+
+fn main() {
+    print(div(10, 3), "\n");
+    print(div(1, 0), "\n");
+}
+
+// out: 3
+// exit: 101
+// stderr: div_zero_panic.kl:2:33: attempt to divide by zero

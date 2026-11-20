@@ -1,0 +1,20 @@
+struct P { x: i32 }
+
+fn main() {
+    let a = 1;
+    a = 2;
+    let p = P { x: 1 };
+    p.x = 5;
+    let arr = [1, 2];
+    arr[0] += 1;
+}
+
+fn param(n: i64) {
+    n = 3;
+}
+
+// error: immutable_assign.kl:5:5: error: cannot assign to `a`, which is not declared with `var`
+// error: immutable_assign.kl:4:9: note: `a` is declared here; use `var` to make it mutable
+// error: immutable_assign.kl:7:5: error: cannot assign to `p`
+// error: immutable_assign.kl:9:5: error: cannot assign to `arr`
+// error: immutable_assign.kl:13:5: error: cannot assign to `n`

@@ -68,8 +68,21 @@ impl Parser<'_> {
     }
 
     fn error_here(&mut self, what: &str) {
+        if matches!(self.peek(), Tok::Error) {
+            return; // the lexer has explained this one
+        }
+        if matches!(self.peek(), Tok::Eof) && self.diags.has_errors() {
+            return; // most likely a consequence of the earlier error
+        }
         let found = self.peek().describe();
-        let span = self.span();
+        // A missing `;` is shown just after the previous token, where it
+        // belongs, rather than at the start of the next line.
+        let span = if what.starts_with("`;`") && self.pos > 0 {
+            let end = self.prev_span().hi;
+            Span { lo: end, hi: end + 1 }
+        } else {
+            self.span()
+        };
         self.diags.error(span, format!("expected {what}, found {found}"));
     }
 
@@ -239,7 +252,9 @@ impl Parser<'_> {
                 break;
             }
             if self.at(&Tok::Eof) {
-                self.diags.error(start, "unclosed `{`");
+                if !self.diags.has_errors() {
+                    self.diags.error(start, "unclosed `{`");
+                }
                 return Err(());
             }
             match self.stmt() {

@@ -1,0 +1,65 @@
+// for over ranges of several integer types, over arrays, slices and str.
+fn main() {
+    for i in 0..5 { print(i); }
+    print("\n");
+    // Empty and reversed ranges run zero times.
+    for i in 5..5 { print("never", i); }
+    for i in 5..2 { print("never", i); }
+    // Negative bounds.
+    for i in -3..2 { print(i, " "); }
+    print("\n");
+    // The bound's type sets the variable's type.
+    let top: u8 = 255;
+    var n = 0;
+    for b in 250..top { n += b as i64; }
+    print(n, "\n");
+    let lo: i8 = -128;
+    var c = 0;
+    for x in lo..127 { c += 1; }
+    print(c, "\n");
+    // Bounds are evaluated once.
+    var lim = 3;
+    for i in 0..lim {
+        lim += 10;
+        print(i, " ");
+    }
+    print("lim=", lim, "\n");
+    // continue still advances the counter.
+    for i in 0..10 {
+        if i % 3 != 0 { continue; }
+        print(i, " ");
+    }
+    print("\n");
+
+    // Arrays, slices and strings.
+    let words = ["alpha", "beta", "gamma"];
+    for w in words { print(w, "/"); }
+    print("\n");
+    let arr: [5]u16 = [10, 20, 30, 40, 50];
+    for x in arr[1..4] { print(x, " "); }
+    print("\n");
+    var vowels = 0;
+    for ch in "programming in kl" {
+        if ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u' { vowels += 1; }
+    }
+    print("vowels ", vowels, "\n");
+    // The loop variable is a copy; changing the array inside doesn't
+    // change the element already read.
+    var grid = [[1, 2], [3, 4]];
+    for row in grid {
+        grid[1][0] = 99;
+        print(row[0], " ");
+    }
+    print("\n");
+}
+
+// out: 01234
+// out: -3 -2 -1 0 1 
+// out: 1260
+// out: 255
+// out: 0 1 2 lim=33
+// out: 0 3 6 9 
+// out: alpha/beta/gamma/
+// out: 20 30 40 
+// out: vowels 4
+// out: 1 99 

@@ -159,6 +159,8 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
 
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).
     match g.func_ids.get("main") {
+        // After a syntax error `main` may just have failed to parse.
+        None if diags.has_errors() => {}
         None => diags.error(Span::new(0, 0), "the program has no `main` function"),
         Some(&id) => {
             let sig = &g.funcs[id];

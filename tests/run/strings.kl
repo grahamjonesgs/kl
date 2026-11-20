@@ -1,0 +1,63 @@
+// str values: literals, escapes, slicing, bytes, comparison by hand, and
+// strings in structs and arrays.
+struct Person { name: str, age: u8 }
+
+fn str_eq(a: str, b: str) -> bool {
+    if a.len != b.len { return false; }
+    for i in 0..a.len {
+        if a[i] != b[i] { return false; }
+    }
+    true
+}
+
+fn count(s: str, c: u8) -> i64 {
+    var n = 0;
+    for b in s { if b == c { n += 1; } }
+    n
+}
+
+fn upper_print(s: str) {
+    for b in s {
+        if b >= 'a' && b <= 'z' {
+            print((b - 32) as i64, ".");
+        } else {
+            print(b as i64, ".");
+        }
+    }
+    print("\n");
+}
+
+fn first_word(s: str) -> str {
+    for i in 0..s.len {
+        if s[i] == ' ' { return s[..i]; }
+    }
+    s
+}
+
+fn main() {
+    let people = [Person { name: "Ada", age: 36 }, Person { name: "Linus", age: 21 }];
+    for p in people {
+        print(p.name, " is ", p.age, "\n");
+    }
+    print(str_eq("abc", "abc"), " ", str_eq("abc", "abd"), " ", str_eq("ab", "abc"), "\n");
+    print(count("mississippi", 's'), " ", count("", 'x'), "\n");
+    upper_print("Hi!");
+    print("[", first_word("hello brave new world"), "] [", first_word("single"), "]\n");
+    // Escapes and non-ASCII text: UTF-8 is just bytes (é is 2 of them).
+    let s = "caf\xC3\xA9 é?";
+    print(s.len, "\n");
+    print("nul:\0:end".len, "\n");
+    print("multi
+line\n");
+}
+
+// out: Ada is 36
+// out: Linus is 21
+// out: true false false
+// out: 4 0
+// out: 72.73.33.
+// out: [hello] [single]
+// out: 9
+// out: 9
+// out: multi
+// out: line

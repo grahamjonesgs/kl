@@ -1,0 +1,63 @@
+// Sorting through slices: insertion sort and quicksort on an array.
+fn insertion_sort(xs: []i32) {
+    for i in 1..xs.len {
+        let v = xs[i];
+        var j = i;
+        while j > 0 && xs[j - 1] > v {
+            xs[j] = xs[j - 1];
+            j -= 1;
+        }
+        xs[j] = v;
+    }
+}
+
+fn swap(xs: []i64, i: i64, j: i64) {
+    let t = xs[i];
+    xs[i] = xs[j];
+    xs[j] = t;
+}
+
+fn quicksort(xs: []i64) {
+    if xs.len <= 1 { return; }
+    let pivot = xs[xs.len - 1];
+    var store = 0;
+    for i in 0..xs.len - 1 {
+        if xs[i] < pivot {
+            swap(xs, i, store);
+            store += 1;
+        }
+    }
+    swap(xs, store, xs.len - 1);
+    quicksort(xs[..store]);
+    quicksort(xs[store + 1..]);
+}
+
+fn is_sorted(xs: []i64) -> bool {
+    for i in 1..xs.len {
+        if xs[i - 1] > xs[i] { return false; }
+    }
+    true
+}
+
+fn main() {
+    var a: [10]i32 = [5, -2, 9, 0, 3, 3, 11, -7, 8, 1];
+    insertion_sort(a[..]);
+    for x in a { print(x, " "); }
+    print("\n");
+
+    // A pseudo-random array (xorshift) of 1000 numbers.
+    var big = [0; 1000];
+    var s: u64 = 88172645463325252;
+    for i in 0..1000 {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        big[i] = (s % 100000) as i64;
+    }
+    print(is_sorted(big[..]), " ");
+    quicksort(big[..]);
+    print(is_sorted(big[..]), " ", big[0], " ", big[999], "\n");
+}
+
+// out: -7 -2 0 1 3 3 5 8 9 11 
+// out: false true 301 99989

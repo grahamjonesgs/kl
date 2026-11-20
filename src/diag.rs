@@ -141,9 +141,13 @@ impl Diags {
         !self.list.is_empty()
     }
 
+    /// All diagnostics in source order (each phase reports in order, but
+    /// the lexer runs before the parser, and so on).
     pub fn render_all(&self, src: &Source) -> String {
         let mut out = String::new();
-        for d in &self.list {
+        let mut sorted: Vec<&Diag> = self.list.iter().collect();
+        sorted.sort_by_key(|d| d.span.lo);
+        for d in sorted {
             out.push_str(&d.render(src));
         }
         let n = self.list.len();

@@ -1,0 +1,6 @@
+fn main() {
+    print("hello\n");
+    print("oops);
+}
+
+// error: unterminated_string.kl:3:11: error: unterminated string literal

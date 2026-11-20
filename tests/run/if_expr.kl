@@ -1,0 +1,68 @@
+// if/else as statements and expressions, else-if chains, blocks as
+// expressions, early returns.
+fn sign(x: i64) -> i64 {
+    if x < 0 { -1 } else if x == 0 { 0 } else { 1 }
+}
+
+fn classify(n: i32) -> str {
+    if n % 15 == 0 {
+        return "fizzbuzz";
+    }
+    if n % 3 == 0 { "fizz" } else if n % 5 == 0 { "buzz" } else { "-" }
+}
+
+fn abs(x: i32) -> i32 {
+    if x < 0 { return -x; }
+    x
+}
+
+fn max3(a: u8, b: u8, c: u8) -> u8 {
+    let ab = if a > b { a } else { b };
+    if ab > c { ab } else { c }
+}
+
+fn main() {
+    print(sign(-5), " ", sign(0), " ", sign(9), "\n");
+    let n: i32 = 16;
+    for i in 1..n {   // i is i32, the type of n
+        print(classify(i), " ");
+    }
+    print("\n");
+    print(abs(-7), " ", abs(7), " ", max3(3, 9, 4), "\n");
+
+    // A block's value is its last expression.
+    let v = {
+        let a = 10;
+        let b = 20;
+        a * b + 1
+    };
+    print(v, "\n");
+
+    // if with no else, as a statement.
+    var count = 0;
+    if v > 100 { count += 1; }
+    if v > 1000 { count += 10; }
+    print(count, "\n");
+
+    // Typed by context: the literals become u8.
+    let w: u8 = if count == 1 { 200 } else { 100 };
+    print(w + 100, "\n");
+
+    // Struct-valued if.
+    let p = if w > 0 { Pair { a: 1, b: 2 } } else { Pair { a: 3, b: 4 } };
+    print(p.a, p.b, "\n");
+    // Array-valued if.
+    let arr = if count > 5 { [1, 2] } else { [3, 4] };
+    print(arr[0], arr[1], "\n");
+}
+
+struct Pair { a: i64, b: i64 }
+
+// out: -1 0 1
+// out: - - fizz - buzz fizz - - fizz buzz - fizz - - fizzbuzz 
+// out: 7 7 9
+// out: 201
+// out: 1
+// out: 44
+// out: 12
+// out: 34

@@ -1,0 +1,7 @@
+fn main() {
+    let a: i32 = 1;
+    let b: i64 = 2;
+    let c = a + b;
+}
+
+// error: no_implicit_conversion.kl:4:13: error: mismatched types for `+`: i32 and i64 (convert one with `as`)

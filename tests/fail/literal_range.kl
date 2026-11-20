@@ -1,0 +1,13 @@
+fn main() {
+    let a: i8 = 128;
+    let b: i8 = -129;
+    let c: u16 = -1;
+    let d: u64 = 0x1_0000_0000_0000_0000;
+    let e = 9223372036854775808;
+}
+
+// error: literal_range.kl:2:17: error: literal 128 is out of range for i8 (-128..=127)
+// error: literal_range.kl:3:17: error: literal -129 is out of range for i8
+// error: literal_range.kl:4:18: error: literal -1 is out of range for u16
+// error: literal_range.kl:5:18: error: integer literal is too large (more than 64 bits)
+// error: literal_range.kl:6:13: error: literal 9223372036854775808 is out of range for i64

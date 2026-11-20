@@ -1,0 +1,18 @@
+// The checker continues after an error and reports each one.
+fn f(x: i32) -> i32 { x }
+
+fn main() {
+    let a: u8 = 256;
+    let b = undefined_name + 1;
+    f(1, 2);
+    let s: str = 5;
+    var t = 1;
+    t = "no";
+}
+
+// error: multiple_errors.kl:5:17: error: literal 256 is out of range for u8 (0..=255)
+// error: multiple_errors.kl:6:13: error: unknown name `undefined_name`
+// error: multiple_errors.kl:7:5: error: `f` takes 1 argument but 2 were given
+// error: multiple_errors.kl:8:18: error: mismatched types: expected str, found i64
+// error: multiple_errors.kl:10:9: error: mismatched types: expected i64, found str
+// error: 5 errors found

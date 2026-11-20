@@ -1,0 +1,31 @@
+// Fibonacci, recursive and iterative.
+fn fib(n: i64) -> i64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn fib_iter(n: u32) -> u64 {
+    var a: u64 = 0;
+    var b: u64 = 1;
+    for i in 0..n {
+        let t = a + b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+fn main() {
+    for i in 0..15 {
+        print(fib(i), " ");
+    }
+    print("\n");
+    print("fib(25) = ", fib(25), "\n");
+    print("fib(90) = ", fib_iter(90), "\n");
+    // u64 wraps silently: fib(94) doesn't fit.
+    print("fib(94) wrapped = ", fib_iter(94), "\n");
+}
+
+// out: 0 1 1 2 3 5 8 13 21 34 55 89 144 233 377 
+// out: fib(25) = 75025
+// out: fib(90) = 2880067194370816120
+// out: fib(94) wrapped = 1293530146158671551

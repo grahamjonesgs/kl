@@ -455,6 +455,7 @@ impl FnChecker<'_> {
                         let at = then.tail.as_ref().map_or(then.span, |t| t.span);
                         let msg = format!("`if` without `else` can't produce a value (found {})", self.show(&t.ty));
                         self.error(at, msg);
+                        return mk(H::If(Box::new(c), t, None), Type::Error);
                     }
                     return mk(H::If(Box::new(c), t, None), Type::Unit);
                 };
@@ -798,7 +799,7 @@ impl FnChecker<'_> {
                 };
                 self.require_int(&a, lo.span, "a range bound");
                 self.require_int(&b, hi.span, "a range bound");
-                if !self.compatible(&b.ty, &a.ty) {
+                if a.ty.is_int() && b.ty.is_int() && a.ty != b.ty {
                     let msg = format!("range bounds have different types: {} and {}", self.show(&a.ty), self.show(&b.ty));
                     self.error(lo.span.to(hi.span), msg);
                 }

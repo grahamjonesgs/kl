@@ -1,0 +1,27 @@
+struct P { x: i32 }
+
+fn main() {
+    let s = "hello";
+    s[0] = 'j';
+    let a = [1, 2, 3];
+    let x = a[true];
+    let n = 5;
+    let y = n[0];
+    let z = n[1..2];
+    let p = P { x: 1 };
+    print(p, "\n");
+    let q = p as i64;
+    let w = 5 as bool;
+    let e = [];
+    print(n.len);
+}
+
+// error: index_errors.kl:5:5: error: cannot assign to an element of a `str` (strings are read-only)
+// error: index_errors.kl:7:15: error: an index must be an integer, found bool
+// error: index_errors.kl:9:13: error: cannot index a value of type i64
+// error: index_errors.kl:10:13: error: cannot slice a value of type i64
+// error: index_errors.kl:12:11: error: `print` takes integers, bools and strings, not P
+// error: index_errors.kl:13:13: error: cannot cast P to i64
+// error: index_errors.kl:14:13: error: cannot cast i64 to bool
+// error: index_errors.kl:15:13: error: can't tell the element type of an empty array here
+// error: index_errors.kl:16:13: error: type i64 has no field `len`

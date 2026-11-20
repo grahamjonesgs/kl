@@ -1,0 +1,70 @@
+// Control flow edge cases: returns from every branch, loop as a
+// function's last expression, break out of loop inside while, code after
+// return, if-expressions whose branches diverge.
+fn first_negative(xs: []i64) -> i64 {
+    var i = 0;
+    loop {
+        if i == xs.len { return -1; }
+        if xs[i] < 0 { return i; }
+        i += 1;
+    }
+}
+
+fn pick(c: bool) -> i32 {
+    if c { return 1; } else { return 2; }
+}
+
+fn clamp(x: i64) -> i64 {
+    let y = if x > 100 { return 100; } else { x };
+    if y < 0 { 0 } else { y }
+}
+
+fn search(target: i64) -> i64 {
+    var found = -1;
+    var i = 0;
+    while i < 10 {
+        var j = 0;
+        loop {
+            if j == 10 { break; }
+            if i * 10 + j == target {
+                found = i * 100 + j;
+                break;
+            }
+            j += 1;
+        }
+        if found >= 0 { break; }
+        i += 1;
+    }
+    found
+}
+
+fn early(n: i64) {
+    if n > 0 {
+        print("positive\n");
+        return;
+    }
+    print("not positive\n");
+}
+
+fn main() -> i32 {
+    let xs = [3, 1, -4, 1, -5];
+    print(first_negative(xs[..]), " ", first_negative(xs[..2]), "\n");
+    print(pick(true), pick(false), "\n");
+    print(clamp(500), " ", clamp(-3), " ", clamp(42), "\n");
+    print(search(37), " ", search(100), "\n");
+    early(1);
+    early(0);
+    // Nested blocks and an empty statement.
+    ;
+    { { print("nested\n"); } }
+    return 0;
+    print("unreachable\n");
+}
+
+// out: 2 -1
+// out: 12
+// out: 100 0 42
+// out: 307 -1
+// out: positive
+// out: not positive
+// out: nested

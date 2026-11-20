@@ -1,0 +1,69 @@
+// Nested loops with break and continue: while, loop and for.
+fn main() {
+    // Multiplication table rows, skipping 3 and stopping after 5.
+    for i in 1..10 {
+        if i == 3 { continue; }
+        if i > 5 { break; }
+        for j in 1..6 {
+            if j == 4 { continue; }
+            print(i * j, " ");
+        }
+        print("\n");
+    }
+
+    // Pairs (i, j) with i < j whose sum is 7: break only leaves the inner loop.
+    var i = 0;
+    while i < 7 {
+        var j = i + 1;
+        loop {
+            if j >= 7 { break; }
+            if i + j == 7 {
+                print("(", i, ",", j, ")");
+                j += 1;
+                continue;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    print("\n");
+
+    // A loop whose break is inside nested ifs.
+    var n = 27;
+    var steps = 0;
+    loop {
+        if n == 1 {
+            break;
+        } else {
+            if n % 2 == 0 { n /= 2; } else { n = 3 * n + 1; }
+        }
+        steps += 1;
+    }
+    print("collatz(27) steps: ", steps, "\n");
+
+    // Prime search with labelled-style flags.
+    var count = 0;
+    for p in 2..50 {
+        var is_prime = true;
+        for d in 2..p {
+            if d * d > p { break; }
+            if p % d == 0 {
+                is_prime = false;
+                break;
+            }
+        }
+        if !is_prime { continue; }
+        count += 1;
+        print(p, " ");
+    }
+    print("\ncount ", count, "\n");
+}
+
+// out: 1 2 3 5 
+// out: 2 4 6 10 
+// out: 4 8 12 20 
+// out: 5 10 15 25 
+// out: (1,6)(2,5)(3,4)
+// out: collatz(27) steps: 111
+// out: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 
+// out: count 15

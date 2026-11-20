@@ -1,0 +1,58 @@
+// Fixed arrays are values: copied by let, assignment, argument passing and
+// return. Nested arrays, repeat literals, element assignment.
+fn bump(a: [3]i64) -> [3]i64 {
+    var b = a;
+    for i in 0..3 { b[i] += 1; }
+    b
+}
+
+fn identity() -> [3][3]i32 {
+    var m: [3][3]i32 = [[0; 3]; 3];
+    for i in 0..3 { m[i][i] = 1; }
+    m
+}
+
+fn main() {
+    let a = [1, 2, 3];
+    let b = bump(a);
+    print(a[0], a[1], a[2], " ", b[0], b[1], b[2], "\n");
+
+    var c = a;
+    c[0] = 100;
+    print(a[0], " ", c[0], "\n");
+
+    var m = identity();
+    m[0][2] = 7;
+    let row = m[0];
+    m[0][0] = 5;
+    for r in m {
+        for x in r { print(x, " "); }
+        print("| ");
+    }
+    print(row[0], "\n");
+
+    var zeros: [16]u8 = [0; 16];
+    zeros[15] = 255;
+    var total = 0;
+    for z in zeros { total += z as i64; }
+    print(total, " ", zeros.len, "\n");
+
+    // Assigning a whole array.
+    var d = [9, 9, 9];
+    d = b;
+    print(d[0], d[1], d[2], "\n");
+
+    // A repeat of a str, and an empty array.
+    let names = ["x"; 3];
+    print(names[0], names[1], names[2], "\n");
+    let empty: [0]i32 = [];
+    print(empty.len, "\n");
+}
+
+// out: 123 234
+// out: 1 100
+// out: 5 0 7 | 0 1 0 | 0 0 1 | 1
+// out: 255 16
+// out: 234
+// out: xxx
+// out: 0

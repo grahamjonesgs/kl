@@ -1,0 +1,3 @@
+fn helper() {}
+
+// error: no_main.kl:1:1: error: the program has no `main` function
