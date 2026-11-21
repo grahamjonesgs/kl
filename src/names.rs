@@ -6,9 +6,11 @@
 //! their tag values, and records each function's signature. Local names are
 //! resolved by the checker (check.rs).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::ast::{self, Item, TypeExpr, TypeExprKind};
+use crate::check::CheckOptions;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
@@ -31,6 +33,20 @@ pub struct GlobalSig {
     pub mutable: bool,
     pub shared: bool,
     pub span: Span,
+    /// The declaration, for the constant evaluator (check.rs
+    /// `const_global`): a `let` is evaluated when something first needs
+    /// its value, which may be an array length in a type.
+    pub decl: ast::GlobalDecl,
+}
+
+/// How far the evaluation of a top-level `let` constant has got.
+#[derive(Clone)]
+pub enum ConstState {
+    Todo,
+    /// Being evaluated: meeting it again is a cycle.
+    Busy,
+    /// Its checked and folded value (an Error type after an error).
+    Done(crate::hir::Global),
 }
 
 pub struct Globals {
@@ -54,6 +70,12 @@ pub struct Globals {
     pub global_ids: HashMap<String, usize>,
     /// Items that failed to parse (ast::Module::broken).
     pub broken: Vec<String>,
+    /// Each top-level variable's evaluation state (used for `let`s).
+    pub consts: RefCell<Vec<ConstState>>,
+    /// The constants being evaluated, outermost first (for cycle messages).
+    pub const_stack: RefCell<Vec<usize>>,
+    /// The target's checks, for evaluating constants.
+    pub opts: CheckOptions,
 }
 
 impl Globals {
@@ -91,7 +113,14 @@ impl Globals {
                     },
                 }
             }
-            TypeExprKind::Array(n, elem) => Type::Array(Box::new(self.resolve_type(elem, diags)), *n),
+            TypeExprKind::Array(n, elem) => {
+                let len = self.array_len(n, diags);
+                let elem = self.resolve_type(elem, diags);
+                match len {
+                    Some(len) => Type::Array(Box::new(elem), len),
+                    None => Type::Error,
+                }
+            }
             TypeExprKind::Slice(elem) => Type::Slice(Box::new(self.resolve_type(elem, diags))),
             TypeExprKind::Ptr(elem) => Type::Ptr(Box::new(self.resolve_type(elem, diags))),
             TypeExprKind::Dyn(elem) => Type::Dyn(Box::new(self.resolve_type(elem, diags))),
@@ -122,7 +151,7 @@ fn is_builtin_type(n: &str) -> bool {
     IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String")
 }
 
-pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
+pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> Globals {
     let mut g = Globals {
         structs: Vec::new(),
         struct_ids: HashMap::new(),
@@ -140,6 +169,9 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         globals: Vec::new(),
         global_ids: HashMap::new(),
         broken: module.broken.clone(),
+        consts: RefCell::new(Vec::new()),
+        const_stack: RefCell::new(Vec::new()),
+        opts,
     };
 
     // 1. Struct and enum names, so field types and signatures can refer to
@@ -190,6 +222,35 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         }
     }
 
+    // 1b. Function names (their signatures come in step 4) and top-level
+    //     variables, so that the array lengths in types can use constants.
+    for item in &module.items {
+        if let Item::Fn(f) = item {
+            let n = &f.name.name;
+            if BUILTIN_FUNCS.contains(&n.as_str()) {
+                diags.error(f.name.span, format!("`{n}` is a built-in function and can't be redefined"));
+                continue;
+            }
+            if let Some(&prev) = g.func_ids.get(n) {
+                diags.push(
+                    Diag::error(f.name.span, format!("function `{n}` is defined twice"))
+                        .note(Some(g.funcs[prev].span), "first defined here"),
+                );
+                continue;
+            }
+            g.func_ids.insert(n.clone(), g.funcs.len());
+            g.funcs.push(FnSig { params: Vec::new(), ret: Type::Error, span: f.name.span });
+        }
+    }
+    globals_names(&mut g, module, diags);
+
+    // 1c. Enums' tag types and values (their payloads come in step 2b), so
+    //     that a constant can use a C-like enum's variant.
+    for (id, e) in enum_decls.iter().enumerate() {
+        let def = enum_def(&g, e, diags);
+        g.enums[id] = def;
+    }
+
     // 2. Field types.
     for (id, s) in struct_decls.iter().enumerate() {
         let mut fields: Vec<(String, Type)> = Vec::new();
@@ -204,10 +265,18 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         g.structs[id].fields = fields;
     }
 
-    // 2b. Enums: the tag type, each variant's values, and the tag values.
+    // 2b. Enums: the values each variant holds (step 1c skipped the
+    //     duplicate variants).
     for (id, e) in enum_decls.iter().enumerate() {
-        let def = enum_def(&g, e, diags);
-        g.enums[id] = def;
+        let mut di = 0;
+        for (vi, v) in e.variants.iter().enumerate() {
+            if e.variants[..vi].iter().any(|x| x.name.name == v.name.name) {
+                continue;
+            }
+            let fields: Vec<Type> = v.fields.iter().flatten().map(|t| g.resolve_type(t, diags)).collect();
+            g.enums[id].variants[di].fields = fields;
+            di += 1;
+        }
     }
 
     // 2c. Devices: registers and fields (a field's `as E` names an enum).
@@ -281,19 +350,11 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         }
     }
 
-    // 4. Function signatures.
+    // 4. Function signatures (of the functions step 1b registered).
     for item in &module.items {
         if let Item::Fn(f) = item {
-            let n = &f.name.name;
-            if BUILTIN_FUNCS.contains(&n.as_str()) {
-                diags.error(f.name.span, format!("`{n}` is a built-in function and can't be redefined"));
-                continue;
-            }
-            if let Some(&prev) = g.func_ids.get(n) {
-                diags.push(
-                    Diag::error(f.name.span, format!("function `{n}` is defined twice"))
-                        .note(Some(g.funcs[prev].span), "first defined here"),
-                );
+            let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
+            if g.funcs[id].span != f.name.span {
                 continue;
             }
             let params = f.params.iter().map(|p| g.resolve_type(&p.ty, diags)).collect();
@@ -301,13 +362,46 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
                 Some(t) => g.resolve_type(t, diags),
                 None => Type::Unit,
             };
-            g.func_ids.insert(n.clone(), g.funcs.len());
-            g.funcs.push(FnSig { params, ret, span: f.name.span });
+            g.funcs[id].params = params;
+            g.funcs[id].ret = ret;
         }
     }
 
-    // 4b. Top-level variables: one namespace with functions, and no name
-    //     of a type or device.
+    // 4b. The written types of top-level `var`s. A `let`'s type is known
+    //     when it is evaluated (check.rs).
+    for k in 0..g.globals.len() {
+        if g.globals[k].mutable
+            && let Some(te) = g.globals[k].decl.ty.clone()
+        {
+            g.globals[k].ty = Some(g.resolve_type(&te, diags));
+        }
+    }
+
+    // 5. `main`: no parameters, returning nothing or i32 (the exit code).
+    match g.func_ids.get("main") {
+        // After a syntax error `main` may just have failed to parse.
+        None if diags.has_errors() => {}
+        None => diags.error(Span::new(0, 0), "the program has no `main` function"),
+        Some(&id) => {
+            let sig = &g.funcs[id];
+            if !sig.params.is_empty() {
+                diags.error(sig.span, "`main` takes no parameters");
+            }
+            if !matches!(sig.ret, Type::Unit | Type::Int(IntTy::I32) | Type::Error) {
+                diags.error(
+                    sig.span,
+                    format!("`main` must return nothing or i32, not {}", g.show(&sig.ret)),
+                );
+            }
+            g.main = Some(id);
+        }
+    }
+    g
+}
+
+/// Register the top-level variables: one namespace with functions, and no
+/// name of a type or device.
+fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
     for item in &module.items {
         let Item::Global(v) = item else { continue };
         let n = &v.name.name;
@@ -347,35 +441,15 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
                     .note(None, "`shared` is for variables that interrupt handlers and the main program both use: `shared var`"),
             );
         }
-        let ty = v.ty.as_ref().map(|t| g.resolve_type(t, diags));
         g.global_ids.insert(n.clone(), g.globals.len());
-        g.globals.push(GlobalSig { name: n.clone(), ty, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span });
+        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone() });
+        g.consts.borrow_mut().push(ConstState::Todo);
     }
-
-    // 5. `main`: no parameters, returning nothing or i32 (the exit code).
-    match g.func_ids.get("main") {
-        // After a syntax error `main` may just have failed to parse.
-        None if diags.has_errors() => {}
-        None => diags.error(Span::new(0, 0), "the program has no `main` function"),
-        Some(&id) => {
-            let sig = &g.funcs[id];
-            if !sig.params.is_empty() {
-                diags.error(sig.span, "`main` takes no parameters");
-            }
-            if !matches!(sig.ret, Type::Unit | Type::Int(IntTy::I32) | Type::Error) {
-                diags.error(
-                    sig.span,
-                    format!("`main` must return nothing or i32, not {}", g.show(&sig.ret)),
-                );
-            }
-            g.main = Some(id);
-        }
-    }
-    g
 }
 
-/// The enum's tag type, variants and tag values. Variants without an
-/// explicit `= N` take the previous value plus one (the first takes 0).
+/// The enum's tag type, variants and tag values, without the types of the
+/// values the variants hold (step 2b). Variants without an explicit `= N`
+/// take the previous value plus one (the first takes 0).
 fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
     let tagged = e.variants.iter().any(|v| v.fields.is_some());
     let tag = match &e.tag {
@@ -421,8 +495,7 @@ fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
             diags.push(Diag::error(at, msg).note(Some(spans[k]), format!("`{}` is declared here", variants[k].name)));
         }
         next = value + 1;
-        let fields = v.fields.iter().flatten().map(|t| g.resolve_type(t, diags)).collect();
-        variants.push(VariantDef { name: v.name.name.clone(), value, fields });
+        variants.push(VariantDef { name: v.name.name.clone(), value, fields: Vec::new() });
         spans.push(v.name.span);
     }
     EnumDef { name: e.name.name.clone(), tag, variants, tagged }

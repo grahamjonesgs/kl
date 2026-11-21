@@ -110,15 +110,13 @@ impl Parser<'_> {
         }
     }
 
-    /// An integer literal used as an array length.
-    fn length(&mut self) -> PResult<u64> {
-        if let Tok::Int(v) = *self.peek() {
-            self.bump();
-            Ok(v as u64)
-        } else {
-            self.error_here("an array length (an integer literal)");
-            Err(())
+    /// An array length: a constant expression, evaluated by names.rs.
+    fn length(&mut self) -> PResult<Expr> {
+        if matches!(self.peek(), Tok::RBracket | Tok::Semi | Tok::Eof) {
+            self.error_here("an array length (a constant such as `16` or `SIZE * 2`)");
+            return Err(());
         }
+        self.with_no_struct(false, |p| p.expr())
     }
 
     /// Run `f` with the struct-literal restriction set to `no_struct`.
@@ -549,7 +547,7 @@ impl Parser<'_> {
                 self.expect(&Tok::RBracket, "`]`")?;
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
-                Ok(TypeExpr { kind: TypeExprKind::Array(n, Box::new(elem)), span })
+                Ok(TypeExpr { kind: TypeExprKind::Array(Box::new(n), Box::new(elem)), span })
             }
             _ => {
                 self.error_here("a type");
@@ -795,14 +793,24 @@ impl Parser<'_> {
         }
     }
 
-    /// After `base[`: an index `base[i]` or a slice `base[lo..hi]`.
+    /// After `base[`: an index `base[i]` or a slice `base[lo..hi]` or
+    /// `base[lo..=hi]`.
     fn index_or_slice(&mut self, base: Expr) -> PResult<Expr> {
-        let lo = if self.at(&Tok::DotDot) { None } else { Some(Box::new(self.expr()?)) };
-        if self.eat(&Tok::DotDot) {
-            let hi = if self.at(&Tok::RBracket) { None } else { Some(Box::new(self.expr()?)) };
+        let lo = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) { None } else { Some(Box::new(self.expr()?)) };
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            let inclusive = self.bump().tok == Tok::DotDotEq;
+            let hi = if self.at(&Tok::RBracket) {
+                if inclusive {
+                    self.error_here("the end of an inclusive range (`a[i..=j]`)");
+                    return Err(());
+                }
+                None
+            } else {
+                Some(Box::new(self.expr()?))
+            };
             let end = self.expect(&Tok::RBracket, "`]`")?;
             let span = base.span.to(end);
-            return Ok(Expr { kind: ExprKind::Slice(Box::new(base), lo, hi), span });
+            return Ok(Expr { kind: ExprKind::Slice(Box::new(base), lo, hi, inclusive), span });
         }
         let end = self.expect(&Tok::RBracket, "`]` or `..`")?;
         let span = base.span.to(end);
@@ -889,11 +897,13 @@ impl Parser<'_> {
             }
             Tok::Break => {
                 self.bump();
-                ExprKind::Break
+                let label = self.opt_label();
+                let value = if self.starts_expr() { Some(Box::new(self.expr()?)) } else { None };
+                ExprKind::Break(label, value)
             }
             Tok::Continue => {
                 self.bump();
-                ExprKind::Continue
+                ExprKind::Continue(self.opt_label())
             }
             _ => {
                 self.error_here("an expression");
@@ -980,7 +990,7 @@ impl Parser<'_> {
         if self.eat(&Tok::Semi) {
             let n = self.length()?;
             let end = self.expect(&Tok::RBracket, "`]`")?;
-            return Ok(Expr { kind: ExprKind::ArrayRepeat(Box::new(first), n), span: start.to(end) });
+            return Ok(Expr { kind: ExprKind::ArrayRepeat(Box::new(first), Box::new(n)), span: start.to(end) });
         }
         let mut elems = vec![first];
         if self.eat(&Tok::Comma) {
@@ -990,11 +1000,51 @@ impl Parser<'_> {
         Ok(Expr { kind: ExprKind::ArrayLit(elems), span: start.to(end) })
     }
 
+    /// A label after `break` or `continue`, if there is one.
+    fn opt_label(&mut self) -> Option<Ident> {
+        match self.peek().clone() {
+            Tok::Label(name) => Some(Ident { name, span: self.bump().span }),
+            _ => None,
+        }
+    }
+
+    /// Can the next token start an expression (the value of a `break`)?
+    fn starts_expr(&self) -> bool {
+        match self.peek() {
+            Tok::Int(_)
+            | Tok::Char(_)
+            | Tok::Str(_)
+            | Tok::Ident(_)
+            | Tok::Label(_)
+            | Tok::True
+            | Tok::False
+            | Tok::Null
+            | Tok::LParen
+            | Tok::LBracket
+            | Tok::Minus
+            | Tok::Bang
+            | Tok::Amp
+            | Tok::Star
+            | Tok::If
+            | Tok::Match
+            | Tok::Loop
+            | Tok::While
+            | Tok::For
+            | Tok::Return
+            | Tok::Break
+            | Tok::Continue => true,
+            // In a condition `{` starts the body.
+            Tok::LBrace => !self.no_struct,
+            _ => false,
+        }
+    }
+
     /// Does a block-like expression start here: `if`, `while`, `loop`,
-    /// `for`, `match`, `{` or `critical {`?
+    /// `for`, `match`, `{`, `critical {`, or a label (`'outer: loop`)?
     fn at_block_like(&self) -> bool {
         match self.peek() {
             Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match => true,
+            Tok::Label(_) => *self.peek_at(1) == Tok::Colon,
             // In a condition `critical {` is a variable and the body (as
             // `x {` isn't a struct literal there).
             Tok::Ident(k) => k == "critical" && *self.peek_at(1) == Tok::LBrace && !self.no_struct,
@@ -1002,34 +1052,51 @@ impl Parser<'_> {
         }
     }
 
-    /// `if`, `while`, `loop`, `for`, `match`, `critical` or a `{ }` block.
+    /// `if`, `while`, `loop`, `for`, `match`, `critical` or a `{ }` block;
+    /// a loop may have a label (`'outer: for ...`).
     fn block_like(&mut self) -> PResult<Expr> {
         let start = self.span();
+        let label = match self.peek().clone() {
+            Tok::Label(name) => {
+                let span = self.bump().span;
+                self.expect(&Tok::Colon, "`:` after the label")?;
+                if !matches!(self.peek(), Tok::Loop | Tok::While | Tok::For) {
+                    self.diags.push(
+                        crate::diag::Diag::error(span, format!("the label `'{name}` must be on a loop"))
+                            .note(None, "a label goes before `loop`, `while` or `for`: `'outer: for i in 0..n { ... }`"),
+                    );
+                    return Err(());
+                }
+                Some(Ident { name, span })
+            }
+            _ => None,
+        };
         let kind = match self.peek() {
             Tok::If => return self.if_expr(),
             Tok::While => {
                 self.bump();
                 let cond = self.cond_expr()?;
                 let body = self.block()?;
-                ExprKind::While(Box::new(cond), body)
+                ExprKind::While(label, Box::new(cond), body)
             }
             Tok::Loop => {
                 self.bump();
-                ExprKind::Loop(self.block()?)
+                ExprKind::Loop(label, self.block()?)
             }
             Tok::For => {
                 self.bump();
                 let var = self.ident("a loop variable name")?;
                 self.expect(&Tok::In, "`in`")?;
                 let first = self.cond_expr()?;
-                let iter = if self.eat(&Tok::DotDot) {
+                let iter = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+                    let inclusive = self.bump().tok == Tok::DotDotEq;
                     let hi = self.cond_expr()?;
-                    ForIter::Range(Box::new(first), Box::new(hi))
+                    ForIter::Range(Box::new(first), Box::new(hi), inclusive)
                 } else {
                     ForIter::Each(Box::new(first))
                 };
                 let body = self.block()?;
-                ExprKind::For(var, iter, body)
+                ExprKind::For(label, var, iter, body)
             }
             Tok::LBrace => ExprKind::Block(self.block()?),
             Tok::Match => return self.match_expr(),

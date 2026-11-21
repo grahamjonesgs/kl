@@ -19,7 +19,7 @@ pub struct Module {
     pub broken: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Item {
     Fn(FnDecl),
     Struct(StructDecl),
@@ -35,7 +35,7 @@ pub enum Item {
 }
 
 /// A top-level variable. The initial value must be a constant.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct GlobalDecl {
     pub name: Ident,
     pub mutable: bool,
@@ -47,7 +47,7 @@ pub struct GlobalDecl {
 }
 
 /// `interrupt Dev.source { body }`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InterruptDecl {
     pub device: Ident,
     pub source: Ident,
@@ -57,7 +57,7 @@ pub struct InterruptDecl {
 }
 
 /// `every N ms { body }` (or `N s`).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EveryDecl {
     /// The number and its span.
     pub period: (u128, Span),
@@ -69,7 +69,7 @@ pub struct EveryDecl {
 }
 
 /// `device Name at 0xADDR { reg ...; }`: memory-mapped registers.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct DeviceDecl {
     pub name: Ident,
     /// The base address and its span.
@@ -82,7 +82,7 @@ pub struct DeviceDecl {
 /// An interrupt source of a device: `interrupt tick = 0;`, or with an
 /// acknowledge the compiler writes when a handler starts:
 /// `interrupt blitter = 1 ack Blit.status = 2;`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct IrqDecl {
     pub name: Ident,
     pub source: (u128, Span),
@@ -99,7 +99,7 @@ pub enum Mode {
 }
 
 /// `reg name : MODE [TYPE] [, MODE TYPE] @ OFFSET [attributes] [{ fields }]`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RegDecl {
     pub name: Ident,
     /// Each mode with its value type, if any (`RW u16`, or `W u16, R u32`
@@ -112,7 +112,7 @@ pub struct RegDecl {
 }
 
 /// `name: bit N [as T]` or `name: bits HI..LO [as T]`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RegFieldDecl {
     pub name: Ident,
     pub hi: u32,
@@ -124,7 +124,7 @@ pub struct RegFieldDecl {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FnDecl {
     pub name: Ident,
     pub params: Vec<Param>,
@@ -132,20 +132,20 @@ pub struct FnDecl {
     pub body: Block,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Param {
     pub name: Ident,
     pub ty: TypeExpr,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct StructDecl {
     pub name: Ident,
     pub fields: Vec<FieldDecl>,
 }
 
 /// `enum Name: T { A, B = 3, C(T1, T2) }`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EnumDecl {
     pub name: Ident,
     /// The tag type after `:`, if given.
@@ -153,7 +153,7 @@ pub struct EnumDecl {
     pub variants: Vec<VariantDecl>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct VariantDecl {
     pub name: Ident,
     /// The types in `C(T1, T2)`; None for a variant without values.
@@ -162,7 +162,7 @@ pub struct VariantDecl {
     pub value: Option<(i128, Span)>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FieldDecl {
     pub name: Ident,
     pub ty: TypeExpr,
@@ -178,8 +178,9 @@ pub struct TypeExpr {
 pub enum TypeExprKind {
     /// A named type: a built-in such as `i32` or `str`, or a struct.
     Name(String),
-    /// `[N]T`. The length is a literal in K1 (constants come later).
-    Array(u64, Box<TypeExpr>),
+    /// `[N]T`. The length is a constant expression (an integer literal,
+    /// `let` constants and arithmetic on them), evaluated by names.rs.
+    Array(Box<Expr>, Box<TypeExpr>),
     /// `[]T`.
     Slice(Box<TypeExpr>),
     /// `*T`.
@@ -190,7 +191,7 @@ pub enum TypeExprKind {
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
     /// A final expression without a semicolon: the block's value.
@@ -198,7 +199,7 @@ pub struct Block {
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Stmt {
     /// `let x: T = e;` or `var x: T = e;`.
     Let { name: Ident, mutable: bool, ty: Option<TypeExpr>, init: Expr },
@@ -273,13 +274,13 @@ pub enum UnOp {
     Not,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ExprKind {
     Int(u128),
     Char(u8),
@@ -298,8 +299,8 @@ pub enum ExprKind {
     StructLit { name: Ident, fields: Vec<(Ident, Expr)> },
     /// `[a, b, c]`.
     ArrayLit(Vec<Expr>),
-    /// `[value; N]`.
-    ArrayRepeat(Box<Expr>, u64),
+    /// `[value; N]`; N is a constant expression, as in `[N]T`.
+    ArrayRepeat(Box<Expr>, Box<Expr>),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Cast(Box<Expr>, TypeExpr),
@@ -308,12 +309,16 @@ pub enum ExprKind {
     Call(Box<Expr>, Vec<Expr>),
     Field(Box<Expr>, Ident),
     Index(Box<Expr>, Box<Expr>),
-    /// `base[lo..hi]`, either bound optional.
-    Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
+    /// `base[lo..hi]`, either bound optional, or `base[lo..=hi]` (the flag
+    /// set; `hi` is then present).
+    Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>, bool),
     If(Box<Expr>, Block, Option<Box<Expr>>),
-    While(Box<Expr>, Block),
-    Loop(Block),
-    For(Ident, ForIter, Block),
+    /// `['label:] while cond { }`.
+    While(Option<Ident>, Box<Expr>, Block),
+    /// `['label:] loop { }`.
+    Loop(Option<Ident>, Block),
+    /// `['label:] for var in iter { }`.
+    For(Option<Ident>, Ident, ForIter, Block),
     Block(Block),
     /// `critical { ... }`: the block runs with interrupts (Linux: the timer
     /// signal) off, and the previous state comes back on every way out.
@@ -322,8 +327,10 @@ pub enum ExprKind {
     /// parse (so missing variants aren't reported on top).
     Match(Box<Expr>, Vec<Arm>, bool),
     Return(Option<Box<Expr>>),
-    Break,
-    Continue,
+    /// `break ['label] [value]`; a value only for a `loop`.
+    Break(Option<Ident>, Option<Box<Expr>>),
+    /// `continue ['label]`.
+    Continue(Option<Ident>),
     /// `wait change REG [from OLD] [within T ms|s else { ... }]`: wait until
     /// a register or field differs from OLD (or from its value when the
     /// wait starts); the value is the new value, or the `else` block's on a
@@ -331,7 +338,7 @@ pub enum ExprKind {
     WaitChange(Box<WaitChange>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct WaitChange {
     /// `Dev.reg` or `Dev.reg.field`.
     pub reg: Expr,
@@ -341,7 +348,7 @@ pub struct WaitChange {
 }
 
 /// `pat | pat if guard => body`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Arm {
     /// The alternatives, separated by `|` (at least one).
     pub pats: Vec<Pattern>,
@@ -349,13 +356,13 @@ pub struct Arm {
     pub body: Expr,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Pattern {
     pub kind: PatKind,
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum PatKind {
     /// `_`: anything.
     Wild,
@@ -369,10 +376,10 @@ pub enum PatKind {
     Variant { enum_name: Ident, variant: Ident, fields: Option<Vec<Option<Ident>>> },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ForIter {
-    /// `for i in lo..hi`.
-    Range(Box<Expr>, Box<Expr>),
+    /// `for i in lo..hi`, or `lo..=hi` when the flag is set.
+    Range(Box<Expr>, Box<Expr>, bool),
     /// `for x in array_or_slice_or_str`.
     Each(Box<Expr>),
 }

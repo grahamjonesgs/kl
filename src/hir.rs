@@ -30,6 +30,7 @@ pub struct Program {
 }
 
 /// A top-level variable and its constant initial value.
+#[derive(Clone)]
 pub struct Global {
     pub name: String,
     pub ty: Type,
@@ -78,6 +79,7 @@ pub struct RegAccess {
 }
 
 /// `wait change REG [from OLD] [within T else { ... }]`.
+#[derive(Clone)]
 pub struct RegWait {
     pub acc: RegAccess,
     /// The value it must differ from, of the access's type; None: the
@@ -110,12 +112,14 @@ pub struct Local {
     pub ty: Type,
 }
 
+#[derive(Clone)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
     pub tail: Option<Box<Expr>>,
     pub ty: Type,
 }
 
+#[derive(Clone)]
 pub enum Stmt {
     Let(LocalId, Expr),
     /// `place = value`. The place is a Local, Field or Index expression.
@@ -127,12 +131,14 @@ pub enum Stmt {
     Expr(Expr),
 }
 
+#[derive(Clone)]
 pub struct Expr {
     pub kind: ExprKind,
     pub ty: Type,
     pub span: Span,
 }
 
+#[derive(Clone)]
 pub enum ExprKind {
     /// An integer literal or char, as the bit pattern for `ty`
     /// (negative values are two's complement in 64 bits).
@@ -210,8 +216,9 @@ pub enum ExprKind {
     Field(Box<Expr>, usize),
     /// Bounds-checked indexing of an array, slice or str.
     Index(Box<Expr>, Box<Expr>),
-    /// `base[lo..hi]`; missing bounds mean 0 and the length.
-    Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
+    /// `base[lo..hi]`; missing bounds mean 0 and the length. With the
+    /// flag, `base[lo..=hi]` (`hi` is then present).
+    Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>, bool),
     /// `x.len` of an array, slice, str, `[dyn]T` or String (i64).
     Len(Box<Expr>),
     /// `x.cap` of a `[dyn]T` or String (i64).
@@ -219,8 +226,8 @@ pub enum ExprKind {
     If(Box<Expr>, Block, Option<Box<Expr>>),
     While(Box<Expr>, Block),
     Loop(Block),
-    /// `for var in lo..hi`.
-    ForRange(LocalId, Box<Expr>, Box<Expr>, Block),
+    /// `for var in lo..hi`, or `lo..=hi` with the flag.
+    ForRange(LocalId, Box<Expr>, Box<Expr>, bool, Block),
     /// `for var in seq` over an array, slice or str.
     ForEach(LocalId, Box<Expr>, Block),
     Block(Block),
@@ -229,10 +236,19 @@ pub enum ExprKind {
     /// (possible only in zeroed memory).
     Match(Box<Expr>, Vec<Arm>),
     Return(Option<Box<Expr>>),
-    Break,
-    Continue,
+    /// `break`, leaving the loop `depth` loops out (0: the innermost), with
+    /// a value for a `loop` whose type isn't ().
+    Break(usize, Option<Box<Expr>>),
+    /// `continue` with the loop `depth` loops out.
+    Continue(usize),
+    /// `a == b` or `a != b` (the flag) on values that aren't scalars:
+    /// strings, arrays, slices, `[dyn]`, structs and tagged unions, by
+    /// content. The operands' types are the same, or both sequences of
+    /// the same element type (check.rs `seq_elem`).
+    Equal(bool, Box<Expr>, Box<Expr>),
 }
 
+#[derive(Clone)]
 pub struct Arm {
     /// Alternatives (`a | b`); only a single pattern binds names.
     pub pats: Vec<Pat>,
@@ -240,6 +256,7 @@ pub struct Arm {
     pub body: Expr,
 }
 
+#[derive(Clone)]
 pub enum Pat {
     /// `_`.
     Wild,

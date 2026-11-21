@@ -19,7 +19,7 @@ fn main() {
     let d = Shape.Square(2);
     let e = Color.Blue;
     let f = Shape.Circle(true);
-    let g = Shape.Dot == Shape.Dot;
+    let g = Shape.Dot < Shape.Dot;
     let h = Color.Red == Color.Green;
     let i = Shape.Dot as i64;
     let j = 1 as Color;
@@ -51,8 +51,7 @@ fn main() {
 // error: enum_errors.kl:19:19: error: enum `Shape` has no variant `Square`
 // error: enum_errors.kl:20:19: error: enum `Color` has no variant `Blue`
 // error: enum_errors.kl:21:26: error: mismatched types: expected i64, found bool
-// error: enum_errors.kl:22:13: error: operator `==` can't be applied to Shape
-// error: an enum whose variants hold values can't be compared; use `match`
+// error: enum_errors.kl:22:13: error: operator `<` can't be applied to Shape
 // error: enum_errors.kl:24:13: error: cannot cast Shape to i64
 // error: enum_errors.kl:25:13: error: cannot cast i64 to Color
 // error: enum_errors.kl:26:13: error: mismatched types for `+`: Color and i64 (convert one with `as`)

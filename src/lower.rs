@@ -59,6 +59,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
         globals: String::new(),
         locs: HashMap::new(),
         str_values: HashMap::new(),
+        eq_fns: HashMap::new(),
+        eq_todo: Vec::new(),
+        helpers: String::new(),
     };
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
@@ -79,6 +82,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
         }
         fl.function();
         funcs.push_str(&fl.finish());
+    }
+    // The comparison functions the code above (and they themselves) use.
+    while let Some((kind, name)) = m.eq_todo.pop() {
+        m.eq_helper(kind, &name);
     }
 
     let mut out = String::new();
@@ -107,6 +114,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
         let _ = writeln!(out, "@llvm.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"\n", used.len(), used.join(", "));
     }
     out.push_str(&funcs);
+    out.push_str(&m.helpers);
 
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
@@ -163,6 +171,7 @@ declare void @kl_irq_restore(i64) #0
 declare void @kl_irq_wait(i64) #0
 declare void @kl_every_start(i64, ptr) #0
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare i32 @memcmp(ptr, ptr, i64)
 ";
 
 /// The function a handler's body becomes: called from the trampoline
@@ -248,6 +257,52 @@ struct Module<'a> {
     locs: HashMap<(usize, usize, usize), String>,
     /// `str` constants already emitted.
     str_values: HashMap<Vec<u8>, String>,
+    /// The comparison functions asked for (`eq_fn`), by kind and type.
+    eq_fns: HashMap<String, String>,
+    /// Those not generated yet.
+    eq_todo: Vec<(EqKind, String)>,
+    /// The generated comparison functions.
+    helpers: String,
+}
+
+/// A generated comparison function (`a == b` on values that aren't
+/// scalars).
+#[derive(Clone, Debug)]
+enum EqKind {
+    /// `i1 (ptr a, ptr b)`: two structs or tagged unions of this type, in
+    /// memory.
+    Rec(Type),
+    /// `i1 (ptr a, i64 na, ptr b, i64 nb)`: two sequences of elements of
+    /// this type (arrays, slices, `[dyn]`, str and String's bytes).
+    Seq(Type),
+}
+
+/// Straight-line IR for a generated function: numbered values.
+struct Gen {
+    body: String,
+    tmp: usize,
+}
+
+impl Gen {
+    fn val(&mut self, instr: impl AsRef<str>) -> String {
+        self.tmp += 1;
+        let t = format!("%v{}", self.tmp);
+        let _ = writeln!(self.body, "  {t} = {}", instr.as_ref());
+        t
+    }
+
+    fn emit(&mut self, instr: impl AsRef<str>) {
+        let _ = writeln!(self.body, "  {}", instr.as_ref());
+    }
+
+    fn label(&mut self, what: &str) -> String {
+        self.tmp += 1;
+        format!("{what}.{}", self.tmp)
+    }
+
+    fn start(&mut self, label: &str) {
+        let _ = writeln!(self.body, "{label}:");
+    }
 }
 
 impl Module<'_> {
@@ -305,6 +360,192 @@ impl Module<'_> {
             }
             _ => unreachable!("global initial values are folded constants"),
         }
+    }
+
+    /// The size in bytes of a value of type `t` when its bytes are all
+    /// there is to compare: integers, C-like enums, pointers and function
+    /// values (by address), and arrays and structs of them without
+    /// padding. None for the rest: bools (an `i1` in memory may have any
+    /// upper bits), padding, the contents behind slices and strings, and a
+    /// tagged union's unused payload bytes.
+    fn memcmp_size(&self, t: &Type) -> Option<u128> {
+        let d = self.prog.defs();
+        match t {
+            Type::Int(_) | Type::Enum(_) | Type::Ptr(_) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
+            Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
+            Type::Struct(id) => {
+                let fields = &self.prog.structs[*id].fields;
+                let sum = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>()?;
+                (sum == crate::types::size_align(t, &d).0).then_some(sum)
+            }
+            _ => None,
+        }
+    }
+
+    /// The comparison function of `kind`, generated later.
+    fn eq_fn(&mut self, kind: EqKind) -> String {
+        let key = format!("{kind:?}");
+        if let Some(n) = self.eq_fns.get(&key) {
+            return n.clone();
+        }
+        let name = format!("@kl.eq.{}", self.eq_fns.len());
+        self.eq_fns.insert(key, name.clone());
+        self.eq_todo.push((kind, name.clone()));
+        name
+    }
+
+    /// An i1 that is true when the values of type `t` at `pa` and `pb` are
+    /// equal.
+    fn gen_cmp(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str) -> String {
+        let seq = |ty: &Type| match ty {
+            Type::Str | Type::Slice(_) => Some("{ ptr, i64 }"),
+            Type::Dyn(_) | Type::String => Some(DYN_TY),
+            _ => None,
+        };
+        match t {
+            Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Ptr(_) | Type::Fn(..) => {
+                let ll = self.llty(t);
+                let a = g.val(format!("load {ll}, ptr {pa}"));
+                let b = g.val(format!("load {ll}, ptr {pb}"));
+                g.val(format!("icmp eq {ll} {a}, {b}"))
+            }
+            _ if self.memcmp_size(t).is_some() => {
+                let size = self.memcmp_size(t).unwrap();
+                if size == 0 {
+                    return "true".into();
+                }
+                let r = g.val(format!("call i32 @memcmp(ptr {pa}, ptr {pb}, i64 {size})"));
+                g.val(format!("icmp eq i32 {r}, 0"))
+            }
+            Type::Struct(_) | Type::Tagged(_) => {
+                let f = self.eq_fn(EqKind::Rec(t.clone()));
+                g.val(format!("call i1 {f}(ptr {pa}, ptr {pb})"))
+            }
+            Type::Array(e, n) => {
+                let f = self.eq_fn(EqKind::Seq((**e).clone()));
+                g.val(format!("call i1 {f}(ptr {pa}, i64 {n}, ptr {pb}, i64 {n})"))
+            }
+            _ => {
+                let hty = seq(t).expect("a comparable type");
+                let hdr = |p: &str, g: &mut Gen| {
+                    let dp = g.val(format!("getelementptr inbounds {hty}, ptr {p}, i32 0, i32 0"));
+                    let d = g.val(format!("load ptr, ptr {dp}"));
+                    let lp = g.val(format!("getelementptr inbounds {hty}, ptr {p}, i32 0, i32 1"));
+                    let l = g.val(format!("load i64, ptr {lp}"));
+                    (d, l)
+                };
+                let (da, la) = hdr(pa, g);
+                let (db, lb) = hdr(pb, g);
+                let f = self.eq_fn(EqKind::Seq(t.elem().unwrap()));
+                g.val(format!("call i1 {f}(ptr {da}, i64 {la}, ptr {db}, i64 {lb})"))
+            }
+        }
+    }
+
+    /// Generate the comparison function `name` of `kind`.
+    fn eq_helper(&mut self, kind: EqKind, name: &str) {
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let header = match &kind {
+            EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b) #0 {{\nentry:\n"),
+            EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb) #0 {{\nentry:\n"),
+        };
+        match &kind {
+            EqKind::Rec(t @ Type::Struct(id)) => {
+                // Field by field, in order, stopping at the first that differs.
+                let st = self.llty(t);
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (i, ft) in fields.iter().enumerate() {
+                    let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {i}"));
+                    let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {i}"));
+                    let c = self.gen_cmp(&mut g, ft, &pa, &pb);
+                    let next = g.label("field");
+                    g.emit(format!("br i1 {c}, label %{next}, label %no"));
+                    g.start(&next);
+                }
+                g.emit("ret i1 true");
+            }
+            EqKind::Rec(t @ Type::Tagged(id)) => {
+                // The same variant, and its values equal. A tag that is no
+                // variant's (zeroed memory) has no values: equal.
+                let ell = self.llty(t);
+                let bits = self.prog.enums[*id].tag.bits();
+                let tpa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i32 0, i32 0"));
+                let ta = g.val(format!("load i{bits}, ptr {tpa}"));
+                let tpb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i32 0, i32 0"));
+                let tb = g.val(format!("load i{bits}, ptr {tpb}"));
+                let same = g.val(format!("icmp eq i{bits} {ta}, {tb}"));
+                g.emit(format!("br i1 {same}, label %tag.same, label %no"));
+                g.start("tag.same");
+                let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i32 0, i32 1"));
+                let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i32 0, i32 1"));
+                let variants: Vec<(u64, Vec<Type>)> =
+                    self.prog.enums[*id].variants.iter().map(|v| (v.value as i64 as u64, v.fields.clone())).filter(|(_, f)| !f.is_empty()).collect();
+                let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
+                g.emit(format!("switch i{bits} {ta}, label %yes [ {} ]", cases.join(" ")));
+                for (k, (_, fields)) in variants.iter().enumerate() {
+                    g.start(&format!("variant.{k}"));
+                    let vty = self.payload_ty_of(fields);
+                    for (i, ft) in fields.iter().enumerate() {
+                        let fa = g.val(format!("getelementptr inbounds {vty}, ptr {pa}, i32 0, i32 {i}"));
+                        let fb = g.val(format!("getelementptr inbounds {vty}, ptr {pb}, i32 0, i32 {i}"));
+                        let c = self.gen_cmp(&mut g, ft, &fa, &fb);
+                        let next = g.label("value");
+                        g.emit(format!("br i1 {c}, label %{next}, label %no"));
+                        g.start(&next);
+                    }
+                    g.emit("br label %yes");
+                }
+                g.start("yes");
+                g.emit("ret i1 true");
+            }
+            EqKind::Seq(e) => {
+                // Equal lengths, then the elements: one memcmp when their
+                // bytes are all there is, else one by one.
+                let ell = self.llty(e);
+                let same = g.val("icmp eq i64 %na, %nb");
+                g.emit(format!("br i1 {same}, label %len.same, label %no"));
+                g.start("len.same");
+                // Empty (the pointers may be null, which memcmp mustn't
+                // get), or the very same elements.
+                let empty = g.val("icmp eq i64 %na, 0");
+                let alias = g.val("icmp eq ptr %a, %b");
+                let trivial = g.val(format!("or i1 {empty}, {alias}"));
+                g.emit(format!("br i1 {trivial}, label %yes, label %elems"));
+                g.start("elems");
+                if self.memcmp_size(e).is_some() {
+                    let end = g.val(format!("getelementptr {ell}, ptr null, i64 1"));
+                    let size = g.val(format!("ptrtoint ptr {end} to i64"));
+                    let n = g.val(format!("mul i64 %na, {size}"));
+                    let r = g.val(format!("call i32 @memcmp(ptr %a, ptr %b, i64 {n})"));
+                    let eq = g.val(format!("icmp eq i32 {r}, 0"));
+                    g.emit(format!("ret i1 {eq}"));
+                } else {
+                    g.emit("br label %loop");
+                    g.start("loop");
+                    g.emit("%i = phi i64 [ 0, %elems ], [ %i.next, %next ]");
+                    let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i64 %i"));
+                    let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i64 %i"));
+                    let c = self.gen_cmp(&mut g, e, &pa, &pb);
+                    g.emit(format!("br i1 {c}, label %next, label %no"));
+                    g.start("next");
+                    g.emit("%i.next = add i64 %i, 1");
+                    let done = g.val("icmp eq i64 %i.next, %na");
+                    g.emit(format!("br i1 {done}, label %yes, label %loop"));
+                }
+                g.start("yes");
+                g.emit("ret i1 true");
+            }
+            EqKind::Rec(t) => unreachable!("no comparison function for {t:?}"),
+        }
+        g.start("no");
+        g.emit("ret i1 false");
+        let _ = write!(self.helpers, "{header}{}}}\n\n", g.body);
+    }
+
+    /// The LLVM type of a variant's values in the payload area.
+    fn payload_ty_of(&self, fields: &[Type]) -> String {
+        let fs: Vec<String> = fields.iter().map(|t| self.llty(t)).collect();
+        format!("{{ {} }}", fs.join(", "))
     }
 
     /// A private constant holding `bytes`; returns its name.
@@ -390,6 +631,38 @@ fn escape_name(s: &str) -> String {
     escape_bytes(s.as_bytes())
 }
 
+/// Replace the value name `from` (`%v1`) in `s` by `to`, but not where it
+/// is the start of a longer name (`%v12`).
+fn replace_name(s: &str, from: &str, to: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find(from) {
+        let after = &rest[i + from.len()..];
+        out.push_str(&rest[..i]);
+        if after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_') {
+            out.push_str(from);
+        } else {
+            out.push_str(to);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Does evaluating `e` leave every variable as it was (no calls, no
+/// assignments)? Then an operand evaluated before it needn't be copied.
+fn pure(e: &hir::Expr) -> bool {
+    match &e.kind {
+        H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(_) | H::EmptyGrowable => true,
+        H::Field(x, _) | H::Len(x) | H::Cap(x) | H::Unary(_, x) | H::Cast(x) => pure(x),
+        H::Index(a, b) | H::Binary(_, a, b) => pure(a) && pure(b),
+        H::ArrayLit(xs) => xs.iter().all(pure),
+        H::StructLit(fs) => fs.iter().all(|(_, x)| pure(x)),
+        _ => false,
+    }
+}
+
 /// The value of an expression in the generated code.
 #[derive(Clone, Debug)]
 enum Val {
@@ -429,6 +702,8 @@ struct LoopLabels {
     /// `defer_scopes.len()` outside the loop: `break` and `continue` run
     /// the deferred statements of the scopes above it.
     defer_depth: usize,
+    /// A `loop` with a value: the slot the `break`s store it in.
+    result: Option<(String, Type)>,
 }
 
 struct FnLower<'a, 'm> {
@@ -954,8 +1229,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     | H::Loop(_)
                     | H::Block(_)
                     | H::Return(_)
-                    | H::Break
-                    | H::Continue
+                    | H::Break(..)
+                    | H::Continue(_)
                     | H::Local(_)
                     | H::Panic(_)
             )
@@ -1104,7 +1379,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let vol = self.shared_place(e);
                 self.load_v(&e.ty, p, vol)
             }
-            H::Slice(base, lo, hi) => self.slice(base, lo.as_deref(), hi.as_deref(), e),
+            H::Slice(base, lo, hi, inclusive) => self.slice(base, lo.as_deref(), hi.as_deref(), *inclusive, e),
             H::Len(base) if matches!((&base.kind, &base.ty), (H::Global(_), Type::Array(..))) => {
                 let Type::Array(_, n) = base.ty else { unreachable!() };
                 Val::S(n.to_string())
@@ -1121,7 +1396,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let c = self.expr(cond).s();
                 self.cond_br(&c, &bodyl, &end);
                 self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len() });
+                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
                 self.block(body);
                 self.loops.pop();
                 self.br(&head);
@@ -1130,8 +1405,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Loop(body) => {
                 let (head, end) = (self.new_label("loop.body"), self.new_label("loop.end"));
+                // A `loop` with a value: its `break`s store it here.
+                let result = if matches!(e.ty, Type::Unit | Type::Never) { None } else { Some((self.alloca(&e.ty, "loopv"), e.ty.clone())) };
                 self.start(&head);
-                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len() });
+                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: result.clone() });
                 self.block(body);
                 let broke = self.loops.pop().unwrap().broke;
                 self.br(&head);
@@ -1140,9 +1417,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     return Val::None;
                 }
                 self.start(&end);
-                Val::None
+                match result {
+                    Some((slot, t)) => self.load(&t, slot),
+                    None => Val::None,
+                }
             }
-            H::ForRange(id, lo, hi, body) => {
+            H::ForRange(id, lo, hi, inclusive, body) => {
                 let t = lo.ty.clone();
                 let ll = self.llty(&t);
                 let a = self.expr(lo).s();
@@ -1155,22 +1435,42 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     self.new_label("for.step"),
                     self.new_label("for.end"),
                 );
-                self.start(&head);
-                let i = self.val(format!("load {ll}, ptr {slot}"));
-                let lt = if t.int().is_some_and(IntTy::signed) { "slt" } else { "ult" };
-                let c = self.val(format!("icmp {lt} {ll} {i}, {b}"));
-                self.cond_br(&c, &bodyl, &end);
+                let signed = t.int().is_some_and(IntTy::signed);
+                if *inclusive {
+                    // `a..=b`: nothing if a > b; else the body, then stop
+                    // after `i == b`, so that b may be the type's largest
+                    // value (`i + 1` would wrap).
+                    let le = if signed { "sle" } else { "ule" };
+                    let c = self.val(format!("icmp {le} {ll} {a}, {b}"));
+                    self.cond_br(&c, &bodyl, &end);
+                } else {
+                    self.start(&head);
+                    let i = self.val(format!("load {ll}, ptr {slot}"));
+                    let lt = if signed { "slt" } else { "ult" };
+                    let c = self.val(format!("icmp {lt} {ll} {i}, {b}"));
+                    self.cond_br(&c, &bodyl, &end);
+                }
                 self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len() });
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
                 self.block(body);
                 self.loops.pop();
                 self.start(&step);
                 // The loop variable is immutable in the body, so it is also
                 // the counter. `i < hi` held, so `i + 1` can't overflow.
                 let i = self.val(format!("load {ll}, ptr {slot}"));
-                let n = self.val(format!("add {ll} {i}, 1"));
-                self.emit(format!("store {ll} {n}, ptr {slot}"));
-                self.br(&head);
+                if *inclusive {
+                    let last = self.val(format!("icmp eq {ll} {i}, {b}"));
+                    let next = self.new_label("for.next");
+                    self.cond_br(&last, &end, &next);
+                    self.start(&next);
+                    let n = self.val(format!("add {ll} {i}, 1"));
+                    self.emit(format!("store {ll} {n}, ptr {slot}"));
+                    self.br(&bodyl);
+                } else {
+                    let n = self.val(format!("add {ll} {i}, 1"));
+                    self.emit(format!("store {ll} {n}, ptr {slot}"));
+                    self.br(&head);
+                }
                 self.start(&end);
                 Val::None
             }
@@ -1212,7 +1512,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let v = self.load(&et, p);
                 let slot = self.slots[*id].clone();
                 self.store(&et, v, &slot);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len() });
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
                 self.block(body);
                 self.loops.pop();
                 self.start(&step);
@@ -1279,20 +1579,34 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 Val::M(tmp)
             }
-            H::Break => {
-                let l = self.loops.last().unwrap().break_to.clone();
-                self.run_defers(self.loops.last().unwrap().defer_depth);
+            H::Break(depth, value) => {
+                let k = self.loops.len() - 1 - depth;
+                // The value is computed (and stored) before the deferred
+                // statements of the scopes being left run, as for `return`.
+                if let Some(x) = value {
+                    let v = self.expr(x);
+                    if self.terminated {
+                        return Val::None;
+                    }
+                    if let Some((slot, t)) = self.loops[k].result.clone() {
+                        self.store(&t, v, &slot);
+                    }
+                }
+                let l = self.loops[k].break_to.clone();
+                self.run_defers(self.loops[k].defer_depth);
                 if self.br(&l) {
-                    self.loops.last_mut().unwrap().broke = true;
+                    self.loops[k].broke = true;
                 }
                 Val::None
             }
-            H::Continue => {
-                let l = self.loops.last().unwrap().continue_to.clone();
-                self.run_defers(self.loops.last().unwrap().defer_depth);
+            H::Continue(depth) => {
+                let k = self.loops.len() - 1 - depth;
+                let l = self.loops[k].continue_to.clone();
+                self.run_defers(self.loops[k].defer_depth);
                 self.br(&l);
                 Val::None
             }
+            H::Equal(ne, l, r) => self.equal(*ne, l, r),
         }
     }
 
@@ -1649,8 +1963,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
             H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
-            H::Slice(b, lo, hi) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
-            H::ForRange(_, lo, hi, _) => vec![lo, hi],
+            H::Slice(b, lo, hi, _) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
+            H::ForRange(_, lo, hi, _, _) => vec![lo, hi],
+            H::Equal(_, l, r) => vec![l, r],
             H::ForEach(_, seq, _) => vec![seq],
             H::RegWait(w) => w.old.iter().chain(w.within.iter().map(|(t, _, _)| t)).collect(),
             _ => vec![],
@@ -1949,8 +2264,65 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// The LLVM type of variant `vi`'s values in the payload area.
     fn payload_ty(&self, id: usize, vi: usize) -> String {
-        let fields: Vec<String> = self.m.prog.enums[id].variants[vi].fields.iter().map(|t| self.llty(t)).collect();
-        format!("{{ {} }}", fields.join(", "))
+        self.m.payload_ty_of(&self.m.prog.enums[id].variants[vi].fields)
+    }
+
+    /// `a == b` (`a != b` when `ne`) on values that aren't scalars, by
+    /// content: two sequences of one element type (arrays, slices,
+    /// `[dyn]`, str and String), or two structs or tagged unions of one
+    /// type. A `shared` operand was read element by element (volatile) as
+    /// any read of it is.
+    fn equal(&mut self, ne: bool, l: &'a hir::Expr, r: &'a hir::Expr) -> Val {
+        let mut a = self.expr(l);
+        // The left value may be a variable's storage, which evaluating the
+        // right one could change: take a copy first (of a header only, for
+        // slices and strings).
+        if let (Val::M(src), false) = (&a, pure(r)) {
+            let tmp = self.alloca(&l.ty, "cmp");
+            self.copy(&l.ty, &tmp, &src.clone());
+            a = Val::M(tmp);
+        }
+        let b = self.expr(r);
+        if self.terminated {
+            return Val::None;
+        }
+        let eq = match l.ty.elem().filter(|_| !matches!(l.ty, Type::Struct(_) | Type::Tagged(_))) {
+            Some(elem) => {
+                let (pa, na) = self.ptr_len(&l.ty, a);
+                let (pb, nb) = self.ptr_len(&r.ty, b);
+                let f = self.m.eq_fn(EqKind::Seq(elem));
+                self.val(format!("call i1 {f}(ptr {pa}, i64 {na}, ptr {pb}, i64 {nb})"))
+            }
+            None => {
+                let (pa, pb) = (a.m(), b.m());
+                let mut g = Gen { body: String::new(), tmp: 0 };
+                let c = self.m.gen_cmp(&mut g, &l.ty, &pa, &pb);
+                // Splice the generated code in, renaming its values.
+                self.splice(g, c)
+            }
+        };
+        Val::S(if ne { self.val(format!("xor i1 {eq}, true")) } else { eq })
+    }
+
+    /// Emit straight-line code from a `Gen` here (its `%vN` values renamed
+    /// to this function's temporaries); returns the renamed `result`.
+    fn splice(&mut self, g: Gen, result: String) -> String {
+        let mut map: Vec<(String, String)> = Vec::new();
+        for n in (1..=g.tmp).rev() {
+            map.push((format!("%v{n}"), self.tmp()));
+        }
+        let rename = |s: &str| {
+            let mut out = s.to_string();
+            // Longest names first (`%v12` before `%v1`).
+            for (from, to) in &map {
+                out = replace_name(&out, from, to);
+            }
+            out
+        };
+        for line in g.body.lines() {
+            self.emit(rename(line.trim()));
+        }
+        rename(&result)
     }
 
     /// `match`: the arms are tested in order, each a chain of compares
@@ -2163,27 +2535,36 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
     }
 
-    fn slice(&mut self, base: &'a hir::Expr, lo: Option<&'a hir::Expr>, hi: Option<&'a hir::Expr>, e: &'a hir::Expr) -> Val {
+    fn slice(&mut self, base: &'a hir::Expr, lo: Option<&'a hir::Expr>, hi: Option<&'a hir::Expr>, inclusive: bool, e: &'a hir::Expr) -> Val {
         let bv = self.expr(base);
         // The bounds are evaluated before the header is read: evaluating
         // them may grow (and move) a [dyn]T or String.
         let a = self.bound(lo, "0");
         let b_given = hi.map(|h| self.bound(Some(h), ""));
         let (data, len) = self.ptr_len(&base.ty, bv);
-        let b = b_given.unwrap_or_else(|| len.clone());
+        let b_written = b_given.unwrap_or_else(|| len.clone());
         // 0 <= lo <= hi <= len, as unsigned compares (a negative bound
-        // becomes huge and fails).
+        // becomes huge and fails). For `lo..=j`, hi is j + 1, and the test
+        // is j < len (which also keeps j + 1 from overflowing), then
+        // lo <= j + 1.
+        let (b, c2) = if inclusive {
+            let c2 = self.val(format!("icmp ult i64 {b_written}, {len}"));
+            (self.val(format!("add i64 {b_written}, 1")), c2)
+        } else {
+            let c2 = self.val(format!("icmp ule i64 {b_written}, {len}"));
+            (b_written.clone(), c2)
+        };
         let c1 = self.val(format!("icmp ule i64 {a}, {b}"));
-        let c2 = self.val(format!("icmp ule i64 {b}, {len}"));
         let ok = self.val(format!("and i1 {c1}, {c2}"));
         let (good, bad) = (self.new_label("slice.ok"), self.new_label("slice.bad"));
         self.cond_br(&ok, &good, &bad);
         self.start(&bad);
         let loc = self.m.loc(e.span);
-        // Which bounds are signed, for the message: bit 0 lo, bit 1 hi.
+        // Which bounds are signed, for the message: bit 0 lo, bit 1 hi;
+        // bit 2: hi is an inclusive end.
         let signed = |x: Option<&'a hir::Expr>| x.is_some_and(|x| x.ty.int().is_some_and(IntTy::signed)) as i32;
-        let flags = signed(lo) | signed(hi) << 1;
-        self.panic_call(format!("call void @kl_panic_slice(i64 {a}, i64 {b}, i64 {len}, i64 {flags}, ptr {loc})"));
+        let flags = signed(lo) | signed(hi) << 1 | (inclusive as i32) << 2;
+        self.panic_call(format!("call void @kl_panic_slice(i64 {a}, i64 {b_written}, i64 {len}, i64 {flags}, ptr {loc})"));
         self.start(&good);
         let et = self.llty(&base.ty.elem().unwrap());
         let p = self.val(format!("getelementptr inbounds {et}, ptr {data}, i64 {a}"));

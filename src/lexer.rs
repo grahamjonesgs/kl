@@ -15,6 +15,8 @@ pub enum Tok {
     Char(u8),
     /// A string literal, escapes already processed.
     Str(Vec<u8>),
+    /// A loop label such as `'outer` (the name without the quote).
+    Label(String),
 
     // Keywords.
     Fn,
@@ -50,6 +52,8 @@ pub enum Tok {
     Colon,
     Dot,
     DotDot,
+    /// `..=`, an inclusive range.
+    DotDotEq,
     Arrow,
     /// `=>`, between a match arm's pattern and its body.
     FatArrow,
@@ -100,6 +104,7 @@ impl Tok {
             Tok::Int(_) => "integer literal".into(),
             Tok::Char(_) => "character literal".into(),
             Tok::Str(_) => "string literal".into(),
+            Tok::Label(l) => format!("label `'{l}`"),
             Tok::Eof => "end of file".into(),
             Tok::Error => "an invalid character".into(),
             t => format!("`{}`", t.text()),
@@ -139,6 +144,7 @@ impl Tok {
             Tok::Colon => ":",
             Tok::Dot => ".",
             Tok::DotDot => "..",
+            Tok::DotDotEq => "..=",
             Tok::Arrow => "->",
             Tok::FatArrow => "=>",
             Tok::At => "@",
@@ -172,7 +178,7 @@ impl Tok {
             Tok::CaretEq => "^=",
             Tok::ShlEq => "<<=",
             Tok::ShrEq => ">>=",
-            Tok::Ident(_) | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::Error | Tok::Eof => "",
+            Tok::Ident(_) | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::Label(_) | Tok::Error | Tok::Eof => "",
         }
     }
 }
@@ -298,6 +304,9 @@ impl Lexer<'_> {
             return self.number();
         }
         if c == b'\'' {
+            if let Some(l) = self.label() {
+                return l;
+            }
             return self.char_lit();
         }
         if c == b'"' {
@@ -308,6 +317,7 @@ impl Lexer<'_> {
         let (tok, len) = match three {
             [Some(b'<'), Some(b'<'), Some(b'=')] => (Tok::ShlEq, 3),
             [Some(b'>'), Some(b'>'), Some(b'=')] => (Tok::ShrEq, 3),
+            [Some(b'.'), Some(b'.'), Some(b'=')] => (Tok::DotDotEq, 3),
             [Some(b'.'), Some(b'.'), _] => (Tok::DotDot, 2),
             [Some(b'-'), Some(b'>'), _] => (Tok::Arrow, 2),
             [Some(b'='), Some(b'='), _] => (Tok::EqEq, 2),
@@ -448,6 +458,24 @@ impl Lexer<'_> {
                 0
             }
         }
+    }
+
+    /// A label: `'` and a name that isn't followed by a closing `'` (as in
+    /// Rust, `'a'` is a character and `'a` a label).
+    fn label(&mut self) -> Option<Tok> {
+        let start = self.pos + 1;
+        if !matches!(self.src.get(start), Some(c) if c.is_ascii_alphabetic() || *c == b'_') {
+            return None;
+        }
+        let mut end = start;
+        while matches!(self.src.get(end), Some(c) if c.is_ascii_alphanumeric() || *c == b'_') {
+            end += 1;
+        }
+        if self.src.get(end) == Some(&b'\'') {
+            return None;
+        }
+        self.pos = end;
+        Some(Tok::Label(std::str::from_utf8(&self.src[start..end]).unwrap().to_string()))
     }
 
     fn char_lit(&mut self) -> Tok {

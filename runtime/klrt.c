@@ -240,12 +240,26 @@ _Noreturn void kl_panic_bounds(int64_t index, int64_t len, int64_t index_signed,
 	panic_exit();
 }
 
-/* signed_flags: bit 0 when lo has a signed type, bit 1 when hi has. */
+/* signed_flags: bit 0 when lo has a signed type, bit 1 when hi has; bit 2
+ * when hi is an inclusive end (`a[lo..=hi]`, which needs lo <= hi + 1 and
+ * hi < len). */
 _Noreturn void kl_panic_slice(int64_t lo, int64_t hi, int64_t len,
 			      int64_t signed_flags, const struct kl_loc *loc)
 {
 	panic_head(loc);
-	if ((uint64_t)lo > (uint64_t)hi) {
+	if (signed_flags & 4) {
+		if ((uint64_t)lo > (uint64_t)hi + 1) {
+			out_str(2, "slice index starts at ");
+			out_int(2, lo, signed_flags & 1);
+			out_str(2, " but the inclusive range ends at ");
+			out_int(2, hi, signed_flags & 2);
+		} else {
+			out_str(2, "inclusive range end index ");
+			out_int(2, hi, signed_flags & 2);
+			out_str(2, " out of range for slice of length ");
+			out_i64(2, len);
+		}
+	} else if ((uint64_t)lo > (uint64_t)hi) {
 		out_str(2, "slice index starts at ");
 		out_int(2, lo, signed_flags & 1);
 		out_str(2, " but ends at ");

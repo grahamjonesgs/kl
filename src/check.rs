@@ -56,6 +56,8 @@ impl<'a> FnChecker<'a> {
 pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &mut Diags) -> Option<hir::Program> {
     // Top-level variables first: their types (written, or their initial
     // value's) are needed by the functions.
+    // A `let` is evaluated by `const_global` (perhaps already, for an
+    // array length), a `var` here.
     let mut globals: Vec<Option<hir::Global>> = (0..g.globals.len()).map(|_| None).collect();
     for item in &module.items {
         let ast::Item::Global(v) = item else { continue };
@@ -63,9 +65,17 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         if g.globals[id].span != v.name.span {
             continue;
         }
+        if !g.globals[id].mutable {
+            globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
+                let sig = &g.globals[id];
+                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span) }
+            }));
+            continue;
+        }
+        let written = g.globals[id].ty.clone();
         let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
         c.in_global = true;
-        globals[id] = Some(c.global(v, id));
+        globals[id] = Some(c.global(v, id, written));
     }
     for (k, gl) in globals.iter().enumerate() {
         if g.globals[k].ty.is_none() {
@@ -196,6 +206,23 @@ struct LocalInfo {
     span: Span,
 }
 
+/// A loop being checked, for `break` and `continue`.
+struct LoopCtx {
+    label: Option<String>,
+    /// `loop`, `while` or `for`.
+    kind: &'static str,
+    /// A `break` leaves it. (A `loop` without one never finishes, so its
+    /// type is Never.)
+    broke: bool,
+    /// A `loop`'s type so far: the type of its first `break`'s value (()
+    /// for `break;`).
+    ty: Option<Type>,
+    /// The type the context expects of a `loop`, for the values' literals.
+    hint: Option<Type>,
+    /// Two `break`s gave different types (reported).
+    bad: bool,
+}
+
 struct FnChecker<'a> {
     /// Checking the statement of a `defer`, which may not `return` or
     /// `break`/`continue` out of itself.
@@ -207,9 +234,8 @@ struct FnChecker<'a> {
     /// Innermost scope last; a name maps to its newest local.
     scopes: Vec<HashMap<String, LocalId>>,
     ret: Type,
-    /// For each enclosing loop: has a `break` been seen? (A `loop` without
-    /// one never finishes, so its type is Never.)
-    loops: Vec<bool>,
+    /// The enclosing loops, innermost last.
+    loops: Vec<LoopCtx>,
     opts: CheckOptions,
     /// Consuming-read warnings already given (register, second read).
     warned_at: Vec<(RegId, u32)>,
@@ -246,6 +272,42 @@ fn literal_like(e: &ast::Expr) -> bool {
     }
 }
 
+/// Is `e` only literals, with no type of its own: integers, or an array
+/// literal of them (`[1, 2]`, `[0; 4]`, `[]`)? In a comparison it takes the
+/// other operand's type.
+fn untyped_literal(e: &ast::Expr) -> bool {
+    match &e.kind {
+        A::ArrayLit(xs) => xs.iter().all(untyped_literal),
+        A::ArrayRepeat(x, _) => untyped_literal(x),
+        _ => literal_like(e),
+    }
+}
+
+/// The type an operand of `==` suggests for the other: its own, except
+/// that a slice's or `[dyn]`'s elements type an array literal.
+fn cmp_hint(t: &Type) -> Option<Type> {
+    match t {
+        _ if t.is_flexible() => None,
+        Type::Slice(e) | Type::Dyn(e) => Some(Type::Array(e.clone(), 0)),
+        t => Some(t.clone()),
+    }
+}
+
+/// When `a` and `b` are both sequences that `==` compares element by
+/// element, their element type: str and String (bytes), or arrays, slices
+/// and `[dyn]` arrays of one element type (arrays of different lengths are
+/// different types, never equal, and rejected).
+pub fn seq_elem(a: &Type, b: &Type) -> Option<Type> {
+    let text = |t: &Type| matches!(t, Type::Str | Type::String);
+    let list = |t: &Type| matches!(t, Type::Array(..) | Type::Slice(_) | Type::Dyn(_));
+    match (a, b) {
+        (Type::Array(_, n), Type::Array(_, m)) if n != m => None,
+        _ if text(a) && text(b) => Some(Type::Int(IntTy::U8)),
+        _ if list(a) && list(b) && a.elem() == b.elem() => a.elem(),
+        _ => None,
+    }
+}
+
 /// The value of an integer literal, or of `-literal`.
 fn literal_value(e: &ast::Expr) -> Option<i128> {
     match &e.kind {
@@ -276,13 +338,13 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::Append(p, args) => never(p) || args.iter().any(never),
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
-        H::Binary(_, l, r) | H::Index(l, r) => never(l) || never(r),
+        H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => never(l) || never(r),
         H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
-        H::Slice(b, lo, hi) => never(b) || lo.as_deref().is_some_and(never) || hi.as_deref().is_some_and(never),
-        H::ForRange(_, lo, hi, _) => never(lo) || never(hi),
+        H::Slice(b, lo, hi, _) => never(b) || lo.as_deref().is_some_and(never) || hi.as_deref().is_some_and(never),
+        H::ForRange(_, lo, hi, _, _) => never(lo) || never(hi),
         H::ForEach(_, seq, _) => never(seq),
         H::RegWait(w) => w.old.as_ref().is_some_and(never) || w.within.as_ref().is_some_and(|(t, _, _)| never(t)),
         _ => false,
@@ -416,13 +478,254 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             };
             mk(H::Int(norm(v, t)))
         }
-        H::Global(_) => Err((span, " (it can't refer to another variable)".into())),
+        // A `let` constant (evaluated when it was named).
+        H::Global(k) => match &*g.consts.borrow() {
+            v if !g.globals[k].mutable => match &v[k] {
+                crate::names::ConstState::Done(gl) if const_ok(gl) => Ok(hir::Expr { span, ..gl.init.clone() }),
+                _ => Err((span, String::new())),
+            },
+            _ => Err((span, " (it can't refer to another variable)".into())),
+        },
+        H::Len(x) => {
+            let n = match &x.ty {
+                Type::Array(_, n) => Some(*n),
+                _ => None,
+            };
+            let x = fold_const(*x, g)?;
+            match (&x.kind, n) {
+                (_, Some(n)) => mk(H::Int(n)),
+                (H::Str(b), None) => mk(H::Int(b.len() as u64)),
+                _ => Err((span, String::new())),
+            }
+        }
+        H::Field(x, i) => match fold_const(*x, g)?.kind {
+            H::StructLit(fs) => fs.into_iter().find(|(k, _)| *k == i).map(|(_, v)| v).ok_or((span, String::new())),
+            _ => Err((span, String::new())),
+        },
+        H::Index(b, i) => {
+            let signed = i.ty.int().is_some_and(IntTy::signed);
+            let (b, i) = (fold_const(*b, g)?, fold_const(*i, g)?);
+            let H::Int(raw) = i.kind else { return Err((span, String::new())) };
+            // A negative index is out of bounds.
+            let at = if signed && (raw as i64) < 0 { u64::MAX } else { raw };
+            let (len, item) = match b.kind {
+                H::ArrayLit(xs) => (xs.len() as u64, xs.into_iter().nth(at as usize)),
+                H::ArrayRepeat(x, n) => (n, (at < n).then_some(*x)),
+                H::Str(bytes) => (bytes.len() as u64, bytes.get(at as usize).map(|&c| hir::Expr { kind: H::Int(c as u64), ty: ty.clone(), span })),
+                _ => return Err((span, String::new())),
+            };
+            match item {
+                Some(x) if at < len => Ok(hir::Expr { span, ..x }),
+                _ => {
+                    let shown = if signed { (raw as i64).to_string() } else { raw.to_string() };
+                    Err((span, format!(" (index out of bounds: the len is {len} but the index is {shown})")))
+                }
+            }
+        }
         _ => Err((span, String::new())),
     }
 }
 
 fn err_expr(span: Span) -> hir::Expr {
     hir::Expr { kind: H::Int(0), ty: Type::Error, span }
+}
+
+/// The array lengths written in a type.
+fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
+    match &te.kind {
+        ast::TypeExprKind::Name(_) => {}
+        ast::TypeExprKind::Array(n, t) => {
+            out.push(n);
+            array_lens(t, out);
+        }
+        ast::TypeExprKind::Slice(t) | ast::TypeExprKind::Ptr(t) | ast::TypeExprKind::Dyn(t) => array_lens(t, out),
+        ast::TypeExprKind::Fn(ps, r) => {
+            ps.iter().for_each(|p| array_lens(p, out));
+            r.iter().for_each(|r| array_lens(r, out));
+        }
+    }
+}
+
+/// The names an array length expression uses (as far as one can: the
+/// rest is rejected by `Globals::length_ok`).
+fn expr_names(e: &ast::Expr, out: &mut Vec<(String, Span)>) {
+    match &e.kind {
+        A::Name(n) => out.push((n.clone(), e.span)),
+        A::Unary(_, x) | A::Cast(x, _) | A::Field(x, _) => expr_names(x, out),
+        A::Binary(_, l, r) | A::Index(l, r) | A::ArrayRepeat(l, r) => {
+            expr_names(l, out);
+            expr_names(r, out);
+        }
+        A::ArrayLit(xs) => xs.iter().for_each(|x| expr_names(x, out)),
+        _ => {}
+    }
+}
+
+/// The largest array length: `.len` is an i64. (A big array is usually
+/// rejected for its size first: types::MAX_SIZE.)
+pub const MAX_LEN: u64 = i64::MAX as u64;
+
+impl Globals {
+    /// The value of the array length `e` (in `[N]T` or `[x; N]`): a
+    /// constant integer expression, evaluated as a top-level initial value
+    /// is (checked, then folded), from 0 to MAX_LEN. None after an error
+    /// (reported).
+    pub fn array_len(&self, e: &ast::Expr, diags: &mut Diags) -> Option<u64> {
+        // A literal is any size (not an i64 as it would be in an
+        // expression); too large is reported by the size check.
+        if let Some(v) = literal_value(e) {
+            if v < 0 {
+                diags.error(e.span, format!("an array length can't be negative (this one is {v})"));
+                return None;
+            }
+            return self.len_in_range(v as u64, e.span, diags);
+        }
+        // Types are resolved before the structs' fields are all known, so
+        // a length is computed from integers only: never a struct (which
+        // could even contain this array).
+        if let Err((at, why)) = self.length_ok(e, &mut Vec::new()) {
+            let d = Diag::error(at, format!("an array length must be a constant integer expression, and {why}"))
+                .note(None, "it can use integer literals, `let` constants, C-like enum variants, `.len` of constant arrays and strings, integer operators and `as`");
+            let d = if at.lo < e.span.lo || at.hi > e.span.hi { d.note(Some(e.span), "in this array length") } else { d };
+            diags.push(d);
+            return None;
+        }
+        let mut c = FnChecker::new(self, diags, Type::Unit, self.opts);
+        c.in_global = true;
+        c.scopes.push(HashMap::new());
+        let x = c.expr(e, None);
+        if x.ty.contains_error() {
+            return None;
+        }
+        let Type::Int(t) = x.ty else {
+            let msg = format!("an array length must be an integer, found {}", self.show(&x.ty));
+            diags.error(e.span, msg);
+            return None;
+        };
+        let v = match fold_const(x, self) {
+            Ok(hir::Expr { kind: H::Int(v), .. }) => v,
+            Ok(_) => return None,
+            Err((span, why)) => {
+                diags.error(span, format!("an array length must be a constant{why}"));
+                return None;
+            }
+        };
+        if t.signed() && (v as i64) < 0 {
+            diags.error(e.span, format!("an array length can't be negative (this one is {})", v as i64));
+            return None;
+        }
+        self.len_in_range(v, e.span, diags)
+    }
+
+    /// `v` if it is a valid array length (at most MAX_LEN), else None
+    /// (reported).
+    fn len_in_range(&self, v: u64, span: Span, diags: &mut Diags) -> Option<u64> {
+        if v > MAX_LEN {
+            diags.push(
+                Diag::error(span, format!("the array length {v} is too large"))
+                    .note(None, format!("an array's `.len` is an i64, so the largest length is {MAX_LEN}")),
+            );
+            return None;
+        }
+        Some(v)
+    }
+
+    /// Can `e` be computed before the structs' fields are known? Err gives
+    /// what can't, and why. Follows the `let` constants it uses (`seen`
+    /// stops at a cycle, which `const_global` reports).
+    fn length_ok(&self, e: &ast::Expr, seen: &mut Vec<usize>) -> Result<(), (Span, String)> {
+        let span = e.span;
+        match &e.kind {
+            A::Int(_) | A::Char(_) | A::Bool(_) | A::Str(_) => Ok(()),
+            A::Name(n) => match self.global_ids.get(n) {
+                Some(&k) if self.globals[k].mutable => {
+                    Err((span, format!("`{n}` is a `var` (only `let` constants are compile-time values)")))
+                }
+                Some(&k) if seen.contains(&k) => Ok(()),
+                Some(&k) => {
+                    seen.push(k);
+                    let init = self.globals[k].decl.init.clone();
+                    self.length_ok(&init, seen)
+                }
+                None if self.func_ids.contains_key(n) => Err((span, format!("`{n}` is a function"))),
+                // An unknown name: the checker reports it.
+                None => Ok(()),
+            },
+            A::Unary(_, x) | A::Cast(x, _) => self.length_ok(x, seen),
+            A::Binary(_, l, r) | A::Index(l, r) => {
+                self.length_ok(l, seen)?;
+                self.length_ok(r, seen)
+            }
+            A::ArrayLit(xs) => xs.iter().try_for_each(|x| self.length_ok(x, seen)),
+            A::ArrayRepeat(x, n) => {
+                self.length_ok(x, seen)?;
+                self.length_ok(n, seen)
+            }
+            A::Field(base, f) => {
+                if let A::Name(n) = &base.kind
+                    && !self.global_ids.contains_key(n)
+                    && let Some(&id) = self.enum_ids.get(n)
+                {
+                    if self.enums[id].tagged {
+                        return Err((span, format!("`{n}.{}` is a variant of an enum whose variants hold values", f.name)));
+                    }
+                    return Ok(());
+                }
+                if f.name == "len" {
+                    return self.length_ok(base, seen);
+                }
+                Err((span, format!("`.{}` reads a struct's field or a register", f.name)))
+            }
+            A::StructLit { .. } => Err((span, "a struct isn't one".into())),
+            A::Call(..) => Err((span, "a call isn't one".into())),
+            _ => Err((span, "this isn't one".into())),
+        }
+    }
+
+    /// Evaluate the top-level `let` constant `k`, if it hasn't been: check
+    /// its declaration and fold its initial value. Constants may use each
+    /// other in any order; a cycle is reported. None after an error.
+    pub fn const_global(&self, k: usize, diags: &mut Diags) -> Option<hir::Global> {
+        let state = self.consts.borrow()[k].clone();
+        match state {
+            crate::names::ConstState::Done(gl) => return const_ok(&gl).then_some(gl),
+            crate::names::ConstState::Busy => {
+                let stack = self.const_stack.borrow().clone();
+                let from = stack.iter().position(|&x| x == k).unwrap_or(0);
+                let names: Vec<String> = stack[from..].iter().chain([&k]).map(|&x| format!("`{}`", self.globals[x].name)).collect();
+                let chain = if names.len() == 2 {
+                    format!("{} uses itself", names[0])
+                } else {
+                    let mut c = format!("{} uses {}", names[0], names[1]);
+                    for n in &names[2..] {
+                        c.push_str(&format!(", which uses {n}"));
+                    }
+                    c
+                };
+                diags.push(
+                    Diag::error(self.globals[k].span, format!("the constant `{}` depends on itself: {chain}", self.globals[k].name))
+                        .note(None, "a constant's value can't depend on itself, directly or through other constants"),
+                );
+                return None;
+            }
+            crate::names::ConstState::Todo => {}
+        }
+        self.consts.borrow_mut()[k] = crate::names::ConstState::Busy;
+        self.const_stack.borrow_mut().push(k);
+        let decl = self.globals[k].decl.clone();
+        let written = decl.ty.as_ref().map(|t| self.resolve_type(t, diags));
+        let mut c = FnChecker::new(self, diags, Type::Unit, self.opts);
+        c.in_global = true;
+        let gl = c.global(&decl, k, written);
+        self.const_stack.borrow_mut().pop();
+        self.consts.borrow_mut()[k] = crate::names::ConstState::Done(gl.clone());
+        const_ok(&gl).then_some(gl)
+    }
+}
+
+/// Did a constant's evaluation succeed?
+fn const_ok(gl: &hir::Global) -> bool {
+    !gl.ty.contains_error() && !gl.init.ty.contains_error()
 }
 
 impl FnChecker<'_> {
@@ -443,6 +746,36 @@ impl FnChecker<'_> {
             let msg = format!("type {} is too large ({} bytes; the limit is 1 TiB)", self.show(ty), size);
             self.error(span, msg);
             return false;
+        }
+        true
+    }
+
+    /// Resolve a written type in a function: as names.rs does, but an
+    /// array length may not use a local variable.
+    fn resolve_type(&mut self, te: &ast::TypeExpr) -> Type {
+        let mut lens = Vec::new();
+        array_lens(te, &mut lens);
+        if !lens.iter().all(|e| self.local_free(e)) {
+            return Type::Error;
+        }
+        self.g.resolve_type(te, self.diags)
+    }
+
+    /// Does an array length use no local variable? (Reported if it does:
+    /// the constant evaluator would see a top-level name instead.)
+    fn local_free(&mut self, e: &ast::Expr) -> bool {
+        let mut names = Vec::new();
+        expr_names(e, &mut names);
+        for (n, span) in names {
+            if let Some(id) = self.lookup(&n) {
+                let decl = self.local_info[id].span;
+                self.diags.push(
+                    Diag::error(span, format!("an array length must be a constant, and `{n}` is a local variable"))
+                        .note(Some(decl), format!("`{n}` is declared here"))
+                        .note(None, "an array's length is fixed when the program is compiled; for a length known only when it runs, use `alloc([]T, n)` or a `[dyn]T`"),
+                );
+                return false;
+            }
         }
         true
     }
@@ -510,12 +843,13 @@ impl FnChecker<'_> {
         hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b }
     }
 
-    /// A top-level variable: its type, and its initial value, which must
-    /// be a constant (folded here).
-    fn global(&mut self, v: &ast::GlobalDecl, id: usize) -> hir::Global {
+    /// A top-level variable: its type (`written`, or its initial value's),
+    /// and its initial value, which must be a constant (folded here).
+    fn global(&mut self, v: &ast::GlobalDecl, id: usize, written: Option<Type>) -> hir::Global {
+        let errors = |d: &Diags| d.list.iter().filter(|x| !x.warning).count();
+        let before = errors(self.diags);
         self.scopes.push(HashMap::new());
-        let sig = &self.g.globals[id];
-        let (init, ty) = match &sig.ty {
+        let (init, ty) = match &written {
             Some(t) => {
                 let t = t.clone();
                 (self.expr_as(&v.init, &t), t)
@@ -536,13 +870,16 @@ impl FnChecker<'_> {
         let ty = if self.check_size(&ty, v.name.span) { ty } else { Type::Error };
         let init = if init.ty.contains_error() || ty.contains_error() {
             init
+        } else if errors(self.diags) > before {
+            // Reported inside (a `var` used, say): no second message.
+            err_expr(v.init.span)
         } else {
             match fold_const(init, self.g) {
                 Ok(x) => x,
                 Err((span, why)) => {
                     self.diags.push(
                         Diag::error(span, format!("a top-level variable's initial value must be a constant{why}"))
-                            .note(None, "constants are literals, `null`, `[]`, C-like enum variants, function names, integer arithmetic and casts of them, and arrays and structs of them"),
+                            .note(None, "constants are literals, `null`, `[]`, C-like enum variants, function names, top-level `let` constants, integer arithmetic and casts of them, and arrays and structs of them"),
                     );
                     err_expr(v.init.span)
                 }
@@ -622,7 +959,7 @@ impl FnChecker<'_> {
             ast::Stmt::Let { name, mutable, ty, init } => {
                 let (value, ty) = match ty {
                     Some(te) => {
-                        let ty = self.g.resolve_type(te, self.diags);
+                        let ty = self.resolve_type(te);
                         (self.expr_as(init, &ty), ty)
                     }
                     None => {
@@ -938,12 +1275,26 @@ impl FnChecker<'_> {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 None => {
                     if let Some(&id) = self.g.global_ids.get(n) {
-                        if self.in_global {
+                        let sig = &self.g.globals[id];
+                        if self.in_global && sig.mutable {
                             // Not a constant, and its type may not be known yet.
-                            self.error(span, "a top-level variable's initial value must be a constant (it can't refer to another variable)");
+                            let n = sig.name.clone();
+                            self.diags.push(
+                                Diag::error(span, format!("`{n}` is a `var`, so its value isn't known when the program is compiled"))
+                                    .note(Some(sig.span), format!("only `let` constants are compile-time values; make `{n}` a `let`, or set this in `main`")),
+                            );
                             return err_expr(span);
                         }
-                        let ty = self.g.globals[id].ty.clone().unwrap_or(Type::Error);
+                        let ty = match &sig.ty {
+                            Some(t) => t.clone(),
+                            // A `let` not evaluated yet (while checking
+                            // constants): evaluate it now.
+                            None if !sig.mutable => match self.g.const_global(id, self.diags) {
+                                Some(gl) if !gl.ty.contains_error() => gl.ty,
+                                _ => return err_expr(span),
+                            },
+                            None => Type::Error,
+                        };
                         return mk(H::Global(id), ty);
                     }
                     if let Some(&id) = self.g.func_ids.get(n) {
@@ -1027,6 +1378,7 @@ impl FnChecker<'_> {
                 mk(H::ArrayLit(out), Type::Array(Box::new(elem_ty), n))
             }
             A::ArrayRepeat(v, n) => {
+                let n = self.local_free(n).then(|| self.g.array_len(n, self.diags)).flatten();
                 let x = match expected {
                     Some(Type::Array(t, _)) => self.expr_as(v, &t.clone()),
                     _ => self.expr(v, None),
@@ -1036,11 +1388,12 @@ impl FnChecker<'_> {
                     self.error(v.span, "array elements must have a value");
                     return err_expr(span);
                 }
-                let ty = Type::Array(Box::new(t), *n);
+                let Some(n) = n else { return err_expr(span) };
+                let ty = Type::Array(Box::new(t), n);
                 if !self.check_size(&ty, span) {
                     return err_expr(span);
                 }
-                mk(H::ArrayRepeat(Box::new(x), *n), ty)
+                mk(H::ArrayRepeat(Box::new(x), n), ty)
             }
             A::Unary(op, x) => self.unary(*op, x, expected, span),
             A::Binary(op, l, r) => self.binary(*op, l, r, expected, span),
@@ -1106,7 +1459,7 @@ impl FnChecker<'_> {
                     }
                 }
             }
-            A::Slice(base, lo, hi) => {
+            A::Slice(base, lo, hi, inclusive) => {
                 let b = self.expr(base, None);
                 if self.shared_root(&b).is_some() {
                     self.shared_no_view(&b, base.span, "slice");
@@ -1125,7 +1478,7 @@ impl FnChecker<'_> {
                         Type::Error
                     }
                 };
-                mk(H::Slice(Box::new(b), lo, hi), ty)
+                mk(H::Slice(Box::new(b), lo, hi, *inclusive), ty)
             }
             A::If(cond, then, els) => {
                 let c = self.expr_as(cond, &Type::Bool);
@@ -1180,20 +1533,28 @@ impl FnChecker<'_> {
                 };
                 mk(H::If(Box::new(c), t, Some(Box::new(x))), ty)
             }
-            A::While(cond, body) => {
+            A::While(label, cond, body) => {
                 let c = self.expr_as(cond, &Type::Bool);
-                self.loops.push(false);
+                self.push_loop(label, "while", None);
                 let b = self.unit_block(body);
                 self.loops.pop();
                 mk(H::While(Box::new(c), b), Type::Unit)
             }
-            A::Loop(body) => {
-                self.loops.push(false);
+            A::Loop(label, body) => {
+                let hint = expected.filter(|t| !t.is_flexible() && **t != Type::Unit).cloned();
+                self.push_loop(label, "loop", hint);
                 let b = self.unit_block(body);
-                let has_break = self.loops.pop().unwrap();
-                mk(H::Loop(b), if has_break { Type::Unit } else { Type::Never })
+                let ctx = self.loops.pop().unwrap();
+                // Without a `break` it never finishes; else its type is that
+                // of the `break` values.
+                let ty = match (ctx.broke, ctx.bad) {
+                    (false, _) => Type::Never,
+                    (true, true) => Type::Error,
+                    (true, false) => ctx.ty.unwrap_or(Type::Unit),
+                };
+                mk(H::Loop(b), ty)
             }
-            A::For(var, iter, body) => self.for_loop(var, iter, body, span),
+            A::For(label, var, iter, body) => self.for_loop(label, var, iter, body, span),
             A::Block(b) => {
                 let b = self.block(b, expected);
                 let ty = b.ty.clone();
@@ -1257,24 +1618,10 @@ impl FnChecker<'_> {
                 };
                 mk(H::Return(v), Type::Never)
             }
-            A::Break | A::Continue => {
-                let is_break = matches!(e.kind, A::Break);
-                match self.loops.last_mut() {
-                    Some(seen) => {
-                        if is_break {
-                            *seen = true;
-                        }
-                    }
-                    None => {
-                        let w = if is_break { "break" } else { "continue" };
-                        if self.in_defer {
-                            self.error(span, format!("`{w}` can't leave a deferred statement"));
-                        } else {
-                            self.error(span, format!("`{w}` outside of a loop"));
-                        }
-                    }
-                }
-                mk(if is_break { H::Break } else { H::Continue }, Type::Never)
+            A::Break(label, value) => self.break_expr(label.as_ref(), value.as_deref(), span),
+            A::Continue(label) => {
+                let depth = self.loop_target(label.as_ref(), "continue", span).map(|k| self.loops.len() - 1 - k);
+                mk(H::Continue(depth.unwrap_or(0)), Type::Never)
             }
             A::Null => match expected {
                 Some(t @ (Type::Ptr(_) | Type::Fn(..))) => mk(H::Null, t.clone()),
@@ -1329,7 +1676,7 @@ impl FnChecker<'_> {
                 }
             }
             A::Alloc(te, n) => {
-                let t = self.g.resolve_type(te, self.diags);
+                let t = self.resolve_type(te);
                 let n = n.as_ref().map(|n| {
                     let v = self.expr(n, None);
                     self.require_int(&v, n.span, "a length");
@@ -1353,6 +1700,97 @@ impl FnChecker<'_> {
             }
             A::Int(_) => unreachable!("integer literals are handled above"),
         }
+    }
+
+    /// Enter a loop, with its label (a label already used by an enclosing
+    /// loop is an error).
+    fn push_loop(&mut self, label: &Option<ast::Ident>, kind: &'static str, hint: Option<Type>) {
+        if let Some(l) = label
+            && self.loops.iter().any(|c| c.label.as_deref() == Some(l.name.as_str()))
+        {
+            self.error(l.span, format!("the label `'{}` is already used by an enclosing loop", l.name));
+        }
+        let label = label.as_ref().map(|l| l.name.clone());
+        self.loops.push(LoopCtx { label, kind, broke: false, ty: None, hint, bad: false });
+    }
+
+    /// The loop a `break` or `continue` (`what`) leaves: the innermost, or
+    /// the one with the label. None after an error (reported).
+    fn loop_target(&mut self, label: Option<&ast::Ident>, what: &str, span: Span) -> Option<usize> {
+        let Some(l) = label else {
+            if self.loops.is_empty() {
+                if self.in_defer {
+                    self.error(span, format!("`{what}` can't leave a deferred statement"));
+                } else {
+                    self.error(span, format!("`{what}` outside of a loop"));
+                }
+                return None;
+            }
+            return Some(self.loops.len() - 1);
+        };
+        if let Some(k) = self.loops.iter().rposition(|c| c.label.as_deref() == Some(l.name.as_str())) {
+            return Some(k);
+        }
+        let labels: Vec<String> = self.loops.iter().filter_map(|c| c.label.as_ref().map(|n| format!("`'{n}`"))).collect();
+        let note = if self.in_defer {
+            "a deferred statement can't leave the loops around it".to_string()
+        } else if labels.is_empty() {
+            "a label names an enclosing loop: `'outer: for ... { ... break 'outer; }`".to_string()
+        } else {
+            format!("the enclosing loops' labels are: {}", labels.join(", "))
+        };
+        self.diags.push(Diag::error(l.span, format!("unknown label `'{}`: no enclosing loop has it", l.name)).note(None, note));
+        None
+    }
+
+    /// `break ['label] [value]`.
+    fn break_expr(&mut self, label: Option<&ast::Ident>, value: Option<&ast::Expr>, span: Span) -> hir::Expr {
+        let mk = |kind| hir::Expr { kind, ty: Type::Never, span };
+        let Some(k) = self.loop_target(label, "break", span) else {
+            if let Some(v) = value {
+                self.expr(v, None);
+            }
+            return mk(H::Break(0, None));
+        };
+        let depth = self.loops.len() - 1 - k;
+        self.loops[k].broke = true;
+        if self.loops[k].kind != "loop" {
+            if let Some(v) = value {
+                let kind = self.loops[k].kind;
+                self.diags.push(
+                    Diag::error(v.span, format!("`break` with a value only works in `loop`; this one leaves a `{kind}` loop"))
+                        .note(None, format!("a `{kind}` loop has no value; store the result in a variable, or use `loop`")),
+                );
+                self.expr(v, None);
+            }
+            return mk(H::Break(depth, None));
+        }
+        // The value's type must be that of the loop's other `break`s; the
+        // first one with a value sets it (or the context's type, for
+        // literals).
+        let known = self.loops[k].ty.clone().filter(|t| !t.is_flexible() && *t != Type::Unit);
+        let hint = known.or_else(|| self.loops[k].hint.clone());
+        let v = value.map(|v| self.expr(v, hint.as_ref()));
+        let vty = v.as_ref().map_or(Type::Unit, |x| x.ty.clone());
+        let at = value.map_or(span, |v| v.span);
+        match self.loops[k].ty.clone() {
+            _ if vty == Type::Never => {}
+            None => self.loops[k].ty = Some(vty.clone()),
+            Some(t) if t.is_flexible() => self.loops[k].ty = Some(vty.clone()),
+            Some(t) if self.compatible(&vty, &t) || self.compatible(&t, &vty) => {}
+            Some(t) => {
+                let msg = match (&t, &vty) {
+                    (Type::Unit, _) => format!("mismatched types: this `break` gives {}, but an earlier `break` of this loop gives no value", self.show(&vty)),
+                    (_, Type::Unit) => format!("`break` without a value in a `loop` whose `break`s give {}", self.show(&t)),
+                    _ => format!("mismatched types: this `break` gives {}, but an earlier `break` of this loop gives {}", self.show(&vty), self.show(&t)),
+                };
+                self.diags.push(
+                    Diag::error(at, msg).note(None, "every `break` of a `loop` gives its value, so they must all give the same type"),
+                );
+                self.loops[k].bad = true;
+            }
+        }
+        mk(H::Break(depth, v.map(Box::new)))
     }
 
     fn slice_bound(&mut self, x: &Option<Box<ast::Expr>>) -> Option<Box<hir::Expr>> {
@@ -1460,6 +1898,7 @@ impl FnChecker<'_> {
                 let b = self.expr_as(r, &Type::Bool);
                 mk(H::Binary(op, Box::new(a), Box::new(b)), Type::Bool)
             }
+            BinOp::Eq | BinOp::Ne => self.equality(op, l, r, span),
             BinOp::Shl | BinOp::Shr => {
                 let a = self.expr(l, expected.filter(|t| t.is_int()));
                 let b = self.expr(r, None);
@@ -1492,9 +1931,6 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let ok = match op {
-                    BinOp::Eq | BinOp::Ne => {
-                        t.is_int() || matches!(t, Type::Bool | Type::Ptr(_) | Type::Fn(..) | Type::Enum(_))
-                    }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int(),
                     BinOp::And | BinOp::Or | BinOp::Xor => t.is_int() || t == Type::Bool,
                     _ => t.is_int(),
@@ -1503,9 +1939,7 @@ impl FnChecker<'_> {
                     let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
                     let d = Diag::error(span, msg);
                     let d = match &t {
-                        Type::Tagged(_) if matches!(op, BinOp::Eq | BinOp::Ne) => {
-                            d.note(None, "an enum whose variants hold values can't be compared; use `match`")
-                        }
+                        _ if !t.is_int() && op.is_comparison() => d.note(None, "`<`, `<=`, `>` and `>=` compare integers; `==` and `!=` compare any values"),
                         _ => d,
                     };
                     self.diags.push(d);
@@ -1514,6 +1948,86 @@ impl FnChecker<'_> {
                 let ty = if cmp { Type::Bool } else { t };
                 mk(H::Binary(op, Box::new(a), Box::new(b)), ty)
             }
+        }
+    }
+
+    /// `l == r` or `l != r`. Scalars (integers, bools, C-like enums,
+    /// pointers and function values) compare as before; other values by
+    /// content: strings (str and String with each other), arrays, slices
+    /// and `[dyn]` arrays of one element type with each other, structs
+    /// field by field, tagged unions by variant and values.
+    fn equality(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, span: Span) -> hir::Expr {
+        let mk = |kind| hir::Expr { kind, ty: Type::Bool, span };
+        // A side that is only literals (`[1, 2]`, `0`) takes the other
+        // side's type, so the other side is checked first.
+        let (a, b) = if untyped_literal(l) && !untyped_literal(r) {
+            let b = self.expr(r, None);
+            let a = self.expr(l, cmp_hint(&b.ty).as_ref());
+            (a, b)
+        } else {
+            let a = self.expr(l, None);
+            let b = self.expr(r, cmp_hint(&a.ty).as_ref());
+            (a, b)
+        };
+        if a.ty.is_flexible() || b.ty.is_flexible() {
+            return mk(H::Binary(op, Box::new(a), Box::new(b)));
+        }
+        let seq = seq_elem(&a.ty, &b.ty);
+        if a.ty != b.ty && seq.is_none() {
+            let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_));
+            let hint = if castable(&a.ty) && castable(&b.ty) { " (convert one with `as`)" } else { "" };
+            let msg = format!("mismatched types for `{}`: {} and {}{hint}", op.symbol(), self.show(&a.ty), self.show(&b.ty));
+            let d = Diag::error(span, msg);
+            let d = match (&a.ty, &b.ty) {
+                (Type::Array(x, n), Type::Array(y, m)) if x == y && n != m => d.note(None, "arrays of different lengths are never equal; compare slices (`a[..] == b[..]`) to compare contents of any length"),
+                (Type::Str | Type::String, _) | (_, Type::Str | Type::String) => d.note(None, "a str or String compares with a str or String"),
+                (t, u) if t.elem().is_some() && u.elem().is_some() => d.note(None, "arrays, slices and [dyn] arrays compare with each other when their elements have the same type"),
+                _ => d,
+            };
+            self.diags.push(d);
+            return err_expr(span);
+        }
+        if let Some(why) = self.incomparable(&a.ty) {
+            let d = Diag::error(span, format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&a.ty)));
+            self.diags.push(if why.is_empty() { d } else { d.note(None, why) });
+            return err_expr(span);
+        }
+        let scalar = a.ty.is_int() || matches!(a.ty, Type::Bool | Type::Ptr(_) | Type::Fn(..) | Type::Enum(_));
+        if scalar {
+            return mk(H::Binary(op, Box::new(a), Box::new(b)));
+        }
+        mk(H::Equal(op == BinOp::Ne, Box::new(a), Box::new(b)))
+    }
+
+    /// Why values of type `t` can't be compared with `==`, naming the part
+    /// that can't, or None if they can. Every value type can (pointers and
+    /// function values by address); only `()`, which has no values to
+    /// compare, can't.
+    fn incomparable(&self, t: &Type) -> Option<String> {
+        self.incomparable_in(t, &mut Vec::new())
+    }
+
+    /// `incomparable`, with the structs and enums being looked at (a type
+    /// may hold itself through a slice or `[dyn]`).
+    fn incomparable_in(&self, t: &Type, seen: &mut Vec<Type>) -> Option<String> {
+        if seen.contains(t) {
+            return None;
+        }
+        let part = |t: &Type, what: String, seen: &mut Vec<Type>| self.incomparable_in(t, seen).map(|w| if w.is_empty() { what } else { w });
+        match t {
+            Type::Unit => Some(String::new()),
+            Type::Array(e, _) | Type::Slice(e) | Type::Dyn(e) => part(e, format!("its elements are {}", self.show(e)), seen),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                let def = &self.g.structs[*id];
+                def.fields.iter().find_map(|(n, ft)| part(ft, format!("its field `{}.{n}` is {}", def.name, self.show(ft)), seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                let def = &self.g.enums[*id];
+                def.variants.iter().find_map(|v| v.fields.iter().find_map(|ft| part(ft, format!("`{}.{}` holds a {}", def.name, v.name, self.show(ft)), seen)))
+            }
+            _ => None,
         }
     }
 
@@ -1528,7 +2042,7 @@ impl FnChecker<'_> {
     }
 
     fn cast(&mut self, x: &ast::Expr, te: &ast::TypeExpr, span: Span) -> hir::Expr {
-        let target = self.g.resolve_type(te, self.diags);
+        let target = self.resolve_type(te);
         // A literal operand takes the target type when it fits, else i64 (or
         // u64 above i64's range): `300 as u8` is 44, `-1 as u64` is all ones.
         let v = if let Some(n) = literal_value(x) {
@@ -2049,10 +2563,10 @@ impl FnChecker<'_> {
         }
     }
 
-    fn for_loop(&mut self, var: &ast::Ident, iter: &ForIter, body: &ast::Block, span: Span) -> hir::Expr {
+    fn for_loop(&mut self, label: &Option<ast::Ident>, var: &ast::Ident, iter: &ForIter, body: &ast::Block, span: Span) -> hir::Expr {
         let mk = |kind| hir::Expr { kind, ty: Type::Unit, span };
         match iter {
-            ForIter::Range(lo, hi) => {
+            ForIter::Range(lo, hi, inclusive) => {
                 let (a, b) = if literal_like(lo) && !literal_like(hi) {
                     let b = self.expr(hi, None);
                     let a = self.operand_like(lo, &b, None);
@@ -2071,11 +2585,11 @@ impl FnChecker<'_> {
                 let ty = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
                 self.scopes.push(HashMap::new());
                 let id = self.declare(&var.name, ty, false, var.span);
-                self.loops.push(false);
+                self.push_loop(label, "for", None);
                 let blk = self.unit_block(body);
                 self.loops.pop();
                 self.scopes.pop();
-                mk(H::ForRange(id, Box::new(a), Box::new(b), blk))
+                mk(H::ForRange(id, Box::new(a), Box::new(b), *inclusive, blk))
             }
             ForIter::Each(seq) => {
                 let s = self.expr(seq, None);
@@ -2094,7 +2608,7 @@ impl FnChecker<'_> {
                 };
                 self.scopes.push(HashMap::new());
                 let id = self.declare(&var.name, elem, false, var.span);
-                self.loops.push(false);
+                self.push_loop(label, "for", None);
                 let blk = self.unit_block(body);
                 self.loops.pop();
                 self.scopes.pop();
@@ -2145,7 +2659,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             args.iter().for_each(go);
         }
         H::StructLit(fields) => fields.iter().for_each(|(_, x)| go(x)),
-        H::Slice(b, lo, hi) => {
+        H::Slice(b, lo, hi, _) => {
             go(b);
             [lo, hi].into_iter().flatten().for_each(|x| go(x));
         }
@@ -2167,7 +2681,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             out.extend(most_per_reg(vec![a, b]));
         }
         H::While(c, _) => go(c),
-        H::ForRange(_, lo, hi, _) => {
+        H::ForRange(_, lo, hi, _, _) => {
             go(lo);
             go(hi);
         }
@@ -2187,7 +2701,11 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             }
             out.extend(most_per_reg(ways));
         }
-        H::Return(Some(x)) => go(x),
+        H::Return(Some(x)) | H::Break(_, Some(x)) => go(x),
+        H::Equal(_, l, r) => {
+            go(l);
+            go(r);
+        }
         H::RegWait(w) => {
             // The `else` block runs or not: an alternative to nothing.
             w.old.iter().for_each(&mut go);
@@ -2821,7 +3339,7 @@ impl Facts<'_> {
             // A pointer to (or a slice of) a variable's storage may be
             // written through.
             H::AddrOf(p) => self.place(p),
-            H::Slice(b, lo, hi) => {
+            H::Slice(b, lo, hi, _) => {
                 if global_root(b).is_some() && matches!(b.ty, Type::Array(..)) {
                     self.place(b);
                 } else {
@@ -2829,7 +3347,8 @@ impl Facts<'_> {
                 }
                 [lo, hi].into_iter().flatten().for_each(|x| self.expr(x));
             }
-            H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Break | H::Continue => {}
+            H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Continue(_) => {}
+            H::Break(_, x) => x.iter().for_each(|x| self.expr(x)),
             H::RegRead(_) => {}
             H::Deref(x)
             | H::Panic(x)
@@ -2842,7 +3361,7 @@ impl Facts<'_> {
             | H::IrqRestore(x) => self.expr(x),
             H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
             H::ArrayLit(xs) | H::Print(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
-            H::Binary(_, l, r) | H::Index(l, r) => {
+            H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => {
                 self.expr(l);
                 self.expr(r);
             }
@@ -2860,7 +3379,7 @@ impl Facts<'_> {
                 self.block(b);
             }
             H::Loop(b) | H::Block(b) => self.block(b),
-            H::ForRange(_, lo, hi, b) => {
+            H::ForRange(_, lo, hi, _, b) => {
                 self.expr(lo);
                 self.expr(hi);
                 self.block(b);

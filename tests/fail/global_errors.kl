@@ -27,7 +27,8 @@ fn main() {
 
 // error: global_errors.kl:7:14: error: a top-level variable's initial value must be a constant
 // error: note: constants are literals, `null`, `[]`, C-like enum variants
-// error: global_errors.kl:8:14: error: a top-level variable's initial value must be a constant (it can't refer to another variable)
+// error: global_errors.kl:8:14: error: `a` is a `var`, so its value isn't known when the program is compiled
+// error: note: only `let` constants are compile-time values; make `a` a `let`, or set this in `main`
 // error: global_errors.kl:9:13: error: a top-level variable's initial value must be a constant (it divides by zero)
 // error: global_errors.kl:10:12: error: a top-level variable's initial value must be a constant (a tagged union's variant isn't one)
 // error: global_errors.kl:11:5: error: `print` is a built-in function, so it can't name a variable
@@ -38,5 +39,5 @@ fn main() {
 // error: global_errors.kl:18:15: error: literal 256 is out of range for u8
 // error: global_errors.kl:24:5: error: cannot assign to `k`, which is not declared with `var`
 // error: global_errors.kl:25:14: error: cannot take the address of `k`, which is not declared with `var`
-// error: global_errors.kl:19:14: error: a top-level variable's initial value must be a constant (it can't refer to another variable)
-// error: global_errors.kl:20:13: error: a top-level variable's initial value must be a constant (it can't refer to another variable)
+// error: global_errors.kl:19:14: error: `itself` is a `var`, so its value isn't known when the program is compiled
+// error: global_errors.kl:20:13: error: `late` is a `var`, so its value isn't known when the program is compiled
