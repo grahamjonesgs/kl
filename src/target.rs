@@ -44,6 +44,15 @@ impl Target {
         }
     }
 
+    /// The name `--target` takes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Target::X86_64Linux => "x86_64-linux",
+            Target::KlausscpuLinux => "klausscpu-linux",
+            Target::KlausscpuNone => "klausscpu-none",
+        }
+    }
+
     /// The LLVM triple, matching what each target's clang uses.
     pub fn triple(self) -> &'static str {
         match self {
@@ -88,5 +97,17 @@ pub const TIMER_PERIOD: u64 = 0xF00F_0030;
 pub const CYCLES_PER_MS: u64 = 100_000;
 
 /// The default target (`--target` absent). The plan makes the board the
-/// default; tests pass `--target x86_64-linux` explicitly.
+/// default; tests pass `--target x86_64-linux` explicitly. It is the same
+/// when klc runs on the board, where it is also the host.
 pub const DEFAULT: Target = Target::KlausscpuLinux;
+
+/// The machine klc runs on: the board's Linux when klc was built for
+/// KlaussCPU (tools/build-board-klc.sh), else the PC. `KLC_HOST`
+/// (`x86_64-linux` or `klausscpu-linux`) pretends otherwise, so that the
+/// board's behaviour can be tested on the PC.
+pub fn host() -> Target {
+    if let Some(t) = std::env::var("KLC_HOST").ok().and_then(|h| Target::from_name(&h)).filter(|t| *t != Target::KlausscpuNone) {
+        return t;
+    }
+    if std::env::consts::ARCH == "klausscpu" { Target::KlausscpuLinux } else { Target::X86_64Linux }
+}

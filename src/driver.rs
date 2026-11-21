@@ -93,36 +93,60 @@ pub fn compile_text(
     }
 }
 
-/// The clang to use for a target. `KLC_CLANG` (x86_64) and
-/// `KLC_KLAUSSCPU_CLANG` (KlaussCPU) override the defaults.
-fn clang_for(target: Target) -> PathBuf {
+/// The clang that builds hosted programs for `target`:
+/// - for the machine klc runs on (x86_64 on the PC, klausscpu-linux on the
+///   board, whose /opt/llvm clang targets its own Linux by default):
+///   `clang` from PATH, or `KLC_CLANG`;
+/// - for the board's Linux from the PC: klausscpu-runtime's
+///   `linux/rustc/klausscpu-clang` wrapper (it adds the target and the
+///   board's sysroot), or `KLC_KLAUSSCPU_CLANG`.
+fn clang_for(target: Target) -> Result<PathBuf, String> {
+    let host = crate::target::host();
+    if target == host {
+        return Ok(std::env::var_os("KLC_CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from));
+    }
     match target {
-        Target::X86_64Linux => std::env::var_os("KLC_CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from),
-        Target::KlausscpuLinux => {
-            if let Some(p) = std::env::var_os("KLC_KLAUSSCPU_CLANG") {
-                return PathBuf::from(p);
-            }
-            // The klausscpu-runtime checkout next to this repo provides a
-            // wrapper that adds the target and the board's sysroot.
-            runtime_dir().join("linux/rustc/klausscpu-clang")
-        }
-        Target::KlausscpuNone => llvm_bin().join("clang"),
+        Target::KlausscpuLinux => Ok(std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(|| runtime_dir().join("linux/rustc/klausscpu-clang"), PathBuf::from)),
+        _ => Err("klc: this klc runs on the board, which has no x86_64 toolchain: build for `--target klausscpu-linux` (the default) or `klausscpu-none`".into()),
     }
 }
 
-/// The klausscpu-runtime checkout: `KLC_KLAUSSCPU_RUNTIME`, else next to
+/// klc runs on the board (natively, on KlaussCPU's Linux) rather than the
+/// PC, where klausscpu-runtime and klausscpu-llvm are checked out next to
 /// this repository.
-pub fn runtime_dir() -> PathBuf {
-    std::env::var_os("KLC_KLAUSSCPU_RUNTIME")
-        .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime"), PathBuf::from)
+fn on_board() -> bool {
+    crate::target::host() == Target::KlausscpuLinux
 }
 
-/// The KlaussCPU LLVM's bin directory: `KLAUSSCPU_LLVM_BIN` (as
-/// klausscpu-runtime's Makefiles use it), else klausscpu-llvm/build/bin next
-/// to this repository.
+/// The klausscpu-runtime checkout (for bare metal): `KLC_KLAUSSCPU_RUNTIME`,
+/// else next to this repository. On the board there is no default (it
+/// has no checkout): None.
+pub fn runtime_dir_opt() -> Option<PathBuf> {
+    match std::env::var_os("KLC_KLAUSSCPU_RUNTIME") {
+        Some(d) => Some(PathBuf::from(d)),
+        None if on_board() => None,
+        None => Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime")),
+    }
+}
+
+fn runtime_dir() -> PathBuf {
+    runtime_dir_opt().unwrap_or_default()
+}
+
+/// The KlaussCPU LLVM's bin directory (for bare metal): `KLAUSSCPU_LLVM_BIN`
+/// (as klausscpu-runtime's Makefiles use it), else klausscpu-llvm/build/bin
+/// next to this repository; on the board, the directory of the `clang` on
+/// PATH (/opt/llvm/bin, which has ld.lld too).
 pub fn llvm_bin() -> PathBuf {
-    std::env::var_os("KLAUSSCPU_LLVM_BIN")
-        .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-llvm/build/bin"), PathBuf::from)
+    if let Some(d) = std::env::var_os("KLAUSSCPU_LLVM_BIN") {
+        return PathBuf::from(d);
+    }
+    if on_board() {
+        let on_path = std::env::var_os("PATH")
+            .and_then(|p| std::env::split_paths(&p).find(|d| d.join("clang").is_file()));
+        return on_path.unwrap_or_else(|| PathBuf::from("/opt/llvm/bin"));
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-llvm/build/bin")
 }
 
 /// A scratch directory, removed when dropped.
@@ -156,6 +180,8 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         }
         return std::fs::write(&opts.output, ll).map_err(|e| format!("klc: can't write {}: {e}", opts.output.display()));
     }
+    // Check the toolchain before writing anything.
+    let clang = if opts.target == Target::KlausscpuNone { None } else { Some(clang_for(opts.target)?) };
     let tmp = TempDir::new().map_err(|e| format!("klc: can't create a temporary directory: {e}"))?;
     let ll_path = tmp.0.join("prog.ll");
     let rt_path = tmp.0.join("klrt.c");
@@ -165,7 +191,7 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         return build_baremetal(opts, &tmp.0, &ll_path, &rt_path);
     }
 
-    let clang = clang_for(opts.target);
+    let clang = clang.unwrap();
     let mut cmd = Command::new(&clang);
     cmd.arg(format!("-O{}", opts.opt))
         // Some host clangs warn about their GCC installation; not ours to fix.
@@ -183,10 +209,18 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         _ => "-DKL_MMIO_MOCK",
     });
     if opts.target == Target::KlausscpuLinux {
-        // The board runs static executables without a dynamic loader setup.
+        // Static, as when K1 started: the executable runs on any of the
+        // board's images (the board's clang links static ones too).
         cmd.arg("-static");
     }
-    let status = cmd.status().map_err(|e| format!("klc: can't run {}: {e}", clang.display()))?;
+    let status = cmd.status().map_err(|e| {
+        let hint = if e.kind() == std::io::ErrorKind::NotFound && on_board() {
+            " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)"
+        } else {
+            ""
+        };
+        format!("klc: can't run {}: {e}{hint}", clang.display())
+    })?;
     if !status.success() {
         return Err(format!("klc: {} failed ({status})", clang.display()));
     }
@@ -202,23 +236,32 @@ fn run(cmd: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
+/// Why klc on the board can't build bare metal without help.
+const BOARD_BAREMETAL: &str = "klc: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board
+  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h,
+  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c and picolibc-install) and set KLC_KLAUSSCPU_RUNTIME to its directory";
+
 /// A bare-metal ELF, linked as klausscpu-runtime's baremetal/Makefile links
 /// its programs: crt0 (which halts with main's result in r12), the UART
 /// stdio glue and picolibc, at klausscpu.ld's addresses. The runtime's C
 /// sources are compiled from that checkout for each build (a fraction of a
 /// second); nothing in it is changed.
 fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> Result<(), String> {
-    let rt = runtime_dir();
+    let Some(rt) = runtime_dir_opt() else {
+        return Err(BOARD_BAREMETAL.into());
+    };
     let bin = llvm_bin();
     let clang = bin.join("clang");
     let lld = bin.join("ld.lld");
     let picolibc = rt.join("picolibc-install");
     for need in [&clang, &lld, &picolibc.join("lib/libc.a"), &rt.join("klausscpu.ld"), &rt.join("src/crt0.c")] {
         if !need.exists() {
-            return Err(format!(
-                "klc: {} is missing (bare metal needs klausscpu-llvm's build/bin, or KLAUSSCPU_LLVM_BIN, and a klausscpu-runtime checkout with picolibc-install, or KLC_KLAUSSCPU_RUNTIME)",
-                need.display()
-            ));
+            let what = if on_board() {
+                "bare metal needs clang and ld.lld (the directory of the clang on PATH, or KLAUSSCPU_LLVM_BIN) and the bare-metal kit from tools/build-board-klc.sh in KLC_KLAUSSCPU_RUNTIME"
+            } else {
+                "bare metal needs klausscpu-llvm's build/bin, or KLAUSSCPU_LLVM_BIN, and a klausscpu-runtime checkout with picolibc-install, or KLC_KLAUSSCPU_RUNTIME"
+            };
+            return Err(format!("klc: {} is missing ({what})", need.display()));
         }
     }
     // klausscpu-runtime's CFLAGS (baremetal/Makefile).

@@ -29,12 +29,17 @@ usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
 
   build      compile FILE.kl to an executable (default name: FILE)
-  run        build for x86_64-linux and run the program; exits with its status
+  run        build for the machine klc runs on (x86_64-linux on the PC,
+             klausscpu-linux on the board) and run the program; exits with
+             its status
   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
              lib/board.overrides
   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
-             or klausscpu-none (bare metal: an ELF for klausscc or the board)
+             or klausscpu-none (bare metal: an ELF for klausscc or the board).
+             klc on the board builds for klausscpu-linux with the board's
+             clang, and for klausscpu-none with a bare-metal kit
+             (KLC_KLAUSSCPU_RUNTIME); it has no x86_64-linux
   --mmio     how a hosted program reaches device registers: linux (the
              klausscpu-mmio driver; the default for klausscpu-linux) or
              mock (an in-memory register file with a log; the default for
@@ -108,10 +113,11 @@ fn main() -> ExitCode {
     };
 
     if run {
-        if target.is_some_and(|t| t != Target::X86_64Linux) || emit_ll || output.is_some() {
-            return usage_error("`run` builds for x86_64-linux only and takes no -o, --target or --emit-ll");
+        let host = target::host();
+        if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
+            return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(input, opt, leak_check, mmio);
+        return run_program(input, host, opt, leak_check, mmio);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
@@ -137,9 +143,9 @@ fn with_newline(mut s: String) -> String {
 }
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
-fn run_program(input: PathBuf, opt: u8, leak_check: bool, mmio: Option<Mmio>) -> ExitCode {
+fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, mmio: Option<Mmio>) -> ExitCode {
     let exe = std::env::temp_dir().join(format!("klc-run-{}", std::process::id()));
-    let opts = BuildOptions { input, output: exe.clone(), target: Target::X86_64Linux, mmio, emit_ll: false, opt, leak_check };
+    let opts = BuildOptions { input, output: exe.clone(), target, mmio, emit_ll: false, opt, leak_check };
     if let Err(msg) = driver::build(&opts) {
         eprint!("{}", with_newline(msg));
         return ExitCode::from(1);

@@ -46,6 +46,9 @@
 //!   in ../klausscpu-runtime allows (each checked when the file is there),
 //!   and its `waitable` ones what the driver's KLMMIO_WAIT takes (once the
 //!   driver has KLMMIO_WAITABLE).
+//! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
+//!   x86_64, bare metal only with a kit, the board's clang).
+//!   tests/board-native.sh tests the real thing on the board.
 //!
 //! `cargo test -- NAME` runs only the tests whose file name contains NAME.
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
@@ -475,6 +478,54 @@ fn board_kl_whitelist() -> Result<(), String> {
     Ok(())
 }
 
+/// klc as it behaves on the board (KLC_HOST=klausscpu-linux pretends): the
+/// board's clang for klausscpu-linux, no x86_64, bare metal only with a
+/// kit; and it needs nothing from this repository (any directory works).
+fn board_host() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/board-host");
+    std::fs::create_dir_all(&dir).unwrap();
+    let hello = dir.join("hello.kl");
+    std::fs::write(&hello, "fn main() { print(\"hi\\n\"); }\n").unwrap();
+    let board = |args: &[&str], env: &[(&str, &str)]| {
+        let mut c = Command::new(KLC);
+        c.current_dir(&dir).env("KLC_HOST", "klausscpu-linux").env_remove("KLC_KLAUSSCPU_RUNTIME").args(args);
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        c.output().expect("can't run klc")
+    };
+    let expect = |o: &Output, code: i32, text: &str, what: &str| -> Result<(), String> {
+        let err = show(&o.stderr);
+        if o.status.code() != Some(code) || !err.contains(text) {
+            return Err(format!("{what}: expected status {code} and `{text}`, got {:?}:\n{err}", o.status.code()));
+        }
+        Ok(())
+    };
+    let o = board(&["build", "hello.kl", "--target", "x86_64-linux", "-o", "x"], &[]);
+    expect(&o, 1, "which has no x86_64 toolchain", "x86_64 on the board")?;
+    let o = board(&["build", "hello.kl", "--target", "klausscpu-none", "-o", "x.elf"], &[]);
+    expect(&o, 1, "set KLC_KLAUSSCPU_RUNTIME to its directory", "bare metal without a kit")?;
+    let o = board(&["run", "hello.kl", "--target", "x86_64-linux"], &[]);
+    expect(&o, 2, "`run` builds for klausscpu-linux (this machine) only", "klc run --target x86_64-linux")?;
+    let o = board(&["build", "hello.kl", "-o", "x"], &[("KLC_CLANG", "/nonexistent/clang")]);
+    expect(&o, 1, "klc on the board runs the board's clang, /opt/llvm/bin/clang", "no clang")?;
+    // The IR needs no clang; the default target is the board's Linux.
+    let o = board(&["build", "hello.kl", "--emit-ll", "-o", "-"], &[("KLC_CLANG", "/nonexistent/clang")]);
+    if !o.status.success() || !show(&o.stdout).contains("target triple = \"klausscpu-unknown-linux-musl\"") {
+        return Err(format!("--emit-ll on the board failed:\n{}", show(&o.stderr)));
+    }
+    // With the cross wrapper standing in for the board's clang.
+    let wrapper = sibling("klausscpu-runtime/linux/rustc/klausscpu-clang");
+    if wrapper.exists() {
+        let o = board(&["build", "hello.kl", "-o", "hello"], &[("KLC_CLANG", wrapper.to_str().unwrap())]);
+        let elf = std::fs::read(dir.join("hello")).unwrap_or_default();
+        if !o.status.success() || !elf.starts_with(b"\x7fELF") || elf.get(18..20) != Some(&[0x43, 0x4b]) {
+            return Err(format!("a klausscpu-linux build on the board failed:\n{}", show(&o.stderr)));
+        }
+    }
+    Ok(())
+}
+
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
@@ -522,6 +573,7 @@ fn main() {
         }
     }
     if filter.is_none() {
+        jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
             jobs.push(("gen-board errors".into(), Box::new(gen_board_errors)));
