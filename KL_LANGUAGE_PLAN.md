@@ -12,7 +12,8 @@ Status: plan written 2026-11-20. Done on x86_64 and on the board's Linux:
   the board's Linux, 114/114, hardware programs included, through
   /dev/klausscpu-mmio. Bare metal on the board: 4/4 demos (UART hello, LEDs
   follow the switches, 7-seg counter, RGB wheel).
-- K5 (interrupts) in progress.
+- K5 (2026-11-21): x86_64 and the emulator done (`cargo test` 409/409);
+  built for the board (Linux and bare metal), not yet run there.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -142,8 +143,11 @@ allows; README "Hardware (K4)".)
   write-only one, values too wide for a field, and unknown fields.
 - **Warnings:** a consuming register read twice in one expression.
 - **Interrupts:** `interrupt Timer.tick { ... }` is a handler, and the
-  compiler generates the save/restore and the vector set-up (bare metal; for
-  Linux see K5).
+  compiler generates the save/restore and the vector set-up (bare metal
+  only). `every N ms { ... }` is periodic work on every target (the timer
+  interrupt on bare metal, a timer signal under Linux). `shared var`
+  variables are accessed volatile; `critical { }` keeps handlers out. (As
+  built in K5: README "Interrupts (K5)".)
 - **Lowering:** every register access is a 64-bit load or store at the
   register's address (MMIO_MAP.md: registers are 64-bit doublewords).
   - Bare metal: a `volatile` load or store.
@@ -210,10 +214,15 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
   - The user-visible devices (LEDs, switches, 7-seg, RGB) have no interrupt
     outputs.
 
-  So for K5 under Linux, `interrupt Timer.tick` becomes a timerfd, and
-  waiting for a switch change becomes a blocking driver call: the kernel
-  samples SWITCHES from a timer, with a timeout. Real interrupt handlers are
-  bare-metal only. A real switch interrupt would need an RTL change.
+  So real interrupt handlers are bare-metal only. As built (K5): under
+  Linux an `interrupt` is a compile error that points to `every N ms`,
+  which runs its body from SIGALRM (setitimer), with the same meaning as
+  on bare metal (it preempts the main program, and doesn't nest). The
+  body is limited to async-signal-safe code: no heap, and the runtime's
+  print, panics and register accesses use write(2) and the driver's
+  ioctl. Waiting for a switch change through a blocking driver call (the
+  kernel sampling SWITCHES from a timer) wasn't done: it needs a driver
+  change. A real switch interrupt would need an RTL change.
 
 ## 6. Milestones
 
@@ -223,7 +232,7 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 | **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test. **x86_64: done 2026-11-21** (README "Memory"): `*T`, `&`, `null`, `alloc`/`free`, `defer`, `panic`, `[dyn]T` and String (the builder; `append` formats like `print`), `klc --leak-check`. **Board: done 2026-11-21**: tests/board.sh's 82 programs all pass on the board's Linux |
 | **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo. **x86_64: done 2026-11-21** (README "Functions and enums (K3)"): `fn(A) -> R` values without captures (null allowed, a null call panics), one `enum` form for C-like enums (`: T` tag type, `= N` values, printed by name) and tagged unions (`Circle(i64)`), `match` with bindings, literals, `\|`, guards and exhaustiveness errors; demos run/callback_table, handler_struct, state_machine, expr_tree, command_dispatch. Reviewed by an independent Opus agent: no major bugs, six minor findings fixed (1597b72). **Board: done 2026-11-21**: tests/board.sh's 104 binaries (52 programs at -O2 and -O0) all pass on the board's Linux |
 | **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught. **x86_64/emulator: done 2026-11-21** (README "Hardware (K4)"): `device` blocks with `R`/`W`/`RW` registers typed `uN` (or `W u16, R u32`), `consuming`/`trigger`/`shadowed`/`linux`, `bit`/`bits` fields (bool, unsigned, `as Enum`); reads, writes, field read-modify-writes, shadowed writes, `op=`, `.trigger()`, `wait until`; every check of §3 plus the Linux whitelist, and klc's first warning (a consuming register read twice). Reviewed by an independent Opus agent: no blockers or majors; five minor findings (diagnostic cascades, two gaps in the warning, two gen-board overrides-parsing bugs, one a panic) fixed with regression tests. `klc gen-board` makes lib/board.kl (`use board;`) from MMIO_MAP.md and lib/board.overrides: LEDs/switches, 7-seg, RGB, UART, timers/INTC, cache, perf counters, TRNG, blitter, AES, GCM. Targets: klausscpu-none (volatile i64 accesses; klausscpu-runtime's crt0, UART glue and picolibc), klausscpu-linux (/dev/klausscpu-mmio), x86_64 (a mock with an access log). `cargo test` runs every program on the mock, builds it for the board's Linux, and runs it bare metal on klausscc (UART output and the device log); demos in examples/. **Board: done 2026-11-21**: tests/board.sh's 114 programs (hw-* and ex-* included, check.sh as root) all pass on the board's Linux; tests/board-baremetal.sh's 4 demo ELFs, loaded over the UART, print their expected output (the first load while Linux was up was swallowed; the retry worked) |
-| **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done |
+| **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done. **x86_64/emulator: done 2026-11-21** (README "Interrupts (K5)"): top-level `var`/`let` with constant values; `shared var` (volatile; scalars and arrays of them, no pointers or slices into them); `interrupt Dev.source { }` on bare metal (an error elsewhere, pointing to `every`): an entry in module asm that saves all sixteen registers, `di`, calls the body and returns with `iret`, installed in INT_VECn before main, the program unmasking; sources declared in devices with an optional acknowledge (`interrupt blitter = 1 ack Blit.status = 2;`), lib/board.kl's Timer.tick/blitter/int2/vsync and a Vga device; `every N ms { }` (one per program, 1–42949 ms): TIMER_PERIOD and source 0 on bare metal, setitimer/SIGALRM under Linux; `critical { }` (DI/EI, sigprocmask), restored on every exit; `wait until` on shared variables sleeps (WAIT, sigsuspend) without a lost wakeup; compile errors for heap use in handlers and what they call, for a non-shared `var` used by a handler and the main program, and for waiting on a shared variable with interrupts off. The runtime's output is async-signal-safe (write(2) once `every` runs; the UART directly on bare metal, each byte atomic). Evidence for the entry: examples/irq_register_stress.kl (fourteen live values, a tick every 2003 cycles, results checked against the same work in `critical`), and compilers whose entry omitted one register each: any of r0–r3, r8–r14 fails it. Reviewed by an independent Opus agent: one major finding, a whole-array copy of a `shared` array tearing elements (a volatile memcpy lowered to a byte-copying libcall), now a loop of element-wise volatile accesses; minor ones fixed with regression tests: shadowed-register read-modify-writes racing a handler (now with interrupts off), an acknowledge bypassing the shadow copy, `wait until` deadlocks through calls and in programs without handlers, INT_MASK writes in handlers (now errors), an internal error on a global naming a global, the leak report on a handler panic. (A parser-recovery remark turned out to predate K5.) **Board: built, not yet run**: tests/board.sh's 130 programs (the `every` ones included), tests/board-baremetal.sh's 7 demos (irq_blink, every_counter and irq_register_stress added) |
 | **K6 extras** | `klc` cross-built to run on the board; editor syntax highlighting; maybe self-hosting later | — |
 
 Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about

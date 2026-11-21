@@ -9,9 +9,11 @@ into an executable linked with a small C runtime.
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md).
 This README describes what is implemented: milestones **K1**, the core
 language; **K2**, memory: pointers, the heap, `defer`, and growable
-arrays and strings; **K3**, function values, enums and `match`; and
+arrays and strings; **K3**, function values, enums and `match`;
 **K4**, the board's hardware: devices, registers and bit fields, under
-Linux and bare metal.
+Linux and bare metal; and **K5**, interrupts: top-level and `shared`
+variables, `interrupt` handlers (bare metal), `every N ms` (everywhere)
+and `critical`.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -452,8 +454,8 @@ device Uart at 0xF001_0000 {
   enum whose values fit the field (`speed: bits 3..2 as Speed`). Fields
   can't overlap or leave the register's width, and a register read and
   written in different formats can't have them.
-- `device` blocks may appear in any program, not just lib/board.kl.
-  (`interrupt` declarations inside them are reserved for K5.)
+- `device` blocks may appear in any program, not just lib/board.kl. They
+  may also declare interrupt sources (K5, below).
 
 **Access.**
 - `Dev.reg` reads the register; `Dev.reg.field` reads it and extracts the
@@ -573,20 +575,244 @@ that checkout's `src/crt0.c`, `src/uart_stubs.c`, `src/syscalls.c` and
 with picolibc's `libc.a` and `klausscpu.ld`. Nothing in the checkout is
 changed, and no compiler-rt builtins are needed (KlaussCPU divides in
 hardware and Kl has no floating point yet).
-- `print` writes to the UART through picolibc (a `\n` goes out as CR
-  LF). A panic prints its message there too and halts, as `main` does when
-  it returns; `main`'s result (or a panic's 101) is left in r12, where the
+- `print` writes to the UART (a `\n` goes out as CR LF). Since K5 the
+  runtime sends each byte itself, testing TX_BUSY and storing the byte
+  with interrupts off, so a handler that prints can't make a byte of the
+  main program's land while the transmitter is busy (it would be lost). A
+  panic prints its message there too and halts, as `main` does when it
+  returns; `main`'s result (or a panic's 101) is left in r12, where the
   debugger and the board's tools see it.
 - The heap is picolibc's `malloc` over the RAM after the program, and
   `--leak-check` reports at the end, as on Linux.
 - crt0 shows its progress on the LEDs (0x1111 to 0x4444, then 0) before
   `main` runs.
 
+### Interrupts (K5)
+
+A program can do work when an interrupt arrives: on bare metal with an
+`interrupt` handler for one of KlaussCPU's interrupt sources, and on every
+target with `every N ms`, which runs periodically. It shares data with them
+through `shared` variables and keeps them out with `critical`.
+
+```
+use board;
+
+shared var ticks: u32 = 0;              // the handler writes, main reads
+var pattern: u16 = 0x00FF;              // only the handler uses it
+
+interrupt Timer.tick {                  // bare metal: the timer, source 0
+    ticks += 1;
+    if ticks % 25 == 0 {
+        pattern = !pattern;
+        Board.leds = pattern;
+    }
+}
+
+fn main() {
+    Timer.period = 1_000_000;           // 100 MHz cycles: every 10 ms
+    Timer.mask.timer = 1;               // the handler is installed already
+    wait until ticks >= 100;            // sleeps until the handler has run 100 times
+    Timer.mask.timer = 0;
+    let t = critical { ticks };         // read with interrupts off
+    print("ticks: ", t, "\n");
+}
+```
+
+The portable form of periodic work is `every`, which runs the same way
+under Linux (from a timer signal) and bare metal (from the timer
+interrupt):
+
+```
+use board;
+shared var count: u32 = 0;
+
+every 100 ms {
+    if count < 20 {
+        count += 1;
+        Seg7.all = count;
+    }
+}
+
+fn main() {
+    wait until count == 20;
+    print("counted to ", count, "\n");
+}
+```
+
+The demos are examples/irq_blink.kl (the LEDs blink from the timer
+interrupt while the main program counts on the 7-segment display),
+examples/every_counter.kl (the portable counter) and
+examples/irq_register_stress.kl (below).
+
+**Top-level variables.** `var NAME: T = value;` and `let NAME: T = value;`
+at the top level are global variables, visible in every function (a local
+of the same name hides one). The type may be left out, as for locals. The
+value must be a constant, worked out by the compiler: literals, `null`,
+`[]`, C-like enum variants, function names, integer arithmetic, compares
+and casts of them (with the same wrapping rules as at run time; division by
+zero is an error), and arrays and structs of them. A `let` can't be
+changed or pointed to. A top-level variable can't have the name of a
+function, built-in, type or device.
+
+**`shared var`.** `shared var ticks: u32 = 0;` declares a variable that
+the main program and handlers both use. Every access to it is a volatile
+load or store, so neither side keeps it in a register: each read sees the
+other side's last write. That includes reading or writing an element
+(`ring[i] += 1` is a volatile load and store), copying a whole array (a
+volatile memcpy), `for x in ring` (which copies first) and each test of a
+`wait until`.
+- A shared variable is an integer, bool or C-like enum, or a fixed array
+  of them: values that one load or store reads or writes whole (each
+  element of an array is accessed on its own, so a whole-array copy can
+  see a handler's update half done: copy it inside `critical`).
+- It can't be pointed to (`&ticks`) or sliced (`ring[..]`): accesses
+  through a pointer or slice wouldn't be volatile. Copy it into a local.
+- A whole-array copy is a loop of volatile loads and stores of the element
+  type, never a memcpy, which may copy bytes and tear an element.
+- **Shadowed registers** are shared state too (the compiler's copy). In a
+  program with handlers, every write to a `shadowed` register runs with
+  interrupts off from reading the copy to writing the register, so a
+  handler's write can't be lost in between. An acknowledge to a shadowed
+  register updates the copy.
+- `shared let` is an error (a `let` never changes).
+
+**The rules for handlers.** These are compile errors, checked over the
+handler's body and every function it may call (directly, or as a function
+value it names or reads from a top-level variable):
+- **No heap**: `alloc`, `free` and `append` (strings and `[dyn]` arrays
+  grow with malloc). An interrupt may arrive while the main program is
+  inside malloc, and under Linux malloc isn't async-signal-safe.
+- **Shared or private**: a `var` that a handler and the main program both
+  use, one of them writing it, must be `shared`: otherwise the compiler
+  may keep it in a register on either side, and neither would see the
+  other's writes. A `var` only handlers use (`pattern` above) and `let`
+  constants are fine. (Taking a variable's address, or slicing a global
+  array, counts as writing it.) The message names both uses.
+- **No waiting where nothing can run**: a `wait until` on shared
+  variables in a function called from a handler or inside `critical`, or
+  in a program with no handler at all, could never end.
+- **No INT_MASK writes** in a handler (below).
+
+**`interrupt Dev.source { ... }`** is an interrupt handler, for bare metal
+(`--target klausscpu-none`) only. Under Linux the kernel owns every source
+a program could use (the timer, Ethernet/SD and VGA vsync; the blitter's
+can't be given to user space), so on klausscpu-linux and x86_64 an
+`interrupt` is an error whose message points to `every`.
+- **Sources.** A device declares its interrupt sources:
+  `interrupt NAME = N;` with N from 0 to 3 (KlaussCPU's interrupt
+  controller has four), optionally with an acknowledge,
+  `interrupt NAME = N ack Dev.reg = V;`, which the handler writes before
+  its body runs. lib/board.kl declares the four on `Timer` (the interrupt
+  controller), from lib/board.overrides:
+
+  | handler | source | acknowledge |
+  |---|---|---|
+  | `Timer.tick` | 0, the periodic timer (`Timer.period` cycles) | none: the dispatch clears it |
+  | `Timer.blitter` | 1, the blitter's DONE | `Blit.status = 2` (DONE is write-1-to-clear) |
+  | `Timer.int2` | 2, Ethernet and the native SD controller (`Timer.int2_en`) | none: the handler must clear the device's pending bits |
+  | `Timer.vsync` | 3, VGA vsync | `Vga.status = 2` (VSYNC_PENDING) |
+
+  Sources 1 to 3 are level-triggered: if the device's pending bit isn't
+  cleared before the handler returns, it runs again at once.
+  board.kl has a `Vga` device for that (VGA_CTRL's `vsync_irq_en` turns
+  the interrupt on at the device).
+- **Installing and unmasking.** Before `main` runs, the start-up code
+  stores each handler's entry address in its `INT_VECn`. Unmasking is the
+  program's: it sets up the device (`Timer.period = ...`) and unmasks the
+  source (`Timer.mask.timer = 1`) when it is ready, and masks it again
+  with `Timer.mask.timer = 0`. I chose this over a new statement because
+  the registers are already there, checked, and the program decides when.
+- **How a handler runs.** The hardware takes an interrupt between two
+  instructions: it pushes one doubleword (the resume PC, the flags Z/S/C/V,
+  INT_MASK and the interrupt-enable bit), clears the source's INT_MASK
+  bit, and jumps to INT_VECn. It saves no register. klc's entry
+  (`kl_irq_entry_N`, in module asm) pushes all sixteen general registers,
+  runs `di` (after the first push, so that no other source nests: the
+  hardware leaves interrupts enabled), and calls the body, a normal
+  function (`kl_irq_body_N`), which first writes the acknowledge. Then it
+  pops the registers and returns with `iret`, which restores the PC, the
+  flags, INT_MASK and the enable bit. (Another unmasked source can still
+  come in the two instructions before the `di`; it runs to its own `iret`,
+  which restores everything, so that is harmless.) SP is the interrupted code's; the
+  back end never keeps data below SP, so the pushes clobber nothing. So a
+  handler runs with interrupts off, and may `return`.
+  - The body would preserve R4–R7 and R15 itself (the C ABI); the entry
+    saves them too, for ten instructions, so nothing depends on it.
+  - The evidence is examples/irq_register_stress.kl, run on the emulator
+    at -O0 and -O2 by `cargo test`. The main program does register-heavy
+    arithmetic (fourteen values live in a loop, with compares and
+    branches: at -O2 it uses every register r0–r15) while a timer
+    interrupt arrives every 2003 cycles (on the emulator about 19 000
+    interrupts at -O2 and 32 000 at -O0). The
+    handler also uses every register and calls a function. Every result
+    is compared with the same work done inside `critical`. As a check of
+    the test itself, I built compilers whose entry left out one register
+    at a time. Leaving out any of r0–r3 or r8–r14 made the test fail (wrong
+    results, a hang or a crash); leaving out r4–r7 or r15 didn't (the body
+    saves those).
+  - `iret` restores INT_MASK as it was when the interrupt came, so a
+    write to it in a handler would be undone: that is a compile error
+    (also in a function the handler calls). To stop a source from its
+    handler, turn it off at the device (VGA's `vsync_irq_en`), or let the
+    main program mask it.
+- At most one handler per source; `every` uses source 0, so it can't be
+  combined with `Timer.tick`.
+
+**`every N ms { ... }`** (or `N s`) at the top level runs its body about
+every N milliseconds, from the program's start until it ends. One per
+program; N from 1 to 42949 ms on every target (the bare-metal limit:
+TIMER_PERIOD is a 32-bit count of 100 MHz cycles). The first run comes
+within N ms of the start.
+- **Bare metal**: the timer interrupt. Before `main` the start-up code sets
+  `TIMER_PERIOD` to N × 100 000 cycles, installs `INT_VEC0` and unmasks
+  source 0; the body is a handler as above. A program that writes
+  `Timer.period` or `Timer.mask` changes it.
+- **Linux** (the board, and x86_64 for tests): `setitimer` with SIGALRM,
+  and the body runs in the signal handler. That preempts the main program
+  wherever it is, like an interrupt; SIGALRM is blocked while the body
+  runs, so it doesn't nest, as on bare metal. The timer stops before the
+  program exits. The body runs only async-signal-safe code: besides the
+  rules above, the runtime's `print`, panics and register accesses (the
+  /dev/klausscpu-mmio ioctl, or the PC's mock) use only write(2), ioctl,
+  open and sigprocmask, and errno is saved around the body. A panic in
+  the body exits at once with `_exit` (after the leak report, with
+  `--leak-check`).
+- **Output.** Once an `every` runs, `print` is unbuffered: each piece is
+  one write(2), in program order, so the main program's and the handler's
+  output interleave as they were printed. A `print` with several values is
+  several writes, and the handler may print between them; put it in
+  `critical` if that matters.
+
+`critical` followed by `{` always starts a critical block (outside
+conditions), so a struct named `critical` can't be built with a literal.
+
+**`critical { ... }`** runs its block with interrupts off, or under Linux
+with SIGALRM blocked, and restores the previous state on every way out: the
+end of the block, `return`, `break` and `continue` (a panic just ends the
+program). It is an expression: `let t = critical { ticks };` takes the
+value before the state is restored. Critical blocks nest; an inner one
+leaves interrupts off. Bare metal it is the CPU's `di` (which returns the
+old enable bit) and `ei`; under Linux, sigprocmask; in a hosted program
+without `every` there is nothing to turn off. In a handler, which already
+runs with interrupts off, it has no effect, and klc warns.
+
+**`wait until` on shared variables** sleeps. When the condition reads
+`shared` variables and only locals, constants and arithmetic otherwise
+(no registers, calls or pointers), only a handler can make it true. Then
+the wait tests the condition with interrupts off, and if it's false
+sleeps until an interrupt is pending (bare metal `WAIT`, which wakes the
+CPU without taking the interrupt while they're off; Linux `sigsuspend`),
+turns interrupts on so that the handler runs, and tests again. An
+interrupt between the test and the sleep can't be missed. A condition that
+also reads a register (`wait until ticks > 3 || Board.switches != 0`)
+polls, as in K4. Waiting for a shared variable where interrupts are off,
+inside `critical` or in a handler, could never end: that is an error.
+
 ### Not yet
 
-See the plan for: interrupts (`interrupt` handlers, K5), floats, modules
-(`use` takes only klc's built-in libraries), user-defined generics (not
-planned) and capturing closures (§8).
+See the plan for: floats, modules (`use` takes only klc's built-in
+libraries), user-defined generics (not planned) and capturing closures
+(§8). Interrupts under Linux are limited to `every` (§5 of the plan).
 
 ## Diagnostics
 
@@ -628,7 +854,10 @@ registers), handles structs, arrays, slices and tagged unions by address
 and copies them with `llvm.memcpy`, and has no target-specific
 attributes: only the `target datalayout` and `target triple` lines, and
 the register accesses (volatile loads and stores, or runtime calls),
-differ between targets. Kl functions are `internal`; only the `main` wrapper uses
+differ between targets, and on bare metal the interrupt entries (module
+asm) and the start-up code that installs them. A top-level variable is
+the global `@kl.g.NAME`. Kl functions are `internal`; only the `main`
+wrapper and the handlers' bodies (`kl_irq_body_N`, `kl_every_body`) use
 the C ABI. A function value is a pointer to the `@kl.NAME` function, and
 an indirect call passes arguments exactly as a direct call does. A tagged
 union is `%enum.NAME = type { tag, [k x iA] }`; a variant's values are
@@ -648,6 +877,8 @@ is a chain of compares (LLVM makes a switch of it).
   baremetal`, the default). tests/suite.rs's header lists every line.
 - `tests/fail/*.kl`: programs that must be rejected; each `// error:` line
   is a substring of the expected diagnostics.
+- A program may run for at most 60 s (a `wait until` that never ends would
+  otherwise hang the suite). The `every` tests use real signals on the PC.
 
 `cargo test` builds and runs every program for x86_64 at -O0 and -O2 (the
 hardware ones against the mock), checks every fail test, builds every
@@ -671,7 +902,10 @@ ssh root@board 'sh /data/kl-board/check.sh'
 
 It includes the hardware programs (as `hw-NAME`) and the demos (as
 `ex-NAME`) meant for Linux; they use /dev/klausscpu-mmio, so check.sh runs
-as root. `tests/board-baremetal.sh [DIR]` builds the bare-metal demos into
+as root. The `every` programs (run/every_*.kl and examples/every_counter.kl) are
+among them; the `interrupt` programs are bare metal only.
+`tests/board-baremetal.sh [DIR]` builds the bare-metal demos, the
+interrupt demos included, into
 `DIR` (default `target/kl-board-baremetal`) with a MANIFEST and each
 demo's expected UART output (`NAME.uart`); load one with `klausscc -i
 DIR/NAME.elf -s -m` (it replaces Linux on the board until the next boot).
