@@ -6,9 +6,9 @@ end (klausscpu-llvm, through clang) turns that into code for the board.
 
 Status: plan written 2026-11-20. K1 done on x86_64 and on the board
 (2026-11-20): `cargo test` 93/93, and tests/board.sh 50/50 on the board's
-Linux. K2 done on x86_64 (2026-11-21): `cargo test` 145/145, every test
-builds for klausscpu-linux; tests/board.sh (82 programs) not yet run on the
-board.
+Linux. K2 done on x86_64 and on the board (2026-11-21): `cargo test`
+145/145, and tests/board.sh 82/82 on the board's Linux. The K4 kernel driver
+/dev/klausscpu-mmio is done and installed (runtime e4998c6). K3 in progress.
 
 ## 1. Goal
 
@@ -166,31 +166,50 @@ prog.ll + klrt (runtime) ──► clang --target=… ──► executable
 
 ## 5. Hardware access under Linux: the kernel driver (K4)
 
-- **The device.** `/dev/klausscpu-mmio`, a misc device, root-only (0600) at
-  first. Its ioctl takes `{addr, value, op}`, with op READ64 or WRITE64.
-- **A whitelist of device windows** that no kernel driver owns, so a Kl
-  program can't disturb Linux:
-  - LEDs and switches (0xF004);
-  - 7-segment (0xF003);
-  - RGB LEDs (0xF002);
-  - TRNG (0xF00C) and the read-only timer registers (CLOCK_MS, TIMER_COUNT).
+Done 2026-11-21: runtime e4998c6, `linux/arch/klausscpu/kernel/klausscpu_mmio.c`.
+It was written by an Opus agent, reviewed independently, and tested on the
+emulator and the board (`linux/userland/tests/mmio`: PASS).
 
-  The UART (the console), SD, Ethernet, cache control, QSPI and the
-  interrupt controller are refused unless explicitly unlocked for testing.
-- **Accesses** go through the kernel's uncached MMIO segment (readq/writeq),
-  so they are correct by construction.
-- **Interrupts (K5, optional):** a `read()` on the device blocks until a
-  chosen, otherwise unused source fires. Only sources Linux doesn't use.
-- **Where the driver lives.** In klausscpu-runtime's
-  `linux/arch/klausscpu/kernel`, with the usual reviews, emulator test and
-  board-check.
+- **The device.** `/dev/klausscpu-mmio` is a misc device. Only root can open
+  it: mode 0600 (via mdev.conf), and CAP_SYS_RAWIO is checked at open, as for
+  /dev/mem.
+- **The interface.** The uapi header `asm/klausscpu-mmio.h` defines `struct
+  klmmio_access { __u64 addr; __u64 value; }`. `KLMMIO_READ` is _IOWR and
+  needs the fd open for reading; `KLMMIO_WRITE` is _IOW and needs it open for
+  writing. The header also has a `KLMMIO_*` macro for each register's
+  address.
+- **The whitelist, per register.**
+  - RGB1/RGB2 (0xF002_0000/08), RW.
+  - SEG_LOW/HIGH/ALL (0xF003_0000/08/10), RW; reads give the raw padded
+    digits. SEG_BLANK (0xF003_0018), W.
+  - LEDS (0xF004_0000), RW. SWITCHES (0xF004_0008), R.
+  - TIMER_COUNT, CLOCK_MS, CPU_FEATURES (0xF00F_0038/40/48), R.
+
+  Everything else gives EPERM, and a misaligned address EINVAL. Addresses
+  must match in all 64 bits, because the bus decodes only EA[31:0]. The TRNG
+  is refused: the kernel's hw_random owns it, so Kl uses getrandom(). There
+  is no "unlock".
+- **Accesses** are one readq/writeq through the kernel's uncached MMIO
+  segment.
+- **Interrupts (K5): no free source suits a Linux program.**
+  - Linux uses the timer (source 0), Ethernet/SD (source 2, both cascade
+    bits) and VGA vsync (source 3).
+  - Source 1 (blitter DONE) is free, but the blitter DMAs to any physical
+    address, so it can't be handed to user space.
+  - The user-visible devices (LEDs, switches, 7-seg, RGB) have no interrupt
+    outputs.
+
+  So for K5 under Linux, `interrupt Timer.tick` becomes a timerfd, and
+  waiting for a switch change becomes a blocking driver call: the kernel
+  samples SWITCHES from a timer, with a timeout. Real interrupt handlers are
+  bare-metal only. A real switch interrupt would need an RTL change.
 
 ## 6. Milestones
 
 | | Contents | Done when |
 |---|---|---|
 | **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions. **x86_64: done 2026-11-20** (README.md lists the language as built; tests/run and tests/fail). **Board: done 2026-11-20**: tests/board.sh's 50 binaries (25 programs at -O2 and -O0) all pass on the board's Linux |
-| **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test. **x86_64: done 2026-11-21** (README "Memory"): `*T`, `&`, `null`, `alloc`/`free`, `defer`, `panic`, `[dyn]T` and String (the builder; `append` formats like `print`), `klc --leak-check`. **Board: built, not yet run** |
+| **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test. **x86_64: done 2026-11-21** (README "Memory"): `*T`, `&`, `null`, `alloc`/`free`, `defer`, `panic`, `[dyn]T` and String (the builder; `append` formats like `print`), `klc --leak-check`. **Board: done 2026-11-21**: tests/board.sh's 82 programs all pass on the board's Linux |
 | **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo |
 | **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught |
 | **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done |
