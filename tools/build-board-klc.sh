@@ -1,0 +1,63 @@
+#!/bin/sh
+# tools/build-board-klc.sh [OUTDIR]
+#
+# Cross-build klc to run on the board's Linux (klausscpu-unknown-linux-musl,
+# static) into OUTDIR (default target/klc-board), with:
+#   klc                          the compiler; copy it to the board's PATH
+#                                (/data/bin, say). It needs the board's
+#                                clang (/opt/llvm/bin, on PATH in login
+#                                shells) and nothing else: the runtime and
+#                                lib/board.kl are compiled into it.
+#   klc-baremetal-kit.tar.gz     what `--target klausscpu-none` needs from
+#                                klausscpu-runtime (klausscpu.ld, mmio.h, the
+#                                start-up code in src/ and picolibc-install);
+#                                unpack it on the board and point
+#                                KLC_KLAUSSCPU_RUNTIME at it. Optional.
+#
+# Needs the KlaussCPU Rust cross-compiler (a host rustc that knows the
+# target klausscpu-unknown-linux-musl and has its std) and klausscpu-runtime's
+# clang wrapper as the linker:
+#   KLC_BOARD_RUSTC   default ../klausscpu-p5-rust-build/klausscpu-rust/build-cross/
+#                     x86_64-unknown-linux-gnu/stage1/bin/rustc
+#   KLC_BOARD_LINKER  default ../klausscpu-runtime/linux/rustc/klausscpu-clang
+#   KLC_KLAUSSCPU_RUNTIME  the klausscpu-runtime checkout for the kit
+#                     (default ../klausscpu-runtime)
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SRC=$(cd "$ROOT/.." && pwd)
+OUT=${1:-$ROOT/target/klc-board}
+case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
+RUSTC_BOARD=${KLC_BOARD_RUSTC:-$SRC/klausscpu-p5-rust-build/klausscpu-rust/build-cross/x86_64-unknown-linux-gnu/stage1/bin/rustc}
+LINKER=${KLC_BOARD_LINKER:-$SRC/klausscpu-runtime/linux/rustc/klausscpu-clang}
+RT=${KLC_KLAUSSCPU_RUNTIME:-$SRC/klausscpu-runtime}
+T=klausscpu-unknown-linux-musl
+
+for f in "$RUSTC_BOARD" "$LINKER"; do
+	[ -x "$f" ] || { echo "build-board-klc: $f is missing (see the top of this script)" >&2; exit 1; }
+done
+
+# Its own target directory, so the PC's builds (another rustc) stay as they are.
+RUSTC=$RUSTC_BOARD CARGO_TARGET_KLAUSSCPU_UNKNOWN_LINUX_MUSL_LINKER=$LINKER \
+	cargo build -q --release --manifest-path "$ROOT/Cargo.toml" --target $T --target-dir "$ROOT/target/board" --bin klc
+mkdir -p "$OUT"
+cp "$ROOT/target/board/$T/release/klc" "$OUT/klc"
+echo "built $OUT/klc ($(wc -c < "$OUT/klc") bytes)"
+
+# The bare-metal kit: the files klc's bare-metal build reads from a
+# klausscpu-runtime checkout (src/driver.rs, build_baremetal).
+if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
+	K=$OUT/kit/klc-baremetal-kit
+	rm -rf "$OUT/kit"
+	mkdir -p "$K/src" "$K/picolibc-install/lib"
+	cp "$RT/klausscpu.ld" "$RT/mmio.h" "$K/"
+	for f in crt0.c uart_stubs.c syscalls.c stdio_handles.c; do
+		cp "$RT/src/$f" "$K/src/"
+	done
+	cp -r "$RT/picolibc-install/include" "$K/picolibc-install/"
+	cp "$RT/picolibc-install/lib/libc.a" "$K/picolibc-install/lib/"
+	tar -C "$OUT/kit" -czf "$OUT/klc-baremetal-kit.tar.gz" klc-baremetal-kit
+	rm -rf "$OUT/kit"
+	echo "built $OUT/klc-baremetal-kit.tar.gz"
+else
+	echo "note: no $RT/picolibc-install, so no bare-metal kit"
+fi
