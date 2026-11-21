@@ -944,7 +944,9 @@ as the linker (`KLC_BOARD_LINKER`). It is cargo's ordinary
 **Self-contained.** The runtime (runtime/klrt.c) and the libraries
 (lib/board.kl) are compiled into klc with `include_str!`, and each build
 writes the runtime to a temporary directory for clang, so klc needs no
-source tree, on the board or the PC.
+source tree, on the board or the PC. That directory (and `klc run`'s
+executable, inside it) is always new and private (mode 0700), so on the
+board's shared /tmp another user can't plant files or symlinks in it.
 
 **What it runs.** klc knows it is on the board because it was built for
 KlaussCPU (`std::env::consts::ARCH`); `KLC_HOST=klausscpu-linux` makes the
@@ -953,27 +955,33 @@ PC's klc behave the same way, for tests.
   machine itself. klc runs the board's own clang, `clang` from PATH
   (/opt/llvm/bin, on PATH in login shells; `KLC_CLANG` overrides), which
   targets the board's Linux and its sysroot by default. Programs are
-  linked static, as from the PC. A build takes a few seconds: clang
-  compiles the program and the runtime.
+  linked static, as from the PC. Each build compiles the runtime too
+  (about 1100 lines of C), so on the board's 100 MHz CPU expect several
+  seconds (not measured yet).
 - **klausscpu-none** (bare metal) needs klausscpu-runtime's start-up code
   and picolibc, which the board doesn't have. Without them klc says so
   and how to get them. build-board-klc.sh also makes
   `klc-baremetal-kit.tar.gz` (1.4 MB): klausscpu.ld, mmio.h, the four
   C files of src/ that klc compiles, and picolibc-install's headers and
   libc.a, laid out as in the checkout. Unpack it on the board and set
-  `KLC_KLAUSSCPU_RUNTIME` to its directory; clang and ld.lld come from
-  the directory of the `clang` on PATH (`KLAUSSCPU_LLVM_BIN` overrides).
+  `KLC_KLAUSSCPU_RUNTIME` to its directory (relative or absolute); clang
+  and ld.lld come from `KLC_CLANG`'s directory, else that of the `clang`
+  on PATH, else /opt/llvm/bin (`KLAUSSCPU_LLVM_BIN` overrides).
 - **x86_64-linux** isn't available on the board (there is no x86_64
   toolchain): an error. `--emit-ll` still writes the IR for any target.
 - `klc run` builds for the machine klc runs on: x86_64-linux on the PC,
   klausscpu-linux on the board.
+- `KLC_HOST` (`x86_64-linux` or `klausscpu-linux`) is for tests only;
+  any other value is an error.
 
 **Testing it.** `tests/board-native.sh` builds klc for the board and a
 tarball, `target/kl-native.tar.gz`: klc, the bare-metal kit, eleven test
 programs from tests/run and tests/hw with their expected output, and a
 `check.sh` that builds each one with the board's klc, runs it and
-compares, then checks `klc run`, `--emit-ll`, a compile error's message,
-the x86_64 and bare-metal errors and a bare-metal build with the kit:
+compares, then checks `klc build hello.kl && ./hello`, `klc run`,
+`--emit-ll`, a compile error's message, the x86_64 and bare-metal errors
+and a bare-metal build with the kit (DIR must be new, or one it made
+before, since it is replaced; the tarball's files are owned by root):
 
 ```
 tests/board-native.sh
@@ -1071,15 +1079,18 @@ ssh root@board 'sh /data/kl-board/check.sh'
 
 It includes the hardware programs (as `hw-NAME`) and the demos (as
 `ex-NAME`) meant for Linux; they use /dev/klausscpu-mmio, so check.sh runs
-as root. A program marked `// board: manual` (examples/switch_watch.kl,
-which wants someone flipping switches) is built but not run by check.sh;
-the directory's MANUAL file lists them. The `every` programs (run/every_*.kl and examples/every_counter.kl) are
-among them; the `interrupt` programs are bare metal only.
+as root. The `every` programs (run/every_*.kl and examples/every_counter.kl)
+are among them; the `interrupt` programs are bare metal only. A program
+marked `// board: manual` (examples/switch_watch.kl, which wants someone
+flipping switches) is built but not run by check.sh; the directory's
+MANUAL file lists them.
 `tests/board-baremetal.sh [DIR]` builds the bare-metal demos, the
 interrupt demos included, into
 `DIR` (default `target/kl-board-baremetal`) with a MANIFEST and each
 demo's expected UART output (`NAME.uart`); load one with `klausscc -i
 DIR/NAME.elf -s -m` (it replaces Linux on the board until the next boot).
+`tests/board-native.sh [DIR]` tests klc running on the board (see "klc
+on the board").
 
 ## Editor support
 

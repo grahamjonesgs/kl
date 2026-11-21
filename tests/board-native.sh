@@ -25,11 +25,18 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/target/kl-native}
 case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
+OUT=${OUT%/}
 
+# OUTDIR is replaced: only if it is new, or made by this script before.
+if [ -e "$OUT" ] && [ ! -f "$OUT/.kl-native" ]; then
+	echo "board-native: $OUT exists and wasn't made by this script; give a new directory" >&2
+	exit 1
+fi
 rm -rf "$OUT" "$OUT.tar.gz"
 mkdir -p "$OUT"
+: > "$OUT/.kl-native"
 "$ROOT/tools/build-board-klc.sh" "$OUT"
-REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+REV=$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo unknown)
 {
 	echo "# klc on the board: kl $REV, built $(date '+%Y-%m-%d %H:%M')"
 	echo "# NAME EXPECTED-EXIT [klc flags]"
@@ -48,7 +55,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
 	sed -n 's|^[[:space:]]*// out: \{0,1\}||p' "$src" > "$OUT/$name.out"
 	# Panic messages name the file as klc was given it: NAME.kl here.
-	sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" | sed "s|$(basename "$src")|$name.kl|" > "$OUT/$name.stderr"
+	sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" | sed 's/[[:space:]]*$//' |
+		sed "s|$(basename "$src" .kl)\\.kl|$name.kl|" > "$OUT/$name.stderr"
 	[ -s "$OUT/$name.stderr" ] || rm "$OUT/$name.stderr"
 	echo "$name ${exit_status:-0} $flags" >> "$OUT/MANIFEST"
 done
@@ -65,8 +73,12 @@ KLC=$HERE/klc
 case ":$PATH:" in *:/opt/llvm/bin:*) ;; *) PATH=/opt/llvm/bin:$PATH ;; esac
 command -v clang > /dev/null || echo "note: no clang on PATH; klc needs the board's /opt/llvm toolchain"
 [ "$(id -u)" = 0 ] || echo "note: not root, so the hw-* program will fail (it needs /dev/klausscpu-mmio)"
+# A new private directory (busybox has no mktemp): not one another user
+# of /tmp made first, since check.sh runs as root.
 T=${TMPDIR:-/tmp}/kl-native.$$
-mkdir -p "$T"
+mkdir -m 700 "$T" || { echo "check.sh: can't make $T" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+trap 'exit 130' INT TERM
 pass=0
 fail=0
 failed=
@@ -87,13 +99,13 @@ while read -r name want flags; do
 	fi
 	start=$(date +%s)
 	# shellcheck disable=SC2086 # the flags are split on purpose
-	if ! "$KLC" build "$name.kl" -o "$T/$name" $flags 2> "$T/$name.build"; then
+	if ! "$KLC" build "$name.kl" -o "$T/$name" $flags < /dev/null 2> "$T/$name.build"; then
 		bad "$name" "klc build failed"
 		sed 's/^/  /' "$T/$name.build"
 		continue
 	fi
 	built=$(( $(date +%s) - start ))
-	"$T/$name" > "$T/$name.got" 2> "$T/$name.err"
+	"$T/$name" < /dev/null > "$T/$name.got" 2> "$T/$name.err"
 	got=$?
 	why=
 	cmp -s "$T/$name.got" "$name.out" || why="$why stdout"
@@ -116,8 +128,16 @@ while read -r name want flags; do
 done < MANIFEST
 
 if [ $# -eq 0 ]; then
+	# As a user would: the default output name, then run it.
+	rm -f hello
+	if "$KLC" build hello.kl < /dev/null && [ "$(./hello)" = "$(cat hello.out)" ]; then
+		ok "klc build hello.kl && ./hello"
+	else
+		bad "klc build hello.kl && ./hello" "didn't build or print the expected text"
+	fi
+	rm -f hello
 	# klc run: builds for this machine (klausscpu-linux) and runs.
-	out=$("$KLC" run hello.kl 2>&1)
+	out=$("$KLC" run hello.kl < /dev/null 2>&1)
 	[ "$out" = "$(cat hello.out)" ] && ok "klc run" || bad "klc run" "got: $out"
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
@@ -135,7 +155,7 @@ if [ $# -eq 0 ]; then
 	# Bare metal: an error without the kit, an ELF with it.
 	env -u KLC_KLAUSSCPU_RUNTIME "$KLC" build hello.kl --target klausscpu-none -o "$T/h.elf" > "$T/bm.err" 2>&1
 	st=$?
-	[ $st = 1 ] && grep -q 'KLC_KLAUSSCPU_RUNTIME' "$T/bm.err" &&
+	[ $st = 1 ] && grep -q "aren't on the board" "$T/bm.err" &&
 		ok "klc bare-metal error" || { bad "klc bare-metal error" "status $st"; sed 's/^/  /' "$T/bm.err"; }
 	if [ -f klc-baremetal-kit.tar.gz ]; then
 		tar -C "$T" -xzf klc-baremetal-kit.tar.gz
@@ -146,15 +166,19 @@ if [ $# -eq 0 ]; then
 			bad "klc bare-metal build (with the kit)" "no ELF"
 			sed 's/^/  /' "$T/bm.err"
 		fi
+	else
+		echo "skip  klc bare-metal build (no klc-baremetal-kit.tar.gz)"
 	fi
 fi
-rm -rf "$T"
 echo
 echo "$pass passed, $fail failed"
 [ -n "$failed" ] && echo "failed:$failed"
 [ "$fail" -eq 0 ]
 CHECK
 chmod +x "$OUT/check.sh"
-tar -C "$(dirname "$OUT")" -czf "$OUT.tar.gz" "$(basename "$OUT")"
+chmod -R go-w "$OUT"
+# Owned by root in the archive: unpacked as root on the board, the files
+# mustn't belong to whichever board user has the PC user's uid.
+tar -C "$(dirname "$OUT")" --owner=0 --group=0 --numeric-owner -czf "$OUT.tar.gz" "$(basename "$OUT")"
 echo "made $OUT.tar.gz ($(wc -c < "$OUT.tar.gz") bytes)"
 echo "on the board: tar xzf $(basename "$OUT").tar.gz && sh $(basename "$OUT")/check.sh"

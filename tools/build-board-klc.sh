@@ -27,6 +27,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SRC=$(cd "$ROOT/.." && pwd)
 OUT=${1:-$ROOT/target/klc-board}
 case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
+OUT=${OUT%/}
 RUSTC_BOARD=${KLC_BOARD_RUSTC:-$SRC/klausscpu-p5-rust-build/klausscpu-rust/build-cross/x86_64-unknown-linux-gnu/stage1/bin/rustc}
 LINKER=${KLC_BOARD_LINKER:-$SRC/klausscpu-runtime/linux/rustc/klausscpu-clang}
 RT=${KLC_KLAUSSCPU_RUNTIME:-$SRC/klausscpu-runtime}
@@ -41,13 +42,16 @@ RUSTC=$RUSTC_BOARD CARGO_TARGET_KLAUSSCPU_UNKNOWN_LINUX_MUSL_LINKER=$LINKER \
 	cargo build -q --release --manifest-path "$ROOT/Cargo.toml" --target $T --target-dir "$ROOT/target/board" --bin klc
 mkdir -p "$OUT"
 cp "$ROOT/target/board/$T/release/klc" "$OUT/klc"
+chmod 755 "$OUT/klc"
+rm -f "$OUT/klc-baremetal-kit.tar.gz"
 echo "built $OUT/klc ($(wc -c < "$OUT/klc") bytes)"
 
 # The bare-metal kit: the files klc's bare-metal build reads from a
 # klausscpu-runtime checkout (src/driver.rs, build_baremetal).
 if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
-	K=$OUT/kit/klc-baremetal-kit
-	rm -rf "$OUT/kit"
+	W=$(mktemp -d)
+	trap 'rm -rf "$W"' EXIT
+	K=$W/klc-baremetal-kit
 	mkdir -p "$K/src" "$K/picolibc-install/lib"
 	cp "$RT/klausscpu.ld" "$RT/mmio.h" "$K/"
 	for f in crt0.c uart_stubs.c syscalls.c stdio_handles.c; do
@@ -55,8 +59,10 @@ if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
 	done
 	cp -r "$RT/picolibc-install/include" "$K/picolibc-install/"
 	cp "$RT/picolibc-install/lib/libc.a" "$K/picolibc-install/lib/"
-	tar -C "$OUT/kit" -czf "$OUT/klc-baremetal-kit.tar.gz" klc-baremetal-kit
-	rm -rf "$OUT/kit"
+	chmod -R go-w "$K"
+	# Owned by root in the archive: unpacked as root on the board, it
+	# mustn't belong to whichever board user has the PC user's uid.
+	tar -C "$W" --owner=0 --group=0 --numeric-owner -czf "$OUT/klc-baremetal-kit.tar.gz" klc-baremetal-kit
 	echo "built $OUT/klc-baremetal-kit.tar.gz"
 else
 	echo "note: no $RT/picolibc-install, so no bare-metal kit"
