@@ -1,0 +1,49 @@
+// Labelled `break` and `continue` out of nested `critical` blocks, and a
+// `break` with a value out of one, turn interrupts back on: each
+// `wait_checks` needs the `every` handler to run. (If interrupts stayed
+// off, a `wait until` would never end and the test harness kills it.)
+shared var checks: u32 = 0;
+
+every 1 ms {
+    checks += 1;
+}
+
+/// Waits for `k` more handler runs: only possible with interrupts on.
+fn wait_checks(k: u32) {
+    let start = checks;
+    wait until checks - start >= k;
+}
+
+fn main() {
+    var n = 0;
+    'outer: for i in 0..4 {
+        critical {
+            critical {
+                for j in 0..4 {
+                    n += 1;
+                    if j == 1 { continue 'outer; }
+                }
+            }
+        }
+    }
+    wait_checks(2);
+    'done: while true {
+        critical {
+            loop {
+                critical { break 'done; }
+            }
+        }
+    }
+    wait_checks(2);
+    let v = 'v: loop {
+        critical {
+            for k in 0..10 {
+                if k == 7 { critical { break 'v k * 2; } }
+            }
+        }
+    };
+    wait_checks(2);
+    print(n, " ", v, "\n");
+}
+
+// out: 8 14

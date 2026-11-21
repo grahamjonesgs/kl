@@ -1,0 +1,110 @@
+// `break value` makes `loop` an expression; the value is computed before
+// the deferred statements of the scopes it leaves run.
+struct Pair { a: i64, b: str }
+
+fn first_square_over(n: i64) -> i64 {
+    var i = 0;
+    loop {
+        i += 1;
+        if i * i > n { break i; }
+    }
+}
+
+fn find(xs: []i64, want: i64) -> i64 {
+    var i = 0;
+    let at = loop {
+        if i == xs.len { break -1; }
+        if xs[i] == want { break i; }
+        i += 1;
+    };
+    at
+}
+
+fn pair(n: i64) -> Pair {
+    var k = 0;
+    loop {
+        k += 1;
+        if k == n { break Pair { a: k, b: "pair" }; }
+    }
+}
+
+fn say(s: str) { print(s, " "); }
+
+fn value_before_defer() -> i64 {
+    var x = 1;
+    let v = loop {
+        defer x = 100;          // runs after the value is taken
+        defer say("d");
+        break x + 1;
+    };
+    print(v, " ", x, "\n");
+    v
+}
+
+fn main() {
+    print(first_square_over(50), "\n");
+    let nums = [4, 8, 15, 16, 23, 42];
+    print(find(nums[..], 16), " ", find(nums[..], 7), "\n");
+    let p = pair(3);
+    print(p.a, " ", p.b, "\n");
+    value_before_defer();
+
+    // The context types a literal value; a later break must agree.
+    let small: u8 = loop { break 200; };
+    print(small, "\n");
+    var n: u8 = 0;
+    let wrapped = loop {
+        n += 100;
+        if n < 100 { break n; }      // wrapped around
+    };
+    print(wrapped, "\n");
+
+    // A loop whose value is a string, used in an expression.
+    var tries = 0;
+    let word = loop {
+        tries += 1;
+        if tries == 3 { break "third"; }
+    };
+    print(word, " ", word.len + loop { break 1; }, "\n");
+
+    // break with no value: a () loop, as before.
+    var c = 0;
+    loop {
+        c += 1;
+        if c == 4 { break; }
+    }
+    print(c, "\n");
+
+    // A break inside a nested loop leaves only the inner loop.
+    let outer = loop {
+        var j = 0;
+        loop {
+            j += 1;
+            if j == 5 { break; }
+        }
+        break j * 10;
+    };
+    print(outer, "\n");
+
+    // In a match arm, and through `if` as the value.
+    var m = 0;
+    let parity = loop {
+        m += 1;
+        match m {
+            3 => break if m % 2 == 0 { "even" } else { "odd" },
+            _ => {}
+        }
+    };
+    print(parity, "\n");
+}
+
+// out: 8
+// out: 3 -1
+// out: 3 pair
+// out: d 2 100
+// out: 200
+// out: 44
+// out: third 6
+// out: 4
+// out: 50
+// out: odd

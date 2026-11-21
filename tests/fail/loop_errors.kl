@@ -1,0 +1,37 @@
+fn main() {
+    while true { break 5; }
+    for i in 0..3 { break i; }
+    let a = loop { if true { break; } break 5; };
+    let b = loop { if true { break 5; } break; };
+    let c = loop { if true { break 1; } break "one"; };
+    'x: loop { break 'y; }
+    'x: for i in 0..3 { continue 'nope; }
+    'outer: loop { 'outer: loop { break; } }
+    'a: loop { break; }
+    break 'a;
+    loop { defer { break; }; break; }
+    'm: loop { defer { break 'm; }; break; }
+    let s = [1, 2, 3];
+    let t = s[1..=];
+    'z: { break 'z; };
+    let u: u8 = loop { break 300; };
+}
+
+// error: loop_errors.kl:2:24: error: `break` with a value only works in `loop`; this one leaves a `while` loop
+// error: loop_errors.kl:3:27: error: `break` with a value only works in `loop`; this one leaves a `for` loop
+// error: loop_errors.kl:4:45: error: mismatched types: this `break` gives i64, but an earlier `break` of this loop gives no value
+// error: loop_errors.kl:5:41: error: `break` without a value in a `loop` whose `break`s give i64
+// error: note: every `break` of a `loop` gives its value, so they must all give the same type
+// error: loop_errors.kl:6:47: error: mismatched types: this `break` gives str, but an earlier `break` of this loop gives i64
+// error: loop_errors.kl:7:22: error: unknown label `'y`: no enclosing loop has it
+// error: note: the enclosing loops' labels are: `'x`
+// error: loop_errors.kl:8:34: error: unknown label `'nope`: no enclosing loop has it
+// error: loop_errors.kl:9:20: error: the label `'outer` is already used by an enclosing loop
+// error: loop_errors.kl:11:11: error: unknown label `'a`: no enclosing loop has it
+// error: note: a label names an enclosing loop
+// error: loop_errors.kl:12:20: error: `break` can't leave a deferred statement
+// error: loop_errors.kl:13:30: error: unknown label `'m`: no enclosing loop has it
+// error: note: a deferred statement can't leave the loops around it
+// error: loop_errors.kl:15:19: error: expected the end of an inclusive range (`a[i..=j]`), found `]`
+// error: loop_errors.kl:16:5: error: the label `'z` must be on a loop
+// error: loop_errors.kl:17:30: error: literal 300 is out of range for u8

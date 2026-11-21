@@ -1,0 +1,12 @@
+// `a[i..=j]` needs j < len: the inclusive end is reported as written.
+fn main() {
+    let a = [1, 2, 3];
+    var j = 2;
+    print(a[0..=j].len, "\n");
+    j += 1;
+    print(a[1..=j].len, "\n");
+}
+
+// out: 3
+// exit: 101
+// stderr: slice_inclusive_panic.kl:7:11: inclusive range end index 3 out of range for slice of length 3

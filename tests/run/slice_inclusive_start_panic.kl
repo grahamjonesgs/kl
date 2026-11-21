@@ -1,0 +1,12 @@
+// `a[i..=j]` needs i <= j + 1: `a[3..=2]` is empty, `a[4..=2]` panics.
+fn main() {
+    let a = [1, 2, 3, 4, 5];
+    var i = 3;
+    print(a[i..=2].len, "\n");
+    i += 1;
+    print(a[i..=2].len, "\n");
+}
+
+// out: 0
+// exit: 101
+// stderr: slice_inclusive_start_panic.kl:7:11: slice index starts at 4 but the inclusive range ends at 2

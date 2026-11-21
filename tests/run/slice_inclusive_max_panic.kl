@@ -1,0 +1,10 @@
+// `a[0..=j]` with j the largest i64: j + 1 would wrap to the smallest, so
+// the test is j < len, and the panic shows j.
+fn main() {
+    let a = [1, 2, 3];
+    let j: i64 = 9223372036854775807;
+    print(a[0..=j].len, "\n");
+}
+
+// exit: 101
+// stderr: inclusive range end index 9223372036854775807 out of range for slice of length 3
