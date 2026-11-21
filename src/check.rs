@@ -2427,13 +2427,30 @@ impl FnChecker<'_> {
         if self.opts.linux_mmio && !def.waitable {
             let waitable: Vec<&str> = self.g.regs.iter().filter(|r| r.waitable && r.linux).map(|r| r.full_name.as_str()).collect();
             let d = Diag::error(w.reg.span, format!("can't wait for `{name}` to change in a klausscpu-linux program: `{}` isn't `waitable`", def.full_name));
-            let d = if waitable.is_empty() {
-                d.note(None, "no register of this program's devices is marked `waitable`")
-            } else {
-                d.note(None, format!("/dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: {}", waitable.join(", ")))
+            // The notes once per compilation.
+            let first = !self.diags.list.iter().any(|d| d.msg.contains("isn't `waitable`"));
+            let d = match (first, waitable.is_empty()) {
+                (false, _) => d,
+                (true, true) => d.note(None, "no register of this program's devices is marked `waitable`"),
+                (true, false) => d.note(None, format!("/dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: {}", waitable.join(", "))),
             };
-            self.diags.push(d.note(None, "poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for"));
+            let d = if first {
+                d.note(None, "poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for")
+            } else {
+                d
+            };
+            self.diags.push(d);
             return rest(self, Some(ty));
+        }
+        // Interrupts off, no timeout: if only the program writes the
+        // register (the LEDs, say), nothing can change it.
+        if w.within.is_none() && def.writable && (self.critical > 0 || self.handler.is_some()) {
+            let here = if self.critical > 0 { "inside `critical`".to_string() } else { format!("in {}", self.handler.clone().unwrap()) };
+            self.diags.push(
+                Diag::warning(span, format!("this `wait change` has no timeout and runs with interrupts off ({here})"))
+                    .note(None, format!("`{}` can be written: if only the program changes it, no handler can run to do so, and the wait never ends", def.full_name))
+                    .note(None, "add `within T ms else { ... }`, or wait outside"),
+            );
         }
         let width = match acc.field {
             Some((_, wd)) => wd,

@@ -911,7 +911,9 @@ impl Parser<'_> {
         let reg = self.postfix()?;
         let from = if matches!(self.peek(), Tok::Ident(w) if w == "from") {
             self.bump();
-            Some(self.expr()?)
+            // Above comparisons and `&&`/`||`, which apply to the result:
+            // `wait change R.f from last == false` compares the new value.
+            Some(self.binary(4)?)
         } else {
             None
         };

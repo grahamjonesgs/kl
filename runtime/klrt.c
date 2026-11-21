@@ -870,21 +870,25 @@ static void mock_init(void)
 	while (init && *init) {
 		char *end;
 		if (strncmp(init, "wait=", 5) == 0) {
-			if (strncmp(init + 5, "enotty", 6) == 0)
+			const char *v = init + 5;
+			size_t n = strcspn(v, ",");
+			if (n == 6 && strncmp(v, "enotty", 6) == 0)
 				mock_wait_errno = ENOTTY;
-			else if (strncmp(init + 5, "eperm", 5) == 0)
+			else if (n == 5 && strncmp(v, "eperm", 5) == 0)
 				mock_wait_errno = EPERM;
 			else
 				mock_die("kl mmio mock: bad KL_MMIO_MOCK wait= (want enotty or eperm)\n");
-			end = strchr(init, ',');
-			init = end ? end + 1 : "";
+			init = v[n] == ',' ? v + n + 1 : v + n;
 			continue;
 		}
 		uint64_t addr = strtoull(init, &end, 0);
 		uint64_t after = 0;
 		int scripted = *end == '@';
-		if (scripted)
+		if (scripted) {
+			if (end[1] < '0' || end[1] > '9')
+				mock_die("kl mmio mock: bad KL_MMIO_MOCK (ADDR@N=VALUE needs a number N)\n");
 			after = strtoull(end + 1, &end, 0);
+		}
 		if (*end != '=')
 			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE, ADDR@N=VALUE or wait=enotty, comma-separated)\n");
 		uint64_t value = strtoull(end + 1, &end, 0);

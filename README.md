@@ -852,7 +852,9 @@ fn main() {
 expression:
 - **REG** is `Dev.reg` or `Dev.reg.field`. The wait compares only those
   bits: a field's (one switch), or the register's width.
-- **`from OLD`** is the value to differ from, of the register's or
+- **`from OLD`** (OLD binds tighter than comparisons and `&&`/`||`, so
+  `wait change R from x == y` compares the new value with y) is the
+  value to differ from, of the register's or
   field's type (a u16 for `Board.switches`, a bool for
   `Board.switches.sw0`). Without it the register is read when the wait
   starts, and the wait is for the next change; a change between your last
@@ -901,10 +903,13 @@ it once).
   in CPU. Other errors panic, naming the register, as reads do.
 - **Bare metal**: a loop of volatile reads, timed by CLOCK_MS. It doesn't
   touch interrupts: handlers run while it polls. In a handler or
-  `critical`, where they don't, it still ends, since the register and the
-  clock change by themselves; unlike `wait until` on a `shared` variable
-  it needs no handler, so there is no deadlock rule. The same holds under
-  Linux, where the ioctl just sleeps with SIGALRM blocked.
+  `critical`, where they don't, a wait with a timeout still ends (the
+  clock runs), and so does one for an input such as the switches. One
+  without a timeout for a register only the program writes (`wait change
+  Board.leds` in `critical`) never ends: klc warns about a wait without
+  `within` for a writable register there (directly in the handler or
+  `critical` block, not through calls). The same holds under Linux,
+  where the ioctl just sleeps with SIGALRM blocked.
 - **The PC**: the mock models the driver (a sample at once, then every
   10 ms of real time, EINTR on a signal), with the changes KL_MMIO_MOCK
   scripts.
