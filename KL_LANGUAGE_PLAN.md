@@ -4,13 +4,14 @@ Kl (working name) is a small compiled language with Rust-like syntax. Its
 front end, `klc`, emits LLVM IR text, and the existing KlaussCPU LLVM back
 end (klausscpu-llvm, through clang) turns that into code for the board.
 
-Status: plan written 2026-11-20. K1 done on x86_64 and on the board
-(2026-11-20): `cargo test` 93/93, and tests/board.sh 50/50 on the board's
-Linux. K2 done on x86_64 and on the board (2026-11-21): `cargo test`
-145/145, and tests/board.sh 82/82 on the board's Linux. The K4 kernel driver
-/dev/klausscpu-mmio is done and installed (runtime e4998c6). K3 done on
-x86_64 (2026-11-21): `cargo test` 183/183; tests/board.sh builds 104
-programs for the board, not yet run there.
+Status: plan written 2026-11-20. Done on x86_64 and on the board's Linux:
+- K1 (2026-11-20): `cargo test` 93/93, board 50/50.
+- K2 (2026-11-21): 145/145, board 82/82.
+- K3 (2026-11-21): 183/183, board 104/104.
+
+The K4 kernel driver /dev/klausscpu-mmio is done and installed (runtime
+e4998c6), and klausscc models the LEDs, switches, 7-seg and RGB LEDs
+(d3414ed). K4's compiler side is in progress.
 
 ## 1. Goal
 
@@ -212,7 +213,7 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 |---|---|---|
 | **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions. **x86_64: done 2026-11-20** (README.md lists the language as built; tests/run and tests/fail). **Board: done 2026-11-20**: tests/board.sh's 50 binaries (25 programs at -O2 and -O0) all pass on the board's Linux |
 | **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test. **x86_64: done 2026-11-21** (README "Memory"): `*T`, `&`, `null`, `alloc`/`free`, `defer`, `panic`, `[dyn]T` and String (the builder; `append` formats like `print`), `klc --leak-check`. **Board: done 2026-11-21**: tests/board.sh's 82 programs all pass on the board's Linux |
-| **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo. **x86_64: done 2026-11-21** (README "Functions and enums (K3)"): `fn(A) -> R` values without captures (null allowed, a null call panics), one `enum` form for C-like enums (`: T` tag type, `= N` values, printed by name) and tagged unions (`Circle(i64)`), `match` with bindings, literals, `\|`, guards and exhaustiveness errors; demos run/callback_table, handler_struct, state_machine, expr_tree, command_dispatch. Reviewed by an independent Opus agent: no major bugs, six minor findings fixed (1597b72). **Board: built, not yet run** (tests/board.sh: 52 programs, 104 binaries) |
+| **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo. **x86_64: done 2026-11-21** (README "Functions and enums (K3)"): `fn(A) -> R` values without captures (null allowed, a null call panics), one `enum` form for C-like enums (`: T` tag type, `= N` values, printed by name) and tagged unions (`Circle(i64)`), `match` with bindings, literals, `\|`, guards and exhaustiveness errors; demos run/callback_table, handler_struct, state_machine, expr_tree, command_dispatch. Reviewed by an independent Opus agent: no major bugs, six minor findings fixed (1597b72). **Board: done 2026-11-21**: tests/board.sh's 104 binaries (52 programs at -O2 and -O0) all pass on the board's Linux |
 | **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught |
 | **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done |
 | **K6 extras** | `klc` cross-built to run on the board; editor syntax highlighting; maybe self-hosting later | — |
