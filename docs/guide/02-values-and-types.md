@@ -181,8 +181,8 @@ Parameters are immutable too.
 
 A `let` or `var` outside any function is a global. Its initial value must be
 a constant the compiler can work out: literals, `null`, `[]`, enum variants,
-function names, integer arithmetic and casts of them, and arrays and structs
-of them. It can't refer to another variable, even another `let`.
+function names, other top-level `let` constants, integer arithmetic,
+comparisons and casts of them, and arrays and structs of them.
 
 ```kl
 let LIMIT: u8 = 200;
@@ -206,6 +206,69 @@ fn main() {
 A global `let` can't be changed or have its address taken. A local variable
 of the same name hides a global. When a handler and the main program share a
 global, it must be `shared` (chapter 10).
+
+### Constants built from constants
+
+A top-level `let` is a **constant**: the compiler works out its value, so
+other initial values may use it. The order of the declarations doesn't
+matter. Struct and array constants work too, and so do `.len`, indexing and
+fields of them:
+
+```kl
+struct Point { x: i64, y: i64 }
+
+let ROWS = COLS / 2;                 // COLS comes later: that's fine
+let COLS = 8;
+let CELLS = ROWS * COLS;
+let ORIGIN = Point { x: COLS, y: -ROWS };
+let STEPS = [1, ROWS, CELLS];
+let NAME = "grid";
+let LAST = STEPS[STEPS.len - 1] + NAME.len;
+
+var cursor = ORIGIN;                 // a var may start from constants
+
+fn main() {
+    cursor.x += 1;
+    print(ROWS, " ", CELLS, " ", ORIGIN.y, " ", cursor.x, " ", LAST, "\n");
+}
+```
+```text output
+4 32 -4 9 36
+```
+
+Constants also give array lengths their size: `var buf: [CELLS]u8 = [0;
+CELLS];` (chapter 5).
+
+A constant can't depend on itself, directly or through others. The error
+names the whole cycle:
+
+```kl fail
+let A = B + 1;
+let B = C * 2;
+let C = A;
+
+fn main() {}
+```
+```text error
+error: the constant `A` depends on itself: `A` uses `B`, which uses `C`, which uses `A`
+```
+
+Only `let` constants are compile-time values. A `var` can change while the
+program runs, so an initial value can't use one; set it in `main` instead:
+
+```kl fail
+var start = 10;
+var limit = start * 2;
+
+fn main() {}
+```
+```text error
+error: `start` is a `var`, so its value isn't known when the program is compiled
+note: only `let` constants are compile-time values; make `start` a `let`, or set this in `main`
+```
+
+A function call isn't a constant either, even of a function that always
+returns the same value.
 
 ## Comments
 
@@ -235,4 +298,5 @@ fn main() {
    Use a typed `let`.)*
 3. Make a global `var ticks: u32 = 0;`, increment it in a function, and print
    it from `main`. Then try initialising a second global from the first and
-   read the error.
+   read the error. Change `ticks` to a `let` (and drop the increment): what
+   happens now?

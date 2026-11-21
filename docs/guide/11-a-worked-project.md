@@ -256,7 +256,8 @@ set to blue, and the display blanked at the end.)
 What this step adds, and why:
 
 - **Top-level constants** (`let ROUNDS ...`) name the game's numbers. They are
-  constants the compiler works out; they can't refer to each other.
+  constants the compiler works out, and one may use another: `let
+  LATEST_MS = DELAY_MIN_MS + DELAY_SPREAD_MS;` would be one too.
 - **A random delay** from a linear congruential generator: `seed` is a
   top-level `var` that `next_delay` changes. Every integer type wraps, so the
   multiplication is fine, and `& 0x7FFF_FFFF` keeps it to 31 bits. It is seeded
