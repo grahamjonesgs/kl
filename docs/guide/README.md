@@ -40,3 +40,9 @@ Other examples to read: the programs in [`examples/`](../../examples) and
 the tests in [`tests/run`](../../tests/run) and [`tests/hw`](../../tests/hw).
 The design decisions are in [KL_LANGUAGE_PLAN.md](../../KL_LANGUAGE_PLAN.md) and
 the language as built, milestone by milestone, in [README.md](../../README.md).
+
+## Reading it as a web page
+
+`tools/build-guide-html.py [OUT.html]` builds the whole guide as one page,
+with a chapter sidebar, Kl syntax colouring and each example's test labels
+(default `target/guide.html`; needs Python-Markdown). Open it in a browser.
