@@ -1,0 +1,21 @@
+// Review fix (K5): a panic in the `every` body still gives the leak report
+// with --leak-check (it is async-signal-safe), before leaving with _exit.
+shared var n: u32 = 0;
+
+every 2 ms {
+    n += 1;
+    if n == 2 {
+        panic("stop");
+    }
+}
+
+fn main() {
+    let p = alloc(u64);
+    wait until n > 5;
+    free(p);
+}
+
+// flags: --leak-check
+// exit: 101
+// stderr: every_panic_leak.kl:8:9: stop
+// stderr: leak check: 1 allocations outstanding (1 allocated, 0 freed)

@@ -1,0 +1,48 @@
+// Review fix (K5): in a program with handlers, a write to a `shadowed`
+// register runs with interrupts off from reading the copy to writing the
+// register. Otherwise a handler's field write coming in between was lost:
+// the main program wrote back the copy it had read. The race is tried 40
+// times, at different points of the main program's loop.
+use board;
+
+device D at 0xF004_0000 {
+    reg leds : RW u16 @ 0x00 shadowed { lo: bits 7..0, hi: bit 15 }
+}
+
+shared var ticks: u32 = 0;
+shared var pad: u32 = 0;
+
+interrupt Timer.tick {
+    ticks += 1;
+    if ticks == 2 {
+        D.leds.hi = true;
+    }
+}
+
+fn main() {
+    Timer.period = 997;
+    var lost: u32 = 0;
+    for k in 0..40 {
+        D.leds = 0;
+        ticks = 0;
+        pad = 0;
+        while pad < k as u32 {
+            pad += 1;
+        }
+        Timer.mask.timer = 1;
+        var i: u8 = 0;
+        while ticks < 4 {
+            D.leds.lo = i;
+            i += 1;
+        }
+        Timer.mask.timer = 0;
+        if !D.leds.hi {
+            lost += 1;
+        }
+    }
+    D.leds = 0;
+    print("handler writes lost: ", lost, "\n");
+}
+
+// targets: baremetal
+// out: handler writes lost: 0

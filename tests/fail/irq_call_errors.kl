@@ -1,0 +1,44 @@
+// Review fixes (K5), checked through calls: a `wait until` on a shared
+// variable in a function called inside `critical` or from a handler (where
+// interrupts are off) never ends; a handler can't change INT_MASK (iret
+// restores it), not even in a function it calls.
+use board;
+
+shared var ticks: u32 = 0;
+
+fn wait_tick() {
+    wait until ticks > 0;
+}
+
+fn wait_more() {
+    wait until ticks > 5;
+}
+
+fn stop() {
+    Timer.mask.timer = 0;
+}
+
+interrupt Timer.tick {
+    ticks += 1;
+    if ticks == 3 {
+        Timer.mask = 0;
+    }
+    stop();
+}
+
+interrupt Timer.vsync {
+    wait_more();
+}
+
+fn main() {
+    critical {
+        wait_tick();
+    }
+}
+
+// flags: --target klausscpu-none
+// error: irq_call_errors.kl:10:5: error: this `wait until` can never end: it waits for a `shared` variable, but it is called inside `critical`, where interrupts are off
+// error: irq_call_errors.kl:14:5: error: this `wait until` can never end: it waits for a `shared` variable, but it is called from the interrupt handler `Timer.vsync`, which runs with interrupts off
+// error: irq_call_errors.kl:24:9: error: the interrupt handler `Timer.tick` (or code it calls) can't change INT_MASK
+// error: note: `iret` restores the mask the interrupt found, so the write would be undone
+// error: irq_call_errors.kl:18:5: error: the interrupt handler `Timer.tick` (or code it calls) can't change INT_MASK

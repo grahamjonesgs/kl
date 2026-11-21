@@ -1,0 +1,47 @@
+// Review fix (K5): copying a whole `shared` array reads and writes each
+// element with one volatile access of its own type (not a memcpy, which
+// copied bytes and tore elements). The handler sets every element of a
+// 64-element array to all zeros or all ones; the main program copies the
+// array, assigns it and passes it, and no element may be a mixture.
+use board;
+
+shared var a: [64]u32 = [0; 64];
+shared var b: [64]u32 = [0; 64];
+shared var flip: u32 = 0;
+shared var ticks: u32 = 0;
+
+interrupt Timer.tick {
+    ticks += 1;
+    flip = !flip;
+    for i in 0..64 {
+        a[i] = flip;
+    }
+}
+
+fn mixed(c: [64]u32) -> u32 {
+    var n: u32 = 0;
+    for x in c {
+        if x != 0 && x != 0xFFFF_FFFF {
+            n += 1;
+        }
+    }
+    n
+}
+
+fn main() {
+    Timer.period = 3001;
+    Timer.mask.timer = 1;
+    var torn: u32 = 0;
+    while ticks < 300 {
+        let c = a;
+        torn += mixed(c);
+        torn += mixed(a);
+        b = a;
+        torn += mixed(b);
+    }
+    Timer.mask.timer = 0;
+    print("torn elements: ", torn, "\n");
+}
+
+// targets: baremetal
+// out: torn elements: 0

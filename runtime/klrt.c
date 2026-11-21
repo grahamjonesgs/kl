@@ -429,8 +429,8 @@ static void mock_init(void);
 /* Exit with `code`. On bare metal picolibc's exit doesn't run atexit
  * handlers, so the leak report is made here, with interrupts off so that
  * no handler runs while the program ends. Hosted, a panic in the `every`
- * body leaves with _exit (exit isn't async-signal-safe); otherwise the
- * timer is stopped first. */
+ * body reports and leaves with _exit (exit isn't async-signal-safe);
+ * otherwise the timer is stopped first. */
 _Noreturn static void kl_exit(int code)
 {
 #ifdef KL_BAREMETAL
@@ -439,8 +439,12 @@ _Noreturn static void kl_exit(int code)
 	leak_report();
 #endif
 #else
-	if (kl_in_handler)
+	if (kl_in_handler) {
+#ifdef KL_LEAK_CHECK
+		leak_report(); /* out() only: async-signal-safe */
+#endif
 		_exit(code);
+	}
 	if (kl_signals)
 		every_stop();
 #endif

@@ -1,0 +1,9 @@
+// Review fix (K5): waiting for a `shared` variable in a program with no
+// interrupt handler or `every` could never end.
+shared var flag: bool = false;
+
+fn main() {
+    wait until flag;
+}
+
+// error: wait_no_handler.kl:6:5: error: this `wait until` can never end: it waits for a `shared` variable, but the program has no interrupt handler or `every` to change it

@@ -48,6 +48,7 @@ impl<'a> FnChecker<'a> {
             warned_at: Vec::new(),
             handler: None,
             critical: 0,
+            in_global: false,
         }
     }
 }
@@ -63,6 +64,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             continue;
         }
         let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
+        c.in_global = true;
         globals[id] = Some(c.global(v, id));
     }
     for (k, gl) in globals.iter().enumerate() {
@@ -215,6 +217,8 @@ struct FnChecker<'a> {
     handler: Option<String>,
     /// How many `critical` blocks enclose the code being checked.
     critical: usize,
+    /// Checking a top-level variable's initial value.
+    in_global: bool,
 }
 
 /// What `Dev.reg` or `Dev.reg.field` names, before it is checked.
@@ -933,6 +937,11 @@ impl FnChecker<'_> {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 None => {
                     if let Some(&id) = self.g.global_ids.get(n) {
+                        if self.in_global {
+                            // Not a constant, and its type may not be known yet.
+                            self.error(span, "a top-level variable's initial value must be a constant (it can't refer to another variable)");
+                            return err_expr(span);
+                        }
                         let ty = self.g.globals[id].ty.clone().unwrap_or(Type::Error);
                         return mk(H::Global(id), ty);
                     }
@@ -2559,6 +2568,15 @@ impl FnChecker<'_> {
 /// reads and writes of top-level variables.
 struct Facts<'a> {
     calls: Vec<usize>,
+    /// Calls (and function values) inside `critical`.
+    crit_calls: Vec<usize>,
+    /// `wait until` on shared variables (H::WaitShared).
+    waits: Vec<Span>,
+    /// Writes of INT_MASK.
+    mask_writes: Vec<Span>,
+    /// How many `critical` blocks enclose the code being walked.
+    crit: usize,
+    regs: &'a [crate::device::RegDef],
     heap: Vec<(&'static str, Span)>,
     reads: Vec<(usize, Span)>,
     writes: Vec<(usize, Span)>,
@@ -2606,11 +2624,28 @@ impl Facts<'_> {
     }
 
     fn block(&mut self, b: &hir::Block) {
+        // `critical`, as check.rs desugars it.
+        let crit = matches!(b.stmts.first(), Some(hir::Stmt::Let(_, x)) if matches!(x.kind, H::IrqDisable));
+        self.crit += crit as usize;
         for s in &b.stmts {
             self.stmt(s);
         }
         if let Some(t) = &b.tail {
             self.expr(t);
+        }
+        self.crit -= crit as usize;
+    }
+
+    fn call(&mut self, f: usize) {
+        self.calls.push(f);
+        if self.crit > 0 {
+            self.crit_calls.push(f);
+        }
+    }
+
+    fn reg_write(&mut self, acc: &hir::RegAccess, span: Span) {
+        if self.regs[acc.reg].addr == crate::target::INT_MASK {
+            self.mask_writes.push(span);
         }
     }
 
@@ -2636,13 +2671,24 @@ impl Facts<'_> {
         match &e.kind {
             H::Global(id) => {
                 self.reads.push((*id, e.span));
-                self.calls.extend(self.init_refs[*id].iter().copied());
+                let refs = self.init_refs;
+                for &f in &refs[*id] {
+                    self.call(f);
+                }
             }
             H::Call(f, args) => {
-                self.calls.push(*f);
+                self.call(*f);
                 args.iter().for_each(|a| self.expr(a));
             }
-            H::FuncRef(f) => self.calls.push(*f),
+            H::FuncRef(f) => self.call(*f),
+            H::WaitShared(x) => {
+                self.waits.push(e.span);
+                self.expr(x);
+            }
+            H::RegWrite(acc, x) | H::RegCompound(_, acc, x) => {
+                self.reg_write(acc, e.span);
+                self.expr(x);
+            }
             H::Alloc(n) => {
                 self.heap.push(("`alloc`", e.span));
                 n.iter().for_each(|x| self.expr(x));
@@ -2677,10 +2723,7 @@ impl Facts<'_> {
             | H::Field(x, _)
             | H::Len(x)
             | H::Cap(x)
-            | H::RegWrite(_, x)
-            | H::RegCompound(_, _, x)
-            | H::IrqRestore(x)
-            | H::WaitShared(x) => self.expr(x),
+            | H::IrqRestore(x) => self.expr(x),
             H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
             H::ArrayLit(xs) | H::Print(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
             H::Binary(_, l, r) | H::Index(l, r) => {
@@ -2755,13 +2798,70 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usi
     let facts: Vec<Facts> = funcs
         .iter()
         .map(|f| {
-            let mut x = Facts { calls: Vec::new(), heap: Vec::new(), reads: Vec::new(), writes: Vec::new(), init_refs: &init_refs };
+            let mut x = Facts {
+                calls: Vec::new(),
+                crit_calls: Vec::new(),
+                waits: Vec::new(),
+                mask_writes: Vec::new(),
+                crit: 0,
+                regs: &g.regs,
+                heap: Vec::new(),
+                reads: Vec::new(),
+                writes: Vec::new(),
+                init_refs: &init_refs,
+            };
             x.block(&f.body);
             x
         })
         .collect();
     let in_main = reachable(&facts, main);
     let mut reported: Vec<u32> = Vec::new();
+    // A `wait until` on shared variables that runs where interrupts are
+    // off never ends. Those written inside `critical` or a handler were
+    // reported while checking; these are reached through calls.
+    let mut waits_reported: Vec<u32> = Vec::new();
+    let mut deadlock = |f: usize, why: String, at: Option<Span>, diags: &mut Diags| {
+        for span in &facts[f].waits {
+            if waits_reported.contains(&span.lo) {
+                continue;
+            }
+            waits_reported.push(span.lo);
+            let d = Diag::error(*span, format!("this `wait until` can never end: it waits for a `shared` variable, but {why}"))
+                .note(None, "only an interrupt handler (or `every`) can change the variable, and none can run there");
+            diags.push(match at {
+                Some(a) => d.note(Some(a), format!("`{}` is called here", funcs[f].name)),
+                None => d,
+            });
+        }
+    };
+    if handlers.is_empty() {
+        for (f, _) in in_main.iter().enumerate().filter(|(_, r)| **r) {
+            deadlock(f, "the program has no interrupt handler or `every` to change it".into(), None, diags);
+        }
+    }
+    for (h, hspan, what) in handlers {
+        let in_h = reachable(&facts, h.func);
+        for (f, _) in in_h.iter().enumerate().filter(|(f, r)| **r && *f != h.func) {
+            deadlock(f, format!("it is called from {what}, which runs with interrupts off"), Some(*hspan), diags);
+        }
+        for (f, _) in in_h.iter().enumerate().filter(|(_, r)| **r) {
+            for span in &facts[f].mask_writes {
+                diags.push(
+                    Diag::error(*span, format!("{what} (or code it calls) can't change INT_MASK"))
+                        .note(None, "`iret` restores the mask the interrupt found, so the write would be undone")
+                        .note(None, "mask the source from the main program, or turn the interrupt off at its device"),
+                );
+            }
+        }
+    }
+    for fx in &facts {
+        for &callee in &fx.crit_calls {
+            let r = reachable(&facts, callee);
+            for (k, _) in r.iter().enumerate().filter(|(_, r)| **r) {
+                deadlock(k, "it is called inside `critical`, where interrupts are off".into(), None, diags);
+            }
+        }
+    }
     for (h, hspan, what) in handlers {
         let in_h = reachable(&facts, h.func);
         let why = match h.kind {

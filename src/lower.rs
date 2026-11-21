@@ -179,9 +179,11 @@ fn handler_body_name(h: &hir::Handler, baremetal: bool) -> String {
 /// R15 itself; saving them too costs ten instructions and leaves nothing
 /// to the body). SP is the interrupted code's and stays balanced; the code
 /// klc's back end generates keeps nothing below SP, so the pushes clobber
-/// nothing. `di` right after the first push keeps other sources from
-/// nesting (the hardware leaves interrupts enabled); `iret` restores the
-/// enable bit from the frame, so the interrupted code runs enabled again.
+/// nothing. The hardware leaves interrupts enabled, so another unmasked
+/// source can still come before the `di` (after the first push): it nests,
+/// runs to its `iret` (which restores everything it saved) and is harmless.
+/// From the `di` on, nothing nests; `iret` restores the enable bit from the
+/// frame, so the interrupted code runs enabled again.
 /// The body is a normal function; SP is 8-aligned at the call (the frame
 /// and every push are 8 bytes).
 fn trampoline(n: u32) -> String {
@@ -547,11 +549,44 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy an aggregate; a volatile memcpy when `volatile` (a `shared`
     /// array).
     fn copy_v(&mut self, t: &Type, dst: &str, src: &str, volatile: bool) {
+        if volatile {
+            return self.copy_elems(t, dst, src);
+        }
         let llty = self.llty(t);
         // The size, computed by LLVM from the data layout ("sizeof" idiom).
         let end = self.val(format!("getelementptr {llty}, ptr null, i64 1"));
         let size = self.val(format!("ptrtoint ptr {end} to i64"));
         self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {dst}, ptr {src}, i64 {size}, i1 {volatile})"));
+    }
+
+    /// Copy a `shared` value (a scalar, or nested fixed arrays of them)
+    /// element by element, each a volatile load and store of the element's
+    /// own type. Not a volatile memcpy: LLVM promises nothing about the
+    /// width of its accesses, and the library's memcpy copies bytes, so an
+    /// element could be read or written half old, half new.
+    fn copy_elems(&mut self, t: &Type, dst: &str, src: &str) {
+        let Type::Array(e, n) = t else {
+            let ll = self.llty(t);
+            let v = self.val(format!("load volatile {ll}, ptr {src}"));
+            self.emit(format!("store volatile {ll} {v}, ptr {dst}"));
+            return;
+        };
+        let ell = self.llty(e);
+        let ctr = self.alloca_ll("i64", "vidx");
+        self.emit(format!("store i64 0, ptr {ctr}"));
+        let (head, body, end) = (self.new_label("vcopy.cond"), self.new_label("vcopy.body"), self.new_label("vcopy.end"));
+        self.start(&head);
+        let i = self.val(format!("load i64, ptr {ctr}"));
+        let c = self.val(format!("icmp ult i64 {i}, {n}"));
+        self.cond_br(&c, &body, &end);
+        self.start(&body);
+        let sp = self.val(format!("getelementptr inbounds {ell}, ptr {src}, i64 {i}"));
+        let dp = self.val(format!("getelementptr inbounds {ell}, ptr {dst}, i64 {i}"));
+        self.copy_elems(e, &dp, &sp);
+        let i2 = self.val(format!("add i64 {i}, 1"));
+        self.emit(format!("store i64 {i2}, ptr {ctr}"));
+        self.br(&head);
+        self.start(&end);
     }
 
     /// Store value `v` of type `t` at `dst`.
@@ -669,8 +704,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
         if let Some((_, Some((reg, value)))) = self.handler.clone() {
             // A level-triggered source's acknowledge, before the body: an
             // event during the body raises the interrupt again.
+            // A whole write, which keeps a shadowed register's copy.
             let span = f.body.tail.as_ref().map_or(Span::new(0, 0), |t| t.span);
-            self.mmio_store(reg, &const_int(64, value), span);
+            let acc = hir::RegAccess { reg, field: None, ty: Type::Int(IntTy::U64) };
+            self.reg_store(&acc, &const_int(64, value), None, span);
         }
 
         let v = self.block(&f.body);
@@ -1031,8 +1068,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     return Val::None;
                 }
                 let x = self.as_i64(&x.s(), &acc.ty);
+                let tok = self.shadow_lock(acc.reg);
                 let base = acc.field.map(|_| self.reg_base(acc.reg, e.span));
                 self.reg_store(acc, &x, base, e.span);
+                self.shadow_unlock(tok);
                 Val::None
             }
             H::RegCompound(op, acc, v) => {
@@ -1041,12 +1080,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     return Val::None;
                 }
                 let rhs = rhs.s();
+                let tok = self.shadow_lock(acc.reg);
                 let base = self.reg_base(acc.reg, e.span);
                 let shadow = self.m.prog.regs[acc.reg].shadowed;
                 let cur = self.reg_value(acc, &base, shadow);
                 let r = self.arith(*op, &acc.ty, cur, rhs, &v.ty, e.span);
                 let r = self.as_i64(&r, &acc.ty);
                 self.reg_store(acc, &r, Some(base), e.span);
+                self.shadow_unlock(tok);
                 Val::None
             }
             H::Field(base, i) => {
@@ -1291,6 +1332,24 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let loc = self.m.loc(span);
                 self.emit(format!("call void @kl_mmio_write(i64 {addr}, i64 {v}, ptr {np}, i64 {nl}, ptr {loc})"));
             }
+        }
+    }
+
+    /// A write to a `shadowed` register in a program with handlers runs
+    /// with interrupts off: from reading the copy to writing the register,
+    /// so that a handler's write to the same register can't come between
+    /// (and be lost, or leave the copy and the register different).
+    /// Returns the `kl_irq_disable` token, if any.
+    fn shadow_lock(&mut self, r: RegId) -> Option<String> {
+        if !self.m.prog.regs[r].shadowed || self.m.prog.handlers.is_empty() {
+            return None;
+        }
+        Some(self.val("call i64 @kl_irq_disable()"))
+    }
+
+    fn shadow_unlock(&mut self, tok: Option<String>) {
+        if let Some(t) = tok.filter(|_| !self.terminated) {
+            self.emit(format!("call void @kl_irq_restore(i64 {t})"));
         }
     }
 

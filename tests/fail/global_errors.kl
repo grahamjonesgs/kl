@@ -16,6 +16,9 @@ let k: u32 = 1;
 var dup: i32 = 0;
 var dup: i32 = 1;
 var bad: u8 = 256;
+var itself = itself;
+var early = late;
+var late = 1;
 
 fn main() {
     k = 2;
@@ -33,5 +36,7 @@ fn main() {
 // error: global_errors.kl:14:9: error: can't tell the element type of an empty array here
 // error: global_errors.kl:17:5: error: variable `dup` is defined twice
 // error: global_errors.kl:18:15: error: literal 256 is out of range for u8
-// error: global_errors.kl:21:5: error: cannot assign to `k`, which is not declared with `var`
-// error: global_errors.kl:22:14: error: cannot take the address of `k`, which is not declared with `var`
+// error: global_errors.kl:24:5: error: cannot assign to `k`, which is not declared with `var`
+// error: global_errors.kl:25:14: error: cannot take the address of `k`, which is not declared with `var`
+// error: global_errors.kl:19:14: error: a top-level variable's initial value must be a constant (it can't refer to another variable)
+// error: global_errors.kl:20:13: error: a top-level variable's initial value must be a constant (it can't refer to another variable)

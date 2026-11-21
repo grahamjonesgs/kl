@@ -1,0 +1,29 @@
+// Review fix (K5): an acknowledge to a `shadowed` register is a whole
+// write that keeps the register's copy, so a later field write builds on
+// it (0x8000, then 0x8005; before the fix the copy missed the ack: 0x0005).
+use board;
+
+device D at 0xF004_0000 {
+    reg leds : W u16 @ 0x00 shadowed { lo: bits 7..0, hi: bit 15 }
+    interrupt beat = 0 ack D.leds = 0x8000;
+}
+
+shared var beats: u32 = 0;
+
+interrupt D.beat {
+    beats += 1;
+}
+
+fn main() {
+    Timer.period = 20_000;
+    Timer.mask.timer = 1;
+    wait until beats >= 1;
+    Timer.mask.timer = 0;
+    D.leds.lo = 5;
+    print("beats: ", beats, "\n");
+}
+
+// targets: baremetal
+// out: beats: 1
+// io: LEDS 0x8000
+// io: LEDS 0x8005
