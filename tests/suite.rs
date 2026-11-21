@@ -482,8 +482,17 @@ fn board_kl_whitelist() -> Result<(), String> {
 /// board's clang for klausscpu-linux, no x86_64, bare metal only with a
 /// kit; and it needs nothing from this repository (any directory works).
 fn board_host() -> Result<(), String> {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/board-host");
+    // Outside this repository, so nothing is found relative to it.
+    let dir = std::env::temp_dir().join(format!("kl-board-host-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    let r = board_host_in(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    r
+}
+
+fn board_host_in(dir: &Path) -> Result<(), String> {
+    let dir = dir.to_path_buf();
     let hello = dir.join("hello.kl");
     std::fs::write(&hello, "fn main() { print(\"hi\\n\"); }\n").unwrap();
     let board = |args: &[&str], env: &[(&str, &str)]| {
@@ -504,7 +513,9 @@ fn board_host() -> Result<(), String> {
     let o = board(&["build", "hello.kl", "--target", "x86_64-linux", "-o", "x"], &[]);
     expect(&o, 1, "which has no x86_64 toolchain", "x86_64 on the board")?;
     let o = board(&["build", "hello.kl", "--target", "klausscpu-none", "-o", "x.elf"], &[]);
-    expect(&o, 1, "set KLC_KLAUSSCPU_RUNTIME to its directory", "bare metal without a kit")?;
+    expect(&o, 1, "which aren't on the board", "bare metal without a kit")?;
+    let o = board(&["build", "hello.kl"], &[("KLC_HOST", "klausscpu-none")]);
+    expect(&o, 2, "KLC_HOST is `klausscpu-none`", "a bad KLC_HOST")?;
     let o = board(&["run", "hello.kl", "--target", "x86_64-linux"], &[]);
     expect(&o, 2, "`run` builds for klausscpu-linux (this machine) only", "klc run --target x86_64-linux")?;
     let o = board(&["build", "hello.kl", "-o", "x"], &[("KLC_CLANG", "/nonexistent/clang")]);
@@ -513,6 +524,61 @@ fn board_host() -> Result<(), String> {
     let o = board(&["build", "hello.kl", "--emit-ll", "-o", "-"], &[("KLC_CLANG", "/nonexistent/clang")]);
     if !o.status.success() || !show(&o.stdout).contains("target triple = \"klausscpu-unknown-linux-musl\"") {
         return Err(format!("--emit-ll on the board failed:\n{}", show(&o.stderr)));
+    }
+    // The default compiler is `clang` from PATH: a fake one that logs its
+    // arguments and makes the output. The runtime comes from klc's own
+    // temporary directory, nothing from this repository; the default
+    // output name is the input's without `.kl`.
+    use std::os::unix::fs::PermissionsExt;
+    let fake = dir.join("fakebin");
+    std::fs::create_dir_all(&fake).unwrap();
+    let log = dir.join("clang.args");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && : > \"$2\"; shift; done\n",
+        log.display()
+    );
+    std::fs::write(fake.join("clang"), script).unwrap();
+    std::fs::set_permissions(fake.join("clang"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", fake.display(), std::env::var("PATH").unwrap_or_default());
+    let mut c = Command::new(KLC);
+    c.current_dir(&dir).env("KLC_HOST", "klausscpu-linux").env_remove("KLC_CLANG").env("PATH", &path).args(["build", "hello.kl"]);
+    let o = c.output().unwrap();
+    let args = std::fs::read_to_string(&log).unwrap_or_default();
+    let repo = env!("CARGO_MANIFEST_DIR");
+    let klrt = args.lines().find(|a| a.ends_with("klrt.c")).unwrap_or("");
+    if !o.status.success() || !dir.join("hello").exists() || !klrt.contains("/klc-") || args.contains(repo) || !args.lines().any(|a| a == "-static") {
+        return Err(format!("`klc build hello.kl` with clang from PATH: status {:?}, clang's arguments:\n{args}{}", o.status.code(), show(&o.stderr)));
+    }
+    // Bare metal with a kit laid out as tools/build-board-klc.sh makes it,
+    // named relative to the current directory, and clang from PATH.
+    let rt = sibling("klausscpu-runtime");
+    let llvm = sibling("klausscpu-llvm/build/bin");
+    if baremetal_available() && std::env::var_os("KL_SKIP_BAREMETAL").is_none() {
+        let kit = dir.join("kit");
+        std::fs::create_dir_all(kit.join("src")).unwrap();
+        std::fs::create_dir_all(kit.join("picolibc-install/lib")).unwrap();
+        for f in ["klausscpu.ld", "mmio.h", "src/crt0.c", "src/uart_stubs.c", "src/syscalls.c", "src/stdio_handles.c", "picolibc-install/lib/libc.a"] {
+            std::fs::copy(rt.join(f), kit.join(f)).unwrap();
+        }
+        let st = Command::new("cp").arg("-r").arg(rt.join("picolibc-install/include")).arg(kit.join("picolibc-install/")).status().unwrap();
+        assert!(st.success());
+        let path = format!("{}:{}", llvm.display(), std::env::var("PATH").unwrap_or_default());
+        let mut c = Command::new(KLC);
+        c.current_dir(&dir)
+            .env("KLC_HOST", "klausscpu-linux")
+            .env_remove("KLC_CLANG")
+            .env_remove("KLAUSSCPU_LLVM_BIN")
+            .env("KLC_KLAUSSCPU_RUNTIME", "kit")
+            .env("PATH", &path)
+            .args(["build", "hello.kl", "--target", "klausscpu-none", "-o", "hello.elf"]);
+        let o = c.output().unwrap();
+        if !o.status.success() {
+            return Err(format!("a bare-metal build with the kit failed:\n{}", show(&o.stderr)));
+        }
+        let r = Command::new(klausscc()).arg("-i").arg(dir.join("hello.elf")).arg("--emulate").output().unwrap();
+        if !show(&r.stdout).contains("--- Captured UART output ---\nhi") {
+            return Err(format!("the kit-built ELF didn't print `hi`:\n{}", show(&r.stdout)));
+        }
     }
     // With the cross wrapper standing in for the board's clang.
     let wrapper = sibling("klausscpu-runtime/linux/rustc/klausscpu-clang");
@@ -537,6 +603,9 @@ fn klausscpu_clang_available() -> bool {
 type Job = (String, Box<dyn Fn() -> Result<(), String> + Send + Sync>);
 
 fn main() {
+    // klc on the PC must behave as on the PC: board_host sets KLC_HOST
+    // itself. (Nothing else runs yet, so changing the environment is safe.)
+    unsafe { std::env::remove_var("KLC_HOST") };
     // Ignore libtest-style flags; a bare word filters by file name.
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");

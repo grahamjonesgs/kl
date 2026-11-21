@@ -142,24 +142,55 @@ pub fn llvm_bin() -> PathBuf {
         return PathBuf::from(d);
     }
     if on_board() {
-        let on_path = std::env::var_os("PATH")
-            .and_then(|p| std::env::split_paths(&p).find(|d| d.join("clang").is_file()));
+        // The board's clang: KLC_CLANG's directory, or the one on PATH.
+        if let Some(dir) = std::env::var_os("KLC_CLANG").and_then(|c| PathBuf::from(c).parent().map(Path::to_path_buf)).filter(|d| !d.as_os_str().is_empty()) {
+            return dir;
+        }
+        let on_path = std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).find(|d| is_executable(&d.join("clang"))));
         return on_path.unwrap_or_else(|| PathBuf::from("/opt/llvm/bin"));
     }
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-llvm/build/bin")
 }
 
-/// A scratch directory, removed when dropped.
-struct TempDir(PathBuf);
+fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// `p` made absolute against the current directory, for the commands
+/// that run in another one (the bare-metal build runs in its temporary
+/// directory).
+fn absolute(p: PathBuf) -> PathBuf {
+    if p.is_absolute() {
+        return p;
+    }
+    std::env::current_dir().map_or(p.clone(), |d| d.join(p))
+}
+
+/// A scratch directory, removed when dropped. It is new (never one that
+/// exists already, which another user of a shared /tmp could have made
+/// and filled with symlinks or files of their own) and private (0700), so
+/// nobody else can change what klc writes there before clang reads it.
+pub struct TempDir(pub PathBuf);
 
 impl TempDir {
-    fn new() -> std::io::Result<TempDir> {
+    pub fn new() -> std::io::Result<TempDir> {
+        use std::os::unix::fs::DirBuilderExt;
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("klc-{}-{}", std::process::id(), n));
-        std::fs::create_dir_all(&dir)?;
-        Ok(TempDir(dir))
+        let base = absolute(std::env::temp_dir());
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        for k in 0..100u32 {
+            let n = N.fetch_add(1, Ordering::Relaxed);
+            let salt = nanos.wrapping_mul(2654435761).wrapping_add(k.wrapping_mul(40503)) % 1_000_000;
+            let dir = base.join(format!("klc-{}-{n}-{salt:06}", std::process::id()));
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => return Ok(TempDir(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("no free name for a directory in {}", base.display())))
     }
 }
 
@@ -214,10 +245,10 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         cmd.arg("-static");
     }
     let status = cmd.status().map_err(|e| {
-        let hint = if e.kind() == std::io::ErrorKind::NotFound && on_board() {
-            " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)"
-        } else {
-            ""
+        let hint = match (e.kind() == std::io::ErrorKind::NotFound && on_board(), std::env::var_os("KLC_CLANG").is_some()) {
+            (true, true) => " (KLC_CLANG names it; klc on the board runs the board's clang, /opt/llvm/bin/clang)",
+            (true, false) => " (klc on the board runs the board's clang, /opt/llvm/bin/clang: put it on PATH, as login shells do, or set KLC_CLANG)",
+            _ => "",
         };
         format!("klc: can't run {}: {e}{hint}", clang.display())
     })?;
@@ -250,7 +281,8 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     let Some(rt) = runtime_dir_opt() else {
         return Err(BOARD_BAREMETAL.into());
     };
-    let bin = llvm_bin();
+    // The commands run in `dir`: relative paths would point elsewhere.
+    let (rt, bin) = (absolute(rt), absolute(llvm_bin()));
     let clang = bin.join("clang");
     let lld = bin.join("ld.lld");
     let picolibc = rt.join("picolibc-install");

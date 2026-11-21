@@ -56,6 +56,11 @@ fn usage_error(msg: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(h) = std::env::var_os("KLC_HOST")
+        && !matches!(h.to_str(), Some("x86_64-linux" | "klausscpu-linux"))
+    {
+        return usage_error(&format!("KLC_HOST is `{}`; it can be x86_64-linux or klausscpu-linux", h.to_string_lossy()));
+    }
     let Some(cmd) = args.first() else {
         return usage_error("no command given");
     };
@@ -144,14 +149,22 @@ fn with_newline(mut s: String) -> String {
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
 fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, mmio: Option<Mmio>) -> ExitCode {
-    let exe = std::env::temp_dir().join(format!("klc-run-{}", std::process::id()));
+    // In a private directory of its own (see driver::TempDir), removed after.
+    let dir = match driver::TempDir::new() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("klc: can't create a temporary directory: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let exe = dir.0.join("prog");
     let opts = BuildOptions { input, output: exe.clone(), target, mmio, emit_ll: false, opt, leak_check };
     if let Err(msg) = driver::build(&opts) {
         eprint!("{}", with_newline(msg));
         return ExitCode::from(1);
     }
     let status = Command::new(&exe).status();
-    let _ = std::fs::remove_file(&exe);
+    drop(dir);
     match status {
         Ok(s) => match s.code() {
             Some(c) => ExitCode::from(c as u8),
