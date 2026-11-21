@@ -9,7 +9,9 @@ into an executable linked with a small C runtime.
 The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md).
 This README describes what is implemented: milestones **K1**, the core
 language; **K2**, memory: pointers, the heap, `defer`, and growable
-arrays and strings; and **K3**, function values, enums and `match`.
+arrays and strings; **K3**, function values, enums and `match`; and
+**K4**, the board's hardware: devices, registers and bit fields, under
+Linux and bare metal.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -46,14 +48,18 @@ cargo test                           # the test suite (below)
 
 target/debug/klc run prog.kl         # build for x86_64 and run
 target/debug/klc build prog.kl -o prog --target x86_64-linux
-target/debug/klc build prog.kl -o prog            # for the board (the default target)
+target/debug/klc build prog.kl -o prog            # for the board's Linux (the default target)
+target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
 target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
+target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
-Options: `--target x86_64-linux|klausscpu-linux` (default `klausscpu-linux`),
-`-o OUT` (default: the input's name without `.kl`, or `.ll` with
-`--emit-ll`), `--emit-ll` (write IR instead of an executable), `-O0`..`-O3`
-(clang's level, default `-O2`), `--leak-check` (see Memory below). `klc run` builds for x86_64 only and exits
+Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
+`klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
+`.ll` with `--emit-ll`), `--emit-ll` (write IR instead of an executable),
+`-O0`..`-O3` (clang's level, default `-O2`), `--leak-check` (see Memory
+below), `--mmio linux|mock` (how a hosted program reaches device
+registers; see Hardware below). `klc run` builds for x86_64 only and exits
 with the program's status.
 
 Toolchains:
@@ -63,9 +69,15 @@ Toolchains:
   (`../klausscpu-runtime/linux/rustc/klausscpu-clang`; `KLC_KLAUSSCPU_CLANG`
   overrides). It adds `--target=klausscpu-unknown-linux-musl` and the board's
   sysroot; klc links statically (`-static`).
+- **klausscpu-none** (bare metal): klausscpu-llvm's `build/bin` clang and
+  ld.lld (`../klausscpu-llvm/build/bin`; `KLAUSSCPU_LLVM_BIN` overrides) and
+  a klausscpu-runtime checkout with `picolibc-install`
+  (`../klausscpu-runtime`; `KLC_KLAUSSCPU_RUNTIME` overrides). See
+  "Bare metal" below.
 
-The runtime (`runtime/klrt.c`) is compiled into klc and built with every
-program, so klc works from any directory.
+The runtime (`runtime/klrt.c`) and the libraries (`lib/*.kl`) are compiled
+into klc, which builds the runtime with every program, so klc works from
+any directory.
 
 ## The language
 
@@ -364,10 +376,217 @@ match n {
   matched again (also within one arm's `|` alternatives), is an error
   too.
 
+
+### Hardware (K4)
+
+A program reaches the board's devices through typed **registers**: `use
+board;` declares KlaussCPU's devices (lib/board.kl, generated from
+klaussCPU's MMIO_MAP.md), and a program can declare its own with `device`.
+The compiler checks every access against the register's declaration, and
+the same source runs under Linux on the board, bare metal, and on the PC
+against a mock.
+
+```
+use board;
+
+/// `n` in binary-coded decimal (each 7-segment digit shows a hex nibble).
+fn bcd(n: u32) -> u32 {
+    var v = n;
+    var out: u32 = 0;
+    var shift: u32 = 0;
+    while v > 0 {
+        out |= (v % 10) << shift;
+        v /= 10;
+        shift += 4;
+    }
+    out
+}
+
+fn main() {
+    let start = Timer.clock_ms;                  // a 64-bit read-only register
+    for n in 0..21 {
+        Board.leds = Board.switches;             // read one register, write another
+        Seg7.all = bcd(n as u32);                // the digits
+        Rgb.led1.g = (n % 16) as u8;             // a 4-bit field: read, change, write
+        wait until Timer.clock_ms - start >= (n as u64 + 1) * 100;
+    }
+    Seg7.blank.trigger();                        // any write blanks the display
+    print("done\n");
+}
+```
+
+This builds for the board's Linux (`klc build prog.kl`; run it as root),
+bare metal (`--target klausscpu-none`), or the PC (`klc run prog.kl`,
+against the mock). The demos in `examples/` are complete programs: the LEDs
+following the switches, a 7-segment counter, an RGB colour wheel, and a
+UART "hello" written byte by byte.
+
+**Devices and registers.**
+
+```
+device Uart at 0xF001_0000 {
+    reg tx_data : W  u8 @ 0x00;
+    reg rx_data : R  u8 @ 0x08 consuming;
+    reg status  : R  u3 @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 }
+}
+```
+- A device has a base address; each register an offset (`@`). Registers
+  are 64-bit doublewords: base and offsets are multiples of 8, and every
+  access is one 64-bit load or store of the whole register.
+- The **access mode** is `R`, `W` or `RW`, with the register's value type:
+  an integer type (`u16`, `i32`...) or `uN` for an N-bit register (`u12`:
+  a u16 value of which 12 bits matter). When reads and writes differ, give
+  both: the 7-segment display takes packed digits and reads back padded
+  ones, `reg all : W u32, R u64 @ 0x10;`. A register without a type has
+  only fields, or is a trigger.
+- **Attributes**, after the offset:
+  - `consuming`: a read has a side effect (it pops a FIFO);
+  - `trigger`: any write acts and the value doesn't matter (write-only, no
+    type, no fields);
+  - `shadowed`: the compiler keeps a copy of the last value written (in
+    the program, starting at 0), so a field write needn't read the
+    register;
+  - `linux`: the board's Linux driver allows it (see Linux below).
+- **Fields**, in braces: `name: bit N` (a bool) or `name: bits HI..LO` (the
+  smallest unsigned type that holds it), or either with `as E` for a C-like
+  enum whose values fit the field (`speed: bits 3..2 as Speed`). Fields
+  can't overlap or leave the register's width, and a register read and
+  written in different formats can't have them.
+- `device` blocks may appear in any program, not just lib/board.kl.
+  (`interrupt` declarations inside them are reserved for K5.)
+
+**Access.**
+- `Dev.reg` reads the register; `Dev.reg.field` reads it and extracts the
+  field. Each use is a new read: `Board.switches + Board.switches` reads
+  twice.
+- `Dev.reg = value;` writes it. `Dev.reg.field = value;` writes a field:
+  - on a register that can be read, it **reads the register**, replaces
+    the field's bits and writes the whole register back
+    (read-modify-write, two accesses);
+  - on a `shadowed` register it starts from the copy instead, with no
+    read; whole writes update the copy;
+  - on a write-only register that isn't shadowed it is an error: the
+    hardware can't say what the other bits should be.
+- `op=` works on registers and fields (`Board.leds += 1`, `Dev.ctl.on ^=
+  true`); it reads (or takes the copy), computes and writes. The value on
+  the right is evaluated first, as in every assignment.
+- A trigger register is written with `Dev.reg.trigger();` (it writes 0).
+- Values are written with only the register's (or field's) width of bits,
+  and reads give only those bits. A literal that doesn't fit is an error;
+  a run-time value is cut to the width. A bool field also takes the
+  literals `0` and `1` (`Timer.mask.timer = 1`).
+- `wait until cond;` polls: it evaluates `cond` until it is true
+  (`wait until !Uart.status.tx_busy;`).
+- A register has no address: `&Dev.reg` is an error.
+
+**Checks.** These are compile errors, each naming the register:
+- writing a read-only register or a field of one (also with `op=`);
+- reading a write-only register (a trigger is written with `.trigger()`);
+- a constant too wide for the field or register (`Rgb.led1.r = 16`: 4
+  bits), or out of the value type's range;
+- an unknown register or field (the message lists the right ones);
+- assigning a whole value of the wrong type (`Board.leds` is u16, so a u8
+  needs `as u16`);
+- a field write or `op=` on a write-only register that isn't `shadowed`, or
+  on a `consuming` one (the read it needs would have the side effect), or
+  `op=` on a register whose reads and writes differ;
+- `= value` on a trigger, `.trigger()` on anything else;
+- mistakes in declarations: misaligned addresses, two registers at one
+  offset, a register or mode given twice, bad types, fields out of range or
+  overlapping, attributes that contradict the mode;
+- under Linux, a register the driver doesn't allow (below).
+
+klc also has **warnings** now: they are shown with the source line, like
+errors, but the program is still built. The first is a `consuming` register
+read twice in one expression (`Uart.rx_data << 8 | Uart.rx_data`: each read
+pops a byte, so the order matters and it is probably a mistake). What
+counts is one evaluation: the reads along one way through the expression,
+including the value of a nested `{ }` block and the conditions of an
+`else if` chain. `if` branches and `match` arms are alternatives, so
+`if c { Uart.rx_data } else { Uart.rx_data }` is one read; separate
+statements and loop iterations are separate reads.
+
+**`use board;`** brings in lib/board.kl: the LEDs and switches (`Board`),
+the 7-segment display (`Seg7`), the RGB LEDs (`Rgb`), the UART (`Uart`),
+the timers and interrupt controller (`Timer`: `mask`, `pending`, `vec0`..
+`vec3`, `period`, `count`, `clock_ms`, `cpu_features` with its feature
+bits), the cache controller (`Cache`), the performance counters (`Perf`),
+the TRNG (`Trng`), the blitter (`Blit`) and the AES and GCM blocks (`Aes`,
+`Gcm`). Read lib/board.kl for the names. It is generated:
+
+```
+klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
+```
+- The generator reads what is regular in MMIO_MAP.md: each section headed
+  `NAME — base `0xADDR``, and its tables with `Offset`, `Reg` (or `Name`)
+  and `RW` (or `Access`) columns and, if present, `Width` and `Bits`. A
+  register listed once for reads and once for writes (the 7-segment
+  registers) gets both. Rows it can't read (offset ranges such as
+  `0x010..0x048`, widths such as `64×8`) are left out and listed in the
+  output.
+- lib/board.overrides says what the tables don't: which sections to
+  generate and their device names, name prefixes to strip, and per
+  register a name, a type where the table has no width, `consuming`,
+  `trigger`, `shadowed`, `linux` and fields. Every register it names must
+  be in its table, so a change to the map that breaks it is caught. The
+  output is compiled before it is printed.
+- `cargo test` checks that lib/board.kl is what the generator makes of
+  the current map, and that its `linux` registers are exactly the
+  driver's whitelist, with the same directions.
+
+**Targets.** Every access is one 64-bit access of the whole register; how
+it is made depends on the target.
+- **Bare metal** (`--target klausscpu-none`): a `volatile` i64 load or
+  store at the register's address, with the masking and shifting for
+  fields around it.
+- **The board's Linux** (`klausscpu-linux`): user space can't map the
+  device registers on KlaussCPU, so each access is a call into the
+  runtime, which asks the kernel's /dev/klausscpu-mmio driver (an
+  `ioctl`, a few microseconds). The runtime opens the device on first use.
+  - The driver is root-only and allows only some registers: the LEDs and
+    switches, the 7-segment display, the RGB LEDs, and the read-only
+    TIMER_COUNT, CLOCK_MS and CPU_FEATURES. lib/board.kl marks them
+    `linux`; using any other register in a klausscpu-linux program is a
+    compile error naming it. (A program's own `device` can mark any
+    register `linux`; the driver still refuses it at run time, so the
+    kernel remains the gate.)
+  - A failing access panics with the register's name and address and the
+    reason: `can't write Board.leds (0xf0040000): /dev/klausscpu-mmio:
+    permission denied (hardware access needs root)`, or that there is no
+    driver, or that the driver doesn't allow the register.
+- **x86_64** (tests on the PC): the runtime's mock. Registers are a
+  register file in memory, all 0 at the start, and every access is logged:
+  `write Board.leds @0xf0040000 = 0x5a5a`, `read  Board.switches
+  @0xf0040008 -> 0x0`. The log goes to the file `KL_MMIO_LOG` names, or to
+  stderr (after `mmio: `). `KL_MMIO_MOCK="0xf0040008=0x1234,..."` sets
+  initial values. So that time passes, each read of CLOCK_MS or
+  TIMER_COUNT adds 1 to it afterwards. Every register is allowed.
+- `--mmio linux` or `--mmio mock` picks the backend for a hosted target
+  (`--mmio linux` on the PC shows the driver-less error path).
+
+**Bare metal.** `--target klausscpu-none` makes an ELF for the klausscc
+emulator (`klausscc -i prog.elf --emulate`) or the board (`klausscc -i
+prog.elf -s -m` loads it over the UART). klc links it the way
+klausscpu-runtime's baremetal/Makefile links its programs: it compiles
+that checkout's `src/crt0.c`, `src/uart_stubs.c`, `src/syscalls.c` and
+`src/stdio_handles.c` (and Kl's runtime) for each build, and links them
+with picolibc's `libc.a` and `klausscpu.ld`. Nothing in the checkout is
+changed, and no compiler-rt builtins are needed (KlaussCPU divides in
+hardware and Kl has no floating point yet).
+- `print` writes to the UART through picolibc (a `\n` goes out as CR
+  LF). A panic prints its message there too and halts, as `main` does when
+  it returns; `main`'s result (or a panic's 101) is left in r12, where the
+  debugger and the board's tools see it.
+- The heap is picolibc's `malloc` over the RAM after the program, and
+  `--leak-check` reports at the end, as on Linux.
+- crt0 shows its progress on the LEDs (0x1111 to 0x4444, then 0) before
+  `main` runs.
+
 ### Not yet
 
-See the plan for: floats, modules, user-defined generics (not planned),
-capturing closures (§8), and hardware registers (K4).
+See the plan for: interrupts (`interrupt` handlers, K5), floats, modules
+(`use` takes only klc's built-in libraries), user-defined generics (not
+planned) and capturing closures (§8).
 
 ## Diagnostics
 
@@ -391,20 +610,25 @@ src/diag.rs     source positions and diagnostics
 src/lexer.rs    source text -> tokens
 src/parser.rs   tokens -> syntax tree (recursive descent)
 src/ast.rs      the syntax tree
-src/names.rs    top-level name resolution: structs, enums, function signatures
+src/names.rs    top-level name resolution: structs, enums, devices, function signatures
+src/device.rs   device declarations: registers, access modes, fields
 src/check.rs    type checking and local name resolution: ast -> hir
 src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
-src/target.rs   triples and data layouts
-runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker
+src/target.rs   triples, data layouts, how registers are reached
+src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
+runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
+                the Linux and mock register backends
+lib/board.kl    the board's devices (generated), lib/board.overrides its input
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to
 registers), handles structs, arrays, slices and tagged unions by address
 and copies them with `llvm.memcpy`, and has no target-specific
-attributes: only the `target datalayout` and `target triple` lines differ
-between targets. Kl functions are `internal`; only the `main` wrapper uses
+attributes: only the `target datalayout` and `target triple` lines, and
+the register accesses (volatile loads and stores, or runtime calls),
+differ between targets. Kl functions are `internal`; only the `main` wrapper uses
 the C ABI. A function value is a pointer to the `@kl.NAME` function, and
 an indirect call passes arguments exactly as a direct call does. A tagged
 union is `%enum.NAME = type { tag, [k x iA] }`; a variant's values are
@@ -417,13 +641,23 @@ is a chain of compares (LLVM makes a switch of it).
   exit status (`// exit:`) and stderr substrings (`// stderr:`) in comments
   at the end. `// flags:` passes extra klc options (the heap tests use
   `--leak-check` and expect 0 allocations outstanding).
+- `tests/hw/*.kl`: hardware programs, and `examples/*.kl`, the demos. They
+  also give the mock's expected access log (`// mmio:`), initial register
+  values (`// mock:`, `// switches:`), the emulator's expected device log
+  (`// io:`), and the targets they are for (`// targets: x86 linux
+  baremetal`, the default). tests/suite.rs's header lists every line.
 - `tests/fail/*.kl`: programs that must be rejected; each `// error:` line
   is a substring of the expected diagnostics.
 
-`cargo test` builds and runs every run test for x86_64 at -O0 and -O2,
-checks every fail test, and builds every run test for klausscpu-linux when
-the KlaussCPU clang is present (`KL_SKIP_KLAUSSCPU=1` skips that).
-`cargo test -- NAME` selects tests by file name.
+`cargo test` builds and runs every program for x86_64 at -O0 and -O2 (the
+hardware ones against the mock), checks every fail test, builds every
+program for klausscpu-linux when the KlaussCPU clang is present
+(`KL_SKIP_KLAUSSCPU=1` skips that), and runs every program bare metal on the
+klausscc emulator at -O0 and -O2 when klausscc
+(`../klausscc/target/release/klausscc`, or `KLC_KLAUSSCC`) and the
+bare-metal toolchain are there (`KL_SKIP_BAREMETAL=1` skips that), comparing
+the UART output and the emulator's log of LED, 7-segment and RGB writes
+(`--board-io-log`). `cargo test -- NAME` selects tests by file name.
 
 `tests/board.sh [DIR]` builds the run tests for the board (at -O2 and -O0)
 into `DIR` (default `target/kl-board`) with a manifest of the expected
@@ -434,3 +668,10 @@ tests/board.sh
 scp -r target/kl-board root@board:/data/
 ssh root@board 'sh /data/kl-board/check.sh'
 ```
+
+It includes the hardware programs (as `hw-NAME`) and the demos (as
+`ex-NAME`) meant for Linux; they use /dev/klausscpu-mmio, so check.sh runs
+as root. `tests/board-baremetal.sh [DIR]` builds the bare-metal demos into
+`DIR` (default `target/kl-board-baremetal`) with a MANIFEST and each
+demo's expected UART output (`NAME.uart`); load one with `klausscc -i
+DIR/NAME.elf -s -m` (it replaces Linux on the board until the next boot).

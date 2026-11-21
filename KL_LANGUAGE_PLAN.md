@@ -8,10 +8,11 @@ Status: plan written 2026-11-20. Done on x86_64 and on the board's Linux:
 - K1 (2026-11-20): `cargo test` 93/93, board 50/50.
 - K2 (2026-11-21): 145/145, board 82/82.
 - K3 (2026-11-21): 183/183, board 104/104.
+- K4 (2026-11-21): x86_64 and the klausscc emulator done, `cargo test`
+  345/345; board: built, not yet run.
 
-The K4 kernel driver /dev/klausscpu-mmio is done and installed (runtime
-e4998c6), and klausscc models the LEDs, switches, 7-seg and RGB LEDs
-(d3414ed). K4's compiler side is in progress.
+K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
+klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
 
 ## 1. Goal
 
@@ -118,14 +119,18 @@ fn main() {
   conversions; `as` casts.
 
 ### Hardware (K4, K5)
-A device description, generated, never hand-written:
+A device description, generated for the board's devices (lib/board.kl, K4);
+a program may declare its own:
 ```
 device Uart at 0xF001_0000 {
     reg tx_data : W  u8 @ 0x00;
     reg rx_data : R  u8 @ 0x08 consuming;
-    reg status  : R     @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 }
+    reg status  : R  u3 @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 }
 }
 ```
+(As built in K4: `uN` is an N-bit register; `W u16, R u32` gives reads and
+writes different formats; `linux` marks the registers the Linux driver
+allows; README "Hardware (K4)".)
 - **Access modes:** `R`, `W`, `RW`; `consuming` (a read has a side effect);
   `trigger` (any write acts, the value is ignored); `shadowed` (the compiler
   keeps a copy, so a field write sends the whole register; the SD driver's
@@ -214,7 +219,7 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 | **K1 core** | the full pipeline: lexer, parser, checker, IR, clang driver. Integers, bool, functions, `let`/`var`, `if`/`while`/`loop`/`for` over ranges, structs, fixed arrays, slices, `str`, `print` | the K1 test programs give the expected output on x86_64 and on the board's Linux; errors have positions. **x86_64: done 2026-11-20** (README.md lists the language as built; tests/run and tests/fail). **Board: done 2026-11-20**: tests/board.sh's 50 binaries (25 programs at -O2 and -O0) all pass on the board's Linux |
 | **K2 memory** | pointers, `alloc`/`free`, `defer`, bounds-checked slices, `panic`, built-in growable arrays and strings (`append`) | tests including a panic test; no leaks in a simple tracker test. **x86_64: done 2026-11-21** (README "Memory"): `*T`, `&`, `null`, `alloc`/`free`, `defer`, `panic`, `[dyn]T` and String (the builder; `append` formats like `print`), `klc --leak-check`. **Board: done 2026-11-21**: tests/board.sh's 82 programs all pass on the board's Linux |
 | **K3 functions** | function values and types, C-like enums, tagged unions with `match` | tests; a callback-table demo. **x86_64: done 2026-11-21** (README "Functions and enums (K3)"): `fn(A) -> R` values without captures (null allowed, a null call panics), one `enum` form for C-like enums (`: T` tag type, `= N` values, printed by name) and tagged unions (`Circle(i64)`), `match` with bindings, literals, `\|`, guards and exhaustiveness errors; demos run/callback_table, handler_struct, state_machine, expr_tree, command_dispatch. Reviewed by an independent Opus agent: no major bugs, six minor findings fixed (1597b72). **Board: done 2026-11-21**: tests/board.sh's 104 binaries (52 programs at -O2 and -O0) all pass on the board's Linux |
-| **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught |
+| **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught. **x86_64/emulator: done 2026-11-21** (README "Hardware (K4)"): `device` blocks with `R`/`W`/`RW` registers typed `uN` (or `W u16, R u32`), `consuming`/`trigger`/`shadowed`/`linux`, `bit`/`bits` fields (bool, unsigned, `as Enum`); reads, writes, field read-modify-writes, shadowed writes, `op=`, `.trigger()`, `wait until`; every check of §3 plus the Linux whitelist, and klc's first warning (a consuming register read twice). Reviewed by an independent Opus agent: no blockers or majors; five minor findings (diagnostic cascades, two gaps in the warning, two gen-board overrides-parsing bugs, one a panic) fixed with regression tests. `klc gen-board` makes lib/board.kl (`use board;`) from MMIO_MAP.md and lib/board.overrides: LEDs/switches, 7-seg, RGB, UART, timers/INTC, cache, perf counters, TRNG, blitter, AES, GCM. Targets: klausscpu-none (volatile i64 accesses; klausscpu-runtime's crt0, UART glue and picolibc), klausscpu-linux (/dev/klausscpu-mmio), x86_64 (a mock with an access log). `cargo test` runs every program on the mock, builds it for the board's Linux, and runs it bare metal on klausscc (UART output and the device log); demos in examples/. **Board: built, not yet run** (tests/board.sh: 114 programs incl. hw-* and ex-*, check.sh as root; tests/board-baremetal.sh: 4 demo ELFs) |
 | **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done |
 | **K6 extras** | `klc` cross-built to run on the board; editor syntax highlighting; maybe self-hosting later | — |
 
