@@ -15,6 +15,7 @@ enum Dir { North, East }                     // a C-like enum
 enum Shape { Circle(i64), Empty }            // a tagged union
 
 let LIMIT: u8 = 200;                         // a global constant
+let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
 device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 8)
@@ -39,9 +40,11 @@ fn main() {
     var total: i64 = 0;                      // a mutable one
     for i in 0..4 { total += i; }            // a range loop
     for c in "ab" { total += c as i64; }     // over a string
-    let zeros = [0; 4];                    // [4]i64
+    let zeros = [0; SIZE];                   // [4]i64: a constant length
     while total > 300 { total -= 100; }
-    loop { break; }
+    let first = 'find: loop {                // a labelled loop with a value
+        for i in 0..=9 { if i * i > 10 { break 'find i; } }
+    };
     let big = if total > 100 { "big" } else { "small" };
     let d = Dir.East;
     let h = alloc(Point);                    // the heap
@@ -60,11 +63,13 @@ fn main() {
     calls += 1;
     print(big, " ", d, " ", total, " ", area(Shape.Circle(2)), " ", apply(twice, 4), "\n");
     print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
+    print(first, " ", s == "n=2", " ", zeros == [0, 0, 0, 0], "\n");   // == by content
 }
 ```
 ```text output
 big East 201 12 8
 n=2 3 0 0 true 200
+4 true true
 ```
 
 ## Lexical
@@ -75,6 +80,8 @@ n=2 3 0 0 true 200
   else `i64`.
 - **Characters**: `'A'` is a `u8`. **Strings**: `"text"`, which may span lines.
   Escapes `\n \t \r \0 \\ \' \" \xNN`.
+- **Labels**: `'outer`, a quote and a name with no closing quote (`'a'` is a
+  character, `'a` a label).
 - **Keywords**: `fn let var if else while loop for in break continue return
   struct enum match as true false defer null`.
 - **Contextual words**, ordinary names elsewhere: `use device reg interrupt
@@ -90,7 +97,7 @@ n=2 3 0 0 true 200
 | `i8 i16 i32 i64 u8 u16 u32 u64` | integers; arithmetic wraps |
 | `bool` | `true`, `false` |
 | `str` | read-only byte slice; literals |
-| `[N]T` | fixed array, a value (N is an integer literal) |
+| `[N]T` | fixed array, a value (N is a constant expression: literals, `let` constants, arithmetic) |
 | `[]T` | slice: pointer and length, a view |
 | `[dyn]T` | growable array on the heap |
 | `String` | growable string builder (`[dyn]u8` that formats) |
@@ -113,33 +120,35 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` on integers, bools, pointers, function values, C-like enums |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs and tagged unions by content, pointers and function values by address); the others on integers |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
-side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `f(x)`,
-`.len`, `.cap`, `.trigger()`.
+side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `[a..=b]`,
+`f(x)`, `.len`, `.cap`, `.trigger()`.
 
 ## Statements and expressions
 
 ```text
 let x [: T] = e;            var x [: T] = e;           place = e;   place op= e;
-if c { } [else if c { }] [else { }]       while c { }      loop { }
-for i in a..b { }           for x in xs { }            break;  continue;  return [e];
+if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
+['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
+break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
 defer stmt;                 { block }                  critical { block }
 wait until cond;            wait change REG [from OLD] [within T ms|s else { ... }]
 ```
 
-`if`, `match`, blocks and `critical` are expressions. A block's value is its
-last expression without `;`.
+`if`, `match`, blocks, `critical` and `loop` (with `break VALUE`) are
+expressions. A block's value is its last expression without `;`. `'l` is a
+label; `break 'l` and `continue 'l` reach the loop it names.
 
 ## Items
 
 ```text
 fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }
-enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;
+enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
 shared var NAME: T = const;               use board;
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
@@ -226,6 +235,8 @@ program that returns from `main` exits with `main`'s `i32`, or 0.
 | `index out of bounds: the len is N but the index is I` | `a[i]` outside the array, slice, str or `[dyn]` |
 | `slice index starts at I but ends at J` | `a[i..j]` with `i > j` |
 | `range end index J out of range for slice of length N` | `a[..j]` past the end |
+| `slice index starts at I but the inclusive range ends at J` | `a[i..=j]` with `i > j + 1` |
+| `inclusive range end index J out of range for slice of length N` | `a[..=j]` with `j >= len` |
 | `attempt to divide by zero` | `/` or `%` by zero |
 | `null pointer dereference` | `*p` or `p.field` with `p == null` |
 | `call of a null function value` | calling a `null` function value |
@@ -304,7 +315,12 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `count` is used by the `every` handler and used by the main program, so it must be `shared` `` | declare it `shared var` |
 | `` `append` can't be used in an interrupt or `every` handler `` | no heap in handlers |
 | `` `interrupt` handlers are for bare metal only `` | use `every N ms` under Linux |
-| `a top-level variable's initial value must be a constant` | no calls, no other variables |
+| `a top-level variable's initial value must be a constant` | no calls; only `let` constants, not `var`s |
+| `` the constant `A` depends on itself: `A` uses `B`, which uses `A` `` | break the cycle |
+| `an array length must be a constant ...` | use a literal or a `let` constant; for a run-time size, `alloc([]T, n)` or `[dyn]T` |
+| `` `break` with a value only works in `loop` `` | `while` and `for` give no value: store it in a variable, or use `loop` |
+| `` unknown label `'x`: no enclosing loop has it `` | a label names a loop around the `break` or `continue` |
+| `mismatched types for `==`: [3]i64 and [2]i64` | `==` needs one type (or arrays, slices and `[dyn]` of one element type, or str and String) |
 | `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
 
 ## Known limitations
@@ -314,10 +330,14 @@ error: mismatched types: expected [3]i64, found [2]i64
   is one file.
 - **No generics** (growable arrays and `String` are built in) and **no
   closures**: functions are plain values with no captured state.
-- **No `==`** on strings, arrays, structs or tagged unions; no printing of
-  structs, arrays or tagged unions.
-- **Array lengths** are integer literals (`[16]u8`), not constants.
-- **`for` has no `..=`, no step and no labels, and `break` carries no value.**
+- **No printing** of structs, arrays or tagged unions; `<` and the other
+  orderings compare integers only (`==` and `!=` compare any values).
+- **Ranges have no step**: `for` counts up by one; use `while` for anything
+  else. Labels go on loops only, not on blocks.
+- **Array lengths are computed from integers**: literals, `let` constants,
+  C-like enum variants, `.len` of constant arrays and strings. A field of a
+  struct constant (`[CONF.size]u8`) can't be one, since lengths are worked
+  out before struct layouts.
 - **Nested patterns** in `match` aren't supported; bind the value and match it
   in the arm.
 - **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.

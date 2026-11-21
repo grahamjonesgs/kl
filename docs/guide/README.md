@@ -7,10 +7,10 @@ test`.
 
 0. [Introduction](00-introduction.md): what Kl is for, a taste of hardware code, how the guide works.
 1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors.
-2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals.
-3. [Control flow](03-control-flow.md): `if` as an expression, `while`, `loop`, `for`, `break` and `continue`, `match` on integers.
+2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals, constants built from constants.
+3. [Control flow](03-control-flow.md): `if` as an expression, `while`, `loop`, `for` with `..` and `..=`, `break` and `continue`, `loop` with a value, labels, `match` on integers.
 4. [Functions](04-functions.md): parameters, results, recursion, passing by value, what the compiler catches.
-5. [Structs, arrays, slices and strings](05-structs-arrays-slices-strings.md): value semantics, `str`, bounds checks and panics.
+5. [Structs, arrays, slices and strings](05-structs-arrays-slices-strings.md): value semantics, constant array lengths, `str`, bounds checks and panics, comparing with `==`.
 6. [Memory](06-memory.md): pointers, `null`, `alloc` and `free`, `defer`, `[dyn]T`, `String`, the leak checker, the hazards.
 7. [Function values, enums and match](07-function-values-enums-match.md): function values, C-like enums, tagged unions, exhaustiveness, guards.
 8. [Talking to the hardware](08-talking-to-the-hardware.md): `use board;`, registers and fields, access modes, the compiler's checks, how accesses run under Linux and bare metal, your own devices.
