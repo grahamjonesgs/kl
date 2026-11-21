@@ -4,7 +4,8 @@
 // 20 us), and checks every result against the same work done with
 // interrupts off. The handler clobbers as many registers as it can and
 // calls a function. A handler that failed to save a register, or the
-// flags, would change a result. Bare metal only; about 2 s on the board.
+// flags, would change a result. Bare metal only; under a second on the
+// board.
 use board;
 
 shared var ticks: u32 = 0;

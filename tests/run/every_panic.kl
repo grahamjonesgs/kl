@@ -1,0 +1,24 @@
+// A panic in the `every` body ends the program with the usual message and
+// status 101: under Linux straight from the signal handler (_exit), on
+// bare metal from the interrupt (the CPU halts). An index check is a panic
+// like any other.
+shared var n: u32 = 0;
+shared var done: bool = false;
+
+every 2 ms {
+    n += 1;
+    let table = [10, 20, 30];
+    if n == 3 {
+        let v = table[n];
+        print("handler: ", v, "\n");
+    }
+}
+
+fn main() {
+    print("main waits\n");
+    wait until done;
+}
+
+// out: main waits
+// exit: 101
+// stderr: every_panic.kl:12:17: index out of bounds: the len is 3 but the index is 3

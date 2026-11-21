@@ -1,0 +1,11 @@
+// `every N s`: the period in seconds. The program ends before the first
+// run, and the timer stops at exit, so the body never runs.
+every 2 s {
+    print("never\n");
+}
+
+fn main() {
+    print("done\n");
+}
+
+// out: done
