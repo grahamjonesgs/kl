@@ -1,0 +1,29 @@
+// A `wait change` while an `every` timer runs. Under Linux each SIGALRM
+// ends the driver's wait (or the mock's) with EINTR, and the runtime goes
+// on waiting for the time that is left, so the 300 ms take 300 ms: about
+// 43 ticks of 7 ms. (Cut short, it would take one tick; started again in
+// full each time, it would never end.) On bare metal the timer interrupt
+// runs between the samples.
+use board;
+
+shared var ticks: u32 = 0;
+
+every 7 ms {
+    ticks += 1;
+}
+
+fn main() {
+    let sw = Board.switches;
+    let start = ticks;
+    let v = wait change Board.switches from sw within 300 ms else { sw };
+    let n = ticks - start;
+    print("value kept: ", v == sw, "\n");
+    print("ticks in range: ", n >= 15 && n <= 60, "\n");
+    if n < 15 || n > 60 {
+        print("ticks: ", n, "\n");
+    }
+}
+
+// switches: 0x5
+// out: value kept: true
+// out: ticks in range: true

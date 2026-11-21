@@ -1,0 +1,18 @@
+// The mock's switches change after their 30th read while an `every` timer
+// interrupts the wait every 3 ms: the change is still seen, with its value.
+use board;
+
+shared var ticks: u32 = 0;
+
+every 3 ms {
+    ticks += 1;
+}
+
+fn main() {
+    let v = wait change Board.switches from 0 within 10 s else { 0 };
+    print("switches: ", v, ", interrupted: ", ticks > 0, "\n");
+}
+
+// mock: 0xf0040008@30=0x42
+// out: switches: 66, interrupted: true
+// targets: x86

@@ -1,0 +1,15 @@
+// A register the driver can't wait for (the mock's `wait=eperm`, as for a
+// program's own `waitable` register that the kernel doesn't take): the
+// runtime polls it.
+device Dev at 0xF009_0000 {
+    reg level : R u32 @ 0x00 linux waitable;
+}
+
+fn main() {
+    let v = wait change Dev.level from 0 within 2 s else { 0 };
+    print("level ", v, "\n");
+}
+
+// mock: wait=eperm,0xf0090000@4=0x2a
+// out: level 42
+// targets: x86

@@ -6,7 +6,9 @@
 # and the hardware tests tests/hw/*.kl (as hw-NAME) and demos
 # examples/*.kl (as ex-NAME) whose `// targets:` line includes linux (the
 # default). The hardware programs use /dev/klausscpu-mmio, so check.sh must
-# run as root. Each comes with:
+# run as root. A program with a `// board: manual` line needs someone at
+# the board (examples/switch_watch.kl): it is built (at -O2) but not in the
+# MANIFEST, and listed in MANUAL to run by hand. Each other one comes with:
 #   MANIFEST        one line per program: NAME EXPECTED-EXIT-STATUS
 #   NAME.out        the expected stdout
 #   NAME.stderr     substrings the program's stderr must contain (if any)
@@ -53,6 +55,13 @@ for src in run/*.kl hw/*.kl ../examples/*.kl; do
 	esac
 	exit_status=$(sed -n 's|^[[:space:]]*// exit:[[:space:]]*||p' "$src" | tail -n 1)
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
+	if grep -q '^[[:space:]]*// board:[[:space:]]*manual' "$src"; then
+		# shellcheck disable=SC2086 # the flags are split on purpose
+		"$KLC" build "$src" --target "$TARGET" -O2 -o "$OUT/$name" $flags
+		what=$(sed -n '1,/^$/s|^// \{0,1\}||p' "$src" | tr '\n' ' ' | sed 's/  */ /g; s/ $//')
+		echo "$name: $what" >> "$OUT/MANUAL"
+		continue
+	fi
 	for variant in "$name:-O2" "$name-O0:-O0"; do
 		bin=${variant%%:*}
 		opt=${variant#*:}
@@ -116,3 +125,7 @@ EOF
 chmod +x "$OUT/check.sh"
 echo "built $n programs for $TARGET in $OUT"
 echo "on the board: sh <dir>/check.sh"
+if [ -f "$OUT/MANUAL" ]; then
+	echo "to run by hand (see $OUT/MANUAL):"
+	sed 's/:.*//; s/^/  /' "$OUT/MANUAL"
+fi

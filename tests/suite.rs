@@ -25,7 +25,10 @@
 //!   // warning: TEXT a substring of klc's warnings when building
 //!   // mmio: LINE    one line of the x86 mock's access log; with any, the
 //!                    log must match exactly
-//!   // mock: A=V     the mock's initial register values
+//!   // mock: A=V     the mock's initial register values; also A@N=V (the
+//!                    register reads V after N reads of it, each sample of
+//!                    a `wait change` one) and wait=enotty / wait=eperm
+//!                    (KLMMIO_WAIT fails so, and the runtime polls)
 //!   // switches: V   the switches: the mock's SWITCHES and klausscc's
 //!                    --switches
 //!   // io: LINE      one line of klausscc's --board-io-log (after crt0's
@@ -33,12 +36,16 @@
 //!   // uart: LINE    bare metal's expected UART output, when it isn't
 //!                    the `// out:` text
 //!   // max-instructions: N  klausscc's limit (default 50000000)
+//!   // board: manual  tests/board.sh builds it but doesn't run it (it
+//!                    needs someone at the board)
 //!   ```
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain (`// flags:` apply).
 //! - lib/board.kl must be what `klc gen-board` makes of ../klaussCPU's
 //!   MMIO_MAP.md, and its `linux` registers what the klausscpu-mmio driver
-//!   in ../klausscpu-runtime allows (each checked when the file is there).
+//!   in ../klausscpu-runtime allows (each checked when the file is there),
+//!   and its `waitable` ones what the driver's KLMMIO_WAIT takes (once the
+//!   driver has KLMMIO_WAITABLE).
 //!
 //! `cargo test -- NAME` runs only the tests whose file name contains NAME.
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
@@ -407,20 +414,33 @@ fn board_kl_whitelist() -> Result<(), String> {
             addrs.insert(w[1].to_string(), a);
         }
     }
-    // { KLMMIO_NAME, KLMMIO_RW } in the driver's table.
+    // { KLMMIO_NAME, KLMMIO_RW } in the driver's table, maybe with
+    // `| KLMMIO_WAITABLE`.
     let mut want: Vec<(u64, String)> = Vec::new();
+    let mut want_wait: Vec<u64> = Vec::new();
     for l in driver.lines() {
         let t = l.trim();
         if let Some(inner) = t.strip_prefix('{').and_then(|x| x.strip_suffix("},")) {
             let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
             if parts.len() == 2 && let Some(a) = addrs.get(parts[0]) {
-                want.push((*a, parts[1].trim_start_matches("KLMMIO_").to_string()));
+                let mut dir = String::new();
+                for flag in parts[1].split('|').map(|f| f.trim().trim_start_matches("KLMMIO_")) {
+                    match flag {
+                        "WAITABLE" => want_wait.push(*a),
+                        "RW" => dir.push_str("RW"),
+                        "R" | "W" => dir.push_str(flag),
+                        other => return Err(format!("unknown flag KLMMIO_{other} in the driver's table")),
+                    }
+                }
+                want.push((*a, dir));
             }
         }
     }
+    let driver_waits = driver.contains("KLMMIO_WAITABLE");
     // device NAME at ADDR { reg n : MODES @ OFF ... linux ... }
     let board = std::fs::read_to_string(root.join("lib/board.kl")).unwrap();
     let mut got: Vec<(u64, String)> = Vec::new();
+    let mut got_wait: Vec<u64> = Vec::new();
     let mut base = 0;
     for l in board.lines() {
         let t = l.trim();
@@ -434,6 +454,9 @@ fn board_kl_whitelist() -> Result<(), String> {
             }
             let (modes, after) = code.split_once(':').unwrap().1.split_once('@').unwrap();
             let off = hex(after.split_whitespace().next().unwrap().trim_end_matches(';')).unwrap();
+            if code.split_whitespace().any(|w| w == "waitable" || w == "waitable;") {
+                got_wait.push(base + off);
+            }
             let r = modes.split(',').any(|m| m.trim().starts_with('R'));
             let w = modes.split(',').any(|m| m.trim().starts_with("W") || m.trim().starts_with("RW"));
             got.push((base + off, match (r, w) { (true, true) => "RW", (true, false) => "R", _ => "W" }.to_string()));
@@ -443,6 +466,11 @@ fn board_kl_whitelist() -> Result<(), String> {
     got.sort();
     if want.is_empty() || want != got {
         return Err(format!("the driver allows {want:x?}\nbut lib/board.kl marks `linux` {got:x?}"));
+    }
+    want_wait.sort();
+    got_wait.sort();
+    if driver_waits && want_wait != got_wait {
+        return Err(format!("the driver can wait for {want_wait:x?}\nbut lib/board.kl marks `waitable` {got_wait:x?}"));
     }
     Ok(())
 }

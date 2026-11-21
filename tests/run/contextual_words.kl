@@ -1,6 +1,7 @@
 // K5's words are contextual: `shared`, `interrupt`, `every`, `critical`,
 // `ms`, `s` and `ack` are still ordinary names where they aren't K5
-// syntax, and `critical {` in a condition is a variable and the body.
+// syntax, and `critical {` in a condition is a variable and the body. So
+// are `wait`, `change`, `from` and `within` (`wait change`).
 struct Every { ms: i64, s: i64 }
 
 fn interrupt(every: i64) -> i64 { every + 1 }
@@ -18,7 +19,13 @@ fn main() {
     }
     let v = critical { e.ms * e.s };
     print("while ", n, " block ", v, "\n");
+    let wait = 1;
+    let change = 2;
+    let from = 3;
+    let within = wait + change * from;
+    print("wait ", within, "\n");
 }
 
 // out: if 2
 // out: while 2 block 30
+// out: wait 7

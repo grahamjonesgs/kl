@@ -1,0 +1,49 @@
+// Prints each change of the slide switches for 20 seconds: flip some! Under
+// Linux the kernel waits for the change (/dev/klausscpu-mmio's KLMMIO_WAIT
+// samples the switches every 10 ms), so the program uses no CPU while it
+// waits; bare metal it polls. Run it on the board as root.
+use board;
+
+/// How long to watch, in milliseconds.
+let WATCH_MS: u64 = 20_000;
+
+/// The switches as 16 digits, switch 15 first.
+fn bits(v: u16) {
+    for i in 0..16 {
+        print(if v >> (15 - i) & 1 == 1 { "1" } else { "0" });
+    }
+}
+
+fn main() {
+    let start = Timer.clock_ms;
+    var sw = Board.switches;
+    print("watching the switches for ", WATCH_MS / 1000, " s: ");
+    bits(sw);
+    print("\n");
+    var changes = 0;
+    loop {
+        let gone = Timer.clock_ms - start;
+        if gone >= WATCH_MS {
+            break;
+        }
+        let now = wait change Board.switches from sw within WATCH_MS - gone ms else { break };
+        let t = Timer.clock_ms - start;
+        print(t / 1000, ".", t / 100 % 10, " s  ");
+        bits(now);
+        for i in 0..16 {
+            let bit: u16 = 1 << i;
+            if (now ^ sw) & bit != 0 {
+                print("  sw", i, if now & bit != 0 { " up" } else { " down" });
+            }
+        }
+        print("\n");
+        sw = now;
+        changes += 1;
+    }
+    print(changes, " changes\n");
+}
+
+// It needs someone at the board: tests/board.sh builds it but doesn't run
+// it. tests/hw/switch_watch.kl runs the same loop on the mock.
+// targets: linux
+// board: manual

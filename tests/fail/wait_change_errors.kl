@@ -1,0 +1,39 @@
+// `wait change` needs a readable register (or field) without read side
+// effects, a value of its type, an integer timeout and an `else` block of
+// its type (or none).
+use board;
+
+device Dev at 0xF009_0000 {
+    reg out : W u8 @ 0x00 waitable;
+    reg fifo : R u8 @ 0x08 consuming waitable;
+}
+
+fn main() {
+    let x: u16 = 3;
+    let a = wait change x within 5 ms else { 0 };
+    let b = wait change Uart.rx_data within 5 ms else { 0 };
+    let c = wait change Seg7.blank;
+    let d = wait change Board.switches from true;
+    let e = wait change Board.switches from 0x1_0000;
+    let f = wait change Board.switches.sw0 from 2;
+    let g = wait change Board.switches within true ms else { 0 };
+    let h = wait change Board.switches within 5 ms else { "none" };
+    let i = wait change Board.switches.sw9 within 5 ms else { 3 };
+    let j = wait change Board.nope within 5 ms else { 0 };
+    let k = wait change Board.switches.up;
+}
+
+// error: wait_change_errors.kl:7:27: error: `Dev.out` is `waitable`, but it can't be read
+// error: wait_change_errors.kl:8:38: error: `Dev.fifo` is `waitable`, but reading it has a side effect (`consuming`)
+// error: wait_change_errors.kl:13:25: error: `wait change` waits for a device register or a field of one
+// error: wait_change_errors.kl:14:25: error: can't wait for `Uart.rx_data` to change: reading `Uart.rx_data` has a side effect (`consuming`)
+// error: wait_change_errors.kl:15:25: error: `Seg7.blank` is write-only, so `Seg7.blank` can't be read
+// error: wait_change_errors.kl:16:45: error: mismatched types: expected u16, found bool
+// error: wait_change_errors.kl:17:45: error: literal 65536 is out of range for u16
+// error: wait_change_errors.kl:18:49: error: 2 is too wide for the 1-bit field `Board.switches.sw0`
+// error: wait_change_errors.kl:19:47: error: the timeout must be an integer, found bool
+// error: wait_change_errors.kl:20:59: error: mismatched types: the `else` block gives str, but `Board.switches` is u16
+// error: wait_change_errors.kl:21:63: error: mismatched types: the `else` block gives i64, but `Board.switches.sw9` is bool
+// error: wait_change_errors.kl:22:31: error: device `Board` has no register `nope`
+// error: wait_change_errors.kl:23:40: error: register `Board.switches` has no field `up`
+// error: 13 errors found

@@ -1,0 +1,25 @@
+// A `wait change` timeout lasts as long as it says, by the board's
+// millisecond clock (on the emulator, its model of it). The mock's clock
+// isn't real time, so this runs on the board and the emulator only.
+use board;
+
+fn main() {
+    let sw = Board.switches;
+    let t0 = Timer.clock_ms;
+    wait change Board.switches from sw within 250 ms else {};
+    let t1 = Timer.clock_ms;
+    wait change Board.switches from sw within 0 ms else {};
+    let t2 = Timer.clock_ms;
+    let long = t1 - t0;
+    let short = t2 - t1;
+    print("250 ms: ", long >= 250 && long < 400, "\n");
+    print("0 ms: ", short < 20, "\n");
+    if long < 250 || long >= 400 || short >= 20 {
+        print("took ", long, " ms and ", short, " ms\n");
+    }
+}
+
+// switches: 0x5
+// out: 250 ms: true
+// out: 0 ms: true
+// targets: linux baremetal

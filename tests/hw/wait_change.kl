@@ -1,0 +1,72 @@
+// `wait change` on the mock, whose KL_MMIO_MOCK script changes registers
+// after a number of reads (each sample of a wait is one): whole registers
+// and fields, with and without `from`, `ms` and `s`, the `else` block's
+// value, an `else` without one, a diverging `else`, no timeout, timeouts
+// of 0 and below 0 (check once), and an enum field.
+use board;
+
+enum Mode: u8 { Idle = 0, Run = 1, Stop = 2, Fault = 3 }
+
+device Dev at 0xF009_0000 {
+    reg st : R u8 @ 0x00 waitable { mode: bits 1..0 as Mode, ready: bit 7 }
+}
+
+fn main() {
+    // The switches read 0x1, then 0x9 from their 3rd read on.
+    var sw = Board.switches;                                   // read 0
+    let v = wait change Board.switches from sw within 5 s else { 0xFFFF };
+    print("changed to ", v, "\n");
+    sw = v;
+    // A field: sw3 went up with that change, so this ends at once.
+    let up = wait change Board.switches.sw3 from false within 100 ms else { false };
+    print("sw3 up: ", up, "\n");
+    // No more changes: the timeout's `else` value.
+    let same = wait change Board.switches from sw within 30 ms else { sw + 1 };
+    print("timeout gives ", same, "\n");
+    // An `else` without a value: the expression is a statement.
+    wait change Board.switches.sw0 within 20 ms else { print("sw0 didn't change\n"); };
+    // Timeouts of 0 and below 0 check once.
+    let t: i32 = -5;
+    let a = wait change Board.switches from sw within t ms else { 1 };
+    let b = wait change Board.switches from 0 within 0 ms else { 2 };
+    print("check once: ", a, " ", b, "\n");
+    // A diverging `else`: count the changes until a timeout.
+    var n = 0;
+    loop {
+        let st = wait change Dev.st.mode within 50 ms else { break };
+        print("mode ", st, "\n");
+        n += 1;
+    }
+    print(n, " mode changes\n");
+    // No timeout: Dev.st's bit 7 comes up after its 7th read, during the last timeout.
+    let r = wait change Dev.st.ready from false;
+    print("ready: ", r, "\n");
+}
+
+// mock: 0xf0040008=0x1,0xf0040008@3=0x9
+// mock: 0xf0090000@2=0x1,0xf0090000@4=0x3,0xf0090000@7=0x83
+// out: changed to 9
+// out: sw3 up: true
+// out: timeout gives 10
+// out: sw0 didn't change
+// out: check once: 1 9
+// out: mode Run
+// out: mode Fault
+// out: 2 mode changes
+// out: ready: true
+// targets: x86
+// mmio: read  Board.switches @0xf0040008 -> 0x1
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x1 changed -> 0x9
+// mmio: wait  Board.switches @0xf0040008 mask 0x8 old 0x0 changed -> 0x9
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x9 timeout -> 0x9
+// mmio: read  Board.switches @0xf0040008 -> 0x9
+// mmio: wait  Board.switches @0xf0040008 mask 0x1 old 0x9 timeout -> 0x9
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x9 timeout -> 0x9
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x0 changed -> 0x9
+// mmio: read  Dev.st @0xf0090000 -> 0x0
+// mmio: wait  Dev.st @0xf0090000 mask 0x3 old 0x0 changed -> 0x1
+// mmio: read  Dev.st @0xf0090000 -> 0x1
+// mmio: wait  Dev.st @0xf0090000 mask 0x3 old 0x1 changed -> 0x3
+// mmio: read  Dev.st @0xf0090000 -> 0x3
+// mmio: wait  Dev.st @0xf0090000 mask 0x3 old 0x3 timeout -> 0x83
+// mmio: wait  Dev.st @0xf0090000 mask 0x80 old 0x0 changed -> 0x83

@@ -1,0 +1,16 @@
+// `wait change ... within` needs a unit and an `else` block; `else` needs a
+// timeout.
+use board;
+
+fn main() {
+    let a = wait change Board.switches within 5 else { 0 };
+    let b = wait change Board.switches within 5 ms;
+    let c = wait change Board.switches from 0 else { 0 };
+    let d = wait change Board.switches within 5 min else { 0 };
+}
+
+// error: wait_change_syntax.kl:6:49: error: expected `ms` or `s` (the timeout's unit), found `else`
+// error: wait_change_syntax.kl:7:51: error: expected `else { ... }` after the timeout
+// error: note: a `wait change ... within` needs an `else` block: what to do when the time is up
+// error: wait_change_syntax.kl:8:47: error: `else` after a `wait change` needs a timeout before it
+// error: wait_change_syntax.kl:9:49: error: expected `ms` or `s` (the timeout's unit), found identifier `min`

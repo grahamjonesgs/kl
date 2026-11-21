@@ -1,0 +1,22 @@
+// A kernel without KLMMIO_WAIT (the mock's `wait=enotty`): the runtime
+// polls instead, a read every 10 ms, with the same results.
+use board;
+
+fn main() {
+    let v = wait change Board.switches from 0 within 5 s else { 0 };
+    print("changed to ", v, "\n");
+    let w = wait change Board.switches from v within 40 ms else { 7 };
+    print("timeout gives ", w, "\n");
+    let f = wait change Board.switches.sw1;
+    print("sw1: ", f, "\n");
+}
+
+// mock: wait=enotty,0xf0040008@3=0x1,0xf0040008@12=0x3
+// out: changed to 1
+// out: timeout gives 7
+// out: sw1: true
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x0 changed -> 0x1
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x1 timeout -> 0x1
+// mmio: read  Board.switches @0xf0040008 -> 0x1
+// mmio: wait  Board.switches @0xf0040008 mask 0x2 old 0x1 changed -> 0x3
+// targets: x86

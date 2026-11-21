@@ -1,0 +1,17 @@
+// Under Linux only `waitable` registers (the ones the driver's KLMMIO_WAIT
+// takes) can be waited for, and only `linux` ones used at all.
+use board;
+
+fn main() {
+    let a = wait change Board.leds within 5 ms else { 0 };
+    let b = wait change Timer.clock_ms.within within 5 ms else { 0 };
+    let c = wait change Uart.status.rx_empty;
+    let d = wait change Board.switches.sw2 within 5 ms else { false };
+}
+
+// flags: --target klausscpu-linux
+// error: wait_change_linux.kl:6:25: error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+// error: note: /dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: Board.switches
+// error: wait_change_linux.kl:7:40: error: register `Timer.clock_ms` has no field `within`
+// error: wait_change_linux.kl:8:25: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program
+// error: 3 errors found

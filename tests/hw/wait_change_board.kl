@@ -1,0 +1,27 @@
+// `wait change` where the result doesn't depend on the switches, so that
+// it runs unattended on the board (Linux and bare metal) as on the mock and
+// the emulator: a timeout (nobody touches the switches), an immediate
+// change (from a value they don't have), a field, and a check once.
+use board;
+
+fn main() {
+    let sw = Board.switches;
+    let t = wait change Board.switches from sw within 200 ms else {
+        print("timeout\n");
+        sw
+    };
+    print("unchanged: ", t == sw, "\n");
+    let now = wait change Board.switches from sw ^ 0x10 within 1 s else { sw ^ 0x10 };
+    print("changed at once: ", now == sw, "\n");
+    let b = Board.switches.sw4;
+    let f = wait change Board.switches.sw4 from !b within 1 s else { !b };
+    print("field: ", f == b, "\n");
+    wait change Board.switches from sw within 0 ms else { print("checked once\n"); };
+}
+
+// switches: 0x5
+// out: timeout
+// out: unchanged: true
+// out: changed at once: true
+// out: field: true
+// out: checked once
