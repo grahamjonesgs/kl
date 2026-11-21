@@ -43,9 +43,9 @@ fn main() {
 1 10
 ```
 
-Assigning to a field needs the variable to be a `var`. There is no `==` on
-structs: compare the fields. A missing, repeated or unknown field is an
-error:
+Assigning to a field needs the variable to be a `var`. `==` compares two
+structs field by field (see "Comparing with ==" below). A missing, repeated
+or unknown field is an error:
 
 ```kl fail
 struct Point { x: i32, y: i32 }
@@ -77,8 +77,53 @@ fn main() {
 5 primes, sum 28, grid 7
 ```
 
-The length in the type, and the count in `[v; n]`, must be integer literals
-(`[16]u8`, not a constant's name). `x.len` is the length, an `i64`. Indexing takes any integer type and is
+The length in the type, and the count in `[v; n]`, are **constant
+expressions**: integer literals, top-level `let` constants (chapter 2), C-like
+enum variants with `as`, `.len` of constant arrays and strings, and integer
+arithmetic on them:
+
+```kl
+let SIZE = 16;
+let HALF = SIZE / 2;
+
+struct Frame { header: [4]u8, data: [SIZE]u8 }
+
+fn checksum(d: [SIZE]u8) -> u32 {
+    var s: u32 = 0;
+    for b in d { s += b as u32; }
+    s
+}
+
+var scratch: [HALF * 3]i64 = [0; HALF * 3];
+
+fn main() {
+    var f = Frame { header: [0; 4], data: [1; SIZE] };
+    f.data[SIZE - 1] = 9;
+    print(checksum(f.data), " ", scratch.len, "\n");
+}
+```
+```text output
+24 24
+```
+
+A length can't come from a variable, even a `let` inside a function, since
+an array's size is fixed when the program is compiled (for a size known only
+at run time, use `alloc([]T, n)` or a `[dyn]T`, chapter 6). A negative
+length, or one that doesn't fit, is an error too:
+
+```kl fail
+fn main() {
+    let n = 4;
+    let a = [0; n];
+    let b: [0 - 2]u8 = [];
+}
+```
+```text error
+error: an array length must be a constant, and `n` is a local variable
+error: an array length can't be negative (this one is -2)
+```
+
+`x.len` is the length, an `i64`. Indexing takes any integer type and is
 **bounds-checked**: an index outside `0..len` (a negative one too) panics.
 
 ```kl exit=101
@@ -97,8 +142,8 @@ index out of bounds: the len is 3 but the index is 5
 ```
 
 (The panic message starts with `panic at FILE:LINE:COL:`.) Like structs,
-arrays are copied by assignment and when passed. Arrays can't be compared with
-`==`.
+arrays are copied by assignment and when passed, and `==` compares them
+element by element.
 
 The type of `[1, 2, 3]` comes from context: `i64` elements unless something
 says otherwise, so write `let b: [3]u8 = [1, 2, 3];` when you need bytes. An
@@ -107,7 +152,8 @@ empty array `[]` has no element type to infer, so it needs a type.
 ## Slices
 
 `[]T` is a slice: a pointer and a length, a *view* of elements that live
-somewhere else. Take one with `a[i..j]`, `a[i..]`, `a[..j]` or `a[..]`.
+somewhere else. Take one with `a[i..j]`, `a[i..]`, `a[..j]` or `a[..]`, or
+with an inclusive end, `a[i..=j]` and `a[..=j]` (up to and including `j`).
 
 ```kl
 fn sum(xs: []i64) -> i64 {
@@ -140,8 +186,9 @@ bytes: 0 0 9 9 0 0
 
 A slice is checked when it is made: `0 <= i <= j <= len`, or the program panics
 (`slice index starts at 4 but ends at 2`, or `range end index 9 out of range
-for slice of length 5`). Array indexes inside a slice are checked against the
-slice's length.
+for slice of length 5`). For `a[i..=j]` that means `j < len` and `i <= j + 1`
+(`a[3..=2]` is empty; the messages say `inclusive range`). Array indexes
+inside a slice are checked against the slice's length.
 
 A slice doesn't own its storage and doesn't keep it alive. Slices of a local
 array are valid only while that array's function runs. The compiler does not
@@ -191,8 +238,8 @@ may span lines
 ```
 
 `for b in s` visits each byte as a `u8`. `s[i]` is a `u8`; `s[a..b]` is a `str`.
-There is no `==` on strings (compare lengths and bytes in a loop), and no
-concatenation operator. To build a string, use a `String` (chapter 6).
+`==` compares strings byte by byte. There is no concatenation operator: to
+build a string, use a `String` (chapter 6).
 
 `print` takes integers, bools, `str`s and `String`s, and C-like enums.
 Anything else, such as a struct, is an error:
@@ -209,6 +256,64 @@ fn main() {
 error: `print` takes integers, bools, strings and C-like enums, not P
 ```
 
+## Comparing with ==
+
+`==` and `!=` compare any two values of one type by what they hold, not by
+where they are:
+
+- **strings**: the same bytes. A `str` and a `String` (chapter 6) compare
+  with each other, either way round;
+- **arrays, slices and `[dyn]` arrays** of one element type, with each other:
+  the same length and equal elements. Two arrays of different lengths are
+  different types, and comparing them is an error (compare slices of them);
+- **structs**: every field equal, in order;
+- **tagged unions** (chapter 7): the same variant, with equal values;
+- integers, bools and C-like enums by value, and **pointers and function
+  values by address** (are they the same thing?), on their own or inside any
+  of the above.
+
+```kl
+struct Item { name: str, qty: u8, tags: [2]str }
+
+fn main() {
+    let word = "kl";
+    let a = [1, 2, 3, 4];
+    let s = a[1..=2];                        // a slice
+    print(word == "kl", " ", s == [2, 3], " ", a[..2] != s, " ", a == [1, 2, 3, 4], "\n");
+    let x = Item { name: "bolt", qty: 4, tags: ["m3", "steel"] };
+    var y = x;
+    print(x == y, " ");
+    y.tags[1] = "brass";
+    print(x == y, "\n");
+}
+```
+```text output
+true true true true
+true false
+```
+
+An array literal takes its elements' type from the other side, so `bytes ==
+[1, 2, 3]` works for `bytes: []u8`. Values that can never be equal are a type
+error:
+
+```kl fail
+fn main() {
+    let a = [1, 2, 3];
+    let b = [1, 2];
+    let c = a == b;
+    let d = "abc" == a[..];
+}
+```
+```text error
+error: mismatched types for `==`: [3]i64 and [2]i64
+error: mismatched types for `==`: str and []i64
+```
+
+`<` and the other orderings work on integers only. Comparing is as fast as
+the layout allows: arrays of integers, and structs of integers with no gaps
+between their fields, are compared as one block of bytes; anything else
+field by field and element by element.
+
 ## Exercises
 
 1. Write `reverse(xs: []i64)` that reverses a slice in place. Test it on a
@@ -216,5 +321,8 @@ error: `print` takes integers, bools, strings and C-like enums, not P
    for `i` in `0..xs.len / 2`.)*
 2. Define `struct Rect { w: i32, h: i32 }` and a function `grow(r: Rect) ->
    Rect` that adds 1 to each side. Show that the original is unchanged.
-3. Write `starts_with(s: str, prefix: str) -> bool`. What happens when the
-   prefix is longer than `s`? Make it safe without a panic.
+3. Write `starts_with(s: str, prefix: str) -> bool` using a slice and `==`.
+   What happens when the prefix is longer than `s`? Make it safe without a
+   panic.
+4. Declare `let N = 5;` and a struct with a `[N]i64` field, then change `N`
+   to 6 and see what else must change (and what the compiler tells you).

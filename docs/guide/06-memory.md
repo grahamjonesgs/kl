@@ -177,7 +177,9 @@ total 513, capacity 16
 
 The capacity starts at 4 and doubles. `xs.len` and `xs.cap` are `i64`, and `xs[i]`
 is bounds-checked against the length. The element type can be anything:
-structs, pointers, other `[dyn]` arrays.
+structs, pointers, other `[dyn]` arrays. `==` compares the elements (with an
+array or slice too), not the handles: two `[dyn]` arrays with equal elements
+are equal wherever their elements live.
 
 ## String
 
@@ -204,6 +206,9 @@ Temperature
 ```text stderr
 0 allocations outstanding
 ```
+
+`==` compares a `String`'s text with another `String` or a `str`:
+`s == "ok"`.
 
 Why a separate type, not `[dyn]u8`? `append` on a `[dyn]u8` adds one byte per
 `u8`, while a builder should write `42` as the characters `4` and `2`. One

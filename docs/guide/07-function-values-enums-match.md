@@ -142,9 +142,32 @@ fn main() {
 ```
 
 A tagged union is a value like a struct: copied by `let`, assignment and
-calls. It is as big as its largest variant. You can't compare it with `==`
-(use `match`) or print it. To name the values, make a variant hold a struct.
-A variant isn't a function (`Shape.Circle` alone is an error).
+calls. It is as big as its largest variant. `==` is true for the same
+variant with equal values (compared as chapter 5 describes), so
+`s == Shape.Empty` tests for one variant; use `match` to get at the values.
+It can't be printed. To name the values, make a variant hold a struct. A
+variant isn't a function (`Shape.Circle` alone is an error).
+
+```kl
+enum Shape {
+    Circle(i64),
+    Rect(i64, i64),
+    Label(str),
+    Empty,
+}
+
+fn main() {
+    var s = Shape.Rect(2, 3);
+    print(s == Shape.Rect(2, 3), " ", s != Shape.Rect(3, 2), " ", s == Shape.Empty, "\n");
+    s = Shape.Label("door");
+    let shapes = [Shape.Circle(1), s, Shape.Empty];
+    print(shapes[1] == Shape.Label("door"), " ", shapes == [Shape.Circle(1), Shape.Label("door"), Shape.Empty], "\n");
+}
+```
+```text output
+true true false
+true true
+```
 
 An enum may refer to itself through a pointer, slice or `[dyn]`. Here is a
 small expression tree, with the heap and `defer` from chapter 6:
