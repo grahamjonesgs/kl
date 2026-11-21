@@ -31,6 +31,19 @@ not done above"), also done on 2026-11-21:
   the PC.
 - Self-hosting not started.
 
+Then four gaps in the language closed, 2026-11-21 (Graham: "Let's fix
+those gaps in the language and the guide now"; README "Equality, constants
+and loop control"): `==`/`!=` on strings, arrays, slices, `[dyn]`, structs
+and tagged unions (memcmp where the layout allows, generated functions
+otherwise); constant array lengths; top-level constants built from other
+constants in any order, cycles reported; `break VALUE`, `..=` and labelled
+loops. The user guide (chapters 2, 3, 5, 6, 7, 11, 12) and the editors'
+grammars follow. `cargo test` 751/751 (debug and release; x86_64 at -O0
+and -O2, klausscpu-linux builds, bare metal on klausscc). Reviewed by an
+independent Opus agent: no blocker or major findings; six minor and two
+nits fixed with regression tests. Not yet run on the board (tests/board.sh
+picks the new programs up).
+
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
 

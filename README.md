@@ -965,7 +965,9 @@ padding) it is one `memcmp`, never with a null pointer (an empty `[dyn]`);
 otherwise field by field and element by element, so padding, a bool's
 spare bits and a tagged union's unused payload bytes never matter. A
 `shared` array operand is read element by element, each read volatile, as
-every read of it is (not atomically as a whole: use `critical`).
+every read of it is (not atomically as a whole: use `critical`). `wait
+until buf == [1, 2]` on a shared array sleeps between tests like any wait
+for an interrupt (and is an error inside `critical`).
 
 **Constant array lengths.** The length in `[N]T` and the count in `[x;
 N]` are constant integer expressions: integer literals, top-level `let`
@@ -974,19 +976,25 @@ constant arrays and strings, and the integer operators and `as` on them.
 They are checked and folded as top-level initial values are (the
 checker, then `fold_const`), so the arithmetic is Kl's (wrapping, typed
 literals). Lengths in struct fields and enum payloads are worked out
-before the struct layouts are known, so a length is computed from
-integers only: a struct, a field of a struct constant, a call or a `var`
-in one is an error that names it. A negative length, one above i64's
-largest (`.len` is an i64), a local variable (`[0; n]`; a local of the
-same name doesn't fall back to a constant), or anything not constant is an
-error.
+before the struct layouts are known (and before the check for a struct
+that contains itself), so there a length is computed from integers only:
+a struct, a field of a struct constant, a call or a `var` in one is an
+error that names it (once, however many lengths use it). Elsewhere (in
+signatures, globals, locals, `[x; N]`) any constant expression works,
+`[CONF.size]u8` included. A negative length, one above i64's largest
+(`.len` is an i64), a local variable (`[0; n]`; a local of the same name
+doesn't fall back to a constant), or anything not constant is an error.
 
 **Constants built from constants.** A top-level `let` may use other `let`
 constants in its initial value, declared before or after it: `let B = A *
 2; let A = 4; var t: [B]u8 = [0; B];`. Each constant is evaluated when
 something first needs it (an array length while types are resolved, or
 the checker), once. A cycle is an error naming it: `the constant `A`
-depends on itself: `A` uses `B`, which uses `A``. Struct, array, str and
+depends on itself: `A` uses `B`, which uses `A`` (from the one declared
+first). A constant's dependencies are evaluated first, leaves first, by a
+loop rather than recursion, so a long chain (each constant using the next)
+needs no deep stack; klc also runs its work on a 64 MB stack. A constant
+that failed gives its users no second error. Struct, array, str and
 function constants work, and so do `.len`, indexing and fields of
 constants in an initial value (`let FIRST = TABLE[0];`, `let X0 =
 ORIGIN.x;`). A `var` in an initial value is an error that says only `let`
@@ -994,9 +1002,11 @@ constants are compile-time values.
 
 **Loop control.**
 - `break VALUE` gives a `loop` a value: `let x = loop { ...; break 5; };`.
-  The first `break` with a value sets the type (or the context does, for
-  literals: `let x: u8 = loop { break 200; };`); every other `break` of
-  that loop must give the same type, and a plain `break;` in a loop with
+  The `break` values have one type, as `if` and `match` arms do: a literal
+  takes the type of the other `break`s or the context (`let x: u8 = loop {
+  break 200; };`; when a literal came first, the loop is checked again with
+  the later type), and every other `break` of that loop must give the same
+  type, and a plain `break;` in a loop with
   a value is an error, as is a value in a `while` or `for`. A `loop` with
   no `break` still has the never type. The value is computed (and stored)
   before the deferred statements of the scopes the `break` leaves run.
@@ -1011,16 +1021,32 @@ constants are compile-time values.
   follows (`'a'` is a character). Leaving several scopes runs each one's
   deferred statements, innermost first, and turns interrupts back on for
   each `critical` block left. An unknown label, one of a loop that isn't
-  around the `break`, one used from inside a deferred statement, and a
-  label already used by an enclosing loop are errors; a label on a block
-  is a syntax error.
+  around the `break`, one used from inside a deferred statement (`can't
+  leave a deferred statement`), and a label already used by an enclosing
+  loop are errors; a label on a block is a syntax error.
 
 Tests: tests/run/equality.kl, equality_shared.kl, const_lengths.kl,
-loop_values.kl, labels.kl, labels_critical.kl (with `every`: interrupts
-must come back on), inclusive_ranges.kl and three inclusive-slice panics;
-tests/fail/equality_errors.kl, const_errors.kl, loop_errors.kl. All run
+const_chain.kl, loop_values.kl, loop_value_types.kl, labels.kl,
+labels_critical.kl (with `every`: interrupts must come back on),
+inclusive_ranges.kl and three inclusive-slice panics;
+tests/fail/equality_errors.kl, const_errors.kl, loop_errors.kl,
+review_constants.kl, wait_equal_critical.kl. All run
 on x86_64 at -O0 and -O2, are built for the board's Linux, and run bare
 metal on the klausscc emulator.
+
+Reviewed by an independent Opus agent, which ran a reproducer for each
+finding: no blocker or major findings. Six minor ones are fixed, with
+regression tests: klc overflowing its stack on a constant evaluated (for a
+struct field's length) before the check for a struct containing itself,
+and on a chain of 1500+ constants; `wait until` on `==` of a shared array
+polling (and missing the `critical` error); a second, empty error for a
+constant that uses a failed one; one mistake reported once per length
+that meets it, and `.len` of a valid constant refused outside structs; a
+literal `break` not taking a later `break`'s type. Two nits are fixed too
+(an `{error}` type in a message; the label message inside `defer`). The
+last nit isn't new: `s == grow(&s)`, where the call grows the String `s`,
+compares the old, freed buffer, as passing `s` and `grow(&s)` to a
+function already does (README "Growing moves the elements").
 
 ### Not yet
 

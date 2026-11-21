@@ -80,7 +80,9 @@ fn main() {
 The length in the type, and the count in `[v; n]`, are **constant
 expressions**: integer literals, top-level `let` constants (chapter 2), C-like
 enum variants with `as`, `.len` of constant arrays and strings, and integer
-arithmetic on them:
+arithmetic on them. (In a struct's fields and an enum's variants, which are
+laid out before anything else, that is all; elsewhere a length may also use
+a field of a struct constant.)
 
 ```kl
 let SIZE = 16;

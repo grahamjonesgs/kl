@@ -119,10 +119,10 @@ error: `break` with a value only works in `loop`; this one leaves a `while` loop
 ```
 
 The value is computed before the `defer`red statements of the scopes the
-`break` leaves run (chapter 6), as for `return`. When the first `break` gives
-a bare literal, it is an `i64` unless the context says otherwise; give the
-variable a type (`let x: u8 = loop { ... };`) if a later `break` gives a
-`u8`.
+`break` leaves run (chapter 6), as for `return`. A literal value takes its
+type from the other `break`s, or from the context, as `if` and `match` arms
+do: in `loop { if done { break 0; } break count; }` with `count: u8`, the `0`
+is a `u8` too.
 
 ## Labels
 

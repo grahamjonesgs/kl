@@ -334,10 +334,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   orderings compare integers only (`==` and `!=` compare any values).
 - **Ranges have no step**: `for` counts up by one; use `while` for anything
   else. Labels go on loops only, not on blocks.
-- **Array lengths are computed from integers**: literals, `let` constants,
-  C-like enum variants, `.len` of constant arrays and strings. A field of a
-  struct constant (`[CONF.size]u8`) can't be one, since lengths are worked
-  out before struct layouts.
+- **Array lengths in structs and enums are computed from integers**:
+  literals, `let` constants, C-like enum variants, `.len` of constant arrays
+  and strings. A struct constant's field (`[CONF.size]u8`) can't be one
+  there, since those lengths are worked out before struct layouts; elsewhere
+  it can.
 - **Nested patterns** in `match` aren't supported; bind the value and match it
   in the arm.
 - **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
