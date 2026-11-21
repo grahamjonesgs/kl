@@ -63,9 +63,149 @@ loop: 1 2 4 5
 ```
 
 `loop { }` runs until a `break`. `break` and `continue` work as in C, on the
-innermost loop. There are no labels, and `break` carries no value. A `loop`
-with no `break`, like `return`, never completes, so it can stand where any
-value is expected.
+innermost loop (labels, below, reach outer ones). A `loop` with no `break`,
+like `return`, never completes, so it can stand where any value is expected.
+
+## loop with a value
+
+`break` may carry a value out of a `loop`, which makes the `loop` an
+expression, as in Rust. Every `break` of that loop gives a value of one type:
+
+```kl
+fn first_power_over(base: i64, limit: i64) -> i64 {
+    var p = 1;
+    loop {
+        p *= base;
+        if p > limit { break p; }
+    }
+}
+
+fn main() {
+    let nums = [3, 8, 12, 5];
+    var i = 0;
+    let at = loop {
+        if i == nums.len { break -1; }
+        if nums[i] % 4 == 0 { break i; }
+        i += 1;
+    };
+    print(first_power_over(3, 100), " ", at, "\n");
+    let small: u8 = loop { break 200; };      // the context types the literal
+    print(small, "\n");
+}
+```
+```text output
+243 1
+200
+```
+
+Only `loop` gives a value: a `while` or `for` may end without any `break`, so
+`break 5` there is an error. In a loop that gives a value, a plain `break;`
+is an error too, since it gives none:
+
+```kl fail
+fn main() {
+    var n = 0;
+    let x = loop {
+        n += 1;
+        if n > 10 { break; }
+        if n * n > 50 { break n; }
+    };
+    while n > 0 { break n; }
+}
+```
+```text error
+error: mismatched types: this `break` gives i64, but an earlier `break` of this loop gives no value
+error: `break` with a value only works in `loop`; this one leaves a `while` loop
+```
+
+The value is computed before the `defer`red statements of the scopes the
+`break` leaves run (chapter 6), as for `return`. When the first `break` gives
+a bare literal, it is an `i64` unless the context says otherwise; give the
+variable a type (`let x: u8 = loop { ... };`) if a later `break` gives a
+`u8`.
+
+## Labels
+
+A label names a loop, so that `break` and `continue` can reach past the
+innermost one. It is written as in Rust: a quote and a name before the loop,
+`'outer: for ...`, and after `break` or `continue`:
+
+```kl
+fn main() {
+    let grid = [[1, 3, 2], [5, -5, 6], [7, 9, 8]];
+    var sum = 0;
+    'rows: for r in 0..3 {
+        for c in 0..3 {
+            if grid[r][c] < 0 {
+                print("negative at ", r, ",", c, "\n");
+                break 'rows;                 // leaves both loops
+            }
+            if grid[r][c] % 2 == 0 { continue 'rows; }   // next row
+            sum += grid[r][c];
+        }
+    }
+    print("sum ", sum, "\n");
+
+    // `break 'label value` gives a labelled `loop` its value.
+    let target = 15;
+    let found = 'search: loop {
+        for a in 0..grid.len {
+            for b in 0..grid.len {
+                if grid[a][b] + grid[b][a] == target { break 'search a * 10 + b; }
+            }
+        }
+        break -1;
+    };
+    print("found ", found, "\n");
+}
+```
+```text output
+negative at 1,1
+sum 9
+found 12
+```
+
+When a labelled `break` or `continue` leaves several scopes, the deferred
+statements of each run, innermost first, and every `critical` block it leaves
+turns interrupts back on (chapter 10):
+
+```kl
+fn say(s: str) { print(s, " "); }
+
+fn main() {
+    'outer: for i in 0..3 {
+        defer say("outer-end");
+        for j in 0..3 {
+            defer say("inner-end");
+            if j == 1 { continue 'outer; }
+            print(i, j, " ");
+        }
+    }
+    print("\n");
+}
+```
+```text output
+00 inner-end inner-end outer-end 10 inner-end inner-end outer-end 20 inner-end inner-end outer-end 
+```
+
+A label is `'` and a name with no closing quote: `'a'` is a character, `'a`
+a label. A label must belong to a loop around the `break` or `continue`;
+anything else is an error, and so is a label that an enclosing loop already
+uses:
+
+```kl fail
+fn main() {
+    'outer: for i in 0..3 {
+        if i == 1 { break 'outr; }
+    }
+    continue 'outer;
+}
+```
+```text error
+error: unknown label `'outr`: no enclosing loop has it
+note: the enclosing loops' labels are: `'outer`
+error: unknown label `'outer`: no enclosing loop has it
+```
 
 ## for
 
@@ -99,8 +239,9 @@ range: 0 1 2 3
 bytes: 104 105 33
 ```
 
-- `a..b` runs from `a` up to, but not including, `b`. There is no `..=` and
-  no step; use `while` for those. The bounds are evaluated once.
+- `a..b` runs from `a` up to, but not including, `b`; `a..=b` includes `b`.
+  Either is empty when `a` is past `b`. There is no step; use `while` for
+  that. The bounds are evaluated once.
 - The loop variable has the bounds' type. With literals that is `i64`, but if
   one bound is a `u8`, the variable is a `u8`.
 - `for x in xs` gives `x` a **copy** of each element. A loop over an array runs
@@ -120,16 +261,24 @@ fn main() {
     print("\n");
     let small: u8 = 250;
     print("u8:");
-    for i in small..255 {           // i is a u8
+    for i in small..=255 {          // i is a u8, up to and including 255
         print(" ", i);
     }
     print("\n");
+    var n = 0;
+    for i in 3..=1 { n += 1; }      // empty
+    print(n, "\n");
 }
 ```
 ```text output
 squares: 0 1 4 9
-u8: 250 251 252 253 254
+u8: 250 251 252 253 254 255
+0
 ```
+
+`a..=b` stops after `b` without computing `b + 1`, so `b` may be the type's
+largest value (here 255 for a `u8`): the loop doesn't overflow and start
+again.
 
 Arrays and indexing are in chapter 5.
 
@@ -222,9 +371,13 @@ fn main() {
 ## Exercises
 
 1. Print the first 20 Fibonacci numbers with a `while` loop, then again with
-   `for i in 0..20`.
+   `for i in 0..20`. Then use a `loop` with `break VALUE` to find the first
+   Fibonacci number over 1000.
 2. Write a `describe(c: u8)` that uses `match` with `'a'`, `'e'`, `'i'`,
    `'o'`, `'u'` as alternatives to say whether a byte is a vowel, a digit
    (`'0'..'9'` need a guard) or something else.
 3. Find the loop variable's type: write `for i in 0..3` and try passing `i`
    to a function that takes an `i32`. Read the error, and fix it two ways.
+4. Search a `[4][4]i64` grid for a value with two nested `for` loops, using a
+   label to stop both as soon as it is found. Add a `defer` to each loop body
+   and predict the order of their output before running it.
