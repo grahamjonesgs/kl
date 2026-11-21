@@ -265,7 +265,9 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
   var K = {{KEYWORDS}};
   var sets = {};
   Object.keys(K).forEach(function (k) { K[k].forEach(function (w) { sets[w] = k; }); });
-  var re = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*")|('(?:\\.|[^'\\])+')|(\b0[xX][0-9a-fA-F_]+\b|\b0[bB][01_]+\b|\b0[oO][0-7_]+\b|\b\d[\d_]*\b)|([A-Za-z_][A-Za-z0-9_]*)/g;
+  // A character is one byte or escape between quotes; `'name` with no
+  // closing quote is a loop label.
+  var re = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*")|('(?:\\x[0-9A-Fa-f]{2}|\\.|[^'\\\n])')|('[A-Za-z_][A-Za-z0-9_]*\b(?!'))|(\b0[xX][0-9a-fA-F_]+\b|\b0[bB][01_]+\b|\b0[oO][0-7_]+\b|\b\d[\d_]*\b)|([A-Za-z_][A-Za-z0-9_]*)/g;
   function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   function hl(src) {
     var out = "", last = 0, m;
@@ -273,7 +275,7 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
     while ((m = re.exec(src))) {
       out += esc(src.slice(last, m.index));
       var t = m[0], cls = "";
-      if (m[1]) cls = "com"; else if (m[2] || m[3]) cls = "str"; else if (m[4]) cls = "num";
+      if (m[1]) cls = "com"; else if (m[2] || m[3]) cls = "str"; else if (m[4]) cls = "attr"; else if (m[5]) cls = "num";
       else {
         var kind = sets[t];
         if (kind === "kw") cls = "kw"; else if (kind === "type" || /^[ui]\d+$/.test(t)) cls = "type";
