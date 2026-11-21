@@ -35,6 +35,8 @@ pub enum Tok {
     False,
     Defer,
     Null,
+    Enum,
+    Match,
 
     // Punctuation.
     LParen,
@@ -49,6 +51,8 @@ pub enum Tok {
     Dot,
     DotDot,
     Arrow,
+    /// `=>`, between a match arm's pattern and its body.
+    FatArrow,
     Eq,
     EqEq,
     Ne,
@@ -120,6 +124,8 @@ impl Tok {
             Tok::False => "false",
             Tok::Defer => "defer",
             Tok::Null => "null",
+            Tok::Enum => "enum",
+            Tok::Match => "match",
             Tok::LParen => "(",
             Tok::RParen => ")",
             Tok::LBrace => "{",
@@ -132,6 +138,7 @@ impl Tok {
             Tok::Dot => ".",
             Tok::DotDot => "..",
             Tok::Arrow => "->",
+            Tok::FatArrow => "=>",
             Tok::Eq => "=",
             Tok::EqEq => "==",
             Tok::Ne => "!=",
@@ -193,6 +200,8 @@ fn keyword(s: &str) -> Option<Tok> {
         "false" => Tok::False,
         "defer" => Tok::Defer,
         "null" => Tok::Null,
+        "enum" => Tok::Enum,
+        "match" => Tok::Match,
         _ => return None,
     })
 }
@@ -296,6 +305,7 @@ impl Lexer<'_> {
             [Some(b'.'), Some(b'.'), _] => (Tok::DotDot, 2),
             [Some(b'-'), Some(b'>'), _] => (Tok::Arrow, 2),
             [Some(b'='), Some(b'='), _] => (Tok::EqEq, 2),
+            [Some(b'='), Some(b'>'), _] => (Tok::FatArrow, 2),
             [Some(b'!'), Some(b'='), _] => (Tok::Ne, 2),
             [Some(b'<'), Some(b'='), _] => (Tok::Le, 2),
             [Some(b'>'), Some(b'='), _] => (Tok::Ge, 2),

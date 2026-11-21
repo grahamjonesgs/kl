@@ -112,6 +112,28 @@ _Noreturn void kl_panic_null(const struct kl_loc *loc)
 	panic_exit();
 }
 
+_Noreturn void kl_panic_call_null(const struct kl_loc *loc)
+{
+	panic_head(loc);
+	fputs("call of a null function value\n", stderr);
+	panic_exit();
+}
+
+/* A match found a tag that is no variant's (only zeroed memory, from
+ * alloc, can hold one). */
+_Noreturn void kl_panic_tag(int64_t tag, int64_t tag_signed, const char *name,
+			    int64_t name_len, const struct kl_loc *loc)
+{
+	panic_head(loc);
+	if (tag_signed)
+		fprintf(stderr, "enum `%.*s` has no variant with the value %" PRId64 "\n",
+			(int)name_len, name, tag);
+	else
+		fprintf(stderr, "enum `%.*s` has no variant with the value %" PRIu64 "\n",
+			(int)name_len, name, (uint64_t)tag);
+	panic_exit();
+}
+
 /* ---- the heap ------------------------------------------------------- */
 
 static int64_t n_allocs, n_frees;

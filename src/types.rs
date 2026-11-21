@@ -68,6 +68,8 @@ impl IntTy {
 
 /// Index into `Program::structs`.
 pub type StructId = usize;
+/// Index into `Program::enums`.
+pub type EnumId = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {
@@ -88,6 +90,15 @@ pub enum Type {
     /// The growable string builder: like `[dyn]u8`, with `append` that
     /// formats like `print`.
     String,
+    /// `fn(A, B) -> R`: a pointer to a top-level function (no captures),
+    /// or null. The result is Unit for `fn(A)`.
+    Fn(Vec<Type>, Box<Type>),
+    /// An enum whose variants carry no values (C-like): just the tag, an
+    /// integer of the enum's tag type.
+    Enum(EnumId),
+    /// An enum with at least one variant carrying values (a tagged union):
+    /// the tag and a payload area big enough for every variant, in memory.
+    Tagged(EnumId),
     /// The type of statements and of functions that return nothing.
     Unit,
     /// The type of expressions that never produce a value (`return`,
@@ -122,7 +133,13 @@ impl Type {
     pub fn is_aggregate(&self) -> bool {
         matches!(
             self,
-            Type::Str | Type::Array(..) | Type::Slice(_) | Type::Struct(_) | Type::Dyn(_) | Type::String
+            Type::Str
+                | Type::Array(..)
+                | Type::Slice(_)
+                | Type::Struct(_)
+                | Type::Dyn(_)
+                | Type::String
+                | Type::Tagged(_)
         )
     }
 
@@ -144,7 +161,16 @@ impl Type {
         match self {
             Type::Error => true,
             Type::Array(t, _) | Type::Slice(t) | Type::Ptr(t) | Type::Dyn(t) => t.contains_error(),
+            Type::Fn(ps, r) => ps.iter().any(Type::contains_error) || r.contains_error(),
             _ => false,
+        }
+    }
+
+    /// The enum of a C-like enum or a tagged union.
+    pub fn enum_id(&self) -> Option<EnumId> {
+        match self {
+            Type::Enum(id) | Type::Tagged(id) => Some(*id),
+            _ => None,
         }
     }
 }
@@ -155,29 +181,53 @@ pub const MAX_SIZE: u128 = 1 << 40;
 
 /// Size and alignment in bytes, the same on both targets (LP64, natural
 /// alignment). Saturates far above MAX_SIZE.
-pub fn size_align(t: &Type, structs: &[StructDef]) -> (u128, u128) {
-    const HUGE: u128 = 1 << 100;
+pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
     match t {
         Type::Int(i) => (i.bits() as u128 / 8, i.bits() as u128 / 8),
         Type::Bool => (1, 1),
-        Type::Ptr(_) => (8, 8),
+        Type::Ptr(_) | Type::Fn(..) => (8, 8),
         Type::Str | Type::Slice(_) => (16, 8),
         Type::Dyn(_) | Type::String => (24, 8),
         Type::Array(e, n) => {
-            let (s, a) = size_align(e, structs);
+            let (s, a) = size_align(e, d);
             ((s * *n as u128).min(HUGE), a)
         }
-        Type::Struct(id) => {
-            let (mut size, mut align) = (0u128, 1u128);
-            for (_, f) in &structs[*id].fields {
-                let (s, a) = size_align(f, structs);
-                size = (size.div_ceil(a) * a + s).min(HUGE);
-                align = align.max(a);
-            }
+        Type::Struct(id) => record_layout(d.structs[*id].fields.iter().map(|(_, t)| t), d),
+        Type::Enum(id) => {
+            let b = d.enums[*id].tag.bits() as u128 / 8;
+            (b, b)
+        }
+        Type::Tagged(id) => {
+            let e = &d.enums[*id];
+            let tag = e.tag.bits() as u128 / 8;
+            let (psize, palign) = e.payload_layout(d);
+            let align = palign.max(tag);
+            let size = (tag.div_ceil(palign) * palign + psize).min(HUGE);
             (size.div_ceil(align) * align, align)
         }
         Type::Unit | Type::Never | Type::Error => (0, 1),
     }
+}
+
+const HUGE: u128 = 1 << 100;
+
+/// Size and alignment of a struct (or a variant's payload) with these
+/// fields in order, as LLVM lays out a non-packed struct type.
+pub fn record_layout<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> (u128, u128) {
+    let (mut size, mut align) = (0u128, 1u128);
+    for f in fields {
+        let (s, a) = size_align(f, d);
+        size = (size.div_ceil(a) * a + s).min(HUGE);
+        align = align.max(a);
+    }
+    (size.div_ceil(align) * align, align)
+}
+
+/// The type definitions that types refer to by id.
+#[derive(Clone, Copy)]
+pub struct Defs<'a> {
+    pub structs: &'a [StructDef],
+    pub enums: &'a [EnumDef],
 }
 
 #[derive(Clone, Debug)]
@@ -186,22 +236,76 @@ pub struct StructDef {
     pub fields: Vec<(String, Type)>,
 }
 
-/// Formats types with struct names, for messages.
+#[derive(Clone, Debug)]
+pub struct EnumDef {
+    pub name: String,
+    /// The tag's integer type (`enum E: u8 { ... }`; i64 by default).
+    pub tag: IntTy,
+    pub variants: Vec<VariantDef>,
+    /// Some variant carries values: a tagged union (`Type::Tagged`), else
+    /// C-like (`Type::Enum`).
+    pub tagged: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantDef {
+    pub name: String,
+    /// The tag value (fits the tag type).
+    pub value: i128,
+    /// The values the variant carries, in order (empty for none).
+    pub fields: Vec<Type>,
+}
+
+impl EnumDef {
+    /// The enum's type.
+    pub fn ty(&self, id: EnumId) -> Type {
+        if self.tagged { Type::Tagged(id) } else { Type::Enum(id) }
+    }
+
+    /// Size and alignment of the payload area: the largest payload, aligned
+    /// for the most aligned one.
+    pub fn payload_layout(&self, d: &Defs) -> (u128, u128) {
+        let (mut size, mut align) = (0u128, 1u128);
+        for v in &self.variants {
+            let (s, a) = record_layout(v.fields.iter(), d);
+            size = size.max(s);
+            align = align.max(a);
+        }
+        (size.div_ceil(align) * align, align)
+    }
+}
+
+/// Formats types with struct and enum names, for messages.
 pub struct TypeDisplay<'a> {
     pub ty: &'a Type,
-    pub structs: &'a [StructDef],
+    pub defs: Defs<'a>,
 }
 
 impl fmt::Display for TypeDisplay<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sub = |ty| TypeDisplay { ty, structs: self.structs };
+        let sub = |ty| TypeDisplay { ty, defs: self.defs };
         match self.ty {
             Type::Int(t) => write!(f, "{}", t.name()),
             Type::Bool => write!(f, "bool"),
             Type::Str => write!(f, "str"),
             Type::Array(t, n) => write!(f, "[{n}]{}", sub(t)),
             Type::Slice(t) => write!(f, "[]{}", sub(t)),
-            Type::Struct(id) => write!(f, "{}", self.structs[*id].name),
+            Type::Struct(id) => write!(f, "{}", self.defs.structs[*id].name),
+            Type::Enum(id) | Type::Tagged(id) => write!(f, "{}", self.defs.enums[*id].name),
+            Type::Fn(ps, r) => {
+                write!(f, "fn(")?;
+                for (i, p) in ps.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{}", sub(p))?;
+                }
+                write!(f, ")")?;
+                if **r != Type::Unit {
+                    write!(f, " -> {}", sub(r))?;
+                }
+                Ok(())
+            }
             Type::Ptr(t) => write!(f, "*{}", sub(t)),
             Type::Dyn(t) => write!(f, "[dyn]{}", sub(t)),
             Type::String => write!(f, "String"),

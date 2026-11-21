@@ -1,16 +1,17 @@
-//! Name resolution of the top level: struct and function declarations.
+//! Name resolution of the top level: struct, enum and function declarations.
 //!
 //! This pass runs before any function body is checked, so items may be used
 //! before they are declared. It resolves type expressions, rejects
-//! duplicate names and structs that contain themselves, and records each
-//! function's signature. Local names are resolved by the checker (check.rs).
+//! duplicate names and types that contain themselves, gives enum variants
+//! their tag values, and records each function's signature. Local names are
+//! resolved by the checker (check.rs).
 
 use std::collections::HashMap;
 
 use crate::ast::{self, Item, TypeExpr, TypeExprKind};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
-use crate::types::{IntTy, StructDef, StructId, Type, TypeDisplay};
+use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef};
 
 /// Names the language reserves for built-in functions.
 pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic"];
@@ -26,6 +27,9 @@ pub struct Globals {
     pub struct_ids: HashMap<String, StructId>,
     /// Where each struct is declared (for messages).
     pub struct_spans: Vec<Span>,
+    pub enums: Vec<EnumDef>,
+    pub enum_ids: HashMap<String, EnumId>,
+    pub enum_spans: Vec<Span>,
     pub funcs: Vec<FnSig>,
     pub func_ids: HashMap<String, FuncId>,
     pub main: Option<FuncId>,
@@ -35,7 +39,11 @@ pub struct Globals {
 
 impl Globals {
     pub fn show<'a>(&'a self, ty: &'a Type) -> TypeDisplay<'a> {
-        TypeDisplay { ty, structs: &self.structs }
+        TypeDisplay { ty, defs: self.defs() }
+    }
+
+    pub fn defs(&self) -> Defs<'_> {
+        Defs { structs: &self.structs, enums: &self.enums }
     }
 
     /// Resolve a written type. Unknown names are reported and become
@@ -52,6 +60,10 @@ impl Globals {
                     "String" => Type::String,
                     _ => match self.struct_ids.get(n) {
                         Some(&id) => Type::Struct(id),
+                        None if self.enum_ids.contains_key(n) => {
+                            let id = self.enum_ids[n];
+                            self.enums[id].ty(id)
+                        }
                         None if self.broken.contains(n) => Type::Error,
                         None => {
                             diags.error(te.span, format!("unknown type `{n}`"));
@@ -64,6 +76,23 @@ impl Globals {
             TypeExprKind::Slice(elem) => Type::Slice(Box::new(self.resolve_type(elem, diags))),
             TypeExprKind::Ptr(elem) => Type::Ptr(Box::new(self.resolve_type(elem, diags))),
             TypeExprKind::Dyn(elem) => Type::Dyn(Box::new(self.resolve_type(elem, diags))),
+            TypeExprKind::Fn(params, ret) => {
+                let ps = params.iter().map(|p| self.resolve_type(p, diags)).collect();
+                let r = match ret {
+                    Some(r) => self.resolve_type(r, diags),
+                    None => Type::Unit,
+                };
+                Type::Fn(ps, Box::new(r))
+            }
+        }
+    }
+
+    /// Where a type name is declared, if it is a struct or an enum.
+    fn type_span(&self, n: &str) -> Option<Span> {
+        match (self.struct_ids.get(n), self.enum_ids.get(n)) {
+            (Some(&id), _) => Some(self.struct_spans[id]),
+            (_, Some(&id)) => Some(self.enum_spans[id]),
+            _ => None,
         }
     }
 }
@@ -77,32 +106,52 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         structs: Vec::new(),
         struct_ids: HashMap::new(),
         struct_spans: Vec::new(),
+        enums: Vec::new(),
+        enum_ids: HashMap::new(),
+        enum_spans: Vec::new(),
         funcs: Vec::new(),
         func_ids: HashMap::new(),
         main: None,
         broken: module.broken.clone(),
     };
 
-    // 1. Struct names, so field types and signatures can refer to any struct.
+    // 1. Struct and enum names, so field types and signatures can refer to
+    //    any of them. Whether an enum is a tagged union is known from the
+    //    syntax, so its type is known from here on.
     let mut struct_decls = Vec::new();
+    let mut enum_decls = Vec::new();
     for item in &module.items {
-        if let Item::Struct(s) = item {
-            let n = &s.name.name;
-            if is_builtin_type(n) {
-                diags.error(s.name.span, format!("`{n}` is a built-in type and can't be redefined"));
-                continue;
+        let (name, what) = match item {
+            Item::Struct(s) => (&s.name, "struct"),
+            Item::Enum(e) => (&e.name, "enum"),
+            Item::Fn(_) => continue,
+        };
+        let n = &name.name;
+        if is_builtin_type(n) {
+            diags.error(name.span, format!("`{n}` is a built-in type and can't be redefined"));
+            continue;
+        }
+        if let Some(prev) = g.type_span(n) {
+            diags.push(
+                Diag::error(name.span, format!("{what} `{n}` is defined twice")).note(Some(prev), "first defined here"),
+            );
+            continue;
+        }
+        match item {
+            Item::Struct(s) => {
+                g.struct_ids.insert(n.clone(), g.structs.len());
+                g.structs.push(StructDef { name: n.clone(), fields: Vec::new() });
+                g.struct_spans.push(s.name.span);
+                struct_decls.push(s);
             }
-            if let Some(&prev) = g.struct_ids.get(n) {
-                diags.push(
-                    Diag::error(s.name.span, format!("struct `{n}` is defined twice"))
-                        .note(Some(g.struct_spans[prev]), "first defined here"),
-                );
-                continue;
+            Item::Enum(e) => {
+                let tagged = e.variants.iter().any(|v| v.fields.is_some());
+                g.enum_ids.insert(n.clone(), g.enums.len());
+                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged });
+                g.enum_spans.push(e.name.span);
+                enum_decls.push(e);
             }
-            g.struct_ids.insert(n.clone(), g.structs.len());
-            g.structs.push(StructDef { name: n.clone(), fields: Vec::new() });
-            g.struct_spans.push(s.name.span);
-            struct_decls.push(s);
+            Item::Fn(_) => unreachable!(),
         }
     }
 
@@ -120,32 +169,61 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         g.structs[id].fields = fields;
     }
 
-    // 3. A struct may not contain itself by value (its size would be
-    //    infinite). Replace the offending field type with Error.
-    for id in 0..g.structs.len() {
-        let mut path = Vec::new();
-        if contains_struct(&g.structs, id, id, &mut path) {
-            let name = g.structs[id].name.clone();
-            diags.push(
-                Diag::error(g.struct_spans[id], format!("struct `{name}` contains itself, so its size would be infinite"))
-                    .note(None, "a struct can't hold itself by value (pointers come in K2)"),
-            );
-            let bad: Vec<usize> = (0..g.structs[id].fields.len())
-                .filter(|&i| type_contains(&g.structs, &g.structs[id].fields[i].1, id, &mut Vec::new()))
-                .collect();
-            for i in bad {
-                g.structs[id].fields[i].1 = Type::Error;
+    // 2b. Enums: the tag type, each variant's values, and the tag values.
+    for (id, e) in enum_decls.iter().enumerate() {
+        let def = enum_def(&g, e, diags);
+        g.enums[id] = def;
+    }
+
+    // 3. A struct or enum may not contain itself by value (its size would
+    //    be infinite). Replace the offending field types with Error.
+    for node in all_nodes(&g) {
+        if !contains_node(&g, node, node, &mut Vec::new()) {
+            continue;
+        }
+        let (what, name, span) = match node {
+            Node::Struct(id) => ("struct", &g.structs[id].name, g.struct_spans[id]),
+            Node::Enum(id) => ("enum", &g.enums[id].name, g.enum_spans[id]),
+        };
+        diags.push(
+            Diag::error(span, format!("{what} `{name}` contains itself, so its size would be infinite"))
+                .note(None, format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" })),
+        );
+        match node {
+            Node::Struct(id) => {
+                for i in 0..g.structs[id].fields.len() {
+                    if type_contains(&g, &g.structs[id].fields[i].1, node, &mut Vec::new()) {
+                        g.structs[id].fields[i].1 = Type::Error;
+                    }
+                }
+            }
+            Node::Enum(id) => {
+                for v in 0..g.enums[id].variants.len() {
+                    for i in 0..g.enums[id].variants[v].fields.len() {
+                        if type_contains(&g, &g.enums[id].variants[v].fields[i], node, &mut Vec::new()) {
+                            g.enums[id].variants[v].fields[i] = Type::Error;
+                        }
+                    }
+                }
             }
         }
     }
 
-    // A struct can't be larger than any value may be.
+    // A struct or enum can't be larger than any value may be.
     for id in 0..g.structs.len() {
-        let (size, _) = crate::types::size_align(&Type::Struct(id), &g.structs);
+        let (size, _) = crate::types::size_align(&Type::Struct(id), &g.defs());
         if size > crate::types::MAX_SIZE {
             let name = g.structs[id].name.clone();
             diags.error(g.struct_spans[id], format!("struct `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
             g.structs[id].fields.iter_mut().for_each(|f| f.1 = Type::Error);
+        }
+    }
+    for id in 0..g.enums.len() {
+        let (size, _) = crate::types::size_align(&g.enums[id].ty(id), &g.defs());
+        if size > crate::types::MAX_SIZE {
+            let name = g.enums[id].name.clone();
+            diags.error(g.enum_spans[id], format!("enum `{name}` is too large ({size} bytes; the limit is 1 TiB)"));
+            g.enums[id].variants.iter_mut().for_each(|v| v.fields.iter_mut().for_each(|f| *f = Type::Error));
         }
     }
 
@@ -196,23 +274,98 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
     g
 }
 
-/// Does struct `id` contain struct `target` by value, at any depth?
-fn contains_struct(structs: &[StructDef], id: StructId, target: StructId, path: &mut Vec<StructId>) -> bool {
-    if path.contains(&id) {
+/// The enum's tag type, variants and tag values. Variants without an
+/// explicit `= N` take the previous value plus one (the first takes 0).
+fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
+    let tagged = e.variants.iter().any(|v| v.fields.is_some());
+    let tag = match &e.tag {
+        None => IntTy::I64,
+        Some(te) => match g.resolve_type(te, diags) {
+            Type::Int(t) => t,
+            Type::Error => IntTy::I64,
+            t => {
+                let msg = format!("an enum's tag type must be an integer type, not {}", g.show(&t));
+                diags.error(te.span, msg);
+                IntTy::I64
+            }
+        },
+    };
+    if e.variants.is_empty() {
+        diags.error(e.name.span, format!("enum `{}` has no variants", e.name.name));
+    }
+    let (lo, hi) = tag.range();
+    let mut variants: Vec<VariantDef> = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
+    let mut next: i128 = 0;
+    for v in &e.variants {
+        if let Some(k) = variants.iter().position(|x| x.name == v.name.name) {
+            diags.push(
+                Diag::error(v.name.span, format!("variant `{}` is declared twice", v.name.name))
+                    .note(Some(spans[k]), "first declared here"),
+            );
+            continue;
+        }
+        let (value, at) = match v.value {
+            Some((n, span)) => (n, span),
+            None => (next, v.name.span),
+        };
+        if value < lo || value > hi {
+            let msg = if v.value.is_some() {
+                format!("value {value} of `{}` is out of range for the tag type {} ({lo}..={hi})", v.name.name, tag.name())
+            } else {
+                format!("`{}` would get the value {value}, out of range for the tag type {} ({lo}..={hi})", v.name.name, tag.name())
+            };
+            diags.error(at, msg);
+        } else if let Some(k) = variants.iter().position(|x| x.value == value) {
+            let msg = format!("`{}` and `{}` have the same value {value}", variants[k].name, v.name.name);
+            diags.push(Diag::error(at, msg).note(Some(spans[k]), format!("`{}` is declared here", variants[k].name)));
+        }
+        next = value + 1;
+        let fields = v.fields.iter().flatten().map(|t| g.resolve_type(t, diags)).collect();
+        variants.push(VariantDef { name: v.name.name.clone(), value, fields });
+        spans.push(v.name.span);
+    }
+    EnumDef { name: e.name.name.clone(), tag, variants, tagged }
+}
+
+/// A struct or an enum, for the containment check.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Node {
+    Struct(StructId),
+    Enum(EnumId),
+}
+
+fn all_nodes(g: &Globals) -> Vec<Node> {
+    (0..g.structs.len()).map(Node::Struct).chain((0..g.enums.len()).map(Node::Enum)).collect()
+}
+
+/// The types a struct's fields or an enum's payloads hold by value.
+fn node_types(g: &Globals, n: Node) -> Vec<&Type> {
+    match n {
+        Node::Struct(id) => g.structs[id].fields.iter().map(|(_, t)| t).collect(),
+        Node::Enum(id) => g.enums[id].variants.iter().flat_map(|v| v.fields.iter()).collect(),
+    }
+}
+
+/// Does `n` contain `target` by value, at any depth?
+fn contains_node(g: &Globals, n: Node, target: Node, path: &mut Vec<Node>) -> bool {
+    if path.contains(&n) {
         return false; // a cycle not through `target`; reported for its own members
     }
-    path.push(id);
-    let found = structs[id].fields.iter().any(|(_, t)| type_contains(structs, t, target, path));
+    path.push(n);
+    let found = node_types(g, n).into_iter().any(|t| type_contains(g, t, target, path));
     path.pop();
     found
 }
 
-fn type_contains(structs: &[StructDef], t: &Type, target: StructId, path: &mut Vec<StructId>) -> bool {
-    match t {
-        Type::Struct(s) => *s == target || contains_struct(structs, *s, target, path),
-        Type::Array(e, _) => type_contains(structs, e, target, path),
-        // Slices, pointers and growable arrays hold a pointer, so `[]Self`,
-        // `*Self` and `[dyn]Self` are fine.
-        _ => false,
-    }
+fn type_contains(g: &Globals, t: &Type, target: Node, path: &mut Vec<Node>) -> bool {
+    let n = match t {
+        Type::Struct(s) => Node::Struct(*s),
+        Type::Tagged(e) => Node::Enum(*e),
+        Type::Array(e, _) => return type_contains(g, e, target, path),
+        // Slices, pointers, growable arrays and function values hold a
+        // pointer, so `[]Self`, `*Self` and `[dyn]Self` are fine.
+        _ => return false,
+    };
+    n == target || contains_node(g, n, target, path)
 }

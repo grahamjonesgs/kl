@@ -21,6 +21,7 @@ pub struct Module {
 pub enum Item {
     Fn(FnDecl),
     Struct(StructDecl),
+    Enum(EnumDecl),
 }
 
 #[derive(Debug)]
@@ -41,6 +42,24 @@ pub struct Param {
 pub struct StructDecl {
     pub name: Ident,
     pub fields: Vec<FieldDecl>,
+}
+
+/// `enum Name: T { A, B = 3, C(T1, T2) }`.
+#[derive(Debug)]
+pub struct EnumDecl {
+    pub name: Ident,
+    /// The tag type after `:`, if given.
+    pub tag: Option<TypeExpr>,
+    pub variants: Vec<VariantDecl>,
+}
+
+#[derive(Debug)]
+pub struct VariantDecl {
+    pub name: Ident,
+    /// The types in `C(T1, T2)`; None for a variant without values.
+    pub fields: Option<Vec<TypeExpr>>,
+    /// An explicit tag value `= N` (or `= -N`) and its span.
+    pub value: Option<(i128, Span)>,
 }
 
 #[derive(Debug)]
@@ -67,6 +86,8 @@ pub enum TypeExprKind {
     Ptr(Box<TypeExpr>),
     /// `[dyn]T`, a growable array.
     Dyn(Box<TypeExpr>),
+    /// `fn(A, B) -> R`; no result type for `fn(A)`.
+    Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>),
 }
 
 #[derive(Debug)]
@@ -180,8 +201,8 @@ pub enum ExprKind {
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Cast(Box<Expr>, TypeExpr),
-    /// `callee(args)`. The callee is an expression so first-class functions
-    /// (K3) fit in; in K1 it must name a function or a built-in.
+    /// `callee(args)`: a function, a built-in, a function value, or an enum
+    /// variant with values (`Shape.Circle(5)`).
     Call(Box<Expr>, Vec<Expr>),
     Field(Box<Expr>, Ident),
     Index(Box<Expr>, Box<Expr>),
@@ -192,9 +213,41 @@ pub enum ExprKind {
     Loop(Block),
     For(Ident, ForIter, Block),
     Block(Block),
+    /// `match scrutinee { arms }`; the flag is set when an arm failed to
+    /// parse (so missing variants aren't reported on top).
+    Match(Box<Expr>, Vec<Arm>, bool),
     Return(Option<Box<Expr>>),
     Break,
     Continue,
+}
+
+/// `pat | pat if guard => body`.
+#[derive(Debug)]
+pub struct Arm {
+    /// The alternatives, separated by `|` (at least one).
+    pub pats: Vec<Pattern>,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+#[derive(Debug)]
+pub struct Pattern {
+    pub kind: PatKind,
+    pub span: Span,
+}
+
+#[derive(Debug)]
+pub enum PatKind {
+    /// `_`: anything.
+    Wild,
+    /// `name`: anything, bound to a new variable.
+    Bind(Ident),
+    /// An integer or character literal, maybe negative.
+    Int(i128),
+    Bool(bool),
+    /// `Enum.Variant` or `Enum.Variant(a, _, c)`: each field is bound to a
+    /// name or ignored with `_` (None).
+    Variant { enum_name: Ident, variant: Ident, fields: Option<Vec<Option<Ident>>> },
 }
 
 #[derive(Debug)]

@@ -6,16 +6,23 @@
 
 use crate::ast::{BinOp, UnOp};
 use crate::diag::Span;
-use crate::types::{StructDef, Type};
+use crate::types::{Defs, EnumDef, EnumId, StructDef, Type};
 
 pub type LocalId = usize;
 pub type FuncId = usize;
 
 pub struct Program {
     pub structs: Vec<StructDef>,
+    pub enums: Vec<EnumDef>,
     pub funcs: Vec<Func>,
     /// The function called `main`.
     pub main: FuncId,
+}
+
+impl Program {
+    pub fn defs(&self) -> Defs<'_> {
+        Defs { structs: &self.structs, enums: &self.enums }
+    }
 }
 
 pub struct Func {
@@ -93,7 +100,15 @@ pub enum ExprKind {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     /// `e as T` where `T` is `ty`.
     Cast(Box<Expr>),
+    /// A direct call of a top-level function.
     Call(FuncId, Vec<Expr>),
+    /// A top-level function as a value (`ty` is its `Type::Fn`).
+    FuncRef(FuncId),
+    /// A call of a function value: the callee is evaluated first, then the
+    /// arguments; a null callee panics.
+    CallIndirect(Box<Expr>, Vec<Expr>),
+    /// `Enum.Variant` or `Enum.Variant(values)`: the variant's index.
+    Variant(EnumId, usize, Vec<Expr>),
     /// The `print` built-in.
     Print(Vec<Expr>),
     Field(Box<Expr>, usize),
@@ -113,7 +128,37 @@ pub enum ExprKind {
     /// `for var in seq` over an array, slice or str.
     ForEach(LocalId, Box<Expr>, Block),
     Block(Block),
+    /// `match scrutinee { arms }`. The arms are tried in order; an
+    /// exhaustive match over an enum panics if the tag is no variant's
+    /// (possible only in zeroed memory).
+    Match(Box<Expr>, Vec<Arm>),
     Return(Option<Box<Expr>>),
     Break,
     Continue,
+}
+
+pub struct Arm {
+    /// Alternatives (`a | b`); only a single pattern binds names.
+    pub pats: Vec<Pat>,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+pub enum Pat {
+    /// `_`.
+    Wild,
+    /// A name bound to the whole value.
+    Bind(LocalId),
+    /// An integer literal, as the bit pattern for the scrutinee's type.
+    Int(u64),
+    Bool(bool),
+    /// A variant (by index) with a local or nothing for each of its values.
+    Variant(usize, Vec<Option<LocalId>>),
+}
+
+impl Pat {
+    /// Matches every value.
+    pub fn irrefutable(&self) -> bool {
+        matches!(self, Pat::Wild | Pat::Bind(_))
+    }
 }

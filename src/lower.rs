@@ -12,6 +12,13 @@
 //!   is passed as a pointer to a copy the caller made; an aggregate result is
 //!   written through a hidden first pointer parameter. Scalars are passed by
 //!   value. Only `main` (a wrapper) follows the C ABI.
+//! - A function value is a plain pointer to its `@kl.<name>`, and an
+//!   indirect call passes arguments exactly as a direct call does. Calling a
+//!   null function value panics.
+//! - A C-like enum is its tag, an integer. A tagged union is
+//!   `%enum.<name> = type { tag, [k x iA] }`: the tag and a payload area as
+//!   big and as aligned as the largest variant's values, which are laid out
+//!   there as the literal struct `{ T1, T2, ... }`.
 //! - Calls into the C runtime pass only `i64` and `ptr`, so no sign/zero
 //!   extension attributes are needed on any target.
 //! - Integer arithmetic wraps (no `nsw`/`nuw`). Division by zero panics;
@@ -44,6 +51,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target) -> String {
         let fields: Vec<String> = s.fields.iter().map(|(_, t)| m.llty(t)).collect();
         let _ = writeln!(out, "%struct.{} = type {{ {} }}", s.name, fields.join(", "));
     }
+    for e in prog.enums.iter().filter(|e| e.tagged) {
+        let (size, align) = e.payload_layout(&prog.defs());
+        let _ = writeln!(out, "%enum.{} = type {{ i{}, [{} x i{}] }}", e.name, e.tag.bits(), size / align, align * 8);
+    }
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
     out.push_str(&m.globals);
     out.push('\n');
@@ -75,6 +86,8 @@ declare void @kl_panic(ptr, i64, ptr) #1
 declare void @kl_panic_bounds(i64, i64, i64, ptr) #1
 declare void @kl_panic_slice(i64, i64, i64, i64, ptr) #1
 declare void @kl_panic_null(ptr) #1
+declare void @kl_panic_call_null(ptr) #1
+declare void @kl_panic_tag(i64, i64, ptr, i64, ptr) #1
 declare void @kl_rt_init() #0
 declare ptr @kl_alloc(i64, i64, ptr) #0
 declare void @kl_free(ptr) #0
@@ -103,7 +116,9 @@ impl Module<'_> {
             Type::Bool => "i1".into(),
             Type::Str | Type::Slice(_) => "{ ptr, i64 }".into(),
             Type::Dyn(_) | Type::String => DYN_TY.into(),
-            Type::Ptr(_) => "ptr".into(),
+            Type::Ptr(_) | Type::Fn(..) => "ptr".into(),
+            Type::Enum(id) => format!("i{}", self.prog.enums[*id].tag.bits()),
+            Type::Tagged(id) => format!("%enum.{}", self.prog.enums[*id].name),
             Type::Array(e, n) => format!("[{} x {}]", n, self.llty(e)),
             Type::Struct(id) => format!("%struct.{}", self.prog.structs[*id].name),
             Type::Unit | Type::Never => "void".into(),
@@ -167,6 +182,14 @@ impl Module<'_> {
         self.locs.insert((line, col), name.clone());
         name
     }
+}
+
+/// An integer constant of `bits` bits whose bit pattern (in 64 bits) is
+/// `v`, printed sign-extended from its width, which LLVM accepts for every
+/// type (`i8 -1`, not `i8 255`).
+fn const_int(bits: u32, v: u64) -> String {
+    let shift = 64 - bits;
+    (((v << shift) as i64) >> shift).to_string()
 }
 
 fn escape_bytes(bytes: &[u8]) -> String {
@@ -647,21 +670,25 @@ impl<'a, 'm> FnLower<'a, 'm> {
     // ---- expressions ---------------------------------------------------
 
     fn expr(&mut self, e: &'a hir::Expr) -> Val {
-        if e.ty == Type::Never && !matches!(
+        if e.ty == Type::Never
+            && !matches!(
                 e.kind,
-                H::If(..) | H::Loop(_) | H::Block(_) | H::Return(_) | H::Break | H::Continue | H::Local(_) | H::Panic(_)
-            ) {
+                H::If(..)
+                    | H::Match(..)
+                    | H::Loop(_)
+                    | H::Block(_)
+                    | H::Return(_)
+                    | H::Break
+                    | H::Continue
+                    | H::Local(_)
+                    | H::Panic(_)
+            )
+        {
             // An operand never completes (the checker's `operands_diverge`).
             return self.diverging(e);
         }
         match &e.kind {
-            H::Int(v) => {
-                let bits = e.ty.int().map_or(64, IntTy::bits);
-                // Print the constant sign-extended from its width, which LLVM
-                // accepts for every type (`i8 -1`, not `i8 255`).
-                let shift = 64 - bits;
-                Val::S((((*v << shift) as i64) >> shift).to_string())
-            }
+            H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
             H::Bool(b) => Val::S(b.to_string()),
             H::Str(bytes) => Val::M(self.m.str_value(bytes)),
             H::Local(_) if e.ty == Type::Never => Val::None,
@@ -703,9 +730,23 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Binary(op, l, r) => self.binary(*op, l, r, e),
             H::Cast(x) => {
                 let v = self.expr(x).s();
-                Val::S(self.cast(v, &x.ty, &e.ty))
+                let from = match &x.ty {
+                    Type::Enum(id) => Type::Int(self.m.prog.enums[*id].tag),
+                    t => t.clone(),
+                };
+                Val::S(self.cast(v, &from, &e.ty))
             }
-            H::Call(id, args) => self.call(*id, args, &e.ty),
+            H::Call(id, args) => {
+                let name = format!("@kl.{}", self.m.prog.funcs[*id].name);
+                self.call(false, &name, args, &e.ty, e.span)
+            }
+            H::FuncRef(id) => Val::S(format!("@kl.{}", self.m.prog.funcs[*id].name)),
+            H::CallIndirect(f, args) => {
+                let fp = self.expr(f).s();
+                self.call(true, &fp, args, &e.ty, e.span)
+            }
+            H::Variant(id, vi, vals) => self.variant(*id, *vi, vals, &e.ty),
+            H::Match(scrut, arms) => self.match_expr(scrut, arms, &e.ty, e.span),
             H::Print(args) => {
                 for a in args {
                     self.print(a);
@@ -1016,6 +1057,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                         }
                         (Type::Bool, _) => (3, "null".into(), self.val(format!("zext i1 {} to i64", v.s()))),
                         (Type::Int(t), _) => (if t.signed() { 1 } else { 2 }, "null".into(), self.widen_i64(v.s(), &a.ty)),
+                        (Type::Enum(id), _) => {
+                            let (p, l) = self.enum_name(*id, &v.s());
+                            (0, p, l)
+                        }
                         _ => continue,
                     };
                     let base = format!("getelementptr inbounds [{} x {{ i64, ptr, i64 }}], ptr {parts}, i64 0, i64 {i}", vals.len());
@@ -1048,7 +1093,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
-            H::Call(_, args) | H::Print(args) | H::ArrayLit(args) => args.iter().collect(),
+            H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().collect(),
+            H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
+            H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
             H::Slice(b, lo, hi) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
             H::ForRange(_, lo, hi, _) => vec![lo, hi],
@@ -1264,9 +1311,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
     }
 
-    fn call(&mut self, id: usize, args: &'a [hir::Expr], ret: &Type) -> Val {
-        let callee = &self.m.prog.funcs[id];
-        let name = callee.name.clone();
+    /// A call of `callee`: `@kl.NAME`, or for an indirect call a function
+    /// value, already evaluated. Both kinds use the same convention: an
+    /// aggregate result through a hidden first pointer, aggregate arguments
+    /// as pointers to private copies, scalars by value.
+    fn call(&mut self, indirect: bool, callee: &str, args: &'a [hir::Expr], ret: &Type, span: Span) -> Val {
         let mut ops = Vec::new();
         let result = if ret.is_aggregate() {
             let r = self.alloca(ret, "ret");
@@ -1287,21 +1336,233 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 ops.push(format!("{ll} {}", v.s()));
             }
         }
+        if self.terminated {
+            return Val::None; // an argument never completed
+        }
+        if indirect {
+            // Calling a null function value panics, after the arguments.
+            let isnull = self.val(format!("icmp eq ptr {callee}, null"));
+            let (ok, bad) = (self.new_label("call.ok"), self.new_label("call.null"));
+            self.cond_br(&isnull, &bad, &ok);
+            self.start(&bad);
+            let loc = self.m.loc(span);
+            self.panic_call(format!("call void @kl_panic_call_null(ptr {loc})"));
+            self.start(&ok);
+        }
         let ops = ops.join(", ");
         match result {
             Some(r) => {
-                self.emit(format!("call void @kl.{name}({ops})"));
+                self.emit(format!("call void {callee}({ops})"));
                 Val::M(r)
             }
             None if *ret == Type::Unit => {
-                self.emit(format!("call void @kl.{name}({ops})"));
+                self.emit(format!("call void {callee}({ops})"));
                 Val::None
             }
             None => {
                 let ll = self.llty(ret);
-                Val::S(self.val(format!("call {ll} @kl.{name}({ops})")))
+                Val::S(self.val(format!("call {ll} {callee}({ops})")))
             }
         }
+    }
+
+    /// The tag value of variant `vi` of enum `id`, as an operand.
+    fn tag_const(&self, id: usize, vi: usize) -> String {
+        let e = &self.m.prog.enums[id];
+        const_int(e.tag.bits(), e.variants[vi].value as i64 as u64)
+    }
+
+    /// `Enum.Variant(vals)`: the tag of a C-like enum, or a tagged union
+    /// in a fresh temporary.
+    fn variant(&mut self, id: usize, vi: usize, vals: &'a [hir::Expr], ty: &Type) -> Val {
+        let tag = self.tag_const(id, vi);
+        if !matches!(ty, Type::Tagged(_)) {
+            return Val::S(tag);
+        }
+        let tmp = self.alloca(ty, "variant");
+        let ell = self.llty(ty);
+        let payload = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 1"));
+        let vty = self.payload_ty(id, vi);
+        for (i, x) in vals.iter().enumerate() {
+            let v = self.expr(x);
+            let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
+            self.store(&x.ty, v, &fp);
+        }
+        let bits = self.m.prog.enums[id].tag.bits();
+        let tp = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 0"));
+        self.emit(format!("store i{bits} {tag}, ptr {tp}"));
+        Val::M(tmp)
+    }
+
+    /// The LLVM type of variant `vi`'s values in the payload area.
+    fn payload_ty(&self, id: usize, vi: usize) -> String {
+        let fields: Vec<String> = self.m.prog.enums[id].variants[vi].fields.iter().map(|t| self.llty(t)).collect();
+        format!("{{ {} }}", fields.join(", "))
+    }
+
+    /// `match`: the arms are tested in order, each a chain of compares
+    /// (LLVM turns it into a switch).
+    fn match_expr(&mut self, scrut: &'a hir::Expr, arms: &'a [hir::Arm], ty: &Type, span: Span) -> Val {
+        let has_value = !matches!(ty, Type::Unit | Type::Never);
+        let slot = if has_value { Some(self.alloca(ty, "matchv")) } else { None };
+        let v = self.expr(scrut);
+        if self.terminated {
+            return Val::None;
+        }
+        // An aggregate is matched as a copy, so the arms may change the
+        // original while bindings stay as they were.
+        let v = match v {
+            Val::M(src) => {
+                let tmp = self.alloca(&scrut.ty, "scrut");
+                self.copy(&scrut.ty, &tmp, &src);
+                Val::M(tmp)
+            }
+            v => v,
+        };
+        let tag = match &scrut.ty {
+            Type::Tagged(id) => {
+                let ell = self.llty(&scrut.ty);
+                let a = v.clone().m();
+                let tp = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 0"));
+                let bits = self.m.prog.enums[*id].tag.bits();
+                self.val(format!("load i{bits}, ptr {tp}"))
+            }
+            _ => v.clone().s(),
+        };
+        let end = self.new_label("match.end");
+        let mut reach_end = false;
+        let mut exhausted = false;
+        for arm in arms {
+            let (body, next) = (self.new_label("arm"), self.new_label("arm.next"));
+            let always = arm.pats.iter().any(hir::Pat::irrefutable);
+            if always {
+                self.br(&body);
+            } else {
+                let mut cond: Option<String> = None;
+                for p in &arm.pats {
+                    let c = self.pat_test(p, &tag, &scrut.ty);
+                    cond = Some(match cond {
+                        None => c,
+                        Some(prev) => self.val(format!("or i1 {prev}, {c}")),
+                    });
+                }
+                self.cond_br(&cond.unwrap(), &body, &next);
+            }
+            self.start(&body);
+            for p in &arm.pats {
+                self.bind(p, &v, &scrut.ty);
+            }
+            if let Some(g) = &arm.guard {
+                let c = self.expr(g);
+                if !self.terminated {
+                    let c = c.s();
+                    let pass = self.new_label("arm.guard");
+                    self.cond_br(&c, &pass, &next);
+                    self.start(&pass);
+                }
+            }
+            let bv = self.expr(&arm.body);
+            if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
+                self.store(ty, bv, s);
+            }
+            reach_end |= self.br(&end);
+            if always && arm.guard.is_none() {
+                exhausted = true; // later arms are unreachable (and rejected)
+                break;
+            }
+            self.start(&next);
+        }
+        if !exhausted {
+            match &scrut.ty {
+                Type::Enum(id) | Type::Tagged(id) => {
+                    // Only zeroed memory can hold a tag that is no variant's.
+                    let e = &self.m.prog.enums[*id];
+                    let (name, signed) = (e.name.clone(), e.tag.signed());
+                    let wide = self.widen_i64(tag, &Type::Int(e.tag));
+                    let np = self.m.bytes(name.as_bytes());
+                    let loc = self.m.loc(span);
+                    self.panic_call(format!(
+                        "call void @kl_panic_tag(i64 {wide}, i64 {}, ptr {np}, i64 {}, ptr {loc})",
+                        signed as i32,
+                        name.len()
+                    ));
+                }
+                // Exhaustive without a catch-all: both bools were matched.
+                _ => self.terminate("unreachable"),
+            }
+        }
+        if !reach_end {
+            return Val::None;
+        }
+        self.start(&end);
+        match slot {
+            Some(s) => self.load(ty, s),
+            None => Val::None,
+        }
+    }
+
+    /// An i1 that is true when the (refutable) pattern matches `tag`, the
+    /// scrutinee's value or its tag.
+    fn pat_test(&mut self, p: &hir::Pat, tag: &str, sty: &Type) -> String {
+        match p {
+            hir::Pat::Int(v) => {
+                let bits = sty.int().unwrap().bits();
+                self.val(format!("icmp eq i{bits} {tag}, {}", const_int(bits, *v)))
+            }
+            hir::Pat::Bool(true) => tag.to_string(),
+            hir::Pat::Bool(false) => self.val(format!("xor i1 {tag}, true")),
+            hir::Pat::Variant(vi, _) => {
+                let id = sty.enum_id().unwrap();
+                let bits = self.m.prog.enums[id].tag.bits();
+                let c = self.tag_const(id, *vi);
+                self.val(format!("icmp eq i{bits} {tag}, {c}"))
+            }
+            hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
+        }
+    }
+
+    /// Copy the values a pattern binds into their locals.
+    fn bind(&mut self, p: &hir::Pat, v: &Val, sty: &Type) {
+        match p {
+            hir::Pat::Bind(id) => {
+                let slot = self.slots[*id].clone();
+                self.store(sty, v.clone(), &slot);
+            }
+            hir::Pat::Variant(vi, binds) if binds.iter().any(Option::is_some) => {
+                let Type::Tagged(id) = sty else { unreachable!("only tagged unions have values") };
+                let ell = self.llty(sty);
+                let a = v.clone().m();
+                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 1"));
+                let vty = self.payload_ty(*id, *vi);
+                for (i, b) in binds.iter().enumerate() {
+                    let Some(local) = b else { continue };
+                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
+                    let ft = self.f.locals[*local].ty.clone();
+                    let fv = self.load(&ft, fp);
+                    let slot = self.slots[*local].clone();
+                    self.store(&ft, fv, &slot);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The name of C-like enum `id`'s variant with tag `tag`, as a str
+    /// (pointer, length), chosen by a chain of selects.
+    fn enum_name(&mut self, id: usize, tag: &str) -> (String, String) {
+        let e = &self.m.prog.enums[id];
+        let bits = e.tag.bits();
+        let names: Vec<(String, u64)> = e.variants.iter().map(|v| (v.name.clone(), v.value as i64 as u64)).collect();
+        let invalid = format!("<invalid {}>", e.name);
+        let mut p = self.m.bytes(invalid.as_bytes());
+        let mut l = invalid.len().to_string();
+        for (name, value) in names {
+            let c = self.val(format!("icmp eq i{bits} {tag}, {}", const_int(bits, value)));
+            let np = self.m.bytes(name.as_bytes());
+            p = self.val(format!("select i1 {c}, ptr {np}, ptr {p}"));
+            l = self.val(format!("select i1 {c}, i64 {}, i64 {l}", name.len()));
+        }
+        (p, l)
     }
 
     fn print(&mut self, a: &'a hir::Expr) {
@@ -1319,6 +1580,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let x = self.widen_i64(v.s(), &a.ty);
                 let f = if t.signed() { "kl_print_i64" } else { "kl_print_u64" };
                 self.emit(format!("call void @{f}(i64 {x})"));
+            }
+            Type::Enum(id) => {
+                let tag = v.s();
+                let (p, l) = self.enum_name(*id, &tag);
+                self.emit(format!("call void @kl_print_str(ptr {p}, i64 {l})"));
             }
             _ => {} // Never: unreachable code
         }

@@ -45,7 +45,7 @@ pub fn check(module: &ast::Module, g: Globals, diags: &mut Diags) -> Option<hir:
     // Order the functions by id so `Call(id)` indexes `funcs`.
     funcs.sort_by_key(|(id, _)| *id);
     let funcs = funcs.into_iter().map(|(_, f)| f).collect();
-    Some(hir::Program { structs: g.structs, funcs, main: g.main.unwrap() })
+    Some(hir::Program { structs: g.structs, enums: g.enums, funcs, main: g.main.unwrap() })
 }
 
 struct LocalInfo {
@@ -114,7 +114,9 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) => never(l) || never(r),
-        H::Call(_, args) | H::Print(args) | H::ArrayLit(args) => args.iter().any(never),
+        H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().any(never),
+        H::CallIndirect(f, args) => never(f) || args.iter().any(never),
+        H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
         H::Slice(b, lo, hi) => never(b) || lo.as_deref().is_some_and(never) || hi.as_deref().is_some_and(never),
         H::ForRange(_, lo, hi, _) => never(lo) || never(hi),
@@ -134,9 +136,10 @@ fn auto_deref(b: hir::Expr) -> hir::Expr {
     }
 }
 
-/// What `print`, `append` to a String and `panic` accept.
+/// What `print` and `append` to a String accept. C-like enums print the
+/// variant's name.
 fn printable(t: &Type) -> bool {
-    t.is_int() || matches!(t, Type::Bool | Type::Str | Type::String) || t.is_flexible()
+    t.is_int() || matches!(t, Type::Bool | Type::Str | Type::String | Type::Enum(_)) || t.is_flexible()
 }
 
 fn err_expr(span: Span) -> hir::Expr {
@@ -156,7 +159,7 @@ impl FnChecker<'_> {
 
     /// Report a type too big to be a value (types::MAX_SIZE).
     fn check_size(&mut self, ty: &Type, span: Span) -> bool {
-        let (size, _) = crate::types::size_align(ty, &self.g.structs);
+        let (size, _) = crate::types::size_align(ty, &self.g.defs());
         if size > crate::types::MAX_SIZE {
             let msg = format!("type {} is too large ({} bytes; the limit is 1 TiB)", self.show(ty), size);
             self.error(span, msg);
@@ -400,7 +403,7 @@ impl FnChecker<'_> {
                             let x = self.expr(a, None);
                             if !printable(&x.ty) {
                                 let msg = format!(
-                                    "`append` to a String takes integers, bools and strings, not {}",
+                                    "`append` to a String takes integers, bools, strings and C-like enums, not {}",
                                     self.show(&x.ty)
                                 );
                                 self.error(a.span, msg);
@@ -525,9 +528,18 @@ impl FnChecker<'_> {
             A::Name(n) => match self.lookup(n) {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 None => {
-                    if self.g.func_ids.contains_key(n) || n == "print" {
-                        self.error(span, format!("`{n}` is a function; functions can only be called (function values come in K3)"));
-                    } else {
+                    if let Some(&id) = self.g.func_ids.get(n) {
+                        // A top-level function as a value.
+                        let sig = &self.g.funcs[id];
+                        let ty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+                        return mk(H::FuncRef(id), ty);
+                    }
+                    if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) {
+                        self.error(span, format!("`{n}` is a built-in function; it can only be called, not used as a value"));
+                    } else if self.g.struct_ids.contains_key(n) || self.g.enum_ids.contains_key(n) {
+                        let hint = if self.g.enum_ids.contains_key(n) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
+                        self.error(span, format!("`{n}` is a type, not a value{hint}"));
+                    } else if !self.g.broken.contains(n) {
                         self.error(span, format!("unknown name `{n}`"));
                     }
                     err_expr(span)
@@ -614,6 +626,9 @@ impl FnChecker<'_> {
             A::Cast(x, te) => self.cast(x, te, span),
             A::Call(callee, args) => self.call(callee, args, span),
             A::Field(base, field) => {
+                if let Some(eid) = self.enum_name(base) {
+                    return self.variant(eid, field, None, span);
+                }
                 let b = self.expr(base, None);
                 let b = auto_deref(b);
                 match &b.ty {
@@ -755,6 +770,7 @@ impl FnChecker<'_> {
                 let ty = b.ty.clone();
                 mk(H::Block(b), ty)
             }
+            A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
             A::Return(v) => {
                 if self.in_defer {
                     self.error(span, "`return` can't be used in a deferred statement");
@@ -803,9 +819,9 @@ impl FnChecker<'_> {
                 mk(if is_break { H::Break } else { H::Continue }, Type::Never)
             }
             A::Null => match expected {
-                Some(t @ Type::Ptr(_)) => mk(H::Null, t.clone()),
+                Some(t @ (Type::Ptr(_) | Type::Fn(..))) => mk(H::Null, t.clone()),
                 _ => {
-                    self.error(span, "can't tell which pointer type `null` is here; give the variable a type");
+                    self.error(span, "can't tell which pointer or function type `null` is here; give the variable a type");
                     err_expr(span)
                 }
             },
@@ -998,24 +1014,31 @@ impl FnChecker<'_> {
                 };
                 let t = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
                 if !self.compatible(&b.ty, &a.ty) && !self.compatible(&a.ty, &b.ty) {
-                    let msg = format!(
-                        "mismatched types for `{}`: {} and {} (convert one with `as`)",
-                        op.symbol(),
-                        self.show(&a.ty),
-                        self.show(&b.ty)
-                    );
+                    // `as` helps between integers (and from a C-like enum).
+                    let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_));
+                    let hint = if castable(&a.ty) && castable(&b.ty) { " (convert one with `as`)" } else { "" };
+                    let msg = format!("mismatched types for `{}`: {} and {}{hint}", op.symbol(), self.show(&a.ty), self.show(&b.ty));
                     self.error(span, msg);
                     return err_expr(span);
                 }
                 let ok = match op {
-                    BinOp::Eq | BinOp::Ne => t.is_int() || t == Type::Bool || matches!(t, Type::Ptr(_)),
+                    BinOp::Eq | BinOp::Ne => {
+                        t.is_int() || matches!(t, Type::Bool | Type::Ptr(_) | Type::Fn(..) | Type::Enum(_))
+                    }
                     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int(),
                     BinOp::And | BinOp::Or | BinOp::Xor => t.is_int() || t == Type::Bool,
                     _ => t.is_int(),
                 };
                 if !ok && !t.is_flexible() {
                     let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
-                    self.error(span, msg);
+                    let d = Diag::error(span, msg);
+                    let d = match &t {
+                        Type::Tagged(_) if matches!(op, BinOp::Eq | BinOp::Ne) => {
+                            d.note(None, "an enum whose variants hold values can't be compared; use `match`")
+                        }
+                        _ => d,
+                    };
+                    self.diags.push(d);
                     return err_expr(span);
                 }
                 let ty = if cmp { Type::Bool } else { t };
@@ -1050,12 +1073,16 @@ impl FnChecker<'_> {
         };
         let ok = match (&v.ty, &target) {
             (a, b) if a.is_flexible() || b.is_flexible() => true,
-            (Type::Int(_) | Type::Bool, Type::Int(_)) => true,
+            (Type::Int(_) | Type::Bool | Type::Enum(_), Type::Int(_)) => true,
             (Type::Bool, Type::Bool) => true,
             _ => false,
         };
         if !ok {
-            let msg = format!("cannot cast {} to {} (`as` converts between integer types)", self.show(&v.ty), self.show(&target));
+            let msg = format!(
+                "cannot cast {} to {} (`as` converts integers, bools and C-like enums to integers)",
+                self.show(&v.ty),
+                self.show(&target)
+            );
             self.error(span, msg);
             return err_expr(span);
         }
@@ -1063,36 +1090,105 @@ impl FnChecker<'_> {
     }
 
     fn call(&mut self, callee: &ast::Expr, args: &[ast::Expr], span: Span) -> hir::Expr {
-        let A::Name(name) = &callee.kind else {
-            self.error(callee.span, "only named functions can be called (function values come in K3)");
-            for a in args {
-                self.expr(a, None);
-            }
-            return err_expr(span);
-        };
-        if let Some(id) = self.lookup(name) {
-            let msg = format!("`{name}` is a variable of type {}, not a function", self.show(&self.locals[id].ty.clone()));
-            self.error(callee.span, msg);
-            return err_expr(span);
+        // `Enum.Variant(values)`.
+        if let A::Field(base, variant) = &callee.kind
+            && let Some(eid) = self.enum_name(base)
+        {
+            return self.variant(eid, variant, Some(args), span);
         }
+        if let A::Name(name) = &callee.kind {
+            if let Some(id) = self.lookup(name) {
+                let ty = self.locals[id].ty.clone();
+                if !matches!(ty, Type::Fn(..)) && !ty.is_flexible() {
+                    let msg = format!("`{name}` is a variable of type {}, not a function", self.show(&ty));
+                    self.error(callee.span, msg);
+                    for a in args {
+                        self.expr(a, None);
+                    }
+                    return err_expr(span);
+                }
+                // A function value in a variable: an indirect call, below.
+            } else {
+                return self.named_call(name, callee.span, args, span);
+            }
+        }
+        let f = self.expr(callee, None);
+        let (params, ret) = match &f.ty {
+            Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
+            Type::Never | Type::Error => {
+                let vals = args.iter().map(|a| self.expr(a, None)).collect();
+                let ty = f.ty.clone();
+                return hir::Expr { kind: H::CallIndirect(Box::new(f), vals), ty, span };
+            }
+            t => {
+                let msg = format!("cannot call a value of type {} (not a function)", self.show(t));
+                self.error(callee.span, msg);
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
+        };
+        let what = match &callee.kind {
+            A::Name(n) => format!("`{n}`"),
+            _ => format!("this function value ({})", self.show(&f.ty)),
+        };
+        match self.args(&params, args, &what, None, span) {
+            Some(vals) => hir::Expr { kind: H::CallIndirect(Box::new(f), vals), ty: ret, span },
+            None => err_expr(span),
+        }
+    }
+
+    /// Check call arguments against parameter types. None after a wrong
+    /// argument count (reported, naming the callee as `what`).
+    fn args(&mut self, params: &[Type], args: &[ast::Expr], what: &str, decl: Option<Span>, span: Span) -> Option<Vec<hir::Expr>> {
+        if args.len() != params.len() {
+            let msg = format!(
+                "{what} takes {} argument{} but {} {} given",
+                params.len(),
+                if params.len() == 1 { "" } else { "s" },
+                args.len(),
+                if args.len() == 1 { "was" } else { "were" }
+            );
+            let d = Diag::error(span, msg);
+            self.diags.push(match decl {
+                Some(at) => d.note(Some(at), "the function is declared here"),
+                None => d,
+            });
+        }
+        let mut out = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            out.push(match params.get(i) {
+                Some(t) => self.expr_as(a, t),
+                None => self.expr(a, None),
+            });
+        }
+        if out.len() != params.len() { None } else { Some(out) }
+    }
+
+    /// A call of a name that isn't a local: a built-in or a top-level
+    /// function.
+    fn named_call(&mut self, name: &str, name_span: Span, args: &[ast::Expr], span: Span) -> hir::Expr {
         if name == "print" {
             let mut out = Vec::new();
             for a in args {
                 let x = self.expr(a, None);
                 if !printable(&x.ty) {
-                    let msg = format!("`print` takes integers, bools and strings, not {}", self.show(&x.ty));
+                    let msg = format!("`print` takes integers, bools, strings and C-like enums, not {}", self.show(&x.ty));
                     self.error(a.span, msg);
                 }
                 out.push(x);
             }
             return hir::Expr { kind: H::Print(out), ty: Type::Unit, span };
         }
-        if matches!(name.as_str(), "free" | "append" | "panic") {
+        if matches!(name, "free" | "append" | "panic") {
             return self.memory_builtin(name, args, span);
         }
         let Some(&id) = self.g.func_ids.get(name) else {
-            if !self.g.broken.contains(name) {
-                self.error(callee.span, format!("unknown function `{name}`"));
+            if self.g.struct_ids.contains_key(name) || self.g.enum_ids.contains_key(name) {
+                self.error(name_span, format!("`{name}` is a type, not a function"));
+            } else if !self.g.broken.contains(&name.to_string()) {
+                self.error(name_span, format!("unknown function `{name}`"));
             }
             for a in args {
                 self.expr(a, None);
@@ -1102,28 +1198,357 @@ impl FnChecker<'_> {
         let sig = &self.g.funcs[id];
         let params = sig.params.clone();
         let ret = sig.ret.clone();
-        if args.len() != params.len() {
-            let msg = format!(
-                "`{name}` takes {} argument{} but {} {} given",
-                params.len(),
-                if params.len() == 1 { "" } else { "s" },
-                args.len(),
-                if args.len() == 1 { "was" } else { "were" }
-            );
-            let decl = sig.span;
-            self.diags.push(Diag::error(span, msg).note(Some(decl), "the function is declared here"));
+        let decl = sig.span;
+        match self.args(&params, args, &format!("`{name}`"), Some(decl), span) {
+            Some(vals) => hir::Expr { kind: H::Call(id, vals), ty: ret, span },
+            None => err_expr(span),
         }
-        let mut out = Vec::new();
-        for (i, a) in args.iter().enumerate() {
-            out.push(match params.get(i) {
-                Some(t) => self.expr_as(a, t),
-                None => self.expr(a, None),
-            });
+    }
+
+    /// Is `e` the name of an enum (and not of a local)? Then `e.X` is a
+    /// variant.
+    fn enum_name(&self, e: &ast::Expr) -> Option<usize> {
+        match &e.kind {
+            A::Name(n) if self.lookup(n).is_none() => self.g.enum_ids.get(n).copied(),
+            _ => None,
         }
-        if out.len() != params.len() {
+    }
+
+    /// The variant `name` of enum `eid`, or None (reported).
+    fn find_variant(&mut self, eid: usize, name: &ast::Ident) -> Option<usize> {
+        let def = &self.g.enums[eid];
+        if let Some(i) = def.variants.iter().position(|v| v.name == name.name) {
+            return Some(i);
+        }
+        let names: Vec<_> = def.variants.iter().map(|v| v.name.as_str()).collect();
+        let msg = format!("enum `{}` has no variant `{}`", def.name, name.name);
+        let note = format!("its variants are: {}", names.join(", "));
+        self.diags.push(Diag::error(name.span, msg).note(None, note));
+        None
+    }
+
+    /// `Enum.Variant` (args None) or `Enum.Variant(args)`.
+    fn variant(&mut self, eid: usize, name: &ast::Ident, args: Option<&[ast::Expr]>, span: Span) -> hir::Expr {
+        let Some(vi) = self.find_variant(eid, name) else {
+            for a in args.unwrap_or(&[]) {
+                self.expr(a, None);
+            }
             return err_expr(span);
+        };
+        let def = &self.g.enums[eid];
+        let full = format!("{}.{}", def.name, name.name);
+        let fields = def.variants[vi].fields.clone();
+        let ty = def.ty(eid);
+        let n = fields.len();
+        let vals = match args {
+            None if n > 0 => {
+                let blanks = vec!["_"; n].join(", ");
+                let msg = format!("`{full}` holds {n} value{}; write `{full}({blanks})` with them", if n == 1 { "" } else { "s" });
+                self.error(span, msg);
+                return err_expr(span);
+            }
+            None => Vec::new(),
+            Some(args) if n == 0 => {
+                self.error(span, format!("`{full}` holds no values; write it without `()`"));
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
+            Some(args) => {
+                if args.len() != n {
+                    let msg = format!(
+                        "`{full}` holds {n} value{} but {} {} given",
+                        if n == 1 { "" } else { "s" },
+                        args.len(),
+                        if args.len() == 1 { "was" } else { "were" }
+                    );
+                    self.error(span, msg);
+                }
+                let mut out = Vec::new();
+                for (i, a) in args.iter().enumerate() {
+                    out.push(match fields.get(i) {
+                        Some(t) => self.expr_as(a, t),
+                        None => self.expr(a, None),
+                    });
+                }
+                if args.len() != n {
+                    return err_expr(span);
+                }
+                out
+            }
+        };
+        hir::Expr { kind: H::Variant(eid, vi, vals), ty, span }
+    }
+
+    // ---- match ---------------------------------------------------------
+
+    fn match_expr(&mut self, scrut: &ast::Expr, arms: &[ast::Arm], broken: bool, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let s = self.expr(scrut, None);
+        let sty = s.ty.clone();
+        let matchable = sty.is_int() || matches!(sty, Type::Bool | Type::Enum(_) | Type::Tagged(_)) || sty.is_flexible();
+        if !matchable {
+            let msg = format!("can't match on a value of type {} (match works on integers, bools and enums)", self.show(&sty));
+            let d = Diag::error(scrut.span, msg);
+            let d = match &sty {
+                Type::Ptr(t) if t.enum_id().is_some() => d.note(None, "dereference the pointer: `match *p { ... }`"),
+                _ => d,
+            };
+            self.diags.push(d);
         }
-        hir::Expr { kind: H::Call(id, out), ty: ret, span }
+        // Without an expected type, the first arm that isn't just a literal
+        // sets the type, so `match x { 0 => 1, _ => y }` with y: u8 is u8.
+        let mut order: Vec<usize> = (0..arms.len()).collect();
+        if expected.is_none()
+            && let Some(k) = arms.iter().position(|a| !literal_like(&a.body))
+        {
+            order.remove(k);
+            order.insert(0, k);
+        }
+        let mut want: Option<Type> = expected.cloned();
+        let mut ty: Option<Type> = None;
+        let mut bad_types = false;
+        let mut pat_errors = broken;
+        let mut out: Vec<Option<hir::Arm>> = arms.iter().map(|_| None).collect();
+        for k in order {
+            let arm = &arms[k];
+            self.scopes.push(HashMap::new());
+            let multi = arm.pats.len() > 1;
+            let before = self.diags.list.len();
+            let pats: Vec<hir::Pat> = arm.pats.iter().map(|p| self.pattern(p, &sty, matchable, multi)).collect();
+            pat_errors |= self.diags.list.len() > before;
+            let guard = arm.guard.as_ref().map(|g| self.expr_as(g, &Type::Bool));
+            let body = self.expr(&arm.body, want.as_ref());
+            self.scopes.pop();
+            if body.ty != Type::Never {
+                match &ty {
+                    None => ty = Some(body.ty.clone()),
+                    Some(t) if !self.compatible(&body.ty, t) && !self.compatible(t, &body.ty) => {
+                        let msg = format!("match arms have different types: {} and {}", self.show(t), self.show(&body.ty));
+                        self.error(arm.body.span, msg);
+                        bad_types = true;
+                    }
+                    Some(t) if t.is_flexible() => ty = Some(body.ty.clone()),
+                    Some(_) => {}
+                }
+                if want.as_ref().is_none_or(|w| w.is_flexible()) && !body.ty.is_flexible() {
+                    want = Some(body.ty.clone());
+                }
+            }
+            out[k] = Some(hir::Arm { pats, guard, body });
+        }
+        let out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
+        // A pattern that failed to check became `_`: don't report
+        // coverage on top of its error.
+        if matchable && !sty.is_flexible() && !pat_errors {
+            self.check_coverage(&sty, arms, &out, span);
+        }
+        let ty = if bad_types {
+            Type::Error
+        } else {
+            match ty {
+                Some(t) => t,
+                None if arms.is_empty() => Type::Error,
+                None => Type::Never,
+            }
+        };
+        hir::Expr { kind: H::Match(Box::new(s), out), ty, span }
+    }
+
+    /// Check a pattern against the scrutinee type `sty`, declaring its
+    /// bindings in the current scope.
+    fn pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, multi: bool) -> hir::Pat {
+        let skip = !matchable || sty.is_flexible();
+        let no_bind = |c: &mut Self, at: Span| {
+            if multi {
+                c.error(at, "a pattern with `|` alternatives can't bind names; use `_`");
+            }
+        };
+        match &p.kind {
+            ast::PatKind::Wild => hir::Pat::Wild,
+            ast::PatKind::Bind(id) => {
+                no_bind(self, id.span);
+                let ty = if skip { Type::Error } else { sty.clone() };
+                hir::Pat::Bind(self.declare(&id.name, ty, false, id.span))
+            }
+            ast::PatKind::Int(v) => match sty {
+                _ if skip => hir::Pat::Wild,
+                Type::Int(t) => {
+                    let (lo, hi) = t.range();
+                    if *v < lo || *v > hi {
+                        self.error(p.span, format!("literal {v} is out of range for {} ({lo}..={hi})", t.name()));
+                    }
+                    hir::Pat::Int(*v as i64 as u64)
+                }
+                t => {
+                    let msg = format!("mismatched types: the value is {}, but this pattern is an integer", self.show(t));
+                    self.error(p.span, msg);
+                    hir::Pat::Wild
+                }
+            },
+            ast::PatKind::Bool(b) => match sty {
+                _ if skip => hir::Pat::Wild,
+                Type::Bool => hir::Pat::Bool(*b),
+                t => {
+                    let msg = format!("mismatched types: the value is {}, but this pattern is a bool", self.show(t));
+                    self.error(p.span, msg);
+                    hir::Pat::Wild
+                }
+            },
+            ast::PatKind::Variant { enum_name, variant, fields } => {
+                let Some(&eid) = self.g.enum_ids.get(&enum_name.name) else {
+                    if !self.g.broken.contains(&enum_name.name) {
+                        self.error(enum_name.span, format!("unknown enum `{}`", enum_name.name));
+                    }
+                    self.bind_all_as_error(fields);
+                    return hir::Pat::Wild;
+                };
+                let vi = self.find_variant(eid, variant);
+                if !skip && sty.enum_id() != Some(eid) {
+                    let msg = format!(
+                        "mismatched types: the value is {}, but this pattern is a variant of `{}`",
+                        self.show(sty),
+                        enum_name.name
+                    );
+                    let d = Diag::error(p.span, msg);
+                    let d = match sty {
+                        Type::Ptr(t) if t.enum_id() == Some(eid) => d.note(None, "dereference the pointer: `match *p { ... }`"),
+                        _ => d,
+                    };
+                    self.diags.push(d);
+                    self.bind_all_as_error(fields);
+                    return hir::Pat::Wild;
+                }
+                let Some(vi) = vi else {
+                    self.bind_all_as_error(fields);
+                    return hir::Pat::Wild;
+                };
+                let def = &self.g.enums[eid];
+                let full = format!("{}.{}", def.name, def.variants[vi].name);
+                let ftys = def.variants[vi].fields.clone();
+                let n = ftys.len();
+                let given = fields.as_ref().map_or(0, Vec::len);
+                match fields {
+                    None if n > 0 => {
+                        let blanks = vec!["_"; n].join(", ");
+                        let msg = format!(
+                            "`{full}` holds {n} value{}; match them with names or `_`: `{full}({blanks})`",
+                            if n == 1 { "" } else { "s" }
+                        );
+                        self.error(p.span, msg);
+                    }
+                    Some(_) if n == 0 => {
+                        self.error(p.span, format!("`{full}` holds no values; write it without `()`"));
+                    }
+                    Some(_) if given != n => {
+                        let msg = format!(
+                            "`{full}` holds {n} value{}, but the pattern has {given}",
+                            if n == 1 { "" } else { "s" }
+                        );
+                        self.error(p.span, msg);
+                    }
+                    _ => {}
+                }
+                let mut binds = Vec::new();
+                let mut seen: Vec<&str> = Vec::new();
+                for (i, f) in fields.iter().flatten().enumerate() {
+                    binds.push(f.as_ref().map(|id| {
+                        no_bind(self, id.span);
+                        if seen.contains(&id.name.as_str()) {
+                            self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
+                        }
+                        seen.push(&id.name);
+                        let ty = ftys.get(i).cloned().unwrap_or(Type::Error);
+                        self.declare(&id.name, ty, false, id.span)
+                    }));
+                }
+                if given != n {
+                    // Reported above; keep lowering's view consistent.
+                    return hir::Pat::Wild;
+                }
+                hir::Pat::Variant(vi, binds)
+            }
+        }
+    }
+
+    /// Declare a pattern's names with the Error type after a bad pattern,
+    /// so the arm's uses of them aren't reported as unknown.
+    fn bind_all_as_error(&mut self, fields: &Option<Vec<Option<ast::Ident>>>) {
+        for id in fields.iter().flatten().flatten() {
+            self.declare(&id.name, Type::Error, false, id.span);
+        }
+    }
+
+    /// Unreachable arms and exhaustiveness. Only arms without a guard count
+    /// as covering their patterns.
+    fn check_coverage(&mut self, sty: &Type, arms: &[ast::Arm], out: &[hir::Arm], span: Span) {
+        let eid = sty.enum_id();
+        let nvariants = eid.map_or(0, |e| self.g.enums[e].variants.len());
+        let mut variants = vec![false; nvariants];
+        let mut bools = [false; 2];
+        let mut ints: Vec<u64> = Vec::new();
+        let mut all = false;
+        for (a, h) in arms.iter().zip(out) {
+            for (p, hp) in a.pats.iter().zip(&h.pats) {
+                let already = match hp {
+                    _ if all => Some("an arm above matches every value".to_string()),
+                    hir::Pat::Variant(i, _) if variants[*i] => {
+                        let e = &self.g.enums[eid.unwrap()];
+                        Some(format!("`{}.{}` is already matched above", e.name, e.variants[*i].name))
+                    }
+                    hir::Pat::Bool(b) if bools[*b as usize] => Some(format!("`{b}` is already matched above")),
+                    hir::Pat::Int(v) if ints.contains(v) => Some("this value is already matched above".to_string()),
+                    _ => None,
+                };
+                if let Some(why) = already {
+                    self.error(p.span, format!("this pattern is never reached: {why}"));
+                }
+            }
+            if h.guard.is_some() {
+                continue;
+            }
+            for hp in &h.pats {
+                match hp {
+                    hir::Pat::Wild | hir::Pat::Bind(_) => all = true,
+                    hir::Pat::Variant(i, _) => variants[*i] = true,
+                    hir::Pat::Bool(b) => bools[*b as usize] = true,
+                    hir::Pat::Int(v) => ints.push(*v),
+                }
+            }
+        }
+        if all {
+            return;
+        }
+        match sty {
+            Type::Enum(e) | Type::Tagged(e) => {
+                let def = &self.g.enums[*e];
+                let missing: Vec<String> = def
+                    .variants
+                    .iter()
+                    .zip(&variants)
+                    .filter(|(_, c)| !**c)
+                    .map(|(v, _)| format!("`{}.{}`", def.name, v.name))
+                    .collect();
+                if !missing.is_empty() {
+                    let msg = format!(
+                        "non-exhaustive match: missing variant{} {}",
+                        if missing.len() == 1 { "" } else { "s" },
+                        missing.join(", ")
+                    );
+                    self.diags.push(Diag::error(span, msg).note(None, "add an arm for each, or a `_` arm"));
+                }
+            }
+            Type::Bool => {
+                if !(bools[0] && bools[1]) {
+                    let m = if bools[0] { "true" } else if bools[1] { "false" } else { "true` and `false" };
+                    self.error(span, format!("non-exhaustive match: `{m}` not covered"));
+                }
+            }
+            _ => {
+                let msg = format!("non-exhaustive match on {}: add a `_` arm for the other values", self.show(sty));
+                self.error(span, msg);
+            }
+        }
     }
 
     fn for_loop(&mut self, var: &ast::Ident, iter: &ForIter, body: &ast::Block, span: Span) -> hir::Expr {
