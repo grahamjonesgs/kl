@@ -48,7 +48,7 @@ syn keyword klDeclKw struct enum
 syn match klTypeDecl "\<device\>\s\+\zs\h\w*"
 syn keyword klDeclKw device
 syn match klCall     "\<[a-z_]\w*\ze\s*("
-syn match klProp     "\.\s*\zs\h\w*"
+syn match klProp     "\.\s*\zs[a-z_]\w*"
 syn match klVariant  "\<[A-Z]\w*\.\zs[A-Z]\w*\>"
 syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*("
 
