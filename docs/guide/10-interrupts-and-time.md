@@ -1,0 +1,360 @@
+# 10. Interrupts and time
+
+Many hardware programs have two threads of control: the main program, and
+something that happens on its own, such as a timer tick. Kl has a few tools
+for that, and they differ between Linux and bare metal, because the two
+operating environments own different things. This chapter says what is portable
+and what is not.
+
+| | Linux | Bare metal |
+|---|---|---|
+| `every N ms { }` | yes (a timer signal) | yes (the timer interrupt) |
+| `shared var`, `critical { }` | yes | yes |
+| `interrupt Dev.source { }` | **no** (compile error) | yes |
+| `wait change` | yes (the kernel sleeps) | yes (it polls the clock) |
+
+## every: periodic work, everywhere
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+shared var count: u32 = 0;
+
+every 100 ms {
+    if count < 5 {
+        count += 1;
+        Seg7.all = count;
+    }
+}
+
+fn main() {
+    wait until count == 5;
+    print("counted to ", count, "\n");
+    let now = critical { count };
+    print("read with interrupts off: ", now, "\n");
+}
+```
+```text output
+counted to 5
+read with interrupts off: 5
+```
+
+`every N ms { ... }` (or `N s`) at the top level runs its body about every N
+milliseconds, from the program's start until it ends. There can be one per
+program, and N is from 1 to 42949 ms. The first run comes within N ms of
+the start.
+
+- On **bare metal** it is the timer interrupt: before `main`, the start-up
+  code sets the timer's period, installs the handler and unmasks the source.
+- Under **Linux** it is `setitimer` with `SIGALRM`, and the body runs in the
+  signal handler. That preempts the main program wherever it is, just like an
+  interrupt. The body doesn't nest: `SIGALRM` is blocked while it runs.
+
+Either way, the body preempts `main` at any point, so **`main` and the body
+must be careful with shared data**. The language gives you the pieces.
+
+## shared and critical
+
+A variable that both the main program and a handler use, with one of them
+writing it, must be declared `shared`. Otherwise the compiler may keep it in
+a register on either side, and neither would see the other's writes:
+
+```kl fail hw
+use board;
+
+var count: u32 = 0;
+
+every 10 ms {
+    count += 1;
+}
+
+fn main() {
+    wait until count > 3;
+}
+```
+```text error
+error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
+note: declare it `shared var count`, so that every access reads or writes memory
+```
+
+A `shared var` makes every access a volatile load or store, so each read sees
+the other side's last write. A variable only the handler uses (a private
+`var`) needn't be shared.
+
+- A shared variable is an integer, a `bool`, a C-like enum, or a fixed array of
+  them: things that one load or store reads or writes whole. It can't be
+  pointed to (`&ticks`) or sliced, because accesses through a pointer
+  wouldn't be volatile. Copy it into a local.
+- `shared let` is an error (a `let` never changes).
+- Each element of a shared array is accessed on its own. A whole-array copy
+  can see a handler's update half done.
+
+`critical { ... }` runs its block with interrupts off (under Linux, with
+`SIGALRM` blocked) and restores the previous state however it is left: the
+end of the block, `return`, `break` or `continue`. It is an expression:
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+struct Reading { lo: u16, hi: u16 }
+
+shared var lo: u16 = 0;
+shared var hi: u16 = 0;
+
+every 5 ms {
+    lo += 1;
+    hi += 1;             // the two always move together
+}
+
+fn main() {
+    var torn = 0;
+    for i in 0..2000 {
+        // Read the pair with the handler held off, so they always agree.
+        let r = critical { Reading { lo: lo, hi: hi } };
+        if r.lo != r.hi { torn += 1; }
+    }
+    print("torn reads: ", torn, "\n");
+}
+```
+```text output
+torn reads: 0
+```
+
+Use `critical` for anything that must be seen as a whole: a pair of values,
+a read-modify-write, a multi-word counter. Keep it short, since the handler
+can't run meanwhile. Critical blocks nest (an inner one leaves interrupts off),
+and in a handler, which already runs with interrupts off, `critical` has no
+effect (klc warns).
+
+### Rules for handlers
+
+A handler body, and every function it calls, must obey these. They are compile
+errors, so you find out early:
+
+- **No heap**: `alloc`, `free` and `append` are not allowed, because the
+  interrupt may arrive while the main program is inside `malloc`.
+
+```kl fail hw
+use board;
+
+shared var n: u32 = 0;
+
+fn note() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+}
+
+every 10 ms {
+    n += 1;
+    note();
+}
+
+fn main() {
+    wait until n > 2;
+}
+```
+```text error
+error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+note: `note` is called from the `every` handler
+```
+
+- **Shared or private**: as above.
+- **No waiting where nothing can run**: a `wait until` on a shared variable in
+  a handler, or inside `critical`, or in a program with no handler at all, could
+  never end.
+- **No writes to `Timer.mask` in a bare-metal handler** (the CPU restores the
+  mask when the handler returns, so the write would be undone).
+
+## wait until on shared variables sleeps
+
+In chapter 8, `wait until` polled a register. When the condition reads only
+`shared` variables and locals (no registers, calls or pointers), only a
+handler can make it true, so the wait doesn't poll. It tests the condition with
+interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's
+`WAIT` instruction, or `sigsuspend` under Linux), lets the handler run, and tests
+again. An interrupt between the test and the sleep can't be missed. That is why
+`wait until count == 5` in the first example costs no CPU.
+
+A condition that also reads a register (`wait until ticks > 3 ||
+Board.switches != 0`) polls.
+
+## interrupt: bare metal only
+
+On bare metal a program can have an `interrupt` handler for each of
+KlaussCPU's four interrupt sources. The timer is source 0, `Timer.tick`:
+
+```kl hw targets=baremetal
+use board;
+
+shared var ticks: u32 = 0;
+
+interrupt Timer.tick {
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 100_000;      // 100 MHz cycles: every millisecond
+    Timer.mask.timer = 1;        // unmask the source
+    wait until ticks >= 50;
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks, "\n");
+}
+```
+```text output
+ticks: 50
+```
+
+Before `main`, the start-up code stores each handler's address in the
+source's vector register. **Unmasking is the program's job**: set the device
+up (`Timer.period`), then set the source's `mask` bit when you are ready, and
+clear it to stop. A handler runs with interrupts off and may `return`.
+
+| Handler | Source | Acknowledge |
+|---|---|---|
+| `Timer.tick` | 0, the periodic timer (`Timer.period` cycles) | none; the dispatch clears it |
+| `Timer.blitter` | 1, the blitter's DONE | written for you: `Blit.status = 2` |
+| `Timer.int2` | 2, Ethernet and the SD controller | none: clear the device's pending bits yourself |
+| `Timer.vsync` | 3, VGA vertical sync | written for you: `Vga.status = 2` |
+
+Sources 1 to 3 are level-triggered: if the device's pending bit isn't cleared
+before the handler returns, it runs again at once. At most one handler per
+source, and `every` uses source 0, so a program can't have both `every`
+and `Timer.tick`.
+
+Under Linux the kernel owns every source a program could use, so an
+`interrupt` is an error that points to `every`:
+
+```kl fail hw
+use board;
+
+interrupt Timer.tick {
+}
+
+fn main() {}
+```
+```text error
+error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux
+```
+
+The compiler saves all sixteen registers in the handler's entry, so the
+handler body is ordinary Kl.
+
+## wait change: sleeping until a register changes
+
+`wait until cond` polls. To wait for a register, or a field of one, to change,
+use `wait change`, with an optional timeout:
+
+```kl hw mock="0xf0040008=0x1,0xf0040008@3=0x9,0xf0040008@12=0x8,0xf0040008@14=0xA,0xf0040008@16=0x2"
+use board;
+
+fn main() {
+    var sw = Board.switches;
+    print("start: ", sw, "\n");
+    // Wait up to 5 s for any switch to change.
+    let now = wait change Board.switches from sw within 5 s else { 0xFFFF };
+    print("changed to ", now, "\n");
+    sw = now;
+    // One switch: a bool field. It is already up, so from `false` ends at once.
+    let up = wait change Board.switches.sw3 from false within 100 ms else { false };
+    print("sw3 up: ", up, "\n");
+    // Nothing changes for a while: the else block runs after 50 ms.
+    wait change Board.switches from sw within 50 ms else { print("idle\n"); };
+    // Without a timeout, wait as long as it takes.
+    sw = wait change Board.switches from sw;
+    print("finally ", sw, "\n");
+    // Count the changes until the switches are quiet for 30 ms.
+    var n = 0;
+    loop {
+        sw = wait change Board.switches from sw within 30 ms else { break };
+        n += 1;
+    }
+    print(n, " more changes\n");
+}
+```
+```text output
+start: 1
+changed to 9
+sw3 up: true
+idle
+finally 8
+2 more changes
+```
+
+(The `mock=` script plays the part of someone flipping switches: after so many
+reads, the register reads a new value. On the board you flip the real ones.)
+
+`wait change REG [from OLD] [within T ms|s else { ... }]` is an expression:
+
+- **REG** is `Dev.reg` or `Dev.reg.field`. Only those bits are compared.
+- **`from OLD`** is the value to differ from. Without it, the register is read
+  when the wait starts and the wait is for the *next* change. A change between
+  your last look and the wait is then missed, which `from` avoids: keep the
+  last value you saw, as above.
+- **`within T ms`** (or `s`) gives a timeout. `T` is any integer expression, so
+  you can compute the time left. 0 checks once; a negative `T` counts as 0.
+  With a timeout the `else` block is required: it runs when the time passes
+  without a change.
+- **The value** is the register's (or field's) new value, or the `else` block's.
+  The `else` block has the same type (`else { sw }`), or never completes
+  (`break`, `return`), or gives nothing, in which case the whole expression
+  gives nothing and is a statement. Without `within` it is always the new
+  value.
+- The register must be readable and not `consuming`, since each sample is a
+  read.
+
+Why a timeout branch instead of an `Option`? Kl has no generic option type.
+The two outcomes are two ways to go on, so the timeout is a branch, as in
+Rust's `let ... else`.
+
+### Under Linux and on bare metal
+
+- **Linux**: `wait change` uses the driver's `KLMMIO_WAIT`, which samples the
+  register in the kernel about every 10 ms, so the program **sleeps** until
+  the change. The register must be `waitable`: in `lib/board.kl` that is only
+  `Board.switches` (and its fields), the one input that changes by itself:
+
+```kl fail hw flags="--target klausscpu-linux"
+use board;
+
+fn main() {
+    let v = wait change Board.leds;
+}
+```
+```text error
+error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+```
+
+  A signal ends the call early (`every`'s `SIGALRM`), and the runtime goes on
+  for the time left, so a timeout lasts as long as it says. On a kernel
+  without the call, or for a register the driver can't wait for, the runtime
+  polls (a read every 10 ms) instead.
+- **Bare metal**: a loop of volatile reads timed by `Timer.clock_ms`. It doesn't
+  touch interrupts, so handlers run while it polls. Any readable register can be
+  waited for.
+- **The PC**: the mock models the driver, with the changes `KL_MMIO_MOCK`
+  scripts.
+
+Waiting is allowed in `every` and interrupt handlers, but it holds up the
+program for as long as it waits there.
+
+## Why Linux and bare metal differ
+
+Linux owns the timer, the Ethernet and SD interrupts, and the video interrupt.
+The one free source (the blitter's) can't be given to user space, because the
+blitter writes to any physical address. The devices a Linux program may use,
+the LEDs, switches, 7-segment display and RGB LEDs, have no interrupt lines.
+So under Linux the only asynchrony is `every`, built from a signal, and
+`wait change` is the way to react to a switch without burning CPU. On bare
+metal you have the interrupt controller to yourself.
+
+## Exercises
+
+1. Write an `every 500 ms` handler that toggles LED 0, with `main` printing
+   "alive" after 5 toggles. Which variable must be `shared`?
+2. Count the number of switch changes in 10 seconds, with `wait change` and a
+   deadline computed from `Timer.clock_ms`. *(Hint: pass the time left as the
+   `within` value, and `break` in the `else`.)*
+3. On bare metal, use the `Timer.tick` handler to blink the LEDs every 250 ms.
+   Then try `every` and `interrupt Timer.tick` in one program and read the
+   error.

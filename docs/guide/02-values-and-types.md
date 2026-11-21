@@ -1,0 +1,238 @@
+# 2. Values and types
+
+## Integers and literals
+
+```kl
+fn main() {
+    let a: u8 = 200;
+    let b = 1_000_000;       // no type given, and nothing to infer from: i64
+    let c = 0xFF;            // hex
+    let d = 0b1010;          // binary
+    let e = 0o17;            // octal
+    let f: u16 = 0xBEEF;
+    print(a, " ", b, " ", c, " ", d, " ", e, " ", f, "\n");
+}
+```
+```text output
+200 1000000 255 10 15 48879
+```
+
+The integer types are `i8 i16 i32 i64 u8 u16 u32 u64`. There is no `usize`
+and no floating point. A literal may contain `_` anywhere after the first
+digit, and takes the type its context expects (here `u8`, `u16`); where
+nothing says, it is an `i64`. A literal that doesn't fit its type is an
+error:
+
+```kl fail
+fn main() {
+    let x: u8 = 256;
+}
+```
+```text error
+error: literal 256 is out of range for u8 (0..=255)
+```
+
+A character literal such as `'A'` is a `u8`. These escapes work in character
+and string literals: `\n \t \r \0 \\ \' \" \xNN`. Printing a `u8` gives a
+number, not a character:
+
+```kl
+fn main() {
+    print('A', " ", '\n' as i32, " ", '\x41' == 'A', "\n");
+}
+```
+```text output
+65 10 true
+```
+
+## bool
+
+`bool` is `true` or `false`. `print` writes it as a word. `&&` and `||` short
+circuit. `&`, `|` and `^` also work on bools, and do not short-circuit. `!`
+is logical on a bool and bitwise on an integer:
+
+```kl
+fn main() {
+    print(!true, " ", !5, " ", true ^ true, " ", 6 & 3, " ", 6 | 3, "\n");
+}
+```
+```text output
+false -6 false 2 7
+```
+
+## No implicit conversions
+
+Both operands of an operator must have the same type, and there is no
+automatic widening, even to a bigger type:
+
+```kl fail
+fn main() {
+    let a: i32 = 1;
+    let b: i64 = 2;
+    let c = a + b;
+}
+```
+```text error
+error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+```
+
+Convert with `as`. It truncates, or sign- or zero-extends, as C would, and
+it converts a `bool` to an integer. (There is no conversion from an integer
+to `bool`; write `n != 0`.)
+
+```kl
+fn main() {
+    let a: i32 = -1;
+    let b: i64 = 2;
+    let c = a as i64 + b;
+    print(c, " ", -1 as u32, " ", 300 as u8, " ", 255 as i8, " ", true as u8, "\n");
+}
+```
+```text output
+1 4294967295 44 -1 1
+```
+
+The one exception to "same type" is the shift amount, which may be any
+integer type. Unary `-` works on signed integers only, and comparisons
+can't be chained (`a < b < c` is an error; use `&&`).
+
+## Arithmetic wraps
+
+There is no overflow trap. Arithmetic wraps around, as in two's complement:
+
+```kl
+fn main() {
+    let a: u8 = 250;
+    let b = a + 10;                  // wraps
+    let c: i8 = 127;
+    let d = c + 1;
+    print(b, " ", d, "\n");
+    let min: i8 = -128;
+    print(min / -1, " ", min % -1, "\n");   // MIN / -1 wraps to MIN
+    let one: u32 = 1;
+    print(one << 31, " ", one << 33, "\n");   // shift amounts are taken modulo the width
+    print(-8 >> 1, " ", 0xF0 as u8 >> 4, "\n");   // arithmetic for signed, logical for unsigned
+}
+```
+```text output
+4 -128
+-128 0
+2147483648 2
+-4 15
+```
+
+Division and remainder by zero are not wrapped; they panic. A panic prints a
+message with the source position on stderr and exits with status 101:
+
+```kl exit=101
+fn main() {
+    var d = 0;
+    print("before\n");
+    print(10 / d, "\n");
+}
+```
+```text output
+before
+```
+```text stderr
+panic at
+attempt to divide by zero
+```
+
+## let and var
+
+`let` declares an immutable variable and `var` a mutable one. An initial
+value is required; the type is optional for both. Shadowing is allowed, and a
+shadowing `let` may have a different type.
+
+```kl
+fn main() {
+    let x = 5;
+    var total: u16 = 0;
+    total += 300;
+    total *= 300;                // wraps in 16 bits
+    let x = x * 2;               // a new x
+    { let x = "inner"; print(x, "\n"); }
+    print(x, " ", total, "\n");
+}
+```
+```text output
+inner
+10 24464
+```
+
+The compound assignments are `+= -= *= /= %= &= |= ^= <<= >>=`. Assigning to a
+`let` is an error that points to the declaration:
+
+```kl fail
+fn main() {
+    let n = 1;
+    n = 2;
+}
+```
+```text error
+error: cannot assign to `n`, which is not declared with `var`
+note: `n` is declared here; use `var` to make it mutable
+```
+
+Parameters are immutable too.
+
+## Top-level let and var
+
+A `let` or `var` outside any function is a global. Its initial value must be
+a constant the compiler can work out: literals, `null`, `[]`, enum variants,
+function names, integer arithmetic and casts of them, and arrays and structs
+of them. It can't refer to another variable, even another `let`.
+
+```kl
+let LIMIT: u8 = 200;
+let SIZE = 4 * 16;
+var counter = 0;
+
+fn bump() {
+    counter += 1;
+}
+
+fn main() {
+    bump();
+    bump();
+    print(LIMIT, " ", SIZE, " ", counter, "\n");
+}
+```
+```text output
+200 64 2
+```
+
+A global `let` can't be changed or have its address taken. A local variable
+of the same name hides a global. When a handler and the main program share a
+global, it must be `shared` (chapter 10).
+
+## Comments
+
+`//` to the end of the line, `///` for a documentation comment (treated like
+any other comment), and `/* ... */`, which nests.
+
+```kl
+/// The answer.
+fn answer() -> i32 { 42 }
+
+fn main() {
+    /* a /* nested */ comment */
+    print(answer(), "\n");   // prints 42
+}
+```
+```text output
+42
+```
+
+## Exercises
+
+1. Write a function that takes a `u8` and returns the number of its set bits,
+   using only `&`, `>>` and a loop. Test it with 0, 1, 255 and 170.
+   *(Hint: chapter 3 introduces `while`; `x & 1` is the lowest bit.)*
+2. What does `200u8 + 100` give, and what does `(200 as u16) + 100` give?
+   Predict it, then check with a program. *(Hint: Kl has no `200u8` suffix.
+   Use a typed `let`.)*
+3. Make a global `var ticks: u32 = 0;`, increment it in a function, and print
+   it from `main`. Then try initialising a second global from the first and
+   read the error.

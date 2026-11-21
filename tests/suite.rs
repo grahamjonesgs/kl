@@ -56,6 +56,8 @@
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
+mod guide;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Mutex;
@@ -664,13 +666,28 @@ fn main() {
     let board = klausscpu_clang_available() && std::env::var_os("KL_SKIP_KLAUSSCPU").is_none();
     let baremetal = baremetal_available() && std::env::var_os("KL_SKIP_BAREMETAL").is_none();
     let mut jobs: Vec<Job> = Vec::new();
-    let programs = [("run", root.join("run")), ("hw", root.join("hw")), ("examples", root.join("../examples"))];
+    // The guide's examples (docs/guide) become programs of their own.
+    let guide_out = out_dir.join("guide");
+    let guide = match guide::extract(&root.join("../docs/guide"), &guide_out) {
+        Ok(g) => g,
+        Err(e) => {
+            println!("FAIL  the guide's code blocks\n{}", e.lines().map(|l| format!("      {l}\n")).collect::<String>());
+            std::process::exit(1);
+        }
+    };
+    let programs = [("run", root.join("run")), ("hw", root.join("hw")), ("examples", root.join("../examples")), ("", guide_out)];
     for (dir, path) in programs {
         for p in kl_files(&path, &filter) {
-            let name = format!("{dir}/{}", p.file_name().unwrap().to_string_lossy());
+            let name = if dir.is_empty() { p.file_name().unwrap().to_string_lossy().into_owned() } else { format!("{dir}/{}", p.file_name().unwrap().to_string_lossy()) };
             let exp = parse_expect(&std::fs::read_to_string(&p).unwrap());
             let targets = exp.targets.unwrap_or_else(|| ["x86", "linux", "baremetal"].map(String::from).to_vec());
             let on = |t: &str| targets.iter().any(|x| x == t);
+            if !exp.errors.is_empty() {
+                // A guide program that must not compile.
+                let (p, d) = (p.clone(), out_dir.clone());
+                jobs.push((name, Box::new(move || fail_test(&p, &d))));
+                continue;
+            }
             // The bare-metal runs get their own directory: their ELFs share stems.
             let bm_dir = out_dir.join("baremetal");
             std::fs::create_dir_all(&bm_dir).unwrap();
@@ -747,6 +764,7 @@ fn main() {
     if !baremetal {
         println!("note: bare-metal runs skipped (no klausscc or bare-metal toolchain, or KL_SKIP_BAREMETAL set)");
     }
+    println!("note: the guide has {} tested programs and {} untested fragments", guide.files.len(), guide.fragments);
     println!("\n{} passed, {} failed", results.len() - failed, failed);
     if failed > 0 {
         std::process::exit(1);

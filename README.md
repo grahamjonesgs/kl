@@ -1,5 +1,8 @@
 # Kl
 
+**New to Kl? Start with the [user guide](docs/guide/README.md).** This README is the
+reference for what is implemented, milestone by milestone.
+
 Kl (a working name) is a small compiled language with Rust-like syntax for
 programming KlaussCPU, first under Linux on the board, later bare metal. Its
 compiler, `klc`, is written in Rust and emits LLVM IR text; clang (the
@@ -1059,6 +1062,9 @@ is a chain of compares (LLVM makes a switch of it).
   baremetal`, the default). tests/suite.rs's header lists every line.
 - `tests/fail/*.kl`: programs that must be rejected; each `// error:` line
   is a substring of the expected diagnostics.
+- `docs/guide/*.md`: the user guide. `cargo test` compiles (and runs, where
+  that means something) every code block in it: see `tests/guide/mod.rs` for the
+  info-string grammar, and docs/guide/README.md.
 - A program may run for at most 60 s (a `wait until` that never ends would
   otherwise hang the suite). The `every` tests use real signals on the PC.
 

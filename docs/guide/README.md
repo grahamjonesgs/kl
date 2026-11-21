@@ -1,0 +1,42 @@
+# The Kl user guide
+
+A guide to Kl, the small Rust-like language for programming the KlaussCPU
+board, for readers who already program in C, Python or Rust. Every complete
+code block in it is compiled (and run, where that means something) by `cargo
+test`.
+
+0. [Introduction](00-introduction.md): what Kl is for, a taste of hardware code, how the guide works.
+1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors.
+2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals.
+3. [Control flow](03-control-flow.md): `if` as an expression, `while`, `loop`, `for`, `break` and `continue`, `match` on integers.
+4. [Functions](04-functions.md): parameters, results, recursion, passing by value, what the compiler catches.
+5. [Structs, arrays, slices and strings](05-structs-arrays-slices-strings.md): value semantics, `str`, bounds checks and panics.
+6. [Memory](06-memory.md): pointers, `null`, `alloc` and `free`, `defer`, `[dyn]T`, `String`, the leak checker, the hazards.
+7. [Function values, enums and match](07-function-values-enums-match.md): function values, C-like enums, tagged unions, exhaustiveness, guards.
+8. [Talking to the hardware](08-talking-to-the-hardware.md): `use board;`, registers and fields, access modes, the compiler's checks, how accesses run under Linux and bare metal, your own devices.
+9. [Bare metal](09-bare-metal.md): the `klausscpu-none` target, the emulator, loading on the board, the UART, panics.
+10. [Interrupts and time](10-interrupts-and-time.md): `every`, `shared`, `critical`, `interrupt` handlers, `wait change` with timeouts, and why Linux and bare metal differ.
+11. [A worked project](11-a-worked-project.md): a reaction-time game built in four steps, for Linux and bare metal.
+12. [Reference](12-reference.md): syntax, keywords, operators, built-ins, klc options, environment variables, panics, common errors, known limitations.
+
+## How the examples are tested
+
+`cargo test` extracts every fenced code block from these files (see
+`tests/guide/mod.rs`) and runs it through the same machinery as the rest of
+the test suite. The info string of a block says what to check:
+
+- ```` ```kl ```` is a complete program, built for x86_64 at `-O0` and `-O2` and run
+  (hardware against the mock), and built for the board's Linux. It must print
+  nothing, unless a following ```` ```text output ```` block gives its stdout.
+- ```` ```kl fail ```` must not compile; a following ```` ```text error ```` block lists
+  substrings of the diagnostics, one per line.
+- ```` ```kl fragment ```` is not a whole program and is not tested.
+- More words and `key=value` pairs (`targets=`, `mock=`, `switches=`, `flags=`,
+  `exit=`, `max-instructions=`) and the other result blocks (`text stderr`,
+  `warning`, `uart`, `io`, `mmio`) are described at the top of
+  `tests/guide/mod.rs`.
+
+Other examples to read: the programs in [`examples/`](../../examples) and
+the tests in [`tests/run`](../../tests/run) and [`tests/hw`](../../tests/hw).
+The design decisions are in [KL_LANGUAGE_PLAN.md](../../KL_LANGUAGE_PLAN.md) and
+the language as built, milestone by milestone, in [README.md](../../README.md).

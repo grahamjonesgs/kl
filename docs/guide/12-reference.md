@@ -1,0 +1,341 @@
+# 12. Reference
+
+A compact summary. The chapters have the explanations.
+
+## Syntax at a glance
+
+This program uses most of the syntax once. It is compiled and run like every
+other example.
+
+```kl
+use board;                                   // lib/board.kl's devices
+
+struct Point { x: i32, y: i32 }              // a struct
+enum Dir { North, East }                     // a C-like enum
+enum Shape { Circle(i64), Empty }            // a tagged union
+
+let LIMIT: u8 = 200;                         // a global constant
+var calls = 0;                               // a global variable
+shared var ticks: u32 = 0;                   // shared with a handler
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 8)
+    reg ctl: RW u8 @ 0x00 linux { on: bit 0 }
+}
+
+every 50 ms { ticks += 1; }                  // periodic work
+
+fn area(s: Shape) -> i64 {                   // a function
+    match s {                                // a match, with a guard
+        Shape.Circle(r) if r > 10 => 314,
+        Shape.Circle(r) => 3 * r * r,
+        Shape.Empty => 0,
+    }
+}
+
+fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
+fn twice(x: i64) -> i64 { x * 2 }
+
+fn main() {
+    let p = Point { x: 1, y: 2 };            // an immutable variable
+    var total: i64 = 0;                      // a mutable one
+    for i in 0..4 { total += i; }            // a range loop
+    for c in "ab" { total += c as i64; }     // over a string
+    let zeros = [0; 4];                    // [4]i64
+    while total > 300 { total -= 100; }
+    loop { break; }
+    let big = if total > 100 { "big" } else { "small" };
+    let d = Dir.East;
+    let h = alloc(Point);                    // the heap
+    defer free(h);                           // run at the end of the block
+    h.x = p.x + p.y;
+    var names: [dyn]str = [];                // a growable array
+    defer free(names);
+    append(&names, "a", "b");
+    var s: String = [];                      // a string builder
+    defer free(s);
+    append(&s, "n=", names.len);
+    Gadget.ctl.on = true;                    // a register field
+    Board.leds ^= 1;                         // a register
+    let fresh = wait change Board.switches within 10 ms else { 0 };
+    let safe = critical { ticks };           // interrupts off
+    calls += 1;
+    print(big, " ", d, " ", total, " ", area(Shape.Circle(2)), " ", apply(twice, 4), "\n");
+    print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
+}
+```
+```text output
+big East 201 12 8
+n=2 3 0 0 true 200
+```
+
+## Lexical
+
+- **Comments**: `// ...`, `/// ...` (an ordinary comment), `/* ... */` (nests).
+- **Names**: letters, digits and `_`, not starting with a digit.
+- **Integer literals**: `42`, `1_000`, `0xFF`, `0b1010`, `0o17`. Type from context,
+  else `i64`.
+- **Characters**: `'A'` is a `u8`. **Strings**: `"text"`, which may span lines.
+  Escapes `\n \t \r \0 \\ \' \" \xNN`.
+- **Keywords**: `fn let var if else while loop for in break continue return
+  struct enum match as true false defer null`.
+- **Contextual words**, ordinary names elsewhere: `use device reg interrupt
+  shared every critical wait until change from within ms s ack at consuming trigger shadowed
+  linux waitable R W RW bit bits`. (`as` also follows a field's bits.)
+- **Built-in functions**: `print alloc free append panic`. They can't be
+  redefined or used as values.
+
+## Types
+
+| Type | Meaning |
+|---|---|
+| `i8 i16 i32 i64 u8 u16 u32 u64` | integers; arithmetic wraps |
+| `bool` | `true`, `false` |
+| `str` | read-only byte slice; literals |
+| `[N]T` | fixed array, a value (N is an integer literal) |
+| `[]T` | slice: pointer and length, a view |
+| `[dyn]T` | growable array on the heap |
+| `String` | growable string builder (`[dyn]u8` that formats) |
+| `*T` | pointer; `null` |
+| `fn(A, B) -> R` | function value; `null` allowed |
+| `struct`, `enum` | your own; enums are C-like or tagged unions |
+| `uN` (registers only) | an N-bit register or field value |
+
+## Operators
+
+From the tightest to the loosest. Binary operators associate to the left.
+
+| Operators | |
+|---|---|
+| `-` `!` `&` `*` (unary) | negate (signed only), not, address of, dereference |
+| `as` | conversion between integer types, bool and C-like enum to integer |
+| `*` `/` `%` | |
+| `+` `-` | |
+| `<<` `>>` | arithmetic shift for signed, logical for unsigned |
+| `&` | bitwise and (also on bools, no short circuit) |
+| `^` | bitwise xor |
+| `\|` | bitwise or |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` on integers, bools, pointers, function values, C-like enums |
+| `&&` | short circuit |
+| `\|\|` | short circuit |
+
+Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
+side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `f(x)`,
+`.len`, `.cap`, `.trigger()`.
+
+## Statements and expressions
+
+```text
+let x [: T] = e;            var x [: T] = e;           place = e;   place op= e;
+if c { } [else if c { }] [else { }]       while c { }      loop { }
+for i in a..b { }           for x in xs { }            break;  continue;  return [e];
+match e { pattern [if guard] => body, ... }
+defer stmt;                 { block }                  critical { block }
+wait until cond;            wait change REG [from OLD] [within T ms|s else { ... }]
+```
+
+`if`, `match`, blocks and `critical` are expressions. A block's value is its
+last expression without `;`.
+
+## Items
+
+```text
+fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }
+enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;
+shared var NAME: T = const;               use board;
+device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
+interrupt Dev.source { }   (bare metal)   every N ms|s { }
+```
+
+## Built-in functions
+
+| Call | Does |
+|---|---|
+| `print(a, b, ...)` | writes integers, bools, strs, Strings and C-like enums, no separators or newline (stdout, or the UART) |
+| `alloc(T)` | `*T` to a zeroed T |
+| `alloc([]T, n)` | slice of `n` zeroed elements |
+| `free(x)` | frees a pointer, a slice from `alloc`, a `[dyn]T` or a String |
+| `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of the values to a String |
+| `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
+| `xs.len`, `xs.cap` | length and capacity (`i64`) |
+| `Dev.reg.trigger()` | writes a trigger register |
+
+## Hardware syntax
+
+```text
+Dev.reg            Dev.reg.field          read as a value, assign to write
+wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ... }]
+```
+
+Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
+fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 8
+and `lib/board.kl`.
+
+## klc
+
+```text
+klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-O0..-O3] [--leak-check]
+klc run   FILE.kl [--mmio linux|mock] [-O0..-O3] [--leak-check]
+klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
+```
+
+| Option | |
+|---|---|
+| `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
+| `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
+| `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
+| `--emit-ll` | write LLVM IR instead of an executable |
+| `-O0`..`-O3` | clang's level (default `-O2`) |
+| `--leak-check` | count heap blocks and report what is left at exit |
+
+`klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
+Linux on the board) into a private temporary directory, runs the program, and
+exits with its status. It takes no `-o`, `--target` or `--emit-ll`.
+
+Exit statuses of klc itself: 0 success, 1 a compile error or build failure, 2 a
+usage error, 128 for `klc run` when the program was killed by a signal.
+
+### Toolchains
+
+| Target | Compiler | Overridden by |
+|---|---|---|
+| `x86_64-linux` | `clang` from PATH | `KLC_CLANG` |
+| `klausscpu-linux` (from the PC) | `../klausscpu-runtime/linux/rustc/klausscpu-clang` | `KLC_KLAUSSCPU_CLANG` |
+| `klausscpu-none` | `../klausscpu-llvm/build/bin` clang and ld.lld; `../klausscpu-runtime` with `picolibc-install` | `KLAUSSCPU_LLVM_BIN`, `KLC_KLAUSSCPU_RUNTIME` |
+| on the board | `clang` from PATH (`/opt/llvm/bin`) | `KLC_CLANG` |
+
+### Environment variables
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `KLC_CLANG` | klc | the clang for the machine klc runs on |
+| `KLC_KLAUSSCPU_CLANG` | klc | the cross clang for the board's Linux |
+| `KLAUSSCPU_LLVM_BIN` | klc | bare metal: the directory with clang and ld.lld |
+| `KLC_KLAUSSCPU_RUNTIME` | klc | bare metal: the klausscpu-runtime checkout, or the kit |
+| `KLC_HOST` | klc | `x86_64-linux` or `klausscpu-linux`: behave as on that machine (tests) |
+| `KL_MMIO_LOG` | the mock | a file for the access log (default: stderr, each line prefixed `mmio: `) |
+| `KL_MMIO_MOCK` | the mock | initial registers `A=V`, scripted changes `A@N=V`, `wait=enotty`, `wait=eperm`, comma-separated |
+
+## Panics and exit codes
+
+A panic prints `panic at FILE:LINE:COL: MESSAGE` on stderr (on the UART bare
+metal) and exits with status 101 (bare metal: halts with 101 in `r12`). A
+program that returns from `main` exits with `main`'s `i32`, or 0.
+
+| Message | Cause |
+|---|---|
+| `index out of bounds: the len is N but the index is I` | `a[i]` outside the array, slice, str or `[dyn]` |
+| `slice index starts at I but ends at J` | `a[i..j]` with `i > j` |
+| `range end index J out of range for slice of length N` | `a[..j]` past the end |
+| `attempt to divide by zero` | `/` or `%` by zero |
+| `null pointer dereference` | `*p` or `p.field` with `p == null` |
+| `call of a null function value` | calling a `null` function value |
+| `out of memory` | `alloc` or `[dyn]`/String growth failed |
+| `alloc with a negative length` | `alloc([]T, n)` with `n < 0` |
+| `enum `E` has no variant with the value V` | a `match` without `_` on a zeroed enum with no variant 0 |
+| `can't read/write REG (ADDR): ...` | a register access failed under Linux (no driver, not root, refused) |
+| your message | `panic("...")` |
+
+## The common compiler errors
+
+This program makes sixteen of them. Each line below is checked against the
+compiler, and the table after it says what they mean.
+
+```kl fail
+struct P { x: i32, y: i32 }
+
+fn add(a: i32, b: i32) -> i32 { a + b }
+
+fn main() {
+    let a: i32 = 1;
+    let b: i64 = 2;
+    let c = a + b;
+    let n = 1;
+    n = 2;
+    let small: u8 = 256;
+    match n {
+        1 => print("one"),
+    }
+    add(1);
+    print(undefined_name);
+    let r = &5;
+    let s: i32 = "text";
+    print(P { x: 1, y: 2 });
+    let q = P { x: 1 };
+    let v = if n > 0 { 1 };
+    nope();
+    let bad = 3 < 4 < 5;
+    let t = Dir.North;
+    let u = 1 as bool;
+    let w: [3]i64 = [1, 2];
+}
+```
+```text error
+error: mismatched types for `+`: i32 and i64 (convert one with `as`)
+error: cannot assign to `n`, which is not declared with `var`
+error: literal 256 is out of range for u8 (0..=255)
+error: non-exhaustive match on i64: add a `_` arm for the other values
+error: `add` takes 2 arguments but 1 was given
+error: unknown name `undefined_name`
+error: cannot take the address of a temporary value; store it in a `var` first
+error: mismatched types: expected i32, found str
+error: `print` takes integers, bools, strings and C-like enums, not P
+error: missing field `y` in `P` literal
+error: `if` without `else` can't produce a value (found i64)
+error: unknown function `nope`
+error: comparison operators cannot be chained (`<` after `<`); use parentheses
+error: unknown name `Dir`
+error: cannot cast i64 to bool (`as` converts integers, bools and C-like enums to integers)
+error: mismatched types: expected [3]i64, found [2]i64
+```
+
+| Message | What to do |
+|---|---|
+| `mismatched types for `+`: i32 and i64` | operands must have the same type: use `as` |
+| `mismatched types: expected T, found U` | a value of the wrong type: convert it, or change the declaration |
+| `cannot assign to `n`, which is not declared with `var`` | make it `var` (or a slice element, which is always writable) |
+| `literal N is out of range for T` | the constant doesn't fit the type |
+| `non-exhaustive match ...` | add the missing arms, or `_` |
+| `this pattern is never reached` | a pattern after a catch-all, or a repeated one |
+| `` `North` here is a new name that matches every value `` | write `Dir.North` |
+| `functions can only be declared at the top level` | move it out; pass context as parameters |
+| `X is write-only / read-only` | wrong direction for the register's mode |
+| `N is too wide for the B-bit field` | the constant doesn't fit the field |
+| `can't be used in a klausscpu-linux program` | the register isn't on the Linux whitelist |
+| `` `count` is used by the `every` handler and used by the main program, so it must be `shared` `` | declare it `shared var` |
+| `` `append` can't be used in an interrupt or `every` handler `` | no heap in handlers |
+| `` `interrupt` handlers are for bare metal only `` | use `every N ms` under Linux |
+| `a top-level variable's initial value must be a constant` | no calls, no other variables |
+| `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
+
+## Known limitations
+
+- **No floating point.**
+- **No modules**: `use` takes only klc's built-in library, `board`. A program
+  is one file.
+- **No generics** (growable arrays and `String` are built in) and **no
+  closures**: functions are plain values with no captured state.
+- **No `==`** on strings, arrays, structs or tagged unions; no printing of
+  structs, arrays or tagged unions.
+- **Array lengths** are integer literals (`[16]u8`), not constants.
+- **`for` has no `..=`, no step and no labels, and `break` carries no value.**
+- **Nested patterns** in `match` aren't supported; bind the value and match it
+  in the arm.
+- **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
+- **No borrow checker**: slices don't keep storage alive, `free` isn't checked
+  for double use, and growing a `[dyn]` invalidates slices and pointers into it.
+- **Interrupt handlers** exist only on bare metal. Under Linux, only `every`,
+  and one per program.
+- **The Linux register whitelist** is the kernel driver's; `wait change` there
+  works only for `waitable` registers (the switches).
+- **The mock is a register file**: no FIFOs, no device behaviour.
+- **Bare metal on the board** replaces Linux until the next boot.
+
+## Exercises
+
+1. In the syntax example, work out why `total` is 201, and why `big` is the
+   word it is. *(Hint: the `for i in 0..4` loop adds 6, and the `for c in "ab"`
+   loop adds the bytes of the string, 97 and 98.)*
+2. Take the sixteen-error program and fix the errors one at a time. Which
+   fix removes more than one message? *(Hint: `n`.)*
+3. Look up a register in `lib/board.kl` that you haven't used (say
+   `Cache.info`), and read its fields on bare metal and print them.

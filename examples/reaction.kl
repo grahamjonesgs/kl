@@ -1,0 +1,121 @@
+// A reaction-time game, built up step by step in docs/guide/11-a-worked-project.md.
+// All the LEDs light after a random delay; flip switch 0 up as fast as you
+// can. Three rounds. Flipping it before the light is "too soon"; taking more
+// than a second is "too slow". The RGB LED 1 rates the round (green, orange,
+// red, blue), the 7-segment display shows the round and the time in ms, and
+// RGB LED 2 flashes from an `every` handler while the game runs. Runs under
+// Linux on the board (as root) and bare metal.
+//
+// Someone has to flip the switch, so tests/board.sh builds it but doesn't run
+// it. On the PC the mock plays the player: switch 0 goes up on its 3rd read,
+// down on the 5th, up on the 6th (too soon), down on the 8th and up on the
+// 10th. Bare metal, the emulator's switches stay down: every round is too slow.
+use board;
+
+let ROUNDS: i64 = 3;
+let DELAY_MIN_MS: i64 = 300;      // the light goes on 0.3 to 1 s after the start
+let DELAY_SPREAD_MS: i64 = 700;
+let TIMEOUT_MS: i64 = 1000;       // slower than this and the round is lost
+
+enum Outcome { Reaction(i64), TooSoon, TooSlow }
+
+var seed: u64 = 12345;
+
+/// A small linear congruential generator: random enough for a delay.
+fn next_delay() -> i64 {
+    seed = (seed * 1103515245 + 12345) & 0x7FFF_FFFF;
+    DELAY_MIN_MS + ((seed >> 8) % DELAY_SPREAD_MS as u64) as i64
+}
+
+/// The seven-segment display wants one hex nibble per decimal digit.
+fn bcd(n: u32) -> u32 {
+    var v = n;
+    var out: u32 = 0;
+    var shift: u32 = 0;
+    while v > 0 {
+        out |= (v % 10) << shift;
+        v /= 10;
+        shift += 4;
+    }
+    out
+}
+
+/// The RGB colour (0xRGB, four bits each) that rates an outcome.
+fn colour(o: Outcome) -> u16 {
+    match o {
+        Outcome.Reaction(ms) if ms < 250 => 0x0F0,   // green: quick
+        Outcome.Reaction(_) => 0xF80,                // orange: slow
+        Outcome.TooSoon => 0xF00,                    // red: cheated
+        Outcome.TooSlow => 0x00F,                    // blue: asleep
+    }
+}
+
+fn play() -> Outcome {
+    // Switch 0 must be down to start.
+    if Board.switches.sw0 {
+        wait change Board.switches.sw0 from true;
+    }
+    Board.leds = 0;
+    let start = Timer.clock_ms;
+    let delay = next_delay() as u64;
+    wait until Timer.clock_ms - start >= delay;
+    if Board.switches.sw0 {
+        return Outcome.TooSoon;          // it was already up: no waiting for the light
+    }
+    Board.leds = 0xFFFF;                 // go!
+    let t0 = Timer.clock_ms;
+    let pressed = wait change Board.switches.sw0 from false within TIMEOUT_MS ms else { false };
+    if !pressed {
+        return Outcome.TooSlow;
+    }
+    Outcome.Reaction((Timer.clock_ms - t0) as i64)
+}
+
+/// RGB LED 2 flashes blue while the game runs. Only the handler uses `beat`,
+/// so it needn't be `shared`.
+var beat: u16 = 0;
+
+every 250 ms {
+    beat ^= 0x00F;
+    Rgb.led2 = beat;
+}
+
+fn main() {
+    seed ^= Timer.clock_ms;
+    var best: i64 = -1;
+    for round in 1..ROUNDS + 1 {
+        let o = play();
+        Board.leds = 0;
+        Rgb.led1 = colour(o);
+        print("round ", round, ": ");
+        match o {
+            Outcome.Reaction(ms) => {
+                Seg7.all = (round as u32) << 28 | bcd(ms as u32);
+                print(ms, " ms\n");
+                if best < 0 || ms < best { best = ms; }
+            }
+            Outcome.TooSoon => print("too soon\n"),
+            Outcome.TooSlow => print("too slow\n"),
+        }
+    }
+    if best < 0 {
+        print("best: none\n");
+    } else {
+        print("best: ", best, " ms\n");
+    }
+    Seg7.blank.trigger();
+    Rgb.led1 = 0;
+    Rgb.led2 = 0;
+}
+
+// mock: 0xf0040008@2=0x1,0xf0040008@4=0x0,0xf0040008@5=0x1,0xf0040008@7=0x0,0xf0040008@9=0x1
+// out: round 1: 1 ms
+// out: round 2: too soon
+// out: round 3: 1 ms
+// out: best: 1 ms
+// uart: round 1: too slow
+// uart: round 2: too slow
+// uart: round 3: too slow
+// uart: best: none
+// max-instructions: 1500000000
+// board: manual
