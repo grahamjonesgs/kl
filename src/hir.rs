@@ -11,6 +11,8 @@ use crate::types::{Defs, EnumDef, EnumId, StructDef, Type};
 
 pub type LocalId = usize;
 pub type FuncId = usize;
+/// Index into `Program::globals`.
+pub type GlobalId = usize;
 
 pub struct Program {
     pub structs: Vec<StructDef>,
@@ -20,6 +22,48 @@ pub struct Program {
     pub regs: Vec<RegDef>,
     /// The function called `main`.
     pub main: FuncId,
+    /// Top-level variables (K5).
+    pub globals: Vec<Global>,
+    /// Interrupt handlers and the `every` handler; each body is a function
+    /// in `funcs` (with no parameters, returning nothing).
+    pub handlers: Vec<Handler>,
+}
+
+/// A top-level variable and its constant initial value.
+pub struct Global {
+    pub name: String,
+    pub ty: Type,
+    pub mutable: bool,
+    /// Every access is volatile.
+    pub shared: bool,
+    pub init: Expr,
+}
+
+pub struct Handler {
+    pub kind: HandlerKind,
+    /// The interrupt source (0 for `every`, the timer).
+    pub source: u32,
+    /// Written when the handler starts (a level-triggered source's
+    /// acknowledge).
+    pub ack: Option<(RegId, u64)>,
+    pub func: FuncId,
+}
+
+pub enum HandlerKind {
+    /// `interrupt Dev.name { }` (bare metal only).
+    Interrupt(String),
+    /// `every N ms { }`, with N in milliseconds.
+    Every(u64),
+}
+
+impl Program {
+    /// The `every` handler's period in milliseconds, if the program has one.
+    pub fn every_ms(&self) -> Option<u64> {
+        self.handlers.iter().find_map(|h| match h.kind {
+            HandlerKind::Every(ms) => Some(ms),
+            HandlerKind::Interrupt(_) => None,
+        })
+    }
 }
 
 /// A register, or a field of one, as read or written.
@@ -85,6 +129,19 @@ pub enum ExprKind {
     Bool(bool),
     Str(Vec<u8>),
     Local(LocalId),
+    /// A top-level variable (a place, like a local); volatile if shared.
+    Global(GlobalId),
+    /// Turn interrupts off (Linux: block the timer signal); the value
+    /// (an i64) says whether they were on, for `IrqRestore`. `critical`.
+    IrqDisable,
+    /// Turn interrupts back on if the value of an `IrqDisable` says they
+    /// were on.
+    IrqRestore(Box<Expr>),
+    /// `wait until cond` where only an interrupt handler can make `cond`
+    /// true (it reads shared variables, and no registers or calls): sleep
+    /// until an interrupt (bare metal `WAIT`, Linux `sigsuspend`) between
+    /// tests, without a lost-wakeup race.
+    WaitShared(Box<Expr>),
     /// The null pointer (`ty` is the pointer type).
     Null,
     /// `&place`.

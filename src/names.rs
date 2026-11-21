@@ -23,6 +23,16 @@ pub struct FnSig {
     pub span: Span,
 }
 
+/// A top-level variable (K5). Its type is the one written, or else its
+/// initial value's (the checker fills it in).
+pub struct GlobalSig {
+    pub name: String,
+    pub ty: Option<Type>,
+    pub mutable: bool,
+    pub shared: bool,
+    pub span: Span,
+}
+
 pub struct Globals {
     pub structs: Vec<StructDef>,
     pub struct_ids: HashMap<String, StructId>,
@@ -39,6 +49,9 @@ pub struct Globals {
     pub funcs: Vec<FnSig>,
     pub func_ids: HashMap<String, FuncId>,
     pub main: Option<FuncId>,
+    /// Top-level variables, in declaration order.
+    pub globals: Vec<GlobalSig>,
+    pub global_ids: HashMap<String, usize>,
     /// Items that failed to parse (ast::Module::broken).
     pub broken: Vec<String>,
 }
@@ -124,6 +137,8 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         funcs: Vec::new(),
         func_ids: HashMap::new(),
         main: None,
+        globals: Vec::new(),
+        global_ids: HashMap::new(),
         broken: module.broken.clone(),
     };
 
@@ -138,7 +153,7 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
             Item::Struct(s) => (&s.name, "struct"),
             Item::Enum(e) => (&e.name, "enum"),
             Item::Device(d) => (&d.name, "device"),
-            Item::Fn(_) => continue,
+            Item::Fn(_) | Item::Global(_) | Item::Interrupt(_) | Item::Every(_) => continue,
         };
         let n = &name.name;
         if is_builtin_type(n) {
@@ -171,7 +186,7 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
                 g.device_spans.push(d.name.span);
                 device_decls.push(d);
             }
-            Item::Fn(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 
@@ -289,6 +304,52 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
             g.func_ids.insert(n.clone(), g.funcs.len());
             g.funcs.push(FnSig { params, ret, span: f.name.span });
         }
+    }
+
+    // 4b. Top-level variables: one namespace with functions, and no name
+    //     of a type or device.
+    for item in &module.items {
+        let Item::Global(v) = item else { continue };
+        let n = &v.name.name;
+        let clash = if BUILTIN_FUNCS.contains(&n.as_str()) {
+            Some(format!("`{n}` is a built-in function"))
+        } else if is_builtin_type(n) {
+            Some(format!("`{n}` is a built-in type"))
+        } else if let Some(&f) = g.func_ids.get(n) {
+            diags.push(
+                Diag::error(v.name.span, format!("`{n}` is already a function"))
+                    .note(Some(g.funcs[f].span), "the function is defined here"),
+            );
+            continue;
+        } else if let Some(&k) = g.global_ids.get(n) {
+            diags.push(
+                Diag::error(v.name.span, format!("variable `{n}` is defined twice"))
+                    .note(Some(g.globals[k].span), "first defined here"),
+            );
+            continue;
+        } else {
+            g.type_span(n).map(|at| {
+                diags.push(Diag::error(v.name.span, format!("`{n}` is already the name of a type or device")).note(Some(at), "defined here"));
+                String::new()
+            })
+        };
+        match clash {
+            Some(m) if m.is_empty() => continue,
+            Some(m) => {
+                diags.error(v.name.span, format!("{m}, so it can't name a variable"));
+                continue;
+            }
+            None => {}
+        }
+        if let (Some(at), false) = (v.shared, v.mutable) {
+            diags.push(
+                Diag::error(at, format!("`shared let {n}` would never change, so it needs no `shared`"))
+                    .note(None, "`shared` is for variables that interrupt handlers and the main program both use: `shared var`"),
+            );
+        }
+        let ty = v.ty.as_ref().map(|t| g.resolve_type(t, diags));
+        g.global_ids.insert(n.clone(), g.globals.len());
+        g.globals.push(GlobalSig { name: n.clone(), ty, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span });
     }
 
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).

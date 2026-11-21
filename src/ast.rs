@@ -25,6 +25,47 @@ pub enum Item {
     Struct(StructDecl),
     Enum(EnumDecl),
     Device(DeviceDecl),
+    /// `var NAME: T = e;`, `let NAME = e;` or `shared var NAME: T = e;` at
+    /// the top level (K5).
+    Global(GlobalDecl),
+    /// `interrupt Dev.source { ... }`: a bare-metal interrupt handler (K5).
+    Interrupt(InterruptDecl),
+    /// `every N ms { ... }`: a periodic handler (K5).
+    Every(EveryDecl),
+}
+
+/// A top-level variable. The initial value must be a constant.
+#[derive(Debug)]
+pub struct GlobalDecl {
+    pub name: Ident,
+    pub mutable: bool,
+    /// `shared`, with its span: every access is volatile, so the main
+    /// program and interrupt handlers see each other's writes.
+    pub shared: Option<Span>,
+    pub ty: Option<TypeExpr>,
+    pub init: Expr,
+}
+
+/// `interrupt Dev.source { body }`.
+#[derive(Debug)]
+pub struct InterruptDecl {
+    pub device: Ident,
+    pub source: Ident,
+    pub body: Block,
+    /// From `interrupt` to the source's name.
+    pub span: Span,
+}
+
+/// `every N ms { body }` (or `N s`).
+#[derive(Debug)]
+pub struct EveryDecl {
+    /// The number and its span.
+    pub period: (u128, Span),
+    /// `ms` or `s`.
+    pub unit: Ident,
+    pub body: Block,
+    /// From `every` to the unit.
+    pub span: Span,
 }
 
 /// `device Name at 0xADDR { reg ...; }`: memory-mapped registers.
@@ -34,6 +75,19 @@ pub struct DeviceDecl {
     /// The base address and its span.
     pub base: (u128, Span),
     pub regs: Vec<RegDecl>,
+    /// `interrupt NAME = N [ack Dev.reg = V];` (K5).
+    pub irqs: Vec<IrqDecl>,
+}
+
+/// An interrupt source of a device: `interrupt tick = 0;`, or with an
+/// acknowledge the compiler writes when a handler starts:
+/// `interrupt blitter = 1 ack Blit.status = 2;`.
+#[derive(Debug)]
+pub struct IrqDecl {
+    pub name: Ident,
+    pub source: (u128, Span),
+    /// The register (device and name) and the value written.
+    pub ack: Option<(Ident, Ident, (u128, Span))>,
 }
 
 /// An access mode in a register declaration.
@@ -261,6 +315,9 @@ pub enum ExprKind {
     Loop(Block),
     For(Ident, ForIter, Block),
     Block(Block),
+    /// `critical { ... }`: the block runs with interrupts (Linux: the timer
+    /// signal) off, and the previous state comes back on every way out.
+    Critical(Block),
     /// `match scrutinee { arms }`; the flag is set when an arm failed to
     /// parse (so missing variants aren't reported on top).
     Match(Box<Expr>, Vec<Arm>, bool),

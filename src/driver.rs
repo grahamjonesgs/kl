@@ -85,7 +85,7 @@ pub fn compile_text(
     // parser recovers, so later errors are still worth reporting. Only the
     // items that parsed are checked.
     let globals = names::collect(&module, &mut diags);
-    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux };
+    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone };
     let prog = check::check(&module, globals, opts, &mut diags);
     match prog {
         Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio), warnings: diags.render_all(&src) }),

@@ -153,7 +153,8 @@ impl Parser<'_> {
                 continue;
             }
             // The item's name, if the parse gets that far.
-            let name = match self.peek_at(1) {
+            let at = if self.at_shared() { 2 } else { 1 };
+            let name = match self.peek_at(at) {
                 Tok::Ident(n) => Some(n.clone()),
                 _ => None,
             };
@@ -161,9 +162,13 @@ impl Parser<'_> {
                 Tok::Fn => self.fn_decl().map(Item::Fn),
                 Tok::Struct => self.struct_decl().map(Item::Struct),
                 Tok::Enum => self.enum_decl().map(Item::Enum),
+                Tok::Let | Tok::Var => self.global_decl().map(Item::Global),
+                _ if self.at_shared() => self.global_decl().map(Item::Global),
                 _ if self.at_contextual_item("device") => self.device_decl().map(Item::Device),
+                _ if self.at_contextual_item("interrupt") => self.interrupt_decl().map(Item::Interrupt),
+                _ if self.at_every() => self.every_decl().map(Item::Every),
                 _ => {
-                    self.error_here("`fn`, `struct`, `enum`, `device` or `use`");
+                    self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt` or `every`");
                     Err(())
                 }
             };
@@ -195,13 +200,75 @@ impl Parser<'_> {
                 Tok::Eof => return,
                 // `fn NAME`, not a function type such as `f: fn(i64)`.
                 Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
-                _ if depth <= 0 && (self.at_contextual_item("device") || self.at_contextual_item("use")) => return,
+                _ if depth <= 0
+                    && (self.at_contextual_item("device")
+                        || self.at_contextual_item("use")
+                        || self.at_contextual_item("interrupt")
+                        || self.at_shared()
+                        || self.at_every()) =>
+                {
+                    return;
+                }
+                Tok::Let | Tok::Var if depth <= 0 => return,
                 Tok::LBrace => depth += 1,
                 Tok::RBrace => depth -= 1,
                 _ => {}
             }
             self.bump();
         }
+    }
+
+    /// `shared var` or `shared let` (the latter is rejected later).
+    fn at_shared(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "shared") && matches!(self.peek_at(1), Tok::Var | Tok::Let)
+    }
+
+    /// `every N`.
+    fn at_every(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "every") && matches!(self.peek_at(1), Tok::Int(_))
+    }
+
+    /// `[shared] var NAME [: T] = e;` or `let NAME [: T] = e;` at the top level.
+    fn global_decl(&mut self) -> PResult<GlobalDecl> {
+        let shared = if self.at_shared() { Some(self.bump().span) } else { None };
+        let mutable = self.bump().tok == Tok::Var;
+        let name = self.ident("a variable name")?;
+        let ty = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
+        if !self.at(&Tok::Eq) {
+            self.error_here("`=` and an initial value (variables must be initialised)");
+            return Err(());
+        }
+        self.bump();
+        let init = self.expr()?;
+        self.expect(&Tok::Semi, "`;`")?;
+        Ok(GlobalDecl { name, mutable, shared, ty, init })
+    }
+
+    /// `interrupt Dev.source { body }`.
+    fn interrupt_decl(&mut self) -> PResult<InterruptDecl> {
+        let start = self.bump().span; // `interrupt`
+        let device = self.ident("a device name")?;
+        self.expect(&Tok::Dot, "`.` and the interrupt's name (`interrupt Timer.tick { ... }`)")?;
+        let source = self.ident("the interrupt's name")?;
+        let span = start.to(source.span);
+        let body = self.block()?;
+        Ok(InterruptDecl { device, source, body, span })
+    }
+
+    /// `every N ms { body }`.
+    fn every_decl(&mut self) -> PResult<EveryDecl> {
+        let start = self.bump().span; // `every`
+        let period = self.int_lit("the period (an integer literal)")?;
+        let unit = match self.peek() {
+            Tok::Ident(u) if u == "ms" || u == "s" => self.ident("a unit")?,
+            _ => {
+                self.error_here("a unit, `ms` or `s` (`every 100 ms { ... }`)");
+                return Err(());
+            }
+        };
+        let span = start.to(unit.span);
+        let body = self.block()?;
+        Ok(EveryDecl { period, unit, body, span })
     }
 
     fn fn_decl(&mut self) -> PResult<FnDecl> {
@@ -315,6 +382,7 @@ impl Parser<'_> {
         let base = self.int_lit("the device's base address (an integer literal)")?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut regs = Vec::new();
+        let mut irqs = Vec::new();
         while !self.at(&Tok::RBrace) {
             match self.peek() {
                 Tok::Ident(k) if k == "reg" => {
@@ -322,21 +390,40 @@ impl Parser<'_> {
                     regs.push(self.reg_decl()?);
                 }
                 Tok::Ident(k) if k == "interrupt" => {
-                    // Room for K5's `interrupt NAME ...;` declarations.
-                    self.diags.error(self.span(), "`interrupt` declarations in a device aren't supported yet (they come with K5)");
-                    return Err(());
+                    self.bump();
+                    irqs.push(self.irq_decl()?);
                 }
                 Tok::Semi => {
                     self.bump();
                 }
                 _ => {
-                    self.error_here("`reg` or `}`");
+                    self.error_here("`reg`, `interrupt` or `}`");
                     return Err(());
                 }
             }
         }
         self.bump();
-        Ok(DeviceDecl { name, base, regs })
+        Ok(DeviceDecl { name, base, regs, irqs })
+    }
+
+    /// After `interrupt` in a device: `NAME = N [ack Dev.reg = V];`.
+    fn irq_decl(&mut self) -> PResult<IrqDecl> {
+        let name = self.ident("the interrupt's name")?;
+        self.expect(&Tok::Eq, "`=` and the interrupt source's number (`interrupt tick = 0;`)")?;
+        let source = self.int_lit("the interrupt source's number (an integer literal)")?;
+        let ack = if matches!(self.peek(), Tok::Ident(a) if a == "ack") {
+            self.bump();
+            let dev = self.ident("a device name")?;
+            self.expect(&Tok::Dot, "`.` and a register name (`ack Blit.status = 2`)")?;
+            let reg = self.ident("a register name")?;
+            self.expect(&Tok::Eq, "`=` and the value to write")?;
+            let v = self.int_lit("the value to write (an integer literal)")?;
+            Some((dev, reg, v))
+        } else {
+            None
+        };
+        self.expect(&Tok::Semi, "`;`")?;
+        Ok(IrqDecl { name, source, ack })
     }
 
     /// After `reg`: `name : MODE [TYPE] [, MODE TYPE] @ OFFSET [attrs] [{ fields }] [;]`.
@@ -583,7 +670,7 @@ impl Parser<'_> {
                 let _ = self.expect(&Tok::Semi, "`;`");
                 Ok(StmtOrTail::Stmt(Stmt::Let { name, mutable, ty, init }))
             }
-            Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match => {
+            _ if self.at_block_like() => {
                 // A block-like expression ends the statement by itself (no `;`
                 // needed), unless it is the last thing in the block.
                 let e = self.block_like()?;
@@ -755,6 +842,7 @@ impl Parser<'_> {
                 self.bump();
                 ExprKind::Null
             }
+            Tok::Ident(_) if self.at_block_like() => return self.block_like(),
             Tok::Ident(name) if name == "alloc" && *self.peek_at(1) == Tok::LParen => {
                 // `alloc(T)` / `alloc([]T, n)`: the first argument is a type.
                 self.bump();
@@ -787,7 +875,7 @@ impl Parser<'_> {
                 self.bump();
                 return self.with_no_struct(false, |p| p.array_lit(span));
             }
-            Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match => return self.block_like(),
+            _ if self.at_block_like() => return self.block_like(),
             Tok::Return => {
                 self.bump();
                 let value = if matches!(self.peek(), Tok::Semi | Tok::RBrace | Tok::RParen | Tok::Comma) {
@@ -851,7 +939,19 @@ impl Parser<'_> {
         Ok(Expr { kind: ExprKind::ArrayLit(elems), span: start.to(end) })
     }
 
-    /// `if`, `while`, `loop`, `for` or a `{ }` block.
+    /// Does a block-like expression start here: `if`, `while`, `loop`,
+    /// `for`, `match`, `{` or `critical {`?
+    fn at_block_like(&self) -> bool {
+        match self.peek() {
+            Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match => true,
+            // In a condition `critical {` is a variable and the body (as
+            // `x {` isn't a struct literal there).
+            Tok::Ident(k) => k == "critical" && *self.peek_at(1) == Tok::LBrace && !self.no_struct,
+            _ => false,
+        }
+    }
+
+    /// `if`, `while`, `loop`, `for`, `match`, `critical` or a `{ }` block.
     fn block_like(&mut self) -> PResult<Expr> {
         let start = self.span();
         let kind = match self.peek() {
@@ -882,6 +982,10 @@ impl Parser<'_> {
             }
             Tok::LBrace => ExprKind::Block(self.block()?),
             Tok::Match => return self.match_expr(),
+            Tok::Ident(k) if k == "critical" => {
+                self.bump();
+                ExprKind::Critical(self.block()?)
+            }
             _ => {
                 self.error_here("a block");
                 return Err(());
@@ -969,7 +1073,7 @@ impl Parser<'_> {
         }
         let guard = if self.eat(&Tok::If) { Some(self.expr()?) } else { None };
         self.expect(&Tok::FatArrow, "`=>`")?;
-        let block_like = matches!(self.peek(), Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match);
+        let block_like = self.at_block_like();
         // A block-like body ends the arm (as in Rust), so a following
         // `-1 =>` is the next arm, not a subtraction.
         let mut body = if block_like { self.block_like()? } else { self.expr()? };

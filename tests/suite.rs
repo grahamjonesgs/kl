@@ -121,6 +121,40 @@ fn kl_files(dir: &Path, filter: &Option<String>) -> Vec<PathBuf> {
     v
 }
 
+/// How long a test program may run (a `wait until` that never ends, or
+/// interrupts left off, would otherwise hang the suite).
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Run a command to completion, as `Command::output`, but kill it after
+/// `limit`.
+fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Output, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("can't run: {e}"))?;
+    let drain = |mut p: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = p.read_to_end(&mut v);
+            v
+        })
+    };
+    let out = drain(Box::new(child.stdout.take().unwrap()));
+    let err = drain(Box::new(child.stderr.take().unwrap()));
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait().map_err(|e| format!("can't wait: {e}"))? {
+            break st;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("killed after {} s (it didn't finish)", limit.as_secs()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    Ok(Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() })
+}
+
 fn klc(args: &[&str]) -> Output {
     Command::new(KLC).args(args).output().expect("can't run klc")
 }
@@ -157,11 +191,9 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
     if let Some(sw) = &exp.switches {
         mock.push(format!("0xf0040008={sw}"));
     }
-    let r = Command::new(&exe)
-        .env("KL_MMIO_LOG", &log)
-        .env("KL_MMIO_MOCK", mock.join(","))
-        .output()
-        .map_err(|e| format!("can't run: {e}"))?;
+    let mut cmd = Command::new(&exe);
+    cmd.env("KL_MMIO_LOG", &log).env("KL_MMIO_MOCK", mock.join(","));
+    let r = output_within(&mut cmd, RUN_TIMEOUT)?;
     if !exp.mmio.is_empty() {
         let got = std::fs::read_to_string(&log).unwrap_or_default();
         let want: String = exp.mmio.iter().map(|l| format!("{l}\n")).collect();
@@ -250,6 +282,16 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> 
     if !b.status.success() {
         return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
     }
+    let mut problems = Vec::new();
+    let warnings = show(&b.stderr);
+    for w in &exp.warnings {
+        if !warnings.contains(w.as_str()) {
+            problems.push(format!("klc's warnings lack `{w}`; they were:\n{warnings}"));
+        }
+    }
+    if exp.warnings.is_empty() && !warnings.is_empty() {
+        problems.push(format!("unexpected output from klc:\n{warnings}"));
+    }
     let io = out_dir.join(format!("{stem}{opt}.io"));
     let mut cmd = Command::new(klausscc());
     cmd.arg("-i").arg(&elf).arg("--emulate").arg("--board-io-log").arg(&io);
@@ -259,7 +301,6 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> 
     }
     let r = cmd.output().map_err(|e| format!("can't run klausscc: {e}"))?;
     let out = show(&r.stdout);
-    let mut problems = Vec::new();
     if !r.status.success() || !out.contains("stop = Halt") {
         problems.push(format!("the emulator didn't halt cleanly (status {:?}):\n{out}{}", r.status.code(), show(&r.stderr)));
     }

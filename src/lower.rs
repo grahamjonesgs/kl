@@ -28,6 +28,17 @@
 //!   call of the runtime's `kl_mmio_read` / `kl_mmio_write` (the Linux
 //!   driver or the mock). Fields are masked and shifted around it. A
 //!   `shadowed` register's copy is the global `@kl.shadow.DEV.REG`.
+//! - A top-level variable is the internal global `@kl.g.NAME` (a constant
+//!   for `let`). Every access to a `shared` one is volatile: loads and
+//!   stores of its elements, and a volatile memcpy for a whole array.
+//! - Interrupts (K5, bare metal): each handler's body is the function
+//!   `@kl_irq_body_N` (N the source), entered from a trampoline in module
+//!   asm, `kl_irq_entry_N`, that saves every general register, turns
+//!   interrupts off (`di`), calls the body, restores the registers and
+//!   returns with `iret` (which restores the PC, the flags, INT_MASK and the
+//!   interrupt-enable bit). `main` stores each trampoline's address in
+//!   INT_VECn before the program starts. Hosted, the `every` body is
+//!   `@kl_every_body`, which the runtime runs from SIGALRM.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -52,9 +63,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
     }
+    for gl in &prog.globals {
+        let ll = m.llty(&gl.ty);
+        let v = m.const_val(&gl.init);
+        let kind = if gl.mutable { "global" } else { "constant" };
+        let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}", gl.name);
+    }
+    let baremetal = target == Target::KlausscpuNone;
     let mut funcs = String::new();
-    for f in &prog.funcs {
+    for (id, f) in prog.funcs.iter().enumerate() {
+        let handler = prog.handlers.iter().find(|h| h.func == id);
         let mut fl = FnLower::new(&mut m, f);
+        if let Some(h) = handler {
+            fl.handler = Some((handler_body_name(h, baremetal), h.ack));
+        }
         fl.function();
         funcs.push_str(&fl.finish());
     }
@@ -75,11 +97,21 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
     out.push_str(&m.globals);
     out.push('\n');
+    if baremetal && !prog.handlers.is_empty() {
+        for h in &prog.handlers {
+            out.push_str(&trampoline(h.source));
+            let _ = writeln!(out, "declare void @kl_irq_entry_{}()", h.source);
+        }
+        // The bodies are called only from the module asm.
+        let used: Vec<String> = prog.handlers.iter().map(|h| format!("ptr @kl_irq_body_{}", h.source)).collect();
+        let _ = writeln!(out, "@llvm.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"\n", used.len(), used.join(", "));
+    }
     out.push_str(&funcs);
 
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
     out.push_str("define signext i32 @main() #0 {\nentry:\n  call void @kl_rt_init()\n");
+    out.push_str(&start_handlers(prog, baremetal));
     if main.ret == Type::Unit {
         out.push_str("  call void @kl.main()\n");
     } else {
@@ -125,8 +157,81 @@ declare ptr @kl_alloc(i64, i64, ptr) #0
 declare void @kl_free(ptr) #0
 declare void @kl_dyn_reserve(ptr, i64, i64, ptr) #0
 declare void @kl_string_append_parts(ptr, ptr, i64, ptr) #0
+declare i64 @kl_irq_disable() #0
+declare void @kl_irq_restore(i64) #0
+declare void @kl_irq_wait(i64) #0
+declare void @kl_every_start(i64, ptr) #0
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 ";
+
+/// The function a handler's body becomes: called from the trampoline
+/// `kl_irq_entry_N` on bare metal, by the runtime's signal handler hosted.
+fn handler_body_name(h: &hir::Handler, baremetal: bool) -> String {
+    if baremetal { format!("kl_irq_body_{}", h.source) } else { "kl_every_body".to_string() }
+}
+
+/// The entry of interrupt source `n` (module asm): INT_VECn points here.
+///
+/// The hardware has pushed one doubleword (the resume PC, the flags Z/S/C/V,
+/// INT_MASK and the DI bit; CPU_ARCHITECTURE.md §13.1) and cleared
+/// INT_MASK[n]; it saves no register. So this saves all sixteen general
+/// registers (the body follows the C ABI, which would preserve R4-R7 and
+/// R15 itself; saving them too costs ten instructions and leaves nothing
+/// to the body). SP is the interrupted code's and stays balanced; the code
+/// klc's back end generates keeps nothing below SP, so the pushes clobber
+/// nothing. `di` right after the first push keeps other sources from
+/// nesting (the hardware leaves interrupts enabled); `iret` restores the
+/// enable bit from the frame, so the interrupted code runs enabled again.
+/// The body is a normal function; SP is 8-aligned at the call (the frame
+/// and every push are 8 bytes).
+fn trampoline(n: u32) -> String {
+    let mut lines = vec![
+        "\t.text".to_string(),
+        "\t.p2align 3".to_string(),
+        format!("\t.globl kl_irq_entry_{n}"),
+        format!("\t.type kl_irq_entry_{n}, @function"),
+        format!("kl_irq_entry_{n}:"),
+        "\tpush r0".to_string(),
+        "\tdi r0".to_string(),
+    ];
+    lines.extend((1..16).map(|r| format!("\tpush r{r}")));
+    lines.push(format!("\tcall kl_irq_body_{n}"));
+    lines.extend((0..16).rev().map(|r| format!("\tpop r{r}")));
+    lines.push("\tiret".to_string());
+    lines.push(format!("\t.size kl_irq_entry_{n}, .-kl_irq_entry_{n}"));
+    lines.iter().map(|l| format!("module asm \"{l}\"\n")).collect()
+}
+
+/// Start-up code in `main`, before Kl's main: on bare metal, store each
+/// trampoline's address in its INT_VECn (the program unmasks its sources
+/// itself), and for `every` set TIMER_PERIOD and unmask the timer; hosted,
+/// start `every`'s signal timer.
+fn start_handlers(prog: &Program, baremetal: bool) -> String {
+    use crate::target::{CYCLES_PER_MS, INT_MASK, INT_VEC0, TIMER_PERIOD};
+    let mut out = String::new();
+    let mmio = |a: u64| format!("ptr inttoptr (i64 {} to ptr)", const_int(64, a));
+    if !baremetal {
+        if let Some(ms) = prog.every_ms() {
+            let _ = writeln!(out, "  call void @kl_every_start(i64 {ms}, ptr @kl_every_body)");
+        }
+        return out;
+    }
+    if let Some(ms) = prog.every_ms() {
+        // Writing TIMER_PERIOD restarts the count.
+        let _ = writeln!(out, "  store volatile i64 {}, {}, align 8", ms * CYCLES_PER_MS, mmio(TIMER_PERIOD));
+    }
+    for h in &prog.handlers {
+        let n = h.source;
+        let _ = writeln!(out, "  %vec{n} = ptrtoint ptr @kl_irq_entry_{n} to i64");
+        let _ = writeln!(out, "  store volatile i64 %vec{n}, {}, align 8", mmio(INT_VEC0 + 8 * n as u64));
+    }
+    if prog.every_ms().is_some() {
+        let _ = writeln!(out, "  %mask = load volatile i64, {}, align 8", mmio(INT_MASK));
+        let _ = writeln!(out, "  %mask1 = or i64 %mask, 1");
+        let _ = writeln!(out, "  store volatile i64 %mask1, {}, align 8", mmio(INT_MASK));
+    }
+    out
+}
 
 /// Module-wide state: constants shared by all functions.
 struct Module<'a> {
@@ -156,6 +261,46 @@ impl Module<'_> {
             Type::Struct(id) => format!("%struct.{}", self.prog.structs[*id].name),
             Type::Unit | Type::Never => "void".into(),
             Type::Error => unreachable!("type errors stop compilation before lowering"),
+        }
+    }
+
+    /// The LLVM constant (without its type) of a folded global initial
+    /// value (check.rs `fold_const`).
+    fn const_val(&mut self, e: &hir::Expr) -> String {
+        match &e.kind {
+            H::Int(v) => const_int(e.ty.int().map_or(64, IntTy::bits), *v),
+            H::Bool(b) => b.to_string(),
+            H::Null => "null".into(),
+            H::EmptyGrowable => "zeroinitializer".into(),
+            H::FuncRef(id) => format!("@kl.{}", self.prog.funcs[*id].name),
+            H::Str(bytes) => {
+                let data = self.bytes(bytes);
+                format!("{{ ptr {data}, i64 {} }}", bytes.len())
+            }
+            H::Variant(id, vi, _) => {
+                let en = &self.prog.enums[*id];
+                const_int(en.tag.bits(), en.variants[*vi].value as i64 as u64)
+            }
+            H::ArrayLit(xs) if xs.is_empty() => "zeroinitializer".into(),
+            H::ArrayLit(xs) => {
+                let parts: Vec<String> = xs.iter().map(|x| format!("{} {}", self.llty(&x.ty), self.const_val(x))).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            H::ArrayRepeat(x, n) => {
+                let v = self.const_val(x);
+                if *n == 0 || matches!(v.as_str(), "0" | "false" | "null" | "zeroinitializer") {
+                    return "zeroinitializer".into();
+                }
+                let part = format!("{} {v}", self.llty(&x.ty));
+                format!("[{}]", vec![part; *n as usize].join(", "))
+            }
+            H::StructLit(fields) => {
+                let mut fs: Vec<&(usize, hir::Expr)> = fields.iter().collect();
+                fs.sort_by_key(|(i, _)| *i);
+                let parts: Vec<String> = fs.iter().map(|(_, x)| format!("{} {}", self.llty(&x.ty), self.const_val(x))).collect();
+                format!("{{ {} }}", parts.join(", "))
+            }
+            _ => unreachable!("global initial values are folded constants"),
         }
     }
 
@@ -299,6 +444,9 @@ struct FnLower<'a, 'm> {
     loops: Vec<LoopLabels>,
     /// Deferred statements of each block being lowered, innermost last.
     defer_scopes: Vec<Vec<&'a Stmt>>,
+    /// Lowering a handler's body: its function's name, and the
+    /// acknowledge to write first.
+    handler: Option<(String, Option<(RegId, u64)>)>,
 }
 
 impl<'a, 'm> FnLower<'a, 'm> {
@@ -314,6 +462,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             ret_ptr: None,
             loops: Vec::new(),
             defer_scopes: Vec::new(),
+            handler: None,
         }
     }
 
@@ -392,32 +541,67 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// Copy an aggregate of type `t` from `src` to `dst`.
     fn copy(&mut self, t: &Type, dst: &str, src: &str) {
+        self.copy_v(t, dst, src, false);
+    }
+
+    /// Copy an aggregate; a volatile memcpy when `volatile` (a `shared`
+    /// array).
+    fn copy_v(&mut self, t: &Type, dst: &str, src: &str, volatile: bool) {
         let llty = self.llty(t);
         // The size, computed by LLVM from the data layout ("sizeof" idiom).
         let end = self.val(format!("getelementptr {llty}, ptr null, i64 1"));
         let size = self.val(format!("ptrtoint ptr {end} to i64"));
-        self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {dst}, ptr {src}, i64 {size}, i1 false)"));
+        self.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {dst}, ptr {src}, i64 {size}, i1 {volatile})"));
     }
 
     /// Store value `v` of type `t` at `dst`.
     fn store(&mut self, t: &Type, v: Val, dst: &str) {
+        self.store_v(t, v, dst, false);
+    }
+
+    /// Store value `v` of type `t` at `dst`, volatile when `volatile`.
+    fn store_v(&mut self, t: &Type, v: Val, dst: &str, volatile: bool) {
         match v {
             Val::None => {}
             Val::S(s) => {
                 let ll = self.llty(t);
-                self.emit(format!("store {ll} {s}, ptr {dst}"));
+                let vol = if volatile { "volatile " } else { "" };
+                self.emit(format!("store {vol}{ll} {s}, ptr {dst}"));
             }
-            Val::M(src) => self.copy(t, dst, &src),
+            Val::M(src) => self.copy_v(t, dst, &src, volatile),
         }
     }
 
     /// Read a value of type `t` stored at `addr`.
     fn load(&mut self, t: &Type, addr: String) -> Val {
-        if t.is_aggregate() {
-            Val::M(addr)
-        } else {
-            let ll = self.llty(t);
-            Val::S(self.val(format!("load {ll}, ptr {addr}")))
+        self.load_v(t, addr, false)
+    }
+
+    /// Read a value of type `t` at `addr`. A volatile aggregate is copied
+    /// (volatile) into a temporary right away.
+    fn load_v(&mut self, t: &Type, addr: String, volatile: bool) -> Val {
+        match (t.is_aggregate(), volatile) {
+            (true, false) => Val::M(addr),
+            (true, true) => {
+                let tmp = self.alloca(t, "sh");
+                self.copy_v(t, &tmp, &addr, true);
+                Val::M(tmp)
+            }
+            (false, v) => {
+                let ll = self.llty(t);
+                let vol = if v { "volatile " } else { "" };
+                Val::S(self.val(format!("load {vol}{ll}, ptr {addr}")))
+            }
+        }
+    }
+
+    /// Is the place `e` (part of) a `shared` variable, so that its loads
+    /// and stores are volatile?
+    fn shared_place(&self, e: &hir::Expr) -> bool {
+        match &e.kind {
+            H::Global(id) => self.m.prog.globals[*id].shared,
+            H::Index(b, _) | H::Field(b, _) if matches!(b.ty, Type::Array(..) | Type::Struct(_)) => self.shared_place(b),
+            _ => false,
         }
     }
 
@@ -477,7 +661,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
         }
         let ret_ll = if f.ret.is_aggregate() { "void".into() } else { self.llty(&f.ret) };
-        let header = format!("define internal {} @kl.{}({}) #0 {{\n", ret_ll, f.name, params.join(", "));
+        let header = match &self.handler {
+            // Not internal: called from module asm or the runtime.
+            Some((name, _)) => format!("define void @{name}() #0 {{\n"),
+            None => format!("define internal {} @kl.{}({}) #0 {{\n", ret_ll, f.name, params.join(", ")),
+        };
+        if let Some((_, Some((reg, value)))) = self.handler.clone() {
+            // A level-triggered source's acknowledge, before the body: an
+            // event during the body raises the interrupt again.
+            let span = f.body.tail.as_ref().map_or(Span::new(0, 0), |t| t.span);
+            self.mmio_store(reg, &const_int(64, value), span);
+        }
 
         let v = self.block(&f.body);
         if !self.terminated {
@@ -601,7 +795,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 if self.terminated {
                     return;
                 }
-                self.store(&place.ty, v, &addr);
+                let vol = self.shared_place(place);
+                self.store_v(&place.ty, v, &addr, vol);
             }
             Stmt::CompoundAssign(op, place, e) => {
                 let rhs = self.expr(e).s();
@@ -613,10 +808,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     return;
                 }
                 let ll = self.llty(&place.ty);
-                let cur = self.val(format!("load {ll}, ptr {addr}"));
+                let vol = if self.shared_place(place) { "volatile " } else { "" };
+                let cur = self.val(format!("load {vol}{ll}, ptr {addr}"));
                 // A division by zero is reported at the statement.
                 let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, place.span);
-                self.emit(format!("store {ll} {r}, ptr {addr}"));
+                self.emit(format!("store {vol}{ll} {r}, ptr {addr}"));
             }
             Stmt::Defer(inner) => self.defer_scopes.last_mut().unwrap().push(inner),
             Stmt::Expr(e) => {
@@ -635,8 +831,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         match &e.kind {
             H::Local(id) => self.slots[*id].clone(),
+            H::Global(id) => format!("@kl.g.{}", self.m.prog.globals[*id].name),
             H::Field(base, i) => {
-                let b = self.expr(base).m();
+                let b = self.base_addr(base);
                 let st = self.llty(&base.ty);
                 self.val(format!("getelementptr inbounds {st}, ptr {b}, i32 0, i32 {i}"))
             }
@@ -683,9 +880,16 @@ impl<'a, 'm> FnLower<'a, 'm> {
         self.start(&ok);
     }
 
+    /// The address of an aggregate operand of a field or element access:
+    /// a shared variable's own storage (its value would be a copy), else
+    /// the operand's value, which for a variable is its storage.
+    fn base_addr(&mut self, base: &'a hir::Expr) -> String {
+        if self.shared_place(base) { self.place(base) } else { self.expr(base).m() }
+    }
+
     /// Address of `base[idx]`, after the bounds check.
     fn elem_addr(&mut self, base: &'a hir::Expr, idx: &'a hir::Expr, span: Span) -> String {
-        let bv = self.expr(base);
+        let bv = if self.shared_place(base) && matches!(base.ty, Type::Array(..)) { Val::M(self.place(base)) } else { self.expr(base) };
         let i = self.expr(idx).s();
         let i = self.widen_i64(i, &idx.ty);
         let (data, len) = self.ptr_len(&base.ty, bv);
@@ -729,6 +933,36 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Local(id) => {
                 let slot = self.slots[*id].clone();
                 self.load(&e.ty, slot)
+            }
+            H::Global(id) => {
+                let gl = &self.m.prog.globals[*id];
+                let (addr, vol) = (format!("@kl.g.{}", gl.name), gl.shared);
+                self.load_v(&e.ty, addr, vol)
+            }
+            H::IrqDisable => Val::S(self.val("call i64 @kl_irq_disable()")),
+            H::IrqRestore(x) => {
+                let t = self.expr(x).s();
+                self.emit(format!("call void @kl_irq_restore(i64 {t})"));
+                Val::None
+            }
+            H::WaitShared(cond) => {
+                // Test with interrupts off; if the condition is false, sleep
+                // until an interrupt is pending (it wakes the CPU but isn't
+                // taken while they're off), then turn them on so it is
+                // taken, and test again. An interrupt between the test and
+                // the sleep can't be missed.
+                let (head, sleep, done) = (self.new_label("wait.test"), self.new_label("wait.sleep"), self.new_label("wait.done"));
+                self.start(&head);
+                let tok = self.val("call i64 @kl_irq_disable()");
+                let c = self.expr(cond).s();
+                self.cond_br(&c, &done, &sleep);
+                self.start(&sleep);
+                self.emit(format!("call void @kl_irq_wait(i64 {tok})"));
+                self.emit(format!("call void @kl_irq_restore(i64 {tok})"));
+                self.br(&head);
+                self.start(&done);
+                self.emit(format!("call void @kl_irq_restore(i64 {tok})"));
+                Val::None
             }
             H::StructLit(fields) => {
                 let tmp = self.alloca(&e.ty, "lit");
@@ -816,16 +1050,22 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::Field(base, i) => {
-                let b = self.expr(base).m();
+                let b = self.base_addr(base);
                 let st = self.llty(&base.ty);
                 let p = self.val(format!("getelementptr inbounds {st}, ptr {b}, i32 0, i32 {i}"));
-                self.load(&e.ty, p)
+                let vol = self.shared_place(e);
+                self.load_v(&e.ty, p, vol)
             }
             H::Index(base, idx) => {
                 let p = self.elem_addr(base, idx, e.span);
-                self.load(&e.ty, p)
+                let vol = self.shared_place(e);
+                self.load_v(&e.ty, p, vol)
             }
             H::Slice(base, lo, hi) => self.slice(base, lo.as_deref(), hi.as_deref(), e),
+            H::Len(base) if matches!((&base.kind, &base.ty), (H::Global(_), Type::Array(..))) => {
+                let Type::Array(_, n) = base.ty else { unreachable!() };
+                Val::S(n.to_string())
+            }
             H::Len(base) => {
                 let v = self.expr(base);
                 let (_, len) = self.ptr_len(&base.ty, v);

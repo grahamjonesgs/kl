@@ -62,6 +62,9 @@ struct OvDevice {
     section: String,
     strip: Vec<String>,
     regs: Vec<OvReg>,
+    /// `interrupt NAME N [ack DEV.REG = V]` lines: the name, the source
+    /// and the acknowledge (as written).
+    irqs: Vec<(String, u32, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -98,10 +101,31 @@ fn parse_overrides(text: &str) -> Result<Vec<OvDevice>, String> {
                 Some("strip") => strip.extend(words.map(String::from)),
                 Some(w) => return err(&format!("unexpected `{w}` (expected `strip PREFIX...`)")),
             }
-            devices.push(OvDevice { name: name.into(), section: section.into(), strip, regs: Vec::new() });
+            devices.push(OvDevice { name: name.into(), section: section.into(), strip, regs: Vec::new(), irqs: Vec::new() });
             continue;
         }
         let Some(dev) = devices.last_mut() else { return err("a register line before any `device`") };
+        if let Some(rest) = line.trim_start().strip_prefix("interrupt ") {
+            // interrupt NAME N [ack DEV.REG = V]
+            let mut words = rest.split_whitespace();
+            let (Some(name), Some(n)) = (words.next(), words.next()) else {
+                return err("`interrupt` takes a name and a source number");
+            };
+            let Ok(n) = n.parse::<u32>() else { return err(&format!("`{n}` isn't a source number")) };
+            let ack = match words.next() {
+                None => None,
+                Some("ack") => {
+                    let a: Vec<&str> = words.collect();
+                    if a.len() != 3 || a[1] != "=" || !a[0].contains('.') {
+                        return err("`ack` takes `DEVICE.REG = VALUE`");
+                    }
+                    Some(a.join(" "))
+                }
+                Some(w) => return err(&format!("unexpected `{w}` (expected `ack DEVICE.REG = VALUE`)")),
+            };
+            dev.irqs.push((name.to_string(), n, ack));
+            continue;
+        }
         // `fields` as a word: the rest of the line is the fields.
         let at = line.match_indices("fields").map(|(i, _)| i).find(|&i| {
             let before = line[..i].chars().next_back().is_none_or(char::is_whitespace);
@@ -409,6 +433,13 @@ fn emit(devices: &[OvDevice], sections: &[Section]) -> Result<String, String> {
                 None => line.push(';'),
             }
             let _ = writeln!(body, "{line:<60} // {}", r.name);
+        }
+        for (name, n, ack) in &dev.irqs {
+            let line = match ack {
+                Some(a) => format!("    interrupt {name} = {n} ack {a};"),
+                None => format!("    interrupt {name} = {n};"),
+            };
+            let _ = writeln!(body, "{line:<60} // interrupt source {n}");
         }
         for s in &sec.skipped {
             let _ = writeln!(body, "    // not generated: {s}");

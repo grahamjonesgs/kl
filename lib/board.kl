@@ -12,7 +12,6 @@
 //     SD card
 //     QSPI flash
 //     Ethernet (LiteEth)
-//     VGA output
 //     Crypto: SHA-256
 //     HMAC-SHA-256 wrapper
 
@@ -57,6 +56,10 @@ device Timer at 0xF00F_0000 {
     reg cpu_features : R u64 @ 0x48 linux { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27 } // CPU_FEATURES
     reg int2_en : RW u2 @ 0x50 { eth: bit 0, sd: bit 1 }     // INT2_EN
     reg int2_pending : R u2 @ 0x58 { eth: bit 0, sd: bit 1 } // INT2_PENDING
+    interrupt tick = 0;                                      // interrupt source 0
+    interrupt blitter = 1 ack Blit.status = 2;               // interrupt source 1
+    interrupt int2 = 2;                                      // interrupt source 2
+    interrupt vsync = 3 ack Vga.status = 2;                  // interrupt source 3
 }
 
 // Cache (MMIO_MAP.md "Cache controller", base 0xF0050000)
@@ -179,4 +182,17 @@ device Gcm at 0xF00A_0000 {
     reg x1 : RW u64 @ 0xA8;                                  // GCM_X1
     reg tag0 : R u64 @ 0xB0;                                 // GCM_TAG0
     reg tag1 : R u64 @ 0xB8;                                 // GCM_TAG1
+}
+
+// Vga (MMIO_MAP.md "VGA output", base 0xF0110000)
+device Vga at 0xF011_0000 {
+    reg ctrl : RW u6 @ 0x00 { scanout_en: bit 0, double: bit 1, bpp8: bit 2, test_pattern: bit 3, vsync_irq_en: bit 4, palette_view: bit 5 } // VGA_CTRL
+    reg fb_base : RW u32 @ 0x08;                             // VGA_FB_BASE
+    reg stride : RW u16 @ 0x10;                              // VGA_STRIDE
+    reg status : RW u64 @ 0x18;                              // VGA_STATUS
+    reg border : RW u12 @ 0x20;                              // VGA_BORDER
+    reg vstart : RW u10 @ 0x28;                              // VGA_VSTART
+    reg fb_active : R u32 @ 0x30;                            // VGA_FB_ACTIVE
+    reg height : RW u10 @ 0x38;                              // VGA_HEIGHT
+    // not generated: 0x800–0xFF8 `VGA_PALETTE[0..255]`
 }

@@ -18,6 +18,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef KL_BAREMETAL
+#include <errno.h>
+#include <signal.h>
+#include <sys/time.h>
+#include <unistd.h>
+#endif
 
 /* Where a panic happened: a constant emitted by klc for each check site. */
 struct kl_loc {
@@ -27,32 +33,181 @@ struct kl_loc {
 	int64_t col;
 };
 
+/*
+ * ---- output ------------------------------------------------------------
+ *
+ * Everything the runtime prints goes through out() (fd 1 for print, 2 for
+ * panics and reports), with its own number formatting, so that it is safe
+ * where a handler runs (K5):
+ * - bare metal: straight to the UART, each byte sent with interrupts off
+ *   between the TX_BUSY test and the TX_DATA store (an interrupt handler
+ *   that prints between the two would make the store land while the
+ *   transmitter is busy, and the byte would be lost); a '\n' goes out as
+ *   CR LF, as the runtime's uart_putc does;
+ * - hosted, once an `every` timer runs (kl_signals): write(2), which is
+ *   async-signal-safe, unbuffered, so the main program's and the signal
+ *   handler's output come out in the order they were printed;
+ * - hosted otherwise: stdio, buffered as before.
+ */
+#ifdef KL_BAREMETAL
+#define UART_TX (*(volatile uint64_t *)0xF0010000u)
+#define UART_STATUS (*(volatile uint64_t *)0xF0010010u)
+#define UART_TX_BUSY 1u
+
+static void uart_byte(uint8_t c)
+{
+	for (;;) {
+		unsigned on = __builtin_klausscpu_di();
+		if (!(UART_STATUS & UART_TX_BUSY)) {
+			UART_TX = c;
+			__builtin_klausscpu_ei(on);
+			return;
+		}
+		__builtin_klausscpu_ei(on);
+	}
+}
+
+static void out(int fd, const char *p, int64_t n)
+{
+	(void)fd;
+	for (int64_t i = 0; i < n; i++) {
+		if (p[i] == '\n')
+			uart_byte('\r');
+		uart_byte((uint8_t)p[i]);
+	}
+}
+
+static void flush_stdout(void)
+{
+}
+#else
+/* An `every` timer is running: SIGALRM may arrive at any time. */
+static volatile sig_atomic_t kl_signals;
+/* Running the `every` body (in the signal handler). */
+static volatile sig_atomic_t kl_in_handler;
+
+static void out(int fd, const char *p, int64_t n)
+{
+	if (!kl_signals) {
+		if (fd == 2)
+			fflush(stdout);
+		fwrite(p, 1, (size_t)n, fd == 1 ? stdout : stderr);
+		return;
+	}
+	while (n > 0) {
+		ssize_t w = write(fd, p, (size_t)n);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			return;
+		}
+		p += w;
+		n -= w;
+	}
+}
+
+static void flush_stdout(void)
+{
+	if (!kl_signals)
+		fflush(stdout);
+}
+#endif
+
+static void out_str(int fd, const char *s)
+{
+	out(fd, s, (int64_t)strlen(s));
+}
+
+static int fmt_u64(char *buf, uint64_t v)
+{
+	char t[20];
+	int n = 0;
+	do {
+		t[n++] = (char)('0' + v % 10);
+		v /= 10;
+	} while (v);
+	for (int i = 0; i < n; i++)
+		buf[i] = t[n - 1 - i];
+	return n;
+}
+
+static int fmt_i64(char *buf, int64_t v)
+{
+	if (v < 0) {
+		buf[0] = '-';
+		return 1 + fmt_u64(buf + 1, 0 - (uint64_t)v);
+	}
+	return fmt_u64(buf, (uint64_t)v);
+}
+
+/* "0x" and lower-case hex digits, as printf's 0x%llx. */
+static int fmt_hex(char *buf, uint64_t v)
+{
+	char t[16];
+	int n = 0;
+	do {
+		t[n++] = "0123456789abcdef"[v & 15];
+		v >>= 4;
+	} while (v);
+	buf[0] = '0';
+	buf[1] = 'x';
+	for (int i = 0; i < n; i++)
+		buf[2 + i] = t[n - 1 - i];
+	return 2 + n;
+}
+
+static void out_u64(int fd, uint64_t v)
+{
+	char b[24];
+	out(fd, b, fmt_u64(b, v));
+}
+
+static void out_i64(int fd, int64_t v)
+{
+	char b[24];
+	out(fd, b, fmt_i64(b, v));
+}
+
+/* A value printed signed or unsigned, as its Kl type was. */
+static void out_int(int fd, int64_t v, int64_t is_signed)
+{
+	if (is_signed)
+		out_i64(fd, v);
+	else
+		out_u64(fd, (uint64_t)v);
+}
+
 void kl_print_str(const char *p, int64_t len)
 {
-	fwrite(p, 1, (size_t)len, stdout);
+	out(1, p, len);
 }
 
 void kl_print_i64(int64_t v)
 {
-	printf("%" PRId64, v);
+	out_i64(1, v);
 }
 
 void kl_print_u64(uint64_t v)
 {
-	printf("%" PRIu64, v);
+	out_u64(1, v);
 }
 
 void kl_print_bool(int64_t b)
 {
-	fputs(b ? "true" : "false", stdout);
+	out_str(1, b ? "true" : "false");
 }
 
-/* "panic at file:line:col: " on stderr, after flushing what was printed. */
+/* "panic at file:line:col: " on stderr, after what was printed. */
 static void panic_head(const struct kl_loc *loc)
 {
-	fflush(stdout);
-	fprintf(stderr, "panic at %.*s:%" PRId64 ":%" PRId64 ": ",
-		(int)loc->file_len, loc->file, loc->line, loc->col);
+	flush_stdout();
+	out_str(2, "panic at ");
+	out(2, loc->file, loc->file_len);
+	out_str(2, ":");
+	out_i64(2, loc->line);
+	out_str(2, ":");
+	out_i64(2, loc->col);
+	out_str(2, ": ");
 }
 
 _Noreturn static void kl_exit(int code);
@@ -60,14 +215,14 @@ _Noreturn static void kl_exit(int code);
 /* Panics exit with status 101, as Rust programs do. */
 _Noreturn static void panic_exit(void)
 {
-	fflush(stderr);
 	kl_exit(101);
 }
 
 _Noreturn void kl_panic(const char *msg, int64_t len, const struct kl_loc *loc)
 {
 	panic_head(loc);
-	fprintf(stderr, "%.*s\n", (int)len, msg);
+	out(2, msg, len);
+	out_str(2, "\n");
 	panic_exit();
 }
 
@@ -75,22 +230,12 @@ _Noreturn void kl_panic_bounds(int64_t index, int64_t len, int64_t index_signed,
 			       const struct kl_loc *loc)
 {
 	panic_head(loc);
-	if (index_signed)
-		fprintf(stderr, "index out of bounds: the len is %" PRId64
-			" but the index is %" PRId64 "\n", len, index);
-	else
-		fprintf(stderr, "index out of bounds: the len is %" PRId64
-			" but the index is %" PRIu64 "\n", len, (uint64_t)index);
+	out_str(2, "index out of bounds: the len is ");
+	out_i64(2, len);
+	out_str(2, " but the index is ");
+	out_int(2, index, index_signed);
+	out_str(2, "\n");
 	panic_exit();
-}
-
-/* Print a bound: signed or unsigned, as its Kl type was. */
-static void print_bound(int64_t v, int is_signed)
-{
-	if (is_signed)
-		fprintf(stderr, "%" PRId64, v);
-	else
-		fprintf(stderr, "%" PRIu64, (uint64_t)v);
 }
 
 /* signed_flags: bit 0 when lo has a signed type, bit 1 when hi has. */
@@ -99,30 +244,31 @@ _Noreturn void kl_panic_slice(int64_t lo, int64_t hi, int64_t len,
 {
 	panic_head(loc);
 	if ((uint64_t)lo > (uint64_t)hi) {
-		fputs("slice index starts at ", stderr);
-		print_bound(lo, signed_flags & 1);
-		fputs(" but ends at ", stderr);
-		print_bound(hi, signed_flags & 2);
+		out_str(2, "slice index starts at ");
+		out_int(2, lo, signed_flags & 1);
+		out_str(2, " but ends at ");
+		out_int(2, hi, signed_flags & 2);
 	} else {
-		fputs("range end index ", stderr);
-		print_bound(hi, signed_flags & 2);
-		fprintf(stderr, " out of range for slice of length %" PRId64, len);
+		out_str(2, "range end index ");
+		out_int(2, hi, signed_flags & 2);
+		out_str(2, " out of range for slice of length ");
+		out_i64(2, len);
 	}
-	fputc('\n', stderr);
+	out_str(2, "\n");
 	panic_exit();
 }
 
 _Noreturn void kl_panic_null(const struct kl_loc *loc)
 {
 	panic_head(loc);
-	fputs("null pointer dereference\n", stderr);
+	out_str(2, "null pointer dereference\n");
 	panic_exit();
 }
 
 _Noreturn void kl_panic_call_null(const struct kl_loc *loc)
 {
 	panic_head(loc);
-	fputs("call of a null function value\n", stderr);
+	out_str(2, "call of a null function value\n");
 	panic_exit();
 }
 
@@ -132,14 +278,131 @@ _Noreturn void kl_panic_tag(int64_t tag, int64_t tag_signed, const char *name,
 			    int64_t name_len, const struct kl_loc *loc)
 {
 	panic_head(loc);
-	if (tag_signed)
-		fprintf(stderr, "enum `%.*s` has no variant with the value %" PRId64 "\n",
-			(int)name_len, name, tag);
-	else
-		fprintf(stderr, "enum `%.*s` has no variant with the value %" PRIu64 "\n",
-			(int)name_len, name, (uint64_t)tag);
+	out_str(2, "enum `");
+	out(2, name, name_len);
+	out_str(2, "` has no variant with the value ");
+	out_int(2, tag, tag_signed);
+	out_str(2, "\n");
 	panic_exit();
 }
+
+/*
+ * ---- interrupts and `every` (K5) -------------------------------------------
+ *
+ * kl_irq_disable() turns interrupts off and says whether they were on;
+ * kl_irq_restore(on) turns them back on if they were (`critical`, and the
+ * test of a `wait until` on shared variables). kl_irq_wait(on), called
+ * with them off, sleeps until an interrupt is pending; the restore that
+ * follows takes it.
+ * - Bare metal: the CPU's DI / EI (DI returns the old enable bit, EI sets
+ *   it) and WAIT, which wakes on a pending interrupt even while they are
+ *   off, without taking it (CPU_ARCHITECTURE.md §12, §13.1).
+ * - Hosted: the `every` timer's SIGALRM is blocked and unblocked with
+ *   sigprocmask, and sigsuspend waits; without an `every` there is nothing
+ *   to turn off (the calls do nothing).
+ */
+#ifdef KL_BAREMETAL
+int64_t kl_irq_disable(void)
+{
+	return __builtin_klausscpu_di();
+}
+
+void kl_irq_restore(int64_t on)
+{
+	__builtin_klausscpu_ei(on);
+}
+
+void kl_irq_wait(int64_t on)
+{
+	/* Interrupts were already off (the code runs in a handler, or in a
+	 * critical section): no handler can run, so don't sleep. */
+	if (on)
+		__asm__ volatile("wait" ::: "memory");
+}
+#else
+static void alarm_set(sigset_t *s)
+{
+	sigemptyset(s);
+	sigaddset(s, SIGALRM);
+}
+
+int64_t kl_irq_disable(void)
+{
+	if (!kl_signals)
+		return 0;
+	sigset_t s, old;
+	alarm_set(&s);
+	sigprocmask(SIG_BLOCK, &s, &old);
+	return !sigismember(&old, SIGALRM);
+}
+
+void kl_irq_restore(int64_t on)
+{
+	if (!on)
+		return;
+	sigset_t s;
+	alarm_set(&s);
+	sigprocmask(SIG_UNBLOCK, &s, NULL);
+}
+
+void kl_irq_wait(int64_t on)
+{
+	if (!on)
+		return;
+	sigset_t cur;
+	sigprocmask(SIG_SETMASK, NULL, &cur);
+	sigdelset(&cur, SIGALRM);
+	sigsuspend(&cur); /* returns after the handler ran, SIGALRM blocked again */
+}
+
+static void (*every_fn)(void);
+
+/* The `every` body runs in the signal handler. errno is the interrupted
+ * code's: the body's system calls (write, ioctl) mustn't change it. */
+static void every_signal(int sig)
+{
+	(void)sig;
+	int e = errno;
+	kl_in_handler = 1;
+	every_fn();
+	kl_in_handler = 0;
+	errno = e;
+}
+
+/* Stop the timer (at exit, so that the body doesn't run while the
+ * program ends). */
+static void every_stop(void)
+{
+	struct itimerval zero;
+	memset(&zero, 0, sizeof zero);
+	setitimer(ITIMER_REAL, &zero, NULL);
+	sigset_t s;
+	alarm_set(&s);
+	sigprocmask(SIG_BLOCK, &s, NULL);
+}
+
+/* `every MS ms { body }`: called by main before the program starts. The
+ * body runs from SIGALRM, every MS ms (the first time MS ms from now).
+ * While it runs, SIGALRM is blocked, so it doesn't nest. */
+void kl_every_start(int64_t ms, void (*body)(void))
+{
+	every_fn = body;
+	fflush(stdout);
+	kl_signals = 1;
+	atexit(every_stop);
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = every_signal;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESTART;
+	sigaction(SIGALRM, &sa, NULL);
+	struct itimerval it;
+	it.it_interval.tv_sec = ms / 1000;
+	it.it_interval.tv_usec = (ms % 1000) * 1000;
+	it.it_value = it.it_interval;
+	setitimer(ITIMER_REAL, &it, NULL);
+}
+#endif
 
 /* ---- the heap ------------------------------------------------------- */
 
@@ -148,10 +411,14 @@ static int64_t n_allocs, n_frees;
 #ifdef KL_LEAK_CHECK
 static void leak_report(void)
 {
-	fflush(stdout);
-	fprintf(stderr, "leak check: %" PRId64 " allocations outstanding (%" PRId64
-		" allocated, %" PRId64 " freed)\n",
-		n_allocs - n_frees, n_allocs, n_frees);
+	flush_stdout();
+	out_str(2, "leak check: ");
+	out_i64(2, n_allocs - n_frees);
+	out_str(2, " allocations outstanding (");
+	out_i64(2, n_allocs);
+	out_str(2, " allocated, ");
+	out_i64(2, n_frees);
+	out_str(2, " freed)\n");
 }
 #endif
 
@@ -160,11 +427,22 @@ static void mock_init(void);
 #endif
 
 /* Exit with `code`. On bare metal picolibc's exit doesn't run atexit
- * handlers, so the leak report is made here. */
+ * handlers, so the leak report is made here, with interrupts off so that
+ * no handler runs while the program ends. Hosted, a panic in the `every`
+ * body leaves with _exit (exit isn't async-signal-safe); otherwise the
+ * timer is stopped first. */
 _Noreturn static void kl_exit(int code)
 {
-#if defined(KL_BAREMETAL) && defined(KL_LEAK_CHECK)
+#ifdef KL_BAREMETAL
+	__builtin_klausscpu_di();
+#ifdef KL_LEAK_CHECK
 	leak_report();
+#endif
+#else
+	if (kl_in_handler)
+		_exit(code);
+	if (kl_signals)
+		every_stop();
 #endif
 	fflush(stdout);
 	fflush(stderr);
@@ -192,7 +470,8 @@ _Noreturn void kl_rt_exit(int64_t code)
 _Noreturn static void panic_msg(const char *msg, const struct kl_loc *loc)
 {
 	panic_head(loc);
-	fprintf(stderr, "%s\n", msg);
+	out_str(2, msg);
+	out_str(2, "\n");
 	panic_exit();
 }
 
@@ -321,8 +600,10 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
  * The board's Linux: every access is an ioctl on /dev/klausscpu-mmio
  * (klausscpu-runtime linux/arch/klausscpu/include/uapi/asm/klausscpu-mmio.h,
  * copied here). The device is opened once, read-write, on first use.
+ * open, ioctl and the messages (out) are async-signal-safe, so an `every`
+ * body may use registers; if it opens the device while the main program
+ * is opening it too, one descriptor is left over, which does no harm.
  */
-#include <errno.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
 
@@ -335,15 +616,48 @@ struct klmmio_access {
 #define KLMMIO_READ _IOWR(0xC1, 0, struct klmmio_access)
 #define KLMMIO_WRITE _IOW(0xC1, 1, struct klmmio_access)
 
-static int mmio_fd = -1;
+static volatile int mmio_fd = -1;
 
+/* strerror isn't async-signal-safe: the errors an open or ioctl of the
+ * driver can give, else the number. */
+static void out_errno(int e)
+{
+	switch (e) {
+	case ENOENT: out_str(2, "no such file or directory"); break;
+	case EACCES: out_str(2, "permission denied"); break;
+	case EPERM: out_str(2, "operation not permitted"); break;
+	case ENODEV: out_str(2, "no such device"); break;
+	case ENXIO: out_str(2, "no such device or address"); break;
+	case EINVAL: out_str(2, "invalid argument"); break;
+	case EFAULT: out_str(2, "bad address"); break;
+	case EBADF: out_str(2, "bad file descriptor"); break;
+	case ENOTTY: out_str(2, "inappropriate ioctl for device"); break;
+	case EMFILE: out_str(2, "too many open files"); break;
+	default: out_str(2, "error "); out_i64(2, e); break;
+	}
+}
+
+/* "can't VERB NAME (ADDR): " and the reason (`why`, or errno `e`). */
 _Noreturn static void mmio_fail(const char *verb, uint64_t addr, const char *name,
-				int64_t name_len, const char *why,
+				int64_t name_len, const char *why, int e,
 				const struct kl_loc *loc)
 {
+	char b[24];
 	panic_head(loc);
-	fprintf(stderr, "can't %s %.*s (0x%" PRIx64 "): %s\n", verb,
-		(int)name_len, name, addr, why);
+	out_str(2, "can't ");
+	out_str(2, verb);
+	out_str(2, " ");
+	out(2, name, name_len);
+	out_str(2, " (");
+	out(2, b, fmt_hex(b, addr));
+	out_str(2, "): ");
+	if (why) {
+		out_str(2, why);
+	} else {
+		out_str(2, KLMMIO_DEVICE ": ");
+		out_errno(e);
+	}
+	out_str(2, "\n");
 	panic_exit();
 }
 
@@ -352,41 +666,38 @@ static void mmio_open(const char *verb, uint64_t addr, const char *name,
 {
 	if (mmio_fd >= 0)
 		return;
-	mmio_fd = open(KLMMIO_DEVICE, O_RDWR | O_CLOEXEC);
-	if (mmio_fd >= 0)
+	int fd = open(KLMMIO_DEVICE, O_RDWR | O_CLOEXEC);
+	if (fd >= 0) {
+		mmio_fd = fd;
 		return;
+	}
 	int e = errno;
-	char why[200];
+	const char *why = NULL;
 	if (e == ENOENT || e == ENODEV || e == ENXIO)
-		snprintf(why, sizeof why, "there is no " KLMMIO_DEVICE
-			 " (hardware access needs the board's Linux with the klausscpu-mmio driver)");
+		why = "there is no " KLMMIO_DEVICE
+		      " (hardware access needs the board's Linux with the klausscpu-mmio driver)";
 	else if (e == EACCES || e == EPERM)
-		snprintf(why, sizeof why, KLMMIO_DEVICE
-			 ": permission denied (hardware access needs root)");
-	else
-		snprintf(why, sizeof why, KLMMIO_DEVICE ": %s", strerror(e));
-	mmio_fail(verb, addr, name, name_len, why, loc);
+		why = KLMMIO_DEVICE ": permission denied (hardware access needs root)";
+	mmio_fail(verb, addr, name, name_len, why, e, loc);
 }
 
 static void mmio_error(const char *verb, uint64_t addr, const char *name,
 		       int64_t name_len, const struct kl_loc *loc)
 {
 	int e = errno;
-	char why[200];
-	if (e == EPERM)
-		snprintf(why, sizeof why, "the klausscpu-mmio driver doesn't allow it");
-	else
-		snprintf(why, sizeof why, KLMMIO_DEVICE ": %s", strerror(e));
-	mmio_fail(verb, addr, name, name_len, why, loc);
+	mmio_fail(verb, addr, name, name_len,
+		  e == EPERM ? "the klausscpu-mmio driver doesn't allow it" : NULL, e, loc);
 }
 
 uint64_t kl_mmio_read(uint64_t addr, const char *name, int64_t name_len,
 		      const struct kl_loc *loc)
 {
 	mmio_open("read", addr, name, name_len, loc);
+	int e = errno;
 	struct klmmio_access a = { addr, 0 };
 	if (ioctl(mmio_fd, KLMMIO_READ, &a) != 0)
 		mmio_error("read", addr, name, name_len, loc);
+	errno = e;
 	return a.value;
 }
 
@@ -394,9 +705,11 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 		   int64_t name_len, const struct kl_loc *loc)
 {
 	mmio_open("write", addr, name, name_len, loc);
+	int e = errno;
 	struct klmmio_access a = { addr, value };
 	if (ioctl(mmio_fd, KLMMIO_WRITE, &a) != 0)
 		mmio_error("write", addr, name, name_len, loc);
+	errno = e;
 }
 
 #elif defined(KL_MMIO_MOCK)
@@ -409,25 +722,37 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
  * KL_MMIO_MOCK="ADDR=VALUE,..." sets registers' initial values (the
  * switches, say). So that time passes, each read of CLOCK_MS (0xf00f0040)
  * or TIMER_COUNT (0xf00f0038) returns the register's value and then adds 1.
+ *
+ * Once an `every` timer runs, an access blocks SIGALRM while it changes
+ * the register file and writes the log line (with write(2)), so an access
+ * from the `every` body can't come in the middle of one from the main
+ * program.
  */
+#include <fcntl.h>
+
 #define MOCK_REGS 512
 static struct {
 	uint64_t addr;
 	uint64_t value;
 } mock_regs[MOCK_REGS];
 static int mock_n;
-static FILE *mock_log;
+static int mock_fd = 2;
 static const char *mock_prefix = "";
+
+_Noreturn static void mock_die(const char *msg)
+{
+	flush_stdout();
+	out_str(2, msg);
+	kl_exit(102);
+}
 
 static uint64_t *mock_reg(uint64_t addr)
 {
 	for (int i = 0; i < mock_n; i++)
 		if (mock_regs[i].addr == addr)
 			return &mock_regs[i].value;
-	if (mock_n == MOCK_REGS) {
-		fprintf(stderr, "kl mmio mock: more than %d registers\n", MOCK_REGS);
-		exit(102);
-	}
+	if (mock_n == MOCK_REGS)
+		mock_die("kl mmio mock: more than 512 registers\n");
 	mock_regs[mock_n].addr = addr;
 	mock_regs[mock_n].value = 0;
 	return &mock_regs[mock_n++].value;
@@ -436,22 +761,51 @@ static uint64_t *mock_reg(uint64_t addr)
 static void mock_init(void)
 {
 	const char *path = getenv("KL_MMIO_LOG");
-	mock_log = path && *path ? fopen(path, "w") : NULL;
-	if (!mock_log) {
-		mock_log = stderr;
+	mock_fd = path && *path ? open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : -1;
+	if (mock_fd < 0) {
+		mock_fd = 2;
 		mock_prefix = "mmio: ";
 	}
 	const char *init = getenv("KL_MMIO_MOCK");
 	while (init && *init) {
 		char *end;
 		uint64_t addr = strtoull(init, &end, 0);
-		if (*end != '=') {
-			fprintf(stderr, "kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE,...)\n");
-			exit(102);
-		}
+		if (*end != '=')
+			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE,...)\n");
 		uint64_t value = strtoull(end + 1, &end, 0);
 		*mock_reg(addr) = value;
 		init = *end == ',' ? end + 1 : end;
+	}
+}
+
+/* One log line: PREFIX VERB NAME @ADDR SEP VALUE, in one write. */
+static void mock_log(const char *verb, const char *name, int64_t name_len,
+		     uint64_t addr, const char *sep, uint64_t v)
+{
+	char line[256];
+	int n = 0;
+	const char *parts[] = { mock_prefix, verb, " " };
+	for (int k = 0; k < 3; k++)
+		for (const char *c = parts[k]; *c && n < 128; c++)
+			line[n++] = *c;
+	for (int64_t i = 0; i < name_len && n < 180; i++)
+		line[n++] = name[i];
+	line[n++] = ' ';
+	line[n++] = '@';
+	n += fmt_hex(line + n, addr);
+	for (const char *c = sep; *c; c++)
+		line[n++] = *c;
+	n += fmt_hex(line + n, v);
+	line[n++] = '\n';
+	flush_stdout();
+	for (char *p = line; n > 0;) {
+		ssize_t w = write(mock_fd, p, (size_t)n);
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			break;
+		p += w;
+		n -= (int)w;
 	}
 }
 
@@ -459,14 +813,15 @@ uint64_t kl_mmio_read(uint64_t addr, const char *name, int64_t name_len,
 		      const struct kl_loc *loc)
 {
 	(void)loc;
+	int64_t on = kl_irq_disable();
+	int e = errno;
 	uint64_t *r = mock_reg(addr);
 	uint64_t v = *r;
 	if (addr == 0xf00f0040u || addr == 0xf00f0038u)
 		*r += 1;
-	fflush(stdout);
-	fprintf(mock_log, "%sread  %.*s @0x%" PRIx64 " -> 0x%" PRIx64 "\n",
-		mock_prefix, (int)name_len, name, addr, v);
-	fflush(mock_log);
+	mock_log("read ", name, name_len, addr, " -> ", v);
+	errno = e;
+	kl_irq_restore(on);
 	return v;
 }
 
@@ -474,10 +829,11 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 		   int64_t name_len, const struct kl_loc *loc)
 {
 	(void)loc;
+	int64_t on = kl_irq_disable();
+	int e = errno;
 	*mock_reg(addr) = value;
-	fflush(stdout);
-	fprintf(mock_log, "%swrite %.*s @0x%" PRIx64 " = 0x%" PRIx64 "\n",
-		mock_prefix, (int)name_len, name, addr, value);
-	fflush(mock_log);
+	mock_log("write", name, name_len, addr, " = ", value);
+	errno = e;
+	kl_irq_restore(on);
 }
 #endif

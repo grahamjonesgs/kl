@@ -25,6 +25,12 @@
 #       fields { ... }  its fields, in Kl syntax (to the end of the line)
 #       skip            leave it out
 #
+# Also indented under a device, an interrupt source (K5):
+#   interrupt NAME N [ack DEVICE.REG = VALUE]
+#       `interrupt Device.NAME { ... }` handles source N. With `ack`, the
+#       handler starts by writing VALUE to DEVICE.REG: the acknowledge a
+#       level-triggered source needs (MMIO_MAP.md "Timers / interrupts").
+#
 # No register here is `shadowed`: the write-only registers with bit fields
 # (BLIT_CTRL, AES_CTRL, CACHE_CTRL...) have self-clearing command bits that
 # a copy would send again. Registers whose bits are write-1-to-clear
@@ -58,6 +64,15 @@ device Timer "Timers / interrupts" strip INT_ TIMER_
     CPU_FEATURES linux fields { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27 }
     INT2_EN fields { eth: bit 0, sd: bit 1 }
     INT2_PENDING fields { eth: bit 0, sd: bit 1 }
+    # The sources (CPU_ARCHITECTURE.md §13.1). The timer's pending bit is
+    # cleared by the dispatch itself; the blitter's DONE and VGA's
+    # VSYNC_PENDING are levels that the handler must clear (W1C), so klc
+    # writes them first. Source 2 (Ethernet and the native SD controller,
+    # through INT2_EN) is acknowledged at those devices, by the handler.
+    interrupt tick 0
+    interrupt blitter 1 ack Blit.status = 2
+    interrupt int2 2
+    interrupt vsync 3 ack Vga.status = 2
 
 device Cache "Cache controller" strip CACHE_ CNT_
     # The table says 4 bits, but its description has bits [6:4] too (the
@@ -82,3 +97,16 @@ device Aes "Crypto: AES-128" strip AES_
 
 device Gcm "AES-GCM / GHASH" strip GCM_
     GCM_STATUS fields { busy: bit 0, done: bit 1 }
+
+# The table has no Width column. VGA_STATUS reads and writes different
+# bits (W: bit 1 clears VSYNC_PENDING, bit 2 the underflow count), so it
+# gets no fields: a field write would read-modify-write it.
+device Vga "VGA output" strip VGA_
+    VGA_CTRL type u6 fields { scanout_en: bit 0, double: bit 1, bpp8: bit 2, test_pattern: bit 3, vsync_irq_en: bit 4, palette_view: bit 5 }
+    VGA_FB_BASE type u32
+    VGA_STRIDE type u16
+    VGA_STATUS type u64
+    VGA_BORDER type u12
+    VGA_VSTART type u10
+    VGA_FB_ACTIVE type u32
+    VGA_HEIGHT type u10

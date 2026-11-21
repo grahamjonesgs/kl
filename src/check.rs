@@ -24,9 +24,52 @@ pub struct CheckOptions {
     /// Register accesses go through /dev/klausscpu-mmio (klausscpu-linux),
     /// so only the registers marked `linux` may be used.
     pub linux_mmio: bool,
+    /// Bare metal (klausscpu-none): `interrupt` handlers are allowed.
+    pub baremetal: bool,
 }
 
-pub fn check(module: &ast::Module, g: Globals, opts: CheckOptions, diags: &mut Diags) -> Option<hir::Program> {
+/// The longest `every` period, in milliseconds: TIMER_PERIOD is a 32-bit
+/// count of 100 MHz cycles. The same limit applies on every target, so a
+/// program means the same everywhere.
+pub const EVERY_MAX_MS: u128 = u32::MAX as u128 / 100_000;
+
+impl<'a> FnChecker<'a> {
+    fn new(g: &'a Globals, diags: &'a mut Diags, ret: Type, opts: CheckOptions) -> Self {
+        FnChecker {
+            g,
+            diags,
+            locals: Vec::new(),
+            local_info: Vec::new(),
+            scopes: Vec::new(),
+            ret,
+            loops: Vec::new(),
+            in_defer: false,
+            opts,
+            warned_at: Vec::new(),
+            handler: None,
+            critical: 0,
+        }
+    }
+}
+
+pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &mut Diags) -> Option<hir::Program> {
+    // Top-level variables first: their types (written, or their initial
+    // value's) are needed by the functions.
+    let mut globals: Vec<Option<hir::Global>> = (0..g.globals.len()).map(|_| None).collect();
+    for item in &module.items {
+        let ast::Item::Global(v) = item else { continue };
+        let Some(&id) = g.global_ids.get(&v.name.name) else { continue };
+        if g.globals[id].span != v.name.span {
+            continue;
+        }
+        let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
+        globals[id] = Some(c.global(v, id));
+    }
+    for (k, gl) in globals.iter().enumerate() {
+        if g.globals[k].ty.is_none() {
+            g.globals[k].ty = Some(gl.as_ref().map_or(Type::Error, |x| x.ty.clone()));
+        }
+    }
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
@@ -35,28 +78,115 @@ pub fn check(module: &ast::Module, g: Globals, opts: CheckOptions, diags: &mut D
             if g.funcs[id].span != f.name.span {
                 continue;
             }
-            let mut c = FnChecker {
-                g: &g,
-                diags: &mut *diags,
-                locals: Vec::new(),
-                local_info: Vec::new(),
-                scopes: Vec::new(),
-                ret: g.funcs[id].ret.clone(),
-                loops: Vec::new(),
-                in_defer: false,
-                opts,
-                warned_at: Vec::new(),
-            };
+            let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
             funcs.push((id, c.func(f, id)));
         }
+    }
+    // Handlers: each body becomes a function after the named ones.
+    let mut handlers: Vec<(hir::Handler, Span, String)> = Vec::new();
+    for item in &module.items {
+        let (body, span, what, kind, source, ack) = match item {
+            ast::Item::Interrupt(d) => {
+                let Some((irq, name)) = interrupt_source(&g, d, opts, diags) else {
+                    // Still check the body for its own errors.
+                    let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
+                    c.handler = Some(format!("the interrupt handler `{}.{}`", d.device.name, d.source.name));
+                    c.handler_body(&d.body, "irq");
+                    continue;
+                };
+                let what = format!("the interrupt handler `{name}`");
+                (&d.body, d.span, what, hir::HandlerKind::Interrupt(name), irq.source, irq.ack)
+            }
+            ast::Item::Every(e) => {
+                let ms = every_period(e, diags);
+                (&e.body, e.span, "the `every` handler".to_string(), hir::HandlerKind::Every(ms), 0, None)
+            }
+            _ => continue,
+        };
+        if let Some((prev, at, _)) = handlers.iter().find(|(h, _, _)| h.source == source) {
+            let d = match (&prev.kind, &kind) {
+                (hir::HandlerKind::Every(_), hir::HandlerKind::Every(_)) => {
+                    Diag::error(span, "a program can have only one `every`").note(Some(*at), "the first `every` is here")
+                }
+                (hir::HandlerKind::Every(_), _) | (_, hir::HandlerKind::Every(_)) => {
+                    Diag::error(span, "`every` and an interrupt handler for source 0 can't both be used: `every` runs from the timer interrupt (source 0)")
+                        .note(Some(*at), "the other one is here")
+                }
+                _ => Diag::error(span, format!("interrupt source {source} already has a handler")).note(Some(*at), "the first handler is here"),
+            };
+            diags.push(d);
+        }
+        let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
+        c.handler = Some(what.clone());
+        let name = match &kind {
+            hir::HandlerKind::Interrupt(n) => format!("irq.{n}"),
+            hir::HandlerKind::Every(_) => "every".to_string(),
+        };
+        let f = c.handler_body(body, &name);
+        let id = g.funcs.len() + handlers.len();
+        funcs.push((id, f));
+        handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
     }
     if diags.has_errors() {
         return None;
     }
     // Order the functions by id so `Call(id)` indexes `funcs`.
     funcs.sort_by_key(|(id, _)| *id);
-    let funcs = funcs.into_iter().map(|(_, f)| f).collect();
-    Some(hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap() })
+    let funcs: Vec<hir::Func> = funcs.into_iter().map(|(_, f)| f).collect();
+    let globals: Vec<hir::Global> = globals.into_iter().map(Option::unwrap).collect();
+    contexts(&funcs, &globals, &g, g.main.unwrap(), &handlers, diags);
+    if diags.has_errors() {
+        return None;
+    }
+    let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
+    Some(hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap(), globals, handlers })
+}
+
+/// The source `interrupt Dev.name` names, and `Dev.name`; None after an
+/// error (reported).
+fn interrupt_source(g: &Globals, d: &ast::InterruptDecl, opts: CheckOptions, diags: &mut Diags) -> Option<(crate::device::IrqDef, String)> {
+    if !opts.baremetal {
+        diags.push(
+            Diag::error(d.span, "`interrupt` handlers are for bare metal only (`--target klausscpu-none`)")
+                .note(None, "under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)")
+                .note(None, "for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal"),
+        );
+        return None;
+    }
+    let Some(&dev) = g.device_ids.get(&d.device.name) else {
+        if !g.broken.contains(&d.device.name) {
+            diags.error(d.device.span, format!("unknown device `{}`", d.device.name));
+        }
+        return None;
+    };
+    let def = &g.devices[dev];
+    match def.irqs.iter().find(|q| q.name == d.source.name) {
+        Some(q) => Some((q.clone(), q.full_name.clone())),
+        None => {
+            let names: Vec<_> = def.irqs.iter().map(|q| format!("`{}` (source {})", q.full_name, q.source)).collect();
+            let note = if names.is_empty() {
+                format!("`{}` declares no interrupts (`interrupt NAME = N;` in its `device` block)", def.name)
+            } else {
+                format!("its interrupts are: {}", names.join(", "))
+            };
+            diags.push(Diag::error(d.source.span, format!("device `{}` has no interrupt `{}`", def.name, d.source.name)).note(None, note));
+            None
+        }
+    }
+}
+
+/// An `every` period in milliseconds (1 after an error, reported).
+fn every_period(e: &ast::EveryDecl, diags: &mut Diags) -> u64 {
+    let (n, span) = e.period;
+    let ms = if e.unit.name == "s" { n.saturating_mul(1000) } else { n };
+    if ms == 0 || ms > EVERY_MAX_MS {
+        diags.push(
+            Diag::error(span.to(e.unit.span), format!("an `every` period must be 1 ms to {EVERY_MAX_MS} ms"))
+                .note(None, "on bare metal the period is TIMER_PERIOD, a 32-bit count of 100 MHz cycles"),
+        );
+        return 1;
+    }
+    ms as u64
 }
 
 struct LocalInfo {
@@ -81,6 +211,10 @@ struct FnChecker<'a> {
     opts: CheckOptions,
     /// Consuming-read warnings already given (register, second read).
     warned_at: Vec<(RegId, u32)>,
+    /// Checking an interrupt or `every` handler: its description.
+    handler: Option<String>,
+    /// How many `critical` blocks enclose the code being checked.
+    critical: usize,
 }
 
 /// What `Dev.reg` or `Dev.reg.field` names, before it is checked.
@@ -167,6 +301,121 @@ fn printable(t: &Type) -> bool {
     t.is_int() || matches!(t, Type::Bool | Type::Str | Type::String | Type::Enum(_)) || t.is_flexible()
 }
 
+/// May a `shared` variable have type `t`? Scalars that one volatile
+/// access reads or writes whole, and fixed arrays of them.
+fn shareable(t: &Type) -> bool {
+    match t {
+        Type::Int(_) | Type::Bool | Type::Enum(_) => true,
+        Type::Array(e, _) => shareable(e),
+        _ => false,
+    }
+}
+
+/// `v` (a bit pattern) as the canonical pattern of integer type `t`:
+/// sign- or zero-extended from its width.
+fn norm(v: u64, t: IntTy) -> u64 {
+    let shift = 64 - t.bits();
+    if t.signed() { (((v << shift) as i64) >> shift) as u64 } else { (v << shift) >> shift }
+}
+
+/// Fold a global's initial value to a constant tree: integer arithmetic
+/// and casts become literals, with Kl's run-time semantics (wrapping,
+/// masked shift amounts). Err gives the span of what isn't constant and
+/// a reason.
+fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
+    let span = e.span;
+    let ty = e.ty.clone();
+    let mk = |kind| Ok(hir::Expr { kind, ty: ty.clone(), span });
+    let int_of = |x: &hir::Expr| match x.kind {
+        H::Int(v) => Some(v),
+        H::Bool(b) => Some(b as u64),
+        _ => None,
+    };
+    match e.kind {
+        H::Int(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) => Ok(e),
+        H::Variant(id, vi, vals) => {
+            if !vals.is_empty() || g.enums[id].tagged {
+                return Err((span, " (a tagged union's variant isn't one)".into()));
+            }
+            mk(H::Variant(id, vi, vals))
+        }
+        H::ArrayLit(xs) => mk(H::ArrayLit(xs.into_iter().map(|x| fold_const(x, g)).collect::<Result<_, _>>()?)),
+        H::ArrayRepeat(x, n) => mk(H::ArrayRepeat(Box::new(fold_const(*x, g)?), n)),
+        H::StructLit(fs) => mk(H::StructLit(fs.into_iter().map(|(i, x)| fold_const(x, g).map(|x| (i, x))).collect::<Result<_, _>>()?)),
+        H::Cast(x) => {
+            let x = fold_const(*x, g)?;
+            // The operand's pattern is canonical for its type, so a signed
+            // value is already sign-extended: `norm` then truncates or
+            // extends as `as` does.
+            let v = match &x.kind {
+                H::Int(v) => *v,
+                H::Bool(b) => *b as u64,
+                H::Variant(id, vi, _) => g.enums[*id].variants[*vi].value as i64 as u64,
+                _ => return Err((span, String::new())),
+            };
+            match ty {
+                Type::Int(t) => mk(H::Int(norm(v, t))),
+                Type::Bool => mk(H::Bool(v != 0)),
+                _ => Err((span, String::new())),
+            }
+        }
+        H::Unary(op, x) => {
+            let x = fold_const(*x, g)?;
+            match (op, &x.kind, &ty) {
+                (UnOp::Not, H::Bool(b), _) => mk(H::Bool(!b)),
+                (UnOp::Not, H::Int(v), Type::Int(t)) => mk(H::Int(norm(!v, *t))),
+                (UnOp::Neg, H::Int(v), Type::Int(t)) => mk(H::Int(norm(v.wrapping_neg(), *t))),
+                _ => Err((span, String::new())),
+            }
+        }
+        H::Binary(op, l, r) => {
+            let lt = l.ty.clone();
+            let (l, r) = (fold_const(*l, g)?, fold_const(*r, g)?);
+            let (Some(a), Some(b)) = (int_of(&l), int_of(&r)) else { return Err((span, String::new())) };
+            if let Type::Bool = lt {
+                let v = match op {
+                    BinOp::LogAnd | BinOp::And => a & b,
+                    BinOp::LogOr | BinOp::Or => a | b,
+                    BinOp::Xor | BinOp::Ne => a ^ b,
+                    BinOp::Eq => !(a ^ b) & 1,
+                    _ => return Err((span, String::new())),
+                };
+                return mk(H::Bool(v != 0));
+            }
+            let Type::Int(t) = lt else { return Err((span, String::new())) };
+            let bits = t.bits() as u64;
+            let (sa, sb) = (a as i64, b as i64);
+            let cmp = |c: bool| mk(H::Bool(c));
+            let v = match op {
+                BinOp::Add => a.wrapping_add(b),
+                BinOp::Sub => a.wrapping_sub(b),
+                BinOp::Mul => a.wrapping_mul(b),
+                BinOp::And => a & b,
+                BinOp::Or => a | b,
+                BinOp::Xor => a ^ b,
+                BinOp::Shl => a << (b & (bits - 1)),
+                BinOp::Shr if t.signed() => (sa >> (b & (bits - 1))) as u64,
+                BinOp::Shr => a >> (b & (bits - 1)),
+                BinOp::Div | BinOp::Rem if b == 0 => return Err((span, " (it divides by zero)".into())),
+                BinOp::Div if t.signed() => sa.wrapping_div(sb) as u64,
+                BinOp::Rem if t.signed() => sa.wrapping_rem(sb) as u64,
+                BinOp::Div => a / b,
+                BinOp::Rem => a % b,
+                BinOp::Eq => return cmp(a == b),
+                BinOp::Ne => return cmp(a != b),
+                BinOp::Lt => return cmp(if t.signed() { sa < sb } else { a < b }),
+                BinOp::Le => return cmp(if t.signed() { sa <= sb } else { a <= b }),
+                BinOp::Gt => return cmp(if t.signed() { sa > sb } else { a > b }),
+                BinOp::Ge => return cmp(if t.signed() { sa >= sb } else { a >= b }),
+                BinOp::LogAnd | BinOp::LogOr => return Err((span, String::new())),
+            };
+            mk(H::Int(norm(v, t)))
+        }
+        H::Global(_) => Err((span, " (it can't refer to another variable)".into())),
+        _ => Err((span, String::new())),
+    }
+}
+
 fn err_expr(span: Span) -> hir::Expr {
     hir::Expr { kind: H::Int(0), ty: Type::Error, span }
 }
@@ -241,6 +490,67 @@ impl FnChecker<'_> {
             locals: std::mem::take(&mut self.locals),
             body,
         }
+    }
+
+    /// A handler's body: a function without parameters returning nothing.
+    fn handler_body(&mut self, body: &ast::Block, name: &str) -> hir::Func {
+        self.scopes.push(HashMap::new());
+        let b = self.block(body, Some(&Type::Unit));
+        if !matches!(b.ty, Type::Unit | Type::Never | Type::Error) {
+            let at = body.tail.as_ref().map_or(body.span, |t| t.span);
+            let msg = format!("a handler's body can't produce a value (found {}); add `;`", self.show(&b.ty));
+            self.error(at, msg);
+        }
+        self.scopes.pop();
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b }
+    }
+
+    /// A top-level variable: its type, and its initial value, which must
+    /// be a constant (folded here).
+    fn global(&mut self, v: &ast::GlobalDecl, id: usize) -> hir::Global {
+        self.scopes.push(HashMap::new());
+        let sig = &self.g.globals[id];
+        let (init, ty) = match &sig.ty {
+            Some(t) => {
+                let t = t.clone();
+                (self.expr_as(&v.init, &t), t)
+            }
+            None => {
+                let x = self.expr(&v.init, None);
+                let t = match &x.ty {
+                    Type::Unit | Type::Never => {
+                        self.error(v.init.span, "this expression has no value to give the variable");
+                        Type::Error
+                    }
+                    t => t.clone(),
+                };
+                (x, t)
+            }
+        };
+        self.scopes.pop();
+        let ty = if self.check_size(&ty, v.name.span) { ty } else { Type::Error };
+        let init = if init.ty.contains_error() || ty.contains_error() {
+            init
+        } else {
+            match fold_const(init, self.g) {
+                Ok(x) => x,
+                Err((span, why)) => {
+                    self.diags.push(
+                        Diag::error(span, format!("a top-level variable's initial value must be a constant{why}"))
+                            .note(None, "constants are literals, `null`, `[]`, C-like enum variants, function names, integer arithmetic and casts of them, and arrays and structs of them"),
+                    );
+                    err_expr(v.init.span)
+                }
+            }
+        };
+        let sig = &self.g.globals[id];
+        if sig.shared && !shareable(&ty) && !ty.contains_error() {
+            self.diags.push(
+                Diag::error(v.name.span, format!("a `shared` variable can't have type {}", self.show(&ty)))
+                    .note(None, "`shared` variables are integers, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
+            );
+        }
+        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init }
     }
 
     /// Can a value of type `found` be used where `want` is expected?
@@ -382,9 +692,21 @@ impl FnChecker<'_> {
                 (hir::Stmt::Defer(Box::new(st)), false)
             }
             ast::Stmt::WaitUntil(cond, span) => {
-                // A polling loop: `while !cond {}`.
                 let c = self.expr_as(cond, &Type::Bool);
                 let d = c.ty == Type::Never;
+                let mut shared = false;
+                if !d && interrupt_only(&c, self.g, &mut shared) && shared {
+                    // Only an interrupt handler can end the wait.
+                    if self.critical > 0 || self.handler.is_some() {
+                        let here = if self.critical > 0 { "inside `critical`".to_string() } else { format!("in {}", self.handler.clone().unwrap()) };
+                        self.diags.push(
+                            Diag::error(*span, format!("this `wait until` can never end: it waits for a `shared` variable, but interrupts are off {here}"))
+                                .note(None, "only an interrupt handler (or `every`) can change the variable, and none can run here"),
+                        );
+                    }
+                    return (hir::Stmt::Expr(hir::Expr { kind: H::WaitShared(Box::new(c)), ty: Type::Unit, span: *span }), false);
+                }
+                // A polling loop: `while !cond {}`.
                 let not = hir::Expr { kind: H::Unary(UnOp::Not, Box::new(c)), ty: Type::Bool, span: cond.span };
                 let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
                 (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
@@ -520,7 +842,7 @@ impl FnChecker<'_> {
     /// all (reported).
     fn check_assignable(&mut self, p: &hir::Expr, span: Span) -> bool {
         let is_place = p.ty.is_flexible()
-            || matches!(p.kind, H::Local(_) | H::Field(..) | H::Index(..) | H::Deref(_));
+            || matches!(p.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
         self.check_mutable(p, span, "assign to");
         is_place
     }
@@ -538,6 +860,16 @@ impl FnChecker<'_> {
                 if !self.local_info[*id].mutable {
                     let name = self.locals[*id].name.clone();
                     let decl = self.local_info[*id].span;
+                    self.diags.push(
+                        Diag::error(span, format!("cannot {what} `{name}`, which is not declared with `var`"))
+                            .note(Some(decl), format!("`{name}` is declared here; use `var` to make it mutable")),
+                    );
+                }
+            }
+            H::Global(id) => {
+                let sig = &self.g.globals[*id];
+                if !sig.mutable {
+                    let (name, decl) = (sig.name.clone(), sig.span);
                     self.diags.push(
                         Diag::error(span, format!("cannot {what} `{name}`, which is not declared with `var`"))
                             .note(Some(decl), format!("`{name}` is declared here; use `var` to make it mutable")),
@@ -600,6 +932,10 @@ impl FnChecker<'_> {
             A::Name(n) => match self.lookup(n) {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 None => {
+                    if let Some(&id) = self.g.global_ids.get(n) {
+                        let ty = self.g.globals[id].ty.clone().unwrap_or(Type::Error);
+                        return mk(H::Global(id), ty);
+                    }
                     if let Some(&id) = self.g.func_ids.get(n) {
                         // A top-level function as a value.
                         let sig = &self.g.funcs[id];
@@ -762,6 +1098,9 @@ impl FnChecker<'_> {
             }
             A::Slice(base, lo, hi) => {
                 let b = self.expr(base, None);
+                if self.shared_root(&b).is_some() {
+                    self.shared_no_view(&b, base.span, "slice");
+                }
                 let b = auto_deref(b);
                 let lo = self.slice_bound(lo);
                 let hi = self.slice_bound(hi);
@@ -851,6 +1190,34 @@ impl FnChecker<'_> {
                 mk(H::Block(b), ty)
             }
             A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
+            A::Critical(b) => {
+                if self.handler.is_some() && self.critical == 0 {
+                    let what = self.handler.clone().unwrap();
+                    self.diags.push(
+                        Diag::warning(span, "`critical` has no effect here")
+                            .note(None, format!("{what} already runs with interrupts off (under Linux, with the timer signal blocked)")),
+                    );
+                }
+                // `{ let on = IrqDisable; defer IrqRestore(on); { body } }`:
+                // the restore runs on every way out, after the value is taken.
+                self.critical += 1;
+                let inner = self.block(b, expected);
+                self.critical -= 1;
+                let ty = inner.ty.clone();
+                self.scopes.push(HashMap::new());
+                let on = self.declare("critical.on", I64, false, span);
+                self.scopes.pop();
+                let local = |id| hir::Expr { kind: H::Local(id), ty: I64, span };
+                let off = hir::Expr { kind: H::IrqDisable, ty: I64, span };
+                let restore = hir::Expr { kind: H::IrqRestore(Box::new(local(on))), ty: Type::Unit, span };
+                let body = hir::Expr { kind: H::Block(inner), ty: ty.clone(), span };
+                let blk = hir::Block {
+                    stmts: vec![hir::Stmt::Let(on, off), hir::Stmt::Defer(Box::new(hir::Stmt::Expr(restore)))],
+                    tail: Some(Box::new(body)),
+                    ty: ty.clone(),
+                };
+                mk(H::Block(blk), ty)
+            }
             A::Return(v) => {
                 if self.in_defer {
                     self.error(span, "`return` can't be used in a deferred statement");
@@ -918,7 +1285,11 @@ impl FnChecker<'_> {
                         self.error(x.span, "a device register has no address to point to (each use reads the register)");
                         err_expr(span)
                     }
-                    (H::Local(_) | H::Field(..) | H::Index(..) | H::Deref(_), _) => {
+                    (_, _) if self.shared_root(&p).is_some() => {
+                        self.shared_no_view(&p, x.span, "point to");
+                        err_expr(span)
+                    }
+                    (H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_), _) => {
                         self.check_mutable(&p, x.span, "take the address of");
                         let ty = Type::Ptr(Box::new(p.ty.clone()));
                         mk(H::AddrOf(Box::new(p)), ty)
@@ -1195,8 +1566,11 @@ impl FnChecker<'_> {
             return self.variant(eid, variant, Some(args), span);
         }
         if let A::Name(name) = &callee.kind {
-            if let Some(id) = self.lookup(name) {
-                let ty = self.locals[id].ty.clone();
+            let var_ty = match self.lookup(name) {
+                Some(id) => Some(self.locals[id].ty.clone()),
+                None => self.g.global_ids.get(name).map(|&k| self.g.globals[k].ty.clone().unwrap_or(Type::Error)),
+            };
+            if let Some(ty) = var_ty {
                 if !matches!(ty, Type::Fn(..)) && !ty.is_flexible() {
                     let msg = format!("`{name}` is a variable of type {}, not a function", self.show(&ty));
                     self.error(callee.span, msg);
@@ -1821,7 +2195,47 @@ fn most_per_reg(ways: Vec<Vec<(RegId, Span)>>) -> Vec<(RegId, Span)> {
     out
 }
 
+/// Can only an interrupt handler change the value of `cond`? It reads
+/// locals, variables and constants, without register reads, calls or
+/// pointers (so nothing but a handler's write to a `shared` variable can
+/// change it while the main program waits). Sets `shared` when it reads
+/// a shared variable.
+fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
+    let mut go = |x: &hir::Expr| interrupt_only(x, g, shared);
+    match &e.kind {
+        H::Int(_) | H::Bool(_) | H::Local(_) => true,
+        H::Variant(_, _, vals) => vals.is_empty(),
+        H::Global(id) => {
+            *shared |= g.globals[*id].shared;
+            true
+        }
+        H::Unary(_, x) | H::Cast(x) | H::Field(x, _) | H::Len(x) => go(x),
+        H::Binary(_, l, r) => go(l) && go(r),
+        H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
+        _ => false,
+    }
+}
+
 impl FnChecker<'_> {
+    /// The `shared` variable a place is part of (`buf`, `buf[i]`).
+    fn shared_root(&self, p: &hir::Expr) -> Option<usize> {
+        match &p.kind {
+            H::Global(id) if self.g.globals[*id].shared => Some(*id),
+            H::Index(b, _) | H::Field(b, _) if matches!(b.ty, Type::Array(..) | Type::Struct(_)) => self.shared_root(b),
+            _ => None,
+        }
+    }
+
+    /// Report a pointer or slice into a `shared` variable.
+    fn shared_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
+        let id = self.shared_root(p).unwrap();
+        let name = self.g.globals[id].name.clone();
+        self.diags.push(
+            Diag::error(span, format!("can't {what} the `shared` variable `{name}`"))
+                .note(None, "every access to a `shared` variable is volatile, and a pointer or slice would lose that; copy the value into a local first"),
+        );
+    }
+
     /// Is `e` the name of a device (and not of a local)?
     fn device_name(&self, e: &ast::Expr) -> Option<usize> {
         match &e.kind {
@@ -2131,6 +2545,267 @@ impl FnChecker<'_> {
                     Diag::warning(*second, format!("`{name}` is read twice here, and each read has a side effect (it is `consuming`)"))
                         .note(Some(*span), "the first read")
                         .note(None, format!("read it once into a variable: `let v = {name};`")),
+                );
+            }
+        }
+    }
+}
+
+// ---- handlers and the main program ---------------------------------------
+
+/// What a function does that matters for handlers: the functions it may
+/// call (directly, or as a value: a function named as a value may be
+/// called from wherever the value goes), its uses of the heap, and its
+/// reads and writes of top-level variables.
+struct Facts<'a> {
+    calls: Vec<usize>,
+    heap: Vec<(&'static str, Span)>,
+    reads: Vec<(usize, Span)>,
+    writes: Vec<(usize, Span)>,
+    /// The functions named in each top-level variable's initial value:
+    /// reading the variable may give one of them, to be called.
+    init_refs: &'a [Vec<usize>],
+}
+
+/// The top-level variable whose storage a place is part of: `g`, `g.f`,
+/// `g[i]` of an array (not through a pointer or slice, which lead
+/// elsewhere).
+fn global_root(p: &hir::Expr) -> Option<usize> {
+    match &p.kind {
+        H::Global(id) => Some(*id),
+        H::Field(b, _) => global_root(b),
+        H::Index(b, _) if matches!(b.ty, Type::Array(..)) => global_root(b),
+        _ => None,
+    }
+}
+
+/// The functions named as values in a constant.
+fn func_refs(e: &hir::Expr, out: &mut Vec<usize>) {
+    match &e.kind {
+        H::FuncRef(f) => out.push(*f),
+        H::ArrayLit(xs) => xs.iter().for_each(|x| func_refs(x, out)),
+        H::ArrayRepeat(x, _) => func_refs(x, out),
+        H::StructLit(fs) => fs.iter().for_each(|(_, x)| func_refs(x, out)),
+        _ => {}
+    }
+}
+
+impl Facts<'_> {
+    /// A place that is written (assigned, or has its address taken): its
+    /// root variable is written; what its index expressions read is read.
+    fn place(&mut self, p: &hir::Expr) {
+        match &p.kind {
+            H::Global(id) => self.writes.push((*id, p.span)),
+            H::Field(b, _) if global_root(b).is_some() => self.place(b),
+            H::Index(b, i) if global_root(b).is_some() => {
+                self.place(b);
+                self.expr(i);
+            }
+            _ => self.expr(p),
+        }
+    }
+
+    fn block(&mut self, b: &hir::Block) {
+        for s in &b.stmts {
+            self.stmt(s);
+        }
+        if let Some(t) = &b.tail {
+            self.expr(t);
+        }
+    }
+
+    fn stmt(&mut self, s: &hir::Stmt) {
+        match s {
+            hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => self.expr(x),
+            hir::Stmt::Assign(p, v) => {
+                self.expr(v);
+                self.place(p);
+            }
+            hir::Stmt::CompoundAssign(_, p, v) => {
+                self.expr(v);
+                self.place(p);
+                if let Some(id) = global_root(p) {
+                    self.reads.push((id, p.span));
+                }
+            }
+            hir::Stmt::Defer(inner) => self.stmt(inner),
+        }
+    }
+
+    fn expr(&mut self, e: &hir::Expr) {
+        match &e.kind {
+            H::Global(id) => {
+                self.reads.push((*id, e.span));
+                self.calls.extend(self.init_refs[*id].iter().copied());
+            }
+            H::Call(f, args) => {
+                self.calls.push(*f);
+                args.iter().for_each(|a| self.expr(a));
+            }
+            H::FuncRef(f) => self.calls.push(*f),
+            H::Alloc(n) => {
+                self.heap.push(("`alloc`", e.span));
+                n.iter().for_each(|x| self.expr(x));
+            }
+            H::Free(x) => {
+                self.heap.push(("`free`", e.span));
+                self.expr(x);
+            }
+            H::Append(p, args) => {
+                self.heap.push(("`append`", e.span));
+                self.expr(p);
+                args.iter().for_each(|a| self.expr(a));
+            }
+            // A pointer to (or a slice of) a variable's storage may be
+            // written through.
+            H::AddrOf(p) => self.place(p),
+            H::Slice(b, lo, hi) => {
+                if global_root(b).is_some() && matches!(b.ty, Type::Array(..)) {
+                    self.place(b);
+                } else {
+                    self.expr(b);
+                }
+                [lo, hi].into_iter().flatten().for_each(|x| self.expr(x));
+            }
+            H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Break | H::Continue => {}
+            H::RegRead(_) => {}
+            H::Deref(x)
+            | H::Panic(x)
+            | H::ArrayRepeat(x, _)
+            | H::Unary(_, x)
+            | H::Cast(x)
+            | H::Field(x, _)
+            | H::Len(x)
+            | H::Cap(x)
+            | H::RegWrite(_, x)
+            | H::RegCompound(_, _, x)
+            | H::IrqRestore(x)
+            | H::WaitShared(x) => self.expr(x),
+            H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
+            H::ArrayLit(xs) | H::Print(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
+            H::Binary(_, l, r) | H::Index(l, r) => {
+                self.expr(l);
+                self.expr(r);
+            }
+            H::CallIndirect(f, args) => {
+                self.expr(f);
+                args.iter().for_each(|a| self.expr(a));
+            }
+            H::If(c, t, els) => {
+                self.expr(c);
+                self.block(t);
+                els.iter().for_each(|x| self.expr(x));
+            }
+            H::While(c, b) => {
+                self.expr(c);
+                self.block(b);
+            }
+            H::Loop(b) | H::Block(b) => self.block(b),
+            H::ForRange(_, lo, hi, b) => {
+                self.expr(lo);
+                self.expr(hi);
+                self.block(b);
+            }
+            H::ForEach(_, seq, b) => {
+                self.expr(seq);
+                self.block(b);
+            }
+            H::Match(x, arms) => {
+                self.expr(x);
+                for a in arms {
+                    a.guard.iter().for_each(|g| self.expr(g));
+                    self.expr(&a.body);
+                }
+            }
+            H::Return(x) => x.iter().for_each(|x| self.expr(x)),
+        }
+    }
+}
+
+/// The functions reachable from `root` (itself included).
+fn reachable(facts: &[Facts], root: usize) -> Vec<bool> {
+    let mut seen = vec![false; facts.len()];
+    let mut todo = vec![root];
+    while let Some(f) = todo.pop() {
+        if !std::mem::replace(&mut seen[f], true) {
+            todo.extend(facts[f].calls.iter().copied());
+        }
+    }
+    seen
+}
+
+/// The rules for code that runs in an interrupt or `every` handler,
+/// including every function it may call:
+/// - no heap (`alloc`, `free`, `append`): an interrupt may come while the
+///   main program is inside malloc, and under Linux a signal handler may
+///   not call it;
+/// - a top-level `var` that the handler and the main program both use,
+///   one of them writing it, must be `shared`: otherwise the compiler may
+///   keep it in a register on either side, and neither sees the other's
+///   writes.
+fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usize, handlers: &[(hir::Handler, Span, String)], diags: &mut Diags) {
+    let init_refs: Vec<Vec<usize>> = globals
+        .iter()
+        .map(|gl| {
+            let mut v = Vec::new();
+            func_refs(&gl.init, &mut v);
+            v
+        })
+        .collect();
+    let facts: Vec<Facts> = funcs
+        .iter()
+        .map(|f| {
+            let mut x = Facts { calls: Vec::new(), heap: Vec::new(), reads: Vec::new(), writes: Vec::new(), init_refs: &init_refs };
+            x.block(&f.body);
+            x
+        })
+        .collect();
+    let in_main = reachable(&facts, main);
+    let mut reported: Vec<u32> = Vec::new();
+    for (h, hspan, what) in handlers {
+        let in_h = reachable(&facts, h.func);
+        let why = match h.kind {
+            hir::HandlerKind::Every(_) => "under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc",
+            hir::HandlerKind::Interrupt(_) => "it may interrupt the program inside malloc",
+        };
+        for (f, _) in in_h.iter().enumerate().filter(|(_, r)| **r) {
+            for (op, span) in &facts[f].heap {
+                if reported.contains(&span.lo) {
+                    continue;
+                }
+                reported.push(span.lo);
+                let d = Diag::error(*span, format!("{op} can't be used in an interrupt or `every` handler, or in code it calls"))
+                    .note(None, format!("the heap isn't safe there: {why}"));
+                let d = if f == h.func { d } else { d.note(Some(*hspan), format!("`{}` is called from {what}", funcs[f].name)) };
+                diags.push(d);
+            }
+        }
+        for (k, gl) in globals.iter().enumerate() {
+            if !gl.mutable || gl.shared {
+                continue;
+            }
+            // The first access (a write if `write`) to `k` among the functions `reach` marks.
+            let first = |write: bool, reach: &[bool]| {
+                reach
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| **r)
+                    .flat_map(|(f, _)| if write { &facts[f].writes } else { &facts[f].reads }.iter().filter(|(id, _)| *id == k).map(|(_, s)| *s))
+                    .min_by_key(|s| s.lo)
+            };
+            let (hr, hw) = (first(false, &in_h), first(true, &in_h));
+            let (mr, mw) = (first(false, &in_main), first(true, &in_main));
+            let clash = match (hr.or(hw), hw, mr.or(mw), mw) {
+                (Some(h_any), _, _, Some(m_w)) => Some((hw.unwrap_or(h_any), m_w, "written")),
+                (_, Some(h_w), Some(m_any), None) => Some((h_w, m_any, "used")),
+                _ => None,
+            };
+            if let Some((at, other, how)) = clash {
+                let name = &gl.name;
+                diags.push(
+                    Diag::error(at, format!("`{name}` is used by {what} and {how} by the main program, so it must be `shared`"))
+                        .note(Some(other), format!("the main program's {}", if how == "written" { "write" } else { "use" }))
+                        .note(Some(g.globals[k].span), format!("declare it `shared var {name}`, so that every access reads or writes memory")),
                 );
             }
         }

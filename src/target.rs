@@ -77,6 +77,16 @@ impl Target {
     }
 }
 
+/// KlaussCPU's interrupt controller (MMIO_MAP.md "Timers / interrupts"):
+/// klc's start-up code installs handlers and starts `every`'s timer here,
+/// whether or not the program `use`s board.
+pub const INT_MASK: u64 = 0xF00F_0000;
+/// INT_VEC0; source n's vector is at `INT_VEC0 + 8 * n`.
+pub const INT_VEC0: u64 = 0xF00F_0010;
+pub const TIMER_PERIOD: u64 = 0xF00F_0030;
+/// TIMER_PERIOD counts cycles of the 100 MHz clock.
+pub const CYCLES_PER_MS: u64 = 100_000;
+
 /// The default target (`--target` absent). The plan makes the board the
 /// default; tests pass `--target x86_64-linux` explicitly.
 pub const DEFAULT: Target = Target::KlausscpuLinux;

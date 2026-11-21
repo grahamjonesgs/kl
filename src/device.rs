@@ -21,6 +21,26 @@ pub struct DeviceDef {
     pub name: String,
     /// The device's registers, in declaration order.
     pub regs: Vec<RegId>,
+    /// Its interrupt sources (`interrupt tick = 0;`).
+    pub irqs: Vec<IrqDef>,
+}
+
+/// KlaussCPU's interrupt controller has sources 0 to 3 (CPU_ARCHITECTURE.md
+/// §13.1): the timer, the blitter, Ethernet/SD and VGA vsync.
+pub const IRQ_SOURCES: u128 = 4;
+
+/// An interrupt source declared in a device.
+#[derive(Clone, Debug)]
+pub struct IrqDef {
+    pub name: String,
+    /// `Device.name`, for messages.
+    pub full_name: String,
+    /// The source number (bit of INT_MASK, INT_VECn).
+    pub source: u32,
+    /// The register and value written when a handler starts, for a
+    /// level-triggered source that needs it (`ack Blit.status = 2`).
+    pub ack: Option<(RegId, u64)>,
+    pub span: Span,
 }
 
 /// What a field's `as E` names: the enum's type, tag type, tag values and
@@ -170,9 +190,82 @@ pub fn collect(
             ids.push(regs.len());
             regs.push(reg);
         }
-        devices.push(DeviceDef { name: d.name.name.clone(), regs: ids });
+        devices.push(DeviceDef { name: d.name.name.clone(), regs: ids, irqs: Vec::new() });
+    }
+    // Interrupt sources, now that every register is known (an acknowledge
+    // may name another device's register).
+    for (di, d) in decls.iter().enumerate() {
+        let mut irqs: Vec<IrqDef> = Vec::new();
+        for q in &d.irqs {
+            let n = &q.name.name;
+            let full_name = format!("{}.{n}", d.name.name);
+            if let Some(prev) = irqs.iter().find(|x| x.name == *n) {
+                diags.push(
+                    Diag::error(q.name.span, format!("interrupt `{full_name}` is declared twice"))
+                        .note(Some(prev.span), "first declared here"),
+                );
+                continue;
+            }
+            if devices[di].regs.iter().any(|&r| regs[r].name == *n) {
+                diags.error(q.name.span, format!("`{n}` is already a register of `{}`", d.name.name));
+                continue;
+            }
+            let (src, sspan) = q.source;
+            if src >= IRQ_SOURCES {
+                diags.push(
+                    Diag::error(sspan, format!("there is no interrupt source {src}"))
+                        .note(None, "KlaussCPU's interrupt controller has sources 0 to 3 (timer, blitter, Ethernet/SD, VGA vsync)"),
+                );
+                continue;
+            }
+            let ack = q.ack.as_ref().and_then(|(dev, reg, val)| resolve_ack(&devices, &regs, dev, reg, *val, diags));
+            irqs.push(IrqDef { name: n.clone(), full_name, source: src as u32, ack, span: q.name.span });
+        }
+        devices[di].irqs = irqs;
     }
     (devices, regs)
+}
+
+/// The register and value of an interrupt's `ack Dev.reg = V`, or None
+/// (reported).
+fn resolve_ack(
+    devices: &[DeviceDef],
+    regs: &[RegDef],
+    dev: &ast::Ident,
+    reg: &ast::Ident,
+    (val, vspan): (u128, Span),
+    diags: &mut Diags,
+) -> Option<(RegId, u64)> {
+    let Some(d) = devices.iter().find(|d| d.name == dev.name) else {
+        diags.error(dev.span, format!("unknown device `{}`", dev.name));
+        return None;
+    };
+    let Some(&r) = d.regs.iter().find(|&&r| regs[r].name == reg.name) else {
+        let names: Vec<_> = d.regs.iter().map(|&r| regs[r].name.as_str()).collect();
+        diags.push(
+            Diag::error(reg.span, format!("device `{}` has no register `{}`", d.name, reg.name))
+                .note(None, format!("its registers are: {}", names.join(", "))),
+        );
+        return None;
+    };
+    let def = &regs[r];
+    if !def.writable {
+        diags.error(reg.span, format!("`{}` is read-only, so it can't acknowledge an interrupt", def.full_name));
+        return None;
+    }
+    let width = match def.write {
+        Some(side) => side.width,
+        None if def.trigger => 64,
+        None => {
+            diags.error(reg.span, format!("`{}` has no value type, so it can't be written as a whole", def.full_name));
+            return None;
+        }
+    };
+    if val > u64::MAX as u128 || (width < 64 && val >> width != 0) {
+        diags.error(vspan, format!("{val} is too wide for the {width}-bit register `{}`", def.full_name));
+        return None;
+    }
+    Some((r, val as u64))
 }
 
 fn reg_def(
