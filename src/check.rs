@@ -284,6 +284,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::Slice(b, lo, hi) => never(b) || lo.as_deref().is_some_and(never) || hi.as_deref().is_some_and(never),
         H::ForRange(_, lo, hi, _) => never(lo) || never(hi),
         H::ForEach(_, seq, _) => never(seq),
+        H::RegWait(w) => w.old.as_ref().is_some_and(never) || w.within.as_ref().is_some_and(|(t, _, _)| never(t)),
         _ => false,
     }
 }
@@ -1199,6 +1200,7 @@ impl FnChecker<'_> {
                 mk(H::Block(b), ty)
             }
             A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
+            A::WaitChange(w) => self.wait_change(w, span),
             A::Critical(b) => {
                 if self.handler.is_some() && self.critical == 0 {
                     let what = self.handler.clone().unwrap();
@@ -2186,6 +2188,16 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             out.extend(most_per_reg(ways));
         }
         H::Return(Some(x)) => go(x),
+        H::RegWait(w) => {
+            // The `else` block runs or not: an alternative to nothing.
+            w.old.iter().for_each(&mut go);
+            if let Some((t, _, b)) = &w.within {
+                go(t);
+                if let Some(x) = &b.tail {
+                    go(x);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -2370,6 +2382,93 @@ impl FnChecker<'_> {
         };
         let acc = self.access(r, f, ty.clone());
         hir::Expr { kind: H::RegRead(acc), ty, span }
+    }
+
+    /// `wait change REG [from OLD] [within T ms else { ... }]`.
+    fn wait_change(&mut self, w: &ast::WaitChange, span: Span) -> hir::Expr {
+        // After an error the rest is still checked for its own errors.
+        let rest = |c: &mut Self, hint: Option<Type>| {
+            if let Some(o) = &w.from {
+                c.discarded_value(o, hint.clone());
+            }
+            if let Some((t, _, b)) = &w.within {
+                c.expr(t, None);
+                c.block(b, hint.as_ref());
+            }
+            err_expr(span)
+        };
+        let (r, f) = match self.reg_path(&w.reg) {
+            RegPath::Reg(r, f) => (r, f),
+            RegPath::Bad => return rest(self, None),
+            RegPath::No => {
+                // Not a register: unless that is already reported (an
+                // unknown name, say).
+                if self.expr(&w.reg, None).ty != Type::Error {
+                    self.diags.push(
+                        Diag::error(w.reg.span, "`wait change` waits for a device register or a field of one")
+                            .note(None, "for example `wait change Board.switches` or `wait change Board.switches.sw0`; `wait until COND;` waits for a condition"),
+                    );
+                }
+                return rest(self, None);
+            }
+        };
+        let read = self.reg_read(r, f, w.reg.span);
+        let H::RegRead(acc) = read.kind else { return rest(self, None) };
+        let def = &self.g.regs[r];
+        let name = self.reg_name(r, f);
+        let ty = acc.ty.clone();
+        if def.consuming {
+            self.diags.push(
+                Diag::error(w.reg.span, format!("can't wait for `{name}` to change: reading `{}` has a side effect (`consuming`)", def.full_name))
+                    .note(None, "a wait reads the register again and again"),
+            );
+            return rest(self, Some(ty));
+        }
+        if self.opts.linux_mmio && !def.waitable {
+            let waitable: Vec<&str> = self.g.regs.iter().filter(|r| r.waitable && r.linux).map(|r| r.full_name.as_str()).collect();
+            let d = Diag::error(w.reg.span, format!("can't wait for `{name}` to change in a klausscpu-linux program: `{}` isn't `waitable`", def.full_name));
+            let d = if waitable.is_empty() {
+                d.note(None, "no register of this program's devices is marked `waitable`")
+            } else {
+                d.note(None, format!("/dev/klausscpu-mmio waits in the kernel only for registers that change by themselves: {}", waitable.join(", ")))
+            };
+            self.diags.push(d.note(None, "poll it with `wait until`, or build for bare metal (`--target klausscpu-none`), where any register can be waited for"));
+            return rest(self, Some(ty));
+        }
+        let width = match acc.field {
+            Some((_, wd)) => wd,
+            None => def.read.map_or(64, |s| s.width),
+        };
+        let old = w.from.as_ref().map(|o| self.write_value(o, &ty, width, &name, f.is_some()));
+        let mut result = ty.clone();
+        let within = match &w.within {
+            None => None,
+            Some((t, unit, b)) => {
+                let tv = self.expr(t, None);
+                self.require_int(&tv, t.span, "the timeout");
+                let els = self.block(b, Some(&ty));
+                match &els.ty {
+                    Type::Unit if ty != Type::Unit => result = Type::Unit,
+                    found if self.compatible(found, &ty) => {}
+                    found => {
+                        let at = b.tail.as_ref().map_or(b.span, |x| x.span);
+                        let msg = format!(
+                            "mismatched types: the `else` block gives {}, but `{name}` is {} (give a {} or nothing)",
+                            self.show(found),
+                            self.show(&ty),
+                            self.show(&ty)
+                        );
+                        self.error(at, msg);
+                    }
+                }
+                Some((tv, if unit.name == "s" { 1000 } else { 1 }, els))
+            }
+        };
+        let mut x = hir::Expr { kind: H::RegWait(Box::new(hir::RegWait { acc, old, within })), ty: result, span };
+        if operands_diverge(&x) {
+            x.ty = Type::Never;
+        }
+        x
     }
 
     /// `Dev.reg = value`, `Dev.reg.field = value` and their `op=` forms.
@@ -2761,6 +2860,13 @@ impl Facts<'_> {
                 }
             }
             H::Return(x) => x.iter().for_each(|x| self.expr(x)),
+            H::RegWait(w) => {
+                w.old.iter().for_each(|x| self.expr(x));
+                if let Some((t, _, b)) = &w.within {
+                    self.expr(t);
+                    self.block(b);
+                }
+            }
         }
     }
 }

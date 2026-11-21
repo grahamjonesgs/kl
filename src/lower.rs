@@ -153,6 +153,7 @@ declare void @kl_rt_init() #0
 declare void @kl_rt_exit(i64) #1
 declare i64 @kl_mmio_read(i64, ptr, i64, ptr) #0
 declare void @kl_mmio_write(i64, i64, ptr, i64, ptr) #0
+declare i64 @kl_mmio_wait(i64, i64, i64, i64, i64, i64, ptr, ptr, i64, ptr) #0
 declare ptr @kl_alloc(i64, i64, ptr) #0
 declare void @kl_free(ptr) #0
 declare void @kl_dyn_reserve(ptr, i64, i64, ptr) #0
@@ -1074,6 +1075,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.shadow_unlock(tok);
                 Val::None
             }
+            H::RegWait(w) => self.reg_wait(w, &e.ty, e.span),
             H::RegCompound(op, acc, v) => {
                 let rhs = self.expr(v);
                 if self.terminated {
@@ -1335,6 +1337,70 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
     }
 
+    /// `wait change`: the runtime's `kl_mmio_wait(addr, mask, old, timeout,
+    /// timeout_signed, scale, &value, name, len, loc)` waits until
+    /// `(register & mask) != (old & mask)` (1, with the register in
+    /// `value`) or the timeout passes (0). `scale` is the timeout's unit
+    /// in ms, 0 for no timeout. On every target, so that the Linux driver's
+    /// wait, the mock's and the bare-metal polling loop are in one place.
+    fn reg_wait(&mut self, w: &'a hir::RegWait, ty: &Type, span: Span) -> Val {
+        let acc = &w.acc;
+        let def = &self.m.prog.regs[acc.reg];
+        let addr = const_int(64, def.addr);
+        let (lo, width) = acc.field.unwrap_or((0, def.read.map_or(64, |s| s.width)));
+        let fmask = if width >= 64 { u64::MAX } else { (1u64 << width) - 1 };
+        let mask = const_int(64, fmask << lo);
+        let old = match &w.old {
+            Some(o) => {
+                let v = self.expr(o).s();
+                let v = self.as_i64(&v, &acc.ty);
+                let v = self.val(format!("and i64 {v}, {}", const_int(64, fmask)));
+                if lo > 0 { self.val(format!("shl i64 {v}, {lo}")) } else { v }
+            }
+            None => self.mmio_load(acc.reg, span),
+        };
+        let (t, signed, scale) = match &w.within {
+            Some((t, scale, _)) => {
+                let v = self.expr(t).s();
+                let signed = t.ty.int().is_some_and(IntTy::signed);
+                (self.widen_i64(v, &t.ty), signed as u8, *scale)
+            }
+            None => ("0".to_string(), 0, 0),
+        };
+        let slot = self.alloca_ll("i64", "waitv");
+        let (np, nl) = self.reg_name_const(acc.reg);
+        let loc = self.m.loc(span);
+        let changed = self.val(format!(
+            "call i64 @kl_mmio_wait(i64 {addr}, i64 {mask}, i64 {old}, i64 {t}, i64 {signed}, i64 {scale}, ptr {slot}, ptr {np}, i64 {nl}, ptr {loc})"
+        ));
+        let Some((_, _, els)) = &w.within else {
+            let raw = self.val(format!("load i64, ptr {slot}"));
+            return Val::S(self.reg_value(acc, &raw, false));
+        };
+        let has_value = !matches!(ty, Type::Unit | Type::Never);
+        let res = if has_value { Some(self.alloca(ty, "waitr")) } else { None };
+        let c = self.val(format!("icmp ne i64 {changed}, 0"));
+        let (yes, no, end) = (self.new_label("wait.changed"), self.new_label("wait.timeout"), self.new_label("wait.end"));
+        self.cond_br(&c, &yes, &no);
+        self.start(&yes);
+        if let Some(r) = &res {
+            let raw = self.val(format!("load i64, ptr {slot}"));
+            let v = self.reg_value(acc, &raw, false);
+            self.store(ty, Val::S(v), r);
+        }
+        self.br(&end);
+        self.start(&no);
+        let v = self.block(els);
+        if let Some(r) = res.as_ref().filter(|_| !self.terminated) {
+            self.store(ty, v, r);
+        }
+        self.start(&end);
+        match res {
+            Some(r) => self.load(ty, r),
+            None => Val::None,
+        }
+    }
+
     /// A write to a `shadowed` register in a program with handlers runs
     /// with interrupts off: from reading the copy to writing the register,
     /// so that a handler's write to the same register can't come between
@@ -1586,6 +1652,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Slice(b, lo, hi) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
             H::ForRange(_, lo, hi, _) => vec![lo, hi],
             H::ForEach(_, seq, _) => vec![seq],
+            H::RegWait(w) => w.old.iter().chain(w.within.iter().map(|(t, _, _)| t)).collect(),
             _ => vec![],
         };
         for k in kids {

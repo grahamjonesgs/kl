@@ -149,6 +149,7 @@ fn parse_overrides(text: &str) -> Result<Vec<OvDevice>, String> {
                 "trigger" => reg.attrs.push("trigger"),
                 "shadowed" => reg.attrs.push("shadowed"),
                 "linux" => reg.attrs.push("linux"),
+                "waitable" => reg.attrs.push("waitable"),
                 "skip" => reg.skip = true,
                 _ => return err(&format!("unknown word `{w}`")),
             }
@@ -344,7 +345,8 @@ fn emit(devices: &[OvDevice], sections: &[Section]) -> Result<String, String> {
          // Don't edit it; change the overrides (or the map) and regenerate.\n\
          //\n\
          // Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so\n\
-         // klausscpu-linux programs may use them; bare-metal programs may use all.\n",
+         // klausscpu-linux programs may use them; bare-metal programs may use all.\n\
+         // `waitable` ones the driver can wait on in the kernel (`wait change`).\n",
     );
     let mut errors = Vec::new();
     let mut used_sections = Vec::new();

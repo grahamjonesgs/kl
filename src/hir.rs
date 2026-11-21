@@ -77,6 +77,17 @@ pub struct RegAccess {
     pub ty: Type,
 }
 
+/// `wait change REG [from OLD] [within T else { ... }]`.
+pub struct RegWait {
+    pub acc: RegAccess,
+    /// The value it must differ from, of the access's type; None: the
+    /// register's value when the wait starts.
+    pub old: Option<Expr>,
+    /// The timeout (an integer, in units of `scale` ms: 1 or 1000), and the
+    /// block that runs when it passes without a change.
+    pub within: Option<(Expr, u64, Block)>,
+}
+
 impl Program {
     pub fn defs(&self) -> Defs<'_> {
         Defs { structs: &self.structs, enums: &self.enums }
@@ -191,6 +202,11 @@ pub enum ExprKind {
     /// `reg op= value`: the value, then a read (or the shadow), then the
     /// write. `ty` is Unit.
     RegCompound(BinOp, RegAccess, Box<Expr>),
+    /// `wait change`: wait until the register or field differs from `old`
+    /// (or from its value when the wait starts), or the time is up. `ty`
+    /// is the access's type (the new value, or the `else` block's on a
+    /// timeout), or Unit when the `else` block gives no value.
+    RegWait(Box<RegWait>),
     Field(Box<Expr>, usize),
     /// Bounds-checked indexing of an array, slice or str.
     Index(Box<Expr>, Box<Expr>),

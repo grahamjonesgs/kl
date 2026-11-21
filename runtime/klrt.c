@@ -12,6 +12,7 @@
  * them itself. Hosted, it calls kl_mmio_read / kl_mmio_write here, built
  * either for the board's Linux (-DKL_MMIO_LINUX: /dev/klausscpu-mmio) or as
  * a mock for tests on the PC (-DKL_MMIO_MOCK: a register file in memory).
+ * `wait change` calls kl_mmio_wait on every target (bare metal included).
  */
 #include <inttypes.h>
 #include <stdint.h>
@@ -22,6 +23,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -637,6 +639,8 @@ static void out_errno(int e)
 	case EBADF: out_str(2, "bad file descriptor"); break;
 	case ENOTTY: out_str(2, "inappropriate ioctl for device"); break;
 	case EMFILE: out_str(2, "too many open files"); break;
+	case EINTR: out_str(2, "interrupted system call"); break;
+	case ETIMEDOUT: out_str(2, "timed out"); break;
 	default: out_str(2, "error "); out_i64(2, e); break;
 	}
 }
@@ -716,6 +720,59 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 	errno = e;
 }
 
+/*
+ * `wait change` (see "waiting for a register to change" below): one
+ * KLMMIO_WAIT, which samples the register in the kernel about every 10 ms
+ * and returns 0 when it changes, else the errno (ETIMEDOUT, EINTR on a
+ * signal, ENOTTY from a kernel without the call, EPERM for a register the
+ * driver can't wait for). value gets the last sample.
+ */
+struct klmmio_wait {
+	uint64_t addr;
+	uint64_t mask;
+	uint64_t old;
+	uint32_t timeout_ms;
+	uint32_t flags;
+	uint64_t value;
+};
+
+#define KLMMIO_WAIT _IOWR(0xC1, 3, struct klmmio_wait)
+
+/* An older kernel without KLMMIO_WAIT (ENOTTY): poll from then on. */
+static volatile sig_atomic_t wait_unsupported;
+
+static int wait_call(uint64_t addr, uint64_t mask, uint64_t old, uint32_t ms,
+		     uint64_t *value, const char *name, int64_t name_len,
+		     const struct kl_loc *loc)
+{
+	if (wait_unsupported)
+		return ENOTTY;
+	mmio_open("wait for", addr, name, name_len, loc);
+	struct klmmio_wait w = { addr, mask, old, ms, 0, 0 };
+	int r = ioctl(mmio_fd, KLMMIO_WAIT, &w) == 0 ? 0 : errno;
+	*value = w.value;
+	if (r == ENOTTY)
+		wait_unsupported = 1;
+	return r;
+}
+
+/* One read for the polling fallback. */
+static uint64_t wait_read(uint64_t addr, const char *name, int64_t name_len,
+			  const struct kl_loc *loc)
+{
+	mmio_open("read", addr, name, name_len, loc);
+	struct klmmio_access a = { addr, 0 };
+	if (ioctl(mmio_fd, KLMMIO_READ, &a) != 0)
+		mmio_error("read", addr, name, name_len, loc);
+	return a.value;
+}
+
+_Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
+				int64_t name_len, const struct kl_loc *loc)
+{
+	mmio_fail("wait for", addr, name, name_len, NULL, e, loc);
+}
+
 #elif defined(KL_MMIO_MOCK)
 /*
  * The mock, for tests on the PC: a register file in memory, all zero, and
@@ -738,10 +795,24 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 static struct {
 	uint64_t addr;
 	uint64_t value;
+	uint64_t reads; /* reads so far (wait samples included) */
 } mock_regs[MOCK_REGS];
 static int mock_n;
 static int mock_fd = 2;
 static const char *mock_prefix = "";
+
+/* KL_MMIO_MOCK's ADDR@N=VALUE: after N reads of ADDR, it reads VALUE. */
+#define MOCK_SCRIPT 64
+static struct {
+	uint64_t addr;
+	uint64_t after;
+	uint64_t value;
+	int done;
+} mock_script[MOCK_SCRIPT];
+static int mock_script_n;
+/* KL_MMIO_MOCK's wait=enotty / wait=eperm: KLMMIO_WAIT fails so (an older
+ * kernel, a register the driver can't wait for), and the runtime polls. */
+static int mock_wait_errno;
 
 _Noreturn static void mock_die(const char *msg)
 {
@@ -750,16 +821,41 @@ _Noreturn static void mock_die(const char *msg)
 	kl_exit(102);
 }
 
-static uint64_t *mock_reg(uint64_t addr)
+static int mock_index(uint64_t addr)
 {
 	for (int i = 0; i < mock_n; i++)
 		if (mock_regs[i].addr == addr)
-			return &mock_regs[i].value;
+			return i;
 	if (mock_n == MOCK_REGS)
 		mock_die("kl mmio mock: more than 512 registers\n");
 	mock_regs[mock_n].addr = addr;
 	mock_regs[mock_n].value = 0;
-	return &mock_regs[mock_n++].value;
+	mock_regs[mock_n].reads = 0;
+	return mock_n++;
+}
+
+static uint64_t *mock_reg(uint64_t addr)
+{
+	return &mock_regs[mock_index(addr)].value;
+}
+
+/* One read: the script's changes that are due, then the value. So that
+ * time passes, CLOCK_MS (0xf00f0040) and TIMER_COUNT (0xf00f0038) then
+ * add 1. Called with SIGALRM blocked. */
+static uint64_t mock_sample(uint64_t addr)
+{
+	int i = mock_index(addr);
+	for (int k = 0; k < mock_script_n; k++)
+		if (!mock_script[k].done && mock_script[k].addr == addr &&
+		    mock_script[k].after <= mock_regs[i].reads) {
+			mock_regs[i].value = mock_script[k].value;
+			mock_script[k].done = 1;
+		}
+	uint64_t v = mock_regs[i].value;
+	mock_regs[i].reads++;
+	if (addr == 0xf00f0040u || addr == 0xf00f0038u)
+		mock_regs[i].value += 1;
+	return v;
 }
 
 static void mock_init(void)
@@ -773,11 +869,37 @@ static void mock_init(void)
 	const char *init = getenv("KL_MMIO_MOCK");
 	while (init && *init) {
 		char *end;
+		if (strncmp(init, "wait=", 5) == 0) {
+			if (strncmp(init + 5, "enotty", 6) == 0)
+				mock_wait_errno = ENOTTY;
+			else if (strncmp(init + 5, "eperm", 5) == 0)
+				mock_wait_errno = EPERM;
+			else
+				mock_die("kl mmio mock: bad KL_MMIO_MOCK wait= (want enotty or eperm)\n");
+			end = strchr(init, ',');
+			init = end ? end + 1 : "";
+			continue;
+		}
 		uint64_t addr = strtoull(init, &end, 0);
+		uint64_t after = 0;
+		int scripted = *end == '@';
+		if (scripted)
+			after = strtoull(end + 1, &end, 0);
 		if (*end != '=')
-			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE,...)\n");
+			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE, ADDR@N=VALUE or wait=enotty, comma-separated)\n");
 		uint64_t value = strtoull(end + 1, &end, 0);
-		*mock_reg(addr) = value;
+		if (*end != ',' && *end != 0)
+			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE, ADDR@N=VALUE or wait=enotty, comma-separated)\n");
+		if (!scripted) {
+			*mock_reg(addr) = value;
+		} else {
+			if (mock_script_n == MOCK_SCRIPT)
+				mock_die("kl mmio mock: more than 64 scripted changes\n");
+			mock_script[mock_script_n].addr = addr;
+			mock_script[mock_script_n].after = after;
+			mock_script[mock_script_n].value = value;
+			mock_script_n++;
+		}
 		init = *end == ',' ? end + 1 : end;
 	}
 }
@@ -786,7 +908,7 @@ static void mock_init(void)
 static void mock_log(const char *verb, const char *name, int64_t name_len,
 		     uint64_t addr, const char *sep, uint64_t v)
 {
-	char line[256];
+	char line[384];
 	int n = 0;
 	const char *parts[] = { mock_prefix, verb, " " };
 	for (int k = 0; k < 3; k++)
@@ -819,10 +941,7 @@ uint64_t kl_mmio_read(uint64_t addr, const char *name, int64_t name_len,
 	(void)loc;
 	int64_t on = kl_irq_disable();
 	int e = errno;
-	uint64_t *r = mock_reg(addr);
-	uint64_t v = *r;
-	if (addr == 0xf00f0040u || addr == 0xf00f0038u)
-		*r += 1;
+	uint64_t v = mock_sample(addr);
 	mock_log("read ", name, name_len, addr, " -> ", v);
 	errno = e;
 	kl_irq_restore(on);
@@ -839,5 +958,218 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 	mock_log("write", name, name_len, addr, " = ", value);
 	errno = e;
 	kl_irq_restore(on);
+}
+
+static uint64_t now_ns(void);
+
+/* KLMMIO_WAIT as the driver does it: sample at once, then about every
+ * 10 ms (each sample a read, for the script) until the register changes
+ * (0), the time is up (ETIMEDOUT) or a signal comes (EINTR). */
+static int wait_call(uint64_t addr, uint64_t mask, uint64_t old, uint32_t ms,
+		     uint64_t *value, const char *name, int64_t name_len,
+		     const struct kl_loc *loc)
+{
+	(void)name;
+	(void)name_len;
+	(void)loc;
+	if (mock_wait_errno)
+		return mock_wait_errno;
+	uint64_t end = now_ns() + (uint64_t)ms * 1000000u;
+	for (;;) {
+		int64_t on = kl_irq_disable();
+		uint64_t v = mock_sample(addr);
+		kl_irq_restore(on);
+		*value = v;
+		if ((v ^ old) & mask)
+			return 0;
+		uint64_t now = now_ns();
+		if (now >= end)
+			return ETIMEDOUT;
+		uint64_t ns = end - now < 10000000u ? end - now : 10000000u;
+		struct timespec ts = { 0, (long)ns };
+		if (nanosleep(&ts, NULL) != 0 && errno == EINTR)
+			return EINTR;
+	}
+}
+
+static uint64_t wait_read(uint64_t addr, const char *name, int64_t name_len,
+			  const struct kl_loc *loc)
+{
+	(void)name;
+	(void)name_len;
+	(void)loc;
+	int64_t on = kl_irq_disable();
+	uint64_t v = mock_sample(addr);
+	kl_irq_restore(on);
+	return v;
+}
+
+_Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
+				int64_t name_len, const struct kl_loc *loc)
+{
+	(void)addr;
+	(void)name;
+	(void)name_len;
+	(void)loc;
+	(void)e;
+	mock_die("kl mmio mock: KLMMIO_WAIT failed\n");
+}
+
+/* The log line of a whole `wait change`: what it waited for and how it
+ * ended. */
+static void wait_log(const char *name, int64_t name_len, uint64_t addr,
+		     uint64_t mask, uint64_t old, uint64_t v, int changed)
+{
+	char sep[96];
+	int n = 0;
+	const char *p;
+	for (p = " mask "; *p; p++)
+		sep[n++] = *p;
+	n += fmt_hex(sep + n, mask);
+	for (p = " old "; *p; p++)
+		sep[n++] = *p;
+	n += fmt_hex(sep + n, old);
+	for (p = changed ? " changed -> " : " timeout -> "; *p; p++)
+		sep[n++] = *p;
+	sep[n] = 0;
+	int64_t on = kl_irq_disable();
+	mock_log("wait ", name, name_len, addr, sep, v);
+	kl_irq_restore(on);
+}
+#endif
+
+/*
+ * ---- waiting for a register to change (`wait change`) -------------------
+ *
+ * kl_mmio_wait(addr, mask, old, t, t_signed, scale, &value, name, len, loc)
+ * waits until (register & mask) != (old & mask) and returns 1, with the
+ * register in *value, or returns 0 when the timeout passes first: t
+ * (signed if t_signed; a negative one is 0) times scale milliseconds, or
+ * no timeout when scale is 0. A timeout of 0 checks once.
+ * - Bare metal: a loop of volatile reads, timed by CLOCK_MS. Interrupts
+ *   stay as they are: handlers run while it polls (in a handler or
+ *   `critical` they don't, but the register and the clock change anyway).
+ * - The board's Linux: KLMMIO_WAIT, in pieces of at most an hour. A signal
+ *   (an `every` timer's) ends a piece with EINTR, and the wait goes on for
+ *   the time that is left, by CLOCK_MONOTONIC. A kernel without the call
+ *   (ENOTTY), or a register the driver can't wait for (EPERM), is polled
+ *   instead: a KLMMIO_READ every 10 ms with nanosleep in between.
+ * - The mock: the same code, with a model of the driver's call.
+ * All of it is async-signal-safe (ioctl, clock_gettime, nanosleep), so an
+ * `every` body may wait; errno is kept.
+ */
+
+/* The timeout in ms; UINT64_MAX means none (and stands for any timeout
+ * too long to matter: more than 500 million years). */
+static uint64_t wait_ms(int64_t t, int64_t t_signed, int64_t scale)
+{
+	if (scale == 0)
+		return UINT64_MAX;
+	if (t_signed && t < 0)
+		return 0;
+	if ((uint64_t)t > UINT64_MAX / 2 / (uint64_t)scale)
+		return UINT64_MAX;
+	return (uint64_t)t * (uint64_t)scale;
+}
+
+#ifdef KL_BAREMETAL
+#define CLOCK_MS_NOW (*(volatile uint64_t *)0xF00F0040u)
+
+int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
+		     int64_t t_signed, int64_t scale, uint64_t *value,
+		     const char *name, int64_t name_len, const struct kl_loc *loc)
+{
+	(void)name;
+	(void)name_len;
+	(void)loc;
+	uint64_t ms = wait_ms(t, t_signed, scale);
+	volatile uint64_t *reg = (volatile uint64_t *)(uintptr_t)addr;
+	uint64_t start = CLOCK_MS_NOW;
+	for (;;) {
+		uint64_t v = *reg;
+		*value = v;
+		if ((v ^ old) & mask)
+			return 1;
+		if (ms != UINT64_MAX && CLOCK_MS_NOW - start >= ms)
+			return 0;
+	}
+}
+#elif defined(KL_MMIO_LINUX) || defined(KL_MMIO_MOCK)
+#define WAIT_MAX_MS 3600000u /* KLMMIO_WAIT's longest timeout */
+#define WAIT_POLL_NS 10000000u /* the polling fallback's period: 10 ms */
+
+static uint64_t now_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+/* Without KLMMIO_WAIT: read every 10 ms until the change or the deadline
+ * (forever: none). */
+static int64_t wait_poll(uint64_t addr, uint64_t mask, uint64_t old, int forever,
+			 uint64_t deadline, uint64_t *value, const char *name,
+			 int64_t name_len, const struct kl_loc *loc)
+{
+	for (;;) {
+		uint64_t v = wait_read(addr, name, name_len, loc);
+		*value = v;
+		if ((v ^ old) & mask)
+			return 1;
+		uint64_t now = now_ns();
+		if (!forever && now >= deadline)
+			return 0;
+		uint64_t ns = WAIT_POLL_NS;
+		if (!forever && deadline - now < ns)
+			ns = deadline - now;
+		struct timespec ts = { 0, (long)ns };
+		nanosleep(&ts, NULL); /* a signal just ends the sleep early */
+	}
+}
+
+static int64_t wait_change(uint64_t addr, uint64_t mask, uint64_t old,
+			   uint64_t ms, uint64_t *value, const char *name,
+			   int64_t name_len, const struct kl_loc *loc)
+{
+	uint64_t start = now_ns();
+	int forever = ms == UINT64_MAX || ms > (UINT64_MAX - start) / 1000000u;
+	uint64_t deadline = forever ? 0 : start + ms * 1000000u;
+	for (;;) {
+		uint64_t left = WAIT_MAX_MS;
+		if (!forever) {
+			uint64_t now = now_ns();
+			/* Rounded up, so that the kernel's timeout ends at or
+			 * after the deadline. */
+			uint64_t l = now >= deadline ? 0 : (deadline - now + 999999u) / 1000000u;
+			if (l < left)
+				left = l;
+		}
+		int r = wait_call(addr, mask, old, (uint32_t)left, value, name, name_len, loc);
+		if (r == 0)
+			return 1;
+		if (r == ETIMEDOUT) {
+			if (!forever && now_ns() >= deadline)
+				return 0;
+			continue; /* a piece of a longer wait, or it ended early */
+		}
+		if (r == EINTR)
+			continue; /* a signal: go on for the time left */
+		if (r == ENOTTY || r == EPERM)
+			return wait_poll(addr, mask, old, forever, deadline, value, name, name_len, loc);
+		wait_fail(r, addr, name, name_len, loc);
+	}
+}
+
+int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
+		     int64_t t_signed, int64_t scale, uint64_t *value,
+		     const char *name, int64_t name_len, const struct kl_loc *loc)
+{
+	int e = errno;
+	int64_t changed = wait_change(addr, mask, old, wait_ms(t, t_signed, scale), value, name, name_len, loc);
+#ifdef KL_MMIO_MOCK
+	wait_log(name, name_len, addr, mask, old, *value, (int)changed);
+#endif
+	errno = e;
+	return changed;
 }
 #endif

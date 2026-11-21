@@ -22,6 +22,8 @@
 #       shadowed        klc keeps a copy, so field writes don't read it
 #       linux           /dev/klausscpu-mmio allows it (klausscpu-runtime
 #                       linux/arch/klausscpu/kernel/klausscpu_mmio.c)
+#       waitable        the driver's KLMMIO_WAIT takes it (KLMMIO_WAITABLE
+#                       there), so `wait change` works on it under Linux
 #       fields { ... }  its fields, in Kl syntax (to the end of the line)
 #       skip            leave it out
 #
@@ -49,7 +51,7 @@ device Seg7 "7-Segment Display" strip SEG_
 
 device Board "LEDs and switches"
     LEDS linux
-    SWITCHES linux
+    SWITCHES linux waitable fields { sw0: bit 0, sw1: bit 1, sw2: bit 2, sw3: bit 3, sw4: bit 4, sw5: bit 5, sw6: bit 6, sw7: bit 7, sw8: bit 8, sw9: bit 9, sw10: bit 10, sw11: bit 11, sw12: bit 12, sw13: bit 13, sw14: bit 14, sw15: bit 15 }
 
 device Uart "UART"
     TX_DATA type u8

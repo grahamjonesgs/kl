@@ -106,7 +106,7 @@ pub struct RegDecl {
     /// when reads and writes differ).
     pub modes: Vec<(Mode, Option<TypeExpr>, Span)>,
     pub offset: (u128, Span),
-    /// `consuming`, `trigger`, `shadowed`, `linux`.
+    /// `consuming`, `trigger`, `shadowed`, `linux`, `waitable`.
     pub attrs: Vec<Ident>,
     pub fields: Vec<RegFieldDecl>,
 }
@@ -324,6 +324,20 @@ pub enum ExprKind {
     Return(Option<Box<Expr>>),
     Break,
     Continue,
+    /// `wait change REG [from OLD] [within T ms|s else { ... }]`: wait until
+    /// a register or field differs from OLD (or from its value when the
+    /// wait starts); the value is the new value, or the `else` block's on a
+    /// timeout.
+    WaitChange(Box<WaitChange>),
+}
+
+#[derive(Debug)]
+pub struct WaitChange {
+    /// `Dev.reg` or `Dev.reg.field`.
+    pub reg: Expr,
+    pub from: Option<Expr>,
+    /// The timeout, its unit (`ms` or `s`), and the block run on a timeout.
+    pub within: Option<(Expr, Ident, Block)>,
 }
 
 /// `pat | pat if guard => body`.

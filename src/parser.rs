@@ -843,6 +843,7 @@ impl Parser<'_> {
                 ExprKind::Null
             }
             Tok::Ident(_) if self.at_block_like() => return self.block_like(),
+            Tok::Ident(w) if w == "wait" && matches!(self.peek_at(1), Tok::Ident(c) if c == "change") => return self.wait_change(),
             Tok::Ident(name) if name == "alloc" && *self.peek_at(1) == Tok::LParen => {
                 // `alloc(T)` / `alloc([]T, n)`: the first argument is a type.
                 self.bump();
@@ -900,6 +901,54 @@ impl Parser<'_> {
             }
         };
         Ok(Expr { kind, span: span.to(self.prev_span()) })
+    }
+
+    /// `wait change REG [from OLD] [within T ms|s else BLOCK]` (`wait` and
+    /// `change` are next).
+    fn wait_change(&mut self) -> PResult<Expr> {
+        let start = self.bump().span;
+        self.bump();
+        let reg = self.postfix()?;
+        let from = if matches!(self.peek(), Tok::Ident(w) if w == "from") {
+            self.bump();
+            Some(self.expr()?)
+        } else {
+            None
+        };
+        let mut end = self.prev_span();
+        let within = if matches!(self.peek(), Tok::Ident(w) if w == "within") {
+            self.bump();
+            let t = self.expr()?;
+            let unit = match self.peek() {
+                Tok::Ident(u) if u == "ms" || u == "s" => self.ident("a unit")?,
+                _ => {
+                    self.error_here("`ms` or `s` (the timeout's unit)");
+                    return Err(());
+                }
+            };
+            if !self.at(&Tok::Else) {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "expected `else { ... }` after the timeout")
+                        .note(None, "a `wait change ... within` needs an `else` block: what to do when the time is up"),
+                );
+                return Err(());
+            }
+            self.bump();
+            let els = self.block()?;
+            end = els.span;
+            Some((t, unit, els))
+        } else {
+            if self.at(&Tok::Else) {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "`else` after a `wait change` needs a timeout before it")
+                        .note(None, "write `wait change REG within N ms else { ... }`; without `within` the wait has no end"),
+                );
+                return Err(());
+            }
+            None
+        };
+        let span = start.to(end);
+        Ok(Expr { kind: ExprKind::WaitChange(Box::new(WaitChange { reg, from, within })), span })
     }
 
     fn struct_lit(&mut self, name: Ident) -> PResult<Expr> {

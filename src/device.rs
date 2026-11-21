@@ -82,6 +82,9 @@ pub struct RegDef {
     pub shadowed: bool,
     /// /dev/klausscpu-mmio allows it (klausscpu-linux programs may use it).
     pub linux: bool,
+    /// The driver can wait in the kernel for it to change (KLMMIO_WAIT), so
+    /// klausscpu-linux programs may `wait change` on it.
+    pub waitable: bool,
     pub fields: Vec<FieldDef>,
 }
 
@@ -310,6 +313,7 @@ fn reg_def(
         trigger: false,
         shadowed: false,
         linux: false,
+        waitable: false,
         fields: Vec::new(),
     };
     for a in &r.attrs {
@@ -318,10 +322,11 @@ fn reg_def(
             "trigger" => &mut def.trigger,
             "shadowed" => &mut def.shadowed,
             "linux" => &mut def.linux,
+            "waitable" => &mut def.waitable,
             other => {
                 diags.push(
                     Diag::error(a.span, format!("unknown register attribute `{other}`"))
-                        .note(None, "the attributes are `consuming`, `trigger`, `shadowed` and `linux`"),
+                        .note(None, "the attributes are `consuming`, `trigger`, `shadowed`, `linux` and `waitable`"),
                 );
                 continue;
             }
@@ -334,6 +339,10 @@ fn reg_def(
     let attr_span = |name: &str| r.attrs.iter().find(|a| a.name == name).map_or(r.name.span, |a| a.span);
     if def.consuming && !readable {
         diags.error(attr_span("consuming"), format!("`{full_name}` is `consuming` but can't be read"));
+    }
+    if def.waitable && (!readable || def.consuming) {
+        let why = if readable { "reading it has a side effect (`consuming`)" } else { "it can't be read" };
+        diags.error(attr_span("waitable"), format!("`{full_name}` is `waitable`, but {why}: waiting for a change reads it again and again"));
     }
     if def.shadowed && !writable {
         diags.error(attr_span("shadowed"), format!("`{full_name}` is `shadowed` but can't be written"));
