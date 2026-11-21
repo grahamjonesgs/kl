@@ -1,0 +1,37 @@
+// `==` needs two values of one type, or two sequences of one element type.
+struct P { x: i64 }
+struct Q { x: i64 }
+enum E { A(i64), B }
+
+fn nothing() {}
+
+fn main() {
+    let a = [1, 2, 3];
+    let b = [1, 2];
+    let s = "abc";
+    let bytes: []u8 = alloc([]u8, 3);
+    let wide: []i64 = a[..];
+    let c1 = a == b;
+    let c2 = s == bytes;
+    let c3 = bytes == wide;
+    let c4 = P { x: 1 } == Q { x: 1 };
+    let c5 = nothing() == nothing();
+    let c6 = E.B == 1;
+    let c7 = s < "abd";
+    let c8 = a == [1, 2, 300];       // fine: 300 is an i64
+    let w: []u8 = bytes;
+    let c9 = w == [1, 256];
+}
+
+// error: equality_errors.kl:14:14: error: mismatched types for `==`: [3]i64 and [2]i64
+// error: note: arrays of different lengths are never equal; compare slices (`a[..] == b[..]`) to compare contents of any length
+// error: equality_errors.kl:15:14: error: mismatched types for `==`: str and []u8
+// error: note: a str or String compares with a str or String
+// error: equality_errors.kl:16:14: error: mismatched types for `==`: []u8 and []i64
+// error: note: arrays, slices and [dyn] arrays compare with each other when their elements have the same type
+// error: equality_errors.kl:17:14: error: mismatched types for `==`: P and Q
+// error: equality_errors.kl:18:14: error: operator `==` can't be applied to ()
+// error: equality_errors.kl:19:14: error: mismatched types for `==`: E and i64
+// error: equality_errors.kl:20:14: error: operator `<` can't be applied to str
+// error: note: `<`, `<=`, `>` and `>=` compare integers; `==` and `!=` compare any values
+// error: equality_errors.kl:23:23: error: literal 256 is out of range for u8

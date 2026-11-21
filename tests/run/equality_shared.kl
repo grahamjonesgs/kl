@@ -1,0 +1,25 @@
+// `==` on a `shared` array reads it element by element, each read
+// volatile, like any other read of it: the main program sees the `every`
+// handler's writes while it polls.
+shared var buf: [4]u8 = [0; 4];
+shared var rows: [2][3]u16 = [[0; 3]; 2];
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    ticks += 1;
+    if ticks <= 4 {
+        buf[ticks - 1] = ticks as u8;
+    }
+    if ticks == 6 {
+        rows[1][2] = 9;
+    }
+}
+
+fn main() {
+    wait until buf == [1, 2, 3, 4];
+    print(buf != [1, 2, 3, 0], " ");
+    wait until rows[1] == [0, 0, 9];
+    print(rows == [[0, 0, 0], [0, 0, 9]], " ", rows[0] == rows[1], "\n");
+}
+
+// out: true true false

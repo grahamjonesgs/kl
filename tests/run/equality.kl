@@ -1,0 +1,141 @@
+// `==` and `!=` on strings, arrays, slices, [dyn] arrays, structs and
+// tagged unions compare contents; pointers and function values compare
+// addresses.
+struct Point { x: i32, y: i32 }                  // no padding: one memcmp
+struct Padded { a: u8, b: i64, c: bool }         // padding: field by field
+struct Named { name: str, at: Point, tags: [dyn]str }
+struct Node { value: i64, kids: [dyn]Node }      // recursive through [dyn]
+struct Holder { p: *i64, f: fn(i64) -> i64 }
+enum Shape { Circle(i64), Rect(u8, i64), Label(str), Empty }
+enum Dir { N, E, S, W }
+
+fn twice(x: i64) -> i64 { x * 2 }
+fn thrice(x: i64) -> i64 { x * 3 }
+
+fn yes(b: bool) -> str { if b { "y" } else { "n" } }
+
+fn dirty() -> i64 {
+    // Leaves non-zero bytes on the stack, where later temporaries go.
+    var junk: [512]u8 = [255; 512];
+    var s: i64 = 0;
+    for i in 0..junk.len { junk[i] = 0xAA; s += junk[i] as i64; }
+    s
+}
+
+fn padded_lit() -> Padded { Padded { a: 1, b: 2, c: true } }
+
+fn main() {
+    // Strings: str and String, both ways.
+    let s = "hello";
+    var b: String = [];
+    defer free(b);
+    append(&b, "hel", "lo");
+    print(yes(s == "hello"), yes(s != "help"), yes(b == s), yes(s == b), yes(b == "hello"), yes(b != "hell"), yes("" == ""), "\n");
+    var b2: String = [];
+    defer free(b2);
+    append(&b2, s);
+    print(yes(b == b2), yes(s[1..3] == "el"), yes(s[..0] == ""), "\n");
+
+    // Arrays, slices and [dyn] of one element type, with each other.
+    let a = [1, 2, 3];
+    let a2 = [1, 2, 3];
+    var d: [dyn]i64 = [];
+    defer free(d);
+    append(&d, 1, 2, 3);
+    print(yes(a == a2), yes(a == [1, 2, 3]), yes(a != [1, 2, 4]), yes(a[..] == d), yes(d == a), yes(d[1..] == a[1..]), yes(a[..2] == a[..]), "\n");
+    let bytes: []u8 = alloc([]u8, 3);
+    defer free(bytes);
+    bytes[0] = 7;
+    print(yes(bytes == [7, 0, 0]), yes([7, 0, 1] != bytes), yes(bytes[1..] == [0, 0]), "\n");
+    var empty: [dyn]i64 = [];
+    print(yes(empty == []), yes(empty == d[3..]), yes(d != empty), "\n");
+
+    // Structs: without padding (memcmp) and with (field by field).
+    let p = Point { x: 1, y: -2 };
+    print(yes(p == Point { x: 1, y: -2 }), yes(p != Point { x: 1, y: 2 }), "\n");
+    dirty();
+    let h = alloc(Padded);                         // zeroed, padding too
+    defer free(h);
+    h.a = 1;
+    h.b = 2;
+    h.c = true;
+    dirty();
+    let lit = padded_lit();                        // padding: whatever was there
+    print(yes(*h == lit), yes(lit == *h), yes(*h != Padded { a: 1, b: 3, c: true }), "\n");
+
+    // Nested: strings, structs and [dyn] arrays inside.
+    var t1: [dyn]str = [];
+    var t2: [dyn]str = [];
+    defer free(t1);
+    defer free(t2);
+    append(&t1, "x", "y");
+    append(&t2, "x");
+    let n1 = Named { name: "n", at: p, tags: t1 };
+    var n2 = Named { name: "n", at: p, tags: t2 };
+    print(yes(n1 == n2), " ");
+    append(&n2.tags, "y");
+    t2 = n2.tags;
+    print(yes(n1 == n2), yes(n1 != Named { name: "m", at: p, tags: t1 }), "\n");
+
+    // A recursive type.
+    var k1: [dyn]Node = [];
+    var k2: [dyn]Node = [];
+    defer free(k1);
+    defer free(k2);
+    append(&k1, Node { value: 1, kids: [] });
+    append(&k2, Node { value: 1, kids: [] });
+    let r1 = Node { value: 0, kids: k1 };
+    let r2 = Node { value: 0, kids: k2 };
+    print(yes(r1 == r2), " ");
+    k2[0].value = 5;
+    print(yes(r1 == r2), "\n");
+
+    // Tagged unions: the same variant and equal values. Old bytes of a
+    // bigger variant don't matter.
+    var sh = Shape.Rect(9, 77);
+    print(yes(sh == Shape.Rect(9, 77)), yes(sh != Shape.Rect(9, 78)), yes(sh != Shape.Circle(9)), " ");
+    sh = Shape.Circle(9);
+    print(yes(sh == Shape.Circle(9)), yes(Shape.Label("a") == Shape.Label("a")), yes(Shape.Label("a") != Shape.Label("b")), yes(Shape.Empty == Shape.Empty), yes(Shape.Empty != sh), "\n");
+    let shapes = [Shape.Circle(1), Shape.Label("q"), Shape.Empty];
+    let more = [Shape.Circle(1), Shape.Label("q"), Shape.Empty];
+    print(yes(shapes == more), yes(shapes[..2] != more[1..]), "\n");
+
+    // Scalars inside: C-like enums, bools, pointers and functions by address.
+    let dirs = [Dir.N, Dir.S];
+    print(yes(dirs == [Dir.N, Dir.S]), yes(dirs != [Dir.N, Dir.W]), yes([true, false] == [true, false]), " ");
+    var x: i64 = 1;
+    var y: i64 = 1;
+    let hx = Holder { p: &x, f: twice };
+    print(yes(hx == Holder { p: &x, f: twice }), yes(hx != Holder { p: &y, f: twice }), yes(hx != Holder { p: &x, f: thrice }), "\n");
+
+    // Arrays of arrays, and of structs.
+    let m = [[1, 2], [3, 4]];
+    print(yes(m == [[1, 2], [3, 4]]), yes(m != [[1, 2], [3, 5]]), yes(m[1] == [3, 4]), " ");
+    let pts = [p, Point { x: 3, y: 4 }];
+    print(yes(pts == [Point { x: 1, y: -2 }, Point { x: 3, y: 4 }]), "\n");
+
+    // Each side is evaluated once, left first.
+    var calls: [dyn]str = [];
+    defer free(calls);
+    print(yes(log(&calls, "l", "ab") == log(&calls, "r", "ab")), " ", calls[0], calls[1], "\n");
+}
+
+fn log(c: *[dyn]str, who: str, v: str) -> str {
+    append(c, who);
+    v
+}
+
+// out: yyyyyyy
+// out: yyy
+// out: yyyyyyn
+// out: yyy
+// out: yyy
+// out: yy
+// out: yyy
+// out: n yy
+// out: y n
+// out: yyy yyyyy
+// out: yy
+// out: yyy yyy
+// out: yyy y
+// out: y lr
