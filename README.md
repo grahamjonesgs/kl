@@ -294,6 +294,9 @@ enum Code: i8 { Ok = 0, Warn = 5, Err, Fatal = -128 }
 enum Shape { Circle(i64), Rect(i64, i64), Empty } // a tagged union
 ```
 - Variants are written `Dir.North`, `Shape.Circle(5)`, `Shape.Empty`.
+  (A local variable named like an enum hides it in expressions, not in
+  patterns.) A variant isn't a function value: `Shape.Circle` alone is an
+  error.
 - A variant may hold values, given by position: `Rect(i64, i64)`. Any
   types work (str, String, pointers, structs, arrays, function values,
   other enums by value). To name the values, hold a struct.
