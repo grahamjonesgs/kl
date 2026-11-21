@@ -14,7 +14,8 @@ arrays and strings; **K3**, function values, enums and `match`;
 Linux and bare metal; and **K5**, interrupts: top-level and `shared`
 variables, `interrupt` handlers (bare metal), `every N ms` (everywhere)
 and `critical`. Since then: `wait change`, waiting for a register to
-change with a timeout (under Linux the kernel waits).
+change with a timeout (under Linux the kernel waits), and **K6**: klc
+running on the board itself.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -49,7 +50,7 @@ fn main() {
 cargo build                          # klc, no dependencies beyond std
 cargo test                           # the test suite (below)
 
-target/debug/klc run prog.kl         # build for x86_64 and run
+target/debug/klc run prog.kl         # build for this machine (x86_64) and run
 target/debug/klc build prog.kl -o prog --target x86_64-linux
 target/debug/klc build prog.kl -o prog            # for the board's Linux (the default target)
 target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
@@ -62,10 +63,11 @@ Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `.ll` with `--emit-ll`), `--emit-ll` (write IR instead of an executable),
 `-O0`..`-O3` (clang's level, default `-O2`), `--leak-check` (see Memory
 below), `--mmio linux|mock` (how a hosted program reaches device
-registers; see Hardware below). `klc run` builds for x86_64 only and exits
-with the program's status.
+registers; see Hardware below). `klc run` builds for the machine klc runs
+on (x86_64 on the PC, the board's Linux on the board) and exits with the
+program's status.
 
-Toolchains:
+Toolchains (on the PC; klc on the board is below):
 - **x86_64-linux**: `clang` from `PATH` (`KLC_CLANG` overrides).
 - **klausscpu-linux**: klausscpu-runtime's `linux/rustc/klausscpu-clang`
   wrapper, found next to this repository
@@ -920,6 +922,67 @@ See the plan for: floats, modules (`use` takes only klc's built-in
 libraries), user-defined generics (not planned) and capturing closures
 (§8). Interrupts under Linux are limited to `every` (§5 of the plan).
 
+## klc on the board (K6)
+
+klc also runs on the board's Linux, so a program can be written and
+built there:
+
+```
+klc build hello.kl && ./hello
+klc run hello.kl                  # build for the board and run
+```
+
+**Building it** (on the PC): `tools/build-board-klc.sh [OUTDIR]` cross-builds
+klc for `klausscpu-unknown-linux-musl` (a static executable, about 1.8 MB)
+into OUTDIR (default `target/klc-board`), with the KlaussCPU Rust
+cross-compiler (a host rustc that knows the target and has its std;
+`KLC_BOARD_RUSTC`) and klausscpu-runtime's `linux/rustc/klausscpu-clang`
+as the linker (`KLC_BOARD_LINKER`). It is cargo's ordinary
+`--target klausscpu-unknown-linux-musl` build, in its own target directory
+(`target/board`). Copy `OUTDIR/klc` to a directory on the board's PATH.
+
+**Self-contained.** The runtime (runtime/klrt.c) and the libraries
+(lib/board.kl) are compiled into klc with `include_str!`, and each build
+writes the runtime to a temporary directory for clang, so klc needs no
+source tree, on the board or the PC.
+
+**What it runs.** klc knows it is on the board because it was built for
+KlaussCPU (`std::env::consts::ARCH`); `KLC_HOST=klausscpu-linux` makes the
+PC's klc behave the same way, for tests.
+- **klausscpu-linux**, the default target as on the PC, is then the
+  machine itself. klc runs the board's own clang, `clang` from PATH
+  (/opt/llvm/bin, on PATH in login shells; `KLC_CLANG` overrides), which
+  targets the board's Linux and its sysroot by default. Programs are
+  linked static, as from the PC. A build takes a few seconds: clang
+  compiles the program and the runtime.
+- **klausscpu-none** (bare metal) needs klausscpu-runtime's start-up code
+  and picolibc, which the board doesn't have. Without them klc says so
+  and how to get them. build-board-klc.sh also makes
+  `klc-baremetal-kit.tar.gz` (1.4 MB): klausscpu.ld, mmio.h, the four
+  C files of src/ that klc compiles, and picolibc-install's headers and
+  libc.a, laid out as in the checkout. Unpack it on the board and set
+  `KLC_KLAUSSCPU_RUNTIME` to its directory; clang and ld.lld come from
+  the directory of the `clang` on PATH (`KLAUSSCPU_LLVM_BIN` overrides).
+- **x86_64-linux** isn't available on the board (there is no x86_64
+  toolchain): an error. `--emit-ll` still writes the IR for any target.
+- `klc run` builds for the machine klc runs on: x86_64-linux on the PC,
+  klausscpu-linux on the board.
+
+**Testing it.** `tests/board-native.sh` builds klc for the board and a
+tarball, `target/kl-native.tar.gz`: klc, the bare-metal kit, eleven test
+programs from tests/run and tests/hw with their expected output, and a
+`check.sh` that builds each one with the board's klc, runs it and
+compares, then checks `klc run`, `--emit-ll`, a compile error's message,
+the x86_64 and bare-metal errors and a bare-metal build with the kit:
+
+```
+tests/board-native.sh
+scp target/kl-native.tar.gz root@board:/data/
+ssh root@board 'cd /data && tar xzf kl-native.tar.gz && sh kl-native/check.sh'
+```
+
+Self-hosting (klc written in Kl) is not started.
+
 ## Diagnostics
 
 Errors show `file:line:col`, the source line and a caret, and compilation
@@ -948,7 +1011,7 @@ src/check.rs    type checking and local name resolution: ast -> hir
 src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
-src/target.rs   triples, data layouts, how registers are reached
+src/target.rs   triples, data layouts, how registers are reached, the host
 src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the Linux and mock register backends
