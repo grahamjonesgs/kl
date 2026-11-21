@@ -1,0 +1,25 @@
+// Field writes and op= need the rest of the register: a read, or the
+// shadow copy of a `shadowed` register.
+device Dev at 0xF009_0000 {
+    reg cmd : W u8 @ 0x00 { go: bit 0, op: bits 3..1 }
+    reg fifo : RW u8 @ 0x08 consuming { flag: bit 7 }
+    reg cfg : W u8 @ 0x10 shadowed { a: bit 0 }
+    reg fmt : W u16, R u32 @ 0x18;
+}
+
+fn main() {
+    Dev.cmd.go = true;
+    Dev.cmd |= 1;
+    Dev.fifo.flag = true;
+    Dev.fifo += 1;
+    Dev.cfg.a = true;
+    Dev.cfg += 1;
+    Dev.fmt += 1;
+}
+
+// error: hw_rmw_errors.kl:11:5: error: writing the field `Dev.cmd.go` needs the rest of the register, but `Dev.cmd` is write-only
+// error: note: a field write sends the whole register; declare `Dev.cmd` `shadowed` so the compiler keeps a copy, or write the whole register
+// error: hw_rmw_errors.kl:12:5: error: `|=` on `Dev.cmd` needs the rest of the register, but `Dev.cmd` is write-only
+// error: hw_rmw_errors.kl:13:5: error: writing the field `Dev.fifo.flag` would read `Dev.fifo` first, but reading it has a side effect (`consuming`)
+// error: hw_rmw_errors.kl:14:5: error: `+=` on `Dev.fifo` would read `Dev.fifo` first
+// error: hw_rmw_errors.kl:17:5: error: `+=` would read `Dev.fmt`, but its reads and writes have different formats

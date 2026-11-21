@@ -55,11 +55,13 @@ static void panic_head(const struct kl_loc *loc)
 		(int)loc->file_len, loc->file, loc->line, loc->col);
 }
 
+_Noreturn static void kl_exit(int code);
+
 /* Panics exit with status 101, as Rust programs do. */
 _Noreturn static void panic_exit(void)
 {
 	fflush(stderr);
-	exit(101);
+	kl_exit(101);
 }
 
 _Noreturn void kl_panic(const char *msg, int64_t len, const struct kl_loc *loc)
@@ -157,10 +159,22 @@ static void leak_report(void)
 static void mock_init(void);
 #endif
 
+/* Exit with `code`. On bare metal picolibc's exit doesn't run atexit
+ * handlers, so the leak report is made here. */
+_Noreturn static void kl_exit(int code)
+{
+#if defined(KL_BAREMETAL) && defined(KL_LEAK_CHECK)
+	leak_report();
+#endif
+	fflush(stdout);
+	fflush(stderr);
+	exit(code);
+}
+
 /* Called first thing by main. */
 void kl_rt_init(void)
 {
-#ifdef KL_LEAK_CHECK
+#if defined(KL_LEAK_CHECK) && !defined(KL_BAREMETAL)
 	atexit(leak_report);
 #endif
 #ifdef KL_MMIO_MOCK
@@ -168,11 +182,11 @@ void kl_rt_init(void)
 #endif
 }
 
-/* The end of a bare-metal main: exit runs the atexit handlers (the leak
- * report), which crt0's halt after main returns would skip. */
+/* The end of a bare-metal main: crt0 would halt when main returns,
+ * without the leak report. */
 _Noreturn void kl_rt_exit(int64_t code)
 {
-	exit((int)code);
+	kl_exit((int)code);
 }
 
 _Noreturn static void panic_msg(const char *msg, const struct kl_loc *loc)

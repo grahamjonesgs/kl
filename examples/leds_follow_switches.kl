@@ -1,0 +1,29 @@
+// The LED bar follows the slide switches for five seconds, or until
+// switch 15 is turned on. Runs under Linux on the board (as root) and bare
+// metal.
+use board;
+
+fn main() {
+    let start = Timer.clock_ms;
+    var updates: u64 = 0;
+    loop {
+        let sw = Board.switches;
+        Board.leds = sw;
+        updates += 1;
+        if sw & 0x8000 != 0 || Timer.clock_ms - start >= 5000 {
+            break;
+        }
+    }
+    Board.leds = 0;
+    print("the LEDs followed the switches (", if updates > 0 { "done" } else { "never" }, ")\n");
+}
+
+// The tests turn switch 15 on, so one update shows the switches and ends.
+// switches: 0x80a5
+// out: the LEDs followed the switches (done)
+// mmio: read  Timer.clock_ms @0xf00f0040 -> 0x0
+// mmio: read  Board.switches @0xf0040008 -> 0x80a5
+// mmio: write Board.leds @0xf0040000 = 0x80a5
+// mmio: write Board.leds @0xf0040000 = 0x0
+// io: LEDS 0x80a5
+// io: LEDS 0x0000

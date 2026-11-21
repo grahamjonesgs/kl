@@ -1,0 +1,18 @@
+// Trigger registers take `.trigger()`, and only they do.
+use board;
+
+fn main() {
+    Seg7.blank = 0;
+    Board.leds.trigger();
+    Seg7.blank.trigger(1);
+    Uart.status.tx_busy.trigger();
+    Board.switches.trigger();
+}
+
+// error: hw_trigger_errors.kl:5:5: error: `Seg7.blank` is a trigger: any write acts and the value is ignored
+// error: note: write `Seg7.blank.trigger();`
+// error: hw_trigger_errors.kl:6:5: error: `.trigger()` is for trigger registers, and `Board.leds` isn't one
+// error: note: write a value: `Board.leds = ...;`
+// error: hw_trigger_errors.kl:7:5: error: `.trigger()` takes no arguments
+// error: hw_trigger_errors.kl:8:5: error: `.trigger()` is for trigger registers, and `Uart.status.tx_busy` isn't one
+// error: hw_trigger_errors.kl:9:5: error: `.trigger()` is for trigger registers, and `Board.switches` isn't one

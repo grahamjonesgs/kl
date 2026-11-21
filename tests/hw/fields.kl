@@ -1,0 +1,66 @@
+// Fields: reads shift and mask one 64-bit read; writes of a field of an
+// RW register read the register, change the field's bits and write it
+// back (read-modify-write). Bool and enum fields.
+enum Speed: u8 { Slow = 0, Medium = 1, Fast = 2, Turbo = 3 }
+
+device Dev at 0xF009_0000 {
+    reg ctl : RW u16 @ 0x00 { on: bit 0, speed: bits 3..2 as Speed, level: bits 15..8 }
+    reg stat : R u64 @ 0x08 { lo: bits 3..0, top: bit 63, mid: bits 47..16 }
+}
+
+fn main() {
+    Dev.ctl = 0xAB01;
+    print(Dev.ctl.on, " ", Dev.ctl.speed, " ", Dev.ctl.level, "\n");
+    Dev.ctl.speed = Speed.Turbo;             // read 0xab01, write 0xab0d
+    Dev.ctl.on = false;                      // read, write 0xab0c
+    Dev.ctl.on = 1;                          // 0 and 1 also fit a bool field
+    Dev.ctl.level = 0x5A;                    // read, write 0x5a0d
+    var lv: u8 = 0xFF;
+    Dev.ctl.level = lv;                      // 8 bits: all of them
+    Dev.ctl.level -= 0x10;                   // read, compute, write
+    Dev.ctl.on ^= true;
+    print(Dev.ctl, " ", Dev.ctl.speed as u8, "\n");
+    if Dev.ctl.speed == Speed.Turbo { print("turbo\n"); }
+    print(Dev.stat.lo, " ", Dev.stat.top, " ", Dev.stat.mid, "\n");
+    Rgb2.led.g = 7;                          // a u12 register's field
+    print(Rgb2.led, "\n");
+}
+
+device Rgb2 at 0xF002_0008 {
+    reg led : RW u12 @ 0x00 { r: bits 11..8, g: bits 7..4, b: bits 3..0 }
+}
+
+// mock: 0xf0090008=0x8000123456780009,0xf0020008=0xfff
+// out: true Slow 171
+// out: 61196 3
+// out: turbo
+// out: 9 true 305419896
+// out: 3967
+// mmio: write Dev.ctl @0xf0090000 = 0xab01
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab01
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab01
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab01
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab01
+// mmio: write Dev.ctl @0xf0090000 = 0xab0d
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab0d
+// mmio: write Dev.ctl @0xf0090000 = 0xab0c
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab0c
+// mmio: write Dev.ctl @0xf0090000 = 0xab0d
+// mmio: read  Dev.ctl @0xf0090000 -> 0xab0d
+// mmio: write Dev.ctl @0xf0090000 = 0x5a0d
+// mmio: read  Dev.ctl @0xf0090000 -> 0x5a0d
+// mmio: write Dev.ctl @0xf0090000 = 0xff0d
+// mmio: read  Dev.ctl @0xf0090000 -> 0xff0d
+// mmio: write Dev.ctl @0xf0090000 = 0xef0d
+// mmio: read  Dev.ctl @0xf0090000 -> 0xef0d
+// mmio: write Dev.ctl @0xf0090000 = 0xef0c
+// mmio: read  Dev.ctl @0xf0090000 -> 0xef0c
+// mmio: read  Dev.ctl @0xf0090000 -> 0xef0c
+// mmio: read  Dev.ctl @0xf0090000 -> 0xef0c
+// mmio: read  Dev.stat @0xf0090008 -> 0x8000123456780009
+// mmio: read  Dev.stat @0xf0090008 -> 0x8000123456780009
+// mmio: read  Dev.stat @0xf0090008 -> 0x8000123456780009
+// mmio: read  Rgb2.led @0xf0020008 -> 0xfff
+// mmio: write Rgb2.led @0xf0020008 = 0xf7f
+// mmio: read  Rgb2.led @0xf0020008 -> 0xf7f
+// targets: x86

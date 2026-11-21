@@ -1,0 +1,43 @@
+// Evaluation order around register accesses: a write's value comes first,
+// then the read of a read-modify-write, then the write; `op=` evaluates
+// its operand before reading the register; defer writes at scope exit;
+// a register read in a loop condition is read every time round.
+use board;
+
+fn note(s: str, v: u16) -> u16 {
+    print(s, "\n");
+    v
+}
+
+fn main() {
+    Rgb.led1.r = note("value", 3) as u8;
+    Board.leds += note("operand", 2);
+    {
+        defer Board.leds = 0;
+        Board.leds = 0x0F0F;
+    }
+    var n = 0;
+    while Board.leds == 0 && n < 3 {
+        n += 1;
+    }
+    print(n, "\n");
+}
+
+
+// out: value
+// out: operand
+// out: 3
+// mmio: read  Rgb.led1 @0xf0020000 -> 0x0
+// mmio: write Rgb.led1 @0xf0020000 = 0x300
+// mmio: read  Board.leds @0xf0040000 -> 0x0
+// mmio: write Board.leds @0xf0040000 = 0x2
+// mmio: write Board.leds @0xf0040000 = 0xf0f
+// mmio: write Board.leds @0xf0040000 = 0x0
+// mmio: read  Board.leds @0xf0040000 -> 0x0
+// mmio: read  Board.leds @0xf0040000 -> 0x0
+// mmio: read  Board.leds @0xf0040000 -> 0x0
+// mmio: read  Board.leds @0xf0040000 -> 0x0
+// io: RGB1 0x300
+// io: LEDS 0x0002
+// io: LEDS 0x0f0f
+// io: LEDS 0x0000

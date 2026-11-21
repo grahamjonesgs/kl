@@ -1,0 +1,23 @@
+// A consuming register read twice in one expression is a warning (each
+// read pops the FIFO); reads in separate statements, in a loop's body or
+// in different match arms are not.
+use board;
+
+fn main() {
+    let pair = (Uart.rx_data as u16) << 8 | Uart.rx_data as u16;
+    let one = Uart.rx_data;
+    let two = Uart.rx_data;
+    if Uart.rx_data == 1 { print("a\n"); } else if Uart.rx_data == 2 { print("b\n"); }
+    match one {
+        0 => print(Uart.rx_data, "\n"),
+        _ => print(Uart.rx_data, "\n"),
+    }
+    print(pair, " ", one, " ", two, "\n");
+}
+
+// warning: consuming_warning.kl:7:45: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
+// warning: consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here
+// mock: 0xf0010008=0x41
+// out: 65
+// out: 16705 65 65
+// targets: x86

@@ -1,0 +1,45 @@
+// Whole-register reads and writes: one 64-bit access each, values masked
+// to the register's width, different read and write formats (Seg7).
+use board;
+
+fn show(x: u16) -> u16 { x }
+
+fn main() {
+    Board.leds = Board.switches;              // a read, then a write
+    let s: u16 = Board.switches;
+    Board.leds = show(s ^ 0xFFFF);
+    var v: u16 = 0xF123;
+    Rgb.led1 = v;                             // 12 bits: written as 0x123
+    print(Rgb.led1, "\n");                    // 0x123 = 291
+    Rgb.led2 = 0xFFF;
+    Seg7.low = 0x1234;                        // W u16
+    Seg7.all = 0xDEAD_BEEF;                   // W u32
+    let all: u64 = Seg7.all;                  // R u64
+    print(all, "\n");
+    Seg7.blank.trigger();
+    Board.leds += 1;                          // a read and a write
+    Board.leds <<= 4;
+    print(Board.leds, "\n");
+}
+
+// switches: 0x00a5
+// out: 291
+// out: 3735928559
+// out: 62896
+// mmio: read  Board.switches @0xf0040008 -> 0xa5
+// mmio: write Board.leds @0xf0040000 = 0xa5
+// mmio: read  Board.switches @0xf0040008 -> 0xa5
+// mmio: write Board.leds @0xf0040000 = 0xff5a
+// mmio: write Rgb.led1 @0xf0020000 = 0x123
+// mmio: read  Rgb.led1 @0xf0020000 -> 0x123
+// mmio: write Rgb.led2 @0xf0020008 = 0xfff
+// mmio: write Seg7.low @0xf0030000 = 0x1234
+// mmio: write Seg7.all @0xf0030010 = 0xdeadbeef
+// mmio: read  Seg7.all @0xf0030010 -> 0xdeadbeef
+// mmio: write Seg7.blank @0xf0030018 = 0x0
+// mmio: read  Board.leds @0xf0040000 -> 0xff5a
+// mmio: write Board.leds @0xf0040000 = 0xff5b
+// mmio: read  Board.leds @0xf0040000 -> 0xff5b
+// mmio: write Board.leds @0xf0040000 = 0xf5b0
+// mmio: read  Board.leds @0xf0040000 -> 0xf5b0
+// targets: x86

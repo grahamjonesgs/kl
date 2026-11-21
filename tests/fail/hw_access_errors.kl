@@ -1,0 +1,20 @@
+// Access-mode errors: writing read-only registers and fields, reading
+// write-only ones.
+use board;
+
+fn main() {
+    Board.switches = 1;
+    Uart.status.tx_busy = false;
+    Timer.clock_ms += 1;
+    let a = Uart.tx_data;
+    let b = Seg7.blank;
+    let c = Cache.ctrl;
+}
+
+// error: hw_access_errors.kl:6:5: error: `Board.switches` is read-only, so `Board.switches` can't be written
+// error: hw_access_errors.kl:7:5: error: `Uart.status` is read-only, so `Uart.status.tx_busy` can't be written
+// error: hw_access_errors.kl:8:5: error: `Timer.clock_ms` is read-only
+// error: hw_access_errors.kl:9:13: error: `Uart.tx_data` is write-only, so `Uart.tx_data` can't be read
+// error: hw_access_errors.kl:10:13: error: `Seg7.blank` is write-only
+// error: note: `Seg7.blank` is a trigger: write it with `Seg7.blank.trigger()`
+// error: hw_access_errors.kl:11:13: error: `Cache.ctrl` is write-only

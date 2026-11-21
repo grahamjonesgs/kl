@@ -1,21 +1,48 @@
 //! The Kl test suite (`cargo test`).
 //!
-//! - `tests/run/*.kl` are built for x86_64-linux at -O0 and -O2 and run.
+//! - `tests/run/*.kl`, `tests/hw/*.kl` (hardware) and `examples/*.kl` (the
+//!   demos) are programs, run on the targets their `// targets:` line
+//!   names (default `x86 linux baremetal`):
+//!   - `x86`: built for x86_64-linux at -O0 and -O2 and run, with the mock
+//!     MMIO backend (runtime/klrt.c);
+//!   - `linux`: built (not run) for klausscpu-linux when the KlaussCPU
+//!     clang is available; tests/board.sh runs them on the board;
+//!   - `baremetal`: built for klausscpu-none at -O0 and -O2 and run on the
+//!     klausscc emulator when it and the bare-metal toolchain are there.
+//!
 //!   Expectations are comment lines, by convention at the end of the file:
 //!
 //!   ```text
 //!   // out: TEXT     one line of expected stdout (`// out:` alone is an
-//!                    empty line); stdout must match exactly
-//!   // exit: N       expected exit status (default 0)
-//!   // stderr: TEXT  a substring that stderr must contain
+//!                    empty line); stdout must match exactly. On bare metal
+//!                    it is the UART output (with CR LF as LF)
+//!   // exit: N       expected exit status (default 0; not checked on bare
+//!                    metal, where the emulator doesn't report it)
+//!   // stderr: TEXT  a substring that stderr must contain (on bare metal:
+//!                    the UART output, which must then start with the
+//!                    expected stdout)
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
+//!   // warning: TEXT a substring of klc's warnings when building
+//!   // mmio: LINE    one line of the x86 mock's access log; with any, the
+//!                    log must match exactly
+//!   // mock: A=V     the mock's initial register values
+//!   // switches: V   the switches: the mock's SWITCHES and klausscc's
+//!                    --switches
+//!   // io: LINE      one line of klausscc's --board-io-log (after crt0's
+//!                    start-up LEDS lines); with any, the log must match
+//!   // uart: LINE    bare metal's expected UART output, when it isn't
+//!                    the `// out:` text
+//!   // max-instructions: N  klausscc's limit (default 50000000)
 //!   ```
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
-//!   substring the diagnostics must contain.
-//! - When the KlaussCPU clang is available, every run test is also built
-//!   (not run) for klausscpu-linux. tests/board.sh runs them on the board.
+//!   substring the diagnostics must contain (`// flags:` apply).
+//! - lib/board.kl must be what `klc gen-board` makes of ../klaussCPU's
+//!   MMIO_MAP.md, and its `linux` registers what the klausscpu-mmio driver
+//!   in ../klausscpu-runtime allows (each checked when the file is there).
 //!
 //! `cargo test -- NAME` runs only the tests whose file name contains NAME.
+//! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
+//! the bare-metal runs.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -23,21 +50,53 @@ use std::sync::Mutex;
 
 const KLC: &str = env!("CARGO_BIN_EXE_klc");
 
+#[derive(Default)]
 struct Expect {
     stdout: String,
     exit: i32,
     stderr: Vec<String>,
     errors: Vec<String>,
     flags: Vec<String>,
+    warnings: Vec<String>,
+    mmio: Vec<String>,
+    mock: Vec<String>,
+    switches: Option<String>,
+    io: Vec<String>,
+    uart: Option<String>,
+    max_instructions: Option<String>,
+    targets: Option<Vec<String>>,
+}
+
+/// `// key: value` with the one space after the colon removed.
+fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.strip_prefix(key).map(|r| r.strip_prefix(' ').unwrap_or(r))
 }
 
 fn parse_expect(src: &str) -> Expect {
-    let mut e = Expect { stdout: String::new(), exit: 0, stderr: Vec::new(), errors: Vec::new(), flags: Vec::new() };
+    let mut e = Expect::default();
     for line in src.lines() {
         let line = line.trim_start();
         if let Some(rest) = line.strip_prefix("// out:") {
             e.stdout.push_str(rest.strip_prefix(' ').unwrap_or(rest));
             e.stdout.push('\n');
+        } else if let Some(rest) = value(line, "// uart:") {
+            let u = e.uart.get_or_insert_with(String::new);
+            u.push_str(rest);
+            u.push('\n');
+        } else if let Some(rest) = value(line, "// mmio:") {
+            e.mmio.push(rest.to_string());
+        } else if let Some(rest) = value(line, "// io:") {
+            e.io.push(rest.to_string());
+        } else if let Some(rest) = value(line, "// mock:") {
+            e.mock.push(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// switches:") {
+            e.switches = Some(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// warning:") {
+            e.warnings.push(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// max-instructions:") {
+            e.max_instructions = Some(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// targets:") {
+            e.targets = Some(rest.split_whitespace().map(String::from).collect());
         } else if let Some(rest) = line.strip_prefix("// exit:") {
             e.exit = rest.trim().parse().expect("bad `// exit:` line");
         } else if let Some(rest) = line.strip_prefix("// stderr:") {
@@ -82,8 +141,34 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
-    let r = Command::new(&exe).output().map_err(|e| format!("can't run: {e}"))?;
     let mut problems = Vec::new();
+    let warnings = show(&b.stderr);
+    for w in &exp.warnings {
+        if !warnings.contains(w.as_str()) {
+            problems.push(format!("klc's warnings lack `{w}`; they were:\n{warnings}"));
+        }
+    }
+    if exp.warnings.is_empty() && !warnings.is_empty() {
+        problems.push(format!("unexpected output from klc:\n{warnings}"));
+    }
+    let log = out_dir.join(format!("{stem}{opt}.mmio"));
+    let _ = std::fs::remove_file(&log);
+    let mut mock = exp.mock.clone();
+    if let Some(sw) = &exp.switches {
+        mock.push(format!("0xf0040008={sw}"));
+    }
+    let r = Command::new(&exe)
+        .env("KL_MMIO_LOG", &log)
+        .env("KL_MMIO_MOCK", mock.join(","))
+        .output()
+        .map_err(|e| format!("can't run: {e}"))?;
+    if !exp.mmio.is_empty() {
+        let got = std::fs::read_to_string(&log).unwrap_or_default();
+        let want: String = exp.mmio.iter().map(|l| format!("{l}\n")).collect();
+        if got != want {
+            problems.push(format!("the mock's MMIO log differs\n--- expected\n{want}--- got\n{got}---"));
+        }
+    }
     let out = show(&r.stdout);
     if out != exp.stdout {
         problems.push(format!("stdout differs\n--- expected\n{}--- got\n{}---", exp.stdout, out));
@@ -108,7 +193,12 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
         return Err("no `// error:` line in the test".into());
     }
     let ll = out_dir.join(format!("{}.ll", path.file_stem().unwrap().to_string_lossy()));
-    let b = klc(&["build", path.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", ll.to_str().unwrap()]);
+    let mut args = vec!["build", path.to_str().unwrap(), "--emit-ll", "-o", ll.to_str().unwrap()];
+    if !exp.flags.iter().any(|f| f == "--target") {
+        args.extend(["--target", "x86_64-linux"]);
+    }
+    args.extend(exp.flags.iter().map(String::as_str));
+    let b = klc(&args);
     if b.status.code() != Some(1) {
         return Err(format!("expected a compile error (status 1), got {:?}", b.status.code()));
     }
@@ -131,6 +221,162 @@ fn board_build(path: &Path, out_dir: &Path) -> Result<(), String> {
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
 }
 
+fn klausscc() -> PathBuf {
+    std::env::var_os("KLC_KLAUSSCC").map_or_else(|| sibling("klausscc/target/release/klausscc"), PathBuf::from)
+}
+
+/// A path in a checkout next to this repository.
+fn sibling(p: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p)
+}
+
+/// klausscc and the bare-metal toolchain (klausscpu-llvm, klausscpu-runtime
+/// with picolibc) are all there.
+fn baremetal_available() -> bool {
+    let llvm = std::env::var_os("KLAUSSCPU_LLVM_BIN").map_or_else(|| sibling("klausscpu-llvm/build/bin"), PathBuf::from);
+    let rt = std::env::var_os("KLC_KLAUSSCPU_RUNTIME").map_or_else(|| sibling("klausscpu-runtime"), PathBuf::from);
+    klausscc().exists() && llvm.join("clang").exists() && rt.join("picolibc-install/lib/libc.a").exists()
+}
+
+/// Build for bare metal at `opt` and run on the klausscc emulator: the UART
+/// output and the board-I/O log against the expectations.
+fn baremetal_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
+    let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
+    let stem = path.file_stem().unwrap().to_string_lossy();
+    let elf = out_dir.join(format!("{stem}{opt}.elf"));
+    let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-none", opt, "-o", elf.to_str().unwrap()];
+    args.extend(exp.flags.iter().map(String::as_str));
+    let b = klc(&args);
+    if !b.status.success() {
+        return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
+    }
+    let io = out_dir.join(format!("{stem}{opt}.io"));
+    let mut cmd = Command::new(klausscc());
+    cmd.arg("-i").arg(&elf).arg("--emulate").arg("--board-io-log").arg(&io);
+    cmd.arg("--max-instructions").arg(exp.max_instructions.as_deref().unwrap_or("50000000"));
+    if let Some(sw) = &exp.switches {
+        cmd.arg("--switches").arg(sw);
+    }
+    let r = cmd.output().map_err(|e| format!("can't run klausscc: {e}"))?;
+    let out = show(&r.stdout);
+    let mut problems = Vec::new();
+    if !r.status.success() || !out.contains("stop = Halt") {
+        problems.push(format!("the emulator didn't halt cleanly (status {:?}):\n{out}{}", r.status.code(), show(&r.stderr)));
+    }
+    if out.contains("TX writes while busy") {
+        problems.push(format!("UART bytes were dropped (written while TX_BUSY):\n{out}"));
+    }
+    let uart = out
+        .split_once("--- Captured UART output ---\n")
+        .and_then(|(_, rest)| rest.rsplit_once("--- end UART ---"))
+        .map(|(u, _)| u.replace("\r\n", "\n"))
+        .unwrap_or_default();
+    let want = exp.uart.as_ref().unwrap_or(&exp.stdout);
+    if exp.stderr.is_empty() {
+        if uart != *want {
+            problems.push(format!("UART output differs\n--- expected\n{want}--- got\n{uart}---"));
+        }
+    } else {
+        if !uart.starts_with(want.as_str()) {
+            problems.push(format!("UART output doesn't start with the expected stdout\n--- expected\n{want}--- got\n{uart}---"));
+        }
+        for s in &exp.stderr {
+            if !uart.contains(s.as_str()) {
+                problems.push(format!("UART output lacks `{s}`; it was:\n{uart}"));
+            }
+        }
+    }
+    if !exp.io.is_empty() {
+        let log = std::fs::read_to_string(&io).unwrap_or_default();
+        // crt0 shows its progress on the LEDs before main.
+        let mut lines: Vec<&str> = log.lines().collect();
+        let crt0 = ["LEDS 0x1111", "LEDS 0x2222", "LEDS 0x3333", "LEDS 0x4444", "LEDS 0x0000"];
+        if lines.starts_with(&crt0) {
+            lines.drain(..crt0.len());
+        }
+        if lines != exp.io {
+            let (w, g) = (exp.io.join("\n"), lines.join("\n"));
+            problems.push(format!("the board-I/O log differs\n--- expected\n{w}\n--- got\n{g}\n---"));
+        }
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// lib/board.kl is what klc gen-board makes of the current MMIO_MAP.md.
+fn board_kl_current() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let map = sibling("klaussCPU/MMIO_MAP.md");
+    let o = Command::new(KLC)
+        .arg("gen-board")
+        .arg(&map)
+        .arg(root.join("lib/board.overrides"))
+        .output()
+        .map_err(|e| format!("can't run klc: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("klc gen-board failed:\n{}", show(&o.stderr)));
+    }
+    let have = std::fs::read_to_string(root.join("lib/board.kl")).unwrap();
+    if show(&o.stdout) != have {
+        return Err("lib/board.kl is out of date: run `klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl`".into());
+    }
+    Ok(())
+}
+
+/// The registers lib/board.kl marks `linux`, with their access, are the
+/// klausscpu-mmio driver's whitelist.
+fn board_kl_whitelist() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let header = std::fs::read_to_string(sibling("klausscpu-runtime/linux/arch/klausscpu/include/uapi/asm/klausscpu-mmio.h")).unwrap();
+    let driver = std::fs::read_to_string(sibling("klausscpu-runtime/linux/arch/klausscpu/kernel/klausscpu_mmio.c")).unwrap();
+    let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x").trim_end_matches("ULL").replace('_', "").as_str(), 16).ok();
+    // KLMMIO_NAME address, from the header's #defines.
+    let mut addrs = std::collections::HashMap::new();
+    for l in header.lines() {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        if w.len() >= 3 && w[0] == "#define" && w[1].starts_with("KLMMIO_") && let Some(a) = hex(w[2]) {
+            addrs.insert(w[1].to_string(), a);
+        }
+    }
+    // { KLMMIO_NAME, KLMMIO_RW } in the driver's table.
+    let mut want: Vec<(u64, String)> = Vec::new();
+    for l in driver.lines() {
+        let t = l.trim();
+        if let Some(inner) = t.strip_prefix('{').and_then(|x| x.strip_suffix("},")) {
+            let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+            if parts.len() == 2 && let Some(a) = addrs.get(parts[0]) {
+                want.push((*a, parts[1].trim_start_matches("KLMMIO_").to_string()));
+            }
+        }
+    }
+    // device NAME at ADDR { reg n : MODES @ OFF ... linux ... }
+    let board = std::fs::read_to_string(root.join("lib/board.kl")).unwrap();
+    let mut got: Vec<(u64, String)> = Vec::new();
+    let mut base = 0;
+    for l in board.lines() {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("device ") {
+            base = hex(rest.split_whitespace().nth(2).unwrap()).unwrap();
+        } else if let Some(rest) = t.strip_prefix("reg ") {
+            let code = rest.split("//").next().unwrap();
+            let code = code.split('{').next().unwrap();
+            if !code.split_whitespace().any(|w| w == "linux" || w == "linux;") {
+                continue;
+            }
+            let (modes, after) = code.split_once(':').unwrap().1.split_once('@').unwrap();
+            let off = hex(after.split_whitespace().next().unwrap().trim_end_matches(';')).unwrap();
+            let r = modes.split(',').any(|m| m.trim().starts_with('R'));
+            let w = modes.split(',').any(|m| m.trim().starts_with("W") || m.trim().starts_with("RW"));
+            got.push((base + off, match (r, w) { (true, true) => "RW", (true, false) => "R", _ => "W" }.to_string()));
+        }
+    }
+    want.sort();
+    got.sort();
+    if want.is_empty() || want != got {
+        return Err(format!("the driver allows {want:x?}\nbut lib/board.kl marks `linux` {got:x?}"));
+    }
+    Ok(())
+}
+
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
@@ -149,16 +395,40 @@ fn main() {
     std::fs::create_dir_all(&out_dir).unwrap();
 
     let board = klausscpu_clang_available() && std::env::var_os("KL_SKIP_KLAUSSCPU").is_none();
+    let baremetal = baremetal_available() && std::env::var_os("KL_SKIP_BAREMETAL").is_none();
     let mut jobs: Vec<Job> = Vec::new();
-    for p in kl_files(&root.join("run"), &filter) {
-        let name = format!("run/{}", p.file_name().unwrap().to_string_lossy());
-        for opt in ["-O0", "-O2"] {
-            let (p, d) = (p.clone(), out_dir.clone());
-            jobs.push((format!("{name} {opt}"), Box::new(move || run_test(&p, &d, opt))));
+    let programs = [("run", root.join("run")), ("hw", root.join("hw")), ("examples", root.join("../examples"))];
+    for (dir, path) in programs {
+        for p in kl_files(&path, &filter) {
+            let name = format!("{dir}/{}", p.file_name().unwrap().to_string_lossy());
+            let exp = parse_expect(&std::fs::read_to_string(&p).unwrap());
+            let targets = exp.targets.unwrap_or_else(|| ["x86", "linux", "baremetal"].map(String::from).to_vec());
+            let on = |t: &str| targets.iter().any(|x| x == t);
+            // The bare-metal runs get their own directory: their ELFs share stems.
+            let bm_dir = out_dir.join("baremetal");
+            std::fs::create_dir_all(&bm_dir).unwrap();
+            for opt in ["-O0", "-O2"] {
+                if on("x86") {
+                    let (p, d) = (p.clone(), out_dir.clone());
+                    jobs.push((format!("{name} {opt}"), Box::new(move || run_test(&p, &d, opt))));
+                }
+                if on("baremetal") && baremetal {
+                    let (p, d) = (p.clone(), bm_dir.clone());
+                    jobs.push((format!("{name} {opt} bare metal"), Box::new(move || baremetal_test(&p, &d, opt))));
+                }
+            }
+            if on("linux") && board {
+                let (p, d) = (p.clone(), out_dir.clone());
+                jobs.push((format!("{name} klausscpu build"), Box::new(move || board_build(&p, &d))));
+            }
         }
-        if board {
-            let (p, d) = (p.clone(), out_dir.clone());
-            jobs.push((format!("{name} klausscpu build"), Box::new(move || board_build(&p, &d))));
+    }
+    if filter.is_none() {
+        if sibling("klaussCPU/MMIO_MAP.md").exists() {
+            jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
+        }
+        if sibling("klausscpu-runtime/linux/arch/klausscpu/kernel/klausscpu_mmio.c").exists() {
+            jobs.push(("lib/board.kl linux = the driver's whitelist".into(), Box::new(board_kl_whitelist)));
         }
     }
     for p in kl_files(&root.join("fail"), &filter) {
@@ -203,6 +473,9 @@ fn main() {
     }
     if !board {
         println!("note: klausscpu builds skipped (no KlaussCPU clang, or KL_SKIP_KLAUSSCPU set)");
+    }
+    if !baremetal {
+        println!("note: bare-metal runs skipped (no klausscc or bare-metal toolchain, or KL_SKIP_BAREMETAL set)");
     }
     println!("\n{} passed, {} failed", results.len() - failed, failed);
     if failed > 0 {

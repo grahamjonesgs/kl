@@ -1,0 +1,50 @@
+// Mistakes in device declarations.
+enum Tagged { A(i64), B }
+enum Wide: u8 { X = 0, Y = 9 }
+
+device Bad at 0xF009_0004 {
+    reg a : RW u8 @ 0x03;
+    reg b : RW u8 @ 0x08;
+    reg b : RW u8 @ 0x10;
+    reg c : RW u8 @ 0x08;
+    reg d : RW u8 @ 0x18 { x: bit 8 }
+    reg e : RW u8 @ 0x20 { x: bits 3..0, y: bits 4..2 }
+    reg f : RW u8 @ 0x28 { x: bits 0..3 }
+    reg g : W u8 @ 0x30 trigger;
+    reg h : W @ 0x38 consuming;
+    reg i : R u8 @ 0x40 shadowed;
+    reg j : RW str @ 0x48;
+    reg k : RW u65 @ 0x50;
+    reg l : RW u8 @ 0x58 volatile;
+    reg m : RW u8 @ 0x60 { x: bits 1..0 as Tagged }
+    reg n : RW u8 @ 0x68 { x: bits 2..0 as Wide }
+    reg o : W u8, R u16 @ 0x70 { x: bit 0 }
+    reg p : RW u8 @ 0x78 { trigger: bit 0 }
+    reg q : R u8, RW u8 @ 0x80;
+    reg r : R u8 @ 0x88 trigger;
+}
+
+device Bad at 0xF00A_0000 {}
+
+fn main() {}
+
+// error: hw_decl_errors.kl:5:15: error: the base address 0xF0090004 isn't 8-byte aligned
+// error: hw_decl_errors.kl:6:21: error: offset 0x3 isn't a multiple of 8
+// error: hw_decl_errors.kl:8:9: error: register `b` is declared twice in `Bad`
+// error: hw_decl_errors.kl:9:21: error: `c` and `b` are both at offset 0x8
+// error: hw_decl_errors.kl:10:31: error: bit 8 is outside `Bad.d`, which has 8 bits
+// error: hw_decl_errors.kl:11:45: error: field `y` overlaps field `x`
+// error: hw_decl_errors.kl:12:31: error: `bits 0..3` must name the highest bit first (`bits 3..0`)
+// error: hw_decl_errors.kl:13:25: error: a `trigger` register's value is ignored, so `Bad.g` can't have a value type or fields
+// error: hw_decl_errors.kl:14:22: error: `Bad.h` is `consuming` but can't be read
+// error: hw_decl_errors.kl:15:25: error: `Bad.i` is `shadowed` but can't be written
+// error: hw_decl_errors.kl:16:16: error: a register's value type must be an integer type
+// error: hw_decl_errors.kl:17:16: error: a register is 64 bits at most, so `u65` is too wide
+// error: hw_decl_errors.kl:18:26: error: unknown register attribute `volatile`
+// error: hw_decl_errors.kl:19:44: error: a field's type after `as` must be a C-like enum, not Tagged
+// error: hw_decl_errors.kl:20:44: error: enum `Wide` has values that don't fit the 3-bit field `x`
+// error: hw_decl_errors.kl:21:9: error: `Bad.o` is read and written in different formats, so it can't have fields
+// error: hw_decl_errors.kl:22:28: error: a field can't be called `trigger`
+// error: hw_decl_errors.kl:23:19: error: `Bad.q` gives an access mode twice
+// error: hw_decl_errors.kl:24:25: error: `Bad.r` is a `trigger` (any write acts), so it must be write-only (`W`)
+// error: hw_decl_errors.kl:27:8: error: device `Bad` is defined twice

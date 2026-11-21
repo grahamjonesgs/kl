@@ -1,0 +1,51 @@
+// A decimal counter on the 7-segment display, driven by the millisecond
+// clock: 0 to 20, a step every 100 ms. Each display digit is a hex nibble,
+// so the count is shown in binary-coded decimal. Runs under Linux on the
+// board (as root) and bare metal.
+use board;
+
+/// `n` in binary-coded decimal: 1234 is 0x1234.
+fn bcd(n: u32) -> u32 {
+    var v = n;
+    var out: u32 = 0;
+    var shift: u32 = 0;
+    while v > 0 {
+        out |= (v % 10) << shift;
+        v /= 10;
+        shift += 4;
+    }
+    out
+}
+
+fn main() {
+    let start = Timer.clock_ms;
+    for n in 0..21 {
+        Seg7.all = bcd(n as u32);
+        wait until Timer.clock_ms - start >= (n as u64 + 1) * 100;
+    }
+    print("counted to 20\n");
+}
+
+// max-instructions: 200000000
+// out: counted to 20
+// io: SEG_ALL 00000000
+// io: SEG_ALL 00000001
+// io: SEG_ALL 00000002
+// io: SEG_ALL 00000003
+// io: SEG_ALL 00000004
+// io: SEG_ALL 00000005
+// io: SEG_ALL 00000006
+// io: SEG_ALL 00000007
+// io: SEG_ALL 00000008
+// io: SEG_ALL 00000009
+// io: SEG_ALL 00000010
+// io: SEG_ALL 00000011
+// io: SEG_ALL 00000012
+// io: SEG_ALL 00000013
+// io: SEG_ALL 00000014
+// io: SEG_ALL 00000015
+// io: SEG_ALL 00000016
+// io: SEG_ALL 00000017
+// io: SEG_ALL 00000018
+// io: SEG_ALL 00000019
+// io: SEG_ALL 00000020

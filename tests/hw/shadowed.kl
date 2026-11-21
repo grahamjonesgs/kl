@@ -1,0 +1,37 @@
+// A shadowed register: the compiler keeps a copy of the last value
+// written. A field write starts from the copy (no read), changes the field
+// and sends the whole register; whole writes update the copy.
+device Ctl at 0xF009_0000 {
+    reg cfg : W u32 @ 0x00 shadowed { hs: bit 0, phase: bits 7..4, tap: bits 12..8 }
+    reg mode : RW u8 @ 0x08 shadowed { a: bit 0, b: bit 1 }
+}
+
+fn set_phase(p: u8) { Ctl.cfg.phase = p; }
+
+fn main() {
+    Ctl.cfg.hs = true;                       // copy 0 -> 0x1
+    set_phase(9);                            // 0x91
+    Ctl.cfg.tap = 31;                        // 0x1f91
+    Ctl.cfg = 0x20;                          // whole: the copy is 0x20
+    Ctl.cfg.hs = 1;                          // 0x21
+    Ctl.cfg |= 0x100;                        // op= on the copy: 0x121
+    Ctl.mode = 0x80;
+    Ctl.mode.a = true;                       // from the copy, not a read
+    print(Ctl.mode, "\n");                   // a read of the register
+    Ctl.mode.b = Ctl.mode.a;                 // the value is read first
+}
+
+// mock: 0xf0090008=0x55
+// out: 129
+// mmio: write Ctl.cfg @0xf0090000 = 0x1
+// mmio: write Ctl.cfg @0xf0090000 = 0x91
+// mmio: write Ctl.cfg @0xf0090000 = 0x1f91
+// mmio: write Ctl.cfg @0xf0090000 = 0x20
+// mmio: write Ctl.cfg @0xf0090000 = 0x21
+// mmio: write Ctl.cfg @0xf0090000 = 0x121
+// mmio: write Ctl.mode @0xf0090008 = 0x80
+// mmio: write Ctl.mode @0xf0090008 = 0x81
+// mmio: read  Ctl.mode @0xf0090008 -> 0x81
+// mmio: read  Ctl.mode @0xf0090008 -> 0x81
+// mmio: write Ctl.mode @0xf0090008 = 0x83
+// targets: x86

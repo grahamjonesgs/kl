@@ -1,0 +1,22 @@
+// Unknown registers and fields, devices used as values, registers without
+// addresses.
+use board;
+
+fn main() {
+    Board.ledz = 1;
+    let a = Uart.status.busy;
+    let b = Board.leds.low;
+    let c = Board;
+    let p = &Board.leds;
+    let d = Nope.reg;
+}
+
+// error: hw_name_errors.kl:6:11: error: device `Board` has no register `ledz`
+// error: note: its registers are: leds, switches
+// error: hw_name_errors.kl:7:25: error: register `Uart.status` has no field `busy`
+// error: note: its fields are: tx_busy, rx_empty, rx_full
+// error: hw_name_errors.kl:8:24: error: register `Board.leds` has no field `low`
+// error: note: `Board.leds` has no fields
+// error: hw_name_errors.kl:9:13: error: `Board` is a device, not a value; use one of its registers (`Board.leds`)
+// error: hw_name_errors.kl:10:14: error: a device register has no address to point to
+// error: hw_name_errors.kl:11:13: error: unknown name `Nope`

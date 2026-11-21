@@ -1,0 +1,15 @@
+// The Linux backend on a machine without /dev/klausscpu-mmio (the PC):
+// the first access panics, naming the register.
+use board;
+
+fn main() {
+    print("before\n");
+    Board.leds = 0x5A5A;
+    print("after\n");
+}
+
+// flags: --mmio linux
+// out: before
+// exit: 101
+// stderr: linux_no_driver.kl:7:5: can't write Board.leds (0xf0040000): there is no /dev/klausscpu-mmio (hardware access needs the board's Linux with the klausscpu-mmio driver)
+// targets: x86

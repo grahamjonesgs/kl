@@ -1,0 +1,22 @@
+// `wait until` polls; `.trigger()` writes a trigger register; the mock's
+// clock advances one millisecond per read.
+use board;
+
+fn main() {
+    let start = Timer.clock_ms;
+    wait until Timer.clock_ms - start >= 3;
+    Seg7.blank.trigger();
+    wait until Board.switches & 0x8000 != 0;
+    print("done\n");
+}
+
+// switches: 0x8000
+// out: done
+// mmio: read  Timer.clock_ms @0xf00f0040 -> 0x0
+// mmio: read  Timer.clock_ms @0xf00f0040 -> 0x1
+// mmio: read  Timer.clock_ms @0xf00f0040 -> 0x2
+// mmio: read  Timer.clock_ms @0xf00f0040 -> 0x3
+// mmio: write Seg7.blank @0xf0030018 = 0x0
+// mmio: read  Board.switches @0xf0040008 -> 0x8000
+// io: SEG_BLANK
+// targets: x86 baremetal

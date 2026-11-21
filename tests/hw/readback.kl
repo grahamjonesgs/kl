@@ -1,0 +1,28 @@
+// Registers that read back what was written, on the board too: the LED bar
+// and the RGB LEDs, by whole register and by field. Under Linux on the
+// board this needs root (/dev/klausscpu-mmio).
+use board;
+
+fn main() {
+    let saved = Board.leds;
+    var ok = true;
+    for i in 0..16 {
+        let pattern = (1 as u16) << i;
+        Board.leds = pattern;
+        if Board.leds != pattern { ok = false; }
+    }
+    Board.leds = saved;
+    print("leds ", ok, "\n");
+    Rgb.led2 = 0;
+    Rgb.led2.r = 15;
+    Rgb.led2.g = 8;
+    Rgb.led2.b = 1;
+    print("rgb ", Rgb.led2, " ", Rgb.led2.r, " ", Rgb.led2.g, " ", Rgb.led2.b, "\n");
+    Rgb.led2.g -= 8;
+    print("rgb ", Rgb.led2, "\n");
+    Rgb.led2 = 0;
+}
+
+// out: leds true
+// out: rgb 3969 15 8 1
+// out: rgb 3841

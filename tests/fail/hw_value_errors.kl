@@ -1,0 +1,37 @@
+// Values that don't fit, and values of the wrong type.
+use board;
+
+enum Mode: u8 { A, B }
+
+device Dev at 0xF009_0000 {
+    reg ctl : RW u16 @ 0x00 { on: bit 0, mode: bits 2..1 as Mode, n: bits 7..4 }
+}
+
+fn main() {
+    Rgb.led1.r = 16;
+    Rgb.led1 = 0x1000;
+    Board.leds = 0x1_0000;
+    Dev.ctl.on = 2;
+    Timer.mask = 0x10;
+    let small: u8 = 1;
+    Board.leds = small;
+    Board.leds = true;
+    Dev.ctl.mode = 1;
+    Dev.ctl.on = small;
+    Dev.ctl.n = Mode.A;
+    Dev.ctl.mode = Speed.Slow;
+}
+
+enum Speed { Slow }
+
+// error: hw_value_errors.kl:11:18: error: 16 is too wide for the 4-bit field `Rgb.led1.r` (0..=15, 0xF)
+// error: hw_value_errors.kl:12:16: error: 4096 is too wide for the 12-bit register `Rgb.led1` (0..=4095, 0xFFF)
+// error: hw_value_errors.kl:13:18: error: literal 65536 is out of range for u16
+// error: hw_value_errors.kl:14:18: error: 2 is too wide for the 1-bit field `Dev.ctl.on` (it takes 0, 1, false or true)
+// error: hw_value_errors.kl:15:18: error: 16 is too wide for the 4-bit register `Timer.mask`
+// error: hw_value_errors.kl:17:18: error: mismatched types: expected u16, found u8
+// error: hw_value_errors.kl:18:18: error: mismatched types: expected u16, found bool
+// error: hw_value_errors.kl:19:20: error: mismatched types: expected Mode, found i64
+// error: hw_value_errors.kl:20:18: error: mismatched types: expected bool, found u8
+// error: hw_value_errors.kl:21:17: error: mismatched types: expected u8, found Mode
+// error: hw_value_errors.kl:22:20: error: mismatched types: expected Mode, found Speed

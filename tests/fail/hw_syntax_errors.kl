@@ -1,0 +1,26 @@
+// Syntax: `use` of an unknown library, interrupts (K5), `wait until` of a
+// non-bool, a register without a mode.
+use board;
+use gadgets;
+use board;
+
+device Dev at 0xF009_0000 {
+    interrupt tick = 0;
+}
+
+device Dev2 at 0xF009_0000 {
+    reg a @ 0x00;
+}
+
+fn main() {
+    wait until Board.switches;
+    wait until true
+}
+
+// error: hw_syntax_errors.kl:4:5: error: unknown library `gadgets`
+// error: note: klc's libraries are: `board`
+// error: hw_syntax_errors.kl:5:5: error: `use board;` appears twice
+// error: hw_syntax_errors.kl:8:5: error: `interrupt` declarations in a device aren't supported yet (they come with K5)
+// error: hw_syntax_errors.kl:12:11: error: expected `:` and the register's access mode (`R`, `W` or `RW`), found `@`
+// error: hw_syntax_errors.kl:16:16: error: mismatched types: expected bool, found u16
+// error: hw_syntax_errors.kl:17:20: error: expected `;`, found `}`

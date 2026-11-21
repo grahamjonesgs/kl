@@ -1,8 +1,12 @@
 #!/bin/sh
 # tests/board.sh [OUTDIR]
 #
-# Build every tests/run/*.kl program for klausscpu-linux (static) into OUTDIR
-# (default target/kl-board), at -O2 (NAME) and -O0 (NAME-O0), with:
+# Build the test programs for klausscpu-linux (static) into OUTDIR (default
+# target/kl-board), at -O2 (NAME) and -O0 (NAME-O0): every tests/run/*.kl,
+# and the hardware tests tests/hw/*.kl (as hw-NAME) and demos
+# examples/*.kl (as ex-NAME) whose `// targets:` line includes linux (the
+# default). The hardware programs use /dev/klausscpu-mmio, so check.sh must
+# run as root. Each comes with:
 #   MANIFEST        one line per program: NAME EXPECTED-EXIT-STATUS
 #   NAME.out        the expected stdout
 #   NAME.stderr     substrings the program's stderr must contain (if any)
@@ -38,8 +42,15 @@ REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 # Build from tests/ so panic messages name run/NAME.kl, as under cargo test.
 cd "$ROOT/tests"
 n=0
-for src in run/*.kl; do
-	name=$(basename "$src" .kl)
+for src in run/*.kl hw/*.kl ../examples/*.kl; do
+	[ -f "$src" ] || continue
+	targets=$(sed -n 's|^[[:space:]]*// targets:||p' "$src" | tail -n 1)
+	case " ${targets:- linux } " in *" linux "*) ;; *) continue ;; esac
+	case $src in
+	hw/*) name=hw-$(basename "$src" .kl) ;;
+	../examples/*) name=ex-$(basename "$src" .kl) ;;
+	*) name=$(basename "$src" .kl) ;;
+	esac
 	exit_status=$(sed -n 's|^[[:space:]]*// exit:[[:space:]]*||p' "$src" | tail -n 1)
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
 	for variant in "$name:-O2" "$name-O0:-O0"; do
@@ -59,7 +70,10 @@ cat > "$OUT/check.sh" <<'EOF'
 #!/bin/sh
 # Run the Kl test programs in this directory and compare with MANIFEST.
 # Usage: sh check.sh [NAME...]   (default: all)
+# The hw-* and ex-* programs use the board's devices through
+# /dev/klausscpu-mmio, which needs root.
 cd "$(dirname "$0")" || exit 1
+[ "$(id -u)" = 0 ] || echo "note: not root, so the hw-* and ex-* programs will fail (they need /dev/klausscpu-mmio)"
 T=${TMPDIR:-/tmp}/kl-check.$$
 pass=0
 fail=0

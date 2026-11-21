@@ -1,0 +1,54 @@
+// RGB LED 1 goes round the colour wheel (red, yellow, green, cyan, blue,
+// magenta) in two seconds, by writing its colour fields. Each field write
+// is a read-modify-write of the register. Runs under Linux on the board (as
+// root) and bare metal.
+use board;
+
+fn main() {
+    let start = Timer.clock_ms;
+    Rgb.led1 = 0xF00;                       // red
+    for step in 0..24 {
+        let phase = step / 4;               // which channel changes
+        let level = ((step % 4 + 1) * 4 - 1) as u8;  // 3, 7, 11, 15
+        match phase {
+            0 => Rgb.led1.g = level,        // red -> yellow
+            1 => Rgb.led1.r = 15 - level,   // -> green
+            2 => Rgb.led1.b = level,        // -> cyan
+            3 => Rgb.led1.g = 15 - level,   // -> blue
+            4 => Rgb.led1.r = level,        // -> magenta
+            _ => Rgb.led1.b = 15 - level,   // -> red
+        }
+        wait until Timer.clock_ms - start >= (step as u64 + 1) * 80;
+    }
+    Rgb.led1 = 0;
+    print("colour wheel done\n");
+}
+
+// max-instructions: 200000000
+// out: colour wheel done
+// io: RGB1 0xf00
+// io: RGB1 0xf30
+// io: RGB1 0xf70
+// io: RGB1 0xfb0
+// io: RGB1 0xff0
+// io: RGB1 0xcf0
+// io: RGB1 0x8f0
+// io: RGB1 0x4f0
+// io: RGB1 0x0f0
+// io: RGB1 0x0f3
+// io: RGB1 0x0f7
+// io: RGB1 0x0fb
+// io: RGB1 0x0ff
+// io: RGB1 0x0cf
+// io: RGB1 0x08f
+// io: RGB1 0x04f
+// io: RGB1 0x00f
+// io: RGB1 0x30f
+// io: RGB1 0x70f
+// io: RGB1 0xb0f
+// io: RGB1 0xf0f
+// io: RGB1 0xf0c
+// io: RGB1 0xf08
+// io: RGB1 0xf04
+// io: RGB1 0xf00
+// io: RGB1 0x000
