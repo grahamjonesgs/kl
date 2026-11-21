@@ -9,7 +9,7 @@ syn case match
 
 " Operators (first, so that comments and literals defined later win)
 syn match klOperator "@"
-syn match klOperator "->\|=>\|\.\.\|&&\|||\|<<=\|>>=\|[-+*/%&|^<>!=]=\?\|<<\|>>"
+syn match klOperator "->\|=>\|\.\.=\?\|&&\|||\|<<=\|>>=\|[-+*/%&|^<>!=]=\?\|<<\|>>"
 
 " Comments: // and /// line comments, nestable /* */
 syn keyword klTodo contained TODO FIXME XXX NOTE
@@ -22,6 +22,8 @@ syn match klEscapeBad contained "\\."
 syn match klEscape contained "\\\([nrt0\\'"]\|x\x\x\)"
 syn region klString start=+"+ end=+"+ contains=klEscape,klEscapeBad
 syn match klChar "'\(\\\([nrt0\\'"]\|x\x\x\)\|[^\\'\n]\)'" contains=klEscape
+" A loop label: ' and a name not followed by a closing ' ('a' is a character)
+syn match klLabel "'\h\w*\>\('\)\@!"
 syn match klNumber "\<0[xX][0-9A-Fa-f_]\+\>"
 syn match klNumber "\<0[bB][01_]\+\>"
 syn match klNumber "\<0[oO][0-7_]\+\>"
@@ -82,6 +84,7 @@ hi def link klDocComment    SpecialComment
 hi def link klBlockComment  Comment
 hi def link klString        String
 hi def link klChar          Character
+hi def link klLabel         Label
 hi def link klEscape        SpecialChar
 hi def link klEscapeBad     Error
 hi def link klNumber        Number

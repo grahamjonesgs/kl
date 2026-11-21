@@ -7,6 +7,7 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#chars" },
+    { "include": "#labels" },
     { "include": "#numbers" },
     { "include": "#declarations" },
     { "include": "#hardware" },
@@ -67,6 +68,11 @@
       "captures": {
         "0": { "patterns": [{ "include": "#escapes" }] }
       }
+    },
+    "labels": {
+      "comment": "a loop label: 'name not followed by a closing quote ('a' is a character)",
+      "name": "entity.name.label.kl",
+      "match": "'[A-Za-z_][A-Za-z0-9_]*\\b(?!')"
     },
     "numbers": {
       "patterns": [
@@ -298,7 +304,7 @@
     "operators": {
       "patterns": [
         { "name": "keyword.operator.arrow.kl", "match": "->|=>" },
-        { "name": "keyword.operator.range.kl", "match": "\\.\\." },
+        { "name": "keyword.operator.range.kl", "match": "\\.\\.=?" },
         { "name": "keyword.operator.assignment.kl", "match": "<<=|>>=|[-+*/%&|^]=" },
         { "name": "keyword.operator.logical.kl", "match": "&&|\\|\\|" },
         { "name": "keyword.operator.comparison.kl", "match": "==|!=|<=|>=|<|>" },
