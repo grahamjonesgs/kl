@@ -1,0 +1,58 @@
+// Array lengths and top-level initial values that aren't constants.
+struct P { x: i64 }
+enum Sh { Dot, Box(i64) }
+
+fn f() -> i64 { 3 }
+
+var counter = 2;
+let NEG = 0 - 4;
+let PT = P { x: 2 };
+let CYC1 = CYC2 + 1;
+let CYC2 = CYC3 * 2;
+let CYC3 = CYC1;
+let SELF: [SELF]u8 = [0; 2];
+let TEXT = "abc";
+
+struct S1 { a: [f()]u8 }
+struct S2 { a: [counter]u8 }
+struct S3 { a: [NEG]u8 }
+struct S4 { a: [PT.x]u8 }
+struct S5 { a: [TEXT]u8 }
+struct S6 { a: [0xFFFF_FFFF_FFFF_FFFF]u8 }
+struct S7 { a: [Sh.Dot as i64]u8 }
+struct S8 { a: [PT]u8 }
+var g: [counter + 1]u8 = [0; 3];
+var h = counter;
+let K = [1, 2, 3][5];
+
+fn main() {
+    let n = 4;
+    let a = [0; n];
+    let b: [n]u8 = [0; 4];
+    let c = [0; -1];
+    let SIZE = 2;
+    let d = [0; SIZE];
+}
+
+// error: const_errors.kl:10:5: error: the constant `CYC1` depends on itself: `CYC1` uses `CYC2`, which uses `CYC3`, which uses `CYC1`
+// error: note: a constant's value can't depend on itself, directly or through other constants
+// error: const_errors.kl:13:5: error: the constant `SELF` depends on itself: `SELF` uses itself
+// error: const_errors.kl:16:17: error: an array length must be a constant integer expression, and a call isn't one
+// error: note: it can use integer literals, `let` constants, C-like enum variants, `.len` of constant arrays and strings, integer operators and `as`
+// error: const_errors.kl:17:17: error: an array length must be a constant integer expression, and `counter` is a `var` (only `let` constants are compile-time values)
+// error: const_errors.kl:18:17: error: an array length can't be negative (this one is -4)
+// error: const_errors.kl:19:17: error: an array length must be a constant integer expression, and `.x` reads a struct's field or a register
+// error: const_errors.kl:20:17: error: an array length must be an integer, found str
+// error: const_errors.kl:9:10: error: an array length must be a constant integer expression, and a struct isn't one
+// error: note: in this array length
+// error: const_errors.kl:21:17: error: the array length 18446744073709551615 is too large
+// error: note: an array's `.len` is an i64, so the largest length is 9223372036854775807
+// error: const_errors.kl:22:17: error: an array length must be a constant integer expression, and `Sh.Dot` is a variant of an enum whose variants hold values
+// error: const_errors.kl:24:9: error: an array length must be a constant integer expression, and `counter` is a `var`
+// error: const_errors.kl:25:9: error: `counter` is a `var`, so its value isn't known when the program is compiled
+// error: const_errors.kl:26:9: error: a top-level variable's initial value must be a constant (index out of bounds: the len is 3 but the index is 5)
+// error: const_errors.kl:30:17: error: an array length must be a constant, and `n` is a local variable
+// error: note: an array's length is fixed when the program is compiled; for a length known only when it runs, use `alloc([]T, n)` or a `[dyn]T`
+// error: const_errors.kl:31:13: error: an array length must be a constant, and `n` is a local variable
+// error: const_errors.kl:32:17: error: an array length can't be negative (this one is -1)
+// error: const_errors.kl:34:17: error: an array length must be a constant, and `SIZE` is a local variable

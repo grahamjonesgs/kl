@@ -1,0 +1,84 @@
+// Array lengths are constant expressions, and top-level initial values
+// may use `let` constants, declared in any order.
+let SIZE = 16;
+let DOUBLE = SIZE * 2;
+let B = A * 2;                    // A is declared below
+let A = 4;
+let W: u8 = 3;
+let MASK = (1 << W as i64) - 1;   // 7
+
+enum Color { Red, Green, Blue }
+let NCOLORS = Color.Blue as i64 + 1;
+
+struct Point { x: i64, y: i64 }
+struct Buffer { data: [SIZE]u8, used: i64 }
+enum Packet { Small([A]u8), Big([B * 2]u8) }
+
+let ORIGIN = Point { x: A, y: -B };
+let CORNERS = [ORIGIN, Point { x: A + 1, y: B }];
+let TABLE = [A, B, A + B];
+let NAME = "kl-const";
+let NLEN = NAME.len;
+let THIRD = TABLE[2];
+let OX = ORIGIN.x;
+let LAST = CORNERS[1].y;
+
+var buf: [SIZE]u8 = [0; SIZE];
+var t: [B]u8 = [1; B];
+var start = ORIGIN;
+var grid: [A][B]i64 = [[0; B]; A];
+var tags: [NCOLORS]str = ["red", "green", "blue"];
+
+fn sum(a: [DOUBLE]i64) -> i64 {
+    var s = 0;
+    for x in a { s += x; }
+    s
+}
+
+fn fill(b: *Buffer) {
+    for i in 0..b.data.len { b.data[i] = i as u8; }
+    b.used = SIZE;
+}
+
+fn main() {
+    print(buf.len, " ", t.len, " ", t[B - 1], " ", MASK, "\n");
+    let zs: [DOUBLE]i64 = [2; DOUBLE];
+    print(sum(zs), "\n");
+    var b = Buffer { data: [0; SIZE], used: 0 };
+    fill(&b);
+    print(b.data[SIZE - 1], " ", b.used, "\n");
+    let p = Packet.Big([7; B * 2]);
+    match p {
+        Packet.Small(x) => print("small ", x.len, "\n"),
+        Packet.Big(x) => print("big ", x.len, " ", x[0], "\n"),
+    }
+    print(start.x, " ", start.y, " ", CORNERS[1].x, "\n");
+    print(TABLE[0], " ", TABLE[1], " ", TABLE[2], " ", THIRD, " ", OX, " ", LAST, "\n");
+    print(NAME, " ", NLEN, "\n");
+    grid[A - 1][B - 1] = 5;
+    print(grid.len, " ", grid[0].len, " ", grid[3][7], "\n");
+    print(tags[Color.Green as i64], " ", tags.len, "\n");
+    // Lengths in local types, `[x; N]` and alloc.
+    let local: [A * A]u8 = [9; A * A];
+    let h = alloc([NLEN]u8);
+    defer free(h);
+    print(local.len, " ", h.len, "\n");
+    // A constant expression of other integer types.
+    let n: [W]u16 = [1, 2, 3];
+    let m = [zero(); 2];
+    print(n[2], " ", m.len, "\n");
+}
+
+fn zero() -> u8 { 0 }
+
+// out: 16 8 1 7
+// out: 64
+// out: 15 16
+// out: big 16 7
+// out: 4 -8 5
+// out: 4 8 12 12 4 8
+// out: kl-const 8
+// out: 4 8 5
+// out: green 3
+// out: 16 8
+// out: 3 2
