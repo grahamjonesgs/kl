@@ -7,6 +7,11 @@
  *
  * Built with -DKL_LEAK_CHECK (klc --leak-check), it counts the heap blocks
  * the program allocates and frees and reports the difference at exit.
+ *
+ * Device registers (K4): on bare metal (-DKL_BAREMETAL) klc's code accesses
+ * them itself. Hosted, it calls kl_mmio_read / kl_mmio_write here, built
+ * either for the board's Linux (-DKL_MMIO_LINUX: /dev/klausscpu-mmio) or as
+ * a mock for tests on the PC (-DKL_MMIO_MOCK: a register file in memory).
  */
 #include <inttypes.h>
 #include <stdint.h>
@@ -148,12 +153,26 @@ static void leak_report(void)
 }
 #endif
 
+#ifdef KL_MMIO_MOCK
+static void mock_init(void);
+#endif
+
 /* Called first thing by main. */
 void kl_rt_init(void)
 {
 #ifdef KL_LEAK_CHECK
 	atexit(leak_report);
 #endif
+#ifdef KL_MMIO_MOCK
+	mock_init();
+#endif
+}
+
+/* The end of a bare-metal main: exit runs the atexit handlers (the leak
+ * report), which crt0's halt after main returns would skip. */
+_Noreturn void kl_rt_exit(int64_t code)
+{
+	exit((int)code);
 }
 
 _Noreturn static void panic_msg(const char *msg, const struct kl_loc *loc)
@@ -280,3 +299,171 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
 		s->len += pt->n;
 	}
 }
+
+/* ---- device registers ----------------------------------------------- */
+
+#if defined(KL_MMIO_LINUX)
+/*
+ * The board's Linux: every access is an ioctl on /dev/klausscpu-mmio
+ * (klausscpu-runtime linux/arch/klausscpu/include/uapi/asm/klausscpu-mmio.h,
+ * copied here). The device is opened once, read-write, on first use.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+
+struct klmmio_access {
+	uint64_t addr;
+	uint64_t value;
+};
+
+#define KLMMIO_DEVICE "/dev/klausscpu-mmio"
+#define KLMMIO_READ _IOWR(0xC1, 0, struct klmmio_access)
+#define KLMMIO_WRITE _IOW(0xC1, 1, struct klmmio_access)
+
+static int mmio_fd = -1;
+
+_Noreturn static void mmio_fail(const char *verb, uint64_t addr, const char *name,
+				int64_t name_len, const char *why,
+				const struct kl_loc *loc)
+{
+	panic_head(loc);
+	fprintf(stderr, "can't %s %.*s (0x%" PRIx64 "): %s\n", verb,
+		(int)name_len, name, addr, why);
+	panic_exit();
+}
+
+static void mmio_open(const char *verb, uint64_t addr, const char *name,
+		      int64_t name_len, const struct kl_loc *loc)
+{
+	if (mmio_fd >= 0)
+		return;
+	mmio_fd = open(KLMMIO_DEVICE, O_RDWR | O_CLOEXEC);
+	if (mmio_fd >= 0)
+		return;
+	int e = errno;
+	char why[200];
+	if (e == ENOENT || e == ENODEV || e == ENXIO)
+		snprintf(why, sizeof why, "there is no " KLMMIO_DEVICE
+			 " (hardware access needs the board's Linux with the klausscpu-mmio driver)");
+	else if (e == EACCES || e == EPERM)
+		snprintf(why, sizeof why, KLMMIO_DEVICE
+			 ": permission denied (hardware access needs root)");
+	else
+		snprintf(why, sizeof why, KLMMIO_DEVICE ": %s", strerror(e));
+	mmio_fail(verb, addr, name, name_len, why, loc);
+}
+
+static void mmio_error(const char *verb, uint64_t addr, const char *name,
+		       int64_t name_len, const struct kl_loc *loc)
+{
+	int e = errno;
+	char why[200];
+	if (e == EPERM)
+		snprintf(why, sizeof why, "the klausscpu-mmio driver doesn't allow it");
+	else
+		snprintf(why, sizeof why, KLMMIO_DEVICE ": %s", strerror(e));
+	mmio_fail(verb, addr, name, name_len, why, loc);
+}
+
+uint64_t kl_mmio_read(uint64_t addr, const char *name, int64_t name_len,
+		      const struct kl_loc *loc)
+{
+	mmio_open("read", addr, name, name_len, loc);
+	struct klmmio_access a = { addr, 0 };
+	if (ioctl(mmio_fd, KLMMIO_READ, &a) != 0)
+		mmio_error("read", addr, name, name_len, loc);
+	return a.value;
+}
+
+void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
+		   int64_t name_len, const struct kl_loc *loc)
+{
+	mmio_open("write", addr, name, name_len, loc);
+	struct klmmio_access a = { addr, value };
+	if (ioctl(mmio_fd, KLMMIO_WRITE, &a) != 0)
+		mmio_error("write", addr, name, name_len, loc);
+}
+
+#elif defined(KL_MMIO_MOCK)
+/*
+ * The mock, for tests on the PC: a register file in memory, all zero, and
+ * a log of every access, one line each,
+ *     write Board.leds @0xf0040000 = 0x5a5a
+ *     read  Board.switches @0xf0040008 -> 0x0
+ * to the file named by KL_MMIO_LOG, or else to stderr after "mmio: ".
+ * KL_MMIO_MOCK="ADDR=VALUE,..." sets registers' initial values (the
+ * switches, say). So that time passes, each read of CLOCK_MS (0xf00f0040)
+ * or TIMER_COUNT (0xf00f0038) returns the register's value and then adds 1.
+ */
+#define MOCK_REGS 512
+static struct {
+	uint64_t addr;
+	uint64_t value;
+} mock_regs[MOCK_REGS];
+static int mock_n;
+static FILE *mock_log;
+static const char *mock_prefix = "";
+
+static uint64_t *mock_reg(uint64_t addr)
+{
+	for (int i = 0; i < mock_n; i++)
+		if (mock_regs[i].addr == addr)
+			return &mock_regs[i].value;
+	if (mock_n == MOCK_REGS) {
+		fprintf(stderr, "kl mmio mock: more than %d registers\n", MOCK_REGS);
+		exit(102);
+	}
+	mock_regs[mock_n].addr = addr;
+	mock_regs[mock_n].value = 0;
+	return &mock_regs[mock_n++].value;
+}
+
+static void mock_init(void)
+{
+	const char *path = getenv("KL_MMIO_LOG");
+	mock_log = path && *path ? fopen(path, "w") : NULL;
+	if (!mock_log) {
+		mock_log = stderr;
+		mock_prefix = "mmio: ";
+	}
+	const char *init = getenv("KL_MMIO_MOCK");
+	while (init && *init) {
+		char *end;
+		uint64_t addr = strtoull(init, &end, 0);
+		if (*end != '=') {
+			fprintf(stderr, "kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE,...)\n");
+			exit(102);
+		}
+		uint64_t value = strtoull(end + 1, &end, 0);
+		*mock_reg(addr) = value;
+		init = *end == ',' ? end + 1 : end;
+	}
+}
+
+uint64_t kl_mmio_read(uint64_t addr, const char *name, int64_t name_len,
+		      const struct kl_loc *loc)
+{
+	(void)loc;
+	uint64_t *r = mock_reg(addr);
+	uint64_t v = *r;
+	if (addr == 0xf00f0040u || addr == 0xf00f0038u)
+		*r += 1;
+	fflush(stdout);
+	fprintf(mock_log, "%sread  %.*s @0x%" PRIx64 " -> 0x%" PRIx64 "\n",
+		mock_prefix, (int)name_len, name, addr, v);
+	fflush(mock_log);
+	return v;
+}
+
+void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
+		   int64_t name_len, const struct kl_loc *loc)
+{
+	(void)loc;
+	*mock_reg(addr) = value;
+	fflush(stdout);
+	fprintf(mock_log, "%swrite %.*s @0x%" PRIx64 " = 0x%" PRIx64 "\n",
+		mock_prefix, (int)name_len, name, addr, value);
+	fflush(mock_log);
+}
+#endif

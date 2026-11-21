@@ -1,0 +1,182 @@
+// lib/board.kl: KlaussCPU's devices for Kl programs (`use board;`).
+//
+// GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by
+//     klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
+// Don't edit it; change the overrides (or the map) and regenerate.
+//
+// Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so
+// klausscpu-linux programs may use them; bare-metal programs may use all.
+//
+// Sections of the map not generated (not in the overrides):
+//     AMP core 2 mailbox
+//     SD card
+//     QSPI flash
+//     Ethernet (LiteEth)
+//     VGA output
+//     Crypto: SHA-256
+//     HMAC-SHA-256 wrapper
+
+// Rgb (MMIO_MAP.md "RGB LED", base 0xF0020000)
+device Rgb at 0xF002_0000 {
+    reg led1 : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 } // RGB1
+    reg led2 : RW u12 @ 0x08 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 } // RGB2
+}
+
+// Seg7 (MMIO_MAP.md "7-Segment Display", base 0xF0030000)
+device Seg7 at 0xF003_0000 {
+    reg low : W u16, R u32 @ 0x00 linux;                     // SEG_LOW
+    reg high : W u16, R u32 @ 0x08 linux;                    // SEG_HIGH
+    reg all : W u32, R u64 @ 0x10 linux;                     // SEG_ALL
+    reg blank : W @ 0x18 trigger linux;                      // SEG_BLANK
+}
+
+// Board (MMIO_MAP.md "LEDs and switches", base 0xF0040000)
+device Board at 0xF004_0000 {
+    reg leds : RW u16 @ 0x00 linux;                          // LEDS
+    reg switches : R u16 @ 0x08 linux;                       // SWITCHES
+}
+
+// Uart (MMIO_MAP.md "UART", base 0xF0010000)
+device Uart at 0xF001_0000 {
+    reg tx_data : W u8 @ 0x00;                               // TX_DATA
+    reg rx_data : R u8 @ 0x08 consuming;                     // RX_DATA
+    reg status : R u3 @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 } // STATUS
+}
+
+// Timer (MMIO_MAP.md "Timers / interrupts", base 0xF00F0000)
+device Timer at 0xF00F_0000 {
+    reg mask : RW u4 @ 0x00 { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 } // INT_MASK
+    reg pending : R u4 @ 0x08 { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 } // INT_PENDING
+    reg vec0 : RW u32 @ 0x10;                                // INT_VEC0
+    reg vec1 : RW u32 @ 0x18;                                // INT_VEC1
+    reg vec2 : RW u32 @ 0x20;                                // INT_VEC2
+    reg vec3 : RW u32 @ 0x28;                                // INT_VEC3
+    reg period : RW u32 @ 0x30;                              // TIMER_PERIOD
+    reg count : R u32 @ 0x38 linux;                          // TIMER_COUNT
+    reg clock_ms : R u64 @ 0x40 linux;                       // CLOCK_MS
+    reg cpu_features : R u64 @ 0x48 linux { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27 } // CPU_FEATURES
+    reg int2_en : RW u2 @ 0x50 { eth: bit 0, sd: bit 1 }     // INT2_EN
+    reg int2_pending : R u2 @ 0x58 { eth: bit 0, sd: bit 1 } // INT2_PENDING
+}
+
+// Cache (MMIO_MAP.md "Cache controller", base 0xF0050000)
+device Cache at 0xF005_0000 {
+    reg ctrl : W u7 @ 0x00;                                  // CACHE_CTRL
+    reg info : R u64 @ 0x08 { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 } // CACHE_INFO
+    reg status : R u1 @ 0x10 { mnt_busy: bit 0 }             // CACHE_STATUS
+    reg icache_info : R u64 @ 0x18 { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 } // ICACHE_INFO
+    reg l2_info : R u64 @ 0x20 { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 } // L2_INFO
+    reg l2_ctrl : RW u9 @ 0x28;                              // L2_CTRL
+    reg op_addr : RW u32 @ 0x30;                             // CACHE_OP_ADDR
+    reg op_len : RW u32 @ 0x38;                              // CACHE_OP_LEN
+    reg read_hits : R u64 @ 0x40;                            // CNT_READ_HITS
+    reg read_misses : R u64 @ 0x48;                          // CNT_READ_MISSES
+    reg write_hits : R u64 @ 0x50;                           // CNT_WRITE_HITS
+    reg write_misses : R u64 @ 0x58;                         // CNT_WRITE_MISSES
+    reg writebacks : R u64 @ 0x60;                           // CNT_WRITEBACKS
+    reg stall_cycles : R u64 @ 0x68;                         // CNT_STALL_CYCLES
+    reg zero_lines : R u64 @ 0x70;                           // CNT_ZERO_LINES
+}
+
+// Perf (MMIO_MAP.md "Performance counters", base 0xF00D0000)
+device Perf at 0xF00D_0000 {
+    reg ctrl : RW u2 @ 0x00;                                 // PERF_CTRL
+    reg cycles : R u64 @ 0x08;                               // PERF_CYCLES
+    reg instr : R u64 @ 0x10;                                // PERF_INSTR
+    reg fetch_cycles : R u64 @ 0x18;                         // PERF_FETCH_CYCLES
+    reg exec_cycles : R u64 @ 0x20;                          // PERF_EXEC_CYCLES
+    reg mul_cycles : R u64 @ 0x28;                           // PERF_MUL_CYCLES
+    reg div_cycles : R u64 @ 0x30;                           // PERF_DIV_CYCLES
+    reg int_cycles : R u64 @ 0x38;                           // PERF_INT_CYCLES
+    reg idle_cycles : R u64 @ 0x40;                          // PERF_IDLE_CYCLES
+    reg mul_ops : R u64 @ 0x48;                              // PERF_MUL_OPS
+    reg div_ops : R u64 @ 0x50;                              // PERF_DIV_OPS
+    reg int_ops : R u64 @ 0x58;                              // PERF_INT_OPS
+    reg cnt_alu : R u64 @ 0x60;                              // PERF_CNT_ALU
+    reg cnt_load : R u64 @ 0x68;                             // PERF_CNT_LOAD
+    reg cnt_store : R u64 @ 0x70;                            // PERF_CNT_STORE
+    reg cnt_branch : R u64 @ 0x78;                           // PERF_CNT_BRANCH
+    reg cnt_branch_taken : R u64 @ 0x80;                     // PERF_CNT_BRANCH_TAKEN
+    reg cnt_jump : R u64 @ 0x88;                             // PERF_CNT_JUMP
+    reg cnt_call : R u64 @ 0x90;                             // PERF_CNT_CALL
+    reg cnt_indirect : R u64 @ 0x98;                         // PERF_CNT_INDIRECT
+    reg cnt_other : R u64 @ 0xA0;                            // PERF_CNT_OTHER
+    reg fastpath : R u64 @ 0xA8;                             // PERF_FASTPATH
+    reg stall_data : R u48 @ 0xB0;                           // PERF_STALL_DATA
+    reg stall_loaduse : R u48 @ 0xB8;                        // PERF_STALL_LOADUSE
+    reg stall_flags : R u48 @ 0xC0;                          // PERF_STALL_FLAGS
+    reg stall_sp : R u48 @ 0xC8;                             // PERF_STALL_SP
+    reg stall_muldiv : R u48 @ 0xD0;                         // PERF_STALL_MULDIV
+    reg branch_flush : R u48 @ 0xD8;                         // PERF_BRANCH_FLUSH
+    reg if_miss : R u48 @ 0xE0;                              // PERF_IF_MISS
+    reg mem_wait : R u48 @ 0xE8;                             // PERF_MEM_WAIT
+    reg ic_miss : R u48 @ 0xF0;                              // PERF_IC_MISS
+    reg ic_fill_cyc : R u48 @ 0xF8;                          // PERF_IC_FILL_CYC
+    reg wedge_snap0 : R u64 @ 0x100;                         // WEDGE_SNAP0
+    reg wedge_snap1 : R u64 @ 0x108;                         // WEDGE_SNAP1
+    reg itlb_refill : R u48 @ 0x110;                         // PERF_ITLB_REFILL
+    reg l2_i_hit : R u48 @ 0x118;                            // PERF_L2_I_HIT
+    reg l2_i_miss : R u48 @ 0x120;                           // PERF_L2_I_MISS
+    reg l2_d_hit : R u48 @ 0x128;                            // PERF_L2_D_HIT
+    reg l2_d_miss : R u48 @ 0x130;                           // PERF_L2_D_MISS
+    reg l2_wb_hit : R u48 @ 0x138;                           // PERF_L2_WB_HIT
+    reg l2_wb_miss : R u48 @ 0x140;                          // PERF_L2_WB_MISS
+    reg l2_ddr_rd : R u48 @ 0x148;                           // PERF_L2_DDR_RD
+    reg l2_ddr_wr : R u48 @ 0x150;                           // PERF_L2_DDR_WR
+    reg l2_wbuf_full : R u48 @ 0x158;                        // PERF_L2_WBUF_FULL
+    reg l2_dma_hit : R u48 @ 0x160;                          // PERF_L2_DMA_HIT
+    reg l2_dma_miss : R u48 @ 0x168;                         // PERF_L2_DMA_MISS
+}
+
+// Trng (MMIO_MAP.md "Crypto: TRNG", base 0xF00C0000)
+device Trng at 0xF00C_0000 {
+    reg ctrl : RW u8 @ 0x00 { enable: bit 0, reseed: bit 1 } // TRNG_CTRL
+    reg status : R u8 @ 0x08 { ready: bit 0, health_ok: bit 1 } // TRNG_STATUS
+    reg data : R u64 @ 0x10 consuming;                       // TRNG_DATA
+}
+
+// Blit (MMIO_MAP.md "2D DMA blitter", base 0xF00E0000)
+device Blit at 0xF00E_0000 {
+    reg ctrl : W u5 @ 0x00;                                  // BLIT_CTRL
+    reg status : RW u2 @ 0x08;                               // BLIT_STATUS
+    reg dst_addr : RW u32 @ 0x10;                            // BLIT_DST_ADDR
+    reg dst_stride : RW u32 @ 0x18;                          // BLIT_DST_STRIDE
+    reg src_addr : RW u32 @ 0x20;                            // BLIT_SRC_ADDR
+    reg src_stride : RW u32 @ 0x28;                          // BLIT_SRC_STRIDE
+    reg width : RW u16 @ 0x30;                               // BLIT_WIDTH
+    reg height : RW u16 @ 0x38;                              // BLIT_HEIGHT
+    reg color : RW u16 @ 0x40;                               // BLIT_COLOR
+    reg alpha : RW u8 @ 0x48;                                // BLIT_ALPHA
+    reg mask_addr : RW u32 @ 0x50;                           // BLIT_MASK_ADDR
+    reg mask_stride : RW u32 @ 0x58;                         // BLIT_MASK_STRIDE
+    reg cycles : R u32 @ 0x60;                               // BLIT_CYCLES
+    reg chunk : RW u4 @ 0x68;                                // BLIT_CHUNK
+}
+
+// Aes (MMIO_MAP.md "Crypto: AES-128", base 0xF00A0000)
+device Aes at 0xF00A_0000 {
+    reg ctrl : W u8 @ 0x00;                                  // AES_CTRL
+    reg status : R u8 @ 0x08 { busy: bit 0, done: bit 1 }    // AES_STATUS
+    reg key0 : W u64 @ 0x10;                                 // AES_KEY0
+    reg key1 : W u64 @ 0x18;                                 // AES_KEY1
+    reg in0 : RW u64 @ 0x40;                                 // AES_IN0
+    reg in1 : RW u64 @ 0x48;                                 // AES_IN1
+    reg out0 : R u64 @ 0x50;                                 // AES_OUT0
+    reg out1 : R u64 @ 0x58;                                 // AES_OUT1
+    reg ctr0 : RW u64 @ 0xC0;                                // AES_CTR0
+    reg ctr1 : RW u64 @ 0xC8;                                // AES_CTR1
+    reg mode : RW u13 @ 0xD0;                                // AES_MODE
+    reg cap : R u64 @ 0xF8;                                  // AES_CAP
+}
+
+// Gcm (MMIO_MAP.md "AES-GCM / GHASH", base 0xF00A0080)
+device Gcm at 0xF00A_0000 {
+    reg ctrl : W u8 @ 0x80;                                  // GCM_CTRL
+    reg status : R u8 @ 0x88 { busy: bit 0, done: bit 1 }    // GCM_STATUS
+    reg h0 : RW u64 @ 0x90;                                  // GCM_H0
+    reg h1 : RW u64 @ 0x98;                                  // GCM_H1
+    reg x0 : RW u64 @ 0xA0;                                  // GCM_X0
+    reg x1 : RW u64 @ 0xA8;                                  // GCM_X1
+    reg tag0 : R u64 @ 0xB0;                                 // GCM_TAG0
+    reg tag1 : R u64 @ 0xB8;                                 // GCM_TAG1
+}

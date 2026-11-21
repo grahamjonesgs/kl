@@ -12,12 +12,21 @@
 use std::collections::HashMap;
 
 use crate::ast::{self, BinOp, ExprKind as A, ForIter, UnOp};
+use crate::device::RegId;
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::{self, ExprKind as H, LocalId};
 use crate::names::Globals;
 use crate::types::{IntTy, Type, I64};
 
-pub fn check(module: &ast::Module, g: Globals, diags: &mut Diags) -> Option<hir::Program> {
+/// What the checker needs to know about the target.
+#[derive(Clone, Copy, Default)]
+pub struct CheckOptions {
+    /// Register accesses go through /dev/klausscpu-mmio (klausscpu-linux),
+    /// so only the registers marked `linux` may be used.
+    pub linux_mmio: bool,
+}
+
+pub fn check(module: &ast::Module, g: Globals, opts: CheckOptions, diags: &mut Diags) -> Option<hir::Program> {
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
@@ -35,6 +44,7 @@ pub fn check(module: &ast::Module, g: Globals, diags: &mut Diags) -> Option<hir:
                 ret: g.funcs[id].ret.clone(),
                 loops: Vec::new(),
                 in_defer: false,
+                opts,
             };
             funcs.push((id, c.func(f, id)));
         }
@@ -45,7 +55,7 @@ pub fn check(module: &ast::Module, g: Globals, diags: &mut Diags) -> Option<hir:
     // Order the functions by id so `Call(id)` indexes `funcs`.
     funcs.sort_by_key(|(id, _)| *id);
     let funcs = funcs.into_iter().map(|(_, f)| f).collect();
-    Some(hir::Program { structs: g.structs, enums: g.enums, funcs, main: g.main.unwrap() })
+    Some(hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap() })
 }
 
 struct LocalInfo {
@@ -67,6 +77,17 @@ struct FnChecker<'a> {
     /// For each enclosing loop: has a `break` been seen? (A `loop` without
     /// one never finishes, so its type is Never.)
     loops: Vec<bool>,
+    opts: CheckOptions,
+}
+
+/// What `Dev.reg` or `Dev.reg.field` names, before it is checked.
+enum RegPath {
+    /// Not a device access.
+    No,
+    /// A device access with an error (reported).
+    Bad,
+    /// A register, and maybe one of its fields.
+    Reg(RegId, Option<usize>),
 }
 
 /// Is `e` built only from integer literals? Then its type comes from the
@@ -110,6 +131,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Deref(x)
         | H::Free(x) => never(x),
         H::Alloc(n) => n.as_deref().is_some_and(never),
+        H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
         H::Append(p, args) => never(p) || args.iter().any(never),
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
@@ -247,6 +269,9 @@ impl FnChecker<'_> {
             stmts.push(st);
         }
         let tail = b.tail.as_ref().map(|t| Box::new(self.expr(t, expected)));
+        if let Some(t) = &tail {
+            self.warn_consuming(&[t]);
+        }
         if let (true, Some(t), Some(want)) = (diverges, &tail, expected) {
             // Unreachable, but still checked, as in Rust.
             if !self.compatible(&t.ty, want) {
@@ -265,6 +290,16 @@ impl FnChecker<'_> {
 
     /// Returns the statement and whether it never completes.
     fn stmt(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
+        let (st, d) = self.stmt_inner(s);
+        match &st {
+            hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => self.warn_consuming(&[x]),
+            hir::Stmt::Assign(p, v) | hir::Stmt::CompoundAssign(_, p, v) => self.warn_consuming(&[v, p]),
+            hir::Stmt::Defer(_) => {} // the deferred statement was checked on its own
+        }
+        (st, d)
+    }
+
+    fn stmt_inner(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
         match s {
             ast::Stmt::Let { name, mutable, ty, init } => {
                 let (value, ty) = match ty {
@@ -291,6 +326,18 @@ impl FnChecker<'_> {
                 (hir::Stmt::Let(id, value), d)
             }
             ast::Stmt::Assign { op, place, value, span } => {
+                match self.reg_path(place) {
+                    RegPath::Bad => {
+                        self.expr(value, None);
+                        return (hir::Stmt::Expr(err_expr(*span)), false);
+                    }
+                    RegPath::Reg(r, f) => {
+                        let x = self.reg_write(r, f, value, *op, place.span, *span);
+                        let d = x.ty == Type::Never;
+                        return (hir::Stmt::Expr(x), d);
+                    }
+                    RegPath::No => {}
+                }
                 let p = self.expr(place, None);
                 let place_ok = self.check_assignable(&p, place.span);
                 let st = match op {
@@ -308,7 +355,8 @@ impl FnChecker<'_> {
                         hir::Stmt::Assign(p, v)
                     }
                     Some(op) => {
-                        let v = self.compound_operand(*op, &p, value, *span);
+                        let pt = p.ty.clone();
+                        let v = self.compound_operand(*op, &pt, value, *span);
                         hir::Stmt::CompoundAssign(*op, p, v)
                     }
                 };
@@ -329,6 +377,14 @@ impl FnChecker<'_> {
                 self.in_defer = saved;
                 self.loops = saved_loops;
                 (hir::Stmt::Defer(Box::new(st)), false)
+            }
+            ast::Stmt::WaitUntil(cond, span) => {
+                // A polling loop: `while !cond {}`.
+                let c = self.expr_as(cond, &Type::Bool);
+                let d = c.ty == Type::Never;
+                let not = hir::Expr { kind: H::Unary(UnOp::Not, Box::new(c)), ty: Type::Bool, span: cond.span };
+                let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
+                (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
             }
             ast::Stmt::Expr { expr: e, semi } => {
                 let x = self.expr(e, None);
@@ -427,8 +483,8 @@ impl FnChecker<'_> {
     }
 
     /// The right operand of `place op= value`.
-    fn compound_operand(&mut self, op: BinOp, p: &hir::Expr, value: &ast::Expr, span: Span) -> hir::Expr {
-        let pt = p.ty.clone();
+    fn compound_operand(&mut self, op: BinOp, pt: &Type, value: &ast::Expr, span: Span) -> hir::Expr {
+        let pt = pt.clone();
         if pt.is_flexible() {
             return self.expr(value, None);
         }
@@ -549,6 +605,9 @@ impl FnChecker<'_> {
                     } else if self.g.struct_ids.contains_key(n) || self.g.enum_ids.contains_key(n) {
                         let hint = if self.g.enum_ids.contains_key(n) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
                         self.error(span, format!("`{n}` is a type, not a value{hint}"));
+                    } else if let Some(&d) = self.g.device_ids.get(n) {
+                        let ex = self.g.devices[d].regs.first().map_or("reg".to_string(), |&r| self.g.regs[r].name.clone());
+                        self.error(span, format!("`{n}` is a device, not a value; use one of its registers (`{n}.{ex}`)"));
                     } else if !self.g.broken.contains(n) {
                         self.error(span, format!("unknown name `{n}`"));
                     }
@@ -638,6 +697,11 @@ impl FnChecker<'_> {
             A::Field(base, field) => {
                 if let Some(eid) = self.enum_name(base) {
                     return self.variant(eid, field, None, span);
+                }
+                match self.reg_path(e) {
+                    RegPath::Bad => return err_expr(span),
+                    RegPath::Reg(r, f) => return self.reg_read(r, f, span),
+                    RegPath::No => {}
                 }
                 let b = self.expr(base, None);
                 let b = auto_deref(b);
@@ -844,6 +908,10 @@ impl FnChecker<'_> {
                 match (&p.kind, &p.ty) {
                     (_, Type::Never) => p,
                     (_, Type::Error) => err_expr(span),
+                    (H::RegRead(_), _) => {
+                        self.error(x.span, "a device register has no address to point to (each use reads the register)");
+                        err_expr(span)
+                    }
                     (H::Local(_) | H::Field(..) | H::Index(..) | H::Deref(_), _) => {
                         self.check_mutable(&p, x.span, "take the address of");
                         let ty = Type::Ptr(Box::new(p.ty.clone()));
@@ -1104,6 +1172,16 @@ impl FnChecker<'_> {
     }
 
     fn call(&mut self, callee: &ast::Expr, args: &[ast::Expr], span: Span) -> hir::Expr {
+        // `Dev.reg.trigger()`.
+        if let A::Field(base, m) = &callee.kind
+            && m.name == "trigger"
+        {
+            match self.reg_path(base) {
+                RegPath::No => {}
+                RegPath::Bad => return err_expr(span),
+                RegPath::Reg(r, f) => return self.trigger(r, f, args, base.span, span),
+            }
+        }
         // `Enum.Variant(values)`.
         if let A::Field(base, variant) = &callee.kind
             && let Some(eid) = self.enum_name(base)
@@ -1630,6 +1708,357 @@ impl FnChecker<'_> {
                 self.loops.pop();
                 self.scopes.pop();
                 mk(H::ForEach(id, Box::new(s), blk))
+            }
+        }
+    }
+}
+
+// ---- device registers ----------------------------------------------------
+
+/// The consuming-register reads that happen in one evaluation of `e`, with
+/// their spans: everything but the code inside nested blocks and the arms
+/// of a `match` (those are counted on their own, statement by statement).
+fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
+    let mut go = |x: &hir::Expr| consuming_reads(x, g, out);
+    match &e.kind {
+        H::RegRead(a) => {
+            if g.regs[a.reg].consuming {
+                out.push((a.reg, e.span));
+            }
+        }
+        H::RegWrite(_, v) | H::RegCompound(_, _, v) => go(v),
+        H::Unary(_, x)
+        | H::Cast(x)
+        | H::Field(x, _)
+        | H::Len(x)
+        | H::Cap(x)
+        | H::ArrayRepeat(x, _)
+        | H::AddrOf(x)
+        | H::Deref(x)
+        | H::Free(x)
+        | H::Panic(x) => go(x),
+        H::Alloc(Some(n)) => go(n),
+        H::Append(p, args) => {
+            go(p);
+            args.iter().for_each(go);
+        }
+        H::Binary(_, l, r) | H::Index(l, r) => {
+            go(l);
+            go(r);
+        }
+        H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().for_each(go),
+        H::CallIndirect(f, args) => {
+            go(f);
+            args.iter().for_each(go);
+        }
+        H::StructLit(fields) => fields.iter().for_each(|(_, x)| go(x)),
+        H::Slice(b, lo, hi) => {
+            go(b);
+            [lo, hi].into_iter().flatten().for_each(|x| go(x));
+        }
+        // An `else if` chain's conditions all belong to this evaluation.
+        H::If(c, _, els) => {
+            go(c);
+            if let Some(x) = els.as_deref().filter(|x| matches!(x.kind, H::If(..))) {
+                go(x);
+            }
+        }
+        H::While(c, _) => go(c),
+        H::ForRange(_, lo, hi, _) => {
+            go(lo);
+            go(hi);
+        }
+        H::ForEach(_, seq, _) => go(seq),
+        H::Match(x, arms) => {
+            go(x);
+            arms.iter().filter_map(|a| a.guard.as_ref()).for_each(go);
+        }
+        H::Return(Some(x)) => go(x),
+        _ => {}
+    }
+}
+
+impl FnChecker<'_> {
+    /// Is `e` the name of a device (and not of a local)?
+    fn device_name(&self, e: &ast::Expr) -> Option<usize> {
+        match &e.kind {
+            A::Name(n) if self.lookup(n).is_none() => self.g.device_ids.get(n).copied(),
+            _ => None,
+        }
+    }
+
+    /// The register of device `d` called `name`, or None (reported).
+    fn find_reg(&mut self, d: usize, name: &ast::Ident) -> Option<RegId> {
+        let dev = &self.g.devices[d];
+        if let Some(&r) = dev.regs.iter().find(|&&r| self.g.regs[r].name == name.name) {
+            return Some(r);
+        }
+        let names: Vec<_> = dev.regs.iter().map(|&r| self.g.regs[r].name.as_str()).collect();
+        let msg = format!("device `{}` has no register `{}`", dev.name, name.name);
+        let note = format!("its registers are: {}", names.join(", "));
+        self.diags.push(Diag::error(name.span, msg).note(None, note));
+        None
+    }
+
+    /// Classify `Dev.reg` and `Dev.reg.field`.
+    fn reg_path(&mut self, e: &ast::Expr) -> RegPath {
+        let A::Field(base, last) = &e.kind else { return RegPath::No };
+        if let Some(d) = self.device_name(base) {
+            return match self.find_reg(d, last) {
+                Some(r) => RegPath::Reg(r, None),
+                None => RegPath::Bad,
+            };
+        }
+        let A::Field(dev, reg) = &base.kind else { return RegPath::No };
+        let Some(d) = self.device_name(dev) else { return RegPath::No };
+        let Some(r) = self.find_reg(d, reg) else { return RegPath::Bad };
+        let def = &self.g.regs[r];
+        match def.field(&last.name) {
+            Some(f) => RegPath::Reg(r, Some(f)),
+            None => {
+                let msg = format!("register `{}` has no field `{}`", def.full_name, last.name);
+                let d = Diag::error(last.span, msg);
+                let d = if def.fields.is_empty() {
+                    d.note(None, format!("`{}` has no fields", def.full_name))
+                } else {
+                    let names: Vec<_> = def.fields.iter().map(|f| f.name.as_str()).collect();
+                    d.note(None, format!("its fields are: {}", names.join(", ")))
+                };
+                self.diags.push(d);
+                RegPath::Bad
+            }
+        }
+    }
+
+    /// Under Linux only the registers /dev/klausscpu-mmio allows can be
+    /// used; reports the others.
+    fn check_linux(&mut self, r: RegId, span: Span) -> bool {
+        let def = &self.g.regs[r];
+        if !self.opts.linux_mmio || def.linux {
+            return true;
+        }
+        let allowed: Vec<&str> = self.g.regs.iter().filter(|r| r.linux).map(|r| r.full_name.as_str()).collect();
+        let msg = format!(
+            "`{}` (0x{:X}) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists",
+            def.full_name, def.addr
+        );
+        let note = if allowed.is_empty() {
+            "no register of this program's devices is marked `linux`".to_string()
+        } else {
+            format!("the whitelisted registers are: {}", allowed.join(", "))
+        };
+        // The notes once per compilation.
+        let first = !self.diags.list.iter().any(|d| d.msg.contains("/dev/klausscpu-mmio whitelists"));
+        let d = Diag::error(span, msg);
+        let d = if first {
+            d.note(None, note).note(None, "a bare-metal program (`--target klausscpu-none`) can use every register")
+        } else {
+            d
+        };
+        self.diags.push(d);
+        false
+    }
+
+    fn access(&self, r: RegId, f: Option<usize>, ty: Type) -> hir::RegAccess {
+        let field = f.map(|f| {
+            let fd = &self.g.regs[r].fields[f];
+            (fd.lo, fd.width)
+        });
+        hir::RegAccess { reg: r, field, ty }
+    }
+
+    /// The name of a register or field for messages: `Rgb.led1.r`.
+    fn reg_name(&self, r: RegId, f: Option<usize>) -> String {
+        let def = &self.g.regs[r];
+        match f {
+            Some(f) => format!("{}.{}", def.full_name, def.fields[f].name),
+            None => def.full_name.clone(),
+        }
+    }
+
+    /// A read of `Dev.reg` or `Dev.reg.field`.
+    fn reg_read(&mut self, r: RegId, f: Option<usize>, span: Span) -> hir::Expr {
+        if !self.check_linux(r, span) {
+            return err_expr(span);
+        }
+        let def = &self.g.regs[r];
+        let name = self.reg_name(r, f);
+        if !def.readable {
+            let d = Diag::error(span, format!("`{}` is write-only, so `{name}` can't be read", def.full_name));
+            let d = if def.trigger { d.note(None, format!("`{}` is a trigger: write it with `{}.trigger()`", def.full_name, def.full_name)) } else { d };
+            self.diags.push(d);
+            return err_expr(span);
+        }
+        let ty = match f {
+            Some(f) => def.fields[f].ty.clone(),
+            None => match def.read {
+                Some(side) => Type::Int(side.ty),
+                None => {
+                    let names: Vec<_> = def.fields.iter().map(|f| format!("`{}.{}`", def.full_name, f.name)).collect();
+                    let d = Diag::error(span, format!("`{name}` has no value type, so it can't be read as a whole"));
+                    let d = if names.is_empty() { d } else { d.note(None, format!("read one of its fields: {}", names.join(", "))) };
+                    self.diags.push(d);
+                    return err_expr(span);
+                }
+            },
+        };
+        let acc = self.access(r, f, ty.clone());
+        hir::Expr { kind: H::RegRead(acc), ty, span }
+    }
+
+    /// `Dev.reg = value`, `Dev.reg.field = value` and their `op=` forms.
+    fn reg_write(&mut self, r: RegId, f: Option<usize>, value: &ast::Expr, op: Option<BinOp>, pspan: Span, span: Span) -> hir::Expr {
+        let bad = |c: &mut Self| {
+            c.expr(value, None);
+            err_expr(span)
+        };
+        if !self.check_linux(r, pspan) {
+            return bad(self);
+        }
+        let def = self.g.regs[r].clone();
+        let name = self.reg_name(r, f);
+        let full = &def.full_name;
+        if !def.writable {
+            self.error(pspan, format!("`{full}` is read-only, so `{name}` can't be written"));
+            return bad(self);
+        }
+        if def.trigger {
+            self.diags.push(
+                Diag::error(pspan, format!("`{full}` is a trigger: any write acts and the value is ignored"))
+                    .note(None, format!("write `{full}.trigger();`")),
+            );
+            return bad(self);
+        }
+        // What the value must be, and whether the write needs a read first.
+        let (ty, width, reads) = match f {
+            Some(fi) => {
+                let fd = &def.fields[fi];
+                (fd.ty.clone(), fd.width, true)
+            }
+            None => match def.write {
+                Some(side) => (Type::Int(side.ty), side.width, op.is_some()),
+                None => {
+                    let names: Vec<_> = def.fields.iter().map(|f| format!("`{full}.{}`", f.name)).collect();
+                    let d = Diag::error(pspan, format!("`{full}` has no value type, so it can't be written as a whole"));
+                    let d = if names.is_empty() { d } else { d.note(None, format!("write its fields: {}", names.join(", "))) };
+                    self.diags.push(d);
+                    return bad(self);
+                }
+            },
+        };
+        // A field write (or `op=`) starts from the current value: the shadow
+        // copy, or a read of the register.
+        if reads && !def.shadowed {
+            let what = if f.is_some() { format!("writing the field `{name}`") } else { format!("`{}=` on `{full}`", op.unwrap().symbol()) };
+            if !def.readable {
+                self.diags.push(
+                    Diag::error(pspan, format!("{what} needs the rest of the register, but `{full}` is write-only"))
+                        .note(None, format!("a field write sends the whole register; declare `{full}` `shadowed` so the compiler keeps a copy, or write the whole register")),
+                );
+                return bad(self);
+            }
+            if def.consuming {
+                self.diags.push(
+                    Diag::error(pspan, format!("{what} would read `{full}` first, but reading it has a side effect (`consuming`)"))
+                        .note(None, format!("write the whole register, or declare `{full}` `shadowed`")),
+                );
+                return bad(self);
+            }
+            if def.read != def.write && f.is_none() {
+                self.error(pspan, format!("`{}=` would read `{full}`, but its reads and writes have different formats", op.unwrap().symbol()));
+                return bad(self);
+            }
+        }
+        let v = match op {
+            Some(op) => self.compound_operand(op, &ty, value, span),
+            None => self.write_value(value, &ty, width, &name, f.is_some()),
+        };
+        let acc = self.access(r, f, ty);
+        let kind = match op {
+            Some(op) => H::RegCompound(op, acc, Box::new(v)),
+            None => H::RegWrite(acc, Box::new(v)),
+        };
+        let mut x = hir::Expr { kind, ty: Type::Unit, span };
+        if operands_diverge(&x) {
+            x.ty = Type::Never;
+        }
+        x
+    }
+
+    /// The value of a plain write to a register or field of type `ty` and
+    /// `width` bits. A constant must fit the width; a 1-bit (bool) field
+    /// also takes the literals 0 and 1.
+    fn write_value(&mut self, value: &ast::Expr, ty: &Type, width: u32, name: &str, field: bool) -> hir::Expr {
+        let what = if field { "field" } else { "register" };
+        if *ty == Type::Bool
+            && let Some(n) = literal_value(value)
+        {
+            if n == 0 || n == 1 {
+                return hir::Expr { kind: H::Bool(n == 1), ty: Type::Bool, span: value.span };
+            }
+            self.error(value.span, format!("{n} is too wide for the 1-bit {what} `{name}` (it takes 0, 1, false or true)"));
+            return err_expr(value.span);
+        }
+        let v = self.expr_as(value, ty);
+        if let (H::Int(bits), Type::Int(t)) = (&v.kind, ty)
+            && width < t.bits()
+            && bits >> width != 0
+        {
+            let max = (1u64 << width) - 1;
+            let shown = if t.signed() { (*bits as i64).to_string() } else { bits.to_string() };
+            self.error(value.span, format!("{shown} is too wide for the {width}-bit {what} `{name}` (0..={max}, 0x{max:X})"));
+            return err_expr(value.span);
+        }
+        v
+    }
+
+    /// `Dev.reg.trigger()`.
+    fn trigger(&mut self, r: RegId, f: Option<usize>, args: &[ast::Expr], base: Span, span: Span) -> hir::Expr {
+        for a in args {
+            self.expr(a, None);
+        }
+        if !self.check_linux(r, base) {
+            return err_expr(span);
+        }
+        let def = &self.g.regs[r];
+        let full = def.full_name.clone();
+        if f.is_some() || !def.trigger {
+            let d = Diag::error(span, format!("`.trigger()` is for trigger registers, and `{}` isn't one", self.reg_name(r, f)));
+            let d = if def.writable && f.is_none() { d.note(None, format!("write a value: `{full} = ...;`")) } else { d };
+            self.diags.push(d);
+            return err_expr(span);
+        }
+        if !args.is_empty() {
+            self.error(span, "`.trigger()` takes no arguments (the value written doesn't matter)");
+            return err_expr(span);
+        }
+        let ty = Type::Int(IntTy::U64);
+        let zero = hir::Expr { kind: H::Int(0), ty: ty.clone(), span };
+        let acc = self.access(r, None, ty);
+        hir::Expr { kind: H::RegWrite(acc, Box::new(zero)), ty: Type::Unit, span }
+    }
+
+    /// Warn when one evaluation of these expressions reads a consuming
+    /// register more than once: each read has a side effect.
+    fn warn_consuming(&mut self, exprs: &[&hir::Expr]) {
+        let mut reads = Vec::new();
+        for e in exprs {
+            consuming_reads(e, self.g, &mut reads);
+        }
+        reads.sort_by_key(|(_, s)| s.lo);
+        let mut warned: Vec<RegId> = Vec::new();
+        for (i, (r, span)) in reads.iter().enumerate() {
+            if warned.contains(r) {
+                continue;
+            }
+            if let Some((_, second)) = reads[i + 1..].iter().find(|(r2, _)| r2 == r) {
+                warned.push(*r);
+                let name = self.g.regs[*r].full_name.clone();
+                self.diags.push(
+                    Diag::warning(*second, format!("`{name}` is read twice here, and each read has a side effect (it is `consuming`)"))
+                        .note(Some(*span), "the first read")
+                        .note(None, format!("read it once into a variable: `let v = {name};`")),
+                );
             }
         }
     }

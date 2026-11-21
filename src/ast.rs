@@ -12,6 +12,8 @@ pub struct Ident {
 #[derive(Debug, Default)]
 pub struct Module {
     pub items: Vec<Item>,
+    /// `use NAME;` declarations: libraries built into klc (`board`).
+    pub uses: Vec<Ident>,
     /// Names of items that failed to parse. Uses of them aren't reported
     /// again as unknown names.
     pub broken: Vec<String>,
@@ -22,6 +24,50 @@ pub enum Item {
     Fn(FnDecl),
     Struct(StructDecl),
     Enum(EnumDecl),
+    Device(DeviceDecl),
+}
+
+/// `device Name at 0xADDR { reg ...; }`: memory-mapped registers.
+#[derive(Debug)]
+pub struct DeviceDecl {
+    pub name: Ident,
+    /// The base address and its span.
+    pub base: (u128, Span),
+    pub regs: Vec<RegDecl>,
+}
+
+/// An access mode in a register declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    R,
+    W,
+    RW,
+}
+
+/// `reg name : MODE [TYPE] [, MODE TYPE] @ OFFSET [attributes] [{ fields }]`.
+#[derive(Debug)]
+pub struct RegDecl {
+    pub name: Ident,
+    /// Each mode with its value type, if any (`RW u16`, or `W u16, R u32`
+    /// when reads and writes differ).
+    pub modes: Vec<(Mode, Option<TypeExpr>, Span)>,
+    pub offset: (u128, Span),
+    /// `consuming`, `trigger`, `shadowed`, `linux`.
+    pub attrs: Vec<Ident>,
+    pub fields: Vec<RegFieldDecl>,
+}
+
+/// `name: bit N [as T]` or `name: bits HI..LO [as T]`.
+#[derive(Debug)]
+pub struct RegFieldDecl {
+    pub name: Ident,
+    pub hi: u32,
+    pub lo: u32,
+    /// Written `bit N` (a bool unless `as T` says otherwise).
+    pub single: bool,
+    /// The type after `as` (a C-like enum).
+    pub ty: Option<TypeExpr>,
+    pub span: Span,
 }
 
 #[derive(Debug)]
@@ -106,6 +152,8 @@ pub enum Stmt {
     Assign { op: Option<BinOp>, place: Expr, value: Expr, span: Span },
     /// `defer stmt;`: run `stmt` when the enclosing block is left.
     Defer(Box<Stmt>),
+    /// `wait until cond;`: poll until `cond` holds.
+    WaitUntil(Expr, Span),
     /// An expression evaluated for its effect. `semi` is false for a
     /// block-like expression (`if`, `while`, ...) written without `;`, whose
     /// value must then be ().

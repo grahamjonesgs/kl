@@ -53,6 +53,8 @@ pub enum Tok {
     Arrow,
     /// `=>`, between a match arm's pattern and its body.
     FatArrow,
+    /// `@`, before a register's offset in a `device` block.
+    At,
     Eq,
     EqEq,
     Ne,
@@ -139,6 +141,7 @@ impl Tok {
             Tok::DotDot => "..",
             Tok::Arrow => "->",
             Tok::FatArrow => "=>",
+            Tok::At => "@",
             Tok::Eq => "=",
             Tok::EqEq => "==",
             Tok::Ne => "!=",
@@ -209,22 +212,25 @@ fn keyword(s: &str) -> Option<Tok> {
 struct Lexer<'a> {
     src: &'a [u8],
     pos: usize,
+    /// The file's base position (diag::Source), added to every span.
+    base: usize,
     diags: &'a mut Diags,
 }
 
-/// Tokenize a whole file. The result always ends with `Tok::Eof`.
-pub fn lex(text: &str, diags: &mut Diags) -> Vec<Token> {
-    let mut lx = Lexer { src: text.as_bytes(), pos: 0, diags };
+/// Tokenize a whole file that starts at position `base` (diag::Source::add).
+/// The result always ends with `Tok::Eof`.
+pub fn lex(text: &str, base: usize, diags: &mut Diags) -> Vec<Token> {
+    let mut lx = Lexer { src: text.as_bytes(), pos: 0, base, diags };
     let mut out = Vec::new();
     loop {
         lx.skip_trivia();
         let start = lx.pos;
         let Some(c) = lx.peek(0) else {
-            out.push(Token { tok: Tok::Eof, span: Span::new(start, start) });
+            out.push(Token { tok: Tok::Eof, span: Span::new(base + start, base + start) });
             return out;
         };
         let tok = lx.token(c);
-        out.push(Token { tok, span: Span::new(start, lx.pos) });
+        out.push(Token { tok, span: Span::new(base + start, base + lx.pos) });
     }
 }
 
@@ -234,7 +240,7 @@ impl Lexer<'_> {
     }
 
     fn err(&mut self, lo: usize, hi: usize, msg: impl Into<String>) {
-        self.diags.error(Span::new(lo, hi), msg);
+        self.diags.error(Span::new(self.base + lo, self.base + hi), msg);
     }
 
     /// Skip whitespace and comments (`//` and nestable `/* */`).
@@ -342,6 +348,7 @@ impl Lexer<'_> {
             [Some(b'&'), ..] => (Tok::Amp, 1),
             [Some(b'|'), ..] => (Tok::Pipe, 1),
             [Some(b'^'), ..] => (Tok::Caret, 1),
+            [Some(b'@'), ..] => (Tok::At, 1),
             [Some(b'!'), ..] => (Tok::Bang, 1),
             _ => {
                 // Skip a whole UTF-8 character so the message shows it intact.

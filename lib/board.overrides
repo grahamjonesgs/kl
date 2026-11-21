@@ -1,0 +1,84 @@
+# lib/board.overrides: what the tables of klaussCPU's MMIO_MAP.md don't say.
+#
+#   klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
+#
+# Only the sections named here are generated. Each register of their tables
+# is generated, with its offset, access mode (R, W, RW; a register listed
+# once for reads and once for writes gets both) and width from the table,
+# and fields from a "Bits" column. A register whose offset is a range, or
+# whose width isn't a number, is left out (and listed in board.kl).
+#
+#   device NAME "SECTION" [strip PREFIX...]
+#       The section whose heading starts with SECTION (before "— base")
+#       becomes `device NAME`. A register's Kl name is its table name in
+#       lower case, without the first PREFIX it starts with.
+#
+# Indented under a device: a register's table name, then any of
+#       name N          its Kl name
+#       type T          its value type (`u8`, `u3`...), where the table has
+#                       no width
+#       consuming       a read has a side effect (pops a FIFO)
+#       trigger         any write acts; the value is ignored
+#       shadowed        klc keeps a copy, so field writes don't read it
+#       linux           /dev/klausscpu-mmio allows it (klausscpu-runtime
+#                       linux/arch/klausscpu/kernel/klausscpu_mmio.c)
+#       fields { ... }  its fields, in Kl syntax (to the end of the line)
+#       skip            leave it out
+#
+# No register here is `shadowed`: the write-only registers with bit fields
+# (BLIT_CTRL, AES_CTRL, CACHE_CTRL...) have self-clearing command bits that
+# a copy would send again. Registers whose bits are write-1-to-clear
+# (BLIT_STATUS) get no fields, since a field write would read-modify-write
+# them.
+
+device Rgb "RGB LED"
+    RGB1 name led1 linux
+    RGB2 name led2 linux
+
+device Seg7 "7-Segment Display" strip SEG_
+    SEG_LOW linux
+    SEG_HIGH linux
+    SEG_ALL linux
+    SEG_BLANK trigger linux
+
+device Board "LEDs and switches"
+    LEDS linux
+    SWITCHES linux
+
+device Uart "UART"
+    TX_DATA type u8
+    RX_DATA type u8 consuming
+    STATUS type u3 fields { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 }
+
+device Timer "Timers / interrupts" strip INT_ TIMER_
+    INT_MASK fields { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 }
+    INT_PENDING fields { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 }
+    TIMER_COUNT linux
+    CLOCK_MS linux
+    CPU_FEATURES linux fields { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27 }
+    INT2_EN fields { eth: bit 0, sd: bit 1 }
+    INT2_PENDING fields { eth: bit 0, sd: bit 1 }
+
+device Cache "Cache controller" strip CACHE_ CNT_
+    # The table says 4 bits, but its description has bits [6:4] too (the
+    # range operations).
+    CACHE_CTRL type u7
+    CACHE_INFO fields { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 }
+    CACHE_STATUS fields { mnt_busy: bit 0 }
+    ICACHE_INFO fields { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 }
+    L2_INFO fields { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 }
+
+device Perf "Performance counters" strip PERF_
+
+device Trng "Crypto: TRNG" strip TRNG_
+    TRNG_CTRL fields { enable: bit 0, reseed: bit 1 }
+    TRNG_STATUS fields { ready: bit 0, health_ok: bit 1 }
+    TRNG_DATA consuming
+
+device Blit "2D DMA blitter" strip BLIT_
+
+device Aes "Crypto: AES-128" strip AES_
+    AES_STATUS fields { busy: bit 0, done: bit 1 }
+
+device Gcm "AES-GCM / GHASH" strip GCM_
+    GCM_STATUS fields { busy: bit 0, done: bit 1 }

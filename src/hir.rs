@@ -5,6 +5,7 @@
 //! `-literal` is folded. Lowering never has to look anything up or infer.
 
 use crate::ast::{BinOp, UnOp};
+use crate::device::{RegDef, RegId};
 use crate::diag::Span;
 use crate::types::{Defs, EnumDef, EnumId, StructDef, Type};
 
@@ -15,8 +16,21 @@ pub struct Program {
     pub structs: Vec<StructDef>,
     pub enums: Vec<EnumDef>,
     pub funcs: Vec<Func>,
+    /// Every device register (RegAccess::reg indexes this).
+    pub regs: Vec<RegDef>,
     /// The function called `main`.
     pub main: FuncId,
+}
+
+/// A register, or a field of one, as read or written.
+#[derive(Clone, Debug)]
+pub struct RegAccess {
+    pub reg: RegId,
+    /// The field's lowest bit and width; None for the whole register.
+    pub field: Option<(u32, u32)>,
+    /// The value's type: the register side's integer type, or the field's
+    /// (bool, an unsigned integer or a C-like enum).
+    pub ty: Type,
 }
 
 impl Program {
@@ -111,6 +125,15 @@ pub enum ExprKind {
     Variant(EnumId, usize, Vec<Expr>),
     /// The `print` built-in.
     Print(Vec<Expr>),
+    /// Read a register or a field (`Board.switches`, `Uart.status.tx_busy`).
+    RegRead(RegAccess),
+    /// Write a register or a field; `ty` is Unit. A field write starts from
+    /// the register's shadow copy if it has one, else from a read of the
+    /// register (read-modify-write). The value is evaluated first.
+    RegWrite(RegAccess, Box<Expr>),
+    /// `reg op= value`: the value, then a read (or the shadow), then the
+    /// write. `ty` is Unit.
+    RegCompound(BinOp, RegAccess, Box<Expr>),
     Field(Box<Expr>, usize),
     /// Bounds-checked indexing of an array, slice or str.
     Index(Box<Expr>, Box<Expr>),

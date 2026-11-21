@@ -132,10 +132,26 @@ impl Parser<'_> {
 
     // ---- items ---------------------------------------------------------
 
+    /// Is the next token the contextual keyword `kw` followed by a name
+    /// (`device Uart`, `use board`)? Then it starts an item.
+    fn at_contextual_item(&self, kw: &str) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == kw) && matches!(self.peek_at(1), Tok::Ident(_))
+    }
+
     fn module(&mut self) -> Module {
         let mut items = Vec::new();
         let mut broken = Vec::new();
+        let mut uses = Vec::new();
         while !self.at(&Tok::Eof) {
+            if self.at_contextual_item("use") {
+                self.bump();
+                let name = self.ident("a library name").unwrap();
+                if self.expect(&Tok::Semi, "`;`").is_err() {
+                    self.sync_item();
+                }
+                uses.push(name);
+                continue;
+            }
             // The item's name, if the parse gets that far.
             let name = match self.peek_at(1) {
                 Tok::Ident(n) => Some(n.clone()),
@@ -145,8 +161,9 @@ impl Parser<'_> {
                 Tok::Fn => self.fn_decl().map(Item::Fn),
                 Tok::Struct => self.struct_decl().map(Item::Struct),
                 Tok::Enum => self.enum_decl().map(Item::Enum),
+                _ if self.at_contextual_item("device") => self.device_decl().map(Item::Device),
                 _ => {
-                    self.error_here("`fn`, `struct` or `enum`");
+                    self.error_here("`fn`, `struct`, `enum`, `device` or `use`");
                     Err(())
                 }
             };
@@ -158,7 +175,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, broken }
+        Module { items, uses, broken }
     }
 
     /// After an error at item level: skip to the next `fn`, `struct` or
@@ -178,6 +195,7 @@ impl Parser<'_> {
                 Tok::Eof => return,
                 // `fn NAME`, not a function type such as `f: fn(i64)`.
                 Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
+                _ if depth <= 0 && (self.at_contextual_item("device") || self.at_contextual_item("use")) => return,
                 Tok::LBrace => depth += 1,
                 Tok::RBrace => depth -= 1,
                 _ => {}
@@ -272,6 +290,122 @@ impl Parser<'_> {
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
         Ok(EnumDecl { name, tag, variants })
+    }
+
+    /// An integer literal (an address, offset or bit number) and its span.
+    fn int_lit(&mut self, what: &str) -> PResult<(u128, Span)> {
+        if let Tok::Int(v) = *self.peek() {
+            let span = self.bump().span;
+            Ok((v, span))
+        } else {
+            self.error_here(what);
+            Err(())
+        }
+    }
+
+    /// `device Name at ADDR { reg ...; ... }`.
+    fn device_decl(&mut self) -> PResult<DeviceDecl> {
+        self.bump(); // `device`
+        let name = self.ident("a device name")?;
+        if !matches!(self.peek(), Tok::Ident(a) if a == "at") {
+            self.error_here("`at` and the device's base address");
+            return Err(());
+        }
+        self.bump();
+        let base = self.int_lit("the device's base address (an integer literal)")?;
+        self.expect(&Tok::LBrace, "`{`")?;
+        let mut regs = Vec::new();
+        while !self.at(&Tok::RBrace) {
+            match self.peek() {
+                Tok::Ident(k) if k == "reg" => {
+                    self.bump();
+                    regs.push(self.reg_decl()?);
+                }
+                Tok::Ident(k) if k == "interrupt" => {
+                    // Room for K5's `interrupt NAME ...;` declarations.
+                    self.diags.error(self.span(), "`interrupt` declarations in a device aren't supported yet (they come with K5)");
+                    return Err(());
+                }
+                Tok::Semi => {
+                    self.bump();
+                }
+                _ => {
+                    self.error_here("`reg` or `}`");
+                    return Err(());
+                }
+            }
+        }
+        self.bump();
+        Ok(DeviceDecl { name, base, regs })
+    }
+
+    /// After `reg`: `name : MODE [TYPE] [, MODE TYPE] @ OFFSET [attrs] [{ fields }] [;]`.
+    fn reg_decl(&mut self) -> PResult<RegDecl> {
+        let name = self.ident("a register name")?;
+        self.expect(&Tok::Colon, "`:` and the register's access mode (`R`, `W` or `RW`)")?;
+        let mut modes = Vec::new();
+        loop {
+            let mode = match self.peek() {
+                Tok::Ident(m) if m == "R" => Mode::R,
+                Tok::Ident(m) if m == "W" => Mode::W,
+                Tok::Ident(m) if m == "RW" => Mode::RW,
+                _ => {
+                    self.error_here("an access mode (`R`, `W` or `RW`)");
+                    return Err(());
+                }
+            };
+            let mspan = self.bump().span;
+            let ty = if matches!(self.peek(), Tok::At | Tok::Comma) { None } else { Some(self.type_expr()?) };
+            modes.push((mode, ty, mspan));
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(&Tok::At, "`@` and the register's offset")?;
+        let offset = self.int_lit("the register's offset (an integer literal)")?;
+        let mut attrs = Vec::new();
+        while let Tok::Ident(_) = self.peek() {
+            attrs.push(self.ident("an attribute")?);
+        }
+        let mut fields = Vec::new();
+        if self.eat(&Tok::LBrace) {
+            while !self.at(&Tok::RBrace) {
+                let fname = self.ident("a field name")?;
+                self.expect(&Tok::Colon, "`:` and the field's bits (`bit N` or `bits HI..LO`)")?;
+                let (single, start) = match self.peek() {
+                    Tok::Ident(b) if b == "bit" => (true, self.bump().span),
+                    Tok::Ident(b) if b == "bits" => (false, self.bump().span),
+                    _ => {
+                        self.error_here("`bit N` or `bits HI..LO`");
+                        return Err(());
+                    }
+                };
+                let (hi, hspan) = self.int_lit("a bit number")?;
+                let (lo, mut end) = if single {
+                    (hi, hspan)
+                } else {
+                    self.expect(&Tok::DotDot, "`..` and the lowest bit (`bits HI..LO`)")?;
+                    self.int_lit("a bit number")?
+                };
+                let ty = if self.eat(&Tok::As) {
+                    let t = self.type_expr()?;
+                    end = t.span;
+                    Some(t)
+                } else {
+                    None
+                };
+                let clamp = |v: u128| v.min(1000) as u32;
+                fields.push(RegFieldDecl { name: fname, hi: clamp(hi), lo: clamp(lo), single, ty, span: start.to(end) });
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+            }
+            self.expect(&Tok::RBrace, "`}` or `,`")?;
+            self.eat(&Tok::Semi);
+        } else {
+            self.expect(&Tok::Semi, "`;`")?;
+        }
+        Ok(RegDecl { name, modes, offset, attrs, fields })
     }
 
     fn type_expr(&mut self) -> PResult<TypeExpr> {
@@ -425,6 +559,13 @@ impl Parser<'_> {
                     }
                 };
                 Ok(StmtOrTail::Stmt(Stmt::Defer(Box::new(s))))
+            }
+            Tok::Ident(w) if w == "wait" && matches!(self.peek_at(1), Tok::Ident(u) if u == "until") => {
+                let start = self.bump().span;
+                self.bump();
+                let cond = self.expr()?;
+                let end = self.expect(&Tok::Semi, "`;`")?;
+                Ok(StmtOrTail::Stmt(Stmt::WaitUntil(cond, start.to(end))))
             }
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;

@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use crate::ast::{self, Item, TypeExpr, TypeExprKind};
+use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
 use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef};
@@ -30,6 +31,11 @@ pub struct Globals {
     pub enums: Vec<EnumDef>,
     pub enum_ids: HashMap<String, EnumId>,
     pub enum_spans: Vec<Span>,
+    pub devices: Vec<DeviceDef>,
+    pub device_ids: HashMap<String, usize>,
+    pub device_spans: Vec<Span>,
+    /// Every device's registers (DeviceDef::regs indexes this).
+    pub regs: Vec<RegDef>,
     pub funcs: Vec<FnSig>,
     pub func_ids: HashMap<String, FuncId>,
     pub main: Option<FuncId>,
@@ -87,11 +93,13 @@ impl Globals {
         }
     }
 
-    /// Where a type name is declared, if it is a struct or an enum.
+    /// Where a type or device name is declared, if it is a struct, an enum
+    /// or a device (they share one namespace).
     fn type_span(&self, n: &str) -> Option<Span> {
-        match (self.struct_ids.get(n), self.enum_ids.get(n)) {
-            (Some(&id), _) => Some(self.struct_spans[id]),
-            (_, Some(&id)) => Some(self.enum_spans[id]),
+        match (self.struct_ids.get(n), self.enum_ids.get(n), self.device_ids.get(n)) {
+            (Some(&id), _, _) => Some(self.struct_spans[id]),
+            (_, Some(&id), _) => Some(self.enum_spans[id]),
+            (_, _, Some(&id)) => Some(self.device_spans[id]),
             _ => None,
         }
     }
@@ -109,6 +117,10 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         enums: Vec::new(),
         enum_ids: HashMap::new(),
         enum_spans: Vec::new(),
+        devices: Vec::new(),
+        device_ids: HashMap::new(),
+        device_spans: Vec::new(),
+        regs: Vec::new(),
         funcs: Vec::new(),
         func_ids: HashMap::new(),
         main: None,
@@ -120,10 +132,12 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
     //    syntax, so its type is known from here on.
     let mut struct_decls = Vec::new();
     let mut enum_decls = Vec::new();
+    let mut device_decls = Vec::new();
     for item in &module.items {
         let (name, what) = match item {
             Item::Struct(s) => (&s.name, "struct"),
             Item::Enum(e) => (&e.name, "enum"),
+            Item::Device(d) => (&d.name, "device"),
             Item::Fn(_) => continue,
         };
         let n = &name.name;
@@ -151,6 +165,12 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
                 g.enum_spans.push(e.name.span);
                 enum_decls.push(e);
             }
+            Item::Device(d) => {
+                // Registered now so names collide; resolved after the enums.
+                g.device_ids.insert(n.clone(), g.device_spans.len());
+                g.device_spans.push(d.name.span);
+                device_decls.push(d);
+            }
             Item::Fn(_) => unreachable!(),
         }
     }
@@ -174,6 +194,25 @@ pub fn collect(module: &ast::Module, diags: &mut Diags) -> Globals {
         let def = enum_def(&g, e, diags);
         g.enums[id] = def;
     }
+
+    // 2c. Devices: registers and fields (a field's `as E` names an enum).
+    let enum_type = |te: &TypeExpr, diags: &mut Diags| match g.resolve_type(te, diags) {
+        Type::Enum(id) => {
+            let e = &g.enums[id];
+            Some((Type::Enum(id), e.tag, e.variants.iter().map(|v| v.value).collect(), e.name.clone()))
+        }
+        Type::Error => None,
+        t => {
+            diags.push(
+                Diag::error(te.span, format!("a field's type after `as` must be a C-like enum, not {}", g.show(&t)))
+                    .note(None, "a `bit N` field is a bool and a `bits HI..LO` field an unsigned integer without `as`"),
+            );
+            None
+        }
+    };
+    let (devices, regs) = crate::device::collect(&device_decls, &enum_type, diags);
+    g.devices = devices;
+    g.regs = regs;
 
     // 3. A struct or enum may not contain itself by value (its size would
     //    be infinite). Replace the offending field types with Error.

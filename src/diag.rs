@@ -25,29 +25,71 @@ impl Span {
 }
 
 /// One source file with a line table for position lookups.
-pub struct Source {
-    /// The path as given on the command line; it appears in diagnostics and
-    /// in panic messages of the compiled program.
+pub struct File {
+    /// The path as given on the command line (or `lib/NAME.kl` for a
+    /// library built into klc); it appears in diagnostics and in panic
+    /// messages of the compiled program.
     pub path: String,
     pub text: String,
-    /// Byte offset of the start of each line.
+    /// Where the file starts in the position space shared by all files.
+    pub base: usize,
+    /// Byte offset (within the file) of the start of each line.
     line_starts: Vec<usize>,
+}
+
+/// The source files of one compilation: the program, then the libraries it
+/// `use`s. Spans are positions in one space covering every file, so a span
+/// alone says which file it is in.
+pub struct Source {
+    pub files: Vec<File>,
 }
 
 impl Source {
     pub fn new(path: String, text: String) -> Source {
+        let mut s = Source { files: Vec::new() };
+        s.add(path, text);
+        s
+    }
+
+    /// Add a file; returns its base position (for the lexer).
+    pub fn add(&mut self, path: String, text: String) -> usize {
+        // One position of gap after each file, so an end-of-file span is
+        // never the next file's first byte.
+        let base = self.files.last().map_or(0, |f| f.base + f.text.len() + 1);
         let mut line_starts = vec![0];
         for (i, b) in text.bytes().enumerate() {
             if b == b'\n' {
                 line_starts.push(i + 1);
             }
         }
-        Source { path, text, line_starts }
+        self.files.push(File { path, text, base, line_starts });
+        base
     }
 
-    /// 1-based line and column (column counted in characters) of a byte offset.
-    pub fn line_col(&self, pos: u32) -> (usize, usize) {
-        let mut pos = (pos as usize).min(self.text.len());
+    /// The program's own file (the first).
+    pub fn main_path(&self) -> &str {
+        &self.files[0].path
+    }
+
+    /// The file holding position `pos`.
+    pub fn file(&self, pos: u32) -> &File {
+        let pos = pos as usize;
+        self.files.iter().rev().find(|f| f.base <= pos).unwrap_or(&self.files[0])
+    }
+
+    /// The file, 1-based line and column (counted in characters) of a
+    /// position.
+    pub fn locate(&self, pos: u32) -> (&File, usize, usize) {
+        let f = self.file(pos);
+        let (line, col) = f.line_col(pos as usize - f.base);
+        (f, line, col)
+    }
+}
+
+impl File {
+    /// 1-based line and column of a byte offset in this file.
+    fn line_col(&self, pos: usize) -> (usize, usize) {
+        let mut pos = pos.min(self.text.len());
         // A span end can fall inside a multi-byte character.
         while !self.text.is_char_boundary(pos) {
             pos -= 1;
@@ -74,9 +116,10 @@ impl Source {
 }
 
 #[derive(Clone, Debug)]
-/// An error. (Warnings arrive with the hardware checks of K4.)
+/// An error or a warning. Warnings are shown but don't stop compilation.
 pub struct Diag {
     pub span: Span,
+    pub warning: bool,
     pub msg: String,
     /// Secondary messages, each optionally pointing somewhere else.
     pub notes: Vec<(Option<Span>, String)>,
@@ -84,7 +127,11 @@ pub struct Diag {
 
 impl Diag {
     pub fn error(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, msg: msg.into(), notes: Vec::new() }
+        Diag { span, warning: false, msg: msg.into(), notes: Vec::new() }
+    }
+
+    pub fn warning(span: Span, msg: impl Into<String>) -> Diag {
+        Diag { span, warning: true, msg: msg.into(), notes: Vec::new() }
     }
 
     pub fn note(mut self, span: Option<Span>, msg: impl Into<String>) -> Diag {
@@ -95,7 +142,7 @@ impl Diag {
     /// Render as `file:line:col: error: msg`, the source line and a caret.
     pub fn render(&self, src: &Source) -> String {
         let mut out = String::new();
-        render_one(&mut out, src, self.span, "error", &self.msg);
+        render_one(&mut out, src, self.span, if self.warning { "warning" } else { "error" }, &self.msg);
         for (span, note) in &self.notes {
             match span {
                 Some(s) => render_one(&mut out, src, *s, "note", note),
@@ -109,11 +156,11 @@ impl Diag {
 }
 
 fn render_one(out: &mut String, src: &Source, span: Span, kind: &str, msg: &str) {
-    let (line, col) = src.line_col(span.lo);
-    let _ = writeln!(out, "{}:{}:{}: {}: {}", src.path, line, col, kind, msg);
-    let text = src.line_text(line);
+    let (file, line, col) = src.locate(span.lo);
+    let _ = writeln!(out, "{}:{}:{}: {}: {}", file.path, line, col, kind, msg);
+    let text = file.line_text(line);
     // Underline the whole span when it stays on one line, else just its start.
-    let (end_line, end_col) = src.line_col(span.hi.max(span.lo + 1) - 1);
+    let (_, end_line, end_col) = src.locate(span.hi.max(span.lo + 1) - 1);
     let width = if end_line == line && end_col >= col { end_col - col + 1 } else { 1 };
     let gutter = format!("{line}");
     let _ = writeln!(out, "{} | {}", gutter, text.replace('\t', " "));
@@ -142,7 +189,7 @@ impl Diags {
     }
 
     pub fn has_errors(&self) -> bool {
-        !self.list.is_empty()
+        self.list.iter().any(|d| !d.warning)
     }
 
     /// All diagnostics in source order (each phase reports in order, but
@@ -154,7 +201,7 @@ impl Diags {
         for d in sorted {
             out.push_str(&d.render(src));
         }
-        let n = self.list.len();
+        let n = self.list.iter().filter(|d| !d.warning).count();
         if n > 0 {
             let _ = writeln!(out, "{} error{} found", n, if n == 1 { "" } else { "s" });
         }

@@ -1,11 +1,37 @@
 //! Compilation targets. The generated IR is identical for all targets apart
-//! from the `target datalayout` and `target triple` lines; the IR uses no
-//! target-specific attributes.
+//! from the `target datalayout` and `target triple` lines, and how device
+//! registers are reached (Mmio); the IR uses no target-specific attributes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     X86_64Linux,
     KlausscpuLinux,
+    /// Bare metal: klausscpu-runtime's crt0, picolibc and the UART.
+    KlausscpuNone,
+}
+
+/// How a program reaches device registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mmio {
+    /// A volatile 64-bit load or store at the register's address (bare
+    /// metal).
+    Direct,
+    /// A call into the runtime, which asks /dev/klausscpu-mmio (Linux on
+    /// the board). Only the registers the driver whitelists can be used.
+    Linux,
+    /// A call into the runtime's mock: a register file in memory and a log
+    /// of every access (tests on x86_64).
+    Mock,
+}
+
+impl Mmio {
+    pub fn from_name(s: &str) -> Option<Mmio> {
+        match s {
+            "linux" => Some(Mmio::Linux),
+            "mock" => Some(Mmio::Mock),
+            _ => None,
+        }
+    }
 }
 
 impl Target {
@@ -13,6 +39,7 @@ impl Target {
         match s {
             "x86_64-linux" => Some(Target::X86_64Linux),
             "klausscpu-linux" => Some(Target::KlausscpuLinux),
+            "klausscpu-none" => Some(Target::KlausscpuNone),
             _ => None,
         }
     }
@@ -22,6 +49,7 @@ impl Target {
         match self {
             Target::X86_64Linux => "x86_64-pc-linux-gnu",
             Target::KlausscpuLinux => "klausscpu-unknown-linux-musl",
+            Target::KlausscpuNone => "klausscpu-unknown-unknown-elf",
         }
     }
 
@@ -34,7 +62,17 @@ impl Target {
             Target::X86_64Linux => {
                 "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
             }
-            Target::KlausscpuLinux => "e-m:e-p:64:64-i64:64-n32:64",
+            Target::KlausscpuLinux | Target::KlausscpuNone => "e-m:e-p:64:64-i64:64-n32:64",
+        }
+    }
+
+    /// The default way to reach registers: directly on bare metal, through
+    /// the driver on the board's Linux, the mock on the PC.
+    pub fn default_mmio(self) -> Mmio {
+        match self {
+            Target::X86_64Linux => Mmio::Mock,
+            Target::KlausscpuLinux => Mmio::Linux,
+            Target::KlausscpuNone => Mmio::Direct,
         }
     }
 }
