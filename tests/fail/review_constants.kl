@@ -1,0 +1,21 @@
+// From the review: a constant evaluated (for an array length) before the
+// check for a struct containing itself doesn't crash klc; a failed
+// constant gives no second error where it is used; an array length that
+// meets the same mistake twice reports it once. (Hence the count.)
+struct R { r: R }
+struct S { a: [A.len]u8, b: [A.len]u16 }
+let A: [0]R = [];
+let Y: u8 = 300;
+let Z: u8 = Y + 1;
+var W: u8 = Y * 2;
+fn f() -> i64 { 3 }
+let B = [f(), 1];
+struct T { a: [B.len]u8, b: [B.len]u16 }
+
+fn main() {}
+
+// error: review_constants.kl:5:8: error: struct `R` contains itself, so its size would be infinite
+// error: review_constants.kl:8:13: error: literal 300 is out of range for u8
+// error: review_constants.kl:12:10: error: an array length in a struct or enum must be a constant integer expression, and a call isn't one
+// error: review_constants.kl:12:10: error: a top-level variable's initial value must be a constant
+// error: 4 errors found

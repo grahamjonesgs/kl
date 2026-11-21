@@ -30,8 +30,7 @@ fn main() {
 // error: loop_errors.kl:11:11: error: unknown label `'a`: no enclosing loop has it
 // error: note: a label names an enclosing loop
 // error: loop_errors.kl:12:20: error: `break` can't leave a deferred statement
-// error: loop_errors.kl:13:30: error: unknown label `'m`: no enclosing loop has it
-// error: note: a deferred statement can't leave the loops around it
+// error: loop_errors.kl:13:30: error: `break 'm` can't leave a deferred statement
 // error: loop_errors.kl:15:19: error: expected the end of an inclusive range (`a[i..=j]`), found `]`
 // error: loop_errors.kl:16:5: error: the label `'z` must be on a loop
 // error: loop_errors.kl:17:30: error: literal 300 is out of range for u8

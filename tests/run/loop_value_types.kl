@@ -1,0 +1,26 @@
+// From the review: a `break` with a literal takes the type of a later
+// `break` (as `if` and `match` arms do), and `.len` of a constant array
+// that holds a struct constant's field is an array length (outside
+// structs, whose lengths are worked out before their layouts).
+struct Kv { v: i64 }
+let K = Kv { v: 7 };
+let LIMITS = [1, K.v, 3];
+
+fn limits() -> [LIMITS.len]i64 { LIMITS }
+
+fn main() {
+    let y: u8 = 250;
+    var n = 0;
+    let b = loop {
+        n += 1;
+        if n > 5 { break 0; }
+        if n == 2 { break y; }
+    };
+    var q: i64 = 5;
+    let p = loop { if n > 9 { break null; } break &q; };
+    let w: u16 = 3;
+    let t = 'o: loop { loop { if n > 9 { break 'o 60000; } break 'o w; } };
+    print(b + 5, " ", *p, " ", t, " ", limits()[1], " ", limits().len, "\n");
+}
+
+// out: 255 5 3 7 3

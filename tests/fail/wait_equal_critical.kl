@@ -1,0 +1,11 @@
+// From the review: `wait until` on `==` of a shared array is a wait for
+// an interrupt, so inside `critical` it can never end.
+shared var buf: [2]u8 = [0; 2];
+
+every 1 ms { buf[0] = 1; buf[1] = 2; }
+
+fn main() {
+    critical { wait until buf == [1, 2]; }
+}
+
+// error: wait_equal_critical.kl:8:16: error: this `wait until` can never end: it waits for a `shared` variable, but interrupts are off inside `critical`
