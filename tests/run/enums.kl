@@ -1,0 +1,112 @@
+// C-like enums: values, tag types, `as`, printing, comparison, storage;
+// and `match` on integers, chars and bools with literals, `|`, guards and
+// bindings.
+enum Dir { North, East, South, West }
+enum Code: i8 { Ok = 0, Warn = 5, Err, Fatal = -128 }
+enum Big: u64 { Max = 0xFFFF_FFFF_FFFF_FFFF, Zero = 0 }
+enum Mode: u8 { Off, On }
+
+struct Robot { name: str, facing: Dir, mode: Mode }
+
+fn turn(d: Dir) -> Dir {
+    match d {
+        Dir.North => Dir.East,
+        Dir.East => Dir.South,
+        Dir.South => Dir.West,
+        Dir.West => Dir.North,
+    }
+}
+
+fn classify(n: i64) -> str {
+    match n {
+        0 => "zero",
+        1 | 2 | 3 => "small",
+        -1 => "minus one",
+        x if x < 0 => "negative",
+        x if x % 2 == 0 => "even",
+        _ => "odd",
+    }
+}
+
+fn kind(c: u8) -> i32 {
+    match c {
+        'a' | 'e' | 'i' | 'o' | 'u' => 1,
+        ' ' => 2,
+        255 => 3,
+        _ => 0,
+    }
+}
+
+fn main() {
+    var d = Dir.North;
+    for _ in 0..5 {
+        print(d, "=", d as i64, " ");
+        d = turn(d);
+    }
+    print("\n");
+    print(Code.Ok, " ", Code.Warn as i64, " ", Code.Err as i64, " ", Code.Fatal as i64, " ", Code.Fatal as u8, "\n");
+    print(Big.Max as u64, " ", Big.Max as i64, " ", Big.Zero, "\n");
+
+    var r = Robot { name: "r2", facing: Dir.West, mode: Mode.Off };
+    r.facing = turn(r.facing);
+    r.mode = Mode.On;
+    print(r.name, " faces ", r.facing, ", ", r.mode, "\n");
+    print(r.facing == Dir.North, " ", r.mode != Mode.On, "\n");
+
+    let dirs = [Dir.South, Dir.East];
+    var all: [dyn]Dir = [];
+    defer free(all);
+    append(&all, dirs[0], dirs[1], Dir.West);
+    var s: String = [];
+    defer free(s);
+    for x in all { append(&s, x, ";"); }
+    print(s, " ", all.len, "\n");
+    let hd = alloc(Dir);
+    print(*hd, "\n");          // zeroed: North
+    free(hd);
+
+    for n in [0, 2, -1, -7, 10, 11] { print(classify(n), " "); }
+    print("\n");
+    print(kind('e'), kind(' '), kind(255), kind('z'), "\n");
+
+    // match as an expression takes its type from the arms.
+    let small: u8 = 3;
+    let m = match small { 3 => 100, _ => small };
+    print(m + 200, "\n");     // a u8, so it wraps
+    let b = small > 2;
+    let t = match b { true => "yes", false => "no" };
+    print(t, "\n");
+    // A match statement whose arms are assignments.
+    var count = 0;
+    for x in [Dir.North, Dir.South, Dir.North] {
+        match x {
+            Dir.North => count += 10,
+            _ => count -= 1,
+        }
+    }
+    print(count, "\n");
+    // Arms may diverge.
+    for x in [1, 2, 3, 4] {
+        let v = match x {
+            2 => continue,
+            4 => break,
+            other => other * 100,
+        };
+        print(v, " ");
+    }
+    print("\n");
+}
+
+// out: North=0 East=1 South=2 West=3 North=0 
+// out: Ok 5 6 -128 128
+// out: 18446744073709551615 -1 Zero
+// out: r2 faces North, On
+// out: true false
+// out: South;East;West; 3
+// out: North
+// out: zero small minus one negative even odd 
+// out: 1230
+// out: 44
+// out: yes
+// out: 19
+// out: 100 300 

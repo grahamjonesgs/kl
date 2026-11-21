@@ -1,0 +1,63 @@
+enum Dup { A, B, A }
+enum Same { X = 1, Y = 1 }
+enum Small: u8 { Lo = -1, Hi = 256 }
+enum Wrap: i8 { M = 127, N }
+enum BadTag: bool { T }
+enum Empty {}
+enum Rec { Leaf(i64), Node(Rec, Rec) }
+struct S { e: Holder }
+enum Holder { Has(S), Not }
+enum Unit { U() }
+struct Dup { x: i64 }
+enum Shape { Circle(i64), Rect(i64, i64), Dot }
+enum Color { Red, Green }
+
+fn main() {
+    let a = Shape.Circle;
+    let b = Shape.Rect(1);
+    let c = Shape.Dot(1);
+    let d = Shape.Square(2);
+    let e = Color.Blue;
+    let f = Shape.Circle(true);
+    let g = Shape.Dot == Shape.Dot;
+    let h = Color.Red == Color.Green;
+    let i = Shape.Dot as i64;
+    let j = 1 as Color;
+    let k = Color.Red + 1;
+    let l = Color.Red == 0;
+    let m = Color.Red < Color.Green;
+    print(Shape.Dot);
+    let n = match Color.Red { Shape.Dot => 1, _ => 0 };
+    let o = match Color.Red { Hue.Red => 1, _ => 0 };
+    let x = Nope.A;
+}
+
+// error: enum_errors.kl:1:18: error: variant `A` is declared twice
+// error: enum_errors.kl:2:24: error: `X` and `Y` have the same value 1
+// error: enum_errors.kl:3:23: error: value -1 of `Lo` is out of range for the tag type u8 (0..=255)
+// error: enum_errors.kl:3:32: error: value 256 of `Hi` is out of range for the tag type u8 (0..=255)
+// error: enum_errors.kl:4:26: error: `N` would get the value 128, out of range for the tag type i8 (-128..=127)
+// error: enum_errors.kl:5:14: error: an enum's tag type must be an integer type, not bool
+// error: enum_errors.kl:6:6: error: enum `Empty` has no variants
+// error: enum_errors.kl:7:6: error: enum `Rec` contains itself, so its size would be infinite
+// error: an enum can't hold itself by value; refer to it through a pointer (`*Rec`)
+// error: enum_errors.kl:8:8: error: struct `S` contains itself, so its size would be infinite
+// error: enum_errors.kl:10:14: error: a variant without values is written without `()`
+// error: enum_errors.kl:11:8: error: struct `Dup` is defined twice
+// error: enum_errors.kl:16:13: error: `Shape.Circle` holds 1 value; write `Shape.Circle(_)` with them
+// error: enum_errors.kl:17:13: error: `Shape.Rect` holds 2 values but 1 was given
+// error: enum_errors.kl:18:13: error: `Shape.Dot` holds no values; write it without `()`
+// error: enum_errors.kl:19:19: error: enum `Shape` has no variant `Square`
+// error: enum_errors.kl:20:19: error: enum `Color` has no variant `Blue`
+// error: enum_errors.kl:21:26: error: mismatched types: expected i64, found bool
+// error: enum_errors.kl:22:13: error: operator `==` can't be applied to Shape
+// error: an enum whose variants hold values can't be compared; use `match`
+// error: enum_errors.kl:24:13: error: cannot cast Shape to i64
+// error: enum_errors.kl:25:13: error: cannot cast i64 to Color
+// error: enum_errors.kl:26:13: error: mismatched types for `+`: Color and i64 (convert one with `as`)
+// error: enum_errors.kl:27:13: error: mismatched types for `==`: Color and i64
+// error: enum_errors.kl:28:13: error: operator `<` can't be applied to Color
+// error: enum_errors.kl:29:11: error: `print` takes integers, bools, strings and C-like enums, not Shape
+// error: enum_errors.kl:30:31: error: mismatched types: the value is Color, but this pattern is a variant of `Shape`
+// error: enum_errors.kl:31:31: error: unknown enum `Hue`
+// error: enum_errors.kl:32:13: error: unknown name `Nope`

@@ -34,6 +34,6 @@ fn main() {
 // error: heap_errors.kl:15:17: error: mismatched types: expected i32, found str
 // error: heap_errors.kl:16:5: error: `append` takes a pointer and values
 // error: heap_errors.kl:17:24: error: mismatched types: expected [dyn]i32, found [2]i64
-// error: heap_errors.kl:19:16: error: `append` to a String takes integers, bools and strings, not P
+// error: heap_errors.kl:19:16: error: `append` to a String takes integers, bools, strings and C-like enums, not P
 // error: heap_errors.kl:20:11: error: `panic` takes a message (str or String), not i64
 // error: heap_errors.kl:22:29: error: type [2]i64 has no field `cap`

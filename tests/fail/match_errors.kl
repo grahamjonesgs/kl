@@ -1,0 +1,54 @@
+enum Shape { Circle(i64), Rect(i64, i64), Empty }
+enum Color { Red, Green, Blue }
+
+fn f(s: Shape, c: Color, n: i64, b: bool, p: *Shape) -> i64 {
+    let a = match s {
+        Shape.Circle(r) => r,
+    };
+    let x = match c { Color.Red => 1 };
+    let y = match s { Shape.Triangle(t) => t, _ => 0 };
+    let z = match s { Shape.Rect(w) => w, _ => 0 };
+    let w = match s { Shape.Circle => 1, Shape.Empty(e) => 2, _ => 0 };
+    let v = match n { 0 => 1, 1 => 2 };
+    let u = match b { true => 1 };
+    let t = match c { _ => 1, Color.Red => 2 };
+    let q = match c { Color.Red => 1, Color.Red => 2, _ => 3 };
+    let o = match n { 0 => 1, 0 => 2, _ => 3 };
+    let m = match c { Color.Red => 1, _ => "x" };
+    let l = match n { Color.Red => 1, _ => 2 };
+    let k = match s { Shape.Rect(a, a) => a, _ => 0 };
+    let j = match s { Shape.Circle(r) | Shape.Rect(r, _) => r, _ => 0 };
+    let h = match p { Shape.Empty => 1, _ => 0 };
+    let g = match "str" { _ => 1 };
+    let e = match n as u8 { 300 => 1, _ => 0 };
+    let d = match c { Color.Red if n > 0 => 1, Color.Green => 2, Color.Blue => 3 };
+    let nested = match s { Shape.Rect(Shape.Circle(q), _) => 1, Shape.Empty => 2, _ => 0 };
+    let after = match c { Color.Red => 1, Color.Green => 2 };
+    0
+}
+
+fn main() {}
+
+// error: match_errors.kl:5:13: error: non-exhaustive match: missing variants `Shape.Rect`, `Shape.Empty`
+// error: match_errors.kl:8:13: error: non-exhaustive match: missing variants `Color.Green`, `Color.Blue`
+// error: match_errors.kl:9:29: error: enum `Shape` has no variant `Triangle`
+// error: its variants are: Circle, Rect, Empty
+// error: match_errors.kl:10:23: error: `Shape.Rect` holds 2 values, but the pattern has 1
+// error: match_errors.kl:11:23: error: `Shape.Circle` holds 1 value; match them with names or `_`: `Shape.Circle(_)`
+// error: match_errors.kl:11:42: error: `Shape.Empty` holds no values; write it without `()`
+// error: match_errors.kl:12:13: error: non-exhaustive match on i64: add a `_` arm for the other values
+// error: match_errors.kl:13:13: error: non-exhaustive match: `false` not covered
+// error: match_errors.kl:14:31: error: this pattern is never reached: an arm above matches every value
+// error: match_errors.kl:15:39: error: this pattern is never reached: `Color.Red` is already matched above
+// error: match_errors.kl:16:31: error: this pattern is never reached: this value is already matched above
+// error: match_errors.kl:17:36: error: match arms have different types: str and i64
+// error: match_errors.kl:18:23: error: mismatched types: the value is i64, but this pattern is a variant of `Color`
+// error: match_errors.kl:19:37: error: `a` is bound twice in this pattern
+// error: match_errors.kl:20:36: error: a pattern with `|` alternatives can't bind names; use `_`
+// error: match_errors.kl:21:19: error: can't match on a value of type *Shape
+// error: dereference the pointer: `match *p { ... }`
+// error: match_errors.kl:22:19: error: can't match on a value of type str (match works on integers, bools and enums)
+// error: match_errors.kl:23:29: error: literal 300 is out of range for u8
+// error: match_errors.kl:24:13: error: non-exhaustive match: missing variant `Color.Red`
+// error: match_errors.kl:25:39: error: a variant's values can only be bound to names or ignored with `_`
+// error: match_errors.kl:26:17: error: non-exhaustive match: missing variant `Color.Blue`

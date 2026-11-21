@@ -1,0 +1,97 @@
+// A command dispatcher matching on a tagged union with a String payload.
+enum Cmd {
+    Say(String),
+    Add(i64, i64),
+    Repeat(i64, String),
+    Quit,
+}
+
+fn parse(line: str) -> Cmd {
+    // "say WORDS", "add A B", "rep N WORD", "quit"
+    var words: [dyn]str = [];
+    defer free(words);
+    var start: i64 = 0;
+    for i in 0..line.len + 1 {
+        if i == line.len || line[i] == ' ' {
+            if i > start { append(&words, line[start..i]); }
+            start = i + 1;
+        }
+    }
+    let w = words[0];
+    if same(w, "say") {
+        var s: String = [];
+        for i in 1..words.len {
+            if i > 1 { append(&s, " "); }
+            append(&s, words[i]);
+        }
+        return Cmd.Say(s);
+    }
+    if same(w, "add") { return Cmd.Add(number(words[1]), number(words[2])); }
+    if same(w, "rep") {
+        var s: String = [];
+        append(&s, words[2]);
+        return Cmd.Repeat(number(words[1]), s);
+    }
+    Cmd.Quit
+}
+
+fn same(a: str, b: str) -> bool {
+    if a.len != b.len { return false; }
+    for i in 0..a.len { if a[i] != b[i] { return false; } }
+    true
+}
+
+fn number(s: str) -> i64 {
+    var n: i64 = 0;
+    for c in s { n = n * 10 + (c - '0') as i64; }
+    n
+}
+
+// Runs a command; false means stop. The command's String is freed here.
+fn dispatch(c: Cmd, log: *String) -> bool {
+    match c {
+        Cmd.Say(s) => {
+            print("say: ", s, "\n");
+            append(log, "S");
+            free(s);
+        }
+        Cmd.Add(a, b) => {
+            print("add: ", a + b, "\n");
+            append(log, "A");
+        }
+        Cmd.Repeat(n, s) if n > 3 => {
+            print("too many repeats of ", s, "\n");
+            append(log, "r");
+            free(s);
+        }
+        Cmd.Repeat(n, s) => {
+            for _ in 0..n { print(s); }
+            print("\n");
+            append(log, "R");
+            free(s);
+        }
+        Cmd.Quit => {
+            append(log, "Q");
+            return false;
+        }
+    }
+    true
+}
+
+fn main() {
+    let script = ["say hello  there world", "add 40 2", "rep 3 ab", "rep 9 no", "quit", "say unreached"];
+    var log: String = [];
+    defer free(log);
+    for line in script {
+        if !dispatch(parse(line), &log) { break; }
+    }
+    print("log: ", log, "\n");
+}
+
+// flags: --leak-check
+// out: say: hello there world
+// out: add: 42
+// out: ababab
+// out: too many repeats of no
+// out: log: SARrQ
+// stderr: leak check: 0 allocations outstanding

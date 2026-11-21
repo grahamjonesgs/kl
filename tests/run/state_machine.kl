@@ -1,0 +1,58 @@
+// A state machine with a C-like enum and `match`: a traffic light with a
+// pedestrian button.
+enum Light { Red, RedAmber, Green, Amber }
+
+enum Event: u8 { Tick = 1, Button = 2, Fault = 0xF0 }
+
+fn next(l: Light, e: Event) -> Light {
+    match e {
+        Event.Fault => Light.Amber,
+        Event.Button => match l {
+            Light.Green => Light.Amber,
+            other => other,
+        },
+        Event.Tick => match l {
+            Light.Red => Light.RedAmber,
+            Light.RedAmber => Light.Green,
+            Light.Green => Light.Green,
+            Light.Amber => Light.Red,
+        },
+    }
+}
+
+fn duration(l: Light) -> i64 {
+    match l {
+        Light.Red | Light.Green => 30,
+        Light.RedAmber | Light.Amber => 3,
+    }
+}
+
+fn main() {
+    let events = [Event.Tick, Event.Tick, Event.Tick, Event.Button, Event.Tick, Event.Fault, Event.Tick];
+    var l = Light.Red;
+    var total = 0;
+    for e in events {
+        let before = l;
+        l = next(l, e);
+        total += duration(l);
+        if l != before {
+            print(before, " --", e, "--> ", l, "\n");
+        } else {
+            print(before, " (", e, " ignored)\n");
+        }
+    }
+    print("time: ", total, "\n");
+    print(Event.Fault as u8, " ", Event.Fault as i8, " ", Light.Amber as i64, "\n");
+    print(l == Light.Red, " ", Event.Tick != Event.Button, "\n");
+}
+
+// out: Red --Tick--> RedAmber
+// out: RedAmber --Tick--> Green
+// out: Green (Tick ignored)
+// out: Green --Button--> Amber
+// out: Amber --Tick--> Red
+// out: Red --Fault--> Amber
+// out: Amber --Tick--> Red
+// out: time: 129
+// out: 240 -16 3
+// out: true true

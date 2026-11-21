@@ -1,0 +1,57 @@
+// A struct holding a handler function value; context is passed explicitly.
+struct Counter { count: i64, step: i64 }
+
+struct Button {
+    name: str,
+    on_press: fn(*Counter, i64) -> bool,
+}
+
+fn add_step(c: *Counter, times: i64) -> bool {
+    c.count += c.step * times;
+    return true;
+}
+
+fn reset(c: *Counter, times: i64) -> bool {
+    c.count = 0;
+    return times > 1;
+}
+
+fn press(b: Button, c: *Counter, times: i64) {
+    let ok = b.on_press(c, times);
+    print(b.name, ": ", c.count, " ", ok, "\n");
+}
+
+fn main() {
+    var c = Counter { count: 0, step: 3 };
+    var buttons = [
+        Button { name: "plus", on_press: add_step },
+        Button { name: "reset", on_press: reset },
+    ];
+    press(buttons[0], &c, 2);
+    press(buttons[0], &c, 1);
+    press(buttons[1], &c, 1);
+    buttons[1].on_press = add_step;
+    press(buttons[1], &c, 5);
+    print(buttons[0].on_press == buttons[1].on_press, "\n");
+
+    // On the heap, and through a pointer.
+    let hb = alloc(Button);
+    defer free(hb);
+    print(hb.on_press == null, "\n");
+    hb.name = "heap";
+    hb.on_press = reset;
+    press(*hb, &c, 2);
+    let p = &buttons[0];
+    print(p.on_press(&c, 1), " ", c.count, "\n");
+}
+
+// flags: --leak-check
+// out: plus: 6 true
+// out: plus: 9 true
+// out: reset: 0 false
+// out: reset: 15 true
+// out: true
+// out: true
+// out: heap: 0 true
+// out: true 3
+// stderr: leak check: 0 allocations outstanding (1 allocated, 1 freed)

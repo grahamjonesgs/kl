@@ -1,0 +1,58 @@
+struct P { x: i64 }
+enum E { A, B }
+
+fn one(x: i64) -> i64 { x }
+fn two(a: i64, b: bool) -> i64 { a }
+fn none(x: i64) {}
+fn take(f: fn(i64) -> i64) -> i64 { f(1) }
+
+fn main() {
+    let n = 5;
+    n(1);
+    let p = P { x: 1 };
+    p.x(2);
+    (1 + 2)(3);
+    let f: fn(i64) -> i64 = two;
+    let g: fn(i64) -> i64 = none;
+    let h: fn(i64) -> bool = one;
+    take(two);
+    let k = one;
+    k(1, 2);
+    k(true);
+    let r: bool = k(1);
+    let pr = print;
+    let al = free;
+    let q = null;
+    let same = one == two;
+    let sum = one + one;
+    let lt = one < one;
+    let c = one as i64;
+    let t = E;
+    let u = P(1);
+    var m: fn(i64) -> i64 = one;
+    m = none;
+    let w: fn(i64) = null;
+    w(1, 2);
+}
+
+// error: fn_value_errors.kl:11:5: error: `n` is a variable of type i64, not a function
+// error: fn_value_errors.kl:13:5: error: cannot call a value of type i64 (not a function)
+// error: fn_value_errors.kl:14:5: error: cannot call a value of type i64 (not a function)
+// error: fn_value_errors.kl:15:29: error: mismatched types: expected fn(i64) -> i64, found fn(i64, bool) -> i64
+// error: fn_value_errors.kl:16:29: error: mismatched types: expected fn(i64) -> i64, found fn(i64)
+// error: fn_value_errors.kl:17:30: error: mismatched types: expected fn(i64) -> bool, found fn(i64) -> i64
+// error: fn_value_errors.kl:18:10: error: mismatched types: expected fn(i64) -> i64, found fn(i64, bool) -> i64
+// error: fn_value_errors.kl:20:5: error: `k` takes 1 argument but 2 were given
+// error: fn_value_errors.kl:21:7: error: mismatched types: expected i64, found bool
+// error: fn_value_errors.kl:22:19: error: mismatched types: expected bool, found i64
+// error: fn_value_errors.kl:23:14: error: `print` is a built-in function; it can only be called, not used as a value
+// error: fn_value_errors.kl:24:14: error: `free` is a built-in function; it can only be called, not used as a value
+// error: fn_value_errors.kl:25:13: error: can't tell which pointer or function type `null` is here
+// error: fn_value_errors.kl:26:16: error: mismatched types for `==`: fn(i64) -> i64 and fn(i64, bool) -> i64
+// error: fn_value_errors.kl:27:15: error: operator `+` can't be applied to fn(i64) -> i64
+// error: fn_value_errors.kl:28:14: error: operator `<` can't be applied to fn(i64) -> i64
+// error: fn_value_errors.kl:29:13: error: cannot cast fn(i64) -> i64 to i64
+// error: fn_value_errors.kl:30:13: error: `E` is a type, not a value (a variant is written `E.Name`)
+// error: fn_value_errors.kl:31:13: error: `P` is a type, not a function
+// error: fn_value_errors.kl:33:9: error: mismatched types: expected fn(i64) -> i64, found fn(i64)
+// error: fn_value_errors.kl:35:5: error: `w` takes 1 argument but 2 were given

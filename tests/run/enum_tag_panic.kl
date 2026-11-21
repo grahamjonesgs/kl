@@ -1,0 +1,20 @@
+// alloc zeroes memory, and no variant of Level has the value 0: an
+// exhaustive match without `_` panics on such a value.
+enum Level { Low = 1, High = 2 }
+
+struct Box { level: Level }
+
+fn main() {
+    let b = alloc(Box);
+    defer free(b);
+    print(b.level, "\n");
+    let n = match b.level {
+        Level.Low => 1,
+        Level.High => 2,
+    };
+    print(n, "\n");
+}
+
+// out: <invalid Level>
+// exit: 101
+// stderr: enum_tag_panic.kl:11:13: enum `Level` has no variant with the value 0

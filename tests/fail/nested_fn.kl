@@ -1,0 +1,11 @@
+// There are no closures: a function can't be declared inside another, so
+// it can't capture a local.
+fn main() {
+    let base = 10;
+    fn add_base(x: i64) -> i64 { x + base }
+    print(add_base(1));
+}
+
+// error: nested_fn.kl:5:5: error: functions can only be declared at the top level, not inside a block
+// error: functions don't capture local variables; declare it outside and pass what it needs as parameters
+// error: nested_fn.kl:6:11: error: unknown function `add_base`

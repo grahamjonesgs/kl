@@ -1,0 +1,129 @@
+// Tagged unions holding every kind of value, with mixed sizes and
+// alignments; passed, returned, stored, and matched as copies.
+struct Point { x: i32, y: i32 }
+
+fn twice(x: i64) -> i64 { x * 2 }
+
+enum Value {
+    Nothing,
+    Byte(u8),
+    Pair(u8, i64),
+    Text(str),
+    Owned(String),
+    Ptr(*i64),
+    At(Point),
+    Many([3]u16),
+    Func(fn(i64) -> i64),
+    Flag(bool, Dir),
+    List([dyn]i64),
+}
+
+enum Dir: u8 { Up, Down }
+
+// A small tag with a big payload, and a nested tagged union by value.
+enum Wrapper: u8 { Plain(i64), Inner(Value), None }
+
+fn describe(v: Value) -> String {
+    var s: String = [];
+    match v {
+        Value.Nothing => append(&s, "nothing"),
+        Value.Byte(b) => append(&s, "byte ", b),
+        Value.Pair(a, b) => append(&s, "pair ", a, " ", b),
+        Value.Text(t) => append(&s, "text ", t, " len ", t.len),
+        Value.Owned(o) => append(&s, "owned ", o),
+        Value.Ptr(p) => append(&s, "ptr to ", *p),
+        Value.At(p) => append(&s, "at ", p.x, ",", p.y),
+        Value.Many(xs) => append(&s, "many ", xs[0], xs[1], xs[2]),
+        Value.Func(f) => append(&s, "func gives ", f(21)),
+        Value.Flag(b, d) => append(&s, "flag ", b, " ", d),
+        Value.List(l) => append(&s, "list of ", l.len),
+    }
+    s
+}
+
+fn make(i: i64, p: *i64, o: String, l: [dyn]i64) -> Value {
+    match i {
+        0 => Value.Nothing,
+        1 => Value.Byte(200),
+        2 => Value.Pair(7, -9_000_000_000),
+        3 => Value.Text("kl"),
+        4 => Value.Owned(o),
+        5 => Value.Ptr(p),
+        6 => Value.At(Point { x: -3, y: 4 }),
+        7 => Value.Many([1, 2, 3]),
+        8 => Value.Func(twice),
+        9 => Value.Flag(true, Dir.Down),
+        _ => Value.List(l),
+    }
+}
+
+fn main() {
+    var n: i64 = 99;
+    var o: String = [];
+    append(&o, "string");
+    var l: [dyn]i64 = [];
+    append(&l, 1, 2);
+    var all: [dyn]Value = [];
+    for i in 0..11 { append(&all, make(i, &n, o, l)); }
+    n = 100;     // Value.Ptr sees the change
+    for v in all {
+        let d = describe(v);
+        print(d, "\n");
+        free(d);
+    }
+
+    // A nested tagged union, and a copy: changing the original after the
+    // copy (or inside the match) leaves the copy alone.
+    var w = Wrapper.Inner(Value.Pair(1, 2));
+    let saved = w;
+    w = Wrapper.Plain(5);
+    for x in [saved, w, Wrapper.None] {
+        match x {
+            Wrapper.Plain(v) => print("plain ", v, "\n"),
+            Wrapper.Inner(v) => {
+                let d = describe(v);
+                print("inner ", d, "\n");
+                free(d);
+            }
+            Wrapper.None => print("none\n"),
+        }
+    }
+    var m = Wrapper.Plain(1);
+    match m {
+        Wrapper.Plain(v) => {
+            m = Wrapper.Plain(v + 10);
+            print("was ", v, "\n");
+        }
+        _ => {}
+    }
+    match m { Wrapper.Plain(v) => print("now ", v, "\n"), _ => {} }
+
+    let hv = alloc(Value);   // zeroed: tag 0 is Nothing
+    let d = describe(*hv);
+    print(d, "\n");
+    free(d);
+    free(hv);
+    free(all);
+    free(o);
+    free(l);
+}
+
+// flags: --leak-check
+// out: nothing
+// out: byte 200
+// out: pair 7 -9000000000
+// out: text kl len 2
+// out: owned string
+// out: ptr to 100
+// out: at -3,4
+// out: many 123
+// out: func gives 42
+// out: flag true Down
+// out: list of 2
+// out: inner pair 1 2
+// out: plain 5
+// out: none
+// out: was 1
+// out: now 11
+// out: nothing
+// stderr: leak check: 0 allocations outstanding

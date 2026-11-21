@@ -1,0 +1,91 @@
+// Function values: stored, passed, returned, compared and called through
+// variables, fields, elements and pointers, with every kind of parameter
+// and result (aggregates go by pointer and sret, as in direct calls).
+struct Point { x: i64, y: i64 }
+
+fn add(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y } }
+fn sub(a: Point, b: Point) -> Point { Point { x: a.x - b.x, y: a.y - b.y } }
+fn twice(x: i64) -> i64 { x * 2 }
+fn thrice(x: i64) -> i64 { x * 3 }
+fn hello() { print("hello\n"); }
+fn pick(c: bool, a: u8, b: u8) -> u8 { if c { a } else { b } }
+fn greet(name: str) -> String {
+    var s: String = [];
+    append(&s, "hi ", name);
+    s
+}
+fn first(xs: [3]i32) -> i32 { xs[0] }
+
+// Returns a function value, chosen at run time.
+fn choose(n: i64) -> fn(i64) -> i64 {
+    if n > 0 { twice } else { thrice }
+}
+
+fn compose(f: fn(i64) -> i64, g: fn(i64) -> i64, x: i64) -> i64 { g(f(x)) }
+
+// A function taking and returning function values.
+fn swap_ops(f: fn(Point, Point) -> Point) -> fn(Point, Point) -> Point {
+    if f == add { sub } else { add }
+}
+
+fn main() {
+    let op = add;
+    let p = op(Point { x: 1, y: 2 }, Point { x: 10, y: 20 });
+    print(p.x, ",", p.y, "\n");
+    let q = swap_ops(op)(p, Point { x: 1, y: 1 });
+    print(q.x, ",", q.y, "\n");
+
+    print(choose(1)(5), " ", choose(-1)(5), " ", compose(twice, thrice, 7), "\n");
+
+    let h: fn() = hello;
+    h();
+    let pk = pick;
+    print(pk(true, 1, 2), pk(false, 1, 2), "\n");
+    let gr = greet;
+    let s = gr("ada");
+    defer free(s);
+    print(s, "\n");
+    let fs = first;
+    print(fs([7, 8, 9]), "\n");
+
+    // Through a pointer to a function value.
+    var f = twice;
+    let pf = &f;
+    print((*pf)(4), "\n");
+    *pf = thrice;
+    print(f(4), "\n");
+
+    // Null function values and comparisons.
+    var maybe: fn(i64) -> i64 = null;
+    print(maybe == null, " ", maybe != twice, "\n");
+    maybe = twice;
+    print(maybe == null, " ", maybe == twice, " ", maybe == thrice, "\n");
+    if maybe != null { print(maybe(21), "\n"); }
+
+    // A function value in a let without a type, then a mutable one.
+    var g = twice;
+    g = thrice;
+    print(g(1), "\n");
+    let fns: [2]fn(Point, Point) -> Point = [add, sub];
+    let r = fns[1](Point { x: 5, y: 5 }, Point { x: 2, y: 3 });
+    print(r.x, ",", r.y, "\n");
+    // main itself is a value too.
+    let m: fn() = main;
+    print(m == main, "\n");
+}
+
+// out: 11,22
+// out: 10,21
+// out: 10 15 42
+// out: hello
+// out: 12
+// out: hi ada
+// out: 7
+// out: 8
+// out: 12
+// out: true true
+// out: false true false
+// out: 42
+// out: 3
+// out: 3,2
+// out: true

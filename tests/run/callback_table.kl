@@ -1,0 +1,44 @@
+// A callback table: an array of `fn(i64) -> i64`, dispatched by index.
+fn double(x: i64) -> i64 { x * 2 }
+fn square(x: i64) -> i64 { x * x }
+fn negate(x: i64) -> i64 { -x }
+fn add_ten(x: i64) -> i64 { x + 10 }
+
+fn run(table: []fn(i64) -> i64, ops: []i64, start: i64) -> i64 {
+    var v = start;
+    for op in ops {
+        v = table[op](v);
+    }
+    return v;
+}
+
+fn main() {
+    let table = [double, square, negate, add_ten];
+    let names = ["double", "square", "negate", "add_ten"];
+    for i in 0..table.len {
+        print(names[i], "(7) = ", table[i](7), "\n");
+    }
+    // ((3 * 2) ^ 2 + 10), negated
+    print(run(table[..], [0, 1, 3, 2][..], 3), "\n");
+
+    // A growable table, filled at run time.
+    var dyn_table: [dyn]fn(i64) -> i64 = [];
+    defer free(dyn_table);
+    append(&dyn_table, add_ten, add_ten, double);
+    var v: i64 = 1;
+    for f in dyn_table { v = f(v); }
+    print("dyn: ", v, "\n");
+
+    // Replace an entry.
+    var t2 = table;
+    t2[0] = negate;
+    print(t2[0](5), " ", table[0](5), "\n");
+}
+
+// out: double(7) = 14
+// out: square(7) = 49
+// out: negate(7) = -7
+// out: add_ten(7) = 17
+// out: -46
+// out: dyn: 42
+// out: -5 10

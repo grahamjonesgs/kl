@@ -20,7 +20,7 @@ fn main() {
 // error: index_errors.kl:7:15: error: an index must be an integer, found bool
 // error: index_errors.kl:9:13: error: cannot index a value of type i64
 // error: index_errors.kl:10:13: error: cannot slice a value of type i64
-// error: index_errors.kl:12:11: error: `print` takes integers, bools and strings, not P
+// error: index_errors.kl:12:11: error: `print` takes integers, bools, strings and C-like enums, not P
 // error: index_errors.kl:13:13: error: cannot cast P to i64
 // error: index_errors.kl:14:13: error: cannot cast i64 to bool
 // error: index_errors.kl:15:13: error: can't tell the element type of an empty array here

@@ -1,0 +1,13 @@
+// Calling a null function value panics with the position, exit status 101.
+struct Handler { f: fn(i64) -> i64 }
+
+fn main() {
+    let h = alloc(Handler);     // zeroed: h.f is null
+    defer free(h);
+    print("before\n");
+    print(h.f(1), "\n");
+}
+
+// out: before
+// exit: 101
+// stderr: null_fn_panic.kl:8:11: call of a null function value

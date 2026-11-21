@@ -1,0 +1,112 @@
+// An expression-tree evaluator: a tagged union whose variants point to
+// other nodes on the heap (`*Expr`), freed at the end.
+enum Op { Add, Sub, Mul, Div }
+
+enum Expr {
+    Num(i64),
+    Var(str),
+    Neg(*Expr),
+    Bin(Op, *Expr, *Expr),
+}
+
+struct Env { names: []str, values: []i64 }
+
+fn node(e: Expr) -> *Expr {
+    let p = alloc(Expr);
+    *p = e;
+    return p;
+}
+
+fn num(n: i64) -> *Expr { node(Expr.Num(n)) }
+fn bin(op: Op, a: *Expr, b: *Expr) -> *Expr { node(Expr.Bin(op, a, b)) }
+
+fn lookup(env: Env, name: str) -> i64 {
+    for i in 0..env.names.len {
+        if eq(env.names[i], name) { return env.values[i]; }
+    }
+    panic("unknown variable");
+}
+
+fn eq(a: str, b: str) -> bool {
+    if a.len != b.len { return false; }
+    for i in 0..a.len { if a[i] != b[i] { return false; } }
+    true
+}
+
+fn eval(e: *Expr, env: Env) -> i64 {
+    match *e {
+        Expr.Num(n) => n,
+        Expr.Var(name) => lookup(env, name),
+        Expr.Neg(x) => -eval(x, env),
+        Expr.Bin(op, a, b) => {
+            let x = eval(a, env);
+            let y = eval(b, env);
+            match op {
+                Op.Add => x + y,
+                Op.Sub => x - y,
+                Op.Mul => x * y,
+                Op.Div => if y == 0 { 0 } else { x / y },
+            }
+        }
+    }
+}
+
+fn show(e: *Expr, out: *String) {
+    match *e {
+        Expr.Num(n) => append(out, n),
+        Expr.Var(name) => append(out, name),
+        Expr.Neg(x) => {
+            append(out, "-");
+            show(x, out);
+        }
+        Expr.Bin(op, a, b) => {
+            let sym = match op { Op.Add => "+", Op.Sub => "-", Op.Mul => "*", Op.Div => "/" };
+            append(out, "(");
+            show(a, out);
+            append(out, " ", sym, " ");
+            show(b, out);
+            append(out, ")");
+        }
+    }
+}
+
+fn count(e: *Expr) -> i64 {
+    1 + match *e {
+        Expr.Num(_) | Expr.Var(_) => 0,
+        Expr.Neg(x) => count(x),
+        Expr.Bin(_, a, b) => count(a) + count(b),
+    }
+}
+
+fn free_tree(e: *Expr) {
+    match *e {
+        Expr.Neg(x) => free_tree(x),
+        Expr.Bin(_, a, b) => {
+            free_tree(a);
+            free_tree(b);
+        }
+        _ => {}
+    }
+    free(e);
+}
+
+fn main() {
+    // (x * (3 + y)) - -(10 / 4)
+    let tree = bin(
+        Op.Sub,
+        bin(Op.Mul, node(Expr.Var("x")), bin(Op.Add, num(3), node(Expr.Var("y")))),
+        node(Expr.Neg(bin(Op.Div, num(10), num(4)))),
+    );
+    let env = Env { names: ["x", "y"][..], values: [5, 4][..] };
+    var s: String = [];
+    defer free(s);
+    show(tree, &s);
+    print(s, " = ", eval(tree, env), "\n");
+    print(count(tree), " nodes\n");
+    free_tree(tree);
+}
+
+// flags: --leak-check
+// out: ((x * (3 + y)) - -(10 / 4)) = 37
+// out: 10 nodes
+// stderr: leak check: 0 allocations outstanding

@@ -28,8 +28,8 @@ fn main() {
 // error: pointer_errors.kl:13:13: error: cannot dereference a value of type i64 (not a pointer)
 // error: pointer_errors.kl:14:13: error: mismatched types for `+`: *i64 and i64
 // error: pointer_errors.kl:15:13: error: operator `<` can't be applied to *i64
-// error: pointer_errors.kl:16:13: error: can't tell which pointer type `null` is here
-// error: pointer_errors.kl:17:18: error: can't tell which pointer type `null` is here
+// error: pointer_errors.kl:16:13: error: can't tell which pointer or function type `null` is here
+// error: pointer_errors.kl:17:18: error: can't tell which pointer or function type `null` is here
 // error: pointer_errors.kl:18:19: error: mismatched types: expected *i32, found *i64
-// error: pointer_errors.kl:19:11: error: `print` takes integers, bools and strings, not *i64
+// error: pointer_errors.kl:19:11: error: `print` takes integers, bools, strings and C-like enums, not *i64
 // error: pointer_errors.kl:21:14: error: cannot take the address of an element of a `str`
