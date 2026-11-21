@@ -339,12 +339,16 @@ match n {
     listed. Nested patterns (`Wrap.In(Shape.Empty)`) aren't supported:
     bind the value and `match` it in the arm.
   - integer and character literals (`-1`, `'a'`), `true` and `false`;
-  - `_`, or a name, which matches anything (a name binds the value);
+  - `_`, or a name, which matches anything (a name binds the value). A
+    bare variant name (`South =>` for `Dir.South`) is an error, since it
+    would silently match everything;
   - `p | q`: alternatives, which can't bind names.
 - `pattern if cond =>` adds a guard, checked after the bindings.
-- The arms are tried in order. The scrutinee is evaluated once, and the
-  arms see a copy of it, so assigning to the matched variable in an arm
-  doesn't change the bindings.
+- The arms are tried in order. The scrutinee is evaluated once, and its
+  tag read once. Bindings are copies, taken when their arm is chosen, so
+  assigning to the matched variable in an arm doesn't change them. (When
+  a guard could change the scrutinee before a later arm binds from it,
+  the match works on a copy of the whole value.)
 - Arms are separated by `,`, optional after a block. An arm's body is an
   expression, or an assignment (`Dir.North => n += 1,`). As an
   expression, the arms have one type, like `if`/`else` branches; arms
@@ -354,7 +358,8 @@ match n {
   integer always needs one. Arms with a guard don't count. The error
   lists what is missing: `non-exhaustive match: missing variants
   `Shape.Rect`, `Shape.Empty``. A pattern after a catch-all, or one
-  matched again, is an error too.
+  matched again (also within one arm's `|` alternatives), is an error
+  too.
 
 ### Not yet
 

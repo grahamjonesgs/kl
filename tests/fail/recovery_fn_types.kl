@@ -1,0 +1,13 @@
+// After a syntax error in a struct, recovery skips function types in the
+// fields (`fn(` isn't a new item), so only the real error is reported.
+struct S { a: i64 b: i64, f: fn(i64) -> i64, g: i64 }
+enum E { A(i64) B, C(fn(i64)) }
+fn main() {
+    Dir.North += 1;
+}
+enum Dir { North }
+
+// error: recovery_fn_types.kl:3:19: error: expected `}` or `,`, found identifier `b`
+// error: recovery_fn_types.kl:4:17: error: expected `}` or `,`, found identifier `B`
+// error: recovery_fn_types.kl:6:5: error: invalid left-hand side of assignment
+// error: 3 errors found

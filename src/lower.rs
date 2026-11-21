@@ -1409,10 +1409,19 @@ impl<'a, 'm> FnLower<'a, 'm> {
         if self.terminated {
             return Val::None;
         }
-        // An aggregate is matched as a copy, so the arms may change the
-        // original while bindings stay as they were.
+        // The tag is read once, here. Bindings are copied at the start of
+        // their arm, before any code of the arm runs; only a guard runs
+        // code between the start and a later arm's bindings. So when a
+        // guard could change the scrutinee before a later arm binds from
+        // it, the arms work on a copy (a big enum is only copied then).
+        let binds = arms.iter().flat_map(|a| &a.pats).any(|p| match p {
+            hir::Pat::Bind(_) => true,
+            hir::Pat::Variant(_, b) => b.iter().any(Option::is_some),
+            _ => false,
+        });
+        let guards = arms.iter().any(|a| a.guard.is_some());
         let v = match v {
-            Val::M(src) => {
+            Val::M(src) if binds && guards => {
                 let tmp = self.alloca(&scrut.ty, "scrut");
                 self.copy(&scrut.ty, &tmp, &src);
                 Val::M(tmp)

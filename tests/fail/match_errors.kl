@@ -29,6 +29,13 @@ fn f(s: Shape, c: Color, n: i64, b: bool, p: *Shape) -> i64 {
 
 fn main() {}
 
+fn g(n: i64, c: Color) {
+    match n { 1 | 1 => {}, _ | 2 => {} }
+    match c { Color.Red | Color.Red => {}, Color.Green => {}, Color.Blue => {} }
+    match true { true | true => {}, false => {} }
+    match c { Color.Red => {}, Blue => {} }
+}
+
 // error: match_errors.kl:5:13: error: non-exhaustive match: missing variants `Shape.Rect`, `Shape.Empty`
 // error: match_errors.kl:8:13: error: non-exhaustive match: missing variants `Color.Green`, `Color.Blue`
 // error: match_errors.kl:9:29: error: enum `Shape` has no variant `Triangle`
@@ -38,7 +45,7 @@ fn main() {}
 // error: match_errors.kl:11:42: error: `Shape.Empty` holds no values; write it without `()`
 // error: match_errors.kl:12:13: error: non-exhaustive match on i64: add a `_` arm for the other values
 // error: match_errors.kl:13:13: error: non-exhaustive match: `false` not covered
-// error: match_errors.kl:14:31: error: this pattern is never reached: an arm above matches every value
+// error: match_errors.kl:14:31: error: this pattern is never reached: an earlier pattern matches every value
 // error: match_errors.kl:15:39: error: this pattern is never reached: `Color.Red` is already matched above
 // error: match_errors.kl:16:31: error: this pattern is never reached: this value is already matched above
 // error: match_errors.kl:17:36: error: match arms have different types: str and i64
@@ -52,3 +59,8 @@ fn main() {}
 // error: match_errors.kl:24:13: error: non-exhaustive match: missing variant `Color.Red`
 // error: match_errors.kl:25:39: error: a variant's values can only be bound to names or ignored with `_`
 // error: match_errors.kl:26:17: error: non-exhaustive match: missing variant `Color.Blue`
+// error: match_errors.kl:33:19: error: this pattern is never reached: this value is already matched above
+// error: match_errors.kl:33:32: error: this pattern is never reached: an earlier pattern matches every value
+// error: match_errors.kl:34:27: error: this pattern is never reached: `Color.Red` is already matched above
+// error: match_errors.kl:35:25: error: this pattern is never reached: `true` is already matched above
+// error: match_errors.kl:36:32: error: `Blue` here is a new name that matches every value, not the variant; write `Color.Blue`

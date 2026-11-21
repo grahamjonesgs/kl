@@ -30,6 +30,7 @@ fn main() {
     let n = match Color.Red { Shape.Dot => 1, _ => 0 };
     let o = match Color.Red { Hue.Red => 1, _ => 0 };
     let x = Nope.A;
+    let y = Color { r: 1 };
 }
 
 // error: enum_errors.kl:1:18: error: variant `A` is declared twice
@@ -44,7 +45,7 @@ fn main() {
 // error: enum_errors.kl:8:8: error: struct `S` contains itself, so its size would be infinite
 // error: enum_errors.kl:10:14: error: a variant without values is written without `()`
 // error: enum_errors.kl:11:8: error: struct `Dup` is defined twice
-// error: enum_errors.kl:16:13: error: `Shape.Circle` holds 1 value; write `Shape.Circle(_)` with them
+// error: enum_errors.kl:16:13: error: `Shape.Circle` holds 1 value (i64); give it: `Shape.Circle(...)`
 // error: enum_errors.kl:17:13: error: `Shape.Rect` holds 2 values but 1 was given
 // error: enum_errors.kl:18:13: error: `Shape.Dot` holds no values; write it without `()`
 // error: enum_errors.kl:19:19: error: enum `Shape` has no variant `Square`
@@ -61,3 +62,4 @@ fn main() {
 // error: enum_errors.kl:30:31: error: mismatched types: the value is Color, but this pattern is a variant of `Shape`
 // error: enum_errors.kl:31:31: error: unknown enum `Hue`
 // error: enum_errors.kl:32:13: error: unknown name `Nope`
+// error: enum_errors.kl:33:13: error: `Color` is an enum, not a struct; its values are variants such as `Color.Red`

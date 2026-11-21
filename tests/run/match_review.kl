@@ -1,0 +1,26 @@
+// Regressions from the K3 review.
+// A match that binds nothing reads only the tag: matching a big enum on
+// the heap doesn't copy it to the stack (this overflowed the stack at -O0).
+enum Huge { Big([1100000]i64), Small(i64), None }
+
+fn main() {
+    let p = alloc(Huge);
+    defer free(p);
+    let n = match *p { Huge.Big(_) => 1, Huge.Small(_) => 2, Huge.None => 3 };
+    print(n, "\n");
+    match *p { Huge.Small(v) => print("small ", v, "\n"), _ => print("not small\n") }
+
+    // A diverging arm doesn't stop a later arm from typing the literals.
+    let y: u8 = 5;
+    for k in 0..3 {
+        let z = match k { 0 => 3, 1 => continue, _ => y };
+        print(z + 252, "\n");    // u8: wraps
+    }
+}
+
+// flags: --leak-check
+// out: 1
+// out: not small
+// out: 255
+// out: 1
+// stderr: leak check: 0 allocations outstanding

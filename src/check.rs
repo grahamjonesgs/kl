@@ -292,8 +292,13 @@ impl FnChecker<'_> {
             }
             ast::Stmt::Assign { op, place, value, span } => {
                 let p = self.expr(place, None);
-                self.check_assignable(&p, place.span);
+                let place_ok = self.check_assignable(&p, place.span);
                 let st = match op {
+                    // Not a place at all (reported): check the value alone.
+                    _ if !place_ok => {
+                        let v = self.expr(value, None);
+                        hir::Stmt::Assign(p, v)
+                    }
                     None => {
                         let v = if p.ty == Type::Never {
                             self.expr(value, None) // never reached
@@ -452,8 +457,13 @@ impl FnChecker<'_> {
     }
 
     /// May `p` appear on the left of `=`?
-    fn check_assignable(&mut self, p: &hir::Expr, span: Span) {
+    /// May `p` appear on the left of `=`? False when it isn't a place at
+    /// all (reported).
+    fn check_assignable(&mut self, p: &hir::Expr, span: Span) -> bool {
+        let is_place = p.ty.is_flexible()
+            || matches!(p.kind, H::Local(_) | H::Field(..) | H::Index(..) | H::Deref(_));
         self.check_mutable(p, span, "assign to");
+        is_place
     }
 
     /// Is the place `p` mutable, so that we may `what` it ("assign to",
@@ -920,7 +930,11 @@ impl FnChecker<'_> {
 
     fn struct_lit(&mut self, name: &ast::Ident, fields: &[(ast::Ident, ast::Expr)], span: Span) -> hir::Expr {
         let Some(&id) = self.g.struct_ids.get(&name.name) else {
-            if !self.g.broken.contains(&name.name) {
+            if let Some(&eid) = self.g.enum_ids.get(&name.name) {
+                let e = &self.g.enums[eid];
+                let ex = format!("{}.{}", e.name, e.variants.first().map_or("Name", |v| v.name.as_str()));
+                self.error(name.span, format!("`{}` is an enum, not a struct; its values are variants such as `{ex}`", name.name));
+            } else if !self.g.broken.contains(&name.name) {
                 self.error(name.span, format!("unknown struct `{}`", name.name));
             }
             for (_, v) in fields {
@@ -1242,8 +1256,13 @@ impl FnChecker<'_> {
         let n = fields.len();
         let vals = match args {
             None if n > 0 => {
-                let blanks = vec!["_"; n].join(", ");
-                let msg = format!("`{full}` holds {n} value{}; write `{full}({blanks})` with them", if n == 1 { "" } else { "s" });
+                let tys: Vec<String> = fields.iter().map(|t| self.show(t)).collect();
+                let msg = format!(
+                    "`{full}` holds {n} value{} ({}); give {}: `{full}(...)`",
+                    if n == 1 { "" } else { "s" },
+                    tys.join(", "),
+                    if n == 1 { "it" } else { "them" }
+                );
                 self.error(span, msg);
                 return err_expr(span);
             }
@@ -1296,14 +1315,12 @@ impl FnChecker<'_> {
             };
             self.diags.push(d);
         }
-        // Without an expected type, the first arm that isn't just a literal
-        // sets the type, so `match x { 0 => 1, _ => y }` with y: u8 is u8.
+        // Without an expected type, the arms that aren't just literals are
+        // checked first, and the first of them with a value sets the type,
+        // so `match x { 0 => 1, _ => y }` with y: u8 is u8.
         let mut order: Vec<usize> = (0..arms.len()).collect();
-        if expected.is_none()
-            && let Some(k) = arms.iter().position(|a| !literal_like(&a.body))
-        {
-            order.remove(k);
-            order.insert(0, k);
+        if expected.is_none() {
+            order.sort_by_key(|&k| literal_like(&arms[k].body));
         }
         let mut want: Option<Type> = expected.cloned();
         let mut ty: Option<Type> = None;
@@ -1368,6 +1385,16 @@ impl FnChecker<'_> {
             ast::PatKind::Wild => hir::Pat::Wild,
             ast::PatKind::Bind(id) => {
                 no_bind(self, id.span);
+                if let Some(eid) = sty.enum_id().filter(|_| !skip) {
+                    let e = &self.g.enums[eid];
+                    if e.variants.iter().any(|v| v.name == id.name) {
+                        let msg = format!(
+                            "`{}` here is a new name that matches every value, not the variant; write `{}.{}`",
+                            id.name, e.name, id.name
+                        );
+                        self.error(id.span, msg);
+                    }
+                }
                 let ty = if skip { Type::Error } else { sty.clone() };
                 hir::Pat::Bind(self.declare(&id.name, ty, false, id.span))
             }
@@ -1489,31 +1516,33 @@ impl FnChecker<'_> {
         let mut ints: Vec<u64> = Vec::new();
         let mut all = false;
         for (a, h) in arms.iter().zip(out) {
+            // What this arm's alternatives cover, on top of the arms above:
+            // an alternative repeating an earlier one is never reached either.
+            let (mut v2, mut b2, mut i2, mut all2) = (variants.clone(), bools, ints.clone(), all);
             for (p, hp) in a.pats.iter().zip(&h.pats) {
                 let already = match hp {
-                    _ if all => Some("an arm above matches every value".to_string()),
-                    hir::Pat::Variant(i, _) if variants[*i] => {
+                    _ if all2 => Some("an earlier pattern matches every value".to_string()),
+                    hir::Pat::Variant(i, _) if v2[*i] => {
                         let e = &self.g.enums[eid.unwrap()];
                         Some(format!("`{}.{}` is already matched above", e.name, e.variants[*i].name))
                     }
-                    hir::Pat::Bool(b) if bools[*b as usize] => Some(format!("`{b}` is already matched above")),
-                    hir::Pat::Int(v) if ints.contains(v) => Some("this value is already matched above".to_string()),
+                    hir::Pat::Bool(b) if b2[*b as usize] => Some(format!("`{b}` is already matched above")),
+                    hir::Pat::Int(v) if i2.contains(v) => Some("this value is already matched above".to_string()),
                     _ => None,
                 };
                 if let Some(why) = already {
                     self.error(p.span, format!("this pattern is never reached: {why}"));
                 }
-            }
-            if h.guard.is_some() {
-                continue;
-            }
-            for hp in &h.pats {
                 match hp {
-                    hir::Pat::Wild | hir::Pat::Bind(_) => all = true,
-                    hir::Pat::Variant(i, _) => variants[*i] = true,
-                    hir::Pat::Bool(b) => bools[*b as usize] = true,
-                    hir::Pat::Int(v) => ints.push(*v),
+                    hir::Pat::Wild | hir::Pat::Bind(_) => all2 = true,
+                    hir::Pat::Variant(i, _) => v2[*i] = true,
+                    hir::Pat::Bool(b) => b2[*b as usize] = true,
+                    hir::Pat::Int(v) => i2.push(*v),
                 }
+            }
+            // Only an arm without a guard covers its patterns.
+            if h.guard.is_none() {
+                (variants, bools, ints, all) = (v2, b2, i2, all2);
             }
         }
         if all {

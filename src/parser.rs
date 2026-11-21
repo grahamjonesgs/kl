@@ -176,7 +176,8 @@ impl Parser<'_> {
         loop {
             match self.peek() {
                 Tok::Eof => return,
-                Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 => return,
+                // `fn NAME`, not a function type such as `f: fn(i64)`.
+                Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
                 Tok::LBrace => depth += 1,
                 Tok::RBrace => depth -= 1,
                 _ => {}
