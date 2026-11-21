@@ -1,0 +1,33 @@
+// A `shared` array: the handler fills a ring of samples, the main program
+// reads elements (volatile loads), copies the whole array inside
+// `critical` (a volatile memcpy), iterates over it and takes its length.
+use board;
+
+shared var ring: [8]u32 = [0; 8];
+shared var n: u32 = 0;
+
+interrupt Timer.tick {
+    ring[n % 8] = n * n;
+    ring[(n + 1) % 8] += 1;
+    n += 1;
+}
+
+fn main() {
+    Timer.period = 30_000;
+    Timer.mask.timer = 1;
+    wait until n >= 8 && ring[7] == 49;
+    Timer.mask.timer = 0;
+    let copy = critical { ring };
+    var sum: u32 = 0;
+    for x in ring {
+        sum += x;
+    }
+    var same = true;
+    for i in 0..ring.len {
+        same = same && copy[i] == ring[i];
+    }
+    print("len ", ring.len, " last ", ring[7], " copy equal ", same, " sum >= 140 ", sum >= 140, "\n");
+}
+
+// targets: baremetal
+// out: len 8 last 49 copy equal true sum >= 140 true

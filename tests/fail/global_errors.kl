@@ -1,0 +1,37 @@
+// Top-level variables: constant initial values, names, mutability.
+struct S { a: i32 }
+enum E { A(i64), B }
+
+fn f() -> i32 { 1 }
+
+var a: i32 = f();
+var b: i32 = a + 1;
+let c: u8 = 1 / 0;
+var d: E = E.B;
+var print: i32 = 0;
+var S: i32 = 0;
+var f: i32 = 0;
+var u = [];
+let k: u32 = 1;
+var dup: i32 = 0;
+var dup: i32 = 1;
+var bad: u8 = 256;
+
+fn main() {
+    k = 2;
+    let p = &k;
+}
+
+// error: global_errors.kl:7:14: error: a top-level variable's initial value must be a constant
+// error: note: constants are literals, `null`, `[]`, C-like enum variants
+// error: global_errors.kl:8:14: error: a top-level variable's initial value must be a constant (it can't refer to another variable)
+// error: global_errors.kl:9:13: error: a top-level variable's initial value must be a constant (it divides by zero)
+// error: global_errors.kl:10:12: error: a top-level variable's initial value must be a constant (a tagged union's variant isn't one)
+// error: global_errors.kl:11:5: error: `print` is a built-in function, so it can't name a variable
+// error: global_errors.kl:12:5: error: `S` is already the name of a type or device
+// error: global_errors.kl:13:5: error: `f` is already a function
+// error: global_errors.kl:14:9: error: can't tell the element type of an empty array here
+// error: global_errors.kl:17:5: error: variable `dup` is defined twice
+// error: global_errors.kl:18:15: error: literal 256 is out of range for u8
+// error: global_errors.kl:21:5: error: cannot assign to `k`, which is not declared with `var`
+// error: global_errors.kl:22:14: error: cannot take the address of `k`, which is not declared with `var`

@@ -1,0 +1,67 @@
+// `critical { }` keeps the `every` handler out: the handler checks that two
+// shared counters are equal, and the main program changes them one after
+// the other inside `critical`. It also restores the previous state on
+// every way out of the block (its end, `return`, `break`, `continue`),
+// nests, and gives the block's value. If interrupts stayed off, the last
+// `wait until` would never end (the test harness kills it).
+shared var a: u64 = 0;
+shared var b: u64 = 0;
+shared var torn: u32 = 0;
+shared var checks: u32 = 0;
+
+every 1 ms {
+    checks += 1;
+    if a != b {
+        torn += 1;
+    }
+}
+
+fn early(n: u64) -> u64 {
+    critical {
+        if n > 2 {
+            return n * 10;
+        }
+        a += 1;
+        b += 1;
+    }
+    n
+}
+
+/// Waits for `k` more handler runs: only possible with interrupts on.
+fn wait_checks(k: u32) {
+    let start = checks;
+    wait until checks - start >= k;
+}
+
+fn main() {
+    // Long enough to be interrupted many times.
+    while checks < 50 {
+        critical {
+            a += 1;
+            b += 1;
+        }
+    }
+    wait_checks(3);
+    print("torn reads: ", torn, "\n");
+    print("early: ", early(5), " ", early(1), "\n");
+    wait_checks(2);
+    for i in 0..10 {
+        critical {
+            if i == 3 { continue; }
+            if i == 6 { break; }
+        }
+    }
+    wait_checks(2);
+    let v = critical {
+        let inner = critical { a + 1 };
+        inner - b
+    };
+    wait_checks(2);
+    print("value: ", v, "\n");
+    print("counters: ", a == b, "\n");
+}
+
+// out: torn reads: 0
+// out: early: 50 1
+// out: value: 1
+// out: counters: true

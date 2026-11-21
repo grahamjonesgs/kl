@@ -1,0 +1,114 @@
+// Register integrity under interrupts: the main program does
+// register-heavy arithmetic (fourteen values live at once, with compares
+// and branches) while a timer interrupt arrives every 2003 cycles (about
+// 20 us), and checks every result against the same work done with
+// interrupts off. The handler clobbers as many registers as it can and
+// calls a function. A handler that failed to save a register, or the
+// flags, would change a result. Bare metal only; about 2 s on the board.
+use board;
+
+shared var ticks: u32 = 0;
+shared var sink: u64 = 0;
+// Always 0, but read with a volatile load, so that the optimiser can't
+// share one computation between the checked and the reference run.
+shared var salt: u64 = 0;
+
+fn mix(a: u64, b: u64) -> u64 {
+    (a ^ (b << 13) ^ (b >> 7)) * 0x9E37_79B9_7F4A_7C15 + a
+}
+
+interrupt Timer.tick {
+    let t = ticks as u64;
+    var a = t + 1;
+    var b = t * 3;
+    var c = t ^ 0x5555;
+    var d = t << 3;
+    var e = t + 7;
+    var f = t * t;
+    var g = t | 0x100;
+    var h = t + 0x1234;
+    var i = t * 17;
+    var j = t ^ 0xFF;
+    var k = t + 99;
+    var l = t * 5;
+    for r in 0..3 {
+        a = mix(a, l + r as u64);
+        b = b * 7 + a;
+        c ^= b >> 3;
+        d += c * 11;
+        e = e * 13 ^ d;
+        f -= e >> 5;
+        g = g * 3 + f;
+        h ^= g << 2;
+        i += h * 9;
+        j = j * 5 ^ i;
+        k += j >> 1;
+        l = l * 31 + k;
+        if a < l { a ^= l; } else { l += a; }
+    }
+    sink = a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ i ^ j ^ k ^ l;
+    ticks += 1;
+}
+
+/// Fourteen accumulators, all live across the loop, and data-dependent
+/// branches between them.
+fn work(seed: u64, n: u32) -> u64 {
+    let s = seed ^ salt;
+    var a = s;
+    var b = s ^ 0x1111;
+    var c = s + 0x2222;
+    var d = s * 3;
+    var e = s ^ 0x4444_0000;
+    var f = s + 5;
+    var g = s * 7;
+    var h = s ^ 0x8888;
+    var p = s + 0x9999;
+    var q = s * 11;
+    var u = s ^ 0xAAAA_AAAA;
+    var v = s + 13;
+    var w = s * 17;
+    var z = s ^ 0xDEAD_BEEF;
+    for i in 0..n {
+        let x = i as u64;
+        a += x ^ b;
+        b ^= (a << 3) + c;
+        c = c * 5 + (d >> 2);
+        if c > d { d -= c >> 4; } else { d += c ^ e; }
+        e ^= (f << 1) + x;
+        f += e * 3;
+        g = g * 9 ^ h;
+        if g & 1 == 0 { h += g >> 3; } else { h ^= g + p; }
+        p += q ^ (x << 2);
+        q = q * 7 + u;
+        u ^= (v >> 1) + w;
+        if (u as i64) < 0 { v += u; } else { v -= w; }
+        w = w * 3 ^ z;
+        z += a ^ w;
+    }
+    a ^ b ^ c ^ d ^ e ^ f ^ g ^ h ^ p ^ q ^ u ^ v ^ w ^ z
+}
+
+fn main() {
+    let rounds: u32 = 12;
+    Timer.period = 2003;
+    Timer.mask.timer = 1;
+    var good: u32 = 0;
+    for r in 0..rounds {
+        let seed = r as u64 * 0x1_0001 + 1;
+        let want = critical { work(seed, 20_000) };
+        let got = work(seed, 20_000);
+        if got == want {
+            good += 1;
+        } else {
+            print("round ", r, ": got ", got, ", want ", want, "\n");
+        }
+    }
+    Timer.mask.timer = 0;
+    print("rounds that match: ", good, " of ", rounds, "\n");
+    print("interrupts during the work: ", if ticks >= 1000 { "over 1000" } else { "too few" }, "\n");
+}
+
+// targets: baremetal
+// max-instructions: 200000000
+// out: rounds that match: 12 of 12
+// out: interrupts during the work: over 1000

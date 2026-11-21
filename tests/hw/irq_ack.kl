@@ -1,0 +1,49 @@
+// A program's own interrupt source with an acknowledge: the compiler writes
+// it before the handler's body. The handler may `return` early and print
+// (on bare metal each byte goes to the UART with interrupts off), and a
+// `critical` in it is harmless (with a warning: it has no effect there).
+// `wait until` on a condition that also reads a register polls.
+use board;
+
+device Ctl at 0xF00F_0000 {
+    reg mask : RW u4 @ 0x00;
+    reg period : RW u32 @ 0x30;
+    interrupt beat = 0 ack Rgb.led2 = 0x5;
+}
+
+shared var beats: u32 = 0;
+
+interrupt Ctl.beat {
+    beats += 1;
+    if beats > 3 {
+        return;
+    }
+    critical {
+        Board.leds = beats as u16;
+    }
+    print("beat ", beats, "\n");
+}
+
+fn main() {
+    Ctl.period = 50_000;
+    Ctl.mask = 1;
+    wait until beats >= 3;
+    wait until beats >= 5 && Board.switches == 0;
+    Ctl.mask = 0;
+    print("done after ", if beats >= 5 { "5" } else { "fewer" }, " beats\n");
+}
+
+// targets: baremetal
+// warning: `critical` has no effect here
+// out: beat 1
+// out: beat 2
+// out: beat 3
+// out: done after 5 beats
+// io: RGB2 0x005
+// io: LEDS 0x0001
+// io: RGB2 0x005
+// io: LEDS 0x0002
+// io: RGB2 0x005
+// io: LEDS 0x0003
+// io: RGB2 0x005
+// io: RGB2 0x005

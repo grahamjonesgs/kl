@@ -1,0 +1,38 @@
+// Interrupt sources: unknown devices and names, numbers beyond the
+// controller's four, duplicates, a name that is a register, bad
+// acknowledges, two handlers for one source.
+use board;
+
+device Dev at 0xF009_0000 {
+    reg ctl : RW u8 @ 0x00;
+    reg st : R u8 @ 0x08;
+    interrupt ping = 4;
+    interrupt pong = 1 ack Nowhere.reg = 1;
+    interrupt pong = 2;
+    interrupt ctl = 3;
+    interrupt a = 1 ack Dev.st = 1;
+    interrupt b = 2 ack Dev.ctl = 256;
+    interrupt c = 3 ack Dev.nope = 0;
+    interrupt d = 0;
+}
+
+interrupt Gadget.tick {}
+interrupt Timer.tock {}
+interrupt Dev.d {}
+interrupt Timer.tick {}
+
+fn main() {}
+
+// flags: --target klausscpu-none
+// error: irq_sources.kl:9:22: error: there is no interrupt source 4
+// error: note: KlaussCPU's interrupt controller has sources 0 to 3
+// error: irq_sources.kl:10:28: error: unknown device `Nowhere`
+// error: irq_sources.kl:11:15: error: interrupt `Dev.pong` is declared twice
+// error: irq_sources.kl:12:15: error: `ctl` is already a register of `Dev`
+// error: irq_sources.kl:13:29: error: `Dev.st` is read-only, so it can't acknowledge an interrupt
+// error: irq_sources.kl:14:35: error: 256 is too wide for the 8-bit register `Dev.ctl`
+// error: irq_sources.kl:15:29: error: device `Dev` has no register `nope`
+// error: irq_sources.kl:19:11: error: unknown device `Gadget`
+// error: irq_sources.kl:20:17: error: device `Timer` has no interrupt `tock`
+// error: note: its interrupts are: `Timer.tick` (source 0), `Timer.blitter` (source 1), `Timer.int2` (source 2), `Timer.vsync` (source 3)
+// error: irq_sources.kl:22:1: error: interrupt source 0 already has a handler

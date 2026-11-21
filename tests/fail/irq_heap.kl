@@ -1,0 +1,47 @@
+// No heap in a handler or in what it calls: alloc, free and append, also
+// through a function value. (These are checked once the program has no
+// other errors.)
+use board;
+
+var log: String = [];
+var keep: *u64 = null;
+
+fn note(n: u64) {
+    append(&log, n);
+}
+
+fn grab() {
+    keep = alloc(u64);
+}
+
+fn indirect(f: fn()) {
+    f();
+}
+
+fn later() {
+    append(&log, 2);
+}
+
+/// A function value in a constant: a handler that reads it may call it.
+let LATER: fn() = later;
+
+interrupt Timer.vsync {
+    note(1);
+    free(keep);
+}
+
+every 10 ms {
+    indirect(grab);
+    LATER();
+}
+
+fn main() {}
+
+// flags: --target klausscpu-none
+// error: irq_heap.kl:10:5: error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+// error: note: `note` is called from the interrupt handler `Timer.vsync`
+// error: irq_heap.kl:30:5: error: `free` can't be used in an interrupt or `every` handler
+// error: irq_heap.kl:14:12: error: `alloc` can't be used in an interrupt or `every` handler
+// error: note: `grab` is called from the `every` handler
+// error: irq_heap.kl:22:5: error: `append` can't be used in an interrupt or `every` handler
+// error: note: `later` is called from the `every` handler

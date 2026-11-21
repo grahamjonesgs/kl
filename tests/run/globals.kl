@@ -1,0 +1,84 @@
+// Top-level variables (K5): `var` and `let`, any type, initial values that
+// are constants (folded at compile time), used from any function.
+struct Point { x: i32, y: i32 }
+enum Dir { North, East, South, West }
+
+let LIMIT: u32 = 1 << 4;                  // folded: 16
+let MASK = 0xFF00 as u16 | 0x0F;          // its type from the value: u16
+let NEG: i8 = -(3 * 5);
+let BIG: u64 = 0xFFFF_FFFF_FFFF_FFFF / 3;
+let WRAP: u8 = 200 as u8 + 100 as u8;     // wraps, as at run time: 44
+let SH: i64 = -64 >> 2;                   // arithmetic shift: -16
+let FLAG: bool = 3 > 2 && !(1 == 2);
+let NAME: str = "kl";
+let ORIGIN: Point = Point { y: -2, x: 1 };
+let TABLE: [4]u16 = [1, 2, 4, 8];
+let ZEROS: [3]i64 = [0; 3];
+let SEVENS: [3]u8 = [7; 3];
+let HEADING: Dir = Dir.South;
+let DOUBLE: fn(i64) -> i64 = twice;
+
+var counter: u64 = 0;
+var where_: Point = Point { x: 0, y: 0 };
+var history: [4]i32 = [0; 4];
+var log: String = [];
+var next: *Point = null;
+var op: fn(i64) -> i64 = null;
+
+fn twice(n: i64) -> i64 { n * 2 }
+
+fn bump(by: u64) -> u64 {
+    counter += by;
+    counter
+}
+
+fn record(i: i64, v: i32) {
+    history[i] = v;
+}
+
+fn main() {
+    print(LIMIT, " ", MASK, " ", NEG, " ", BIG, " ", WRAP, " ", SH, " ", FLAG, " ", NAME, "\n");
+    print(ORIGIN.x, ",", ORIGIN.y, " ", TABLE[3], " ", ZEROS[1], " ", SEVENS[2], " ", HEADING, " ", DOUBLE(21), "\n");
+    bump(5);
+    print("counter ", bump(2), "\n");
+    where_.x = 3;
+    where_ = Point { x: where_.x + 1, y: 9 };
+    print("where ", where_.x, ",", where_.y, "\n");
+    for i in 0..4 {
+        record(i, (i * 10) as i32);
+    }
+    var sum: i32 = 0;
+    for h in history {
+        sum += h;
+    }
+    print("history ", sum, " ", history.len, "\n");
+    let p = &where_;
+    p.y = 100;
+    print("through a pointer ", where_.y, "\n");
+    next = alloc(Point);
+    next.x = 7;
+    print("heap ", next.x, "\n");
+    free(next);
+    append(&log, "a", 1, true);
+    append(&log, "!");
+    print(log, "\n");
+    free(log);
+    op = twice;
+    print("op ", op(4), " ", op == DOUBLE, "\n");
+    // A local may hide a top-level variable.
+    let counter = "local";
+    print(counter, "\n");
+}
+
+// flags: --leak-check
+// out: 16 65295 -15 6148914691236517205 44 -16 true kl
+// out: 1,-2 8 0 7 South 42
+// out: counter 7
+// out: where 4,9
+// out: history 60 4
+// out: through a pointer 100
+// out: heap 7
+// out: a1true!
+// out: op 8 true
+// out: local
+// stderr: leak check: 0 allocations outstanding (2 allocated, 2 freed)

@@ -1,0 +1,11 @@
+// On the PC too, `interrupt` is an error; the body is still checked.
+use board;
+
+interrupt Timer.vsync {
+    let x: u8 = 300;
+}
+
+fn main() {}
+
+// error: irq_x86.kl:4:1: error: `interrupt` handlers are for bare metal only
+// error: irq_x86.kl:5:17: error: literal 300 is out of range for u8

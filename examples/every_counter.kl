@@ -1,0 +1,77 @@
+// A counter on the 7-segment display, driven by `every 100 ms`: the
+// handler counts to 20 and shows each count, while the main program waits
+// for it. Runs under Linux on the board (as root; the handler runs from a
+// timer signal) and bare metal (from the timer interrupt). About 2 s.
+use board;
+
+shared var count: u32 = 0;
+
+/// `n` in binary-coded decimal: 1234 is 0x1234.
+fn bcd(n: u32) -> u32 {
+    var v = n;
+    var out: u32 = 0;
+    var shift: u32 = 0;
+    while v > 0 {
+        out |= (v % 10) << shift;
+        v /= 10;
+        shift += 4;
+    }
+    out
+}
+
+every 100 ms {
+    if count < 20 {
+        count += 1;
+        Seg7.all = bcd(count);
+    }
+}
+
+fn main() {
+    Seg7.all = 0;
+    wait until count == 20;
+    print("counted to ", count, "\n");
+}
+
+// out: counted to 20
+// mmio: write Seg7.all @0xf0030010 = 0x0
+// mmio: write Seg7.all @0xf0030010 = 0x1
+// mmio: write Seg7.all @0xf0030010 = 0x2
+// mmio: write Seg7.all @0xf0030010 = 0x3
+// mmio: write Seg7.all @0xf0030010 = 0x4
+// mmio: write Seg7.all @0xf0030010 = 0x5
+// mmio: write Seg7.all @0xf0030010 = 0x6
+// mmio: write Seg7.all @0xf0030010 = 0x7
+// mmio: write Seg7.all @0xf0030010 = 0x8
+// mmio: write Seg7.all @0xf0030010 = 0x9
+// mmio: write Seg7.all @0xf0030010 = 0x10
+// mmio: write Seg7.all @0xf0030010 = 0x11
+// mmio: write Seg7.all @0xf0030010 = 0x12
+// mmio: write Seg7.all @0xf0030010 = 0x13
+// mmio: write Seg7.all @0xf0030010 = 0x14
+// mmio: write Seg7.all @0xf0030010 = 0x15
+// mmio: write Seg7.all @0xf0030010 = 0x16
+// mmio: write Seg7.all @0xf0030010 = 0x17
+// mmio: write Seg7.all @0xf0030010 = 0x18
+// mmio: write Seg7.all @0xf0030010 = 0x19
+// mmio: write Seg7.all @0xf0030010 = 0x20
+// io: SEG_ALL 00000000
+// io: SEG_ALL 00000001
+// io: SEG_ALL 00000002
+// io: SEG_ALL 00000003
+// io: SEG_ALL 00000004
+// io: SEG_ALL 00000005
+// io: SEG_ALL 00000006
+// io: SEG_ALL 00000007
+// io: SEG_ALL 00000008
+// io: SEG_ALL 00000009
+// io: SEG_ALL 00000010
+// io: SEG_ALL 00000011
+// io: SEG_ALL 00000012
+// io: SEG_ALL 00000013
+// io: SEG_ALL 00000014
+// io: SEG_ALL 00000015
+// io: SEG_ALL 00000016
+// io: SEG_ALL 00000017
+// io: SEG_ALL 00000018
+// io: SEG_ALL 00000019
+// io: SEG_ALL 00000020

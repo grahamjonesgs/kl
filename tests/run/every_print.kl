@@ -1,0 +1,28 @@
+// `every`: the handler prints (print is safe there: under Linux it uses
+// write(2), on bare metal the UART with each byte sent atomically), and the
+// main program's output stays in order around it. `wait until` on a shared
+// variable reads it every time.
+shared var ticks: u32 = 0;
+
+fn show(n: u32) {
+    print("tick ", n, "\n");
+}
+
+every 5 ms {
+    if ticks < 3 {
+        ticks += 1;
+        show(ticks);
+    }
+}
+
+fn main() {
+    print("main starts\n");
+    wait until ticks == 3;
+    print("main saw ", ticks, " ticks\n");
+}
+
+// out: main starts
+// out: tick 1
+// out: tick 2
+// out: tick 3
+// out: main saw 3 ticks

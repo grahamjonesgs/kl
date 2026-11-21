@@ -1,0 +1,16 @@
+// `interrupt` handlers are bare metal only: under Linux the kernel owns
+// the interrupt sources. The message points to `every`.
+use board;
+
+shared var n: u32 = 0;
+
+interrupt Timer.tick {
+    n += 1;
+}
+
+fn main() {}
+
+// flags: --target klausscpu-linux
+// error: irq_linux.kl:7:1: error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+// error: note: under Linux the kernel owns every interrupt source a program could use
+// error: note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux
