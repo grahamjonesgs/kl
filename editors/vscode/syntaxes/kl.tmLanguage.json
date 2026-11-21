@@ -1,0 +1,312 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Kl",
+  "scopeName": "source.kl",
+  "fileTypes": ["kl"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#chars" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#hardware" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#paths" },
+    { "include": "#calls" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.kl",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.kl",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.kl",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "patterns": [{ "include": "#block-comment-nest" }]
+        }
+      ]
+    },
+    "block-comment-nest": {
+      "name": "comment.block.kl",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [{ "include": "#block-comment-nest" }]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.kl",
+          "match": "\\\\(?:[nrt0\\\\'\"]|x[0-9A-Fa-f]{2})"
+        },
+        {
+          "name": "invalid.illegal.escape.kl",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.kl",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.kl" } },
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.kl" } },
+      "patterns": [{ "include": "#escapes" }]
+    },
+    "chars": {
+      "name": "constant.character.kl",
+      "match": "'(?:\\\\(?:[nrt0\\\\'\"]|x[0-9A-Fa-f]{2})|[^\\\\'\\n])'",
+      "captures": {
+        "0": { "patterns": [{ "include": "#escapes" }] }
+      }
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.kl", "match": "\\b0[xX][0-9A-Fa-f_]+\\b" },
+        { "name": "constant.numeric.binary.kl", "match": "\\b0[bB][01_]+\\b" },
+        { "name": "constant.numeric.octal.kl", "match": "\\b0[oO][0-7_]+\\b" },
+        { "name": "constant.numeric.decimal.kl", "match": "\\b[0-9][0-9_]*\\b" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.kl" },
+            "2": { "name": "entity.name.function.kl" }
+          }
+        },
+        {
+          "name": "storage.type.function.kl",
+          "match": "\\bfn\\b"
+        },
+        {
+          "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "entity.name.type.kl" }
+          }
+        },
+        {
+          "match": "\\b(device)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(at)\\b)?",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "entity.name.type.kl" },
+            "3": { "name": "keyword.other.kl" }
+          }
+        },
+        {
+          "match": "\\b(shared)\\s+(var)\\b",
+          "captures": {
+            "1": { "name": "storage.modifier.kl" },
+            "2": { "name": "storage.type.kl" }
+          }
+        },
+        {
+          "name": "storage.type.kl",
+          "match": "\\b(?:let|var)\\b"
+        },
+        {
+          "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.import.kl" },
+            "2": { "name": "entity.name.namespace.kl" }
+          }
+        }
+      ]
+    },
+    "hardware": {
+      "patterns": [
+        {
+          "comment": "reg NAME : MODE [type] [, MODE [type]]",
+          "match": "\\b(reg)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?:(:)\\s*(RW|R|W)\\b(?:\\s+([A-Za-z_][A-Za-z0-9_]*))?(?:\\s*(,)\\s*(RW|R|W)\\b(?:\\s+([A-Za-z_][A-Za-z0-9_]*))?)?)?",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "variable.other.member.register.kl" },
+            "3": { "name": "punctuation.separator.kl" },
+            "4": { "name": "storage.modifier.access.kl" },
+            "5": { "name": "support.type.kl" },
+            "6": { "name": "punctuation.separator.kl" },
+            "7": { "name": "storage.modifier.access.kl" },
+            "8": { "name": "support.type.kl" }
+          }
+        },
+        {
+          "comment": "@ offset followed by register attributes",
+          "match": "(@)\\s*(0[xX][0-9A-Fa-f_]+|[0-9][0-9_]*)((?:\\s+(?:consuming|trigger|shadowed|linux)\\b)*)",
+          "captures": {
+            "1": { "name": "keyword.operator.at.kl" },
+            "2": { "name": "constant.numeric.kl" },
+            "3": {
+              "patterns": [
+                { "name": "storage.modifier.attribute.kl", "match": "\\b(?:consuming|trigger|shadowed|linux)\\b" }
+              ]
+            }
+          }
+        },
+        {
+          "comment": "bit field: name: bit N | bits HI..LO [as Enum]",
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(bits?)\\s+([0-9]+)(?:\\s*(\\.\\.)\\s*([0-9]+))?(?:\\s+(as)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+          "captures": {
+            "1": { "name": "variable.other.member.field.kl" },
+            "2": { "name": "punctuation.separator.kl" },
+            "3": { "name": "storage.modifier.kl" },
+            "4": { "name": "constant.numeric.kl" },
+            "5": { "name": "keyword.operator.range.kl" },
+            "6": { "name": "constant.numeric.kl" },
+            "7": { "name": "keyword.operator.word.kl" },
+            "8": { "name": "entity.name.type.kl" }
+          }
+        },
+        {
+          "comment": "interrupt source in a device: interrupt NAME = N [ack Dev.reg = V]",
+          "match": "\\b(interrupt)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*([0-9]+)(?:\\s+(ack)\\s+([A-Za-z_][A-Za-z0-9_]*)(\\.)([A-Za-z_][A-Za-z0-9_]*))?",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "variable.other.member.interrupt.kl" },
+            "3": { "name": "keyword.operator.assignment.kl" },
+            "4": { "name": "constant.numeric.kl" },
+            "5": { "name": "storage.modifier.kl" },
+            "6": { "name": "entity.name.type.kl" },
+            "7": { "name": "punctuation.accessor.kl" },
+            "8": { "name": "variable.other.property.kl" }
+          }
+        },
+        {
+          "comment": "interrupt handler: interrupt Dev.source { ... }",
+          "match": "\\b(interrupt)\\s+([A-Za-z_][A-Za-z0-9_]*)(\\.)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.kl" },
+            "2": { "name": "entity.name.type.kl" },
+            "3": { "name": "punctuation.accessor.kl" },
+            "4": { "name": "entity.name.function.kl" }
+          }
+        },
+        {
+          "comment": "every N ms|s { ... }",
+          "match": "\\b(every)\\s+([0-9][0-9_]*)\\s*(ms|s)\\b(?=\\s*\\{)",
+          "captures": {
+            "1": { "name": "keyword.control.kl" },
+            "2": { "name": "constant.numeric.kl" },
+            "3": { "name": "storage.modifier.unit.kl" }
+          }
+        },
+        {
+          "match": "\\b(wait)\\s+(until)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.kl" },
+            "2": { "name": "keyword.control.kl" }
+          }
+        },
+        {
+          "name": "keyword.control.kl",
+          "match": "\\bcritical\\b(?=\\s*\\{)"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.kl",
+          "match": "\\b(?:if|else|while|loop|for|in|match|return|break|continue|defer)\\b"
+        },
+        {
+          "name": "keyword.operator.word.kl",
+          "match": "\\bas\\b"
+        },
+        {
+          "name": "constant.language.boolean.kl",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.kl",
+          "match": "\\bnull\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "match": "(\\[)\\s*(dyn)\\s*(\\])",
+          "captures": {
+            "1": { "name": "punctuation.definition.bracket.kl" },
+            "2": { "name": "storage.type.kl" },
+            "3": { "name": "punctuation.definition.bracket.kl" }
+          }
+        },
+        {
+          "name": "support.type.kl",
+          "match": "\\b(?:i(?:8|16|32|64)|u(?:[1-9]|[1-5][0-9]|6[0-4])|bool|str|String)\\b"
+        }
+      ]
+    },
+    "paths": {
+      "patterns": [
+        {
+          "comment": "Enum.Variant (also Dev.Name)",
+          "match": "\\b([A-Z][A-Za-z0-9_]*)(\\.)([A-Z][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "entity.name.type.kl" },
+            "2": { "name": "punctuation.accessor.kl" },
+            "3": { "name": "variable.other.enummember.kl" }
+          }
+        },
+        {
+          "comment": "Dev.reg.trigger() / x.method(): a call after a dot",
+          "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.kl" },
+            "2": { "name": "entity.name.function.kl" }
+          }
+        },
+        {
+          "comment": "field or register access after a dot",
+          "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "punctuation.accessor.kl" },
+            "2": { "name": "variable.other.property.kl" }
+          }
+        },
+        {
+          "comment": "PascalCase names: structs, enums, devices",
+          "name": "entity.name.type.kl",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.kl",
+          "match": "\\b(?:print|alloc|free|append|panic)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.call.kl",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.arrow.kl", "match": "->|=>" },
+        { "name": "keyword.operator.range.kl", "match": "\\.\\." },
+        { "name": "keyword.operator.assignment.kl", "match": "<<=|>>=|[-+*/%&|^]=" },
+        { "name": "keyword.operator.logical.kl", "match": "&&|\\|\\|" },
+        { "name": "keyword.operator.comparison.kl", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.assignment.kl", "match": "=" },
+        { "name": "keyword.operator.arithmetic.kl", "match": "<<|>>|[-+*/%&|^!]" },
+        { "name": "keyword.operator.at.kl", "match": "@" },
+        { "name": "punctuation.separator.kl", "match": "[,;:]" }
+      ]
+    }
+  }
+}

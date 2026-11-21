@@ -909,3 +909,7 @@ interrupt demos included, into
 `DIR` (default `target/kl-board-baremetal`) with a MANIFEST and each
 demo's expected UART output (`NAME.uart`); load one with `klausscc -i
 DIR/NAME.elf -s -m` (it replaces Linux on the board until the next boot).
+
+## Editor support
+
+Syntax highlighting for VS Code and Vim is in [editors/](editors/README.md).

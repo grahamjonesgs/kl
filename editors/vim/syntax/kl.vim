@@ -1,0 +1,113 @@
+" Vim syntax file
+" Language: Kl (KlaussCPU)
+
+if exists("b:current_syntax")
+  finish
+endif
+
+syn case match
+
+" Operators (first, so that comments and literals defined later win)
+syn match klOperator "@"
+syn match klOperator "->\|=>\|\.\.\|&&\|||\|<<=\|>>=\|[-+*/%&|^<>!=]=\?\|<<\|>>"
+
+" Comments: // and /// line comments, nestable /* */
+syn keyword klTodo contained TODO FIXME XXX NOTE
+syn match   klLineComment "//.*$" contains=klTodo,@Spell
+syn match   klDocComment  "///.*$" contains=klTodo,@Spell
+syn region  klBlockComment start="/\*" end="\*/" contains=klBlockComment,klTodo,@Spell
+
+" Literals
+syn match klEscapeBad contained "\\."
+syn match klEscape contained "\\\([nrt0\\'"]\|x\x\x\)"
+syn region klString start=+"+ end=+"+ contains=klEscape,klEscapeBad
+syn match klChar "'\(\\\([nrt0\\'"]\|x\x\x\)\|[^\\'\n]\)'" contains=klEscape
+syn match klNumber "\<0[xX][0-9A-Fa-f_]\+\>"
+syn match klNumber "\<0[bB][01_]\+\>"
+syn match klNumber "\<0[oO][0-7_]\+\>"
+syn match klNumber "\<[0-9][0-9_]*\>"
+
+" Keywords
+syn keyword klConditional if else match
+syn keyword klRepeat      while loop for in
+syn keyword klStatement   return break continue defer
+syn keyword klOperatorWord as
+syn keyword klBoolean     true false
+syn keyword klNull        null
+syn keyword klStorage     let var
+syn keyword klBuiltin     print alloc free append panic
+syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\)\>"
+syn match   klType        "\[\s*dyn\s*\]"
+
+" Declarations
+syn match klTypeName "\<[A-Z]\w*\>"
+syn match klFnDecl   "\<fn\>\s\+\zs\h\w*"
+syn keyword klDeclKw fn
+syn match klTypeDecl "\<\(struct\|enum\)\>\s\+\zs\h\w*"
+syn keyword klDeclKw struct enum
+syn match klTypeDecl "\<device\>\s\+\zs\h\w*"
+syn keyword klDeclKw device
+syn match klCall     "\<[a-z_]\w*\ze\s*("
+syn match klProp     "\.\s*\zs\h\w*"
+syn match klVariant  "\<[A-Z]\w*\.\zs[A-Z]\w*\>"
+syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*("
+
+" Contextual words (only highlighted where they are syntax)
+syn match klContext "\<shared\ze\s\+var\>"
+syn match klContext "\<wait\ze\s\+until\>"
+syn match klContext "\<\(wait\s\+\)\@<=until\>"
+syn match klContext "\<every\ze\s\+[0-9]"
+syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
+syn match klContext "\<critical\ze\s*{"
+syn match klContext "\<use\ze\s\+\h"
+syn match klContext "\<interrupt\ze\s\+\h"
+syn match klContext "\<at\ze\s\+0[xX]\|\<at\ze\s\+[0-9]"
+syn match klContext "\<ack\ze\s\+\h\w*\s*\."
+
+" Hardware: reg NAME : MODE type, MODE type @ OFFSET attrs { fields }
+syn match klRegDecl "\<reg\>" nextgroup=klRegName skipwhite
+syn match klRegName contained "\h\w*"
+syn match klAccess  "\(:\s*\|,\s*\)\@<=\(RW\|R\|W\)\>"
+syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\(\s\+\(consuming\|trigger\|shadowed\|linux\)\)*\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
+syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
+syn match klAttr    "\(\<\(consuming\|trigger\|shadowed\|linux\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
+syn match klFieldKw "\(:\s*\)\@<=bits\?\ze\s\+[0-9]"
+syn match klField   "\<\h\w*\ze\s*:\s*bits\?\s\+[0-9]"
+
+
+" Links
+hi def link klTodo          Todo
+hi def link klLineComment   Comment
+hi def link klDocComment    SpecialComment
+hi def link klBlockComment  Comment
+hi def link klString        String
+hi def link klChar          Character
+hi def link klEscape        SpecialChar
+hi def link klEscapeBad     Error
+hi def link klNumber        Number
+hi def link klConditional   Conditional
+hi def link klRepeat        Repeat
+hi def link klStatement     Statement
+hi def link klOperatorWord  Operator
+hi def link klBoolean       Boolean
+hi def link klNull          Constant
+hi def link klStorage       StorageClass
+hi def link klBuiltin       Function
+hi def link klType          Type
+hi def link klDeclKw        Structure
+hi def link klFnDecl        Function
+hi def link klTypeDecl      Type
+hi def link klCall          Function
+hi def link klTypeName      Type
+hi def link klVariant       Constant
+hi def link klProp          Identifier
+hi def link klContext       Keyword
+hi def link klRegDecl       Structure
+hi def link klRegName       Identifier
+hi def link klAccess        StorageClass
+hi def link klAttr          StorageClass
+hi def link klFieldKw       StorageClass
+hi def link klField         Identifier
+hi def link klOperator      Operator
+
+let b:current_syntax = "kl"

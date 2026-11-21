@@ -1,0 +1,26 @@
+{
+  "name": "kl-language",
+  "displayName": "Kl language",
+  "description": "Syntax highlighting for the Kl language (KlaussCPU)",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "kl",
+        "aliases": ["Kl", "kl"],
+        "extensions": [".kl"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kl",
+        "scopeName": "source.kl",
+        "path": "./syntaxes/kl.tmLanguage.json"
+      }
+    ]
+  }
+}
