@@ -17,8 +17,11 @@ arrays and strings; **K3**, function values, enums and `match`;
 Linux and bare metal; and **K5**, interrupts: top-level and `shared`
 variables, `interrupt` handlers (bare metal), `every N ms` (everywhere)
 and `critical`. Since then: `wait change`, waiting for a register to
-change with a timeout (under Linux the kernel waits), and **K6**: klc
-running on the board itself.
+change with a timeout (under Linux the kernel waits), **K6**: klc
+running on the board itself, and four gaps in the language closed (see
+"Equality, constants and loop control" below): `==` on strings, arrays,
+structs and enums; array lengths and top-level constants built from
+constants; `break` with a value, `..=` and labelled loops.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -94,7 +97,8 @@ any directory.
 **Types.**
 - Integers `i8 i16 i32 i64 u8 u16 u32 u64`, and `bool`.
 - `str`: a read-only byte slice (pointer + length). Literals live in rodata.
-- `[N]T`: a fixed array, a value.
+- `[N]T`: a fixed array, a value. N is a constant expression (`[16]u8`,
+  `[SIZE * 2]u8`; below).
 - `[]T`: a slice (pointer + length), a view of elements stored elsewhere.
 - Structs with named fields: `struct P { x: i32, y: i32 }`. Value semantics:
   `let`, assignment, arguments and results copy them.
@@ -111,7 +115,8 @@ any directory.
 - Structs: `Point { x: 1, y: 2 }` (every field once, in any order).
 
 **Expressions and operators** (precedence as in Rust):
-- arithmetic `+ - * / %`, comparisons `== != < <= > >=` (not chainable),
+- arithmetic `+ - * / %`, comparisons `== != < <= > >=` (not chainable;
+  `==` and `!=` compare any two values of one type, by content: below),
   `&& || !`, bitwise `& | ^ !`, shifts `<< >>`, and `as`;
 - unary `-` (signed integers only); `!` is logical on bool and bitwise on
   integers; `& | ^` also work on bools, without short-circuiting.
@@ -130,7 +135,8 @@ any directory.
 - `a[i]` on arrays, slices and str, with any integer index type. It is
   bounds-checked; a negative index is out of bounds.
 - `a[i..j]`, `a[i..]`, `a[..j]` and `a[..]` make a slice (a str from a
-  str), checked so that `0 <= i <= j <= len`.
+  str), checked so that `0 <= i <= j <= len`; `a[i..=j]` and `a[..=j]`
+  include `j` (checked so that `j < len` and `i <= j + 1`).
 - `x.len` is the length (i64) of an array, slice or str.
 - A failed check calls the runtime's panic: `panic at FILE:LINE:COL: index
   out of bounds: the len is 3 but the index is 7` on stderr, exit status
@@ -148,9 +154,11 @@ any directory.
   `let m = if a > b { a } else { b };`.
 - Blocks are expressions: their value is their last expression without
   `;`.
-- `while c { }`, `loop { }`, `for i in a..b { }` (the variable has the
-  bounds' type; the bounds are evaluated once), and `for x in xs { }` over
-  an array, slice or str. `x` is a copy of each element; a loop over an
+- `while c { }`, `loop { }`, `for i in a..b { }` or `a..=b` (the variable
+  has the bounds' type; the bounds are evaluated once), and `for x in xs { }`
+  over an array, slice or str. Any of them may have a label, `'outer:`, for
+  `break 'outer` and `continue 'outer`; `break VALUE` gives a `loop` its
+  value (below). `x` is a copy of each element; a loop over an
   array runs over a copy of it, so the body may change the array.
 - `break`, `continue`, `return [e]`. These, and `loop` without `break`,
   never complete, so they fit where any value is expected
@@ -331,7 +339,7 @@ enum Shape { Circle(i64), Rect(i64, i64), Empty } // a tagged union
 - **Tagged unions** (some variant holds values) are a tag plus a payload
   area as big and as aligned as the largest variant's values. They are
   values like structs: copied by `let`, assignment and calls. They can't
-  be compared with `==` (use `match`) or printed.
+  be printed; `==` compares the variant and its values.
 - An enum may refer to itself through a pointer, slice or `[dyn]`
   (`Bin(Op, *Expr, *Expr)`), not by value.
 - The zero value (from `alloc`) has tag 0: the variant with value 0 and
@@ -668,10 +676,10 @@ examples/irq_register_stress.kl (below).
 at the top level are global variables, visible in every function (a local
 of the same name hides one). The type may be left out, as for locals. The
 value must be a constant, worked out by the compiler: literals, `null`,
-`[]`, C-like enum variants, function names, integer arithmetic, compares
-and casts of them (with the same wrapping rules as at run time; division by
-zero is an error), and arrays and structs of them. A `let` can't be
-changed or pointed to. A top-level variable can't have the name of a
+`[]`, C-like enum variants, function names, top-level `let` constants (in
+any order; below), integer arithmetic, compares and casts of them (with
+the same wrapping rules as at run time; division by zero is an error), and
+arrays and structs of them. A `let` can't be changed or pointed to. A top-level variable can't have the name of a
 function, built-in, type or device.
 
 **`shared var`.** `shared var ticks: u32 = 0;` declares a variable that
@@ -924,6 +932,96 @@ program for as long as it waits there.
 examples/switch_watch.kl prints each change of the switches for 20
 seconds.
 
+### Equality, constants and loop control
+
+Four gaps closed after K6 (Graham: "Let's fix those gaps in the language
+and the guide now").
+
+**`==` and `!=` on any values.** Two values of one type compare by
+content:
+- str and String with each other (either way round): the same bytes;
+- arrays `[N]T`, slices `[]T` and `[dyn]T` of one element type with each
+  other: the same length and equal elements. Two arrays of different
+  lengths are different types: comparing them is an error that suggests
+  slices. A str doesn't compare with a `[]u8`;
+- structs field by field, in order; tagged unions by variant (the same
+  tag) and then that variant's values;
+- integers, bools and C-like enums by value, pointers and function values
+  by address, alone or inside any of the above.
+
+Every value type is comparable (only `()` isn't), so the check that each
+part of a type is comparable, which names the part, has nothing to reject
+yet. An array literal takes its type from the other operand (`bytes == [1,
+2]` for `bytes: []u8`). Each operand is evaluated once, left first; the
+left one is copied first when evaluating the right one might change it.
+The orderings `<`, `<=`, `>`, `>=` stay integer-only.
+
+Lowering: a scalar is one `icmp`. Otherwise klc generates a comparison
+function per type, `@kl.eq.N`: for sequences `(ptr, len, ptr, len)` (equal
+lengths, then the elements), for structs and tagged unions two pointers.
+Where the bytes are all there is to compare (integers, C-like enums,
+pointers and function values, and arrays and structs of them without
+padding) it is one `memcmp`, never with a null pointer (an empty `[dyn]`);
+otherwise field by field and element by element, so padding, a bool's
+spare bits and a tagged union's unused payload bytes never matter. A
+`shared` array operand is read element by element, each read volatile, as
+every read of it is (not atomically as a whole: use `critical`).
+
+**Constant array lengths.** The length in `[N]T` and the count in `[x;
+N]` are constant integer expressions: integer literals, top-level `let`
+constants, C-like enum variants (`Color.Last as i64 + 1`), `.len` of
+constant arrays and strings, and the integer operators and `as` on them.
+They are checked and folded as top-level initial values are (the
+checker, then `fold_const`), so the arithmetic is Kl's (wrapping, typed
+literals). Lengths in struct fields and enum payloads are worked out
+before the struct layouts are known, so a length is computed from
+integers only: a struct, a field of a struct constant, a call or a `var`
+in one is an error that names it. A negative length, one above i64's
+largest (`.len` is an i64), a local variable (`[0; n]`; a local of the
+same name doesn't fall back to a constant), or anything not constant is an
+error.
+
+**Constants built from constants.** A top-level `let` may use other `let`
+constants in its initial value, declared before or after it: `let B = A *
+2; let A = 4; var t: [B]u8 = [0; B];`. Each constant is evaluated when
+something first needs it (an array length while types are resolved, or
+the checker), once. A cycle is an error naming it: `the constant `A`
+depends on itself: `A` uses `B`, which uses `A``. Struct, array, str and
+function constants work, and so do `.len`, indexing and fields of
+constants in an initial value (`let FIRST = TABLE[0];`, `let X0 =
+ORIGIN.x;`). A `var` in an initial value is an error that says only `let`
+constants are compile-time values.
+
+**Loop control.**
+- `break VALUE` gives a `loop` a value: `let x = loop { ...; break 5; };`.
+  The first `break` with a value sets the type (or the context does, for
+  literals: `let x: u8 = loop { break 200; };`); every other `break` of
+  that loop must give the same type, and a plain `break;` in a loop with
+  a value is an error, as is a value in a `while` or `for`. A `loop` with
+  no `break` still has the never type. The value is computed (and stored)
+  before the deferred statements of the scopes the `break` leaves run.
+- `a..=b` in `for` includes `b`. It never computes `b + 1`: it tests
+  `a <= b` once, then stops after the body for `b`, so `0..=255` over u8
+  and `x..=i64::MAX` run without wrapping; `a > b` is empty. In slicing,
+  `a[i..=j]` checks `j < len` (so `j + 1` can't overflow) and `i <= j + 1`;
+  the panics say `inclusive range`.
+- Labels, as in Rust: `'outer: for ...`, `'l: while ...`, `'l: loop ...`;
+  `break 'outer`, `continue 'outer` and `break 'outer VALUE` (a labelled
+  `loop`). The lexer reads `'` and a name as a label unless a `'`
+  follows (`'a'` is a character). Leaving several scopes runs each one's
+  deferred statements, innermost first, and turns interrupts back on for
+  each `critical` block left. An unknown label, one of a loop that isn't
+  around the `break`, one used from inside a deferred statement, and a
+  label already used by an enclosing loop are errors; a label on a block
+  is a syntax error.
+
+Tests: tests/run/equality.kl, equality_shared.kl, const_lengths.kl,
+loop_values.kl, labels.kl, labels_critical.kl (with `every`: interrupts
+must come back on), inclusive_ranges.kl and three inclusive-slice panics;
+tests/fail/equality_errors.kl, const_errors.kl, loop_errors.kl. All run
+on x86_64 at -O0 and -O2, are built for the board's Linux, and run bare
+metal on the klausscc emulator.
+
 ### Not yet
 
 See the plan for: floats, modules (`use` takes only klc's built-in
@@ -1023,7 +1121,8 @@ src/parser.rs   tokens -> syntax tree (recursive descent)
 src/ast.rs      the syntax tree
 src/names.rs    top-level name resolution: structs, enums, devices, function signatures
 src/device.rs   device declarations: registers, access modes, fields
-src/check.rs    type checking and local name resolution: ast -> hir
+src/check.rs    type checking and local name resolution: ast -> hir; the constant
+                evaluator (top-level `let`s, array lengths)
 src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
@@ -1047,7 +1146,9 @@ the C ABI. A function value is a pointer to the `@kl.NAME` function, and
 an indirect call passes arguments exactly as a direct call does. A tagged
 union is `%enum.NAME = type { tag, [k x iA] }`; a variant's values are
 laid out in the payload area as the struct `{ T1, T2, ... }`. A `match`
-is a chain of compares (LLVM makes a switch of it).
+is a chain of compares (LLVM makes a switch of it). `==` on values that
+aren't scalars calls a generated `@kl.eq.N` function (a `memcmp` where
+the layout allows).
 
 ## Tests
 
