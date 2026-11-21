@@ -122,7 +122,8 @@ fn main() {
 - `let` (immutable), `var` (mutable), `if`/`else` as expressions, `while`,
   `loop`, `for x in slice`, `for i in 0..n`, `break`, `continue`, `return`.
 - `defer stmt` runs at scope exit, last in first out.
-- `wait until cond;` is a polling loop.
+- `wait until cond;` is a polling loop. `wait change REG from OLD within
+  T ms else { ... }` waits for a register or field to change (after K5).
 - Operators as in Rust. Integer overflow wraps; no implicit numeric
   conversions; `as` casts.
 
@@ -224,9 +225,18 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
   on bare metal (it preempts the main program, and doesn't nest). The
   body is limited to async-signal-safe code: no heap, and the runtime's
   print, panics and register accesses use write(2) and the driver's
-  ioctl. Waiting for a switch change through a blocking driver call (the
-  kernel sampling SWITCHES from a timer) wasn't done: it needs a driver
-  change. A real switch interrupt would need an RTL change.
+  ioctl. A real switch interrupt would need an RTL change.
+- **Waiting for a change (after K5, 2026-11-21).** The driver gained
+  `KLMMIO_WAIT` (`struct klmmio_wait { addr, mask, old, timeout_ms,
+  flags, value }`): it returns as soon as `(reg & mask) != (old & mask)`,
+  sampling in the kernel about every 10 ms, or gives ETIMEDOUT, or EINTR
+  on a signal (never restarted), with the last sample in `value`; only
+  registers marked waitable (SWITCHES) are taken. Kl's `wait change REG
+  [from OLD] [within T ms else { ... }]` (README "Waiting for a register
+  to change") uses it under Linux, retrying after EINTR for the time
+  left, and polls on a kernel without it; bare metal polls with CLOCK_MS.
+  lib/board.kl marks SWITCHES `waitable` and gives it per-switch fields
+  (`sw0`..`sw15`).
 
 ## 6. Milestones
 

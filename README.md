@@ -13,7 +13,8 @@ arrays and strings; **K3**, function values, enums and `match`;
 **K4**, the board's hardware: devices, registers and bit fields, under
 Linux and bare metal; and **K5**, interrupts: top-level and `shared`
 variables, `interrupt` handlers (bare metal), `every N ms` (everywhere)
-and `critical`.
+and `critical`. Since then: `wait change`, waiting for a register to
+change with a timeout (under Linux the kernel waits).
 
 ```
 struct Point { x: i32, y: i32 }
@@ -448,7 +449,9 @@ device Uart at 0xF001_0000 {
   - `shadowed`: the compiler keeps a copy of the last value written (in
     the program, starting at 0), so a field write needn't read the
     register;
-  - `linux`: the board's Linux driver allows it (see Linux below).
+  - `linux`: the board's Linux driver allows it (see Linux below);
+  - `waitable`: the driver can wait for it to change (`wait change`,
+    below). It must be readable and not `consuming`.
 - **Fields**, in braces: `name: bit N` (a bool) or `name: bits HI..LO` (the
   smallest unsigned type that holds it), or either with `as E` for a C-like
   enum whose values fit the field (`speed: bits 3..2 as Speed`). Fields
@@ -478,7 +481,8 @@ device Uart at 0xF001_0000 {
   a run-time value is cut to the width. A bool field also takes the
   literals `0` and `1` (`Timer.mask.timer = 1`).
 - `wait until cond;` polls: it evaluates `cond` until it is true
-  (`wait until !Uart.status.tx_busy;`).
+  (`wait until !Uart.status.tx_busy;`). To wait for a register to change,
+  with a timeout, use `wait change` (below).
 - A register has no address: `&Dev.reg` is an error.
 
 **Checks.** These are compile errors, each naming the register:
@@ -508,7 +512,8 @@ including the value of a nested `{ }` block and the conditions of an
 `if c { Uart.rx_data } else { Uart.rx_data }` is one read; separate
 statements and loop iterations are separate reads.
 
-**`use board;`** brings in lib/board.kl: the LEDs and switches (`Board`),
+**`use board;`** brings in lib/board.kl: the LEDs and switches (`Board`;
+`Board.switches.sw0` to `sw15` are the single switches),
 the 7-segment display (`Seg7`), the RGB LEDs (`Rgb`), the UART (`Uart`),
 the timers and interrupt controller (`Timer`: `mask`, `pending`, `vec0`..
 `vec3`, `period`, `count`, `clock_ms`, `cpu_features` with its feature
@@ -560,9 +565,19 @@ it is made depends on the target.
   register file in memory, all 0 at the start, and every access is logged:
   `write Board.leds @0xf0040000 = 0x5a5a`, `read  Board.switches
   @0xf0040008 -> 0x0`. The log goes to the file `KL_MMIO_LOG` names, or to
-  stderr (after `mmio: `). `KL_MMIO_MOCK="0xf0040008=0x1234,..."` sets
-  initial values. So that time passes, each read of CLOCK_MS or
-  TIMER_COUNT adds 1 to it afterwards. Every register is allowed.
+  stderr (after `mmio: `). `KL_MMIO_MOCK` takes comma-separated items:
+  - `0xf0040008=0x1234` sets a register's initial value;
+  - `0xf0040008@3=0x5` changes it: from its fourth read on (after 3
+    reads) it reads 0x5. Each sample of a `wait change` is a read, so this
+    simulates someone flipping a switch;
+  - `wait=enotty` or `wait=eperm` makes the mock's KLMMIO_WAIT fail as an
+    older kernel or the driver would, so the runtime's polling is tested.
+
+  So that time passes, each read of CLOCK_MS or TIMER_COUNT adds 1 to it
+  afterwards (a `wait change` timeout runs on real time, though). Every
+  register is allowed. A `wait change` is one log line, saying how it
+  ended, with the last value: `wait  Board.switches @0xf0040008 mask
+  0xffff old 0x1 changed -> 0x9` (or `timeout -> ...`).
 - `--mmio linux` or `--mmio mock` picks the backend for a hosted target
   (`--mmio linux` on the PC shows the driver-less error path).
 
@@ -808,6 +823,97 @@ also reads a register (`wait until ticks > 3 || Board.switches != 0`)
 polls, as in K4. Waiting for a shared variable where interrupts are off,
 inside `critical` or in a handler, could never end: that is an error.
 
+### Waiting for a register to change
+
+`wait change` waits until a register, or a field of one, changes, with an
+optional timeout:
+
+```
+use board;
+
+fn main() {
+    var sw = Board.switches;
+    loop {
+        // The new value, or on a timeout the `else` block's.
+        let now = wait change Board.switches from sw within 5 s else { break };
+        print("switches: ", now, "\n");
+        sw = now;
+    }
+    // One switch: a bool field.
+    let up = wait change Board.switches.sw0 from false within 500 ms else { false };
+    // No timeout: wait as long as it takes.
+    let v = wait change Board.switches;
+}
+```
+
+`wait change REG [from OLD] [within T ms|s else { ... }]` is an
+expression:
+- **REG** is `Dev.reg` or `Dev.reg.field`. The wait compares only those
+  bits: a field's (one switch), or the register's width.
+- **`from OLD`** is the value to differ from, of the register's or
+  field's type (a u16 for `Board.switches`, a bool for
+  `Board.switches.sw0`). Without it the register is read when the wait
+  starts, and the wait is for the next change; a change between your last
+  look and the wait is then missed, which `from` avoids (keep the last
+  value you saw, as above).
+- **`within T ms`** (or `s`): T is any integer expression, so the time
+  left can be computed. 0 checks once; a negative T counts as 0. With a
+  timeout an `else` block is required: it runs when the time passes
+  without a change.
+- **The value** is the register's or field's new value, or the `else`
+  block's value. The `else` block has the same type (`else { sw }`), or
+  never completes (`break`, `return`), or gives nothing: then the whole
+  expression gives nothing and is a statement
+  (`wait change Board.switches within 1 s else { print("idle\n"); };`).
+  Without `within` it is always the new value.
+- **Checks**: the register must be readable and not `consuming` (each
+  sample is a read); a constant OLD must fit the field (`from 2` on a
+  1-bit field is an error); T must be an integer. Under Linux
+  (klausscpu-linux) the register must also be `waitable`: in lib/board.kl
+  only `Board.switches` (and its fields), the one input that changes by
+  itself. On bare metal and the PC any readable register can be waited
+  for, as any can be read there.
+
+Why this form: Kl has no generic `Option` or result enum, and a built-in
+one would need a variant type for every register type. The two outcomes
+are two ways to go on, so the timeout is a branch, as in Rust's `let ...
+else`: the usual case reads as a plain value, and the `else` block,
+checked like an `if`'s `else`, can give a value, leave the loop or
+return. On a timeout the register still has the old value, so nothing is
+lost by not having it there. `from` is a word rather than an argument
+list because the old value is optional and the register isn't a value
+(`wait change(Board.switches, sw, 5000)` would look like a call that reads
+it once).
+
+**How it runs.** Every target calls the runtime's `kl_mmio_wait`:
+- **The board's Linux**: the driver's `KLMMIO_WAIT` ioctl, which samples
+  the register in the kernel about every 10 ms, so the program sleeps
+  (no CPU) until the change. A signal ends the call with EINTR (an
+  `every` timer's SIGALRM, each period); the runtime then goes on for the
+  time left, measured with CLOCK_MONOTONIC, so a timeout lasts as long as
+  it says whatever the signals. A wait longer than the driver's limit (an
+  hour) is several calls. On a kernel without the ioctl (ENOTTY), or for
+  a register the driver can't wait for (EPERM: a program's own `device`
+  marked `waitable`), the runtime polls instead: a read every 10 ms, with
+  nanosleep between. So programs work on older kernels too, at some cost
+  in CPU. Other errors panic, naming the register, as reads do.
+- **Bare metal**: a loop of volatile reads, timed by CLOCK_MS. It doesn't
+  touch interrupts: handlers run while it polls. In a handler or
+  `critical`, where they don't, it still ends, since the register and the
+  clock change by themselves; unlike `wait until` on a `shared` variable
+  it needs no handler, so there is no deadlock rule. The same holds under
+  Linux, where the ioctl just sleeps with SIGALRM blocked.
+- **The PC**: the mock models the driver (a sample at once, then every
+  10 ms of real time, EINTR on a signal), with the changes KL_MMIO_MOCK
+  scripts.
+
+Waiting is allowed in `every` and interrupt handlers (it uses no heap, and
+the Linux runtime's calls are async-signal-safe), but it holds up the
+program for as long as it waits there.
+
+examples/switch_watch.kl prints each change of the switches for 20
+seconds.
+
 ### Not yet
 
 See the plan for: floats, modules (`use` takes only klc's built-in
@@ -902,7 +1008,9 @@ ssh root@board 'sh /data/kl-board/check.sh'
 
 It includes the hardware programs (as `hw-NAME`) and the demos (as
 `ex-NAME`) meant for Linux; they use /dev/klausscpu-mmio, so check.sh runs
-as root. The `every` programs (run/every_*.kl and examples/every_counter.kl) are
+as root. A program marked `// board: manual` (examples/switch_watch.kl,
+which wants someone flipping switches) is built but not run by check.sh;
+the directory's MANUAL file lists them. The `every` programs (run/every_*.kl and examples/every_counter.kl) are
 among them; the `interrupt` programs are bare metal only.
 `tests/board-baremetal.sh [DIR]` builds the bare-metal demos, the
 interrupt demos included, into
