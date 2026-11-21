@@ -17,10 +17,19 @@ Status: plan written 2026-11-20. Done on x86_64 and on the board's Linux:
   demos, including real timer-interrupt handlers, irq_blink, and
   irq_register_stress: 12/12 rounds intact over more than 1000 interrupts.
 
-All milestones K1–K5 are done (2026-11-21). K6 (extras): klc runs on the
-board (built, not yet run there); self-hosting not started. After K5,
-`wait change` (README "Waiting for a register to change") waits for a
-register to change, in the kernel under Linux (§5).
+All milestones K1–K5 are done (2026-11-21). After K5 (Graham: "Do the two
+not done above"), also done on 2026-11-21:
+- **`wait change`** (README "Waiting for a register to change"). Under
+  Linux it waits in the kernel, with KLMMIO_WAIT (runtime 5c9f5b0). Tests:
+  `cargo test` 444/444; on the board's Linux, 136/136 including the
+  wait-change tests. A live switch flip with Graham at the board is still to
+  do: ~/kl/switch_watch, run as root.
+- **K6: klc runs on the board.** tests/board-native.sh passes 19/19 on the
+  board, and `klc build hello.kl && ./hello` as graham takes 13 s. klc is
+  installed as /usr/bin/klc on the board's overlay.
+- **K6: editor highlighting** for VS Code and Vim (editors/), installed on
+  the PC.
+- Self-hosting not started.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
