@@ -102,12 +102,19 @@ fn parse_overrides(text: &str) -> Result<Vec<OvDevice>, String> {
             continue;
         }
         let Some(dev) = devices.last_mut() else { return err("a register line before any `device`") };
-        let (body, fields) = match line.split_once("fields") {
-            Some((b, f)) => (b, Some(f.trim().to_string())),
+        // `fields` as a word: the rest of the line is the fields.
+        let at = line.match_indices("fields").map(|(i, _)| i).find(|&i| {
+            let before = line[..i].chars().next_back().is_none_or(char::is_whitespace);
+            let after = line[i + "fields".len()..].chars().next().is_none_or(|c| c.is_whitespace() || c == '{');
+            before && after
+        });
+        let (body, fields) = match at {
+            Some(i) => (&line[..i], Some(line[i + "fields".len()..].trim().to_string())),
             None => (line, None),
         };
         let mut words = body.split_whitespace();
-        let mut reg = OvReg { table: words.next().unwrap().to_string(), fields, line: line_no, ..OvReg::default() };
+        let Some(table) = words.next() else { return err("a register line starts with the register's name in the table") };
+        let mut reg = OvReg { table: table.to_string(), fields, line: line_no, ..OvReg::default() };
         while let Some(w) = words.next() {
             match w {
                 "name" | "type" => {

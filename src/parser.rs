@@ -364,7 +364,8 @@ impl Parser<'_> {
         self.expect(&Tok::At, "`@` and the register's offset")?;
         let offset = self.int_lit("the register's offset (an integer literal)")?;
         let mut attrs = Vec::new();
-        while let Tok::Ident(_) = self.peek() {
+        // Attributes up to `;` or `{`; `reg` means the `;` is missing.
+        while matches!(self.peek(), Tok::Ident(a) if a != "reg") {
             attrs.push(self.ident("an attribute")?);
         }
         let mut fields = Vec::new();

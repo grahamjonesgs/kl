@@ -13,11 +13,17 @@ fn main() {
         _ => print(Uart.rx_data, "\n"),
     }
     print(pair, " ", one, " ", two, "\n");
+    let v = match one { 0x41 => Uart.rx_data + Uart.rx_data, _ => 0 };
+    let w = { Uart.rx_data } + Uart.rx_data;
+    print(v, " ", w, "\n");
 }
 
 // warning: consuming_warning.kl:7:45: warning: `Uart.rx_data` is read twice here, and each read has a side effect (it is `consuming`)
 // warning: consuming_warning.kl:10:52: warning: `Uart.rx_data` is read twice here
+// warning: consuming_warning.kl:16:48: warning: `Uart.rx_data` is read twice here
+// warning: consuming_warning.kl:17:32: warning: `Uart.rx_data` is read twice here
 // mock: 0xf0010008=0x41
 // out: 65
 // out: 16705 65 65
+// out: 130 130
 // targets: x86

@@ -1,0 +1,13 @@
+// A register declaration without its `;`: one error, at the right place,
+// and no cascade where the (broken) device is used.
+device D at 0xF009_0000 {
+    reg a : RW u64 @ 0x00
+    reg b : RW u8 @ 0x08;
+}
+
+fn main() {
+    D.a = 0xFFFF_FFFF_FFFF_FFFF;
+}
+
+// error: hw_missing_semi.kl:4:26: error: expected `;`, found identifier `reg`
+// error: 1 error found

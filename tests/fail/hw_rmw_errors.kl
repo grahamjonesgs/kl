@@ -17,9 +17,10 @@ fn main() {
     Dev.fmt += 1;
 }
 
-// error: hw_rmw_errors.kl:11:5: error: writing the field `Dev.cmd.go` needs the rest of the register, but `Dev.cmd` is write-only
+// error: hw_rmw_errors.kl:11:5: error: writing the field `Dev.cmd.go` needs the register's current value, but `Dev.cmd` is write-only
 // error: note: a field write sends the whole register; declare `Dev.cmd` `shadowed` so the compiler keeps a copy, or write the whole register
-// error: hw_rmw_errors.kl:12:5: error: `|=` on `Dev.cmd` needs the rest of the register, but `Dev.cmd` is write-only
+// error: hw_rmw_errors.kl:12:5: error: `|=` on `Dev.cmd` needs the register's current value, but `Dev.cmd` is write-only
+// error: note: `op=` reads the register first; declare `Dev.cmd` `shadowed`
 // error: hw_rmw_errors.kl:13:5: error: writing the field `Dev.fifo.flag` would read `Dev.fifo` first, but reading it has a side effect (`consuming`)
 // error: hw_rmw_errors.kl:14:5: error: `+=` on `Dev.fifo` would read `Dev.fifo` first
 // error: hw_rmw_errors.kl:17:5: error: `+=` would read `Dev.fmt`, but its reads and writes have different formats

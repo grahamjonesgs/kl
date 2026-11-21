@@ -45,6 +45,7 @@ pub fn check(module: &ast::Module, g: Globals, opts: CheckOptions, diags: &mut D
                 loops: Vec::new(),
                 in_defer: false,
                 opts,
+                warned_at: Vec::new(),
             };
             funcs.push((id, c.func(f, id)));
         }
@@ -78,6 +79,8 @@ struct FnChecker<'a> {
     /// one never finishes, so its type is Never.)
     loops: Vec<bool>,
     opts: CheckOptions,
+    /// Consuming-read warnings already given (register, second read).
+    warned_at: Vec<(RegId, u32)>,
 }
 
 /// What `Dev.reg` or `Dev.reg.field` names, before it is checked.
@@ -328,7 +331,7 @@ impl FnChecker<'_> {
             ast::Stmt::Assign { op, place, value, span } => {
                 match self.reg_path(place) {
                     RegPath::Bad => {
-                        self.expr(value, None);
+                        self.discarded_value(value, None);
                         return (hir::Stmt::Expr(err_expr(*span)), false);
                     }
                     RegPath::Reg(r, f) => {
@@ -580,6 +583,9 @@ impl FnChecker<'_> {
         let span = e.span;
         let mk = |kind, ty| hir::Expr { kind, ty, span };
         match &e.kind {
+            // Where the type is unknown after an error, a literal adds no
+            // second message (an i64 range error, say).
+            A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::Error) => err_expr(span),
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() => {
                 let v = literal_value(e).unwrap();
                 let t = match expected.and_then(|t| t.int()) {
@@ -1715,9 +1721,11 @@ impl FnChecker<'_> {
 
 // ---- device registers ----------------------------------------------------
 
-/// The consuming-register reads that happen in one evaluation of `e`, with
-/// their spans: everything but the code inside nested blocks and the arms
-/// of a `match` (those are counted on their own, statement by statement).
+/// The consuming-register reads that one evaluation of `e` can make, with
+/// their spans. Where control goes one of several ways (`if` branches,
+/// `match` arms), each register counts with the way that reads it most.
+/// A nested block counts with its value (its tail); its statements, and
+/// loop bodies, are counted on their own, statement by statement.
 fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
     let mut go = |x: &hir::Expr| consuming_reads(x, g, out);
     match &e.kind {
@@ -1756,12 +1764,22 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(b);
             [lo, hi].into_iter().flatten().for_each(|x| go(x));
         }
-        // An `else if` chain's conditions all belong to this evaluation.
-        H::If(c, _, els) => {
-            go(c);
-            if let Some(x) = els.as_deref().filter(|x| matches!(x.kind, H::If(..))) {
-                go(x);
+        H::Block(b) => {
+            if let Some(t) = &b.tail {
+                go(t);
             }
+        }
+        H::If(c, then, els) => {
+            go(c);
+            let mut a = Vec::new();
+            if let Some(t) = &then.tail {
+                consuming_reads(t, g, &mut a);
+            }
+            let mut b = Vec::new();
+            if let Some(x) = els {
+                consuming_reads(x, g, &mut b);
+            }
+            out.extend(most_per_reg(vec![a, b]));
         }
         H::While(c, _) => go(c),
         H::ForRange(_, lo, hi, _) => {
@@ -1771,11 +1789,36 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
         H::ForEach(_, seq, _) => go(seq),
         H::Match(x, arms) => {
             go(x);
-            arms.iter().filter_map(|a| a.guard.as_ref()).for_each(go);
+            // Arm k runs after the guards of the arms before it.
+            let mut guards = Vec::new();
+            let mut ways = Vec::new();
+            for arm in arms {
+                if let Some(gd) = &arm.guard {
+                    consuming_reads(gd, g, &mut guards);
+                }
+                let mut w = guards.clone();
+                consuming_reads(&arm.body, g, &mut w);
+                ways.push(w);
+            }
+            out.extend(most_per_reg(ways));
         }
         H::Return(Some(x)) => go(x),
         _ => {}
     }
+}
+
+/// The reads of alternative ways: for each register, those of the way
+/// that reads it most often.
+fn most_per_reg(ways: Vec<Vec<(RegId, Span)>>) -> Vec<(RegId, Span)> {
+    let mut regs: Vec<RegId> = ways.iter().flatten().map(|(r, _)| *r).collect();
+    regs.sort();
+    regs.dedup();
+    let mut out = Vec::new();
+    for r in regs {
+        let best = ways.iter().max_by_key(|w| w.iter().filter(|(x, _)| *x == r).count()).unwrap();
+        out.extend(best.iter().filter(|(x, _)| *x == r).copied());
+    }
+    out
 }
 
 impl FnChecker<'_> {
@@ -1908,14 +1951,21 @@ impl FnChecker<'_> {
 
     /// `Dev.reg = value`, `Dev.reg.field = value` and their `op=` forms.
     fn reg_write(&mut self, r: RegId, f: Option<usize>, value: &ast::Expr, op: Option<BinOp>, pspan: Span, span: Span) -> hir::Expr {
+        let def = self.g.regs[r].clone();
+        // After an error the value is still checked, with the type it
+        // would have had (so a u64 literal isn't reported as out of range
+        // for i64).
+        let hint = match f {
+            Some(fi) => Some(def.fields[fi].ty.clone()),
+            None => def.write.or(def.read).map(|s| Type::Int(s.ty)),
+        };
         let bad = |c: &mut Self| {
-            c.expr(value, None);
+            c.discarded_value(value, hint.clone());
             err_expr(span)
         };
         if !self.check_linux(r, pspan) {
             return bad(self);
         }
-        let def = self.g.regs[r].clone();
         let name = self.reg_name(r, f);
         let full = &def.full_name;
         if !def.writable {
@@ -1951,10 +2001,12 @@ impl FnChecker<'_> {
         if reads && !def.shadowed {
             let what = if f.is_some() { format!("writing the field `{name}`") } else { format!("`{}=` on `{full}`", op.unwrap().symbol()) };
             if !def.readable {
-                self.diags.push(
-                    Diag::error(pspan, format!("{what} needs the rest of the register, but `{full}` is write-only"))
-                        .note(None, format!("a field write sends the whole register; declare `{full}` `shadowed` so the compiler keeps a copy, or write the whole register")),
-                );
+                let note = if f.is_some() {
+                    format!("a field write sends the whole register; declare `{full}` `shadowed` so the compiler keeps a copy, or write the whole register")
+                } else {
+                    format!("`op=` reads the register first; declare `{full}` `shadowed` so the compiler keeps a copy, or write a whole value")
+                };
+                self.diags.push(Diag::error(pspan, format!("{what} needs the register's current value, but `{full}` is write-only")).note(None, note));
                 return bad(self);
             }
             if def.consuming {
@@ -1983,6 +2035,21 @@ impl FnChecker<'_> {
             x.ty = Type::Never;
         }
         x
+    }
+
+    /// Check the value of a write that was rejected, so its own errors are
+    /// still reported, but not as a literal out of i64's range when its
+    /// type isn't known.
+    fn discarded_value(&mut self, value: &ast::Expr, hint: Option<Type>) {
+        match hint {
+            Some(t) => {
+                self.expr(value, Some(&t));
+            }
+            None if literal_like(value) => {}
+            None => {
+                self.expr(value, None);
+            }
+        }
     }
 
     /// The value of a plain write to a register or field of type `ty` and
@@ -2053,6 +2120,12 @@ impl FnChecker<'_> {
             }
             if let Some((_, second)) = reads[i + 1..].iter().find(|(r2, _)| r2 == r) {
                 warned.push(*r);
+                // A block's value is counted on its own and with what
+                // contains it: warn once.
+                if self.warned_at.contains(&(*r, second.lo)) {
+                    continue;
+                }
+                self.warned_at.push((*r, second.lo));
                 let name = self.g.regs[*r].full_name.clone();
                 self.diags.push(
                     Diag::warning(*second, format!("`{name}` is read twice here, and each read has a side effect (it is `consuming`)"))

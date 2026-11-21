@@ -1,0 +1,13 @@
+// A rejected register write reports one error: its value is checked with
+// the register's type, so a u64 literal isn't also out of range for i64.
+use board;
+
+fn main() {
+    Perf.cycles = 0xFFFF_FFFF_FFFF_FFFF;
+    Uart.tx_data = 0xFF;
+}
+
+// flags: --target klausscpu-linux
+// error: hw_no_cascade.kl:6:5: error: `Perf.cycles` (0xF00D0008) can't be used in a klausscpu-linux program
+// error: hw_no_cascade.kl:7:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program
+// error: 2 errors found

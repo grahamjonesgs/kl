@@ -322,6 +322,35 @@ fn board_kl_current() -> Result<(), String> {
     Ok(())
 }
 
+/// klc gen-board rejects malformed overrides with a message (no panic), and
+/// reads `fields` only as a word.
+fn gen_board_errors() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests");
+    let cases = [
+        ("device Rgb \"RGB LED\"\n    fields { a: bit 0 }\n", Some("overrides:2: a register line starts with the register's name")),
+        ("device Rgb \"RGB LED\"\n    RGB1 name myfields_x\n", None),
+        ("device Rgb \"RGB LED\"\n    RGB9 linux\n", Some("overrides:2: RGB9 isn't in the tables of \"RGB LED\"")),
+        ("device Rgb \"RGB LED\"\n    RGB1 fields a: bit 0\n", Some("`fields` takes `{ ... }`")),
+        ("device Nope \"No such section\"\n", Some("no section of the map is titled")),
+    ];
+    for (i, (text, want)) in cases.iter().enumerate() {
+        let f = dir.join(format!("gen-board-case{i}.overrides"));
+        std::fs::write(&f, text).unwrap();
+        let o = Command::new(KLC).arg("gen-board").arg(sibling("klaussCPU/MMIO_MAP.md")).arg(&f).output().unwrap();
+        let err = show(&o.stderr);
+        match want {
+            Some(w) if o.status.code() != Some(1) || !err.contains(w) => {
+                return Err(format!("case {i}: expected status 1 and `{w}`, got {:?}:\n{err}", o.status.code()));
+            }
+            None if !o.status.success() || !show(&o.stdout).contains("reg myfields_x : RW u12") => {
+                return Err(format!("case {i}: expected success, got {:?}:\n{err}", o.status.code()));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The registers lib/board.kl marks `linux`, with their access, are the
 /// klausscpu-mmio driver's whitelist.
 fn board_kl_whitelist() -> Result<(), String> {
@@ -426,6 +455,7 @@ fn main() {
     if filter.is_none() {
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
+            jobs.push(("gen-board errors".into(), Box::new(gen_board_errors)));
         }
         if sibling("klausscpu-runtime/linux/arch/klausscpu/kernel/klausscpu_mmio.c").exists() {
             jobs.push(("lib/board.kl linux = the driver's whitelist".into(), Box::new(board_kl_whitelist)));

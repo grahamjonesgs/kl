@@ -1,0 +1,18 @@
+// No consuming-read warning where each way through reads once: `if`
+// branches and `match` arms are alternatives; separate statements and loop
+// iterations are separate reads. (The harness fails on any klc warning.)
+use board;
+
+fn main() {
+    let x = Uart.rx_data;
+    let a = if x == 0x41 { Uart.rx_data } else { Uart.rx_data };
+    let b = match x { 0 => Uart.rx_data, 1 => Uart.rx_data, _ => Uart.rx_data };
+    var n = 0;
+    while Uart.rx_data != 0 && n < 2 { n += 1; }
+    let c = { let t = Uart.rx_data; t } + 1;
+    print(a, " ", b, " ", c, "\n");
+}
+
+// mock: 0xf0010008=0x41
+// out: 65 65 66
+// targets: x86
