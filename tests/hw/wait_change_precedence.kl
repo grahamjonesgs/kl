@@ -1,0 +1,19 @@
+// `from OLD` binds tighter than comparisons and `&&`/`||`: what follows
+// compares the new value (review finding: `from last == false` took
+// `last == false` as the old value).
+use board;
+
+fn main() {
+    let last = false;
+    let down = wait change Board.switches.sw0 from last == false;
+    print("sw0 down: ", down, "\n");
+    let both = wait change Board.switches from 0x5 ^ 0x4 within 1 s else { 0 } == 7;
+    print("all three: ", both, "\n");
+}
+
+// mock: 0xf0040008=0x0,0xf0040008@3=0x1,0xf0040008@5=0x7
+// out: sw0 down: false
+// out: all three: true
+// mmio: wait  Board.switches @0xf0040008 mask 0x1 old 0x0 changed -> 0x1
+// mmio: wait  Board.switches @0xf0040008 mask 0xffff old 0x1 changed -> 0x7
+// targets: x86

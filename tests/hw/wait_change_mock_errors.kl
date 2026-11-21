@@ -1,0 +1,12 @@
+// The mock rejects a KL_MMIO_MOCK it can't read exactly (`wait=` takes
+// only enotty and eperm).
+use board;
+
+fn main() {
+    print(Board.switches, "\n");
+}
+
+// mock: wait=epermanent
+// exit: 102
+// stderr: kl mmio mock: bad KL_MMIO_MOCK wait= (want enotty or eperm)
+// targets: x86

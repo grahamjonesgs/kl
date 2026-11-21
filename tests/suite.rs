@@ -46,6 +46,8 @@
 //!   in ../klausscpu-runtime allows (each checked when the file is there),
 //!   and its `waitable` ones what the driver's KLMMIO_WAIT takes (once the
 //!   driver has KLMMIO_WAITABLE).
+//! - the runtime's Linux backend works against tests/shim/klmmio.c, a fake
+//!   driver (`wait change`'s KLMMIO_WAIT calls, retries and fallbacks).
 //! - klc behaves as on the board with KLC_HOST=klausscpu-linux (K6: no
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
@@ -592,6 +594,53 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The runtime's Linux backend (`--mmio linux`) against tests/shim/klmmio.c,
+/// a fake /dev/klausscpu-mmio with a fake clock (LD_PRELOAD): KLMMIO_WAIT
+/// in pieces of at most an hour, EINTR retried for the time left, a
+/// timeout that ends early, ENOTTY polled from then on (one WAIT call in
+/// all), EPERM polled each time, and EINVAL a panic.
+fn linux_backend() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/shim");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/shim");
+    let clang = std::env::var_os("KLC_CLANG").unwrap_or_else(|| "clang".into());
+    let so = dir.join("klmmio.so");
+    let o = Command::new(&clang).args(["-shared", "-fPIC", "-O1", "-o"]).arg(&so).arg(root.join("klmmio.c")).arg("-ldl").output().map_err(|e| format!("can't run clang: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("the shim didn't build:\n{}", show(&o.stderr)));
+    }
+    let exe = dir.join("linux_wait");
+    let b = klc(&["build", root.join("linux_wait.kl").to_str().unwrap(), "--target", "x86_64-linux", "--mmio", "linux", "-o", exe.to_str().unwrap()]);
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    // mode, exit status, stdout, how many WAIT calls (None: at least 7).
+    let cases: [(&str, i32, &str, Option<u64>); 6] = [
+        ("normal", 0, "7 8 9 1\n", Some(6)),
+        ("eintr", 0, "7 8 9 1\n", None),
+        ("early", 0, "7 8 9 1\n", None),
+        ("enotty", 0, "7 8 9 1\n", Some(1)),
+        ("eperm", 0, "7 8 9 1\n", Some(4)),
+        ("einval", 101, "", Some(1)),
+    ];
+    for (mode, code, out, waits) in cases {
+        let mut c = Command::new(&exe);
+        c.env("LD_PRELOAD", &so).env("SHIM_MODE", mode).env("SHIM_CHANGE_MS", "8000000");
+        let r = output_within(&mut c, std::time::Duration::from_secs(20))?;
+        let err = show(&r.stderr);
+        let n: Option<u64> = err.split("waits=").nth(1).and_then(|x| x.split_whitespace().next()).and_then(|x| x.parse().ok());
+        let waits_ok = match (waits, n) {
+            (Some(w), Some(n)) => w == n,
+            (None, Some(n)) => n >= 7,
+            _ => false,
+        };
+        if r.status.code() != Some(code) || show(&r.stdout) != out || !waits_ok || (mode == "einval" && !err.contains("can't wait for Board.switches (0xf0040008): /dev/klausscpu-mmio: invalid argument")) {
+            return Err(format!("SHIM_MODE={mode}: status {:?}, stdout {:?}, stderr:\n{err}", r.status.code(), show(&r.stdout)));
+        }
+    }
+    Ok(())
+}
+
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
@@ -643,6 +692,7 @@ fn main() {
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
+        jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));
             jobs.push(("gen-board errors".into(), Box::new(gen_board_errors)));

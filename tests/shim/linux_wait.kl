@@ -1,0 +1,13 @@
+// Run by tests/suite.rs against tests/shim/klmmio.c, a fake driver with a
+// fake clock: a timeout, one longer than KLMMIO_WAIT's hour (three calls),
+// a check once, and a wait without timeout (in one-hour calls) that ends
+// when the switches change.
+use board;
+
+fn main() {
+    let a = wait change Board.switches from 0 within 255 ms else { 7 };
+    let b = wait change Board.switches from 0 within 2 * 3600 + 5 s else { 8 };
+    let c = wait change Board.switches from 0 within 0 ms else { 9 };
+    let d = wait change Board.switches from 0;
+    print(a, " ", b, " ", c, " ", d, "\n");
+}

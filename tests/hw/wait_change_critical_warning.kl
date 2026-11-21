@@ -1,0 +1,22 @@
+// A `wait change` without a timeout, for a register the program can write,
+// inside `critical`: klc warns that it may never end. (Here the mock's
+// script changes the LEDs, so it does.)
+use board;
+
+shared var n: u32 = 0;
+
+every 5 ms {
+    n += 1;
+}
+
+fn main() {
+    let v = critical { wait change Board.leds from 0 };
+    let w = critical { wait change Board.switches from 0 };
+    print(v, " ", w, "\n");
+}
+
+// mock: 0xf0040000@2=0x5,0xf0040008@1=0x9
+// warning: this `wait change` has no timeout and runs with interrupts off (inside `critical`)
+// warning: `Board.leds` can be written: if only the program changes it
+// out: 5 9
+// targets: x86
