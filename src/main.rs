@@ -54,7 +54,20 @@ fn usage_error(msg: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// klc's own stack: the parser, the checker and the constant evaluator
+/// recurse (a chain of constants each using the next one is evaluated
+/// depth first), so the 8 MB of a main thread would be too little for a
+/// long chain.
+const STACK: usize = 64 << 20;
+
 fn main() -> ExitCode {
+    match std::thread::Builder::new().stack_size(STACK).spawn(klc_main) {
+        Ok(t) => t.join().unwrap_or_else(|_| ExitCode::from(101)),
+        Err(_) => klc_main(),
+    }
+}
+
+fn klc_main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(h) = std::env::var_os("KLC_HOST")
         && !matches!(h.to_str(), Some("x86_64-linux" | "klausscpu-linux"))

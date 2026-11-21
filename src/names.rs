@@ -74,8 +74,20 @@ pub struct Globals {
     pub consts: RefCell<Vec<ConstState>>,
     /// The constants being evaluated, outermost first (for cycle messages).
     pub const_stack: RefCell<Vec<usize>>,
+    /// The constants whose dependencies are being evaluated first
+    /// (check.rs `const_deps_first`), outermost first.
+    pub const_pre: RefCell<Vec<usize>>,
     /// The target's checks, for evaluating constants.
     pub opts: CheckOptions,
+    /// The structs' and enums' layouts are final (step 3 has removed any
+    /// type that contains itself): sizes can be computed, and an array
+    /// length may use any constant.
+    pub layouts_ready: bool,
+    /// The constants evaluated before that, whose sizes check.rs checks.
+    pub early_consts: RefCell<Vec<usize>>,
+    /// Where an array length's error was reported (`length_ok` meets a
+    /// constant again for each length that uses it).
+    pub length_errors: RefCell<Vec<Span>>,
 }
 
 impl Globals {
@@ -171,7 +183,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         broken: module.broken.clone(),
         consts: RefCell::new(Vec::new()),
         const_stack: RefCell::new(Vec::new()),
+        const_pre: RefCell::new(Vec::new()),
         opts,
+        layouts_ready: false,
+        early_consts: RefCell::new(Vec::new()),
+        length_errors: RefCell::new(Vec::new()),
     };
 
     // 1. Struct and enum names, so field types and signatures can refer to
@@ -349,6 +365,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             g.enums[id].variants.iter_mut().for_each(|v| v.fields.iter_mut().for_each(|f| *f = Type::Error));
         }
     }
+
+    g.layouts_ready = true;
 
     // 4. Function signatures (of the functions step 1b registered).
     for item in &module.items {

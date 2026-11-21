@@ -49,6 +49,8 @@ impl<'a> FnChecker<'a> {
             handler: None,
             critical: 0,
             in_global: false,
+            poisoned: false,
+            defer_labels: Vec::new(),
         }
     }
 }
@@ -66,6 +68,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             continue;
         }
         if !g.globals[id].mutable {
+            if g.early_consts.borrow().contains(&id)
+                && let Some(gl) = g.const_global(id, diags)
+            {
+                let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
+                c.check_size(&gl.ty, gl_span(&g, id));
+            }
             globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
                 let sig = &g.globals[id];
                 hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span) }
@@ -221,6 +229,11 @@ struct LoopCtx {
     hint: Option<Type>,
     /// Two `break`s gave different types (reported).
     bad: bool,
+    /// The type came from a literal (`break 0`, `break null`) with no hint.
+    from_literal: bool,
+    /// A later `break` gave this type, which the literal should have had:
+    /// the loop is checked again with it as the hint.
+    retry: Option<Type>,
 }
 
 struct FnChecker<'a> {
@@ -245,6 +258,12 @@ struct FnChecker<'a> {
     critical: usize,
     /// Checking a top-level variable's initial value.
     in_global: bool,
+    /// The labels of the loops around the deferred statement being
+    /// checked (which it can't leave).
+    defer_labels: Vec<String>,
+    /// A constant used here failed (reported where it is declared): its
+    /// user isn't a constant either, but needs no message of its own.
+    poisoned: bool,
 }
 
 /// What `Dev.reg` or `Dev.reg.field` names, before it is checked.
@@ -580,21 +599,27 @@ impl Globals {
             }
             return self.len_in_range(v as u64, e.span, diags);
         }
-        // Types are resolved before the structs' fields are all known, so
-        // a length is computed from integers only: never a struct (which
-        // could even contain this array).
-        if let Err((at, why)) = self.length_ok(e, &mut Vec::new()) {
-            let d = Diag::error(at, format!("an array length must be a constant integer expression, and {why}"))
-                .note(None, "it can use integer literals, `let` constants, C-like enum variants, `.len` of constant arrays and strings, integer operators and `as`");
+        // The lengths in struct fields and enum payloads are worked out
+        // before the layouts are known, so they are computed from integers
+        // only: never a struct (which could even contain this array).
+        if let Err((at, why)) = if self.layouts_ready { Ok(()) } else { self.length_ok(e, &mut Vec::new()) } {
+            if self.length_errors.borrow().contains(&at) {
+                return None; // reported for another length that uses it
+            }
+            self.length_errors.borrow_mut().push(at);
+            let d = Diag::error(at, format!("an array length in a struct or enum must be a constant integer expression, and {why}"))
+                .note(None, "struct and enum layouts are worked out first, so such a length can use integer literals, `let` constants, C-like enum variants, `.len` of constant arrays and strings, integer operators and `as`, but no structs");
             let d = if at.lo < e.span.lo || at.hi > e.span.hi { d.note(Some(e.span), "in this array length") } else { d };
             diags.push(d);
             return None;
         }
+        let errors = |d: &Diags| d.list.iter().filter(|x| !x.warning).count();
+        let before = errors(diags);
         let mut c = FnChecker::new(self, diags, Type::Unit, self.opts);
         c.in_global = true;
         c.scopes.push(HashMap::new());
         let x = c.expr(e, None);
-        if x.ty.contains_error() {
+        if x.ty.contains_error() || c.poisoned || errors(c.diags) > before {
             return None;
         }
         let Type::Int(t) = x.ty else {
@@ -692,7 +717,12 @@ impl Globals {
             crate::names::ConstState::Busy => {
                 let stack = self.const_stack.borrow().clone();
                 let from = stack.iter().position(|&x| x == k).unwrap_or(0);
-                let names: Vec<String> = stack[from..].iter().chain([&k]).map(|&x| format!("`{}`", self.globals[x].name)).collect();
+                // The cycle, each using the next, from the one declared first.
+                let mut cycle: Vec<usize> = stack[from..].to_vec();
+                let first = (0..cycle.len()).min_by_key(|&i| cycle[i]).unwrap_or(0);
+                cycle.rotate_left(first);
+                let k = cycle.first().copied().unwrap_or(k);
+                let names: Vec<String> = cycle.iter().chain([&k]).map(|&x| format!("`{}`", self.globals[x].name)).collect();
                 let chain = if names.len() == 2 {
                     format!("{} uses itself", names[0])
                 } else {
@@ -710,8 +740,15 @@ impl Globals {
             }
             crate::names::ConstState::Todo => {}
         }
+        self.const_deps_first(k, diags);
+        if let crate::names::ConstState::Done(gl) = self.consts.borrow()[k].clone() {
+            return const_ok(&gl).then_some(gl);
+        }
         self.consts.borrow_mut()[k] = crate::names::ConstState::Busy;
         self.const_stack.borrow_mut().push(k);
+        if !self.layouts_ready {
+            self.early_consts.borrow_mut().push(k);
+        }
         let decl = self.globals[k].decl.clone();
         let written = decl.ty.as_ref().map(|t| self.resolve_type(t, diags));
         let mut c = FnChecker::new(self, diags, Type::Unit, self.opts);
@@ -721,6 +758,80 @@ impl Globals {
         self.consts.borrow_mut()[k] = crate::names::ConstState::Done(gl.clone());
         const_ok(&gl).then_some(gl)
     }
+}
+
+impl Globals {
+    /// Evaluate the constants that constant `k` names, and those they
+    /// name, leaves first, with a loop rather than recursion: a chain of
+    /// thousands of constants, each using the next, then needs no deep
+    /// stack. (Cycles are left to `const_global`, which reports them.)
+    fn const_deps_first(&self, k: usize, diags: &mut Diags) {
+        let deps = |x: usize| {
+            let mut names = Vec::new();
+            let d = &self.globals[x].decl;
+            const_names(&d.init, &mut names);
+            if let Some(t) = &d.ty {
+                let mut lens = Vec::new();
+                array_lens(t, &mut lens);
+                lens.into_iter().for_each(|e| const_names(e, &mut names));
+            }
+            let todo = |&j: &usize| !self.globals[j].mutable && matches!(self.consts.borrow()[j], crate::names::ConstState::Todo);
+            names.into_iter().filter_map(|n| self.global_ids.get(&n).copied()).filter(todo).collect::<Vec<usize>>()
+        };
+        // One path for every pass under way: a constant on it is being
+        // dealt with further out (a cycle, which `const_global` reports).
+        if self.const_pre.borrow().contains(&k) {
+            return;
+        }
+        let depth = self.const_pre.borrow().len();
+        let mut stack = vec![(k, false)];
+        while let Some((x, done)) = stack.pop() {
+            if done {
+                self.const_pre.borrow_mut().pop();
+                if x != k {
+                    self.const_global(x, diags);
+                }
+                continue;
+            }
+            let todo = matches!(self.consts.borrow()[x], crate::names::ConstState::Todo);
+            if self.const_pre.borrow().contains(&x) || !todo {
+                continue;
+            }
+            self.const_pre.borrow_mut().push(x);
+            stack.push((x, true));
+            for d in deps(x) {
+                if !self.const_pre.borrow().contains(&d) {
+                    stack.push((d, false));
+                }
+            }
+        }
+        debug_assert_eq!(self.const_pre.borrow().len(), depth);
+    }
+}
+
+/// The names an initial value uses, in the forms a constant can have.
+fn const_names(e: &ast::Expr, out: &mut Vec<String>) {
+    let mut go = |x: &ast::Expr| const_names(x, out);
+    match &e.kind {
+        A::Name(n) => out.push(n.clone()),
+        A::Unary(_, x) | A::Cast(x, _) | A::Field(x, _) => go(x),
+        A::Binary(_, l, r) | A::Index(l, r) | A::ArrayRepeat(l, r) => {
+            go(l);
+            go(r);
+        }
+        A::ArrayLit(xs) => xs.iter().for_each(go),
+        A::StructLit { fields, .. } => fields.iter().for_each(|(_, x)| go(x)),
+        A::Call(f, args) => {
+            go(f);
+            args.iter().for_each(go);
+        }
+        _ => {}
+    }
+}
+
+/// Where top-level variable `k` is declared.
+fn gl_span(g: &Globals, k: usize) -> Span {
+    g.globals[k].span
 }
 
 /// Did a constant's evaluation succeed?
@@ -741,6 +852,12 @@ impl FnChecker<'_> {
 
     /// Report a type too big to be a value (types::MAX_SIZE).
     fn check_size(&mut self, ty: &Type, span: Span) -> bool {
+        // Before the layouts are final a struct may still contain itself
+        // (then its size is infinite): check.rs checks the constants
+        // evaluated so early afterwards.
+        if !self.g.layouts_ready {
+            return true;
+        }
         let (size, _) = crate::types::size_align(ty, &self.g.defs());
         if size > crate::types::MAX_SIZE {
             let msg = format!("type {} is too large ({} bytes; the limit is 1 TiB)", self.show(ty), size);
@@ -870,7 +987,7 @@ impl FnChecker<'_> {
         let ty = if self.check_size(&ty, v.name.span) { ty } else { Type::Error };
         let init = if init.ty.contains_error() || ty.contains_error() {
             init
-        } else if errors(self.diags) > before {
+        } else if errors(self.diags) > before || self.poisoned {
             // Reported inside (a `var` used, say): no second message.
             err_expr(v.init.span)
         } else {
@@ -1028,7 +1145,10 @@ impl FnChecker<'_> {
                 // leave its own code: loops outside it aren't visible.
                 let saved_loops = std::mem::take(&mut self.loops);
                 let saved = std::mem::replace(&mut self.in_defer, true);
+                let n = self.defer_labels.len();
+                self.defer_labels.extend(saved_loops.iter().filter_map(|c| c.label.clone()));
                 let (st, _) = self.stmt(inner);
+                self.defer_labels.truncate(n);
                 self.in_defer = saved;
                 self.loops = saved_loops;
                 (hir::Stmt::Defer(Box::new(st)), false)
@@ -1291,10 +1411,16 @@ impl FnChecker<'_> {
                             // constants): evaluate it now.
                             None if !sig.mutable => match self.g.const_global(id, self.diags) {
                                 Some(gl) if !gl.ty.contains_error() => gl.ty,
-                                _ => return err_expr(span),
+                                _ => {
+                                    self.poisoned = true;
+                                    return err_expr(span);
+                                }
                             },
                             None => Type::Error,
                         };
+                        if self.in_global && ty.contains_error() {
+                            self.poisoned = true;
+                        }
                         return mk(H::Global(id), ty);
                     }
                     if let Some(&id) = self.g.func_ids.get(n) {
@@ -1356,6 +1482,8 @@ impl FnChecker<'_> {
                 let elem_ty = match elem_ty {
                     Some(t) => t,
                     None if out.iter().any(|x| x.ty == Type::Never) => Type::Never,
+                    // The expected type is wrong already (reported).
+                    None if out.is_empty() && expected.is_some_and(Type::contains_error) => Type::Error,
                     None if out.is_empty() && expected.is_some() => {
                         let msg = format!(
                             "an empty array literal is a fixed array such as `[0]i64`, not {}",
@@ -1542,9 +1670,22 @@ impl FnChecker<'_> {
             }
             A::Loop(label, body) => {
                 let hint = expected.filter(|t| !t.is_flexible() && **t != Type::Unit).cloned();
+                // A first `break 0` makes the loop an i64 one, but a later
+                // `break y` with a u8 means u8 (as for `if` and `match`):
+                // then the loop is checked again, with u8 for the literals.
+                let snapshot = (self.diags.list.len(), self.locals.len(), self.warned_at.len());
                 self.push_loop(label, "loop", hint);
-                let b = self.unit_block(body);
-                let ctx = self.loops.pop().unwrap();
+                let mut b = self.unit_block(body);
+                let mut ctx = self.loops.pop().unwrap();
+                if let Some(t) = ctx.retry.take() {
+                    self.diags.list.truncate(snapshot.0);
+                    self.locals.truncate(snapshot.1);
+                    self.local_info.truncate(snapshot.1);
+                    self.warned_at.truncate(snapshot.2);
+                    self.push_loop(label, "loop", Some(t));
+                    b = self.unit_block(body);
+                    ctx = self.loops.pop().unwrap();
+                }
                 // Without a `break` it never finishes; else its type is that
                 // of the `break` values.
                 let ty = match (ctx.broke, ctx.bad) {
@@ -1711,7 +1852,7 @@ impl FnChecker<'_> {
             self.error(l.span, format!("the label `'{}` is already used by an enclosing loop", l.name));
         }
         let label = label.as_ref().map(|l| l.name.clone());
-        self.loops.push(LoopCtx { label, kind, broke: false, ty: None, hint, bad: false });
+        self.loops.push(LoopCtx { label, kind, broke: false, ty: None, hint, bad: false, from_literal: false, retry: None });
     }
 
     /// The loop a `break` or `continue` (`what`) leaves: the innermost, or
@@ -1730,6 +1871,10 @@ impl FnChecker<'_> {
         };
         if let Some(k) = self.loops.iter().rposition(|c| c.label.as_deref() == Some(l.name.as_str())) {
             return Some(k);
+        }
+        if self.defer_labels.contains(&l.name) {
+            self.error(l.span, format!("`{what} '{}` can't leave a deferred statement", l.name));
+            return None;
         }
         let labels: Vec<String> = self.loops.iter().filter_map(|c| c.label.as_ref().map(|n| format!("`'{n}`"))).collect();
         let note = if self.in_defer {
@@ -1773,9 +1918,20 @@ impl FnChecker<'_> {
         let v = value.map(|v| self.expr(v, hint.as_ref()));
         let vty = v.as_ref().map_or(Type::Unit, |x| x.ty.clone());
         let at = value.map_or(span, |v| v.span);
+        let literal = value.is_some_and(literal_like);
+        if self.loops[k].from_literal && !literal && !vty.is_flexible() && vty != Type::Unit && self.loops[k].ty.as_ref() != Some(&vty) {
+            // Check the loop again with this type for the literal.
+            if self.loops[k].retry.is_none() {
+                self.loops[k].retry = Some(vty);
+            }
+            return mk(H::Break(depth, v.map(Box::new)));
+        }
         match self.loops[k].ty.clone() {
             _ if vty == Type::Never => {}
-            None => self.loops[k].ty = Some(vty.clone()),
+            None => {
+                self.loops[k].from_literal = literal && hint.is_none();
+                self.loops[k].ty = Some(vty.clone());
+            }
             Some(t) if t.is_flexible() => self.loops[k].ty = Some(vty.clone()),
             Some(t) if self.compatible(&vty, &t) || self.compatible(&t, &vty) => {}
             Some(t) => {
@@ -1969,7 +2125,7 @@ impl FnChecker<'_> {
             let b = self.expr(r, cmp_hint(&a.ty).as_ref());
             (a, b)
         };
-        if a.ty.is_flexible() || b.ty.is_flexible() {
+        if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
         let seq = seq_elem(&a.ty, &b.ty);
@@ -2748,10 +2904,30 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
             *shared |= g.globals[*id].shared;
             true
         }
-        H::Unary(_, x) | H::Cast(x) | H::Field(x, _) | H::Len(x) => go(x),
+        H::Unary(_, x) | H::Cast(x) | H::Field(x, _) | H::Len(x) | H::ArrayRepeat(x, _) => go(x),
         H::Binary(_, l, r) => go(l) && go(r),
+        // `==` on values in variables (arrays and structs: no pointers
+        // behind them) and literals.
+        H::Equal(_, l, r) => !has_view(&l.ty, g) && !has_view(&r.ty, g) && go(l) && go(r),
+        H::ArrayLit(xs) => xs.iter().all(go),
+        H::StructLit(fs) => fs.iter().all(|(_, x)| go(x)),
+        H::Str(_) => true,
         H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
         _ => false,
+    }
+}
+
+/// Does a value of type `t` lead elsewhere in memory (a pointer, slice,
+/// string or `[dyn]`), so that comparing it reads memory other than its
+/// own? (A string literal's bytes never change, but a `str` variable may
+/// view anything.)
+fn has_view(t: &Type, g: &Globals) -> bool {
+    match t {
+        Type::Array(e, _) => has_view(e, g),
+        Type::Struct(id) => g.structs[*id].fields.iter().any(|(_, f)| has_view(f, g)),
+        Type::Tagged(id) => g.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| has_view(f, g))),
+        Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Fn(..) => false,
+        _ => true,
     }
 }
 
