@@ -4,7 +4,10 @@ Kl is a small compiled language for programming the KlaussCPU board: a custom
 64-bit CPU on a Nexys A7 FPGA board, with LEDs, slide switches, a 7-segment
 display, two RGB LEDs and a UART. Its syntax is close to Rust's. Its memory
 model is closer to C's: you allocate and free by hand, with `defer` to keep
-that tidy. There is no garbage collector and no borrow checker.
+that tidy, and there is no garbage collector. What the compiler checks is
+ownership, as Rust does, but simpler and with no lifetimes to write: each
+piece of heap memory has one owner, and the pointers and slices that borrow
+it can't outlive it or watch it change (chapter 6).
 
 The compiler is `klc`. It is written in Rust, turns Kl into LLVM IR, and
 asks clang to produce the executable.

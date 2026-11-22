@@ -192,12 +192,11 @@ any directory.
 strs and Strings, printed with no separators (bools as `true`/`false`),
 and C-like enums (K3), printed as the variant's name.
 
-**Slices are unchecked views (no borrow checker).** A slice doesn't keep
-its storage alive. A slice of a local array returned from its function
-points into a dead stack frame. A slice of a temporary (`[a, b][..]`) is
-valid until the function returns, but the temporary is reused each time
-that expression runs, for example in a loop. A slice of a `let` array
-is a `[]const T`, which can't write it.
+**Slices are views.** A slice doesn't keep its storage alive. (Until
+milestone D a slice of a local array returned from its function pointed
+into a dead stack frame, and a slice of a temporary reused in a loop saw
+the next value; since D both are compile errors: "Ownership and borrowing"
+below.) A slice of a `let` array is a `[]const T`, which can't write it.
 
 ### Memory (K2)
 
@@ -1134,8 +1133,8 @@ function already does (README "Growing moves the elements").
 
 `*const T` and `[]const T` (after the four gaps above, 2026-11-22) close
 the direct ways to change `let` data: before them, a slice of a `let`
-array was a writable `[]T` (what remains is a copied `[dyn]`/String
-handle; "Where read-only stops" below). Const is checked by the compiler only; the generated
+array was a writable `[]T` (what remained, a copied `[dyn]`/String
+handle, became a move in D: "Where read-only stopped" below). Const is checked by the compiler only; the generated
 code is the same.
 
 - **Types.** `*const T` and `[]const T` go wherever a view can (since D:

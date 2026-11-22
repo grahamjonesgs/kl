@@ -568,7 +568,10 @@ impl<'a> Builder<'a> {
         if is_place(e) {
             return self.place_value(e, mode);
         }
-        let r: Option<()> = match &e.kind {
+        // The arms that return early produce a view of their own; the rest
+        // evaluate the parts, and a view-typed result of theirs (a str
+        // literal, null) views nothing: static.
+        let _done: Option<()> = match &e.kind {
             H::Int(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) | H::IrqDisable | H::RegRead(_) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
@@ -682,8 +685,7 @@ impl<'a> Builder<'a> {
                 self.expr(x, Mode::Value);
                 None
             }
-            H::Binary(op @ (crate::ast::BinOp::LogAnd | crate::ast::BinOp::LogOr), l, r) => {
-                let _ = op;
+            H::Binary(crate::ast::BinOp::LogAnd | crate::ast::BinOp::LogOr, l, r) => {
                 self.expr(l, Mode::Value);
                 let (rhs, join) = (self.new_block(), self.new_block());
                 self.branch(&[rhs, join]);
@@ -886,7 +888,6 @@ impl<'a> Builder<'a> {
                 None
             }
         };
-        let _ = r;
         if is_view { Some(self.static_var()) } else { None }
     }
 
