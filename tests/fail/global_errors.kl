@@ -23,6 +23,7 @@ var late = 1;
 fn main() {
     k = 2;
     let p = &k;
+    *p = 3;
 }
 
 // error: global_errors.kl:7:14: error: a top-level variable's initial value must be a constant
@@ -38,6 +39,6 @@ fn main() {
 // error: global_errors.kl:17:5: error: variable `dup` is defined twice
 // error: global_errors.kl:18:15: error: literal 256 is out of range for u8
 // error: global_errors.kl:24:5: error: cannot assign to `k`, which is not declared with `var`
-// error: global_errors.kl:25:14: error: cannot take the address of `k`, which is not declared with `var`
+// error: global_errors.kl:26:5: error: cannot assign through `p`, a read-only pointer (*const u32)
 // error: global_errors.kl:19:14: error: `itself` is a `var`, so its value isn't known when the program is compiled
 // error: global_errors.kl:20:13: error: `late` is a `var`, so its value isn't known when the program is compiled

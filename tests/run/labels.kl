@@ -41,7 +41,7 @@ fn nested_defers() {
     print(log, "\n");
 }
 
-fn find_pair(xs: []i64, sum: i64) -> i64 {
+fn find_pair(xs: []const i64, sum: i64) -> i64 {
     // The index pair as one number, or -1.
     let found = 'search: loop {
         for i in 0..xs.len {

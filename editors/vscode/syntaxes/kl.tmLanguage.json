@@ -122,6 +122,10 @@
           "match": "\\b(?:let|var)\\b"
         },
         {
+          "name": "storage.modifier.kl",
+          "match": "\\bconst\\b"
+        },
+        {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.control.import.kl" },

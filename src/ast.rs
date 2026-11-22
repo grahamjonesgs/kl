@@ -181,10 +181,10 @@ pub enum TypeExprKind {
     /// `[N]T`. The length is a constant expression (an integer literal,
     /// `let` constants and arithmetic on them), evaluated by names.rs.
     Array(Box<Expr>, Box<TypeExpr>),
-    /// `[]T`.
-    Slice(Box<TypeExpr>),
-    /// `*T`.
-    Ptr(Box<TypeExpr>),
+    /// `[]T`, or `[]const T` when the flag is set (a read-only view).
+    Slice(Box<TypeExpr>, bool),
+    /// `*T`, or `*const T` when the flag is set.
+    Ptr(Box<TypeExpr>, bool),
     /// `[dyn]T`, a growable array.
     Dyn(Box<TypeExpr>),
     /// `fn(A, B) -> R`; no result type for `fn(A)`.

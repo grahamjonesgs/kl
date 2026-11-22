@@ -1,11 +1,11 @@
 // Sum over an array via a slice, and other slice views of one array.
-fn sum(xs: []i64) -> i64 {
+fn sum(xs: []const i64) -> i64 {
     var total: i64 = 0;
     for x in xs { total += x; }
     return total;
 }
 
-fn sum_indexed(xs: []i64) -> i64 {
+fn sum_indexed(xs: []const i64) -> i64 {
     var total: i64 = 0;
     var i = 0;
     while i < xs.len {

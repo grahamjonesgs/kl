@@ -5,7 +5,7 @@ fn add_line(out: *String, label: str, v: i64) {
     append(out, label, ": ", v, "\n");
 }
 
-fn join(words: []str, sep: str) -> String {
+fn join(words: []const str, sep: str) -> String {
     var s: String = [];
     for i in 0..words.len {
         if i > 0 { append(&s, sep); }

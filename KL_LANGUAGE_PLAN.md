@@ -44,6 +44,15 @@ independent Opus agent: no blocker or major findings; six minor and two
 nits fixed with regression tests. Not yet run on the board (tests/board.sh
 picks the new programs up).
 
+Then (2026-11-22, Graham's brief "two memory-safety features") **read-only
+views**, `*const T` and `[]const T` (README "Read-only views"): `let` data
+can't be written through any path; `*T`/`[]T` convert to the `const`
+forms at the top only; `&` of a `let` is a `*const T`; a `let` `[dyn]`
+array's elements are read-only; writes, `append` and `free` through a
+read-only view are errors that say why and what to change. A type-check
+concept only: the IR of the whole corpus is byte-identical. `cargo test`
+766/766.
+
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
 

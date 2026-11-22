@@ -15,7 +15,7 @@ fn depth(n: i64) -> i64 { if n == 0 { 0 } else { 1 + depth(n - 1) } }
 struct Range { lo: i64, hi: i64 }
 
 // Binary search over a sorted slice, recursively, returning a struct.
-fn find(xs: []i64, want: i64, r: Range) -> Range {
+fn find(xs: []const i64, want: i64, r: Range) -> Range {
     if r.hi - r.lo <= 1 { return r; }
     let mid = (r.lo + r.hi) / 2;
     if xs[mid] <= want {

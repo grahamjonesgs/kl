@@ -83,7 +83,7 @@ n=2 3 0 0 true 200
 - **Labels**: `'outer`, a quote and a name with no closing quote (`'a'` is a
   character, `'a` a label).
 - **Keywords**: `fn let var if else while loop for in break continue return
-  struct enum match as true false defer null`.
+  struct enum match as true false defer null const`.
 - **Contextual words**, ordinary names elsewhere: `use device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`. (`as` also follows a field's bits.)
@@ -99,12 +99,21 @@ n=2 3 0 0 true 200
 | `str` | read-only byte slice; literals |
 | `[N]T` | fixed array, a value (N is a constant expression: literals, `let` constants, arithmetic) |
 | `[]T` | slice: pointer and length, a view |
+| `[]const T` | read-only slice: reads only; a `[]T` converts to it |
 | `[dyn]T` | growable array on the heap |
 | `String` | growable string builder (`[dyn]u8` that formats) |
 | `*T` | pointer; `null` |
+| `*const T` | read-only pointer; a `*T` converts to it |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `uN` (registers only) | an N-bit register or field value |
+
+A `[]T` or `*T` converts to `[]const T` or `*const T` (an argument, a
+result, an assignment, a field, `==`); only the outermost one, and never
+back. A slice of, or `&` of, read-only data (a `let`, a parameter, or
+anything reached through a `const` view) is `const`. A `[dyn]` array's
+elements are as writable as the variable holding it. Chapter 5, "Read-only
+views".
 
 ## Operators
 
@@ -303,7 +312,11 @@ error: mismatched types: expected [3]i64, found [2]i64
 |---|---|
 | `mismatched types for `+`: i32 and i64` | operands must have the same type: use `as` |
 | `mismatched types: expected T, found U` | a value of the wrong type: convert it, or change the declaration |
-| `cannot assign to `n`, which is not declared with `var`` | make it `var` (or a slice element, which is always writable) |
+| `cannot assign to `n`, which is not declared with `var`` | make it `var` (an element of a `[]T` slice is writable too) |
+| `a slice of a `let` array is read-only, but `f` takes a writable slice` | if `f` only reads, declare its parameter `[]const T`; else make the array a `var` |
+| `cannot assign through `p`, a read-only pointer (*const T)` | `p` must be a `*T`: `&` of a `var`, or `alloc`'s (and `[]T` for `[]const T`) |
+| `cannot free `s`, a read-only slice` | free what `alloc` gave, not a read-only view of it |
+| `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
 | `non-exhaustive match ...` | add the missing arms, or `_` |
 | `this pattern is never reached` | a pattern after a catch-all, or a repeated one |
@@ -344,6 +357,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
 - **No borrow checker**: slices don't keep storage alive, `free` isn't checked
   for double use, and growing a `[dyn]` invalidates slices and pointers into it.
+- **`const` is shallow, and `let` follows the variable**: the elements of a
+  `[]const *T` can still write what they point to, and copying a `let`
+  `[dyn]` array's handle into a `var` gives writable access to the same
+  elements. Nothing converts `const` away; there is no cast that does.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only `every`,
   and one per program.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there

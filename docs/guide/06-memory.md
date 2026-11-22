@@ -32,13 +32,73 @@ fn main() {
 2 4 9 2
 ```
 
-- The place after `&` must be mutable: rooted in a `var`, or reached through
-  a pointer, slice or growable array. `&5` and `&f()` (temporaries) are
-  errors, as is `&x` for a `let`.
+- `&` of a writable place (rooted in a `var`, or reached through a `*T`, a
+  `[]T` or the elements of a writable `[dyn]` array) is a `*T`. `&` of
+  read-only data (a `let`, or reached through a `*const T` or `[]const T`)
+  is a `*const T`: below.
+- `&5` and `&f()` (temporaries) are errors.
 - `p.field`, `p[i]` and `p[a..b]` look through a pointer (one level).
 - There is no pointer arithmetic. Pointers of the same type compare with `==`
   and `!=`.
 - A register has no address: `&Board.leds` is an error.
+
+### Read-only pointers
+
+`*const T` is a pointer that can only read, the pointer form of chapter 5's
+`[]const T`. `&` of a `let` gives one; a `*T` becomes a `*const T` wherever
+one is expected (an argument, a result, an assignment, a field, `==`), but
+never the other way round.
+
+```kl
+struct Config { limit: i64, name: str }
+
+fn describe(c: *const Config) {           // reads only
+    print(c.name, " up to ", c.limit, "\n");
+}
+
+fn raise(c: *Config, by: i64) {           // writes
+    c.limit += by;
+}
+
+fn main() {
+    let fixed = Config { limit: 10, name: "fixed" };
+    var live = Config { limit: 5, name: "live" };
+    describe(&fixed);                     // &fixed is a *const Config
+    raise(&live, 2);
+    describe(&live);                      // a *Config converts
+    let p = &fixed.limit;                 // *const i64
+    print(*p, "\n");
+}
+```
+```text output
+fixed up to 10
+live up to 7
+10
+```
+
+Writing through a `*const` pointer is an error, and so is `free` of a
+`*const T` or `[]const T`: a read-only view doesn't own its memory.
+
+```kl fail
+struct Config { limit: i64 }
+
+fn reset(c: *const Config) {
+    c.limit = 0;
+}
+
+fn main() {
+    let c = Config { limit: 3 };
+    let p = &c;
+    *p = Config { limit: 4 };
+    free(p);
+}
+```
+```text error
+error: cannot assign through `c`, a read-only pointer (*const Config)
+if this function writes through `c`, declare the parameter `c: *Config`
+error: cannot assign through `p`, a read-only pointer (*const Config)
+error: cannot free `p`, a read-only pointer (*const Config)
+```
 
 ### null
 
@@ -176,7 +236,14 @@ total 513, capacity 16
 ```
 
 The capacity starts at 4 and doubles. `xs.len` and `xs.cap` are `i64`, and `xs[i]`
-is bounds-checked against the length. The element type can be anything:
+is bounds-checked against the length.
+
+A `[dyn]` array's elements are as writable as the variable holding it: those
+of a `var` can be assigned, appended to and sliced into a `[]T`; those of a
+`let` (or a parameter) are read-only, and its slices are `[]const T`. So a
+function that changes its caller's elements takes a `*[dyn]T` or a `[]T`
+slice, as `fill` does. This follows the variable only: copying the handle
+into a `var` (`var w = xs;`) gives a writable handle to the same elements. The element type can be anything:
 structs, pointers, other `[dyn]` arrays. `==` compares the elements (with an
 array or slice too), not the handles: two `[dyn]` arrays with equal elements
 are equal wherever their elements live.

@@ -14,13 +14,15 @@ use crate::check::CheckOptions;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
-use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef};
+use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef, View};
 
 /// Names the language reserves for built-in functions.
 pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic"];
 
 pub struct FnSig {
     pub params: Vec<Type>,
+    /// The parameters' names (for messages).
+    pub param_names: Vec<String>,
     pub ret: Type,
     pub span: Span,
 }
@@ -133,8 +135,8 @@ impl Globals {
                     None => Type::Error,
                 }
             }
-            TypeExprKind::Slice(elem) => Type::Slice(Box::new(self.resolve_type(elem, diags))),
-            TypeExprKind::Ptr(elem) => Type::Ptr(Box::new(self.resolve_type(elem, diags))),
+            TypeExprKind::Slice(elem, k) => Type::Slice(Box::new(self.resolve_type(elem, diags)), view(*k)),
+            TypeExprKind::Ptr(elem, k) => Type::Ptr(Box::new(self.resolve_type(elem, diags)), view(*k)),
             TypeExprKind::Dyn(elem) => Type::Dyn(Box::new(self.resolve_type(elem, diags))),
             TypeExprKind::Fn(params, ret) => {
                 let ps = params.iter().map(|p| self.resolve_type(p, diags)).collect();
@@ -157,6 +159,11 @@ impl Globals {
             _ => None,
         }
     }
+}
+
+/// `const` written (`*const T`, `[]const T`) or not.
+fn view(konst: bool) -> View {
+    if konst { View::Const } else { View::Mut }
 }
 
 fn is_builtin_type(n: &str) -> bool {
@@ -255,7 +262,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             g.func_ids.insert(n.clone(), g.funcs.len());
-            g.funcs.push(FnSig { params: Vec::new(), ret: Type::Error, span: f.name.span });
+            g.funcs.push(FnSig { params: Vec::new(), param_names: f.params.iter().map(|p| p.name.name.clone()).collect(), ret: Type::Error, span: f.name.span });
         }
     }
     globals_names(&mut g, module, diags);

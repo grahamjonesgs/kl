@@ -92,8 +92,9 @@ fn main() {
 42
 ```
 
-`&n` takes the address of a `var` (a `let` is an error), and `*p` reads or
-writes through the pointer.
+`&n` takes the address of a `var`, and `*p` reads or writes through the
+pointer. (`&` of a `let` gives a `*const i64`, a pointer that can only read;
+`double_in_place` wouldn't take it. Chapter 5's "Read-only views" explains.)
 
 To return several values, return a struct (chapter 5):
 

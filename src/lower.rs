@@ -310,9 +310,9 @@ impl Module<'_> {
         match t {
             Type::Int(i) => format!("i{}", i.bits()),
             Type::Bool => "i1".into(),
-            Type::Str | Type::Slice(_) => "{ ptr, i64 }".into(),
+            Type::Str | Type::Slice(..) => "{ ptr, i64 }".into(),
             Type::Dyn(_) | Type::String => DYN_TY.into(),
-            Type::Ptr(_) | Type::Fn(..) => "ptr".into(),
+            Type::Ptr(..) | Type::Fn(..) => "ptr".into(),
             Type::Enum(id) => format!("i{}", self.prog.enums[*id].tag.bits()),
             Type::Tagged(id) => format!("%enum.{}", self.prog.enums[*id].name),
             Type::Array(e, n) => format!("[{} x {}]", n, self.llty(e)),
@@ -371,7 +371,7 @@ impl Module<'_> {
     fn memcmp_size(&self, t: &Type) -> Option<u128> {
         let d = self.prog.defs();
         match t {
-            Type::Int(_) | Type::Enum(_) | Type::Ptr(_) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
+            Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
             Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
             Type::Struct(id) => {
                 let fields = &self.prog.structs[*id].fields;
@@ -384,7 +384,11 @@ impl Module<'_> {
 
     /// The comparison function of `kind`, generated later.
     fn eq_fn(&mut self, kind: EqKind) -> String {
-        let key = format!("{kind:?}");
+        // `const` makes no difference to the code.
+        let key = match &kind {
+            EqKind::Rec(t) => format!("Rec({:?})", t.erase_const()),
+            EqKind::Seq(t) => format!("Seq({:?})", t.erase_const()),
+        };
         if let Some(n) = self.eq_fns.get(&key) {
             return n.clone();
         }
@@ -398,12 +402,12 @@ impl Module<'_> {
     /// equal.
     fn gen_cmp(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str) -> String {
         let seq = |ty: &Type| match ty {
-            Type::Str | Type::Slice(_) => Some("{ ptr, i64 }"),
+            Type::Str | Type::Slice(..) => Some("{ ptr, i64 }"),
             Type::Dyn(_) | Type::String => Some(DYN_TY),
             _ => None,
         };
         match t {
-            Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Ptr(_) | Type::Fn(..) => {
+            Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => {
                 let ll = self.llty(t);
                 let a = g.val(format!("load {ll}, ptr {pa}"));
                 let b = g.val(format!("load {ll}, ptr {pb}"));
@@ -1544,7 +1548,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
-                    Type::Ptr(_) => v.s(),
+                    Type::Ptr(..) => v.s(),
                     t => {
                         let a = v.m();
                         self.header_field(t, &a, 0)
@@ -1819,7 +1823,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// `alloc(T)` (`ty` is `*T`) or `alloc([]T, n)`: zeroed heap memory.
     fn alloc(&mut self, n: Option<&'a hir::Expr>, ty: &Type, span: Span) -> Val {
         let (elem, count) = match (ty, n) {
-            (Type::Slice(t), Some(n)) => {
+            (Type::Slice(t, _), Some(n)) => {
                 let v = self.expr(n).s();
                 let mut count = self.widen_i64(v, &n.ty);
                 if n.ty.int().is_some_and(|t| !t.signed()) {
@@ -1830,7 +1834,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 ((**t).clone(), count)
             }
-            (Type::Ptr(t), _) => ((**t).clone(), "1".to_string()),
+            (Type::Ptr(t, _), _) => ((**t).clone(), "1".to_string()),
             _ => unreachable!("alloc's type is checked"),
         };
         let ell = self.llty(&elem);
@@ -1859,7 +1863,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         // at the append (it may be the target itself, which may have grown
         // since). Other aggregates (also str and String elements of a
         // [dyn]) are copied now.
-        let to_string = matches!(&p.ty, Type::Ptr(t) if **t == Type::String);
+        let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);
         let mut vs = Vec::new();
         let mut snaps: Vec<Option<(String, String)>> = Vec::new();
         for a in vals {
@@ -1890,7 +1894,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         self.null_check(&hdr, p.span);
         let loc = self.m.loc(span);
-        let Type::Ptr(target) = &p.ty else { unreachable!() };
+        let Type::Ptr(target, _) = &p.ty else { unreachable!() };
         match &**target {
             Type::Dyn(elem) => {
                 let ell = self.llty(elem);

@@ -66,6 +66,15 @@ impl IntTy {
     }
 }
 
+/// Whether a pointer or slice may be written through: `*T` and `[]T`
+/// (Mut), or `*const T` and `[]const T` (Const), read-only views. Only the
+/// checker cares; the generated code is the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum View {
+    Mut,
+    Const,
+}
+
 /// Index into `Program::structs`.
 pub type StructId = usize;
 /// Index into `Program::enums`.
@@ -79,11 +88,12 @@ pub enum Type {
     Str,
     /// `[N]T`, a value.
     Array(Box<Type>, u64),
-    /// `[]T`: pointer + length, a view of elements stored elsewhere.
-    Slice(Box<Type>),
+    /// `[]T` or `[]const T`: pointer + length, a view of elements stored
+    /// elsewhere.
+    Slice(Box<Type>, View),
     Struct(StructId),
-    /// `*T`: an address, or null.
-    Ptr(Box<Type>),
+    /// `*T` or `*const T`: an address, or null.
+    Ptr(Box<Type>, View),
     /// `[dyn]T`: a growable array, a handle `{ data, len, cap }` to heap
     /// elements. Copies of the handle share the elements.
     Dyn(Box<Type>),
@@ -135,7 +145,7 @@ impl Type {
             self,
             Type::Str
                 | Type::Array(..)
-                | Type::Slice(_)
+                | Type::Slice(..)
                 | Type::Struct(_)
                 | Type::Dyn(_)
                 | Type::String
@@ -146,7 +156,7 @@ impl Type {
     /// The element type when indexing or iterating.
     pub fn elem(&self) -> Option<Type> {
         match self {
-            Type::Array(t, _) | Type::Slice(t) | Type::Dyn(t) => Some((**t).clone()),
+            Type::Array(t, _) | Type::Slice(t, _) | Type::Dyn(t) => Some((**t).clone()),
             Type::Str | Type::String => Some(Type::Int(IntTy::U8)),
             _ => None,
         }
@@ -160,9 +170,27 @@ impl Type {
     pub fn contains_error(&self) -> bool {
         match self {
             Type::Error => true,
-            Type::Array(t, _) | Type::Slice(t) | Type::Ptr(t) | Type::Dyn(t) => t.contains_error(),
+            Type::Array(t, _) | Type::Slice(t, _) | Type::Ptr(t, _) | Type::Dyn(t) => t.contains_error(),
             Type::Fn(ps, r) => ps.iter().any(Type::contains_error) || r.contains_error(),
             _ => false,
+        }
+    }
+
+    /// A read-only view: `*const T` or `[]const T`.
+    pub fn is_const_view(&self) -> bool {
+        matches!(self, Type::Ptr(_, View::Const) | Type::Slice(_, View::Const))
+    }
+
+    /// The type with every `const` removed, at every depth: the generated
+    /// code doesn't distinguish them.
+    pub fn erase_const(&self) -> Type {
+        match self {
+            Type::Ptr(t, _) => Type::Ptr(Box::new(t.erase_const()), View::Mut),
+            Type::Slice(t, _) => Type::Slice(Box::new(t.erase_const()), View::Mut),
+            Type::Array(t, n) => Type::Array(Box::new(t.erase_const()), *n),
+            Type::Dyn(t) => Type::Dyn(Box::new(t.erase_const())),
+            Type::Fn(ps, r) => Type::Fn(ps.iter().map(Type::erase_const).collect(), Box::new(r.erase_const())),
+            t => t.clone(),
         }
     }
 
@@ -185,8 +213,8 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
     match t {
         Type::Int(i) => (i.bits() as u128 / 8, i.bits() as u128 / 8),
         Type::Bool => (1, 1),
-        Type::Ptr(_) | Type::Fn(..) => (8, 8),
-        Type::Str | Type::Slice(_) => (16, 8),
+        Type::Ptr(..) | Type::Fn(..) => (8, 8),
+        Type::Str | Type::Slice(..) => (16, 8),
         Type::Dyn(_) | Type::String => (24, 8),
         Type::Array(e, n) => {
             let (s, a) = size_align(e, d);
@@ -289,7 +317,8 @@ impl fmt::Display for TypeDisplay<'_> {
             Type::Bool => write!(f, "bool"),
             Type::Str => write!(f, "str"),
             Type::Array(t, n) => write!(f, "[{n}]{}", sub(t)),
-            Type::Slice(t) => write!(f, "[]{}", sub(t)),
+            Type::Slice(t, View::Mut) => write!(f, "[]{}", sub(t)),
+            Type::Slice(t, View::Const) => write!(f, "[]const {}", sub(t)),
             Type::Struct(id) => write!(f, "{}", self.defs.structs[*id].name),
             Type::Enum(id) | Type::Tagged(id) => write!(f, "{}", self.defs.enums[*id].name),
             Type::Fn(ps, r) => {
@@ -306,7 +335,8 @@ impl fmt::Display for TypeDisplay<'_> {
                 }
                 Ok(())
             }
-            Type::Ptr(t) => write!(f, "*{}", sub(t)),
+            Type::Ptr(t, View::Mut) => write!(f, "*{}", sub(t)),
+            Type::Ptr(t, View::Const) => write!(f, "*const {}", sub(t)),
             Type::Dyn(t) => write!(f, "[dyn]{}", sub(t)),
             Type::String => write!(f, "String"),
             Type::Unit => write!(f, "()"),

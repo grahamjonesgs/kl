@@ -1,0 +1,17 @@
+// `const` only follows `*` or `[]`.
+const LIMIT = 4;
+
+fn f(a: [dyn]const i64) {}
+
+fn g(b: *const const i64) {}
+
+fn main() {
+    const x = 1;
+    let y: [2]const u8 = [1, 2];
+}
+
+// error: const_syntax_errors.kl:2:1: error: Kl has no `const` declarations: a constant is `let NAME = value;`
+// error: const_syntax_errors.kl:4:14: error: `const` goes after `*` or `[]`: `*const T` and `[]const T` are read-only views
+// error: const_syntax_errors.kl:6:16: error: `const` goes after `*` or `[]`
+// error: const_syntax_errors.kl:9:5: error: Kl has no `const` declarations
+// error: const_syntax_errors.kl:10:15: error: `const` goes after `*` or `[]`

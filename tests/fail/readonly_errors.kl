@@ -1,0 +1,72 @@
+// Read-only views: every way to write through one is an error.
+struct P { x: i64, arr: [2]i64, ptr: *i64 }
+struct Holder { p: *i64 }
+
+fn sum(xs: []i64) -> i64 { xs[0] }
+fn bump(p: *P) { p.x += 1; }
+fn give(xs: []const i64) -> []i64 { xs }
+fn grow_it(xs: [dyn]i64) { xs[0] = 1; }
+
+fn main() {
+    let nums = [1, 2, 3];
+    print(sum(nums[..]));
+    let pt = P { x: 1, arr: [0; 2], ptr: null };
+    bump(&pt);
+    let cp: *const P = &pt;
+    cp.x = 2;
+    cp.arr[1] += 3;
+    *cp = pt;
+    let ro: []const i64 = nums[..];
+    ro[0] = 4;
+    ro[1] *= 2;
+    var back: []i64 = ro;
+    var inner: [2]*i64 = [null, null];
+    let deep: []*const i64 = inner[..];
+    var mutp: *i64 = cp.ptr;
+    let fp: fn([]const i64) -> i64 = sum;
+    free(ro);
+    free(cp);
+    let d: [dyn]i64 = [];
+    d[0] = 1;
+    append(&d, 5);
+    let pd: *const [dyn]i64 = &d;
+    append(pd, 6);
+    let h = Holder { p: &nums[0] };
+    let s: String = [];
+    s[0] = 'x';
+    let bad = alloc([]const u8, 4);
+    let cast = cp as *P;
+}
+
+// error: readonly_errors.kl:12:15: error: a slice of a `let` array is read-only, but `sum` takes a writable slice: expected []i64, found []const i64
+// error: readonly_errors.kl:11:9: note: `nums` is declared with `let` here
+// error: note: if `sum` doesn't write to `xs`, declare its parameter `xs: []const i64`; otherwise declare `nums` with `var`
+// error: readonly_errors.kl:14:10: error: a pointer to a `let` variable is read-only, but `bump` takes a writable pointer: expected *P, found *const P
+// error: note: if `bump` doesn't write to `p`, declare its parameter `p: *const P`; otherwise declare `pt` with `var`
+// error: readonly_errors.kl:16:5: error: cannot assign through `cp`, a read-only pointer (*const P)
+// error: readonly_errors.kl:15:9: note: `cp` is declared here as *const P
+// error: readonly_errors.kl:17:5: error: cannot assign through `cp`, a read-only pointer (*const P)
+// error: readonly_errors.kl:18:5: error: cannot assign through `cp`, a read-only pointer (*const P)
+// error: readonly_errors.kl:20:5: error: cannot assign to an element of `ro`, a read-only slice ([]const i64)
+// error: readonly_errors.kl:21:5: error: cannot assign to an element of `ro`, a read-only slice ([]const i64)
+// error: readonly_errors.kl:22:23: error: `ro` is a read-only slice, but `back` is a writable slice: expected []i64, found []const i64
+// error: note: if `back` is only read through, declare it `back: []const i64`
+// error: readonly_errors.kl:24:30: error: mismatched types: expected []*const i64, found []*i64
+// error: note: only the outermost `*` or `[]` converts to `const`
+// error: readonly_errors.kl:26:38: error: mismatched types: expected fn([]const i64) -> i64, found fn([]i64) -> i64
+// error: note: function types must match exactly
+// error: readonly_errors.kl:27:10: error: cannot free `ro`, a read-only slice ([]const i64)
+// error: readonly_errors.kl:28:10: error: cannot free `cp`, a read-only pointer (*const P)
+// error: readonly_errors.kl:30:5: error: cannot assign to an element of `d`, which is not declared with `var`
+// error: note: `d` is declared here; the elements of a `let` [dyn] array are read-only, so use `var` to change them
+// error: readonly_errors.kl:31:12: error: cannot append to `d`, which is not declared with `var`
+// error: readonly_errors.kl:33:12: error: cannot append through `pd`, a read-only pointer (*const [dyn]i64)
+// error: readonly_errors.kl:34:25: error: a pointer into a `let` variable is read-only, but the field `Holder.p` is a writable pointer: expected *i64, found *const i64
+// error: note: if the field is only read through, declare it `p: *const i64`; otherwise declare `nums` with `var`
+// error: readonly_errors.kl:36:5: error: cannot assign to an element of `s`, which is not declared with `var`
+// error: readonly_errors.kl:37:21: error: `alloc` gives memory to fill, so it makes a []u8, not a []const u8
+// error: readonly_errors.kl:38:16: error: cannot cast *const P to *P
+// error: readonly_errors.kl:7:37: error: `xs` is a read-only slice, but `give` returns a writable slice: expected []i64, found []const i64
+// error: note: if callers only read through the result, declare the function `-> []const i64`
+// error: readonly_errors.kl:8:28: error: cannot assign to an element of `xs`, which is not declared with `var`
+// error: note: `xs` is a parameter, and the elements of a [dyn] array parameter are read-only

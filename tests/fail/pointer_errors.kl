@@ -19,12 +19,13 @@ fn main() {
     print(p, "\n");
     let s = "text";
     let t = &s[0];
+    *d = 4;
+    *t = 1;
 }
 
 // error: pointer_errors.kl:6:14: error: cannot take the address of a temporary value
 // error: pointer_errors.kl:7:14: error: cannot take the address of a temporary value
 // error: pointer_errors.kl:8:14: error: cannot take the address of a temporary value
-// error: pointer_errors.kl:10:14: error: cannot take the address of `k`, which is not declared with `var`
 // error: pointer_errors.kl:13:13: error: cannot dereference a value of type i64 (not a pointer)
 // error: pointer_errors.kl:14:13: error: mismatched types for `+`: *i64 and i64
 // error: pointer_errors.kl:15:13: error: operator `<` can't be applied to *i64
@@ -32,4 +33,6 @@ fn main() {
 // error: pointer_errors.kl:17:18: error: can't tell which pointer or function type `null` is here
 // error: pointer_errors.kl:18:19: error: mismatched types: expected *i32, found *i64
 // error: pointer_errors.kl:19:11: error: `print` takes integers, bools, strings and C-like enums, not *i64
-// error: pointer_errors.kl:21:14: error: cannot take the address of an element of a `str`
+// error: pointer_errors.kl:22:5: error: cannot assign through `d`, a read-only pointer (*const i64)
+// error: pointer_errors.kl:10:9: note: `d` is declared here as *const i64
+// error: pointer_errors.kl:23:5: error: cannot assign through `t`, a read-only pointer (*const u8)

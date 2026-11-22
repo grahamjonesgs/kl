@@ -29,7 +29,7 @@ fn show(a: i64, b: i64) {
     print(a, b, "\n");
 }
 
-fn in_index(xs: []i64) -> i64 {
+fn in_index(xs: []const i64) -> i64 {
     var total = 0;
     for i in 0..10 {
         total += xs[if i < xs.len { i } else { break }];

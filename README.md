@@ -21,14 +21,16 @@ change with a timeout (under Linux the kernel waits), **K6**: klc
 running on the board itself, and four gaps in the language closed (see
 "Equality, constants and loop control" below): `==` on strings, arrays,
 structs and enums; array lengths and top-level constants built from
-constants; `break` with a value, `..=` and labelled loops.
+constants; `break` with a value, `..=` and labelled loops. And read-only
+views, `*const T` and `[]const T` ("Read-only views" below): `let` data
+can't be written through any path.
 
 ```
 struct Point { x: i32, y: i32 }
 
 fn add(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y } }
 
-fn sum(xs: []i64) -> i64 {
+fn sum(xs: []const i64) -> i64 {          // reads only
     var total: i64 = 0;
     for x in xs { total += x; }
     return total;
@@ -100,6 +102,7 @@ any directory.
 - `[N]T`: a fixed array, a value. N is a constant expression (`[16]u8`,
   `[SIZE * 2]u8`; below).
 - `[]T`: a slice (pointer + length), a view of elements stored elsewhere.
+  `[]const T` is a read-only one (below).
 - Structs with named fields: `struct P { x: i32, y: i32 }`. Value semantics:
   `let`, assignment, arguments and results copy them.
 - Arrays and structs nest freely; a struct can't contain itself.
@@ -147,9 +150,12 @@ any directory.
   one (a type is optional for both; an initial value is required).
   Shadowing is allowed.
 - Assignment `=` and `+= -= *= /= %= &= |= ^= <<= >>=` to variables,
-  fields and elements. The place must be rooted in a `var`, except that
-  slice elements can always be written: a slice is a view, and `let` only
-  fixes the slice itself. Elements of a str can't be written.
+  fields and elements. The place must be writable: rooted in a `var`, or
+  reached through a `*T` or `[]T` (whatever variable holds the view: `let`
+  only fixes which elements a slice views), or an element of a writable
+  `[dyn]T` or String. `let` data, and anything reached through a
+  `*const T` or `[]const T`, is read-only ("Read-only views" below).
+  Elements of a str can't be written.
 - `if c { } else if d { } else { }` is also an expression:
   `let m = if a > b { a } else { b };`.
 - Blocks are expressions: their value is their last expression without
@@ -183,8 +189,8 @@ and C-like enums (K3), printed as the variant's name.
 its storage alive. A slice of a local array returned from its function
 points into a dead stack frame. A slice of a temporary (`[a, b][..]`) is
 valid until the function returns, but the temporary is reused each time
-that expression runs, for example in a loop. Writing through a slice
-also changes an array declared with `let`.
+that expression runs, for example in a loop. A slice of a `let` array
+is a `[]const T`, which can't write it.
 
 ### Memory (K2)
 
@@ -194,8 +200,8 @@ garbage collector and no borrow checker.
 **Pointers.**
 - `*T` is a pointer to a T. `&place` takes the address of a variable, a
   field or an element (`&x`, `&p.pos`, `&arr[i]`).
-  - The place must be mutable: rooted in a `var`, or reached through a
-    pointer, slice, `[dyn]T` or String.
+  - `&` of a writable place is a `*T`; of read-only data (a `let`, or
+    through a `*const T` or `[]const T`) a `*const T`, which can only read.
   - The address of a temporary (`&f()`, `&5`) is an error.
 - `*p` reads or writes the target. `p.field`, `p[i]` and `p[a..b]` look
   through a pointer to a struct, array, slice, `[dyn]T` or String (one
@@ -1047,6 +1053,57 @@ literal `break` not taking a later `break`'s type. Two nits are fixed too
 last nit isn't new: `s == grow(&s)`, where the call grows the String `s`,
 compares the old, freed buffer, as passing `s` and `grow(&s)` to a
 function already does (README "Growing moves the elements").
+
+### Read-only views
+
+`*const T` and `[]const T` (after the four gaps above, 2026-11-22) close
+the last way to change `let` data: before them, a slice of a `let` array
+was a writable `[]T`. Const is checked by the compiler only; the generated
+code is the same.
+
+- **Types.** `*const T` and `[]const T` go wherever a type can:
+  parameters, results, locals, struct fields, `[dyn]` elements, function
+  types, nested types. `const` is a keyword (a Rust-style `const X = 1;` is
+  an error that points to `let`).
+- **Conversions.** `*T` to `*const T` and `[]T` to `[]const T`, at the top
+  only, in arguments, results, assignments, struct-literal fields, `==`
+  and `!=` (and `if`/`match` branches and `break` values join to the
+  read-only type). `[]*T` doesn't become `[]*const T` (as in C, for
+  soundness), function types match exactly, and nothing converts back:
+  `as` doesn't take pointers.
+- **Writable places.** Rooted in a `var`, or reached through a `*T` or
+  `[]T`, or an element of a writable `[dyn]T` or String. **Read-only:**
+  rooted in a `let`, a parameter, a loop variable or a pattern's name, or
+  reached through a `*const T` or `[]const T`, or a `str`'s bytes. What
+  counts is the constness of the view value, not the variable holding it
+  (`let s: []u8 = buf;` writes through `s`); arrays and structs, which are
+  inline, follow their variable.
+- **`[dyn]T` and String.** Before, the elements of a `let` `[dyn]` array
+  or String could be assigned (`xs[0] = 1`), though `append(&xs, ...)` was
+  refused (`&` of a `let` was an error). Now their elements follow the
+  variable: those of a `let` or a parameter are read-only and their slices
+  are `[]const T`. Copying the handle into a `var` gives writable access to
+  the same elements, so this follows the variable, like the rest.
+- **`&place`** gives a `*T` on a writable place and a `*const T` on a
+  read-only one (`&x` of a `let` was an error). Temporaries, registers and
+  `shared` variables are still errors.
+- **Slicing** read-only data, or a `[]const T`, gives a `[]const T`. `str`
+  stays its own type.
+- **Errors**: writing through a read-only place (`=`, `op=`, `*p =`,
+  `p.f =`, `xs[i] =`), `append` through a `*const`, `free` of a `*const T`
+  or `[]const T` (a view doesn't own its memory), and `alloc([]const T, n)`.
+  A read-only view passed where a writable one is needed says why it is
+  read-only and what to change:
+  ```
+  error: a slice of a `let` array is read-only, but `sum` takes a writable slice: expected []i64, found []const i64
+  note: `nums` is declared with `let` here
+    = note: if `sum` doesn't write to `xs`, declare its parameter `xs: []const i64`; otherwise declare `nums` with `var`
+  ```
+- **Style:** a function that only reads takes `[]const T` or `*const T`.
+- Tests: run/const_views, fail/readonly_errors, fail/const_syntax_errors,
+  and the guide's chapter 5 and 6 examples. Nine existing test programs
+  and two guide examples passed `let` slices to `[]T` parameters that only
+  read; those parameters are now `[]const T`.
 
 ### Not yet
 

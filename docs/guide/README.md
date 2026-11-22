@@ -10,8 +10,8 @@ test`.
 2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals, constants built from constants.
 3. [Control flow](03-control-flow.md): `if` as an expression, `while`, `loop`, `for` with `..` and `..=`, `break` and `continue`, `loop` with a value, labels, `match` on integers.
 4. [Functions](04-functions.md): parameters, results, recursion, passing by value, what the compiler catches.
-5. [Structs, arrays, slices and strings](05-structs-arrays-slices-strings.md): value semantics, constant array lengths, `str`, bounds checks and panics, comparing with `==`.
-6. [Memory](06-memory.md): pointers, `null`, `alloc` and `free`, `defer`, `[dyn]T`, `String`, the leak checker, the hazards.
+5. [Structs, arrays, slices and strings](05-structs-arrays-slices-strings.md): value semantics, constant array lengths, read-only views (`[]const T`), `str`, bounds checks and panics, comparing with `==`.
+6. [Memory](06-memory.md): pointers, read-only pointers (`*const T`), `null`, `alloc` and `free`, `defer`, `[dyn]T`, `String`, the leak checker, the hazards.
 7. [Function values, enums and match](07-function-values-enums-match.md): function values, C-like enums, tagged unions, exhaustiveness, guards.
 8. [Talking to the hardware](08-talking-to-the-hardware.md): `use board;`, registers and fields, access modes, the compiler's checks, how accesses run under Linux and bare metal, your own devices.
 9. [Bare metal](09-bare-metal.md): the `klausscpu-none` target, the emulator, loading on the board, the UART, panics.

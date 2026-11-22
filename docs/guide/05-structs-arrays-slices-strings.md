@@ -158,13 +158,13 @@ somewhere else. Take one with `a[i..j]`, `a[i..]`, `a[..j]` or `a[..]`, or
 with an inclusive end, `a[i..=j]` and `a[..=j]` (up to and including `j`).
 
 ```kl
-fn sum(xs: []i64) -> i64 {
+fn sum(xs: []const i64) -> i64 {          // reads only
     var t = 0;
     for x in xs { t += x; }
     t
 }
 
-fn fill(xs: []u8, v: u8) {
+fn fill(xs: []u8, v: u8) {                // writes
     for i in 0..xs.len {
         xs[i] = v;                // writing through a slice changes the array
     }
@@ -203,9 +203,95 @@ fn bad() -> []i64 {
 }
 ```
 
-Writing through a slice also changes an array declared with `let`: `let`
-fixes the slice (which array it views), not the elements. You can't write an
-element of a `str`.
+A slice of a `var` array is a `[]T`, which can write the elements, as `fill`
+does. A slice of a `let` array is a `[]const T`, which can only read them:
+`nums[..]` above is a `[]const i64`, and `sum` takes one because it only
+reads. The next section has the rules. You can't write an element of a
+`str` either.
+
+## Read-only views
+
+`let` data can't be changed, through any path. A slice of a `let` array is
+a **read-only view**, `[]const T`, and so is a pointer to `let` data,
+`*const T` (chapter 6). A read-only view can be read, indexed, sliced,
+compared, iterated and passed on, but nothing can be written through it.
+
+```kl
+fn count(xs: []const i64, want: i64) -> i64 {
+    var n = 0;
+    for x in xs {
+        if x == want { n += 1; }
+    }
+    n
+}
+
+fn zero(xs: []i64) {
+    for i in 0..xs.len { xs[i] = 0; }
+}
+
+fn main() {
+    let fixed = [1, 2, 1, 3];         // let: its slices are []const i64
+    var work = [1, 1, 1, 0];          // var: its slices are []i64
+    print(count(fixed[..], 1), " ", count(work[..], 1), "\n");
+    zero(work[1..3]);
+    let view = fixed[1..];            // []const i64, and so is a slice of it
+    print(view[0], " ", count(view[1..], 3), " ", work[1], work[2], "\n");
+    print(work[..] == fixed[..], "\n");
+}
+```
+```text output
+2 3
+2 1 00
+false
+```
+
+The rules:
+
+- **A `[]T` becomes a `[]const T`** wherever one is expected: an argument,
+  a returned value, an assignment, a struct field, and either side of `==`.
+  The other way round never happens, and no cast removes the `const`.
+- **Only the outermost view converts.** A `[]*T` doesn't become a
+  `[]*const T`, and a `fn([]i64)` isn't a `fn([]const i64)`: those `const`s
+  must match exactly. (If a `[]*T` could be used as a `[]*const T`, a
+  function could store a read-only pointer into it, and the caller would
+  read it back as a writable one.)
+- **What counts is the view, not the variable holding it.** `let s: []u8 =
+  buf[..];` still writes through `s`: the `let` fixes which elements `s`
+  views, not the elements themselves. Arrays and structs are inline, so
+  they follow their variable: every element and field of a `let` array or
+  struct is read-only.
+- **`const` is shallow.** The elements of a `[]const *T` are `*T`s: the
+  slice can't replace them, but each one can still write what it points
+  to.
+- **A function that only reads should take `[]const T`**, so callers can
+  pass a slice of anything, `let` arrays included. Take `[]T` only to write.
+
+Passing a read-only slice where a writable one is needed is an error that
+says why the data is read-only and what to change:
+
+```kl fail
+fn total(xs: []i64) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    t
+}
+
+fn main() {
+    let prices = [3, 4, 5];
+    print(total(prices[..]), "\n");
+    let view = prices[..];
+    view[0] = 9;
+}
+```
+```text error
+error: a slice of a `let` array is read-only, but `total` takes a writable slice: expected []i64, found []const i64
+note: `prices` is declared with `let` here
+note: if `total` doesn't write to `xs`, declare its parameter `xs: []const i64`; otherwise declare `prices` with `var`
+error: cannot assign to an element of `view`, a read-only slice ([]const i64)
+```
+
+Chapter 6 has the pointer form, `*const T`, and what `let` means for a
+`[dyn]` array.
 
 ## Strings
 
@@ -308,7 +394,7 @@ fn main() {
 ```
 ```text error
 error: mismatched types for `==`: [3]i64 and [2]i64
-error: mismatched types for `==`: str and []i64
+error: mismatched types for `==`: str and []const i64
 ```
 
 `<` and the other orderings work on integers only. Comparing is as fast as
@@ -328,3 +414,6 @@ field by field and element by element.
    panic.
 4. Declare `let N = 5;` and a struct with a `[N]i64` field, then change `N`
    to 6 and see what else must change (and what the compiler tells you).
+5. Write `max(xs: []i64) -> i64`, call it on a slice of a `let` array, and
+   read the error. Fix it by changing one word, the one that tells callers
+   `max` only reads.

@@ -37,6 +37,7 @@ syn keyword klOperatorWord as
 syn keyword klBoolean     true false
 syn keyword klNull        null
 syn keyword klStorage     let var
+syn keyword klStorageMod  const
 syn keyword klBuiltin     print alloc free append panic
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
@@ -95,6 +96,7 @@ hi def link klOperatorWord  Operator
 hi def link klBoolean       Boolean
 hi def link klNull          Constant
 hi def link klStorage       StorageClass
+hi def link klStorageMod    StorageClass
 hi def link klBuiltin       Function
 hi def link klType          Type
 hi def link klDeclKw        Structure

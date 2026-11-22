@@ -165,6 +165,10 @@ impl Parser<'_> {
                 _ if self.at_contextual_item("device") => self.device_decl().map(Item::Device),
                 _ if self.at_contextual_item("interrupt") => self.interrupt_decl().map(Item::Interrupt),
                 _ if self.at_every() => self.every_decl().map(Item::Every),
+                Tok::Const => {
+                    self.const_item();
+                    Err(())
+                }
                 _ => {
                     self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt` or `every`");
                     Err(())
@@ -214,6 +218,14 @@ impl Parser<'_> {
             }
             self.bump();
         }
+    }
+
+    /// `const NAME = ...` (as in Rust or C): Kl's constants are `let`s.
+    fn const_item(&mut self) {
+        self.diags.push(
+            crate::diag::Diag::error(self.span(), "Kl has no `const` declarations: a constant is `let NAME = value;`")
+                .note(None, "`const` only makes read-only views: `*const T` and `[]const T`"),
+        );
     }
 
     /// `shared var` or `shared let` (the latter is rejected later).
@@ -525,9 +537,10 @@ impl Parser<'_> {
             }
             Tok::Star => {
                 self.bump();
+                let konst = self.eat(&Tok::Const);
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
-                Ok(TypeExpr { kind: TypeExprKind::Ptr(Box::new(elem)), span })
+                Ok(TypeExpr { kind: TypeExprKind::Ptr(Box::new(elem), konst), span })
             }
             Tok::LBracket => {
                 self.bump();
@@ -539,15 +552,23 @@ impl Parser<'_> {
                     return Ok(TypeExpr { kind: TypeExprKind::Dyn(Box::new(elem)), span });
                 }
                 if self.eat(&Tok::RBracket) {
+                    let konst = self.eat(&Tok::Const);
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
-                    return Ok(TypeExpr { kind: TypeExprKind::Slice(Box::new(elem)), span });
+                    return Ok(TypeExpr { kind: TypeExprKind::Slice(Box::new(elem), konst), span });
                 }
                 let n = self.length()?;
                 self.expect(&Tok::RBracket, "`]`")?;
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
                 Ok(TypeExpr { kind: TypeExprKind::Array(Box::new(n), Box::new(elem)), span })
+            }
+            Tok::Const => {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "`const` goes after `*` or `[]`: `*const T` and `[]const T` are read-only views")
+                        .note(None, "arrays, structs and `[dyn]` arrays are read-only when the variable holding them is a `let`"),
+                );
+                Err(())
             }
             _ => {
                 self.error_here("a type");
@@ -628,6 +649,10 @@ impl Parser<'_> {
             Tok::Semi => {
                 self.bump();
                 Ok(StmtOrTail::Empty)
+            }
+            Tok::Const => {
+                self.const_item();
+                Err(())
             }
             Tok::Defer => {
                 let start = self.bump().span;

@@ -1,7 +1,7 @@
 // Control flow edge cases: returns from every branch, loop as a
 // function's last expression, break out of loop inside while, code after
 // return, if-expressions whose branches diverge.
-fn first_negative(xs: []i64) -> i64 {
+fn first_negative(xs: []const i64) -> i64 {
     var i = 0;
     loop {
         if i == xs.len { return -1; }

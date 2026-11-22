@@ -148,7 +148,7 @@ def main():
 
 KEYWORDS = {
     "kw": ["fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue",
-           "return", "struct", "enum", "match", "defer", "as", "use", "device", "reg", "at",
+           "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at",
            "interrupt", "shared", "critical", "every", "wait", "until", "change", "from",
            "within", "ack"],
     "const": ["true", "false", "null"],

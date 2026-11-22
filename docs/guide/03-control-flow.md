@@ -350,7 +350,7 @@ alternatives, `_`, and names (which bind the value).
 value is expected:
 
 ```kl
-fn first_even(xs: []i64) -> i64 {
+fn first_even(xs: []const i64) -> i64 {
     for x in xs {
         if x % 2 == 0 { return x; }
     }

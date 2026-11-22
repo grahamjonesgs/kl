@@ -37,6 +37,7 @@ pub enum Tok {
     False,
     Defer,
     Null,
+    Const,
     Enum,
     Match,
 
@@ -131,6 +132,7 @@ impl Tok {
             Tok::False => "false",
             Tok::Defer => "defer",
             Tok::Null => "null",
+            Tok::Const => "const",
             Tok::Enum => "enum",
             Tok::Match => "match",
             Tok::LParen => "(",
@@ -209,6 +211,7 @@ fn keyword(s: &str) -> Option<Tok> {
         "false" => Tok::False,
         "defer" => Tok::Defer,
         "null" => Tok::Null,
+        "const" => Tok::Const,
         "enum" => Tok::Enum,
         "match" => Tok::Match,
         _ => return None,
