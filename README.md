@@ -23,7 +23,7 @@ running on the board itself, and four gaps in the language closed (see
 structs and enums; array lengths and top-level constants built from
 constants; `break` with a value, `..=` and labelled loops. And read-only
 views, `*const T` and `[]const T` ("Read-only views" below): `let` data
-can't be written through any path; and checked builds, `klc --checked`
+can't be written through any direct path; and checked builds, `klc --checked`
 ("Checked builds" under Memory), which catch use after free, double and
 bad frees, stale views of grown arrays and dead stack frames at run time.
 
@@ -333,7 +333,10 @@ How:
   The lowest: bare metal, klausscpu.ld's `__heap_end` (when the stack
   pointer is in [`__heap_end`, `_stack_top`]); Linux, RLIMIT_STACK (at most
   256 MiB) below `kl_rt_init`'s frame. Kl functions are `noinline` in a
-  checked build, so a returned frame is really gone. A handler's checks see
+  checked build, so a returned frame is really gone, and an aggregate
+  parameter (a struct, array, slice header...) is copied into the
+  callee's own frame, so `&s` or a slice of an array parameter dies with
+  the call (ordinarily the callee uses the caller's per-call copy). A handler's checks see
   its own stack pointer, below the frames it interrupted.
 - Without `--checked` the IR is byte-identical to before (tests/ir.sums,
   for all three targets).
@@ -1121,8 +1124,9 @@ function already does (README "Growing moves the elements").
 ### Read-only views
 
 `*const T` and `[]const T` (after the four gaps above, 2026-11-22) close
-the last way to change `let` data: before them, a slice of a `let` array
-was a writable `[]T`. Const is checked by the compiler only; the generated
+the direct ways to change `let` data: before them, a slice of a `let`
+array was a writable `[]T` (what remains is a copied `[dyn]`/String
+handle; "Where read-only stops" below). Const is checked by the compiler only; the generated
 code is the same.
 
 - **Types.** `*const T` and `[]const T` go wherever a type can:
@@ -1146,8 +1150,17 @@ code is the same.
   or String could be assigned (`xs[0] = 1`), though `append(&xs, ...)` was
   refused (`&` of a `let` was an error). Now their elements follow the
   variable: those of a `let` or a parameter are read-only and their slices
-  are `[]const T`. Copying the handle into a `var` gives writable access to
-  the same elements, so this follows the variable, like the rest.
+  are `[]const T`, and so are those of a temporary handle (a call's
+  result, an `if` or `match` value, which may be a copy of a read-only
+  one). `free` of a `[dyn]` array or String held in read-only data
+  (`free(*s)`, `free(s.xs)` through a `*const`, a field of a `let`) is an
+  error; a plain `let` variable may still be freed, and a `*T` or `[]T`
+  is freed by what its own type says (it writes, so it may free).
+- **Where read-only stops.** It holds for the direct paths: the variable,
+  its fields and elements, `&`, slices, and views made from them. Copying
+  a `[dyn]` or String handle out of read-only data into a `var` (`var w =
+  xs;`, `var w = *s;`, `var w = s.xs;`) gives write access to the same
+  elements, until ownership rules make such a copy a move.
 - **`&place`** gives a `*T` on a writable place and a `*const T` on a
   read-only one (`&x` of a `let` was an error). Temporaries, registers and
   `shared` variables are still errors.

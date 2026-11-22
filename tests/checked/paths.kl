@@ -2,7 +2,7 @@
 // through a pointer or a view, each on memory that is no longer there.
 // The switches pick the case: tests/suite.rs runs each one (the mock's
 // switches) and compares the panic with its `// case N:` line and the line
-// marked <N>; case 27 panics nowhere.
+// marked <N>; case 29 panics nowhere.
 use board;
 
 struct Pair { a: i64, b: i64 }
@@ -43,6 +43,12 @@ fn free_and(h: *Holder, v: i64) -> i64 {
     free(h);
     v
 }
+
+/// A pointer to an aggregate parameter (the callee's own copy).
+fn keep(p: Pair) -> *const Pair { &p }
+
+/// A slice of an array parameter.
+fn view(a: [4]i64) -> []const i64 { a[1..] }
 
 fn local_ptr() -> *i64 {
     var x = 7;
@@ -106,6 +112,8 @@ fn main() {
     if k == 24 { let h = alloc(Holder); append(&h.items, 1, 2); print(h.items[free_and(h, 0)]); }  // <24> an index that frees the holder
     if k == 25 { let h = alloc(Holder); append(&h.items, 1, 2); for x in h.items { free(h); print(x); } }  // <25> a loop that frees the holder
     if k == 26 { let h = alloc(Holder); append(&h.items, 1, 2); let s = h.items[free_and(h, 0)..]; print(s.len); }  // <26> a bound that frees the holder
+    if k == 27 { let q = keep(Pair { a: 1, b: 2 }); print(q.b); }  // <27> a pointer to a returned parameter
+    if k == 28 { let v = view([1, 2, 3, 4]); print(v[0]); }  // <28> a slice of a returned array parameter
     print("no panic\n");
 }
 
@@ -137,4 +145,6 @@ fn main() {
 // case 24: use after free
 // case 25: use after free
 // case 26: use after free
-// case 27: none
+// case 27: use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+// case 28: use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+// case 29: none

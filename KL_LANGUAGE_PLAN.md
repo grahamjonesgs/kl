@@ -46,7 +46,9 @@ picks the new programs up).
 
 Then (2026-11-22, Graham's brief "two memory-safety features") **read-only
 views**, `*const T` and `[]const T` (README "Read-only views"): `let` data
-can't be written through any path; `*T`/`[]T` convert to the `const`
+can't be written through any direct path (a copy of a `[dyn]`/String
+handle in a `var` still writes the same elements, until ownership rules
+make it a move); `*T`/`[]T` convert to the `const`
 forms at the top only; `&` of a `let` is a `*const T`; a `let` `[dyn]`
 array's elements are read-only; writes, `append` and `free` through a
 read-only view are errors that say why and what to change. A type-check
@@ -64,7 +66,7 @@ blocks), and the stack pointer read at each function's entry. Works on
 all three targets (bare metal on the emulator; interrupts off around
 table changes). Without `--checked` the IR is unchanged (tests/ir.sums).
 Cost on the PC: 2–7×. `cargo test` runs the whole corpus checked too:
-1439/1439.
+1446/1446 (after the review fixes).
 Not yet run on the board: `KL_CHECKED=1 tests/board.sh` and
 `tests/board-baremetal.sh` build the checked variants.
 

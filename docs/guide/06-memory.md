@@ -243,8 +243,10 @@ A `[dyn]` array's elements are as writable as the variable holding it: those
 of a `var` can be assigned, appended to and sliced into a `[]T`; those of a
 `let` (or a parameter) are read-only, and its slices are `[]const T`. So a
 function that changes its caller's elements takes a `*[dyn]T` or a `[]T`
-slice, as `fill` does. This follows the variable only: copying the handle
-into a `var` (`var w = xs;`) gives a writable handle to the same elements. The element type can be anything:
+slice, as `fill` does. The elements of a temporary handle (a call's
+result) are read-only too. This follows the variable only: copying the
+handle into a `var` (`var w = xs;`) gives a writable handle to the same
+elements (chapter 5, "Where read-only stops"). The element type can be anything:
 structs, pointers, other `[dyn]` arrays. `==` compares the elements (with an
 array or slice too), not the handles: two `[dyn]` arrays with equal elements
 are equal wherever their elements live.
@@ -395,7 +397,8 @@ How it works, and what it costs:
   table (with a small cache in front).
 - A frame is dead if it is below the stack pointer of the function doing
   the access. In a checked build functions aren't inlined into each
-  other, so a function's frame really ends when it returns.
+  other, and each keeps its own copy of a struct or array parameter, so a
+  function's frame, parameters included, really ends when it returns.
 - Handlers (`every`, `interrupt`) may use pointers and views in a checked
   build too; the runtime updates its table with interrupts off.
 - Programs run about 2 to 7 times slower on the PC, more for code that

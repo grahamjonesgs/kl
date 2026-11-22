@@ -296,6 +296,8 @@ enum Dest {
     Var(String),
     /// A struct's field: the struct and the field.
     Field(String, String),
+    /// An element of an array literal of this type.
+    Elem(Type),
     Other,
 }
 
@@ -318,6 +320,10 @@ enum ReadOnly {
     View { holder: Option<(String, Option<Span>)>, ty: Type },
     /// A byte of a `str`.
     Str,
+    /// An element of a temporary `[dyn]` array or String (`what`): a
+    /// call's result, an `if` or `match` value. Its handle may be a copy of
+    /// a read-only one.
+    Temp { what: &'static str },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -445,7 +451,8 @@ pub fn seq_elem(a: &Type, b: &Type) -> Option<Type> {
     match (a, b) {
         (Type::Array(_, n), Type::Array(_, m)) if n != m => None,
         _ if text(a) && text(b) => Some(Type::Int(IntTy::U8)),
-        _ if list(a) && list(b) && a.elem() == b.elem() => a.elem(),
+        // Comparing only reads, so `const` makes no difference.
+        _ if list(a) && list(b) && a.elem().map(|t| t.erase_const()) == b.elem().map(|t| t.erase_const()) => a.elem(),
         _ => None,
     }
 }
@@ -1193,6 +1200,7 @@ impl FnChecker<'_> {
             },
             Dest::Var(n) => format!("`{n}` is a writable {kind}"),
             Dest::Field(s, f) => format!("the field `{s}.{f}` is a writable {kind}"),
+            Dest::Elem(t) => format!("the elements of a {} are writable", self.show(t)),
             Dest::Other => format!("a writable {kind} is needed here"),
         };
         let msg = format!("{origin}, but {needs}: expected {}, found {}", self.show(want), self.show(&x.ty));
@@ -1206,6 +1214,7 @@ impl FnChecker<'_> {
             Dest::Return => Some(format!("if callers only read through the result, declare the function `-> {ro}`")),
             Dest::Var(n) => Some(format!("if `{n}` is only read through, declare it `{n}: {ro}`")),
             Dest::Field(_, f) => Some(format!("if the field is only read through, declare it `{f}: {ro}`")),
+            Dest::Elem(_) => Some(format!("if the elements are only read through, make them {ro}")),
             _ => None,
         };
         let help = match (help, fix) {
@@ -1260,6 +1269,8 @@ impl FnChecker<'_> {
                     let n = holder_note(&holder, &ty);
                     ("a slice reached through a read-only pointer is read-only".into(), n, None)
                 }
+                (_, Access::Read(ReadOnly::Temp { what })) => (format!("a slice of a temporary {what} is read-only"), Vec::new(), Some(format!("store the {what} in a `var` and slice that"))),
+                (t, Access::Temp) if t.is_growable() => ("a slice of a temporary [dyn] array is read-only".into(), Vec::new(), Some("store the [dyn] array in a `var` and slice that".into())),
                 _ => (format!("this {kind} is read-only"), Vec::new(), None),
             },
             H::AddrOf(p) => match self.place_access(p) {
@@ -1280,6 +1291,7 @@ impl FnChecker<'_> {
                     ("a pointer into data reached through a read-only view is read-only".into(), n, None)
                 }
                 Access::Read(ReadOnly::Str) => ("a pointer into a `str` is read-only".into(), Vec::new(), None),
+                Access::Read(ReadOnly::Temp { what }) => (format!("a pointer to an element of a temporary {what} is read-only"), Vec::new(), None),
                 _ => (format!("this {kind} is read-only"), Vec::new(), None),
             },
             H::Local(_) | H::Global(_) => {
@@ -1498,6 +1510,21 @@ impl FnChecker<'_> {
                     self.error(args[0].span, msg);
                     return err_expr(span);
                 }
+                // `free` destroys what the value refers to, so that must be
+                // writable. A `[dyn]` array's or String's elements are as
+                // writable as the place holding the handle: one held in
+                // read-only data (through a `*const`, a `let`'s field or
+                // element) can't be freed, though a plain `let` variable
+                // can (it owns its elements). A pointer's or slice's
+                // target is as writable as the value says (a `*T` or `[]T`
+                // in a `let` struct still writes, so it may free).
+                if x.ty.is_growable()
+                    && !matches!(x.kind, H::Local(_) | H::Global(_))
+                    && let Access::Read(ro) = self.place_access(&x)
+                {
+                    self.free_read_only(&ro, &x, args[0].span);
+                    return err_expr(span);
+                }
                 mk(H::Free(Box::new(x)), Type::Unit)
             }
             "panic" => {
@@ -1572,6 +1599,40 @@ impl FnChecker<'_> {
             },
             _ => Dest::Other,
         }
+    }
+
+    /// Report `free(x)` of a value held in a read-only place.
+    fn free_read_only(&mut self, ro: &ReadOnly, x: &hir::Expr, span: Span) {
+        let thing = match &x.ty {
+            Type::Dyn(_) => "[dyn] array",
+            Type::String => "String",
+            Type::Ptr(..) => "pointer",
+            _ => "slice",
+        };
+        let d = match ro {
+            ReadOnly::Root { name, decl, kind, .. } => {
+                let how = match kind {
+                    RootKind::Let | RootKind::Global => "is not declared with `var`",
+                    RootKind::Param => "is a parameter",
+                    RootKind::Loop => "is a loop variable",
+                    RootKind::Pattern => "is bound by a pattern",
+                };
+                Diag::error(span, format!("cannot free this {thing}: it is part of `{name}`, which {how}"))
+                    .note(Some(*decl), format!("`{name}` is declared here; what a read-only variable holds can't be freed through it (a plain `let` variable itself can be freed)"))
+            }
+            ReadOnly::View { holder, ty } => {
+                let (view, _) = self.view_words(holder, ty);
+                let d = Diag::error(span, format!("cannot free this {thing}: it is reached through {view}"));
+                let d = match holder {
+                    Some((n, Some(at))) => d.note(Some(*at), format!("`{n}` is declared here as {}", self.show(ty))),
+                    _ => d,
+                };
+                d.note(None, "a read-only view can't free what it reaches; free it where it is owned, through a writable `*T` or the variable itself")
+            }
+            ReadOnly::Temp { what } => Diag::error(span, format!("cannot free this {thing}: it is an element of a temporary {what}")),
+            ReadOnly::Str => Diag::error(span, format!("cannot free this {thing}: it is part of a `str`")),
+        };
+        self.diags.push(d);
     }
 
     /// Report `append(p, ...)` where `p` is a `*const` pointer: `&xs` of a
@@ -1672,15 +1733,19 @@ impl FnChecker<'_> {
                 Type::Slice(_, View::Const) => Access::Read(ReadOnly::View { holder: self.holder(base), ty: base.ty.clone() }),
                 Type::Str => Access::Read(ReadOnly::Str),
                 Type::Array(..) => self.place_access(base),
-                Type::Dyn(_) | Type::String => match self.place_access(base) {
-                    // A `[dyn]` returned by a call: nobody's `let`.
-                    Access::Temp => Access::Write,
-                    Access::Read(ReadOnly::Root { name, decl, kind, through: None }) => {
-                        let what = if base.ty == Type::String { "String" } else { "[dyn] array" };
-                        Access::Read(ReadOnly::Root { name, decl, kind, through: Some(what) })
+                Type::Dyn(_) | Type::String => {
+                    let what = if base.ty == Type::String { "String" } else { "[dyn] array" };
+                    match self.place_access(base) {
+                        // A handle that is a temporary (a call's result, an
+                        // `if` or `match` value) may be a copy of a
+                        // read-only one (`id(xs)` with `let xs`): read-only.
+                        Access::Temp => Access::Read(ReadOnly::Temp { what }),
+                        Access::Read(ReadOnly::Root { name, decl, kind, through: None }) => {
+                            Access::Read(ReadOnly::Root { name, decl, kind, through: Some(what) })
+                        }
+                        a => a,
                     }
-                    a => a,
-                },
+                }
                 _ => Access::Write,
             },
             _ => Access::Temp,
@@ -1740,6 +1805,12 @@ impl FnChecker<'_> {
                 self.diags.push(Diag::error(span, msg).note(Some(*decl), note));
             }
             ReadOnly::Str => self.error(span, format!("cannot {what} an element of a `str` (strings are read-only)")),
+            ReadOnly::Temp { what: kind } => {
+                self.diags.push(
+                    Diag::error(span, format!("cannot {what} an element of a temporary {kind} (a call's result, or an `if` or `match` value)"))
+                        .note(None, format!("its handle may be a copy of a read-only one, so its elements are read-only; to change them, store the {kind} in a `var` first, or take a pointer to the one that holds them")),
+                );
+            }
             ReadOnly::View { holder, ty } => {
                 let (view, kind) = self.view_words(holder, ty);
                 let target = match &p.kind {
@@ -1895,7 +1966,24 @@ impl FnChecker<'_> {
                         continue;
                     }
                     let x = match &elem_ty {
-                        Some(t) if !t.is_flexible() => self.expr_as(el, &t.clone()),
+                        // The context's element type: each converts to it.
+                        Some(t) if !t.is_flexible() && want_elem.is_some() => {
+                            let dest = Dest::Elem(Type::Array(Box::new(t.clone()), elems.len() as u64));
+                            self.expr_into(el, &t.clone(), &dest)
+                        }
+                        // The type so far, from other elements: `[&v, &l]`
+                        // and `[&l, &v]` both join to `*const` (as `if`
+                        // branches do).
+                        Some(t) if !t.is_flexible() => {
+                            let t = t.clone();
+                            let x = self.expr(el, Some(&t));
+                            match join(&x.ty, &t) {
+                                Some(j) => elem_ty = Some(j),
+                                None if self.compatible(&x.ty, &t) => {}
+                                None => self.mismatch_value(el.span, &t, &x, &Dest::Other),
+                            }
+                            x
+                        }
                         _ => self.expr(el, None),
                     };
                     if elem_ty.as_ref().is_none_or(|t| t.is_flexible()) && !x.ty.is_flexible() {
@@ -1934,10 +2022,15 @@ impl FnChecker<'_> {
             A::ArrayRepeat(v, n) => {
                 let n = self.local_free(n).then(|| self.g.array_len(n, self.diags)).flatten();
                 let x = match expected {
-                    Some(Type::Array(t, _)) => self.expr_as(v, &t.clone()),
+                    Some(et @ Type::Array(t, _)) => self.expr_into(v, &t.clone(), &Dest::Elem(et.clone())),
                     _ => self.expr(v, None),
                 };
-                let t = x.ty.clone();
+                // The context's element type, which the value converts to
+                // (`[&v; 3]` as a `[3]*const i64`); a mismatch is reported.
+                let t = match expected {
+                    Some(Type::Array(e, _)) if !e.contains_error() && x.ty != Type::Never => (**e).clone(),
+                    _ => x.ty.clone(),
+                };
                 if t == Type::Unit {
                     self.error(v.span, "array elements must have a value");
                     return err_expr(span);
@@ -2024,8 +2117,11 @@ impl FnChecker<'_> {
                 // A slice of read-only data is read-only.
                 let ty = match &b.ty {
                     Type::Slice(t, view) => Type::Slice(t.clone(), *view),
+                    // A temporary array is a fresh copy, but a temporary
+                    // `[dyn]` handle may be a copy of a read-only one.
                     Type::Array(t, _) | Type::Dyn(t) => match self.place_access(&b) {
                         Access::Read(_) => Type::Slice(t.clone(), View::Const),
+                        Access::Temp if b.ty.is_growable() => Type::Slice(t.clone(), View::Const),
                         Access::Write | Access::Temp => Type::Slice(t.clone(), View::Mut),
                     },
                     Type::Str | Type::String => Type::Str,
@@ -2577,7 +2673,8 @@ impl FnChecker<'_> {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
         let seq = seq_elem(&a.ty, &b.ty);
-        if join(&a.ty, &b.ty).is_none() && seq.is_none() {
+        // Comparing only reads: types that differ only in `const` compare.
+        if a.ty.erase_const() != b.ty.erase_const() && seq.is_none() {
             let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_));
             let hint = if castable(&a.ty) && castable(&b.ty) { " (convert one with `as`)" } else { "" };
             let msg = format!("mismatched types for `{}`: {} and {}{hint}", op.symbol(), self.show(&a.ty), self.show(&b.ty));

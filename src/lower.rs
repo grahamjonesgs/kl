@@ -45,8 +45,9 @@
 //!   (`%kl.sp`, read once at entry); `@kl.rt.check` skips addresses that are
 //!   neither on the heap nor in a dead stack frame and asks the runtime's
 //!   `kl_check_slow` about the rest. `free` is `kl_free_at(p, loc)`, the
-//!   comparison functions take a `loc` too, and Kl functions are `noinline`
-//!   so that a returned frame really is dead. Without `checked` the IR is
+//!   comparison functions take a `loc` too, Kl functions are `noinline`
+//!   so that a returned frame really is dead, and an aggregate parameter is
+//!   copied into the callee's frame (so `&param` dies with the call). Without `checked` the IR is
 //!   exactly what it was before checked builds existed.
 
 use std::collections::HashMap;
@@ -1086,6 +1087,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
         for (i, local) in f.locals.iter().enumerate() {
             let pos = f.params.iter().position(|&p| p == i);
             match pos {
+                Some(_) if local.ty.is_aggregate() && self.m.checked => {
+                    // A checked build copies it into this frame, so that a
+                    // pointer to it (`&s`, a slice of an array parameter)
+                    // dies with the call: the caller's copy is in a frame
+                    // that lives on.
+                    let name = format!("%{}.arg", local.name);
+                    params.push(format!("ptr {name}"));
+                    let slot = self.alloca(&local.ty, &local.name);
+                    self.copy(&local.ty, &slot, &name);
+                    self.slots.push(slot);
+                }
                 Some(_) if local.ty.is_aggregate() => {
                     let name = format!("%{}.arg", local.name);
                     params.push(format!("ptr {name}"));

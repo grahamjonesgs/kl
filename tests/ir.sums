@@ -29,9 +29,9 @@ a668e319db507902 klausscpu-linux tests/run/compound_assign.kl
 f419fea86b170f63 x86_64-linux tests/run/const_lengths.kl
 ec6d665a6a87457d klausscpu-linux tests/run/const_lengths.kl
 d77fe2362ce62e6b klausscpu-none tests/run/const_lengths.kl
-9ac6157c777e2b4e x86_64-linux tests/run/const_views.kl
-56b61b61f9e352c4 klausscpu-linux tests/run/const_views.kl
-a6f60d217fa5e554 klausscpu-none tests/run/const_views.kl
+6daa56a41ac61f93 x86_64-linux tests/run/const_views.kl
+3994041518a45e5d klausscpu-linux tests/run/const_views.kl
+f127446549296d0b klausscpu-none tests/run/const_views.kl
 056950db45a1f240 x86_64-linux tests/run/contextual_words.kl
 4860a415462ef6d6 klausscpu-linux tests/run/contextual_words.kl
 81c10c44d71209a2 klausscpu-none tests/run/contextual_words.kl

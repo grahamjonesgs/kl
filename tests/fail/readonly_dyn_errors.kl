@@ -1,0 +1,49 @@
+// The elements of a [dyn] array or String reached from read-only data, or
+// held by a temporary handle, can't be written, sliced writable or freed.
+struct S { xs: [dyn]i64, name: String }
+
+fn id(x: [dyn]i64) -> [dyn]i64 { x }
+fn total(xs: []i64) -> i64 { xs[0] }
+fn bump(p: *i64) { *p += 1; }
+
+fn show(s: *const String) {
+    free(*s);
+}
+
+fn reader(s: *const S) {
+    free(s.xs);
+    free(s.name);
+}
+
+fn main() {
+    var t: [dyn]i64 = [];
+    append(&t, 1, 2);
+    let xs = t;
+    (if true { xs } else { xs })[0] = 42;
+    id(xs)[0] = 42;
+    let v = id(xs)[..];
+    v[1] = 7;
+    print(total(id(xs)[..]));
+    bump(&id(xs)[0]);
+    var w: String = [];
+    let ro = w;
+    (if true { ro } else { ro })[0] = 'J';
+    let s = S { xs: t, name: w };
+    free(s.xs);
+    var l: [2]*i64 = [null, &t[0]];
+    let mixed = [&t[1], &xs[0]];
+    var m: [2]*i64 = mixed;
+}
+
+// error: readonly_dyn_errors.kl:10:10: error: cannot free this String: it is reached through `s`, a read-only pointer (*const String)
+// error: readonly_dyn_errors.kl:14:10: error: cannot free this [dyn] array: it is reached through `s`, a read-only pointer (*const S)
+// error: readonly_dyn_errors.kl:15:10: error: cannot free this String: it is reached through `s`
+// error: readonly_dyn_errors.kl:22:5: error: cannot assign to an element of a temporary [dyn] array (a call's result, or an `if` or `match` value)
+// error: note: its handle may be a copy of a read-only one, so its elements are read-only
+// error: readonly_dyn_errors.kl:23:5: error: cannot assign to an element of a temporary [dyn] array
+// error: readonly_dyn_errors.kl:25:5: error: cannot assign to an element of `v`, a read-only slice ([]const i64)
+// error: readonly_dyn_errors.kl:26:17: error: a slice of a temporary [dyn] array is read-only, but `total` takes a writable slice
+// error: readonly_dyn_errors.kl:27:10: error: a pointer to an element of a temporary [dyn] array is read-only, but `bump` takes a writable pointer
+// error: readonly_dyn_errors.kl:30:5: error: cannot assign to an element of a temporary String
+// error: readonly_dyn_errors.kl:32:10: error: cannot free this [dyn] array: it is part of `s`, which is not declared with `var`
+// error: readonly_dyn_errors.kl:35:22: error: mismatched types: expected [2]*i64, found [2]*const i64

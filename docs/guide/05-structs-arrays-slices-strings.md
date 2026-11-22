@@ -211,10 +211,13 @@ reads. The next section has the rules. You can't write an element of a
 
 ## Read-only views
 
-`let` data can't be changed, through any path. A slice of a `let` array is
-a **read-only view**, `[]const T`, and so is a pointer to `let` data,
-`*const T` (chapter 6). A read-only view can be read, indexed, sliced,
-compared, iterated and passed on, but nothing can be written through it.
+`let` data can't be changed through its variable, or through anything made
+from it directly: a field or element, `&`, a slice. A slice of a `let`
+array is a **read-only view**, `[]const T`, and so is a pointer to `let`
+data, `*const T` (chapter 6). A read-only view can be read, indexed,
+sliced, compared, iterated and passed on, but nothing can be written
+through it. (There is one way around it for growable arrays, `[dyn]T` and
+`String`, at the end of this section.)
 
 ```kl
 fn count(xs: []const i64, want: i64) -> i64 {
@@ -289,6 +292,41 @@ note: `prices` is declared with `let` here
 note: if `total` doesn't write to `xs`, declare its parameter `xs: []const i64`; otherwise declare `prices` with `var`
 error: cannot assign to an element of `view`, a read-only slice ([]const i64)
 ```
+
+### Where read-only stops
+
+Read-only holds for every direct path to the data. It doesn't follow a
+copy of a `[dyn]` array's or String's *handle*: the handle `{ data, len,
+cap }` is a value, and the elements are elsewhere, on the heap. Copying the
+handle out of read-only data into a `var` gives write access to the same
+elements:
+
+```kl
+fn main() {
+    var grow: [dyn]i64 = [];
+    defer free(grow);
+    append(&grow, 1, 2);
+    let frozen = grow;               // frozen's elements are read-only...
+    var thawed = frozen;             // ...but a copy of the handle in a var
+    thawed[0] = 10;                  // writes the same elements
+    print(frozen[0], "\n");
+}
+```
+```text output
+10
+```
+
+The same goes for `var w = *p;` with `p: *const String`, or `var w = s.xs;`
+through a `*const S`. Until Kl has ownership rules that make such a copy a
+move, treat a copied handle as a second name for the same elements. What
+is closed: `xs[i] = ...` on a `let` handle, on a field of `let` or `*const`
+data, and on a temporary handle (a call's result, an `if` or `match`
+value, which may be a copy of a read-only one), with `&`, slices and
+`append` on all of them; and `free` of a `[dyn]` array or String held in
+read-only data (`free(s.xs)` through a `*const S`, or of a `let` struct's
+field). A plain `let` variable may be freed itself: `let xs = make();
+free(xs);`. (A pointer or slice is different: what counts is its own type,
+so a `*T` or `[]T` in a `let` struct still writes, and may be freed.)
 
 Chapter 6 has the pointer form, `*const T`, and what `let` means for a
 `[dyn]` array.

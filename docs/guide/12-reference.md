@@ -369,9 +369,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   into a returned frame whose memory a later call's frame has taken over
   (chapter 6, "The hazards").
 - **`const` is shallow, and `let` follows the variable**: the elements of a
-  `[]const *T` can still write what they point to, and copying a `let`
-  `[dyn]` array's handle into a `var` gives writable access to the same
-  elements. Nothing converts `const` away; there is no cast that does.
+  `[]const *T` can still write what they point to, and copying a `[dyn]`
+  array's or String's handle out of read-only data into a `var` gives
+  writable access to the same elements (chapter 5, "Where read-only
+  stops"). Nothing converts `const` away; there is no cast that does.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only `every`,
   and one per program.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there

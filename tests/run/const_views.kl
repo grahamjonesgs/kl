@@ -101,6 +101,40 @@ fn main() {
     thawed[0] = 30;
     print(frozen[0], "\n");
     free(grow);
+
+    // An array literal joins its elements' types, in either order.
+    let lk = 1;
+    var vk = 2;
+    let ab = [&lk, &vk];                          // [2]*const i64
+    let ba = [&vk, &lk];                          // [2]*const i64 too
+    print(*ab[0] + *ba[0], " ", ab[0] == ba[1], "\n");
+
+    // == between sequences whose elements differ only in const.
+    let mp = [&vk];
+    let cp: []const *const i64 = ab[1..];
+    print(mp[..] == cp, " ", cp == mp, " ", mp[..] == ab[..1], "\n");
+
+    // A plain `let` [dyn] array may be freed; a handle copied out of
+    // read-only data into a `var` writes the same elements (documented).
+    var owned: String = [];
+    append(&owned, "hello");
+    print(rename(&owned), " ", owned, "\n");
+    let done: [dyn]i64 = make(3);
+    print(done.len, "\n");
+    free(done);
+    free(owned);
+}
+
+fn rename(s: *const String) -> i64 {
+    var w = *s;
+    w[0] = 'J';
+    w.len
+}
+
+fn make(n: i64) -> [dyn]i64 {
+    var d: [dyn]i64 = [];
+    for i in 0..n { append(&d, i); }
+    d
 }
 
 // out: 10 26 5
@@ -115,3 +149,7 @@ fn main() {
 // out: 41 2 2
 // out: 108
 // out: 7 7 30
+// out: 3 true
+// out: true true false
+// out: 5 Jello
+// out: 3
