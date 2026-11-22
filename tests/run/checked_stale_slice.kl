@@ -1,0 +1,24 @@
+// klc --checked: a slice of a [dyn] array taken before it grew views the
+// old, freed elements.
+fn total(xs: []const i64) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    t
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    defer free(xs);
+    append(&xs, 1, 2, 3);
+    let first = xs[..];
+    print(total(first), "\n");
+    append(&xs, 4, 5);              // past the capacity of 4: moves
+    print(total(xs[..]), "\n");
+    print(total(first), "\n");
+}
+
+// flags: --checked
+// out: 6
+// out: 15
+// exit: 101
+// stderr: checked_stale_slice.kl:5:14: use after free: the [dyn] array grew and moved its elements

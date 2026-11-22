@@ -3,7 +3,8 @@
 Kl manages memory by hand: `alloc` and `free`, with `defer` to make sure the
 `free` happens. There is no garbage collector and no borrow checker. That is
 a deliberate choice for a language that runs on a small board. The price is
-that some mistakes are yours to avoid. The hazards section lists them.
+that some mistakes are yours to avoid. The hazards section lists them, and a
+checked build (`--checked`) finds them when they happen.
 
 ## Pointers
 
@@ -303,13 +304,114 @@ leak check: 1 allocations outstanding (1 allocated, 0 freed)
 
 It reports on every target, including bare metal. Use it while developing.
 
+## Checked builds
+
+`klc run --checked` (also `klc build --checked`) makes a **checked build**:
+the same program, compiled so that the memory mistakes of the next section
+panic where they happen instead of quietly reading or writing the wrong
+memory. It works on every target, bare metal included, and needs no change
+to the program. It also turns on the leak checker.
+
+```kl flags="--checked" exit=101
+struct Sensor { id: i64, reading: i64 }
+
+fn main() {
+    let s = alloc(Sensor);
+    s.reading = 42;
+    print(s.reading, "\n");
+    free(s);
+    print(s.reading, "\n");          // s was freed
+}
+```
+```text output
+42
+```
+```text stderr
+use after free
+```
+
+The message starts, like any panic, with `panic at FILE:LINE:COL:`, and the
+program exits with 101. A checked build catches:
+
+| Panic | Cause |
+|---|---|
+| `use after free` | a read or write through a pointer, slice or `[dyn]` handle into freed memory |
+| `use after free: the [dyn] array grew and moved its elements` | a slice of a `[dyn]` array, a pointer to one of its elements, or another copy of its handle, taken before an `append` moved the elements |
+| `use after free: the String grew and moved its bytes` | the same for a `str` view of a `String` |
+| `double free` (or `double free: the [dyn] array grew ...`) | freeing a block twice, or freeing the old elements of an array that grew |
+| `free of memory that was not allocated` | `free` of a slice of a stack array, a global, a string literal |
+| `free of a pointer into the middle of an allocation` | `free(xs[1..])` |
+| `use of a dead stack frame (a pointer or slice outlived the function it pointed into)` | a pointer or slice to a local of a function that has returned |
+
+Growing a `[dyn]` array is the subtle one. A slice taken before the
+`append` still has its old length and looks fine, but its elements have
+moved:
+
+```kl flags="--checked" exit=101
+fn main() {
+    var xs: [dyn]i64 = [];
+    defer free(xs);
+    append(&xs, 1, 2, 3);
+    let first_three = xs[..];         // views the elements as they are now
+    append(&xs, 4, 5);                // past the capacity of 4: they move
+    print(xs.len, "\n");
+    print(first_three[0], "\n");
+}
+```
+```text output
+5
+```
+```text stderr
+use after free: the [dyn] array grew and moved its elements
+```
+
+And a slice that outlives its function's frame:
+
+```kl flags="--checked" exit=101
+fn digits() -> []u8 {
+    var buf: [4]u8 = [1, 2, 3, 4];
+    buf[..]                           // a view of a local array
+}
+
+fn main() {
+    let d = digits();
+    print(d[0], "\n");
+}
+```
+```text stderr
+use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+```
+
+How it works, and what it costs:
+
+- The runtime keeps a table of every heap block. Freed blocks are never
+  handed out again: they stay in the table, marked, and filled with a
+  pattern, so the memory of a checked program only grows. Growing a
+  `[dyn]` array marks its old block "moved".
+- Every access through a pointer, slice, `[dyn]` array, String or str
+  (reading or writing an element or a field, `for`, `==`, `print`,
+  `append`) is checked first. Accesses to globals, string literals and
+  live stack frames take a quick path; a heap address is looked up in the
+  table (with a small cache in front).
+- A frame is dead if it is below the stack pointer of the function doing
+  the access. In a checked build functions aren't inlined into each
+  other, so a function's frame really ends when it returns.
+- Handlers (`every`, `interrupt`) may use pointers and views in a checked
+  build too; the runtime updates its table with interrupts off.
+- Programs run about 2 to 7 times slower on the PC, more for code that
+  follows many pointers.
+
+Use it for tests and while developing, as with `--leak-check`.
+
 ## The hazards
 
-Nothing here is checked at run time. This is the price of manual memory.
+Without `--checked`, nothing here is checked at run time. This is the price
+of manual memory.
 
-- **Double free, and freeing something that isn't heap memory.** `free` of a
-  slice of a stack array, or `free` twice, is not detected.
-- **Use after free** reads freed memory.
+- **Double free, and freeing something that isn't heap memory.** `free` of
+  a slice of a stack array, or `free` twice, corrupts the heap.
+- **Use after free** reads or writes freed memory, which may already belong
+  to something else.
 - **Growing moves the elements.** An `append` that has to grow the array
   invalidates everything pointing at the old elements: other copies of the
   handle (copying a `[dyn]T` copies the handle, not the elements), slices of
@@ -324,12 +426,36 @@ append(&xs, 2, 3, 4, 5, 6);      // may move the elements
 print(*first);                    // reads freed memory
 ```
 
-- **Slices don't keep their storage alive** (chapter 5).
+- **Slices don't keep their storage alive** (chapter 5): a slice of a local
+  array returned from its function points into a dead stack frame.
 - **Interrupt handlers can't use the heap at all**, for a reason chapter 10
   explains.
 
-The null and bounds checks do catch the most common mistakes. For the rest,
-`defer free(x)` right after the allocation is the habit that works.
+A checked build catches each of the first four when it happens. What it
+still doesn't catch:
+
+- **A dead frame that is live again.** A pointer into a returned frame is
+  caught only while that memory is below the stack pointer. Once another
+  call's frame has taken its place (pass the dangling slice to a function,
+  and that function's frame may be where the old one was), the access looks
+  like one to a live frame.
+- **Temporaries reused within a function.** A slice of a temporary array
+  (`[a, b][..]`) in a loop views the same stack slot each time round, and
+  the function's frame is still live.
+- **Leaks**, at the moment they happen: the leak report at exit counts them.
+- **Out-of-range indexes and null pointers** aren't new: every build checks
+  those.
+- **A [dyn] handle copied before a `free`** of the original is caught only
+  when it is used; copying it is fine.
+
+Because freed memory is never reused in a checked build, there is no
+"stale pointer into a block that now belongs to someone else" to miss: the
+old block is still marked freed. In an ordinary build that is exactly what
+happens, which is why such bugs are hard to see without `--checked`.
+
+The null and bounds checks catch the most common mistakes in every build,
+and `defer free(x)` right after the allocation is the habit that avoids the
+rest; `--checked` finds what slips through.
 
 ## Exercises
 
@@ -342,3 +468,5 @@ The null and bounds checks do catch the most common mistakes. For the rest,
 3. Remove the `free(p)` from the linked-list example and read the leak
    report. Then restore it and put the list-building loop in a function that
    returns the head. What must the caller do?
+4. In the linked-list example, move `let next = p.next;` after `free(p)`.
+   Run it normally, then with `--checked`. What does each do?

@@ -61,7 +61,8 @@ after the next boot.
   `main` does. The status of `main` (or 101 for a panic) is left in register
   `r12`, where a debugger can read it.
 - **The heap** is the C library's `malloc` over the RAM after the program.
-  `--leak-check` reports at the end, as on Linux.
+  `--leak-check` reports at the end, as on Linux, and `--checked` works too
+  (its stack is the 64 KiB at the top of RAM, above the heap).
 - **Start-up** shows its progress on the LEDs (`0x1111`, `0x2222`, `0x3333`,
   `0x4444`, then `0`) before `main` runs.
 - **Every register is available**, not just the Linux whitelist, and every

@@ -39,6 +39,15 @@
 //!   interrupt-enable bit). `main` stores each trampoline's address in
 //!   INT_VECn before the program starts. Hosted, the `every` body is
 //!   `@kl_every_body`, which the runtime runs from SIGALRM.
+//! - Checked builds (`klc --checked`, `checked`): every access through a
+//!   pointer, slice, `[dyn]`, String or str view calls `@kl.rt.check(addr,
+//!   size, sp, loc)` first, where `sp` is the function's stack pointer
+//!   (`%kl.sp`, read once at entry); `@kl.rt.check` skips addresses that are
+//!   neither on the heap nor in a dead stack frame and asks the runtime's
+//!   `kl_check_slow` about the rest. `free` is `kl_free_at(p, loc)`, the
+//!   comparison functions take a `loc` too, and Kl functions are `noinline`
+//!   so that a returned frame really is dead. Without `checked` the IR is
+//!   exactly what it was before checked builds existed.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -50,11 +59,12 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
-pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String {
+pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool) -> String {
     let mut m = Module {
         prog,
         src,
         mmio,
+        checked,
         strings: HashMap::new(),
         globals: String::new(),
         locs: HashMap::new(),
@@ -102,6 +112,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
         let _ = writeln!(out, "%enum.{} = type {{ i{}, [{} x i{}] }}", e.name, e.tag.bits(), size / align, align * 8);
     }
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
+    if checked {
+        let _ = writeln!(out, "{}", CHECKED_DECLS);
+    }
     out.push_str(&m.globals);
     out.push('\n');
     if baremetal && !prog.handlers.is_empty() {
@@ -115,6 +128,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
     }
     out.push_str(&funcs);
     out.push_str(&m.helpers);
+    if checked {
+        out.push_str(CHECK_FN);
+    }
 
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
@@ -138,8 +154,66 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio) -> String
         let _ = write!(out, "  ret i32 {r}\n}}\n\n");
     }
     out.push_str("attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
+    if checked {
+        out.push_str("attributes #2 = { noinline nounwind }\n");
+    }
     out
 }
+
+/// The checked build's runtime (runtime/klrt.c, KL_CHECKED).
+const CHECKED_DECLS: &str = "declare void @kl_check_slow(ptr, i64, ptr, ptr) #0
+declare void @kl_free_at(ptr, ptr) #0
+declare ptr @llvm.stacksave.p0()
+@kl_heap_lo = external global i64
+@kl_heap_hi = external global i64
+@kl_stack_lo = external global i64
+@kl_check_cache = external global [4096 x { i64, i64 }]
+";
+
+/// `@kl.rt.check(addr, size, sp, loc)`: the fast path of a checked access.
+/// Only an address on the heap (between the lowest and highest heap
+/// addresses ever allocated) or in a dead stack frame (between the lowest
+/// the stack can reach and the caller's stack pointer) needs the runtime,
+/// and on the heap not when the runtime's cache of live blocks (by 64-byte
+/// granule) has the block.
+const CHECK_FN: &str = "define internal void @kl.rt.check(ptr %a, i64 %n, ptr %sp, ptr %loc) #0 {
+entry:
+  %ai = ptrtoint ptr %a to i64
+  %lo = load i64, ptr @kl_heap_lo
+  %hi = load i64, ptr @kl_heap_hi
+  %off = sub i64 %ai, %lo
+  %span = sub i64 %hi, %lo
+  %heap = icmp ult i64 %off, %span
+  br i1 %heap, label %cache, label %stack
+cache:
+  %gran = lshr i64 %ai, 6
+  %slot = and i64 %gran, 4095
+  %cs = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 0
+  %start = load i64, ptr %cs
+  %ce = getelementptr inbounds [4096 x { i64, i64 }], ptr @kl_check_cache, i64 0, i64 %slot, i32 1
+  %end = load i64, ptr %ce
+  %from = icmp uge i64 %ai, %start
+  %before = icmp ult i64 %ai, %end
+  %room = sub i64 %end, %ai
+  %fits = icmp ule i64 %n, %room
+  %in = and i1 %from, %before
+  %hit = and i1 %in, %fits
+  br i1 %hit, label %ok, label %slow
+stack:
+  %slo = load i64, ptr @kl_stack_lo
+  %spi = ptrtoint ptr %sp to i64
+  %above = icmp uge i64 %ai, %slo
+  %below = icmp ult i64 %ai, %spi
+  %dead = and i1 %above, %below
+  br i1 %dead, label %slow, label %ok
+slow:
+  call void @kl_check_slow(ptr %a, i64 %n, ptr %sp, ptr %loc)
+  br label %ok
+ok:
+  ret void
+}
+
+";
 
 /// `[dyn]T` and String: `{ data, len, cap }` (runtime/klrt.c `struct kl_dyn`).
 const DYN_TY: &str = "{ ptr, i64, i64 }";
@@ -250,6 +324,8 @@ struct Module<'a> {
     prog: &'a Program,
     src: &'a Source,
     mmio: Mmio,
+    /// A checked build (`klc --checked`).
+    checked: bool,
     /// Byte-string constants already emitted, to their global's name.
     strings: HashMap<Vec<u8>, String>,
     globals: String,
@@ -399,8 +475,10 @@ impl Module<'_> {
     }
 
     /// An i1 that is true when the values of type `t` at `pa` and `pb` are
-    /// equal.
-    fn gen_cmp(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str) -> String {
+    /// equal. In a checked build the comparison functions also take `loc`,
+    /// the location of the `==` for a panic.
+    fn gen_cmp(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str, loc: &str) -> String {
+        let lp = if self.checked { format!(", ptr {loc}") } else { String::new() };
         let seq = |ty: &Type| match ty {
             Type::Str | Type::Slice(..) => Some("{ ptr, i64 }"),
             Type::Dyn(_) | Type::String => Some(DYN_TY),
@@ -423,11 +501,11 @@ impl Module<'_> {
             }
             Type::Struct(_) | Type::Tagged(_) => {
                 let f = self.eq_fn(EqKind::Rec(t.clone()));
-                g.val(format!("call i1 {f}(ptr {pa}, ptr {pb})"))
+                g.val(format!("call i1 {f}(ptr {pa}, ptr {pb}{lp})"))
             }
             Type::Array(e, n) => {
                 let f = self.eq_fn(EqKind::Seq((**e).clone()));
-                g.val(format!("call i1 {f}(ptr {pa}, i64 {n}, ptr {pb}, i64 {n})"))
+                g.val(format!("call i1 {f}(ptr {pa}, i64 {n}, ptr {pb}, i64 {n}{lp})"))
             }
             _ => {
                 let hty = seq(t).expect("a comparable type");
@@ -441,7 +519,7 @@ impl Module<'_> {
                 let (da, la) = hdr(pa, g);
                 let (db, lb) = hdr(pb, g);
                 let f = self.eq_fn(EqKind::Seq(t.elem().unwrap()));
-                g.val(format!("call i1 {f}(ptr {da}, i64 {la}, ptr {db}, i64 {lb})"))
+                g.val(format!("call i1 {f}(ptr {da}, i64 {la}, ptr {db}, i64 {lb}{lp})"))
             }
         }
     }
@@ -449,9 +527,10 @@ impl Module<'_> {
     /// Generate the comparison function `name` of `kind`.
     fn eq_helper(&mut self, kind: EqKind, name: &str) {
         let mut g = Gen { body: String::new(), tmp: 0 };
+        let lp = if self.checked { ", ptr %loc" } else { "" };
         let header = match &kind {
-            EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b) #0 {{\nentry:\n"),
-            EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb) #0 {{\nentry:\n"),
+            EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n"),
+            EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb{lp}) #0 {{\nentry:\n"),
         };
         match &kind {
             EqKind::Rec(t @ Type::Struct(id)) => {
@@ -461,7 +540,7 @@ impl Module<'_> {
                 for (i, ft) in fields.iter().enumerate() {
                     let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {i}"));
                     let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {i}"));
-                    let c = self.gen_cmp(&mut g, ft, &pa, &pb);
+                    let c = self.gen_cmp(&mut g, ft, &pa, &pb, "%loc");
                     let next = g.label("field");
                     g.emit(format!("br i1 {c}, label %{next}, label %no"));
                     g.start(&next);
@@ -492,7 +571,7 @@ impl Module<'_> {
                     for (i, ft) in fields.iter().enumerate() {
                         let fa = g.val(format!("getelementptr inbounds {vty}, ptr {pa}, i32 0, i32 {i}"));
                         let fb = g.val(format!("getelementptr inbounds {vty}, ptr {pb}, i32 0, i32 {i}"));
-                        let c = self.gen_cmp(&mut g, ft, &fa, &fb);
+                        let c = self.gen_cmp(&mut g, ft, &fa, &fb, "%loc");
                         let next = g.label("value");
                         g.emit(format!("br i1 {c}, label %{next}, label %no"));
                         g.start(&next);
@@ -516,6 +595,16 @@ impl Module<'_> {
                 let trivial = g.val(format!("or i1 {empty}, {alias}"));
                 g.emit(format!("br i1 {trivial}, label %yes, label %elems"));
                 g.start("elems");
+                if self.checked {
+                    // Both sequences are read whole (they have the same
+                    // length here): check them first.
+                    let sp = g.val("call ptr @llvm.stacksave.p0()");
+                    let end = g.val(format!("getelementptr {ell}, ptr null, i64 1"));
+                    let size = g.val(format!("ptrtoint ptr {end} to i64"));
+                    let n = g.val(format!("mul i64 %na, {size}"));
+                    g.emit(format!("call void @kl.rt.check(ptr %a, i64 {n}, ptr {sp}, ptr %loc)"));
+                    g.emit(format!("call void @kl.rt.check(ptr %b, i64 {n}, ptr {sp}, ptr %loc)"));
+                }
                 if self.memcmp_size(e).is_some() {
                     let end = g.val(format!("getelementptr {ell}, ptr null, i64 1"));
                     let size = g.val(format!("ptrtoint ptr {end} to i64"));
@@ -529,7 +618,7 @@ impl Module<'_> {
                     g.emit("%i = phi i64 [ 0, %elems ], [ %i.next, %next ]");
                     let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i64 %i"));
                     let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i64 %i"));
-                    let c = self.gen_cmp(&mut g, e, &pa, &pb);
+                    let c = self.gen_cmp(&mut g, e, &pa, &pb, "%loc");
                     g.emit(format!("br i1 {c}, label %next, label %no"));
                     g.start("next");
                     g.emit("%i.next = add i64 %i, 1");
@@ -931,6 +1020,48 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
     }
 
+    /// The size in bytes of a `t` (LLVM's "sizeof" idiom, folded).
+    fn size_of(&mut self, t: &Type) -> String {
+        let llty = self.llty(t);
+        let end = self.val(format!("getelementptr {llty}, ptr null, i64 1"));
+        self.val(format!("ptrtoint ptr {end} to i64"))
+    }
+
+    /// A checked build: check an access of `size` bytes at `addr` (reached
+    /// through a pointer or a view) before it happens.
+    fn check(&mut self, addr: &str, size: &str, span: Span) {
+        if !self.m.checked || self.terminated {
+            return;
+        }
+        let loc = self.m.loc(span);
+        self.emit(format!("call void @kl.rt.check(ptr {addr}, i64 {size}, ptr %kl.sp, ptr {loc})"));
+    }
+
+    /// `check` of a whole value of type `t` at `addr`.
+    fn check_ty(&mut self, addr: &str, t: &Type, span: Span) {
+        if !self.m.checked || self.terminated {
+            return;
+        }
+        let size = self.size_of(t);
+        self.check(addr, &size, span);
+    }
+
+    /// A checked build: before reading the header of a slice, str, `[dyn]`
+    /// or String (`v`, the value of `base`) after other code has run since
+    /// `base` was evaluated, check the header itself, unless it is a
+    /// variable's (a header reached through a pointer may have been freed
+    /// by that code).
+    fn check_header(&mut self, base: &hir::Expr, v: &Val) {
+        if !self.m.checked || matches!(base.ty, Type::Array(..)) || matches!(base.kind, H::Local(_) | H::Global(_)) {
+            return;
+        }
+        if let Val::M(addr) = v {
+            let addr = addr.clone();
+            let t = base.ty.clone();
+            self.check_ty(&addr, &t, base.span);
+        }
+    }
+
     /// Call the runtime's panic and end the block.
     fn panic_call(&mut self, call: String) {
         self.emit(call);
@@ -945,6 +1076,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
         if f.ret.is_aggregate() {
             params.push("ptr %ret".to_string());
             self.ret_ptr = Some("%ret".into());
+        }
+        if self.m.checked {
+            // The stack pointer, below every slot of this function: an
+            // address under it is in a frame that has returned.
+            self.emit("%kl.sp = call ptr @llvm.stacksave.p0()");
         }
         // Slots for every local. Aggregate parameters use the caller's copy.
         for (i, local) in f.locals.iter().enumerate() {
@@ -976,10 +1112,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
         }
         let ret_ll = if f.ret.is_aggregate() { "void".into() } else { self.llty(&f.ret) };
+        let attrs = if self.m.checked { "#2" } else { "#0" };
         let header = match &self.handler {
             // Not internal: called from module asm or the runtime.
-            Some((name, _)) => format!("define void @{name}() #0 {{\n"),
-            None => format!("define internal {} @kl.{}({}) #0 {{\n", ret_ll, f.name, params.join(", ")),
+            Some((name, _)) => format!("define void @{name}() {attrs} {{\n"),
+            None => format!("define internal {} @kl.{}({}) {attrs} {{\n", ret_ll, f.name, params.join(", ")),
         };
         if let Some((_, Some((reg, value)))) = self.handler.clone() {
             // A level-triggered source's acknowledge, before the body: an
@@ -1158,6 +1295,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Deref(p) => {
                 let a = self.expr(p).s();
                 self.null_check(&a, e.span);
+                self.check_ty(&a, &e.ty, e.span);
                 a
             }
             _ => unreachable!("the checker only allows places here"),
@@ -1209,6 +1347,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let bv = if self.shared_place(base) && matches!(base.ty, Type::Array(..)) { Val::M(self.place(base)) } else { self.expr(base) };
         let i = self.expr(idx).s();
         let i = self.widen_i64(i, &idx.ty);
+        if !pure(idx) {
+            self.check_header(base, &bv);
+        }
         let (data, len) = self.ptr_len(&base.ty, bv);
         let ok = self.val(format!("icmp ult i64 {i}, {len}"));
         let (good, bad) = (self.new_label("idx.ok"), self.new_label("idx.oob"));
@@ -1219,7 +1360,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
         self.panic_call(format!("call void @kl_panic_bounds(i64 {i}, i64 {len}, i64 {signed}, ptr {loc})"));
         self.start(&good);
         let et = self.llty(&base.ty.elem().unwrap());
-        self.val(format!("getelementptr inbounds {et}, ptr {data}, i64 {i}"))
+        let p = self.val(format!("getelementptr inbounds {et}, ptr {data}, i64 {i}"));
+        // An array's own storage is a variable's, or was checked when the
+        // pointer to it was followed; a view's elements are checked here.
+        if !matches!(base.ty, Type::Array(..)) {
+            let elem = base.ty.elem().unwrap();
+            self.check_ty(&p, &elem, span);
+        }
+        p
     }
 
     // ---- expressions ---------------------------------------------------
@@ -1509,10 +1657,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.cond_br(&c, &bodyl, &end);
                 self.start(&bodyl);
                 let data = match &hdr {
-                    Some(h) => self.header_field(&seq.ty, h, 0),
+                    Some(h) => {
+                        // The body ran since the handle was last read.
+                        self.check_header(seq, &Val::M(h.clone()));
+                        self.header_field(&seq.ty, h, 0)
+                    }
                     None => data,
                 };
                 let p = self.val(format!("getelementptr inbounds {ell}, ptr {data}, i64 {i}"));
+                if !matches!(seq.ty, Type::Array(..)) {
+                    self.check_ty(&p, &et, seq.span);
+                }
                 let v = self.load(&et, p);
                 let slot = self.slots[*id].clone();
                 self.store(&et, v, &slot);
@@ -1542,6 +1697,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Deref(p) => {
                 let a = self.expr(p).s();
                 self.null_check(&a, e.span);
+                self.check_ty(&a, &e.ty, e.span);
                 self.load(&e.ty, a)
             }
             H::Alloc(n) => self.alloc(n.as_deref(), &e.ty, e.span),
@@ -1554,7 +1710,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
                         self.header_field(t, &a, 0)
                     }
                 };
-                self.emit(format!("call void @kl_free(ptr {p})"));
+                if self.m.checked {
+                    let loc = self.m.loc(e.span);
+                    self.emit(format!("call void @kl_free_at(ptr {p}, ptr {loc})"));
+                } else {
+                    self.emit(format!("call void @kl_free(ptr {p})"));
+                }
                 Val::None
             }
             H::Cap(x) => {
@@ -1571,6 +1732,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     return Val::None;
                 }
                 let (p, l) = self.ptr_len(&msg.ty, v);
+                self.check(&p, &l, msg.span);
                 let loc = self.m.loc(e.span);
                 self.panic_call(format!("call void @kl_panic(ptr {p}, i64 {l}, ptr {loc})"));
                 Val::None
@@ -1610,7 +1772,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.br(&l);
                 Val::None
             }
-            H::Equal(ne, l, r) => self.equal(*ne, l, r),
+            H::Equal(ne, l, r) => self.equal(*ne, l, r, e.span),
         }
     }
 
@@ -1893,6 +2055,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
             return;
         }
         self.null_check(&hdr, p.span);
+        if self.m.checked {
+            let t = p.ty.clone();
+            let Type::Ptr(target, _) = &t else { unreachable!() };
+            self.check_ty(&hdr, target, p.span);
+        }
         let loc = self.m.loc(span);
         let Type::Ptr(target, _) = &p.ty else { unreachable!() };
         match &**target {
@@ -1919,9 +2086,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let parts = self.alloca_ll(&format!("[{} x {{ i64, ptr, i64 }}]", vs.len()), "parts");
                 for (i, ((a, v), snap)) in vals.iter().zip(vs).zip(snaps).enumerate() {
                     let (kind, p, n) = match (&a.ty, snap) {
-                        (Type::Str, Some((sp, sl))) => (0, sp, sl),
+                        (Type::Str, Some((sp, sl))) => {
+                            self.check(&sp, &sl, a.span);
+                            (0, sp, sl)
+                        }
                         (Type::String, Some((_, sl))) => {
                             let sp = self.header_field(&Type::String, &v.m(), 0);
+                            self.check(&sp, &sl, a.span);
                             (0, sp, sl)
                         }
                         (Type::Bool, _) => (3, "null".into(), self.val(format!("zext i1 {} to i64", v.s()))),
@@ -2276,7 +2447,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// `[dyn]`, str and String), or two structs or tagged unions of one
     /// type. A `shared` operand was read element by element (volatile) as
     /// any read of it is.
-    fn equal(&mut self, ne: bool, l: &'a hir::Expr, r: &'a hir::Expr) -> Val {
+    fn equal(&mut self, ne: bool, l: &'a hir::Expr, r: &'a hir::Expr, span: Span) -> Val {
         let mut a = self.expr(l);
         // The left value may be a variable's storage, which evaluating the
         // right one could change: take a copy first (of a header only, for
@@ -2290,17 +2461,19 @@ impl<'a, 'm> FnLower<'a, 'm> {
         if self.terminated {
             return Val::None;
         }
+        let loc = if self.m.checked { self.m.loc(span) } else { String::new() };
+        let lp = if self.m.checked { format!(", ptr {loc}") } else { String::new() };
         let eq = match l.ty.elem().filter(|_| !matches!(l.ty, Type::Struct(_) | Type::Tagged(_))) {
             Some(elem) => {
                 let (pa, na) = self.ptr_len(&l.ty, a);
                 let (pb, nb) = self.ptr_len(&r.ty, b);
                 let f = self.m.eq_fn(EqKind::Seq(elem));
-                self.val(format!("call i1 {f}(ptr {pa}, i64 {na}, ptr {pb}, i64 {nb})"))
+                self.val(format!("call i1 {f}(ptr {pa}, i64 {na}, ptr {pb}, i64 {nb}{lp})"))
             }
             None => {
                 let (pa, pb) = (a.m(), b.m());
                 let mut g = Gen { body: String::new(), tmp: 0 };
-                let c = self.m.gen_cmp(&mut g, &l.ty, &pa, &pb);
+                let c = self.m.gen_cmp(&mut g, &l.ty, &pa, &pb, &loc);
                 // Splice the generated code in, renaming its values.
                 self.splice(g, c)
             }
@@ -2508,6 +2681,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         match &a.ty {
             Type::Str | Type::String => {
                 let (p, l) = self.ptr_len(&a.ty, v);
+                self.check(&p, &l, a.span);
                 self.emit(format!("call void @kl_print_str(ptr {p}, i64 {l})"));
             }
             Type::Bool => {
@@ -2545,6 +2719,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
         // them may grow (and move) a [dyn]T or String.
         let a = self.bound(lo, "0");
         let b_given = hi.map(|h| self.bound(Some(h), ""));
+        if !lo.is_none_or(pure) || !hi.is_none_or(pure) {
+            self.check_header(base, &bv);
+        }
         let (data, len) = self.ptr_len(&base.ty, bv);
         let b_written = b_given.unwrap_or_else(|| len.clone());
         // 0 <= lo <= hi <= len, as unsigned compares (a negative bound

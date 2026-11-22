@@ -47,6 +47,7 @@ pub fn generate(map: &str, overrides: &str) -> Result<String, String> {
         "use board;\nfn main() {}\n".into(),
         Target::X86_64Linux,
         Mmio::Mock,
+        false,
         &|_| Some(text.clone()),
     );
     match check {

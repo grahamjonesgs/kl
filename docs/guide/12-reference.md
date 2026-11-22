@@ -191,8 +191,8 @@ and `lib/board.kl`.
 ## klc
 
 ```text
-klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-O0..-O3] [--leak-check]
-klc run   FILE.kl [--mmio linux|mock] [-O0..-O3] [--leak-check]
+klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-O0..-O3] [--leak-check] [--checked]
+klc run   FILE.kl [--mmio linux|mock] [-O0..-O3] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 ```
 
@@ -204,6 +204,7 @@ klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 | `--emit-ll` | write LLVM IR instead of an executable |
 | `-O0`..`-O3` | clang's level (default `-O2`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
+| `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6); slower, never reuses freed memory, implies `--leak-check` |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
 Linux on the board) into a private temporary directory, runs the program, and
@@ -251,6 +252,13 @@ program that returns from `main` exits with `main`'s `i32`, or 0.
 | `call of a null function value` | calling a `null` function value |
 | `out of memory` | `alloc` or `[dyn]`/String growth failed |
 | `alloc with a negative length` | `alloc([]T, n)` with `n < 0` |
+| `use after free` | (`--checked`) an access to freed memory |
+| `use after free: the [dyn] array grew and moved its elements` | (`--checked`) a slice, element pointer or handle copy from before an `append` that grew the array |
+| `use after free: the String grew and moved its bytes` | (`--checked`) the same for a `str` view of a String |
+| `double free` | (`--checked`) `free` of a block already freed (or moved by growth) |
+| `free of memory that was not allocated` | (`--checked`) `free` of a stack slice, a global, a literal |
+| `free of a pointer into the middle of an allocation` | (`--checked`) `free(xs[1..])` |
+| `use of a dead stack frame (...)` | (`--checked`) a pointer or slice into a function that has returned |
 | `enum `E` has no variant with the value V` | a `match` without `_` on a zeroed enum with no variant 0 |
 | `can't read/write REG (ADDR): ...` | a register access failed under Linux (no driver, not root, refused) |
 | your message | `panic("...")` |
@@ -357,6 +365,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
 - **No borrow checker**: slices don't keep storage alive, `free` isn't checked
   for double use, and growing a `[dyn]` invalidates slices and pointers into it.
+  A checked build (`--checked`) catches these at run time, except a pointer
+  into a returned frame whose memory a later call's frame has taken over
+  (chapter 6, "The hazards").
 - **`const` is shallow, and `let` follows the variable**: the elements of a
   `[]const *T` can still write what they point to, and copying a `let`
   `[dyn]` array's handle into a `var` gives writable access to the same

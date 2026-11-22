@@ -23,7 +23,9 @@ running on the board itself, and four gaps in the language closed (see
 structs and enums; array lengths and top-level constants built from
 constants; `break` with a value, `..=` and labelled loops. And read-only
 views, `*const T` and `[]const T` ("Read-only views" below): `let` data
-can't be written through any path.
+can't be written through any path; and checked builds, `klc --checked`
+("Checked builds" under Memory), which catch use after free, double and
+bad frees, stale views of grown arrays and dead stack frames at run time.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -69,8 +71,8 @@ target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/bo
 Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
 `.ll` with `--emit-ll`), `--emit-ll` (write IR instead of an executable),
-`-O0`..`-O3` (clang's level, default `-O2`), `--leak-check` (see Memory
-below), `--mmio linux|mock` (how a hosted program reaches device
+`-O0`..`-O3` (clang's level, default `-O2`), `--leak-check` and
+`--checked` (see Memory below), `--mmio linux|mock` (how a hosted program reaches device
 registers; see Hardware below). `klc run` builds for the machine klc runs
 on (x86_64 on the PC, the board's Linux on the board) and exits with the
 program's status.
@@ -222,7 +224,8 @@ garbage collector and no borrow checker.
 - `free(x)` frees a pointer from `alloc`, a slice from `alloc`, a `[dyn]T`
   or a String; `free` of null (or of an empty `[dyn]`) does nothing.
 - Freeing anything else (a slice of a stack array, say), freeing twice, and
-  using freed memory are not detected.
+  using freed memory are not detected, except in a checked build
+  (`--checked`, "Checked builds" below).
 - Running out of memory panics (`out of memory`), as does a negative
   length.
 
@@ -288,6 +291,65 @@ msg` on stderr and exits with status 101.
 --leak-check`) builds the runtime counting every heap block allocated and
 freed. At exit it reports on stderr:
 `leak check: 0 allocations outstanding (12 allocated, 12 freed)`.
+
+**Checked builds.** `klc build --checked` (or `klc run --checked`) makes
+a run-time checking build (2026-11-22; implies `--leak-check`); the
+program is unchanged. It panics (`panic at FILE:LINE:COL: ...`, status
+101) on:
+- use after free (`use after free`), including the old elements of a
+  `[dyn]` array or String that grew (`use after free: the [dyn] array grew
+  and moved its elements`, `... the String grew and moved its bytes`):
+  slices, `&xs[i]` pointers and copies of the handle from before the move;
+- `double free`, `free of memory that was not allocated` (a stack slice, a
+  global) and `free of a pointer into the middle of an allocation`;
+- `use of a dead stack frame (a pointer or slice outlived the function it
+  pointed into)`.
+
+How:
+- **Allocator** (runtime/klrt.c, `KL_CHECKED`). Every block is in a table
+  of (start, end, state), sorted and searched by bisection. `free` and
+  growth never give memory back: the block stays, marked freed or moved,
+  and filled with 0xA5, so no address is ever reused. Memory only grows.
+  The table changes with interrupts off (SIGALRM blocked hosted), since
+  handlers may look things up (they can't allocate).
+- **Accesses.** Each load or store through a pointer, slice, `[dyn]`,
+  String or str calls `@kl.rt.check(addr, size, sp, loc)`. Its fast path
+  passes an address outside [lowest, highest] heap address ever allocated
+  and outside the dead stack, or one in a 4096-entry cache of live blocks
+  (by 64-byte granule); the rest goes to the runtime. The paths: `*p`
+  (read, and as a place), `p.f`/`p[i]` through a pointer (the whole
+  pointee, when the pointer is followed), an element of a slice, str,
+  `[dyn]` or String (read, write, `&xs[i]`), `for` over a view (each
+  element; a `[dyn]`'s handle again each time round when it isn't a
+  variable), `==` (inside the comparison functions, which take the
+  location), `print` and `panic` of a str or String, `append` (the target's
+  handle, the str and String values appended to a String; the runtime
+  checks the target's elements before it grows them), a slice's or index's
+  header when a bound or index evaluated after it ran code, and `free`
+  (`kl_free_at`, which classifies the pointer).
+- **Stack.** Stacks grow down on x86_64 and KlaussCPU. Each function reads
+  its stack pointer once at entry (`llvm.stacksave`); an address between
+  the stack's lowest possible address and that pointer is in a dead frame.
+  The lowest: bare metal, klausscpu.ld's `__heap_end` (when the stack
+  pointer is in [`__heap_end`, `_stack_top`]); Linux, RLIMIT_STACK (at most
+  256 MiB) below `kl_rt_init`'s frame. Kl functions are `noinline` in a
+  checked build, so a returned frame is really gone. A handler's checks see
+  its own stack pointer, below the frames it interrupted.
+- Without `--checked` the IR is byte-identical to before (tests/ir.sums,
+  for all three targets).
+- **Not caught:** an access through a pointer into a returned frame once a
+  later call's frame covers that memory again; a temporary array's slot
+  reused within one function. Bounds and null were always checked.
+- **Cost** on the PC (-O2): a quicksort of a million heap `i64`s 2.2×, a
+  300 000-node binary tree 6.3×, a word count over a 1.3 MB String 2.1×.
+- Tests: run/checked_* (each error, on x86_64 and the emulator),
+  run/checked_every (an `every` handler checking accesses while the main
+  program allocates), tests/checked/paths.kl (27 access paths, each on
+  freed memory, on x86_64 at -O0 and -O2 and on the emulator), and every
+  program of tests/run, tests/hw, examples and the guide again with
+  `--checked` (same output; on x86_64 at -O0 and -O2, the emulator at -O2,
+  and built for klausscpu-linux). tests/board.sh and
+  tests/board-baremetal.sh build a checked variant with `KL_CHECKED=1`.
 
 ### Functions and enums (K3)
 
@@ -617,7 +679,9 @@ hardware and Kl has no floating point yet).
   returns; `main`'s result (or a panic's 101) is left in r12, where the
   debugger and the board's tools see it.
 - The heap is picolibc's `malloc` over the RAM after the program, and
-  `--leak-check` reports at the end, as on Linux.
+  `--leak-check` reports at the end, as on Linux. `--checked` works too:
+  the stack is the 64 KiB that klausscpu.ld leaves at the top of RAM
+  (`__heap_end` to `_stack_top`).
 - crt0 shows its progress on the LEDs (0x1111 to 0x4444, then 0) before
   `main` runs.
 
@@ -1212,7 +1276,8 @@ src/lower.rs    hir -> LLVM IR text
 src/target.rs   triples, data layouts, how registers are reached, the host
 src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
-                the Linux and mock register backends
+                the checked allocator (--checked), the Linux and mock register
+                backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
 ```
 
@@ -1262,6 +1327,16 @@ bare-metal toolchain are there (`KL_SKIP_BAREMETAL=1` skips that), comparing
 the UART output and the emulator's log of LED, 7-segment and RGB writes
 (`--board-io-log`). `cargo test -- NAME` selects tests by file name.
 
+Every x86_64 program also runs as a checked build (`--checked`, at -O0 and
+-O2) and must behave the same (only the leak report may be added on
+stderr), as must every bare-metal one at -O2 on the emulator, and each is
+built checked for klausscpu-linux. `tests/checked/paths.kl` tries every
+checked access path on freed memory (x86_64 and the emulator). And
+`tests/ir.sums` records a hash of the IR of each program in tests/run,
+tests/hw and examples for each target: the IR without `--checked` must
+not change (after an intended change of the code generator,
+`KL_BLESS_IR=1 cargo test -- ir.sums` rewrites the file).
+
 `tests/board.sh [DIR]` builds the run tests for the board (at -O2 and -O0)
 into `DIR` (default `target/kl-board`) with a manifest of the expected
 results and a `check.sh` to run there:
@@ -1278,12 +1353,16 @@ as root. The `every` programs (run/every_*.kl and examples/every_counter.kl)
 are among them; the `interrupt` programs are bare metal only. A program
 marked `// board: manual` (examples/switch_watch.kl, which wants someone
 flipping switches) is built but not run by check.sh; the directory's
-MANUAL file lists them.
+MANUAL file lists them. `KL_CHECKED=1 tests/board.sh` builds the same
+programs as checked builds (`--checked`) into `target/kl-board-checked`,
+with the same expected results.
 `tests/board-baremetal.sh [DIR]` builds the bare-metal demos, the
 interrupt demos included, into
 `DIR` (default `target/kl-board-baremetal`) with a MANIFEST and each
 demo's expected UART output (`NAME.uart`); load one with `klausscc -i
 DIR/NAME.elf -s -m` (it replaces Linux on the board until the next boot).
+With `KL_CHECKED=1` they are checked builds (`target/kl-board-baremetal-checked`),
+which end with a `leak check:` line.
 `tests/board-native.sh [DIR]` tests klc running on the board (see "klc
 on the board").
 

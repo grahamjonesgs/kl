@@ -1,0 +1,140 @@
+// klc --checked: every way the generated code reads or writes memory
+// through a pointer or a view, each on memory that is no longer there.
+// The switches pick the case: tests/suite.rs runs each one (the mock's
+// switches) and compares the panic with its `// case N:` line and the line
+// marked <N>; case 27 panics nowhere.
+use board;
+
+struct Pair { a: i64, b: i64 }
+struct Named { name: str, n: i64 }
+struct Holder { items: [dyn]i64 }
+enum Shape { Dot, Square(i64) }
+
+fn freed_pair() -> *Pair {
+    let p = alloc(Pair);
+    p.a = 1;
+    free(p);
+    p
+}
+
+fn freed_slice() -> []i64 {
+    let xs = alloc([]i64, 4);
+    free(xs);
+    xs
+}
+
+/// A slice of a [dyn] array's elements, which then moved.
+fn moved_slice(d: *[dyn]i64) -> []i64 {
+    append(d, 1, 2);
+    let s = d[..];
+    append(d, 3, 4, 5);
+    s
+}
+
+/// A str view of a String, which then grew.
+fn moved_str(s: *String) -> str {
+    append(s, "ab");
+    let v = s[..];
+    append(s, "and much more than fits");
+    v
+}
+
+fn free_and(h: *Holder, v: i64) -> i64 {
+    free(h);
+    v
+}
+
+fn local_ptr() -> *i64 {
+    var x = 7;
+    &x
+}
+
+fn main() {
+    var d: [dyn]i64 = [];
+    var st: String = [];
+    let k = Board.switches;
+    if k == 0 { let q = *freed_pair(); print(q.a); }          // <0> *p
+    if k == 1 { let p = alloc(i64); free(p); *p = 3; }         // <1> *p = v
+    if k == 2 { print(freed_pair().b); }                      // <2> p.f
+    if k == 3 { let p = freed_pair(); p.b = 2; }              // <3> p.f = v
+    if k == 4 { let p = freed_pair(); p.b += 2; }             // <4> p.f op= v
+    if k == 5 { print(freed_slice()[1]); }                    // <5> xs[i]
+    if k == 6 { let xs = freed_slice(); xs[2] = 9; }          // <6> xs[i] = v
+    if k == 7 { for x in freed_slice() { print(x); } }        // <7> for over a slice
+    if k == 8 { let a = moved_slice(&d); print(a == d[..2]); }  // <8> == on slices
+    if k == 9 {                                               // == inside a struct
+        let n = Named { name: moved_str(&st), n: 1 };
+        print(n == Named { name: "ab", n: 1 });               // <9>
+    }
+    if k == 10 { print(moved_str(&st)); }                     // <10> print a str
+    if k == 11 { let v = moved_str(&st); append(&st, v); }    // <11> append a str to its String
+    if k == 12 {                                              // append through a freed holder
+        let h = alloc(Holder);
+        free(h);
+        append(&h.items, 1);                                  // <12>
+    }
+    if k == 13 {                                              // append to a stale handle
+        append(&d, 1);
+        var old = d;
+        append(&d, 2, 3, 4, 5);
+        append(&old, 6);                                      // <13>
+    }
+    if k == 14 { panic(moved_str(&st)); }                     // <14> panic's message
+    if k == 15 {                                              // match through a pointer
+        let p = alloc(Shape);
+        free(p);
+        match *p { Shape.Dot => print("dot"), Shape.Square(s) => print(s) }  // <15>
+    }
+    if k == 16 { let h = alloc(Holder); free(h); print(h.items.len); }  // <16> .len through a pointer
+    if k == 17 { let p = freed_pair(); let q = &p.b; print(q == null); }  // <17> &p.f
+    if k == 18 {                                              // a stale handle's element
+        append(&d, 1);
+        let old = d;
+        append(&d, 2, 3, 4, 5);
+        print(old[0]);                                        // <18>
+    }
+    if k == 19 { print(*local_ptr()); }                       // <19> a dead frame
+    if k == 20 { append(&d, 1); free(d); for x in d { print(x); } }  // <20> for over a freed [dyn]
+    if k == 21 {                                              // free of a moved handle
+        append(&d, 1);
+        let old = d;
+        append(&d, 2, 3, 4, 5);
+        free(old);                                            // <21>
+    }
+    if k == 22 { let v = moved_str(&st); var t: String = []; append(&t, v); }  // <22> append a stale str elsewhere
+    if k == 23 { let xs = freed_slice(); let ys = xs[1..]; print(ys.len, " ", ys[0]); }  // <23> a slice of freed memory
+    if k == 24 { let h = alloc(Holder); append(&h.items, 1, 2); print(h.items[free_and(h, 0)]); }  // <24> an index that frees the holder
+    if k == 25 { let h = alloc(Holder); append(&h.items, 1, 2); for x in h.items { free(h); print(x); } }  // <25> a loop that frees the holder
+    if k == 26 { let h = alloc(Holder); append(&h.items, 1, 2); let s = h.items[free_and(h, 0)..]; print(s.len); }  // <26> a bound that frees the holder
+    print("no panic\n");
+}
+
+// The panic each case gives, on the line marked <N>:
+// case 0: use after free
+// case 1: use after free
+// case 2: use after free
+// case 3: use after free
+// case 4: use after free
+// case 5: use after free
+// case 6: use after free
+// case 7: use after free
+// case 8: use after free: the [dyn] array grew and moved its elements
+// case 9: use after free: the String grew and moved its bytes
+// case 10: use after free: the String grew and moved its bytes
+// case 11: use after free: the String grew and moved its bytes
+// case 12: use after free
+// case 13: use after free: the [dyn] array grew and moved its elements
+// case 14: use after free: the String grew and moved its bytes
+// case 15: use after free
+// case 16: use after free
+// case 17: use after free
+// case 18: use after free: the [dyn] array grew and moved its elements
+// case 19: use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+// case 20: use after free
+// case 21: double free: the [dyn] array grew and moved its elements
+// case 22: use after free: the String grew and moved its bytes
+// case 23: use after free
+// case 24: use after free
+// case 25: use after free
+// case 26: use after free
+// case 27: none

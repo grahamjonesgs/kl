@@ -1,0 +1,17 @@
+// klc --checked: a str view of a String that grew since.
+fn main() {
+    var s: String = [];
+    defer free(s);
+    append(&s, "temp ");
+    let word = s[0..4];
+    print(word, "\n");
+    append(&s, 21, " C, which needs more room");
+    print(s, "\n");
+    print(word, "\n");
+}
+
+// flags: --checked
+// out: temp
+// out: temp 21 C, which needs more room
+// exit: 101
+// stderr: checked_stale_str.kl:10:11: use after free: the String grew and moved its bytes

@@ -1,0 +1,13 @@
+// klc --checked: freeing a block twice panics.
+fn main() {
+    let buf = alloc([]u8, 16);
+    let same = buf;
+    free(buf);
+    print("freed once\n");
+    free(same);
+}
+
+// flags: --checked
+// out: freed once
+// exit: 101
+// stderr: checked_double_free.kl:7:5: double free

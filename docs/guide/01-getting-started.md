@@ -69,7 +69,9 @@ klc build hello.kl --emit-ll -o -                    # print the LLVM IR
 ```
 
 Other options are `-O0` to `-O3` (clang's optimisation level; the default is
-`-O2`) and `--leak-check`, which chapter 6 explains. The reference chapter
+`-O2`), `--leak-check` and `--checked`, which chapter 6 explains:
+`--checked` makes a slower build that panics on memory mistakes, such as
+using memory after `free`, instead of carrying on. The reference chapter
 has the full list.
 
 ## Targets

@@ -27,6 +27,10 @@ pub struct BuildOptions {
     pub opt: u8,
     /// Build the runtime with the leak checker (KL_LEAK_CHECK).
     pub leak_check: bool,
+    /// A checked build (`--checked`): the generated code checks every
+    /// access through a pointer or view, and the runtime's allocator
+    /// keeps freed blocks (KL_CHECKED; implies the leak check).
+    pub checked: bool,
 }
 
 /// The result of compiling to IR: the IR, and the rendered warnings.
@@ -37,9 +41,9 @@ pub struct Compiled {
 
 /// Compile a Kl file to LLVM IR text. On errors, returns the rendered
 /// diagnostics (warnings included).
-pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio) -> Result<Compiled, String> {
+pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool) -> Result<Compiled, String> {
     let text = std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?;
-    compile_text(input.display().to_string(), text, target, mmio, &|n| {
+    compile_text(input.display().to_string(), text, target, mmio, checked, &|n| {
         LIBRARIES.iter().find(|(name, _)| *name == n).map(|(_, t)| t.to_string())
     })
 }
@@ -50,6 +54,7 @@ pub fn compile_text(
     text: String,
     target: Target,
     mmio: Mmio,
+    checked: bool,
     library: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Compiled, String> {
     let mut src = Source::new(path, text);
@@ -88,7 +93,7 @@ pub fn compile_text(
     let globals = names::collect(&module, opts, &mut diags);
     let prog = check::check(&module, globals, opts, &mut diags);
     match prog {
-        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio), warnings: diags.render_all(&src) }),
+        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked), warnings: diags.render_all(&src) }),
         _ => Err(diags.render_all(&src)),
     }
 }
@@ -202,7 +207,7 @@ impl Drop for TempDir {
 
 pub fn build(opts: &BuildOptions) -> Result<(), String> {
     let mmio = opts.mmio.unwrap_or(opts.target.default_mmio());
-    let Compiled { ll, warnings } = compile_to_ll(&opts.input, opts.target, mmio)?;
+    let Compiled { ll, warnings } = compile_to_ll(&opts.input, opts.target, mmio, opts.checked)?;
     eprint!("{warnings}");
     if opts.emit_ll {
         if opts.output == Path::new("-") {
@@ -232,8 +237,11 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         .arg(&rt_path)
         .arg("-o")
         .arg(&opts.output);
-    if opts.leak_check {
+    if opts.leak_check || opts.checked {
         cmd.arg("-DKL_LEAK_CHECK");
+    }
+    if opts.checked {
+        cmd.arg("-DKL_CHECKED");
     }
     cmd.arg(match mmio {
         Mmio::Linux => "-DKL_MMIO_LINUX",
@@ -305,8 +313,11 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     cflags(&mut cmd);
     cmd.arg("-isystem").arg(picolibc.join("include")).args(["-D__IEEE_LITTLE_ENDIAN", "-D_LDBL_EQ_DBL"]);
     cmd.current_dir(dir).arg("-O2").arg("-c").arg("-I").arg(&rt).arg("-DKL_BAREMETAL").arg(klrt);
-    if opts.leak_check {
+    if opts.leak_check || opts.checked {
         cmd.arg("-DKL_LEAK_CHECK");
+    }
+    if opts.checked {
+        cmd.arg("-DKL_CHECKED");
     }
     let glue = ["crt0.c", "uart_stubs.c", "syscalls.c", "stdio_handles.c"];
     for f in glue {

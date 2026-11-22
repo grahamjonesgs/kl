@@ -1,0 +1,40 @@
+// klc --checked with an `every` handler: the handler reads through
+// pointers and slices (each access checked against the allocation table)
+// while the main program allocates and frees all the time, changing the
+// table with the handler kept out. Under Linux the handler runs from a
+// signal, on bare metal from the timer interrupt.
+let TABLE = [10, 20, 30];
+shared var ticks: u32 = 0;
+shared var bad: u32 = 0;
+
+fn sum(xs: []const i64) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    t
+}
+
+every 1 ms {
+    var local = [1, 2, 3];
+    let p = &local[1];
+    if sum(TABLE[..]) != 60 || *p != 2 || sum(local[..]) != 6 { bad += 1; }
+    ticks += 1;
+}
+
+fn main() {
+    var rounds = 0;
+    while ticks < 5 {
+        var xs: [dyn]i64 = [];
+        for i in 0..20 { append(&xs, i); }
+        let p = alloc(i64);
+        *p = sum(xs[..]);
+        if *p != 190 { bad += 1; }
+        free(p);
+        free(xs);
+        rounds += 1;
+    }
+    print("ticks ", ticks >= 5, ", bad ", bad, ", rounds ", rounds > 1, "\n");
+}
+
+// flags: --checked
+// out: ticks true, bad 0, rounds true
+// stderr: leak check: 0 allocations outstanding

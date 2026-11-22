@@ -23,11 +23,23 @@
 #
 # KL_BOARD_TARGET=x86_64-linux builds the same directory for the PC, which
 # tests check.sh itself.
+#
+# KL_CHECKED=1 makes it a checked variant: every program is built with
+# klc --checked (default OUTDIR target/kl-board-checked). The expected
+# results are the same: a checked build must behave as an ordinary one
+# (it adds a leak report on stderr, which check.sh doesn't mind), and the
+# run/checked_* programs panic as they say.
 set -eu
 TARGET=${KL_BOARD_TARGET:-klausscpu-linux}
+CHECKED=
+SUFFIX=
+if [ -n "${KL_CHECKED:-}" ]; then
+	CHECKED=--checked
+	SUFFIX=-checked
+fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$ROOT/target/kl-board}
+OUT=${1:-$ROOT/target/kl-board$SUFFIX}
 case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
 
 cargo build -q --manifest-path "$ROOT/Cargo.toml"
@@ -37,7 +49,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 {
-	echo "# Kl board tests: kl $REV, $TARGET, built $(date '+%Y-%m-%d %H:%M')"
+	echo "# Kl board tests: kl $REV, $TARGET${CHECKED:+ $CHECKED}, built $(date '+%Y-%m-%d %H:%M')"
 	echo "# NAME EXPECTED-EXIT (stdout in NAME.out, stderr substrings in NAME.stderr)"
 } > "$OUT/MANIFEST"
 
@@ -57,7 +69,7 @@ for src in run/*.kl hw/*.kl ../examples/*.kl; do
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
 	if grep -q '^[[:space:]]*// board:[[:space:]]*manual' "$src"; then
 		# shellcheck disable=SC2086 # the flags are split on purpose
-		"$KLC" build "$src" --target "$TARGET" -O2 -o "$OUT/$name" $flags
+		"$KLC" build "$src" --target "$TARGET" -O2 -o "$OUT/$name" $flags $CHECKED
 		what=$(sed -n '1,/^$/s|^// \{0,1\}||p' "$src" | tr '\n' ' ' | sed 's/  */ /g; s/ $//')
 		echo "$name: $what" >> "$OUT/MANUAL"
 		continue
@@ -66,7 +78,7 @@ for src in run/*.kl hw/*.kl ../examples/*.kl; do
 		bin=${variant%%:*}
 		opt=${variant#*:}
 		# shellcheck disable=SC2086 # the flags are split on purpose
-		"$KLC" build "$src" --target "$TARGET" "$opt" -o "$OUT/$bin" $flags
+		"$KLC" build "$src" --target "$TARGET" "$opt" -o "$OUT/$bin" $flags $CHECKED
 		sed -n 's|^[[:space:]]*// out: \{0,1\}||p' "$src" > "$OUT/$bin.out"
 		sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" > "$OUT/$bin.stderr"
 		[ -s "$OUT/$bin.stderr" ] || rm "$OUT/$bin.stderr"
@@ -123,7 +135,7 @@ echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
 EOF
 chmod +x "$OUT/check.sh"
-echo "built $n programs for $TARGET in $OUT"
+echo "built $n programs for $TARGET${CHECKED:+ ($CHECKED)} in $OUT"
 echo "on the board: sh <dir>/check.sh"
 if [ -f "$OUT/MANUAL" ]; then
 	echo "to run by hand (see $OUT/MANUAL):"

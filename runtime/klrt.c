@@ -8,6 +8,11 @@
  * Built with -DKL_LEAK_CHECK (klc --leak-check), it counts the heap blocks
  * the program allocates and frees and reports the difference at exit.
  *
+ * Built with -DKL_CHECKED (klc --checked, which implies the leak check), the
+ * heap is the checked allocator below ("checked builds"): every block is
+ * registered, freed blocks are kept (poisoned) rather than reused, and the
+ * generated code checks each access through a pointer or a view.
+ *
  * Device registers (K4): on bare metal (-DKL_BAREMETAL) klc's code accesses
  * them itself. Hosted, it calls kl_mmio_read / kl_mmio_write here, built
  * either for the board's Linux (-DKL_MMIO_LINUX: /dev/klausscpu-mmio) or as
@@ -441,6 +446,9 @@ static void leak_report(void)
 #ifdef KL_MMIO_MOCK
 static void mock_init(void);
 #endif
+#ifdef KL_CHECKED
+static void stack_init(void);
+#endif
 
 /* Exit with `code`. On bare metal picolibc's exit doesn't run atexit
  * handlers, so the leak report is made here, with interrupts off so that
@@ -472,6 +480,9 @@ _Noreturn static void kl_exit(int code)
 /* Called first thing by main. */
 void kl_rt_init(void)
 {
+#ifdef KL_CHECKED
+	stack_init();
+#endif
 #if defined(KL_LEAK_CHECK) && !defined(KL_BAREMETAL)
 	atexit(leak_report);
 #endif
@@ -495,6 +506,271 @@ _Noreturn static void panic_msg(const char *msg, const struct kl_loc *loc)
 	panic_exit();
 }
 
+#ifdef KL_CHECKED
+/*
+ * ---- checked builds (klc --checked) ------------------------------------------
+ *
+ * Every heap block is in a table of (start, end, state), sorted by address
+ * and searched by bisection. free() and a [dyn] array's growth don't give
+ * memory back: the block stays in the table, marked freed (or moved by
+ * growth) and filled with POISON, so no later allocation can reuse its
+ * addresses, and any access to it is known for what it is. Memory only
+ * grows; this is a mode for testing.
+ *
+ * The generated code checks an access of n bytes at a through
+ * kl_check_slow(a, n, sp, loc), after its own fast path (klc's @kl.check):
+ * an address outside [kl_heap_lo, kl_heap_hi), the lowest and highest heap
+ * addresses ever allocated, and outside the dead part of the stack, needs
+ * no lookup. sp is the caller's stack pointer: the stack grows down (on
+ * x86_64 and KlaussCPU alike), so an address in [kl_stack_lo, sp) is in a
+ * frame that has returned. Anything else (globals, string literals) is
+ * fine.
+ *
+ * Interrupt handlers (bare metal) and the `every` signal handler (Linux)
+ * may check accesses, so they read the table, but they can't allocate or
+ * free (check.rs rejects the heap there). The main program changes the
+ * table with interrupts off (SIGALRM blocked), so a handler never sees it
+ * half updated. A handler's own checks see its own stack pointer, which is
+ * below the frames it interrupted: those stay live.
+ */
+enum { BLOCK_LIVE, BLOCK_FREED, BLOCK_MOVED_DYN, BLOCK_MOVED_STRING };
+
+struct kl_block {
+	uintptr_t start;
+	uintptr_t end;
+	int64_t state;
+};
+
+#define POISON 0xA5
+
+static struct kl_block *blocks;
+static int64_t n_blocks, cap_blocks;
+
+/* Read by klc's fast path. */
+uint64_t kl_heap_lo, kl_heap_hi;
+uint64_t kl_stack_lo = UINT64_MAX;
+
+/*
+ * A cache of live blocks, by the 64-byte granule of an address that was
+ * looked up: klc's fast path reads it (as `[4096 x { i64, i64 }]`), and a
+ * hit needs no call. An entry is a live block's [start, end), or empty
+ * (end 0). block_retire clears the entries of the block it retires.
+ * Only the main program fills entries, never a handler (on bare metal a
+ * fill happens with interrupts off, and only when they were on, so not in
+ * a handler or `critical`; hosted, not in the `every` signal handler).
+ * A fill empties the entry first and sets its end last, so a handler that
+ * interrupts it sees an empty entry or a whole one: never a start and an
+ * end from different blocks.
+ */
+#define CACHE_SLOTS 4096
+struct kl_cache_entry {
+	volatile uint64_t start, end;
+};
+struct kl_cache_entry kl_check_cache[CACHE_SLOTS];
+
+static unsigned cache_slot(uintptr_t a)
+{
+	return (unsigned)(a >> 6) & (CACHE_SLOTS - 1);
+}
+
+static void cache_fill(uintptr_t a, uintptr_t start, uintptr_t end)
+{
+	struct kl_cache_entry *c = &kl_check_cache[cache_slot(a)];
+#ifdef KL_BAREMETAL
+	unsigned on = __builtin_klausscpu_di();
+	if (on) {
+		c->start = start;
+		c->end = end;
+	}
+	__builtin_klausscpu_ei(on);
+#else
+	if (kl_in_handler)
+		return;
+	c->end = 0;
+	c->start = start;
+	c->end = end;
+#endif
+}
+
+/* Interrupts (bare metal) or SIGALRM (hosted) off around table changes. */
+static int64_t table_lock(void)
+{
+#ifdef KL_BAREMETAL
+	return __builtin_klausscpu_di();
+#else
+	return kl_irq_disable();
+#endif
+}
+
+static void table_unlock(int64_t on)
+{
+#ifdef KL_BAREMETAL
+	__builtin_klausscpu_ei(on);
+#else
+	kl_irq_restore(on);
+#endif
+}
+
+/* The index of the block holding address a, or -1. */
+static int64_t block_find(uintptr_t a)
+{
+	int64_t lo = 0, hi = n_blocks;
+	while (lo < hi) { /* the first block starting after a */
+		int64_t mid = lo + (hi - lo) / 2;
+		if (blocks[mid].start <= a)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	if (lo > 0 && a < blocks[lo - 1].end)
+		return lo - 1;
+	return -1;
+}
+
+static void block_add(void *p, int64_t bytes, const struct kl_loc *loc)
+{
+	uintptr_t start = (uintptr_t)p, end = start + (uint64_t)bytes;
+	int64_t on = table_lock();
+	if (n_blocks == cap_blocks) {
+		int64_t cap = cap_blocks ? cap_blocks * 2 : 256;
+		struct kl_block *nb = malloc((size_t)cap * sizeof *nb);
+		if (!nb) {
+			table_unlock(on);
+			panic_msg("out of memory", loc);
+		}
+		if (n_blocks)
+			memcpy(nb, blocks, (size_t)n_blocks * sizeof *nb);
+		free(blocks);
+		blocks = nb;
+		cap_blocks = cap;
+	}
+	/* malloc's addresses mostly grow (nothing is given back), so the new
+	 * block usually goes at the end. */
+	int64_t at = n_blocks;
+	if (at > 0 && blocks[at - 1].start > start) {
+		int64_t lo = 0, hi = n_blocks;
+		while (lo < hi) {
+			int64_t mid = lo + (hi - lo) / 2;
+			if (blocks[mid].start < start)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		at = lo;
+		memmove(&blocks[at + 1], &blocks[at], (size_t)(n_blocks - at) * sizeof *blocks);
+	}
+	blocks[at].start = start;
+	blocks[at].end = end;
+	blocks[at].state = BLOCK_LIVE;
+	n_blocks++;
+	if (kl_heap_hi == 0 || start < kl_heap_lo)
+		kl_heap_lo = start;
+	if (end > kl_heap_hi)
+		kl_heap_hi = end;
+	table_unlock(on);
+}
+
+/* Retire block k: poison it and mark it (never given back to malloc),
+ * and forget it in the cache. */
+static void block_retire(int64_t k, int64_t state)
+{
+	int64_t on = table_lock();
+	uintptr_t start = blocks[k].start, end = blocks[k].end;
+	blocks[k].state = state;
+	if ((end - start) / 64 + 1 >= CACHE_SLOTS) {
+		for (unsigned i = 0; i < CACHE_SLOTS; i++)
+			if (kl_check_cache[i].start == start)
+				kl_check_cache[i].end = 0;
+	} else {
+		for (uintptr_t g = start & ~(uintptr_t)63; g < end; g += 64)
+			if (kl_check_cache[cache_slot(g)].start == start)
+				kl_check_cache[cache_slot(g)].end = 0;
+	}
+	table_unlock(on);
+	/* Handlers never touch the heap (check.rs): no need to keep them out
+	 * for this, which can take a while. */
+	memset((void *)start, POISON, end - start);
+}
+
+/* The message for an access to (or free of) a retired block. */
+static const char *retired_msg(int64_t state, const char *what)
+{
+	switch (state) {
+	case BLOCK_MOVED_DYN:
+		return what[0] == 'u' ? "use after free: the [dyn] array grew and moved its elements"
+				      : "double free: the [dyn] array grew and moved its elements";
+	case BLOCK_MOVED_STRING:
+		return what[0] == 'u' ? "use after free: the String grew and moved its bytes"
+				      : "double free: the String grew and moved its bytes";
+	default:
+		return what;
+	}
+}
+
+/* An access of n bytes at a (n > 0), by code whose stack pointer is sp. */
+void kl_check_slow(const void *p, int64_t n, const void *sp, const struct kl_loc *loc)
+{
+	uintptr_t a = (uintptr_t)p;
+	if (n <= 0)
+		return;
+	int64_t k = block_find(a);
+	if (k >= 0) {
+		if (blocks[k].state != BLOCK_LIVE)
+			panic_msg(retired_msg(blocks[k].state, "use after free"), loc);
+		if ((uint64_t)n > blocks[k].end - a)
+			panic_msg("use of memory past the end of its allocation", loc);
+		cache_fill(a, blocks[k].start, blocks[k].end);
+		return;
+	}
+	if (a >= kl_stack_lo && a < (uintptr_t)sp)
+		panic_msg("use of a dead stack frame (a pointer or slice outlived the function it pointed into)", loc);
+}
+
+/* free(p) of a pointer, a slice's data or a [dyn] array's or String's. */
+void kl_free_at(void *p, const struct kl_loc *loc)
+{
+	if (!p)
+		return;
+	int64_t k = block_find((uintptr_t)p);
+	if (k < 0)
+		panic_msg("free of memory that was not allocated", loc);
+	if (blocks[k].start != (uintptr_t)p)
+		panic_msg("free of a pointer into the middle of an allocation", loc);
+	if (blocks[k].state != BLOCK_LIVE)
+		panic_msg(retired_msg(blocks[k].state, "double free"), loc);
+	block_retire(k, BLOCK_FREED);
+	n_frees++;
+}
+
+/* Where the stack can be: from kl_stack_lo up. An address below the
+ * caller's stack pointer and above kl_stack_lo is in a dead frame. */
+#ifdef KL_BAREMETAL
+extern char __heap_end[], _stack_top[];
+#else
+#include <sys/resource.h>
+#endif
+
+static void stack_init(void)
+{
+	char here;
+	uintptr_t sp = (uintptr_t)&here;
+#ifdef KL_BAREMETAL
+	/* klausscpu.ld: the heap ends 64 KiB below the top of RAM, where the
+	 * stack starts. */
+	if (sp > (uintptr_t)__heap_end && sp <= (uintptr_t)_stack_top)
+		kl_stack_lo = (uintptr_t)__heap_end;
+#else
+	/* The main thread's stack can grow to RLIMIT_STACK below its top (a
+	 * little above here); with no limit, assume 256 MiB. */
+	struct rlimit rl;
+	uint64_t lim = 256u << 20;
+	if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < lim)
+		lim = rl.rlim_cur;
+	kl_stack_lo = sp > lim ? sp - lim : 0;
+#endif
+}
+#endif
+
 /* n zeroed elements of `size` bytes: alloc(T) and alloc([]T, n). */
 void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 {
@@ -507,6 +783,9 @@ void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 	void *p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
 	if (!p)
 		panic_msg("out of memory", loc);
+#ifdef KL_CHECKED
+	block_add(p, bytes > 0 ? bytes : 1, loc);
+#endif
 	n_allocs++;
 	return p;
 }
@@ -526,10 +805,22 @@ struct kl_dyn {
 	int64_t cap;
 };
 
-/* Make room for `extra` more elements of `size` bytes, doubling. */
-void kl_dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
-		    const struct kl_loc *loc)
+/* Make room for `extra` more elements of `size` bytes, doubling (for a
+ * String when `string`, for the checked build's messages). */
+static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
+			const struct kl_loc *loc, int string)
 {
+	(void)string;
+#ifdef KL_CHECKED
+	/* A handle whose elements were freed, or moved by another copy's
+	 * growth: appending would write freed memory. */
+	int64_t k = -1;
+	if (d->data) {
+		k = block_find((uintptr_t)d->data);
+		if (k >= 0 && blocks[k].state != BLOCK_LIVE)
+			panic_msg(retired_msg(blocks[k].state, "use after free"), loc);
+	}
+#endif
 	int64_t need;
 	if (__builtin_add_overflow(d->len, extra, &need))
 		panic_msg("out of memory", loc);
@@ -542,13 +833,34 @@ void kl_dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 	int64_t bytes;
 	if (size < 0 || __builtin_mul_overflow(cap, size, &bytes))
 		panic_msg("out of memory", loc);
+#ifdef KL_CHECKED
+	/* Never realloc: the old block is kept, poisoned, so that views of
+	 * it are caught. */
+	uint64_t old_bytes = k >= 0 ? blocks[k].end - blocks[k].start : (uint64_t)(d->len * size);
+	char *p = malloc(bytes > 0 ? (size_t)bytes : 1);
+	if (!p)
+		panic_msg("out of memory", loc);
+	block_add(p, bytes > 0 ? bytes : 1, loc);
+	if (d->data) {
+		memcpy(p, d->data, old_bytes);
+		if ((k = block_find((uintptr_t)d->data)) >= 0)
+			block_retire(k, string ? BLOCK_MOVED_STRING : BLOCK_MOVED_DYN);
+	}
+#else
 	char *p = realloc(d->data, bytes > 0 ? (size_t)bytes : 1);
 	if (!p)
 		panic_msg("out of memory", loc);
+#endif
 	if (!d->data)
 		n_allocs++;
 	d->data = p;
 	d->cap = cap;
+}
+
+void kl_dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
+		    const struct kl_loc *loc)
+{
+	dyn_reserve(d, extra, size, loc, 0);
 }
 
 /*
@@ -596,7 +908,7 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
 	char *old = s->data;
 	int64_t old_len = s->len;
 	/* One more byte for the terminating NUL that snprintf writes. */
-	kl_dyn_reserve(s, total + 1, 1, loc);
+	dyn_reserve(s, total + 1, 1, loc, 1);
 	for (int64_t i = 0; i < count; i++) {
 		const struct kl_part *pt = &parts[i];
 		if (pt->kind != 0) {

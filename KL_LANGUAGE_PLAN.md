@@ -53,6 +53,21 @@ read-only view are errors that say why and what to change. A type-check
 concept only: the IR of the whole corpus is byte-identical. `cargo test`
 766/766.
 
+Then **checked builds**, `klc build|run --checked` (README "Checked
+builds"): a run-time mode that panics on use after free, double free, a
+`free` of non-heap memory or a block's middle, stale views of a `[dyn]` or
+String that grew and moved, and pointers into dead stack frames. A
+checked allocator in the runtime (a sorted block table; freed blocks
+quarantined and poisoned, never reused), a check before every access
+through a pointer or view (with an inline fast path and a cache of live
+blocks), and the stack pointer read at each function's entry. Works on
+all three targets (bare metal on the emulator; interrupts off around
+table changes). Without `--checked` the IR is unchanged (tests/ir.sums).
+Cost on the PC: 2–7×. `cargo test` runs the whole corpus checked too:
+1439/1439.
+Not yet run on the board: `KL_CHECKED=1 tests/board.sh` and
+`tests/board-baremetal.sh` build the checked variants.
+
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
 

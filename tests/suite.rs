@@ -39,6 +39,13 @@
 //!   // board: manual  tests/board.sh builds it but doesn't run it (it
 //!                    needs someone at the board)
 //!   ```
+//!   Every program also runs as a checked build (`klc --checked`): on x86
+//!   at -O0 and -O2 and bare metal at -O2, built for klausscpu-linux, with
+//!   the same expectations (only the leak report it implies may be added).
+//! - `tests/checked/paths.kl` tries every checked access path on freed
+//!   memory, one case per value of the switches (`// case N:` lines).
+//! - `tests/ir.sums`: the IR without `--checked` of tests/run, tests/hw and
+//!   examples must hash as recorded (`KL_BLESS_IR=1` rewrites it).
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain (`// flags:` apply).
 //! - lib/board.kl must be what `klc gen-board` makes of ../klaussCPU's
@@ -177,14 +184,20 @@ fn show(o: &[u8]) -> String {
     String::from_utf8_lossy(o).into_owned()
 }
 
-/// Build and run one program at one optimisation level.
-fn run_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
+/// Build and run one program at one optimisation level; `checked` adds
+/// `--checked`, under which every program must behave exactly as without
+/// it (on stderr, only the leak report it implies may be new).
+fn run_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Result<(), String> {
     let src = std::fs::read_to_string(path).unwrap();
     let exp = parse_expect(&src);
     let stem = path.file_stem().unwrap().to_string_lossy();
-    let exe = out_dir.join(format!("{stem}{opt}"));
+    let chk = if checked { "-checked" } else { "" };
+    let exe = out_dir.join(format!("{stem}{opt}{chk}"));
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "x86_64-linux", opt, "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
+    if checked {
+        args.push("--checked");
+    }
     let b = klc(&args);
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
@@ -199,7 +212,7 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
     if exp.warnings.is_empty() && !warnings.is_empty() {
         problems.push(format!("unexpected output from klc:\n{warnings}"));
     }
-    let log = out_dir.join(format!("{stem}{opt}.mmio"));
+    let log = out_dir.join(format!("{stem}{opt}{chk}.mmio"));
     let _ = std::fs::remove_file(&log);
     let mut mock = exp.mock.clone();
     if let Some(sw) = &exp.switches {
@@ -257,12 +270,16 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
     }
 }
 
-/// Build (don't run) a program for the board.
-fn board_build(path: &Path, out_dir: &Path) -> Result<(), String> {
-    let exe = out_dir.join(format!("{}.klausscpu", path.file_stem().unwrap().to_string_lossy()));
+/// Build (don't run) a program for the board, checked or not.
+fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String> {
+    let chk = if checked { "-checked" } else { "" };
+    let exe = out_dir.join(format!("{}{chk}.klausscpu", path.file_stem().unwrap().to_string_lossy()));
     let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-linux", "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
+    if checked {
+        args.push("--checked");
+    }
     let b = klc(&args);
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
 }
@@ -285,13 +302,18 @@ fn baremetal_available() -> bool {
 }
 
 /// Build for bare metal at `opt` and run on the klausscc emulator: the UART
-/// output and the board-I/O log against the expectations.
-fn baremetal_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> {
+/// output and the board-I/O log against the expectations. `checked` adds
+/// `--checked` (and allows the leak report it implies at the end).
+fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Result<(), String> {
     let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
     let stem = path.file_stem().unwrap().to_string_lossy();
-    let elf = out_dir.join(format!("{stem}{opt}.elf"));
+    let chk = if checked { "-checked" } else { "" };
+    let elf = out_dir.join(format!("{stem}{opt}{chk}.elf"));
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-none", opt, "-o", elf.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
+    if checked {
+        args.push("--checked");
+    }
     let b = klc(&args);
     if !b.status.success() {
         return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
@@ -306,10 +328,12 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> 
     if exp.warnings.is_empty() && !warnings.is_empty() {
         problems.push(format!("unexpected output from klc:\n{warnings}"));
     }
-    let io = out_dir.join(format!("{stem}{opt}.io"));
+    let io = out_dir.join(format!("{stem}{opt}{chk}.io"));
     let mut cmd = Command::new(klausscc());
     cmd.arg("-i").arg(&elf).arg("--emulate").arg("--board-io-log").arg(&io);
-    cmd.arg("--max-instructions").arg(exp.max_instructions.as_deref().unwrap_or("50000000"));
+    // A checked build runs more instructions.
+    let limit: u64 = exp.max_instructions.as_deref().unwrap_or("50000000").parse().expect("bad max-instructions");
+    cmd.arg("--max-instructions").arg((if checked { limit * 4 } else { limit }).to_string());
     if let Some(sw) = &exp.switches {
         cmd.arg("--switches").arg(sw);
     }
@@ -327,6 +351,12 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str) -> Result<(), String> 
         .map(|(u, _)| u.replace("\r\n", "\n"))
         .unwrap_or_default();
     let want = exp.uart.as_ref().unwrap_or(&exp.stdout);
+    // The leak report a checked build adds comes last on the UART.
+    let uart = if checked && !want.contains("leak check:") && !exp.flags.iter().any(|f| f == "--leak-check" || f == "--checked") {
+        uart.lines().filter(|l| !l.starts_with("leak check:")).map(|l| format!("{l}\n")).collect()
+    } else {
+        uart
+    };
     if exp.stderr.is_empty() {
         if uart != *want {
             problems.push(format!("UART output differs\n--- expected\n{want}--- got\n{uart}---"));
@@ -643,6 +673,143 @@ fn linux_backend() -> Result<(), String> {
     Ok(())
 }
 
+/// tests/checked/paths.kl: each of its cases (picked by the switches)
+/// reads or writes freed memory, or a dead frame, along one of the code
+/// generator's paths; each must panic with its `// case N:` message on the
+/// line marked `<N>`. On x86_64 (the mock's switches), and with `bare` on
+/// the klausscc emulator.
+fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let src = std::fs::read_to_string(root.join("checked/paths.kl")).unwrap();
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/checked");
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = if bare { "klausscpu-none" } else { "x86_64-linux" };
+    let exe = dir.join(format!("paths{opt}-{target}"));
+    let b = Command::new(KLC)
+        .current_dir(&root)
+        .args(["build", "checked/paths.kl", "--target", target, "--checked", opt, "-o", exe.to_str().unwrap()])
+        .output()
+        .expect("can't run klc");
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let mut problems = Vec::new();
+    let cases: Vec<(String, String)> = src
+        .lines()
+        .filter_map(|l| l.strip_prefix("// case "))
+        .filter_map(|l| l.split_once(": "))
+        .map(|(n, m)| (n.to_string(), m.to_string()))
+        .collect();
+    if cases.len() < 20 {
+        return Err("tests/checked/paths.kl has too few `// case N:` lines".into());
+    }
+    for (n, msg) in &cases {
+        // The status (bare metal: 101 if the UART says `panic at`), stdout
+        // and stderr (bare metal: both are the UART).
+        let (status, out, err) = if bare {
+            let r = Command::new(klausscc())
+                .arg("-i")
+                .arg(&exe)
+                .args(["--emulate", "--max-instructions", "200000000", "--switches", n])
+                .output()
+                .map_err(|e| format!("can't run klausscc: {e}"))?;
+            let all = show(&r.stdout);
+            let uart = all
+                .split_once("--- Captured UART output ---\n")
+                .and_then(|(_, rest)| rest.rsplit_once("--- end UART ---"))
+                .map(|(u, _)| u.replace("\r\n", "\n"))
+                .unwrap_or_default();
+            let panicked = uart.contains("panic at ");
+            // A panic may follow output on the same line (stdout and stderr
+            // are both the UART).
+            let err = uart.lines().filter_map(|l| l.find("panic at ").map(|i| format!("{}\n", &l[i..]))).collect::<String>();
+            let out = uart.lines().filter(|l| !l.contains("panic at ") && !l.starts_with("leak check:")).map(|l| format!("{l}\n")).collect::<String>();
+            (Some(if panicked { 101 } else { 0 }), out, err)
+        } else {
+            let mut cmd = Command::new(&exe);
+            cmd.env("KL_MMIO_LOG", dir.join("paths.mmio")).env("KL_MMIO_MOCK", format!("0xf0040008={n}"));
+            let r = output_within(&mut cmd, RUN_TIMEOUT)?;
+            (r.status.code(), show(&r.stdout), show(&r.stderr))
+        };
+        if msg == "none" {
+            if status != Some(0) || out != "no panic\n" {
+                problems.push(format!("case {n}: status {status:?}, stdout {out:?}, stderr:\n{err}"));
+            }
+            continue;
+        }
+        let Some(line) = src.lines().position(|l| l.contains(&format!("// <{n}>"))) else {
+            problems.push(format!("case {n}: no line is marked <{n}>"));
+            continue;
+        };
+        let want = format!("panic at checked/paths.kl:{}:", line + 1);
+        let first = err.lines().next().unwrap_or("");
+        if status != Some(101) || !first.starts_with(&want) || !first.ends_with(&format!(": {msg}")) {
+            problems.push(format!("case {n}: expected `{want}COL: {msg}` (status 101), got status {status:?}:\n{err}"));
+        }
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// The 64-bit FNV-1a hash of `b` (stable, unlike std's hashers).
+fn fnv1a(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf29ce484222325u64, |h, &c| (h ^ c as u64).wrapping_mul(0x100000001b3))
+}
+
+/// The IR of every program in tests/run, tests/hw and examples, for each
+/// target, without --checked, must hash to what tests/ir.sums recorded:
+/// checked builds may not change ordinary ones. A program missing from
+/// the file is only noted. After an intended change of the generated
+/// code, `KL_BLESS_IR=1 cargo test` rewrites the file.
+fn ir_unchanged() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sums_path = root.join("tests/ir.sums");
+    let bless = std::env::var_os("KL_BLESS_IR").is_some();
+    let old = std::fs::read_to_string(&sums_path).unwrap_or_default();
+    let recorded: std::collections::HashMap<String, String> =
+        old.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(' ')).map(|(h, k)| (k.to_string(), h.to_string())).collect();
+    let mut files = Vec::new();
+    for dir in ["tests/run", "tests/hw", "examples"] {
+        files.extend(kl_files(&root.join(dir), &None).into_iter().map(|p| format!("{dir}/{}", p.file_name().unwrap().to_string_lossy())));
+    }
+    let mut lines = vec!["# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)".to_string()];
+    let mut problems = Vec::new();
+    for f in &files {
+        let flags: Vec<String> = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap()).flags.into_iter().filter(|x| x != "--leak-check").collect();
+        if flags.iter().any(|x| x == "--checked") {
+            continue; // only ordinary builds are recorded
+        }
+        for target in ["x86_64-linux", "klausscpu-linux", "klausscpu-none"] {
+            let mut args: Vec<&str> = vec!["build", f, "--target", target, "--emit-ll", "-o", "-"];
+            args.extend(flags.iter().map(String::as_str));
+            let o = Command::new(KLC).current_dir(root).args(&args).output().expect("can't run klc");
+            if !o.status.success() {
+                continue; // not for this target (an `interrupt` under Linux, say)
+            }
+            let ll = show(&o.stdout);
+            let key = format!("{target} {f}");
+            let checked_only = ["@kl.rt.check", "@llvm.stacksave", "@kl_free_at", "@kl_check_slow"];
+            if checked_only.iter().any(|c| ll.contains(c)) {
+                problems.push(format!("{key}: the IR has checked-build code without --checked"));
+            }
+            let h = format!("{:016x}", fnv1a(ll.as_bytes()));
+            match recorded.get(&key) {
+                Some(r) if *r != h && !bless => problems.push(format!("{key}: the IR changed")),
+                _ => {}
+            }
+            lines.push(format!("{h} {key}"));
+        }
+    }
+    if bless {
+        std::fs::write(&sums_path, lines.join("\n") + "\n").map_err(|e| format!("can't write {}: {e}", sums_path.display()))?;
+        return Ok(());
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{}\n(if the change is intended: KL_BLESS_IR=1 cargo test -- ir.sums)", problems.join("\n")))
+    }
+}
+
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
@@ -693,19 +860,41 @@ fn main() {
             std::fs::create_dir_all(&bm_dir).unwrap();
             for opt in ["-O0", "-O2"] {
                 if on("x86") {
-                    let (p, d) = (p.clone(), out_dir.clone());
-                    jobs.push((format!("{name} {opt}"), Box::new(move || run_test(&p, &d, opt))));
+                    // Every program also as a checked build (klc --checked).
+                    for checked in [false, true] {
+                        let (p, d) = (p.clone(), out_dir.clone());
+                        let what = if checked { " checked" } else { "" };
+                        jobs.push((format!("{name} {opt}{what}"), Box::new(move || run_test(&p, &d, opt, checked))));
+                    }
                 }
                 if on("baremetal") && baremetal {
                     let (p, d) = (p.clone(), bm_dir.clone());
-                    jobs.push((format!("{name} {opt} bare metal"), Box::new(move || baremetal_test(&p, &d, opt))));
+                    jobs.push((format!("{name} {opt} bare metal"), Box::new(move || baremetal_test(&p, &d, opt, false))));
                 }
             }
+            if on("baremetal") && baremetal {
+                let (p, d) = (p.clone(), bm_dir.clone());
+                jobs.push((format!("{name} -O2 bare metal checked"), Box::new(move || baremetal_test(&p, &d, "-O2", true))));
+            }
             if on("linux") && board {
-                let (p, d) = (p.clone(), out_dir.clone());
-                jobs.push((format!("{name} klausscpu build"), Box::new(move || board_build(&p, &d))));
+                for checked in [false, true] {
+                    let (p, d) = (p.clone(), out_dir.clone());
+                    let what = if checked { " checked" } else { "" };
+                    jobs.push((format!("{name} klausscpu build{what}"), Box::new(move || board_build(&p, &d, checked))));
+                }
             }
         }
+    }
+    if filter.as_ref().is_none_or(|f| "checked/paths.kl".contains(f.as_str())) {
+        for opt in ["-O0", "-O2"] {
+            jobs.push((format!("checked/paths.kl {opt}: every checked access path"), Box::new(move || checked_paths(opt, false))));
+        }
+        if baremetal {
+            jobs.push(("checked/paths.kl -O2 bare metal: every checked access path".into(), Box::new(move || checked_paths("-O2", true))));
+        }
+    }
+    if filter.as_ref().is_none_or(|f| "ir.sums".contains(f.as_str())) {
+        jobs.push(("the IR without --checked is unchanged (tests/ir.sums)".into(), Box::new(ir_unchanged)));
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
