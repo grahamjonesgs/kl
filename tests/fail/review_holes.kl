@@ -1,0 +1,95 @@
+// Holes an adversarial review found in the first version of the checker,
+// each a use after free or a double free that compiled: now errors.
+struct Node { v: i64, next: box Node }
+struct Pt { a: [4]i64 }
+enum E { A(box i64), N }
+struct Pair { b: box i64, n: i64 }
+enum F { A(Pair), N }
+
+// A view that may hold another view's loan (after an `if`).
+fn maybe(head: *Node) {
+    var a: *Node = head;
+    let b: *Node = a.next;
+    if b.v == 1 { a = b; }
+    free(take(&a.next));
+    print(b.v, "\n");
+}
+
+fn renew(p: *box Pt) -> i64 {
+    free(take(p));
+    *p = alloc(Pt);
+    1
+}
+
+// The base of `b.a[i]` is worked out before the index runs.
+fn index_order() {
+    var b = alloc(Pt);
+    b.a[renew(&b)] = 5;
+    free(b);
+}
+
+fn kill(p: *box E) -> bool {
+    free(take(p));
+    true
+}
+
+// A guard that changes the matched place before the binding moves.
+fn guard_writes() {
+    var b = alloc(E);
+    *b = E.A(alloc(i64));
+    match *b {
+        E.A(x) if kill(&b) => free(x),
+        _ => {}
+    }
+    free(b);
+}
+
+fn eat(b: box i64) -> bool {
+    free(b);
+    false
+}
+
+// A guard that moves a part of a binding.
+fn guard_moves() {
+    let e = F.A(Pair { b: alloc(i64), n: 1 });
+    match e {
+        F.A(q) if eat(q.b) => {}
+        F.A(r) => free(r.b),
+        F.N => {}
+    }
+}
+
+fn all(p: *const [dyn]i64) -> []const i64 { p[..] }
+
+// A call's view result is a view of its own.
+fn result_view() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 42);
+    let p = &xs;
+    let s = all(p);
+    append(p, 1, 2, 3, 4, 5, 6, 7, 8);
+    print(s[0], "\n");
+    free(xs);
+}
+
+fn grow(p: *[dyn]i64) -> [4]i64 {
+    append(p, 1, 2, 3, 4, 5, 6, 7, 8);
+    [9, 0, 0, 0]
+}
+
+// `==` reads its left side after the right side runs.
+fn equal_order() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 9, 0, 0, 0);
+    print(xs == grow(&xs), "\n");
+    free(xs);
+}
+
+fn main() {}
+
+// error: review_holes.kl:14:10: error: cannot change `head.next` while a view of `*head.next` is in use
+// error: review_holes.kl:27:9: error: cannot lend a writable view of `b` to this call while a read-only view of `b.a[..]` is in use
+// error: review_holes.kl:41:19: error: cannot lend a writable view of `b` to this call while a read-only view of `*b` is in use
+// error: review_holes.kl:56:23: error: cannot move a part of `q` in a `match` guard
+// error: review_holes.kl:70:5: error: cannot append to `xs` while a read-only view of `xs` is in use
+// error: review_holes.kl:84:17: error: cannot lend a writable view of `xs` to this call while a read-only view of `xs` is in use

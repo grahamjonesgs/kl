@@ -394,6 +394,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   non-static str can't be a field, an element or a global, and a function
   returns a view only of what its one view parameter views. Store an index or
   an owner, or use a raw pointer in `unsafe` code (chapter 6).
+- **The ownership rules are coarse in places**: the elements of one array are
+  one place (`swap(&xs[i], &xs[j])` is an error: use a temporary), a view of
+  a global owner can't be held across any call, `for` can't bind owning
+  elements, and a view a function returns borrows all of its argument.
 - **Leaks aren't compile errors**: an owner dropped without `free` is reported
   by `--leak-check` at exit. **`unsafe` code isn't checked** by the compiler;
   a checked build (`--checked`) checks it when it runs, except a pointer into

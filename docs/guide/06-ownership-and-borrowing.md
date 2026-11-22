@@ -594,6 +594,13 @@ The details:
 - A view of a top-level variable's heap memory (an element of a global
   `[dyn]` array, say) can't be in use across a call of a Kl function, which
   could free or grow it.
+- A view argument is in use for its call, and a writable one lets the
+  callee write: two arguments can't view the same place if one of them
+  is writable, and a view made from a parameter can't be in use across a
+  call that is given the parameter.
+- What `xs[i]`, `a == b` and a `match` work on is held while their other
+  parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
+  `match` guard can't change what is matched.
 
 ## Returning views: the one-input rule
 

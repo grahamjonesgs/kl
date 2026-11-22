@@ -156,14 +156,15 @@ pub struct Block {
 
 pub struct Cfg {
     pub blocks: Vec<Block>,
-    /// The view variables: for each, its local (None for a temporary).
-    pub vars: Vec<Option<LocalId>>,
     /// Errors found while building (a move out of a borrowed place, ...).
     pub errors: Vec<Diag>,
     /// The source span of each loan site.
     pub sites: Vec<Span>,
     /// The sites that are `for` loops' views of their sequence.
     pub loop_sites: BTreeSet<u32>,
+    /// For each temporary view variable made from another view (`&p.f`,
+    /// `s[1..]`, a call's result): that view.
+    pub bases: Vec<Option<Var>>,
 }
 
 /// One enclosing loop.
@@ -195,9 +196,12 @@ struct Builder<'a> {
     guard_locals: Vec<LocalId>,
     /// The next borrow is a call's argument (two-phase).
     reserve_next: bool,
+    /// The next borrow is only read through (`==`, `print`): read-only.
+    read_next: bool,
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
+    bases: Vec<Option<Var>>,
     moves: u32,
     errors: Vec<Diag>,
 }
@@ -239,9 +243,11 @@ impl<'a> Builder<'a> {
             in_defer: None,
             guard_locals: Vec::new(),
             reserve_next: false,
+            read_next: false,
             sites: HashMap::new(),
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
+            bases: Vec::new(),
             moves: 0,
             errors: Vec::new(),
         };
@@ -266,7 +272,9 @@ impl<'a> Builder<'a> {
         }
         let exit = b.exit;
         b.goto(exit);
-        Cfg { blocks: b.blocks, vars: b.vars, errors: b.errors, sites: b.site_spans, loop_sites: b.loop_sites }
+        let mut bases = b.bases;
+        bases.resize(b.vars.len(), None);
+        Cfg { blocks: b.blocks, errors: b.errors, sites: b.site_spans, loop_sites: b.loop_sites, bases }
     }
 
     // ---- blocks and events ---------------------------------------------
@@ -317,6 +325,28 @@ impl<'a> Builder<'a> {
         self.emit(Ev::Init(p));
     }
 
+    /// Keep the place `p` from changing until `release`: a read-only view
+    /// of it, used then.
+    fn hold(&mut self, p: &Place, span: Span) -> Option<Var> {
+        match p {
+            Place::Untracked => None,
+            _ => Some(self.borrow(p.clone(), &Type::Str, span, false)),
+        }
+    }
+
+    fn release(&mut self, g: Option<Var>, span: Span) {
+        if let Some(g) = g {
+            self.emit(Ev::Use(g, span));
+        }
+    }
+
+    fn set_base(&mut self, dst: Var, base: Var) {
+        if self.bases.len() <= dst {
+            self.bases.resize(dst + 1, None);
+        }
+        self.bases[dst] = Some(base);
+    }
+
     fn temp(&mut self) -> Var {
         self.vars.push(None);
         self.vars.len() - 1
@@ -362,6 +392,9 @@ impl<'a> Builder<'a> {
         let write = matches!(ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
         let site = self.site(span, 0);
         let defer = self.defer();
+        if let Place::View(v, _) = place {
+            self.set_base(dst, v);
+        }
         self.emit(Ev::Borrow { dst, site, place, write, span, reserved, defer });
         dst
     }
@@ -458,7 +491,11 @@ impl<'a> Builder<'a> {
                         Place::View(v, Vec::new())
                     }
                 };
+                // The element's address is worked out from the base before
+                // the index runs: the base is held while it does.
+                let g = if matches!(i.kind, H::Int(_) | H::Local(_)) { None } else { self.hold(&p, b.span) };
                 self.expr(i, Mode::Value);
+                self.release(g, i.span);
                 p
             }
             H::Deref(x) => match &x.ty {
@@ -538,12 +575,13 @@ impl<'a> Builder<'a> {
             return;
         }
         if let Place::Path(path) = &p
-            && let (Root::Local(id), true) = (path.root, path.proj.is_empty())
+            && let Root::Local(id) = path.root
             && self.guard_locals.contains(&id)
         {
             let n = &self.f.locals[id].name;
+            let what = if path.proj.is_empty() { format!("`{n}`") } else { format!("a part of `{n}`") };
             self.errors.push(
-                Diag::error(span, format!("cannot move `{n}` in a `match` guard"))
+                Diag::error(span, format!("cannot move {what} in a `match` guard"))
                     .note(None, "if the guard fails, the next arm binds the value again, so the guard may only read it; move it in the arm's body"),
             );
             return;
@@ -564,6 +602,7 @@ impl<'a> Builder<'a> {
     /// that is a view.
     fn expr(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
         let reserved = std::mem::take(&mut self.reserve_next);
+        let read_only = std::mem::take(&mut self.read_next);
         let is_view = e.ty.is_view();
         if is_place(e) {
             return self.place_value(e, mode);
@@ -576,7 +615,8 @@ impl<'a> Builder<'a> {
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
                 let p = self.place(x);
-                return Some(self.borrow(p, &e.ty, e.span, reserved));
+                let ty = if read_only { Type::Str } else { e.ty.clone() };
+                return Some(self.borrow(p, &ty, e.span, reserved));
             }
             H::Slice(b, lo, hi, _) => {
                 let p = match &b.ty {
@@ -593,6 +633,7 @@ impl<'a> Builder<'a> {
                             self.expr(x, Mode::Value);
                         }
                         let d = self.temp();
+                        self.set_base(d, v);
                         self.emit(Ev::Copy { dst: d, srcs: vec![v] });
                         return Some(d);
                     }
@@ -601,7 +642,10 @@ impl<'a> Builder<'a> {
                     self.expr(x, Mode::Value);
                 }
                 match p {
-                    Some(p) if is_view => return Some(self.borrow(p, &e.ty, e.span, reserved)),
+                    Some(p) if is_view => {
+                        let ty = if read_only { Type::Str } else { e.ty.clone() };
+                        return Some(self.borrow(p, &ty, e.span, reserved));
+                    }
                     _ => None,
                 }
             }
@@ -609,7 +653,8 @@ impl<'a> Builder<'a> {
                 if x.ty.is_owner() && is_view {
                     // An implicit borrow of what the owner holds.
                     let p = self.place_or_temp(x).with(Proj::Deref);
-                    return Some(self.borrow(p, &e.ty, e.span, reserved));
+                    let ty = if read_only { Type::Str } else { e.ty.clone() };
+                    return Some(self.borrow(p, &ty, e.span, reserved));
                 }
                 if x.ty.is_owner() {
                     // A raw pointer made from an owner: no move.
@@ -708,8 +753,23 @@ impl<'a> Builder<'a> {
                 None
             }
             H::Equal(_, l, r) => {
-                self.read_expr(l);
-                self.read_expr(r);
+                // Both sides are read when they are compared, after the
+                // right one runs: the left one is held until then.
+                if l.ty.is_view() {
+                    self.read_next = matches!(l.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
+                    let v = self.view(l);
+                    self.read_expr(r);
+                    self.read(Place::View(v, Vec::new()), l.span, true);
+                } else if is_place(l) {
+                    let p = self.place(l);
+                    let g = self.hold(&p, l.span);
+                    self.read_expr(r);
+                    self.read(p, l.span, true);
+                    self.release(g, l.span);
+                } else {
+                    self.expr(l, Mode::Read);
+                    self.read_expr(r);
+                }
                 None
             }
             H::Call(f, args) => {
@@ -931,6 +991,7 @@ impl<'a> Builder<'a> {
     /// Read `e` without moving it (`print`, `==`, `clone`).
     fn read_expr(&mut self, e: &'a hir::Expr) {
         if e.ty.is_view() {
+            self.read_next = matches!(e.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
             let v = self.view(e);
             self.read(Place::View(v, Vec::new()), e.span, true);
         } else if is_place(e) {
@@ -1017,6 +1078,17 @@ impl<'a> Builder<'a> {
         if !ret.is_view() {
             return None;
         }
+        // The result is a view made through the view argument: a view of
+        // its own, so a write through the argument conflicts with it.
+        if let [v] = views[..] {
+            let site = self.site(span, 3);
+            let defer = self.defer();
+            let d = self.temp();
+            self.set_base(d, v);
+            let write = matches!(ret, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
+            self.emit(Ev::Borrow { dst: d, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer });
+            return Some(d);
+        }
         let d = self.temp();
         self.emit(Ev::Copy { dst: d, srcs: views });
         Some(d)
@@ -1042,7 +1114,11 @@ impl<'a> Builder<'a> {
             }
             if let Some(g) = &arm.guard {
                 self.guard_locals = moves.iter().map(|(_, _, id)| *id).collect();
+                // The bindings come from the place: it is held through the
+                // guard, which mustn't change it before they move.
+                let hold = sp.as_ref().and_then(|p| self.hold(p, s.span));
                 self.expr(g, Mode::Value);
+                self.release(hold, g.span);
                 self.guard_locals.clear();
                 let pass = self.new_block();
                 self.branch(&[pass, next]);
@@ -1234,8 +1310,9 @@ impl<'a> Moves<'a> {
         let n = self.cfg.blocks.len();
         let mut states: Vec<Option<MoveState>> = vec![None; n];
         states[0] = Some(MoveState::default());
-        let mut work: Vec<BlockId> = vec![0];
-        while let Some(b) = work.pop() {
+        let order = rpo(self.cfg);
+        let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
+        while let Some((_, b)) = work.pop_first() {
             let mut st = states[b].clone().unwrap();
             for ev in &self.cfg.blocks[b].evs {
                 self.step(&mut st, ev, None);
@@ -1252,8 +1329,8 @@ impl<'a> Moves<'a> {
                         *old != before
                     }
                 };
-                if changed && !work.contains(&s) {
-                    work.push(s);
+                if changed {
+                    work.insert((order[s], s));
                 }
             }
         }
@@ -1319,7 +1396,9 @@ impl<'a> Moves<'a> {
             Use::Write => "assigned to",
         };
         // A deferred statement's use, after a move: point at the move.
-        if let Some(dspan) = defer {
+        if let Some(dspan) = defer
+            && !ids.iter().any(|id| self.info.get(id).is_some_and(|(m, _)| m.lo >= dspan.lo && m.hi <= dspan.hi))
+        {
             for id in ids {
                 let Some(&(mspan, f)) = self.info.get(id) else { continue };
                 let what = if f { "free" } else { "move" };
@@ -1370,6 +1449,36 @@ impl<'a> Moves<'a> {
     }
 }
 
+/// Each block's place in a reverse postorder of the graph (unreachable
+/// blocks after the rest), so a dataflow that takes blocks in this order
+/// settles each loop before going on past it.
+pub fn rpo(cfg: &Cfg) -> Vec<usize> {
+    let n = cfg.blocks.len();
+    let mut post = Vec::with_capacity(n);
+    let mut seen = vec![false; n];
+    let mut stack: Vec<(BlockId, usize)> = vec![(0, 0)];
+    seen[0] = true;
+    while let Some((b, i)) = stack.pop() {
+        if let Some(&s) = cfg.blocks[b].succ.get(i) {
+            stack.push((b, i + 1));
+            if !seen[s] {
+                seen[s] = true;
+                stack.push((s, 0));
+            }
+        } else {
+            post.push(b);
+        }
+    }
+    let mut order = vec![usize::MAX; n];
+    for (k, &b) in post.iter().rev().enumerate() {
+        order[b] = k;
+    }
+    for (next, o) in (post.len()..).zip(order.iter_mut().filter(|o| **o == usize::MAX)) {
+        *o = next;
+    }
+    order
+}
+
 /// The type of a part of a value of type `t`.
 pub fn step_ty(t: &Type, p: Proj, prog: &Program) -> Type {
     match (t, p) {
@@ -1409,9 +1518,9 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
                 }
             }
             Proj::Index => s = format!("{s}[..]"),
-            Proj::Payload(vi, _) => {
+            Proj::Payload(vi, k) => {
                 if let Type::Tagged(eid) = ty {
-                    s = format!("the `{}.{}` value in {s}", prog.enums[eid].name, prog.enums[eid].variants[vi as usize].name);
+                    s = format!("{s}.{}.{k}", prog.enums[eid].variants[vi as usize].name);
                 }
             }
         }

@@ -628,3 +628,35 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   (types, keywords, built-ins, errors, limitations), the README, the
   editors' grammars (`box`, `unsafe`, `raw` after `*`/`[]`, `take`, `swap`,
   `clone`) and tools/build-guide-html.py's highlighter follow.
+- **Review (after D6)**: an independent adversarial review (an Opus
+  agent, 2026-11-23) found ten ways for safe code to reach freed memory in
+  the first version; all are closed, with tests/fail/review_holes.kl,
+  call_views.kl and the loop case in views.kl:
+  - a view variable passed on to a call wasn't an access through it, and
+    two arguments that were copies of one view weren't compared;
+  - a call's view result shared its argument's loan, so a write through
+    the argument didn't conflict with it: the result is now a view made
+    through the argument (a child loan);
+  - an access through a view was exempt from every loan the view *might*
+    hold: now only from the loan it goes through, those it was made
+    through, and loans held by no live variable but the view itself and
+    the views it was made from (a cursor's possible places);
+  - `xs[f()]`, `a == f()`: the base, or the left side, is worked out
+    first and used after the right side runs, so it is held meanwhile;
+  - a `match` guard could change the matched place before the bindings
+    moved out of it, or move a part of a binding;
+  - a str bound by `match` to a String's text was taken for static;
+  - a `let` run again in a loop didn't count as a write of its slot.
+- **Known limitations** (false positives): `swap(&xs[i], &xs[j])` (the
+  elements of one array are one place; use a temporary); a view of a
+  global owner can't be held across *any* Kl call, even one that never
+  touches it; `for` can't bind owning elements (loop over indexes);
+  matching a local enum by value moves its owners out (match `*(&e)` to
+  inspect it); a view returned by a function borrows all of its argument
+  (`let a = at(&xs, 0); xs.len` is an error while `a` is in use); a str's
+  staticness is worked out per local, not per program point; a view of a
+  block's local may be used after the block (memory-safe: the slot lives
+  until the function returns, and a new value in a loop is caught).
+  Ownership errors are reported once the program type-checks. A function
+  with very many re-borrowing loops checks slowly (forty such loops take
+  a few seconds).

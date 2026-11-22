@@ -11,7 +11,7 @@
 //! its ancestors): any access while a writable loan is live, a write while
 //! a read-only one is.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::borrow::{path_text, path_ty, Cfg, Ev, Path, Place, Proj, Root, Var, WriteKind};
 use crate::diag::{Diag, Span};
@@ -45,17 +45,32 @@ struct Loan {
 
 #[derive(Clone, PartialEq, Eq, Default)]
 struct State {
-    vars: Vec<BTreeSet<LoanId>>,
+    /// The loans of each view variable that has any.
+    vars: BTreeMap<Var, BTreeSet<LoanId>>,
     /// Loans of call arguments taken before the call: read-only until it.
     reserved: BTreeSet<LoanId>,
 }
 
+static NONE: BTreeSet<LoanId> = BTreeSet::new();
+
 impl State {
     fn join(&mut self, o: &State) {
-        for (a, b) in self.vars.iter_mut().zip(&o.vars) {
-            a.extend(b.iter().copied());
+        for (v, b) in &o.vars {
+            self.vars.entry(*v).or_default().extend(b.iter().copied());
         }
         self.reserved.extend(o.reserved.iter().copied());
+    }
+
+    fn get(&self, v: Var) -> &BTreeSet<LoanId> {
+        self.vars.get(&v).unwrap_or(&NONE)
+    }
+
+    fn set(&mut self, v: Var, loans: BTreeSet<LoanId>) {
+        if loans.is_empty() {
+            self.vars.remove(&v);
+        } else {
+            self.vars.insert(v, loans);
+        }
     }
 }
 
@@ -90,43 +105,50 @@ pub struct Loans<'a> {
     index: HashMap<(u32, Path, bool, bool), LoanId>,
     /// For each block and event: the variables live after it.
     live: Vec<Vec<BTreeSet<Var>>>,
+    /// For each block: the variables live when it starts.
+    live_in: Vec<BTreeSet<Var>>,
+    anc_cache: std::cell::RefCell<HashMap<LoanId, std::rc::Rc<BTreeSet<LoanId>>>>,
 }
 
 impl<'a> Loans<'a> {
     pub fn new(prog: &'a Program, f: &'a Func, cfg: &'a Cfg) -> Self {
-        let live = liveness(cfg);
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live }
+        let (live, live_in) = liveness(cfg);
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default() }
     }
 
     pub fn run(&mut self, out: &mut Vec<Diag>) {
         let n = self.cfg.blocks.len();
-        let fresh = State { vars: vec![BTreeSet::new(); self.cfg.vars.len()], reserved: BTreeSet::new() };
         let mut states: Vec<Option<State>> = vec![None; n];
-        states[0] = Some(fresh);
-        let mut work: Vec<usize> = vec![0];
-        while let Some(b) = work.pop() {
+        states[0] = Some(State::default());
+        let order = crate::borrow::rpo(self.cfg);
+        let mut work: BTreeSet<(usize, usize)> = [(order[0], 0)].into_iter().collect();
+        while let Some((_, b)) = work.pop_first() {
             let mut st = states[b].clone().unwrap();
             for i in 0..self.cfg.blocks[b].evs.len() {
                 self.step(&mut st, b, i, None);
             }
             for &s in &self.cfg.blocks[b].succ {
+                // Only what live variables hold matters from here on.
+                let mut out = st.clone();
+                out.vars.retain(|v, _| self.live_in[s].contains(v));
                 let changed = match &mut states[s] {
                     None => {
-                        states[s] = Some(st.clone());
+                        states[s] = Some(out);
                         true
                     }
                     Some(old) => {
                         let before = old.clone();
-                        old.join(&st);
+                        old.join(&out);
                         *old != before
                     }
                 };
-                if changed && !work.contains(&s) {
-                    work.push(s);
+                if changed {
+                    work.insert((order[s], s));
                 }
             }
         }
         let mut found = Vec::new();
+        self.anc_cache.borrow_mut().clear();
         for (b, st) in states.iter().enumerate() {
             let Some(st) = st else { continue };
             let mut st = st.clone();
@@ -175,7 +197,7 @@ impl<'a> Loans<'a> {
     fn resolve(&self, st: &State, place: &Place) -> Vec<(Path, bool, Option<LoanId>)> {
         match place {
             Place::Path(p) => vec![(p.clone(), false, None)],
-            Place::View(v, proj) => st.vars[*v]
+            Place::View(v, proj) => st.get(*v)
                 .iter()
                 .map(|&l| {
                     let ln = &self.loans[l as usize];
@@ -215,33 +237,33 @@ impl<'a> Loans<'a> {
                 if *reserved {
                     st.reserved.extend(new.iter().copied());
                 }
-                st.vars[*dst] = new;
+                st.set(*dst, new);
             }
             Ev::Copy { dst, srcs } => {
                 let mut new = BTreeSet::new();
                 for s in srcs {
-                    new.extend(st.vars[*s].iter().copied());
+                    new.extend(st.get(*s).iter().copied());
                 }
-                st.vars[*dst] = new;
+                st.set(*dst, new);
             }
-            Ev::Clear(dst) => st.vars[*dst].clear(),
+            Ev::Clear(dst) => st.set(*dst, BTreeSet::new()),
             Ev::Param(dst, id) => {
                 let write = matches!(self.f.locals[*id].ty, Type::Ptr(_, crate::types::View::Mut) | Type::Slice(_, crate::types::View::Mut));
                 let l = self.loan(u32::MAX - *id as u32, Path { root: Root::Param(*id), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(*id));
-                st.vars[*dst] = [l].into_iter().collect();
+                st.set(*dst, [l].into_iter().collect());
             }
             Ev::Activate(v, span, check_it) => {
-                let mine: Vec<LoanId> = st.vars[*v].iter().copied().filter(|l| st.reserved.contains(l)).collect();
+                let mine: Vec<LoanId> = st.get(*v).iter().copied().filter(|l| st.reserved.contains(l)).collect();
                 for l in &mine {
                     st.reserved.remove(l);
                 }
                 if check && *check_it {
                     for l in mine.iter().copied().filter(|&l| self.loans[l as usize].write) {
                         let ln = &self.loans[l as usize];
-                        let mut exempt = BTreeSet::new();
-                        self.ancestors(l, &mut exempt);
+                        let exempt = self.ancestors_of(l);
                         let (path, approx) = (ln.path.clone(), ln.approx);
-                        self.conflict_at(st, b, i, &path, approx, &exempt, Acc::Write(Doing::Lend), *span, None, &mut errs);
+                        let live = self.live_loans(st, b, i, None);
+                        self.conflict_at(st, b, i, &live, &path, approx, &exempt, &|_| false, Acc::Write(Doing::Lend), *span, &mut errs);
                     }
                 }
             }
@@ -278,7 +300,7 @@ impl<'a> Loans<'a> {
         let mut out = BTreeSet::new();
         for &v in &self.live[b][i] {
             if Some(v) != skip {
-                out.extend(st.vars[v].iter().copied());
+                out.extend(st.get(v).iter().copied());
             }
         }
         out
@@ -287,28 +309,60 @@ impl<'a> Loans<'a> {
     /// Check an access of `place` against the live loans.
     #[allow(clippy::too_many_arguments)]
     fn conflicts(&self, st: &State, b: usize, i: usize, place: &Place, acc: Acc, span: Span, skip: Option<Var>, errs: &mut Vec<Found>) {
+        let live = self.live_loans(st, b, i, skip);
+        // Through a view: the view and those it was made from. A loan only
+        // they hold is one of the places the view may be at (a cursor
+        // following a list holds a loan per step), not another view.
+        let chain = match place {
+            Place::View(v, _) => self.chain(*v),
+            _ => Vec::new(),
+        };
         for (path, approx, via) in self.resolve(st, place) {
-            let mut exempt = BTreeSet::new();
-            if let Some(l) = via {
-                // Through a view: its loans, and those it was made through.
-                if let Place::View(v, _) = place {
-                    for &x in &st.vars[*v] {
-                        self.ancestors(x, &mut exempt);
-                    }
-                }
-                self.ancestors(l, &mut exempt);
-            }
-            self.conflict_at(st, b, i, &path, approx, &exempt, acc, span, skip, errs);
+            // The loan the place is reached through, and those it was made
+            // through, are this access's own.
+            let exempt = via.map(|l| self.ancestors_of(l)).unwrap_or_default();
+            let own = |m: LoanId| {
+                !chain.is_empty()
+                    && self.live[b][i].iter().filter(|&&v| Some(v) != skip && st.get(v).contains(&m)).all(|v| chain.contains(v))
+            };
+            self.conflict_at(st, b, i, &live, &path, approx, &exempt, &own, acc, span, errs);
             if !errs.is_empty() {
                 return;
             }
         }
     }
 
+    /// A view variable and the variables it was made from, through views
+    /// made for one expression (`&p.next` from `p`).
+    fn chain(&self, v: Var) -> Vec<Var> {
+        let mut out = vec![v];
+        let mut cur = v;
+        while let Some(b) = self.cfg.bases[cur] {
+            if out.contains(&b) {
+                break;
+            }
+            out.push(b);
+            cur = b;
+        }
+        out
+    }
+
+    /// `l` and all the loans it was made through (cached: the table is
+    /// complete when conflicts are looked for).
+    fn ancestors_of(&self, l: LoanId) -> std::rc::Rc<BTreeSet<LoanId>> {
+        if let Some(a) = self.anc_cache.borrow().get(&l) {
+            return a.clone();
+        }
+        let mut set = BTreeSet::new();
+        self.ancestors(l, &mut set);
+        let rc = std::rc::Rc::new(set);
+        self.anc_cache.borrow_mut().insert(l, rc.clone());
+        rc
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn conflict_at(&self, st: &State, b: usize, i: usize, path: &Path, approx: bool, exempt: &BTreeSet<LoanId>, acc: Acc, span: Span, skip: Option<Var>, errs: &mut Vec<Found>) {
-        let live = self.live_loans(st, b, i, skip);
-        for l in live {
+    fn conflict_at(&self, st: &State, b: usize, i: usize, live: &BTreeSet<LoanId>, path: &Path, approx: bool, exempt: &BTreeSet<LoanId>, own: &dyn Fn(LoanId) -> bool, acc: Acc, span: Span, errs: &mut Vec<Found>) {
+        for &l in live {
             if exempt.contains(&l) {
                 continue;
             }
@@ -321,7 +375,7 @@ impl<'a> Loans<'a> {
                 Acc::Write(_) => true,
                 Acc::Read | Acc::Shallow => writes,
             };
-            if !bad || !overlap(path, approx || acc != Acc::Shallow, &ln.path, ln.approx) {
+            if !bad || !overlap(path, approx || acc != Acc::Shallow, &ln.path, ln.approx) || own(l) {
                 continue;
             }
             let prio = match acc {
@@ -366,7 +420,7 @@ impl<'a> Loans<'a> {
             return; // the signature is reported
         }
         let fname = &self.f.name;
-        for &l in &st.vars[v] {
+        for &l in st.get(v) {
             let mut anc = BTreeSet::new();
             self.ancestors(l, &mut anc);
             if anc.iter().any(|&a| self.loans[a as usize].param.is_some_and(|p| views.contains(&p))) {
@@ -407,8 +461,8 @@ impl<'a> Loans<'a> {
                 if !wi && !wj {
                     continue;
                 }
-                for &li in &st.vars[vi] {
-                    for &lj in &st.vars[vj] {
+                for &li in st.get(vi) {
+                    for &lj in st.get(vj) {
                         let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
                         if a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path) {
                             let name = path_text(self.prog, self.f, if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path });
@@ -439,7 +493,7 @@ impl<'a> Loans<'a> {
     /// Where a view holding loan `l` is next used after event `i` of block
     /// `b` (the first such use found, following copies of it).
     fn next_use(&self, st: &State, b: usize, i: usize, l: LoanId) -> Option<Span> {
-        let holders: BTreeSet<Var> = self.live[b][i].iter().copied().filter(|&v| st.vars[v].contains(&l)).collect();
+        let holders: BTreeSet<Var> = self.live[b][i].iter().copied().filter(|&v| st.get(v).contains(&l)).collect();
         let mut seen = vec![false; self.cfg.blocks.len()];
         let mut todo: Vec<(usize, usize, BTreeSet<Var>)> = vec![(b, i + 1, holders)];
         while let Some((blk, start, mut hs)) = todo.pop() {
@@ -563,8 +617,9 @@ fn overlap(a: &Path, deep: bool, l: &Path, _l_approx: bool) -> bool {
     false
 }
 
-/// The variables live after each event of each block.
-fn liveness(cfg: &Cfg) -> Vec<Vec<BTreeSet<Var>>> {
+/// The variables live after each event of each block, and when each block
+/// starts.
+fn liveness(cfg: &Cfg) -> (Vec<Vec<BTreeSet<Var>>>, Vec<BTreeSet<Var>>) {
     let n = cfg.blocks.len();
     let mut live_in: Vec<BTreeSet<Var>> = vec![BTreeSet::new(); n];
     let mut changed = true;
@@ -598,7 +653,7 @@ fn liveness(cfg: &Cfg) -> Vec<Vec<BTreeSet<Var>>> {
         }
         out.push(after);
     }
-    out
+    (out, live_in)
 }
 
 /// Liveness backwards across one event.

@@ -43,5 +43,5 @@ fn main() {
 // error: one_input_body.kl:21:5: error: `global` returns a view of the top-level variable `TABLE`, but its callers take the result for a view of what `xs` views
 // error: one_input_body.kl:25:5: error: `by_value` returns a view of `p`, a parameter passed by value (the function's own copy), which is gone when `by_value` returns
 // error: one_input_body.kl:34:5: error: cannot append to `d` while a read-only view of `d[..]` is in use
-// error: one_input_body.kl:33:18: note: the view is taken here
+// error: one_input_body.kl:33:13: note: the view is taken here
 // error: one_input_body.kl:35:11: note: and used here, later

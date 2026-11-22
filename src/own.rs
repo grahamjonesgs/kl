@@ -90,7 +90,9 @@ impl<'a> StaticStrs<'a> {
                     && let Some(w) = self.why(x)
                 {
                     self.dynamic[id] = true;
-                    self.whys[id] = Some(w.what);
+                    // The text it views, not the locals it came through.
+                    let base = w.what.split(" (through").next().unwrap_or(&w.what).to_string();
+                    self.whys[id] = Some(base);
                     changed = true;
                 }
             }
