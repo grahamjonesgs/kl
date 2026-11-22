@@ -1,0 +1,16 @@
+// A `match` whose first arm gives an owner and a later one a view of what
+// it holds: the owner lends.
+fn main() {
+    var b = alloc(i64);
+    *b = 42;
+    var x = 1;
+    let k = 1;
+    let q = match k { 1 => b, _ => &x };
+    print(*q, "\n");
+    let p = match k { 2 => &x, _ => b };
+    print(*p, "\n");
+    free(b);
+}
+
+// out: 42
+// out: 42

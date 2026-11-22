@@ -1,0 +1,19 @@
+// A guard may hold its own loop and leave it with `break`; only jumps out
+// of the guard (to a loop around the `match`, or `return`) are errors.
+enum E { A(String), N }
+
+fn main() {
+    var s: String = [];
+    append(&s, "hey");
+    var e = E.A(s);
+    for i in 0..2 {
+        match *(&e) {                         // through a view: x is a str
+            E.A(x) if loop { if x.len > 2 { break true; } break false; } => print("long ", i, "\n"),
+            _ => {}
+        }
+    }
+    match e { E.A(z) => free(z), E.N => {} }
+}
+
+// out: long 0
+// out: long 1

@@ -332,8 +332,13 @@ impl<'a> Loans<'a> {
             // The loan the place is reached through, and those it was made
             // through, are this access's own.
             let exempt = via.map(|l| self.ancestors_of(l)).unwrap_or_default();
+            // A loan is one of the view's own possible places only if the
+            // view (or a copy made of a variable for it) held it when it was
+            // made: a loan its source variable got later (a new value given
+            // by a later operand) is another view's.
             let own = |m: LoanId| {
                 !chain.is_empty()
+                    && chain.iter().enumerate().any(|(k, &v)| (k == 0 || self.cfg.bases[v].is_some()) && st.get(v).contains(&m))
                     && self.live[b][i].iter().filter(|&&v| Some(v) != skip && st.get(v).contains(&m)).all(|v| chain.contains(v))
             };
             self.conflict_at(st, b, i, &live, &path, approx, &exempt, &own, acc, span, errs);
@@ -445,7 +450,7 @@ impl<'a> Loans<'a> {
                 Root::Local(id) => (format!("`{}`, a local variable", self.f.locals[id].name), true),
                 Root::Temp(_) => ("a temporary value".to_string(), true),
                 Root::Global(g) => (format!("the top-level variable `{}`", self.prog.globals[g].name), false),
-                Root::Param(_) => continue,
+                Root::Param(id) => (format!("what `{}` views", self.f.locals[id].name), false),
             };
             let msg = if gone {
                 format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns")

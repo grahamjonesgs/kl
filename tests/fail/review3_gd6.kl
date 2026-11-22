@@ -1,0 +1,19 @@
+// guard fails, next arm is a by-value binding of a different variant; the
+// first binding's view escapes through a loop's break value
+enum E { A(String), N }
+fn main() {
+    var s: String = [];
+    append(&s, "hi");
+    var e = E.A(s);
+    let k: str = loop {
+        match e {
+            E.A(x) if { break x[..]; } => {}
+            _ => {}
+        }
+        break "";
+    };
+    match e { E.A(z) => free(z), E.N => {} }
+    print(k, "\n");
+}
+
+// error: review3_gd6.kl:10:25: error: `break` can't leave a `match` guard

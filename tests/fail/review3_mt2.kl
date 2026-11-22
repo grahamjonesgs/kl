@@ -1,0 +1,18 @@
+// the same through a match on an index of a view variable
+fn main() {
+    var a: [dyn]i64 = [];
+    append(&a, 1);
+    var b: [dyn]i64 = [];
+    append(&b, 2);
+    var v: []i64 = a;
+    let k = 1;
+    let r: *i64 = match k {
+        1 => &v[{ v = b; 0 }],
+        _ => null,
+    };
+    free(b);
+    print(*r, "\n");
+    free(a);
+}
+
+// error: review3_mt2.kl:13:10: error: cannot free `b` while a view of `b[..]` is in use

@@ -52,6 +52,7 @@ impl<'a> FnChecker<'a> {
             unsafe_depth: 0,
             unsafe_used: 0,
             bind_view: None,
+            guard_floor: None,
             poisoned: false,
             defer_labels: Vec::new(),
             fn_name: None,
@@ -290,6 +291,9 @@ struct FnChecker<'a> {
     /// Checking a `match` whose owner values are bound as views (of this
     /// kind): the value matched isn't owned here.
     bind_view: Option<View>,
+    /// Checking a `match` guard: how many loops enclose the `match` (a
+    /// guard can't jump out of them, or return).
+    guard_floor: Option<usize>,
     /// The labels of the loops around the deferred statement being
     /// checked (which it can't leave).
     defer_labels: Vec<String>,
@@ -2586,6 +2590,7 @@ impl FnChecker<'_> {
                 if self.in_defer {
                     self.error(span, "`return` can't be used in a deferred statement");
                 }
+                self.no_jump_from_guard(None, "return", span);
                 let ret = self.ret.clone();
                 let v = match v {
                     Some(v) => {
@@ -2612,7 +2617,11 @@ impl FnChecker<'_> {
             }
             A::Break(label, value) => self.break_expr(label.as_ref(), value.as_deref(), span),
             A::Continue(label) => {
-                let depth = self.loop_target(label.as_ref(), "continue", span).map(|k| self.loops.len() - 1 - k);
+                let target = self.loop_target(label.as_ref(), "continue", span);
+                if let Some(k) = target {
+                    self.no_jump_from_guard(Some(k), "continue", span);
+                }
+                let depth = target.map(|k| self.loops.len() - 1 - k);
                 mk(H::Continue(depth.unwrap_or(0)), Type::Never)
             }
             A::Null => match expected {
@@ -2772,10 +2781,28 @@ impl FnChecker<'_> {
         None
     }
 
+    /// Report a `return` (`k` None) or a `break`/`continue` to the loop
+    /// `k` that leaves a `match` guard: if the guard ends that way, its
+    /// bindings (which the next arm may bind again) could leave with it.
+    fn no_jump_from_guard(&mut self, k: Option<usize>, what: &str, span: Span) {
+        if let Some(floor) = self.guard_floor
+            && k.is_none_or(|k| k < floor)
+        {
+            self.diags.push(
+                Diag::error(span, format!("`{what}` can't leave a `match` guard"))
+                    .note(None, "a guard only tests: its bindings are on loan to it, and if it fails the next arm binds the same values again; test in the guard, and jump in the arm's body"),
+            );
+        }
+    }
+
     /// `break ['label] [value]`.
     fn break_expr(&mut self, label: Option<&ast::Ident>, value: Option<&ast::Expr>, span: Span) -> hir::Expr {
         let mk = |kind| hir::Expr { kind, ty: Type::Never, span };
-        let Some(k) = self.loop_target(label, "break", span) else {
+        let target = self.loop_target(label, "break", span);
+        if let Some(k) = target {
+            self.no_jump_from_guard(Some(k), "break", span);
+        }
+        let Some(k) = target else {
             if let Some(v) = value {
                 self.expr(v, None);
             }
@@ -3403,7 +3430,9 @@ impl FnChecker<'_> {
             let pats: Vec<hir::Pat> = arm.pats.iter().map(|p| self.pattern(p, &sty, matchable, multi)).collect();
             self.bind_view = None;
             pat_errors |= self.diags.list.len() > before;
+            let saved = self.guard_floor.replace(self.loops.len());
             let guard = arm.guard.as_ref().map(|g| self.expr_as(g, &Type::Bool));
+            self.guard_floor = saved;
             let mut body = self.expr(&arm.body, want.as_ref());
             if let Some(w) = want.clone().filter(|w| lendable(&body.ty, w)) {
                 body = self.lend(body, &w, &Dest::Other);
@@ -3413,6 +3442,9 @@ impl FnChecker<'_> {
                 match &ty {
                     None => ty = Some(body.ty.clone()),
                     Some(t) if join(&body.ty, t).is_some() => ty = join(&body.ty, t),
+                    // An earlier arm gave an owner, this one a view of what
+                    // it holds: the owners lend (below).
+                    Some(t) if lendable(t, &body.ty) => ty = Some(body.ty.clone()),
                     Some(t) if !self.compatible(&body.ty, t) && !self.compatible(t, &body.ty) => {
                         let msg = format!("match arms have different types: {} and {}", self.show(t), self.show(&body.ty));
                         self.error(arm.body.span, msg);
@@ -3427,7 +3459,16 @@ impl FnChecker<'_> {
             }
             out[k] = Some(hir::Arm { pats, guard, body });
         }
-        let out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
+        let mut out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
+        if let Some(t) = ty.clone().filter(Type::is_view) {
+            for a in out.iter_mut() {
+                if lendable(&a.body.ty, &t) {
+                    let sp = a.body.span;
+                    let body = std::mem::replace(&mut a.body, err_expr(sp));
+                    a.body = self.lend(body, &t, &Dest::Other);
+                }
+            }
+        }
         // A pattern that failed to check became `_`: don't report
         // coverage on top of its error.
         if matchable && !sty.is_flexible() && !pat_errors {

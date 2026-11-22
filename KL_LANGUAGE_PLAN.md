@@ -81,7 +81,7 @@ it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
 stay a run-time matter. Commits D1–D6, then fixes from an adversarial
 review and a second one; the examples/ needed no change. `cargo test`
-1589/1589, debug and release (it was 1446 before D). Not yet run on the board.
+1612/1612, debug and release (it was 1446 before D). Not yet run on the board.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -698,3 +698,27 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
     parameter.)
   Reproducers: tests/fail/review2_*.kl, tests/run/review2_*.kl,
   tests/run/one_input.kl.
+- **Third review (2026-11-23)**, of a1924b6, closed three more holes and
+  swept evaluation order:
+  - `v[i]`, `v[a..b]`, `&v[i]` with `v` a slice or str *variable*: the
+    code reads `v`'s header after the index or bounds run (which may give
+    `v` a new value); the checker took `v` before them. It now reads `v`
+    after them.
+  - A view variable's value taken for an operand counted every loan the
+    variable held later as its own (`cut(c, { c = c.next; 0 })`): a loan
+    is an operand's own only if the operand held it when it was taken.
+  - A `break`, `continue` or `return` out of a `match` guard could carry
+    a view of an owner binding out: a guard can't jump out (a loop inside
+    the guard is fine).
+  - A `match` with an owner arm before a view arm now lends the owner.
+  - The one-input rule's body check accepts a loan rooted at a view
+    parameter only if it is the counted one.
+  - The sweep compared, for every expression and statement kind, the
+    order the checker's graph evaluates operands, reads places and runs
+    deferred statements in with the order lower.rs emits; the table is at
+    the top of src/borrow.rs. The one mismatch was the late header read of
+    a slice or str variable indexed or sliced (above), fixed in the
+    checker, so no generated code changed. Everything else matches,
+    either exactly or because a loan or a hold covers a late read (`for`
+    over a `[dyn]`, a String appended, an owner indexed).
+  Reproducers: tests/fail/review3_*.kl, tests/run/review3_*.kl.

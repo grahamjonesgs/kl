@@ -1,0 +1,16 @@
+// the copy of a view variable keeps the variable as its "base": a loan the
+// variable gets later counts as the copy's own, so the call isn't checked
+// against it
+struct Node { v: i64, next: box Node }
+fn cut(p: *Node, n: i64) { free(take(&p.next)); }
+fn main() {
+    var head = alloc(Node);
+    head.next = alloc(Node);
+    head.next.v = 7;
+    var c: *Node = head;
+    cut(c, { c = c.next; 0 });
+    print(c.v, "\n");
+    free(head);
+}
+
+// error: review3_ch1.kl:11:5: error: cannot lend a writable view of `*head` to this call while a view of `*head.next` is in use

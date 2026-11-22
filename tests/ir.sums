@@ -191,6 +191,12 @@ a19697b4ef517292 klausscpu-linux tests/run/review2_fp_guard2.kl
 ad68693c3bec3053 x86_64-linux tests/run/review2_tm4b.kl
 405988d1502e3099 klausscpu-linux tests/run/review2_tm4b.kl
 17bda397f3417d53 klausscpu-none tests/run/review2_tm4b.kl
+67bdec5d929f0180 x86_64-linux tests/run/review3_guard_loop.kl
+d0c3c209abda5cc6 klausscpu-linux tests/run/review3_guard_loop.kl
+5f38f746245e7f7a klausscpu-none tests/run/review3_guard_loop.kl
+c8baaaef66963e41 x86_64-linux tests/run/review3_jn1.kl
+a7312ca91fcdeceb klausscpu-linux tests/run/review3_jn1.kl
+b406e9e1b3f21eb5 klausscpu-none tests/run/review3_jn1.kl
 610d1bb74688ea1c x86_64-linux tests/run/scopes.kl
 ab63831c0e49dcee klausscpu-linux tests/run/scopes.kl
 86de42cc4d88e4d6 klausscpu-none tests/run/scopes.kl

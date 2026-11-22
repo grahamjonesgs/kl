@@ -7,6 +7,34 @@
 //! each point, so a use of one is an error.
 
 
+// Evaluation order: what this graph assumes against what lower.rs emits
+// (checked 2026-11-23). A mismatch is a hole: the checker would tie a use
+// to a value, or a point in time, the code doesn't.
+//
+// | Kind | Checker | Code | Same? |
+// |---|---|---|---|
+// | `let x = e` | e, then x holds it | e, store | yes |
+// | `p = e`, `p op= e` | e, then the place (its indexes), write | e (copied first unless p is a local), place, store | yes |
+// | `defer s` | s at every way out, innermost first, after the block's/return's/break's value | the same; the value is copied or stored first | yes |
+// | scalar read (local, global, `*p` of a scalar, field) | at evaluation | loaded at evaluation | yes |
+// | slice/str variable as an operand | its value taken at evaluation (a temporary) | its header read where it is used: at once for a call argument, a literal's field, `let`, `return`/`break` (before defers), `print`, `free`, `.len`; `==` copies it first when the right side runs code; `for` at the loop's start | yes |
+// | `v[i]`, `v[a..b]`, `&v[i]` with `v` a slice/str variable | was: v, then i/bounds | i/bounds, then v's header | NO, fixed: the checker reads `v` after the index or bounds |
+// | `xs[i]` (owner, array, through a pointer) | base place, held while i runs, then the access | pointers on the way loaded first, the header or element after i | yes (the hold covers the late part) |
+// | `xs[a..b]` of an owner | place, bounds, then the view | place, bounds, then the header | yes |
+// | `a == b` | a (held, or its value taken), b, then both read | a (copied if b runs code), b, compare | yes |
+// | call `f(a, b)` | callee, each argument in order, then the call's accesses | callee, each argument copied in order, call | yes |
+// | `append(&xs, v...)` | target, values (String values lent until the append), write | target, values (aggregates copied; a String's length now, its bytes at the append) | yes (the loan covers the bytes) |
+// | `take`, `swap`, `clone`, `free`, `panic` | operands in order, then the effect | the same | yes |
+// | struct/array/variant literal | fields in order, each moved or read | each evaluated and stored in order | yes |
+// | `&&`, `||`, `if`, `match`, loops | branches | branches | yes |
+// | `for x in xs` over a `[dyn]`/String | a view for the whole loop | data pointer read again each pass, length at the start | yes (the view stops any write) |
+// | `match` | place (tag read), per arm: bindings, guard, moves, body | tag once; bindings at each arm's start (on a copy when a guard could change the place) | yes |
+// | `return e` | e, defers, then e's view used | e stored, defers, ret | yes |
+//
+// The other kind of mismatch, value identity: a variable's value taken for
+// an operand is its own view; a loan the variable gets afterwards (from a
+// later operand) is not the operand's (loans.rs `conflicts`).
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::diag::{Diag, Diags, Span};
@@ -485,6 +513,14 @@ impl<'a> Builder<'a> {
             H::Global(g) => Place::Path(Path { root: Root::Global(*g), proj: Vec::new() }),
             H::Field(b, i) => self.place_or_temp(b).with(Proj::Field(*i as u32)),
             H::Index(b, i) => {
+                // A slice or str variable is an aggregate: the code reads
+                // its header after the index runs (which may give it a new
+                // value), so it is read here after the index too.
+                if b.ty.is_view() && matches!(b.kind, H::Local(_)) {
+                    self.expr(i, Mode::Value);
+                    let v = self.view(b);
+                    return Place::View(v, Vec::new());
+                }
                 let p = match &b.ty {
                     Type::Array(..) => self.place_or_temp(b).with(Proj::Index),
                     Type::Slice(_, View::Raw) => {
@@ -633,11 +669,18 @@ impl<'a> Builder<'a> {
                     }
                     t if t.is_owner() => Some(self.place_or_temp(b).with(Proj::Deref)),
                     _ => {
-                        // A slice of a view views what it views.
-                        let v = self.view(b);
+                        // A slice of a view views what it views. The code
+                        // reads a slice or str variable's header after the
+                        // bounds run (they may give it a new value).
+                        let late = matches!(b.kind, H::Local(_));
+                        let early = if late { None } else { Some(self.view(b)) };
                         for x in [lo, hi].into_iter().flatten() {
                             self.expr(x, Mode::Value);
                         }
+                        let v = match early {
+                            Some(v) => v,
+                            None => self.view(b),
+                        };
                         let d = self.temp();
                         self.set_base(d, v);
                         self.emit(Ev::Copy { dst: d, srcs: vec![v] });

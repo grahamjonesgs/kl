@@ -600,7 +600,8 @@ The details:
   call that is given the parameter.
 - What `xs[i]`, `a == b` and a `match` work on is held while their other
   parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
-  `match` guard can't change what is matched.
+  `match` guard can't change what is matched, keep a view of an owner it
+  binds, or jump out of the `match` (`break`, `continue`, `return`).
 
 ## Returning views: the one-input rule
 
