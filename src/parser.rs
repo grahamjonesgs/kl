@@ -1092,7 +1092,7 @@ impl Parser<'_> {
     /// `for`, `match`, `{`, `critical {`, or a label (`'outer: loop`)?
     fn at_block_like(&self) -> bool {
         match self.peek() {
-            Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match => true,
+            Tok::If | Tok::While | Tok::Loop | Tok::For | Tok::LBrace | Tok::Match | Tok::Unsafe => true,
             Tok::Label(_) => *self.peek_at(1) == Tok::Colon,
             // In a condition `critical {` is a variable and the body (as
             // `x {` isn't a struct literal there).
@@ -1152,6 +1152,10 @@ impl Parser<'_> {
             Tok::Ident(k) if k == "critical" => {
                 self.bump();
                 ExprKind::Critical(self.block()?)
+            }
+            Tok::Unsafe => {
+                self.bump();
+                ExprKind::Unsafe(self.block()?)
             }
             _ => {
                 self.error_here("a block");

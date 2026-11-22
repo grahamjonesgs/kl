@@ -50,6 +50,7 @@ impl<'a> FnChecker<'a> {
             critical: 0,
             in_global: false,
             unsafe_depth: 0,
+            unsafe_used: 0,
             bind_view: None,
             poisoned: false,
             defer_labels: Vec::new(),
@@ -284,6 +285,8 @@ struct FnChecker<'a> {
     in_global: bool,
     /// How many `unsafe` blocks enclose the code being checked.
     unsafe_depth: usize,
+    /// How many uses of raw pointers needed `unsafe` so far.
+    unsafe_used: usize,
     /// Checking a `match` whose owner values are bound as views (of this
     /// kind): the value matched isn't owned here.
     bind_view: Option<View>,
@@ -1632,11 +1635,10 @@ impl FnChecker<'_> {
         match name {
             "free" => {
                 let x = self.expr(&args[0], None);
-                let ok = x.ty.is_owner() || x.ty.is_flexible() || (x.ty.is_raw() && self.unsafe_depth > 0);
-                if x.ty.is_raw() && !ok {
-                    self.raw_needs_unsafe(args[0].span, "free a raw pointer");
+                if x.ty.is_raw() && !self.raw_needs_unsafe(args[0].span, "free a raw pointer") {
                     return err_expr(span);
                 }
+                let ok = x.ty.is_owner() || x.ty.is_flexible() || x.ty.is_raw();
                 if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::Str) {
                     let (n, at) = match self.holder(&x) {
                         Some((n, Some(at))) => (Some(n), Some(at)),
@@ -2102,6 +2104,7 @@ impl FnChecker<'_> {
     /// `unsafe` block; reports it outside one. True inside one.
     fn raw_needs_unsafe(&mut self, span: Span, what: &str) -> bool {
         if self.unsafe_depth > 0 {
+            self.unsafe_used += 1;
             return true;
         }
         self.diags.push(
@@ -2331,7 +2334,8 @@ impl FnChecker<'_> {
                     RegPath::No => {}
                 }
                 let b = self.expr(base, None);
-                if b.ty.is_raw() && !self.raw_needs_unsafe(base.span, "read a field through a raw pointer") {
+                // (A raw slice's `.len` is its own: no `unsafe`.)
+                if matches!(b.ty, Type::Ptr(_, View::Raw)) && !self.raw_needs_unsafe(base.span, "read a field through a raw pointer") {
                     return err_expr(span);
                 }
                 let b = auto_deref(b);
@@ -2515,6 +2519,23 @@ impl FnChecker<'_> {
             }
             A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
             A::WaitChange(w) => self.wait_change(w, span),
+            A::Unsafe(b) => {
+                let (depth, used) = (self.unsafe_depth, self.unsafe_used);
+                self.unsafe_depth += 1;
+                let inner = self.block(b, expected);
+                self.unsafe_depth = depth;
+                if self.unsafe_used == used && depth == 0 {
+                    self.diags.push(
+                        Diag::warning(span, "this `unsafe` block does nothing that needs it")
+                            .note(None, "`unsafe` is for following raw pointers, converting them to views or owners, and freeing them; remove it"),
+                    );
+                }
+                if depth > 0 {
+                    self.unsafe_used = used.max(self.unsafe_used);
+                }
+                let ty = inner.ty.clone();
+                mk(H::Block(inner), ty)
+            }
             A::Critical(b) => {
                 if self.handler.is_some() && self.critical == 0 {
                     let what = self.handler.clone().unwrap();
@@ -2975,6 +2996,9 @@ impl FnChecker<'_> {
         if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
+        if matches!(a.ty, Type::Slice(_, View::Raw)) || matches!(b.ty, Type::Slice(_, View::Raw)) {
+            self.raw_needs_unsafe(span, "compare what a raw slice points to");
+        }
         let seq = seq_elem(&a.ty, &b.ty);
         // Comparing only reads: types that differ only in `const` compare.
         if a.ty.erase_const() != b.ty.erase_const() && seq.is_none() {
@@ -3059,6 +3083,24 @@ impl FnChecker<'_> {
         } else {
             self.expr(x, None)
         };
+        // To a raw pointer (safe: it makes nothing, and moves nothing), and
+        // back (`unsafe`: nothing checks what it points to).
+        let raw_from = |t: &Type| match t {
+            Type::Ptr(e, View::Mut | View::Const | View::Own) => Some(Type::Ptr(e.clone(), View::Raw)),
+            Type::Slice(e, View::Mut | View::Const | View::Own) | Type::Dyn(e) => Some(Type::Slice(e.clone(), View::Raw)),
+            Type::Str | Type::String => Some(Type::Slice(Box::new(Type::Int(IntTy::U8)), View::Raw)),
+            _ => None,
+        };
+        if target.is_raw() && raw_from(&v.ty).as_ref() == Some(&target) {
+            let kind = if v.ty.is_growable() { H::Slice(Box::new(v), None, None, false) } else { H::Retype(Box::new(v)) };
+            return hir::Expr { kind, ty: target, span };
+        }
+        if v.ty.is_raw() && raw_from(&target).as_ref() == Some(&v.ty) && !target.is_growable() {
+            if !self.raw_needs_unsafe(span, &format!("convert a raw pointer to a {}", self.show(&target))) {
+                return err_expr(span);
+            }
+            return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
+        }
         let ok = match (&v.ty, &target) {
             (a, b) if a.is_flexible() || b.is_flexible() => true,
             (Type::Int(_) | Type::Bool | Type::Enum(_), Type::Int(_)) => true,
@@ -3071,7 +3113,13 @@ impl FnChecker<'_> {
                 self.show(&v.ty),
                 self.show(&target)
             );
-            self.error(span, msg);
+            let d = Diag::error(span, msg);
+            let d = if raw_from(&v.ty).is_some() || v.ty.is_raw() || target.is_raw() {
+                d.note(None, "`as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one")
+            } else {
+                d
+            };
+            self.diags.push(d);
             return err_expr(span);
         }
         hir::Expr { kind: H::Cast(Box::new(v)), ty: target, span }
@@ -3630,6 +3678,9 @@ impl FnChecker<'_> {
             }
             ForIter::Each(seq) => {
                 let s = self.expr(seq, None);
+                if s.ty.is_raw() {
+                    self.raw_needs_unsafe(seq.span, "loop over a raw slice");
+                }
                 let elem = match s.ty.elem() {
                     Some(t) => t,
                     None => {

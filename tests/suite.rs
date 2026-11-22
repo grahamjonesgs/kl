@@ -885,9 +885,7 @@ fn main() {
             }
         }
     }
-    // (Ownership milestone D: from D2 until D5 brings `unsafe`, which these
-    // cases need, the file is held back.)
-    if root.join("checked/paths.kl").exists() && filter.as_ref().is_none_or(|f| "checked/paths.kl".contains(f.as_str())) {
+    if filter.as_ref().is_none_or(|f| "checked/paths.kl".contains(f.as_str())) {
         for opt in ["-O0", "-O2"] {
             jobs.push((format!("checked/paths.kl {opt}: every checked access path"), Box::new(move || checked_paths(opt, false))));
         }

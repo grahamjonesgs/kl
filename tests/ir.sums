@@ -218,6 +218,9 @@ f30ab45bf7ec777a klausscpu-linux tests/run/tagged_unions.kl
 ad283a3ad319c9b6 x86_64-linux tests/run/tree.kl
 363353d1b529a7a8 klausscpu-linux tests/run/tree.kl
 ef5fcfb1bd8804b4 klausscpu-none tests/run/tree.kl
+6480b65bd05a8e85 x86_64-linux tests/run/unsafe_list.kl
+182b5e13f328daeb klausscpu-linux tests/run/unsafe_list.kl
+c20d225a39285131 klausscpu-none tests/run/unsafe_list.kl
 8bc9380914493a8b x86_64-linux tests/run/views.kl
 d61eea6b6d737699 klausscpu-linux tests/run/views.kl
 5a70fd2410f57443 klausscpu-none tests/run/views.kl

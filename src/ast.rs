@@ -334,6 +334,9 @@ pub enum ExprKind {
     /// `critical { ... }`: the block runs with interrupts (Linux: the timer
     /// signal) off, and the previous state comes back on every way out.
     Critical(Block),
+    /// `unsafe { ... }`: raw pointers may be followed, converted to views
+    /// or owners, and freed inside.
+    Unsafe(Block),
     /// `match scrutinee { arms }`; the flag is set when an arm failed to
     /// parse (so missing variants aren't reported on top).
     Match(Box<Expr>, Vec<Arm>, bool),

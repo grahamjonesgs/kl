@@ -1,0 +1,36 @@
+// Raw pointers: making one is safe; following one, turning it back into a
+// view or an owner, and freeing it need `unsafe`.
+struct Node { value: i64, next: box Node }
+
+fn main() {
+    var n = alloc(Node);
+    let r = n as *raw Node;
+    let rs = alloc([]i64, 2) as []raw i64;
+    print(r.value);
+    print(*r == *r);
+    print(rs[0], rs.len);
+    let s = rs[1..];
+    let v = r as *const Node;
+    let b = r as box Node;
+    free(r);
+    for x in rs {}
+    print(rs == rs);
+    let bad = n as *raw i64;
+    let worse = &n.value as box i64;
+    let fine = unsafe { 1 + 1 };
+}
+
+// error: unsafe_errors.kl:9:11: error: can't read a field through a raw pointer outside an `unsafe` block
+// error: = note: the compiler doesn't check what a raw pointer points to; write the use inside `unsafe { ... }`, where checking it is up to you (a `--checked` build still checks it when it runs)
+// error: unsafe_errors.kl:10:11: error: can't dereference a raw pointer outside an `unsafe` block
+// error: unsafe_errors.kl:11:11: error: can't index through a raw pointer outside an `unsafe` block
+// error: unsafe_errors.kl:12:13: error: can't slice a raw slice outside an `unsafe` block
+// error: unsafe_errors.kl:13:13: error: can't convert a raw pointer to a *const Node outside an `unsafe` block
+// error: unsafe_errors.kl:14:13: error: can't convert a raw pointer to a box Node outside an `unsafe` block
+// error: unsafe_errors.kl:15:10: error: can't free a raw pointer outside an `unsafe` block
+// error: unsafe_errors.kl:16:14: error: can't loop over a raw slice outside an `unsafe` block
+// error: unsafe_errors.kl:17:11: error: can't compare what a raw slice points to outside an `unsafe` block
+// error: unsafe_errors.kl:18:15: error: cannot cast box Node to *raw i64
+// error: = note: `as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one
+// error: unsafe_errors.kl:19:17: error: cannot cast *i64 to box i64
+// error: unsafe_errors.kl:20:16: warning: this `unsafe` block does nothing that needs it

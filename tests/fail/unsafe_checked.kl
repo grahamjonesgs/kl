@@ -1,0 +1,17 @@
+// Inside `unsafe` everything but raw pointers is checked as usual: moves,
+// views, and the one-input rule.
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    let r = xs[..] as []raw i64;
+    unsafe {
+        let v = xs[..];
+        append(&xs, 2);
+        print(v[0], r[0]);
+        let moved = xs;
+        free(xs);
+    }
+}
+
+// error: unsafe_checked.kl:9:9: error: cannot append to `xs` while a view of `xs[..]` is in use
+// error: unsafe_checked.kl:12:14: error: `xs` is freed here after it was moved

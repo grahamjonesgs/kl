@@ -1,0 +1,62 @@
+// A doubly linked list: each node owns the next (`box Node`) and points
+// back at the one before with a raw pointer, which the compiler doesn't
+// follow; reading through it takes `unsafe`. Walking backwards from the
+// tail is what the raw pointers are for.
+struct Node { value: i64, next: box Node, prev: *raw Node }
+struct List { head: box Node, tail: *raw Node, len: i64 }
+
+fn push_back(l: *List, v: i64) {
+    var n = alloc(Node);
+    n.value = v;
+    n.prev = l.tail;
+    let raw = n as *raw Node;        // made before n moves into the list
+    if l.tail == null {
+        l.head = n;
+    } else {
+        unsafe { l.tail.next = n; }  // the old tail owns the new node
+    }
+    l.tail = raw;
+    l.len += 1;
+}
+
+fn backwards(l: *const List) {
+    var p = l.tail;
+    while p != null {
+        print(unsafe { p.value }, " ");
+        p = unsafe { p.prev };
+    }
+    print("\n");
+}
+
+fn forwards(l: *const List) {
+    var p: *const Node = l.head;     // views, as for any owned list
+    while p != null {
+        print(p.value, " ");
+        p = p.next;
+    }
+    print("\n");
+}
+
+fn release(l: List) {
+    var p = l.head;
+    while p != null {
+        let next = p.next;
+        free(p);
+        p = next;
+    }
+}
+
+fn main() {
+    var l = List { head: null, tail: null, len: 0 };
+    for i in 1..6 { push_back(&l, i * i); }
+    forwards(&l);
+    backwards(&l);
+    print(l.len, "\n");
+    release(l);
+}
+
+// flags: --leak-check
+// out: 1 4 9 16 25 
+// out: 25 16 9 4 1 
+// out: 5
+// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)

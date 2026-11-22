@@ -531,6 +531,16 @@ followed, converted to views or owners (`p as *T`, `p as box T`), and
 freed. Everything else is checked as usual inside it. The guide shows an
 arena (index) version of a linked structure first, then the `unsafe`
 version.
+- **(refined)** `as` makes a raw pointer of the same type from a view or
+  an owner: `p as *raw T` from a `*T`, `*const T` or `box T`, `xs as
+  []raw T` from a slice, `box []T` or `[dyn]T`, and `[]raw u8` from a str
+  or String; in `unsafe`, the reverse (not to a `[dyn]` or String). A view
+  made from a raw pointer has no loans: what it views is up to the code.
+- **(refined)** Needing `unsafe`: `*r`, `r.f`, `r[i]`, `r[a..b]`, `for x in
+  r`, `==` of raw slices (it reads what they point to), the conversions
+  back, and `free(r)`. Not needing it: making one, copying, storing and
+  comparing raw pointers, `null`, and a raw slice's `.len`.
+- **(refined)** An `unsafe` block that does none of those is a warning.
 
 ### 9.7 What stays
 
@@ -579,3 +589,10 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   it beyond D1-D3's; run/checked_dead_frame (a slice of a returned frame)
   is a compile error now (tests/fail/one_input.kl, one_input_body.kl), back
   as `unsafe` in D5.
+- **D5 (unsafe)**: the `unsafe` keyword and block, raw conversions with
+  `as`, the gates above. The run-time tests of checked builds came back as
+  `unsafe` programs: tests/checked/paths.kl (all 29 access paths, each
+  reached through a raw pointer), run/checked_use_after_free,
+  checked_double_free, checked_stale_slice, checked_stale_str,
+  checked_dead_frame, checked_free_middle and checked_free_stack; and
+  run/unsafe_list.kl, a doubly linked list with raw `prev` pointers.

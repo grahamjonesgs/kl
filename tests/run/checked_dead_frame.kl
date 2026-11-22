@@ -1,0 +1,17 @@
+// klc --checked: a slice of a function's local array, returned (as a raw
+// slice: a view can't be), points into a dead stack frame.
+fn digits() -> []raw u8 {
+    var buf: [4]u8 = [1, 2, 3, 4];
+    buf[..] as []raw u8
+}
+
+fn main() {
+    let d = digits();
+    print(d.len, "\n");
+    print(unsafe { d[0] }, "\n");
+}
+
+// flags: --checked
+// out: 4
+// exit: 101
+// stderr: checked_dead_frame.kl:11:20: use of a dead stack frame (a pointer or slice outlived the function it pointed into)

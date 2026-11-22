@@ -1,0 +1,14 @@
+// klc --checked: `free` of a slice of a stack array panics (only a raw
+// slice can be freed that way).
+fn release(xs: []raw i64) {
+    unsafe { free(xs); }
+}
+
+fn main() {
+    var local = [1, 2, 3];
+    release(local[..] as []raw i64);
+}
+
+// flags: --checked
+// exit: 101
+// stderr: checked_free_stack.kl:4:14: free of memory that was not allocated

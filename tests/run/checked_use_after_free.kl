@@ -1,0 +1,17 @@
+// klc --checked: reading through a pointer after `free` panics. Safe code
+// can't (the freed box has moved); a raw pointer kept in `unsafe` code can.
+struct Point { x: i64, y: i64 }
+
+fn main() {
+    var p = alloc(Point);
+    p.x = 3;
+    let keep = p as *raw Point;
+    print(p.x, "\n");
+    free(p);
+    print(unsafe { keep.y }, "\n");
+}
+
+// flags: --checked
+// out: 3
+// exit: 101
+// stderr: checked_use_after_free.kl:11:20: use after free
