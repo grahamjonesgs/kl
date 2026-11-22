@@ -1,7 +1,7 @@
 // Values taken before a [dyn] array or String grows stay valid: append
-// evaluates its values first (copying them), a for loop over a growing
-// array reads its data afresh, and slice bounds are evaluated before the
-// array is read.
+// evaluates its values first (copying them), and slice bounds are
+// evaluated before the array is read. (A view kept across the growth is a
+// compile error: tests/fail/views.kl.)
 fn grow(a: *[dyn]i64) -> i64 {
     for i in 0..100 { append(a, i); }
     1
@@ -24,20 +24,14 @@ fn main() {
     append(&names, x, { x = "second"; "third" });
     print(names[0], " ", names[1], "\n");
 
-    // A String appended to itself, after a later value grew it: its length
-    // is the one when it was evaluated.
-    var s: String = [];
-    append(&s, "xy");
-    append(&s, s, { append(&s, "abc"); 1 });
-    print(s, "\n");
-
-    // A loop over an array that its body grows (to 2048 elements).
+    // A loop over an array that its body grows (to 2048 elements), by
+    // index: each element is read when the loop gets to it.
     var a: [dyn]i64 = [];
     for i in 0..1024 { append(&a, i); }
     var sum = 0;
-    for v in a {
-        append(&a, v);
-        sum += v;
+    for i in 0..1024 {
+        append(&a, a[i]);
+        sum += a[i];
     }
     print(a.len, " ", sum, "\n");
 
@@ -52,7 +46,6 @@ fn main() {
 
     free(words);
     free(names);
-    free(s);
     free(a);
     free(b);
 }
@@ -60,8 +53,7 @@ fn main() {
 // flags: --leak-check
 // out: w1
 // out: first third
-// out: xyabcxy1
 // out: 2048 523776
 // out: 1 20 103
 // out: true 5
-// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)
+// stderr: leak check: 0 allocations outstanding (4 allocated, 4 freed)

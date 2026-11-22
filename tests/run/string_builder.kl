@@ -29,11 +29,13 @@ fn main() {
     add_line(&report, "pears", -2);
     print(report);
 
-    // A String appended to itself, and a str sliced from it.
+    // A String appended to a copy of itself, and a str sliced from that.
     var echo: String = [];
     defer free(echo);
     append(&echo, "ab");
-    append(&echo, echo, "|", echo[..1]);
+    let copy = clone(echo);
+    append(&echo, copy, "|", copy[..1]);
+    free(copy);
     print(echo, "\n");
 
     // Bytes: read, write, iterate; s[..] is a str.
@@ -64,4 +66,4 @@ fn main() {
 // out: 65 1 bab
 // out: [red, green, blue] 16
 // out: 1000 0123456789 0123456789
-// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)
+// stderr: leak check: 0 allocations outstanding (6 allocated, 6 freed)

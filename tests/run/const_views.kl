@@ -15,7 +15,11 @@ fn fill(xs: []i64, v: i64) {
 
 fn view(xs: []i64) -> []const i64 { xs }          // a return converts
 
-fn larger(a: *const i64, b: *const i64) -> *const i64 { if *a > *b { a } else { b } }
+fn largest(xs: []const i64) -> *const i64 {
+    var best = 0;
+    for i in 1..xs.len { if xs[i] > xs[best] { best = i; } }
+    &xs[best]
+}
 
 // Views as parameters (they can't be fields: views live only in
 // parameters and local variables).
@@ -44,7 +48,7 @@ fn main() {
     var m = 7;
     let pm = &m;                                  // *i64
     *pm += 1;
-    print(*pk + 1, " ", m, " ", *larger(pk, pm), " ", *first(TABLE[..]), "\n");
+    print(*pk + 1, " ", *pm, " ", *largest([*pk, *pm][..]), " ", *first(TABLE[..]), "\n");
 
     // Assignment converts too, and `if` branches join to the read-only type.
     var p: *const i64 = pm;

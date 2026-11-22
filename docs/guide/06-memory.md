@@ -351,10 +351,11 @@ program exits with 101. A checked build catches:
 | `use of a dead stack frame (a pointer or slice outlived the function it pointed into)` | a pointer or slice to a local of a function that has returned |
 
 Growing a `[dyn]` array is the subtle one. A slice taken before the
-`append` still has its old length and looks fine, but its elements have
-moved:
+`append` would still have its old length and look fine, but its elements
+would have moved. The compiler rejects it: a view keeps what it views
+from changing while it is in use.
 
-```kl flags="--checked" exit=101
+```kl fail
 fn main() {
     var xs: [dyn]i64 = [];
     defer free(xs);
@@ -365,11 +366,8 @@ fn main() {
     print(first_three[0], "\n");
 }
 ```
-```text output
-5
-```
-```text stderr
-use after free: the [dyn] array grew and moved its elements
+```text error
+error: cannot append to `xs` while a view of `xs[..]` is in use
 ```
 
 And a slice that outlives its function's frame:

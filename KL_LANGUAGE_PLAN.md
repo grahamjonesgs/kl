@@ -472,10 +472,40 @@ View parameters can't be moved or freed. A view of a global owner can't be
 live across a call to a Kl function; views of global arrays and structs
 without owners are fine; `shared` variables still can't be borrowed.
 `for x in xs` over an owner borrows `xs` for the loop, and its elements
-can't be bound by value if they own. `match` on a local place binds copy
+can't be bound by value if they own. **(refined)** A `for` over a fixed
+array runs over a copy of it (as it always did), so it borrows nothing. `match` on a local place binds copy
 values by copy and moves owner values out (a partial move); on a view
-(`match *e`), owner values can't be bound by value. Interrupt and `every`
+(`match *e`) they are bound as views (§9.3). Interrupt and `every`
 handlers: no new rules.
+
+How it is checked **(refined)**: each loan is a path (a local, a global,
+a temporary, or what a view parameter points to, then fields, `[_]` for
+an array's elements, and what an owner holds) made at a site; a view
+made through a view has a loan per loan of that view, and remembers them
+as its parents. A forward dataflow gives the loans each view variable may
+hold, a backward one the variables' liveness; a loan is live where a live
+variable holds it. An access conflicts with a live loan of an overlapping
+path unless it goes through that loan or one it was made through (a write
+through `p` doesn't conflict with `p`'s own loan, but does with a view
+made from `p`). Paths are cut at 8 steps (a view following a list in a
+loop), and then cover all below. Accesses: reads (deep; or shallow, of the
+owner's own bytes: `.len`, `== null`, which don't touch what it holds),
+writes (assignment, `append`, `take`, `swap`), moves and frees, new loans.
+- **(refined)** Two-phase borrows, as Rust's: a call's argument loan
+  acts as a read-only one until the call, so `append(&xs, xs.len)` and
+  `f(&x, x.y)` are fine; when the call happens, a writable argument
+  conflicts with any other live view of the same place (`f(&x, &x)`,
+  `append(&s, s)`).
+- **(refined)** A writable view passed where a read-only one is expected
+  is a read-only loan (`let v: []const i64 = xs[..]` doesn't stop reads
+  of `xs`).
+- **(refined)** A temporary viewed in a loop is a new place each time the
+  expression runs: a view of last time's is a conflict.
+- **(refined)** "A view of a global owner can't be live across a call"
+  covers a view of a global's heap memory, and a view of a global (or part
+  of one) that holds an owner, also as an argument of that call
+  (`fill(&G)` where `G: [dyn]i64`): the callee could reach the global
+  directly too.
 
 ### 9.5 The one-input rule
 
@@ -522,4 +552,14 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   or a view's target, `swap` renamed in two programs that defined one.
   tests/checked/paths.kl and run/checked_double_free and
   checked_use_after_free are compile errors now (tests/fail/moves.kl);
+  they come back as `unsafe` programs in D5.
+- **D3 (borrows)**: src/loans.rs: liveness of view variables, the loans
+  they hold, conflicts, two-phase call arguments, views of global owners
+  across calls. Messages name the access, the view's place, and point at
+  where the view was taken and where it is used later (or at the `for`
+  loop that holds it). The corpus follows: an index instead of a view kept
+  across reads (dyn_sort's `oldest`, const_views' `largest`), a clone
+  instead of appending a String to itself, loops over indexes when the
+  body grows the array. run/checked_stale_element, checked_stale_slice
+  and checked_stale_str are compile errors now (tests/fail/views.kl);
   they come back as `unsafe` programs in D5.

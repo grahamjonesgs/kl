@@ -12,6 +12,7 @@ mod driver;
 mod gen_board;
 mod hir;
 mod lexer;
+mod loans;
 mod lower;
 mod names;
 mod own;

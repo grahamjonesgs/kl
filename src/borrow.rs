@@ -6,7 +6,6 @@
 //! dataflow over it finds the paths that may have been moved (or freed) at
 //! each point, so a use of one is an error.
 
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -20,6 +19,7 @@ pub fn check(prog: &Program, diags: &mut Diags) {
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
+        crate::loans::Loans::new(prog, f, &cfg).run(&mut out);
     }
     // A deferred statement is in the graph once for each way out of its
     // block: report each problem once.
@@ -131,8 +131,10 @@ pub enum Ev {
     Param(Var, LocalId),
     /// The view in `Var` is used here.
     Use(Var, Span),
-    /// The call that the reserved loans of `Var` are for happens here.
-    Activate(Var, Span),
+    /// The call that the reserved loans of `Var` are for happens here
+    /// (checked against the other live loans when the flag is set; a
+    /// built-in's write checks them itself).
+    Activate(Var, Span, bool),
     /// A call of a Kl function (by name).
     Call(Span, String),
     /// The view in `Var` is returned.
@@ -152,6 +154,8 @@ pub struct Cfg {
     pub errors: Vec<Diag>,
     /// The source span of each loan site.
     pub sites: Vec<Span>,
+    /// The sites that are `for` loops' views of their sequence.
+    pub loop_sites: BTreeSet<u32>,
 }
 
 /// One enclosing loop.
@@ -185,6 +189,7 @@ struct Builder<'a> {
     reserve_next: bool,
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
+    loop_sites: BTreeSet<u32>,
     moves: u32,
     errors: Vec<Diag>,
 }
@@ -228,6 +233,7 @@ impl<'a> Builder<'a> {
             reserve_next: false,
             sites: HashMap::new(),
             site_spans: Vec::new(),
+            loop_sites: BTreeSet::new(),
             moves: 0,
             errors: Vec::new(),
         };
@@ -252,7 +258,7 @@ impl<'a> Builder<'a> {
         }
         let exit = b.exit;
         b.goto(exit);
-        Cfg { blocks: b.blocks, vars: b.vars, errors: b.errors, sites: b.site_spans }
+        Cfg { blocks: b.blocks, vars: b.vars, errors: b.errors, sites: b.site_spans, loop_sites: b.loop_sites }
     }
 
     // ---- blocks and events ---------------------------------------------
@@ -629,7 +635,7 @@ impl<'a> Builder<'a> {
                         self.expr(v, Mode::Value);
                     }
                 }
-                self.emit(Ev::Activate(pv, e.span));
+                self.emit(Ev::Activate(pv, e.span, false));
                 self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Append);
                 self.emit(Ev::Use(pv, e.span));
                 for l in lent {
@@ -849,8 +855,8 @@ impl<'a> Builder<'a> {
             H::Swap(a, b) => {
                 let va = self.arg_view(a);
                 let vb = self.arg_view(b);
-                self.emit(Ev::Activate(va, e.span));
-                self.emit(Ev::Activate(vb, e.span));
+                self.emit(Ev::Activate(va, e.span, false));
+                self.emit(Ev::Activate(vb, e.span, false));
                 self.write(Place::View(va, Vec::new()), a.span, WriteKind::Swap);
                 self.write(Place::View(vb, Vec::new()), b.span, WriteKind::Swap);
                 self.emit(Ev::Use(va, e.span));
@@ -933,10 +939,13 @@ impl<'a> Builder<'a> {
     /// The view a `for` loop keeps of its sequence.
     fn loop_view(&mut self, seq: &'a hir::Expr) -> Option<Var> {
         let ro = Type::Str;
+        let site = self.site(seq.span, 0);
+        self.loop_sites.insert(site);
         match &seq.ty {
+            // A fixed array is copied when the loop starts: no view.
             Type::Array(..) => {
-                let p = self.place_or_temp(seq).with(Proj::Index);
-                Some(self.borrow(p, &ro, seq.span, false))
+                self.read_expr(seq);
+                None
             }
             Type::Slice(_, View::Raw) => {
                 self.expr(seq, Mode::Value);
@@ -962,7 +971,7 @@ impl<'a> Builder<'a> {
             }
         }
         for &v in &views {
-            self.emit(Ev::Activate(v, span));
+            self.emit(Ev::Activate(v, span, true));
         }
         self.emit(Ev::Call(span, name.to_string()));
         for &v in &views {
@@ -1315,52 +1324,12 @@ impl<'a> Moves<'a> {
         out.push(d.note(None, help));
     }
 
-    /// A path as source (`p.next`, `*p`, `xs`).
     fn path_text(&self, p: &Path) -> String {
-        let (mut s, mut ty) = match p.root {
-            Root::Local(id) => (self.f.locals[id].name.clone(), self.f.locals[id].ty.clone()),
-            Root::Global(g) => (self.prog.globals[g].name.clone(), self.prog.globals[g].ty.clone()),
-            Root::Param(id) => (format!("*{}", self.f.locals[id].name), Type::Error),
-            Root::Temp(_) => ("a temporary".to_string(), Type::Error),
-        };
-        let mut i = 0;
-        while i < p.proj.len() {
-            match p.proj[i] {
-                Proj::Field(k) => {
-                    if let Type::Struct(id) = ty {
-                        s = format!("{s}.{}", self.prog.structs[id].fields[k as usize].0);
-                    }
-                }
-                Proj::Deref => {
-                    if !matches!(p.proj.get(i + 1), Some(Proj::Field(_))) && ty.is_box() && matches!(ty, Type::Ptr(..)) {
-                        s = format!("*{s}");
-                    } else if !matches!(p.proj.get(i + 1), Some(Proj::Field(_))) && !matches!(ty, Type::Ptr(..)) {
-                        s = format!("{s}[..]");
-                    }
-                }
-                Proj::Index => s = format!("{s}[..]"),
-                Proj::Payload(vi, _) => {
-                    if let Type::Tagged(eid) = ty {
-                        s = format!("the `{}.{}` value in {s}", self.prog.enums[eid].name, self.prog.enums[eid].variants[vi as usize].name);
-                    }
-                }
-            }
-            ty = step_ty(&ty, p.proj[i], self.prog);
-            i += 1;
-        }
-        s
+        path_text(self.prog, self.f, p)
     }
 
     fn path_ty(&self, p: &Path) -> Type {
-        let mut ty = match p.root {
-            Root::Local(id) => self.f.locals[id].ty.clone(),
-            Root::Global(g) => self.prog.globals[g].ty.clone(),
-            _ => Type::Error,
-        };
-        for &pr in &p.proj {
-            ty = step_ty(&ty, pr, self.prog);
-        }
-        ty
+        path_ty(self.prog, self.f, p)
     }
 }
 
@@ -1373,4 +1342,61 @@ pub fn step_ty(t: &Type, p: Proj, prog: &Program) -> Type {
         (Type::Tagged(id), Proj::Payload(vi, k)) => prog.enums[*id].variants[vi as usize].fields[k as usize].clone(),
         _ => Type::Error,
     }
+}
+
+/// A path as source (`p.next`, `*p`, `xs`).
+pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
+    let (mut s, mut ty) = match p.root {
+        Root::Local(id) => (f.locals[id].name.clone(), f.locals[id].ty.clone()),
+        Root::Global(g) => (prog.globals[g].name.clone(), prog.globals[g].ty.clone()),
+        Root::Param(id) => match &f.locals[id].ty {
+            Type::Ptr(t, _) if p.proj.is_empty() => (format!("*{}", f.locals[id].name), (**t).clone()),
+            Type::Ptr(t, _) => (f.locals[id].name.clone(), (**t).clone()),
+            t => (format!("{}[..]", f.locals[id].name), t.elem().unwrap_or(Type::Error)),
+        },
+        Root::Temp(_) => ("a temporary".to_string(), Type::Error),
+    };
+    let mut i = 0;
+    while i < p.proj.len() {
+        match p.proj[i] {
+            Proj::Field(k) => {
+                if let Type::Struct(id) = ty {
+                    s = format!("{s}.{}", prog.structs[id].fields[k as usize].0);
+                }
+            }
+            Proj::Deref => {
+                if !matches!(ty, Type::Ptr(..)) {
+                    s = format!("{s}[..]");
+                } else if !matches!(p.proj.get(i + 1), Some(Proj::Field(_))) {
+                    s = format!("*{s}");
+                }
+            }
+            Proj::Index => s = format!("{s}[..]"),
+            Proj::Payload(vi, _) => {
+                if let Type::Tagged(eid) = ty {
+                    s = format!("the `{}.{}` value in {s}", prog.enums[eid].name, prog.enums[eid].variants[vi as usize].name);
+                }
+            }
+        }
+        ty = step_ty(&ty, p.proj[i], prog);
+        i += 1;
+    }
+    s
+}
+
+/// The type of the place a path names.
+pub fn path_ty(prog: &Program, f: &Func, p: &Path) -> Type {
+    let mut ty = match p.root {
+        Root::Local(id) => f.locals[id].ty.clone(),
+        Root::Global(g) => prog.globals[g].ty.clone(),
+        Root::Param(id) => match &f.locals[id].ty {
+            Type::Ptr(t, _) => (**t).clone(),
+            t => t.elem().unwrap_or(Type::Error),
+        },
+        Root::Temp(_) => Type::Error,
+    };
+    for &pr in &p.proj {
+        ty = step_ty(&ty, pr, prog);
+    }
+    ty
 }

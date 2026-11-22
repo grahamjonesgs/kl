@@ -1,0 +1,90 @@
+// A view keeps what it views alive and unchanged while it is in use (until
+// its last use, on any path): growing, freeing, moving or writing what a
+// view views is a compile error, and so is reading what a writable view
+// views. Sibling fields don't conflict; elements of one array do.
+struct Item { id: i64, qty: i64 }
+struct Pair { a: i64, b: i64 }
+
+fn total(xs: []const i64) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    t
+}
+
+fn both(a: *i64, b: *const i64) { *a += *b; }
+
+var LOG: [dyn]i64 = [];
+
+fn note(v: i64) { append(&LOG, v); }
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3);
+    let first = xs[..];
+    append(&xs, 4, 5);
+    print(total(first), "\n");
+
+    var items: [dyn]Item = [];
+    append(&items, Item { id: 1, qty: 5 });
+    let it = &items[0];
+    print(items[0].qty, "\n");
+    it.qty += 1;
+
+    var s: String = [];
+    append(&s, "temp ");
+    let word = s[0..4];
+    free(s);
+    print(word, "\n");
+
+    for v in xs { append(&xs, v); }
+
+    var x = 1;
+    both(&x, &x);
+    swap(&x, &x);
+
+    var p = Pair { a: 1, b: 2 };
+    let pa = &p.a;
+    p.b = 5;                       // a sibling field: fine
+    *pa = 3;
+
+    var arr = [1, 2, 3];
+    let e0 = &arr[0];
+    arr[1] = 7;
+    *e0 = 9;
+
+    var owned: [dyn]i64 = [];
+    let view = owned[..];
+    let moved = owned;
+    print(view.len, "\n");
+
+    let lv = LOG[..];
+    note(1);
+    print(lv.len, "\n");
+
+    var d: [dyn]i64 = [];
+    let dv = d[..];
+    defer print(dv.len);
+    append(&d, 1);
+}
+
+// error: views.kl:24:5: error: cannot append to `xs` while a view of `xs[..]` is in use
+// error: views.kl:23:17: note: the view is taken here
+// error: views.kl:25:11: note: and used here, later
+// error: = note: growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view
+// error: views.kl:30:11: error: cannot use `items[..].qty` while a writable view of `items[..]` is in use
+// error: views.kl:29:14: note: the view is taken here
+// error: views.kl:31:5: note: and used here, later
+// error: = note: while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out
+// error: views.kl:36:10: error: cannot free `s` while a read-only view of `s[..]` is in use
+// error: views.kl:39:19: error: cannot append to `xs` while a read-only view of `xs[..]` is in use
+// error: views.kl:39:14: note: the `for` loop views it here, until the loop ends
+// error: = note: to change `xs` in the loop, go through its indexes instead (`for i in 0..xs.len`)
+// error: views.kl:42:5: error: cannot lend a writable view of `x` to this call while a read-only view of `x` is in use
+// error: views.kl:43:10: error: cannot change `x` while a view of `x` is in use
+// error: views.kl:52:5: error: cannot assign to `arr[..]` while a view of `arr[..]` is in use
+// error: views.kl:57:17: error: cannot move `owned` while a view of `owned[..]` is in use
+// error: views.kl:61:5: error: a view of `LOG`, a top-level variable that owns memory, is in use across this call to `note`
+// error: views.kl:60:14: note: the view is taken here
+// error: views.kl:62:11: note: and used here, after the call
+// error: views.kl:67:5: error: cannot append to `d` while a view of `d[..]` is in use
+// error: views.kl:66:17: note: and used here, later

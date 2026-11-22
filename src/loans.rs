@@ -1,0 +1,546 @@
+//! Loans of views (KL_LANGUAGE_PLAN.md §9.4), on borrow.rs's graph.
+//!
+//! Taking a view makes a *loan* of the place it views: a path from a local,
+//! a global, a temporary or what a view parameter points to, writable or
+//! read-only. A view made through another view gets a loan of its own,
+//! whose parents are the other view's loans. Each view variable holds the
+//! loans of the views it may hold (a forward dataflow), and is live until
+//! its last use (a backward one); a loan is live where a live variable
+//! holds it. An access to a place conflicts with each live loan of an
+//! overlapping path, unless the access goes through that loan (or one of
+//! its ancestors): any access while a writable loan is live, a write while
+//! a read-only one is.
+
+use std::collections::{BTreeSet, HashMap};
+
+use crate::borrow::{path_text, path_ty, Cfg, Ev, Path, Place, Proj, Root, Var, WriteKind};
+use crate::diag::{Diag, Span};
+use crate::hir::{Func, Program};
+use crate::types::{owns, Type};
+
+/// The longest path a loan keeps; longer ones (a view that follows a list
+/// in a loop) are cut here and cover everything below.
+const MAX_PROJ: usize = 8;
+
+type LoanId = u32;
+
+/// An error, the loan it is about, and how telling it is.
+type Found = (Diag, LoanId, u8);
+
+struct Loan {
+    /// Where the view is taken (an index into Cfg::sites, or a parameter).
+    site: u32,
+    path: Path,
+    /// The path was cut: the loan covers everything below it.
+    approx: bool,
+    write: bool,
+    /// The loans of the view this one was made through.
+    parents: BTreeSet<LoanId>,
+    /// A view of a global's heap memory (or of a global holding owners):
+    /// a called function could free or grow it.
+    global_owner: bool,
+    /// A view parameter's own loan.
+    param: Option<usize>,
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+struct State {
+    vars: Vec<BTreeSet<LoanId>>,
+    /// Loans of call arguments taken before the call: read-only until it.
+    reserved: BTreeSet<LoanId>,
+}
+
+impl State {
+    fn join(&mut self, o: &State) {
+        for (a, b) in self.vars.iter_mut().zip(&o.vars) {
+            a.extend(b.iter().copied());
+        }
+        self.reserved.extend(o.reserved.iter().copied());
+    }
+}
+
+/// How a place is accessed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Acc {
+    /// Read all of it (through its owners).
+    Read,
+    /// Read its own bytes only (`.len`, `== null`).
+    Shallow,
+    Write(Doing),
+}
+
+/// What a write does, for messages.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    Assign,
+    Append,
+    Change,
+    Move,
+    Free,
+    BorrowWrite,
+    Lend,
+}
+
+pub struct Loans<'a> {
+    prog: &'a Program,
+    f: &'a Func,
+    cfg: &'a Cfg,
+    loans: Vec<Loan>,
+    index: HashMap<(u32, Path, bool, bool), LoanId>,
+    /// For each block and event: the variables live after it.
+    live: Vec<Vec<BTreeSet<Var>>>,
+}
+
+impl<'a> Loans<'a> {
+    pub fn new(prog: &'a Program, f: &'a Func, cfg: &'a Cfg) -> Self {
+        let live = liveness(cfg);
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live }
+    }
+
+    pub fn run(&mut self, out: &mut Vec<Diag>) {
+        let n = self.cfg.blocks.len();
+        let fresh = State { vars: vec![BTreeSet::new(); self.cfg.vars.len()], reserved: BTreeSet::new() };
+        let mut states: Vec<Option<State>> = vec![None; n];
+        states[0] = Some(fresh);
+        let mut work: Vec<usize> = vec![0];
+        while let Some(b) = work.pop() {
+            let mut st = states[b].clone().unwrap();
+            for i in 0..self.cfg.blocks[b].evs.len() {
+                self.step(&mut st, b, i, None);
+            }
+            for &s in &self.cfg.blocks[b].succ {
+                let changed = match &mut states[s] {
+                    None => {
+                        states[s] = Some(st.clone());
+                        true
+                    }
+                    Some(old) => {
+                        let before = old.clone();
+                        old.join(&st);
+                        *old != before
+                    }
+                };
+                if changed && !work.contains(&s) {
+                    work.push(s);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        for (b, st) in states.iter().enumerate() {
+            let Some(st) = st else { continue };
+            let mut st = st.clone();
+            for i in 0..self.cfg.blocks[b].evs.len() {
+                self.step(&mut st, b, i, Some(&mut found));
+            }
+        }
+        // One statement may make several accesses that conflict with one
+        // loan (`append(&xs, ...)` borrows `xs`, then writes it): report
+        // the most telling of them.
+        let keep: Vec<bool> = (0..found.len())
+            .map(|k| {
+                let (dk, lk, pk) = &found[k];
+                !found.iter().enumerate().any(|(j, (dj, lj, pj))| {
+                    let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && j < k));
+                    // Two views that conflict with each other (`swap(&x, &x)`).
+                    let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
+                    same || mutual
+                })
+            })
+            .collect();
+        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
+    }
+
+    /// The loan of `path` made at `site` (made once, then the same).
+    fn loan(&mut self, site: u32, path: Path, approx: bool, write: bool, parents: &BTreeSet<LoanId>, param: Option<usize>) -> LoanId {
+        let key = (site, path.clone(), approx, write);
+        if let Some(&id) = self.index.get(&key) {
+            self.loans[id as usize].parents.extend(parents.iter().copied());
+            return id;
+        }
+        let id = self.loans.len() as LoanId;
+        let global_owner = matches!(path.root, Root::Global(_))
+            && (path.proj.contains(&Proj::Deref) || owns(&path_ty(self.prog, self.f, &path), &self.prog.defs()));
+        self.loans.push(Loan { site, path: path.clone(), approx, write, parents: parents.clone(), global_owner, param });
+        self.index.insert(key, id);
+        id
+    }
+
+    /// The paths a place covers: each with the loans it goes through (none
+    /// for a path from a variable), whether it is cut short.
+    fn resolve(&self, st: &State, place: &Place) -> Vec<(Path, bool, Option<LoanId>)> {
+        match place {
+            Place::Path(p) => vec![(p.clone(), false, None)],
+            Place::View(v, proj) => st.vars[*v]
+                .iter()
+                .map(|&l| {
+                    let ln = &self.loans[l as usize];
+                    let (path, approx) = extend(&ln.path, ln.approx, proj);
+                    (path, approx, Some(l))
+                })
+                .collect(),
+            Place::Untracked => Vec::new(),
+        }
+    }
+
+    /// `l` and all the loans it was made through.
+    fn ancestors(&self, l: LoanId, out: &mut BTreeSet<LoanId>) {
+        if out.insert(l) {
+            for &p in &self.loans[l as usize].parents {
+                self.ancestors(p, out);
+            }
+        }
+    }
+
+    fn step(&mut self, st: &mut State, b: usize, i: usize, out: Option<&mut Vec<Found>>) {
+        let cfg = self.cfg;
+        let ev = &cfg.blocks[b].evs[i];
+        let check = out.is_some();
+        let mut errs: Vec<Found> = Vec::new();
+        match ev {
+            Ev::Borrow { dst, site, place, write, span, reserved, .. } => {
+                if check {
+                    let acc = if *write && !*reserved { Acc::Write(Doing::BorrowWrite) } else { Acc::Read };
+                    self.conflicts(st, b, i, place, acc, *span, Some(*dst), &mut errs);
+                }
+                let mut new = BTreeSet::new();
+                for (path, approx, via) in self.resolve(st, place) {
+                    let parents: BTreeSet<LoanId> = via.into_iter().collect();
+                    new.insert(self.loan(*site, path, approx, *write, &parents, None));
+                }
+                if *reserved {
+                    st.reserved.extend(new.iter().copied());
+                }
+                st.vars[*dst] = new;
+            }
+            Ev::Copy { dst, srcs } => {
+                let mut new = BTreeSet::new();
+                for s in srcs {
+                    new.extend(st.vars[*s].iter().copied());
+                }
+                st.vars[*dst] = new;
+            }
+            Ev::Clear(dst) => st.vars[*dst].clear(),
+            Ev::Param(dst, id) => {
+                let write = matches!(self.f.locals[*id].ty, Type::Ptr(_, crate::types::View::Mut) | Type::Slice(_, crate::types::View::Mut));
+                let l = self.loan(u32::MAX - *id as u32, Path { root: Root::Param(*id), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(*id));
+                st.vars[*dst] = [l].into_iter().collect();
+            }
+            Ev::Activate(v, span, check_it) => {
+                let mine: Vec<LoanId> = st.vars[*v].iter().copied().filter(|l| st.reserved.contains(l)).collect();
+                for l in &mine {
+                    st.reserved.remove(l);
+                }
+                if check && *check_it {
+                    for l in mine.iter().copied().filter(|&l| self.loans[l as usize].write) {
+                        let ln = &self.loans[l as usize];
+                        let mut exempt = BTreeSet::new();
+                        self.ancestors(l, &mut exempt);
+                        let (path, approx) = (ln.path.clone(), ln.approx);
+                        self.conflict_at(st, b, i, &path, approx, &exempt, Acc::Write(Doing::Lend), *span, None, &mut errs);
+                    }
+                }
+            }
+            Ev::Read { place, span, deep, .. } if check => {
+                self.conflicts(st, b, i, place, if *deep { Acc::Read } else { Acc::Shallow }, *span, None, &mut errs);
+            }
+            Ev::Write { place, span, what, .. } if check => {
+                let d = match what {
+                    WriteKind::Assign => Doing::Assign,
+                    WriteKind::Append => Doing::Append,
+                    WriteKind::Take | WriteKind::Swap => Doing::Change,
+                };
+                self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
+            }
+            Ev::Move { place, span, free, .. } if check => {
+                let d = if *free { Doing::Free } else { Doing::Move };
+                self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
+            }
+            Ev::Call(span, name) if check => self.across_call(st, b, i, *span, name, &mut errs),
+            _ => {}
+        }
+        if let Some(out) = out {
+            out.extend(errs);
+        }
+    }
+
+    /// The loans live after event `i` of block `b` (held by a variable that
+    /// is used later), except those of `skip` (a variable this event sets).
+    fn live_loans(&self, st: &State, b: usize, i: usize, skip: Option<Var>) -> BTreeSet<LoanId> {
+        let mut out = BTreeSet::new();
+        for &v in &self.live[b][i] {
+            if Some(v) != skip {
+                out.extend(st.vars[v].iter().copied());
+            }
+        }
+        out
+    }
+
+    /// Check an access of `place` against the live loans.
+    #[allow(clippy::too_many_arguments)]
+    fn conflicts(&self, st: &State, b: usize, i: usize, place: &Place, acc: Acc, span: Span, skip: Option<Var>, errs: &mut Vec<Found>) {
+        for (path, approx, via) in self.resolve(st, place) {
+            let mut exempt = BTreeSet::new();
+            if let Some(l) = via {
+                // Through a view: its loans, and those it was made through.
+                if let Place::View(v, _) = place {
+                    for &x in &st.vars[*v] {
+                        self.ancestors(x, &mut exempt);
+                    }
+                }
+                self.ancestors(l, &mut exempt);
+            }
+            self.conflict_at(st, b, i, &path, approx, &exempt, acc, span, skip, errs);
+            if !errs.is_empty() {
+                return;
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn conflict_at(&self, st: &State, b: usize, i: usize, path: &Path, approx: bool, exempt: &BTreeSet<LoanId>, acc: Acc, span: Span, skip: Option<Var>, errs: &mut Vec<Found>) {
+        let live = self.live_loans(st, b, i, skip);
+        for l in live {
+            if exempt.contains(&l) {
+                continue;
+            }
+            let ln = &self.loans[l as usize];
+            if ln.param.is_some() {
+                continue; // a parameter's own loan: other paths can't reach it
+            }
+            let writes = ln.write && !st.reserved.contains(&l);
+            let bad = match acc {
+                Acc::Write(_) => true,
+                Acc::Read | Acc::Shallow => writes,
+            };
+            if !bad || !overlap(path, approx || acc != Acc::Shallow, &ln.path, ln.approx) {
+                continue;
+            }
+            let prio = match acc {
+                Acc::Write(Doing::BorrowWrite | Doing::Lend) => 2,
+                Acc::Write(_) => 3,
+                Acc::Read | Acc::Shallow => 1,
+            };
+            errs.push((self.report(st, b, i, path, acc, span, l), l, prio));
+            return;
+        }
+    }
+
+    /// A call of a Kl function while a view of a global's heap memory is
+    /// live: the function could free or grow it.
+    fn across_call(&self, st: &State, b: usize, i: usize, span: Span, name: &str, errs: &mut Vec<Found>) {
+        for l in self.live_loans(st, b, i, None) {
+            let ln = &self.loans[l as usize];
+            if !ln.global_owner {
+                continue;
+            }
+            let Root::Global(g) = ln.path.root else { continue };
+            let gname = &self.prog.globals[g].name;
+            let callee = if name.starts_with("the ") { name.to_string() } else { format!("`{name}`") };
+            let mut d = Diag::error(span, format!("a view of `{gname}`, a top-level variable that owns memory, is in use across this call to {callee}"))
+                .note(Some(self.site_span(l)), "the view is taken here");
+            if let Some(u) = self.next_use(st, b, i, l) {
+                d = d.note(Some(u), "and used here, after the call");
+            }
+            errs.push((d.note(
+                None,
+                format!("a function can free or grow what a top-level variable owns (it can use `{gname}` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call"),
+            ), l, 4));
+            return;
+        }
+    }
+
+    fn site_span(&self, l: LoanId) -> Span {
+        let ln = &self.loans[l as usize];
+        match ln.param {
+            Some(id) => self.f.locals[id].span,
+            None => self.cfg.sites.get(ln.site as usize).copied().unwrap_or_default(),
+        }
+    }
+
+    /// Where a view holding loan `l` is next used after event `i` of block
+    /// `b` (the first such use found, following copies of it).
+    fn next_use(&self, st: &State, b: usize, i: usize, l: LoanId) -> Option<Span> {
+        let holders: BTreeSet<Var> = self.live[b][i].iter().copied().filter(|&v| st.vars[v].contains(&l)).collect();
+        let mut seen = vec![false; self.cfg.blocks.len()];
+        let mut todo: Vec<(usize, usize, BTreeSet<Var>)> = vec![(b, i + 1, holders)];
+        while let Some((blk, start, mut hs)) = todo.pop() {
+            for ev in &self.cfg.blocks[blk].evs[start.min(self.cfg.blocks[blk].evs.len())..] {
+                match ev {
+                    Ev::Use(v, s) | Ev::Activate(v, s, _) | Ev::Ret(v, s) if hs.contains(v) => return Some(*s),
+                    Ev::Read { place: Place::View(v, _), span, .. }
+                    | Ev::Write { place: Place::View(v, _), span, .. }
+                    | Ev::Move { place: Place::View(v, _), span, .. }
+                    | Ev::Borrow { place: Place::View(v, _), span, .. }
+                        if hs.contains(v) =>
+                    {
+                        return Some(*span);
+                    }
+                    Ev::Copy { dst, srcs } => {
+                        if srcs.iter().any(|s| hs.contains(s)) {
+                            hs.insert(*dst);
+                        } else {
+                            hs.remove(dst);
+                        }
+                    }
+                    Ev::Borrow { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) => {
+                        hs.remove(dst);
+                    }
+                    _ => {}
+                }
+            }
+            for &s in &self.cfg.blocks[blk].succ {
+                if !seen[s] {
+                    seen[s] = true;
+                    todo.push((s, 0, hs.clone()));
+                }
+            }
+        }
+        None
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn report(&self, st: &State, b: usize, i: usize, path: &Path, acc: Acc, span: Span, l: LoanId) -> Diag {
+        let ln = &self.loans[l as usize];
+        let name = path_text(self.prog, self.f, path);
+        let lname = path_text(self.prog, self.f, &ln.path);
+        let msg = match acc {
+            Acc::Read | Acc::Shallow => format!("cannot use `{name}` while a writable view of `{lname}` is in use"),
+            Acc::Write(d) => {
+                let verb = match d {
+                    Doing::Assign => "assign to",
+                    Doing::Append => "append to",
+                    Doing::Change => "change",
+                    Doing::Move => "move",
+                    Doing::Free => "free",
+                    Doing::BorrowWrite => "take a writable view of",
+                    Doing::Lend => "lend a writable view of",
+                };
+                let which = if ln.write { "a view" } else { "a read-only view" };
+                if d == Doing::Lend {
+                    format!("cannot {verb} `{name}` to this call while {which} of `{lname}` is in use")
+                } else {
+                    format!("cannot {verb} `{name}` while {which} of `{lname}` is in use")
+                }
+            }
+        };
+        let site = self.site_span(l);
+        let looped = self.cfg.loop_sites.contains(&ln.site) && ln.param.is_none();
+        let mut d = Diag::error(span, msg).note(Some(site), if looped { "the `for` loop views it here, until the loop ends" } else { "the view is taken here" });
+        if let Some(u) = self.next_use(st, b, i, l)
+            && u != span
+            && u != site
+        {
+            d = d.note(Some(u), "and used here, later");
+        }
+        if looped {
+            let mut seq = ln.path.clone();
+            while matches!(seq.proj.last(), Some(Proj::Deref | Proj::Index)) {
+                seq.proj.pop();
+            }
+            let sname = path_text(self.prog, self.f, &seq);
+            return d.note(None, format!("to change `{sname}` in the loop, go through its indexes instead (`for i in 0..{sname}.len`)"));
+        }
+        let grows = matches!(acc, Acc::Write(Doing::Append | Doing::Free | Doing::Move | Doing::Assign | Doing::Change)) && ln.path.proj.len() > path.proj.len() && ln.path.proj[path.proj.len()..].contains(&Proj::Deref);
+        let help = if grows {
+            "growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view"
+        } else {
+            "while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out"
+        };
+        d.note(None, help)
+    }
+}
+
+/// `path` + `proj`, cut at MAX_PROJ.
+fn extend(path: &Path, approx: bool, proj: &[Proj]) -> (Path, bool) {
+    if approx {
+        return (path.clone(), true);
+    }
+    let mut p = path.clone();
+    p.proj.extend_from_slice(proj);
+    if p.proj.len() > MAX_PROJ {
+        p.proj.truncate(MAX_PROJ);
+        return (p, true);
+    }
+    (p, false)
+}
+
+/// Do an access of path `a` (`deep`: through owners) and a loan of path
+/// `l` touch the same memory?
+fn overlap(a: &Path, deep: bool, l: &Path, _l_approx: bool) -> bool {
+    if a.root != l.root {
+        return false;
+    }
+    if l.prefix_of(a) {
+        return true;
+    }
+    if a.prefix_of(l) {
+        // The loan is of a part of the place: a shallow read touches it
+        // only if the part is inline (not behind an owner).
+        return deep || !l.proj[a.proj.len()..].contains(&Proj::Deref);
+    }
+    false
+}
+
+/// The variables live after each event of each block.
+fn liveness(cfg: &Cfg) -> Vec<Vec<BTreeSet<Var>>> {
+    let n = cfg.blocks.len();
+    let mut live_in: Vec<BTreeSet<Var>> = vec![BTreeSet::new(); n];
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for b in (0..n).rev() {
+            let mut live: BTreeSet<Var> = BTreeSet::new();
+            for &s in &cfg.blocks[b].succ {
+                live.extend(live_in[s].iter().copied());
+            }
+            for ev in cfg.blocks[b].evs.iter().rev() {
+                transfer(ev, &mut live);
+            }
+            if live != live_in[b] {
+                live_in[b] = live;
+                changed = true;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    for b in 0..n {
+        let mut live: BTreeSet<Var> = BTreeSet::new();
+        for &s in &cfg.blocks[b].succ {
+            live.extend(live_in[s].iter().copied());
+        }
+        let evs = &cfg.blocks[b].evs;
+        let mut after = vec![BTreeSet::new(); evs.len()];
+        for k in (0..evs.len()).rev() {
+            after[k] = live.clone();
+            transfer(&evs[k], &mut live);
+        }
+        out.push(after);
+    }
+    out
+}
+
+/// Liveness backwards across one event.
+fn transfer(ev: &Ev, live: &mut BTreeSet<Var>) {
+    match ev {
+        Ev::Borrow { dst, place, .. } => {
+            live.remove(dst);
+            if let Place::View(v, _) = place {
+                live.insert(*v);
+            }
+        }
+        Ev::Copy { dst, srcs } => {
+            live.remove(dst);
+            live.extend(srcs.iter().copied());
+        }
+        Ev::Clear(dst) | Ev::Param(dst, _) => {
+            live.remove(dst);
+        }
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) => {
+            live.insert(*v);
+        }
+        Ev::Read { place: Place::View(v, _), .. } | Ev::Write { place: Place::View(v, _), .. } | Ev::Move { place: Place::View(v, _), .. } => {
+            live.insert(*v);
+        }
+        _ => {}
+    }
+}

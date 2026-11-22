@@ -65,7 +65,7 @@ fn main() {
     let f = first_zero(z[..]);
     if f != null { *f = 3; }
     let none: *i64 = first_zero(z[..]);
-    print(z[2], " ", none == null, " ", null == none, "\n");
+    print(none == null, " ", null == none, " ", z[2], "\n");
 
     // A pointer to an array, indexed and sliced through the pointer.
     let pa = &arr;
@@ -78,5 +78,5 @@ fn main() {
 // out: 99 60
 // out: 7 3
 // out: true true 22
-// out: 3 true true
+// out: true true 3
 // out: 50 3 2 50

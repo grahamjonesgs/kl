@@ -1233,12 +1233,16 @@ impl FnChecker<'_> {
     /// Check `e` against a required type, where the value goes to `dest`
     /// (for the message when a read-only view is given for a writable one).
     fn expr_into(&mut self, e: &ast::Expr, want: &Type, dest: &Dest) -> hir::Expr {
-        let x = self.expr(e, Some(want));
+        let mut x = self.expr(e, Some(want));
         if lendable(&x.ty, want) {
             return self.lend(x, want, dest);
         }
         if !self.compatible(&x.ty, want) {
             self.mismatch_value(e.span, want, &x, dest);
+        } else if x.ty != *want && x.ty.is_view() && want.is_view() {
+            // A writable view used as a read-only one is a read-only view
+            // (what the borrow checker sees; the code is the same).
+            x.ty = want.clone();
         }
         x
     }

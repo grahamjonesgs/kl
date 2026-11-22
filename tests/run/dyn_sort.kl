@@ -20,11 +20,11 @@ fn sort(xs: []Person) {
 
 fn oldest(xs: []Person) -> *Person {
     if xs.len == 0 { return null; }
-    var best = &xs[0];
+    var best = 0;                       // an index: a view would keep xs from being read
     for i in 1..xs.len {
-        if xs[i].age > best.age { best = &xs[i]; }
+        if xs[i].age > xs[best].age { best = i; }
     }
-    best
+    &xs[best]
 }
 
 fn main() {

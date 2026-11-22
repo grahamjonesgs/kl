@@ -61,11 +61,11 @@ fn main() {
         print("| ");
     }
     print("\n");
-    // Appending inside a loop over the same array: the loop sees the
-    // elements present when it started.
+    // Appending inside a loop over the same array's indexes: the loop
+    // goes to the length the array had when it started.
     var d: [dyn]i64 = [];
     append(&d, 1, 2, 3);
-    for v in d { append(&d, v * 10); }
+    for i in 0..d.len { append(&d, d[i] * 10); }
     print(d.len, " ", d[5], "\n");
 
     for i in 0..grid.len { free(take(&grid[i])); }

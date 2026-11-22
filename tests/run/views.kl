@@ -1,0 +1,73 @@
+// Views live until their last use, not to the end of their block (as in
+// Rust's non-lexical lifetimes): what they view may change after that.
+// Sibling fields don't conflict, and a call's own arguments may read what
+// a writable argument views until the call (`append(&xs, xs.len)`).
+struct Pair { a: i64, b: i64 }
+struct Node { value: i64, next: box Node }
+
+fn bump(p: *i64) { *p += 1; }
+
+fn first(xs: []const i64) -> *const i64 { &xs[0] }
+
+fn last_node(n: *Node) -> *Node {
+    var p = n;
+    while p.next != null { p = p.next; }
+    p
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3);
+    let v = xs[..];
+    print(v.len, " ", v[2], "\n");        // the last use of v
+    append(&xs, 4, xs.len);                // so xs may grow now
+    let f = first(xs);
+    print(*f, "\n");
+    append(&xs, xs[0]);                    // f is done
+    print(xs.len, " ", xs[5], "\n");
+
+    var p = Pair { a: 1, b: 2 };
+    let pa = &p.a;
+    p.b = 20;                              // a sibling field
+    bump(pa);
+    print(p.a, " ", p.b, "\n");
+
+    var x = 5;
+    var y = 6;
+    let big = if x > y { &x } else { &y };
+    *big += 100;
+    print(x, " ", y, "\n");                // big is done
+
+    var list = alloc(Node);
+    list.next = alloc(Node);
+    list.next.value = 7;
+    let tail = last_node(list);
+    tail.value += 1;
+    print(list.next.value, "\n");
+
+    var words: [dyn]str = [];
+    append(&words, "a", "b");
+    append(&words, words[1], words[0]);
+    for w in words { print(w); }
+    print("\n");
+    for i in 0..words.len {
+        if words[i] == "a" { words[i] = "z"; }
+    }
+    print(words[0], words[3], "\n");
+
+    free(take(&list.next));
+    free(list);
+    free(xs);
+    free(words);
+}
+
+// flags: --leak-check
+// out: 3 3
+// out: 1
+// out: 6 1
+// out: 2 20
+// out: 5 106
+// out: 8
+// out: abba
+// out: zz
+// stderr: leak check: 0 allocations outstanding
