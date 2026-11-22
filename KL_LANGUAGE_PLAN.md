@@ -79,7 +79,9 @@ what its one view parameter views; `unsafe` with raw pointers is the
 escape hatch. A program without `unsafe` can't use or free an owner after
 it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
-stay a run-time matter. Commits D1–D6; the examples/ needed no change.
+stay a run-time matter. Commits D1–D6, then fixes from an adversarial
+review; the examples/ needed no change. `cargo test` 1536/1536, debug and
+release (it was 1446 before D). Not yet run on the board.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
