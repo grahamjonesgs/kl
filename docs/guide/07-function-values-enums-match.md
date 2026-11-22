@@ -142,7 +142,7 @@ fn main() {
 ```
 
 A tagged union is a value like a struct: copied by `let`, assignment and
-calls. It is as big as its largest variant. `==` is true for the same
+calls (or moved, when a variant holds an owner: chapter 6). It is as big as its largest variant. `==` is true for the same
 variant with equal values (compared as chapter 5 describes), so
 `s == Shape.Empty` tests for one variant; use `match` to get at the values.
 It can't be printed. To name the values, make a variant hold a struct. A
@@ -260,7 +260,13 @@ The patterns are:
 
 `pattern if cond =>` adds a guard, which is tested after the bindings. The
 arms are tried in order. The value matched is evaluated once, and bindings
-are copies.
+are copies. A value that owns memory (a `box`, a String...) moves out into
+its binding when the function owns what is matched (a local, or a
+temporary); when what is matched is reached through a view, an index or a
+global, the binding is a view of it instead (`*const T`, `[]const T` or
+`str`, writable if the place is). The expression tree above does both: `eval`
+reads through a view, `release` takes the tree apart. A guard can't move a
+binding: if it fails, the next arm binds the value again.
 
 ### Exhaustiveness
 

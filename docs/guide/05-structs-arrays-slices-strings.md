@@ -27,7 +27,8 @@ can't contain itself by value (it can through a pointer, slice or `[dyn]`
 array; chapter 6).
 
 **Structs have value semantics.** `let`, assignment, arguments and results
-all copy the struct:
+all copy the struct (one that holds an *owner*, a `[dyn]` array or a String
+say, moves instead: chapter 6):
 
 ```kl
 struct Point { x: i32, y: i32 }
@@ -192,15 +193,21 @@ for slice of length 5`). For `a[i..=j]` that means `j < len` and `i <= j + 1`
 (`a[3..=2]` is empty; the messages say `inclusive range`). Array indexes
 inside a slice are checked against the slice's length.
 
-A slice doesn't own its storage and doesn't keep it alive. Slices of a local
-array are valid only while that array's function runs. The compiler does not
-catch this:
+A slice doesn't own its storage: it is a *view* of it, valid only while
+the storage is. A slice of a local array is valid only while that array's
+function runs, and the compiler makes sure no slice outlives what it views
+(chapter 6). Returning one from its function is an error:
 
-```kl fragment
+```kl fail
 fn bad() -> []i64 {
-    let a = [1, 2, 3];
-    a[..]                     // points into a dead stack frame
+    var a = [1, 2, 3];
+    a[..]                     // would point into a dead stack frame
 }
+
+fn main() {}
+```
+```text error
+error: `bad` returns a view ([]i64), but has no view parameter for it to view
 ```
 
 A slice of a `var` array is a `[]T`, which can write the elements, as `fill`
@@ -216,8 +223,7 @@ from it directly: a field or element, `&`, a slice. A slice of a `let`
 array is a **read-only view**, `[]const T`, and so is a pointer to `let`
 data, `*const T` (chapter 6). A read-only view can be read, indexed,
 sliced, compared, iterated and passed on, but nothing can be written
-through it. (There is one way around it for growable arrays, `[dyn]T` and
-`String`, at the end of this section.)
+through it.
 
 ```kl
 fn count(xs: []const i64, want: i64) -> i64 {
@@ -251,21 +257,20 @@ false
 The rules:
 
 - **A `[]T` becomes a `[]const T`** wherever one is expected: an argument,
-  a returned value, an assignment, a struct field, and either side of `==`.
-  The other way round never happens, and no cast removes the `const`.
-- **Only the outermost view converts.** A `[]*T` doesn't become a
-  `[]*const T`, and a `fn([]i64)` isn't a `fn([]const i64)`: those `const`s
-  must match exactly. (If a `[]*T` could be used as a `[]*const T`, a
-  function could store a read-only pointer into it, and the caller would
-  read it back as a writable one.)
+  a returned value, an assignment, and either side of `==`. The other way
+  round never happens, and no cast removes the `const`.
+- **Function types match exactly.** A `fn([]i64)` isn't a `fn([]const
+  i64)`: the `const`s inside a function type must be the same.
 - **What counts is the view, not the variable holding it.** `let s: []u8 =
   buf[..];` still writes through `s`: the `let` fixes which elements `s`
   views, not the elements themselves. Arrays and structs are inline, so
   they follow their variable: every element and field of a `let` array or
   struct is read-only.
-- **`const` is shallow.** The elements of a `[]const *T` are `*T`s: the
-  slice can't replace them, but each one can still write what it points
-  to.
+- **`const` reaches everything the view leads to.** A view's elements
+  can't be views themselves (chapter 6), and what an owner holds (the
+  value of a `box`, the elements of a `[dyn]` array) is as read-only as
+  the place holding the owner: through a `[]const box T`, what the boxes
+  hold can't be written either.
 - **A function that only reads should take `[]const T`**, so callers can
   pass a slice of anything, `let` arrays included. Take `[]T` only to write.
 

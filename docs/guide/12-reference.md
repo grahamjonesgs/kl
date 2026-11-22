@@ -83,10 +83,11 @@ n=2 3 0 0 true 200
 - **Labels**: `'outer`, a quote and a name with no closing quote (`'a'` is a
   character, `'a` a label).
 - **Keywords**: `fn let var if else while loop for in break continue return
-  struct enum match as true false defer null const`.
+  struct enum match as true false defer null const box unsafe`.
 - **Contextual words**, ordinary names elsewhere: `use device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
-  linux waitable R W RW bit bits`. (`as` also follows a field's bits.)
+  linux waitable R W RW bit bits`, and `raw` after `*` or `[]` in a type.
+  (`as` also follows a field's bits.)
 - **Built-in functions**: `print alloc free append panic take swap clone`. They can't be
   redefined or used as values.
 
@@ -100,20 +101,32 @@ n=2 3 0 0 true 200
 | `[N]T` | fixed array, a value (N is a constant expression: literals, `let` constants, arithmetic) |
 | `[]T` | slice: pointer and length, a view |
 | `[]const T` | read-only slice: reads only; a `[]T` converts to it |
-| `[dyn]T` | growable array on the heap |
-| `String` | growable string builder (`[dyn]u8` that formats) |
-| `*T` | pointer; `null` |
+| `[dyn]T` | growable array on the heap; an owner: moves |
+| `String` | growable string builder (`[dyn]u8` that formats); an owner: moves |
+| `*T` | pointer; `null`; a view |
 | `*const T` | read-only pointer; a `*T` converts to it |
+| `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
+| `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe` |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `uN` (registers only) | an N-bit register or field value |
 
 A `[]T` or `*T` converts to `[]const T` or `*const T` (an argument, a
-result, an assignment, a field, `==`); only the outermost one, and never
-back. A slice of, or `&` of, read-only data (a `let`, a parameter, or
-anything reached through a `const` view) is `const`. A `[dyn]` array's
-elements are as writable as the variable holding it. Chapter 5, "Read-only
-views".
+result, an assignment, `==`), and never back. A slice of, or `&` of,
+read-only data (a `let`, a parameter, or anything reached through a `const`
+view) is `const`. What an owner holds (a box's value, a `[dyn]` array's
+elements) is as writable as the place holding the owner. Chapter 5,
+"Read-only views".
+
+**Owners** (`box T`, `box []T`, `[dyn]T`, String, and structs, enums and
+arrays holding one) move on `let`, assignment, passing and returning; an
+owner lends a view where one is expected (`box T` as `*T`, `[dyn]T` as
+`[]T`, String as `str`). **Views** (`*T`, `[]T`, their `const` forms, `str`)
+live only in parameters, locals and temporaries (a str stored elsewhere must
+be static); while one is in use, what it views can't be grown, freed, moved
+or written by anything else. A function returns a view only when exactly
+one parameter is a view. Chapter 6.
 
 ## Operators
 
@@ -145,11 +158,11 @@ if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
 ['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
 break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
-defer stmt;                 { block }                  critical { block }
+defer stmt;                 { block }                  critical { block }       unsafe { block }
 wait until cond;            wait change REG [from OLD] [within T ms|s else { ... }]
 ```
 
-`if`, `match`, blocks, `critical` and `loop` (with `break VALUE`) are
+`if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
 label; `break 'l` and `continue 'l` reach the loop it names.
 
@@ -207,7 +220,7 @@ klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 | `--emit-ll` | write LLVM IR instead of an executable |
 | `-O0`..`-O3` | clang's level (default `-O2`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
-| `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6); slower, never reuses freed memory, implies `--leak-check` |
+| `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
 Linux on the board) into a private temporary directory, runs the program, and
@@ -327,6 +340,17 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `a slice of a `let` array is read-only, but `f` takes a writable slice` | if `f` only reads, declare its parameter `[]const T`; else make the array a `var` |
 | `cannot assign through `p`, a read-only pointer (*const T)` | `p` must be a `*T`: `&` of a `var`, or `alloc`'s (and `[]T` for `[]const T`) |
 | `cannot free `s`, a read-only slice` | free what `alloc` gave, not a read-only view of it |
+| `` `xs` is used here after it was moved `` | an owner moved (`let`, assignment, an argument, `free`): lend a view, `clone` it, or give it a new value |
+| `` `buf` is freed twice `` / `` may have been freed `` | free it on one path only |
+| `cannot move this T out of an element of an array` (or of a view's target, or a global) | `take(&xs[i])`, `swap`, or `clone` |
+| `` cannot move `x` here: a deferred statement uses it `` | drop the `defer`, or `take(&x)` |
+| `cannot append to `xs` while a view of `xs[..]` is in use` | finish with the view first, or keep an index |
+| `cannot use `x` while a writable view of `x` is in use` | finish with the writable view first |
+| `the field `S.f` can't be a view` | store an index or an owner instead |
+| `can't store this str in the field ...` | the str must be static (a literal, a constant): use a String |
+| `` `f` returns a view (*T), but has 2 view parameters `` | the one-input rule: return an index, an owner, or a value |
+| `` `f` returns a view of `x`, a local variable `` | return the value (a copy or an owner) instead |
+| `can't dereference a raw pointer outside an `unsafe` block` | `unsafe { ... }`, after checking it yourself |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
 | `non-exhaustive match ...` | add the missing arms, or `_` |
@@ -366,16 +390,14 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Nested patterns** in `match` aren't supported; bind the value and match it
   in the arm.
 - **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
-- **No borrow checker**: slices don't keep storage alive, `free` isn't checked
-  for double use, and growing a `[dyn]` invalidates slices and pointers into it.
-  A checked build (`--checked`) catches these at run time, except a pointer
-  into a returned frame whose memory a later call's frame has taken over
-  (chapter 6, "The hazards").
-- **`const` is shallow, and `let` follows the variable**: the elements of a
-  `[]const *T` can still write what they point to, and copying a `[dyn]`
-  array's or String's handle out of read-only data into a `var` gives
-  writable access to the same elements (chapter 5, "Where read-only
-  stops"). Nothing converts `const` away; there is no cast that does.
+- **Views can't be stored** (no lifetime annotations): a pointer, slice or
+  non-static str can't be a field, an element or a global, and a function
+  returns a view only of what its one view parameter views. Store an index or
+  an owner, or use a raw pointer in `unsafe` code (chapter 6).
+- **Leaks aren't compile errors**: an owner dropped without `free` is reported
+  by `--leak-check` at exit. **`unsafe` code isn't checked** by the compiler;
+  a checked build (`--checked`) checks it when it runs, except a pointer into
+  a returned frame whose memory a later call's frame has taken over.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only `every`,
   and one per program.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there

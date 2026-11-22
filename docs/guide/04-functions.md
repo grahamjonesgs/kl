@@ -49,7 +49,13 @@ fn main() {
 - There are no nested functions, and so no closures. Context is passed
   explicitly, as a parameter. Chapter 7 shows how to hand a function around.
 - Arguments are evaluated left to right. All arguments are passed **by value**:
-  a struct or an array is copied.
+  a struct or an array is copied, and an *owner* (a `box`, a `[dyn]` array, a
+  String, or a struct holding one) *moves* into the function, which then frees
+  it or gives it back (chapter 6). A function that only uses an owner takes a
+  view of it instead: a `*T`, `[]T` or `str` parameter borrows it.
+- A function may return a view (a pointer, a slice, a `str`) only when exactly
+  one parameter is a view; the result views what that argument views (chapter
+  6, "the one-input rule").
 - Names can't be reused: two functions can't share a name, and a function
   can't be named `print`, `alloc`, `free`, `append`, `panic`, `take`, `swap`
   or `clone` (the built-ins).

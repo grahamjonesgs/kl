@@ -150,10 +150,10 @@ KEYWORDS = {
     "kw": ["fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue",
            "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at",
            "interrupt", "shared", "critical", "every", "wait", "until", "change", "from",
-           "within", "ack"],
+           "within", "ack", "box", "unsafe", "raw"],
     "const": ["true", "false", "null"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn"],
-    "builtin": ["print", "alloc", "free", "append", "panic"],
+    "builtin": ["print", "alloc", "free", "append", "panic", "take", "swap", "clone"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
              "bits", "ms", "s"],
 }

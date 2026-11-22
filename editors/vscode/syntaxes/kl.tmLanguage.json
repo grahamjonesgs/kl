@@ -123,7 +123,13 @@
         },
         {
           "name": "storage.modifier.kl",
-          "match": "\\bconst\\b"
+          "match": "\\b(?:const|box)\\b"
+        },
+        {
+          "match": "(\\*|\\[\\s*\\])\\s*(raw)\\b",
+          "captures": {
+            "2": { "name": "storage.modifier.kl" }
+          }
         },
         {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -227,7 +233,7 @@
       "patterns": [
         {
           "name": "keyword.control.kl",
-          "match": "\\b(?:if|else|while|loop|for|in|match|return|break|continue|defer)\\b"
+          "match": "\\b(?:if|else|while|loop|for|in|match|return|break|continue|defer|unsafe)\\b"
         },
         {
           "name": "keyword.operator.word.kl",
@@ -297,7 +303,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.kl",
-          "match": "\\b(?:print|alloc|free|append|panic)\\b(?=\\s*\\()"
+          "match": "\\b(?:print|alloc|free|append|panic|take|swap|clone)\\b(?=\\s*\\()"
         },
         {
           "name": "entity.name.function.call.kl",

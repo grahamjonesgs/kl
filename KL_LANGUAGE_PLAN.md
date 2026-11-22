@@ -70,6 +70,17 @@ Cost on the PC: 2–7×. `cargo test` runs the whole corpus checked too:
 Not yet run on the board: `KL_CHECKED=1 tests/board.sh` and
 `tests/board-baremetal.sh` build the checked variants.
 
+Then (2026-11-22, Graham's brief: compile-time memory safety) **milestone
+D, ownership and second-class borrows** (§9; README "Ownership and
+borrowing"): owners (`box T`, `box []T`, `[dyn]T`, String) move; views
+(`*T`, `[]T`, their `const` forms, `str`) borrow and live only in
+parameters, locals and temporaries; a function returns a view only of
+what its one view parameter views; `unsafe` with raw pointers is the
+escape hatch. A program without `unsafe` can't use or free an owner after
+it moved or was freed, free twice, keep a view past what it views, or
+write through a view while another view of the same place is live. Leaks
+stay a run-time matter. Commits D1–D6; the examples/ needed no change.
+
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
 
@@ -92,8 +103,9 @@ So the priorities are:
    same source.
 
 Not goals: compiling fast on the board (the compiler runs on the PC first),
-a borrow checker, garbage collection, or C/Rust compatibility beyond calling
-libc.
+a borrow checker (milestone D later added ownership rules the compiler
+checks, without lifetime annotations: §9), garbage collection, or C/Rust
+compatibility beyond calling libc.
 
 ## 2. Decisions (Graham, 2026-11-20)
 
@@ -596,3 +608,14 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   checked_double_free, checked_stale_slice, checked_stale_str,
   checked_dead_frame, checked_free_middle and checked_free_stack; and
   run/unsafe_list.kl, a doubly linked list with raw `prev` pointers.
+- **D6 (the corpus, examples and guide)**: chapter 6 of the guide is now
+  "Ownership and borrowing" (06-ownership-and-borrowing.md): pointers, the
+  heap and the growable types, then owners and moves, `take`/`swap`/
+  `clone`, views and where they may live, what a view keeps from changing
+  (the `append` example), the one-input rule, matching owners, an arena
+  list and then the `unsafe` one with raw back pointers, and what is left
+  to run time; every example is tested, with `kl fail` ones for the main
+  errors. Chapters 4, 5 (read-only and moves), 7 (match bindings) and 12
+  (types, keywords, built-ins, errors, limitations), the README, the
+  editors' grammars (`box`, `unsafe`, `raw` after `*`/`[]`, `take`, `swap`,
+  `clone`) and tools/build-guide-html.py's highlighter follow.

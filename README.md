@@ -23,9 +23,14 @@ running on the board itself, and four gaps in the language closed (see
 structs and enums; array lengths and top-level constants built from
 constants; `break` with a value, `..=` and labelled loops. And read-only
 views, `*const T` and `[]const T` ("Read-only views" below): `let` data
-can't be written through any direct path; and checked builds, `klc --checked`
+can't be written through any direct path; checked builds, `klc --checked`
 ("Checked builds" under Memory), which catch use after free, double and
-bad frees, stale views of grown arrays and dead stack frames at run time.
+bad frees, stale views of grown arrays and dead stack frames at run time;
+and milestone **D**, ownership and borrowing ("Ownership and borrowing"
+below): owners (`box T`, `box []T`, `[dyn]T`, String) move, views (`*T`,
+`[]T`, `str`) borrow and can't be stored, and the compiler rejects use
+after move or free, double frees, dangling views and views invalidated by
+growth, with `unsafe` and raw pointers as the escape hatch.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -197,7 +202,9 @@ is a `[]const T`, which can't write it.
 ### Memory (K2)
 
 Memory is managed by hand, with `defer` to keep it tidy. There is no
-garbage collector and no borrow checker.
+garbage collector. (Milestone D added ownership and borrowing rules, which
+the compiler checks: "Ownership and borrowing" below. This section says
+how things work; that one what the compiler allows.)
 
 **Pointers.**
 - `*T` is a pointer to a T. `&place` takes the address of a variable, a
@@ -209,23 +216,25 @@ garbage collector and no borrow checker.
   through a pointer to a struct, array, slice, `[dyn]T` or String (one
   level).
 - `null` is the null pointer; its type comes from the context
-  (`var head: *Node = null;`, `p == null`). Pointers of the same type
+  (`var p: *i64 = null;`, `p == null`). Pointers of the same type
   compare with `==` and `!=`; there is no pointer arithmetic.
 - Every dereference is checked: dereferencing null panics with
   `null pointer dereference` and the position.
-- Pointers can be struct fields and parameters, so a struct may refer to
-  itself through `*Self`, `[]Self` or `[dyn]Self`.
+- Pointers are views: parameters, locals and temporaries only (D). A
+  struct may refer to itself through `box Self` or `[dyn]Self`.
 
 **The heap.**
-- `alloc(T)` returns a `*T` to a zeroed T on the heap. `alloc([]T, n)`
-  returns a slice of n zeroed elements (n of any integer type).
+- `alloc(T)` returns a `box T`, the owner of a zeroed T on the heap.
+  `alloc([]T, n)` returns a `box []T` of n zeroed elements (n of any
+  integer type). Both are pointers in the generated code (a `box []T` a
+  slice header).
 - Zero means 0, false, null, empty slices and strs, and empty `[dyn]T` and
   String, so every type has a valid zero value.
-- `free(x)` frees a pointer from `alloc`, a slice from `alloc`, a `[dyn]T`
-  or a String; `free` of null (or of an empty `[dyn]`) does nothing.
-- Freeing anything else (a slice of a stack array, say), freeing twice, and
-  using freed memory are not detected, except in a checked build
-  (`--checked`, "Checked builds" below).
+- `free(x)` frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a
+  String; `free` of null (or of an empty `[dyn]`) does nothing. Freeing a
+  view is an error; freeing twice and using freed memory are compile
+  errors in safe code (D), and caught by a checked build (`--checked`,
+  "Checked builds" below) in `unsafe` code.
 - Running out of memory panics (`out of memory`), as does a negative
   length.
 
@@ -249,33 +258,31 @@ defer free(buf);
 - A `[dyn]T` is a handle `{ data, len, cap }` to elements on the heap.
   - `[]` is the empty one, with no allocation:
     `var xs: [dyn]i64 = [];`.
-  - The element type can be anything, including structs, pointers and
-    other `[dyn]` arrays.
+  - The element type can be anything but a view, including structs,
+    boxes and other `[dyn]` arrays.
 - `append(&xs, a, b, ...)` adds elements; it takes a pointer, so a function
   can append to a caller's array (`fn fill(xs: *[dyn]i64)`). The capacity
   starts at 4 and doubles.
 - `xs.len` and `xs.cap` are i64. `xs[i]` is bounds-checked against `len`
   and can be assigned. `xs[a..b]` is a `[]T` slice. `for x in xs` visits
-  the elements present when the loop starts; appending in the body is
-  allowed.
+  the elements present when the loop starts; the loop views `xs`, so the
+  body can't append to it (D: loop over the indexes for that).
 - `free(xs)` frees the elements.
 - `append` evaluates all its values, in order, before it appends any.
-  They may come from the array itself (`append(&a, a[0])`), and a String
-  may be appended to itself.
-- **Growing moves the elements.** An `append` that grows the array
-  invalidates everything that still points at the old elements:
-  - other copies of the handle (copying a `[dyn]T` copies the handle, not
-    the elements);
-  - slices of it (`a[..]`, and strs sliced from a String);
-  - pointers to its elements (`&a[i]`).
-
-  Using any of them afterwards reads freed memory, which isn't detected.
+  They may come from the array itself (`append(&a, a[0])`). (A String
+  appended to itself is a compile error since D: `append(&s, s)` lends `s`
+  twice; append a `clone`.)
+- **Growing moves the elements.** An `append` that grows the array would
+  leave anything still pointing at the old elements dangling: slices of
+  it (`a[..]`, and strs sliced from a String) and pointers to its elements
+  (`&a[i]`). Since D the compiler rejects an `append` while such a view is
+  in use, and copying a handle moves it.
 
 **String** is the growable string builder: a `[dyn]u8` with string
 formatting.
 - `var s: String = [];` makes an empty one.
 - `append(&s, ...)` takes the same values as `print`: integers (in
-  decimal), bools and strs or Strings. A String may be appended to itself.
+  decimal), bools and strs or Strings.
 - `s[..]` or `s[a..b]` is a `str` view. `s[i]` is a byte you can read and
   write. `s.len` and `s.cap` work as for `[dyn]T`.
 - `print(s)` prints it; `free(s)` frees it.
@@ -345,9 +352,11 @@ How:
   reused within one function. Bounds and null were always checked.
 - **Cost** on the PC (-O2): a quicksort of a million heap `i64`s 2.2×, a
   300 000-node binary tree 6.3×, a word count over a 1.3 MB String 2.1×.
+- Since D, safe code can't make these mistakes, so the tests reach them
+  through raw pointers in `unsafe` code.
 - Tests: run/checked_* (each error, on x86_64 and the emulator),
   run/checked_every (an `every` handler checking accesses while the main
-  program allocates), tests/checked/paths.kl (27 access paths, each on
+  program allocates), tests/checked/paths.kl (29 access paths, each on
   freed memory, on x86_64 at -O0 and -O2 and on the emulator), and every
   program of tests/run, tests/hw, examples and the guide again with
   `--checked` (same output; on x86_64 at -O0 and -O2, the emulator at -O2,
@@ -1129,16 +1138,14 @@ array was a writable `[]T` (what remains is a copied `[dyn]`/String
 handle; "Where read-only stops" below). Const is checked by the compiler only; the generated
 code is the same.
 
-- **Types.** `*const T` and `[]const T` go wherever a type can:
-  parameters, results, locals, struct fields, `[dyn]` elements, function
-  types, nested types. `const` is a keyword (a Rust-style `const X = 1;` is
+- **Types.** `*const T` and `[]const T` go wherever a view can (since D:
+  parameters, results, locals, function types; not fields or elements). `const` is a keyword (a Rust-style `const X = 1;` is
   an error that points to `let`).
-- **Conversions.** `*T` to `*const T` and `[]T` to `[]const T`, at the top
-  only, in arguments, results, assignments, struct-literal fields, `==`
-  and `!=` (and `if`/`match` branches and `break` values join to the
-  read-only type). `[]*T` doesn't become `[]*const T` (as in C, for
-  soundness), function types match exactly, and nothing converts back:
-  `as` doesn't take pointers.
+- **Conversions.** `*T` to `*const T` and `[]T` to `[]const T` in
+  arguments, results, assignments, `==` and `!=` (and `if`/`match`
+  branches and `break` values join to the read-only type). Function types
+  match exactly, and nothing converts back (`as` makes and, in `unsafe`,
+  unmakes raw pointers only).
 - **Writable places.** Rooted in a `var`, or reached through a `*T` or
   `[]T`, or an element of a writable `[dyn]T` or String. **Read-only:**
   rooted in a `let`, a parameter, a loop variable or a pattern's name, or
@@ -1156,11 +1163,11 @@ code is the same.
   (`free(*s)`, `free(s.xs)` through a `*const`, a field of a `let`) is an
   error; a plain `let` variable may still be freed, and a `*T` or `[]T`
   is freed by what its own type says (it writes, so it may free).
-- **Where read-only stops.** It holds for the direct paths: the variable,
-  its fields and elements, `&`, slices, and views made from them. Copying
-  a `[dyn]` or String handle out of read-only data into a `var` (`var w =
-  xs;`, `var w = *s;`, `var w = s.xs;`) gives write access to the same
-  elements, until ownership rules make such a copy a move.
+- **Where read-only stopped.** It held for the direct paths: the variable,
+  its fields and elements, `&`, slices, and views made from them; copying
+  a `[dyn]` or String handle out of read-only data into a `var` gave write
+  access to the same elements. Since D such a copy is a move (out of a
+  `let` it leaves the `let` empty, and through a `*const` it is an error).
 - **`&place`** gives a `*T` on a writable place and a `*const T` on a
   read-only one (`&x` of a `let` was an error). Temporaries, registers and
   `shared` variables are still errors.
@@ -1181,6 +1188,72 @@ code is the same.
   and the guide's chapter 5 and 6 examples. Nine existing test programs
   and two guide examples passed `let` slices to `[]T` parameters that only
   read; those parameters are now `[]const T`.
+
+### Ownership and borrowing (D)
+
+Milestone D (2026-11-22; KL_LANGUAGE_PLAN.md §9 has the design and every
+refinement): compile-time memory safety with no lifetime annotations. A
+program with no `unsafe` block can't use or free an owner after it moved
+or was freed, free twice, keep a view past what it views (a local, a
+frame, elements moved by growth, freed or replaced memory), or write
+through a view while another view of the same place is live. Leaks stay a
+run-time matter (`--leak-check`), as do null and bounds.
+
+- **Owners** move: `box T` and `box []T` (from `alloc`), `[dyn]T`,
+  String, and structs, enums and arrays holding one. `let`, assignment,
+  arguments, results, literals and `free` move them; the source is empty
+  until assigned again. Moves are followed per path (fields, what a box
+  owned by a local holds), through branches and loops (maybe-moved is an
+  error), and `defer` (a deferred use makes a later move an error). No
+  moves out of an element, a view's target or a global: `take(&x)` (moves
+  out, leaves the empty value), `swap(&a, &b)`, `clone(x)` (deep copy,
+  generated per type). What a box holds is as writable as the place
+  holding the box.
+- **Views** (`*T`, `*const T`, `[]T`, `[]const T`, `str`) live only in
+  parameters, locals and temporaries: not in fields, enum values,
+  elements, globals or pointer targets. A `str` stored anywhere else must
+  be static (a literal, a constant, or read from such a place), worked out
+  per local for the whole function; `&` of a str local is an error. An
+  owner lends a view where one is expected (`box T` as `*T`, `[dyn]T` and
+  `box []T` as `[]T`, String as `str`), at each branch of an `if`/`match`
+  value.
+- **Borrows.** Each view holds loans (a path from a local, a global, a
+  temporary or what a view parameter points to; views made from views get
+  child loans) and is live until its last use (NLL). An access conflicts
+  with a live loan of an overlapping path that it doesn't go through:
+  anything while a writable loan is live, a write while a read-only one
+  is. Sibling fields don't conflict, elements of one array do. Two-phase
+  call arguments (`append(&xs, xs.len)` is fine; `f(&x, &x)` and
+  `append(&s, s)` aren't). A view of a global's heap memory can't be live
+  across a call of a Kl function. `for` over an owner views it for the
+  loop.
+- **The one-input rule.** A function (or `fn` type) returns a view only
+  when exactly one parameter is a view (the result carries that argument's
+  loans and str staticness), or a static str with none; the body's
+  returned views must come from that parameter.
+- **`match`** moves owner values out of an owned place; through a view, an
+  index or a global it binds views of them (a box's value as `*T`, a
+  `[dyn]`'s elements as `[]T`, a String as `str`, an aggregate holding
+  owners as `*T` to it). A guard can't move a binding.
+- **`unsafe { }` and raw pointers.** `*raw T` and `[]raw T` are untracked
+  and may be stored anywhere; `x as *raw T` (from any view or owner) is
+  safe; following one, converting it back (`r as *const T`, `r as box T`)
+  and `free` need `unsafe`, inside which everything else is checked as
+  usual. `--checked` still checks such code at run time.
+- **How.** src/own.rs (static strs), src/borrow.rs (a control flow graph
+  per function from the typed tree, with deferred statements at every way
+  out of their block; the move dataflow), src/loans.rs (loans, liveness,
+  conflicts, the one-input rule's body check). Messages point at the use,
+  the move or the loan, and where the view is used later, with a help line.
+  The IR of programs whose source didn't change is byte-identical.
+- **What changed in the corpus:** heap nodes are boxes owned by their
+  parent; view fields became indexes; views kept across growth became
+  indexes; the run-time checked tests became `unsafe` programs (and their
+  safe versions tests/fail cases). Tests: tests/fail/{view_storage,
+  static_str, box_errors, free_views, moves, owner_rules, views,
+  one_input, one_input_body, unsafe_errors, unsafe_checked}.kl;
+  tests/run/{implicit_borrows, moves, views, unsafe_list}.kl; the guide's
+  chapter 6, "Ownership and borrowing".
 
 ### Not yet
 
@@ -1283,6 +1356,9 @@ src/names.rs    top-level name resolution: structs, enums, devices, function sig
 src/device.rs   device declarations: registers, access modes, fields
 src/check.rs    type checking and local name resolution: ast -> hir; the constant
                 evaluator (top-level `let`s, array lengths)
+src/own.rs      the static-str rule (D)
+src/borrow.rs   the ownership checker's control flow graph, and moves (D)
+src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
 src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text

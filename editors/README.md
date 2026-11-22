@@ -13,7 +13,9 @@ Syntax highlighting only (no language server).
 Both colour the keywords, the built-in types (`i8`..`u64`, `uN`, `bool`,
 `str`, `String`, `[dyn]`), literals (with `_`, `0x`, `0b`, `0o`, escapes),
 `//`, `///` and nestable `/* */` comments, the built-in functions
-(`print`, `alloc`, `free`, `append`, `panic`), and the hardware syntax:
+(`print`, `alloc`, `free`, `append`, `panic`, `take`, `swap`, `clone`), the
+ownership words (`box`, `unsafe`, and `raw` after `*` or `[]`), and the
+hardware syntax:
 `device`, `reg` with its access modes and attributes, bit fields,
 `interrupt`, `shared`, `every`, `critical` and `wait until`. The contextual
 words are coloured only where they are syntax, so they stay ordinary names
