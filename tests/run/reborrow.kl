@@ -1,0 +1,42 @@
+// Views made from views (re-borrows) through struct fields: sibling
+// fields can be lent writably at once, a parameter's parts can be passed
+// on, and a view is done after its last use.
+struct Inner { v: [dyn]i64, n: i64 }
+struct Outer { a: Inner, b: Inner }
+
+fn add(i: *Inner, x: i64) {
+    append(&i.v, x);
+    i.n += 1;
+}
+
+fn sum(i: *const Inner) -> i64 {
+    var t = 0;
+    for x in i.v { t += x; }
+    t
+}
+
+fn first(i: *Inner) -> *i64 { &i.v[0] }
+
+fn work(o: *Outer) {
+    add(&o.a, 1);
+    add(&o.b, 2);
+    let a = &o.a;
+    let b = &o.b;                 // a sibling: both writable at once
+    add(a, 3);
+    add(b, 4);
+    let f = first(a);             // a re-borrow of a's elements
+    *f += 10;
+    add(a, 5);                    // f is done
+    print(sum(&o.a), " ", sum(&o.b), " ", o.a.n + o.b.n, "\n");
+}
+
+fn main() {
+    var o = Outer { a: Inner { v: [], n: 0 }, b: Inner { v: [], n: 0 } };
+    work(&o);
+    free(o.a.v);
+    free(o.b.v);
+}
+
+// flags: --leak-check
+// out: 19 6 5
+// stderr: leak check: 0 allocations outstanding

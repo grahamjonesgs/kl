@@ -1251,9 +1251,9 @@ run-time matter (`--leak-check`), as do null and bounds.
   indexes; the run-time checked tests became `unsafe` programs (and their
   safe versions tests/fail cases). Tests: tests/fail/{view_storage,
   static_str, box_errors, free_views, moves, owner_rules, views,
-  one_input, one_input_body, unsafe_errors, unsafe_checked}.kl;
-  tests/run/{implicit_borrows, moves, views, unsafe_list}.kl; the guide's
-  chapter 6, "Ownership and borrowing".
+  call_views, one_input, one_input_body, unsafe_errors,
+  unsafe_checked}.kl; tests/run/{implicit_borrows, moves, views, reborrow,
+  unsafe_list}.kl; the guide's chapter 6, "Ownership and borrowing".
 
 ### Not yet
 

@@ -146,7 +146,9 @@ impl<'a> Loans<'a> {
                     let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
                     // One message per place: the most telling.
                     let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
-                    same || mutual || here
+                    // A view across several calls: the first.
+                    let calls = *pj == 6 && *pk == 6 && lj == lk && j < k;
+                    same || mutual || here || calls
                 })
             })
             .collect();
@@ -351,7 +353,7 @@ impl<'a> Loans<'a> {
             errs.push((d.note(
                 None,
                 format!("a function can free or grow what a top-level variable owns (it can use `{gname}` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call"),
-            ), l, 4));
+            ), l, 6));
             return;
         }
     }

@@ -412,7 +412,8 @@ keeps working for literals.
   has no view parameter, or one `str` parameter given a static str.
 - **(refined)** `&` of a `str` local is an error: a `*str` writes into
   storage, and the local may hold a str that isn't static. (`&p.name` of a
-  str field is fine.)
+  str field is fine.) A str bound by `match` to a String's text (through a
+  view) isn't static either.
 
 `fn(...)` types may have view parameters: a function value isn't a view
 (no captures).
@@ -512,7 +513,15 @@ writes (assignment, `append`, `take`, `swap`), moves and frees, new loans.
   is a read-only loan (`let v: []const i64 = xs[..]` doesn't stop reads
   of `xs`).
 - **(refined)** A temporary viewed in a loop is a new place each time the
-  expression runs: a view of last time's is a conflict.
+  expression runs: a view of last time's is a conflict. So is a `let`
+  (or loop variable, or binding) run again in a loop while a view of its
+  previous value is in use.
+- **(refined)** A call's view argument is an access to what it views (a
+  write when the parameter is writable, the callee may write through it),
+  so a view made from a view parameter can't be in use across a call that
+  is given that parameter; and two arguments that view the same place,
+  one writably, are an error even when they are copies of one view: a
+  function takes its view parameters to be apart.
 - **(refined)** "A view of a global owner can't be live across a call"
   covers a view of a global's heap memory, and a view of a global (or part
   of one) that holds an owner, also as an argument of that call

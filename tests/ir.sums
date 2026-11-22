@@ -173,6 +173,9 @@ d96939f8a80fd80f x86_64-linux tests/run/panic_builtin.kl
 bcb62f8a0fc5469a x86_64-linux tests/run/pointers.kl
 9a3c44585f9165e8 klausscpu-linux tests/run/pointers.kl
 8ff13a1d7707d460 klausscpu-none tests/run/pointers.kl
+d3a770a6fb6f16e7 x86_64-linux tests/run/reborrow.kl
+796108b1061ee549 klausscpu-linux tests/run/reborrow.kl
+2cfa192412bc5cff klausscpu-none tests/run/reborrow.kl
 79d2ea26b9b38bf2 x86_64-linux tests/run/recursion.kl
 dad4e2d5a66afe78 klausscpu-linux tests/run/recursion.kl
 15784fd71ee77c30 klausscpu-none tests/run/recursion.kl
