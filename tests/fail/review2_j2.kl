@@ -1,0 +1,13 @@
+// an `if` joining a raw pointer and a view, no unsafe
+fn main() {
+    var b = alloc(i64);
+    *b = 42;
+    let r = b as *raw i64;
+    free(b);
+    let x = 1;
+    let c = x == 1;
+    let p = if c { r } else { &x };
+    print(*p, "\n");
+}
+
+// error: review2_j2.kl:9:29: error: `if` and `else` have different types: *raw i64 and *const i64

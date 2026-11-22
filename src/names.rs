@@ -182,7 +182,7 @@ impl Globals {
                     None => Type::Unit,
                 };
                 if let Some(rt) = ret {
-                    self.one_input(&ps, &r, rt.span, "a function of this type", None, diags);
+                    self.one_input(&ps, &r, rt.span, "a function of this type", None, false, diags);
                 }
                 Type::Fn(ps, Box::new(r))
             }
@@ -218,13 +218,23 @@ impl Globals {
     /// exactly one of its parameters is a view (the result views what that
     /// argument views), or a static `str` when none is. Reports a result
     /// type (at `span`) that breaks it.
-    pub fn one_input(&self, params: &[Type], ret: &Type, span: Span, what: &str, names: Option<&[String]>, diags: &mut Diags) {
+    ///
+    /// For a function (`refined`), a view parameter counts only when the
+    /// returned view could view something in what it views (a `*i64`
+    /// out-parameter can't be what a `str` result views). A function type
+    /// counts every view parameter (its structs may not be laid out yet).
+    #[allow(clippy::too_many_arguments)]
+    pub fn one_input(&self, params: &[Type], ret: &Type, span: Span, what: &str, names: Option<&[String]>, refined: bool, diags: &mut Diags) {
         if !ret.is_view() {
             return;
         }
-        let views: Vec<usize> = (0..params.len()).filter(|&i| params[i].is_view()).collect();
+        let views: Vec<usize> = if refined {
+            crate::types::view_sources(params, ret, &self.defs()).unwrap_or_default()
+        } else {
+            (0..params.len()).filter(|&i| params[i].is_view()).collect()
+        };
         let r = self.show(ret);
-        let rule = "a function may return a view only when exactly one of its parameters is a view: the result then views what that argument views (with no view parameter, it may return only a static str)";
+        let rule = "a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)";
         let msg = match views.len() {
             1 => return,
             0 if *ret == Type::Str => return,
@@ -234,7 +244,7 @@ impl Globals {
                     Some(ns) => format!(" ({})", views.iter().map(|&i| format!("`{}`", ns[i])).collect::<Vec<_>>().join(", ")),
                     None => String::new(),
                 };
-                format!("{what} returns a view ({r}), but has {n} view parameters{list}: callers couldn't tell which one the result views")
+                format!("{what} returns a view ({r}), but has {n} view parameters it could view{list}: callers couldn't tell which one the result views")
             }
         };
         diags.push(
@@ -488,7 +498,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             };
             if let Some(rt) = &f.ret {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
-                g.one_input(&params, &ret, rt.span, &format!("`{}`", f.name.name), Some(&names), diags);
+                g.one_input(&params, &ret, rt.span, &format!("`{}`", f.name.name), Some(&names), true, diags);
             }
             g.funcs[id].params = params;
             g.funcs[id].ret = ret;

@@ -1,0 +1,11 @@
+// a raw pointer passed for a *const parameter, no unsafe
+fn get(p: *const i64) -> i64 { *p }
+fn main() {
+    var b = alloc(i64);
+    *b = 42;
+    let r = b as *raw i64;
+    free(b);
+    print(get(r), "\n");
+}
+
+// error: review2_j3.kl:8:15: error: mismatched types: expected *const i64, found *raw i64

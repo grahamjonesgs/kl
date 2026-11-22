@@ -605,9 +605,11 @@ The details:
 ## Returning views: the one-input rule
 
 A function may return a view only when **exactly one** of its parameters is
-a view. The result then views what that argument views, and the argument
-stays borrowed while the result is in use. A function with no view
-parameter may return only a static str.
+a view it could return a view into: one whose target holds, or is, what the
+result points at (a `*i64` parameter can't be what a `str` result views, so
+`fn next_word(s: str, at: *i64) -> str` is fine). The result then views
+what that argument views, and the argument stays borrowed while the result
+is in use. A function with no such parameter may return only a static str.
 
 ```kl
 fn largest(xs: []const i64) -> *const i64 {
@@ -639,7 +641,7 @@ fn bigger(a: *const i64, b: *const i64) -> *const i64 {
 fn main() {}
 ```
 ```text error
-error: `bigger` returns a view (*const i64), but has 2 view parameters (`a`, `b`): callers couldn't tell which one the result views
+error: `bigger` returns a view (*const i64), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views
 ```
 
 Return an index instead (`largest` uses one inside), a value, or an owner;

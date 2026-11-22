@@ -1,0 +1,13 @@
+// a block's value is a view variable that a deferred statement rebinds and frees
+fn main() {
+    let r: *const i64 = {
+        var b = alloc(i64);
+        *b = 42;
+        var v: *const i64 = b;
+        defer { v = null; free(b); }
+        v
+    };
+    print(*r, "\n");
+}
+
+// error: review2_dr3.kl:7:32: error: cannot free `b` while a read-only view of `*b` is in use

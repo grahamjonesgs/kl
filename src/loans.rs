@@ -95,6 +95,8 @@ enum Doing {
     BorrowWrite,
     Lend,
     Rebind,
+    GuardEnd,
+    Remake,
 }
 
 pub struct Loans<'a> {
@@ -277,6 +279,8 @@ impl<'a> Loans<'a> {
                     WriteKind::Take | WriteKind::Swap => Doing::Change,
                     WriteKind::Lend => Doing::Lend,
                     WriteKind::Rebind => Doing::Rebind,
+                    WriteKind::GuardEnd => Doing::GuardEnd,
+                    WriteKind::Remake => Doing::Remake,
                 };
                 self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
             }
@@ -309,7 +313,14 @@ impl<'a> Loans<'a> {
     /// Check an access of `place` against the live loans.
     #[allow(clippy::too_many_arguments)]
     fn conflicts(&self, st: &State, b: usize, i: usize, place: &Place, acc: Acc, span: Span, skip: Option<Var>, errs: &mut Vec<Found>) {
-        let live = self.live_loans(st, b, i, skip);
+        let mut live = self.live_loans(st, b, i, skip);
+        // A read conflicts only with writable loans.
+        if matches!(acc, Acc::Read | Acc::Shallow) {
+            live.retain(|&l| self.loans[l as usize].write && !st.reserved.contains(&l));
+            if live.is_empty() {
+                return;
+            }
+        }
         // Through a view: the view and those it was made from. A loan only
         // they hold is one of the places the view may be at (a cursor
         // following a list holds a loan per step), not another view.
@@ -415,7 +426,9 @@ impl<'a> Loans<'a> {
     /// The one-input rule in the body: a returned view must view what
     /// the view parameter views (or be static).
     fn returned(&self, st: &State, v: Var, span: Span, errs: &mut Vec<Found>) {
-        let views: Vec<usize> = self.f.params.iter().copied().filter(|&p| self.f.locals[p].ty.is_view()).collect();
+        let ptys: Vec<Type> = self.f.params.iter().map(|&p| self.f.locals[p].ty.clone()).collect();
+        let views: Vec<usize> =
+            crate::types::view_sources(&ptys, &self.f.ret, &self.prog.defs()).unwrap_or_default().into_iter().map(|i| self.f.params[i]).collect();
         if views.len() > 1 {
             return; // the signature is reported
         }
@@ -548,9 +561,15 @@ impl<'a> Loans<'a> {
                     Doing::BorrowWrite => "take a writable view of",
                     Doing::Lend => "lend a writable view of",
                     Doing::Rebind => "bind",
+                    Doing::GuardEnd => "end",
+                    Doing::Remake => "make again",
                 };
                 let which = if ln.write { "a view" } else { "a read-only view" };
-                if d == Doing::Rebind {
+                if d == Doing::Remake {
+                    "this value is made again here (on another pass through the loop) while a view of the one made last time is in use".to_string()
+                } else if d == Doing::GuardEnd {
+                    format!("a view of `{name}` is in use after this guard, but the guard only borrows `{name}`: if it fails, the next arm binds the value again")
+                } else if d == Doing::Rebind {
                     format!("`{name}` gets a new value here (again, in a loop) while a view of its old one, `{lname}`, is in use")
                 } else if d == Doing::Lend {
                     format!("cannot {verb} `{name}` to this call while {which} of `{lname}` is in use")
@@ -577,7 +596,11 @@ impl<'a> Loans<'a> {
             return d.note(None, format!("to change `{sname}` in the loop, go through its indexes instead (`for i in 0..{sname}.len`)"));
         }
         let grows = matches!(acc, Acc::Write(Doing::Append | Doing::Free | Doing::Move | Doing::Assign | Doing::Change)) && ln.path.proj.len() > path.proj.len() && ln.path.proj[path.proj.len()..].contains(&Proj::Deref);
-        let help = if grows {
+        let help = if acc == Acc::Write(Doing::Remake) {
+            "a temporary value lives until its expression runs again; keep the value in a variable declared outside the loop, or copy out what you need"
+        } else if acc == Acc::Write(Doing::GuardEnd) {
+            "a guard may read its bindings, but keep nothing that views them: copy out what you need, or test in the arm's body"
+        } else if grows {
             "growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view"
         } else {
             "while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out"

@@ -1,0 +1,11 @@
+// a raw slice converts to a view without `unsafe`
+fn main() {
+    var s: String = [];
+    append(&s, "abc");
+    let r = s as []raw u8;
+    free(s);
+    let z: []const u8 = r;
+    print(z[0], "\n");
+}
+
+// error: review2_raw1.kl:7:25: error: mismatched types: expected []const u8, found []raw u8

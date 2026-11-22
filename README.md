@@ -1227,7 +1227,8 @@ run-time matter (`--leak-check`), as do null and bounds.
   across a call of a Kl function. `for` over an owner views it for the
   loop.
 - **The one-input rule.** A function (or `fn` type) returns a view only
-  when exactly one parameter is a view (the result carries that argument's
+  when exactly one parameter is a view it could view (for a function:
+  one whose target type holds the result's target type) (the result carries that argument's
   loans and str staticness), or a static str with none; the body's
   returned views must come from that parameter.
 - **`match`** moves owner values out of an owned place; through a view, an

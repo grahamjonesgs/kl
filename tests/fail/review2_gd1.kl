@@ -1,0 +1,17 @@
+// a guard lends an owner binding to an outer view; the guard fails, the
+// next arm moves the same value out and frees it
+enum E { A(String), N }
+fn main() {
+    var s: String = [];
+    append(&s, "hello");
+    var e = E.A(s);
+    var v: str = "";
+    match e {
+        E.A(x) if { v = x; false } => {}
+        E.A(y) => { free(y); }
+        E.N => {}
+    }
+    print(v, "\n");
+}
+
+// error: review2_gd1.kl:10:19: error: a view of `x` is in use after this guard, but the guard only borrows `x`: if it fails, the next arm binds the value again

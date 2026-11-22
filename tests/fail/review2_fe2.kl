@@ -1,0 +1,17 @@
+// `for` over a view variable: rebind first, then free
+fn main() {
+    var a: [dyn]i64 = [];
+    append(&a, 1, 2, 3);
+    var b: [dyn]i64 = [];
+    append(&b, 4, 5, 6);
+    var v: []const i64 = a;
+    for x in v {
+        print(x, "\n");
+        v = b;
+        free(a);
+        a = [];
+    }
+    free(b);
+}
+
+// error: review2_fe2.kl:11:14: error: cannot free `a` while a read-only view of `a[..]` is in use

@@ -348,7 +348,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `cannot use `x` while a writable view of `x` is in use` | finish with the writable view first |
 | `the field `S.f` can't be a view` | store an index or an owner instead |
 | `can't store this str in the field ...` | the str must be static (a literal, a constant): use a String |
-| `` `f` returns a view (*T), but has 2 view parameters `` | the one-input rule: return an index, an owner, or a value |
+| `` `f` returns a view (*T), but has 2 view parameters it could view `` | the one-input rule: return an index, an owner, or a value |
 | `` `f` returns a view of `x`, a local variable `` | return the value (a copy or an owner) instead |
 | `can't dereference a raw pointer outside an `unsafe` block` | `unsafe { ... }`, after checking it yourself |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |

@@ -1,0 +1,14 @@
+// a guard moves (frees) an owner bound from a temporary; the guard fails and
+// the next arm binds the same value again
+enum E { A(box i64), N }
+fn mk() -> E { var b = alloc(i64); *b = 42; E.A(b) }
+fn eat(b: box i64) -> bool { free(b); false }
+fn main() {
+    match mk() {
+        E.A(x) if eat(x) => {}
+        E.A(y) => { print(*y, "\n"); free(y); }
+        E.N => {}
+    }
+}
+
+// error: review2_gd3.kl:8:23: error: cannot move `x` in a `match` guard

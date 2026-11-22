@@ -1,0 +1,15 @@
+// An if or match giving a str: a String branch lends it (implicit borrow per branch).
+enum E { A(String), N }
+fn main() {
+    var s: String = [];
+    append(&s, "x");
+    let k = 1;
+    let w: str = match k { 1 => s, _ => "" };
+    print(w, "\n");
+    let w2: str = if k == 1 { s } else { "" };
+    print(w2, "\n");
+    free(s);
+}
+
+// out: x
+// out: x

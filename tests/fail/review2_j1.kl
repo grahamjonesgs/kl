@@ -1,0 +1,12 @@
+// an `if` joining a box and a *const: the box isn't lent
+fn main() {
+    var b = alloc(i64);
+    *b = 42;
+    let x = 1;
+    let c = b != null;
+    let p = if c { b } else { &x };
+    free(b);
+    print(*p, "\n");
+}
+
+// error: review2_j1.kl:8:10: error: cannot free `b` while a read-only view of `*b` is in use

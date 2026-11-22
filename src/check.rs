@@ -386,7 +386,9 @@ fn const_view(t: &Type) -> Type {
 /// read back).
 fn coerces(found: &Type, want: &Type) -> bool {
     match (found, want) {
-        (Type::Ptr(a, _), Type::Ptr(b, View::Const)) | (Type::Slice(a, _), Type::Slice(b, View::Const)) => a == b,
+        // Only a view becomes a read-only view: an owner lends one (an
+        // implicit borrow, `lend`), and a raw pointer needs `unsafe`.
+        (Type::Ptr(a, View::Mut | View::Const), Type::Ptr(b, View::Const)) | (Type::Slice(a, View::Mut | View::Const), Type::Slice(b, View::Const)) => a == b,
         _ => found == want,
     }
 }
@@ -1216,7 +1218,9 @@ impl FnChecker<'_> {
         let msg = format!("mismatched types: expected {}, found {}", self.show(want), self.show(found));
         let d = Diag::error(span, msg);
         // `[]*T` for `[]*const T`: only the outermost view converts.
-        let d = if want.is_owner() && (found.is_view() || found.is_raw()) && found.erase_const() == want.erase_const() {
+        let d = if found.is_raw() && want.is_view() && found.erase_const() == want.erase_const() {
+            d.note(None, format!("a raw pointer becomes a view only by `as`, in `unsafe` code: `unsafe {{ p as {} }}`", self.show(want)))
+        } else if want.is_owner() && (found.is_view() || found.is_raw()) && found.erase_const() == want.erase_const() {
             d.note(None, "a view (or raw pointer) can't become an owner: a `box` comes from `alloc`, or is moved from another box; to refer to something owned elsewhere, keep an index, or use a `*raw T` in `unsafe` code")
         } else if let (Type::Fn(..), true) = (want, found.erase_const() == want.erase_const()) {
             d.note(None, "function types must match exactly, `const` included: a function whose parameter is a `[]T` or `*T` may write through it")
@@ -2444,7 +2448,12 @@ impl FnChecker<'_> {
                     }
                     return mk(H::If(Box::new(c), t, Some(Box::new(x))), ty);
                 }
-                let t = self.block(then, expected);
+                let mut t = self.block(then, expected);
+                if let Some(w) = expected
+                    && lendable(&t.ty, w)
+                {
+                    t = self.lend_block(t, w, &Dest::Other);
+                }
                 let Some(els) = els else {
                     if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
                         let at = then.tail.as_ref().map_or(then.span, |t| t.span);
@@ -2457,7 +2466,16 @@ impl FnChecker<'_> {
                 // The else branch is checked against the then branch's type,
                 // so `if c { x } else { 0 }` types the 0 like x.
                 let want = if t.ty.is_flexible() { expected.cloned() } else { Some(t.ty.clone()) };
-                let x = self.expr(els, want.as_ref());
+                let mut x = self.expr(els, want.as_ref());
+                // An owner on one side and a view of what it holds on the
+                // other: the owner lends it.
+                if lendable(&x.ty, &t.ty) {
+                    let w = t.ty.clone();
+                    x = self.lend(x, &w, &Dest::Other);
+                } else if lendable(&t.ty, &x.ty) {
+                    let w = x.ty.clone();
+                    t = self.lend_block(t, &w, &Dest::Other);
+                }
                 let ty = if t.ty == Type::Never {
                     x.ty.clone()
                 } else if x.ty == Type::Never {
@@ -3386,7 +3404,10 @@ impl FnChecker<'_> {
             self.bind_view = None;
             pat_errors |= self.diags.list.len() > before;
             let guard = arm.guard.as_ref().map(|g| self.expr_as(g, &Type::Bool));
-            let body = self.expr(&arm.body, want.as_ref());
+            let mut body = self.expr(&arm.body, want.as_ref());
+            if let Some(w) = want.clone().filter(|w| lendable(&body.ty, w)) {
+                body = self.lend(body, &w, &Dest::Other);
+            }
             self.scopes.pop();
             if body.ty != Type::Never {
                 match &ty {

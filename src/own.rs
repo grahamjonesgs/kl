@@ -199,10 +199,15 @@ impl<'a> StaticStrs<'a> {
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
             H::Call(f, args) => {
                 let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
-                self.why_result(&ps, args, &self.prog.funcs[*f].name)
+                let ret = self.prog.funcs[*f].ret.clone();
+                let views = crate::types::view_sources(&ps, &ret, &self.prog.defs()).unwrap_or_default();
+                self.why_result(&ps, &views, args, &self.prog.funcs[*f].name)
             }
             H::CallIndirect(fv, args) => match &fv.ty {
-                Type::Fn(ps, _) => self.why_result(ps, args, "the function value"),
+                Type::Fn(ps, _) => {
+                    let views: Vec<usize> = (0..ps.len()).filter(|&i| ps[i].is_view()).collect();
+                    self.why_result(ps, &views, args, "the function value")
+                }
                 _ => None,
             },
             H::Loop(_) => Some(Why { what: "a value a `break` gives".into(), at: None }),
@@ -213,9 +218,8 @@ impl<'a> StaticStrs<'a> {
 
     /// Why the str a call returns isn't static: a function with one view
     /// parameter returns a view of what that argument views.
-    fn why_result(&self, params: &[Type], args: &[hir::Expr], name: &str) -> Option<Why> {
-        let views: Vec<usize> = (0..params.len()).filter(|&i| params[i].is_view()).collect();
-        match views.as_slice() {
+    fn why_result(&self, params: &[Type], views: &[usize], args: &[hir::Expr], name: &str) -> Option<Why> {
+        match views {
             [] => None,
             [i] if params[*i] == Type::Str => self.why(&args[*i]),
             _ => Some(Why { what: format!("what `{name}` returns (it may view what an argument views)"), at: None }),

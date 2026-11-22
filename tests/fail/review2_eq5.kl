@@ -1,0 +1,14 @@
+// print args: same
+fn main() {
+    var a: String = [];
+    append(&a, "hello");
+    var b: String = [];
+    append(&b, "world");
+    var v: str = a;
+    var s: String = [];
+    append(&s, v, { free(a); a = []; v = b; 1 });
+    print(s, "\n");
+    free(b); free(s);
+}
+
+// error: review2_eq5.kl:9:26: error: cannot free `a` while a read-only view of `a[..]` is in use

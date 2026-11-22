@@ -1,0 +1,13 @@
+// A guard over writable view bindings (match through a view or an element).
+enum E { A(box i64), N }
+fn bump(p: *E, on: bool) {
+    match *p {
+        E.A(x) if on => { *x += 1; }
+        _ => {}
+    }
+}
+fn main() {
+    var e = E.A(alloc(i64));
+    bump(&e, true);
+    match e { E.A(x) => free(x), E.N => {} }
+}

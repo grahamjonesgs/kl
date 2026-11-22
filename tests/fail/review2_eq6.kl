@@ -1,0 +1,13 @@
+// append through a pointer variable that a value expression frees and rebinds
+struct H { xs: [dyn]i64 }
+fn main() {
+    var h = alloc(H);
+    append(&h.xs, 1);
+    var other: [dyn]i64 = [];
+    var p: *[dyn]i64 = &h.xs;
+    append(p, { free(take(&h.xs)); free(h); h = null; p = &other; 5 });
+    print(other.len, "\n");
+    free(other);
+}
+
+// error: review2_eq6.kl:8:22: error: cannot change `h.xs` while a view of `h.xs` is in use

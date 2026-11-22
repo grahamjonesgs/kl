@@ -1,0 +1,12 @@
+// `==`: the left side is a view variable that the right side frees and rebinds
+fn main() {
+    var a: String = [];
+    append(&a, "hello");
+    var b: String = [];
+    append(&b, "hello");
+    var v: str = a;
+    print(v == { free(a); a = []; v = b; "hello" }, "\n");
+    free(b);
+}
+
+// error: review2_eq1.kl:8:23: error: cannot free `a` while a read-only view of `a[..]` is in use

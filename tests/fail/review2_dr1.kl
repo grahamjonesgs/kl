@@ -1,0 +1,16 @@
+// the returned view variable is rebound by a deferred statement, which then
+// frees what the value returned views
+fn f(p: *[dyn]i64) -> *i64 {
+    var v: *i64 = &p[0];
+    defer { v = null; free(take(p)); }
+    v
+}
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 42);
+    let q = f(&xs);
+    print(*q, "\n");
+    free(xs);
+}
+
+// error: review2_dr1.kl:5:28: error: cannot change `*p` while a view of `p[..]` is in use

@@ -110,6 +110,12 @@ pub enum WriteKind {
     Lend,
     /// A local's slot gets a new value (a `let` run again in a loop).
     Rebind,
+    /// A `match` guard failed: its owner bindings end (the next arm binds
+    /// the values again).
+    GuardEnd,
+    /// A temporary value is made again (its expression runs again, in a
+    /// loop).
+    Remake,
 }
 
 #[derive(Clone, Debug)]
@@ -523,7 +529,7 @@ impl<'a> Builder<'a> {
         self.expr(e, Mode::Value);
         let site = self.site(e.span, 1);
         let p = Place::Path(Path { root: Root::Temp(site), proj: Vec::new() });
-        self.write(p.clone(), e.span, WriteKind::Assign);
+        self.write(p.clone(), e.span, WriteKind::Remake);
         p
     }
 
@@ -775,7 +781,8 @@ impl<'a> Builder<'a> {
             H::Call(f, args) => {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
-                return self.call(&params, &e.ty, args, &fd.name, e.span);
+                let sources = crate::types::view_sources(&params, &e.ty, &self.prog.defs()).unwrap_or_default();
+                return self.call(&params, &e.ty, args, &fd.name, e.span, &sources);
             }
             H::CallIndirect(fv, args) => {
                 self.expr(fv, Mode::Value);
@@ -783,7 +790,8 @@ impl<'a> Builder<'a> {
                     Type::Fn(ps, _) => ps.clone(),
                     _ => Vec::new(),
                 };
-                return self.call(&params, &e.ty, args, "the function value", e.span);
+                let sources: Vec<usize> = (0..params.len()).filter(|&i| params[i].is_view()).collect();
+                return self.call(&params, &e.ty, args, "the function value", e.span, &sources);
             }
             H::Print(args) => {
                 for a in args {
@@ -972,7 +980,13 @@ impl<'a> Builder<'a> {
             if let H::Local(id) = e.kind
                 && let Some(v) = self.local_var[id]
             {
-                return Some(v);
+                // Its value now, in a temporary: what runs next (a later
+                // operand, a deferred statement) may give the variable a
+                // new value, but the code has the old one.
+                let t = self.temp();
+                self.set_base(t, v);
+                self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+                return Some(t);
             }
             // A str in storage: static.
             let p = self.place(e);
@@ -1041,14 +1055,19 @@ impl<'a> Builder<'a> {
 
     /// A call with these parameter types; the result's variable if it is a
     /// view (it has the loans of the one view argument: the one-input rule).
-    fn call(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span) -> Option<Var> {
+    /// `sources`: the parameters the result may view (the one-input rule).
+    fn call(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize]) -> Option<Var> {
         let mut views = Vec::new();
+        let mut from = Vec::new();
         let mut args_w = Vec::new();
         for (i, a) in args.iter().enumerate() {
             match params.get(i) {
                 Some(t) if t.is_view() => {
                     let v = self.arg_view(a);
                     views.push(v);
+                    if sources.contains(&i) {
+                        from.push(v);
+                    }
                     args_w.push((v, matches!(t, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut))));
                 }
                 _ => {
@@ -1080,7 +1099,7 @@ impl<'a> Builder<'a> {
         }
         // The result is a view made through the view argument: a view of
         // its own, so a write through the argument conflicts with it.
-        if let [v] = views[..] {
+        if let [v] = from[..] {
             let site = self.site(span, 3);
             let defer = self.defer();
             let d = self.temp();
@@ -1090,7 +1109,7 @@ impl<'a> Builder<'a> {
             return Some(d);
         }
         let d = self.temp();
-        self.emit(Ev::Copy { dst: d, srcs: views });
+        self.emit(Ev::Copy { dst: d, srcs: from });
         Some(d)
     }
 
@@ -1113,15 +1132,36 @@ impl<'a> Builder<'a> {
                 self.bind(p, &sp, s, &mut moves);
             }
             if let Some(g) = &arm.guard {
-                self.guard_locals = moves.iter().map(|(_, _, id)| *id).collect();
-                // The bindings come from the place: it is held through the
-                // guard, which mustn't change it before they move.
-                let hold = sp.as_ref().and_then(|p| self.hold(p, s.span));
+                // The owner bindings (moved out of the place, or out of a
+                // temporary) are only on loan to the guard: if it fails, the
+                // next arm binds the same values again. So the guard can't
+                // move them, and no view of them may outlive it.
+                let defs = self.prog.defs();
+                let owned: Vec<LocalId> = arm
+                    .pats
+                    .iter()
+                    .flat_map(|p| match p {
+                        Pat::Bind(id) => vec![*id],
+                        Pat::Variant(_, b) => b.iter().flatten().copied().collect(),
+                        _ => Vec::new(),
+                    })
+                    .filter(|&id| owns(&self.f.locals[id].ty, &defs))
+                    .collect();
+                self.guard_locals = owned.clone();
+                // The place they move out of is held through the guard,
+                // which mustn't change it before they move.
+                let hold = if moves.is_empty() { None } else { sp.as_ref().and_then(|p| self.hold(p, s.span)) };
                 self.expr(g, Mode::Value);
                 self.release(hold, g.span);
                 self.guard_locals.clear();
-                let pass = self.new_block();
-                self.branch(&[pass, next]);
+                let (pass, fail) = (self.new_block(), self.new_block());
+                self.branch(&[pass, fail]);
+                self.cur = Some(fail);
+                for id in owned {
+                    let p = Place::Path(Path { root: Root::Local(id), proj: Vec::new() });
+                    self.write(p, g.span, WriteKind::GuardEnd);
+                }
+                self.goto(next);
                 self.cur = Some(pass);
             }
             for (p, x, _) in moves {
@@ -1368,7 +1408,7 @@ impl<'a> Moves<'a> {
             }
             Ev::Read { place, span, deep, defer } => check(place, if *deep { Use::Deep("used") } else { Use::Shallow }, *span, *defer, &mut out),
             Ev::Write { place, span, what, defer } => {
-                let u = if matches!(what, WriteKind::Assign | WriteKind::Rebind) { Use::Write } else { Use::Deep("changed") };
+                let u = if matches!(what, WriteKind::Assign | WriteKind::Rebind | WriteKind::GuardEnd | WriteKind::Remake) { Use::Write } else { Use::Deep("changed") };
                 check(place, u, *span, *defer, &mut out)
             }
             Ev::Borrow { place, span, defer, .. } => check(place, Use::Deep("borrowed"), *span, *defer, &mut out),

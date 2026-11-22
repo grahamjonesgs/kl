@@ -1,0 +1,11 @@
+// a raw pointer converts to a view without `unsafe`
+fn main() {
+    var b = alloc(i64);
+    *b = 42;
+    let r = b as *raw i64;
+    free(b);
+    let p: *const i64 = r;
+    print(*p, "\n");
+}
+
+// error: review2_raw2.kl:7:25: error: mismatched types: expected *const i64, found *raw i64

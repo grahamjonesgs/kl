@@ -80,8 +80,8 @@ escape hatch. A program without `unsafe` can't use or free an owner after
 it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
 stay a run-time matter. Commits D1–D6, then fixes from an adversarial
-review; the examples/ needed no change. `cargo test` 1536/1536, debug and
-release (it was 1446 before D). Not yet run on the board.
+review and a second one; the examples/ needed no change. `cargo test`
+1589/1589, debug and release (it was 1446 before D). Not yet run on the board.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -659,6 +659,42 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   staticness is worked out per local, not per program point; a view of a
   block's local may be used after the block (memory-safe: the slot lives
   until the function returns, and a new value in a loop is caught).
-  Ownership errors are reported once the program type-checks. A function
-  with very many re-borrowing loops checks slowly (forty such loops take
-  a few seconds).
+  Ownership errors are reported once the program type-checks. Checking is
+  fast for ordinary code (eighty cursor loops in one function: a few ms);
+  a function where one variable gathers the views of forty re-borrowing
+  loops takes about 4 s.
+- **Known exclusivity gap (memory-safe):** a view parameter may point
+  into a global that holds no owner, and the function may then write the
+  global while a view of it is live, or the reverse (`fn f(p: *i64) { let
+  v = &G[0]; *p = 5; print(*v) }` called as `f(&G[0])`). Nothing can be
+  freed or moved that way (the global holds no owner; views of a global
+  that does can't cross a call or be passed), so no memory is reached
+  after it is gone, but two views of one place are live at once.
+  Treating parameter and global places as possibly overlapping would
+  reject every function that reads a global while it has a view
+  parameter of the same type, so it is left as a documented gap.
+- **Second review (2026-11-23)**, of 8fe9973..e168007, closed:
+  - a raw pointer became a `*const`/`[]const` view without `unsafe`
+    (assignment, argument, `if` join): only a view converts to a
+    read-only view now; an `if` or `match` joining an owner with a view
+    of what it holds lends the owner (it moved before);
+  - a `match` guard lending or moving an owner binding (also from a
+    temporary): a guard may read its owner bindings, but can't move them,
+    and no view of them may outlive the guard;
+  - a view variable read as an operand (`==`'s left side, a call
+    argument, `append`'s target and values, a `for` loop's sequence, a
+    returned or block value read before deferred statements run) could be
+    given a new value by what runs next, ending its loans while the code
+    still had the old value: a view variable's value is now taken into a
+    temporary wherever it is read, so every such site is covered;
+  - a false positive on guards over writable view bindings;
+  - an `if`/`match` with an expected view type lends a String or box on
+    each branch (`let w: str = if c { s } else { "" }`);
+  - the message for a temporary made again in a loop;
+  - the one-input rule counts only the view parameters a result could
+    view: those whose target type holds the result's target type (through
+    fields, elements and what owners hold), so `fn next_word(s: str, at:
+    *i64) -> str` is fine. (A `fn` type still counts every view
+    parameter.)
+  Reproducers: tests/fail/review2_*.kl, tests/run/review2_*.kl,
+  tests/run/one_input.kl.

@@ -1,0 +1,35 @@
+// The one-input rule counts only the view parameters a result could view:
+// a `*i64` out-parameter isn't what a `str` result views.
+struct Rec { name: String, n: i64 }
+
+fn next_word(s: str, at: *i64) -> str {
+    let start = *at;
+    var i = start;
+    while i < s.len && s[i] != ' ' { i += 1; }
+    *at = i + 1;
+    s[start..i]
+}
+
+// The `[]const i64` can't hold a String's bytes: only `r` can be viewed.
+fn name_of(r: *const Rec, weights: []const i64) -> str {
+    if weights.len > 0 && weights[0] > 0 { r.name[..] } else { "" }
+}
+
+fn main() {
+    let text = "one two three";
+    var at = 0;
+    while at < text.len {
+        let w = next_word(text, &at);
+        print(w, "|");
+    }
+    print("\n");
+    var r = Rec { name: [], n: 0 };
+    append(&r.name, "ada");
+    let ws = [1, 2];
+    let n = name_of(&r, ws[..]);
+    print(n, " ", r.n, "\n");
+    free(r.name);
+}
+
+// out: one|two|three|
+// out: ada 0

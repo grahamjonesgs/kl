@@ -1,0 +1,13 @@
+// call args: view variable as first arg, second arg frees and rebinds it
+fn show(s: str, n: i64) { print(s, n, "\n"); }
+fn main() {
+    var a: String = [];
+    append(&a, "hello");
+    var b: String = [];
+    append(&b, "world");
+    var v: str = a;
+    show(v, { free(a); a = []; v = b; 1 });
+    free(b);
+}
+
+// error: review2_eq4.kl:9:20: error: cannot free `a` while a read-only view of `a[..]` is in use

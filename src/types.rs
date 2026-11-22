@@ -245,6 +245,42 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
     }
 }
 
+/// The parameters a returned view may view (the one-input rule): the view
+/// parameters through whose target the view's own target type can be
+/// reached (through fields, elements and what owners hold; views can't be
+/// stored, so nothing else leads further). None if `ret` isn't a view.
+pub fn view_sources(params: &[Type], ret: &Type, d: &Defs) -> Option<Vec<usize>> {
+    let target = match ret {
+        Type::Ptr(t, View::Mut | View::Const) | Type::Slice(t, View::Mut | View::Const) => (**t).clone(),
+        Type::Str => Type::Int(IntTy::U8),
+        _ => return None,
+    };
+    let pointee = |t: &Type| match t {
+        Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => Some((**e).clone()),
+        Type::Str => Some(Type::Int(IntTy::U8)),
+        _ => None,
+    };
+    Some((0..params.len()).filter(|&i| pointee(&params[i]).is_some_and(|p| reaches(&p, &target, d, &mut Vec::new()))).collect())
+}
+
+/// Can a place of type `from` hold (or be) a `to`?
+fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
+    if from.erase_const() == to.erase_const() || from.is_flexible() || to.is_flexible() {
+        return true;
+    }
+    if seen.contains(from) {
+        return false;
+    }
+    seen.push(from.clone());
+    match from {
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) => reaches(e, to, d, seen),
+        Type::String => reaches(&Type::Int(IntTy::U8), to, d, seen),
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| reaches(f, to, d, seen)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| reaches(f, to, d, seen))),
+        _ => false,
+    }
+}
+
 /// The largest value klc accepts (1 TiB). Bigger types can't be allocated
 /// anyway, and LLVM's size arithmetic overflows near 2^63 bytes.
 pub const MAX_SIZE: u128 = 1 << 40;

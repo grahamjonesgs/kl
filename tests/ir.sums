@@ -161,6 +161,9 @@ d9b0465f044deab7 x86_64-linux tests/run/null_deref_panic.kl
 3b37159ed9858eb4 x86_64-linux tests/run/null_fn_panic.kl
 a3757e4d81c32fae klausscpu-linux tests/run/null_fn_panic.kl
 acfd1959d9f6e85e klausscpu-none tests/run/null_fn_panic.kl
+3f62e9391fde34e0 x86_64-linux tests/run/one_input.kl
+d1d80fe9f4c5e97a klausscpu-linux tests/run/one_input.kl
+c4ddec6c8b9ae992 klausscpu-none tests/run/one_input.kl
 8a696623614f4359 x86_64-linux tests/run/oob_panic.kl
 8c0943b27a9622bf klausscpu-linux tests/run/oob_panic.kl
 e2b21f03e9070ead klausscpu-none tests/run/oob_panic.kl
@@ -179,6 +182,15 @@ d3a770a6fb6f16e7 x86_64-linux tests/run/reborrow.kl
 79d2ea26b9b38bf2 x86_64-linux tests/run/recursion.kl
 dad4e2d5a66afe78 klausscpu-linux tests/run/recursion.kl
 15784fd71ee77c30 klausscpu-none tests/run/recursion.kl
+2aea7fbbd7853906 x86_64-linux tests/run/review2_fp_guard.kl
+52cd355cd925b190 klausscpu-linux tests/run/review2_fp_guard.kl
+307d59a81e74511c klausscpu-none tests/run/review2_fp_guard.kl
+5bc09bfb0264e7c8 x86_64-linux tests/run/review2_fp_guard2.kl
+a19697b4ef517292 klausscpu-linux tests/run/review2_fp_guard2.kl
+01a0bfc75331cd3a klausscpu-none tests/run/review2_fp_guard2.kl
+ad68693c3bec3053 x86_64-linux tests/run/review2_tm4b.kl
+405988d1502e3099 klausscpu-linux tests/run/review2_tm4b.kl
+17bda397f3417d53 klausscpu-none tests/run/review2_tm4b.kl
 610d1bb74688ea1c x86_64-linux tests/run/scopes.kl
 ab63831c0e49dcee klausscpu-linux tests/run/scopes.kl
 86de42cc4d88e4d6 klausscpu-none tests/run/scopes.kl

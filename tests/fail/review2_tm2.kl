@@ -1,0 +1,13 @@
+// temporary in a loop, view kept across iterations via a function returning view
+fn mk(i: i64) -> String { var s: String = []; append(&s, "v", i); s }
+fn id(s: str) -> str { s }
+fn main() {
+    var keep: str = "";
+    for i in 0..3 {
+        let v = id(mk(i));
+        if i == 0 { keep = v; }
+    }
+    print(keep, "\n");
+}
+
+// error: review2_tm2.kl:7:20: error: this value is made again here (on another pass through the loop) while a view of the one made last time is in use
