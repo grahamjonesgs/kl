@@ -1,0 +1,25 @@
+// The one-input rule: a function may return a view only when exactly one
+// of its parameters is a view (the result views what that argument
+// views), or a static str when none is; the body must return a view of
+// what that parameter views.
+struct Point { x: i64, y: i64 }
+
+fn digits() -> []u8 {
+    var buf: [4]u8 = [1, 2, 3, 4];
+    buf[..]
+}
+
+fn longer(a: *Point, b: *Point) -> *Point { a }
+
+fn pick(f: fn(*i64, *i64) -> *i64) {}
+
+fn name() -> str { "fine" }               // static: fine
+fn first(xs: []const i64, at: i64) -> *const i64 { &xs[at] }   // fine
+
+fn main() {}
+
+// error: one_input.kl:7:16: error: `digits` returns a view ([]u8), but has no view parameter for it to view
+// error: = note: a function may return a view only when exactly one of its parameters is a view: the result then views what that argument views (with no view parameter, it may return only a static str)
+// error: = note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left
+// error: one_input.kl:12:36: error: `longer` returns a view (*Point), but has 2 view parameters (`a`, `b`): callers couldn't tell which one the result views
+// error: one_input.kl:14:30: error: a function of this type returns a view (*i64), but has 2 view parameters: callers couldn't tell which one the result views

@@ -1,0 +1,47 @@
+// The one-input rule in the body: the returned view must view what the
+// view parameter views, or be a static str.
+struct Point { x: i64, y: i64 }
+
+let TABLE: [3]i64 = [1, 2, 3];
+var NAME: String = [];
+
+fn name() -> str { "fine" }
+fn owned_name() -> str { NAME[..] }
+
+fn local(xs: []const i64) -> *const i64 {
+    let copy = [xs[0], xs[1]];
+    &copy[0]
+}
+
+fn temp(xs: []const i64) -> []const i64 {
+    return [xs[0], 1][..];
+}
+
+fn global(xs: []const i64) -> *const i64 {
+    &TABLE[0]
+}
+
+fn by_value(p: Point, q: *const Point) -> *const i64 {
+    if q.x > 0 { &q.y } else { &p.x }
+}
+
+fn fine(xs: []const i64, i: i64) -> *const i64 { &xs[i] }
+
+fn main() {
+    var d: [dyn]i64 = [];
+    append(&d, 1, 2);
+    let f = fine(d, 1);            // f views what d lends
+    append(&d, 3);
+    print(*f, "\n");
+    free(d);
+}
+
+// error: one_input_body.kl:9:26: error: `owned_name` returns a view of the top-level variable `NAME`, but a function with no view parameter may return only a static str
+// error: one_input_body.kl:13:5: error: `local` returns a view of `copy`, a local variable, which is gone when `local` returns
+// error: = note: a returned view must view what the view parameter `xs` views; return a value instead (a copy, an owner, or an index)
+// error: one_input_body.kl:17:12: error: `temp` returns a view of a temporary value, which is gone when `temp` returns
+// error: one_input_body.kl:21:5: error: `global` returns a view of the top-level variable `TABLE`, but its callers take the result for a view of what `xs` views
+// error: one_input_body.kl:25:5: error: `by_value` returns a view of `p`, a parameter passed by value (the function's own copy), which is gone when `by_value` returns
+// error: one_input_body.kl:34:5: error: cannot append to `d` while a read-only view of `d[..]` is in use
+// error: one_input_body.kl:33:18: note: the view is taken here
+// error: one_input_body.kl:35:11: note: and used here, later

@@ -176,11 +176,14 @@ impl Globals {
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
-                let ps = params.iter().map(|p| self.resolve_type(p, diags)).collect();
+                let ps: Vec<Type> = params.iter().map(|p| self.resolve_type(p, diags)).collect();
                 let r = match ret {
                     Some(r) => self.resolve_type(r, diags),
                     None => Type::Unit,
                 };
+                if let Some(rt) = ret {
+                    self.one_input(&ps, &r, rt.span, "a function of this type", None, diags);
+                }
                 Type::Fn(ps, Box::new(r))
             }
         }
@@ -211,6 +214,36 @@ fn view(kw: ViewKw) -> View {
 pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
 
 impl Globals {
+    /// The one-input rule: a function (`what`) may return a view only when
+    /// exactly one of its parameters is a view (the result views what that
+    /// argument views), or a static `str` when none is. Reports a result
+    /// type (at `span`) that breaks it.
+    pub fn one_input(&self, params: &[Type], ret: &Type, span: Span, what: &str, names: Option<&[String]>, diags: &mut Diags) {
+        if !ret.is_view() {
+            return;
+        }
+        let views: Vec<usize> = (0..params.len()).filter(|&i| params[i].is_view()).collect();
+        let r = self.show(ret);
+        let rule = "a function may return a view only when exactly one of its parameters is a view: the result then views what that argument views (with no view parameter, it may return only a static str)";
+        let msg = match views.len() {
+            1 => return,
+            0 if *ret == Type::Str => return,
+            0 => format!("{what} returns a view ({r}), but has no view parameter for it to view"),
+            n => {
+                let list = match names {
+                    Some(ns) => format!(" ({})", views.iter().map(|&i| format!("`{}`", ns[i])).collect::<Vec<_>>().join(", ")),
+                    None => String::new(),
+                };
+                format!("{what} returns a view ({r}), but has {n} view parameters{list}: callers couldn't tell which one the result views")
+            }
+        };
+        diags.push(
+            Diag::error(span, msg)
+                .note(None, rule)
+                .note(None, "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"),
+        );
+    }
+
     /// Report a view type `t` (written at `span`) in a storage position
     /// (`what`: "an array's elements"). A `str` may be stored (a static
     /// string there).
@@ -448,11 +481,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if g.funcs[id].span != f.name.span {
                 continue;
             }
-            let params = f.params.iter().map(|p| g.resolve_type(&p.ty, diags)).collect();
+            let params: Vec<Type> = f.params.iter().map(|p| g.resolve_type(&p.ty, diags)).collect();
             let ret = match &f.ret {
                 Some(t) => g.resolve_type(t, diags),
                 None => Type::Unit,
             };
+            if let Some(rt) = &f.ret {
+                let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
+                g.one_input(&params, &ret, rt.span, &format!("`{}`", f.name.name), Some(&names), diags);
+            }
             g.funcs[id].params = params;
             g.funcs[id].ret = ret;
         }

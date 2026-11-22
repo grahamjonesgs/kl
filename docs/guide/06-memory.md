@@ -370,9 +370,11 @@ fn main() {
 error: cannot append to `xs` while a view of `xs[..]` is in use
 ```
 
-And a slice that outlives its function's frame:
+And a slice that would outlive its function's frame. A function may
+return a view only of what its one view parameter views, so this is a
+compile error too:
 
-```kl flags="--checked" exit=101
+```kl fail
 fn digits() -> []u8 {
     var buf: [4]u8 = [1, 2, 3, 4];
     buf[..]                           // a view of a local array
@@ -383,8 +385,8 @@ fn main() {
     print(d[0], "\n");
 }
 ```
-```text stderr
-use of a dead stack frame (a pointer or slice outlived the function it pointed into)
+```text error
+error: `digits` returns a view ([]u8), but has no view parameter for it to view
 ```
 
 How it works, and what it costs:

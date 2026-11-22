@@ -256,6 +256,7 @@ impl<'a> Loans<'a> {
                 self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
             }
             Ev::Call(span, name) if check => self.across_call(st, b, i, *span, name, &mut errs),
+            Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             _ => {}
         }
         if let Some(out) = out {
@@ -345,6 +346,47 @@ impl<'a> Loans<'a> {
                 None,
                 format!("a function can free or grow what a top-level variable owns (it can use `{gname}` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call"),
             ), l, 4));
+            return;
+        }
+    }
+
+    /// The one-input rule in the body: a returned view must view what
+    /// the view parameter views (or be static).
+    fn returned(&self, st: &State, v: Var, span: Span, errs: &mut Vec<Found>) {
+        let views: Vec<usize> = self.f.params.iter().copied().filter(|&p| self.f.locals[p].ty.is_view()).collect();
+        if views.len() > 1 {
+            return; // the signature is reported
+        }
+        let fname = &self.f.name;
+        for &l in &st.vars[v] {
+            let mut anc = BTreeSet::new();
+            self.ancestors(l, &mut anc);
+            if anc.iter().any(|&a| self.loans[a as usize].param.is_some_and(|p| views.contains(&p))) {
+                continue;
+            }
+            let ln = &self.loans[l as usize];
+            let (what, gone) = match ln.path.root {
+                Root::Local(id) if self.f.locals[id].param => (format!("`{}`, a parameter passed by value (the function's own copy)", self.f.locals[id].name), true),
+                Root::Local(id) => (format!("`{}`, a local variable", self.f.locals[id].name), true),
+                Root::Temp(_) => ("a temporary value".to_string(), true),
+                Root::Global(g) => (format!("the top-level variable `{}`", self.prog.globals[g].name), false),
+                Root::Param(_) => continue,
+            };
+            let msg = if gone {
+                format!("`{fname}` returns a view of {what}, which is gone when `{fname}` returns")
+            } else if views.is_empty() {
+                format!("`{fname}` returns a view of {what}, but a function with no view parameter may return only a static str")
+            } else {
+                format!("`{fname}` returns a view of {what}, but its callers take the result for a view of what `{}` views", self.f.locals[views[0]].name)
+            };
+            let help = match views.first() {
+                Some(&p) => format!("a returned view must view what the view parameter `{}` views; return a value instead (a copy, an owner, or an index)", self.f.locals[p].name),
+                None => "return a value instead (a copy, an owner such as a String or a `box T`, or an index), or take the storage as a view parameter and return a view of it".to_string(),
+            };
+            let site = self.site_span(l);
+            let d = Diag::error(span, msg);
+            let d = if site == span { d } else { d.note(Some(site), "the view is taken here") };
+            errs.push((d.note(None, help), l, 5));
             return;
         }
     }

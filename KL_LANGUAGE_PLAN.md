@@ -515,6 +515,14 @@ function with no view parameters may return `str` only, and it must be
 static. Any other function returning a view is an error that suggests an
 index, an owned value, or splitting the function. In the body, the
 returned view must derive from that parameter or be static.
+- **(refined)** The rule applies to `fn(...)` types as well, so a
+  function value's result carries its view argument's loans too.
+- **(refined)** A view of a global isn't static (only a `str` read from
+  storage is): returning `&TABLE[0]` from a function whose view parameter
+  is something else is an error, as the design says, even for a `let`
+  array (callers would take it for a view of the argument).
+- A view returned by value of a parameter (the function's own copy) is a
+  view of a local, and an error.
 
 ### 9.6 unsafe
 
@@ -563,3 +571,11 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   body grows the array. run/checked_stale_element, checked_stale_slice
   and checked_stale_str are compile errors now (tests/fail/views.kl);
   they come back as `unsafe` programs in D5.
+- **D4 (the one-input rule)**: signatures (names.rs) and `fn` types are
+  checked when resolved; the body's returned views (each `return` and the
+  body's value, after the deferred statements) must hold only loans made
+  through the view parameter's own loan. A call's view result already held
+  its argument's loans (D3). No program of the corpus needed a change for
+  it beyond D1-D3's; run/checked_dead_frame (a slice of a returned frame)
+  is a compile error now (tests/fail/one_input.kl, one_input_body.kl), back
+  as `unsafe` in D5.
