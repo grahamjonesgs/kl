@@ -174,6 +174,13 @@ pub enum ExprKind {
     Alloc(Option<Box<Expr>>),
     /// `free(x)` of a `box T`, `box []T`, `[dyn]T` or String.
     Free(Box<Expr>),
+    /// `take(p)`: the value `p` points to, leaving the type's zero value
+    /// there (null, `[]`, an empty String, zero).
+    Take(Box<Expr>),
+    /// `swap(a, b)`: exchange the values two pointers point to.
+    Swap(Box<Expr>, Box<Expr>),
+    /// `clone(x)`: a deep copy of an owner (each owner in it copied too).
+    Clone(Box<Expr>),
     /// The operand's value as another type with the same representation:
     /// an implicit borrow (a `box T` lent as a `*T` or `*const T`, a
     /// `box []T` as a `[]T` or `[]const T`).

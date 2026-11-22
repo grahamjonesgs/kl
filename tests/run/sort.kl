@@ -11,7 +11,7 @@ fn insertion_sort(xs: []i32) {
     }
 }
 
-fn swap(xs: []i64, i: i64, j: i64) {
+fn exchange(xs: []i64, i: i64, j: i64) {
     let t = xs[i];
     xs[i] = xs[j];
     xs[j] = t;
@@ -23,11 +23,11 @@ fn quicksort(xs: []i64) {
     var store = 0;
     for i in 0..xs.len - 1 {
         if xs[i] < pivot {
-            swap(xs, i, store);
+            exchange(xs, i, store);
             store += 1;
         }
     }
-    swap(xs, store, xs.len - 1);
+    exchange(xs, store, xs.len - 1);
     quicksort(xs[..store]);
     quicksort(xs[store + 1..]);
 }

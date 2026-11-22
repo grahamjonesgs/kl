@@ -318,7 +318,11 @@ panic where they happen instead of quietly reading or writing the wrong
 memory. It works on every target, bare metal included, and needs no change
 to the program. It also turns on the leak checker.
 
-```kl flags="--checked" exit=101
+The compiler already rejects a use after `free` (a freed box has moved,
+chapter 6's ownership rules), so this program doesn't compile; a checked
+build catches such a mistake when the compiler can't see it.
+
+```kl fail
 struct Sensor { id: i64, reading: i64 }
 
 fn main() {
@@ -329,11 +333,8 @@ fn main() {
     print(s.reading, "\n");          // s was freed
 }
 ```
-```text output
-42
-```
-```text stderr
-use after free
+```text error
+error: `s.reading` is used here, but `s` was freed
 ```
 
 The message starts, like any panic, with `panic at FILE:LINE:COL:`, and the

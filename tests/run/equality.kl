@@ -66,29 +66,30 @@ fn main() {
     // Nested: strings, structs and [dyn] arrays inside.
     var t1: [dyn]str = [];
     var t2: [dyn]str = [];
-    defer free(t1);
-    defer free(t2);
     append(&t1, "x", "y");
     append(&t2, "x");
-    let n1 = Named { name: "n", at: p, tags: t1 };
+    let n1 = Named { name: "n", at: p, tags: t1 };      // the structs own the arrays now
     var n2 = Named { name: "n", at: p, tags: t2 };
     print(yes(n1 == n2), " ");
     append(&n2.tags, "y");
-    t2 = n2.tags;
-    print(yes(n1 == n2), yes(n1 != Named { name: "m", at: p, tags: t1 }), "\n");
+    let n3 = Named { name: "m", at: p, tags: clone(n1.tags) };
+    print(yes(n1 == n2), yes(n1 != n3), "\n");
+    free(n1.tags);
+    free(n2.tags);
+    free(n3.tags);
 
     // A recursive type.
     var k1: [dyn]Node = [];
     var k2: [dyn]Node = [];
-    defer free(k1);
-    defer free(k2);
     append(&k1, Node { value: 1, kids: [] });
     append(&k2, Node { value: 1, kids: [] });
     let r1 = Node { value: 0, kids: k1 };
-    let r2 = Node { value: 0, kids: k2 };
+    var r2 = Node { value: 0, kids: k2 };
     print(yes(r1 == r2), " ");
-    k2[0].value = 5;
+    r2.kids[0].value = 5;
     print(yes(r1 == r2), "\n");
+    free(r1.kids);
+    free(r2.kids);
 
     // Tagged unions: the same variant and equal values. Old bytes of a
     // bigger variant don't matter.
@@ -119,7 +120,7 @@ fn main() {
 
     // Each side is evaluated once, left first.
     print(yes(log("l") == log("r")), " ", CALLS, "\n");
-    free(CALLS);
+    free(take(&CALLS));
 }
 
 var CALLS: String = [];

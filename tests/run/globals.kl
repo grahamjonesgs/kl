@@ -58,11 +58,11 @@ fn main() {
     next = alloc(Point);
     next.x = 7;
     print("heap ", next.x, "\n");
-    free(next);
+    free(take(&next));            // a global's owner moves out with take
     append(&log, "a", 1, true);
     append(&log, "!");
     print(log, "\n");
-    free(log);
+    free(take(&log));
     op = twice;
     print("op ", op(4), " ", op == DOUBLE, "\n");
     // A local may hide a top-level variable.

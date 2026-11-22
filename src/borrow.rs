@@ -1,0 +1,1376 @@
+//! The ownership checker (KL_LANGUAGE_PLAN.md §9.3–9.5), on a control flow
+//! graph built from each function's typed tree.
+//!
+//! The graph's blocks hold events: moves of owners, reads and writes of
+//! places, views created (`Borrow`) and copied, and their uses. A forward
+//! dataflow over it finds the paths that may have been moved (or freed) at
+//! each point, so a use of one is an error.
+
+#![allow(dead_code)]
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::diag::{Diag, Diags, Span};
+use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
+use crate::types::{owns, Type, View};
+
+pub fn check(prog: &Program, diags: &mut Diags) {
+    let mut out: Vec<Diag> = Vec::new();
+    for f in &prog.funcs {
+        let cfg = Builder::build(prog, f);
+        out.extend(cfg.errors.iter().cloned());
+        Moves::new(prog, f, &cfg).run(&mut out);
+    }
+    // A deferred statement is in the graph once for each way out of its
+    // block: report each problem once.
+    let mut seen: Vec<(u32, String)> = Vec::new();
+    for d in out {
+        if !seen.contains(&(d.span.lo, d.msg.clone())) {
+            seen.push((d.span.lo, d.msg.clone()));
+            diags.push(d);
+        }
+    }
+}
+
+// ---- the graph ---------------------------------------------------------------
+
+/// A variable that holds a view: a view-typed local, or a temporary.
+pub type Var = usize;
+type BlockId = usize;
+
+/// Where a place starts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Root {
+    Local(LocalId),
+    Global(usize),
+    /// A temporary value, by the site that makes it.
+    Temp(u32),
+    /// What the view parameter (a local) points to.
+    Param(LocalId),
+}
+
+/// A step from a place to a part of it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Proj {
+    Field(u32),
+    /// Any element of a fixed array (all elements are one path).
+    Index,
+    /// What an owner holds: a box's value, the elements of a `box []`, a
+    /// `[dyn]` array or a String.
+    Deref,
+    /// A value (the second number) of a tagged union's variant (the first).
+    Payload(u32, u32),
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Path {
+    pub root: Root,
+    pub proj: Vec<Proj>,
+}
+
+impl Path {
+    /// Is `self` a prefix of `other` (or the same)?
+    pub fn prefix_of(&self, other: &Path) -> bool {
+        self.root == other.root && other.proj.starts_with(&self.proj)
+    }
+}
+
+/// A place: a path, or a path reached through a view (the view's loans say
+/// where it is), or memory the checker doesn't follow (raw pointers).
+#[derive(Clone, Debug)]
+pub enum Place {
+    Path(Path),
+    View(Var, Vec<Proj>),
+    Untracked,
+}
+
+impl Place {
+    fn push(&mut self, p: Proj) {
+        match self {
+            Place::Path(path) => path.proj.push(p),
+            Place::View(_, proj) => proj.push(p),
+            Place::Untracked => {}
+        }
+    }
+
+    fn with(mut self, p: Proj) -> Place {
+        self.push(p);
+        self
+    }
+}
+
+/// What a write does (for messages).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WriteKind {
+    Assign,
+    Append,
+    Take,
+    Swap,
+}
+
+#[derive(Clone, Debug)]
+pub enum Ev {
+    /// The owner at `place` moves out (`free` when `free`; a free is
+    /// shallow: parts already moved out of it are fine).
+    Move { place: Place, span: Span, free: bool, id: u32, defer: Option<Span> },
+    /// The place holds a value again (after an assignment).
+    Init(Place),
+    /// A read of a place: of all of it, through its owners (`deep`), or
+    /// only its own bytes (`.len`, `== null`).
+    Read { place: Place, span: Span, deep: bool, defer: Option<Span> },
+    /// A write to a place.
+    Write { place: Place, span: Span, what: WriteKind, defer: Option<Span> },
+    /// `dst` = a new view of `place`. A `reserved` loan (a call's argument)
+    /// acts as a read until the call (`Activate`).
+    Borrow { dst: Var, site: u32, place: Place, write: bool, span: Span, reserved: bool, defer: Option<Span> },
+    /// `dst` = a view with the loans of all of `srcs`.
+    Copy { dst: Var, srcs: Vec<Var> },
+    /// `dst` = a view with no loans (a static str, a raw pointer made safe).
+    Clear(Var),
+    /// `dst` = the view parameter `LocalId`.
+    Param(Var, LocalId),
+    /// The view in `Var` is used here.
+    Use(Var, Span),
+    /// The call that the reserved loans of `Var` are for happens here.
+    Activate(Var, Span),
+    /// A call of a Kl function (by name).
+    Call(Span, String),
+    /// The view in `Var` is returned.
+    Ret(Var, Span),
+}
+
+pub struct Block {
+    pub evs: Vec<Ev>,
+    pub succ: Vec<BlockId>,
+}
+
+pub struct Cfg {
+    pub blocks: Vec<Block>,
+    /// The view variables: for each, its local (None for a temporary).
+    pub vars: Vec<Option<LocalId>>,
+    /// Errors found while building (a move out of a borrowed place, ...).
+    pub errors: Vec<Diag>,
+    /// The source span of each loan site.
+    pub sites: Vec<Span>,
+}
+
+/// One enclosing loop.
+struct LoopCtx {
+    head: BlockId,
+    exit: BlockId,
+    /// How many defer scopes were open outside the loop.
+    defers: usize,
+    /// The variable a `loop` with a view value collects it in.
+    result: Option<Var>,
+}
+
+struct Builder<'a> {
+    prog: &'a Program,
+    f: &'a Func,
+    blocks: Vec<Block>,
+    /// The block being filled; None after a jump (what follows is
+    /// unreachable, and goes into a block with no way in).
+    cur: Option<BlockId>,
+    exit: BlockId,
+    vars: Vec<Option<LocalId>>,
+    local_var: Vec<Option<Var>>,
+    loops: Vec<LoopCtx>,
+    defers: Vec<Vec<&'a Stmt>>,
+    /// Emitting a deferred statement: where it is.
+    in_defer: Option<Span>,
+    /// The owner bindings of a `match` arm whose guard is being built:
+    /// they can't move there.
+    guard_locals: Vec<LocalId>,
+    /// The next borrow is a call's argument (two-phase).
+    reserve_next: bool,
+    sites: HashMap<(u32, u32, u8), u32>,
+    site_spans: Vec<Span>,
+    moves: u32,
+    errors: Vec<Diag>,
+}
+
+/// How an expression's value is used.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Taken: an owner place moves out.
+    Value,
+    /// Only read (print, ==): nothing moves.
+    Read,
+}
+
+fn is_place(e: &hir::Expr) -> bool {
+    matches!(e.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_))
+}
+
+/// The span of a statement (for a `defer`'s notes).
+fn stmt_span(s: &Stmt) -> Span {
+    match s {
+        Stmt::Let(_, x) | Stmt::Expr(x) => x.span,
+        Stmt::Assign(p, x) | Stmt::CompoundAssign(_, p, x) => p.span.to(x.span),
+        Stmt::Defer(inner) => stmt_span(inner),
+    }
+}
+
+impl<'a> Builder<'a> {
+    fn build(prog: &'a Program, f: &'a Func) -> Cfg {
+        let mut b = Builder {
+            prog,
+            f,
+            blocks: Vec::new(),
+            cur: None,
+            exit: 0,
+            vars: Vec::new(),
+            local_var: vec![None; f.locals.len()],
+            loops: Vec::new(),
+            defers: Vec::new(),
+            in_defer: None,
+            guard_locals: Vec::new(),
+            reserve_next: false,
+            sites: HashMap::new(),
+            site_spans: Vec::new(),
+            moves: 0,
+            errors: Vec::new(),
+        };
+        let entry = b.new_block();
+        b.exit = b.new_block();
+        b.cur = Some(entry);
+        for (id, l) in f.locals.iter().enumerate() {
+            if l.ty.is_view() {
+                b.local_var[id] = Some(b.vars.len());
+                b.vars.push(Some(id));
+            }
+        }
+        for &p in &f.params {
+            if let Some(v) = b.local_var[p] {
+                b.emit(Ev::Param(v, p));
+            }
+        }
+        let v = b.block(&f.body, Mode::Value);
+        if let (Some(v), true) = (v, f.ret.is_view()) {
+            let span = f.body.tail.as_ref().map_or(Span::default(), |t| t.span);
+            b.emit(Ev::Ret(v, span));
+        }
+        let exit = b.exit;
+        b.goto(exit);
+        Cfg { blocks: b.blocks, vars: b.vars, errors: b.errors, sites: b.site_spans }
+    }
+
+    // ---- blocks and events ---------------------------------------------
+
+    fn new_block(&mut self) -> BlockId {
+        self.blocks.push(Block { evs: Vec::new(), succ: Vec::new() });
+        self.blocks.len() - 1
+    }
+
+    /// The block being filled (a fresh unreachable one after a jump).
+    fn here(&mut self) -> BlockId {
+        match self.cur {
+            Some(b) => b,
+            None => {
+                let b = self.new_block();
+                self.cur = Some(b);
+                b
+            }
+        }
+    }
+
+    fn emit(&mut self, ev: Ev) {
+        let b = self.here();
+        self.blocks[b].evs.push(ev);
+    }
+
+    /// End the block with a jump to `to`.
+    fn goto(&mut self, to: BlockId) {
+        if let Some(b) = self.cur.take() {
+            self.blocks[b].succ.push(to);
+        }
+    }
+
+    /// End the block with a branch to each of `to`.
+    fn branch(&mut self, to: &[BlockId]) {
+        if let Some(b) = self.cur.take() {
+            self.blocks[b].succ.extend_from_slice(to);
+        }
+    }
+
+    fn temp(&mut self) -> Var {
+        self.vars.push(None);
+        self.vars.len() - 1
+    }
+
+    /// A view variable with no loans.
+    fn static_var(&mut self) -> Var {
+        let v = self.temp();
+        self.emit(Ev::Clear(v));
+        v
+    }
+
+    fn site(&mut self, span: Span, tag: u8) -> u32 {
+        let n = self.site_spans.len() as u32;
+        let id = *self.sites.entry((span.lo, span.hi, tag)).or_insert(n);
+        if id == n {
+            self.site_spans.push(span);
+        }
+        id
+    }
+
+    fn defer(&self) -> Option<Span> {
+        self.in_defer
+    }
+
+    fn read(&mut self, place: Place, span: Span, deep: bool) {
+        let defer = self.defer();
+        self.emit(Ev::Read { place, span, deep, defer });
+    }
+
+    fn write(&mut self, place: Place, span: Span, what: WriteKind) {
+        let defer = self.defer();
+        self.emit(Ev::Write { place, span, what, defer });
+    }
+
+    /// A new view of `place`, of type `ty`.
+    fn borrow(&mut self, place: Place, ty: &Type, span: Span, reserved: bool) -> Var {
+        let dst = self.temp();
+        if let Place::Untracked = place {
+            self.emit(Ev::Clear(dst));
+            return dst;
+        }
+        let write = matches!(ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
+        let site = self.site(span, 0);
+        let defer = self.defer();
+        self.emit(Ev::Borrow { dst, site, place, write, span, reserved, defer });
+        dst
+    }
+
+    // ---- statements ------------------------------------------------------
+
+    fn block(&mut self, b: &'a hir::Block, mode: Mode) -> Option<Var> {
+        self.defers.push(Vec::new());
+        for s in &b.stmts {
+            self.stmt(s);
+        }
+        let v = b.tail.as_ref().and_then(|t| self.expr(t, mode));
+        let ds = self.defers.pop().unwrap();
+        for s in ds.into_iter().rev() {
+            self.deferred(s);
+        }
+        v
+    }
+
+    fn deferred(&mut self, s: &'a Stmt) {
+        let saved = self.in_defer.replace(stmt_span(s));
+        self.stmt(s);
+        self.in_defer = saved;
+    }
+
+    /// The deferred statements of the scopes from `depth` out, innermost
+    /// first (for a jump out of them).
+    fn run_defers(&mut self, depth: usize) {
+        let list: Vec<&'a Stmt> = self.defers[depth..].iter().rev().flat_map(|v| v.iter().rev()).copied().collect();
+        for s in list {
+            self.deferred(s);
+        }
+    }
+
+    fn stmt(&mut self, s: &'a Stmt) {
+        match s {
+            Stmt::Let(id, x) => {
+                let v = self.expr(x, Mode::Value);
+                match self.local_var[*id] {
+                    Some(lv) => {
+                        let srcs = v.into_iter().collect();
+                        self.emit(Ev::Copy { dst: lv, srcs });
+                    }
+                    None => self.emit(Ev::Init(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }))),
+                }
+            }
+            Stmt::Assign(p, x) => {
+                let v = self.expr(x, Mode::Value);
+                if let H::Local(id) = p.kind
+                    && let Some(lv) = self.local_var[id]
+                {
+                    let srcs = v.into_iter().collect();
+                    self.emit(Ev::Copy { dst: lv, srcs });
+                    return;
+                }
+                let pl = self.place(p);
+                self.write(pl.clone(), p.span, WriteKind::Assign);
+                if let Some(v) = v {
+                    self.emit(Ev::Use(v, x.span));
+                }
+                self.emit(Ev::Init(pl));
+            }
+            Stmt::CompoundAssign(_, p, x) => {
+                self.expr(x, Mode::Value);
+                let pl = self.place(p);
+                self.write(pl, p.span, WriteKind::Assign);
+            }
+            Stmt::Defer(inner) => self.defers.last_mut().unwrap().push(inner),
+            Stmt::Expr(x) => {
+                self.expr(x, Mode::Value);
+            }
+        }
+    }
+
+    // ---- places ------------------------------------------------------------
+
+    /// The place a place expression names, evaluating what it needs (the
+    /// views it goes through, its indexes).
+    fn place(&mut self, e: &'a hir::Expr) -> Place {
+        match &e.kind {
+            H::Local(id) => Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }),
+            H::Global(g) => Place::Path(Path { root: Root::Global(*g), proj: Vec::new() }),
+            H::Field(b, i) => self.place_or_temp(b).with(Proj::Field(*i as u32)),
+            H::Index(b, i) => {
+                let p = match &b.ty {
+                    Type::Array(..) => self.place_or_temp(b).with(Proj::Index),
+                    Type::Slice(_, View::Raw) => {
+                        self.expr(b, Mode::Value);
+                        Place::Untracked
+                    }
+                    t if t.is_owner() => self.place_or_temp(b).with(Proj::Deref),
+                    _ => {
+                        let v = self.view(b);
+                        Place::View(v, Vec::new())
+                    }
+                };
+                self.expr(i, Mode::Value);
+                p
+            }
+            H::Deref(x) => match &x.ty {
+                Type::Ptr(_, View::Own) => self.place_or_temp(x).with(Proj::Deref),
+                Type::Ptr(_, View::Raw) => {
+                    self.expr(x, Mode::Value);
+                    Place::Untracked
+                }
+                _ => {
+                    let v = self.view(x);
+                    Place::View(v, Vec::new())
+                }
+            },
+            _ => self.temp_place(e),
+        }
+    }
+
+    fn place_or_temp(&mut self, e: &'a hir::Expr) -> Place {
+        if is_place(e) { self.place(e) } else { self.temp_place(e) }
+    }
+
+    /// A temporary value as a place: a fresh one each time the expression
+    /// runs.
+    fn temp_place(&mut self, e: &'a hir::Expr) -> Place {
+        self.expr(e, Mode::Value);
+        let site = self.site(e.span, 1);
+        let p = Place::Path(Path { root: Root::Temp(site), proj: Vec::new() });
+        self.write(p.clone(), e.span, WriteKind::Assign);
+        p
+    }
+
+    /// The value of a view-typed expression, in a variable.
+    fn view(&mut self, e: &'a hir::Expr) -> Var {
+        match self.expr(e, Mode::Value) {
+            Some(v) => v,
+            None => self.static_var(),
+        }
+    }
+
+    /// A call's argument of a view type: a borrow made in it is reserved
+    /// until the call.
+    fn arg_view(&mut self, e: &'a hir::Expr) -> Var {
+        self.reserve_next = matches!(e.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
+        let v = self.view(e);
+        self.reserve_next = false;
+        v
+    }
+
+    /// Move the owner out of `p` (`free` when `free`).
+    fn mov(&mut self, p: Place, e: &'a hir::Expr, free: bool) {
+        let span = e.span;
+        let what = self.prog_show(&e.ty);
+        let bad = match &p {
+            Place::Path(path) => match path.root {
+                Root::Global(g) => Some((
+                    format!("cannot move this {what} out of the top-level variable `{}`", self.prog.globals[g].name),
+                    "moves of a top-level variable can't be followed from function to function: `take(&x)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(x)` copies it".to_string(),
+                )),
+                _ if path.proj.contains(&Proj::Index) || through_index(e) => Some((
+                    format!("cannot move this {what} out of an element of an array"),
+                    "an element can't be moved out and leave a hole: `take(&xs[i])` moves it out and leaves the empty value (null, `[]`) behind, `swap` exchanges two, and `clone(xs[i])` copies it".to_string(),
+                )),
+                _ => None,
+            },
+            Place::View(..) => {
+                let through = view_root_text(e, self.f).map_or("a view".to_string(), |n| format!("`{n}`, a view"));
+                Some((
+                    format!("cannot move this {what} out of {}: it is reached through {through}", place_text(e, self.f, self.prog).map_or("this place".to_string(), |t| format!("`{t}`"))),
+                    "a view can't give away what it views: `take(&...)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(...)` copies it; to move it, the function must own it (take a `box T`, not a `*T`)".to_string(),
+                ))
+            }
+            Place::Untracked => return,
+        };
+        if let Some((msg, note)) = bad {
+            let msg = if free { msg.replacen("cannot move this", "cannot free this", 1).replacen(" out of ", " in ", 1) } else { msg };
+            self.errors.push(Diag::error(span, msg).note(None, note));
+            return;
+        }
+        if let Place::Path(path) = &p
+            && let (Root::Local(id), true) = (path.root, path.proj.is_empty())
+            && self.guard_locals.contains(&id)
+        {
+            let n = &self.f.locals[id].name;
+            self.errors.push(
+                Diag::error(span, format!("cannot move `{n}` in a `match` guard"))
+                    .note(None, "if the guard fails, the next arm binds the value again, so the guard may only read it; move it in the arm's body"),
+            );
+            return;
+        }
+        let id = self.moves;
+        self.moves += 1;
+        let defer = self.defer();
+        self.emit(Ev::Move { place: p, span, free, id, defer });
+    }
+
+    fn prog_show(&self, t: &Type) -> String {
+        crate::types::TypeDisplay { ty: t, defs: self.prog.defs() }.to_string()
+    }
+
+    // ---- expressions -------------------------------------------------------
+
+    /// Build an expression. Returns the variable holding its value when
+    /// that is a view.
+    fn expr(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
+        let reserved = std::mem::take(&mut self.reserve_next);
+        let is_view = e.ty.is_view();
+        if is_place(e) {
+            return self.place_value(e, mode);
+        }
+        let r: Option<()> = match &e.kind {
+            H::Int(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) | H::IrqDisable | H::RegRead(_) => None,
+            H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
+            H::AddrOf(x) => {
+                let p = self.place(x);
+                return Some(self.borrow(p, &e.ty, e.span, reserved));
+            }
+            H::Slice(b, lo, hi, _) => {
+                let p = match &b.ty {
+                    Type::Array(..) => Some(self.place_or_temp(b).with(Proj::Index)),
+                    Type::Slice(_, View::Raw) => {
+                        self.expr(b, Mode::Value);
+                        None
+                    }
+                    t if t.is_owner() => Some(self.place_or_temp(b).with(Proj::Deref)),
+                    _ => {
+                        // A slice of a view views what it views.
+                        let v = self.view(b);
+                        for x in [lo, hi].into_iter().flatten() {
+                            self.expr(x, Mode::Value);
+                        }
+                        let d = self.temp();
+                        self.emit(Ev::Copy { dst: d, srcs: vec![v] });
+                        return Some(d);
+                    }
+                };
+                for x in [lo, hi].into_iter().flatten() {
+                    self.expr(x, Mode::Value);
+                }
+                match p {
+                    Some(p) if is_view => return Some(self.borrow(p, &e.ty, e.span, reserved)),
+                    _ => None,
+                }
+            }
+            H::Retype(x) => {
+                if x.ty.is_owner() && is_view {
+                    // An implicit borrow of what the owner holds.
+                    let p = self.place_or_temp(x).with(Proj::Deref);
+                    return Some(self.borrow(p, &e.ty, e.span, reserved));
+                }
+                if x.ty.is_owner() {
+                    // A raw pointer made from an owner: no move.
+                    if is_place(x) {
+                        let p = self.place(x);
+                        self.read(p, x.span, false);
+                    } else {
+                        self.expr(x, Mode::Value);
+                    }
+                    None
+                } else {
+                    let v = self.expr(x, Mode::Value);
+                    if let Some(v) = v {
+                        self.emit(Ev::Use(v, x.span));
+                    }
+                    None
+                }
+            }
+            H::Alloc(n) => {
+                if let Some(n) = n {
+                    self.expr(n, Mode::Value);
+                }
+                None
+            }
+            H::Free(x) => {
+                if is_place(x) && owns(&x.ty, &self.prog.defs()) && !matches!(&x.kind, H::Local(id) if self.local_var[*id].is_some()) {
+                    let p = self.place(x);
+                    self.mov(p, x, true);
+                } else {
+                    self.expr(x, Mode::Value);
+                }
+                None
+            }
+            H::Append(p, vals) => {
+                let pv = self.arg_view(p);
+                let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);
+                let mut lent = Vec::new();
+                for v in vals {
+                    if to_string {
+                        if let Some(l) = self.lend_read(v) {
+                            lent.push(l);
+                        }
+                    } else {
+                        self.expr(v, Mode::Value);
+                    }
+                }
+                self.emit(Ev::Activate(pv, e.span));
+                self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Append);
+                self.emit(Ev::Use(pv, e.span));
+                for l in lent {
+                    self.emit(Ev::Use(l, e.span));
+                }
+                None
+            }
+            H::Panic(x) => {
+                self.read_expr(x);
+                self.cur = None;
+                None
+            }
+            H::StructLit(fs) => {
+                for (_, x) in fs {
+                    self.expr(x, Mode::Value);
+                }
+                None
+            }
+            H::ArrayLit(xs) | H::Variant(_, _, xs) => {
+                for x in xs {
+                    self.expr(x, Mode::Value);
+                }
+                None
+            }
+            H::ArrayRepeat(x, _) | H::Unary(_, x) | H::Cast(x) | H::IrqRestore(x) | H::RegWrite(_, x) | H::RegCompound(_, _, x) => {
+                self.expr(x, Mode::Value);
+                None
+            }
+            H::Binary(op @ (crate::ast::BinOp::LogAnd | crate::ast::BinOp::LogOr), l, r) => {
+                let _ = op;
+                self.expr(l, Mode::Value);
+                let (rhs, join) = (self.new_block(), self.new_block());
+                self.branch(&[rhs, join]);
+                self.cur = Some(rhs);
+                self.expr(r, Mode::Value);
+                self.goto(join);
+                self.cur = Some(join);
+                None
+            }
+            H::Binary(_, l, r) => {
+                for x in [l, r] {
+                    // Comparing boxes (with null) reads only the pointers.
+                    if x.ty.is_box() && is_place(x) {
+                        let p = self.place(x);
+                        self.read(p, x.span, false);
+                    } else if let Some(v) = self.expr(x, Mode::Value) {
+                        self.emit(Ev::Use(v, x.span));
+                    }
+                }
+                None
+            }
+            H::Equal(_, l, r) => {
+                self.read_expr(l);
+                self.read_expr(r);
+                None
+            }
+            H::Call(f, args) => {
+                let fd = &self.prog.funcs[*f];
+                let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
+                return self.call(&params, &e.ty, args, &fd.name, e.span);
+            }
+            H::CallIndirect(fv, args) => {
+                self.expr(fv, Mode::Value);
+                let params = match &fv.ty {
+                    Type::Fn(ps, _) => ps.clone(),
+                    _ => Vec::new(),
+                };
+                return self.call(&params, &e.ty, args, "the function value", e.span);
+            }
+            H::Print(args) => {
+                for a in args {
+                    self.read_expr(a);
+                }
+                None
+            }
+            H::RegWait(w) => {
+                if let Some(o) = &w.old {
+                    self.expr(o, Mode::Value);
+                }
+                if let Some((t, _, b)) = &w.within {
+                    self.expr(t, Mode::Value);
+                    let (els, join) = (self.new_block(), self.new_block());
+                    self.branch(&[els, join]);
+                    self.cur = Some(els);
+                    self.block(b, Mode::Value);
+                    self.goto(join);
+                    self.cur = Some(join);
+                }
+                None
+            }
+            H::Len(x) | H::Cap(x) => {
+                if is_place(x) && !matches!(&x.kind, H::Local(id) if self.local_var[*id].is_some()) {
+                    let p = self.place(x);
+                    self.read(p, x.span, false);
+                } else if let Some(v) = self.expr(x, Mode::Value) {
+                    self.emit(Ev::Use(v, x.span));
+                }
+                None
+            }
+            H::If(c, t, els) => {
+                self.expr(c, Mode::Value);
+                let (tb, eb, join) = (self.new_block(), self.new_block(), self.new_block());
+                self.branch(&[tb, eb]);
+                let r = if is_view { Some(self.temp()) } else { None };
+                self.cur = Some(tb);
+                let tv = self.block(t, mode);
+                self.collect(r, tv);
+                self.goto(join);
+                self.cur = Some(eb);
+                if let Some(x) = els {
+                    let ev = self.expr(x, mode);
+                    self.collect(r, ev);
+                }
+                self.goto(join);
+                self.cur = Some(join);
+                return r;
+            }
+            H::While(c, b) => {
+                let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
+                self.goto(head);
+                self.cur = Some(head);
+                self.expr(c, Mode::Value);
+                self.branch(&[body, exit]);
+                self.cur = Some(body);
+                self.loop_body(b, head, exit, None);
+                self.cur = Some(exit);
+                None
+            }
+            H::Loop(b) => {
+                let (head, exit) = (self.new_block(), self.new_block());
+                let r = if is_view { Some(self.temp()) } else { None };
+                self.goto(head);
+                self.cur = Some(head);
+                self.loop_body(b, head, exit, r);
+                self.cur = Some(exit);
+                return r;
+            }
+            H::ForRange(id, lo, hi, _, b) => {
+                self.expr(lo, Mode::Value);
+                self.expr(hi, Mode::Value);
+                let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
+                self.goto(head);
+                self.cur = Some(head);
+                self.branch(&[body, exit]);
+                self.cur = Some(body);
+                self.emit(Ev::Init(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() })));
+                self.loop_body(b, head, exit, None);
+                self.cur = Some(exit);
+                None
+            }
+            H::ForEach(id, seq, b) => {
+                let sv = self.loop_view(seq);
+                let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
+                self.goto(head);
+                self.cur = Some(head);
+                if let Some(sv) = sv {
+                    self.emit(Ev::Use(sv, seq.span));
+                }
+                self.branch(&[body, exit]);
+                self.cur = Some(body);
+                if let Some(sv) = sv {
+                    self.read(Place::View(sv, Vec::new()), seq.span, true);
+                }
+                match self.local_var[*id] {
+                    Some(lv) => self.emit(Ev::Clear(lv)),
+                    None => self.emit(Ev::Init(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }))),
+                }
+                self.loop_body(b, head, exit, None);
+                self.cur = Some(exit);
+                None
+            }
+            H::Block(b) => return self.block(b, mode),
+            H::Match(s, arms) => return self.match_expr(e, s, arms, mode),
+            H::Return(x) => {
+                let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
+                self.run_defers(0);
+                if let (Some(v), true) = (v, self.f.ret.is_view()) {
+                    self.emit(Ev::Ret(v, x.as_ref().unwrap().span));
+                }
+                let exit = self.exit;
+                self.goto(exit);
+                None
+            }
+            H::Break(depth, x) => {
+                let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
+                let k = self.loops.len() - 1 - depth;
+                if let (Some(r), Some(v)) = (self.loops[k].result, v) {
+                    self.emit(Ev::Copy { dst: r, srcs: vec![v] });
+                }
+                let (depth, exit) = (self.loops[k].defers, self.loops[k].exit);
+                self.run_defers(depth);
+                self.goto(exit);
+                None
+            }
+            H::Continue(depth) => {
+                let k = self.loops.len() - 1 - depth;
+                let (depth, head) = (self.loops[k].defers, self.loops[k].head);
+                self.run_defers(depth);
+                self.goto(head);
+                None
+            }
+            H::WaitShared(x) => {
+                let (head, exit) = (self.new_block(), self.new_block());
+                self.goto(head);
+                self.cur = Some(head);
+                self.expr(x, Mode::Value);
+                self.branch(&[head, exit]);
+                self.cur = Some(exit);
+                None
+            }
+            H::Take(p) => {
+                let v = self.view(p);
+                self.write(Place::View(v, Vec::new()), e.span, WriteKind::Take);
+                self.emit(Ev::Use(v, e.span));
+                None
+            }
+            H::Swap(a, b) => {
+                let va = self.arg_view(a);
+                let vb = self.arg_view(b);
+                self.emit(Ev::Activate(va, e.span));
+                self.emit(Ev::Activate(vb, e.span));
+                self.write(Place::View(va, Vec::new()), a.span, WriteKind::Swap);
+                self.write(Place::View(vb, Vec::new()), b.span, WriteKind::Swap);
+                self.emit(Ev::Use(va, e.span));
+                self.emit(Ev::Use(vb, e.span));
+                None
+            }
+            H::Clone(x) => {
+                self.read_expr(x);
+                None
+            }
+        };
+        let _ = r;
+        if is_view { Some(self.static_var()) } else { None }
+    }
+
+    /// Put a branch's view value into the result variable `r`.
+    fn collect(&mut self, r: Option<Var>, v: Option<Var>) {
+        if let Some(r) = r {
+            let srcs = v.into_iter().collect();
+            self.emit(Ev::Copy { dst: r, srcs });
+        }
+    }
+
+    fn loop_body(&mut self, b: &'a hir::Block, head: BlockId, exit: BlockId, result: Option<Var>) {
+        self.loops.push(LoopCtx { head, exit, defers: self.defers.len(), result });
+        self.block(b, Mode::Value);
+        self.goto(head);
+        self.loops.pop();
+    }
+
+    /// The value of a place expression.
+    fn place_value(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
+        if e.ty.is_view() {
+            if let H::Local(id) = e.kind
+                && let Some(v) = self.local_var[id]
+            {
+                return Some(v);
+            }
+            // A str in storage: static.
+            let p = self.place(e);
+            self.read(p, e.span, true);
+            return Some(self.static_var());
+        }
+        let p = self.place(e);
+        if mode == Mode::Value && owns(&e.ty, &self.prog.defs()) {
+            self.mov(p, e, false);
+        } else {
+            self.read(p, e.span, true);
+        }
+        None
+    }
+
+    /// Read `e` without moving it (`print`, `==`, `clone`).
+    fn read_expr(&mut self, e: &'a hir::Expr) {
+        if e.ty.is_view() {
+            let v = self.view(e);
+            self.read(Place::View(v, Vec::new()), e.span, true);
+        } else if is_place(e) {
+            let p = self.place(e);
+            self.read(p, e.span, true);
+        } else {
+            self.expr(e, Mode::Read);
+        }
+    }
+
+    /// A value `append` formats into a String: a str, or a String lent for
+    /// the call (read-only); its variable, if it is a view.
+    fn lend_read(&mut self, e: &'a hir::Expr) -> Option<Var> {
+        if e.ty.is_view() {
+            return Some(self.view(e));
+        }
+        if e.ty == Type::String {
+            let p = self.place_or_temp(e).with(Proj::Deref);
+            return Some(self.borrow(p, &Type::Str, e.span, true));
+        }
+        self.expr(e, Mode::Value);
+        None
+    }
+
+    /// The view a `for` loop keeps of its sequence.
+    fn loop_view(&mut self, seq: &'a hir::Expr) -> Option<Var> {
+        let ro = Type::Str;
+        match &seq.ty {
+            Type::Array(..) => {
+                let p = self.place_or_temp(seq).with(Proj::Index);
+                Some(self.borrow(p, &ro, seq.span, false))
+            }
+            Type::Slice(_, View::Raw) => {
+                self.expr(seq, Mode::Value);
+                None
+            }
+            t if t.is_owner() => {
+                let p = self.place_or_temp(seq).with(Proj::Deref);
+                Some(self.borrow(p, &ro, seq.span, false))
+            }
+            _ => Some(self.view(seq)),
+        }
+    }
+
+    /// A call with these parameter types; the result's variable if it is a
+    /// view (it has the loans of the one view argument: the one-input rule).
+    fn call(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span) -> Option<Var> {
+        let mut views = Vec::new();
+        for (i, a) in args.iter().enumerate() {
+            if params.get(i).is_some_and(Type::is_view) {
+                views.push(self.arg_view(a));
+            } else {
+                self.expr(a, Mode::Value);
+            }
+        }
+        for &v in &views {
+            self.emit(Ev::Activate(v, span));
+        }
+        self.emit(Ev::Call(span, name.to_string()));
+        for &v in &views {
+            self.emit(Ev::Use(v, span));
+        }
+        if !ret.is_view() {
+            return None;
+        }
+        let d = self.temp();
+        self.emit(Ev::Copy { dst: d, srcs: views });
+        Some(d)
+    }
+
+    fn match_expr(&mut self, e: &'a hir::Expr, s: &'a hir::Expr, arms: &'a [hir::Arm], mode: Mode) -> Option<Var> {
+        let sp = if is_place(s) { Some(self.place(s)) } else {
+            self.expr(s, Mode::Value);
+            None
+        };
+        if let Some(p) = &sp {
+            self.read(p.clone(), s.span, false);
+        }
+        let r = if e.ty.is_view() { Some(self.temp()) } else { None };
+        let join = self.new_block();
+        for arm in arms {
+            let (body, next) = (self.new_block(), self.new_block());
+            self.branch(&[body, next]);
+            self.cur = Some(body);
+            let mut moves: Vec<(Place, &'a hir::Expr, LocalId)> = Vec::new();
+            for p in &arm.pats {
+                self.bind(p, &sp, s, &mut moves);
+            }
+            if let Some(g) = &arm.guard {
+                self.guard_locals = moves.iter().map(|(_, _, id)| *id).collect();
+                self.expr(g, Mode::Value);
+                self.guard_locals.clear();
+                let pass = self.new_block();
+                self.branch(&[pass, next]);
+                self.cur = Some(pass);
+            }
+            for (p, x, _) in moves {
+                self.mov(p, x, false);
+            }
+            let v = self.expr(&arm.body, mode);
+            self.collect(r, v);
+            self.goto(join);
+            self.cur = Some(next);
+        }
+        // No arm matched: only a zeroed enum, which panics.
+        self.cur = None;
+        self.cur = Some(join);
+        r
+    }
+
+    /// Bind a pattern's names from the matched place `sp` (None: a
+    /// temporary value). Owner values that move out are added to `moves`
+    /// (they move once the guard, if any, has passed).
+    fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>) {
+        let defs = self.prog.defs();
+        let init = |b: &mut Self, id: LocalId| b.emit(Ev::Init(Place::Path(Path { root: Root::Local(id), proj: Vec::new() })));
+        match p {
+            Pat::Bind(id) => {
+                if let Some(pl) = sp {
+                    if owns(&s.ty, &defs) {
+                        moves.push((pl.clone(), s, *id));
+                    } else {
+                        self.read(pl.clone(), s.span, true);
+                    }
+                }
+                init(self, *id);
+            }
+            Pat::Variant(vi, binds) => {
+                let Type::Tagged(eid) = s.ty else { return };
+                for (k, b) in binds.iter().enumerate() {
+                    let Some(id) = b else { continue };
+                    let pt = self.prog.enums[eid].variants[*vi].fields[k].clone();
+                    let lt = self.f.locals[*id].ty.clone();
+                    let pp = sp.clone().map(|p| p.with(Proj::Payload(*vi as u32, k as u32)));
+                    let span = self.f.locals[*id].span;
+                    match self.local_var[*id] {
+                        // A view of an owner value (matched through a view).
+                        Some(lv) if lt != pt => {
+                            let place = match pp {
+                                Some(p) if pt.is_owner() => p.with(Proj::Deref),
+                                Some(p) => p,
+                                None => Place::Untracked,
+                            };
+                            let write = matches!(lt, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
+                            let site = self.site(span, 2);
+                            let defer = self.defer();
+                            if let Place::Untracked = place {
+                                self.emit(Ev::Clear(lv));
+                            } else {
+                                self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer });
+                            }
+                        }
+                        // A str value: static.
+                        Some(lv) => {
+                            if let Some(p) = pp {
+                                self.read(p, span, true);
+                            }
+                            self.emit(Ev::Clear(lv));
+                        }
+                        None => {
+                            if let Some(p) = pp {
+                                if owns(&pt, &defs) {
+                                    moves.push((p, s, *id));
+                                } else {
+                                    self.read(p, span, true);
+                                }
+                            }
+                            init(self, *id);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The source form of a place expression, for messages (`p.next`,
+/// `xs[..]`), when it is made of names.
+fn place_text(e: &hir::Expr, f: &Func, prog: &Program) -> Option<String> {
+    match &e.kind {
+        H::Local(id) => Some(f.locals[*id].name.clone()),
+        H::Global(g) => Some(prog.globals[*g].name.clone()),
+        H::Field(b, i) => {
+            let base = match &b.kind {
+                // `p.f` through a pointer or box: the `*` is implicit.
+                H::Deref(p) => place_text(p, f, prog)?,
+                _ => place_text(b, f, prog)?,
+            };
+            let name = match &b.ty {
+                Type::Struct(id) => prog.structs[*id].fields[*i].0.clone(),
+                _ => i.to_string(),
+            };
+            Some(format!("{base}.{name}"))
+        }
+        H::Index(b, _) => Some(format!("{}[..]", place_text(b, f, prog)?)),
+        H::Deref(p) => Some(format!("*{}", place_text(p, f, prog)?)),
+        _ => None,
+    }
+}
+
+/// Is the place an element of an array, `[dyn]` array or String (or a
+/// part of one)?
+fn through_index(e: &hir::Expr) -> bool {
+    match &e.kind {
+        H::Index(..) => true,
+        H::Field(b, _) | H::Deref(b) => through_index(b),
+        _ => false,
+    }
+}
+
+/// The view variable a place is reached through, as source (`p` in
+/// `p.next`).
+fn view_root_text(e: &hir::Expr, f: &Func) -> Option<String> {
+    match &e.kind {
+        H::Field(b, _) => view_root_text(b, f),
+        H::Index(b, _) | H::Deref(b) => match &b.kind {
+            H::Local(id) if b.ty.is_view() => Some(f.locals[*id].name.clone()),
+            _ if b.ty.is_view() => None,
+            _ => view_root_text(b, f),
+        },
+        _ => None,
+    }
+}
+
+// ---- moves ---------------------------------------------------------------------
+
+/// What is (maybe) moved at a point: each moved path, with the moves that
+/// moved it; and the paths moved on every way here.
+#[derive(Clone, PartialEq, Eq, Default)]
+struct MoveState {
+    may: BTreeMap<Path, BTreeSet<u32>>,
+    must: BTreeSet<Path>,
+}
+
+impl MoveState {
+    fn join(&mut self, other: &MoveState) {
+        for (p, ids) in &other.may {
+            self.may.entry(p.clone()).or_default().extend(ids.iter().copied());
+        }
+        self.must.retain(|p| other.must.contains(p));
+    }
+}
+
+struct Moves<'a> {
+    prog: &'a Program,
+    f: &'a Func,
+    cfg: &'a Cfg,
+    /// Each move's span and whether it was a `free`.
+    info: HashMap<u32, (Span, bool)>,
+}
+
+/// How a place is used, for the check against moved paths.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// All of it: a read, a move, a borrow.
+    Deep(&'static str),
+    /// Its own bytes (`.len`, `== null`).
+    Shallow,
+    /// `free`: what was moved out of it doesn't matter.
+    Free,
+    /// An assignment: it gets a new value, but what holds it must be there.
+    Write,
+}
+
+impl<'a> Moves<'a> {
+    fn new(prog: &'a Program, f: &'a Func, cfg: &'a Cfg) -> Self {
+        let mut info = HashMap::new();
+        for b in &cfg.blocks {
+            for ev in &b.evs {
+                if let Ev::Move { span, free, id, .. } = ev {
+                    info.insert(*id, (*span, *free));
+                }
+            }
+        }
+        Moves { prog, f, cfg, info }
+    }
+
+    fn run(&self, out: &mut Vec<Diag>) {
+        let n = self.cfg.blocks.len();
+        let mut states: Vec<Option<MoveState>> = vec![None; n];
+        states[0] = Some(MoveState::default());
+        let mut work: Vec<BlockId> = vec![0];
+        while let Some(b) = work.pop() {
+            let mut st = states[b].clone().unwrap();
+            for ev in &self.cfg.blocks[b].evs {
+                self.step(&mut st, ev, None);
+            }
+            for &s in &self.cfg.blocks[b].succ {
+                let changed = match &mut states[s] {
+                    None => {
+                        states[s] = Some(st.clone());
+                        true
+                    }
+                    Some(old) => {
+                        let before = old.clone();
+                        old.join(&st);
+                        *old != before
+                    }
+                };
+                if changed && !work.contains(&s) {
+                    work.push(s);
+                }
+            }
+        }
+        for (b, st) in states.iter().enumerate() {
+            let Some(st) = st else { continue };
+            let mut st = st.clone();
+            for ev in &self.cfg.blocks[b].evs {
+                self.step(&mut st, ev, Some(out));
+            }
+        }
+    }
+
+    /// Apply one event; with `out`, report its uses of moved paths.
+    fn step(&self, st: &mut MoveState, ev: &Ev, mut out: Option<&mut Vec<Diag>>) {
+        let check = |p: &Place, u: Use, span: Span, defer: Option<Span>, out: &mut Option<&mut Vec<Diag>>| {
+            if let (Place::Path(path), Some(out)) = (p, out.as_deref_mut())
+                && matches!(path.root, Root::Local(_))
+            {
+                self.check_use(st, path, u, span, defer, out);
+            }
+        };
+        match ev {
+            Ev::Move { place, span, free, id, defer } => {
+                check(place, if *free { Use::Free } else { Use::Deep("moved") }, *span, *defer, &mut out);
+                if let Place::Path(p) = place
+                    && matches!(p.root, Root::Local(_))
+                {
+                    st.may.insert(p.clone(), [*id].into_iter().collect());
+                    st.must.insert(p.clone());
+                }
+            }
+            Ev::Init(Place::Path(p)) => {
+                st.may.retain(|q, _| !p.prefix_of(q));
+                st.must.retain(|q| !p.prefix_of(q));
+            }
+            Ev::Read { place, span, deep, defer } => check(place, if *deep { Use::Deep("used") } else { Use::Shallow }, *span, *defer, &mut out),
+            Ev::Write { place, span, what, defer } => {
+                let u = if *what == WriteKind::Assign { Use::Write } else { Use::Deep("changed") };
+                check(place, u, *span, *defer, &mut out)
+            }
+            Ev::Borrow { place, span, defer, .. } => check(place, Use::Deep("borrowed"), *span, *defer, &mut out),
+            _ => {}
+        }
+    }
+
+    /// Report a use of `p` if it touches a moved path.
+    fn check_use(&self, st: &MoveState, p: &Path, u: Use, span: Span, defer: Option<Span>, out: &mut Vec<Diag>) {
+        let hit = st.may.iter().find(|(q, _)| match u {
+            Use::Deep(_) => q.prefix_of(p) || p.prefix_of(q),
+            Use::Shallow | Use::Free => q.prefix_of(p),
+            Use::Write => q.prefix_of(p) && q.proj.len() < p.proj.len(),
+        });
+        let Some((q, ids)) = hit else { return };
+        let must = st.must.contains(q);
+        let freed = ids.iter().all(|id| self.info.get(id).is_some_and(|(_, f)| *f));
+        let gone = if freed { "freed" } else { "moved" };
+        let pn = self.path_text(p);
+        let qn = self.path_text(q);
+        let verb = match u {
+            Use::Deep(v) => v,
+            Use::Shallow => "used",
+            Use::Free => "freed",
+            Use::Write => "assigned to",
+        };
+        // A deferred statement's use, after a move: point at the move.
+        if let Some(dspan) = defer {
+            for id in ids {
+                let Some(&(mspan, f)) = self.info.get(id) else { continue };
+                let what = if f { "free" } else { "move" };
+                out.push(
+                    Diag::error(mspan, format!("cannot {what} `{qn}` here: a deferred statement uses it when the block ends"))
+                        .note(Some(dspan), "the deferred statement")
+                        .note(None, format!("remove the `defer` and give `{qn}` back where it should be, or move its value out with `take(&{qn})`, which leaves the empty value (null, `[]`) for the deferred statement")),
+                );
+            }
+            return;
+        }
+        let msg = match (u, freed && must, q == p) {
+            (Use::Free, true, true) => format!("`{pn}` is freed twice"),
+            _ if q == p && must => format!("`{pn}` is {verb} here after it was {gone}"),
+            _ if q == p => format!("`{pn}` is {verb} here, but it may have been {gone}"),
+            _ if q.prefix_of(p) && must => format!("`{pn}` is {verb} here, but `{qn}` was {gone}"),
+            _ if q.prefix_of(p) => format!("`{pn}` is {verb} here, but `{qn}` may have been {gone}"),
+            _ if must => format!("`{pn}` is {verb} here, but `{qn}` was moved out of it"),
+            _ => format!("`{pn}` is {verb} here, but `{qn}` may have been moved out of it"),
+        };
+        let mut d = Diag::error(span, msg);
+        let mut sites: Vec<(Span, bool)> = ids.iter().filter_map(|id| self.info.get(id).copied()).collect();
+        sites.sort_by_key(|(s, _)| s.lo);
+        sites.dedup();
+        for (s, f) in sites.iter().take(3) {
+            let how = if *f { "freed" } else { "moved" };
+            let when = if s.lo >= span.lo { ", on an earlier pass through the loop" } else { "" };
+            d = d.note(Some(*s), format!("`{qn}` is {how} here{when}"));
+        }
+        let ty = self.path_ty(q);
+        let t = crate::types::TypeDisplay { ty: &ty, defs: self.prog.defs() }.to_string();
+        let help = if freed {
+            format!("after `free`, `{qn}` has no value: give it a new one (`{qn} = ...`) before using it again")
+        } else {
+            format!(
+                "`{qn}` is a {t}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again"
+            )
+        };
+        out.push(d.note(None, help));
+    }
+
+    /// A path as source (`p.next`, `*p`, `xs`).
+    fn path_text(&self, p: &Path) -> String {
+        let (mut s, mut ty) = match p.root {
+            Root::Local(id) => (self.f.locals[id].name.clone(), self.f.locals[id].ty.clone()),
+            Root::Global(g) => (self.prog.globals[g].name.clone(), self.prog.globals[g].ty.clone()),
+            Root::Param(id) => (format!("*{}", self.f.locals[id].name), Type::Error),
+            Root::Temp(_) => ("a temporary".to_string(), Type::Error),
+        };
+        let mut i = 0;
+        while i < p.proj.len() {
+            match p.proj[i] {
+                Proj::Field(k) => {
+                    if let Type::Struct(id) = ty {
+                        s = format!("{s}.{}", self.prog.structs[id].fields[k as usize].0);
+                    }
+                }
+                Proj::Deref => {
+                    if !matches!(p.proj.get(i + 1), Some(Proj::Field(_))) && ty.is_box() && matches!(ty, Type::Ptr(..)) {
+                        s = format!("*{s}");
+                    } else if !matches!(p.proj.get(i + 1), Some(Proj::Field(_))) && !matches!(ty, Type::Ptr(..)) {
+                        s = format!("{s}[..]");
+                    }
+                }
+                Proj::Index => s = format!("{s}[..]"),
+                Proj::Payload(vi, _) => {
+                    if let Type::Tagged(eid) = ty {
+                        s = format!("the `{}.{}` value in {s}", self.prog.enums[eid].name, self.prog.enums[eid].variants[vi as usize].name);
+                    }
+                }
+            }
+            ty = step_ty(&ty, p.proj[i], self.prog);
+            i += 1;
+        }
+        s
+    }
+
+    fn path_ty(&self, p: &Path) -> Type {
+        let mut ty = match p.root {
+            Root::Local(id) => self.f.locals[id].ty.clone(),
+            Root::Global(g) => self.prog.globals[g].ty.clone(),
+            _ => Type::Error,
+        };
+        for &pr in &p.proj {
+            ty = step_ty(&ty, pr, self.prog);
+        }
+        ty
+    }
+}
+
+/// The type of a part of a value of type `t`.
+pub fn step_ty(t: &Type, p: Proj, prog: &Program) -> Type {
+    match (t, p) {
+        (Type::Struct(id), Proj::Field(k)) => prog.structs[*id].fields[k as usize].1.clone(),
+        (Type::Ptr(e, _), Proj::Deref) => (**e).clone(),
+        (t, Proj::Deref | Proj::Index) => t.elem().unwrap_or(Type::Error),
+        (Type::Tagged(id), Proj::Payload(vi, k)) => prog.enums[*id].variants[vi as usize].fields[k as usize].clone(),
+        _ => Type::Error,
+    }
+}

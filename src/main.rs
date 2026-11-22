@@ -4,6 +4,7 @@
 //! text) -> clang, linked with the C runtime (runtime/klrt.c).
 
 mod ast;
+mod borrow;
 mod check;
 mod device;
 mod diag;

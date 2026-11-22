@@ -28,8 +28,6 @@ fn main() {
     var w: String = [];
     let ro = w;
     (if true { ro } else { ro })[0] = 'J';
-    let s = S { xs: t, name: w };
-    free(s.xs);
 }
 
 // error: readonly_dyn_errors.kl:10:10: error: cannot free this String: it is reached through `s`, a read-only pointer (*const String)
@@ -42,4 +40,3 @@ fn main() {
 // error: readonly_dyn_errors.kl:26:17: error: a slice of a temporary [dyn] array is read-only, but `total` takes a writable slice
 // error: readonly_dyn_errors.kl:27:10: error: a pointer to an element of a temporary [dyn] array is read-only, but `bump` takes a writable pointer
 // error: readonly_dyn_errors.kl:30:5: error: cannot assign to an element of a temporary String
-// error: readonly_dyn_errors.kl:32:10: error: cannot free this [dyn] array: it is part of `s`, which is not declared with `var`

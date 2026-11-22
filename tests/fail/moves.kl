@@ -1,0 +1,75 @@
+// Owners (box, box [], [dyn], String, and what holds them) move: using one
+// after it moved or was freed is a compile error, as is freeing it twice.
+struct Node { value: i64, next: box Node }
+struct Bag { items: [dyn]i64, name: String }
+
+fn consume(xs: [dyn]i64) { free(xs); }
+fn peek(n: *const Node) -> i64 { n.value }
+
+var GLOBAL: [dyn]i64 = [];
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    let ys = xs;
+    append(&xs, 1);
+
+    var buf = alloc([]u8, 16);
+    free(buf);
+    free(buf);
+
+    var a: [dyn]i64 = [];
+    consume(a);
+    print(a.len);
+
+    var b: [dyn]i64 = [];
+    if ys.len > 0 { consume(b); }
+    print(b.len);
+
+    var c: [dyn]i64 = [];
+    for i in 0..2 { consume(c); }
+
+    var n = alloc(Node);
+    let rest = n.next;
+    print(peek(n));
+    free(n);
+    n.value = 3;
+
+    var bag = Bag { items: [], name: [] };
+    free(bag.items);
+    free(bag.items);
+    let whole = bag;
+
+    var d: [dyn]String = [];
+    let first = d[0];
+    let g = GLOBAL;
+
+    var e: [dyn]i64 = [];
+    defer free(e);
+    consume(e);
+}
+
+fn through(p: *Node) -> box Node {
+    p.next
+}
+
+// error: moves.kl:14:12: error: `xs` is borrowed here after it was moved
+// error: moves.kl:13:14: note: `xs` is moved here
+// error: = note: `xs` is a [dyn]i64, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(xs)`, or give it a new value before using it again
+// error: moves.kl:18:10: error: `buf` is freed twice
+// error: moves.kl:17:10: note: `buf` is freed here
+// error: = note: after `free`, `buf` has no value: give it a new one (`buf = ...`) before using it again
+// error: moves.kl:22:11: error: `a` is used here after it was moved
+// error: moves.kl:26:11: error: `b` is used here, but it may have been moved
+// error: moves.kl:29:29: error: `c` is moved here, but it may have been moved
+// error: moves.kl:29:29: note: `c` is moved here, on an earlier pass through the loop
+// error: moves.kl:33:16: error: `*n` is borrowed here, but `n.next` was moved out of it
+// error: moves.kl:35:5: error: `n.value` is assigned to here, but `n` was freed
+// error: moves.kl:39:10: error: `bag.items` is freed twice
+// error: moves.kl:40:17: error: `bag` is moved here, but `bag.items` was moved out of it
+// error: moves.kl:43:17: error: cannot move this String out of an element of an array
+// error: = note: an element can't be moved out and leave a hole: `take(&xs[i])` moves it out and leaves the empty value (null, `[]`) behind, `swap` exchanges two, and `clone(xs[i])` copies it
+// error: moves.kl:44:13: error: cannot move this [dyn]i64 out of the top-level variable `GLOBAL`
+// error: moves.kl:48:13: error: cannot move `e` here: a deferred statement uses it when the block ends
+// error: moves.kl:47:11: note: the deferred statement
+// error: moves.kl:52:5: error: cannot move this box Node out of `p.next`: it is reached through `p`, a view
+// error: = note: a view can't give away what it views: `take(&...)` moves the value out and leaves the empty value (null, `[]`) behind, and `clone(...)` copies it; to move it, the function must own it (take a `box T`, not a `*T`)

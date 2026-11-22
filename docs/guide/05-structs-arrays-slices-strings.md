@@ -293,40 +293,35 @@ note: if `total` doesn't write to `xs`, declare its parameter `xs: []const i64`;
 error: cannot assign to an element of `view`, a read-only slice ([]const i64)
 ```
 
-### Where read-only stops
+### Read-only and moves
 
-Read-only holds for every direct path to the data. It doesn't follow a
-copy of a `[dyn]` array's or String's *handle*: the handle `{ data, len,
-cap }` is a value, and the elements are elsewhere, on the heap. Copying the
-handle out of read-only data into a `var` gives write access to the same
-elements:
+Read-only holds for every path to the data. A `[dyn]` array or String is
+an *owner* (chapter 6): its elements are on the heap, and copying it
+*moves* it, so there is never a second name for the same elements to
+write through. Moving one out of a `let` into a `var` makes it writable,
+and leaves nothing in the `let`:
 
-```kl
+```kl fail
 fn main() {
     var grow: [dyn]i64 = [];
-    defer free(grow);
     append(&grow, 1, 2);
-    let frozen = grow;               // frozen's elements are read-only...
-    var thawed = frozen;             // ...but a copy of the handle in a var
-    thawed[0] = 10;                  // writes the same elements
-    print(frozen[0], "\n");
+    let frozen = grow;               // grow moves into frozen
+    var thawed = frozen;             // and frozen into thawed
+    thawed[0] = 10;
+    print(frozen[0], "\n");          // frozen has nothing left
+    free(thawed);
 }
 ```
-```text output
-10
+```text error
+error: `frozen[..]` is used here, but `frozen` was moved
 ```
 
-The same goes for `var w = *p;` with `p: *const String`, or `var w = s.xs;`
-through a `*const S`. Until Kl has ownership rules that make such a copy a
-move, treat a copied handle as a second name for the same elements. What
-is closed: `xs[i] = ...` on a `let` handle, on a field of `let` or `*const`
-data, and on a temporary handle (a call's result, an `if` or `match`
-value, which may be a copy of a read-only one), with `&`, slices and
-`append` on all of them; and `free` of a `[dyn]` array or String held in
-read-only data (`free(s.xs)` through a `*const S`, or of a `let` struct's
-field). A plain `let` variable may be freed itself: `let xs = make();
-free(xs);`. (A pointer or slice is different: what counts is its own type,
-so a `*T` or `[]T` in a `let` struct still writes, and may be freed.)
+Through a `*const` pointer it can't be moved at all: `var w = *p;` with
+`p: *const String` is an error (`clone(*p)` copies it). A `[dyn]` array or
+String held in a `let` may still be freed, or moved out of a `let` struct
+(`free(s.xs)`): that is a move, not a write. A pointer or slice is
+different: what counts is its own type, so a `*T` or `[]T` in a `let`
+still writes.
 
 Chapter 6 has the pointer form, `*const T`, and what `let` means for a
 `[dyn]` array.

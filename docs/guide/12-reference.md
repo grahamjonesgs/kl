@@ -87,7 +87,7 @@ n=2 3 0 0 true 200
 - **Contextual words**, ordinary names elsewhere: `use device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`. (`as` also follows a field's bits.)
-- **Built-in functions**: `print alloc free append panic`. They can't be
+- **Built-in functions**: `print alloc free append panic take swap clone`. They can't be
   redefined or used as values.
 
 ## Types
@@ -172,6 +172,9 @@ interrupt Dev.source { }   (bare metal)   every N ms|s { }
 | `alloc([]T, n)` | a `box []T`, the owner of `n` zeroed elements |
 | `free(x)` | frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a String |
 | `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of the values to a String |
+| `take(&x)` | moves the value out of `x`, leaving the empty value (null, `[]`, 0) |
+| `swap(&a, &b)` | exchanges two values of one type |
+| `clone(x)` | a deep copy of an owner: every owner in it copied too |
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
 | `Dev.reg.trigger()` | writes a trigger register |

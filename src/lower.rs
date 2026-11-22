@@ -72,6 +72,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         str_values: HashMap::new(),
         eq_fns: HashMap::new(),
         eq_todo: Vec::new(),
+        clone_fns: HashMap::new(),
+        clone_todo: Vec::new(),
         helpers: String::new(),
     };
     for r in prog.regs.iter().filter(|r| r.shadowed) {
@@ -97,6 +99,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     // The comparison functions the code above (and they themselves) use.
     while let Some((kind, name)) = m.eq_todo.pop() {
         m.eq_helper(kind, &name);
+    }
+    // The copying functions of `clone` (and those they use).
+    while let Some((t, name)) = m.clone_todo.pop() {
+        m.clone_helper(&t, &name);
     }
 
     let mut out = String::new();
@@ -338,7 +344,11 @@ struct Module<'a> {
     eq_fns: HashMap<String, String>,
     /// Those not generated yet.
     eq_todo: Vec<(EqKind, String)>,
-    /// The generated comparison functions.
+    /// The copying functions of `clone` asked for, by type.
+    clone_fns: HashMap<String, String>,
+    /// Those not generated yet.
+    clone_todo: Vec<(Type, String)>,
+    /// The generated comparison and copying functions.
     helpers: String,
 }
 
@@ -405,6 +415,7 @@ impl Module<'_> {
         match &e.kind {
             H::Int(v) => const_int(e.ty.int().map_or(64, IntTy::bits), *v),
             H::Bool(b) => b.to_string(),
+            H::Null if e.ty.is_aggregate() => "zeroinitializer".into(),
             H::Null => "null".into(),
             H::EmptyGrowable => "zeroinitializer".into(),
             H::FuncRef(id) => format!("@kl.{}", self.prog.funcs[*id].name),
@@ -634,6 +645,141 @@ impl Module<'_> {
         g.start("no");
         g.emit("ret i1 false");
         let _ = write!(self.helpers, "{header}{}}}\n\n", g.body);
+    }
+
+    /// The function that makes the value of type `t` at its first argument
+    /// a deep copy: given a bitwise copy of a value, it replaces each owner
+    /// in it (box, box [], [dyn], String) with a copy of what it owns.
+    /// `void (ptr p, ptr loc)`.
+    fn clone_fn(&mut self, t: &Type) -> String {
+        let key = format!("{:?}", t.erase_const());
+        if let Some(n) = self.clone_fns.get(&key) {
+            return n.clone();
+        }
+        let name = format!("@kl.clone.{}", self.clone_fns.len());
+        self.clone_fns.insert(key, name.clone());
+        self.clone_todo.push((t.clone(), name.clone()));
+        name
+    }
+
+    /// Generate the copying function `name` for type `t` (`clone_fn`).
+    fn clone_helper(&mut self, t: &Type, name: &str) {
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let defs = self.prog.defs();
+        let owns = |t: &Type| crate::types::owns(t, &defs);
+        let size_of = |g: &mut Gen, ll: &str| {
+            let end = g.val(format!("getelementptr {ll}, ptr null, i64 1"));
+            g.val(format!("ptrtoint ptr {end} to i64"))
+        };
+        let checked = self.checked;
+        let check = |g: &mut Gen, p: &str, n: &str| {
+            if checked {
+                let sp = g.val("call ptr @llvm.stacksave.p0()");
+                g.emit(format!("call void @kl.rt.check(ptr {p}, i64 {n}, ptr {sp}, ptr %loc)"));
+            }
+        };
+        match t {
+            Type::Ptr(e, _) => {
+                let ell = self.llty(e);
+                let src = g.val("load ptr, ptr %p");
+                let null = g.val(format!("icmp eq ptr {src}, null"));
+                g.emit(format!("br i1 {null}, label %done, label %copy"));
+                g.start("copy");
+                let size = size_of(&mut g, &ell);
+                check(&mut g, &src, &size);
+                let q = g.val(format!("call ptr @kl_alloc(i64 1, i64 {size}, ptr %loc)"));
+                g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {q}, ptr {src}, i64 {size}, i1 false)"));
+                if owns(e) {
+                    let f = self.clone_fn(e);
+                    g.emit(format!("call void {f}(ptr {q}, ptr %loc)"));
+                }
+                g.emit(format!("store ptr {q}, ptr %p"));
+                g.emit("br label %done");
+            }
+            Type::Slice(..) | Type::Dyn(_) | Type::String => {
+                let hty = if t.is_growable() { DYN_TY } else { "{ ptr, i64 }" };
+                let e = t.elem().unwrap();
+                let ell = self.llty(&e);
+                let dp = g.val(format!("getelementptr inbounds {hty}, ptr %p, i32 0, i32 0"));
+                let src = g.val(format!("load ptr, ptr {dp}"));
+                let lp = g.val(format!("getelementptr inbounds {hty}, ptr %p, i32 0, i32 1"));
+                let n = g.val(format!("load i64, ptr {lp}"));
+                let null = g.val(format!("icmp eq ptr {src}, null"));
+                g.emit(format!("br i1 {null}, label %done, label %copy"));
+                g.start("copy");
+                let size = size_of(&mut g, &ell);
+                let bytes = g.val(format!("mul i64 {n}, {size}"));
+                check(&mut g, &src, &bytes);
+                let q = g.val(format!("call ptr @kl_alloc(i64 {n}, i64 {size}, ptr %loc)"));
+                g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {q}, ptr {src}, i64 {bytes}, i1 false)"));
+                g.emit(format!("store ptr {q}, ptr {dp}"));
+                if t.is_growable() {
+                    let cp = g.val(format!("getelementptr inbounds {hty}, ptr %p, i32 0, i32 2"));
+                    g.emit(format!("store i64 {n}, ptr {cp}"));
+                }
+                if owns(&e) {
+                    let f = self.clone_fn(&e);
+                    let empty = g.val(format!("icmp eq i64 {n}, 0"));
+                    g.emit(format!("br i1 {empty}, label %done, label %loop"));
+                    g.start("loop");
+                    g.emit("%i = phi i64 [ 0, %copy ], [ %i.next, %loop ]");
+                    let ep = g.val(format!("getelementptr inbounds {ell}, ptr {q}, i64 %i"));
+                    g.emit(format!("call void {f}(ptr {ep}, ptr %loc)"));
+                    g.emit("%i.next = add i64 %i, 1");
+                    let end = g.val(format!("icmp eq i64 %i.next, {n}"));
+                    g.emit(format!("br i1 {end}, label %done, label %loop"));
+                } else {
+                    g.emit("br label %done");
+                }
+            }
+            Type::Array(e, n) => {
+                let ell = self.llty(e);
+                let f = self.clone_fn(e);
+                g.emit("br label %loop");
+                g.start("loop");
+                g.emit("%i = phi i64 [ 0, %entry ], [ %i.next, %loop ]");
+                let ep = g.val(format!("getelementptr inbounds {ell}, ptr %p, i64 %i"));
+                g.emit(format!("call void {f}(ptr {ep}, ptr %loc)"));
+                g.emit("%i.next = add i64 %i, 1");
+                let end = g.val(format!("icmp eq i64 %i.next, {n}"));
+                g.emit(format!("br i1 {end}, label %done, label %loop"));
+            }
+            Type::Struct(id) => {
+                let st = self.llty(t);
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (i, ft) in fields.iter().enumerate().filter(|(_, ft)| owns(ft)) {
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %p, i32 0, i32 {i}"));
+                    let f = self.clone_fn(ft);
+                    g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
+                }
+                g.emit("br label %done");
+            }
+            Type::Tagged(id) => {
+                let ell = self.llty(t);
+                let bits = self.prog.enums[*id].tag.bits();
+                let tp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 0"));
+                let tag = g.val(format!("load i{bits}, ptr {tp}"));
+                let pp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 1"));
+                let variants: Vec<(u64, Vec<Type>)> =
+                    self.prog.enums[*id].variants.iter().map(|v| (v.value as i64 as u64, v.fields.clone())).filter(|(_, f)| f.iter().any(owns)).collect();
+                let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
+                g.emit(format!("switch i{bits} {tag}, label %done [ {} ]", cases.join(" ")));
+                for (k, (_, fields)) in variants.iter().enumerate() {
+                    g.start(&format!("variant.{k}"));
+                    let vty = self.payload_ty_of(fields);
+                    for (i, ft) in fields.iter().enumerate().filter(|(_, ft)| owns(ft)) {
+                        let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {i}"));
+                        let f = self.clone_fn(ft);
+                        g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
+                    }
+                    g.emit("br label %done");
+                }
+            }
+            _ => g.emit("br label %done"),
+        }
+        g.start("done");
+        g.emit("ret void");
+        let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0 {{\nentry:\n{}}}\n\n", g.body);
     }
 
     /// The LLVM type of a variant's values in the payload area.
@@ -1704,8 +1850,68 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.ret(&rt, val);
                 Val::None
             }
+            // A `box []T` or `[]raw T` with no elements: { null, 0 }.
+            H::Null if e.ty.is_aggregate() => {
+                let tmp = self.alloca(&e.ty, "null");
+                let ll = self.llty(&e.ty);
+                self.emit(format!("store {ll} zeroinitializer, ptr {tmp}"));
+                Val::M(tmp)
+            }
             H::Null => Val::S("null".into()),
             H::Retype(x) => self.expr(x),
+            H::Take(p) => {
+                let a = self.expr(p).s();
+                if self.terminated {
+                    return Val::None;
+                }
+                self.null_check(&a, e.span);
+                self.check_ty(&a, &e.ty, e.span);
+                let v = match self.load(&e.ty, a.clone()) {
+                    Val::M(src) => {
+                        let tmp = self.alloca(&e.ty, "taken");
+                        self.copy(&e.ty, &tmp, &src);
+                        Val::M(tmp)
+                    }
+                    v => v,
+                };
+                let ll = self.llty(&e.ty);
+                self.emit(format!("store {ll} zeroinitializer, ptr {a}"));
+                v
+            }
+            H::Swap(a, b) => {
+                let pa = self.expr(a).s();
+                let pb = self.expr(b).s();
+                if self.terminated {
+                    return Val::None;
+                }
+                let Type::Ptr(t, _) = &a.ty else { unreachable!("swap takes pointers") };
+                let t = (**t).clone();
+                self.null_check(&pa, a.span);
+                self.null_check(&pb, b.span);
+                self.check_ty(&pa, &t, a.span);
+                self.check_ty(&pb, &t, b.span);
+                let tmp = self.alloca(&t, "swap");
+                self.copy(&t, &tmp, &pa);
+                self.copy(&t, &pa, &pb);
+                self.copy(&t, &pb, &tmp);
+                Val::None
+            }
+            H::Clone(x) => {
+                let v = self.expr(x);
+                if self.terminated {
+                    return Val::None;
+                }
+                let t = e.ty.clone();
+                if !crate::types::owns(&t, &self.m.prog.defs()) {
+                    return v;
+                }
+                let tmp = self.alloca(&t, "clone");
+                self.store(&t, v, &tmp);
+                let f = self.m.clone_fn(&t);
+                let loc = self.m.loc(e.span);
+                self.emit(format!("call void {f}(ptr {tmp}, ptr {loc})"));
+                self.load(&t, tmp)
+            }
             H::AddrOf(x) => Val::S(self.place(x)),
             H::Deref(p) => {
                 let a = self.expr(p).s();
@@ -2143,7 +2349,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::AddrOf(x)
             | H::Deref(x)
             | H::Retype(x)
+            | H::Take(x)
+            | H::Clone(x)
             | H::Free(x) => vec![x],
+            H::Swap(a, b) => vec![a, b],
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
@@ -2663,7 +2872,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     let Some(local) = b else { continue };
                     let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
                     let ft = self.f.locals[*local].ty.clone();
-                    let fv = self.load(&ft, fp);
+                    // A value bound as a pointer to it (an aggregate holding
+                    // owners, matched through a view): its address.
+                    let by_address = matches!(ft, Type::Ptr(..)) && !matches!(self.m.prog.enums[*id].variants[*vi].fields[i], Type::Ptr(..));
+                    let fv = if by_address { Val::S(fp) } else { self.load(&ft, fp) };
                     let slot = self.slots[*local].clone();
                     self.store(&ft, fv, &slot);
                 }

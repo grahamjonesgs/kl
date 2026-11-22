@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef, View};
 
 /// Names the language reserves for built-in functions.
-pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic"];
+pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone"];
 
 pub struct FnSig {
     pub params: Vec<Type>,

@@ -73,19 +73,18 @@ fn main() {
     let ch = &s[1];
     print(*ch, "\n");
 
-    // A `let` [dyn] array's elements read; a copy of the handle in a `var`
-    // writes the same elements.
+    // A `let` [dyn] array's elements only read; moving it into a `var`
+    // gives a writable array (and the `let` has nothing left).
     var grow: [dyn]i64 = [];
     append(&grow, 3, 4);
     let frozen = grow;
     print(frozen[0] + frozen[1], " ", sum(frozen[..]), " ");
     var thawed = frozen;
     thawed[0] = 30;
-    print(frozen[0], "\n");
-    free(grow);
+    print(thawed[0], "\n");
+    free(thawed);
 
-    // A plain `let` [dyn] array may be freed; a handle copied out of
-    // read-only data into a `var` writes the same elements (documented).
+    // A plain `let` [dyn] array may be freed; writing through a `*String`.
     var owned: String = [];
     append(&owned, "hello");
     print(rename(&owned), " ", owned, "\n");
@@ -95,10 +94,9 @@ fn main() {
     free(owned);
 }
 
-fn rename(s: *const String) -> i64 {
-    var w = *s;
-    w[0] = 'J';
-    w.len
+fn rename(s: *String) -> i64 {
+    s[0] = 'J';
+    s.len
 }
 
 fn make(n: i64) -> [dyn]i64 {

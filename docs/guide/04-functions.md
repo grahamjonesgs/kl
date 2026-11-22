@@ -51,7 +51,8 @@ fn main() {
 - Arguments are evaluated left to right. All arguments are passed **by value**:
   a struct or an array is copied.
 - Names can't be reused: two functions can't share a name, and a function
-  can't be named `print`, `alloc`, `free`, `append` or `panic` (the built-ins).
+  can't be named `print`, `alloc`, `free`, `append`, `panic`, `take`, `swap`
+  or `clone` (the built-ins).
 - `main` takes no parameters and returns nothing or an `i32`.
 
 ```kl
@@ -158,7 +159,8 @@ note: functions don't capture local variables; declare it outside and pass what 
 
 1. Write `gcd(a: u64, b: u64) -> u64` recursively, then iteratively with a
    `while` loop. Print `gcd(48, 18)`.
-2. Write `swap(a: *i64, b: *i64)` and test it on two `var`s. *(Hint: you need
-   a temporary, and chapter 6 if `*` is unfamiliar.)*
+2. Write `exchange(a: *i64, b: *i64)`, which swaps two integers, and test it
+   on two `var`s. *(Hint: you need a temporary, and chapter 6 if `*` is
+   unfamiliar. Kl's built-in `swap(&a, &b)` does this for any type.)*
 3. A function can call one declared after it. Test it by putting `main` first
    in the file. What changes if you declare `fn f()` twice?

@@ -254,6 +254,8 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::Deref(x)
         | H::Free(x)
         | H::Retype(x)
+        | H::Take(x)
+        | H::Clone(x)
         | H::Panic(x)
         | H::ArrayRepeat(x, _)
         | H::Unary(_, x)
@@ -267,7 +269,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
         H::ArrayLit(xs) | H::Call(_, xs) | H::Variant(_, _, xs) | H::Print(xs) => xs.iter().map(E).collect(),
-        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) => vec![E(a), E(b)],
+        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),
         H::RegWait(w) => {
             let mut v: Vec<Child> = w.old.iter().map(E).collect();

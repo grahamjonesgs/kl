@@ -232,6 +232,19 @@ impl Type {
     }
 }
 
+/// Does a value of type `t` own heap memory, so that copying it moves it?
+/// The owners (`box T`, `box []T`, `[dyn]T`, String), and structs, enums
+/// and arrays holding one.
+pub fn owns(t: &Type, d: &Defs) -> bool {
+    match t {
+        t if t.is_owner() => true,
+        Type::Array(e, _) => owns(e, d),
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))),
+        _ => false,
+    }
+}
+
 /// The largest value klc accepts (1 TiB). Bigger types can't be allocated
 /// anyway, and LLVM's size arithmetic overflows near 2^63 bytes.
 pub const MAX_SIZE: u128 = 1 << 40;

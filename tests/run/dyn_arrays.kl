@@ -56,8 +56,8 @@ fn main() {
         for k in 0..r + 1 { append(&row, (r * 10 + k) as i32); }
         append(&grid, row);
     }
-    for row in grid {
-        for v in row { print(v, " "); }
+    for i in 0..grid.len {
+        for v in grid[i] { print(v, " "); }
         print("| ");
     }
     print("\n");
@@ -68,15 +68,15 @@ fn main() {
     for v in d { append(&d, v * 10); }
     print(d.len, " ", d[5], "\n");
 
-    for row in grid { free(row); }
+    for i in 0..grid.len { free(take(&grid[i])); }
     free(grid);
     free(a);
     free(b);
     free(c);
     free(d);
     free(items);
-    free(boxes[0]);
-    free(boxes[1]);
+    free(take(&boxes[0]));
+    free(take(&boxes[1]));
     free(boxes);
 }
 

@@ -45,7 +45,7 @@ fn remove_odd(head: box Node) -> box Node {
     var p: *Node = h;        // a writable view, to unlink nodes after it
     while p != null && p.next != null {
         if p.next.value % 2 != 0 {
-            let dead = p.next;
+            let dead = take(&p.next);    // p is a view: take the node out
             p.next = dead.next;
             free(dead);
         } else {

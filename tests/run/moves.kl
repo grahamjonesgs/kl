@@ -1,0 +1,118 @@
+// Owners move: `let`, assignment, arguments, results. take, swap and
+// clone; partial moves out of a box the function owns; matching an owner
+// by value moves its values out, through a view binds views of them.
+struct Node { value: i64, next: box Node }
+struct Rec { name: String, tags: [dyn]str, data: box []u8, kid: box Rec }
+enum Msg { Text(String), Blob(box []u8), Pair(Rec, i64), Empty }
+
+fn list(n: i64) -> box Node {
+    var head: box Node = null;
+    for i in 0..n {
+        var x = alloc(Node);
+        x.value = i;
+        x.next = head;          // head moves into the new node
+        head = x;               // and x moves into head
+    }
+    head
+}
+
+fn sum(n: *const Node) -> i64 {
+    var t = 0;
+    var p = n;
+    while p != null {
+        t += p.value;
+        p = p.next;
+    }
+    t
+}
+
+fn free_list(head: box Node) {
+    var p = head;
+    while p != null {
+        let next = p.next;      // a partial move out of p
+        free(p);                // free is shallow: fine on what's left
+        p = next;
+    }
+}
+
+fn describe(m: *const Msg) -> i64 {
+    match *m {
+        Msg.Text(s) => s.len,               // s: str, a view of the String
+        Msg.Blob(b) => b.len,               // b: []const u8
+        Msg.Pair(r, n) => r.name.len + n,   // r: *const Rec
+        Msg.Empty => 0,
+    }
+}
+
+fn release(m: Msg) {
+    match m {                               // by value: the owners move out
+        Msg.Text(s) => free(s),
+        Msg.Blob(b) => free(b),
+        Msg.Pair(r, _) => drop_rec(r),
+        Msg.Empty => {}
+    }
+}
+
+fn drop_rec(r: Rec) {
+    free(r.name);
+    free(r.tags);
+    free(r.data);
+    if r.kid != null { drop_rec(*r.kid); }  // a move out of the box r owns
+    free(r.kid);
+}
+
+fn main() {
+    let l = list(5);
+    print(sum(l), "\n");
+    free_list(l);
+
+    // take: the value out, the empty value left behind.
+    var names: [dyn]String = [];
+    var s: String = [];
+    append(&s, "first");
+    append(&names, s);                     // s moves into the array
+    s = take(&names[0]);                   // and back out
+    print(s, " ", names[0].len, "\n");
+
+    // swap two owners.
+    var other: String = [];
+    append(&other, "second");
+    swap(&s, &other);
+    print(s, " ", other, "\n");
+
+    // clone: a deep copy, every owner in it copied too.
+    var r = Rec { name: [], tags: [], data: alloc([]u8, 3), kid: alloc(Rec) };
+    append(&r.name, "outer");
+    append(&r.tags, "a", "b");
+    r.data[1] = 7;
+    append(&r.kid.name, "inner");
+    var c = clone(r);
+    c.data[1] = 9;
+    append(&c.kid.name, "!");
+    print(r.name, " ", r.data[1], " ", r.kid.name, " | ", c.name, " ", c.data[1], " ", c.kid.name, " ", c.tags.len, "\n");
+    drop_rec(r);
+    drop_rec(c);
+
+    // Matching through a view, then by value.
+    var msgs: [dyn]Msg = [];
+    append(&msgs, Msg.Text(clone(other)), Msg.Blob(alloc([]u8, 4)), Msg.Empty);
+    var t: String = [];
+    append(&t, "pair");
+    append(&msgs, Msg.Pair(Rec { name: t, tags: [], data: null, kid: null }, 10));
+    var total = 0;
+    for i in 0..msgs.len { total += describe(&msgs[i]); }
+    print(total, "\n");
+    for i in 0..msgs.len { release(take(&msgs[i])); }
+    free(msgs);
+    free(names);
+    free(s);
+    free(other);
+}
+
+// flags: --leak-check
+// out: 10
+// out: first 0
+// out: second first
+// out: outer 7 inner | outer 9 inner! 2
+// out: 23
+// stderr: leak check: 0 allocations outstanding

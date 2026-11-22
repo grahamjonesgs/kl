@@ -1,5 +1,7 @@
 // Tagged unions holding every kind of value, with mixed sizes and
-// alignments; passed, returned, stored, and matched as copies.
+// alignments; passed, returned, stored, and matched. One that holds an
+// owner (String, box, [dyn]) is an owner itself: it moves, and matching it
+// through a pointer binds views of what it owns.
 struct Point { x: i32, y: i32 }
 
 fn twice(x: i64) -> i64 { x * 2 }
@@ -23,9 +25,9 @@ enum Dir: u8 { Up, Down }
 // A small tag with a big payload, and a nested tagged union by value.
 enum Wrapper: u8 { Plain(i64), Inner(Value), None }
 
-fn describe(v: Value) -> String {
+fn describe(v: *const Value) -> String {
     var s: String = [];
-    match v {
+    match *v {
         Value.Nothing => append(&s, "nothing"),
         Value.Byte(b) => append(&s, "byte ", b),
         Value.Pair(a, b) => append(&s, "pair ", a, " ", b),
@@ -41,34 +43,49 @@ fn describe(v: Value) -> String {
     s
 }
 
-fn make(i: i64, p: box i64, o: String, l: [dyn]i64) -> Value {
+fn make(i: i64) -> Value {
     match i {
         0 => Value.Nothing,
         1 => Value.Byte(200),
         2 => Value.Pair(7, -9_000_000_000),
         3 => Value.Text("kl"),
-        4 => Value.Owned(o),
-        5 => Value.Ptr(p),
+        4 => {
+            var o: String = [];
+            append(&o, "string");
+            Value.Owned(o)
+        }
+        5 => {
+            var p = alloc(i64);
+            *p = 100;
+            Value.Ptr(p)
+        }
         6 => Value.At(Point { x: -3, y: 4 }),
         7 => Value.Many([1, 2, 3]),
         8 => Value.Func(twice),
         9 => Value.Flag(true, Dir.Down),
-        _ => Value.List(l),
+        _ => {
+            var l: [dyn]i64 = [];
+            append(&l, 1, 2);
+            Value.List(l)
+        }
+    }
+}
+
+// Frees what a value owns: matching it by value moves its owners out.
+fn release(v: Value) {
+    match v {
+        Value.Owned(o) => free(o),
+        Value.Ptr(p) => free(p),
+        Value.List(l) => free(l),
+        _ => {}
     }
 }
 
 fn main() {
-    var n = alloc(i64);
-    *n = 99;
-    var o: String = [];
-    append(&o, "string");
-    var l: [dyn]i64 = [];
-    append(&l, 1, 2);
     var all: [dyn]Value = [];
-    for i in 0..11 { append(&all, make(i, n, o, l)); }
-    *n = 100;    // Value.Ptr sees the change
-    for v in all {
-        let d = describe(v);
+    for i in 0..11 { append(&all, make(i)); }
+    for i in 0..all.len {
+        let d = describe(&all[i]);
         print(d, "\n");
         free(d);
     }
@@ -78,8 +95,9 @@ fn main() {
     var w = Wrapper.Inner(Value.Pair(1, 2));
     let saved = w;
     w = Wrapper.Plain(5);
-    for x in [saved, w, Wrapper.None] {
-        match x {
+    let three = [saved, w, Wrapper.None];
+    for i in 0..three.len {
+        match three[i] {                 // an element: bound as views
             Wrapper.Plain(v) => print("plain ", v, "\n"),
             Wrapper.Inner(v) => {
                 let d = describe(v);
@@ -100,14 +118,12 @@ fn main() {
     match m { Wrapper.Plain(v) => print("now ", v, "\n"), _ => {} }
 
     let hv = alloc(Value);   // zeroed: tag 0 is Nothing
-    let d = describe(*hv);
+    let d = describe(hv);
     print(d, "\n");
     free(d);
     free(hv);
+    for i in 0..all.len { release(take(&all[i])); }
     free(all);
-    free(o);
-    free(l);
-    free(n);
 }
 
 // flags: --leak-check

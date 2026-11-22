@@ -407,7 +407,7 @@ keeps working for literals.
 
 ### 9.3 Moves (owners)
 
-(D2.) Assignment, `let`, passing by value, returning, struct literal
+Assignment, `let`, passing by value, returning, struct literal
 fields, array literal elements, enum values and `free(x)` move an owner;
 the source path is then *moved* until assigned again. Using a moved path
 is an error with a note at the move. Moves are tracked per path: a local,
@@ -424,9 +424,33 @@ fields. The leak checker stays: an owner that goes out of scope unmoved
 and unfreed is reported at run time. `defer free(x)` uses `x` at block
 exit, so moving `x` after it is an error (with a help line).
 
+Refinements:
+- **(refined)** No moves out of a global, as out of a borrowed place: a
+  function can't follow what other functions moved (`take(&g)`).
+- **(refined)** `match` on a place the function owns (a local, its fields,
+  what its boxes hold) or on a temporary moves owner values into the
+  bindings; on a place reached through a view, an index or a global it
+  binds views of them: a box's or `box []`'s contents (`*T`/`[]T`), a
+  `[dyn]`'s elements, a String's text (`str`), and a pointer to a struct,
+  enum or array that holds owners; `*const` unless the place is writable.
+  (The design said "can't be bound"; binding views is what makes trees
+  readable through a `*const`.) Binding a whole owning value there is an
+  error.
+- **(refined)** A `match` arm with a guard may bind owners, but the guard
+  can't move them (if it fails, the next arm binds the value again); the
+  move happens when the arm is taken.
+- **(refined)** `[x; n]` can't repeat an owner, other than `null`/`[]`;
+  `null` is also the empty `box []T`.
+- **(refined)** `take` and `swap` work on any type (`*T` arguments);
+  `clone` of a view is an error (assignment copies it); `clone` of a type
+  without owners is a plain copy.
+- **(refined)** `free(s.xs)` of an owner held in a `let` struct is a move
+  out of it, which is fine (A's rule against it was there because copies
+  of the handle were aliases; now they are moves).
+
 ### 9.4 Borrows inside a function
 
-(D3.) Taking a view creates a loan on the place it views (`&place`,
+Taking a view creates a loan on the place it views (`&place`,
 slicing, `&xs[i]`, an implicit borrow); deriving a view from a view
 inherits the view's loans. A loan is live from its creation until the
 last use of any view carrying it, on any path (liveness over a control
@@ -455,7 +479,7 @@ handlers: no new rules.
 
 ### 9.5 The one-input rule
 
-(D4.) A function with exactly one view parameter may return a view: the
+A function with exactly one view parameter may return a view: the
 result carries that argument's loans (and, for `str`, its staticness). A
 function with no view parameters may return `str` only, and it must be
 static. Any other function returning a view is an error that suggests an
@@ -464,7 +488,7 @@ returned view must derive from that parameter or be static.
 
 ### 9.6 unsafe
 
-(D5.) `unsafe { ... }` is an expression block in which raw pointers may be
+`unsafe { ... }` is an expression block in which raw pointers may be
 followed, converted to views or owners (`p as *T`, `p as box T`), and
 freed. Everything else is checked as usual inside it. The guide shows an
 arena (index) version of a linked structure first, then the `unsafe`
@@ -487,3 +511,15 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   (expr_tree's `Env`). tests/run/checked_free_middle and checked_free_stack
   became compile errors (tests/fail/free_views.kl); their run-time
   versions come back with `unsafe` in D5.
+- **D2 (moves)**: src/borrow.rs builds a control flow graph per function
+  from the typed tree (blocks of events: moves, reads, writes, views made,
+  copied and used; deferred statements at each way out of their block),
+  and a forward dataflow of moved paths (may and must) reports uses of
+  moved or freed paths, double frees and moves after a `defer` that uses
+  the value. `take`, `swap`, `clone` (generated deep-copy functions, so
+  only programs that use it get new code). The corpus follows: owners
+  passed around are moved or lent, `take` where an owner leaves an element
+  or a view's target, `swap` renamed in two programs that defined one.
+  tests/checked/paths.kl and run/checked_double_free and
+  checked_use_after_free are compile errors now (tests/fail/moves.kl);
+  they come back as `unsafe` programs in D5.

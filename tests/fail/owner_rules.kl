@@ -1,0 +1,35 @@
+// take, swap and clone; what can't hold or bind an owner by value.
+enum Cmd { Say(String), Quit }
+
+fn look(c: *const Cmd) {
+    match *c {
+        whole => {}
+    }
+}
+
+fn main() {
+    var names: [dyn]String = [];
+    for n in names {}
+    let rows: [3][dyn]i64 = [[]; 3];
+    var s: String = [];
+    let copies = [s; 2];
+    let k = 5;
+    let t = take(k);
+    let ro = "text";
+    let c = clone(ro);
+    var a = 1;
+    var b = false;
+    swap(&a, &b);
+    take(&a, &a);
+    let fixed: [dyn]i64 = [];
+    let x = take(&fixed);
+}
+
+// error: owner_rules.kl:6:9: error: `whole` can't be bound to the whole value here: a Cmd owns memory, and the value is reached through a view, an index or a global
+// error: owner_rules.kl:12:9: error: `for` can't give `n` the elements by value: each is a String, which owns memory
+// error: owner_rules.kl:15:19: error: `[x; n]` can't repeat a String: it owns memory, and copies would own it too
+// error: owner_rules.kl:17:18: error: `take` takes a pointer to the place to change (`&x`), not i64
+// error: owner_rules.kl:19:19: error: `clone` copies an owner, and a str is a view: assignment already copies it
+// error: owner_rules.kl:22:14: error: `swap` exchanges two values of one type, not i64 and bool
+// error: owner_rules.kl:23:5: error: `take` takes one argument
+// error: owner_rules.kl:25:18: error: cannot write to `fixed`, which is not declared with `var`
