@@ -1,0 +1,304 @@
+//! Ownership checks on the typed tree (KL_LANGUAGE_PLAN.md, milestone D).
+//!
+//! - Static strings: a `str` stored anywhere but a local variable (a
+//!   field, an element, a global, the target of a `*str`) must be static:
+//!   a literal, a constant, or a str read from another such place, so it
+//!   can never outlive the bytes it views.
+
+use crate::diag::{Diag, Diags, Span};
+use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
+use crate::types::Type;
+
+pub fn check(prog: &Program, diags: &mut Diags) {
+    for f in &prog.funcs {
+        StaticStrs::new(prog, f).run(diags);
+    }
+}
+
+// ---- static strings --------------------------------------------------------
+
+/// The static-string rule for one function. A `str` local is static when
+/// every value it is given is (worked out for the whole function at once,
+/// not per program point); a parameter never is.
+struct StaticStrs<'a> {
+    prog: &'a Program,
+    f: &'a Func,
+    /// For each local: may it hold a str that isn't static?
+    dynamic: Vec<bool>,
+    /// Why, for those that may (the first value found that isn't static).
+    whys: Vec<Option<String>>,
+}
+
+/// Why a str value isn't static, for messages: what it views, and where
+/// that is declared.
+struct Why {
+    what: String,
+    at: Option<Span>,
+}
+
+impl<'a> StaticStrs<'a> {
+    fn new(prog: &'a Program, f: &'a Func) -> Self {
+        let dynamic = f.locals.iter().map(|l| l.param && l.ty == Type::Str).collect();
+        StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()] }
+    }
+
+    fn run(mut self, diags: &mut Diags) {
+        // The locals given a value that isn't static, until nothing changes.
+        loop {
+            let mut sets = Vec::new();
+            walk_block(&self.f.body, &mut |_| {}, &mut |s| {
+                if let Stmt::Let(id, x) = s {
+                    sets.push((*id, x));
+                }
+                if let Stmt::Assign(p, x) = s
+                    && let H::Local(id) = p.kind
+                {
+                    sets.push((id, x));
+                }
+            });
+            let mut changed = false;
+            for (id, x) in sets {
+                if self.f.locals[id].ty == Type::Str
+                    && !self.dynamic[id]
+                    && let Some(w) = self.why(x)
+                {
+                    self.dynamic[id] = true;
+                    self.whys[id] = Some(w.what);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut errs = Vec::new();
+        walk_block(&self.f.body, &mut |e| self.stores_in(e, &mut errs), &mut |_| {});
+        walk_block(&self.f.body, &mut |_| {}, &mut |s| {
+            if let Stmt::Assign(p, x) = s
+                && !matches!(p.kind, H::Local(_))
+                && p.ty == Type::Str
+            {
+                errs.push((x, self.place_name(p)));
+            }
+        });
+        errs.sort_by_key(|(x, _)| x.span.lo);
+        for (x, dest) in errs {
+            if let Some(w) = self.why(x) {
+                let mut d = Diag::error(x.span, format!("can't store this str in {dest}: it views {}, which may not live as long", w.what));
+                if let Some(at) = w.at {
+                    d = d.note(Some(at), "declared here");
+                }
+                diags.push(d.note(
+                    None,
+                    "a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)",
+                ));
+            }
+        }
+    }
+
+    /// The str values `e` stores somewhere other than a local, and where.
+    fn stores_in(&self, e: &'a hir::Expr, out: &mut Vec<(&'a hir::Expr, String)>) {
+        let defs = self.prog.defs();
+        match &e.kind {
+            H::StructLit(fs) => {
+                let Type::Struct(id) = e.ty else { return };
+                let def = &defs.structs[id];
+                for (i, x) in fs {
+                    if x.ty == Type::Str {
+                        out.push((x, format!("the field `{}.{}`", def.name, def.fields[*i].0)));
+                    }
+                }
+            }
+            H::ArrayLit(xs) => {
+                for x in xs.iter().filter(|x| x.ty == Type::Str) {
+                    out.push((x, "an array's element".into()));
+                }
+            }
+            H::ArrayRepeat(x, _) if x.ty == Type::Str => out.push((x, "an array's elements".into())),
+            H::Variant(eid, vi, xs) => {
+                let def = &defs.enums[*eid];
+                for x in xs.iter().filter(|x| x.ty == Type::Str) {
+                    out.push((x, format!("a value of `{}.{}`", def.name, def.variants[*vi].name)));
+                }
+            }
+            H::Append(p, xs) if matches!(&p.ty, Type::Ptr(t, _) if matches!(&**t, Type::Dyn(e) if **e == Type::Str)) => {
+                for x in xs {
+                    out.push((x, "a [dyn]str array".into()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A place's description: "the field `P.name`".
+    fn place_name(&self, p: &hir::Expr) -> String {
+        match &p.kind {
+            H::Field(b, i) => match &b.ty {
+                Type::Struct(id) => {
+                    let def = &self.prog.structs[*id];
+                    format!("the field `{}.{}`", def.name, def.fields[*i].0)
+                }
+                _ => "this field".into(),
+            },
+            H::Index(..) => "an element".into(),
+            H::Global(g) => format!("the top-level variable `{}`", self.prog.globals[*g].name),
+            _ => "what the pointer points to".into(),
+        }
+    }
+
+    /// None if the str value `e` is static; else what it may view.
+    fn why(&self, e: &hir::Expr) -> Option<Why> {
+        let local = |id: usize| {
+            let l = &self.f.locals[id];
+            let what = match &self.whys[id] {
+                _ if l.param => format!("`{}`, a parameter's text", l.name),
+                Some(w) => format!("{w} (through `{}`)", l.name),
+                None => format!("what `{}` holds", l.name),
+            };
+            Some(Why { what, at: Some(l.span) })
+        };
+        match &e.kind {
+            _ if e.ty.is_flexible() => None,
+            H::Local(id) if self.dynamic[*id] => local(*id),
+            H::Slice(b, ..) => match &b.ty {
+                Type::Str => self.why(b),
+                Type::String => Some(Why { what: "a String's bytes".into(), at: None }),
+                _ => None,
+            },
+            H::Block(b) => b.tail.as_ref().and_then(|t| self.why(t)),
+            H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
+            H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
+            H::Call(f, args) => {
+                let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
+                self.why_result(&ps, args, &self.prog.funcs[*f].name)
+            }
+            H::CallIndirect(fv, args) => match &fv.ty {
+                Type::Fn(ps, _) => self.why_result(ps, args, "the function value"),
+                _ => None,
+            },
+            H::Loop(_) => Some(Why { what: "a value a `break` gives".into(), at: None }),
+            H::Retype(_) => Some(Why { what: "a String's bytes".into(), at: None }),
+            _ => None,
+        }
+    }
+
+    /// Why the str a call returns isn't static: a function with one view
+    /// parameter returns a view of what that argument views.
+    fn why_result(&self, params: &[Type], args: &[hir::Expr], name: &str) -> Option<Why> {
+        let views: Vec<usize> = (0..params.len()).filter(|&i| params[i].is_view()).collect();
+        match views.as_slice() {
+            [] => None,
+            [i] if params[*i] == Type::Str => self.why(&args[*i]),
+            _ => Some(Why { what: format!("what `{name}` returns (it may view what an argument views)"), at: None }),
+        }
+    }
+}
+
+/// Call `fe` on every expression and `fs` on every statement of a block,
+/// at any depth.
+pub fn walk_block<'a>(b: &'a hir::Block, fe: &mut dyn FnMut(&'a hir::Expr), fs: &mut dyn FnMut(&'a Stmt)) {
+    for s in &b.stmts {
+        walk_stmt(s, fe, fs);
+    }
+    if let Some(t) = &b.tail {
+        walk_expr(t, fe, fs);
+    }
+}
+
+fn walk_stmt<'a>(s: &'a Stmt, fe: &mut dyn FnMut(&'a hir::Expr), fs: &mut dyn FnMut(&'a Stmt)) {
+    fs(s);
+    match s {
+        Stmt::Let(_, x) | Stmt::Expr(x) => walk_expr(x, fe, fs),
+        Stmt::Assign(p, x) | Stmt::CompoundAssign(_, p, x) => {
+            walk_expr(x, fe, fs);
+            walk_expr(p, fe, fs);
+        }
+        Stmt::Defer(inner) => walk_stmt(inner, fe, fs),
+    }
+}
+
+pub fn walk_expr<'a>(e: &'a hir::Expr, fe: &mut dyn FnMut(&'a hir::Expr), fs: &mut dyn FnMut(&'a Stmt)) {
+    fe(e);
+    for k in children(e) {
+        match k {
+            Child::E(x) => walk_expr(x, fe, fs),
+            Child::B(b) => walk_block(b, fe, fs),
+        }
+    }
+}
+
+/// A sub-expression or a nested block.
+pub enum Child<'a> {
+    E(&'a hir::Expr),
+    B(&'a hir::Block),
+}
+
+/// The direct children of an expression, in evaluation order.
+pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
+    use Child::{B, E};
+    match &e.kind {
+        H::Int(_)
+        | H::Bool(_)
+        | H::Str(_)
+        | H::Local(_)
+        | H::Global(_)
+        | H::IrqDisable
+        | H::Null
+        | H::EmptyGrowable
+        | H::FuncRef(_)
+        | H::RegRead(_)
+        | H::Continue(_) => vec![],
+        H::IrqRestore(x)
+        | H::WaitShared(x)
+        | H::AddrOf(x)
+        | H::Deref(x)
+        | H::Free(x)
+        | H::Retype(x)
+        | H::Panic(x)
+        | H::ArrayRepeat(x, _)
+        | H::Unary(_, x)
+        | H::Cast(x)
+        | H::Field(x, _)
+        | H::Len(x)
+        | H::Cap(x)
+        | H::RegWrite(_, x)
+        | H::RegCompound(_, _, x) => vec![E(x)],
+        H::Alloc(n) => n.iter().map(|x| E(x)).collect(),
+        H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
+        H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
+        H::ArrayLit(xs) | H::Call(_, xs) | H::Variant(_, _, xs) | H::Print(xs) => xs.iter().map(E).collect(),
+        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) => vec![E(a), E(b)],
+        H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),
+        H::RegWait(w) => {
+            let mut v: Vec<Child> = w.old.iter().map(E).collect();
+            if let Some((t, _, b)) = &w.within {
+                v.push(E(t));
+                v.push(B(b));
+            }
+            v
+        }
+        H::Slice(b, lo, hi, _) => std::iter::once(E(b)).chain(lo.iter().map(|x| E(x))).chain(hi.iter().map(|x| E(x))).collect(),
+        H::If(c, t, els) => {
+            let mut v = vec![E(c), B(t)];
+            if let Some(x) = els {
+                v.push(E(x));
+            }
+            v
+        }
+        H::While(c, b) => vec![E(c), B(b)],
+        H::Loop(b) | H::Block(b) => vec![B(b)],
+        H::ForRange(_, lo, hi, _, b) => vec![E(lo), E(hi), B(b)],
+        H::ForEach(_, s, b) => vec![E(s), B(b)],
+        H::Match(x, arms) => {
+            let mut v = vec![E(x)];
+            for a in arms {
+                if let Some(g) = &a.guard {
+                    v.push(E(g));
+                }
+                v.push(E(&a.body));
+            }
+            v
+        }
+        H::Return(x) | H::Break(_, x) => x.iter().map(|x| E(x)).collect(),
+    }
+}

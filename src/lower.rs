@@ -749,7 +749,7 @@ fn replace_name(s: &str, from: &str, to: &str) -> String {
 fn pure(e: &hir::Expr) -> bool {
     match &e.kind {
         H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(_) | H::EmptyGrowable => true,
-        H::Field(x, _) | H::Len(x) | H::Cap(x) | H::Unary(_, x) | H::Cast(x) => pure(x),
+        H::Field(x, _) | H::Len(x) | H::Cap(x) | H::Unary(_, x) | H::Cast(x) | H::Retype(x) => pure(x),
         H::Index(a, b) | H::Binary(_, a, b) => pure(a) && pure(b),
         H::ArrayLit(xs) => xs.iter().all(pure),
         H::StructLit(fs) => fs.iter().all(|(_, x)| pure(x)),
@@ -1705,6 +1705,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::Null => Val::S("null".into()),
+            H::Retype(x) => self.expr(x),
             H::AddrOf(x) => Val::S(self.place(x)),
             H::Deref(p) => {
                 let a = self.expr(p).s();
@@ -2141,6 +2142,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::ArrayRepeat(x, _)
             | H::AddrOf(x)
             | H::Deref(x)
+            | H::Retype(x)
             | H::Free(x) => vec![x],
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],

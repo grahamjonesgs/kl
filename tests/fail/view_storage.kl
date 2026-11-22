@@ -1,0 +1,39 @@
+// Views (`*T`, `[]T`, their `const` forms) live only in parameters, local
+// variables and temporaries: never in a field, an element, a global, or
+// behind a pointer. (`str` may be stored: a static string; see
+// static_str.kl.)
+struct Window { data: []i32, start: i64 }
+struct Node { value: i64, next: *Node }
+enum Ref { Some(*const i64), None }
+
+var current: *i64 = null;
+
+fn bump_all(ps: []*i64) {}
+fn deep(p: **i64) {}
+fn rows(r: *[]i64) {}
+
+fn main() {
+    var a = 1;
+    var b = 2;
+    let both = [&a, &b];
+    var list: [dyn][]const i64 = [];
+    let heap = alloc(*i64);
+    let name = "kl";
+    let pn = &name;
+    let pa = &a;
+    let ppa = &pa;
+}
+
+// error: view_storage.kl:5:23: error: the field `Window.data` can't be a view ([]i32)
+// error: note: views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)
+// error: view_storage.kl:6:33: error: the field `Node.next` can't be a view (*Node)
+// error: view_storage.kl:7:17: error: a value of `Ref.Some` can't be a view (*const i64)
+// error: view_storage.kl:9:5: error: the top-level variable `current` can't be a view (*i64)
+// error: view_storage.kl:11:19: error: a slice's elements can't be a view (*i64)
+// error: view_storage.kl:12:13: error: what a pointer points to can't be a view (*i64)
+// error: view_storage.kl:13:13: error: what a pointer points to can't be a view ([]i64)
+// error: view_storage.kl:18:16: error: an array's elements can't be a view (*i64)
+// error: view_storage.kl:19:20: error: a [dyn] array's elements can't be a view ([]const i64)
+// error: view_storage.kl:20:22: error: what a `box` holds can't be a view (*i64)
+// error: view_storage.kl:22:15: error: can't take a pointer to `name`, a str variable
+// error: view_storage.kl:24:16: error: can't take a pointer to a view (*i64)

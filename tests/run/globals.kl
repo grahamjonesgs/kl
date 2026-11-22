@@ -22,7 +22,7 @@ var counter: u64 = 0;
 var where_: Point = Point { x: 0, y: 0 };
 var history: [4]i32 = [0; 4];
 var log: String = [];
-var next: *Point = null;
+var next: box Point = null;
 var op: fn(i64) -> i64 = null;
 
 fn twice(n: i64) -> i64 { n * 2 }

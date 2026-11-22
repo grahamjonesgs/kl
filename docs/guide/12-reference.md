@@ -47,7 +47,7 @@ fn main() {
     };
     let big = if total > 100 { "big" } else { "small" };
     let d = Dir.East;
-    let h = alloc(Point);                    // the heap
+    var h = alloc(Point);                    // the heap: a box Point
     defer free(h);                           // run at the end of the block
     h.x = p.x + p.y;
     var names: [dyn]str = [];                // a growable array
@@ -168,9 +168,9 @@ interrupt Dev.source { }   (bare metal)   every N ms|s { }
 | Call | Does |
 |---|---|
 | `print(a, b, ...)` | writes integers, bools, strs, Strings and C-like enums, no separators or newline (stdout, or the UART) |
-| `alloc(T)` | `*T` to a zeroed T |
-| `alloc([]T, n)` | slice of `n` zeroed elements |
-| `free(x)` | frees a pointer, a slice from `alloc`, a `[dyn]T` or a String |
+| `alloc(T)` | a `box T`, the owner of a zeroed T |
+| `alloc([]T, n)` | a `box []T`, the owner of `n` zeroed elements |
+| `free(x)` | frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a String |
 | `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of the values to a String |
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |

@@ -1,0 +1,22 @@
+// `free` takes an owner (`box T`, `box []T`, `[dyn]T`, String). Freeing a
+// view (a slice of a stack array, a slice into the middle of an
+// allocation, a pointer) is a compile error, not a run-time one.
+fn release(xs: []i64) {
+    free(xs);
+}
+
+fn main() {
+    var local = [1, 2, 3];
+    release(local[..]);
+    let xs = alloc([]i64, 8);
+    let tail = xs[2..];
+    free(tail);
+    let p: *i64 = &local[0];
+    free(p);
+    free(xs);
+}
+
+// error: cannot free `xs`: it is a []i64, a view of memory that something else owns
+// error: cannot free `tail`, a read-only slice ([]const i64)
+// error: cannot free `p`: it is a *i64, a view of memory that something else owns
+// error: `free` takes an owner: a `box T` or `box []T` (from `alloc`), a [dyn] array or a String; free the owner, not a view of it

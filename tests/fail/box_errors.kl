@@ -1,0 +1,19 @@
+// `box T` and `box []T` own heap memory; `*raw T` and `[]raw T` are raw
+// pointers, which only `unsafe` code may follow.
+struct Node { value: i64, next: box Node }
+
+fn main() {
+    var n = alloc(Node);
+    var other = Node { value: 1, next: null };
+    n.next = &other;
+    let bad: box []const u8 = alloc([]u8, 2);
+    let r: *raw Node = null;
+    print(r.value);
+    let rs: []raw i64 = alloc([]i64, 2);
+}
+
+// error: box_errors.kl:8:14: error: mismatched types: expected box Node, found *Node
+// error: = note: a view (or raw pointer) can't become an owner: a `box` comes from `alloc`, or is moved from another box; to refer to something owned elsewhere, keep an index, or use a `*raw T` in `unsafe` code
+// error: box_errors.kl:9:14: error: `box []const T` isn't a type: a `box []T` owns its elements
+// error: box_errors.kl:11:11: error: can't read a field through a raw pointer outside an `unsafe` block
+// error: box_errors.kl:12:25: error: mismatched types: expected []raw i64, found box []i64

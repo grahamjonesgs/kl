@@ -5,7 +5,7 @@ struct Point { x: i32, y: i32 }                  // no padding: one memcmp
 struct Padded { a: u8, b: i64, c: bool }         // padding: field by field
 struct Named { name: str, at: Point, tags: [dyn]str }
 struct Node { value: i64, kids: [dyn]Node }      // recursive through [dyn]
-struct Holder { p: *i64, f: fn(i64) -> i64 }
+struct Holder { p: box i64, f: fn(i64) -> i64 }
 enum Shape { Circle(i64), Rect(u8, i64), Label(str), Empty }
 enum Dir { N, E, S, W }
 
@@ -43,7 +43,7 @@ fn main() {
     defer free(d);
     append(&d, 1, 2, 3);
     print(yes(a == a2), yes(a == [1, 2, 3]), yes(a != [1, 2, 4]), yes(a[..] == d), yes(d == a), yes(d[1..] == a[1..]), yes(a[..2] == a[..]), "\n");
-    let bytes: []u8 = alloc([]u8, 3);
+    var bytes: box []u8 = alloc([]u8, 3);
     defer free(bytes);
     bytes[0] = 7;
     print(yes(bytes == [7, 0, 0]), yes([7, 0, 1] != bytes), yes(bytes[1..] == [0, 0]), "\n");
@@ -54,7 +54,7 @@ fn main() {
     let p = Point { x: 1, y: -2 };
     print(yes(p == Point { x: 1, y: -2 }), yes(p != Point { x: 1, y: 2 }), "\n");
     dirty();
-    let h = alloc(Padded);                         // zeroed, padding too
+    var h = alloc(Padded);                         // zeroed, padding too
     defer free(h);
     h.a = 1;
     h.b = 2;
@@ -103,10 +103,13 @@ fn main() {
     // Scalars inside: C-like enums, bools, pointers and functions by address.
     let dirs = [Dir.N, Dir.S];
     print(yes(dirs == [Dir.N, Dir.S]), yes(dirs != [Dir.N, Dir.W]), yes([true, false] == [true, false]), " ");
-    var x: i64 = 1;
-    var y: i64 = 1;
-    let hx = Holder { p: &x, f: twice };
-    print(yes(hx == Holder { p: &x, f: twice }), yes(hx != Holder { p: &y, f: twice }), yes(hx != Holder { p: &x, f: thrice }), "\n");
+    var hx = Holder { p: alloc(i64), f: twice };
+    var hy = Holder { p: alloc(i64), f: twice };   // the same value, another box
+    let n1 = Holder { p: null, f: twice };
+    let n2 = Holder { p: null, f: thrice };
+    print(yes(hx == hx), yes(hx != hy), yes(n1 != n2), "\n");
+    free(hx.p);
+    free(hy.p);
 
     // Arrays of arrays, and of structs.
     let m = [[1, 2], [3, 4]];
@@ -115,14 +118,15 @@ fn main() {
     print(yes(pts == [Point { x: 1, y: -2 }, Point { x: 3, y: 4 }]), "\n");
 
     // Each side is evaluated once, left first.
-    var calls: [dyn]str = [];
-    defer free(calls);
-    print(yes(log(&calls, "l", "ab") == log(&calls, "r", "ab")), " ", calls[0], calls[1], "\n");
+    print(yes(log("l") == log("r")), " ", CALLS, "\n");
+    free(CALLS);
 }
 
-fn log(c: *[dyn]str, who: str, v: str) -> str {
-    append(c, who);
-    v
+var CALLS: String = [];
+
+fn log(who: str) -> str {
+    append(&CALLS, who);
+    "ab"
 }
 
 // out: yyyyyyy

@@ -43,12 +43,12 @@ fn loops() {
     }
 }
 
-struct Buf { data: []u8 }
+struct Buf { data: box []u8 }
 
 // The block's value is computed before its deferred free runs.
 fn sum_then_free(n: i64) -> i64 {
     let total = {
-        let b = alloc([]i64, n);
+        var b = alloc([]i64, n);
         defer free(b);
         for i in 0..n { b[i] = i; }
         var t = 0;
@@ -74,7 +74,7 @@ fn main() {
         }
         print("block body\n");
     }
-    let b = Buf { data: alloc([]u8, 8) };
+    var b = Buf { data: alloc([]u8, 8) };
     defer free(b.data);
     defer print("main ends\n");
 }

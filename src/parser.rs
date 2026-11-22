@@ -537,10 +537,16 @@ impl Parser<'_> {
             }
             Tok::Star => {
                 self.bump();
-                let konst = self.eat(&Tok::Const);
+                let kw = self.view_kw();
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
-                Ok(TypeExpr { kind: TypeExprKind::Ptr(Box::new(elem), konst), span })
+                Ok(TypeExpr { kind: TypeExprKind::Ptr(Box::new(elem), kw), span })
+            }
+            Tok::Box => {
+                self.bump();
+                let inner = self.type_expr()?;
+                let span = start.to(inner.span);
+                Ok(TypeExpr { kind: TypeExprKind::Box(Box::new(inner)), span })
             }
             Tok::LBracket => {
                 self.bump();
@@ -552,10 +558,10 @@ impl Parser<'_> {
                     return Ok(TypeExpr { kind: TypeExprKind::Dyn(Box::new(elem)), span });
                 }
                 if self.eat(&Tok::RBracket) {
-                    let konst = self.eat(&Tok::Const);
+                    let kw = self.view_kw();
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
-                    return Ok(TypeExpr { kind: TypeExprKind::Slice(Box::new(elem), konst), span });
+                    return Ok(TypeExpr { kind: TypeExprKind::Slice(Box::new(elem), kw), span });
                 }
                 let n = self.length()?;
                 self.expect(&Tok::RBracket, "`]`")?;
@@ -575,6 +581,24 @@ impl Parser<'_> {
                 Err(())
             }
         }
+    }
+
+    /// `const` or `raw` after `*` or `[]` (`raw` is a word only there,
+    /// before a type).
+    fn view_kw(&mut self) -> ViewKw {
+        if self.eat(&Tok::Const) {
+            return ViewKw::Const;
+        }
+        if matches!(self.peek(), Tok::Ident(r) if r == "raw") && self.starts_type(1) {
+            self.bump();
+            return ViewKw::Raw;
+        }
+        ViewKw::Plain
+    }
+
+    /// Does the token `k` ahead start a type?
+    fn starts_type(&self, k: usize) -> bool {
+        matches!(self.peek_at(k), Tok::Ident(_) | Tok::Star | Tok::LBracket | Tok::Fn | Tok::Box | Tok::Const)
     }
 
     // ---- blocks and statements ----------------------------------------

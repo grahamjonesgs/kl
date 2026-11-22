@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::ast::{self, Item, TypeExpr, TypeExprKind};
+use crate::ast::{self, Item, TypeExpr, TypeExprKind, ViewKw};
 use crate::check::CheckOptions;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
@@ -127,17 +127,54 @@ impl Globals {
                     },
                 }
             }
-            TypeExprKind::Array(n, elem) => {
+            TypeExprKind::Array(n, elem_te) => {
                 let len = self.array_len(n, diags);
-                let elem = self.resolve_type(elem, diags);
+                let elem = self.resolve_type(elem_te, diags);
+                self.no_view_in(&elem, elem_te.span, "an array's elements", diags);
                 match len {
                     Some(len) => Type::Array(Box::new(elem), len),
                     None => Type::Error,
                 }
             }
-            TypeExprKind::Slice(elem, k) => Type::Slice(Box::new(self.resolve_type(elem, diags)), view(*k)),
-            TypeExprKind::Ptr(elem, k) => Type::Ptr(Box::new(self.resolve_type(elem, diags)), view(*k)),
-            TypeExprKind::Dyn(elem) => Type::Dyn(Box::new(self.resolve_type(elem, diags))),
+            TypeExprKind::Slice(elem, k) => {
+                let e = self.resolve_type(elem, diags);
+                if *k != ViewKw::Raw {
+                    self.no_view_in(&e, elem.span, "a slice's elements", diags);
+                }
+                Type::Slice(Box::new(e), view(*k))
+            }
+            TypeExprKind::Ptr(elem, k) => {
+                let e = self.resolve_type(elem, diags);
+                if *k != ViewKw::Raw {
+                    self.no_view_in(&e, elem.span, "what a pointer points to", diags);
+                }
+                Type::Ptr(Box::new(e), view(*k))
+            }
+            TypeExprKind::Box(inner) => match &inner.kind {
+                TypeExprKind::Slice(elem, ViewKw::Plain) => {
+                    let e = self.resolve_type(elem, diags);
+                    self.no_view_in(&e, elem.span, "a `box []T`'s elements", diags);
+                    Type::Slice(Box::new(e), View::Own)
+                }
+                TypeExprKind::Slice(_, kw) => {
+                    let w = if *kw == ViewKw::Const { "const" } else { "raw" };
+                    diags.push(
+                        Diag::error(te.span, format!("`box []{w} T` isn't a type: a `box []T` owns its elements"))
+                            .note(None, "write `box []T` (it lends a `[]const T` wherever one is needed)"),
+                    );
+                    Type::Error
+                }
+                _ => {
+                    let e = self.resolve_type(inner, diags);
+                    self.no_view_in(&e, inner.span, "what a `box` holds", diags);
+                    Type::Ptr(Box::new(e), View::Own)
+                }
+            },
+            TypeExprKind::Dyn(elem) => {
+                let e = self.resolve_type(elem, diags);
+                self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
+                Type::Dyn(Box::new(e))
+            }
             TypeExprKind::Fn(params, ret) => {
                 let ps = params.iter().map(|p| self.resolve_type(p, diags)).collect();
                 let r = match ret {
@@ -161,9 +198,29 @@ impl Globals {
     }
 }
 
-/// `const` written (`*const T`, `[]const T`) or not.
-fn view(konst: bool) -> View {
-    if konst { View::Const } else { View::Mut }
+/// The word after `*` or `[]`.
+fn view(kw: ViewKw) -> View {
+    match kw {
+        ViewKw::Plain => View::Mut,
+        ViewKw::Const => View::Const,
+        ViewKw::Raw => View::Raw,
+    }
+}
+
+/// The note every "a view can't be stored here" error ends with.
+pub const VIEW_STORAGE_NOTE: &str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
+
+impl Globals {
+    /// Report a view type `t` (written at `span`) in a storage position
+    /// (`what`: "an array's elements"). A `str` may be stored (a static
+    /// string there).
+    pub fn no_view_in(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
+        if !t.is_view() || *t == Type::Str {
+            return true;
+        }
+        diags.push(Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE));
+        false
+    }
 }
 
 fn is_builtin_type(n: &str) -> bool {
@@ -283,6 +340,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             let ty = g.resolve_type(&f.ty, diags);
+            let ty = if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) { ty } else { Type::Error };
             fields.push((f.name.name.clone(), ty));
         }
         g.structs[id].fields = fields;
@@ -296,7 +354,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if e.variants[..vi].iter().any(|x| x.name.name == v.name.name) {
                 continue;
             }
-            let fields: Vec<Type> = v.fields.iter().flatten().map(|t| g.resolve_type(t, diags)).collect();
+            let fields: Vec<Type> = v
+                .fields
+                .iter()
+                .flatten()
+                .map(|t| {
+                    let ty = g.resolve_type(t, diags);
+                    if g.no_view_in(&ty, t.span, &format!("a value of `{}.{}`", e.name.name, v.name.name), diags) { ty } else { Type::Error }
+                })
+                .collect();
             g.enums[id].variants[di].fields = fields;
             di += 1;
         }

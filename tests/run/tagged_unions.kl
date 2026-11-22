@@ -10,7 +10,7 @@ enum Value {
     Pair(u8, i64),
     Text(str),
     Owned(String),
-    Ptr(*i64),
+    Ptr(box i64),
     At(Point),
     Many([3]u16),
     Func(fn(i64) -> i64),
@@ -41,7 +41,7 @@ fn describe(v: Value) -> String {
     s
 }
 
-fn make(i: i64, p: *i64, o: String, l: [dyn]i64) -> Value {
+fn make(i: i64, p: box i64, o: String, l: [dyn]i64) -> Value {
     match i {
         0 => Value.Nothing,
         1 => Value.Byte(200),
@@ -58,14 +58,15 @@ fn make(i: i64, p: *i64, o: String, l: [dyn]i64) -> Value {
 }
 
 fn main() {
-    var n: i64 = 99;
+    var n = alloc(i64);
+    *n = 99;
     var o: String = [];
     append(&o, "string");
     var l: [dyn]i64 = [];
     append(&l, 1, 2);
     var all: [dyn]Value = [];
-    for i in 0..11 { append(&all, make(i, &n, o, l)); }
-    n = 100;     // Value.Ptr sees the change
+    for i in 0..11 { append(&all, make(i, n, o, l)); }
+    *n = 100;    // Value.Ptr sees the change
     for v in all {
         let d = describe(v);
         print(d, "\n");
@@ -106,6 +107,7 @@ fn main() {
     free(all);
     free(o);
     free(l);
+    free(n);
 }
 
 // flags: --leak-check

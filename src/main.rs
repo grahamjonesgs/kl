@@ -13,6 +13,7 @@ mod hir;
 mod lexer;
 mod lower;
 mod names;
+mod own;
 mod parser;
 mod target;
 mod types;

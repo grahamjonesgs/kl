@@ -1,6 +1,10 @@
 // A word count with the String builder: split a text into words, count
 // them in a growable array of (word, count) records, and build a report.
-struct Count { word: str, n: i64 }
+// A record keeps where its word is in the text, not a str view of it
+// (a view can't be stored).
+struct Count { at: i64, len: i64, n: i64 }
+
+fn word(text: str, c: Count) -> str { text[c.at..c.at + c.len] }
 
 fn is_letter(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
@@ -18,14 +22,15 @@ fn same_word(a: str, b: str) -> bool {
     true
 }
 
-fn add_word(counts: *[dyn]Count, w: str) {
+fn add_word(counts: *[dyn]Count, text: str, at: i64, len: i64) {
+    let w = text[at..at + len];
     for i in 0..counts.len {
-        if same_word(counts[i].word, w) {
+        if same_word(word(text, counts[i]), w) {
             counts[i].n += 1;
             return;
         }
     }
-    append(counts, Count { word: w, n: 1 });
+    append(counts, Count { at: at, len: len, n: 1 });
 }
 
 fn main() {
@@ -37,7 +42,7 @@ fn main() {
         let letter = i < text.len && is_letter(text[i]);
         if letter && start < 0 { start = i; }
         if !letter && start >= 0 {
-            add_word(&counts, text[start..i]);
+            add_word(&counts, text, start, i - start);
             start = -1;
         }
     }
@@ -48,7 +53,7 @@ fn main() {
     for c in counts {
         words += c.n;
         if c.n > 1 {
-            append(&report, c.word, "=", c.n, " ");
+            append(&report, word(text, c), "=", c.n, " ");
         }
     }
     append(&report, "(", words, " words, ", counts.len, " distinct)");

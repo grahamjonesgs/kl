@@ -1,6 +1,9 @@
 // Slices: views of arrays. Writing through a slice changes the array;
-// slices can be passed, returned, re-sliced and stored in structs.
-struct Window { data: []i32, start: i64 }
+// slices can be passed, returned and re-sliced. A struct keeps where a
+// slice starts and ends, not the slice (views can't be stored).
+struct Window { start: i64, len: i64 }
+
+fn part(xs: []i32, w: Window) -> []i32 { xs[w.start..w.start + w.len] }
 
 fn fill(xs: []i32, v: i32) {
     for i in 0..xs.len { xs[i] = v; }
@@ -40,8 +43,8 @@ fn main() {
     let t = tail(a[5..]);
     print("len ", t.len, " first ", t[0], "\n");
 
-    let w = Window { data: a[4..], start: 4 };
-    w.data[0] = 42;           // writes through to a
+    let w = Window { start: 4, len: 4 };
+    part(a[..], w)[0] = 42;   // writes through to a
     print(a[4], " ", w.start, "\n");
 
     // A slice of a slice of a str.
@@ -53,7 +56,7 @@ fn main() {
     // Slices of arrays of structs.
     var ws = [w, w];
     ws[1].start = 9;
-    print(ws[0].start, " ", ws[1].start, " ", ws[1].data.len, "\n");
+    print(ws[0].start, " ", ws[1].start, " ", part(a[..], ws[0]).len, "\n");
 }
 
 // out: [1 2 3 4 5 6 7 8]

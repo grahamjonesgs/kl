@@ -1,13 +1,15 @@
-// A binary search tree with pointers: insert, in-order walk into a
-// [dyn] array, height, and a recursive free.
-struct Tree { key: i64, left: *Tree, right: *Tree }
+// A binary search tree whose nodes own their subtrees (`box Tree`):
+// insert, in-order walk into a [dyn] array, height, and a recursive free.
+struct Tree { key: i64, left: box Tree, right: box Tree }
 
-fn insert(t: *Tree, key: i64) -> *Tree {
+// Takes the tree and gives it back, with the key in it.
+fn insert(t: box Tree, key: i64) -> box Tree {
     if t == null {
-        let n = alloc(Tree);
+        var n = alloc(Tree);
         n.key = key;
         return n;
     }
+    var t = t;
     if key < t.key {
         t.left = insert(t.left, key);
     } else if key > t.key {
@@ -16,21 +18,21 @@ fn insert(t: *Tree, key: i64) -> *Tree {
     t
 }
 
-fn walk(t: *Tree, out: *[dyn]i64) {
+fn walk(t: *const Tree, out: *[dyn]i64) {
     if t == null { return; }
     walk(t.left, out);
     append(out, t.key);
     walk(t.right, out);
 }
 
-fn height(t: *Tree) -> i64 {
+fn height(t: *const Tree) -> i64 {
     if t == null { return 0; }
     let l = height(t.left);
     let r = height(t.right);
     1 + if l > r { l } else { r }
 }
 
-fn destroy(t: *Tree) {
+fn destroy(t: box Tree) {
     if t == null { return; }
     destroy(t.left);
     destroy(t.right);
@@ -38,7 +40,7 @@ fn destroy(t: *Tree) {
 }
 
 fn main() {
-    var root: *Tree = null;
+    var root: box Tree = null;
     var x: u32 = 12345;
     for i in 0..50 {
         x = x * 1103515245 + 12345;

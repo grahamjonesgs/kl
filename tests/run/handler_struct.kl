@@ -35,7 +35,7 @@ fn main() {
     print(buttons[0].on_press == buttons[1].on_press, "\n");
 
     // On the heap, and through a pointer.
-    let hb = alloc(Button);
+    var hb = alloc(Button);
     defer free(hb);
     print(hb.on_press == null, "\n");
     hb.name = "heap";

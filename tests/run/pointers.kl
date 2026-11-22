@@ -1,9 +1,8 @@
 // Pointers: &place, *p reads and writes, p.field through a pointer,
-// pointers as parameters and struct fields, null and comparisons.
+// pointers as parameters and results, null and comparisons.
 struct Point { x: i32, y: i32 }
-struct Pair { a: *Point, b: *Point }
 
-fn swap(a: *i64, b: *i64) {
+fn exchange(a: *i64, b: *i64) {
     let t = *a;
     *a = *b;
     *b = t;
@@ -14,8 +13,14 @@ fn move_by(p: *Point, dx: i32, dy: i32) {
     (*p).y += dy;
 }
 
-fn longer(a: *Point, b: *Point) -> *Point {
-    if a.x * a.x + a.y * a.y >= b.x * b.x + b.y * b.y { a } else { b }
+// One view parameter: the result points into what it views.
+fn longest(pts: []const Point) -> *const Point {
+    var best = &pts[0];
+    for i in 1..pts.len {
+        let p = &pts[i];
+        if p.x * p.x + p.y * p.y > best.x * best.x + best.y * best.y { best = p; }
+    }
+    best
 }
 
 fn first_zero(xs: []i64) -> *i64 {
@@ -28,7 +33,7 @@ fn first_zero(xs: []i64) -> *i64 {
 fn main() {
     var x: i64 = 1;
     var y: i64 = 2;
-    swap(&x, &y);
+    exchange(&x, &y);
     print(x, " ", y, "\n");
 
     var p = Point { x: 1, y: 2 };
@@ -43,18 +48,17 @@ fn main() {
     *e *= 10;
     print(p.x, " ", arr[1], "\n");
 
-    // Pointer to pointer.
+    // A pointer variable pointed elsewhere.
     var q = Point { x: 3, y: 4 };
     var pp = &p;
-    let ppp = &pp;
-    (*ppp).x = 7;
-    *ppp = &q;
+    pp.x = 7;
+    pp = &q;
     print(p.x, " ", pp.x, "\n");
 
-    // Pointers in structs; comparison.
-    let pair = Pair { a: &p, b: &q };
-    let l = longer(pair.a, pair.b);
-    print(l == pair.a, " ", l != &q, " ", l.y, "\n");
+    // A pointer a function returns; comparison.
+    let pts = [p, q];
+    let l = longest(pts[..]);
+    print(l == &pts[0], " ", l != &pts[1], " ", l.y, "\n");
 
     // null.
     var z = [1, 2, 0, 4];

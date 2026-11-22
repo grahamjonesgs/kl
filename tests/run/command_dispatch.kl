@@ -6,31 +6,37 @@ enum Cmd {
     Quit,
 }
 
+// Where a word is in the line: words are kept as positions, not as str
+// views of the line, which can't be stored.
+struct Word { lo: i64, hi: i64 }
+
+fn word(line: str, w: Word) -> str { line[w.lo..w.hi] }
+
 fn parse(line: str) -> Cmd {
     // "say WORDS", "add A B", "rep N WORD", "quit"
-    var words: [dyn]str = [];
+    var words: [dyn]Word = [];
     defer free(words);
     var start: i64 = 0;
     for i in 0..line.len + 1 {
         if i == line.len || line[i] == ' ' {
-            if i > start { append(&words, line[start..i]); }
+            if i > start { append(&words, Word { lo: start, hi: i }); }
             start = i + 1;
         }
     }
-    let w = words[0];
+    let w = word(line, words[0]);
     if same(w, "say") {
         var s: String = [];
         for i in 1..words.len {
             if i > 1 { append(&s, " "); }
-            append(&s, words[i]);
+            append(&s, word(line, words[i]));
         }
         return Cmd.Say(s);
     }
-    if same(w, "add") { return Cmd.Add(number(words[1]), number(words[2])); }
+    if same(w, "add") { return Cmd.Add(number(word(line, words[1])), number(word(line, words[2]))); }
     if same(w, "rep") {
         var s: String = [];
-        append(&s, words[2]);
-        return Cmd.Repeat(number(words[1]), s);
+        append(&s, word(line, words[2]));
+        return Cmd.Repeat(number(word(line, words[1])), s);
     }
     Cmd.Quit
 }

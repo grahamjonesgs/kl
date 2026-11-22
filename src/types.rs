@@ -66,13 +66,17 @@ impl IntTy {
     }
 }
 
-/// Whether a pointer or slice may be written through: `*T` and `[]T`
-/// (Mut), or `*const T` and `[]const T` (Const), read-only views. Only the
-/// checker cares; the generated code is the same.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// What a pointer or slice is: a view that may be written through (`*T`,
+/// `[]T`: Mut), a read-only view (`*const T`, `[]const T`: Const), an
+/// owner of heap memory (`box T`, `box []T`: Own), or a raw pointer
+/// (`*raw T`, `[]raw T`: Raw), which the compiler doesn't track. Only the
+/// checker cares; the generated code is the same for all four.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum View {
     Mut,
     Const,
+    Own,
+    Raw,
 }
 
 /// Index into `Program::structs`.
@@ -89,10 +93,11 @@ pub enum Type {
     /// `[N]T`, a value.
     Array(Box<Type>, u64),
     /// `[]T` or `[]const T`: pointer + length, a view of elements stored
-    /// elsewhere.
+    /// elsewhere; `box []T`, an owned heap slice; `[]raw T`, untracked.
     Slice(Box<Type>, View),
     Struct(StructId),
-    /// `*T` or `*const T`: an address, or null.
+    /// `*T` or `*const T`: an address, or null (a view); `box T`, an owned
+    /// heap object (from `alloc`); `*raw T`, untracked.
     Ptr(Box<Type>, View),
     /// `[dyn]T`: a growable array, a handle `{ data, len, cap }` to heap
     /// elements. Copies of the handle share the elements.
@@ -179,6 +184,30 @@ impl Type {
     /// A read-only view: `*const T` or `[]const T`.
     pub fn is_const_view(&self) -> bool {
         matches!(self, Type::Ptr(_, View::Const) | Type::Slice(_, View::Const))
+    }
+
+    /// A view: a pointer, slice or str that points into storage owned by
+    /// something else (`*T`, `*const T`, `[]T`, `[]const T`, `str`). Views
+    /// live only in parameters, local variables and temporaries (str also
+    /// in storage, when it is static).
+    pub fn is_view(&self) -> bool {
+        matches!(self, Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str)
+    }
+
+    /// `box T` or `box []T`.
+    pub fn is_box(&self) -> bool {
+        matches!(self, Type::Ptr(_, View::Own) | Type::Slice(_, View::Own))
+    }
+
+    /// `*raw T` or `[]raw T`.
+    pub fn is_raw(&self) -> bool {
+        matches!(self, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw))
+    }
+
+    /// One of the four types that own heap memory directly: `box T`,
+    /// `box []T`, `[dyn]T` and String (what `free` takes).
+    pub fn is_owner(&self) -> bool {
+        self.is_box() || self.is_growable()
     }
 
     /// The type with every `const` removed, at every depth: the generated
@@ -319,6 +348,8 @@ impl fmt::Display for TypeDisplay<'_> {
             Type::Array(t, n) => write!(f, "[{n}]{}", sub(t)),
             Type::Slice(t, View::Mut) => write!(f, "[]{}", sub(t)),
             Type::Slice(t, View::Const) => write!(f, "[]const {}", sub(t)),
+            Type::Slice(t, View::Own) => write!(f, "box []{}", sub(t)),
+            Type::Slice(t, View::Raw) => write!(f, "[]raw {}", sub(t)),
             Type::Struct(id) => write!(f, "{}", self.defs.structs[*id].name),
             Type::Enum(id) | Type::Tagged(id) => write!(f, "{}", self.defs.enums[*id].name),
             Type::Fn(ps, r) => {
@@ -337,6 +368,8 @@ impl fmt::Display for TypeDisplay<'_> {
             }
             Type::Ptr(t, View::Mut) => write!(f, "*{}", sub(t)),
             Type::Ptr(t, View::Const) => write!(f, "*const {}", sub(t)),
+            Type::Ptr(t, View::Own) => write!(f, "box {}", sub(t)),
+            Type::Ptr(t, View::Raw) => write!(f, "*raw {}", sub(t)),
             Type::Dyn(t) => write!(f, "[dyn]{}", sub(t)),
             Type::String => write!(f, "String"),
             Type::Unit => write!(f, "()"),

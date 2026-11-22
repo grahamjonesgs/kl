@@ -1,27 +1,29 @@
-// A singly linked list on the heap: built with alloc, reversed in place,
-// filtered, and freed. The leak checker confirms nothing is left.
-struct Node { value: i64, next: *Node }
+// A singly linked list on the heap: each node owns the next (`box Node`).
+// Built with alloc, reversed in place, filtered, and freed; functions that
+// only look at the list take a view (`*const Node`). The leak checker
+// confirms nothing is left.
+struct Node { value: i64, next: box Node }
 
-fn push_front(head: *Node, v: i64) -> *Node {
-    let n = alloc(Node);    // zeroed: n.next is null
+fn push_front(head: box Node, v: i64) -> box Node {
+    var n = alloc(Node);    // zeroed: n.next is null
     n.value = v;
     n.next = head;
     n
 }
 
-fn show(head: *Node) {
+fn show(head: *const Node) {
     var p = head;
     print("[");
     while p != null {
         print(p.value);
         if p.next != null { print(" "); }
-        p = p.next;
+        p = p.next;          // a view of the next node
     }
     print("]\n");
 }
 
-fn reverse(head: *Node) -> *Node {
-    var prev: *Node = null;
+fn reverse(head: box Node) -> box Node {
+    var prev: box Node = null;
     var cur = head;
     while cur != null {
         let next = cur.next;
@@ -33,14 +35,14 @@ fn reverse(head: *Node) -> *Node {
 }
 
 // Remove the odd values; returns the new head.
-fn remove_odd(head: *Node) -> *Node {
+fn remove_odd(head: box Node) -> box Node {
     var h = head;
     while h != null && h.value % 2 != 0 {
         let dead = h;
-        h = h.next;
+        h = dead.next;
         free(dead);
     }
-    var p = h;
+    var p: *Node = h;        // a writable view, to unlink nodes after it
     while p != null && p.next != null {
         if p.next.value % 2 != 0 {
             let dead = p.next;
@@ -53,11 +55,11 @@ fn remove_odd(head: *Node) -> *Node {
     h
 }
 
-fn length(head: *Node) -> i64 {
+fn length(head: *const Node) -> i64 {
     if head == null { 0 } else { 1 + length(head.next) }
 }
 
-fn free_all(head: *Node) {
+fn free_all(head: box Node) {
     var p = head;
     while p != null {
         let next = p.next;
@@ -67,7 +69,7 @@ fn free_all(head: *Node) {
 }
 
 fn main() {
-    var list: *Node = null;
+    var list: box Node = null;
     for i in 1..11 { list = push_front(list, i); }
     show(list);
     list = reverse(list);

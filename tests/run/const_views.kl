@@ -1,8 +1,6 @@
 // Read-only views: `*const T` and `[]const T`, the `*T` to `*const T` and
 // `[]T` to `[]const T` conversions, `&` and slices of `let` data.
 
-struct Buf { name: []const u8, data: []u8, peek: *const i64 }
-
 fn sum(xs: []const i64) -> i64 {
     var t = 0;
     for x in xs { t += x; }
@@ -19,9 +17,11 @@ fn view(xs: []i64) -> []const i64 { xs }          // a return converts
 
 fn larger(a: *const i64, b: *const i64) -> *const i64 { if *a > *b { a } else { b } }
 
-fn bump_all(ps: []const *i64) {
-    // The slice is read-only, but its elements are `*i64`s: const is shallow.
-    for p in ps { *p += 1; }
+// Views as parameters (they can't be fields: views live only in
+// parameters and local variables).
+fn show(name: []const u8, data: []u8, peek: *const i64) {
+    data[1] = 9;                                  // data is a []u8
+    print(name.len, " ", name[0], " ", data[1], " ", *peek, "\n");
 }
 
 let TABLE = [10, 20, 30];                         // a constant: rodata
@@ -57,34 +57,16 @@ fn main() {
     // == between a []T and a []const T.
     print(free_[..2] == fixed[..1], " ", view(free_[..]) == free_[..], " ", fixed[..] == [1, 2, 3, 4], "\n");
 
-    // Struct fields of view types.
+    // Views passed as parameters, and a `let` slice of a `var` array.
     var bytes: [3]u8 = [0; 3];
     let label: [2]u8 = [107, 108];
-    let b = Buf { name: label[..], data: bytes[..], peek: pk };
-    b.data[1] = 9;                                // b is a `let`, but data is a []u8
-    print(b.name.len, " ", b.name[0], " ", bytes[1], " ", *b.peek, "\n");
+    let data = bytes[..];                         // a `let`, but a []u8
+    show(label[..], data, pk);
+    print(bytes[1], "\n");
 
-    // A [dyn] array of read-only pointers, and a function value type.
-    var ptrs: [dyn]*const i64 = [];
-    defer free(ptrs);
-    append(&ptrs, pk, pm, &TABLE[2]);
-    var t = 0;
-    for x in ptrs { t += *x; }
+    // A function value type.
     let f: fn([]const i64) -> i64 = sum;
-    print(t, " ", f(fixed[..]), " ", f(free_[..]), "\n");
-
-    // A []const *T: the pointers can't be replaced, but they write.
-    var a = 1;
-    var c = 2;
-    let both = [&a, &c];
-    bump_all(both[..]);
-    print(a, " ", c, "\n");
-
-    // Nested views.
-    let pp: *const *const i64 = &pk;
-    let rows: [2][]const i64 = [fixed[..2], free_[2..]];
-    let grid: []const []const i64 = rows[..];
-    print(**pp, " ", grid[0][1], " ", grid.len, "\n");
+    print(f(fixed[..]), " ", f(free_[..]), "\n");
 
     // A str's bytes: `&s[i]` is a *const u8.
     let s = "kl";
@@ -101,18 +83,6 @@ fn main() {
     thawed[0] = 30;
     print(frozen[0], "\n");
     free(grow);
-
-    // An array literal joins its elements' types, in either order.
-    let lk = 1;
-    var vk = 2;
-    let ab = [&lk, &vk];                          // [2]*const i64
-    let ba = [&vk, &lk];                          // [2]*const i64 too
-    print(*ab[0] + *ba[0], " ", ab[0] == ba[1], "\n");
-
-    // == between sequences whose elements differ only in const.
-    let mp = [&vk];
-    let cp: []const *const i64 = ab[1..];
-    print(mp[..] == cp, " ", cp == mp, " ", mp[..] == ab[..1], "\n");
 
     // A plain `let` [dyn] array may be freed; a handle copied out of
     // read-only data into a `var` writes the same elements (documented).
@@ -144,12 +114,9 @@ fn make(n: i64) -> [dyn]i64 {
 // out: 8 41 8 true true
 // out: false true true
 // out: 2 107 9 41
-// out: 79 10 11
-// out: 2 3
-// out: 41 2 2
+// out: 9
+// out: 10 11
 // out: 108
 // out: 7 7 30
-// out: 3 true
-// out: true true false
 // out: 5 Jello
 // out: 3

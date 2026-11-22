@@ -1,0 +1,72 @@
+// An owner lends a view of what it holds wherever one is expected: a
+// `box T` as a `*T` or `*const T`, a `box []T` or `[dyn]T` as a `[]T` or
+// `[]const T`, a String as a `str`. The owner keeps its memory.
+struct Point { x: i64, y: i64 }
+struct Pair { a: box Point, b: box Point }
+
+fn total(xs: []const i64) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    t
+}
+
+fn zero(xs: []i64) {
+    for i in 0..xs.len { xs[i] = 0; }
+}
+
+fn shift(p: *Point, by: i64) {
+    p.x += by;
+    p.y += by;
+}
+
+fn norm(p: *const Point) -> i64 { p.x * p.x + p.y * p.y }
+
+fn shout(s: str) -> i64 { s.len }
+
+// The branches lend: the result is a view into the pair.
+fn larger(pr: *const Pair) -> *const Point {
+    if norm(pr.a) >= norm(pr.b) { pr.a } else { pr.b }
+}
+
+fn main() {
+    var b = alloc(Point);
+    shift(b, 3);
+    print(norm(b), " ", b.x, "\n");
+
+    var xs = alloc([]i64, 4);
+    xs[1] = 5;
+    xs[3] = 6;
+    print(total(xs), " ");
+    zero(xs);
+    print(total(xs), "\n");
+
+    var d: [dyn]i64 = [];
+    append(&d, 1, 2, 3);
+    let v: []const i64 = d;
+    print(total(d), " ", v.len, "\n");
+
+    var s: String = [];
+    append(&s, "hello");
+    let t: str = s;
+    print(shout(s), " ", t, "\n");
+
+    var pr = Pair { a: alloc(Point), b: alloc(Point) };
+    pr.b.y = 4;
+    let big = larger(&pr);
+    print(big.y, " ", match big.y { 4 => "b", _ => "a" }, "\n");
+
+    free(pr.a);
+    free(pr.b);
+    free(b);
+    free(xs);
+    free(d);
+    free(s);
+}
+
+// flags: --leak-check
+// out: 18 3
+// out: 11 0
+// out: 6 3
+// out: 5 hello
+// out: 4 b
+// stderr: leak check: 0 allocations outstanding

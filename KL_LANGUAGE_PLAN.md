@@ -330,3 +330,160 @@ Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 - **Modules:** files as modules with `use`; packages later.
 - **Name:** "Kl" is a placeholder.
 - **Repository:** private GitHub grahamjonesgs/kl (Graham, 2026-11-20).
+
+## 9. Milestone D: ownership and second-class borrows
+
+Graham's decisions (2026-11-22):
+- leaks stay a run-time matter (the leak checker); no linear types and no
+  automatic free;
+- the one-input rule for returning views;
+- `unsafe { }` with raw pointers as the escape hatch.
+
+Goal: no use after free, no double free, no dangling view, and no view
+invalidated by growth (`append`), all at compile time, with no lifetime
+annotations. A program without `unsafe` can't, at compile time: use or
+free an owner after it was moved or freed; free something twice; keep a
+view alive past the storage it views (a local, a frame, growth through
+`append`/`take`/assignment, `free`); write through a view while another
+view of the same place is live. Null is still checked at run time, and
+`--checked` still checks everything at run time (what matters for
+`unsafe` code).
+
+The design below is the one decided on 2026-11-22, as refined while it
+was built; each refinement or deviation is marked **(refined)**.
+
+### 9.1 Two kinds of type
+
+**Views** (borrows) point into storage owned by something else: `*T`,
+`*const T` (a writable or read-only pointer); `[]T`, `[]const T` (a
+slice); `str` (a read-only byte view).
+
+**Owners** hold heap storage, and *move*:
+- `box T`, from `alloc(T)`: a nullable owning pointer. It replaces `*T`
+  for heap objects.
+- `box []T`, from `alloc([]T, n)`: an owned heap slice.
+- `[dyn]T` and `String`, as before, except that copying one moves it.
+- A struct, enum or array containing an owner is an owning type and moves.
+  Types without owners (integers, bools, C-like enums, structs and arrays
+  of those, function values, views) copy as before.
+- **(refined)** What a box holds is as writable as the place holding the
+  box, like a `[dyn]` array's elements: `let b = alloc(T); b.x = 1;` is an
+  error (`var b`), as in Rust.
+
+**Raw pointers** are the escape hatch: `*raw T` and `[]raw T` may be
+stored anywhere. Making one is safe (`x as *raw T` from any view or owner
+of a T, without moving it). Following one, converting it back to a view or
+an owner, and `free` of one need `unsafe { }`. `--checked` still checks
+them when the program runs.
+
+Syntax **(refined)**: `box` is a keyword; `raw` is a word only after `*`
+or `[]` in a type. `box []T` is the owned slice (`box []const T` is an
+error: an owned slice can be lent read-only).
+
+### 9.2 Where views may live (the second-class rule)
+
+A view may be a parameter, a local variable (`let`/`var`, a `for` or
+`match` binding) or a temporary. It may not be a struct field, an enum
+value, an element of an array, `[dyn]` or `box []`, a global, what a
+pointer or box points to (no `*[]T`, `**T`, `box *T`), or a function's
+result except under the one-input rule (§9.5). A raw pointer's target may
+be anything.
+
+`str` in a storage position is a *static* string: a literal, a constant,
+or a str read from another storage position. Storing any other str (a view
+of a String, a str parameter) in a field, an element, a `[dyn]str` or a
+global is an error that suggests a String. `struct Person { name: str }`
+keeps working for literals.
+- **(refined)** Staticness is worked out per `str` local for the whole
+  function (every value it is given must be static; a parameter never is),
+  not per program point. A call's str result is static when the function
+  has no view parameter, or one `str` parameter given a static str.
+- **(refined)** `&` of a `str` local is an error: a `*str` writes into
+  storage, and the local may hold a str that isn't static. (`&p.name` of a
+  str field is fine.)
+
+`fn(...)` types may have view parameters: a function value isn't a view
+(no captures).
+
+### 9.3 Moves (owners)
+
+(D2.) Assignment, `let`, passing by value, returning, struct literal
+fields, array literal elements, enum values and `free(x)` move an owner;
+the source path is then *moved* until assigned again. Using a moved path
+is an error with a note at the move. Moves are tracked per path: a local,
+its fields, and what a box owned by the local holds (`p.next` with `p: box
+Node`): a partial move; `free(p)` on a partially moved `p` is fine (`free`
+is shallow); `p = q` re-initialises all of `p`. No moves out of a place
+reached through a view, out of an indexed element (`xs[i]`), or
+**(refined)** out of a global: use `take(&place)` (returns the owner and
+leaves the zero value: null, `[]`, an empty String) or `swap(&a, &b)`.
+Flow-sensitive: a path moved on some paths into a join is maybe moved, and
+using it is an error; a loop that moves in one iteration and uses in the
+next is an error. `clone(x)` deep-copies an owner through its owning
+fields. The leak checker stays: an owner that goes out of scope unmoved
+and unfreed is reported at run time. `defer free(x)` uses `x` at block
+exit, so moving `x` after it is an error (with a help line).
+
+### 9.4 Borrows inside a function
+
+(D3.) Taking a view creates a loan on the place it views (`&place`,
+slicing, `&xs[i]`, an implicit borrow); deriving a view from a view
+inherits the view's loans. A loan is live from its creation until the
+last use of any view carrying it, on any path (liveness over a control
+flow graph, as Rust's NLL). While a write loan on path P is live, any
+other access to P, a prefix or an extension of it is an error; while a
+read loan is live, writes, write loans, moves and frees of P are. Sibling
+fields don't conflict; `xs[i]` and `xs[j]` do (one path `xs[_]`). Each
+view argument (or implicit borrow) of a call is a loan live for the call:
+two that conflict are an error (`append(&s, s)`).
+
+Implicit borrows: `box T` → `*T`/`*const T`; `box []T` and `[dyn]T` →
+`[]T`/`[]const T`; String → `str`. They borrow, not move.
+**(refined)** They happen wherever a view type is expected (arguments,
+`let`/`var` with a view type, assignments to a view, returns, the branches
+of an `if`, `match` or block giving such a value), and a writable view
+needs a writable owner.
+
+View parameters can't be moved or freed. A view of a global owner can't be
+live across a call to a Kl function; views of global arrays and structs
+without owners are fine; `shared` variables still can't be borrowed.
+`for x in xs` over an owner borrows `xs` for the loop, and its elements
+can't be bound by value if they own. `match` on a local place binds copy
+values by copy and moves owner values out (a partial move); on a view
+(`match *e`), owner values can't be bound by value. Interrupt and `every`
+handlers: no new rules.
+
+### 9.5 The one-input rule
+
+(D4.) A function with exactly one view parameter may return a view: the
+result carries that argument's loans (and, for `str`, its staticness). A
+function with no view parameters may return `str` only, and it must be
+static. Any other function returning a view is an error that suggests an
+index, an owned value, or splitting the function. In the body, the
+returned view must derive from that parameter or be static.
+
+### 9.6 unsafe
+
+(D5.) `unsafe { ... }` is an expression block in which raw pointers may be
+followed, converted to views or owners (`p as *T`, `p as box T`), and
+freed. Everything else is checked as usual inside it. The guide shows an
+arena (index) version of a linked structure first, then the `unsafe`
+version.
+
+### 9.7 What stays
+
+Registers, devices, `wait`, interrupts, `every`, `critical`;
+value-semantics structs and arrays; `defer`, `--leak-check` and
+`--checked`; `*const`/`[]const`; null checks (a `box T` is nullable).
+
+### 9.8 Status
+
+- **D1 (types)**: `box T`, `box []T`, `*raw T`, `[]raw T`; `alloc` gives a
+  box and `free` takes an owner (`box`, `box []`, `[dyn]`, String); the
+  storage rule; static `str`; implicit borrows. The corpus, examples and
+  guide follow: heap nodes are `box` and owned by their parent, view fields
+  became indexes (word positions in command_dispatch and word_count, a
+  window's start and length in slices), a struct of fixed arrays
+  (expr_tree's `Env`). tests/run/checked_free_middle and checked_free_stack
+  became compile errors (tests/fail/free_views.kl); their run-time
+  versions come back with `unsafe` in D5.

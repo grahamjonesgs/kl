@@ -1,5 +1,5 @@
 // Growable arrays [dyn]T: append, len, cap (doubling from 4), indexing,
-// slicing, for, element writes, elements of struct, pointer and [dyn]
+// slicing, for, element writes, elements of struct, box and [dyn]
 // type, passing by pointer, and free.
 struct Item { id: i32, name: str }
 
@@ -45,11 +45,10 @@ fn main() {
     for it in items { print(it.id, ":", it.name, " "); }
     print("\n");
 
-    var ptrs: [dyn]*i64 = [];
-    var x: i64 = 5;
-    append(&ptrs, &x, &x);
-    *ptrs[1] = 6;
-    print(x, "\n");
+    var boxes: [dyn]box i64 = [];
+    append(&boxes, alloc(i64), alloc(i64));
+    *boxes[1] = 6;
+    print(*boxes[1], "\n");
 
     var grid: [dyn][dyn]i32 = [];
     for r in 0..3 {
@@ -76,7 +75,9 @@ fn main() {
     free(c);
     free(d);
     free(items);
-    free(ptrs);
+    free(boxes[0]);
+    free(boxes[1]);
+    free(boxes);
 }
 
 // flags: --leak-check

@@ -40,6 +40,7 @@ pub enum Tok {
     Const,
     Enum,
     Match,
+    Box,
 
     // Punctuation.
     LParen,
@@ -135,6 +136,7 @@ impl Tok {
             Tok::Const => "const",
             Tok::Enum => "enum",
             Tok::Match => "match",
+            Tok::Box => "box",
             Tok::LParen => "(",
             Tok::RParen => ")",
             Tok::LBrace => "{",
@@ -214,6 +216,7 @@ fn keyword(s: &str) -> Option<Tok> {
         "const" => Tok::Const,
         "enum" => Tok::Enum,
         "match" => Tok::Match,
+        "box" => Tok::Box,
         _ => return None,
     })
 }

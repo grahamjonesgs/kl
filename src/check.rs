@@ -49,6 +49,7 @@ impl<'a> FnChecker<'a> {
             handler: None,
             critical: 0,
             in_global: false,
+            unsafe_depth: 0,
             poisoned: false,
             defer_labels: Vec::new(),
             fn_name: None,
@@ -160,7 +161,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         return None;
     }
     let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
-    Some(hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap(), globals, handlers })
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap(), globals, handlers };
+    crate::own::check(&prog, diags);
+    if diags.has_errors() {
+        return None;
+    }
+    Some(prog)
 }
 
 /// The source `interrupt Dev.name` names, and `Dev.name`; None after an
@@ -272,6 +278,8 @@ struct FnChecker<'a> {
     critical: usize,
     /// Checking a top-level variable's initial value.
     in_global: bool,
+    /// How many `unsafe` blocks enclose the code being checked.
+    unsafe_depth: usize,
     /// The labels of the loops around the deferred statement being
     /// checked (which it can't leave).
     defer_labels: Vec<String>,
@@ -370,6 +378,26 @@ fn coerces(found: &Type, want: &Type) -> bool {
     match (found, want) {
         (Type::Ptr(a, _), Type::Ptr(b, View::Const)) | (Type::Slice(a, _), Type::Slice(b, View::Const)) => a == b,
         _ => found == want,
+    }
+}
+
+/// The kind of the outermost pointer or slice of a type.
+fn outer_view(t: &Type) -> Option<View> {
+    match t {
+        Type::Ptr(_, v) | Type::Slice(_, v) => Some(*v),
+        _ => None,
+    }
+}
+
+/// Can an owner of type `found` lend a view of type `want` (an implicit
+/// borrow)? `box T` as `*T` or `*const T`, `box []T` and `[dyn]T` as `[]T`
+/// or `[]const T`, String as `str`.
+fn lendable(found: &Type, want: &Type) -> bool {
+    match (found, want) {
+        (Type::Ptr(a, View::Own), Type::Ptr(b, View::Mut | View::Const)) => a == b,
+        (Type::Slice(a, View::Own) | Type::Dyn(a), Type::Slice(b, View::Mut | View::Const)) => a == b,
+        (Type::String, Type::Str) => true,
+        _ => false,
     }
 }
 
@@ -481,6 +509,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::ArrayRepeat(x, _)
         | H::AddrOf(x)
         | H::Deref(x)
+        | H::Retype(x)
         | H::Free(x) => never(x),
         H::Alloc(n) => n.as_deref().is_some_and(never),
         H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
@@ -687,7 +716,7 @@ fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
             out.push(n);
             array_lens(t, out);
         }
-        ast::TypeExprKind::Slice(t, _) | ast::TypeExprKind::Ptr(t, _) | ast::TypeExprKind::Dyn(t) => array_lens(t, out),
+        ast::TypeExprKind::Slice(t, _) | ast::TypeExprKind::Ptr(t, _) | ast::TypeExprKind::Dyn(t) | ast::TypeExprKind::Box(t) => array_lens(t, out),
         ast::TypeExprKind::Fn(ps, r) => {
             ps.iter().for_each(|p| array_lens(p, out));
             r.iter().for_each(|r| array_lens(r, out));
@@ -1030,7 +1059,7 @@ impl FnChecker<'_> {
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let ty = if self.check_size(&ty, span) { ty } else { Type::Error };
         let id = self.locals.len();
-        self.locals.push(hir::Local { name: name.to_string(), ty });
+        self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
         self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let });
         self.scopes.last_mut().unwrap().insert(name.to_string(), id);
         id
@@ -1052,11 +1081,15 @@ impl FnChecker<'_> {
             }
             let id = self.declare(&p.name.name, ty, false, p.name.span);
             self.local_info[id].kind = LocalKind::Param;
+            self.locals[id].param = true;
             params.push(id);
         }
         self.fn_name = Some(f.name.name.clone());
         let ret = self.ret.clone();
-        let body = self.block(&f.body, Some(&ret));
+        let mut body = self.block(&f.body, Some(&ret));
+        if lendable(&body.ty, &ret) {
+            body = self.lend_block(body, &ret, &Dest::Return);
+        }
         if !self.compatible(&body.ty, &ret) {
             match (&f.body.tail, &body.tail) {
                 (Some(t), Some(x)) => self.mismatch_value(t.span, &ret, &x.clone(), &Dest::Return),
@@ -1119,6 +1152,7 @@ impl FnChecker<'_> {
         };
         self.scopes.pop();
         let ty = if self.check_size(&ty, v.name.span) { ty } else { Type::Error };
+        let ty = if self.g.no_view_in(&ty, v.name.span, &format!("the top-level variable `{}`", v.name.name), self.diags) { ty } else { Type::Error };
         let init = if init.ty.contains_error() || ty.contains_error() {
             init
         } else if errors(self.diags) > before || self.poisoned {
@@ -1157,9 +1191,11 @@ impl FnChecker<'_> {
         let msg = format!("mismatched types: expected {}, found {}", self.show(want), self.show(found));
         let d = Diag::error(span, msg);
         // `[]*T` for `[]*const T`: only the outermost view converts.
-        let d = if let (Type::Fn(..), true) = (want, found.erase_const() == want.erase_const()) {
+        let d = if want.is_owner() && (found.is_view() || found.is_raw()) && found.erase_const() == want.erase_const() {
+            d.note(None, "a view (or raw pointer) can't become an owner: a `box` comes from `alloc`, or is moved from another box; to refer to something owned elsewhere, keep an index, or use a `*raw T` in `unsafe` code")
+        } else if let (Type::Fn(..), true) = (want, found.erase_const() == want.erase_const()) {
             d.note(None, "function types must match exactly, `const` included: a function whose parameter is a `[]T` or `*T` may write through it")
-        } else if found.erase_const() == want.erase_const() && !const_for_mut(found, want) {
+        } else if found.erase_const() == want.erase_const() && !const_for_mut(found, want) && outer_view(found) == outer_view(want) {
             d.note(None, "only the outermost `*` or `[]` converts to `const` (a `*T` is a `*const T`, but a `[]*T` isn't a `[]*const T`); the `const`s inside must match")
         } else {
             d
@@ -1176,10 +1212,75 @@ impl FnChecker<'_> {
     /// (for the message when a read-only view is given for a writable one).
     fn expr_into(&mut self, e: &ast::Expr, want: &Type, dest: &Dest) -> hir::Expr {
         let x = self.expr(e, Some(want));
+        if lendable(&x.ty, want) {
+            return self.lend(x, want, dest);
+        }
         if !self.compatible(&x.ty, want) {
             self.mismatch_value(e.span, want, &x, dest);
         }
         x
+    }
+
+    /// An owner `x` used where a view of what it holds (`want`) is
+    /// expected: an implicit borrow, `box T` as `*T` or `*const T`, `box
+    /// []T` or `[dyn]T` as `[]T` or `[]const T`, String as `str`. A value
+    /// that comes from an `if`, `match` or block is lent where each branch
+    /// produces it. A writable view needs a writable owner.
+    fn lend(&mut self, x: hir::Expr, want: &Type, dest: &Dest) -> hir::Expr {
+        let span = x.span;
+        match x.kind {
+            H::Block(b) if b.tail.is_some() => {
+                let b = self.lend_block(b, want, dest);
+                let ty = b.ty.clone();
+                hir::Expr { kind: H::Block(b), ty, span }
+            }
+            H::If(c, then, Some(els)) => {
+                let then = self.lend_block(then, want, dest);
+                let els = if els.ty == Type::Never { els } else { Box::new(self.lend(*els, want, dest)) };
+                hir::Expr { kind: H::If(c, then, Some(els)), ty: want.clone(), span }
+            }
+            H::Match(sc, arms) => {
+                let arms = arms
+                    .into_iter()
+                    .map(|a| {
+                        let body = if a.body.ty == Type::Never { a.body } else { self.lend(a.body, want, dest) };
+                        hir::Arm { body, ..a }
+                    })
+                    .collect();
+                hir::Expr { kind: H::Match(sc, arms), ty: want.clone(), span }
+            }
+            kind => {
+                let x = hir::Expr { kind, ..x };
+                let writable = matches!(self.place_access(&x), Access::Write);
+                let view = if writable { View::Mut } else { View::Const };
+                let ty = match (&x.ty, want) {
+                    (Type::String, _) => Type::Str,
+                    (Type::Ptr(t, _), _) => Type::Ptr(t.clone(), view),
+                    (Type::Slice(t, _) | Type::Dyn(t), _) => Type::Slice(t.clone(), view),
+                    _ => want.clone(),
+                };
+                let v = if x.ty.is_growable() {
+                    hir::Expr { kind: H::Slice(Box::new(x), None, None, false), ty, span }
+                } else {
+                    hir::Expr { kind: H::Retype(Box::new(x)), ty, span }
+                };
+                if !self.compatible(&v.ty, want) {
+                    self.mismatch_value(span, want, &v, dest);
+                }
+                hir::Expr { ty: want.clone(), ..v }
+            }
+        }
+    }
+
+    fn lend_block(&mut self, mut b: hir::Block, want: &Type, dest: &Dest) -> hir::Block {
+        if b.ty == Type::Never {
+            return b;
+        }
+        if let Some(t) = b.tail.take() {
+            b.tail = Some(Box::new(self.lend(*t, want, dest)));
+            b.ty = want.clone();
+        }
+        b
     }
 
     /// Report the value `x`, which doesn't fit `want`.
@@ -1273,10 +1374,23 @@ impl FnChecker<'_> {
                 (t, Access::Temp) if t.is_growable() => ("a slice of a temporary [dyn] array is read-only".into(), Vec::new(), Some("store the [dyn] array in a `var` and slice that".into())),
                 _ => (format!("this {kind} is read-only"), Vec::new(), None),
             },
+            H::Retype(b) => match self.place_access(b) {
+                Access::Read(ReadOnly::Root { name, decl, kind: rk, .. }) => {
+                    let (n, f) = root(&name, decl, rk);
+                    (format!("what {} box holds is read-only", owner(rk)), n, f)
+                }
+                Access::Read(ReadOnly::View { holder, ty }) => {
+                    let n = holder_note(&holder, &ty);
+                    ("a box reached through a read-only view lends only a read-only view".into(), n, None)
+                }
+                Access::Temp | Access::Read(ReadOnly::Temp { .. }) => ("a temporary box lends only a read-only view".into(), Vec::new(), Some("store the box in a `var` first".into())),
+                _ => (format!("this {kind} is read-only"), Vec::new(), None),
+            },
             H::AddrOf(p) => match self.place_access(p) {
                 Access::Read(ReadOnly::Root { name, decl, kind: rk, through }) => {
                     let (n, f) = root(&name, decl, rk);
                     let head = match (through, rk) {
+                        (Some("box"), _) => format!("a pointer into what {} box holds is read-only", owner(rk)),
                         (Some(t), _) => format!("a pointer to an element of {} {t} is read-only", owner(rk)),
                         (None, RootKind::Let | RootKind::Global) if matches!(p.kind, H::Local(_) | H::Global(_)) => "a pointer to a `let` variable is read-only".into(),
                         (None, RootKind::Let | RootKind::Global) => "a pointer into a `let` variable is read-only".into(),
@@ -1487,7 +1601,27 @@ impl FnChecker<'_> {
         match name {
             "free" => {
                 let x = self.expr(&args[0], None);
-                let ok = matches!(x.ty, Type::Ptr(..) | Type::Slice(..) | Type::Dyn(_) | Type::String) || x.ty.is_flexible();
+                let ok = x.ty.is_owner() || x.ty.is_flexible() || (x.ty.is_raw() && self.unsafe_depth > 0);
+                if x.ty.is_raw() && !ok {
+                    self.raw_needs_unsafe(args[0].span, "free a raw pointer");
+                    return err_expr(span);
+                }
+                if matches!(x.ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::Str) {
+                    let (n, at) = match self.holder(&x) {
+                        Some((n, Some(at))) => (Some(n), Some(at)),
+                        _ => (None, None),
+                    };
+                    let msg = match &n {
+                        Some(n) => format!("cannot free `{n}`: it is a {}, a view of memory that something else owns", self.show(&x.ty)),
+                        None => format!("cannot free this {}: it is a view of memory that something else owns", self.show(&x.ty)),
+                    };
+                    let mut d = Diag::error(args[0].span, msg);
+                    if let (Some(n), Some(at)) = (n, at) {
+                        d = d.note(Some(at), format!("`{n}` is declared here as {}", self.show(&x.ty)));
+                    }
+                    self.diags.push(d.note(None, "`free` takes an owner: a `box T` or `box []T` (from `alloc`), a [dyn] array or a String; free the owner, not a view of it"));
+                    return err_expr(span);
+                }
                 if x.ty.is_const_view() {
                     let (view, kind) = self.view_words(&self.holder(&x), &x.ty);
                     let owner = self.show(&mutable_view(&x.ty));
@@ -1504,7 +1638,7 @@ impl FnChecker<'_> {
                 }
                 if !ok {
                     let msg = format!(
-                        "`free` takes a pointer, a slice from `alloc`, a [dyn] array or a String, not {}",
+                        "`free` takes an owner (`box T`, `box []T`, a [dyn] array or a String), not {}",
                         self.show(&x.ty)
                     );
                     self.error(args[0].span, msg);
@@ -1518,7 +1652,7 @@ impl FnChecker<'_> {
                 // can (it owns its elements). A pointer's or slice's
                 // target is as writable as the value says (a `*T` or `[]T`
                 // in a `let` struct still writes, so it may free).
-                if x.ty.is_growable()
+                if x.ty.is_owner()
                     && !matches!(x.kind, H::Local(_) | H::Global(_))
                     && let Access::Read(ro) = self.place_access(&x)
                 {
@@ -1606,6 +1740,8 @@ impl FnChecker<'_> {
         let thing = match &x.ty {
             Type::Dyn(_) => "[dyn] array",
             Type::String => "String",
+            Type::Ptr(_, View::Own) => "box",
+            Type::Slice(_, View::Own) => "box []T",
             Type::Ptr(..) => "pointer",
             _ => "slice",
         };
@@ -1727,14 +1863,24 @@ impl FnChecker<'_> {
             H::Field(base, _) => self.place_access(base),
             H::Deref(ptr) => match &ptr.ty {
                 Type::Ptr(_, View::Const) => Access::Read(ReadOnly::View { holder: self.holder(ptr), ty: ptr.ty.clone() }),
+                // What a box holds is as writable as the box's place.
+                Type::Ptr(_, View::Own) => match self.place_access(ptr) {
+                    Access::Temp => Access::Read(ReadOnly::Temp { what: "box" }),
+                    Access::Read(ReadOnly::Root { name, decl, kind, through: None }) => Access::Read(ReadOnly::Root { name, decl, kind, through: Some("box") }),
+                    a => a,
+                },
                 _ => Access::Write,
             },
             H::Index(base, _) => match &base.ty {
                 Type::Slice(_, View::Const) => Access::Read(ReadOnly::View { holder: self.holder(base), ty: base.ty.clone() }),
                 Type::Str => Access::Read(ReadOnly::Str),
                 Type::Array(..) => self.place_access(base),
-                Type::Dyn(_) | Type::String => {
-                    let what = if base.ty == Type::String { "String" } else { "[dyn] array" };
+                Type::Dyn(_) | Type::String | Type::Slice(_, View::Own) => {
+                    let what = match &base.ty {
+                        Type::String => "String",
+                        Type::Dyn(_) => "[dyn] array",
+                        _ => "box []T",
+                    };
                     match self.place_access(base) {
                         // A handle that is a temporary (a call's result, an
                         // `if` or `match` value) may be a copy of a
@@ -1787,13 +1933,20 @@ impl FnChecker<'_> {
             ReadOnly::Root { name, decl, kind, through } => {
                 let msg = match through {
                     None => format!("cannot {what} `{name}`, which is not declared with `var`"),
+                    Some("box") => format!("cannot {what} what `{name}` holds, which is not declared with `var`"),
                     Some(_) => format!("cannot {what} an element of `{name}`, which is not declared with `var`"),
                 };
                 let note = match (kind, through) {
                     (RootKind::Let | RootKind::Global, None) => format!("`{name}` is declared here; use `var` to make it mutable"),
+                    (RootKind::Let | RootKind::Global, Some("box")) => {
+                        format!("`{name}` is declared here; what a `let` box holds is read-only, so use `var` to change it")
+                    }
                     (RootKind::Let | RootKind::Global, Some(t)) => {
                         format!("`{name}` is declared here; the elements of a `let` {t} are read-only, so use `var` to change them")
                     }
+                    (RootKind::Param, Some("box")) => format!(
+                        "`{name}` is a parameter, and what a box parameter holds is read-only; move it into a `var` to change it (`var b = {name};`)"
+                    ),
                     (RootKind::Param, None) => format!("`{name}` is a parameter, and parameters can't be changed; copy it into a `var`, or pass a pointer to what should change"),
                     (RootKind::Param, Some(t)) => format!(
                         "`{name}` is a parameter, and the elements of a {t} parameter are read-only; to change the caller's, take a `*{}` (or a `[]T` slice of the elements)",
@@ -1848,6 +2001,19 @@ impl FnChecker<'_> {
     /// Is `n` a parameter of the function being checked (in scope)?
     fn is_param_named(&self, n: &str) -> bool {
         self.lookup(n).is_some_and(|id| self.local_info[id].kind == LocalKind::Param)
+    }
+
+    /// Using a raw pointer (`what`: "dereference a raw pointer") needs an
+    /// `unsafe` block; reports it outside one. True inside one.
+    fn raw_needs_unsafe(&mut self, span: Span, what: &str) -> bool {
+        if self.unsafe_depth > 0 {
+            return true;
+        }
+        self.diags.push(
+            Diag::error(span, format!("can't {what} outside an `unsafe` block"))
+                .note(None, "the compiler doesn't check what a raw pointer points to; write the use inside `unsafe { ... }`, where checking it is up to you (a `--checked` build still checks it when it runs)"),
+        );
+        false
     }
 
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
@@ -2016,6 +2182,9 @@ impl FnChecker<'_> {
                     self.error(span, "array elements must have a value");
                     return err_expr(span);
                 }
+                if !self.g.no_view_in(&elem_ty, span, "an array's elements", self.diags) {
+                    return err_expr(span);
+                }
                 let n = out.len() as u64;
                 mk(H::ArrayLit(out), Type::Array(Box::new(elem_ty), n))
             }
@@ -2033,6 +2202,9 @@ impl FnChecker<'_> {
                 };
                 if t == Type::Unit {
                     self.error(v.span, "array elements must have a value");
+                    return err_expr(span);
+                }
+                if !self.g.no_view_in(&t, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
                 let Some(n) = n else { return err_expr(span) };
@@ -2056,6 +2228,9 @@ impl FnChecker<'_> {
                     RegPath::No => {}
                 }
                 let b = self.expr(base, None);
+                if b.ty.is_raw() && !self.raw_needs_unsafe(base.span, "read a field through a raw pointer") {
+                    return err_expr(span);
+                }
                 let b = auto_deref(b);
                 match &b.ty {
                     Type::Struct(id) => {
@@ -2091,6 +2266,10 @@ impl FnChecker<'_> {
             }
             A::Index(base, idx) => {
                 let b = self.expr(base, None);
+                if b.ty.is_raw() && !self.raw_needs_unsafe(base.span, "index through a raw pointer") {
+                    self.expr(idx, None);
+                    return err_expr(span);
+                }
                 let b = auto_deref(b);
                 let i = self.expr(idx, None);
                 self.require_int(&i, idx.span, "an index");
@@ -2116,10 +2295,11 @@ impl FnChecker<'_> {
                 let hi = self.slice_bound(hi);
                 // A slice of read-only data is read-only.
                 let ty = match &b.ty {
-                    Type::Slice(t, view) => Type::Slice(t.clone(), *view),
+                    Type::Slice(_, View::Raw) if !self.raw_needs_unsafe(base.span, "slice a raw slice") => Type::Error,
+                    Type::Slice(t, view) if *view != View::Own => Type::Slice(t.clone(), *view),
                     // A temporary array is a fresh copy, but a temporary
                     // `[dyn]` handle may be a copy of a read-only one.
-                    Type::Array(t, _) | Type::Dyn(t) => match self.place_access(&b) {
+                    Type::Array(t, _) | Type::Dyn(t) | Type::Slice(t, _) => match self.place_access(&b) {
                         Access::Read(_) => Type::Slice(t.clone(), View::Const),
                         Access::Temp if b.ty.is_growable() => Type::Slice(t.clone(), View::Const),
                         Access::Write | Access::Temp => Type::Slice(t.clone(), View::Mut),
@@ -2317,6 +2497,20 @@ impl FnChecker<'_> {
                         self.shared_no_view(&p, x.span, "point to");
                         err_expr(span)
                     }
+                    (H::Local(id), Type::Str) => {
+                        let (n, at) = (self.locals[*id].name.clone(), self.local_info[*id].span);
+                        self.diags.push(
+                            Diag::error(x.span, format!("can't take a pointer to `{n}`, a str variable"))
+                                .note(Some(at), format!("`{n}` is declared here"))
+                                .note(None, "a str variable may view a String's or a parameter's text, and a `*str` stores str values where they could outlive it; copy the str instead"),
+                        );
+                        err_expr(span)
+                    }
+                    (_, t) if t.is_view() && *t != Type::Str => {
+                        let t = self.show(t);
+                        self.diags.push(Diag::error(x.span, format!("can't take a pointer to a view ({t})")).note(None, crate::names::VIEW_STORAGE_NOTE));
+                        err_expr(span)
+                    }
                     // `&` of read-only data is a `*const T`.
                     (H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_), _) => {
                         let view = match self.place_access(&p) {
@@ -2340,6 +2534,7 @@ impl FnChecker<'_> {
                 let hint = expected.map(|t| Type::Ptr(Box::new(t.clone()), View::Mut));
                 let p = self.expr(x, hint.as_ref());
                 match &p.ty {
+                    Type::Ptr(_, View::Raw) if !self.raw_needs_unsafe(span, "dereference a raw pointer") => err_expr(span),
                     Type::Ptr(t, _) => {
                         let t = (**t).clone();
                         mk(H::Deref(Box::new(p)), t)
@@ -2361,13 +2556,17 @@ impl FnChecker<'_> {
                     Box::new(v)
                 });
                 match (&t, &n) {
-                    (Type::Slice(_, View::Const), _) => {
-                        let msg = format!("`alloc` gives memory to fill, so it makes a {}, not a {}", self.show(&mutable_view(&t)), self.show(&t));
-                        self.diags.push(Diag::error(te.span, msg).note(None, "write `alloc([]T, n)`: a []T converts to []const T where one is needed"));
+                    (Type::Slice(_, v @ (View::Const | View::Raw)), _) => {
+                        let w = if *v == View::Const { "const" } else { "raw" };
+                        let msg = format!("`alloc([]{w} T, n)` isn't a thing: `alloc([]T, n)` gives a `box []T`, the owner of new memory");
+                        self.diags.push(Diag::error(te.span, msg).note(None, "write `alloc([]T, n)`: a `box []T` lends a `[]T` or `[]const T` wherever one is needed"));
                         err_expr(span)
                     }
                     (Type::Slice(e, _), Some(_)) if !self.check_size(&e.clone(), te.span) => err_expr(span),
-                    (Type::Slice(..), Some(_)) => mk(H::Alloc(n), t),
+                    (Type::Slice(e, _), Some(_)) => {
+                        let e = e.clone();
+                        mk(H::Alloc(n), Type::Slice(e, View::Own))
+                    }
                     (Type::Slice(..), None) => {
                         self.error(span, "`alloc([]T, n)` needs the number of elements");
                         err_expr(span)
@@ -2378,7 +2577,8 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (_, None) if !self.check_size(&t, te.span) => err_expr(span),
-                    (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Mut)),
+                    (_, None) if !self.g.no_view_in(&t, te.span, "what a `box` holds", self.diags) => err_expr(span),
+                    (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Own)),
                 }
             }
             A::Int(_) => unreachable!("integer literals are handled above"),
@@ -3357,6 +3557,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
         | H::AddrOf(x)
         | H::Deref(x)
         | H::Free(x)
+        | H::Retype(x)
         | H::Panic(x) => go(x),
         H::Alloc(Some(n)) => go(n),
         H::Append(p, args) => {
@@ -4092,6 +4293,7 @@ impl Facts<'_> {
             | H::Field(x, _)
             | H::Len(x)
             | H::Cap(x)
+            | H::Retype(x)
             | H::IrqRestore(x) => self.expr(x),
             H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
             H::ArrayLit(xs) | H::Print(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),

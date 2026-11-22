@@ -1,8 +1,8 @@
 // Dereferencing null panics with the position, exit status 101.
-struct Node { value: i64, next: *Node }
+struct Node { value: i64, next: box Node }
 
 fn main() {
-    let n = alloc(Node);
+    var n = alloc(Node);
     n.value = 1;
     print(n.value, "\n");
     print(n.next.value, "\n");

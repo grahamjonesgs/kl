@@ -2,7 +2,7 @@
 struct Point { x: i64, y: i64 }
 
 fn main() {
-    let p = alloc(Point);
+    var p = alloc(Point);
     p.x = 3;
     print(p.x, "\n");
     free(p);

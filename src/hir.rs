@@ -110,6 +110,10 @@ pub struct Func {
 pub struct Local {
     pub name: String,
     pub ty: Type,
+    /// Where it is declared (for messages).
+    pub span: Span,
+    /// A parameter of the function.
+    pub param: bool,
 }
 
 #[derive(Clone)]
@@ -168,8 +172,12 @@ pub enum ExprKind {
     /// `alloc(T)` (`ty` is `*T`) or `alloc([]T, n)` (`ty` is `[]T`):
     /// zeroed heap memory.
     Alloc(Option<Box<Expr>>),
-    /// `free(x)` of a pointer, slice, `[dyn]T` or String.
+    /// `free(x)` of a `box T`, `box []T`, `[dyn]T` or String.
     Free(Box<Expr>),
+    /// The operand's value as another type with the same representation:
+    /// an implicit borrow (a `box T` lent as a `*T` or `*const T`, a
+    /// `box []T` as a `[]T` or `[]const T`).
+    Retype(Box<Expr>),
     /// `append(p, values...)`, p pointing to a `[dyn]T` or String.
     Append(Box<Expr>, Vec<Expr>),
     /// `panic(message)`.

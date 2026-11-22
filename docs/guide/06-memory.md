@@ -122,24 +122,28 @@ null pointer dereference
 
 ## The heap
 
-`alloc(T)` returns a `*T` to a zeroed `T` on the heap. `alloc([]T, n)` returns
-a slice of `n` zeroed elements. `free(x)` gives it back.
+`alloc(T)` returns a `box T`, the **owner** of a zeroed `T` on the heap.
+`alloc([]T, n)` returns a `box []T`, the owner of `n` zeroed elements.
+`free(x)` gives the memory back. A box is a pointer: `b.field`, `*b` and
+`b[i]` look through it, and it can be `null`. What a box holds is as
+writable as the variable holding the box (as for a `[dyn]` array's
+elements), so a box you fill in is a `var`.
 
 Zero means `0`, `false`, `null`, empty slices and strings, so every type has
 a valid zero value, and nothing starts uninitialised.
 
 ```kl flags="--leak-check"
-struct Node { value: i64, next: *Node }
+struct Node { value: i64, next: box Node }
 
-fn push(head: *Node, v: i64) -> *Node {
-    let n = alloc(Node);
+fn push(head: box Node, v: i64) -> box Node {
+    var n = alloc(Node);
     n.value = v;
     n.next = head;
     n
 }
 
 fn main() {
-    var head: *Node = null;
+    var head: box Node = null;
     for i in 0..4 {
         head = push(head, i * 10);
     }
@@ -161,8 +165,8 @@ total 60
 leak check: 0 allocations outstanding (4 allocated, 4 freed)
 ```
 
-A struct may refer to itself through a pointer, as `Node` does. `free(null)`
-does nothing. Running out of memory panics with `out of memory`.
+A struct may refer to itself through a box, as `Node` does: each node owns
+the next. `free(null)` does nothing. Running out of memory panics with `out of memory`.
 
 ## defer
 
@@ -291,7 +295,7 @@ allocated and freed, and reports at exit on stderr:
 
 ```kl flags="--leak-check"
 fn main() {
-    let p = alloc(i64);
+    var p = alloc(i64);
     *p = 5;
     print(*p, "\n");
     // no free(p)
@@ -318,7 +322,7 @@ to the program. It also turns on the leak checker.
 struct Sensor { id: i64, reading: i64 }
 
 fn main() {
-    let s = alloc(Sensor);
+    var s = alloc(Sensor);
     s.reading = 42;
     print(s.reading, "\n");
     free(s);

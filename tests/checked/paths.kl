@@ -6,19 +6,18 @@
 use board;
 
 struct Pair { a: i64, b: i64 }
-struct Named { name: str, n: i64 }
 struct Holder { items: [dyn]i64 }
 enum Shape { Dot, Square(i64) }
 
 fn freed_pair() -> *Pair {
-    let p = alloc(Pair);
+    var p = alloc(Pair);
     p.a = 1;
     free(p);
     p
 }
 
 fn freed_slice() -> []i64 {
-    let xs = alloc([]i64, 4);
+    var xs = alloc([]i64, 4);
     free(xs);
     xs
 }
@@ -39,7 +38,7 @@ fn moved_str(s: *String) -> str {
     v
 }
 
-fn free_and(h: *Holder, v: i64) -> i64 {
+fn free_and(h: box Holder, v: i64) -> i64 {
     free(h);
     v
 }
@@ -60,7 +59,7 @@ fn main() {
     var st: String = [];
     let k = Board.switches;
     if k == 0 { let q = *freed_pair(); print(q.a); }          // <0> *p
-    if k == 1 { let p = alloc(i64); free(p); *p = 3; }         // <1> *p = v
+    if k == 1 { var p = alloc(i64); free(p); *p = 3; }         // <1> *p = v
     if k == 2 { print(freed_pair().b); }                      // <2> p.f
     if k == 3 { let p = freed_pair(); p.b = 2; }              // <3> p.f = v
     if k == 4 { let p = freed_pair(); p.b += 2; }             // <4> p.f op= v
@@ -68,14 +67,14 @@ fn main() {
     if k == 6 { let xs = freed_slice(); xs[2] = 9; }          // <6> xs[i] = v
     if k == 7 { for x in freed_slice() { print(x); } }        // <7> for over a slice
     if k == 8 { let a = moved_slice(&d); print(a == d[..2]); }  // <8> == on slices
-    if k == 9 {                                               // == inside a struct
-        let n = Named { name: moved_str(&st), n: 1 };
-        print(n == Named { name: "ab", n: 1 });               // <9>
+    if k == 9 {                                               // == on a str
+        let v = moved_str(&st);
+        print(v == "ab");                                     // <9>
     }
     if k == 10 { print(moved_str(&st)); }                     // <10> print a str
     if k == 11 { let v = moved_str(&st); append(&st, v); }    // <11> append a str to its String
     if k == 12 {                                              // append through a freed holder
-        let h = alloc(Holder);
+        var h = alloc(Holder);
         free(h);
         append(&h.items, 1);                                  // <12>
     }
@@ -91,7 +90,7 @@ fn main() {
         free(p);
         match *p { Shape.Dot => print("dot"), Shape.Square(s) => print(s) }  // <15>
     }
-    if k == 16 { let h = alloc(Holder); free(h); print(h.items.len); }  // <16> .len through a pointer
+    if k == 16 { var h = alloc(Holder); free(h); print(h.items.len); }  // <16> .len through a pointer
     if k == 17 { let p = freed_pair(); let q = &p.b; print(q == null); }  // <17> &p.f
     if k == 18 {                                              // a stale handle's element
         append(&d, 1);
@@ -109,9 +108,9 @@ fn main() {
     }
     if k == 22 { let v = moved_str(&st); var t: String = []; append(&t, v); }  // <22> append a stale str elsewhere
     if k == 23 { let xs = freed_slice(); let ys = xs[1..]; print(ys.len, " ", ys[0]); }  // <23> a slice of freed memory
-    if k == 24 { let h = alloc(Holder); append(&h.items, 1, 2); print(h.items[free_and(h, 0)]); }  // <24> an index that frees the holder
-    if k == 25 { let h = alloc(Holder); append(&h.items, 1, 2); for x in h.items { free(h); print(x); } }  // <25> a loop that frees the holder
-    if k == 26 { let h = alloc(Holder); append(&h.items, 1, 2); let s = h.items[free_and(h, 0)..]; print(s.len); }  // <26> a bound that frees the holder
+    if k == 24 { var h = alloc(Holder); append(&h.items, 1, 2); print(h.items[free_and(h, 0)]); }  // <24> an index that frees the holder
+    if k == 25 { var h = alloc(Holder); append(&h.items, 1, 2); for x in h.items { free(h); print(x); } }  // <25> a loop that frees the holder
+    if k == 26 { var h = alloc(Holder); append(&h.items, 1, 2); let s = h.items[free_and(h, 0)..]; print(s.len); }  // <26> a bound that frees the holder
     if k == 27 { let q = keep(Pair { a: 1, b: 2 }); print(q.b); }  // <27> a pointer to a returned parameter
     if k == 28 { let v = view([1, 2, 3, 4]); print(v[0]); }  // <28> a slice of a returned array parameter
     print("no panic\n");

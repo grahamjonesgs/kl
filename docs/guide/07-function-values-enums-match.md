@@ -169,29 +169,31 @@ true true false
 true true
 ```
 
-An enum may refer to itself through a pointer, slice or `[dyn]`. Here is a
-small expression tree, with the heap and `defer` from chapter 6:
+An enum may refer to itself through a box or a `[dyn]` array. Here is a
+small expression tree, with the heap and `defer` from chapter 6: each node
+owns its operands (`box Expr`), and `eval` only looks, through a read-only
+pointer:
 
 ```kl flags="--leak-check"
 enum Expr {
     Num(i64),
-    Add(*Expr, *Expr),
-    Mul(*Expr, *Expr),
+    Add(box Expr, box Expr),
+    Mul(box Expr, box Expr),
 }
 
-fn num(n: i64) -> *Expr {
-    let e = alloc(Expr);
+fn num(n: i64) -> box Expr {
+    var e = alloc(Expr);
     *e = Expr.Num(n);
     e
 }
 
-fn bin(add: bool, a: *Expr, b: *Expr) -> *Expr {
-    let e = alloc(Expr);
+fn bin(add: bool, a: box Expr, b: box Expr) -> box Expr {
+    var e = alloc(Expr);
     *e = if add { Expr.Add(a, b) } else { Expr.Mul(a, b) };
     e
 }
 
-fn eval(e: *Expr) -> i64 {
+fn eval(e: *const Expr) -> i64 {
     match *e {
         Expr.Num(n) => n,
         Expr.Add(a, b) => eval(a) + eval(b),
@@ -199,7 +201,7 @@ fn eval(e: *Expr) -> i64 {
     }
 }
 
-fn release(e: *Expr) {
+fn release(e: box Expr) {
     match *e {
         Expr.Add(a, b) => { release(a); release(b); }
         Expr.Mul(a, b) => { release(a); release(b); }
@@ -321,7 +323,7 @@ error: `North` here is a new name that matches every value, not the variant; wri
 
 1. Make a `[4]fn(i64) -> i64` table indexed by a `Dir`'s value. Use
    `Dir.South as i64` to index it.
-2. Add a `Neg(*Expr)` variant to the expression tree, evaluate it, and keep
+2. Add a `Neg(box Expr)` variant to the expression tree, evaluate it, and keep
    `release` free of leaks. Run with `--leak-check`.
 3. Write `enum Cmd { Led(u16), Wait(i64), Stop }` and a `run(c: Cmd) -> bool`
    that prints what each does and returns false for `Stop`. What error do you

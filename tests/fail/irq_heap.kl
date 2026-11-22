@@ -4,7 +4,7 @@
 use board;
 
 var log: String = [];
-var keep: *u64 = null;
+var keep: box u64 = null;
 
 fn note(n: u64) {
     append(&log, n);

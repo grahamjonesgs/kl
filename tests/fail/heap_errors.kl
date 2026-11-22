@@ -26,9 +26,9 @@ fn main() {
 // error: heap_errors.kl:5:13: error: `alloc([]T, n)` needs the number of elements
 // error: heap_errors.kl:6:19: error: `alloc(T, n)` needs a slice type `[]T`, not i32
 // error: heap_errors.kl:7:26: error: a length must be an integer, found bool
-// error: heap_errors.kl:8:10: error: `free` takes a pointer, a slice from `alloc`, a [dyn] array or a String, not i64
-// error: heap_errors.kl:9:10: error: `free` takes a pointer
-// error: heap_errors.kl:11:10: error: `free` takes a pointer
+// error: heap_errors.kl:8:10: error: `free` takes an owner (`box T`, `box []T`, a [dyn] array or a String), not i64
+// error: heap_errors.kl:9:10: error: cannot free this str: it is a view of memory that something else owns
+// error: heap_errors.kl:11:10: error: `free` takes an owner (`box T`, `box []T`, a [dyn] array or a String), not [2]i64
 // error: heap_errors.kl:12:5: error: `free` takes one argument
 // error: heap_errors.kl:14:12: error: the first argument of `append` must point to a [dyn] array or String (`&a`), not [dyn]i32
 // error: heap_errors.kl:15:17: error: mismatched types: expected i32, found str

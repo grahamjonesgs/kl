@@ -1,8 +1,8 @@
 // The leak checker reports what a program forgot to free.
-struct Node { v: i64, next: *Node }
+struct Node { v: i64, next: box Node }
 
 fn main() {
-    let a = alloc(Node);
+    var a = alloc(Node);
     a.next = alloc(Node);
     var xs: [dyn]i64 = [];
     append(&xs, 1);

@@ -25,7 +25,7 @@ fn main() {
     while ticks < 5 {
         var xs: [dyn]i64 = [];
         for i in 0..20 { append(&xs, i); }
-        let p = alloc(i64);
+        var p = alloc(i64);
         *p = sum(xs[..]);
         if *p != 190 { bad += 1; }
         free(p);

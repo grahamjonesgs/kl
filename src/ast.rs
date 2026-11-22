@@ -181,14 +181,25 @@ pub enum TypeExprKind {
     /// `[N]T`. The length is a constant expression (an integer literal,
     /// `let` constants and arithmetic on them), evaluated by names.rs.
     Array(Box<Expr>, Box<TypeExpr>),
-    /// `[]T`, or `[]const T` when the flag is set (a read-only view).
-    Slice(Box<TypeExpr>, bool),
-    /// `*T`, or `*const T` when the flag is set.
-    Ptr(Box<TypeExpr>, bool),
+    /// `[]T`, `[]const T` (a read-only view) or `[]raw T`.
+    Slice(Box<TypeExpr>, ViewKw),
+    /// `*T`, `*const T` or `*raw T`.
+    Ptr(Box<TypeExpr>, ViewKw),
+    /// `box T`, an owned heap object, or `box []T` (the inner type a plain
+    /// slice), an owned heap slice.
+    Box(Box<TypeExpr>),
     /// `[dyn]T`, a growable array.
     Dyn(Box<TypeExpr>),
     /// `fn(A, B) -> R`; no result type for `fn(A)`.
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>),
+}
+
+/// The word after `*` or `[]` in a type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewKw {
+    Plain,
+    Const,
+    Raw,
 }
 
 #[derive(Clone, Debug)]
