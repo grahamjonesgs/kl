@@ -106,6 +106,10 @@ pub enum WriteKind {
     Append,
     Take,
     Swap,
+    /// A writable view given to a call (which may write through it).
+    Lend,
+    /// A local's slot gets a new value (a `let` run again in a loop).
+    Rebind,
 }
 
 #[derive(Clone, Debug)]
@@ -137,6 +141,10 @@ pub enum Ev {
     Activate(Var, Span, bool),
     /// A call of a Kl function (by name).
     Call(Span, String),
+    /// A call's view arguments, each with whether its parameter is
+    /// writable: two that view the same place, one of them writably, are
+    /// an error (the callee takes its view parameters to be apart).
+    Args(Vec<(Var, bool)>, Span),
     /// The view in `Var` is returned.
     Ret(Var, Span),
 }
@@ -299,6 +307,16 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// A local gets a new value (a `let`, a loop variable, a binding): its
+    /// slot is written (a view of the last value it had there, in a loop,
+    /// must be done with), and it holds a value again.
+    fn bind_local(&mut self, id: LocalId) {
+        let p = Place::Path(Path { root: Root::Local(id), proj: Vec::new() });
+        let span = self.f.locals[id].span;
+        self.write(p.clone(), span, WriteKind::Rebind);
+        self.emit(Ev::Init(p));
+    }
+
     fn temp(&mut self) -> Var {
         self.vars.push(None);
         self.vars.len() - 1
@@ -387,7 +405,7 @@ impl<'a> Builder<'a> {
                         let srcs = v.into_iter().collect();
                         self.emit(Ev::Copy { dst: lv, srcs });
                     }
-                    None => self.emit(Ev::Init(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }))),
+                    None => self.bind_local(*id),
                 }
             }
             Stmt::Assign(p, x) => {
@@ -781,7 +799,7 @@ impl<'a> Builder<'a> {
                 self.cur = Some(head);
                 self.branch(&[body, exit]);
                 self.cur = Some(body);
-                self.emit(Ev::Init(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() })));
+                self.bind_local(*id);
                 self.loop_body(b, head, exit, None);
                 self.cur = Some(exit);
                 None
@@ -801,7 +819,7 @@ impl<'a> Builder<'a> {
                 }
                 match self.local_var[*id] {
                     Some(lv) => self.emit(Ev::Clear(lv)),
-                    None => self.emit(Ev::Init(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }))),
+                    None => self.bind_local(*id),
                 }
                 self.loop_body(b, head, exit, None);
                 self.cur = Some(exit);
@@ -963,15 +981,33 @@ impl<'a> Builder<'a> {
     /// view (it has the loans of the one view argument: the one-input rule).
     fn call(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span) -> Option<Var> {
         let mut views = Vec::new();
+        let mut args_w = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            if params.get(i).is_some_and(Type::is_view) {
-                views.push(self.arg_view(a));
-            } else {
-                self.expr(a, Mode::Value);
+            match params.get(i) {
+                Some(t) if t.is_view() => {
+                    let v = self.arg_view(a);
+                    views.push(v);
+                    args_w.push((v, matches!(t, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut))));
+                }
+                _ => {
+                    self.expr(a, Mode::Value);
+                }
             }
         }
         for &v in &views {
-            self.emit(Ev::Activate(v, span, true));
+            self.emit(Ev::Activate(v, span, false));
+        }
+        if args_w.len() > 1 {
+            self.emit(Ev::Args(args_w.clone(), span));
+        }
+        // The callee may write what a writable argument views, and read
+        // what any views.
+        for &(v, w) in &args_w {
+            if w {
+                self.write(Place::View(v, Vec::new()), span, WriteKind::Lend);
+            } else {
+                self.read(Place::View(v, Vec::new()), span, true);
+            }
         }
         self.emit(Ev::Call(span, name.to_string()));
         for &v in &views {
@@ -1030,7 +1066,7 @@ impl<'a> Builder<'a> {
     /// (they move once the guard, if any, has passed).
     fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>) {
         let defs = self.prog.defs();
-        let init = |b: &mut Self, id: LocalId| b.emit(Ev::Init(Place::Path(Path { root: Root::Local(id), proj: Vec::new() })));
+        let init = |b: &mut Self, id: LocalId| b.bind_local(id);
         match p {
             Pat::Bind(id) => {
                 if let Some(pl) = sp {
@@ -1254,7 +1290,7 @@ impl<'a> Moves<'a> {
             }
             Ev::Read { place, span, deep, defer } => check(place, if *deep { Use::Deep("used") } else { Use::Shallow }, *span, *defer, &mut out),
             Ev::Write { place, span, what, defer } => {
-                let u = if *what == WriteKind::Assign { Use::Write } else { Use::Deep("changed") };
+                let u = if matches!(what, WriteKind::Assign | WriteKind::Rebind) { Use::Write } else { Use::Deep("changed") };
                 check(place, u, *span, *defer, &mut out)
             }
             Ev::Borrow { place, span, defer, .. } => check(place, Use::Deep("borrowed"), *span, *defer, &mut out),

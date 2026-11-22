@@ -67,6 +67,17 @@ fn main() {
     append(&d, 1);
 }
 
+// A `let` in a loop gets a new value each time round: a view of the last
+// one can't be in use then.
+fn rebind() {
+    var keep: []const i64 = [0; 1][..];
+    for i in 0..2 {
+        let arr = [i, i * 10];
+        if i == 0 { keep = arr[..]; }
+    }
+    print(keep[1], "\n");
+}
+
 // error: views.kl:24:5: error: cannot append to `xs` while a view of `xs[..]` is in use
 // error: views.kl:23:17: note: the view is taken here
 // error: views.kl:25:11: note: and used here, later
@@ -79,7 +90,7 @@ fn main() {
 // error: views.kl:39:19: error: cannot append to `xs` while a read-only view of `xs[..]` is in use
 // error: views.kl:39:14: note: the `for` loop views it here, until the loop ends
 // error: = note: to change `xs` in the loop, go through its indexes instead (`for i in 0..xs.len`)
-// error: views.kl:42:5: error: cannot lend a writable view of `x` to this call while a read-only view of `x` is in use
+// error: views.kl:42:5: error: this call gets two views of `x`, and may write through one of them
 // error: views.kl:43:10: error: cannot change `x` while a view of `x` is in use
 // error: views.kl:52:5: error: cannot assign to `arr[..]` while a view of `arr[..]` is in use
 // error: views.kl:57:17: error: cannot move `owned` while a view of `owned[..]` is in use
@@ -88,3 +99,4 @@ fn main() {
 // error: views.kl:62:11: note: and used here, after the call
 // error: views.kl:67:5: error: cannot append to `d` while a view of `d[..]` is in use
 // error: views.kl:66:17: note: and used here, later
+// error: views.kl:75:13: error: `arr` gets a new value here (again, in a loop) while a view of its old one, `arr[..]`, is in use

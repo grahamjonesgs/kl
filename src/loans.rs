@@ -79,6 +79,7 @@ enum Doing {
     Free,
     BorrowWrite,
     Lend,
+    Rebind,
 }
 
 pub struct Loans<'a> {
@@ -143,7 +144,9 @@ impl<'a> Loans<'a> {
                     let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && j < k));
                     // Two views that conflict with each other (`swap(&x, &x)`).
                     let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
-                    same || mutual
+                    // One message per place: the most telling.
+                    let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
+                    same || mutual || here
                 })
             })
             .collect();
@@ -248,6 +251,8 @@ impl<'a> Loans<'a> {
                     WriteKind::Assign => Doing::Assign,
                     WriteKind::Append => Doing::Append,
                     WriteKind::Take | WriteKind::Swap => Doing::Change,
+                    WriteKind::Lend => Doing::Lend,
+                    WriteKind::Rebind => Doing::Rebind,
                 };
                 self.conflicts(st, b, i, place, Acc::Write(d), *span, None, &mut errs);
             }
@@ -257,6 +262,7 @@ impl<'a> Loans<'a> {
             }
             Ev::Call(span, name) if check => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
+            Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             _ => {}
         }
         if let Some(out) = out {
@@ -391,6 +397,35 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// A call's view arguments must not view the same place when one of
+    /// them may write it, even through copies of one view.
+    fn apart(&self, st: &State, args: &[(Var, bool)], span: Span, errs: &mut Vec<Found>) {
+        for (i, &(vi, wi)) in args.iter().enumerate() {
+            for &(vj, wj) in &args[i + 1..] {
+                if !wi && !wj {
+                    continue;
+                }
+                for &li in &st.vars[vi] {
+                    for &lj in &st.vars[vj] {
+                        let (a, b) = (&self.loans[li as usize], &self.loans[lj as usize]);
+                        if a.path.prefix_of(&b.path) || b.path.prefix_of(&a.path) {
+                            let name = path_text(self.prog, self.f, if a.path.proj.len() <= b.path.proj.len() { &a.path } else { &b.path });
+                            let d = Diag::error(span, format!("this call gets two views of `{name}`, and may write through one of them"));
+                            let d = if li == lj {
+                                d.note(Some(self.site_span(li)), "both are this view, passed twice")
+                            } else {
+                                d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
+                            };
+                            let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
+                            errs.push((d, li, 4));
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn site_span(&self, l: LoanId) -> Span {
         let ln = &self.loans[l as usize];
         match ln.param {
@@ -456,9 +491,12 @@ impl<'a> Loans<'a> {
                     Doing::Free => "free",
                     Doing::BorrowWrite => "take a writable view of",
                     Doing::Lend => "lend a writable view of",
+                    Doing::Rebind => "bind",
                 };
                 let which = if ln.write { "a view" } else { "a read-only view" };
-                if d == Doing::Lend {
+                if d == Doing::Rebind {
+                    format!("`{name}` gets a new value here (again, in a loop) while a view of its old one, `{lname}`, is in use")
+                } else if d == Doing::Lend {
                     format!("cannot {verb} `{name}` to this call while {which} of `{lname}` is in use")
                 } else {
                     format!("cannot {verb} `{name}` while {which} of `{lname}` is in use")

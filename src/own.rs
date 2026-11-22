@@ -39,7 +39,34 @@ struct Why {
 impl<'a> StaticStrs<'a> {
     fn new(prog: &'a Program, f: &'a Func) -> Self {
         let dynamic = f.locals.iter().map(|l| l.param && l.ty == Type::Str).collect();
-        StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()] }
+        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()] };
+        // A str bound by a `match` to a String's text (through a view)
+        // views the String.
+        walk_block(
+            &f.body,
+            &mut |e| {
+                if let H::Match(s, arms) = &e.kind
+                    && let Type::Tagged(eid) = s.ty
+                {
+                    for a in arms {
+                        for p in &a.pats {
+                            let hir::Pat::Variant(vi, binds) = p else { continue };
+                            for (k, b) in binds.iter().enumerate() {
+                                if let Some(id) = b
+                                    && f.locals[*id].ty == Type::Str
+                                    && prog.enums[eid].variants[*vi].fields[k] != Type::Str
+                                {
+                                    me.dynamic[*id] = true;
+                                    me.whys[*id] = Some("a String's bytes".to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            &mut |_| {},
+        );
+        me
     }
 
     fn run(mut self, diags: &mut Diags) {

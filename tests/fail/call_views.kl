@@ -1,0 +1,38 @@
+// A call's view arguments: the callee may write what a writable one views
+// (so a view made from it must not be in use across the call), and two
+// arguments must not view the same place when one of them is writable,
+// even when they are copies of one view.
+fn grow(p: *[dyn]i64) { for i in 0..10 { append(p, i); } }
+fn both(a: *[dyn]i64, b: *[dyn]i64) { append(a, 1); append(b, 2); }
+fn read2(a: []const i64, b: []const i64) -> i64 { a[0] + b[0] }
+
+fn f(p: *[dyn]i64) -> i64 {
+    let s = p[..];
+    grow(p);
+    s[0]
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    print(f(&xs), "\n");
+    let q = &xs;
+    let e = &q[0];
+    grow(q);
+    print(*e, "\n");
+    both(q, q);
+    both(&xs, &xs);
+    print(read2(xs, xs), "\n");               // two read-only views: fine
+    free(xs);
+}
+
+// error: call_views.kl:11:5: error: cannot lend a writable view of `*p` to this call while a view of `p[..]` is in use
+// error: call_views.kl:10:13: note: the view is taken here
+// error: call_views.kl:12:5: note: and used here, later
+// error: call_views.kl:21:5: error: cannot lend a writable view of `xs` to this call while a view of `xs[..]` is in use
+// error: call_views.kl:23:5: error: this call gets two views of `xs`, and may write through one of them
+// error: call_views.kl:19:13: note: both are this view, passed twice
+// error: = note: a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value
+// error: call_views.kl:24:5: error: this call gets two views of `xs`, and may write through one of them
+// error: call_views.kl:24:10: note: one is taken here
+// error: call_views.kl:24:15: note: and the other here
