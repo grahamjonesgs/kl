@@ -168,9 +168,9 @@ a second-class view carrying its loans. The libraries replaced their
 sentinels: `text.parse_int` gives `Result<i64, text.ParseError>`,
 `find`/`find_char` `Option<i64>`, the split `Option<str>`, `uart.try_getc`
 `Option<u8>`. lldb shows `Some(3)`; the language server, editors and
-guide follow. Commits O1–O5 (a3f2dea, e944bff, 5887e99, 78443b4, O5).
-`cargo test` 3027/3027, debug and release (2824 before O), and
-editors/vscode-test; the IR of every program not using `text` or `uart`
+guide follow. Commits O1–O6 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d).
+`cargo test` 3028/3028, debug and release (2824 before O), and
+editors/vscode-test 71/71; the IR of every program not using `text` or `uart`
 unchanged. Not yet run on the board.
 
 Open items (chosen milestones S, P, Z, and everything else not
@@ -1678,7 +1678,7 @@ What was built:
 - **O4, editors** (78443b4): VS Code 0.2.8 and Vim colour `Option`,
   `Result`, `Some`, `None`, `Ok`, `Err`, `if let`, `while let`, `?`; the
   guide's HTML highlighter.
-- **O5, docs**: the guide's new chapter 9 "Option and Result" (chapters 9
+- **O5, docs** (4e33326; O6 942505d added a fail test): the guide's new chapter 9 "Option and Result" (chapters 9
   to 16 renumbered 10 to 17, every reference updated), chapters 7, 8, 10,
   11, 14, 15 (the worked project's `best` is an `Option`), 16 (reference:
   types, syntax, patterns, a section of its own, panics, errors,
