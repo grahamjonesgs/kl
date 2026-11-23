@@ -1,0 +1,457 @@
+//! Tests of `klc fmt` (fmt.rs): tricky inputs, every .kl file and guide
+//! fence of the repository (idempotent, tokens kept), and mutated inputs
+//! (never a panic, never other tokens, idempotent).
+
+use super::*;
+
+/// Format, and check the result is formatted already (idempotence).
+fn f(src: &str) -> String {
+    let out = format(src, "t.kl").unwrap_or_else(|e| panic!("formatting failed: {}\n--- input\n{src}", e.message()));
+    let again = format(&out, "t.kl").unwrap_or_else(|e| panic!("formatting the output failed: {}\n--- output\n{out}", e.message()));
+    assert_eq!(again, out, "not idempotent\n--- input\n{src}");
+    out
+}
+
+/// `src` formats as `want`.
+fn is(src: &str, want: &str) {
+    let got = f(src);
+    assert_eq!(got, want, "\n--- input\n{src}--- got\n{got}--- want\n{want}");
+}
+
+/// `src` is formatted already.
+fn kept(src: &str) {
+    is(src, src);
+}
+
+#[test]
+fn comments_everywhere() {
+    kept("fn main() { // after the brace\n    let a = 1; // trailing\n    // before the brace\n}\n");
+    kept("fn main() {\n    if true {\n        // only a comment\n    }\n    if true { /* inline, empty */ }\n    if true {\n    } else // between else and its brace\n    {\n        print(1);\n    }\n}\n");
+    is(
+        "fn main() {\n    let a = 1 /* one */ + /*two*/2;\n    foo( /* nothing */ );\n    let b = [ /* first */ 1, 2 /* last */ ];\n}\n",
+        "fn main() {\n    let a = 1 /* one */ + /*two*/ 2;\n    foo(/* nothing */);\n    let b = [/* first */ 1, 2 /* last */];\n}\n",
+    );
+    // A comment before `}` is indented as the block's lines; comments
+    // keep their text, trailing white space included (`// out:` lines).
+    is("fn main() {\n  x();\n      // end\n}\n// out: 1 2 \n", "fn main() {\n    x();\n    // end\n}\n// out: 1 2 \n");
+    // Doc comments and nested block comments, kept as written.
+    kept("/// The answer.\n/* outer /* nested */ still */\nfn answer() -> i64 { 42 }\n");
+    // A multi-line block comment: only its first line moves.
+    is("fn main() {\n        /* one\n   two */\n    x();\n}\n", "fn main() {\n    /* one\n   two */\n    x();\n}\n");
+    // Comments only.
+    is("\n\n// a\n\n\n\n// b\n\n", "// a\n\n// b\n");
+}
+
+#[test]
+fn generics_and_shifts() {
+    kept("fn f(x: Option<Option<i64>>) -> Result<Option<i64>, str> {\n    let y = 1 >> 2;\n    Ok(None)\n}\n");
+    is("fn f(x:Option < Option <i64> >)->Option<i64>{ None }\n", "fn f(x: Option<Option<i64> >) -> Option<i64> { None }\n");
+    is("fn main() { let a = x>>1; let b = x<<1; var c = 1; c>>=1; c<<=2; }\n", "fn main() { let a = x >> 1; let b = x << 1; var c = 1; c >>= 1; c <<= 2; }\n");
+}
+
+#[test]
+fn comparisons_and_type_arguments() {
+    is("fn main() { if a<b&&c>d { } let n = x as i8<0; let o: Option<i64> = None; }\n", "fn main() { if a < b && c > d {} let n = x as i8 < 0; let o: Option<i64> = None; }\n");
+    is("fn f() -> Result<(),str>{Ok(())}\n", "fn f() -> Result<(), str> { Ok(()) }\n");
+}
+
+#[test]
+fn unary_and_binary() {
+    is(
+        "fn main() { let a = - 1; let b = a-1; let c = a - -1; let d = -(a); let e = !b; let f = a*-b; }\n",
+        "fn main() { let a = -1; let b = a - 1; let c = a - -1; let d = -(a); let e = !b; let f = a * -b; }\n",
+    );
+    is("fn main() { let p = & x; let q = * p*2; *p = a&b; let s = & &x; let t = **pp; }\n", "fn main() { let p = &x; let q = *p * 2; *p = a & b; let s = & &x; let t = **pp; }\n");
+    is("fn main() { if ! a || - b > 0 { } }\n", "fn main() { if !a || -b > 0 {} }\n");
+    // Patterns and enum values.
+    is("enum E { A = - 1, B = 2 }\nfn main() { match x { - 1 => 0, _ => 1 } }\n", "enum E { A = -1, B = 2 }\nfn main() { match x { -1 => 0, _ => 1 } }\n");
+}
+
+#[test]
+fn pointer_and_slice_types() {
+    is(
+        "fn f(a: * const u8, b: [ ] const u8, c: [ dyn ] i64, d: [ 4 ] i64, e: * raw [4]u8, g: box T, h: [N * 2]u8) -> fn(i64)->i64 { g }\n",
+        "fn f(a: *const u8, b: []const u8, c: [dyn]i64, d: [4]i64, e: *raw [4]u8, g: box T, h: [N * 2]u8) -> fn(i64) -> i64 { g }\n",
+    );
+    kept("extern fn exit(code: i32) -> !;\nfn f() -> () {}\n");
+    kept("fn main() { let p = alloc([]i64, 4); let q = x as *raw u8; let r = alloc(Option<i64>); }\n");
+}
+
+#[test]
+fn ranges() {
+    is("fn main() { for i in 0 .. n { } for j in 0..=n - 1 { } let s = a[1 ..]; let t = a[..2]; let u = a[ .. ]; }\n", "fn main() { for i in 0..n {} for j in 0..=n - 1 {} let s = a[1..]; let t = a[..2]; let u = a[..]; }\n");
+}
+
+#[test]
+fn labels_chars_and_strings() {
+    is(
+        "fn main() {\n    'outer : loop { break 'outer ; }\n    let c = 'a'; let n = '\\n'; let q = '\\'';\n    let s = \"{ // not a comment } /* nor this */\";\n}\n",
+        "fn main() {\n    'outer: loop { break 'outer; }\n    let c = 'a'; let n = '\\n'; let q = '\\'';\n    let s = \"{ // not a comment } /* nor this */\";\n}\n",
+    );
+    // A string's lines are its value: kept, white space and all.
+    kept("fn main() {\n    let s = \"one  \n  two\t\n\";\n    print(s);\n}\n");
+    kept("fn main() { for c in 'a'..'z' { print(c); } }\n");
+}
+
+#[test]
+fn struct_literals_and_blocks() {
+    is(
+        "struct P{x:i64,y:i64}\nfn main() { let p = P{x:1,y:2}; let e = Empty{}; if p.x>0 {p.y} else {0}; let v = { 3 }; }\n",
+        "struct P { x: i64, y: i64 }\nfn main() { let p = P { x: 1, y: 2 }; let e = Empty {}; if p.x > 0 { p.y } else { 0 }; let v = { 3 }; }\n",
+    );
+    is("fn main() { while 1 { } loop { } }\n", "fn main() { while 1 {} loop {} }\n");
+    // Indexing a block's value.
+    kept("fn main() { let w = { v }[{ v = b; 0 }..]; let u = &{ v }[0]; }\n");
+    is("use m.{ a , b };\nuse n.{c};\n", "use m.{a, b};\nuse n.{c};\n");
+}
+
+#[test]
+fn match_arms() {
+    is(
+        "fn main() {\n    match x {\n        1=>print(\"one\"),\n        2 => { print(\"two\") }\n        Shape.Circle(r) if r>1 => {\n        print(r)\n        }\n        _ =>\n        print(0),\n    }\n}\n",
+        "fn main() {\n    match x {\n        1 => print(\"one\"),\n        2 => { print(\"two\") }\n        Shape.Circle(r) if r > 1 => {\n            print(r)\n        }\n        _ =>\n            print(0),\n    }\n}\n",
+    );
+}
+
+#[test]
+fn multi_line_calls_and_arrays() {
+    is(
+        "fn main() {\n    print(a,\n          b);\n    let v = [\n        1, 2,\n        3,\n    ];\n    foo(bar(\n    x,\n    ),\n    );\n}\n",
+        "fn main() {\n    print(a,\n        b);\n    let v = [\n        1, 2,\n        3,\n    ];\n    foo(bar(\n        x,\n    ),\n    );\n}\n",
+    );
+    is("fn f(a: i64,\nb: i64)\n-> i64\n{\na + b\n}\n", "fn f(a: i64,\n    b: i64)\n    -> i64 {\n    a + b\n}\n");
+}
+
+#[test]
+fn continuation_lines() {
+    // A statement's later lines are one level in; a construct's braces
+    // stay with its first line.
+    is(
+        "fn main() {\nlet x = a +\nb +\nc;\nwhile a &&\nb {\nx();\n}\nlet p =\nPoint {\nx: 1,\n};\nlet y = foo()\n.bar();\n}\n",
+        "fn main() {\n    let x = a +\n        b +\n        c;\n    while a &&\n        b {\n        x();\n    }\n    let p =\n        Point {\n            x: 1,\n        };\n    let y = foo()\n        .bar();\n}\n",
+    );
+}
+
+#[test]
+fn devices() {
+    is(
+        "device Dev at 0xF009_0000 {\nreg data   : R u8 @ 0x00 consuming;   // aligned\nreg status: R u2 @ 0x08 {empty:bit 0,full:bits 2..1}\n  reg kick   : W   @ 0x18 trigger;\ninterrupt tick=0 ack Dev.status=2;\n}\n",
+        "device Dev at 0xF009_0000 {\n    reg data   : R u8 @ 0x00 consuming;   // aligned\n    reg status : R u2 @ 0x08 { empty: bit 0, full: bits 2..1 }\n    reg kick   : W   @ 0x18 trigger;\n    interrupt tick = 0 ack Dev.status = 2;\n}\n",
+    );
+    kept("device D at 0x10 {\n    reg ctl : RW u16 @ 0x00 linux { speed: bits 1..0 as Speed }\n}\n");
+}
+
+#[test]
+fn items() {
+    is(
+        "impl Point{\nfn new(x:i64)->Point{Point{x:x}}\npub fn len(self)->i64{self.x}\nfn bump(var self){self.x+=1;}\n}\n",
+        "impl Point {\n    fn new(x: i64) -> Point { Point { x: x } }\n    pub fn len(self) -> i64 { self.x }\n    fn bump(var self) { self.x += 1; }\n}\n",
+    );
+    is("test fn t(){assert_eq(1,1);}\nextern fn strlen(s:*const u8)->u64;\nexport fn tick(n:i64)->i64{n}\nunsafe fn raw(){}\n", "test fn t() { assert_eq(1, 1); }\nextern fn strlen(s: *const u8) -> u64;\nexport fn tick(n: i64) -> i64 { n }\nunsafe fn raw() {}\n");
+    kept("shared var COUNT: i64 = 0;\nevery 10 ms {\n    COUNT += 1;\n}\ninterrupt Timer.tick {\n    critical { x(); }\n}\n");
+    kept("fn main() {\n    let Some(v) = f() else { return; };\n    if let Ok(x) = g() { print(x); }\n    while let Some(y) = h()? { print(y); }\n    defer free(p);\n    let r = wait change Board.switches within 5 ms else { 0 };\n}\n");
+}
+
+#[test]
+fn no_attributes() {
+    // Kl has no attributes: `#` doesn't lex, so the file is refused.
+    assert!(matches!(format("#[test]\nfn main() {}\n", "t.kl"), Err(Error::Syntax(_))));
+}
+
+#[test]
+fn line_ends_tabs_and_ends_of_files() {
+    // CR LF becomes LF, but inside a string literal (its value).
+    is("fn main() {\r\n\tprint(\"a\r\nb\"); // c\r\n}\r\n", "fn main() {\n    print(\"a\r\nb\"); // c\n}\n");
+    is("fn main() {\r\n}", "fn main() {\n}\n");
+    // Tabs: indentation becomes spaces; inside a string they stay.
+    is("fn main() {\n\tif x {\n\t\tprint(\"\t\");\n\t}\n}\n", "fn main() {\n    if x {\n        print(\"\t\");\n    }\n}\n");
+    // No newline at the end; blank lines at the start and the end.
+    is("fn main() {}", "fn main() {}\n");
+    is("\n\n\nfn main() {}\n\n\n\n", "fn main() {}\n");
+    // Empty, or only white space: empty.
+    is("", "");
+    is(" \n\t\n\r\n", "");
+    // Trailing white space goes.
+    is("fn main() {   \n    x();\t\n}  \n", "fn main() {\n    x();\n}\n");
+}
+
+#[test]
+fn blank_lines() {
+    is(
+        "fn a() {\n\n    x();\n\n\n    y();\n\n}\n\n\n\nfn b() {}\n",
+        "fn a() {\n    x();\n\n    y();\n}\n\nfn b() {}\n",
+    );
+    // After a line ending with `{` and a comment: still the block's start.
+    is("fn a() { // c\n\n    x();\n}\n", "fn a() { // c\n    x();\n}\n");
+}
+
+#[test]
+fn braces_join_their_line() {
+    is("fn main()\n{\n    if x\n    {\n        y();\n    }\n    else\n    {\n    }\n}\n", "fn main() {\n    if x {\n        y();\n    }\n    else {\n    }\n}\n");
+    // Not after a comment, `;`, `,`, `}` or an opening bracket.
+    kept("fn main() {\n    x();\n    {\n        y();\n    }\n    foo(\n        { 1 },\n        { 2 },\n    );\n}\n");
+    kept("fn main() // c\n{\n}\n");
+}
+
+#[test]
+fn trailing_comments_keep_their_alignment() {
+    // Aligned comments keep their column, moved with the indentation.
+    is(
+        "fn main() {\n  let a = 1;      // one\n  let bb=2;       // two\n  x();  // one space more than needed\n}\n",
+        "fn main() {\n    let a = 1;      // one\n    let bb = 2;     // two\n    x();  // one space more than needed\n}\n",
+    );
+    // One space stays one; no room: one.
+    is("fn main() { let a=1; // one\n let averyverylongname = 2;  // c\n}\n", "fn main() { let a = 1; // one\n    let averyverylongname = 2;  // c\n}\n");
+}
+
+#[test]
+fn syntax_errors_are_refused() {
+    for bad in ["fn main() {\n", "fn main() { let x = ; }\n", "fn main() { \"open }\n", "fn main() { /* open }\n", "fn main() { let c = 'ab'; }\n", "fn main() } {\n"] {
+        match format(bad, "bad.kl") {
+            Err(Error::Syntax(m)) => assert!(m.contains("bad.kl:"), "{m}"),
+            other => panic!("{bad:?} gave {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_check_catches_changed_tokens() {
+    assert!(check("fn main() { let a = 1; }\n", "fn main() { let a = 1; }\n").is_ok());
+    assert!(matches!(check("fn main() { let a = 1; }\n", "fn main() { let a = 2; }\n"), Err(Error::Internal(_))));
+    assert!(matches!(check("fn main() { a >> b }\n", "fn main() { a > > b }\n"), Err(Error::Internal(_))));
+    assert!(matches!(check("fn main() {} // c\n", "fn main() {} // d\n"), Err(Error::Internal(_))));
+    assert!(matches!(check("fn main() {} // c\n", "fn main() {}\n"), Err(Error::Internal(_))));
+    assert!(matches!(check("let a = 0x10;\n", "let a = 16;\n"), Err(Error::Internal(_))));
+    assert!(same_tokens("fn  main( ) {}", "fn main() {}\n"));
+}
+
+#[test]
+fn diffs() {
+    let (a, b) = ("a\nb\nc\nd\n", "a\nB\nc\nd\ne\n");
+    assert_eq!(hunks(&lines_of(a), &lines_of(b)), vec![(1, 1, 1, 1), (4, 0, 4, 1)]);
+    assert_eq!(unified_diff(a, a, "x"), "");
+    assert_eq!(unified_diff(a, b, "x"), "--- x\n+++ x (formatted)\n@@ -1,4 +1,5 @@\n a\n-b\n+B\n c\n d\n+e\n");
+    assert_eq!(unified_diff("a", "a\n", "x"), "--- x\n+++ x (formatted)\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n");
+    // Far apart: two hunks.
+    let long: String = (0..20).map(|i| format!("{i}\n")).collect();
+    let changed = long.replace("2\n", "two\n").replace("17\n", "seventeen\n");
+    let d = unified_diff(&long, &changed, "x");
+    assert_eq!(d.matches("@@ -").count(), 2, "{d}");
+    // Any edit script turns a into b.
+    let mut rng = Rng(7);
+    for _ in 0..200 {
+        let a: Vec<String> = (0..rng.below(12)).map(|_| format!("{}\n", rng.below(4))).collect();
+        let b: Vec<String> = (0..rng.below(12)).map(|_| format!("{}\n", rng.below(4))).collect();
+        let (av, bv): (Vec<&str>, Vec<&str>) = (a.iter().map(|s| s.as_str()).collect(), b.iter().map(|s| s.as_str()).collect());
+        let mut out: Vec<&str> = Vec::new();
+        let mut at = 0;
+        for (ai, na, bj, nb) in hunks(&av, &bv) {
+            out.extend(&av[at..ai]);
+            out.extend(&bv[bj..bj + nb]);
+            at = ai + na;
+        }
+        out.extend(&av[at..]);
+        assert_eq!(out, bv);
+    }
+}
+
+// ---- the repository --------------------------------------------------
+
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Every .kl file of the repository (not target/).
+fn kl_files() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for d in ["examples", "lib", "tests", "docs", "editors"] {
+        walk(&repo().join(d), &mut out);
+    }
+    out
+}
+
+/// A Markdown text's fenced blocks: (line of the opening fence, its info
+/// words, the text inside, each line with its newline).
+fn fences(text: &str) -> Vec<(usize, Vec<&str>, String)> {
+    let mut out = Vec::new();
+    let mut cur: Option<(usize, Vec<&str>, String)> = None;
+    for (i, l) in text.lines().enumerate() {
+        match cur.as_mut() {
+            Some(_) if l == "```" => out.push(cur.take().unwrap()),
+            Some((_, _, body)) => {
+                body.push_str(l);
+                body.push('\n');
+            }
+            None => {
+                if let Some(info) = l.strip_prefix("```") {
+                    cur = Some((i + 1, info.split_whitespace().collect(), String::new()));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The guide's `kl` fences (not `fragment`s): (where, text).
+fn guide_fences() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut mds: Vec<PathBuf> = std::fs::read_dir(repo().join("docs/guide")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "md")).collect();
+    mds.sort();
+    for md in mds {
+        let text = std::fs::read_to_string(&md).unwrap();
+        for (at, info, body) in fences(&text) {
+            if info.first().is_some_and(|w| *w == "kl") && !info.contains(&"fragment") {
+                out.push((format!("{}:{at}", md.display()), body));
+            }
+        }
+    }
+    out
+}
+
+/// The property over the repository: formatting is idempotent and keeps
+/// the tokens and comments; only files with syntax errors (tests/fail,
+/// `fail` fences) are refused.
+#[test]
+fn repository_formats_idempotently() {
+    // (tests/fail has a file that isn't UTF-8, which klc fmt refuses.)
+    let mut inputs: Vec<(String, String)> = kl_files().into_iter().filter_map(|p| Some((p.display().to_string(), std::fs::read_to_string(&p).ok()?))).collect();
+    assert!(inputs.len() > 400, "only {} files", inputs.len());
+    inputs.extend(guide_fences());
+    let mut refused = 0;
+    for (name, text) in &inputs {
+        match format(text, name) {
+            Ok(out) => {
+                assert_eq!(elems(text).unwrap(), elems(&out).unwrap(), "{name}: tokens changed");
+                let again = format(&out, name).unwrap();
+                assert_eq!(again, out, "{name}: not idempotent");
+            }
+            Err(Error::Syntax(_)) => {
+                assert!(name.contains("tests/fail/") || name.contains("docs/guide/"), "{name} has syntax errors");
+                refused += 1;
+            }
+            Err(Error::Internal(m)) => panic!("{name}: {m}"),
+        }
+    }
+    assert!(refused < 40, "{refused} refused");
+}
+
+// ---- fuzzing ---------------------------------------------------------
+
+/// xorshift64*: deterministic, so a failure can be replayed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+    }
+}
+
+/// Bits of text a mutation inserts.
+const SNIPPETS: [&str; 30] = [
+    " ", "\n", "\n\n\n", "\t", "\r\n", "  ", "{", "}", "(", ")", "[", "]", "//", "/*", "*/", "\"", "'", "-", "<", ">", ">>", "&", "*", ".", "..", ";", ",", "// c\n", "/* c */", "'a'",
+];
+
+/// One mutation of `s`.
+fn mutate(s: &str, rng: &mut Rng) -> String {
+    let b = s.as_bytes();
+    let mut at = rng.below(b.len() + 1);
+    while !s.is_char_boundary(at) {
+        at -= 1;
+    }
+    match rng.below(6) {
+        // Insert a snippet.
+        0 | 1 => format!("{}{}{}", &s[..at], SNIPPETS[rng.below(SNIPPETS.len())], &s[at..]),
+        // Delete a few bytes.
+        2 => {
+            let mut end = (at + 1 + rng.below(4)).min(s.len());
+            while !s.is_char_boundary(end) {
+                end += 1;
+            }
+            format!("{}{}", &s[..at], &s[end..])
+        }
+        // Re-space: every run of spaces or tabs, or line breaks, changed.
+        3 => {
+            let mut out = String::new();
+            for c in s.chars() {
+                match c {
+                    ' ' | '\t' => match rng.below(4) {
+                        0 => {}
+                        1 => out.push_str("   "),
+                        2 => out.push('\t'),
+                        _ => out.push(' '),
+                    },
+                    '\n' if rng.below(5) == 0 => out.push_str("\n\n"),
+                    c => out.push(c),
+                }
+            }
+            out
+        }
+        // Indent every line by a random amount.
+        4 => s.lines().map(|l| format!("{}{}\n", " ".repeat(rng.below(9)), l.trim_start())).collect(),
+        // Join a line with the next.
+        _ => match s[at..].find('\n') {
+            Some(i) => format!("{}{}", &s[..at + i], &s[at + i + 1..]),
+            None => s.to_string(),
+        },
+    }
+}
+
+/// Mutated repository files never make the formatter panic or change
+/// tokens; whatever formats is formatted again unchanged. KL_FMT_FUZZ sets
+/// the number of mutants (4000), KL_FMT_FUZZ_SEED the generator's seed.
+#[test]
+fn fuzz_mutations() {
+    let files = kl_files();
+    let rounds: usize = std::env::var("KL_FMT_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
+    let seed = std::env::var("KL_FMT_FUZZ_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0x9e37_79b9_7f4a_7c15);
+    let mut rng = Rng(seed | 1);
+    let texts: Vec<String> = files.iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+    let mut formatted = 0;
+    for i in 0..rounds {
+        let mut s = texts[rng.below(texts.len())].clone();
+        for _ in 0..1 + rng.below(3) {
+            s = mutate(&s, &mut rng);
+        }
+        let r = std::panic::catch_unwind(|| format(&s, "fuzz.kl"));
+        match r {
+            Err(_) => panic!("round {i}: the formatter panicked on\n{s}"),
+            Ok(Err(Error::Internal(m))) => panic!("round {i}: {m}\n--- input\n{s}"),
+            Ok(Err(Error::Syntax(_))) => {}
+            Ok(Ok(out)) => {
+                formatted += 1;
+                let again = format(&out, "fuzz.kl").unwrap_or_else(|e| panic!("round {i}: the output doesn't format: {}\n{out}", e.message()));
+                assert_eq!(again, out, "round {i}: not idempotent\n--- input\n{s}");
+            }
+        }
+    }
+    assert!(formatted * 4 > rounds, "only {formatted} of {rounds} mutants formatted");
+}
+
+/// Inputs the fuzzer (and the review) found, kept as regressions.
+#[test]
+fn fuzz_regressions() {
+    for (src, want) in REGRESSIONS {
+        is(src, want);
+    }
+}
+
+const REGRESSIONS: &[(&str, &str)] = &[
+    // A `{` joining a line keeps nothing of its own column.
+    ("fn main()\n{        // c\n}\n", "fn main() { // c\n}\n"),
+    // `> >` stays two tokens.
+    ("fn f(x: Option<Option<i64> >) {}\n", "fn f(x: Option<Option<i64> >) {}\n"),
+    // `>=` after type arguments is one token: kept.
+    ("fn main() { let x: Option<i64>= None; }\n", "fn main() { let x: Option<i64>= None; }\n"),
+    // An aligned comment after `(` with no room: no space (the rule's), so
+    // that formatting again gives the same.
+    ("fn main() { x=f(  /* c */\n1); }\n", "fn main() { x = f(/* c */\n    1); }\n"),
+    ("fn main() { x=f( /* c */\n1); }\n", "fn main() { x = f(/* c */\n    1); }\n"),
+    ("fn main() {  x=f(   /* c */\n1); }\n", "fn main() { x = f(  /* c */\n    1); }\n"),
+];

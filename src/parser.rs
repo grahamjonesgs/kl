@@ -21,8 +21,43 @@ type PResult<T> = Result<T, ()>;
 type Receiver = (Option<Param>, Option<(Recv, Span)>);
 
 pub fn parse(tokens: Vec<Token>, diags: &mut Diags) -> Module {
-    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false, in_cast: false };
-    p.module()
+    parse_with_roles(tokens, diags).0
+}
+
+/// What the parser decided a token is, where its spelling alone doesn't
+/// say: `klc fmt` (fmt.rs) spaces tokens by it. Indexed like the tokens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Role {
+    #[default]
+    None,
+    /// A prefix operator: `-x`, `!x`, `&x`, `*p` (and `-1` in a pattern or
+    /// an enum's value).
+    Unary,
+    /// The `*` of a pointer type (`*T`, `*const T`).
+    TypeStar,
+    /// The `]` of a slice, `[dyn]` or array type, before the element type.
+    TypeClose,
+    /// The `<` of type arguments (`Option<T>`).
+    AngleOpen,
+    /// The token closing type arguments: `>`, or the `>>`, `>=` or `>>=`
+    /// that starts with it.
+    AngleClose,
+    /// The `(` of a call or the `[` of an index or slice.
+    Postfix,
+    /// `raw` after `*` or `[]`: a word, though spelt as a name (`*raw [4]u8`).
+    Word,
+    /// The `:` after a register's name (`reg data : R u8 @ 0x00;`).
+    RegColon,
+    /// Any other token of a register declaration, from `reg` to its end.
+    Reg,
+}
+
+/// `parse`, and each token's role (fmt.rs).
+pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
+    let roles = vec![Role::None; tokens.len()];
+    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false, in_cast: false, roles };
+    let m = p.module();
+    (m, p.roles)
 }
 
 struct Parser<'a> {
@@ -35,6 +70,8 @@ struct Parser<'a> {
     /// Parsing the type after `as`: `x as i8 < 0` compares, so only
     /// `Option` and `Result` take `<` type arguments there.
     in_cast: bool,
+    /// Each token's role, for the formatter.
+    roles: Vec<Role>,
 }
 
 impl Parser<'_> {
@@ -63,6 +100,13 @@ impl Parser<'_> {
             self.pos += 1;
         }
         t
+    }
+
+    /// Mark the next token's role (fmt.rs).
+    fn mark(&mut self, r: Role) {
+        if let Some(x) = self.roles.get_mut(self.pos) {
+            *x = r;
+        }
     }
 
     fn at(&self, t: &Tok) -> bool {
@@ -727,6 +771,9 @@ impl Parser<'_> {
             };
             let value = if self.eat(&Tok::Eq) {
                 let start = self.span();
+                if self.at(&Tok::Minus) {
+                    self.mark(Role::Unary);
+                }
                 let neg = self.eat(&Tok::Minus);
                 match *self.peek() {
                     Tok::Int(v) => {
@@ -777,8 +824,16 @@ impl Parser<'_> {
         while !self.at(&Tok::RBrace) {
             match self.peek() {
                 Tok::Ident(k) if k == "reg" => {
+                    let start = self.pos;
                     self.bump();
-                    regs.push(self.reg_decl()?);
+                    let r = self.reg_decl();
+                    // The register's tokens, for the formatter's alignment.
+                    for (i, role) in self.roles.iter_mut().enumerate().take(self.pos).skip(start) {
+                        if *role == Role::None {
+                            *role = if i == start + 2 { Role::RegColon } else { Role::Reg };
+                        }
+                    }
+                    regs.push(r?);
                 }
                 Tok::Ident(k) if k == "interrupt" => {
                     self.bump();
@@ -917,6 +972,7 @@ impl Parser<'_> {
                 // `Option<T>`, `Result<T, E>`: a built-in generic type (any
                 // other name with `<` is reported by the checker).
                 if self.at(&Tok::Lt) && (!self.in_cast || matches!(id.name.as_str(), "Option" | "Result")) {
+                    self.mark(Role::AngleOpen);
                     self.bump();
                     let mut args = Vec::new();
                     loop {
@@ -937,6 +993,7 @@ impl Parser<'_> {
                 Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span })
             }
             Tok::Star => {
+                self.mark(Role::TypeStar);
                 self.bump();
                 let kw = self.view_kw();
                 let elem = self.type_expr()?;
@@ -953,10 +1010,14 @@ impl Parser<'_> {
                 self.bump();
                 if matches!(self.peek(), Tok::Ident(d) if d == "dyn") {
                     self.bump();
+                    self.mark(Role::TypeClose);
                     self.expect(&Tok::RBracket, "`]`")?;
                     let elem = self.type_expr()?;
                     let span = start.to(elem.span);
                     return Ok(TypeExpr { kind: TypeExprKind::Dyn(Box::new(elem)), span });
+                }
+                if self.at(&Tok::RBracket) {
+                    self.mark(Role::TypeClose);
                 }
                 if self.eat(&Tok::RBracket) {
                     let kw = self.view_kw();
@@ -965,6 +1026,7 @@ impl Parser<'_> {
                     return Ok(TypeExpr { kind: TypeExprKind::Slice(Box::new(elem), kw), span });
                 }
                 let n = self.length()?;
+                self.mark(Role::TypeClose);
                 self.expect(&Tok::RBracket, "`]`")?;
                 let elem = self.type_expr()?;
                 let span = start.to(elem.span);
@@ -1003,6 +1065,9 @@ impl Parser<'_> {
     /// The `>` closing type arguments: `>>` closes two (`Option<Option<T>>`),
     /// so it is split, and the second `>` stays for the outer type.
     fn close_angle(&mut self) -> PResult<Span> {
+        if self.at_close_angle() {
+            self.mark(Role::AngleClose);
+        }
         // `>>`, `>=` and `>>=` start with this `>`: the rest stays
         // (`Option<i64>= None`, `Option<Option<i64>>= None`).
         let rest = match self.peek() {
@@ -1028,6 +1093,7 @@ impl Parser<'_> {
             return ViewKw::Const;
         }
         if matches!(self.peek(), Tok::Ident(r) if r == "raw") && self.starts_type(1) {
+            self.mark(Role::Word);
             self.bump();
             return ViewKw::Raw;
         }
@@ -1282,6 +1348,9 @@ impl Parser<'_> {
     }
 
     fn unary(&mut self) -> PResult<Expr> {
+        if matches!(self.peek(), Tok::Minus | Tok::Bang | Tok::Amp | Tok::Star) {
+            self.mark(Role::Unary);
+        }
         let op = match self.peek() {
             Tok::Minus => UnOp::Neg,
             Tok::Bang => UnOp::Not,
@@ -1306,6 +1375,7 @@ impl Parser<'_> {
         loop {
             match self.peek() {
                 Tok::LParen => {
+                    self.mark(Role::Postfix);
                     self.bump();
                     let args = self.with_no_struct(false, |p| p.comma_list(&Tok::RParen))?;
                     let end = self.expect(&Tok::RParen, "`)` or `,`")?;
@@ -1319,6 +1389,7 @@ impl Parser<'_> {
                     e = Expr { kind: ExprKind::Field(Box::new(e), field), span };
                 }
                 Tok::LBracket => {
+                    self.mark(Role::Postfix);
                     self.bump();
                     e = self.with_no_struct(false, |p| p.index_or_slice(e))?;
                 }
@@ -1826,6 +1897,7 @@ impl Parser<'_> {
                 PatKind::Int(v as i128)
             }
             Tok::Minus if matches!(self.peek_at(1), Tok::Int(_)) => {
+                self.mark(Role::Unary);
                 self.bump();
                 let Tok::Int(v) = self.bump().tok else { unreachable!() };
                 PatKind::Int(-(v as i128))

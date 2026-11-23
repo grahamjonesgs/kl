@@ -11,6 +11,7 @@ mod debuginfo;
 mod device;
 mod diag;
 mod driver;
+mod fmt;
 mod gen_board;
 mod hir;
 mod ide;
@@ -37,6 +38,7 @@ const USAGE: &str = "\
 usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+       klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
@@ -52,11 +54,16 @@ usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--
              --filter TEXT runs the tests whose name contains TEXT (with
              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
              `--` are each test's arguments
+  fmt        format Kl files in place (a directory: its .kl files) in Kl's
+             one style; --check lists the files that would change and
+             --diff shows how, both changing nothing (exit status 1 if
+             anything would change); --stdin formats standard input to
+             standard output. `klc fmt --help` says more
   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
              lib/board.overrides
   lsp        serve the Language Server Protocol on stdin and stdout, for
              editors: diagnostics, hover, go to definition, references,
-             completion and the outline (editors/vscode uses it)
+             completion, the outline and formatting (editors/vscode uses it)
   FILE.c     C files to compile (with the target's clang and C library) and
              link with the program: its `extern fn`s can call them, and they
              can call its `export fn`s
@@ -121,6 +128,9 @@ fn klc_main() -> ExitCode {
     }
     if cmd == "lsp" {
         return lsp::main();
+    }
+    if cmd == "fmt" {
+        return fmt::main(&args[1..]);
     }
     let (run, test) = match cmd.as_str() {
         "build" => (false, false),
