@@ -102,8 +102,14 @@ file, else klc's library; `pub` items, `module.name` everywhere a name or
 type goes, `use module.{a, b}`; devices stay global; `fn main` and the
 handlers only in the program's file; cycles, clashes and private access are
 errors with notes. Symbols, debug information and the language server know
-modules. lib/display.kl became a module (with `display.bcd`). The IR of
-every program of one file that doesn't use a library is byte-identical.
+modules. lib/display.kl became a module (with `display.bcd`), and four
+new libraries are modules: `uart` (bare metal: bytes, `read_line`), `fmt`
+(numbers padded to a width), `text` (str helpers, `parse_int`), `random`
+(a seeded generator; the TRNG on bare metal). The IR of every program of
+one file that doesn't use a library is byte-identical. `cargo test
+--release`: 2391 of 2393 pass; the other two compare lib/board.kl with
+klaussCPU's MMIO_MAP.md and the runtime's driver, which have the newer
+SEG_RAW registers (not this work).
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -343,7 +349,7 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 
 | **T tooling** | debug information; a language server; a VS Code extension to edit, build, run and debug; the guide's chapter on it | **done 2026-11-23** (§10): T1 `klc build -g` (7b13a1f), T2 `klc lsp` (b91247a), T3 editors/vscode 0.2.0 (e5e57aa), T4 docs. On the PC and the emulator, tested end to end. In real VS Code with Graham on 2026-11-23: highlighting, Run on board and Debug on the board's Linux (a breakpoint, the variables) work, after two fixes found there (install as a .vsix, 2aa7bda; lldb-server's PATH, d6f3f53) |
 
-| **M modules** | files as modules: `use`, `pub`, qualified names, `use m.{a}`; klc's libraries as modules | **done 2026-11-23** (§11): the module system, its tests, debug information and the language server; lib/display.kl converted (`display.bcd` added) |
+| **M modules** | files as modules: `use`, `pub`, qualified names, `use m.{a}`; klc's libraries as modules | **done 2026-11-23** (§11): the module system, its tests, debug information and the language server; lib/display.kl converted (`display.bcd` added); new lib/uart.kl, fmt.kl, text.kl, random.kl |
 
 Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 2–3 days including the driver; K5 about 1 day.
@@ -945,15 +951,54 @@ What was built:
   document, else at the `use` with relatedInformation; a file without
   `fn main` checked as a module. The VS Code extension reads `= help:`
   lines; `pub` highlighted in VS Code and vim.
-- **M5, docs**: the guide's new chapter 8 (modules and libraries; the
-  later chapters renumbered 9 to 14, the guide's tests and
+- **M5, docs** (d0bf4e4): the guide's new chapter 8 (modules and
+  libraries; the later chapters renumbered 9 to 14, the guide's tests and
   tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
   the next program), chapter 13 (reference), 14 (the language server),
   the README.
 
-Deviations from the brief: none in the rules. Choices it left open: a
-`pub` item may name a private type in its signature (the caller can hold
-the value without naming its type); `board.Seg7` is an error that says
-devices are written unqualified; a module's struct, enum or global can't
-take a device's name (a function can, as in the program's file).
+Then the libraries as modules (Graham's part 2):
+
+- **lib/uart.kl** (5f84a1c), bare metal: `putc`, `puts` ('\n' as "\r\n"),
+  `write_byte`, `getc`, `try_getc` (a tagged union, `uart.Rx.Byte(b)` or
+  `Rx.Empty`, rather than a sentinel), `ready`, `read_line(&line)` with
+  echo, Backspace/DEL, Ctrl-U, and CR, LF or CR LF as one Enter (a module
+  variable remembers the CR). examples/uart_hello.kl and the bare-metal
+  chapter use it. The suite gained `// uart-in:` (klausscc's --uart-in on
+  bare metal, the mock's RX_DATA on the PC) to type into it.
+- **Linux and libraries** (d219e88): a register Linux refuses, inside one
+  of klc's libraries, is allowed there; the error is where the program's
+  code calls a library function that uses one (directly or through the
+  library's other functions), once per function, naming the register
+  and the place. So `use uart;` alone compiles under Linux, and a library
+  can mix bare-metal functions with portable ones (random's `hardware`).
+  (The first version, one error at `use uart;`, couldn't allow that.)
+- **lib/fmt.kl** (4e8bde6): hex and binary zero-padded, decimal (i64,
+  u64) space-padded, `_fill` forms with any printable fill; each appends
+  to a String (`fmt.hex(&s, n, width)`) or prints (`fmt.print_hex(n,
+  width)`), allocating nothing. switch_watch (example and test) uses
+  `fmt.print_bin`, output unchanged.
+- **lib/text.kl** (52b869c): `parse_int` (decimal, 0x hex, signs; a
+  tagged union `Parsed.Ok(n) | Empty | Bad(index) | TooBig`), `trim`,
+  `trim_start`, `trim_end`, `starts_with`, `ends_with`, `contains`,
+  `find_char`, `find` (-1 when absent), and a split that keeps only a
+  position (`text.Split`) and takes the str again each step (`next`,
+  `next_word`), since a view can't be stored. command_dispatch parses
+  with it.
+- **lib/random.kl** (8bce622): xorshift64* seeded through SplitMix64's
+  finalizer, `seed`, `next`, `below` (rejection, no modulo bias), `range`;
+  `hardware` reads the TRNG per MMIO_MAP.md (CPU_FEATURES bit 20 first,
+  ENABLE, RESEED after a failed health test, READY polled with a bound,
+  then DATA) and `from_hardware` seeds from it; bare metal only, since
+  the TRNG's registers aren't `linux`.
+
+Deviations from the brief and choices it left open: a `pub` item may name
+a private type in its signature (the caller can hold the value without
+naming its type); `board.Seg7` is an error that says devices are written
+unqualified; a module's struct, enum or global can't take a device's name
+(a function can, as in the program's file); `use m.{a}` alone also uses
+module `m`; a module's functions are `@"kl.m::f"` in the IR, quoted, and
+have no DWARF linkage name (the program's own keep theirs); `text.Split`
+keeps its separator as an i64 (as a u8, the one-input rule would count a
+`*Split` as something `next`'s str could view).
 
