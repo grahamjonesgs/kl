@@ -1,0 +1,204 @@
+// End-to-end test of the extension without VS Code (run.sh): activate it
+// with a stub of the vscode API on gjs (e2e-shim.js gives it Node's
+// child_process, fs and path), with the real klc lsp, klc builds, klausscc
+// and lldb-dap; call its providers, commands and debug resolution as VS Code
+// would, and drive lldb-dap over DAP with the configurations it makes
+// (dap_kl.py).
+// The kl checkout (editors/vscode is the extension) and a scratch directory.
+const KL = EXT_DIR.replace(/\/editors\/vscode\/?$/, '');
+const TMP = imports.gi.GLib.getenv('KL_E2E_TMP') || imports.gi.GLib.get_tmp_dir();
+const HERE = KL + '/editors/vscode-test';
+const settings = { 'kl.target': 'x86_64-linux', 'kl.klcPath': KL + '/target/debug/klc', 'kl.debug.port': 0 };
+const providers = {};
+const collections = {};
+const messages = [];
+const terminals = [];
+const tasks = [];
+const disposable = { dispose() {} };
+const ev = () => () => disposable;
+const listeners = {};
+const on = (name) => (f) => { (listeners[name] = listeners[name] || []).push(f); return disposable; };
+class Position { constructor(l, c) { this.line = l; this.character = c; } }
+class Range {
+  constructor(a, b, c, d) { if (a instanceof Position) { this.start = a; this.end = b; } else { this.start = new Position(a, b); this.end = new Position(c, d); } }
+  contains(r) { const le = (x, y) => x.line < y.line || (x.line === y.line && x.character <= y.character); return le(this.start, r.start) && le(r.end, this.end); }
+}
+class Uri {
+  constructor(s) { this.s = s; this.scheme = s.split(':')[0]; this.fsPath = s.startsWith('file://') ? decodeURIComponent(s.slice(7)) : undefined; }
+  static parse(s) { return new Uri(s); }
+  static file(p) { return new Uri('file://' + encodeURI(p)); }
+  toString() { return this.s; }
+}
+class MarkdownString {
+  constructor(v) { this.value = v || ''; }
+  appendMarkdown(s) { this.value += s; return this; }
+  appendText(s) { this.value += s; return this; }
+  appendCodeblock(s, l) { this.value += '```' + (l || '') + '\n' + s + '\n```\n'; return this; }
+}
+const vscode = {
+  Position, Range, Uri, MarkdownString,
+  Location: class { constructor(uri, range) { this.uri = uri; this.range = range; } },
+  Hover: class { constructor(c, r) { this.contents = c; this.range = r; } },
+  Diagnostic: class { constructor(r, m, s) { this.range = r; this.message = m; this.severity = s; } },
+  DiagnosticRelatedInformation: class { constructor(l, m) { this.location = l; this.message = m; } },
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+  CompletionItem: class { constructor(l, k) { this.label = l; this.kind = k; } },
+  CompletionList: class { constructor(items, inc) { this.items = items; this.isIncomplete = inc; } },
+  SnippetString: class { constructor(v) { this.value = v; } },
+  DocumentSymbol: class { constructor(n, d, k, r, s) { this.name = n; this.detail = d; this.kind = k; this.range = r; this.selectionRange = s; this.children = []; } },
+  SymbolInformation: class { constructor(n, k, c, l) { this.name = n; this.kind = k; this.location = l; } },
+  SymbolKind: { Variable: 12 },
+  StatusBarAlignment: { Left: 1 },
+  ConfigurationTarget: { Global: 1, Workspace: 2 },
+  TaskGroup: { Build: 'build' },
+  TaskRevealKind: { Always: 1 }, TaskPanelKind: { Dedicated: 2 }, TaskScope: { Workspace: 2 },
+  ProcessExecution: class { constructor(c, a, o) { this.process = c; this.args = a; this.options = o; } },
+  Task: class { constructor(d, s, n, src, e, m) { this.definition = d; this.scope = s; this.name = n; this.execution = e; this.problemMatchers = m; } },
+  EventEmitter: class { constructor() { this.l = []; this.event = (f) => { this.l.push(f); return disposable; }; } fire(x) { for (const f of this.l) f(x); } },
+  DebugConfigurationProviderTriggerKind: { Initial: 1, Dynamic: 2 },
+  extensions: { getExtension: (id) => id === 'llvm-vs-code-extensions.lldb-dap' ? { id } : undefined },
+  workspace: {
+    workspaceFolders: undefined,
+    textDocuments: [],
+    getConfiguration: (sec) => ({ get: (k, d) => { const v = settings[(sec ? sec + '.' : '') + k]; return v === undefined ? d : v; }, update: async (k, v) => { settings[sec + '.' + k] = v; for (const f of listeners.config || []) f({ affectsConfiguration: (s) => s === sec + '.' + k }); } }),
+    getWorkspaceFolder: () => undefined,
+    onDidOpenTextDocument: on('open'), onDidChangeTextDocument: on('change'), onDidSaveTextDocument: on('save'), onDidCloseTextDocument: on('close'),
+    onDidChangeConfiguration: on('config'),
+  },
+  languages: {
+    createDiagnosticCollection: (name) => { const m = new Map(); const c = { name, set: (u, d) => m.set(u.toString(), d), get: (u) => m.get(u.toString()), delete: (u) => m.delete(u.toString()), clear: () => m.clear(), dispose() {}, map: m }; collections[name] = c; return c; },
+    registerHoverProvider: (sel, p) => { providers.hover = p; return disposable; },
+    registerDefinitionProvider: (sel, p) => { providers.definition = p; return disposable; },
+    registerReferenceProvider: (sel, p) => { providers.references = p; return disposable; },
+    registerCompletionItemProvider: (sel, p, ...trig) => { providers.completion = p; providers.trigger = trig; return disposable; },
+    registerDocumentSymbolProvider: (sel, p) => { providers.symbols = p; return disposable; },
+  },
+  window: {
+    activeTextEditor: undefined,
+    createOutputChannel: () => ({ appendLine: (s) => messages.push(s), append: (s) => messages.push(s), show() {}, dispose() {} }),
+    createStatusBarItem: () => ({ show() { this.shown = true; }, hide() { this.shown = false; }, dispose() {} }),
+    showErrorMessage: async (m) => { messages.push('ERROR: ' + m); }, showWarningMessage: async (m) => { messages.push('WARN: ' + m); }, showInformationMessage: async () => {},
+    showQuickPick: async (items) => items.find((i) => i.label === 'klausscpu-linux'),
+    onDidChangeActiveTextEditor: on('editor'),
+    createTerminal: (o) => { const t = { name: o.name, out: '', dispose() {}, show() {} }; if (o.pty) { o.pty.onDidWrite((s) => { t.out += s; }); o.pty.open(); } terminals.push(t); return t; },
+  },
+  commands: { registerCommand: (n, f) => { providers['cmd:' + n] = f; return disposable; }, executeCommand: async () => {} },
+  tasks: { registerTaskProvider: (t, p) => { providers.taskProvider = p; return disposable; }, executeTask: async (t) => { tasks.push(t); } },
+  debug: {
+    registerDebugConfigurationProvider: (t, p, k) => { if (!k) providers.debug = p; return disposable; },
+    onDidStartDebugSession: on('dstart'), onDidTerminateDebugSession: on('dend'),
+    startDebugging: async (f, c) => { providers.started = c; return true; },
+  },
+};
+globalThis.__vscode = vscode;
+
+function doc(path, text) {
+  return { uri: Uri.file(path), languageId: 'kl', version: 1, getText: () => text, isDirty: false, isUntitled: false, save: async () => true, fileName: path };
+}
+const sample = KL + '/tests/lsp/sample.kl';
+const sampleText = imports.byteArray.toString(imports.gi.GLib.file_get_contents(sample)[1]);
+const d = doc(sample, sampleText);
+vscode.workspace.textDocuments.push(d);
+vscode.window.activeTextEditor = { document: d };
+const tok = { isCancellationRequested: false, onCancellationRequested: () => disposable };
+function posOf(text, pat, delta) { const off = text.indexOf(pat) + delta; const before = text.slice(0, off); const line = before.split('\n').length - 1; return new Position(line, off - before.lastIndexOf('\n') - 1); }
+
+const ext = requireExt('extension.js');
+const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.0' } } };
+ext.activate(context);
+check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider, Object.keys(providers).join(' '));
+check('completion triggers on .', JSON.stringify(providers.trigger) === '["."]');
+
+// The server starts and the open document's diagnostics arrive.
+await waitFor(() => collections.kl && collections.kl.map.has(d.uri.toString()), 10000, 'diagnostics');
+check('diagnostics of a good file: none', collections.kl.get(d.uri).length === 0, JSON.stringify(collections.kl.get(d.uri)));
+
+const h = await providers.hover.provideHover(d, posOf(sampleText, 'Board.leds', 7), tok);
+check('hover on a register', h && h.contents.value.includes('reg Board.leds : RW u16') && h.range.start.line === 17, h && JSON.stringify(h));
+const def = await providers.definition.provideDefinition(d, posOf(sampleText, 'scale(&origin', 2), tok);
+check('definition', def && def.uri.toString() === d.uri.toString() && def.range.start.line === 10, JSON.stringify(def));
+const refs = await providers.references.provideReferences(d, posOf(sampleText, 'origin = ', 1), { includeDeclaration: true }, tok);
+check('references', refs && refs.length === 2, JSON.stringify(refs));
+const syms = await providers.symbols.provideDocumentSymbols(d, tok);
+check('symbols', syms && syms.map((s) => s.name).join(',') === 'Point,Mode,LIMIT,scale,main' && syms[0].children.length === 2 && syms[0].kind === 22, syms && JSON.stringify(syms.map((s) => [s.name, s.kind])));
+
+// Typing: a change, then completion after '.' and the new diagnostics.
+const typed = sampleText.replace('    let sw = Board.switches.sw3;\n', '    let sw = Board.switches.sw3;\n    origin.\n');
+const d2 = Object.assign({}, d, { version: 2, getText: () => typed });
+for (const f of listeners.change) f({ document: d2, contentChanges: [{}] });
+await waitFor(() => (collections.kl.get(d.uri) || []).length > 0, 10000, 'diagnostics after a change');
+const diag = collections.kl.get(d.uri)[0];
+check('diagnostics after typing', diag.severity === 0 && diag.message.length > 0, JSON.stringify(diag));
+const c = await providers.completion.provideCompletionItems(d2, posOf(typed, 'origin.\n', 7), tok, { triggerKind: 1, triggerCharacter: '.' });
+check('completion after .', c && c.map((i) => i.label).join(',') === 'x,y' && c[0].kind === 4 && c[0].detail === 'i32', JSON.stringify(c));
+for (const f of listeners.change) f({ document: d, contentChanges: [{}] });
+await waitFor(() => (collections.kl.get(d.uri) || []).length === 0, 10000, 'diagnostics cleared');
+check('diagnostics cleared after undo', true);
+
+// The target picker tells the server: Uart under Linux is an error.
+const uartPath = TMP + '/uart.kl';
+const uartText = 'use board;\nfn main() {\n    Uart.tx_data = 65;\n}\n';
+imports.gi.GLib.file_set_contents(uartPath, uartText);
+const du = doc(uartPath, uartText);
+for (const f of listeners.open) f(du);
+await waitFor(() => collections.kl.map.has(du.uri.toString()), 10000, 'uart diagnostics');
+check('x86_64: Uart allowed', collections.kl.get(du.uri).length === 0);
+await providers['cmd:kl.selectTarget']();
+check('target picked', settings['kl.target'] === 'klausscpu-linux');
+await waitFor(() => (collections.kl.get(du.uri) || []).length > 0, 10000, 'linux diagnostics');
+check('klausscpu-linux: Uart is an error', collections.kl.get(du.uri)[0].message.includes("can't be used in a klausscpu-linux program"), collections.kl.get(du.uri)[0].message);
+settings['kl.target'] = 'x86_64-linux';
+for (const f of listeners.config) f({ affectsConfiguration: (s) => s === 'kl.target' });
+
+// Tasks.
+await providers['cmd:kl.build']();
+check('Kl: Build runs a task', tasks.length === 1 && tasks[0].execution.process === 'bash' && tasks[0].execution.args[1].includes('--target') && tasks[0].problemMatchers[0] === '$kl', JSON.stringify(tasks[0] && tasks[0].execution));
+
+// Debugging on the PC: build -g and a launch config.
+const dbg = KL + '/tests/debug/locals.kl';
+const dd = doc(dbg, '');
+vscode.window.activeTextEditor = { document: dd };
+let cfg = await providers.debug.resolveDebugConfiguration(undefined, { type: 'kl', request: 'launch', name: 'x', program: '${file}', target: 'x86_64-linux' }, tok);
+check('debug on the PC: an lldb-dap launch', cfg && cfg.type === 'lldb-dap' && cfg.request === 'launch' && /lldb-dap$/.test(cfg.debugAdapterExecutable) && cfg.initCommands[0].includes('kl_lldb.py'), JSON.stringify(cfg) + '\n' + messages.slice(-5).join('\n'));
+check('debug on the PC: the -g build exists', cfg && imports.gi.GLib.file_test(cfg.program, imports.gi.GLib.FileTest.IS_EXECUTABLE), cfg && cfg.program);
+const dap = (c, name) => {
+  const f = TMP + '/' + name + '.json';
+  imports.gi.GLib.file_set_contents(f, JSON.stringify(c));
+  const [ok, out, err, status] = imports.gi.GLib.spawn_sync(null, ['python3', HERE + '/dap_kl.py', f, dbg, '44'], null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
+  const text = imports.byteArray.toString(out) + imports.byteArray.toString(err);
+  print(text.split('\n').map((l) => '      | ' + l).join('\n'));
+  return status === 0;
+};
+check('lldb-dap with the PC config: breakpoint, locals, next', dap(cfg, 'pc'));
+
+// Bare metal: build, klausscc --gdbserver, an attach config.
+settings['kl.debug.port'] = 20000 + Math.floor(Math.random() * 20000);
+cfg = await providers.debug.resolveDebugConfiguration(undefined, { type: 'kl', request: 'launch', name: 'y', program: '${file}', target: 'klausscpu-none' }, tok);
+check('bare metal: an lldb-dap attach', cfg && cfg.type === 'lldb-dap' && cfg.request === 'attach' && cfg.attachCommands[1] === 'gdb-remote ' + settings['kl.debug.port'], JSON.stringify(cfg) + '\n' + messages.slice(-8).join('\n'));
+check('bare metal: the emulator terminal', terminals.some((t) => t.name === 'Kl: emulator' && t.out.includes('waiting for a debugger')), terminals.map((t) => t.name + ': ' + t.out).join('\n'));
+check('lldb-dap with the bare-metal config: breakpoint, locals, next', dap(cfg, 'emu'));
+// A fresh emulator for the command-line check (lldb-dap's disconnect ended it).
+cfg = await providers.debug.resolveDebugConfiguration(undefined, { type: 'kl', request: 'launch', name: 'y', program: '${file}', target: 'klausscpu-none' }, tok);
+// Attach with the command-line lldb, using the config's commands.
+const lldb = (imports.gi.GLib.getenv('KLAUSSCPU_LLVM_BIN') || KL + '/../klausscpu-llvm/build/bin') + '/lldb';
+const script = TMP + '/attach.lldb';
+const lines = cfg.initCommands.concat(cfg.attachCommands, ['breakpoint set --file locals.kl --line 44', 'continue', 'frame variable view shape', 'kill']);
+imports.gi.GLib.file_set_contents(script, lines.join('\n') + '\n');
+const [ok, out] = imports.gi.GLib.spawn_sync(null, [lldb, '-b', '-s', script], null, 0, null);
+const o = imports.byteArray.toString(out);
+check('lldb attaches with those commands', o.includes('stop reason = breakpoint 1.1') && o.includes('view = len=2') && o.includes('Rect(6, 7)'), o.slice(-1500));
+for (const f of listeners.dend) f({ configuration: cfg });
+await sleep(300);
+check('the emulator stops with the session', messages.some((m) => /stopping server pid/.test(m)), messages.slice(-5).join('\n'));
+
+// A build error stops the debug start.
+const badPath = TMP + '/bad.kl';
+imports.gi.GLib.file_set_contents(badPath, 'fn main() { let x: i32 = true; }\n');
+vscode.window.activeTextEditor = { document: doc(badPath, '') };
+cfg = await providers.debug.resolveDebugConfiguration(undefined, { type: 'kl', request: 'launch', name: 'z', program: '${file}', target: 'x86_64-linux' }, tok);
+check('a build error: no debug session, an error', cfg === undefined && messages.some((m) => m.startsWith('ERROR: Kl: the build')), messages.slice(-3).join('\n'));
+const bd = collections['kl-build'] && collections['kl-build'].map.get(Uri.file(badPath).toString());
+check('a build error: in the Problems view', bd && bd.length === 1 && bd[0].range.start.line === 0, JSON.stringify(bd));
+
+await ext.deactivate();
+check('deactivate shuts the server down', messages.some((m) => /server stopped/.test(m)), messages.slice(-4).join('\n'));

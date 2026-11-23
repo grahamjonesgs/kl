@@ -1,0 +1,172 @@
+'use strict';
+// Helpers without the vscode API: settings-independent path finding, quoting,
+// variable substitution and klc's diagnostics parser.
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none'];
+
+function expandHome(p) {
+  if (typeof p !== 'string') return p;
+  if (p === '~') return os.homedir();
+  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+
+function isExecutable(p) {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch (e) {
+    return false;
+  }
+}
+
+// The full path of a command: itself when it contains a '/', else the first
+// executable of that name on PATH.
+function which(cmd) {
+  if (!cmd) return undefined;
+  if (cmd.includes('/')) return isExecutable(cmd) ? cmd : undefined;
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    const p = path.join(dir, cmd);
+    if (isExecutable(p)) return p;
+  }
+  return undefined;
+}
+
+// The kl checkout a klc lives in, when it is <kl>/target/<profile>/klc.
+function klCheckout(klc) {
+  const found = which(klc);
+  if (!found) return undefined;
+  let real;
+  try {
+    real = fs.realpathSync(found);
+  } catch (e) {
+    return undefined;
+  }
+  const targetDir = path.dirname(path.dirname(real));
+  if (path.basename(targetDir) !== 'target') return undefined;
+  return path.dirname(targetDir);
+}
+
+// A tool in a checkout next to the kl checkout (e.g.
+// 'klausscpu-llvm/build/bin/lldb-dap'), when it is there.
+function siblingTool(klc, rel) {
+  const kl = klCheckout(klc);
+  if (!kl) return undefined;
+  const p = path.join(path.dirname(kl), rel);
+  return isExecutable(p) ? p : undefined;
+}
+
+// A tool's command: the setting when it is set, else the sibling checkout's
+// build, else the name itself (found on PATH when it runs). `found` says
+// whether it exists.
+function toolPath(setting, klc, rel, name) {
+  if (setting) {
+    const p = expandHome(setting);
+    return { path: p, found: !!which(p), from: 'setting' };
+  }
+  const sib = siblingTool(klc, rel);
+  if (sib) return { path: sib, found: true, from: 'sibling' };
+  const onPath = which(name);
+  return { path: onPath || name, found: !!onPath, from: 'PATH' };
+}
+
+// klc: the kl.klcPath setting. When that is the default, `klc`, and there
+// is no klc on PATH: the klc of the checkout the extension was installed
+// from (install-vscode.sh writes it to kl-install.json).
+function klcPath(setting) {
+  const p = expandHome(setting || 'klc');
+  if (p !== 'klc' || which('klc')) return p;
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'kl-install.json'), 'utf8'));
+    if (info && typeof info.klc === 'string' && isExecutable(info.klc)) return info.klc;
+  } catch (e) { /* not installed by the script */ }
+  return p;
+}
+
+// Quote one word for a POSIX shell.
+function shQuote(s) {
+  s = String(s);
+  if (/^[A-Za-z0-9_\/.,:=@%+-]+$/.test(s)) return s;
+  return "'" + s.replace(/'/g, "'\\''") + "'";
+}
+
+// Quote one argument for lldb's command line.
+function lldbQuote(s) {
+  return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+}
+
+// The host part of an ssh destination: 'root@1.2.3.4' -> '1.2.3.4'.
+function hostOf(dest) {
+  const at = dest.lastIndexOf('@');
+  return at >= 0 ? dest.slice(at + 1) : dest;
+}
+
+// Where a build of FILE for TARGET goes: <dir>/.kl-build/<target>/<name>,
+// with .elf for bare metal.
+function buildOutput(file, target) {
+  const dir = path.join(path.dirname(file), '.kl-build', target);
+  const base = path.basename(file, '.kl');
+  return path.join(dir, target === 'klausscpu-none' ? base + '.elf' : base);
+}
+
+// The path on the board a program is copied to.
+function remotePath(remoteDir, local) {
+  const dir = (remoteDir || '/tmp').replace(/\/+$/, '') || '/';
+  return (dir === '/' ? '' : dir) + '/' + path.basename(local);
+}
+
+// Substitute the common ${...} variables (VS Code substitutes the rest, if
+// any, in the configuration we hand on). ctx: {file, workspaceFolder}.
+function substituteVars(s, ctx) {
+  if (typeof s !== 'string') return s;
+  return s.replace(/\$\{([A-Za-z]+)(?::([^}]*))?\}/g, (whole, name, arg) => {
+    const file = ctx.file || '';
+    switch (name) {
+      case 'file': return file || whole;
+      case 'fileDirname': return file ? path.dirname(file) : whole;
+      case 'fileBasename': return file ? path.basename(file) : whole;
+      case 'fileExtname': return file ? path.extname(file) : whole;
+      case 'fileBasenameNoExtension':
+        return file ? path.basename(file, path.extname(file)) : whole;
+      case 'workspaceFolder': return ctx.workspaceFolder || whole;
+      case 'workspaceFolderBasename':
+        return ctx.workspaceFolder ? path.basename(ctx.workspaceFolder) : whole;
+      case 'userHome': return os.homedir();
+      case 'env': return arg !== undefined ? (process.env[arg] || '') : whole;
+      default: return whole;
+    }
+  });
+}
+
+const DIAG_RE = /^(.+?):(\d+):(\d+): (error|warning|note): (.*)$/;
+const NOTE_RE = /^\s+= note: (.*)$/;
+
+// klc's diagnostics on stderr -> [{file, line, column (1-based), severity,
+// message}]; the `  = note:` lines join the message before them.
+function parseDiagnostics(text) {
+  const out = [];
+  let cur = null;
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = DIAG_RE.exec(line);
+    if (m) {
+      cur = { file: m[1], line: +m[2], column: +m[3], severity: m[4], message: m[5] };
+      out.push(cur);
+      continue;
+    }
+    const n = NOTE_RE.exec(line);
+    if (n && cur) cur.message += '\nnote: ' + n[1];
+  }
+  return out;
+}
+
+module.exports = {
+  klcPath,
+  TARGETS, expandHome, isExecutable, which, klCheckout, siblingTool, toolPath,
+  shQuote, lldbQuote, hostOf, buildOutput, remotePath, substituteVars,
+  parseDiagnostics,
+};

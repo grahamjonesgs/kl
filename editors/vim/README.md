@@ -14,3 +14,39 @@ cp ftdetect/kl.vim ~/.vim/ftdetect/
 or with a plugin manager that takes a local directory, for example
 vim-plug: `Plug '~/Documents/src/kl/editors/vim'`. Neovim: use
 `~/.config/nvim/` in place of `~/.vim/`.
+
+## Language server
+
+Vim itself only highlights. With an LSP client, `klc lsp` (stdio) gives
+diagnostics, hover, go to definition, references, completion and document
+symbols. The target (`x86_64-linux`, `klausscpu-linux` or `klausscpu-none`)
+goes in the initialization options. Not tested; adjust the klc path.
+
+Neovim (0.8 or later), in `~/.config/nvim/init.lua`:
+
+```lua
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = 'kl',
+  callback = function(args)
+    vim.lsp.start({
+      name = 'klc',
+      cmd = { vim.fn.expand('~/Documents/src/kl/target/release/klc'), 'lsp' },
+      root_dir = vim.fs.dirname(args.file),
+      init_options = { target = 'x86_64-linux' },
+    })
+  end,
+})
+```
+
+Vim with [vim-lsp](https://github.com/prabirshrestha/vim-lsp), in `~/.vimrc`:
+
+```vim
+if executable('klc')
+  au User lsp_setup call lsp#register_server({
+    \ 'name': 'klc',
+    \ 'cmd': {server_info->['klc', 'lsp']},
+    \ 'allowlist': ['kl'],
+    \ 'initialization_options': {'target': 'x86_64-linux'},
+    \ })
+endif
+```

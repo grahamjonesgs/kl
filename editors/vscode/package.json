@@ -1,11 +1,27 @@
 {
   "name": "kl-language",
   "displayName": "Kl language",
-  "description": "Syntax highlighting for the Kl language (KlaussCPU)",
-  "version": "0.1.0",
+  "description": "Kl (KlaussCPU): highlighting, klc's language server, build/run tasks and lldb-dap debugging on the PC, the emulator and the board",
+  "version": "0.2.0",
   "publisher": "local",
-  "engines": { "vscode": "^1.60.0" },
-  "categories": ["Programming Languages"],
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Debuggers"],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:kl",
+    "onDebugResolve:kl",
+    "onDebugDynamicConfigurations:kl",
+    "onDebugInitialConfigurations",
+    "onCommand:kl.build",
+    "onCommand:kl.run",
+    "onCommand:kl.runChecked",
+    "onCommand:kl.runOnBoard",
+    "onCommand:kl.debug",
+    "onCommand:kl.selectTarget",
+    "onCommand:kl.restartServer",
+    "onCommand:workbench.action.tasks.runTask"
+  ],
   "contributes": {
     "languages": [
       {
@@ -20,6 +36,240 @@
         "language": "kl",
         "scopeName": "source.kl",
         "path": "./syntaxes/kl.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Kl",
+      "properties": {
+        "kl.klcPath": {
+          "type": "string",
+          "default": "klc",
+          "markdownDescription": "The `klc` compiler (a path, `~` allowed, or a name on `PATH`). Runs the language server (`klc lsp`) and the builds. When it is `<kl>/target/<profile>/klc`, `lldb-dap` and `klausscc` are looked for in the checkouts next to `<kl>`."
+        },
+        "kl.target": {
+          "type": "string",
+          "enum": ["x86_64-linux", "klausscpu-linux", "klausscpu-none"],
+          "enumDescriptions": ["This PC (Linux)", "The board's Linux", "Bare metal: the klausscc emulator (or the board over JTAG)"],
+          "default": "x86_64-linux",
+          "description": "The target for checking, building, running and debugging. Also set from the status bar."
+        },
+        "kl.runArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Arguments for the program in Run, Run on board and Debug (not bare metal)."
+        },
+        "kl.board.host": {
+          "type": "string",
+          "default": "root@192.168.68.59",
+          "description": "The board's ssh destination ([user@]host) for Run on board and debugging its Linux."
+        },
+        "kl.board.sshKey": {
+          "type": "string",
+          "default": "~/.ssh/klausscpu_board_ed25519",
+          "description": "The ssh private key for the board (empty: ssh's default keys)."
+        },
+        "kl.board.remoteDir": {
+          "type": "string",
+          "default": "/tmp",
+          "description": "The directory on the board programs are copied to."
+        },
+        "kl.board.lldbServer": {
+          "type": "string",
+          "default": "lldb-server",
+          "description": "lldb-server on the board (a path or a name on the board's PATH)."
+        },
+        "kl.lldbDapPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The `lldb-dap` to debug with. Empty: `klausscpu-llvm/build/bin/lldb-dap` next to the kl checkout `kl.klcPath` is in, else `lldb-dap` on `PATH` (a stock lldb-dap does not know KlaussCPU)."
+        },
+        "kl.klaussccPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The `klausscc` emulator for bare metal. Empty: `klausscc/target/release/klausscc` next to the kl checkout, else `klausscc` on `PATH`."
+        },
+        "kl.emulatorMaxInstructions": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "Instruction limit for Run on the emulator (`klausscc --max-instructions`); 0: klausscc's default."
+        },
+        "kl.debug.port": {
+          "type": "integer",
+          "default": 1234,
+          "description": "The gdbserver port: klausscc's on this machine, lldb-server's on the board."
+        }
+      }
+    },
+    "commands": [
+      { "command": "kl.build", "title": "Build", "category": "Kl" },
+      { "command": "kl.run", "title": "Run", "category": "Kl" },
+      { "command": "kl.runChecked", "title": "Run (checked)", "category": "Kl" },
+      { "command": "kl.runOnBoard", "title": "Run on board", "category": "Kl" },
+      { "command": "kl.debug", "title": "Debug", "category": "Kl" },
+      { "command": "kl.selectTarget", "title": "Select Target", "category": "Kl" },
+      { "command": "kl.restartServer", "title": "Restart Language Server", "category": "Kl" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "kl.build", "when": "editorLangId == kl" },
+        { "command": "kl.run", "when": "editorLangId == kl" },
+        { "command": "kl.runChecked", "when": "editorLangId == kl" },
+        { "command": "kl.runOnBoard", "when": "editorLangId == kl" },
+        { "command": "kl.debug", "when": "editorLangId == kl" }
+      ]
+    },
+    "problemMatchers": [
+      {
+        "name": "kl",
+        "owner": "kl",
+        "source": "klc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "kl",
+        "required": ["action"],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["build", "run", "runChecked", "runOnBoard"],
+            "description": "build, run (on this PC, the emulator or the board, by target), runChecked (run with --checked) or runOnBoard"
+          },
+          "file": {
+            "type": "string",
+            "description": "The .kl file (default: ${file}, the active one)"
+          },
+          "target": {
+            "type": "string",
+            "enum": ["x86_64-linux", "klausscpu-linux", "klausscpu-none"],
+            "description": "The target (default: kl.target)"
+          },
+          "args": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The program's arguments (default: kl.runArgs)"
+          },
+          "checked": {
+            "type": "boolean",
+            "description": "A checked build (--checked)"
+          }
+        }
+      }
+    ],
+    "breakpoints": [{ "language": "kl" }],
+    "debuggers": [
+      {
+        "type": "kl",
+        "label": "Kl (lldb-dap)",
+        "languages": ["kl"],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The .kl file to build with -g and debug.",
+                "default": "${file}"
+              },
+              "target": {
+                "type": "string",
+                "enum": ["x86_64-linux", "klausscpu-linux", "klausscpu-none"],
+                "description": "x86_64-linux: this PC; klausscpu-none: bare metal on klausscc's gdbserver; klausscpu-linux: lldb-server on the board. Default: kl.target."
+              },
+              "args": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "The program's arguments (default: kl.runArgs; not for bare metal).",
+                "default": []
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop at the program's first instruction.",
+                "default": false
+              },
+              "checked": {
+                "type": "boolean",
+                "description": "A checked build (--checked).",
+                "default": false
+              },
+              "port": {
+                "type": "integer",
+                "description": "The gdbserver port (default: kl.debug.port)."
+              },
+              "board": {
+                "type": "boolean",
+                "description": "klausscpu-none only, UNTESTED: debug core 1 of the real board over JTAG (klausscc --gdbserver --board -s; needs a DEBUG_EN=1 bitstream and a klausscc built with --features board).",
+                "default": false
+              },
+              "initCommands": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "lldb commands run first (passed to lldb-dap).",
+                "default": []
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "kl",
+            "request": "launch",
+            "name": "Kl: debug on this PC",
+            "program": "${file}",
+            "target": "x86_64-linux",
+            "args": [],
+            "stopOnEntry": false
+          },
+          {
+            "type": "kl",
+            "request": "launch",
+            "name": "Kl: debug bare metal on the emulator",
+            "program": "${file}",
+            "target": "klausscpu-none",
+            "stopOnEntry": false
+          },
+          {
+            "type": "kl",
+            "request": "launch",
+            "name": "Kl: debug on the board (Linux)",
+            "program": "${file}",
+            "target": "klausscpu-linux",
+            "args": [],
+            "stopOnEntry": false
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Kl: debug on this PC",
+            "description": "Build the open .kl file with -g for x86_64-linux and launch it under lldb-dap",
+            "body": { "type": "kl", "request": "launch", "name": "Kl: debug on this PC", "program": "^\"\\${file}\"", "target": "x86_64-linux", "args": [], "stopOnEntry": false }
+          },
+          {
+            "label": "Kl: debug bare metal on the emulator",
+            "description": "Build for klausscpu-none with -g, serve it with klausscc --gdbserver and attach",
+            "body": { "type": "kl", "request": "launch", "name": "Kl: debug bare metal on the emulator", "program": "^\"\\${file}\"", "target": "klausscpu-none", "stopOnEntry": false }
+          },
+          {
+            "label": "Kl: debug bare metal on the board (JTAG, untested)",
+            "description": "Build for klausscpu-none with -g, load it on the board halted and serve core 1 over JTAG",
+            "body": { "type": "kl", "request": "launch", "name": "Kl: debug bare metal on the board (JTAG)", "program": "^\"\\${file}\"", "target": "klausscpu-none", "board": true, "stopOnEntry": false }
+          },
+          {
+            "label": "Kl: debug on the board (Linux)",
+            "description": "Build for klausscpu-linux with -g, copy it to the board, serve it with lldb-server and attach",
+            "body": { "type": "kl", "request": "launch", "name": "Kl: debug on the board (Linux)", "program": "^\"\\${file}\"", "target": "klausscpu-linux", "args": [], "stopOnEntry": false }
+          }
+        ]
       }
     ]
   }

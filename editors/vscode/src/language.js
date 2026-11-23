@@ -1,0 +1,422 @@
+'use strict';
+// The language client: runs `klc lsp`, keeps it in step with the open .kl
+// documents, and turns its answers into vscode objects.
+
+const vscode = require('vscode');
+const cp = require('child_process');
+const os = require('os');
+const { Connection, ResponseError, METHOD_NOT_FOUND } = require('./lspConnection');
+const util = require('./util');
+
+const MAX_RESTARTS = 5;          // automatic restarts ...
+const RESTART_WINDOW_MS = 180000; // ... within this long
+
+function isKl(doc) {
+  return doc.languageId === 'kl' && (doc.uri.scheme === 'file' || doc.uri.scheme === 'untitled');
+}
+
+// ---- LSP -> vscode ---------------------------------------------------------
+
+function toRange(r) {
+  return new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+}
+
+function fromPosition(p) {
+  return { line: p.line, character: p.character };
+}
+
+function toLocation(l) {
+  if (l.targetUri) return new vscode.Location(vscode.Uri.parse(l.targetUri), toRange(l.targetSelectionRange || l.targetRange));
+  return new vscode.Location(vscode.Uri.parse(l.uri), toRange(l.range));
+}
+
+// LSP kinds start at 1, vscode's at 0.
+function toKind(n, max, fallback) {
+  return typeof n === 'number' && n >= 1 && n <= max ? n - 1 : fallback;
+}
+
+function toMarkdown(c) {
+  if (c === null || c === undefined) return undefined;
+  if (typeof c === 'string') return new vscode.MarkdownString(c);
+  if (Array.isArray(c)) {
+    const md = new vscode.MarkdownString();
+    for (const part of c) {
+      if (typeof part === 'string') md.appendMarkdown(part + '\n\n');
+      else if (part && part.language) md.appendCodeblock(part.value, part.language);
+    }
+    return md;
+  }
+  if (c.kind === 'markdown') return new vscode.MarkdownString(c.value);
+  if (c.kind === 'plaintext') return new vscode.MarkdownString().appendText(c.value);
+  if (c.language !== undefined) return new vscode.MarkdownString().appendCodeblock(c.value, c.language);
+  return undefined;
+}
+
+function toDocumentation(d) {
+  if (d === null || d === undefined) return undefined;
+  if (typeof d === 'string') return d;
+  return toMarkdown(d);
+}
+
+function toDiagnostic(d) {
+  const sev = toKind(d.severity, 4, vscode.DiagnosticSeverity.Error);
+  const diag = new vscode.Diagnostic(toRange(d.range), d.message, sev);
+  diag.source = d.source || 'klc';
+  if (d.code !== undefined && d.code !== null) diag.code = d.code;
+  if (Array.isArray(d.relatedInformation)) {
+    diag.relatedInformation = d.relatedInformation.map((ri) =>
+      new vscode.DiagnosticRelatedInformation(toLocation(ri.location), ri.message));
+  }
+  return diag;
+}
+
+function toCompletionItem(it) {
+  const item = new vscode.CompletionItem(it.label, toKind(it.kind, 25, undefined));
+  if (it.detail) item.detail = it.detail;
+  const doc = toDocumentation(it.documentation);
+  if (doc) item.documentation = doc;
+  if (it.sortText) item.sortText = it.sortText;
+  if (it.filterText) item.filterText = it.filterText;
+  let text = it.insertText;
+  if (it.textEdit && it.textEdit.newText !== undefined) {
+    text = it.textEdit.newText;
+    const r = it.textEdit.range || it.textEdit.replace;
+    if (r) item.range = toRange(r);
+  }
+  if (text !== undefined && text !== null) {
+    item.insertText = it.insertTextFormat === 2 ? new vscode.SnippetString(text) : text;
+  }
+  return item;
+}
+
+function toDocumentSymbol(s) {
+  const range = toRange(s.range);
+  let sel = s.selectionRange ? toRange(s.selectionRange) : range;
+  if (!range.contains(sel)) sel = range; // vscode throws otherwise
+  const sym = new vscode.DocumentSymbol(s.name || '?', s.detail || '',
+    toKind(s.kind, 26, vscode.SymbolKind.Variable), range, sel);
+  if (Array.isArray(s.children)) sym.children = s.children.map(toDocumentSymbol);
+  return sym;
+}
+
+function toSymbols(result) {
+  if (!Array.isArray(result)) return undefined;
+  return result.map((s) => s.location
+    ? new vscode.SymbolInformation(s.name || '?', toKind(s.kind, 26, vscode.SymbolKind.Variable),
+      s.containerName || '', toLocation(s.location))
+    : toDocumentSymbol(s));
+}
+
+// ---- the client -------------------------------------------------------------
+
+class KlLanguageClient {
+  constructor(context, out) {
+    this.context = context;
+    this.out = out;
+    this.diagnostics = vscode.languages.createDiagnosticCollection('kl');
+    this.child = null;
+    this.conn = null;
+    this.running = false;  // initialized, documents in sync
+    this.stopping = false;
+    this.restarts = [];    // times of automatic restarts
+    this.opened = new Set(); // uris the server has open
+    this.exited = null;      // promise of the current child's exit
+  }
+
+  log(msg) {
+    this.out.appendLine('[client] ' + msg);
+  }
+
+  config() {
+    return vscode.workspace.getConfiguration('kl');
+  }
+
+  start() {
+    this.stopping = false;
+    const klc = util.klcPath(this.config().get('klcPath'));
+    const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
+    const cwd = folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : os.homedir();
+    this.log(`starting ${klc} lsp`);
+    let child;
+    try {
+      child = cp.spawn(klc, ['lsp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      this.spawnFailed(klc, e);
+      return;
+    }
+    this.child = child;
+    let markExited;
+    this.exited = new Promise((resolve) => { markExited = resolve; });
+    child.on('error', (e) => {
+      markExited();
+      if (this.child === child) this.spawnFailed(klc, e);
+    });
+    child.on('exit', (code, signal) => {
+      markExited();
+      if (this.child === child) this.onExit(code, signal);
+    });
+    child.stdin.on('error', (e) => this.log('writing to the server: ' + e.message));
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (text) => this.out.append(text));
+
+    const conn = new Connection(child.stdout, child.stdin, {
+      onNotification: (m, p) => this.onNotification(m, p),
+      onRequest: (m, p) => this.onRequest(m, p),
+      onError: (e) => this.log('protocol: ' + e.message),
+    });
+    this.conn = conn;
+    const params = {
+      processId: process.pid,
+      clientInfo: { name: 'kl-language (VS Code)', version: this.context.extension ? this.context.extension.packageJSON.version : '' },
+      rootUri: folder ? folder.uri.toString() : null,
+      workspaceFolders: (vscode.workspace.workspaceFolders || []).map((f) => ({ uri: f.uri.toString(), name: f.name })),
+      capabilities: {
+        general: { positionEncodings: ['utf-16'] },
+        workspace: { didChangeConfiguration: { dynamicRegistration: false } },
+        textDocument: {
+          synchronization: { didSave: true, willSave: false, dynamicRegistration: false },
+          publishDiagnostics: { relatedInformation: true },
+          hover: { contentFormat: ['markdown', 'plaintext'] },
+          definition: { linkSupport: false },
+          references: {},
+          completion: {
+            completionItem: { snippetSupport: true, documentationFormat: ['markdown', 'plaintext'] },
+            contextSupport: true,
+          },
+          documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+        },
+      },
+      initializationOptions: { target: this.target() },
+    };
+    conn.request('initialize', params).then((res) => {
+      if (this.conn !== conn) return;
+      this.serverInfo = res && res.serverInfo;
+      conn.notify('initialized', {});
+      this.running = true;
+      this.log('server initialized' + (this.serverInfo ? ` (${this.serverInfo.name} ${this.serverInfo.version || ''})` : ''));
+      for (const doc of vscode.workspace.textDocuments) this.didOpen(doc);
+    }, (e) => {
+      this.log('initialize failed: ' + e.message);
+    });
+  }
+
+  target() {
+    const t = this.config().get('target');
+    return util.TARGETS.includes(t) ? t : 'x86_64-linux';
+  }
+
+  spawnFailed(klc, e) {
+    this.child = null;
+    this.running = false;
+    if (this.conn) this.conn.close('the server did not start');
+    this.conn = null;
+    this.log(`cannot run \`${klc} lsp\`: ${e.message}`);
+    this.out.show(true);
+    vscode.window.showErrorMessage(
+      `Kl: cannot start the language server (\`${klc} lsp\`: ${e.code || e.message}). Set kl.klcPath to the klc binary.`,
+      'Open Settings').then((pick) => {
+      if (pick) vscode.commands.executeCommand('workbench.action.openSettings', 'kl.klcPath');
+    });
+  }
+
+  onExit(code, signal) {
+    const wasStopping = this.stopping;
+    this.child = null;
+    this.running = false;
+    this.opened.clear();
+    if (this.conn) this.conn.close('the server exited');
+    this.conn = null;
+    this.diagnostics.clear();
+    if (wasStopping) {
+      this.log('server stopped');
+      return;
+    }
+    this.log(`server exited (${signal ? 'signal ' + signal : 'status ' + code})`);
+    const now = Date.now();
+    this.restarts = this.restarts.filter((t) => now - t < RESTART_WINDOW_MS);
+    if (this.restarts.length < MAX_RESTARTS) {
+      this.restarts.push(now);
+      this.log('restarting it');
+      setTimeout(() => { if (!this.child && !this.stopping) this.start(); }, 500);
+    } else {
+      this.out.show(true);
+      vscode.window.showErrorMessage(
+        `Kl: the language server stopped ${MAX_RESTARTS + 1} times in a few minutes; see the Kl output.`,
+        'Restart').then((pick) => { if (pick) this.restart(); });
+    }
+  }
+
+  // Shut the server down: shutdown, exit, then a kill if it lingers.
+  async stop() {
+    this.stopping = true;
+    const child = this.child;
+    const conn = this.conn;
+    if (!child) return;
+    const timeout = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    if (conn && this.running) {
+      try {
+        await Promise.race([conn.request('shutdown', null), timeout(2000)]);
+      } catch (e) { /* it may be gone already */ }
+      conn.notify('exit', null);
+    }
+    this.running = false;
+    try { child.stdin.end(); } catch (e) { /* ignore */ }
+    await Promise.race([this.exited, timeout(1000)]);
+    if (this.child === child) {
+      // Still running (or its exit not handled yet): kill it and forget it.
+      try { child.kill(); } catch (e) { /* ignore */ }
+      this.child = null;
+      this.opened.clear();
+      if (this.conn) this.conn.close('the server was stopped');
+      this.conn = null;
+      this.diagnostics.clear();
+      this.log('server stopped');
+    }
+  }
+
+  async restart() {
+    await this.stop();
+    this.restarts = [];
+    this.start();
+  }
+
+  onNotification(method, params) {
+    switch (method) {
+      case 'textDocument/publishDiagnostics': {
+        const uri = vscode.Uri.parse(params.uri);
+        this.diagnostics.set(uri, (params.diagnostics || []).map(toDiagnostic));
+        break;
+      }
+      case 'window/logMessage':
+        this.out.appendLine('[server] ' + params.message);
+        break;
+      case 'window/showMessage': {
+        const show = params.type === 1 ? vscode.window.showErrorMessage
+          : params.type === 2 ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+        show('Kl: ' + params.message);
+        break;
+      }
+      default:
+        if (!method.startsWith('$/')) this.log('ignored notification ' + method);
+    }
+  }
+
+  onRequest(method, params) {
+    switch (method) {
+      case 'workspace/configuration':
+        return ((params && params.items) || []).map((it) =>
+          it.section === 'kl' ? { target: this.target() } : it.section === 'kl.target' ? this.target() : null);
+      case 'window/workDoneProgress/create':
+      case 'client/registerCapability':
+      case 'client/unregisterCapability':
+        return null;
+      default:
+        this.log('unsupported server request ' + method);
+        throw new ResponseError(METHOD_NOT_FOUND, 'unsupported request ' + method);
+    }
+  }
+
+  // ---- document sync ----
+
+  didOpen(doc) {
+    if (!this.running || !isKl(doc)) return;
+    const uri = doc.uri.toString();
+    if (this.opened.has(uri)) return;
+    this.opened.add(uri);
+    this.conn.notify('textDocument/didOpen', {
+      textDocument: { uri, languageId: 'kl', version: doc.version, text: doc.getText() },
+    });
+  }
+
+  didChange(e) {
+    const doc = e.document;
+    const uri = doc.uri.toString();
+    if (!this.running || !this.opened.has(uri) || e.contentChanges.length === 0) return;
+    this.conn.notify('textDocument/didChange', {
+      textDocument: { uri, version: doc.version },
+      contentChanges: [{ text: doc.getText() }],
+    });
+  }
+
+  didSave(doc) {
+    const uri = doc.uri.toString();
+    if (this.running && this.opened.has(uri)) this.conn.notify('textDocument/didSave', { textDocument: { uri } });
+  }
+
+  didClose(doc) {
+    const uri = doc.uri.toString();
+    if (!this.opened.has(uri)) return;
+    this.opened.delete(uri);
+    if (this.running) this.conn.notify('textDocument/didClose', { textDocument: { uri } });
+  }
+
+  targetChanged() {
+    if (this.running) {
+      this.conn.notify('workspace/didChangeConfiguration', { settings: { kl: { target: this.target() } } });
+    }
+  }
+
+  async send(method, params, token) {
+    if (!this.running || !this.conn) return null;
+    try {
+      return await this.conn.request(method, params, token);
+    } catch (e) {
+      this.log(e.message);
+      return null;
+    }
+  }
+
+  // Register the sync listeners and the language features.
+  register() {
+    const subs = this.context.subscriptions;
+    const sel = [{ language: 'kl', scheme: 'file' }, { language: 'kl', scheme: 'untitled' }];
+    const docPos = (doc, pos) => ({ textDocument: { uri: doc.uri.toString() }, position: fromPosition(pos) });
+    subs.push(
+      this.diagnostics,
+      vscode.workspace.onDidOpenTextDocument((d) => this.didOpen(d)),
+      vscode.workspace.onDidChangeTextDocument((e) => this.didChange(e)),
+      vscode.workspace.onDidSaveTextDocument((d) => this.didSave(d)),
+      vscode.workspace.onDidCloseTextDocument((d) => this.didClose(d)),
+      vscode.languages.registerHoverProvider(sel, {
+        provideHover: async (doc, pos, token) => {
+          const r = await this.send('textDocument/hover', docPos(doc, pos), token);
+          const md = r && toMarkdown(r.contents);
+          return md ? new vscode.Hover(md, r.range ? toRange(r.range) : undefined) : undefined;
+        },
+      }),
+      vscode.languages.registerDefinitionProvider(sel, {
+        provideDefinition: async (doc, pos, token) => {
+          const r = await this.send('textDocument/definition', docPos(doc, pos), token);
+          if (!r) return undefined;
+          return Array.isArray(r) ? r.map(toLocation) : toLocation(r);
+        },
+      }),
+      vscode.languages.registerReferenceProvider(sel, {
+        provideReferences: async (doc, pos, ctx, token) => {
+          const params = docPos(doc, pos);
+          params.context = { includeDeclaration: !!ctx.includeDeclaration };
+          const r = await this.send('textDocument/references', params, token);
+          return Array.isArray(r) ? r.map(toLocation) : undefined;
+        },
+      }),
+      vscode.languages.registerCompletionItemProvider(sel, {
+        provideCompletionItems: async (doc, pos, token, ctx) => {
+          const params = docPos(doc, pos);
+          params.context = { triggerKind: ctx.triggerKind + 1 };
+          if (ctx.triggerCharacter) params.context.triggerCharacter = ctx.triggerCharacter;
+          const r = await this.send('textDocument/completion', params, token);
+          if (!r) return undefined;
+          if (Array.isArray(r)) return r.map(toCompletionItem);
+          return new vscode.CompletionList((r.items || []).map(toCompletionItem), !!r.isIncomplete);
+        },
+      }, '.'),
+      vscode.languages.registerDocumentSymbolProvider(sel, {
+        provideDocumentSymbols: async (doc, token) => {
+          const r = await this.send('textDocument/documentSymbol', { textDocument: { uri: doc.uri.toString() } }, token);
+          return toSymbols(r);
+        },
+      }));
+  }
+}
+
+module.exports = { KlLanguageClient };

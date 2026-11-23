@@ -1,0 +1,28 @@
+const settings = {
+  klcPath: '/fake/bin/klc', target: 'x86_64-linux', runArgs: [],
+  'board.host': 'root@192.168.68.59', 'board.sshKey': '~/.ssh/key', 'board.remoteDir': '/tmp/kl dir',
+  klaussccPath: '/fake/bin/klausscc', emulatorMaxInstructions: 0,
+};
+globalThis.__vscode = {
+  workspace: { getConfiguration: () => ({ get: (k, d) => (k in settings ? settings[k] : d) }), getWorkspaceFolder: () => undefined },
+  Uri: { file: (p) => ({ fsPath: p }) },
+  window: {},
+};
+const T = requireExt('src/tasks.js');
+const file = "/w/my prog's.kl";
+const specs = {
+  build: T.taskSpec({ action: 'build', file }),
+  run: T.taskSpec({ action: 'run', file }),
+  runChecked: T.taskSpec({ action: 'runChecked', file }),
+  runNone: T.taskSpec({ action: 'run', file, target: 'klausscpu-none' }),
+  runBoard: T.taskSpec({ action: 'runOnBoard', file, args: ['a b', "c'd", '$HOME'] }),
+};
+settings.runArgs = ['x y'];
+specs.runArgs = T.taskSpec({ action: 'run', file });
+settings.emulatorMaxInstructions = 1000;
+specs.runNoneMax = T.taskSpec({ action: 'runChecked', file, target: 'klausscpu-none' });
+check('build', [specs.build.cmd, specs.build.args, specs.build.cwd, specs.build.name], ['bash', ['-c', "set -e\nmkdir -p /w/.kl-build/x86_64-linux\nexec /fake/bin/klc build '/w/my prog'\\''s.kl' --target x86_64-linux -o '/w/.kl-build/x86_64-linux/my prog'\\''s'"], '/w', "Build my prog's.kl (x86_64-linux)"]);
+check('run', [specs.run.cmd, specs.run.args], ['/fake/bin/klc', ['run', file]]);
+check('runChecked', specs.runChecked.args, ['run', file, '--checked']);
+check('board name', specs.runBoard.name, "Run on board my prog's.kl");
+check('matchers', specs.runBoard.matchers, ['$kl']);

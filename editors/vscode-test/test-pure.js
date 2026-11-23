@@ -1,0 +1,116 @@
+// ---- framing ----
+const L = requireExt('src/lspConnection.js');
+const msgs = [], errs = [];
+function reader() { msgs.length = 0; errs.length = 0; return new L.MessageReader((m) => msgs.push(m), (e) => errs.push(e.message)); }
+const m1 = { jsonrpc: '2.0', id: 1, result: { value: 'héllo → 😀 ü' } };
+const m2 = { jsonrpc: '2.0', method: 'x', params: { s: '日本語' } };
+const e1 = L.encodeMessage(m1), e2 = L.encodeMessage(m2);
+check('header length is bytes', e1.toString('latin1', 0, 20).startsWith('Content-Length: ' + (e1.length - e1.indexOf('\r\n\r\n') - 4)), true);
+let r = reader(); r.push(e1); check('one message', msgs, [m1]);
+// byte at a time
+r = reader(); const both = Buffer.concat([e1, e2]);
+for (let i = 0; i < both.length; i++) r.push(both.subarray(i, i + 1));
+check('byte by byte', msgs, [m1, m2]); check('no errors', errs, []);
+// every split point
+let allOk = true;
+for (let k = 1; k < both.length; k++) { r = reader(); r.push(both.subarray(0, k)); r.push(both.subarray(k)); if (JSON.stringify(msgs) !== JSON.stringify([m1, m2])) { allOk = false; print('split ' + k); } }
+check('every split point', allOk, true);
+// two and a half in one chunk, then the rest
+r = reader(); const three = Buffer.concat([e1, e2, e1]); r.push(three.subarray(0, e1.length + e2.length + 10)); check('2.5 chunk', msgs.length, 2); r.push(three.subarray(e1.length + e2.length + 10)); check('rest', msgs, [m1, m2, m1]);
+// other headers, case
+r = reader(); const body = Buffer.from('{"jsonrpc":"2.0","method":"y"}');
+r.push(Buffer.concat([Buffer.from('content-length: ' + body.length + '\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n', 'latin1'), body]));
+check('headers', msgs, [{ jsonrpc: '2.0', method: 'y' }]);
+// bad JSON then good
+r = reader(); const badBody = Buffer.from('{oops');
+r.push(Buffer.concat([Buffer.from('Content-Length: 5\r\n\r\n', 'latin1'), badBody, e2]));
+check('bad json skipped', [msgs, errs.length], [[m2], 1]);
+// missing Content-Length
+r = reader(); r.push(Buffer.concat([Buffer.from('X: 1\r\n\r\n', 'latin1'), e2])); check('no length', [msgs, errs.length], [[m2], 1]);
+
+// ---- Connection ----
+function fakeStream() { const h = {}; return { on: (ev, f) => { h[ev] = f; }, emit: (ev, x) => h[ev](x) }; }
+const written = [];
+const outStream = { write: (b) => { const rr = new L.MessageReader((m) => written.push(m), () => {}); rr.push(b); } };
+const inp = fakeStream();
+const notes = [];
+const conn = new L.Connection(inp, outStream, {
+  onNotification: (m, p) => notes.push([m, p]),
+  onRequest: (m, p) => { if (m === 'workspace/configuration') return [{ target: 't' }]; throw new L.ResponseError(L.METHOD_NOT_FOUND, 'unsupported ' + m); },
+  onError: (e) => notes.push(['error', e.message]),
+});
+let got = null, failed = null;
+conn.request('textDocument/hover', { a: 1 }).then((x) => { got = x; });
+check('request written', written[0], { jsonrpc: '2.0', id: 1, method: 'textDocument/hover', params: { a: 1 } });
+inp.emit('data', L.encodeMessage({ jsonrpc: '2.0', id: 1, result: { contents: 'x' } }));
+conn.request('bad', null).then(() => {}, (e) => { failed = e; });
+inp.emit('data', L.encodeMessage({ jsonrpc: '2.0', id: 2, error: { code: -32602, message: 'no' } }));
+inp.emit('data', L.encodeMessage({ jsonrpc: '2.0', method: 'window/logMessage', params: { type: 3, message: 'hi' } }));
+inp.emit('data', L.encodeMessage({ jsonrpc: '2.0', id: 77, method: 'client/unknown', params: {} }));
+inp.emit('data', L.encodeMessage({ jsonrpc: '2.0', id: 'c', method: 'workspace/configuration', params: { items: [{ section: 'kl' }] } }));
+// cancellation
+let cancelCb = null; const disposed = [];
+const token = { isCancellationRequested: false, onCancellationRequested: (f) => { cancelCb = f; return { dispose: () => disposed.push(1) }; } };
+let cancelled = 'pending';
+conn.request('slow', {}, token).then((x) => { cancelled = x; });
+cancelCb();
+let closedErr = null;
+const ticks = () => Promise.resolve().then(() => 0).then(() => 0).then(() => 0);
+const done = async () => {
+  await ticks();
+  conn.request('never', {}).then(() => {}, (e) => { closedErr = e.message; });
+  conn.close('gone');
+  await ticks();
+  check('result', got, { contents: 'x' });
+  check('error code', failed && [failed.code, failed.message], [-32602, 'bad: no']);
+  check('notification', notes, [['window/logMessage', { type: 3, message: 'hi' }]]);
+  const replies = written.filter((w) => w.id === 77 || w.id === 'c');
+  check('server request replies', replies, [{ jsonrpc: '2.0', id: 77, error: { code: -32601, message: 'unsupported client/unknown' } }, { jsonrpc: '2.0', id: 'c', result: [{ target: 't' }] }]);
+  check('cancel', [cancelled, disposed.length, written.some((w) => w.method === '$/cancelRequest' && w.params.id === 3)], [null, 1, true]);
+  check('close rejects', closedErr, 'gone');
+  check('write after close', conn.write({}), false);
+};
+const pending = done();
+
+// ---- util ----
+const U = requireExt('src/util.js');
+check('shQuote plain', U.shQuote('/tmp/a-b_c.kl'), '/tmp/a-b_c.kl');
+check('shQuote space', U.shQuote('a b'), "'a b'");
+check('shQuote quote', U.shQuote("it's"), "'it'\\''s'");
+check('shQuote empty', U.shQuote(''), "''");
+check('lldbQuote', U.lldbQuote('/a b/"x"\\y'), '"/a b/\\"x\\"\\\\y"');
+check('hostOf', [U.hostOf('root@192.168.68.59'), U.hostOf('board'), U.hostOf('a@b@c')], ['192.168.68.59', 'board', 'c']);
+check('buildOutput', [U.buildOutput('/p/x/prog.kl', 'x86_64-linux'), U.buildOutput('/p/x/prog.kl', 'klausscpu-none')], ['/p/x/.kl-build/x86_64-linux/prog', '/p/x/.kl-build/klausscpu-none/prog.elf']);
+check('remotePath', [U.remotePath('/tmp', '/a/b/prog'), U.remotePath('/tmp/', '/a/prog'), U.remotePath('', '/a/prog'), U.remotePath('/', '/a/prog')], ['/tmp/prog', '/tmp/prog', '/tmp/prog', '/prog']);
+check('expandHome', [U.expandHome('~'), U.expandHome('~/.ssh/k'), U.expandHome('/x/~')], ['/home/u', '/home/u/.ssh/k', '/x/~']);
+const ctx = { file: '/w/src/main.kl', workspaceFolder: '/w' };
+check('substituteVars', ['${file}', '${fileDirname}/x', '${fileBasenameNoExtension}', '${workspaceFolder}/a', '${env:PATH}', '${input:foo}', '${userHome}'].map((s) => U.substituteVars(s, ctx)),
+  ['/w/src/main.kl', '/w/src/x', 'main', '/w/a', '/fake/bin:/usr/bin', '${input:foo}', '/home/u']);
+check('substituteVars no file', U.substituteVars('${file}', {}), '${file}');
+const stderr = [
+  '/w/a.kl:3:5: error: unknown name `foo`',
+  '   |',
+  ' 3 | let x = foo;',
+  '   |         ^^^',
+  '  = note: did you mean `for`?',
+  '/w/a.kl:1:1: warning: unused',
+  '/w/b.kl:10:2: note: defined here',
+  '2 errors found',
+].join('\n');
+check('parseDiagnostics', U.parseDiagnostics(stderr), [
+  { file: '/w/a.kl', line: 3, column: 5, severity: 'error', message: 'unknown name `foo`\nnote: did you mean `for`?' },
+  { file: '/w/a.kl', line: 1, column: 1, severity: 'warning', message: 'unused' },
+  { file: '/w/b.kl', line: 10, column: 2, severity: 'note', message: 'defined here' },
+]);
+// tool finding with a virtual fs
+__vfs['/fake/bin/klc'] = { exec: true, link: '/src/kl/target/release/klc' };
+__vfs['/src/kl/target/release/klc'] = { exec: true };
+__vfs['/src/klausscpu-llvm/build/bin/lldb-dap'] = { exec: true };
+__vfs['/usr/bin/lldb-dap'] = { exec: true };
+check('klCheckout', [U.klCheckout('klc'), U.klCheckout('/src/kl/target/release/klc'), U.klCheckout('nope')], ['/src/kl', '/src/kl', undefined]);
+check('toolPath sibling', U.toolPath('', 'klc', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/src/klausscpu-llvm/build/bin/lldb-dap', found: true, from: 'sibling' });
+check('toolPath PATH', U.toolPath('', 'nope', 'klausscpu-llvm/build/bin/lldb-dap', 'lldb-dap'), { path: '/usr/bin/lldb-dap', found: true, from: 'PATH' });
+check('toolPath none', U.toolPath('', 'klc', 'klausscc/target/release/klausscc', 'klausscc'), { path: 'klausscc', found: false, from: 'PATH' });
+check('toolPath setting', U.toolPath('~/x/lldb-dap', 'klc', 'r', 'lldb-dap'), { path: '/home/u/x/lldb-dap', found: false, from: 'setting' });
+
+return pending;

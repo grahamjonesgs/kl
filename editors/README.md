@@ -1,14 +1,17 @@
 # Editor support for Kl
 
-Syntax highlighting only (no language server).
-
-- `vscode/`: a minimal VS Code extension (TextMate grammar and language
-  configuration). Install: symlink or copy the folder into
-  `~/.vscode/extensions/` (or `~/.vscode-server/extensions/` for
+- `vscode/`: a VS Code extension: highlighting, a client for klc's language
+  server (`klc lsp`: diagnostics, hover, go to definition, references,
+  completion, outline), a target picker, build/run commands and tasks
+  (also on the emulator and the board), and debugging through lldb-dap on
+  the PC, the klausscc emulator and the board's Linux. Plain JavaScript, no
+  build step. Install: `editors/install-vscode.sh` (copies it into
+  `~/.vscode/extensions/`, and `~/.vscode-server/extensions/` for
   Remote-SSH), then reload the window. See `vscode/README.md`.
-- `vim/`: `syntax/kl.vim` and `ftdetect/kl.vim`. Install: copy them into
-  `~/.vim/syntax/` and `~/.vim/ftdetect/`, or point a plugin manager at the
-  `vim/` folder. See `vim/README.md`.
+- `vim/`: `syntax/kl.vim` and `ftdetect/kl.vim` (highlighting). Install:
+  copy them into `~/.vim/syntax/` and `~/.vim/ftdetect/`, or point a plugin
+  manager at the `vim/` folder. `vim/README.md` also shows how to use
+  `klc lsp` from Neovim or vim-lsp.
 
 Both colour the keywords, the built-in types (`i8`..`u64`, `uN`, `bool`,
 `str`, `String`, `[dyn]`), literals (with `_`, `0x`, `0b`, `0o`, escapes),
