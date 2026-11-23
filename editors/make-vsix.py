@@ -24,6 +24,7 @@ TYPES = {
     ".json": "application/json",
     ".js": "application/javascript",
     ".md": "text/markdown",
+    ".png": "image/png",
     ".py": "text/x-python",
     ".txt": "text/plain",
     ".vsixmanifest": "text/xml",
@@ -59,6 +60,13 @@ def main(argv):
                      f'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">{types}</Types>\n')
 
     cats = ",".join(pkg.get("categories", []))
+    icon_asset = ""
+    if pkg.get("icon"):
+        if not os.path.isfile(os.path.join(SRC, pkg["icon"])):
+            print(f"make-vsix: no icon {pkg['icon']}", file=sys.stderr)
+            return 1
+        icon_asset = (f'\n    <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" '
+                      f'Path="extension/{escape(pkg["icon"])}" Addressable="true" />')
     manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
@@ -75,7 +83,7 @@ def main(argv):
   </Installation>
   <Dependencies />
   <Assets>
-    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />{icon_asset}
   </Assets>
 </PackageManifest>
 """

@@ -104,7 +104,7 @@ const tok = { isCancellationRequested: false, onCancellationRequested: () => dis
 function posOf(text, pat, delta) { const off = text.indexOf(pat) + delta; const before = text.slice(0, off); const line = before.split('\n').length - 1; return new Position(line, off - before.lastIndexOf('\n') - 1); }
 
 const ext = requireExt('extension.js');
-const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.3' } } };
+const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.4' } } };
 ext.activate(context);
 check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider, Object.keys(providers).join(' '));
 check('completion triggers on .', JSON.stringify(providers.trigger) === '["."]');
