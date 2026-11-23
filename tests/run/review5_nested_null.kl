@@ -1,0 +1,12 @@
+// `[x; n]` repeats an empty owner, also nested: `[[null; 3]; 2]`.
+fn main() {
+    var g: [2][3]box i64 = [[null; 3]; 2];
+    g[1][2] = alloc(i64);
+    *g[1][2] = 5;
+    print(*g[1][2], " ", g[0][0] == null, "\n");
+    free(take(&g[1][2]));
+}
+
+// flags: --leak-check
+// out: 5 true
+// stderr: leak check: 0 allocations outstanding

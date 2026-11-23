@@ -1,0 +1,11 @@
+// A loop whose break value is a String where a str is expected lends it (review case fp2).
+fn main() {
+    var s: String = [];
+    append(&s, "hi");
+    let v: str = loop { break s; };
+    let w: str = if true { s } else { "" };
+    print(v, w, "\n");
+    free(s);
+}
+
+// out: hihi

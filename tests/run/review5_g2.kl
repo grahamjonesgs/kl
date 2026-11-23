@@ -1,0 +1,22 @@
+// A match binds from the place itself (no copy for guards): review case g2.
+struct Q { xs: [dyn]i64 }
+enum E { A(Q), N }
+fn main() {
+    var list: [dyn]E = [];
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3, 4);
+    append(&list, E.A(Q { xs: xs }));
+    match list[0] {
+        E.A(q) if q.xs.len > 0 => append(&q.xs, 5, 6, 7, 8, 9),   // grows the copy: frees list[0]'s buffer
+        _ => {}
+    }
+    match list[0] {
+        E.A(q) => print(q.xs.len, " ", q.xs[0], "\n"),        // reads the freed buffer
+        E.N => {}
+    }
+    let e = take(&list[0]);
+    match e { E.A(q) => free(q.xs), E.N => {} }               // frees it again
+    free(list);
+}
+
+// out: 9 1

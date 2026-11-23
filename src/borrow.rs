@@ -27,7 +27,7 @@
 // | struct/array/variant literal | fields in order, each moved or read | each evaluated and stored in order | yes |
 // | `&&`, `||`, `if`, `match`, loops | branches | branches | yes |
 // | `for x in xs` over a `[dyn]`/String | a view for the whole loop | data pointer read again each pass, length at the start | yes (the view stops any write) |
-// | `match` | place (tag read), per arm: bindings, guard, moves, body | tag once; bindings at each arm's start (on a copy when a guard could change the place) | yes |
+// | `match` | place (tag read), held from there until the arm taken has bound its values when any arm has a guard; per arm: bindings (views through the hold), guard, the hold's end, moves, body | tag once; bindings at each arm's start, from the place itself | yes (it bound later arms from a copy made before every guard, while the checker held the place only through a guard whose own arm moved: a guard could change the place, and by-address bindings pointed into the copy; the copy is gone, and every guard is held) |
 // | `return e` | e, defers, then e's view used | e stored, defers, ret | yes |
 //
 // Value or storage: an aggregate's value in lower.rs is an address, either
@@ -45,7 +45,9 @@
 // | a call's result, a literal, a slice, `take`, `clone`, `null`, `[]` | a fresh temporary | a temporary | yes |
 // | an implicit borrow of a box or `box []` (`Retype`) | the owner place's storage (a `box []`'s header) | a view of that place, live until used | yes |
 // | `return e` | stored into the result before the deferred statements | its view used after them | yes |
-// | `for x in seq` | a place's storage (re-read each pass for a `[dyn]`/String), or a temporary | a view of the place for the whole loop, or of the temporary | yes |
+// | `for x in seq` | a place's storage (re-read each pass for a `[dyn]`/String), or a temporary; a fixed array is copied first | a view of the place for the whole loop, or of the temporary; a fixed array's elements are read (the loop variable is a copy, so nothing views the copy) | yes |
+// | what `match` matches | the place's storage (a temporary is copied when an arm has a guard and binds: nothing else can reach it) | the place, held while guards run; a temporary's values move out | yes (was: a copy of a place too, which by-address bindings pointed into) |
+// | other copies the code makes: an assigned value before the place is worked out, `==`'s left side, `append`'s values, call arguments, `take`'s value, a `shared` variable's value | copies | values, taken (moved, read or held) where they are evaluated | yes |
 //
 // The other kind of mismatch, value identity: a variable's value taken for
 // an operand is its own view; a loan the variable gets afterwards (from a
@@ -212,6 +214,8 @@ pub struct Cfg {
     pub sites: Vec<Span>,
     /// The sites that are `for` loops' views of their sequence.
     pub loop_sites: BTreeSet<u32>,
+    /// The sites that are a `match`'s hold of what it matches.
+    pub match_sites: BTreeSet<u32>,
     /// For each temporary view variable made from another view (`&p.f`,
     /// `s[1..]`, a call's result): that view.
     pub bases: Vec<Option<Var>>,
@@ -251,6 +255,7 @@ struct Builder<'a> {
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
+    match_sites: BTreeSet<u32>,
     bases: Vec<Option<Var>>,
     moves: u32,
     errors: Vec<Diag>,
@@ -297,6 +302,7 @@ impl<'a> Builder<'a> {
             sites: HashMap::new(),
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
+            match_sites: BTreeSet::new(),
             bases: Vec::new(),
             moves: 0,
             errors: Vec::new(),
@@ -324,7 +330,7 @@ impl<'a> Builder<'a> {
         b.goto(exit);
         let mut bases = b.bases;
         bases.resize(b.vars.len(), None);
-        Cfg { blocks: b.blocks, errors: b.errors, sites: b.site_spans, loop_sites: b.loop_sites, bases }
+        Cfg { blocks: b.blocks, errors: b.errors, sites: b.site_spans, loop_sites: b.loop_sites, match_sites: b.match_sites, bases }
     }
 
     // ---- blocks and events ---------------------------------------------
@@ -1175,6 +1181,21 @@ impl<'a> Builder<'a> {
         if let Some(p) = &sp {
             self.read(p.clone(), s.span, false);
         }
+        // With a guard, the place is held from the tag's read until the
+        // arm taken has bound its values (from the place itself: the code
+        // makes no copy), so no guard can change it. Views bound from it
+        // are made through the hold.
+        let hold = match &sp {
+            Some(p) if arms.iter().any(|a| a.guard.is_some()) => {
+                let g = self.hold(p, s.span);
+                if g.is_some() {
+                    let site = self.site(s.span, 0);
+                    self.match_sites.insert(site);
+                }
+                g
+            }
+            _ => None,
+        };
         let r = if e.ty.is_view() { Some(self.temp()) } else { None };
         let join = self.new_block();
         for arm in arms {
@@ -1183,7 +1204,7 @@ impl<'a> Builder<'a> {
             self.cur = Some(body);
             let mut moves: Vec<(Place, &'a hir::Expr, LocalId)> = Vec::new();
             for p in &arm.pats {
-                self.bind(p, &sp, s, &mut moves);
+                self.bind(p, &sp, s, &mut moves, hold);
             }
             if let Some(g) = &arm.guard {
                 // The owner bindings (moved out of the place, or out of a
@@ -1202,11 +1223,7 @@ impl<'a> Builder<'a> {
                     .filter(|&id| owns(&self.f.locals[id].ty, &defs))
                     .collect();
                 self.guard_locals = owned.clone();
-                // The place they move out of is held through the guard,
-                // which mustn't change it before they move.
-                let hold = if moves.is_empty() { None } else { sp.as_ref().and_then(|p| self.hold(p, s.span)) };
                 self.expr(g, Mode::Value);
-                self.release(hold, g.span);
                 self.guard_locals.clear();
                 let (pass, fail) = (self.new_block(), self.new_block());
                 self.branch(&[pass, fail]);
@@ -1218,6 +1235,8 @@ impl<'a> Builder<'a> {
                 self.goto(next);
                 self.cur = Some(pass);
             }
+            // The arm is chosen: the hold ends (before the values move).
+            self.release(hold, arm.body.span);
             for (p, x, _) in moves {
                 self.mov(p, x, false);
             }
@@ -1235,7 +1254,7 @@ impl<'a> Builder<'a> {
     /// Bind a pattern's names from the matched place `sp` (None: a
     /// temporary value). Owner values that move out are added to `moves`
     /// (they move once the guard, if any, has passed).
-    fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>) {
+    fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>, hold: Option<Var>) {
         let defs = self.prog.defs();
         let init = |b: &mut Self, id: LocalId| b.bind_local(id);
         match p {
@@ -1260,6 +1279,11 @@ impl<'a> Builder<'a> {
                     match self.local_var[*id] {
                         // A view of an owner value (matched through a view).
                         Some(lv) if lt != pt => {
+                            // Through the match's hold, when it has one.
+                            let pp = match (hold, &pp) {
+                                (Some(g), Some(_)) => Some(Place::View(g, vec![Proj::Payload(*vi as u32, k as u32)])),
+                                _ => pp,
+                            };
                             let place = match pp {
                                 Some(p) if pt.is_owner() => p.with(Proj::Deref),
                                 Some(p) => p,

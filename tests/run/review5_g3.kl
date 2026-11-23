@@ -1,0 +1,27 @@
+// A match binds from the place itself (no copy for guards): review case g3.
+struct Q { b: box i64 }
+enum E { A(Q), B(i64) }
+fn walk(list: []const E) {
+    var keep: *const Q = null;
+    for i in 0..2 {
+        match list[i] {
+            E.A(q) if i == 0 => keep = q,       // q points into the match's copy of list[i]
+            _ => {}
+        }
+        // pass 1: the copy now holds E.B(64), so keep.b is the integer 64
+        print("pass ", i, ": ", *keep.b, "\n");
+    }
+}
+fn main() {
+    var list: [dyn]E = [];
+    var b = alloc(i64);
+    *b = 42;
+    append(&list, E.A(Q { b: b }), E.B(64));
+    walk(list);
+    let e = take(&list[0]);
+    match e { E.A(q) => free(q.b), E.B(_) => {} }
+    free(list);
+}
+
+// out: pass 0: 42
+// out: pass 1: 42

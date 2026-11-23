@@ -1,0 +1,19 @@
+// A match binds from the place itself (no copy for guards): review case g1.
+struct P { b: box i64, n: i64 }
+enum E { A(P), N }
+fn main() {
+    var e = E.A(P { b: alloc(i64), n: 1 });
+    let pe = &e;
+    match *pe {
+        E.A(p) if p.n > 0 => {
+            let b = take(&p.b);   // p: *P views e.A.0 -- or a copy of it?
+            free(b);
+        }
+        _ => {}
+    }
+    match e {
+        E.A(q) => free(q.b),   // frees the same box again
+        E.N => {}
+    }
+}
+

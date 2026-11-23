@@ -1,0 +1,11 @@
+// Two-phase borrows let a call's other arguments read what a writable
+// argument views before the call, not take a writable view of it (as in
+// Rust): `append(&xs, take(&xs[0]))` is an error; take it first.
+fn main() {
+    var xs: [dyn]String = [];
+    append(&xs, []);
+    append(&xs, take(&xs[0]));
+    free(take(&xs[0])); free(take(&xs[1])); free(xs);
+}
+
+// error: review5_fp1.kl:7:17: error: cannot change `xs[..]` while a view of `xs` is in use

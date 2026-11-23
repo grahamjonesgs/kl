@@ -2784,8 +2784,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             _ => false,
         });
         let guards = arms.iter().any(|a| a.guard.is_some());
+        // A place is bound from directly: the borrow checker holds it
+        // from the tag's read until an arm has bound its values, so no
+        // guard changes it. (A temporary is copied, as before; nothing
+        // else can reach it anyway.)
         let v = match v {
-            Val::M(src) if binds && guards => {
+            Val::M(src) if binds && guards && !is_place(scrut) => {
                 let tmp = self.alloca(&scrut.ty, "scrut");
                 self.copy(&scrut.ty, &tmp, &src);
                 Val::M(tmp)

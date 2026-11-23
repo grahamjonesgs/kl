@@ -610,6 +610,11 @@ impl<'a> Loans<'a> {
             }
         };
         let site = self.site_span(l);
+        if self.cfg.match_sites.contains(&ln.site) && ln.param.is_none() {
+            return Diag::error(span, msg)
+                .note(Some(site), "the `match` holds what it matches here, until an arm is chosen")
+                .note(None, "a guard may only read what is matched (an arm binds from it after the guard): change it in the arm's body instead");
+        }
         let looped = self.cfg.loop_sites.contains(&ln.site) && ln.param.is_none();
         let mut d = Diag::error(span, msg).note(Some(site), if looped { "the `for` loop views it here, until the loop ends" } else { "the view is taken here" });
         if let Some(u) = self.next_use(st, b, i, l)

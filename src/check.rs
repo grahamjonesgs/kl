@@ -409,6 +409,17 @@ fn view_of(t: &Type, v: View) -> Type {
     }
 }
 
+/// Is `x` an empty value that owns nothing (`null`, `[]`, or a repeat or
+/// array of them), so it may be repeated?
+fn empty_value(x: &hir::Expr) -> bool {
+    match &x.kind {
+        H::Null | H::EmptyGrowable => true,
+        H::ArrayRepeat(e, _) => empty_value(e),
+        H::ArrayLit(xs) => xs.iter().all(empty_value),
+        _ => false,
+    }
+}
+
 /// The kind of the outermost pointer or slice of a type.
 fn outer_view(t: &Type) -> Option<View> {
     match t {
@@ -2313,7 +2324,7 @@ impl FnChecker<'_> {
                 if !self.g.no_view_in(&t, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
-                if crate::types::owns(&t, &self.g.defs()) && !matches!(x.kind, H::Null | H::EmptyGrowable) {
+                if crate::types::owns(&t, &self.g.defs()) && !empty_value(&x) {
                     let ts = self.show(&t);
                     self.diags.push(
                         Diag::error(v.span, format!("`[x; n]` can't repeat a {ts}: it owns memory, and copies would own it too"))
@@ -2826,7 +2837,15 @@ impl FnChecker<'_> {
         // literals).
         let known = self.loops[k].ty.clone().filter(|t| !t.is_flexible() && *t != Type::Unit);
         let hint = known.or_else(|| self.loops[k].hint.clone());
-        let v = value.map(|v| self.expr(v, hint.as_ref()));
+        let mut v = value.map(|v| self.expr(v, hint.as_ref()));
+        // An owner given where the loop's value is a view lends it, as an
+        // `if` or `match` branch does.
+        if let (Some(x), Some(h)) = (&v, &hint)
+            && lendable(&x.ty, h)
+        {
+            let (x, h) = (v.take().unwrap(), h.clone());
+            v = Some(self.lend(x, &h, &Dest::Other));
+        }
         let vty = v.as_ref().map_or(Type::Unit, |x| x.ty.clone());
         let at = value.map_or(span, |v| v.span);
         let literal = value.is_some_and(literal_like);

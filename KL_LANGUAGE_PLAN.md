@@ -81,7 +81,7 @@ it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
 stay a run-time matter. Commits D1–D6, then fixes from an adversarial
 review and a second one; the examples/ needed no change. `cargo test`
-1711/1711, debug and release (it was 1446 before D). Not yet run on the board.
+1759/1759, debug and release (it was 1446 before D). Not yet run on the board.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -762,3 +762,18 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   kind of value is in the code (a place's storage or a fresh temporary)
   and what the checker takes it for; the block row was the one mismatch.
   Reproducers: tests/run/block_value_{fb2,fb3,fb4,ap1}.kl.
+- **Sixth review (2026-11-23)**, of 63f1e6e: the `match` lowering bound
+  later arms from a copy of the matched place made before every guard,
+  while the checker held the place only through a guard whose own arm
+  moved owners; a guard could change the place (a double free), and
+  by-address bindings (an aggregate holding owners, matched through a
+  view) pointed into the copy (changes lost, or a view of the next pass's
+  value: type confusion). The copy is gone: a `match` with a guard holds
+  the place from the tag's read until the arm taken has bound its values,
+  through every guard, and binds from the place itself; a guard that
+  changes what is matched is an error. IR changed for the five programs
+  with a guard and a binding on a place: examples/reaction.kl (source
+  unchanged), run/command_dispatch.kl and the review2/review3 guard tests.
+  Also: `[[null; 3]; 2]` repeats an empty owner nested; a `loop`'s
+  `break` value lends an owner where the loop's value is a view.
+  Reproducers: tests/run/review5_*.kl, tests/fail/review5_*.kl.

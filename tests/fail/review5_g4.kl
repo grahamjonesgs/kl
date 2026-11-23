@@ -1,0 +1,15 @@
+// A match holds what it matches until an arm is chosen: a guard can't change it (review case g4).
+enum E { A(box i64), N }
+fn drop_e(e: E) { match e { E.A(b) => free(b), E.N => {} } }
+fn main() {
+    var e = E.A(alloc(i64));
+    let pe = &e;
+    match *pe {
+        _ if { drop_e(take(pe)); false } => {}   // frees the box, then fails
+        E.A(x) => print(*x, "\n"),               // the tag read before the guard: binds the freed box
+        E.N => print("none\n"),
+    }
+}
+
+// error: review5_g4.kl:8:23: error: cannot change `e` while a read-only view of `e` is in use
+// error: = note: a guard may only read what is matched
