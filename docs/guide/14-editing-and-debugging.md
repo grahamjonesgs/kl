@@ -1,4 +1,4 @@
-# 13. Editing, building and debugging in VS Code
+# 14. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -73,22 +73,30 @@ one target and wrong for another.
   attributes (`linux`, `consuming`, `shadowed`...) and a table of its fields
   with their bits and types; over a field (`Board.switches.sw3`), its bits,
   its type and whether it can be written. Over any other expression, its
-  type.
+  type. An item's `///` doc comment comes with it.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
   functions, structs and fields, enums and variants, locals, constants,
-  devices, registers and register fields. The registers of `use board;` open
-  in a read-only copy of klc's built-in `lib/board.kl`.
+  devices, registers and register fields. A module's items (chapter 8) open
+  in the module's file, and the registers of `use board;` in a read-only
+  copy of klc's built-in `lib/board.kl`.
 - **Completion** offers the names in scope (locals, functions, types,
   devices), the built-in functions, types and keywords. After a `.` it
   offers what can follow: a struct's fields (through pointers too), `len`
-  and `cap`, an enum's variants (`Mode.`), a device's registers (`Board.`)
-  and a register's fields (`Board.switches.`), even while the line doesn't
-  parse yet.
+  and `cap`, an enum's variants (`Mode.`), a device's registers (`Board.`),
+  a register's fields (`Board.switches.`) and a module's `pub` items with
+  their signatures and doc comments (`shapes.`), even while the line
+  doesn't parse yet. After `use ` it offers the modules there are: the
+  `.kl` files next to yours and klc's libraries.
+- **Modules**: the server reads a module from its open editor if it has one
+  (unsaved changes included), else from the disk. A problem in a module
+  shows in the module's editor when it is open, else on the `use` line that
+  brings it in, with a link to the place. A file without `fn main` is
+  checked as a module.
 - **The outline** (and Go to Symbol, Ctrl+Shift+O) lists the functions,
   structs and their fields, enums and their variants, devices with their
   registers, top-level variables and handlers.
 
-The server rechecks the whole file on every change; for a thousand lines
+The server rechecks the whole program on every change; for a thousand lines
 that takes a few milliseconds. There is no rename, formatting or signature
 help yet.
 

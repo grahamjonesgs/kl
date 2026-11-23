@@ -40,7 +40,7 @@ and loop control"): `==`/`!=` on strings, arrays, slices, `[dyn]`, structs
 and tagged unions (memcmp where the layout allows, generated functions
 otherwise); constant array lengths; top-level constants built from other
 constants in any order, cycles reported; `break VALUE`, `..=` and labelled
-loops. The user guide (chapters 2, 3, 5, 6, 7, 11, 12) and the editors'
+loops. The user guide (chapters 2, 3, 5, 6, 7, 12, 13) and the editors'
 grammars follow. `cargo test` 751/751 (debug and release; x86_64 at -O0
 and -O2, klausscpu-linux builds, bare metal on klausscc). Reviewed by an
 independent Opus agent: no blocker or major findings; six minor and two
@@ -89,11 +89,21 @@ review and a second one; the examples/ needed no change. `cargo test`
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
 a language server (`klc lsp`, T2), the VS Code extension (T3) and the
-guide's chapter 13 (T4). `cargo test` 2188/2188, debug and release (1759
+guide's chapter 14 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
 tested on gjs against a stub of the vscode API, not yet in VS Code
 itself; debugging on the board's Linux not yet tried.
+
+Then (2026-11-23, Graham's brief: a module system, then libraries as
+modules) **milestone M, modules** (§11; README "Modules (M)", the guide's
+chapter 8): one file is one module; `use NAME;` finds NAME.kl next to the
+file, else klc's library; `pub` items, `module.name` everywhere a name or
+type goes, `use module.{a, b}`; devices stay global; `fn main` and the
+handlers only in the program's file; cycles, clashes and private access are
+errors with notes. Symbols, debug information and the language server know
+modules. lib/display.kl became a module (with `display.bcd`). The IR of
+every program of one file that doesn't use a library is byte-identical.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -333,6 +343,8 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 
 | **T tooling** | debug information; a language server; a VS Code extension to edit, build, run and debug; the guide's chapter on it | **done 2026-11-23** (§10): T1 `klc build -g` (7b13a1f), T2 `klc lsp` (b91247a), T3 editors/vscode 0.2.0 (e5e57aa), T4 docs. On the PC and the emulator, tested end to end. In real VS Code with Graham on 2026-11-23: highlighting, Run on board and Debug on the board's Linux (a breakpoint, the variables) work, after two fixes found there (install as a .vsix, 2aa7bda; lldb-server's PATH, d6f3f53) |
 
+| **M modules** | files as modules: `use`, `pub`, qualified names, `use m.{a}`; klc's libraries as modules | **done 2026-11-23** (§11): the module system, its tests, debug information and the language server; lib/display.kl converted (`display.bcd` added) |
+
 Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 2–3 days including the driver; K5 about 1 day.
 
@@ -355,7 +367,8 @@ Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
   (`closure(alloc) |x| ...`); or arena-scoped closures.
 - **Generics.** User-defined generics are a big feature; K2 uses built-in
   generic containers, as Go and Odin do.
-- **Modules:** files as modules with `use`; packages later.
+- **Modules:** files as modules with `use`: done (milestone M, §11);
+  packages (directories of modules, `use a.b`) later.
 - **Name:** "Kl" is a placeholder.
 - **Repository:** private GitHub grahamjonesgs/kl (Graham, 2026-11-20).
 
@@ -640,7 +653,7 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   (the `append` example), the one-input rule, matching owners, an arena
   list and then the `unsafe` one with raw back pointers, and what is left
   to run time; every example is tested, with `kl fail` ones for the main
-  errors. Chapters 4, 5 (read-only and moves), 7 (match bindings) and 12
+  errors. Chapters 4, 5 (read-only and moves), 7 (match bindings) and 13
   (types, keywords, built-ins, errors, limitations), the README, the
   editors' grammars (`box`, `unsafe`, `raw` after `*`/`[]`, `take`, `swap`,
   `clone`) and tools/build-guide-html.py's highlighter follow.
@@ -848,11 +861,99 @@ lldb-server on the board's Linux. Four steps, each a commit:
   lldb-dap (driven over DAP with the configurations the extension makes:
   a line breakpoint in the .kl file, the locals through the formatters,
   `next`).
-- **T4, docs**: the guide's chapter 13 (editing, building and debugging
-  in VS Code; Vim), chapters 1 and 12, the README, editors/*/README.md.
+- **T4, docs**: the guide's chapter 14 (editing, building and debugging
+  in VS Code; Vim), chapters 1 and 13, the README, editors/*/README.md.
 
 Not done or not tried: the extension in VS Code itself (Graham: install,
 reload, try the three debug targets); debugging on the board's Linux
 (needs lldb-server on the board) and over JTAG (a DEBUG_EN bitstream); no
 rename, formatting or signature help in the server; Vim keeps
 highlighting only (LSP client configurations documented, untested).
+
+## 11. Milestone M: modules
+
+Graham's design (2026-11-23):
+
+- **Files and `use`**: one file is one module, named after the file.
+  `use NAME;` finds NAME.kl in the importing file's directory, else the
+  built-in library lib/NAME.kl; both is an error naming both paths. A
+  module may `use` other modules; cycles are an error that names the
+  cycle; each module is compiled once. Still whole-program: `klc build
+  main.kl` reads every module it reaches.
+- **Visibility and naming**: items are private unless `pub` (fn, struct,
+  enum, top-level let/var; Kl has no type aliases). A pub type's fields
+  and variants are all visible. A module's own items are visible
+  unqualified in it; elsewhere `display.text(...)`, `display.SEG_A`,
+  `display.Thing` in type positions, `display.Mode.Fast` in patterns.
+  `use display.{text, dec};` also brings names in unqualified; no globs.
+  Errors: a private item used from outside (a note at the item, a help to
+  add `pub`); an unknown name in a module; a module name that clashes
+  with a local, a global, a type or a device; an imported name that
+  clashes with a local item.
+- **Devices are global**: a device (and its interrupt sources) declared in
+  any module is visible everywhere, unqualified, so `use board;` works as
+  before and no program changes.
+- `fn main`, interrupt handlers and `every` only in the root module.
+- Symbols mangled so two modules can each have a `text`; the debugger
+  shows `display.text`; the language server completes after `display.`
+  and after `use `, goes to definition in a module's file, and reports a
+  module's problems on its document or at the `use`.
+
+What was built:
+
+- **M1, the module system** (2e74430): src/modules.rs loads the program's
+  file and every module it reaches (through `Files`: the built-in
+  libraries, and the disk or the language server's open documents),
+  detects cycles on the loading stack and reads each file once, then
+  merges all items into one `ast::Module` under their keys: the program's
+  own items keep their names (so a one-file program compiles exactly as
+  before: ir.sums changed only for the programs edited), a module's are
+  `module.name`. It checks `use m.{a}` lists, module-name clashes and the
+  root-only items, and rewrites every qualified name (`m.x` in
+  expressions, `m.T` in types and literals, `m.E.V` in patterns) to the
+  name `m.x` after checking that `x` exists and is `pub`. Unqualified
+  names, which locals may shadow, stay with the checker: names.rs and
+  check.rs look each up through `Modules::key` (the module's own item,
+  else one brought in, else a device; a module can't see the program's
+  items). Since the ownership and borrow checks see one program of
+  functions, a module's functions are treated exactly as the program's
+  own (the two audit tables in borrow.rs are about evaluation order and
+  are unaffected). A module's function is `@"kl.module::name"` in the IR,
+  quoted, so no module name can collide with `kl.g.`, `kl.rt.` and the
+  other internal prefixes; types and globals are `%struct.m.T`,
+  `@kl.g.m.X`, which can't collide since the program's names have no dot.
+  lib/display.kl became a module (`display.text`, `display.SEG_DP`, ...)
+  with a new `display.bcd`, which replaced the hand-written `bcd` of four
+  examples and the worked project. The suite takes a directory with a
+  main.kl as one program.
+- **M2, tests** (5e6909c): tests/run/modules (types, literals, `alloc`,
+  casts and patterns across modules, `use m.{a}`, globals, a module used
+  through two paths, a device in a module, views and owners across the
+  boundary), modules_checked (a checked build's panic in a module),
+  modules_every (the root's `every` calling a module); tests/fail/modules_*
+  for each error; every target.
+- **M3, debug information** (932669a): a module's function has no
+  linkage name in its DISubprogram, so lldb shows `geo.norm1` in `bt` and
+  takes `breakpoint set --name geo.norm1`; kl_lldb.py's formatters match
+  a module's types (`geo.Shape`, `[]const geo.Point`) unchanged; tested
+  under lldb (tests/debug/modules).
+- **M4, the language server** (15275e5): open documents first, then the
+  disk; every analysis redone on any change; completion of a module's pub
+  items (signatures and `///` doc comments), of module names after `use `
+  and of a module's items in `use m.{`; hover with doc comments;
+  definitions in a module's file; a module's problems on its open
+  document, else at the `use` with relatedInformation; a file without
+  `fn main` checked as a module. The VS Code extension reads `= help:`
+  lines; `pub` highlighted in VS Code and vim.
+- **M5, docs**: the guide's new chapter 8 (modules and libraries; the
+  later chapters renumbered 9 to 14, the guide's tests and
+  tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
+  the next program), chapter 13 (reference), 14 (the language server),
+  the README.
+
+Deviations from the brief: none in the rules. Choices it left open: a
+`pub` item may name a private type in its signature (the caller can hold
+the value without naming its type); `board.Seg7` is an error that says
+devices are written unqualified; a module's struct, enum or global can't
+take a device's name (a function can, as in the program's file).
+

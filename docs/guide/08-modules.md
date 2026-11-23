@@ -1,0 +1,228 @@
+# 8. Modules and libraries
+
+A program can be split into files. Each file is a **module**, named after
+the file: `shapes.kl` is module `shapes`. The program's own file (the one
+given to `klc build`) uses the others with `use`, and they can use each
+other. klc's built-in libraries, `board` and the rest, are modules too.
+
+## A program of two files
+
+Here is a module (in the guide, a block marked as module `shapes` is the
+file `shapes.kl` next to the program that follows it):
+
+```kl module=shapes
+// shapes.kl
+
+/// A rectangle, `w` by `h`.
+pub struct Rect { w: i64, h: i64 }
+
+pub enum Kind { Tall, Wide, Square }
+
+pub let MAX_SIDE: i64 = 1000;
+
+/// The area of `r`.
+pub fn area(r: *const Rect) -> i64 {
+    mul(r.w, r.h)
+}
+
+pub fn kind(r: *const Rect) -> Kind {
+    if r.w > r.h { Kind.Wide } else if r.w < r.h { Kind.Tall } else { Kind.Square }
+}
+
+// Not `pub`: only this module can call it.
+fn mul(a: i64, b: i64) -> i64 {
+    a * b
+}
+```
+
+And the program that uses it:
+
+```kl
+// main.kl
+use shapes;
+
+fn main() {
+    let r = shapes.Rect { w: 3, h: 4 };
+    print(shapes.area(&r), "\n");
+    match shapes.kind(&r) {
+        shapes.Kind.Tall => print("tall\n"),
+        shapes.Kind.Wide => print("wide\n"),
+        shapes.Kind.Square => print("square\n"),
+    }
+    print(r.w <= shapes.MAX_SIDE, "\n");
+}
+```
+```text output
+12
+tall
+true
+```
+
+`klc build main.kl` (or `klc run main.kl`) reads `shapes.kl` because
+`main.kl` uses it, and every module that one uses, and builds them all into
+one program. Nothing else changes: the same commands, the same targets.
+
+## `pub`, and writing another module's names
+
+A module's items are **private** unless marked `pub`: functions, structs,
+enums, and top-level `let`, `var` and `shared var`. Everything in a module
+sees all of that module's items, `pub` or not, by their plain names. Other
+modules see only the `pub` ones, and write them with the module's name in
+front:
+
+| What | Written outside the module |
+|---|---|
+| a function | `shapes.area(&r)`, or `shapes.area` as a function value |
+| a constant or variable | `shapes.MAX_SIDE` (a `pub var` can be assigned: `stats.total = 0;`) |
+| a type, wherever a type goes | `shapes.Rect` in a parameter, a field, `let r: shapes.Rect`, `alloc(shapes.Rect)`, `[]shapes.Rect` |
+| a struct literal | `shapes.Rect { w: 3, h: 4 }` |
+| an enum's variant, in values and patterns | `shapes.Kind.Wide`, `shapes.Shape.Circle(r)` |
+
+A `pub` struct's fields and a `pub` enum's variants are all visible: there
+is no privacy inside a type. Using a private item from another module is an
+error that says where the item is and how to make it visible:
+
+```kl module=vault
+fn code() -> i64 { 42 }
+```
+
+```kl fail
+use vault;
+
+fn main() {
+    print(vault.code(), "\n");
+}
+```
+```text error
+error: the function `code` is private to module `vault`
+note: `code` is declared here, without `pub`
+= help: if other modules should use it, add `pub` in
+```
+
+## Bringing names in: `use m.{a, b}`
+
+`use shapes.{area, Rect};` brings those `pub` items in under their own
+names, beside `use shapes;`. The qualified names still work:
+
+```kl module=shapes
+pub struct Rect { w: i64, h: i64 }
+
+pub fn area(r: *const Rect) -> i64 {
+    r.w * r.h
+}
+
+pub fn square(n: i64) -> Rect {
+    Rect { w: n, h: n }
+}
+```
+
+```kl
+use shapes;
+use shapes.{area, Rect};
+
+fn main() {
+    let r = Rect { w: 2, h: 5 };
+    let s = shapes.square(3);
+    print(area(&r), " ", shapes.area(&s), "\n");
+}
+```
+```text output
+10 9
+```
+
+There are no glob imports (`use shapes.*`): every name a file uses
+unqualified is either its own or listed in a `use`. A name brought in can't
+also be one the module defines, or come from two modules. A module's name
+can't be the name of anything else the file sees either, a function, a
+type, a global, a device or a local variable, so `shapes.x` always means
+module `shapes`'s item `x`.
+
+## Inside a module
+
+A module is a file like the program's, with two differences:
+
+- **`fn main`, `interrupt` handlers and `every` belong to the program's
+  file.** They belong to the whole program (there is one start, and one
+  handler for each interrupt source), so a module that declares one is an
+  error. The program's handler can call the module's functions, and use its
+  `pub shared var`s.
+- **A module can't see the program's items.** It sees its own items, the
+  modules it uses, and the devices. What two files need goes in a module
+  both use.
+
+A module may `use` other modules, but not in a cycle: if `a` uses `b`, `b`
+can't use `a` (the error names the cycle; move what both need into a third
+module). Each module is compiled once, however many modules use it, so a
+module's variables exist once, and every module that uses it sees the same
+ones:
+
+```kl module=counter
+var calls: i64 = 0;
+
+pub fn tick() -> i64 {
+    calls += 1;
+    calls
+}
+```
+
+```kl module=worker
+use counter;
+
+pub fn work() {
+    counter.tick();
+}
+```
+
+```kl
+use counter;
+use worker;
+
+fn main() {
+    worker.work();
+    worker.work();
+    print(counter.tick(), "\n");
+}
+```
+```text output
+3
+```
+
+The ownership and borrowing rules (chapter 6) don't stop at a module's
+edge: a function of another module that takes a `box`, a `[dyn]T` or a
+String takes it, one that takes a view borrows, and a view it returns (by
+the one-input rule) keeps what it views borrowed, exactly as for the
+program's own functions.
+
+## Devices are global
+
+A device names one piece of hardware, so a device, and its interrupt
+sources, declared in any module is visible in every module by its plain
+name. `use board;` brings in the board's devices as it always has, and
+`Board.leds` is written the same in every file. Nothing else may take a
+device's name, and `board.Board` is an error: write `Board`.
+
+## Where modules come from
+
+`use NAME;` looks for `NAME.kl` in the directory of the file that says it,
+then for klc's built-in library `NAME`. If both exist, that is an error
+naming both (rename your file). A built-in library can use only other
+built-in libraries.
+
+klc's libraries:
+
+| Library | What it has | |
+|---|---|---|
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 9 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 9 |
+
+`klc lsp` (chapter 14) completes a module's items after `shapes.` with their
+signatures and doc comments, and module names after `use `; go to
+definition opens the module's file.
+
+## Names in the compiled program
+
+The program's own items keep their names. A module's are its name, a dot
+and the item's name: an error message says `shapes.Rect`, a panic in a
+module gives the module's file and line, and a debugger (chapter 14) shows a
+module's function as `shapes.area` in a backtrace and its types as
+`shapes.Rect`. Two modules can each have an `area`, and so can the program.

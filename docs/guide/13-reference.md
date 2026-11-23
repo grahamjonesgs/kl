@@ -1,4 +1,4 @@
-# 12. Reference
+# 13. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -9,6 +9,7 @@ other example.
 
 ```kl
 use board;                                   // lib/board.kl's devices
+use display.{bcd};                           // a module's item, brought in
 
 struct Point { x: i32, y: i32 }              // a struct
 enum Dir { North, East }                     // a C-like enum
@@ -18,7 +19,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 8)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 9)
     reg ctl: RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -58,6 +59,7 @@ fn main() {
     append(&s, "n=", names.len);
     Gadget.ctl.on = true;                    // a register field
     Board.leds ^= 1;                         // a register
+    Seg7.all = bcd(42) | display.SEG_A as u32; // display's items
     let fresh = wait change Board.switches within 10 ms else { 0 };
     let safe = critical { ticks };           // interrupts off
     calls += 1;
@@ -84,7 +86,7 @@ n=2 3 0 0 true 200
   character, `'a` a label).
 - **Keywords**: `fn let var if else while loop for in break continue return
   struct enum match as true false defer null const box unsafe`.
-- **Contextual words**, ordinary names elsewhere: `use device reg interrupt
+- **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, and `raw` after `*` or `[]` in a type.
   (`as` also follows a field's bits.)
@@ -171,10 +173,34 @@ label; `break 'l` and `continue 'l` reach the loop it names.
 ```text
 fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
-shared var NAME: T = const;               use board;   use display;
+shared var NAME: T = const;               use NAME;   use NAME.{a, b};
+pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
 ```
+
+## Modules
+
+One file is one module, named after the file; the program's file is the
+root. Chapter 8.
+
+```text
+use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error)
+use NAME.{a, b};     also: NAME's pub items a and b, written unqualified here
+NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAME.Enum.Variant
+```
+
+- Items are private unless `pub` (`fn`, `struct`, `enum`, top-level `let`,
+  `var`, `shared var`); a pub type's fields and variants are all visible.
+- A module sees its own items unqualified, the modules it uses, and the
+  devices; not the program's items. Devices (and their interrupt sources)
+  are global, in every module, unqualified.
+- `fn main`, `interrupt` and `every` only in the program's file.
+- Modules may use modules, never in a cycle; each is compiled once.
+- A module's name can't be a local's, a function's, a global's, a type's or
+  a device's that the file sees; a name brought in can't be the file's own
+  item's, a device's, or come from two modules. No `use NAME.*`.
+- The built-in libraries: `board`, `display` (chapter 9).
 
 ## Built-in functions
 
@@ -201,7 +227,7 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 8
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 9
 and `lib/board.kl`.
 
 ## klc
@@ -210,7 +236,7 @@ and `lib/board.kl`.
 klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc run   FILE.kl [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 13)
+klc lsp                                        (a language server on stdin/stdout; chapter 14)
 ```
 
 | Option | |
@@ -219,7 +245,7 @@ klc lsp                                        (a language server on stdin/stdou
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 13) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 14) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
@@ -376,9 +402,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 ## Known limitations
 
 - **No floating point.**
-- **No modules**: `use` takes only klc's built-in libraries, `board` and
-  `display`, whose items join the program's one namespace. A program is one
-  file.
+- **Modules are simple**: a program is compiled whole (every module, every
+  time); a module's files sit next to each other (no directories of
+  modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
+  private fields.
 - **No generics** (growable arrays and `String` are built in) and **no
   closures**: functions are plain values with no captured state.
 - **No printing** of structs, arrays or tagged unions; `<` and the other

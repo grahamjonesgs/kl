@@ -33,7 +33,9 @@ after move or free, double frees, dangling views and views invalidated by
 growth, with `unsafe` and raw pointers as the escape hatch. And the
 tooling: debug information (`klc build -g`, "Debug information" below), a
 language server (`klc lsp`) and a VS Code extension that edits, builds,
-runs and debugs Kl programs ("Editor support").
+runs and debugs Kl programs ("Editor support"). And milestone **M**,
+modules ("Modules" below): one file is one module, `pub` items,
+`module.name` and `use module.{a, b}`, with klc's libraries as modules.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -703,30 +705,31 @@ hardware and Kl has no floating point yet).
 
 ### 7-segment patterns (`use display;`)
 
-`use display;` (lib/display.kl) computes segment patterns for the
-eight-digit display: a `u64` with one byte per digit, byte 0 the rightmost,
-bits 0..6 the segments a..g and bit 7 the decimal point. The functions are
-pure (no register access, no `use board;` needed), so they run and test on
-every target; showing the result takes the display's `SEG_RAW` register
-(`Seg7.raw = display_text("HELLO");`), which comes with a newer bitstream
-and isn't in lib/board.kl yet. Until then the board has the hex registers
-(`Seg7.all` and the rest).
+`use display;` (lib/display.kl, a module: see "Modules") computes segment
+patterns for the eight-digit display: a `u64` with one byte per digit, byte
+0 the rightmost, bits 0..6 the segments a..g and bit 7 the decimal point.
+The functions are pure (no register access, no `use board;` needed), so
+they run and test on every target; showing the result takes the display's
+`SEG_RAW` register (`Seg7.raw = display.text("HELLO");`), which comes with
+a newer bitstream and isn't in lib/board.kl yet. Until then the board has
+the hex registers (`Seg7.all` and the rest), for which `display.bcd` gives
+decimal digits.
 
 | Item | Gives |
 |---|---|
-| `display_text(s: str) -> u64` | `s` left-aligned, blank-padded; a `.` lights the previous digit's point (`"12.34"` takes 4 digits); past 8 digits dropped |
-| `display_dec(n: i64) -> u64` | `n` right-aligned, `-` for negatives; all `-` if it needs more than 8 digits |
-| `display_fixed(n: i64, places: u64) -> u64` | like `display_dec` with the point `places` digits from the right, zero-padded (`display_fixed(-5, 2)` shows `-0.05`) |
-| `display_hex(n: u64, digits: u64) -> u64` | the low `digits` (1 to 8) hex digits, with `b` and `d` in lower case |
-| `display_glyph(c: u8) -> u8` | the segments of an ASCII character (the table is in lib/display.kl; unknown characters give `-`) |
-| `display_put(segs, i, glyph)`, `display_digit(segs, i)` | replace or read digit `i` (0 the rightmost) |
-| `DISPLAY_A` .. `DISPLAY_G`, `DISPLAY_DP` | the segment bits (u8) |
-| `DISPLAY_BLANK`, `DISPLAY_DASHES` | all blank, all `-` (u64) |
+| `display.text(s: str) -> u64` | `s` left-aligned, blank-padded; a `.` lights the previous digit's point (`"12.34"` takes 4 digits); past 8 digits dropped |
+| `display.dec(n: i64) -> u64` | `n` right-aligned, `-` for negatives; all `-` if it needs more than 8 digits |
+| `display.fixed(n: i64, places: u64) -> u64` | like `display.dec` with the point `places` digits from the right, zero-padded (`display.fixed(-5, 2)` shows `-0.05`) |
+| `display.hex(n: u64, digits: u64) -> u64` | the low `digits` (1 to 8) hex digits, with `b` and `d` in lower case |
+| `display.glyph(c: u8) -> u8` | the segments of an ASCII character (the table is in lib/display.kl; unknown characters give `-`) |
+| `display.put(segs, i, glyph)`, `display.digit(segs, i)` | replace or read digit `i` (0 the rightmost) |
+| `display.bcd(n: u32) -> u32` | `n` in binary-coded decimal (1234 is `0x1234`) for `Seg7.all`, `low` and `high`; the low eight digits of a larger `n` |
+| `display.SEG_A` .. `display.SEG_G`, `display.SEG_DP` | the segment bits (u8) |
+| `display.BLANK`, `display.DASHES` | all blank, all `-` (u64) |
 
-Since `use` copies a library's items into the program's one namespace,
-the names carry a `display_` prefix, and a program that defines one of them
-again gets an error at its own definition. examples/display_art.kl draws
-patterns as ASCII art.
+examples/display_art.kl draws patterns as ASCII art; examples
+seg7_counter, every_counter, irq_blink and reaction show counts with
+`display.bcd`.
 
 ### Interrupts (K5)
 
@@ -1287,11 +1290,77 @@ run-time matter (`--leak-check`), as do null and bounds.
   unsafe_checked}.kl; tests/run/{implicit_borrows, moves, views, reborrow,
   unsafe_list}.kl; the guide's chapter 6, "Ownership and borrowing".
 
+### Modules (M)
+
+One file is one module, named after the file (`shapes.kl` is `shapes`);
+the program's file, the one given to klc, is the root. The guide's chapter
+8 is the manual.
+
+```
+// shapes.kl                                  // main.kl
+pub struct Rect { w: i64, h: i64 }            use shapes;
+pub enum Kind { Tall, Wide }                  use shapes.{area};
+pub let MAX: i64 = 100;
+                                              fn main() {
+pub fn area(r: *const Rect) -> i64 {              let r = shapes.Rect { w: 3, h: 4 };
+    mul(r.w, r.h)                                 print(area(&r), shapes.area(&r), "\n");
+}                                                 match shapes.Kind.Wide {
+                                                      shapes.Kind.Tall => {}
+fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
+                                                  }
+                                              }
+```
+
+- **Finding modules**: `use NAME;` takes NAME.kl in the directory of the
+  file that says it, else klc's built-in library lib/NAME.kl (a built-in
+  library finds only built-in ones); both is an error naming both. Modules
+  may use modules, not in a cycle (the error names it); each is read and
+  compiled once, however many use it, so its globals exist once. `klc
+  build main.kl` reads every module it reaches: a program is still
+  compiled whole, with the same commands and toolchain.
+- **Visibility**: items are private unless `pub`: `fn`, `struct`, `enum`,
+  top-level `let`, `var`, `shared var` (Kl has no type aliases). A pub
+  type's fields and variants are all visible. A module's own items are
+  visible in it unqualified; it can't see the program's items.
+- **Names**: another module's items are `m.f(...)`, `m.CONST`, `m.Type` in
+  every type position (parameters, fields, `alloc(m.Type)`, `[]m.Type`),
+  `m.Type { ... }` literals, and `m.Enum.Variant` in values and patterns.
+  `use m.{a, b};` brings those pub names in unqualified too; no globs.
+- **Devices are global**: a device and its interrupt sources, declared in
+  any module, are visible everywhere unqualified, so `use board;` works as
+  it always has. Nothing else may take a device's name.
+- **Root only**: `fn main`, `interrupt` handlers and `every`.
+- **Errors**, each with notes: a private item used from outside (a note at
+  the item and `= help: ... add pub`), an unknown module or item (a device
+  written `board.Seg7`; a module's item not brought in; the program's item
+  from a module), a cycle, a file next to the program with a built-in
+  library's name, a module name that clashes with a local, function,
+  global, type or device, and a name brought in that clashes with the
+  file's own item, a device's or another module's.
+- **In the compiled program**: the program's items keep their names, so
+  the IR of a program of one file is as before. A module's item is named by
+  its key, `module.name`: messages say `shapes.Rect`, the IR has
+  `%struct.shapes.Rect`, `@kl.g.shapes.MAX` and the function
+  `@"kl.shapes::area"` (quoted, so no module's name can meet klc's own
+  `kl.g.`, `kl.rt.` names), and the debug information names the function
+  `shapes.area` (no linkage name), which is what lldb's `bt` and
+  `breakpoint set --name` use. A panic in a module gives its file.
+- **How**: src/modules.rs loads the files, merges their items into one
+  syntax tree under their keys, checks `use` lists and every qualified
+  name (`m.x` is rewritten to the name `m.x`), and leaves the unqualified
+  names, which locals can shadow, to the checker, which asks
+  `Modules::key` what a name means in the module it is written in.
+  The ownership and borrow checks see one program, so a module's functions
+  are treated exactly as the program's own.
+- Tests: tests/run/{modules, modules_checked, modules_every}/ (a directory
+  with a main.kl is one program), tests/fail/modules_*, tests/debug/modules
+  (lldb), tests/lsp/mods, and the guide's chapter 8.
+
 ### Not yet
 
-See the plan for: floats, modules (`use` takes only klc's built-in
-libraries), user-defined generics (not planned) and capturing closures
-(§8). Interrupts under Linux are limited to `every` (§5 of the plan).
+See the plan for: floats, user-defined generics (not planned) and
+capturing closures (§8). Interrupts under Linux are limited to `every` (§5
+of the plan).
 
 ## klc on the board (K6)
 
@@ -1397,7 +1466,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 13 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 14 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## The language server (`klc lsp`)
@@ -1417,13 +1486,25 @@ src/ide.rs recording what the checker resolves. It gives:
   cursor;
 - go to definition and find references for functions, structs, fields,
   enums, variants, locals, constants, devices, registers and register
-  fields (a library's items, `use board;`, open from a copy in
-  `~/.cache/klc/lib/`);
-- completion of the names in scope, keywords and types, and after `.` a
+  fields (a module's items open in its file; a built-in library's, `use
+  board;`, from a copy in `~/.cache/klc/lib/`);
+- completion of the names in scope (the document's items, names brought in
+  by `use m.{a}`, the modules), keywords and types, and after `.` a
   struct's fields (through pointers too), `len`/`cap`, an enum's
-  variants, a device's registers and a register's fields;
-- document symbols: functions, structs and their fields, enums and their
-  variants, devices with their registers, top-level variables, handlers.
+  variants, a device's registers, a register's fields and a module's
+  `pub` items with signatures and `///` doc comments; after `use `, the
+  .kl files next to the document and klc's libraries; in `use m.{`, m's
+  items;
+- document symbols: the document's own functions, structs and their
+  fields, enums and their variants, devices with their registers,
+  top-level variables, handlers.
+
+Modules (`use NAME;`) are read from the open documents first, then the
+disk, and every document is analysed again when any changes. A problem in
+a module is published on the module's document when it is open (merged
+with that document's own analysis), else at the `use` that brings the
+module in, with the place as relatedInformation. A document without `fn
+main` is checked as a module (no "no `main`" error).
 
 Positions are UTF-16, as LSP's default. The target decides some checks
 (Linux allows only the whitelisted registers, `interrupt` is bare metal
@@ -1454,6 +1535,8 @@ src/diag.rs     source positions and diagnostics
 src/lexer.rs    source text -> tokens
 src/parser.rs   tokens -> syntax tree (recursive descent)
 src/ast.rs      the syntax tree
+src/modules.rs  modules: finding and loading the files `use` names, merging their
+                items under their keys, `pub`, `use m.{a}`, qualified names
 src/names.rs    top-level name resolution: structs, enums, devices, function signatures
 src/device.rs   device declarations: registers, access modes, fields
 src/check.rs    type checking and local name resolution: ast -> hir; the constant
@@ -1474,6 +1557,7 @@ runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
+lib/*.kl        klc's other libraries (modules: display)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to
@@ -1506,6 +1590,9 @@ the layout allows).
   baremetal`, the default). tests/suite.rs's header lists every line.
 - `tests/fail/*.kl`: programs that must be rejected; each `// error:` line
   is a substring of the expected diagnostics.
+- In `tests/run`, `tests/fail` and the examples, a directory with a
+  `main.kl` is one program of several modules (main.kl and the files next
+  to it); the guide's `kl module=NAME` blocks become such directories.
 - `docs/guide/*.md`: the user guide. `cargo test` compiles (and runs, where
   that means something) every code block in it: see `tests/guide/mod.rs` for the
   info-string grammar, and docs/guide/README.md.
@@ -1583,7 +1670,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 13 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 14 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over

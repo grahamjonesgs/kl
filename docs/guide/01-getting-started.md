@@ -91,7 +91,7 @@ the hardware examples in this guide runnable by `cargo test`.
 
 Programs for the other two targets are cross-compiled on the PC. The ELF for
 bare metal is for the klausscc emulator or for loading onto the board
-(chapter 9).
+(chapter 10).
 
 ## Running on the board
 
@@ -108,7 +108,7 @@ the board.
 
 Programs that touch the hardware (`use board;`) must run **as root**. The
 registers are reached through the kernel driver `/dev/klausscpu-mmio`, which
-only root can open. Chapter 8 explains what the driver lets a program do.
+only root can open. Chapter 9 explains what the driver lets a program do.
 
 ## klc on the board itself
 
@@ -136,7 +136,7 @@ syntax files. The extension shows klc's errors as you type, the type of what
 is under the mouse (and a register's access mode and width), goes to
 definitions, completes names and fields, builds and runs programs on the PC,
 the emulator and the board, and debugs them with lldb; install it with
-`editors/install-vscode.sh`. Vim colours the code. Chapter 13 covers both,
+`editors/install-vscode.sh`. Vim colours the code. Chapter 14 covers both,
 and `klc build -g`, which puts debug information in a program.
 
 ## What an error looks like

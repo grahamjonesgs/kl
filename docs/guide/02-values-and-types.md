@@ -205,7 +205,7 @@ fn main() {
 
 A global `let` can't be changed or have its address taken. A local variable
 of the same name hides a global. When a handler and the main program share a
-global, it must be `shared` (chapter 10).
+global, it must be `shared` (chapter 11).
 
 ### Constants built from constants
 

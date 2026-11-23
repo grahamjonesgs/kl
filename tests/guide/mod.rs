@@ -31,6 +31,9 @@
 //! flags="..."      extra klc options (--leak-check, --target T, ...)
 //! exit=N           the exit status (default 0)
 //! max-instructions=N   the emulator's limit
+//! module=NAME      not a program: module NAME (NAME.kl) of the next
+//!                  program in the chapter, which is then tested as a
+//!                  directory of files (main.kl and its modules)
 //! ```
 //!
 //! The `text` blocks after a `kl` block (prose between them is fine, another
@@ -129,6 +132,8 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
         let text = std::fs::read_to_string(&md).unwrap();
         let bs = blocks(&text);
         let mut i = 0;
+        // `module=NAME` blocks waiting for their program: name, body, at.
+        let mut modules: Vec<(String, String, String)> = Vec::new();
         while i < bs.len() {
             let b = &bs[i];
             i += 1;
@@ -147,7 +152,25 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                 results.push(&bs[i]);
                 i += 1;
             }
+            if let Some(m) = w.iter().find_map(|x| x.strip_prefix("module=")) {
+                if w.len() != 2 || !results.is_empty() {
+                    problems.push(format!("{at}: a `kl module=NAME` block takes no other words and no results"));
+                } else {
+                    modules.push((m.to_string(), b.body.join("\n") + "\n", at.clone()));
+                }
+                continue;
+            }
             match program(b, &results, &w[1..]) {
+                Ok(Some(src)) if !modules.is_empty() => {
+                    let dir = out_dir.join(format!("guide-{stem}-L{}", b.line));
+                    std::fs::create_dir_all(&dir).unwrap();
+                    for (name, body, _) in modules.drain(..) {
+                        std::fs::write(dir.join(format!("{name}.kl")), body).unwrap();
+                    }
+                    let f = dir.join("main.kl");
+                    std::fs::write(&f, src).unwrap();
+                    ex.files.push(f);
+                }
                 Ok(Some(src)) => {
                     let f = out_dir.join(format!("guide-{stem}-L{}.kl", b.line));
                     std::fs::write(&f, src).unwrap();
@@ -156,6 +179,9 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                 Ok(None) => ex.fragments += 1,
                 Err(e) => problems.push(format!("{at}: {e}")),
             }
+        }
+        for (name, _, at) in modules {
+            problems.push(format!("{at}: module `{name}` has no program after it"));
         }
     }
     if problems.is_empty() { Ok(ex) } else { Err(problems.join("\n")) }

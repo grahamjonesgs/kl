@@ -866,7 +866,7 @@ Left to run time: leaks (`--leak-check`), null and bounds (every build),
 and `unsafe` code (`--checked`, which catches its use after free, double
 free, stale views and dead frames, except a pointer into a returned frame
 once a later call's frame has covered that memory again). Interrupt
-handlers can't use the heap at all, for a reason chapter 10 explains.
+handlers can't use the heap at all, for a reason chapter 11 explains.
 
 ## Exercises
 

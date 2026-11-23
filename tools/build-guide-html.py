@@ -44,6 +44,8 @@ def labels(lang, words, keys):
     """Human labels for a block, from the test grammar."""
     out = []
     if lang == "kl":
+        if "module" in keys:
+            return [("mod", f"module {keys['module']}.kl of the next program")]
         if "fragment" in words:
             out.append(("fragment", "fragment, not compiled"))
         elif "fail" in words:
@@ -150,7 +152,7 @@ KEYWORDS = {
     "kw": ["fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue",
            "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at",
            "interrupt", "shared", "critical", "every", "wait", "until", "change", "from",
-           "within", "ack", "box", "unsafe", "raw"],
+           "within", "ack", "box", "unsafe", "raw", "pub"],
     "const": ["true", "false", "null"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn"],
     "builtin": ["print", "alloc", "free", "append", "panic", "take", "swap", "clone"],
@@ -223,6 +225,7 @@ figure.code pre code { background: none; padding: 0; font-size: .86rem; line-hei
 .t-ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .t-fail { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .t-hw, .t-tgt, .t-io { color: var(--k-dev); }
+.t-mod { color: var(--k-dev); }
 figure.res { background: var(--surface); border-style: dashed; }
 figure.res[data-kind="error"], figure.res[data-kind="warning"] { border-color: var(--accent); }
 figure.res[data-kind="error"] .tag, figure.res[data-kind="warning"] .tag { color: var(--accent); }
