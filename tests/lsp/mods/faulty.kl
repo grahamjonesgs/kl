@@ -1,0 +1,5 @@
+// tests/lsp/mod.rs: a module with an error, used by a document that isn't
+// a file: the error is shown at that document's `use faulty;`.
+pub fn broken() -> i64 {
+    true
+}

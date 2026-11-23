@@ -132,6 +132,11 @@
           }
         },
         {
+          "comment": "pub before an item another module may use",
+          "name": "storage.modifier.kl",
+          "match": "\\bpub(?=\\s+(?:fn|struct|enum|let|var|shared)\\b)"
+        },
+        {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.control.import.kl" },

@@ -144,10 +144,11 @@ function substituteVars(s, ctx) {
 }
 
 const DIAG_RE = /^(.+?):(\d+):(\d+): (error|warning|note): (.*)$/;
-const NOTE_RE = /^\s+= note: (.*)$/;
+const NOTE_RE = /^\s+= (note|help): (.*)$/;
 
 // klc's diagnostics on stderr -> [{file, line, column (1-based), severity,
-// message}]; the `  = note:` lines join the message before them.
+// message}]; the `  = note:` and `  = help:` lines join the message before
+// them.
 function parseDiagnostics(text) {
   const out = [];
   let cur = null;
@@ -159,7 +160,7 @@ function parseDiagnostics(text) {
       continue;
     }
     const n = NOTE_RE.exec(line);
-    if (n && cur) cur.message += '\nnote: ' + n[1];
+    if (n && cur) cur.message += '\n' + n[1] + ': ' + n[2];
   }
   return out;
 }

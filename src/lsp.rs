@@ -12,9 +12,17 @@
 //!   of the expression under the cursor;
 //! - go to definition and find references, through the recorded uses;
 //! - completion: names in scope, keywords, and after `.` a struct's
-//!   fields, `len`/`cap`, an enum's variants, a device's registers and a
-//!   register's fields;
+//!   fields, `len`/`cap`, an enum's variants, a device's registers, a
+//!   register's fields and a module's `pub` items (with their doc
+//!   comments); after `use `, the modules there are;
 //! - document symbols: the outline of the file's items.
+//!
+//! A program's modules (`use NAME;`) are read from the open documents
+//! first, then from the disk, so a change to a module is seen by the
+//! documents that use it. A problem in a module is reported on that
+//! module's document when it is open, else at the `use` that brings it in
+//! (with the place in relatedInformation). A document without `fn main` is
+//! checked as a module.
 //!
 //! Positions are UTF-16 (LSP's default). The target, which decides the
 //! checks a program must pass (only Linux's whitelisted registers under
@@ -26,7 +34,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc;
 
@@ -151,6 +159,8 @@ impl Lines {
 struct Analysis {
     /// The document's URI, as the client gave it.
     uri: String,
+    /// The open documents when it was made.
+    open: Vec<OpenDoc>,
     src: Source,
     lines: Lines,
     module: ast::Module,
@@ -172,10 +182,26 @@ impl Analysis {
     }
 }
 
-fn analyze(uri: &str, text: &str, target: Target) -> Analysis {
+/// An open document: its path, URI and text.
+#[derive(Clone)]
+struct OpenDoc {
+    path: PathBuf,
+    uri: String,
+    text: String,
+}
+
+/// Is `a` the file `b`?
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc]) -> Analysis {
     let path = uri_to_path(uri);
     crate::ide::start();
-    let front = std::panic::catch_unwind(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &crate::modules::Files { library: &driver::library, read: &driver::read_file }, true));
+    // A module's text: its open document's, else the file's.
+    let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| d.text.clone()).or_else(|| driver::read_file(p));
+    let files = crate::modules::Files { library: &driver::library, read: &read };
+    let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true)));
     let index = crate::ide::take();
     let (src, module, diags) = match front {
         Ok(f) => (f.src, f.module, f.diags.list),
@@ -185,7 +211,7 @@ fn analyze(uri: &str, text: &str, target: Target) -> Analysis {
         }
     };
     let lines = Lines::new(text);
-    let mut a = Analysis { uri: uri.to_string(), src, lines, module, index, diags, decls: Vec::new() };
+    let mut a = Analysis { uri: uri.to_string(), open: open.to_vec(), src, lines, module, index, diags, decls: Vec::new() };
     a.decls = declarations(&a);
     a
 }
@@ -288,7 +314,7 @@ mod kind {
 
 const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
-    "enum", "match", "box", "unsafe", "raw", "use", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
+    "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
 ];
 const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String"];
 
@@ -452,6 +478,7 @@ impl Server {
             "textDocument/didOpen" => {
                 let text = td.get("text").str().unwrap_or("").to_string();
                 self.docs.insert(uri, Doc { text, version: td.get("version").num(), analysis: None, dirty: true });
+                self.invalidate();
             }
             "textDocument/didChange" => {
                 let Some(doc) = self.docs.get_mut(&uri) else { return };
@@ -468,8 +495,7 @@ impl Server {
                     }
                 }
                 doc.version = td.get("version").num();
-                doc.analysis = None;
-                doc.dirty = true;
+                self.invalidate();
             }
             "textDocument/didSave" => {
                 if let Some(doc) = self.docs.get_mut(&uri) {
@@ -479,6 +505,7 @@ impl Server {
             "textDocument/didClose" => {
                 if self.docs.remove(&uri).is_some() {
                     self.notify("textDocument/publishDiagnostics", obj(vec![("uri", s(uri)), ("diagnostics", Json::Arr(Vec::new()))]));
+                    self.invalidate();
                 }
             }
             "workspace/didChangeConfiguration" => {
@@ -490,24 +517,64 @@ impl Server {
         }
     }
 
+    /// A document changed, was opened or closed: it may be a module of the
+    /// others, so every analysis is redone, and every document's
+    /// diagnostics published again.
+    fn invalidate(&mut self) {
+        for d in self.docs.values_mut() {
+            d.analysis = None;
+            d.dirty = true;
+        }
+    }
+
+    fn open_docs(&self) -> Vec<OpenDoc> {
+        self.docs.iter().map(|(u, d)| OpenDoc { path: PathBuf::from(uri_to_path(u)), uri: u.clone(), text: d.text.clone() }).collect()
+    }
+
     /// Analyse a document if its text changed; run `f` on the analysis.
     fn with_analysis<R>(&mut self, uri: &str, f: impl FnOnce(&Analysis, &str) -> R) -> Option<R> {
         let target = self.target;
-        let doc = self.docs.get_mut(uri)?;
-        if doc.analysis.is_none() {
-            doc.analysis = Some(analyze(uri, &doc.text, target));
+        if self.docs.get(uri)?.analysis.is_none() {
+            let open = self.open_docs();
+            let doc = self.docs.get_mut(uri)?;
+            doc.analysis = Some(analyze(uri, &doc.text, target, &open));
         }
-        Some(f(doc.analysis.as_ref().unwrap(), uri))
+        Some(f(self.docs[uri].analysis.as_ref().unwrap(), uri))
     }
 
-    /// Publish the diagnostics of every document that changed.
+    /// Publish the diagnostics of every document that changed: each
+    /// document's own problems, and those its modules' open documents
+    /// show for it.
     pub fn publish_dirty(&mut self) {
         let dirty: Vec<String> = self.docs.iter().filter(|(_, d)| d.dirty).map(|(u, _)| u.clone()).collect();
+        if dirty.is_empty() {
+            return;
+        }
+        let mut uris: Vec<String> = self.docs.keys().cloned().collect();
+        uris.sort();
+        // (the document shown on, the one analysed, where, the diagnostic)
+        let mut found: Vec<(String, String, String, Json)> = Vec::new();
+        for u in &uris {
+            if let Some(list) = self.with_analysis(u, |a, _| diagnostics(a)) {
+                found.extend(list.into_iter().map(|(on, at, d)| (on, u.clone(), at, d)));
+            }
+        }
         for uri in dirty {
+            // The document's own analysis first: a problem another
+            // document's analysis finds at the same place is the same
+            // problem (perhaps worded for the module's items' full names).
+            found.sort_by_key(|(_, from, _, _)| *from != uri);
+            let mut seen: Vec<&str> = Vec::new();
+            let mut out = Vec::new();
+            for (_, _, at, d) in found.iter().filter(|(on, _, _, _)| *on == uri) {
+                if !seen.contains(&at.as_str()) {
+                    seen.push(at);
+                    out.push(d.clone());
+                }
+            }
             let version = self.docs[&uri].version;
-            let Some(diags) = self.with_analysis(&uri, |a, _| diagnostics(a)) else { continue };
             self.docs.get_mut(&uri).unwrap().dirty = false;
-            let mut params = vec![("uri", s(uri)), ("diagnostics", diags)];
+            let mut params = vec![("uri", s(uri)), ("diagnostics", Json::Arr(out))];
             if let Some(v) = version {
                 params.push(("version", n(v)));
             }
@@ -583,22 +650,36 @@ fn range(a: &Analysis, sp: Span) -> Json {
     obj(vec![("start", pos(lines.pos(&f.text, rel(sp.lo)))), ("end", pos(lines.pos(&f.text, rel(sp.hi.max(sp.lo)))))])
 }
 
-/// A Location of a span: the document, or a library's copy on disk.
-fn location(a: &Analysis, sp: Span) -> Json {
-    let uri = if a.in_main(sp.lo) {
-        a.uri.clone()
-    } else {
-        let f = a.src.file(sp.lo);
-        let name = f.path.rsplit('/').next().unwrap_or("lib.kl").to_string();
-        let dir = library_dir();
-        let path = dir.join(&name);
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(f.text.as_str()) {
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = std::fs::write(&path, &f.text);
+/// The URI of the file holding position `pos`: the document, a module's
+/// file (its open document's URI if it is open), or a built-in library's
+/// copy on disk.
+fn file_uri(a: &Analysis, pos: u32) -> String {
+    if a.in_main(pos) {
+        return a.uri.clone();
+    }
+    let m = a.module.mods.at(pos);
+    if let Some(disk) = a.module.mods.list.get(m).and_then(|m| m.disk.as_ref()) {
+        if let Some(d) = a.open.iter().find(|d| same_file(&d.path, disk)) {
+            return d.uri.clone();
         }
-        path_to_uri(&path.to_string_lossy())
-    };
-    obj(vec![("uri", s(uri)), ("range", range(a, sp))])
+        let abs = std::fs::canonicalize(disk).unwrap_or_else(|_| disk.clone());
+        return path_to_uri(&abs.to_string_lossy());
+    }
+    let f = a.src.file(pos);
+    let name = f.path.rsplit('/').next().unwrap_or("lib.kl").to_string();
+    let dir = library_dir();
+    let path = dir.join(&name);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(f.text.as_str()) {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(&path, &f.text);
+    }
+    path_to_uri(&path.to_string_lossy())
+}
+
+/// A Location of a span: the document, a module's file, or a built-in
+/// library's copy on disk.
+fn location(a: &Analysis, sp: Span) -> Json {
+    obj(vec![("uri", s(file_uri(a, sp.lo))), ("range", range(a, sp))])
 }
 
 fn contains(sp: Span, off: usize) -> bool {
@@ -694,16 +775,17 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 (false, true) => "var",
                 (false, false) => "let",
             };
-            format!("{}\n\ntop-level variable", md_code(&format!("{kw} {}: {ty}", g.name)))
+            with_doc(format!("{}\n\ntop-level variable", md_code(&format!("{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
         }
         Def::Func(id) => {
             let Some(f) = ix.funcs.get(*id) else { return String::new() };
-            md_code(&signature(a, f))
+            with_doc(md_code(&signature(a, f)), &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
             let st = &ix.structs[*id];
             let fields: Vec<String> = st.fields.iter().map(|(n, t)| format!("    {n}: {},", show(a, t))).collect();
-            md_code(&format!("struct {} {{\n{}\n}}", st.name, fields.join("\n")))
+            let doc = ix.struct_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
+            with_doc(md_code(&format!("struct {} {{\n{}\n}}", st.name, fields.join("\n"))), &doc)
         }
         Def::Field(id, i) => {
             let st = &ix.structs[*id];
@@ -713,7 +795,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
         Def::Enum(id) => {
             let e = &ix.enums[*id];
             let vs: Vec<String> = e.variants.iter().map(|v| format!("    {},", variant_text(a, v))).collect();
-            md_code(&format!("enum {}: {} {{\n{}\n}}", e.name, e.tag.name(), vs.join("\n")))
+            let doc = ix.enum_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
+            with_doc(md_code(&format!("enum {}: {} {{\n{}\n}}", e.name, e.tag.name(), vs.join("\n"))), &doc)
         }
         Def::Variant(id, i) => {
             let e = &ix.enums[*id];
@@ -775,6 +858,28 @@ fn describe(a: &Analysis, def: &Def) -> String {
     }
 }
 
+/// The `///` comment lines just above the item whose name is at `name`,
+/// without the slashes.
+fn doc_comment(a: &Analysis, name: Span) -> String {
+    let f = a.src.file(name.lo);
+    let rel = (name.lo as usize).saturating_sub(f.base).min(f.text.len());
+    let line_start = f.text[..rel].rfind('\n').map_or(0, |i| i + 1);
+    let mut lines: Vec<&str> = Vec::new();
+    for l in f.text[..line_start].lines().rev() {
+        match l.trim_start().strip_prefix("///") {
+            Some(d) => lines.push(d.strip_prefix(' ').unwrap_or(d)),
+            None => break,
+        }
+    }
+    lines.reverse();
+    lines.join("\n")
+}
+
+/// A hover's markdown with an item's doc comment after it.
+fn with_doc(md: String, doc: &str) -> String {
+    if doc.is_empty() { md } else { format!("{md}\n\n{doc}") }
+}
+
 fn variant_text(a: &Analysis, v: &crate::types::VariantDef) -> String {
     if v.fields.is_empty() {
         format!("{} = {}", v.name, v.value)
@@ -807,7 +912,12 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
 
 // ---- diagnostics ---------------------------------------------------------
 
-fn diagnostics(a: &Analysis) -> Json {
+/// The analysis's diagnostics: for each, the URI of the document it is
+/// shown on, a key of where (to merge those of several analyses), and the
+/// Diagnostic. A problem in a module whose document is open is shown on
+/// it; one in another module at the `use` that brings the module in, with
+/// the place in relatedInformation.
+fn diagnostics(a: &Analysis) -> Vec<(String, String, Json)> {
     let mut out = Vec::new();
     let mut sorted: Vec<&crate::diag::Diag> = a.diags.iter().collect();
     sorted.sort_by_key(|d| d.span.lo);
@@ -823,20 +933,24 @@ fn diagnostics(a: &Analysis) -> Json {
         for h in &d.helps {
             msg.push_str(&format!("\n= help: {h}"));
         }
-        // A problem in a library is shown at the top of the document.
-        let span = if a.in_main(d.span.lo) {
-            d.span
+        let file = file_uri(a, d.span.lo);
+        let shown_there = a.in_main(d.span.lo) || a.open.iter().any(|o| o.uri == file);
+        let (on, span) = if shown_there {
+            (file, d.span)
         } else {
             related.insert(0, obj(vec![("location", location(a, d.span)), ("message", s("the problem is here"))]));
-            Span::new(0, 0)
+            let m = a.module.mods.at(d.span.lo);
+            let via = a.module.mods.list.get(m).and_then(|m| m.via).unwrap_or_default();
+            (a.uri.clone(), via)
         };
-        let mut fields = vec![("range", range(a, span)), ("severity", n(if d.warning { 2 } else { 1 })), ("source", s("klc")), ("message", s(msg))];
+        let r = range(a, span);
+        let mut fields = vec![("range", r.clone()), ("severity", n(if d.warning { 2 } else { 1 })), ("source", s("klc")), ("message", s(msg))];
         if !related.is_empty() {
             fields.push(("relatedInformation", Json::Arr(related)));
         }
-        out.push(obj(fields));
+        out.push((on, r.to_string(), obj(fields)));
     }
-    Json::Arr(out)
+    out
 }
 
 // ---- document symbols ------------------------------------------------------
@@ -970,6 +1084,18 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     while start > 0 && is_ident(b[start - 1]) {
         start -= 1;
     }
+    // `use NAME` and `use NAME.{a, b`.
+    let line = &text[text[..start].rfind('\n').map_or(0, |i| i + 1)..start];
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if words == ["use"] || words == ["pub", "use"] {
+        return module_names(a);
+    }
+    if let Some(rest) = line.trim_start().strip_prefix("use ")
+        && let Some((m, list)) = rest.split_once(".{")
+        && !list.contains('}')
+    {
+        return use_list(a, uri, m.trim(), off, target);
+    }
     if start > 0 && b[start - 1] == b'.' {
         return complete_member(a, uri, start - 1, off, target);
     }
@@ -978,20 +1104,43 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         out.push(item(&l.name, kind::CI_VARIABLE, show(a, &l.ty), ""));
     }
     let ix = &a.index;
+    // The document's own items, and other modules' items brought in by
+    // `use m.{a}` (under that name); modules' items otherwise go after
+    // `m.`.
+    let mods = &a.module.mods;
+    let imports = mods.list.first().map(|m| &m.imports);
+    let label = |key: &str| -> Option<String> {
+        if !key.contains('.') {
+            return Some(key.to_string());
+        }
+        imports?.iter().find(|(_, (k, _))| k == key).map(|(n, _)| n.clone())
+    };
     for g in &ix.globals {
+        let Some(l) = label(&g.name) else { continue };
         let k = if g.mutable { kind::CI_VARIABLE } else { kind::CI_CONSTANT };
-        out.push(item(&g.name, k, g.ty.as_ref().map_or(String::new(), |t| show(a, t)), ""));
+        out.push(item(&l, k, g.ty.as_ref().map_or(String::new(), |t| show(a, t)), &doc_comment(a, g.span)));
     }
     for f in &ix.funcs {
-        if !f.name.is_empty() {
-            out.push(item(&f.name, kind::CI_FUNCTION, signature(a, f), ""));
+        let Some(l) = label(&f.name).filter(|l| !l.is_empty()) else { continue };
+        out.push(item(&l, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span)));
+    }
+    for (i, st) in ix.structs.iter().enumerate() {
+        let Some(l) = label(&st.name) else { continue };
+        out.push(item(&l, kind::CI_STRUCT, "struct".into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
+    }
+    for (i, e) in ix.enums.iter().enumerate() {
+        let Some(l) = label(&e.name) else { continue };
+        out.push(item(&l, kind::CI_ENUM, "enum".into(), &ix.enum_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
+    }
+    if let Some(root) = mods.list.first() {
+        for (name, id, _) in &root.uses {
+            let detail = match id.and_then(|i| mods.list.get(i)) {
+                Some(m) if m.builtin => format!("klc's library ({})", m.path),
+                Some(m) => format!("module ({})", m.path.rsplit('/').next().unwrap_or("")),
+                None => "module".to_string(),
+            };
+            out.push(item(name, kind::CI_MODULE, detail, ""));
         }
-    }
-    for st in &ix.structs {
-        out.push(item(&st.name, kind::CI_STRUCT, "struct".into(), ""));
-    }
-    for e in &ix.enums {
-        out.push(item(&e.name, kind::CI_ENUM, "enum".into(), ""));
     }
     for d in &ix.devices {
         out.push(item(&d.name, kind::CI_MODULE, "device".into(), ""));
@@ -1008,6 +1157,75 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     out
 }
 
+/// The modules a `use` can name: klc's built-in libraries and the .kl
+/// files next to the document (and open documents there not yet saved).
+fn module_names(a: &Analysis) -> Vec<Json> {
+    let me = PathBuf::from(uri_to_path(&a.uri));
+    let dir = me.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut names: Vec<(String, String)> = Vec::new();
+    let mut local = |p: &Path| {
+        if p.extension().is_some_and(|x| x == "kl")
+            && p.parent() == Some(dir.as_path())
+            && !same_file(p, &me)
+            && let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().into_owned())
+            && !names.iter().any(|(n, _)| *n == stem)
+        {
+            names.push((stem, p.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned())));
+        }
+    };
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            local(&e.path());
+        }
+    }
+    for d in &a.open {
+        local(&d.path);
+    }
+    names.sort();
+    let mut out: Vec<Json> = names.iter().map(|(n, f)| item(n, kind::CI_MODULE, format!("module ({f})"), "")).collect();
+    for n in driver::LIBRARY_NAMES {
+        if !names.iter().any(|(x, _)| x == n) {
+            out.push(item(n, kind::CI_MODULE, format!("klc's library (lib/{n}.kl)"), ""));
+        }
+    }
+    out
+}
+
+/// The `pub` items of module `m`, with their signatures or types, and
+/// their doc comments.
+fn pub_items(a: &Analysis, m: usize) -> Vec<Json> {
+    let ix = &a.index;
+    let mut items: Vec<(&String, &crate::modules::ItemMeta)> = a.module.mods.items.iter().filter(|(_, it)| it.module == m && it.public).collect();
+    items.sort_by_key(|(_, it)| it.span.lo);
+    let mut out = Vec::new();
+    for (key, it) in items {
+        let doc = doc_comment(a, it.span);
+        let (k, detail) = match it.kind {
+            "function" => (kind::CI_FUNCTION, ix.funcs.iter().find(|f| f.name == *key).map_or(String::new(), |f| signature(a, f))),
+            "struct" => (kind::CI_STRUCT, "struct".to_string()),
+            "enum" => (kind::CI_ENUM, "enum".to_string()),
+            k => {
+                let ty = ix.globals.iter().find(|g| g.name == *key).and_then(|g| g.ty.as_ref()).map_or(String::new(), |t| show(a, t));
+                (if k == "constant" { kind::CI_CONSTANT } else { kind::CI_VARIABLE }, ty)
+            }
+        };
+        out.push(item(&it.name, k, detail, &doc));
+    }
+    out
+}
+
+/// Completion in `use NAME.{...`: NAME's `pub` items. The line doesn't
+/// parse yet, so the module is found with `use NAME;` in its place.
+fn use_list(a: &Analysis, uri: &str, name: &str, off: usize, target: Target) -> Vec<Json> {
+    let text = a.text();
+    let ls = text[..off].rfind('\n').map_or(0, |i| i + 1);
+    let le = text[off..].find('\n').map_or(text.len(), |i| off + i);
+    let probe = format!("{}use {name};{}", &text[..ls], &text[le..]);
+    let p = analyze(uri, &probe, target, &a.open);
+    let Some(m) = p.module.mods.list.iter().position(|x| x.name == name).filter(|&m| m > 0) else { return Vec::new() };
+    pub_items(&p, m)
+}
+
 /// Completion after the `.` at `dot`.
 fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Target) -> Vec<Json> {
     let text = a.text();
@@ -1020,6 +1238,20 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     let chain: Vec<&str> = text[cstart..dot].split('.').collect();
     let ix = &a.index;
     let local_named = |n: &str| visible_locals(a, dot).iter().any(|l| l.name == n);
+    if let Some(root) = chain.first().filter(|r| !r.is_empty() && !local_named(r))
+        && let Some((Some(m), _)) = a.module.mods.used(0, root)
+    {
+        // `module.`: its `pub` items; `module.Enum.`: the variants.
+        if chain.len() == 1 {
+            return pub_items(a, m);
+        }
+        let key = format!("{root}.{}", chain[1]);
+        if chain.len() == 2
+            && let Some(e) = ix.enums.iter().find(|e| e.name == key)
+        {
+            return e.variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
+        }
+    }
     if let Some(root) = chain.first().filter(|r| !r.is_empty() && !local_named(r)) {
         if let Some(d) = ix.devices.iter().find(|d| d.name == *root) {
             if chain.len() == 1 {
@@ -1051,7 +1283,7 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         let dummy = if rest.trim().is_empty() { "kl__complete;" } else { "kl__complete" };
         probe.insert_str(off, dummy);
     }
-    let p = analyze(uri, &probe, target);
+    let p = analyze(uri, &probe, target, &a.open);
     let ty = p.index.exprs.iter().filter(|(sp, t)| sp.hi as usize == dot && !t.is_flexible()).max_by_key(|(sp, _)| sp.hi - sp.lo).map(|(_, t)| t.clone());
     if let Some(t) = ty {
         return members(&p, &t);

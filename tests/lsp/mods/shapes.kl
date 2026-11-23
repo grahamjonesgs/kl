@@ -1,0 +1,23 @@
+// tests/lsp/mod.rs: the module tests/lsp/mods/main.kl uses.
+
+/// A rectangle, `w` by `h`.
+pub struct Rect { w: i64, h: i64 }
+
+pub enum Kind { Tall, Wide }
+
+/// The largest side.
+pub let LIMIT: i64 = 100;
+
+/// The area of `r`: w times h.
+pub fn area(r: *const Rect) -> i64 {
+    mul(r.w, r.h)
+}
+
+/// An `n` by `n` square.
+pub fn square(n: i64) -> Rect {
+    Rect { w: n, h: n }
+}
+
+fn mul(a: i64, b: i64) -> i64 {
+    a * b
+}

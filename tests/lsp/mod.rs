@@ -99,6 +99,25 @@ impl Session {
     }
 }
 
+impl Session {
+    /// The diagnostics last published for `uri` once the server has dealt
+    /// with everything sent so far (a change republishes every document's,
+    /// so older ones may be waiting). Two requests make sure of it: the
+    /// server publishes after each batch of messages it reads.
+    fn latest_diagnostics(&mut self, uri: &str) -> Result<String, String> {
+        for id in [900, 901] {
+            self.request(id, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(uri)))?;
+        }
+        let want = format!(r#""uri":{}"#, q(uri));
+        let mine: Vec<usize> = (0..self.notes.len()).filter(|&i| self.notes[i].contains("publishDiagnostics") && self.notes[i].contains(&want)).collect();
+        let last = mine.last().map(|&i| self.notes[i].clone()).ok_or_else(|| format!("no diagnostics were published for {uri}"))?;
+        for &i in mine.iter().rev() {
+            self.notes.remove(i);
+        }
+        Ok(last)
+    }
+}
+
 /// The (line, UTF-16 character) of the `nth` (0-based) occurrence of
 /// `pat` in `text`, plus `delta` bytes.
 fn pos(text: &str, pat: &str, nth: usize, delta: usize) -> (usize, usize) {
@@ -284,6 +303,8 @@ fn script(s: &mut Session) -> Result<(), String> {
         &["`Seg7` is already defined by `use board;`", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#), "klc/lib/board.kl"],
     )?;
 
+    modules(s)?;
+
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
     has("an unknown request", &e, &[r#""code":-32601"#])?;
@@ -294,4 +315,110 @@ fn script(s: &mut Session) -> Result<(), String> {
         Ok(st) if st.success() => Ok(()),
         other => Err(format!("klc lsp didn't exit cleanly: {other:?}")),
     }
+}
+
+/// A program of modules (tests/lsp/mods): completion of a module's `pub`
+/// items after `shapes.` and in `use shapes.{`, of module names after
+/// `use `, hover with doc comments, definitions in the module's file, the
+/// document's own symbols, an open module's text seen by the program, and
+/// problems in modules shown on the module's document when it is open,
+/// else at the `use`.
+fn modules(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/mods");
+    let main_path = dir.join("main.kl");
+    let text = std::fs::read_to_string(&main_path).unwrap();
+    let uri = format!("file://{}", main_path.display());
+    let shapes_path = dir.join("shapes.kl");
+    let shapes_text = std::fs::read_to_string(&shapes_path).unwrap();
+    let shapes_uri = format!("file://{}", shapes_path.display());
+    s.notify("workspace/didChangeConfiguration", r#"{"settings":{"kl":{"target":"x86_64-linux"}}}"#);
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program of modules", &d, &[r#""diagnostics":[]"#])?;
+
+    // Hover and definition of another module's items: its file.
+    let h = s.request(40, "textDocument/hover", &at(&uri, pos(&text, "shapes.area", 0, 8)))?;
+    has("hover on a module's function", &h, &["fn shapes.area(r: *const shapes.Rect) -> i64", "The area of `r`: w times h."])?;
+    let h = s.request(41, "textDocument/hover", &at(&uri, pos(&text, "square(3)", 0, 1)))?;
+    has("hover on a name brought in", &h, &["fn shapes.square(n: i64) -> shapes.Rect", "An `n` by `n` square."])?;
+    let (al, ac) = pos(&shapes_text, "area(r", 0, 0);
+    let d = s.request(42, "textDocument/definition", &at(&uri, pos(&text, "shapes.area", 0, 8)))?;
+    has("definition in a module's file", &d, &[&shapes_uri, &format!(r#""start":{{"line":{al},"character":{ac}}}"#)])?;
+    let (kl, kc) = pos(&shapes_text, "Kind {", 0, 0);
+    let d = s.request(43, "textDocument/definition", &at(&uri, pos(&text, "shapes.Kind", 0, 8)))?;
+    has("definition of a module's enum", &d, &[&shapes_uri, &format!(r#""start":{{"line":{kl},"character":{kc}}}"#)])?;
+
+    // Completion: after `shapes.`, a module's pub items with their
+    // signatures and doc comments; after `shapes.Kind.`, the variants.
+    let typing = text.replace("    let k = shapes.Kind.Wide;\n", "    let k = shapes.Kind.Wide;\n    shapes.\n    let v = shapes.Kind.\n");
+    change(s, &uri, 2, &typing);
+    let c = s.request(44, "textDocument/completion", &at(&uri, pos(&typing, "shapes.\n", 0, 7)))?;
+    has(
+        "completion of a module's items",
+        &c,
+        &[r#""label":"area""#, r#""detail":"fn shapes.area(r: *const shapes.Rect) -> i64""#, r#""documentation":"The area of `r`: w times h.""#, r#""label":"Rect""#, r#""label":"Kind""#, r#""label":"LIMIT""#, r#""detail":"i64""#, r#""label":"square""#],
+    )?;
+    lacks("completion of a module's items", &c, &[r#""label":"mul""#, r#""label":"twice""#])?;
+    let c = s.request(45, "textDocument/completion", &at(&uri, pos(&typing, "shapes.Kind.\n", 0, 12)))?;
+    has("completion of a module's enum's variants", &c, &[r#""label":"Tall""#, r#""label":"Wide""#])?;
+    // Names: the document's own, those brought in, and the modules.
+    let c = s.request(46, "textDocument/completion", &at(&uri, pos(&text, "print(twice", 0, 0)))?;
+    has("completion of names with modules", &c, &[r#""label":"twice""#, r#""label":"square""#, r#""label":"shapes""#, r#""detail":"module (shapes.kl)""#, r#""label":"Board""#])?;
+    lacks("completion of names with modules", &c, &[r#""label":"shapes.area""#, r#""label":"area""#, r#""label":"mul""#])?;
+    // After `use `: the modules there are; in `use shapes.{`: its items.
+    let using = text.replace("use shapes.{square};\n", "use shapes.{square};\nuse \nuse shapes.{sq\n");
+    change(s, &uri, 3, &using);
+    let c = s.request(47, "textDocument/completion", &at(&uri, pos(&using, "use \n", 0, 4)))?;
+    has("completion of module names", &c, &[r#""label":"shapes""#, r#""detail":"module (shapes.kl)""#, r#""label":"faulty""#, r#""label":"board""#, r#""label":"display""#])?;
+    lacks("completion of module names", &c, &[r#""label":"main""#])?;
+    let c = s.request(48, "textDocument/completion", &at(&uri, pos(&using, "use shapes.{sq\n", 0, 14)))?;
+    has("completion in a use list", &c, &[r#""label":"square""#, r#""label":"area""#])?;
+    lacks("completion in a use list", &c, &[r#""label":"mul""#])?;
+
+    // The document's own symbols, not its modules'.
+    change(s, &uri, 4, &text);
+    let sym = s.request(49, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("symbols of a program of modules", &sym, &[r#""name":"twice""#, r#""name":"main""#])?;
+    lacks("symbols of a program of modules", &sym, &[r#""name":"area""#, r#""name":"Rect""#, r#""name":"shapes.area""#])?;
+
+    // The module open, changed: the program sees its text, and a problem
+    // in it is shown on the module's document (once), not the program's.
+    let changed = shapes_text.replace("fn mul(a: i64, b: i64) -> i64 {\n    a * b\n}", "fn mul(a: i64, b: i64) -> i64 {\n    a * b + oops\n}\n\n/// New.\npub fn cube(n: i64) -> i64 {\n    n * n * n\n}");
+    open(s, &shapes_uri, &changed);
+    let d = s.latest_diagnostics(&shapes_uri)?;
+    has("a problem in an open module", &d, &["unknown name `oops`"])?;
+    if d.matches("unknown name `oops`").count() != 1 {
+        return Err(format!("a problem in an open module is shown once:\n{d}"));
+    }
+    let d = s.latest_diagnostics(&uri)?;
+    has("the program of an open module with a problem", &d, &[r#""diagnostics":[]"#])?;
+    let typing2 = text.replace("    let k = shapes.Kind.Wide;\n", "    let k = shapes.Kind.Wide;\n    shapes.\n");
+    change(s, &uri, 5, &typing2);
+    let c = s.request(51, "textDocument/completion", &at(&uri, pos(&typing2, "shapes.\n", 0, 7)))?;
+    has("an open module's text", &c, &[r#""label":"cube""#, r#""documentation":"New.""#])?;
+    // A program's own module (a document without `fn main`) is checked as
+    // a module: no "no `main`" error.
+    let fixed = changed.replace(" + oops", "");
+    change(s, &shapes_uri, 2, &fixed);
+    let d = s.latest_diagnostics(&shapes_uri)?;
+    has("a module's document", &d, &[r#""diagnostics":[]"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&shapes_uri)));
+
+    // A problem in a module that isn't open: at the `use`, with the place.
+    let user = "use faulty;\n\nfn main() {\n    print(faulty.broken(), \"\\n\");\n}\n";
+    let fpath = dir.join("faulty.kl");
+    let uuri = format!("file://{}", dir.join("user.kl").display());
+    open(s, &uuri, user);
+    let d = s.latest_diagnostics(&uuri)?;
+    has(
+        "a problem in a module that isn't open",
+        &d,
+        &[
+            "mismatched types",
+            r#""range":{"start":{"line":0,"character":0},"end":{"line":0,"character":11}}"#,
+            r#""message":"the problem is here""#,
+            &format!("file://{}", fpath.display()),
+        ],
+    )?;
+    Ok(())
 }

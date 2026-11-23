@@ -1,0 +1,15 @@
+// tests/lsp/mod.rs: a program of modules in the language server.
+use board;
+use shapes;
+use shapes.{square};
+
+fn twice(n: i64) -> i64 {
+    2 * n
+}
+
+fn main() {
+    let r = square(3);
+    let a = shapes.area(&r);
+    let k = shapes.Kind.Wide;
+    print(twice(a), " ", k as i64, " ", shapes.LIMIT, "\n");
+}

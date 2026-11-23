@@ -93,12 +93,13 @@ const stderr = [
   ' 3 | let x = foo;',
   '   |         ^^^',
   '  = note: did you mean `for`?',
+  '  = help: rename it',
   '/w/a.kl:1:1: warning: unused',
   '/w/b.kl:10:2: note: defined here',
   '2 errors found',
 ].join('\n');
 check('parseDiagnostics', U.parseDiagnostics(stderr), [
-  { file: '/w/a.kl', line: 3, column: 5, severity: 'error', message: 'unknown name `foo`\nnote: did you mean `for`?' },
+  { file: '/w/a.kl', line: 3, column: 5, severity: 'error', message: 'unknown name `foo`\nnote: did you mean `for`?\nhelp: rename it' },
   { file: '/w/a.kl', line: 1, column: 1, severity: 'warning', message: 'unused' },
   { file: '/w/b.kl', line: 10, column: 2, severity: 'note', message: 'defined here' },
 ]);
