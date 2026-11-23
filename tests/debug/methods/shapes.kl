@@ -1,0 +1,16 @@
+// A module's type with methods (tests/debug/methods).
+pub struct Rect {
+    w: i64,
+    h: i64,
+}
+
+impl Rect {
+    pub fn new(w: i64, h: i64) -> Rect {
+        Rect { w: w, h: h }
+    }
+
+    pub fn area(self) -> i64 {
+        let a = self.w * self.h;
+        a // stop
+    }
+}

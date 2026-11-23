@@ -1,0 +1,31 @@
+// Methods for the language server's test (tests/lsp/mod.rs `methods`).
+use geo;
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+impl Point {
+    /// The origin.
+    fn origin() -> Point {
+        Point { x: 0, y: 0 }
+    }
+
+    /// The sum of the parts.
+    fn sum(self) -> i64 {
+        self.x + self.y
+    }
+
+    /// Moves the point.
+    fn shift(var self, d: i64) {
+        self.x += d;
+    }
+}
+
+fn main() {
+    var p = Point.origin();
+    p.shift(2);
+    let v = geo.Vec2.new(1, 2);
+    print(p.sum(), v.len1(), "\n");
+}

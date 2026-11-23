@@ -1,0 +1,71 @@
+// What the borrow rules allow around method calls (milestone R): the
+// receiver is lent as `&x` would be, so a call may read `x` in its other
+// arguments (two-phase), sibling fields are apart, a view a method
+// returns keeps its receiver borrowed only while it is used, and methods
+// work through raw pointers in `unsafe` and as `unsafe fn`s.
+
+struct Counter {
+    n: i64,
+    hits: [dyn]i64,
+}
+
+impl Counter {
+    fn get(self) -> i64 {
+        self.n
+    }
+
+    fn add(var self, k: i64) {
+        self.n += k;
+        append(&self.hits, k);
+    }
+
+    fn last(self) -> *const i64 {
+        &self.hits[self.hits.len - 1]
+    }
+
+    /// Unchecked: the caller makes sure there is a hit.
+    unsafe fn first_unchecked(self) -> i64 {
+        let p = &self.hits as *raw [dyn]i64;
+        (*p)[0]
+    }
+}
+
+struct Pair {
+    a: Counter,
+    b: Counter,
+}
+
+fn main() {
+    var c = Counter { n: 1, hits: [] };
+    // The receiver's loan is read-only until the call (two-phase).
+    c.add(c.get());
+    c.add(c.n + c.hits.len);
+    print(c.get(), "\n");
+
+    // A view from a method, used, then the receiver changed.
+    let l = c.last();
+    print(*l, "\n");
+    c.add(10);
+    print(*c.last(), "\n");
+
+    // Sibling fields don't conflict.
+    var p = Pair { a: Counter { n: 0, hits: [] }, b: Counter { n: 5, hits: [] } };
+    let lb = &p.b;
+    p.a.add(lb.get());
+    print(p.a.get(), " ", lb.get(), "\n");
+
+    // Through a raw pointer, and an `unsafe fn`.
+    let r = &c as *raw Counter;
+    let n = unsafe { r.get() + r.first_unchecked() };
+    print(n, "\n");
+
+    free(c.hits);
+    free(p.a.hits);
+    free(p.b.hits);
+}
+
+// out: 5
+// out: 3
+// out: 10
+// out: 5 5
+// out: 16

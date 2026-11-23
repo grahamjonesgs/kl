@@ -1,0 +1,21 @@
+// A module with methods, for the language server's test (tests/lsp).
+pub struct Vec2 {
+    x: i64,
+    y: i64,
+}
+
+impl Vec2 {
+    /// A vector from its two parts.
+    pub fn new(x: i64, y: i64) -> Vec2 {
+        Vec2 { x: x, y: y }
+    }
+
+    /// The taxicab length.
+    pub fn len1(self) -> i64 {
+        self.x + self.y
+    }
+
+    fn hidden(self) -> i64 {
+        0
+    }
+}

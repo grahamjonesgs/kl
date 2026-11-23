@@ -1,0 +1,52 @@
+// The ownership and borrow rules see a method call as the explicit call
+// with `&x` (or `x`) as its first argument (milestone R).
+struct Point { x: i64, y: i64 }
+impl Point {
+    fn len(self) -> i64 { self.x + self.y }
+    fn move_by(var self, d: i64) { self.x += d; }
+    fn x_ref(self) -> *const i64 { &self.x }
+    fn add(var self, o: *const Point) { self.x += o.x; }
+}
+struct Bag { items: [dyn]i64 }
+impl Bag {
+    fn count(self) -> i64 { self.items.len }
+    fn put(var self, v: i64) { append(&self.items, v); }
+    fn first(self) -> *const i64 { &self.items[0] }
+    fn into_items(self: Self) -> [dyn]i64 { self.items }
+}
+var G: Bag = Bag { items: [] };
+
+fn main() {
+    var p = Point { x: 1, y: 2 };
+    p.move_by(p.len());
+    let r = p.x_ref();
+    p.move_by(1);
+    print(*r);
+    p.add(&p);
+
+    var b = Bag { items: [] };
+    b.put(1);
+    let f = b.first();
+    b.put(2);
+    print(*f);
+    let xs = b.into_items();
+    print(b.count());
+    free(xs);
+
+    print(G.count());
+
+    var c = Bag { items: [] };
+    let v = &c;
+    let ys = v.into_items();
+    free(ys);
+    free(c.items);
+}
+
+// error: methods_borrows.kl:23:5: error: cannot lend a writable view of `p` to this call while a read-only view of `p` is in use
+// error: methods_borrows.kl:25:5: error: this call gets two views of `p`, and may write through one of them
+// error: methods_borrows.kl:30:5: error: cannot lend a writable view of `b` to this call while a read-only view of `b` is in use
+// error: methods_borrows.kl:33:11: error: `b` is borrowed here after it was moved
+// error: methods_borrows.kl:36:11: error: a view of `G`, a top-level variable that owns memory, is in use across this call to `Bag.count`
+// error: methods_borrows.kl:40:14: error: cannot move this Bag out of `*v`: it is reached through `v`, a view
+// error: note: the view is taken here
+// error: this call gets two views of `p`

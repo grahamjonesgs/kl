@@ -305,6 +305,7 @@ fn script(s: &mut Session) -> Result<(), String> {
 
     modules(s)?;
     c_interop(s)?;
+    methods(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -316,6 +317,66 @@ fn script(s: &mut Session) -> Result<(), String> {
         Ok(st) if st.success() => Ok(()),
         other => Err(format!("klc lsp didn't exit cleanly: {other:?}")),
     }
+}
+
+/// Methods (milestone R, tests/lsp/methods): hover on a method and an
+/// associated function (the receiver as declared, the doc comment),
+/// definition and references from calls, completion of fields and
+/// methods after `p.` (a module's private ones left out) and of
+/// associated functions after `Point.` and `geo.Vec2.`, and the outline.
+fn methods(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/methods");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    let geo_text = std::fs::read_to_string(dir.join("geo.kl")).unwrap();
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with methods", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(70, "textDocument/hover", &at(&uri, pos(&text, "p.shift", 0, 3)))?;
+    has("hover on a method call", &h, &["fn Point.shift(var self, d: i64)", "method of `Point`", "Moves the point."])?;
+    let h = s.request(71, "textDocument/hover", &at(&uri, pos(&text, "Point.origin()", 0, 7)))?;
+    has("hover on an associated function", &h, &["fn Point.origin() -> Point", "associated function of `Point`", "The origin."])?;
+    let h = s.request(72, "textDocument/hover", &at(&uri, pos(&text, "v.len1", 0, 3)))?;
+    has("hover on a module's method", &h, &["pub fn geo.Vec2.len1(self) -> i64", "The taxicab length."])?;
+    let h = s.request(73, "textDocument/hover", &at(&uri, pos(&text, "fn sum", 0, 4)))?;
+    has("hover on a method's declaration", &h, &["fn Point.sum(self) -> i64"])?;
+    let (sl, sc) = pos(&text, "shift(var", 0, 0);
+    let d = s.request(74, "textDocument/definition", &at(&uri, pos(&text, "p.shift", 0, 3)))?;
+    has("definition of a method", &d, &[&uri, &format!(r#""start":{{"line":{sl},"character":{sc}}}"#)])?;
+    let (gl, gc) = pos(&geo_text, "len1(self", 0, 0);
+    let d = s.request(75, "textDocument/definition", &at(&uri, pos(&text, "v.len1", 0, 3)))?;
+    has("definition of a module's method", &d, &["methods/geo.kl", &format!(r#""start":{{"line":{gl},"character":{gc}}}"#)])?;
+    let r = s.request(76, "textDocument/references", &at(&uri, pos(&text, "fn sum", 0, 4)))?;
+    let (ul, uc) = pos(&text, "p.sum", 0, 2);
+    has("references of a method", &r, &[&format!(r#""start":{{"line":{ul},"character":{uc}}}"#), &format!(r#""start":{{"line":{},"character":{}}}"#, pos(&text, "sum(self", 0, 0).0, pos(&text, "sum(self", 0, 0).1)])?;
+    let typing = text.replace("    print(p.sum()", "    p.
+    Point.
+    v.
+    geo.Vec2.
+    print(p.sum()");
+    change(s, &uri, 2, &typing);
+    let c = s.request(77, "textDocument/completion", &at(&uri, pos(&typing, "    p.
+", 0, 6)))?;
+    has("completion of fields and methods", &c, &[r#""label":"x""#, r#""label":"y""#, r#""label":"sum""#, r#""detail":"fn Point.sum(self) -> i64""#, r#""label":"shift""#, r#""documentation":"Moves the point.""#])?;
+    lacks("completion of fields and methods", &c, &[r#""label":"origin""#])?;
+    let c = s.request(78, "textDocument/completion", &at(&uri, pos(&typing, "    Point.
+", 0, 10)))?;
+    has("completion of associated functions", &c, &[r#""label":"origin""#])?;
+    lacks("completion of associated functions", &c, &[r#""label":"sum""#, r#""label":"x""#])?;
+    let c = s.request(79, "textDocument/completion", &at(&uri, pos(&typing, "    v.
+", 0, 6)))?;
+    has("completion of a module's methods", &c, &[r#""label":"len1""#])?;
+    lacks("completion of a module's methods", &c, &[r#""label":"hidden""#])?;
+    let c = s.request(80, "textDocument/completion", &at(&uri, pos(&typing, "    geo.Vec2.
+", 0, 13)))?;
+    has("completion of a module's associated functions", &c, &[r#""label":"new""#])?;
+    let c = s.request(81, "textDocument/completion", &at(&uri, pos(&text, "print(p.sum", 0, 0)))?;
+    lacks("completion of names leaves methods out", &c, &[r#""label":"Point.sum""#, r#""label":"sum""#, r#""label":"shift""#])?;
+    change(s, &uri, 3, &text);
+    let sym = s.request(82, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("symbols with methods", &sym, &[r#""name":"Point.sum""#, r#""detail":"fn(self) -> i64""#, r#""name":"Point.shift""#, r#""detail":"fn(var self, d: i64)""#, r#""name":"Point.origin""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
 }
 
 /// C interop (milestone F): hover on an `extern fn` (at a call and at its

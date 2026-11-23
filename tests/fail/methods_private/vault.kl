@@ -1,0 +1,30 @@
+// A module whose types have private methods.
+pub struct Safe {
+    code: i64,
+}
+
+struct Hidden {
+    n: i64,
+}
+
+impl Safe {
+    pub fn new() -> Safe {
+        Safe { code: 42 }
+    }
+
+    fn make() -> Safe {
+        Safe { code: 1 }
+    }
+
+    fn peek(self) -> i64 {
+        self.code
+    }
+
+    pub fn open(self) -> bool {
+        self.peek() == 42
+    }
+
+    pub fn leak(self) -> Hidden {
+        Hidden { n: self.code }
+    }
+}

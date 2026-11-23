@@ -1,0 +1,183 @@
+// Methods (milestone R): associated functions, the three receivers, calls
+// on places, views, boxes and temporaries, chains, `Self`, several `impl`
+// blocks, methods of enums (C-like and tagged), and methods as values.
+
+fn abs(v: i32) -> i32 {
+    if v < 0 { -v } else { v }
+}
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+impl Point {
+    /// An associated function: `Point.new(1, 2)`.
+    fn new(x: i32, y: i32) -> Point {
+        Point { x: x, y: y }
+    }
+
+    fn origin() -> Self {
+        Self { x: 0, y: 0 }
+    }
+
+    /// A read-only receiver.
+    fn len(self) -> i32 {
+        abs(self.x) + abs(self.y)
+    }
+
+    /// A writable receiver.
+    fn move_by(var self, dx: i32, dy: i32) {
+        self.x += dx;
+        self.y += dy;
+    }
+
+    /// The value: a copy (Point owns nothing).
+    fn into_x(self: Self) -> i32 {
+        self.x
+    }
+
+    /// A view of the receiver (the one-input rule).
+    fn x_ref(var self) -> *i32 {
+        &self.x
+    }
+
+    /// The receiver itself, for chains.
+    fn me(var self) -> *Self {
+        self
+    }
+
+    fn plus(self, o: *const Point) -> Point {
+        Point.new(self.x + o.x, self.y + o.y)
+    }
+}
+
+// A second `impl` block for the same type.
+impl Point {
+    fn swapped(self) -> Self {
+        Self.new(self.y, self.x)
+    }
+
+    fn double(var self) {
+        // A method calling others on `self`.
+        let o = *self;
+        self.move_by(o.x, o.y);
+    }
+}
+
+enum Color { Red, Green, Blue }
+
+impl Color {
+    fn name(self) -> str {
+        match *self {
+            Color.Red => "red",
+            Color.Green => "green",
+            Color.Blue => "blue",
+        }
+    }
+
+    fn next(self: Self) -> Color {
+        match self {
+            Color.Red => Color.Green,
+            Color.Green => Color.Blue,
+            Color.Blue => Color.Red,
+        }
+    }
+}
+
+enum Shape {
+    Circle(i32),
+    Rect(i32, i32),
+}
+
+impl Shape {
+    fn square(s: i32) -> Shape {
+        Shape.Rect(s, s)
+    }
+
+    fn area(self) -> i32 {
+        match *self {
+            Shape.Circle(r) => 3 * r * r,
+            Shape.Rect(w, h) => w * h,
+        }
+    }
+
+    fn grow(var self, k: i32) {
+        match *self {
+            Shape.Circle(r) => *self = Shape.Circle(r * k),
+            Shape.Rect(w, h) => *self = Shape.Rect(w * k, h * k),
+        }
+    }
+}
+
+fn main() {
+    var p = Point.new(1, -2);
+    print(p.len(), "\n");
+    p.move_by(3, 1);
+    print(p.x, " ", p.y, " ", p.len(), "\n");
+
+    // On a temporary: kept for the call.
+    print(Point.new(5, 5).len(), " ", Point.origin().len(), "\n");
+    print(Point.new(1, 2).swapped().plus(&p).len(), "\n");
+
+    // On views and a box.
+    let q = &p;
+    print(q.len(), "\n");
+    let w = &p;
+    w.move_by(1, 1);
+    print(p.x, " ", p.y, "\n");
+    var b = alloc(Point);
+    b.move_by(2, 2);
+    print(b.len(), " ", b.into_x(), "\n");
+    free(b);
+
+    // Chains through views.
+    p.me().me().move_by(-5, -2);
+    print(p.x, " ", p.y, "\n");
+    *p.x_ref() = 10;
+    print(p.x, "\n");
+    p.double();
+    print(p.x, " ", p.y, "\n");
+
+    // An element of an array, and the value receiver (a copy).
+    var pts = [Point.new(1, 1), Point.new(2, 3)];
+    pts[1].move_by(1, 1);
+    var total: i32 = 0;
+    for pt in pts {
+        total += pt.len();
+    }
+    print(total, " ", pts[0].into_x(), " ", pts[0].x, "\n");
+
+    // Enums.
+    let c = Color.Red;
+    print(c.name(), " ", c.next().name(), " ", Color.Blue.next().next().name(), "\n");
+    var s = Shape.square(3);
+    print(s.area(), "\n");
+    s.grow(2);
+    print(s.area(), " ", Shape.Circle(2).area(), "\n");
+
+    // Methods as function values: the receiver is the first argument.
+    let f: fn(*const Point) -> i32 = Point.len;
+    let g = Point.move_by;
+    g(&p, 1, 1);
+    print(f(&p), " ", Point.len(&p), "\n");
+    let areas = [Shape.area, Shape.area];
+    print(areas[0](&s), "\n");
+}
+
+// out: 3
+// out: 4 -1 5
+// out: 10 0
+// out: 6
+// out: 5
+// out: 5 0
+// out: 4 2
+// out: 0 -2
+// out: 10
+// out: 20 -4
+// out: 9 1 1
+// out: red green green
+// out: 9
+// out: 36 12
+// out: 24 24
+// out: 36

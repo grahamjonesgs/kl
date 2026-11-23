@@ -1,0 +1,24 @@
+// lldb on methods (tests/debug/mod.rs `lldb_methods`): a method shows as
+// `Counter.bump` in a backtrace, a module's as `shapes.Rect.area`, and
+// breakpoints by those names work (`b Counter.bump`).
+use shapes;
+
+struct Counter {
+    n: i64,
+}
+
+impl Counter {
+    fn bump(var self, k: i64) -> i64 {
+        self.n += k; // bump
+        self.n
+    }
+}
+
+fn main() {
+    var c = Counter { n: 1 };
+    let r = shapes.Rect.new(3, 4);
+    let a = r.area();
+    print(c.bump(a), "\n");
+}
+
+// out: 13

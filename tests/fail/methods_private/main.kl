@@ -1,0 +1,31 @@
+// A method without `pub` can be used only in its module, an `impl` must
+// be in its type's module, and a pub method can't show a private type.
+use vault;
+use vault.{Safe};
+
+impl vault.Safe {
+    fn mine(self) {}
+}
+
+impl Safe {
+    fn mine2(self) {}
+}
+
+fn main() {
+    let s = vault.Safe.new();
+    print(s.open(), "\n");
+    print(s.peek(), "\n");
+    let t = Safe.make();
+    let f = vault.Safe.peek;
+}
+
+// error: main.kl:6:6: error: methods of `vault.Safe` can only be defined in module `vault`
+// error: main.kl:10:6: error: methods of `vault.Safe` can only be defined in module `vault`
+// error: vault.kl:2:12: note: `vault.Safe` is declared here
+// error: = help: write a function here that takes a `vault.Safe`, or add the method in module `vault`
+// error: main.kl:17:13: error: the method `peek` of `vault.Safe` is private to module `vault`
+// error: vault.kl:19:8: note: `peek` is declared here, without `pub`
+// error: vault.kl: `pub fn peek`
+// error: main.kl:18:18: error: the function `make` of `vault.Safe` is private to module `vault`
+// error: main.kl:19:24: error: the method `peek` of `vault.Safe` is private to module `vault`
+// error: vault.kl:27:12: error: the pub method `vault.Safe.leak` shows the private struct `Hidden` in its result

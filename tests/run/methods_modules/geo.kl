@@ -1,0 +1,72 @@
+// A module with pub and private methods (milestone R).
+
+/// A point on the grid.
+pub struct Point {
+    x: i64,
+    y: i64,
+}
+
+impl Point {
+    /// Makes a point.
+    pub fn new(x: i64, y: i64) -> Point {
+        Point { x: x, y: y }
+    }
+
+    /// The taxicab distance from the origin.
+    pub fn norm1(self) -> i64 {
+        self.ax() + abs(self.y)
+    }
+
+    // Private: only this module calls it.
+    fn ax(self) -> i64 {
+        abs(self.x)
+    }
+
+    pub fn shift(var self, d: i64) {
+        self.x += d;
+        self.y += d;
+    }
+}
+
+pub enum Dir { N, E, S, W }
+
+impl Dir {
+    pub fn turn(self: Self) -> Dir {
+        match self {
+            Dir.N => Dir.E,
+            Dir.E => Dir.S,
+            Dir.S => Dir.W,
+            Dir.W => Dir.N,
+        }
+    }
+
+    pub fn name(self) -> str {
+        match *self {
+            Dir.N => "north",
+            Dir.E => "east",
+            Dir.S => "south",
+            Dir.W => "west",
+        }
+    }
+}
+
+// A private type's methods: its own module uses them.
+struct Box2 {
+    lo: Point,
+    hi: Point,
+}
+
+impl Box2 {
+    pub fn width(self) -> i64 {
+        self.hi.x - self.lo.x
+    }
+}
+
+pub fn box_width(a: i64, b: i64) -> i64 {
+    let bx = Box2 { lo: Point.new(a, 0), hi: Point.new(b, 0) };
+    bx.width()
+}
+
+fn abs(v: i64) -> i64 {
+    if v < 0 { -v } else { v }
+}

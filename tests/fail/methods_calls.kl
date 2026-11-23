@@ -1,0 +1,76 @@
+// Errors in calling methods (milestone R).
+struct P { x: i64 }
+enum E { A, B }
+enum Mode { Off, On }
+
+impl P {
+    fn new(x: i64) -> P { P { x: x } }
+    fn len(self) -> i64 { self.x }
+    fn bump(var self) { self.x += 1; }
+    fn peek(self) { self.bump(); }
+    fn set(self, v: i64) { self.x = v; }
+    unsafe fn risky(self) -> i64 { self.x }
+}
+impl Mode {
+    fn on(self) -> bool { *self == Mode.On }
+}
+impl E {
+    fn flip(self: Self) -> E { E.B }
+}
+
+shared var M: Mode = Mode.Off;
+
+fn main() {
+    let p = P.new(1);
+    p.bump();
+    let q = &p;
+    q.bump();
+    let n = p.len;
+    let m = p.new(2);
+    p.nope();
+    P.nope();
+    let g = P.nope;
+    let xs = [1, 2];
+    let k = xs.len();
+    let i = 5;
+    i.double();
+    p.bump(1);
+    P.len(p);
+    p.risky();
+    let r = P.risky;
+    let raw = &p as *raw P;
+    raw.len();
+    let on = M.on();
+    let e = E.A;
+    e.nope();
+    E.flop();
+}
+
+// error: methods_calls.kl:10:21: error: the method `P.bump` takes `var self`, a writable view, but `self` is a read-only pointer
+// error: methods_calls.kl:11:28: error: cannot assign through `self`, a read-only pointer (*const P)
+// error: methods_calls.kl:25:5: error: the method `P.bump` takes `var self`, a writable view, but a pointer to a `let` variable is read-only
+// error: methods_calls.kl:27:5: error: the method `P.bump` takes `var self`, a writable view, but `q` is a read-only pointer
+// error: methods_calls.kl:28:15: error: `len` is a method of `P`, so it must be called: `.len(...)`
+// error: methods_calls.kl:29:15: error: `new` is an associated function of `P` (it has no `self`), so it isn't called on a value
+// error: methods_calls.kl:30:7: error: struct `P` has no method `nope`
+// error: methods_calls.kl:31:7: error: `P` has no function `nope`
+// error: methods_calls.kl:32:15: error: `P` has no function `nope`
+// error: methods_calls.kl:34:13: error: cannot call a value of type i64 (not a function)
+// error: methods_calls.kl:36:7: error: type i64 has no method `double`
+// error: methods_calls.kl:37:5: error: the method `P.bump` takes `var self`, a writable view, but a pointer to a `let` variable is read-only
+// error: methods_calls.kl:37:5: error: the method `P.bump` takes 0 arguments but 1 was given
+// error: methods_calls.kl:38:11: error: mismatched types: expected *const P, found P
+// error: methods_calls.kl:39:7: error: calling the unsafe fn `P.risky` needs an `unsafe` block
+// error: methods_calls.kl:40:13: error: `P.risky` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
+// error: methods_calls.kl:42:5: error: can't call a method through a raw pointer outside an `unsafe` block
+// error: methods_calls.kl:43:14: error: can't call a method of the `shared` variable `M`
+// error: methods_calls.kl:45:7: error: enum `E` has no method `nope`
+// error: methods_calls.kl:46:7: error: enum `E` has no variant `flop`
+// error: = help: this method has a read-only `self`: declare it `var self` to call methods that change it
+// error: if this method writes through `self`, declare it `var self`
+// error: = help: declare `p` with `var`; or, if `bump` doesn't change `self`, declare it `self`
+// error: = help: as a function value, it is `P.len` (it takes the receiver as its first argument)
+// error: = help: call it `P.new(...)`
+// error: its methods are: len, bump, peek, set, risky; its fields are: x
+// error: `.len` is a built-in field, written without `()`
+// error: its variants are: A, B; its functions are: flip

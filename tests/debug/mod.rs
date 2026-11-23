@@ -6,7 +6,8 @@
 //! - lldb (klausscpu-llvm's) debugs tests/debug/locals.kl: a breakpoint by
 //!   file:line, stepping by line, and the locals of several types, built
 //!   for this PC and, on the klausscc emulator's gdbserver, bare metal;
-//!   and tests/debug/ffi, a program that calls C and is called back.
+//!   and tests/debug/ffi, a program that calls C and is called back;
+//!   and tests/debug/methods, methods by name (`b Counter.bump`).
 //!
 //! The tools come from klausscpu-llvm's build/bin (KLAUSSCPU_LLVM_BIN); the
 //! tests are skipped (with a note) when it isn't there.
@@ -346,6 +347,64 @@ pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
     .map(|s| s.to_string())
     .collect();
     let out = lldb(&script, out_dir, "modules")?;
+    in_order(&out, &expect)
+}
+
+/// lldb on methods (milestone R): tests/debug/methods has a method of
+/// the program's (`Counter.bump`) and of a module's type
+/// (`shapes.Rect.area`). Breakpoints by those names (`b Counter.bump`,
+/// `breakpoint set --name shapes.Rect.area`) and by line, `bt` showing
+/// them so, and `self` and what it points to.
+pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/methods");
+    let exe = out_dir.join("methods.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let shapes = std::fs::read_to_string(dir.join("shapes.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "b Counter.bump".into(),
+        "breakpoint set --name shapes.Rect.area".into(),
+        format!("breakpoint set --file shapes.kl --line {}", line_of(&shapes, "stop")),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "bump")),
+        "run".into(),
+        "bt".into(),
+        "continue".into(),
+        "frame variable".into(),
+        "frame variable *self".into(),
+        "continue".into(),
+        "bt".into(),
+        "continue".into(),
+        "frame variable *self k".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "Breakpoint 1: where = methods.lldb-pc`Counter.bump",
+        "Breakpoint 2: where = methods.lldb-pc`shapes.Rect.area",
+        "stop reason = breakpoint 2.1",
+        "`shapes.Rect.area(self=",
+        "at shapes.kl:",
+        "`kl.main at main.kl:",
+        "stop reason = breakpoint 3.1",
+        "(*const shapes.Rect) self = 0x",
+        "(i64) a = 12",
+        "(shapes.Rect) *self = (w = 3, h = 4)",
+        "stop reason = breakpoint 1.1",
+        "`Counter.bump(self=",
+        "`kl.main at main.kl:",
+        "stop reason = breakpoint 4.1",
+        "(Counter) *self = (n = 1)",
+        "(i64) k = 12",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "methods")?;
     in_order(&out, &expect)
 }
 

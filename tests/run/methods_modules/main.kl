@@ -1,0 +1,38 @@
+// Methods of another module's types (milestone R): `m.T.f(...)`, `T.f`
+// for a type brought in with `use m.{T}`, methods called on values, and
+// a method as a function value.
+use geo;
+use geo.{Point};
+
+struct Path {
+    from: geo.Point,
+    to: Point,
+}
+
+impl Path {
+    fn length(self) -> i64 {
+        self.from.norm1() + self.to.norm1()
+    }
+}
+
+fn main() {
+    var p = geo.Point.new(3, -4);
+    print(p.norm1(), "\n");
+    p.shift(1);
+    print(p.norm1(), "\n");
+    let q = Point.new(1, 1);
+    print(q.norm1(), "\n");
+    let d = geo.Dir.N.turn().turn();
+    print(d.name(), " ", geo.Dir.W.turn().name(), "\n");
+    let f = geo.Point.norm1;
+    print(f(&q), "\n");
+    let path = Path { from: p, to: q };
+    print(path.length(), " ", geo.box_width(2, 9), "\n");
+}
+
+// out: 7
+// out: 7
+// out: 2
+// out: south north
+// out: 2
+// out: 9 7

@@ -1,0 +1,53 @@
+// Errors in declaring methods (milestone R): what an `impl` names, two
+// functions of one name, names a field or variant has, C functions, and
+// the one-input rule for receivers.
+use board;
+
+struct P { x: i64 }
+enum E { A, B }
+fn helper() {}
+
+impl i32 {
+    fn double(self) -> i32 { 2 }
+}
+impl Nowhere {
+    fn f(self) {}
+}
+impl Board {
+    fn f(self) {}
+}
+impl helper {
+    fn f(self) {}
+}
+
+impl P {
+    fn len(self) -> i64 { self.x }
+    fn x(self) -> i64 { 1 }
+    extern fn abs(v: i32) -> i32;
+    fn pick(self, o: *const P) -> *const i64 { &o.x }
+}
+impl P {
+    fn len(self) -> i64 { 2 }
+}
+impl E {
+    fn A() -> E { E.A }
+}
+
+fn main() {
+    let s: Self = P { x: 1 };
+}
+
+// error: methods_decl.kl:10:6: error: `i32` is a built-in type, and built-in types have no methods
+// error: methods_decl.kl:13:6: error: unknown type `Nowhere`
+// error: methods_decl.kl:16:6: error: `Board` is a device, not a struct or enum: it can't have methods
+// error: methods_decl.kl:19:6: error: `helper` isn't a struct or enum, so it can't have methods
+// error: methods_decl.kl:25:8: error: `P` has a field `x`, so it can't have a method of that name
+// error: methods_decl.kl:26:5: error: an `extern fn` can't be a method: C names its functions by plain names
+// error: methods_decl.kl:27:35: error: `P.pick` returns a view (*const i64), but has 2 view parameters it could view (`self`, `o`): callers couldn't tell which one the result views
+// error: methods_decl.kl:30:8: error: `P` has two functions named `len`
+// error: methods_decl.kl:33:8: error: `E` has a variant `A`, so it can't have a method of that name
+// error: methods_decl.kl:37:12: error: `Self` names the type of an `impl` block, and this isn't in one
+// error: = note: a type's methods and associated functions share one namespace, across all its `impl` blocks
+// error: = note: `value.x` must mean one thing: a field or a method
+// error: = note: `E.A` must mean one thing: a variant or a method
+// error: callers couldn't tell which one the result views

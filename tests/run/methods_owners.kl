@@ -1,0 +1,116 @@
+// Methods of types that own memory (milestone R): `self` and `var self`
+// lend the receiver as `&x` would, `self: Self` moves it, a method may
+// return a view of its receiver (the one-input rule), and boxes hold
+// what methods work on (a list with a recursive method).
+
+struct Stack {
+    items: [dyn]i64,
+    name: String,
+}
+
+impl Stack {
+    fn new(name: str) -> Stack {
+        var s = Stack { items: [], name: [] };
+        append(&s.name, name);
+        s
+    }
+
+    fn push(var self, v: i64) {
+        append(&self.items, v);
+    }
+
+    fn pop(var self) -> i64 {
+        let n = self.items.len;
+        let v = self.items[n - 1];
+        var rest: [dyn]i64 = [];
+        for i in 0..n - 1 {
+            append(&rest, self.items[i]);
+        }
+        free(take(&self.items));
+        self.items = rest;
+        v
+    }
+
+    fn len(self) -> i64 {
+        self.items.len
+    }
+
+    /// A view of the receiver's elements.
+    fn top(self) -> *const i64 {
+        &self.items[self.items.len - 1]
+    }
+
+    fn label(self) -> str {
+        self.name[..]
+    }
+
+    /// Takes the stack: its items move to the caller, its name is freed.
+    fn into_items(self: Self) -> [dyn]i64 {
+        free(self.name);
+        self.items
+    }
+
+    fn free(self: Self) {
+        free(self.items);
+        free(self.name);
+    }
+}
+
+struct Node {
+    v: i64,
+    next: box Node,
+}
+
+impl Node {
+    fn sum(self) -> i64 {
+        if self.next == null { self.v } else { self.v + self.next.sum() }
+    }
+
+    fn push(var self, v: i64) {
+        if self.next == null {
+            var n = alloc(Node);
+            n.v = v;
+            self.next = n;
+        } else {
+            self.next.push(v);
+        }
+    }
+
+    fn free_all(self: Self) {
+        if self.next != null {
+            let n = self.next;
+            let inner = *n;
+            free(n);
+            inner.free_all();
+        }
+    }
+}
+
+fn main() {
+    var s = Stack.new("nums");
+    s.push(1);
+    s.push(2);
+    s.push(3);
+    print(s.label(), " ", s.len(), " ", *s.top(), "\n");
+    print(s.pop(), " ", s.len(), "\n");
+    let t = s.top();
+    print(*t, " ", s.len(), "\n");
+    let items = s.into_items();
+    print(items.len, " ", items[0] + items[1], "\n");
+    free(items);
+
+    // A method that takes a temporary owner.
+    Stack.new("gone").free();
+
+    var head = Node { v: 1, next: null };
+    head.push(2);
+    head.push(3);
+    print(head.sum(), " ", head.next.sum(), "\n");
+    head.free_all();
+}
+
+// out: nums 3 3
+// out: 3 2
+// out: 2 2
+// out: 2 3
+// out: 6 5

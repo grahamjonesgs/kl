@@ -210,12 +210,29 @@ fn named_types(t: &Type, out: &mut Vec<(bool, usize)>) {
 /// they'd hold its values.
 fn private_in_public(g: &Globals, diags: &mut Diags) {
     let mods = &g.mods;
-    let mut items: Vec<(&String, &crate::modules::ItemMeta)> = mods.items.iter().filter(|(_, it)| it.module != 0 && it.public).collect();
+    let mut items: Vec<(String, crate::modules::ItemMeta)> = mods.items.iter().filter(|(_, it)| it.module != 0 && it.public).map(|(k, it)| (k.clone(), it.clone())).collect();
+    // A pub method of a pub type is part of the module's interface too
+    // (milestone R); a private type's methods aren't.
+    for f in &g.funcs {
+        let Some(m) = &f.method else { continue };
+        let tkey = g.owner_name(m.owner);
+        if m.public && mods.items.get(tkey).is_some_and(|t| t.public && t.module != 0) {
+            let kind = if m.recv.is_some() { "method" } else { "function" };
+            items.push((f.key.clone(), crate::modules::ItemMeta { module: mods.at(f.span.lo), name: crate::names::shown(&f.key), public: true, span: f.span, kind }));
+        }
+    }
     items.sort_by_key(|(_, it)| it.span.lo);
-    for (key, it) in items {
+    for (key, it) in &items {
         // (the part of the interface, its type)
         let mut parts: Vec<(String, Type)> = Vec::new();
         match it.kind {
+            "method" | "function" if key.contains("::") => {
+                let sig = &g.funcs[g.func_ids[key.as_str()]];
+                for (n, t) in sig.param_names.iter().zip(&sig.params).skip(if it.kind == "method" { 1 } else { 0 }) {
+                    parts.push((format!("its parameter `{n}`"), t.clone()));
+                }
+                parts.push(("its result".into(), sig.ret.clone()));
+            }
             "function" => {
                 if let Some(&f) = g.func_ids.get(key.as_str()) {
                     let sig = &g.funcs[f];

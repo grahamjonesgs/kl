@@ -1,0 +1,34 @@
+// Syntax errors of `impl` blocks and receivers (milestone R).
+struct P { x: i64 }
+
+pub impl P {
+    fn a(self) -> i64 { self.x }
+}
+
+impl P {
+    let y = 1;
+    fn b(x: i64, self) {}
+    fn c(self: *Self) {}
+    fn d(var self: Self) {}
+    fn e(self: *const Self) {}
+    fn f(self: i64) {}
+}
+
+fn free_fn(self) {}
+
+fn main() {
+    let self = 3;
+}
+
+// error: methods_syntax.kl:4:1: error: `pub` isn't allowed here
+// error: methods_syntax.kl:9:5: error: expected `fn` (an `impl` block holds functions) or `}`, found `let`
+// error: methods_syntax.kl:10:18: error: `self` can only be a method's first parameter
+// error: methods_syntax.kl:11:16: error: a receiver is `self`, `var self` or `self: Self`
+// error: methods_syntax.kl:12:10: error: a parameter can't be `var`, so neither can `self: Self`
+// error: methods_syntax.kl:13:16: error: a receiver is `self`, `var self` or `self: Self`
+// error: methods_syntax.kl:14:16: error: a receiver is `self`, `var self` or `self: Self`
+// error: methods_syntax.kl:17:12: error: `self` is a method's receiver, and this function isn't in an `impl` block
+// error: methods_syntax.kl:20:9: error: `self` can't name a variable: it is a method's receiver
+// error: = help: write `var self` for a writable view (`*Self`)
+// error: = help: write `self` for a read-only view (`*const Self`)
+// error: = note: an `impl` block isn't exported itself: write `pub` before each method other modules may call
