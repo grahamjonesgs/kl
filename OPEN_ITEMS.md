@@ -17,7 +17,7 @@ needs from the ones before:
 
 | # | Milestone | Needs | Status |
 |---|---|---|---|
-| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); board run to do |
+| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); merged d02e97a. Board: Linux 274/274 normal and checked, the board's klc 24/24, /usr/bin/klc updated |
 | R | Methods: `impl` blocks, `p.len()` | – | chosen |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
@@ -210,10 +210,15 @@ and no files, only `print`.
 
 ## 5. Checks still to run
 
-- **JTAG debugging** of bare-metal programs on the board: needs a
-  bitstream with the debug port enabled. Graham (2026-11-23): ask the CPU
-  session now; asked the same day. Test it between milestones when it is
-  ready.
+- **JTAG debugging: tried on 2026-11-23**, with the CPU session's debug
+  bitstream (debug_66d1d3a.bit, loaded over JTAG only, then QSPI restored).
+  A `-g` bare-metal Kl program loaded with `klausscc --gdbserver --board -s`:
+  a breakpoint on a line, locals (a slice, a tagged union, a `[dyn]`), the
+  backtrace, `next`, a write watchpoint, continue: all as on the emulator.
+  Open: the write watchpoint halts three instructions late on the board
+  (at the next call's target, not after the store), reported to the CPU
+  session as a hardware question; reading MMIO (CPU_FEATURES) through the
+  debugger fails. Still to try: the same from VS Code (`"board": true`).
 - **The VS Code features added on 2026-11-23** in VS Code itself: the
   restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
   `.kl` file icon (0.2.5). Tested on the gjs harness only.
