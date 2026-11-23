@@ -104,7 +104,7 @@ const tok = { isCancellationRequested: false, onCancellationRequested: () => dis
 function posOf(text, pat, delta) { const off = text.indexOf(pat) + delta; const before = text.slice(0, off); const line = before.split('\n').length - 1; return new Position(line, off - before.lastIndexOf('\n') - 1); }
 
 const ext = requireExt('extension.js');
-const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.2' } } };
+const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.3' } } };
 ext.activate(context);
 check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider, Object.keys(providers).join(' '));
 check('completion triggers on .', JSON.stringify(providers.trigger) === '["."]');
@@ -199,6 +199,31 @@ cfg = await providers.debug.resolveDebugConfiguration(undefined, { type: 'kl', r
 check('a build error: no debug session, an error', cfg === undefined && messages.some((m) => m.startsWith('ERROR: Kl: the build')), messages.slice(-3).join('\n'));
 const bd = collections['kl-build'] && collections['kl-build'].map.get(Uri.file(badPath).toString());
 check('a build error: in the Problems view', bd && bd.length === 1 && bd[0].range.start.line === 0, JSON.stringify(bd));
+
+// A rebuilt klc restarts the server: point kl.klcPath at a wrapper script,
+// then rewrite it as a build would.
+const wrapper = TMP + '/klc-wrapper';
+const writeWrapper = (tag) => {
+  imports.gi.GLib.file_set_contents(wrapper, `#!/bin/sh\n# ${tag}\nexec ${KL}/target/debug/klc "$@"\n`);
+  imports.gi.GLib.spawn_sync(null, ['chmod', '+x', wrapper], null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
+};
+writeWrapper('first');
+const inits = () => messages.filter((m) => /server initialized/.test(m)).length;
+let before = inits();
+await vscode.workspace.getConfiguration('kl').update('klcPath', wrapper);
+await waitFor(() => inits() > before, 20000, 'the server on the wrapper');
+check('kl.klcPath change restarts the server', messages.some((m) => m.includes(`starting ${wrapper} lsp`)), messages.slice(-4).join('\n'));
+before = inits();
+await sleep(1100);  // a new mtime even on a coarse clock
+writeWrapper('rebuilt, longer');
+await waitFor(() => inits() > before, 20000, 'the restart after klc changed');
+check('a rebuilt klc restarts the server', messages.some((m) => m.includes(`${wrapper} changed (rebuilt?)`)), messages.slice(-4).join('\n'));
+before = inits();
+await vscode.workspace.getConfiguration('kl').update('restartOnKlcChange', false);
+await sleep(1100);
+writeWrapper('rebuilt again, with the setting off');
+await sleep(6000);
+check('kl.restartOnKlcChange false: no restart', inits() === before, messages.slice(-4).join('\n'));
 
 await ext.deactivate();
 check('deactivate shuts the server down', messages.some((m) => /server stopped/.test(m)), messages.slice(-4).join('\n'));

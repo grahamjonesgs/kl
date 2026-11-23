@@ -42,6 +42,7 @@ search "kl"):
 | Setting | Default | What |
 |---|---|---|
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's |
+| `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |

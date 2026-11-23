@@ -8,7 +8,9 @@ no npm, no build step.
 - **Language server** (`klc lsp`): errors and warnings as you type (with
   related locations), hover, go to definition, find references, completion
   (also after `.`), the outline. The checker uses the current target (which
-  registers Linux allows, whether `interrupt` handlers are allowed).
+  registers Linux allows, whether `interrupt` handlers are allowed). When
+  the klc binary changes (a `cargo build`), the server restarts on the new
+  one within a few seconds (`kl.restartOnKlcChange`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the
@@ -57,6 +59,7 @@ For debugging, also install the **LLDB DAP** extension
 | Setting | Default | |
 |---|---|---|
 | `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (`target/release/klc`, else `target/debug/klc`; recorded in `kl-install.json` in the installed copy). |
+| `kl.restartOnKlcChange` | `true` | Restart the language server when the klc binary changes. |
 | `kl.target` | `x86_64-linux` | The target for checking, building, running, debugging. |
 | `kl.runArgs` | `[]` | The program's arguments (Run, Run on board, Debug; not bare metal). |
 | `kl.board.host` | `root@192.168.68.59` | The board's ssh destination. |

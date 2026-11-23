@@ -51,7 +51,16 @@ const T = GLib.FileTest;
 const fs = {
   constants: { X_OK: 1 },
   accessSync: (p) => { if (!GLib.file_test(p, T.IS_EXECUTABLE)) throw new Error('EACCES ' + p); },
-  statSync: (p) => { if (!GLib.file_test(p, T.EXISTS)) throw new Error('ENOENT ' + p); return { isFile: () => GLib.file_test(p, T.IS_REGULAR) }; },
+  statSync: (p) => {
+    if (!GLib.file_test(p, T.EXISTS)) throw new Error('ENOENT ' + p);
+    const i = Gio.File.new_for_path(p).query_info('standard::size,time::modified,time::modified-usec,unix::inode', Gio.FileQueryInfoFlags.NONE, null);
+    return {
+      isFile: () => GLib.file_test(p, T.IS_REGULAR),
+      size: i.get_size(),
+      mtimeMs: i.get_attribute_uint64('time::modified') * 1000 + i.get_attribute_uint32('time::modified-usec') / 1000,
+      ino: i.get_attribute_uint64('unix::inode'),
+    };
+  },
   existsSync: (p) => GLib.file_test(p, T.EXISTS),
   realpathSync: (p) => { const [ok, out] = GLib.spawn_sync(null, ['readlink', '-f', p], null, GLib.SpawnFlags.SEARCH_PATH, null); const r = dec.decode(out).trim(); if (!r) throw new Error('ENOENT'); return r; },
   readFileSync: (p) => { if (!GLib.file_test(p, T.EXISTS)) throw new Error('ENOENT ' + p); return readText(p); },

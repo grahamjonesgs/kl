@@ -4,12 +4,14 @@
 
 const vscode = require('vscode');
 const cp = require('child_process');
+const fs = require('fs');
 const os = require('os');
 const { Connection, ResponseError, METHOD_NOT_FOUND } = require('./lspConnection');
 const util = require('./util');
 
 const MAX_RESTARTS = 5;          // automatic restarts ...
 const RESTART_WINDOW_MS = 180000; // ... within this long
+const KLC_POLL_MS = 2000;        // how often to look for a rebuilt klc
 
 function isKl(doc) {
   return doc.languageId === 'kl' && (doc.uri.scheme === 'file' || doc.uri.scheme === 'untitled');
@@ -121,6 +123,7 @@ class KlLanguageClient {
     this.restarts = [];    // times of automatic restarts
     this.opened = new Set(); // uris the server has open
     this.exited = null;      // promise of the current child's exit
+    this.klcWatch = null;    // the rebuilt-klc poll (watchKlc)
   }
 
   log(msg) {
@@ -137,6 +140,7 @@ class KlLanguageClient {
     const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
     const cwd = folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : os.homedir();
     this.log(`starting ${klc} lsp`);
+    this.watchKlc(klc);
     let child;
     try {
       child = cp.spawn(klc, ['lsp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -200,6 +204,52 @@ class KlLanguageClient {
     });
   }
 
+  // Restart the server when the klc binary changes (a cargo build), so it
+  // never runs a stale compiler. It polls the file's size, mtime and inode,
+  // and restarts once a change has held still for one poll (the build has
+  // finished writing it). A klc that is missing at the start (not built yet,
+  // or mid-build) starts the server when it appears. kl.restartOnKlcChange
+  // turns it off.
+  watchKlc(klc) {
+    this.unwatchKlc();
+    const file = util.which(klc) || klc;
+    const stamp = () => {
+      try {
+        const st = fs.statSync(file);
+        if (st.mtimeMs === undefined) return undefined;  // no mtime: can't tell
+        return [st.size, st.mtimeMs, st.ino].join(':');
+      } catch (e) {
+        return null;  // missing, perhaps mid-build
+      }
+    };
+    const seen = stamp();
+    if (seen === undefined) return;
+    let pending = null;
+    const watch = {
+      file,
+      seen,
+      timer: setInterval(() => {
+        if (this.klcWatch !== watch || this.stopping) return;
+        const now = stamp();
+        if (now === watch.seen || now === null) { pending = null; return; }
+        if (now !== pending) { pending = now; return; }  // still changing
+        watch.seen = now;
+        pending = null;
+        if (!this.config().get('restartOnKlcChange', true)) return;
+        if (!util.isExecutable(file)) return;
+        this.log(`${file} changed (rebuilt?): restarting the language server`);
+        if (vscode.window.setStatusBarMessage) vscode.window.setStatusBarMessage('Kl: klc changed, language server restarted', 5000);
+        this.restart();
+      }, KLC_POLL_MS),
+    };
+    this.klcWatch = watch;
+  }
+
+  unwatchKlc() {
+    if (this.klcWatch) clearInterval(this.klcWatch.timer);
+    this.klcWatch = null;
+  }
+
   target() {
     const t = this.config().get('target');
     return util.TARGETS.includes(t) ? t : 'x86_64-linux';
@@ -251,6 +301,7 @@ class KlLanguageClient {
   // Shut the server down: shutdown, exit, then a kill if it lingers.
   async stop() {
     this.stopping = true;
+    this.unwatchKlc();
     const child = this.child;
     const conn = this.conn;
     if (!child) return;
