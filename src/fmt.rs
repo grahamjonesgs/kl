@@ -7,30 +7,31 @@
 //! errors and to say what a few tokens are (parser::Role: a prefix `-`, the
 //! `<` of type arguments, ...), which spelling alone can't.
 //!
-//! What it changes (KL_LANGUAGE_PLAN.md §17):
-//! - indentation: 4 spaces per open bracket's line (see `indents`), and one
-//!   more for a statement's continuation lines;
-//! - spaces between two tokens on a line (`space`);
+//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 19):
+//! - indentation: 4 spaces per level (`Layout::indents`): a line inside an
+//!   open bracket is one level in from the bracket's line, and a
+//!   statement's continuation lines one more;
+//! - spaces between two tokens on a line (`tok_space`);
 //! - blank lines: at most one in a row, none at the start or end of a
 //!   block (after a line ending with an opening bracket, before a line
 //!   starting with a closing one), none at the start or end of the file;
 //! - a `{` that starts a line goes to the end of the line before
-//!   (`join_braces`), unless that line ends with a comment, `;`, `,`, `{`,
-//!   `}`, `(` or `[`;
+//!   (`Layout::join_braces`), unless that line ends with a comment, `;`,
+//!   `,`, `{`, `}`, `(` or `[`;
 //! - white space ending a line goes (but inside a comment or a string
 //!   literal), CR LF becomes LF (but inside a string literal, whose bytes
 //!   are its value), and the file ends with exactly one newline.
 //!
 //! What it keeps: every line break between tokens (but the two above), the
 //! text of every token, comments where they are (a trailing comment's
-//! column when the author aligned it, `align`), and the contents of
+//! column when the author aligned it, `Layout::spaces`), and the text of
 //! strings and comments, byte for byte (but a comment's CR LF).
 //!
-//! The safety net (`check`): the output is lexed again, and its tokens (kind
-//! and text) and comments (CR LF as LF) must be the input's,
-//! in order; if not, nothing is written and the caller gets
-//! `Error::Internal`. Formatting is idempotent; the tests check both over
-//! every .kl file in the repository and over mutated inputs.
+//! The safety net (`check`): the output is lexed again, and its tokens
+//! (kind and text) and comments (CR LF as LF) must be the input's, in
+//! order; if not, nothing is written and the caller gets `Error::Internal`.
+//! Formatting is idempotent. The tests (fmt_tests.rs) check both over every
+//! .kl file in the repository and over mutated inputs.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -69,7 +70,7 @@ pub fn format(src: &str, path: &str) -> Result<String, Error> {
     if !diags.has_errors() {
         let (_, roles) = parser::parse_with_roles(toks.clone(), &mut diags);
         if !diags.has_errors() {
-            let out = Layout::new(src, &toks, &roles).and_then(|l| l.emit())?;
+            let out = Layout::new(src, &toks, &roles)?.emit();
             check(src, &out)?;
             return Ok(out);
         }
@@ -490,7 +491,8 @@ impl Layout {
         if gap >= 2 && gap > n as isize { gap as usize } else { n }
     }
 
-    fn emit(&self) -> Result<String, Error> {
+    /// The formatted text.
+    fn emit(&self) -> String {
         let mut out = String::new();
         for (li, line) in self.lines.iter().enumerate() {
             let first = &self.pieces[line.items[0]];
@@ -522,7 +524,7 @@ impl Layout {
             }
             out.push('\n');
         }
-        Ok(out)
+        out
     }
 }
 

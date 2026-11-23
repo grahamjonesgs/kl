@@ -22,7 +22,7 @@ needs from the ones before:
 | O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d; review fixes O8 60a809d, O9; plan §14); merged 24c3747. Board: Linux 316/316 normal and checked, the board's klc 30/30, /usr/bin/klc updated |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, fd14e42; review fixes S7 2ccbfdc, S8 62c64e4, S9; plan §15); merged 5600ba1. Board: Linux 366/366 normal and checked, the board's klc 39/39, /usr/bin/klc updated |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | **done** 2026-11-23 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, 1336552; review fixes P7 a9af68a, P8 fd4a62e, P9 b644d3f; plan §16); merged b644d3f. Board: Linux 416/416 normal and checked, the board's klc 48/48, /usr/bin/klc updated |
-| Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
+| Z | `klc fmt`, and formatting in VS Code | all the syntax above | **done** 2026-11-24 (850f78a, b00fab5, 778830b, Z-reformat 9ed2e22, a79373b, Z5; plan §17). Board: not yet run |
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
 a design choice, decide it, pick the safest reasonable option, and record it
@@ -298,6 +298,38 @@ Decided by Claude, for Graham to review (the reasons are in plan §16,
   (examples, libraries, tests, guide examples) is reformatted in one
   mechanical commit; expectations whose line numbers move are re-blessed
   after checking.
+
+**Done** (2026-11-24, KL_LANGUAGE_PLAN.md §17, the guide's chapter 19):
+Z1 850f78a (src/fmt.rs: the token-based formatter with its check that the
+output has the input's tokens and comments, the parser's token roles,
+`klc fmt FILE|DIR`, `--check`, `--diff`, `--stdin`; src/fmt_tests.rs: the
+tricky inputs, every .kl file and guide fence idempotent, a fuzzer), Z2
+b00fab5 (the language server's formatting and range formatting; VS Code
+0.4.0: Format Document, Format Selection, format on save), Z3 778830b
+(tests of the command line), Z-reformat 9ed2e22 (10 files and one guide
+fence; every program's IR byte-identical, so tests/ir.sums and every
+expectation unchanged), Z4 a79373b (`cargo test` checks that every .kl
+file and guide fence is formatted), Z5 (docs, tests/board-native.sh).
+Still to do: an independent review, the board run (tests/board-native.sh
+has `klc fmt --check` and a `--stdin` round trip), the merge.
+
+Decided by Claude, for Graham to review (plan §17 says why):
+- trailing comments keep their column when aligned (two or more spaces
+  before them), else one space; a register declaration's aligned columns
+  likewise, and its colon spaced (`reg data : R u8`);
+- comments are kept byte for byte, trailing white space included (the
+  suite's `// out:` lines), so trailing white space goes only outside
+  comments and strings; CR LF becomes LF but inside string literals;
+- a file with syntax errors is refused whole (errors shown, file
+  untouched; the language server gives no edits);
+- continuation lines are one level in (gofmt), not aligned under a
+  bracket; a multi-line header's body is one level in from its first line;
+- `{}` when empty, `use m.{a, b}` tight, ranges tight (`0..n`);
+- `--diff` writes nothing; directories skip hidden and cache directories
+  (CACHEDIR.TAG) and symbolic links;
+- range formatting gives the changed runs of lines touching the range,
+  only if they alone keep the tokens;
+- the guide's `kl fragment` fences aren't formatted or checked.
 
 ## 2. Open: the language
 

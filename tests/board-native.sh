@@ -19,8 +19,11 @@
 #                              standard input), --emit-ll, a compile
 #                              error, the x86_64 and bare-metal errors,
 #                              bare-metal builds with the kit (also with a
-#                              C file and -l m), and `klc test` (milestone
-#                              P) on klctest/ and libtest/text.kl
+#                              C file and -l m), `klc test` (milestone
+#                              P) on klctest/ and libtest/text.kl, and
+#                              `klc fmt` (milestone Z): --check of the
+#                              programs here (formatted) and of fmt/messy.kl
+#                              (not), a --stdin round trip, and in place
 #
 # It doesn't touch the board. Then, from the PC:
 #   scp target/kl-native.tar.gz root@board:/data/
@@ -109,6 +112,33 @@ FAIL  spins (failing.kl:34:9: timed out after 3 s)
 ok    sees_arguments
 2 passed, 5 failed
 EXPECTED
+# `klc fmt` (milestone Z): a file that isn't formatted, and what klc fmt
+# makes of it.
+mkdir -p "$OUT/fmt"
+cat > "$OUT/fmt/messy.kl" <<'MESSY'
+struct Point{x:i64,y:i64}
+fn main()
+{
+  let p=Point{x:1,y:-2};   // a point
+	if p.x>0&&p.y<0 {print(p.x*-p.y,"\n");}
+
+
+  let v=[1,2,
+         3];
+  print(v[0..2].len, "\n");
+}
+MESSY
+cat > "$OUT/fmt/messy.expected" <<'TIDY'
+struct Point { x: i64, y: i64 }
+fn main() {
+    let p = Point { x: 1, y: -2 }; // a point
+    if p.x > 0 && p.y < 0 { print(p.x * -p.y, "\n"); }
+
+    let v = [1, 2,
+        3];
+    print(v[0..2].len, "\n");
+}
+TIDY
 # Something that doesn't compile, for the diagnostics.
 printf 'fn main() {\n    let x: i32 = 1;\n    let y: i64 = x;\n}\n' > "$OUT/bad.kl"
 
@@ -247,6 +277,24 @@ if [ "$all" -eq 0 ]; then
 	st=$?
 	[ $st = 0 ] && echo "$out" | grep -q '^5 passed, 0 failed$' && ok "klc test text.kl (the library's tests)" ||
 		{ bad "klc test text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
+	# klc fmt (milestone Z): the programs here are formatted; messy.kl
+	# isn't; --stdin formats it, and its result again gives the same;
+	# in place.
+	out=$("$KLC" fmt --check ./*.kl klctest libtest 2>&1)
+	st=$?
+	[ $st = 0 ] && [ -z "$out" ] && ok "klc fmt --check (formatted files)" ||
+		{ bad "klc fmt --check (formatted files)" "status $st"; echo "$out" | sed 's/^/  /'; }
+	out=$("$KLC" fmt --check fmt/messy.kl 2>&1)
+	st=$?
+	[ $st = 1 ] && [ "$out" = "fmt/messy.kl" ] && ok "klc fmt --check (a file to format)" ||
+		{ bad "klc fmt --check (a file to format)" "status $st"; echo "$out" | sed 's/^/  /'; }
+	"$KLC" fmt --stdin < fmt/messy.kl > "$T/fmt1.kl" 2>&1 && "$KLC" fmt --stdin < "$T/fmt1.kl" > "$T/fmt2.kl" 2>&1 &&
+		cmp -s "$T/fmt1.kl" fmt/messy.expected && cmp -s "$T/fmt2.kl" fmt/messy.expected &&
+		ok "klc fmt --stdin (a round trip)" || { bad "klc fmt --stdin" "output differs"; diff fmt/messy.expected "$T/fmt1.kl" | sed 's/^/  /'; }
+	cp fmt/messy.kl "$T/inplace.kl"
+	"$KLC" fmt "$T/inplace.kl" > "$T/fmt.err" 2>&1 && cmp -s "$T/inplace.kl" fmt/messy.expected && "$KLC" run "$T/inplace.kl" < /dev/null > "$T/fmt.out" 2>&1 &&
+		[ "$(cat "$T/fmt.out")" = "$(printf '2\n2')" ] && ok "klc fmt in place (and the result runs)" ||
+		{ bad "klc fmt in place" "differs"; sed 's/^/  /' "$T/fmt.err" "$T/fmt.out"; }
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
 		ok "klc --emit-ll" || bad "klc --emit-ll" "no klausscpu triple in the IR"

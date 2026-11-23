@@ -208,8 +208,24 @@ P1–P6 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, P6). The IR of every
 earlier program that doesn't use `unwrap`, `expect` or `unwrap_err` on a
 `Result` is unchanged. Not yet run on the board.
 
-Open items (chosen milestones Z, and everything else not
-done) are tracked in OPEN_ITEMS.md.
+Then (2026-11-24, the last of the six chosen milestones) **milestone Z,
+`klc fmt`** (§17; README "Formatting (`klc fmt`, Z)", the guide's chapter
+19): one layout for Kl, gofmt's way. It works on tokens: the lexer's
+tokens are written again with canonical white space (4-space indentation,
+continuation lines one level in, spaces by token pair with the parser's
+roles for prefix operators and type arguments, at most one blank line, a
+`{` on the line of what it opens), keeping the author's line breaks and
+every comment (aligned trailing comments keep their column); the result
+must lex to the same tokens and comments or nothing is written; a file
+with syntax errors is refused. `klc fmt FILE|DIR`, `--check`, `--diff`,
+`--stdin`; the language server's formatting and range formatting, so VS
+Code (0.4.0) formats documents and on save. One mechanical reformat
+(Z-reformat: 10 files and one guide fence; every program's IR
+byte-identical), after which `cargo test` checks that every .kl file and
+guide fence is formatted. Commits Z1–Z5 (850f78a, b00fab5, 778830b,
+9ed2e22, a79373b, Z5). Not yet run on the board.
+
+Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -2498,3 +2514,199 @@ module's tests run only when the program uses it; `klc test` runs tests
 on the machine it runs on or the emulator only; a temporary owner given
 to `assert_eq` leaks as with `==`; a struct error holding owners isn't
 freed by main.
+
+## 17. Milestone Z: `klc fmt`
+
+The brief (OPEN_ITEMS.md §1 Z, Graham 2026-11-23; his decisions are not to
+be changed): gofmt's style, not rustfmt's. Fix indentation (4 spaces per
+block level, continuation lines inside open brackets indented
+consistently), spaces (around operators, after commas and colons, inside
+braces as the guide writes them, around `->` and `=>`), blank lines (at
+most one in a row, none at a block's start or end) and brace placement
+(the opening brace on the same line); keep the author's line breaks (never
+rewrap), a short one-line block on one line, and comments where they are;
+remove trailing white space; end the file with one newline. Token-based:
+the output re-lexed must have the input's tokens and comments, or klc fmt
+refuses with an internal error; idempotent. `klc fmt FILE...` and `klc fmt
+DIR` rewrite in place atomically; `--check`, `--stdin`, `--diff`. The
+language server answers formatting (and range formatting), so VS Code's
+Format Document and format on save work; the extension's version bumped.
+One mechanical reformat of every .kl file and the guide's Kl fences, after
+which `cargo test` checks the repository is formatted. Unit tests on
+tricky input, a property test over the repository, a fuzzer. Docs; the
+board's klc (`tests/board-native.sh`).
+
+What was built:
+
+- **Z1, the formatter** (850f78a): src/fmt.rs, with its tests in
+  src/fmt_tests.rs.
+  - `format(src, path)`: lex (lexer.rs, unchanged) and parse; any error
+    and the file is refused (`Error::Syntax`, the rendered diagnostics).
+    The parser now also returns each token's `Role` (parser.rs
+    `parse_with_roles`; `parse` is that without the roles): `Unary` (a
+    prefix `-`, `!`, `&`, `*`, also `-1` in a pattern or an enum value),
+    `TypeStar` (`*T`), `TypeClose` (the `]` of `[]T`, `[dyn]T`, `[N]T`),
+    `AngleOpen`/`AngleClose` (type arguments; a `>>`, `>=` or `>>=` the
+    parser splits is marked on the whole token), `Postfix` (a call's `(`,
+    an index's `[`), `Word` (`raw` after `*` or `[]`), `RegColon` and
+    `Reg` (a register declaration's tokens). Spelling alone can't tell
+    these apart; nothing else in the parser changed.
+  - `Layout::new`: the pieces (tokens, and the comments found in the gaps
+    between them with the lexer's rules), each with the line breaks before
+    it and its input columns; lines; bracket partners; tight braces (a `{`
+    after `.`: `use m.{a, b}`).
+  - `join_braces`: a line starting with `{` joins the line before, unless
+    that ends with a comment, `;`, `,`, `{`, `}`, `(` or `[`.
+  - `indents`: each open bracket remembers a level (a `(` or `[` its
+    line's; a `{` the line's of the nearest `block_word` (`if`, `else`,
+    `while`, `for`, `loop`, `match`, `unsafe`, `defer`, `fn`, `struct`,
+    `enum`, `impl`, `device`, `critical`, `every`, `interrupt`) going back
+    in the same statement, else its own line's); a line inside it is one
+    level deeper, a line starting with its partner at that level; directly
+    in braces or at the top, a line continuing a statement (the last line
+    with tokens didn't end with `;`, `,`, `{` or `}`, and this one doesn't
+    start with `{`) one more.
+  - `tok_space`: spaces between two tokens on a line (0 or 1, the rules in
+    the guide's chapter 19), never 0 where the two would lex as something
+    else (`joinable`: `> >`, `& &x`). `spaces`: where the input had two
+    or more spaces before a line's last comment or a register declaration's
+    token, the column it had, moved by the line's change of indentation,
+    if that leaves two or more spaces.
+  - `emit`: blank lines (at most one; none at the file's start, after a
+    line whose last token opens a bracket, before a line starting with a
+    closing one), indentation, pieces; tokens as written, comments as
+    written but CR LF as LF.
+  - `check`: the output lexed again must give the same `Elem`s (each
+    token's kind and text, each comment's text) in order, else
+    `Error::Internal`.
+  - The command (`fmt::main`): files and directories (sorted; not hidden
+    directories, directories with a CACHEDIR.TAG, or symbolic links),
+    `--check`, `--diff` (a Myers line diff, `unified_diff`), `--stdin`;
+    an unchanged file isn't written; a changed one is written to
+    `.NAME.klc-fmt-PID.tmp` next to it, given its permissions and renamed
+    over it.
+- **Z2, the language server and VS Code** (b00fab5): lsp.rs `formatting`
+  (`textDocument/formatting`, `rangeFormatting`; capabilities); the
+  extension 0.4.0's formatting providers (language.js `format`).
+- **Z3** (778830b): tests/suite.rs `fmt_cli`.
+- **Z-reformat** (9ed2e22): every .kl file and the guide's Kl fences.
+- **Z4** (a79373b): tests/suite.rs `fmt_repository`.
+- **Z5**: the docs (the guide's chapters 18 and 19, README, editors' READMEs,
+  this section, OPEN_ITEMS) and tests/board-native.sh.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **Trailing comments keep their alignment**: a comment ending a line
+  after two or more spaces keeps its column (moved with the line's change
+  of indentation), when that leaves two or more spaces; otherwise it gets
+  one space. About 350 of the 375 trailing comments in the repository
+  were aligned (examples/, lib/board.kl's generated table, the guide), so one
+  space only would have rewritten most of them. The rule is idempotent:
+  two or more spaces come only from the input's alignment.
+- **Register declarations** (in a `device`) are written `reg NAME : MODE
+  TYPE @ OFFSET`, a space before the colon as gen-board and the guide
+  write them (180 of 183 lines; the other 3 changed), and keep aligned
+  columns by the same rule as comments (the guide's register tables).
+- **Comments are kept byte for byte**, trailing white space included (only
+  CR LF becomes LF): the suite's `// out:` lines end with spaces that are
+  expected output. So "removes trailing white space" means outside
+  comments and string literals; a string's bytes are its value, CR
+  included.
+- **Files with syntax errors are refused** (the errors shown, the file
+  untouched, exit status 1), not partly formatted: the spacing depends on
+  the parser's roles, which a broken parse doesn't give reliably. The
+  language server then returns no edits (the diagnostics say why); an
+  internal error is a warning message. Files that aren't UTF-8 are refused
+  too.
+- **Continuation lines are one level in** (gofmt), not aligned under an
+  open bracket; a construct whose header runs over lines (`while a &&` /
+  `b {`) has its body one level in from its first line, and its `}` there.
+- **Blank lines**: none after a line whose last token opens any bracket
+  and none before a line starting with any closing one (not only braces);
+  blank lines between a call's arguments elsewhere are kept (at most one).
+- **Spaces**: `{}` when empty, `{ x }` otherwise, `use m.{a, b}` tight (as
+  every file wrote it); ranges tight (`0..n`, `a[1..n - 1]`, 282 of 285
+  ranges); no space between a block and its index (`{ v }[0]`); a
+  register's colon spaced; `fn(i64) -> i64` types tight at `fn(`.
+- **What can't be canonical without changing tokens is kept**: `Option<
+  Option<i64> >`'s two `>` stay apart (written together they would lex as
+  `>>`), and `Option<i64>= None`'s `>=` stays one token.
+- **Directories**: `.kl` files, recursively, sorted; hidden directories,
+  directories with a `CACHEDIR.TAG` (Cargo's `target/`) and symbolic
+  links are skipped; a file named on the command line is formatted
+  whatever its name. **`--diff` writes nothing** (as gofmt's `-d`) and,
+  like `--check`, exits with 1 when something would change; `--check` and
+  `--diff` together are a usage error.
+- **Range formatting**: the runs of changed lines (a Myers diff of the
+  whole document's formatting) that touch the range's lines, if applying
+  only those keeps the document's tokens (else no edits).
+- **Columns** are measured with tabs to multiples of 4.
+- **The guide**: `kl fragment` fences are not formatted or checked (they
+  aren't whole programs); `kl fail` fences with syntax errors are left as
+  they are, as are tests/fail's files with syntax errors (28).
+- **The VS Code extension drops edits computed for an older version** of
+  the document (it changed while the server worked). Format on save is
+  VS Code's own setting (`"[kl]": {"editor.formatOnSave": true}`); the
+  extension doesn't turn it on.
+- **Vim**: the docs warn against `:%!klc fmt --stdin` (on a syntax error
+  it writes nothing to stdout, and Vim would replace the buffer with that).
+
+Invariants for a reviewer to attack:
+
+1. `klc fmt` never writes a file, and the language server never returns
+   edits, whose tokens (kind and text) or comments (CR LF as LF) differ
+   from the input's, in order (`check`; range formatting `same_tokens`).
+2. Only white space between tokens changes: the text of every token, and
+   of every string literal in particular (multi-line ones included), is
+   unchanged; a comment's only change is CR LF to LF.
+3. Idempotence: `format(format(x)) == format(x)` for every x that formats.
+4. A file that doesn't lex or parse is never changed (`klc fmt` and
+   `--stdin` write nothing for it).
+5. Line breaks between tokens are kept, except a `{` starting a line
+   joined to the line before (never across a comment) and blank lines
+   removed (only at most one kept, none at a block's start or end or the
+   file's start or end).
+6. `--check` and `--diff` never write; in place, an unchanged file isn't
+   written, and a changed one is replaced by a rename, keeping its
+   permissions, with no temporary file left.
+7. The parser's roles change nothing in compilation: `parse` builds the
+   same tree; every program's IR is unchanged (tests/ir.sums).
+8. A program's meaning doesn't change with formatting; what can is a
+   panic's column (spaces before it on its line) and the text `assert(c)`
+   prints (the condition as written, spaces made single).
+
+The reformat (Z-reformat): 10 files and one guide fence changed (`reg
+ctl: RW` to `reg ctl : RW`, `{ }` to `{}`, continuation lines one level
+in instead of under a parenthesis, two spaces between statements on a line
+to one, blank lines before a function's closing brace or at a file's end).
+Verified by the formatter's own token check; independently by comparing
+each changed file with all white space removed and its string literals
+and comments in order; by the IR of every program of tests/run, tests/hw
+and examples on all three targets (621 builds) before and after, which is
+byte-identical, so tests/ir.sums didn't change and no expectation needed
+re-blessing (no panic location moved: the blank lines removed were after
+the last statement of a function or at a file's end, and no line whose
+columns changed holds a panic or an expected error position).
+
+Tests: src/fmt_tests.rs: 24 unit tests (comments everywhere, generics and
+shifts, comparisons against type arguments, unary and binary operators,
+pointer and slice types, ranges, labels, chars and strings, struct
+literals and blocks, match arms, multi-line calls and arrays, continuation
+lines, devices, items, no attributes, CR LF, tabs and the ends of files,
+blank lines, braces, aligned comments, syntax errors, the check, the diff),
+`repository_formats_idempotently` (every .kl file and guide fence: the
+tokens kept, formatting twice the same), `fuzz_mutations` (4000 mutants of
+repository files by default: insertions, deletions, re-spacing,
+re-indentation, joined lines; never a panic or an internal error, every
+formatted result formatted again unchanged; run with 300 000 mutants and
+five more seeds of 100 000 while building Z) and `fuzz_regressions`;
+tests/suite.rs `fmt_cli` and `fmt_repository`; tests/lsp `formatting`;
+editors/vscode-test (Format Document, Format Selection, a stale version,
+`--check`); tests/board-native.sh (`klc fmt --check` of formatted and
+unformatted files, a `--stdin` round trip, in place).
+
+Known limitations (the guide's chapters 18 and 19): no wrapping or joining
+of lines; the later lines of a multi-line comment aren't reindented; files
+with syntax errors aren't formatted; `kl fragment` fences of the guide
+aren't checked.

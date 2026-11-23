@@ -2,13 +2,15 @@
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
-outline, build and run commands for the PC, the emulator and the board, and
-source-level debugging on all three targets. Two pieces of klc do the work
-underneath, and both work without VS Code:
+outline, formatting, build and run commands for the PC, the emulator and the
+board, and source-level debugging on all three targets. Three pieces of klc
+do the work underneath, and all work without VS Code:
 
 - `klc lsp`, a language server: the editor sends it your text as you type,
   and it runs the whole compiler front end on it (types, ownership and
   borrows) and answers questions about it;
+- `klc fmt`, the formatter: Kl's one layout, so nobody argues about
+  spaces;
 - `klc build -g`, debug information: the line of every instruction, the
   variables and the types, so lldb can stop on a line and show your locals.
 
@@ -106,8 +108,75 @@ one target and wrong for another.
   registers, top-level variables and handlers.
 
 The server rechecks the whole program on every change; for a thousand lines
-that takes a few milliseconds. There is no rename, formatting or signature
-help yet.
+that takes a few milliseconds. There is no rename or signature help yet.
+
+## Formatting
+
+Kl has one layout, and `klc fmt` puts code in it, the way `gofmt` does for
+Go. **Format Document** (Shift+Alt+F) formats the file, **Format
+Selection** the lines you selected, and with format on save each save
+formats the file first:
+
+```json
+"[kl]": { "editor.formatOnSave": true }
+```
+
+(in your settings.json; or tick "Format On Save" in the settings). It
+fixes the layout and nothing else:
+
+- **indentation**: 4 spaces per block level; a line inside brackets that
+  are still open is one level in from the line that opened them, and a
+  statement's later lines (`let x = a +` and then `b;`) one level in from
+  its first;
+- **spaces**: around binary operators, `=`, `->` and `=>`, after commas,
+  colons and semicolons, inside braces (`Point { x: 1 }`, `{ return a }`,
+  but `{}` and `use m.{a, b}`); none after a prefix `-`, `!`, `&` or `*`,
+  inside `()` and `[]`, around `.`, `..` and `..=`, before `?`, or in types
+  (`*const u8`, `[]i64`, `Option<i64>`);
+- **blank lines**: at most one in a row, none at the start or the end of a
+  block or of the file;
+- **braces**: a `{` alone at the start of a line moves to the end of the
+  line before (`fn main()` then `{` becomes `fn main() {`);
+- white space at the end of a line goes, Windows line ends (CR LF) become
+  LF, and the file ends with one newline.
+
+It keeps your line breaks (it never joins or splits lines, so a short
+`if a > b { return a }` stays on one line, and a long line stays long),
+every comment where it is, and the text inside strings and comments
+exactly. A comment at the end of a line keeps one space before it, or, if
+you lined it up with others (two spaces or more), its column; a register
+list in a `device` keeps its columns the same way:
+
+```kl fragment
+device Sensor at 0xF009_0000 {
+    reg data   : R u8 @ 0x00 consuming;   // a byte from the FIFO
+    reg status : R u2 @ 0x08 { empty: bit 0, full: bit 1 }
+}
+```
+
+Formatting never changes what a program means: klc fmt checks that the
+result has exactly the same tokens and comments, in the same order, and
+writes nothing otherwise. A file with a syntax error isn't formatted at all
+(the error list says why), so a save with a half-typed line leaves the file
+as it is. Two things can still move: a panic's column (`panic at
+main.kl:4:13`), when spaces change before it on its line, and the text
+`assert(c)` prints, which is the condition as written (with its spaces).
+
+From the command line:
+
+```sh
+klc fmt main.kl shapes.kl     # rewrite these files in place
+klc fmt .                     # every .kl file below this directory
+klc fmt --check src           # change nothing: list the files that would change
+klc fmt --diff main.kl        # change nothing: show the changes as a diff
+klc fmt --stdin < a.kl > b.kl # standard input to standard output
+```
+
+`--check` and `--diff` exit with 1 when something would change, so a
+script or a commit hook can insist on formatted code. A directory's hidden
+directories and cache directories (Cargo's `target/`) are skipped. A file
+is rewritten through a new file renamed over it, so an interrupted run
+never leaves half a file.
 
 ## Building and running
 
@@ -303,10 +372,13 @@ lldb prog -o 'platform select remote-linux' -o 'gdb-remote 192.168.68.59:1234' -
 
 Vim keeps syntax highlighting only (`editors/vim`). Any editor with an LSP
 client can use `klc lsp` (stdin and stdout; the target goes in the
-initialization options as `{"target": "klausscpu-linux"}`):
-`editors/vim/README.md` has a configuration for Neovim's built-in client and
-for vim-lsp, untested. Debugging needs no editor: the lldb commands above
-work in any terminal.
+initialization options as `{"target": "klausscpu-linux"}`), formatting
+included: `editors/vim/README.md` has a configuration for Neovim's built-in
+client and for vim-lsp, untested. Without one, `:w | !klc fmt %` and then
+`:e` formats the file in Vim. (Don't filter the buffer through `klc fmt
+--stdin` with `:%!`: on a syntax error it writes nothing to standard output,
+and Vim would replace the buffer with that.) Debugging needs no editor: the
+lldb commands above work in any terminal.
 
 ## Exercises
 
@@ -317,3 +389,6 @@ work in any terminal.
    step out and watch `name` in the Variables view.
 3. Build it with `-g -O2` and debug it again. Which variables are still
    available, and why does the cursor jump?
+4. Write `fn main(){let x=-1;if x<0{print(x*-2,"\n");}}` on one line, run
+   `klc fmt --diff` on it, then `klc fmt`. Which spaces did it add, and
+   which didn't it? Now put a line break after `{` and format again.

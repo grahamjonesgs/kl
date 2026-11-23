@@ -99,6 +99,7 @@ target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare meta
 target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
 target/debug/klc run prog.kl helpers.c -l m       # with C files and a library (F)
 target/debug/klc test prog.kl                     # run its `test fn`s, each on its own (P)
+target/debug/klc fmt prog.kl                      # format it in place (Z; --check, --diff, --stdin)
 target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
@@ -2040,6 +2041,49 @@ debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 lldb-server on the board; see the guide's chapter 19 and klausscpu-runtime's
 DEBUGGING.md.
 
+## Formatting (`klc fmt`, Z)
+
+`klc fmt` gives Kl one layout, gofmt's way: it fixes indentation (4
+spaces per block level, one level for lines inside open brackets and for a
+statement's later lines), the spaces between tokens, blank lines (at most
+one in a row, none at a block's or the file's start or end) and brace
+placement (a `{` starting a line joins the line before), removes trailing
+white space (not inside comments or strings), makes CR LF into LF (not
+inside strings) and ends the file with one newline. It keeps the author's
+line breaks (no wrapping or joining: `if a > b { return a }` stays on one
+line), every comment where it is (a trailing comment's column when it was
+aligned), and a `device`'s aligned register columns. The guide's chapter
+19 has the rules for the user, plan §17 the decisions.
+
+```
+klc fmt FILE... | DIR...       rewrite in place (a DIR's .kl files, recursively; not hidden or cache dirs)
+klc fmt --check PATH...        list what would change; exit 1 if anything would
+klc fmt --diff PATH...         show it as a unified diff; exit 1 if anything would
+klc fmt --stdin                standard input to standard output
+```
+
+- **Safety**: it works on tokens (src/fmt.rs): the lexer's tokens are
+  written again, each spelt as it was, with canonical white space; the
+  parser only refuses a file with syntax errors (left alone, errors
+  shown) and tells a few tokens apart (a prefix `-`, type arguments'
+  `<>`). Before anything is written the result is lexed again: its tokens
+  (kind and text) and comments must be the input's, in order, or klc fmt
+  reports an internal error and writes nothing. Files are replaced through
+  a temporary file renamed over them.
+- **Idempotent**: formatting a formatted file changes nothing.
+- **Editors**: the language server answers `textDocument/formatting` and
+  `rangeFormatting`, so VS Code's Format Document, Format Selection and
+  `editor.formatOnSave` work (extension 0.4.0).
+- **The repository is formatted**: `cargo test` checks every .kl file and
+  every Kl fence of the guide with `klc fmt --check` (tests/suite.rs
+  `fmt_repository`).
+- Tests: src/fmt_tests.rs (tricky inputs; every .kl file and guide fence
+  idempotent with its tokens kept; a fuzzer of mutated inputs,
+  `KL_FMT_FUZZ=N` and `KL_FMT_FUZZ_SEED=S` for more); tests/suite.rs
+  `fmt_cli` (the command line); tests/lsp (`formatting`);
+  editors/vscode-test (Format Document and Selection);
+  tests/board-native.sh (the board's klc).
+
 ## The language server (`klc lsp`)
 
 `klc lsp` serves the Language Server Protocol on stdin and stdout, for
@@ -2068,7 +2112,11 @@ src/ide.rs recording what the checker resolves. It gives:
   items;
 - document symbols: the document's own functions, structs and their
   fields, enums and their variants, devices with their registers,
-  top-level variables, handlers.
+  top-level variables, handlers;
+- formatting (Z): `textDocument/formatting` and `rangeFormatting` give
+  the edits `klc fmt` makes, one per changed run of lines (a range: the
+  runs touching its lines, if those alone keep the document's tokens);
+  none for a document with syntax errors.
 
 Modules (`use NAME;`) are read from the open documents first, then the
 disk, and every document is analysed again when any changes. A problem in
@@ -2192,6 +2240,10 @@ the layout allows).
   info-string grammar, and docs/guide/README.md.
 - A program may run for at most 60 s (a `wait until` that never ends would
   otherwise hang the suite). The `every` tests use real signals on the PC.
+- Every .kl file and Kl fence of the guide must be formatted (`klc fmt
+  --check`, milestone Z): run `klc fmt` on a file before committing it.
+  Files and fences with syntax errors (tests/fail, `kl fail`) are left as
+  they are; `kl fragment` fences aren't checked.
 
 `cargo test` builds and runs every program for x86_64 at -O0 and -O2 (the
 hardware ones against the mock), checks every fail test, builds every
@@ -2259,7 +2311,8 @@ on the board").
 [editors/](editors/README.md): a VS Code extension (editors/vscode, plain
 JavaScript, no build step) and Vim syntax files. The extension runs
 `klc lsp` (above) for errors as you type, hovers, definitions, references,
-completion and the outline; has a status-bar target picker, Kl: Build /
+completion, the outline and formatting (Format Document, Format
+Selection, format on save: `klc fmt`); has a status-bar target picker, Kl: Build /
 Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux

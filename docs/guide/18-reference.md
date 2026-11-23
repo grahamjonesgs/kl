@@ -395,6 +395,8 @@ klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|m
 klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked] [-- ARGS...]
 klc test  FILE.kl [FILE.c...] [-l NAME...] [--target T] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
           [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+klc fmt   [--check | --diff] PATH...          (format in place; chapter 19)
+klc fmt   --stdin                              (standard input to standard output)
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 klc lsp                                        (a language server on stdin/stdout; chapter 19)
 ```
@@ -431,9 +433,32 @@ TEXT (`--exact`: is TEXT), `--timeout` sets each test's limit in seconds
 (default 10), and the arguments after `--` are each test's. FILE.kl needs
 no `main`; one it has isn't run.
 
+`klc fmt` (chapter 19) formats Kl files in Kl's one layout: 4-space
+indentation, canonical spaces, at most one blank line in a row, a `{` on
+the line of what it opens; it keeps the line breaks, the comments and the
+text of strings. Each PATH is a file (any name), or a directory: its `.kl`
+files, recursively, but not in hidden directories or cache directories
+(those with a `CACHEDIR.TAG`, as Cargo's `target/`). Without an option it
+rewrites each file that changes (through a temporary file next to it,
+renamed over it, with its permissions); `--check` lists the files that
+would change and `--diff` shows how (a unified diff), both changing
+nothing; `--stdin` formats standard input to standard output. A file with
+syntax errors, or that isn't UTF-8, is left alone with the errors shown.
+The result always has the input's tokens and comments, in order (klc fmt
+checks, and writes nothing if not: an internal error), and formatting it
+again changes nothing.
+
+| Option | |
+|---|---|
+| (none) | rewrite the files that change, in place |
+| `--check` | list the files that would change; exit status 1 if any would |
+| `--diff` | show what would change as a unified diff; exit status 1 if anything would |
+| `--stdin` | read standard input, write the formatted text to standard output (nothing on an error) |
+
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure
-(or, for `klc test`, a failed test), 2 a usage error, 128 for `klc run`
-when the program was killed by a signal.
+(or, for `klc test`, a failed test; for `klc fmt`, a file that would
+change with `--check` or `--diff`, or one it couldn't format), 2 a usage
+error, 128 for `klc run` when the program was killed by a signal.
 
 ### Toolchains
 
@@ -658,6 +683,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Printing has no format strings**, widths or bases (`fmt` has widths
   and bases); `<` and the other orderings compare integers only (`==` and
   `!=` compare any values).
+- **`klc fmt`** (chapter 19) keeps your line breaks: it doesn't wrap long
+  lines or join short ones, and it doesn't reindent the later lines of a
+  multi-line comment. It doesn't format a file with syntax errors.
 - **Tests** (chapter 12): no set-up or tear-down, no tests that must panic,
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on

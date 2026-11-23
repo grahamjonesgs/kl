@@ -2,7 +2,7 @@
 
 - `vscode/`: a VS Code extension: highlighting, a client for klc's language
   server (`klc lsp`: diagnostics, hover, go to definition, references,
-  completion, outline), a target picker, build/run commands and tasks
+  completion, outline, formatting with `klc fmt`), a target picker, build/run commands and tasks
   (also on the emulator and the board), and debugging through lldb-dap on
   the PC, the klausscc emulator and the board's Linux. Plain JavaScript, no
   build step. Install: `editors/install-vscode.sh` (copies it into

@@ -24,7 +24,7 @@ test`.
 16. [Interrupts and time](16-interrupts-and-time.md): `every`, `shared`, `critical`, `interrupt` handlers, `wait change` with timeouts, and why Linux and bare metal differ.
 17. [A worked project](17-a-worked-project.md): a reaction-time game built in four steps, for Linux and bare metal.
 18. [Reference](18-reference.md): syntax, keywords, operators, built-ins, klc options, environment variables, panics, common errors, known limitations.
-19. [Editing, building and debugging in VS Code](19-editing-and-debugging.md): the extension and how to install it, `klc lsp` (errors as you type, hovers that show registers, definitions, completion), build and run commands, debug information (`klc build -g`) and debugging on the PC, the emulator and the board; Vim.
+19. [Editing, building and debugging in VS Code](19-editing-and-debugging.md): the extension and how to install it, `klc lsp` (errors as you type, hovers that show registers, definitions, completion), formatting with `klc fmt` (and on save), build and run commands, debug information (`klc build -g`) and debugging on the PC, the emulator and the board; Vim.
 
 ## How the examples are tested
 

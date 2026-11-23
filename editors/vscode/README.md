@@ -1,6 +1,6 @@
 # Kl for VS Code
 
-Highlighting, klc's language server, build and run commands, and
+Highlighting, klc's language server and formatter, build and run commands, and
 debugging with lldb-dap on this PC, on the klausscc emulator and on the
 board's Linux. Plain JavaScript on the VS Code API and Node's built-ins:
 no npm, no build step.
@@ -11,6 +11,10 @@ no npm, no build step.
   registers Linux allows, whether `interrupt` handlers are allowed). When
   the klc binary changes (a `cargo build`), the server restarts on the new
   one within a few seconds (`kl.restartOnKlcChange`).
+- **Formatting** (0.4.0): Format Document, Format Selection and
+  `editor.formatOnSave` run `klc fmt` through the language server (Kl's
+  one layout: the guide's chapter 19). A file with syntax errors isn't
+  formatted; edits computed for an older version of the file are dropped.
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the
