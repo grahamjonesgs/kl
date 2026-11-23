@@ -133,7 +133,27 @@ smaller ones. `cargo test` 2649/2649, debug and release (2414 before F), and
 editors/vscode-test 71/71; the IR of every earlier program unchanged. Not
 yet run on the board.
 
-Open items (chosen milestones R, O, S, P, Z, and everything else not
+Then (2026-11-23, the second of the chosen milestones) **milestone R,
+methods** (§13; README "Methods (R)", the guide's new chapter 8): `impl
+T { ... }` gives a struct or enum of the same module associated
+functions (`Point.new(1, 2)`) and methods with a receiver, `self` (a
+`*const Self`), `var self` (a `*Self`) or `self: Self` (the value). A
+method is an ordinary function whose first parameter is its receiver,
+and `p.f(args)` passes `&p`, `p` (a view), a box's loan, `*p` or `p`
+exactly as the explicit call `T.f(...)` would, so the ownership and
+borrow checks see nothing new; a temporary receiver is kept in a hidden
+local. `T.f` is a function value; `pub` exports a method; `Self` names the
+type; clashes, receivers out of place and calls on read-only data are
+errors with notes. Symbols `"kl::T.f"` and `"kl.m::T.f"`; lldb shows and
+breaks on `T.f`; the language server completes, hovers, finds
+definitions and references of methods. lib/random.kl's `Rng` and
+lib/text.kl's `Split` gained methods (added beside the functions); only
+the methods a program refers to are lowered, so the IR of every earlier
+program is unchanged. Commits R1–R6 (e85e03e, 0822455, c56960d, 6f60a18,
+1b4a5db, R6). `cargo test` 2760/2760, debug and release (2649 before R),
+and editors/vscode-test 71/71. Not yet run on the board.
+
+Open items (chosen milestones O, S, P, Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -1258,3 +1278,258 @@ Known limitations (the guide's chapters 10 and 15): no varargs, unions,
 bitfields, C globals or `noreturn`; C calls Kl only by an export's name;
 a program always has Kl's `main`; `export fn` must be called on the
 program's thread, while it runs; C code is never checked.
+
+## 13. Milestone R: methods
+
+The brief (OPEN_ITEMS.md §1 R, Graham 2026-11-23): `impl` blocks for the
+program's and its modules' structs and enums, in the type's module,
+several per type; the receivers **(decided)** `self` (`*const Self`), `var
+self` (`*Self`) and `self: Self` (the value: a copy, or a move for owners
+and structs holding them); calls that borrow automatically, the borrow
+checker treating the receiver exactly as the explicit `&p` argument;
+associated functions `Type.name(...)` (`m.Type.name(...)` in another
+module); `pub`; `Self`; `unsafe fn` methods; `Point.len` as a function
+value if it fits, `p.len` without a call an error with a hint; two
+functions of one name and a method named like a field are errors; a
+defined order for `x.y`; the language server, DWARF and lldb, mangling
+consistent with modules, the editors, tests, the libraries where they
+read better, the docs. Not in R: methods on built-in types, traits,
+generics, operator overloading, `impl` of another module's type.
+
+What was built:
+
+- **R1, the language** (e85e03e):
+  - Syntax (parser.rs `impl_decl`, `receiver`): `impl Name { [pub]
+    [unsafe] fn ... }`; `impl` is a contextual word (before a name and
+    `{`, like `device`), so no program loses a name. Each function becomes
+    an `Item::Fn` with `FnDecl::method` (the type as written and the
+    receiver). The receiver is parsed into the parameter `self` of type
+    `*const T`, `*T` or `T`, so signatures, the one-input rule and the
+    lowering need nothing new. `Self` is replaced by the type's name in
+    the block's tokens before they are parsed (types, literals, `Self.f`,
+    patterns all at once). `self` anywhere but a method's first parameter,
+    `let self`, `var self: Self`, receivers written `self: *Self` (with a
+    help naming `var self`), `pub impl` and non-functions in an `impl` are
+    errors.
+  - Keys (modules.rs): a method or associated function is keyed
+    `Type::name`, after its type's key (`Point::len`, `geo.Point::len`).
+    `::` appears in no other key, so a method can't collide with a
+    module's function (`Point.len` of a module named `Point`); it is not a
+    module item (not in `Modules::items`), being reached only through its
+    type. `names::shown` turns a key into what users see, `Point.len`.
+  - Names (names.rs `method_name`, `method_clashes`): the type must be a
+    struct or enum of the same module (a built-in type, a device, a
+    function, another module's type, also one brought in by `use
+    m.{T}`, and unknown names are errors); no `extern`/`export` methods;
+    two functions of one name in a type's blocks; a method named like a
+    struct's field or an enum's variant (the method then gives up the name,
+    so the field or variant still resolves, and its body is still
+    checked). `Globals::methods` maps (type, name) to the function; `FnSig`
+    gains its key and a `MethodSig` (type, receiver, `pub`).
+  - Calls (check.rs `call`, `method_call`, `receiver`, `assoc_call`,
+    `method_value`, `field_access`): see "The receiver" and "What `x.y`
+    means" below. A method of another module without `pub` is reported
+    where it is used (`method_visible`).
+  - Symbols (lower.rs `func_symbol`): `"kl::Point.len"` for the program's
+    methods (an empty module name: `kl.Point.len` could meet klc's own
+    `kl.g.X` for a type named `g`), `"kl.geo::Point.len"` for a module's,
+    as the brief suggested. The debug information names them `Point.len`,
+    `geo.Point.len`, with no linkage name (as a module's functions), so
+    lldb's `bt` shows that and `b Point.len` stops there. The hidden local
+    of a temporary receiver, `self$`, gets no debug variable.
+  - The language server: `ide::Sig` carries the `MethodSig`; hover shows
+    `fn Point.len(self) -> i32` (the receiver as declared) with "method
+    of `Point`" and the doc comment; completion after `p.` adds the
+    methods `p` may call (a module's private ones left out), after `Point.`
+    and `geo.Point.` the associated functions (and an enum's variants);
+    names completion leaves methods out; the outline lists `Point.len`;
+    definition and references come from the uses the checker records at
+    the method's name in each call.
+- **R2, tests** (0822455): see "Tests" below; and check.rs
+  `private_in_public`: a pub method of a pub type is part of its module's
+  interface, so it can't show a private type; a private type's methods
+  may be pub (nothing outside can reach a value of it).
+- **R3, the editors** (c56960d): `impl` before a type's name, `self`,
+  `Self`, and `pub` before `unsafe fn`, in VS Code (0.2.7) and Vim; the
+  guide's HTML highlighter.
+- **R4, the libraries** (6f60a18): `random.Rng` has `next`, `below` and
+  `range`, `text.Split` has `next` and `next_word`: each the module's
+  function called on the value (added, not replaced: the functions stay,
+  and no user had to change). lower.rs `lowered`: a method or associated
+  function is lowered only when a lowered function, or a top-level
+  variable's value, refers to it (every non-method function is lowered as
+  before). Without it, adding a method to a library changed the IR of
+  every program using the library; with it, the IR of every program that
+  uses no methods is byte-identical (tests/ir.sums: only additions). The
+  new methods are at the ends of the library files, so that the line
+  numbers in their panics' messages don't move.
+- **R5, docs** (1b4a5db): the guide's chapter 8 "Methods" (later chapters
+  renumbered 9 to 16, every reference updated), chapters 9, 15 and 16,
+  the README.
+- **R6**: this section, OPEN_ITEMS.md, tests/board-native.sh (the two
+  single-file method programs).
+
+### The receiver
+
+`r.f(args)` with `f` a method of `r`'s type T (or of what `r` points to)
+is checked as the call `T.f(R, args)` where R is, by `r`'s type and the
+receiver:
+
+| `r` is | `self` | `var self` | `self: Self` |
+|---|---|---|---|
+| a place of type T (a local, global, field, element, `*p`) | `&r`, read-only | `&r`, which must be writable (else an error naming why it is read-only and both fixes) | `r` (a copy, or a move) |
+| a temporary of type T (a call's result, a literal, a register field) | `&tmp`, `tmp` a hidden local given `r` first | the same, a `var` | `r` |
+| `*T` / `*const T` | `r` (a `*T` as a read-only loan) | `r`, which must be a `*T` | `*r` |
+| `box T` | the box lends (`Retype`, as for any argument) | the same, writable only from a writable place | `*r` (a move out of the box for owners) |
+| `*raw T` | in `unsafe` only: `r` as a view (no loans) | the same | `*r` |
+
+The argument is built in HIR exactly as `expr_into` would build the
+explicit one (`AddrOf`, `Retype`, `Deref`, a view's type narrowed to the
+parameter's), then the other arguments are checked against the rest of
+the signature; a temporary makes the call `{ let tmp = r; T.f(&tmp, ...)
+}`. The receiver runs first, then the arguments, left to right: what the
+explicit call does. A `shared` variable can't be a view receiver (it can't
+be pointed to).
+
+### Borrow-checker subtleties
+
+None of borrow.rs, loans.rs and own.rs changed beyond the names in their
+messages: they see an `H::Call` whose first argument is the receiver, so
+every rule of §9 applies as written, and the two evaluation-order audit
+tables at the top of borrow.rs need no new row. Consequences, each tested:
+
+- `p.move_by(p.len())` and `s.push(s.items.len)`: the receiver's loan is
+  two-phase, read-only until the call.
+- `let r = p.x_ref(); p.move_by(1); use(r)`: the view a method returns
+  carries the receiver's loan (one-input rule), so the write conflicts.
+- `p.add(&p)` with `var self`: two views of `p`, one writable, in one call.
+- `let xs = b.into_items(); b.count()`: `self: Self` moved `b`.
+- `v.into_items()` with `v` a view: a move out of a view, refused.
+- `G.count()` with `G` a top-level variable owning memory: a view of a
+  global owner lent across a call, refused as `Bag.count(&G)` is (a known
+  coarseness of §9.8: even a method that never touches `G`).
+- A guard `if b.count() > 0` reads its owner binding through a view that
+  ends with the call; `if b.into_items()...` is a move in a guard, refused.
+- A temporary receiver lives in a hidden local of the enclosing block:
+  a view a method returns of it is a view of a block's local (memory-safe,
+  §9.8: the slot lives until the function returns, and a new value in a
+  loop is a conflict, being a `let` run again). A temporary that owns
+  memory is never freed (`make_stack().len()` leaks, as `f(make_string())`
+  lending a temporary String does): left to the leak checker.
+
+### What `x.y` means
+
+In this order (the same for `x.y` and `x.y(...)`):
+
+1. `m.y`, `m` a module the file uses: module `m`'s item, rewritten to its
+   key by modules.rs before checking. A local, function, type, global or
+   device can't have a used module's name (M), so nothing competes; `m.T.f`
+   is then rule 3 or 4 on the key `m.T`.
+2. `x` a local: a field or method of its value. A local hides the types,
+   devices and globals of its name (as before R for enums and devices).
+3. `x` an enum (not a local): its variant `y`, else its function `y` (a
+   function can't have a variant's name).
+4. `x` a struct (not a local): its function `y`; `T.f` without a call is a
+   function value, `T.f(args)` a call with every argument written (a
+   method's receiver too: `Point.len(&p)`).
+5. `x` a device (not a local): its register (`Dev.reg.field`,
+   `Dev.reg.trigger()`).
+6. `x` a top-level variable: a field or method of its value.
+7. Anything else: a field or method of the value of `x` (any expression).
+
+Types, devices, globals and functions share one namespace, so at most one
+of 3–6 applies to a name. For a value, a struct's field is found before a
+method, but the two can't share a name. In a call, `x.y(...)` is a method
+call when `y` is a method of the value's type (through a view or box),
+else the call of the function value in the field `y` (as before R). `p.y`
+without a call, `y` a method, is an error that says to call it and names
+`T.y` as the function value; an associated function called on a value is
+an error that says `T.y(...)`.
+
+Decisions the brief left open, and why:
+
+- **A method is a function, its receiver a parameter.** No new HIR node,
+  no new lowering, no new rule in the ownership checker: everything §9
+  proves about calls holds for method calls because they are calls. The
+  cost is that the receiver must be built in the checker the way
+  `expr_into` builds an argument, which `receiver` does, case by case.
+- **`T.f` is a function value**, of the function's type
+  (`fn(*const Point) -> i32` for a `self` method). It fits the existing
+  rules (function values of `unsafe fn`s are refused as before), so it
+  isn't an error.
+- **`T.f(args)` with the receiver written** is allowed: `T.f` is a
+  function, so calling it is calling a function value directly.
+- **`self` is reserved** in parameters and `let`/`var` (it would read as a
+  receiver); `Self` outside `impl` is an error that says what it is.
+  Neither is a keyword in the lexer: both stay ordinary identifier tokens,
+  as `impl` does, so no existing name broke.
+- **`Self` by token substitution** in the `impl` block, before parsing:
+  one place, covering every position. A side effect: a local named like
+  the type hides it for `Self.f` exactly as for `Point.f`.
+- **No `var self: Self`**: parameters are never `var` in Kl; copying into
+  a `var` says the same.
+- **A method may not share a field's or variant's name**, as the brief
+  said for fields; variants added because `E.V` must mean one thing.
+- **A pub method of a private type is fine; a pub method of a pub type
+  showing a private type isn't**: Rust's rule, and M's for functions.
+- **Temporary receivers are allowed**, for chains and `T.new(...).f()`;
+  the alternative (an error asking for a `var`) made the brief's
+  `a.b().c()` chains impossible on values.
+- **Raw-pointer receivers in `unsafe`**, as `r.x` is.
+- **Unused methods aren't lowered** (R4), to add library methods without
+  changing any program's IR. They are still type-, ownership- and
+  borrow-checked. Unused plain functions are still lowered (changing that
+  would change every IR).
+- **Mangling** `"kl::T.f"` for the program's methods rather than
+  `kl.T.f`, which a type named `g`, `rt` or `shadow` could make collide
+  with klc's own symbols.
+
+Tests: run/methods.kl (associated functions, the three receivers on
+places, views, boxes, temporaries and array elements, chains, `Self`, two
+`impl` blocks, C-like and tagged enums, methods as values),
+methods_owners (lending, moving, a view of the receiver, a list with
+recursive methods), methods_borrow_ok (two-phase receivers, sibling
+fields, views used then released, raw pointers and an `unsafe fn` method),
+methods_modules/ (pub and private methods, `m.T.f`, `use m.{T}`, a
+private type's methods), library_methods (the two forms agree); every one
+also checked, with `-g`, at -O0 and -O2, on the emulator and built for
+the board. fail/methods_syntax, methods_decl, methods_calls,
+methods_borrows, methods_private/. tests/debug/methods (lldb: `b
+Counter.bump`, `breakpoint set --name shapes.Rect.area`, `bt`, `*self`),
+tests/lsp/methods (hover, definition, references, completion, outline).
+The guide's chapter 8 (eight tested programs, two of them `kl fail`).
+
+Invariants for a reviewer to attack:
+
+1. `receiver` builds the same HIR (node kinds and types) as `expr_into`
+   would for the explicit argument (`&r`, `r`, `*r`, the box's loan) in
+   every row of the table above; in particular a writable view is passed
+   as `*T` only when `place_access` says the place is writable, and a
+   read-only one is typed `*const T` (the borrow checker makes a read loan
+   from the type).
+2. No path passes a receiver the checker didn't see as the argument: the
+   hidden local's `Let` comes before the call in the same block, and is a
+   `Stmt::Let`, so the loop and liveness rules treat it as any `let`.
+3. A method is always reached through `Globals::methods` by (type, name),
+   and the type comes from the receiver's checked type (`owner_of`), never
+   from text; a private method is refused at every use (`p.f()`, `T.f`,
+   `T.f(...)`, `m.T.f`).
+4. Method keys contain `::` and no other key does; `func_symbol` maps them
+   to symbols no other function, global or helper can have.
+5. `lowered` reaches every function a lowered one calls or names
+   (`H::Call`, `H::FuncRef`, also in top-level values): a method missing
+   from the IR while something calls it would be an LLVM error, not
+   silent; and every non-method function is still lowered.
+6. A method's body is checked with `self` as a parameter of the
+   receiver's type, so writing through `self` in a `self` method is the
+   ordinary read-only-view error (with a help naming `var self`), and a
+   `self` method can't call a `var self` one on `self`.
+7. The IR of every program without methods is unchanged (tests/ir.sums,
+   only additions), libraries included.
+
+Known limitations (the guide's chapters 8 and 15): no traits, generics or
+operator overloading; no methods on built-in types; no `impl` of another
+module's type; no `var self: Self`; a method on a temporary that owns
+memory leaks it; a method no code refers to isn't in the program (so a
+debugger can't stop in it); a view of a global owner can't be a receiver
+across the call, even for a method that doesn't touch the global.

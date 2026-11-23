@@ -47,7 +47,7 @@ REV=$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo unknown)
 cd "$ROOT/tests"
 for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/string_builder.kl run/dyn_sort.kl run/match_review.kl run/heap.kl \
-	run/oob_panic.kl run/every_print.kl hw/wait_change_board.kl \
+	run/oob_panic.kl run/every_print.kl run/methods.kl run/methods_owners.kl hw/wait_change_board.kl \
 	run/ffi_abi/main.kl run/ffi_memory/main.kl run/ffi_layout/main.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
