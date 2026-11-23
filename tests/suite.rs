@@ -85,7 +85,8 @@
 //!   output and status `klc_test_cli` expects; the libraries' own tests
 //!   pass (`klc test lib/NAME.kl`); a program's `test fn`s don't change its
 //!   IR.
-//! - `klc fmt` (milestone Z): its command line.
+//! - `klc fmt` (milestone Z): its command line, and every .kl file of the
+//!   repository and Kl fence of the guide is formatted already.
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain, each `// no-error: TEXT` one a
 //!   substring they mustn't (`// flags:` apply).
@@ -1594,6 +1595,68 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// Every .kl file in the repository and every Kl fence of the guide (not a
+/// `fragment`) is formatted (`klc fmt --check`); only files and fences that
+/// must fail to compile may have syntax errors, which klc fmt leaves alone.
+/// (Formatting twice changes nothing: src/fmt_tests.rs checks that over
+/// the same files.)
+fn fmt_repository() -> Result<(), String> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut problems = Vec::new();
+    let o = Command::new(KLC).args(["fmt", "--check", "examples", "lib", "tests", "docs", "editors"]).current_dir(repo).output().expect("klc runs");
+    let out = String::from_utf8_lossy(&o.stdout);
+    if !out.is_empty() {
+        problems.push(format!("not formatted (run `klc fmt` on them):\n{out}"));
+    }
+    for l in String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.starts_with("klc fmt: ")) {
+        if !(l.starts_with("klc fmt: tests/fail/") && (l.contains("has syntax errors") || l.contains("not UTF-8"))) {
+            problems.push(format!("unexpected: {l}"));
+        }
+    }
+    // The guide's fences.
+    let mut fences = 0;
+    for md in std::fs::read_dir(repo.join("docs/guide")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "md")) {
+        let text = std::fs::read_to_string(&md).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let mut i = 0;
+        while i < lines.len() {
+            let Some(info) = lines[i].strip_prefix("```") else {
+                i += 1;
+                continue;
+            };
+            let start = i + 1;
+            let mut j = start;
+            while j < lines.len() && lines[j] != "```" {
+                j += 1;
+            }
+            let words: Vec<&str> = info.split_whitespace().collect();
+            if words.first() == Some(&"kl") && !words.contains(&"fragment") {
+                fences += 1;
+                let body: String = lines[start..j].iter().map(|l| format!("{l}\n")).collect();
+                let at = format!("{}:{start}", md.strip_prefix(repo).unwrap_or(&md).display());
+                let mut c = Command::new(KLC).args(["fmt", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().expect("klc runs");
+                {
+                    use std::io::Write;
+                    c.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+                }
+                let o = c.wait_with_output().unwrap();
+                if o.status.success() {
+                    if o.stdout != body.as_bytes() {
+                        problems.push(format!("{at}: the fence isn't formatted; klc fmt makes it\n{}", String::from_utf8_lossy(&o.stdout)));
+                    }
+                } else if !words.contains(&"fail") {
+                    problems.push(format!("{at}: klc fmt refuses it:\n{}", String::from_utf8_lossy(&o.stderr)));
+                }
+            }
+            i = j + 1;
+        }
+    }
+    if fences < 150 {
+        problems.push(format!("only {fences} Kl fences found in the guide"));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 fn main() {
     // klc on the PC must behave as on the PC: board_host sets KLC_HOST
     // itself. (Nothing else runs yet, so changing the environment is safe.)
@@ -1721,6 +1784,7 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("klc fmt: the command line".into(), Box::new(move || fmt_cli(&d))));
+        jobs.push(("klc fmt: every .kl file and guide fence is formatted".into(), Box::new(fmt_repository)));
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
