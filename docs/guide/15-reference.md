@@ -1,4 +1,4 @@
-# 14. Reference
+# 15. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -12,6 +12,11 @@ use board;                                   // lib/board.kl's devices
 use display.{bcd};                           // a module's item, brought in
 
 struct Point { x: i32, y: i32 }              // a struct
+impl Point {                                 // methods (chapter 8)
+    fn new(x: i32, y: i32) -> Self { Self { x: x, y: y } }   // Point.new(1, 2)
+    fn sum(self) -> i32 { self.x + self.y }  // p.sum(): self is a *const Point
+    fn shift(var self, d: i32) { self.x += d; }   // var self: a *Point
+}
 enum Dir { North, East }                     // a C-like enum
 enum Shape { Circle(i64), Empty }            // a tagged union
 
@@ -19,7 +24,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 10)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 11)
     reg ctl: RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -35,7 +40,7 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
-extern fn labs(x: i64) -> i64;               // a C function (chapter 9)
+extern fn labs(x: i64) -> i64;               // a C function (chapter 10)
 export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
@@ -69,6 +74,9 @@ fn main() {
     print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
     print(first, " ", s == "n=2", " ", zeros == [0, 0, 0, 0], "\n");   // == by content
     print(unsafe { labs(-7) }, " ", kl_half(9), "\n");   // calling C needs unsafe
+    var q = Point.new(3, 4);                 // an associated function
+    q.shift(1);                              // a method: Point.shift(&q, 1)
+    print(q.sum(), " ", Point.new(1, 1).sum(), "\n");
 }
 ```
 ```text output
@@ -76,6 +84,7 @@ big East 201 12 8
 n=2 3 0 0 true 200
 4 true true
 7 4
+8 2
 ```
 
 ## Lexical
@@ -93,8 +102,10 @@ n=2 3 0 0 true 200
   fn` too).
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
-  linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type, and
-  `extern` and `export` before `fn`.
+  linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
+  `extern` and `export` before `fn`, and `impl` before a type's name.
+- **`self` and `Self`**: `self` is a method's receiver, and can name no other
+  parameter or variable; `Self` is the type of the `impl` block it is in.
   (`as` also follows a field's bits.)
 - **Built-in functions**: `print alloc free append panic take swap clone`. They can't be
   redefined or used as values.
@@ -115,7 +126,7 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 9) |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 10) |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `uN` (registers only) | an N-bit register or field value |
@@ -156,7 +167,7 @@ From the tightest to the loosest. Binary operators associate to the left.
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
 side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `[a..=b]`,
-`f(x)`, `.len`, `.cap`, `.trigger()`. `as` also makes raw pointers: `p as
+`f(x)`, `x.method(...)`, `.len`, `.cap`, `.trigger()`. `as` also makes raw pointers: `p as
 *raw T` from a view or owner, `p as *raw U` from another raw pointer, and
 back to a view or owner in `unsafe`.
 
@@ -185,14 +196,49 @@ shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
+impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
 ```
 
+## Methods
+
+Chapter 8.
+
+```text
+impl Point {                               a struct's or enum's functions, in its own module; several blocks are fine
+    fn new(x: i32) -> Self { }             an associated function: Point.new(1); Self is Point
+    fn len(self) -> i32 { }                self: a *const Point;  p.len() passes &p (or p, if p is a view)
+    fn bump(var self) { }                  var self: a *Point;    p.bump() passes &p, which must be writable
+    fn into(self: Self) -> i32 { }         self: Self: a Point;   p.into() passes p (a copy, or a move)
+    pub fn ...   unsafe fn ...             pub: other modules may call it;  unsafe: only in `unsafe` code
+}
+Point.len                                  the method as a function value, fn(*const Point) -> i32
+Point.len(&p)                              a call with every argument written
+m.Point.new(1)   p.len()                   another module's type: its pub functions and methods
+```
+
+- A receiver is lent or moved as the explicit argument would be: the borrow
+  and ownership rules, the one-input rule and two-phase borrows apply to it
+  unchanged. On a view the method gets the view (or `*view` for `self:
+  Self`), a box lends its value, a temporary is kept for the call, a raw
+  pointer works only in `unsafe`.
+- No two functions of one type may have one name; a method can't have one of
+  its struct's fields' names, nor a function one of its enum's variants'.
+- No methods on built-in types (`str`, slices, `[dyn]T`, String, integers),
+  no `impl` of another module's type, no traits or generics.
+- What `x.y` means, in order: a used module's item (`m.y`); a field or
+  method of local `x`'s value; a variant or function of enum `x`; a function
+  of struct `x`; a register of device `x`; a field or method of global `x`'s
+  value; else a field or method of the value of the expression `x`. In a
+  call, a method if `y` is one, else the function value in field `y`.
+- A method nothing calls (or refers to) isn't compiled into the program; it
+  is still checked.
+
 ## Modules
 
 One file is one module, named after the file; the program's file is the
-root. Chapter 8.
+root. Chapter 9.
 
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error)
@@ -211,8 +257,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 10), `uart` (chapter
-  11), `fmt`, `text` and `random` (chapter 8), `c` (chapter 9).
+- The built-in libraries: `board`, `display` (chapter 11), `uart` (chapter
+  12), `fmt`, `text` and `random` (chapter 9), `c` (chapter 10).
 
 ## Built-in functions
 
@@ -232,7 +278,7 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 
 ## C interop
 
-Chapter 9.
+Chapter 10.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
@@ -281,7 +327,7 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 10
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 11
 and `lib/board.kl`.
 
 ## klc
@@ -290,18 +336,18 @@ and `lib/board.kl`.
 klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 15)
+klc lsp                                        (a language server on stdin/stdout; chapter 16)
 ```
 
 | Option | |
 |---|---|
-| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 9) |
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 10) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 15) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 16) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
@@ -466,6 +512,16 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` unknown label `'x`: no enclosing loop has it `` | a label names a loop around the `break` or `continue` |
 | `mismatched types for `==`: [3]i64 and [2]i64` | `==` needs one type (or arrays, slices and `[dyn]` of one element type, or str and String) |
 | `` this `wait until` can never end `` | it waits for a shared variable where nothing can change it |
+| `the method `T.f` takes `var self`, a writable view, but ...` | call it on a `var` (or a `*T`), or declare the method `self` if it only reads |
+| `` `len` is a method of `T`, so it must be called `` | `p.len()`; `T.len` is the function value |
+| `` `new` is an associated function of `T` (it has no `self`) `` | call it on the type: `T.new(...)` |
+| `struct `T` has no method `f`` / `` `T` has no function `f` `` | the note lists its methods and fields, or its functions |
+| `type i64 has no method `f`` | methods are only on structs and enums |
+| `` `T` has a field `x`, so it can't have a method of that name `` | rename the method (or a variant, for an enum) |
+| `` `T` has two functions named `f` `` | one name per function of a type, across its `impl` blocks |
+| `methods of `m.T` can only be defined in module `m`` | add the method there, or write a function here |
+| `` the method `f` of `m.T` is private to module `m` `` | add `pub` to it in `m` |
+| `a receiver is `self`, `var self` or `self: Self`` | write one of those as the first parameter |
 
 ## Known limitations
 
@@ -476,6 +532,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   private fields.
 - **No generics** (growable arrays and `String` are built in) and **no
   closures**: functions are plain values with no captured state.
+- **Methods** (chapter 8): no traits or interfaces, no methods on built-in
+  types (`str`, slices, `[dyn]T`, String, integers), no `impl` of another
+  module's type, no `var self: Self` (copy the value into a `var`). A
+  method called on a temporary that owns memory (`make_stack().len()`)
+  leaks it, as passing such a temporary to any function does. A method
+  nothing calls isn't in the compiled program, so a debugger can't stop in
+  it.
 - **No printing** of structs, arrays or tagged unions; `<` and the other
   orderings compare integers only (`==` and `!=` compare any values).
 - **Ranges have no step**: `for` counts up by one; use `while` for anything

@@ -1,8 +1,8 @@
-# 11. Bare metal
+# 12. Bare metal
 
 `--target klausscpu-none` builds a program that runs with no operating
 system. It starts at the CPU's reset entry, owns every register, and can take
-interrupts (chapter 12). The same source compiles for it, apart from the
+interrupts (chapter 13). The same source compiles for it, apart from the
 things only Linux has.
 
 ```kl hw targets=x86,baremetal
@@ -92,7 +92,7 @@ contains the message.
 
 `print` is built on the `Uart` device. To read what is typed, or to write
 single bytes, use the `uart` module (lib/uart.kl, one of klc's libraries;
-chapter 8). The transmitter takes one byte at a time, and **a byte written
+chapter 9). The transmitter takes one byte at a time, and **a byte written
 while it is busy is lost**, so its functions wait first:
 
 ```kl hw targets=x86,baremetal

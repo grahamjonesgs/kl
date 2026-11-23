@@ -1,4 +1,4 @@
-# 15. Editing, building and debugging in VS Code
+# 16. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -44,7 +44,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
-| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 9) |
+| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 10) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
@@ -69,7 +69,8 @@ one target and wrong for another.
   ("`xs` is moved here") is a related location you can click; the other
   notes are part of the message.
 - **Hover** over a name: a variable's type and whether it is a `let`, `var`,
-  parameter or loop variable; a function's signature; a struct's fields; an
+  parameter or loop variable; a function's signature (a method's with its
+  receiver as written: `fn Point.len(self) -> i32`); a struct's fields; an
   enum's variants and their tags. Over a register (`Board.leds`): its access
   mode and width as declared (`RW u16`, `W u16, R u32`), its address, its
   attributes (`linux`, `consuming`, `shadowed`...) and a table of its fields
@@ -77,14 +78,17 @@ one target and wrong for another.
   its type and whether it can be written. Over any other expression, its
   type. An item's `///` doc comment comes with it.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
-  functions, structs and fields, enums and variants, locals, constants,
-  devices, registers and register fields. A module's items (chapter 8) open
+  functions, methods (from a call `p.len()` or `Point.new(...)`), structs
+  and fields, enums and variants, locals, constants,
+  devices, registers and register fields. A module's items (chapter 9) open
   in the module's file, and the registers of `use board;` in a read-only
   copy of klc's built-in `lib/board.kl`.
 - **Completion** offers the names in scope (locals, functions, types,
   devices), the built-in functions, types and keywords. After a `.` it
-  offers what can follow: a struct's fields (through pointers too), `len`
-  and `cap`, an enum's variants (`Mode.`), a device's registers (`Board.`),
+  offers what can follow: a struct's fields and the methods its value can
+  call (through pointers too; another module's private ones left out), `len`
+  and `cap`, an enum's variants and functions (`Mode.`), a type's
+  associated functions (`Point.`, `shapes.Rect.`), a device's registers (`Board.`),
   a register's fields (`Board.switches.`) and a module's `pub` items with
   their signatures and doc comments (`shapes.`), even while the line
   doesn't parse yet. After `use ` it offers the modules there are: the
@@ -96,7 +100,8 @@ one target and wrong for another.
   checked as a module: with the program that uses it, when that is open
   too (so the devices of the program's `use board;` are there).
 - **The outline** (and Go to Symbol, Ctrl+Shift+O) lists the functions,
-  structs and their fields, enums and their variants, devices with their
+  methods (as `Point.len`), structs and their fields, enums and their
+  variants, devices with their
   registers, top-level variables and handlers.
 
 The server rechecks the whole program on every change; for a thousand lines
@@ -189,6 +194,13 @@ active variant, and `u8` as a number. In the Debug Console you can type lldb
 commands (`frame variable`, `memory read`, `watchpoint set variable x`);
 expressions use C syntax (`p p.x + 1`), and calling functions from them
 doesn't work on KlaussCPU.
+
+A method is named as it is written after its type: `Point.len` in a
+backtrace (`shapes.Rect.area` for a module's type), and `b Point.len` or
+`breakpoint set --name Point.len` stops in it. As for any function, a
+breakpoint by name stops before the parameters are stored, so `self`
+shows its value from the first line on. A method nothing calls isn't in the
+program, so there is nothing to stop in.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

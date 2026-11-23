@@ -3,7 +3,7 @@
 Everything not yet done in Kl: the language, its libraries, its tooling, and
 checks still to run. The plan and the history of what is done are in
 KL_LANGUAGE_PLAN.md; the user's view of the current limits is the guide's
-chapter 14, "Known limitations". Update this file as items start and finish.
+chapter 15, "Known limitations". Update this file as items start and finish.
 
 Status words: **chosen** (agreed, not started), **in progress**, **done**
 (with the commit), **open** (not chosen yet), **won't do**.
@@ -57,7 +57,7 @@ needs Kl code or a compiler change.
 - Not in F: varargs (`printf`), callbacks with C calling conventions beyond
   plain `fn` values, C unions, bitfields.
 
-**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 9):
+**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 10):
 F1 d8b4db6 and 7eaede8 (the language, the C ABI of x86_64 and KlaussCPU, C files and
 `-l`, lib/c.kl with `c.string`, `c.ptr`, `c.str`, `c.malloc`, `c.free`,
 raw pointer slices `p[a..b]` and casts, the checked-build rule), F2
@@ -174,7 +174,7 @@ and no files, only `print`.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
   glob imports, private fields; separate compilation (today every module is
   compiled every time).
-- **Ownership rules that are coarse** (chapter 14): one array's elements are
+- **Ownership rules that are coarse** (chapter 15): one array's elements are
   one place, a view of a global owner can't be held across a call, `for`
   can't bind owning elements, a returned view borrows all of its argument.
   Storing views needs lifetimes, which Kl chose not to have.

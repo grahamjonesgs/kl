@@ -758,7 +758,7 @@ fn main() {
 ```
 
 An `unsafe` block that needs none of this gets a warning. Calling C is
-`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 9).
+`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 10).
 
 ### `unsafe fn`
 
@@ -797,7 +797,7 @@ error: calling the unsafe fn `peek` needs an `unsafe` block
 ```
 
 `pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
-`c.str` is one (chapter 9).
+`c.str` is one (chapter 10).
 
 ## What is left to run time
 
@@ -906,7 +906,7 @@ Left to run time: leaks (`--leak-check`), null and bounds (every build),
 and `unsafe` code (`--checked`, which catches its use after free, double
 free, stale views and dead frames, except a pointer into a returned frame
 once a later call's frame has covered that memory again). Interrupt
-handlers can't use the heap at all, for a reason chapter 12 explains.
+handlers can't use the heap at all, for a reason chapter 13 explains.
 
 ## Exercises
 

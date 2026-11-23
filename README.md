@@ -40,7 +40,11 @@ modules ("Modules" below): one file is one module, `pub` items,
 And milestone **F**, C interop ("C interop (F)" below): `extern fn` calls
 C, `export fn` lets C call Kl, structs have C's layout and pass by the
 target's C ABI, `klc build main.kl helpers.c -l m` compiles and links C,
-and the library `c` has C strings.
+and the library `c` has C strings. And milestone **R**, methods ("Methods
+(R)" below): `impl Point { ... }` gives a struct or enum associated
+functions (`Point.new(1, 2)`) and methods (`p.len()`), whose receiver
+`self`, `var self` or `self: Self` is lent or moved as an explicit
+argument would be.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -795,8 +799,8 @@ again at each step.
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
 | `text.find_char(s, c: u8) -> i64`, `text.find(s, p) -> i64` | the first index, or -1 |
-| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> str` | the fields between separators, empty ones included; `sp.done` once the last is given |
-| `text.next_word(sp, s) -> str` | the next non-empty field, `""` when none is left |
+| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> str` | the fields between separators, empty ones included; `sp.done` once the last is given; also the method `sp.next(s)` |
+| `text.next_word(sp, s) -> str` | the next non-empty field, `""` when none is left; also `sp.next_word(s)` |
 | `text.is_space(c: u8) -> bool` | space, tab, CR or LF |
 
 Split's separator is kept as an i64: as a u8 the one-input rule would
@@ -815,7 +819,7 @@ for secrets.
 |---|---|
 | `pub struct Rng { state: u64 }` | a generator (a value: a copy goes on from the same state) |
 | `random.seed(n: u64) -> Rng` | a generator seeded with `n` |
-| `random.next(r: *Rng) -> u64` | the next 64 bits |
+| `random.next(r: *Rng) -> u64` | the next 64 bits; `rng.next()`, `rng.below(n)` and `rng.range(lo, hi)` are these as methods |
 | `random.below(r, n: u64) -> u64` | 0 to `n` - 1, by rejection: no modulo bias (`n` 0 panics) |
 | `random.range(r, lo: i64, hi: i64) -> i64` | `lo` to `hi` - 1 (`hi <= lo` panics); i64's whole range works |
 | `random.hardware() -> u64` | 64 bits from the TRNG (bare metal): checks CPU_FEATURES bit 20 (panics without a TRNG, as on klausscc's emulator), turns it on, reseeds after a failed health test, polls READY (at most a million times, then panics), reads TRNG_DATA |
@@ -1392,7 +1396,7 @@ run-time matter (`--leak-check`), as do null and bounds.
 
 One file is one module, named after the file (`shapes.kl` is `shapes`);
 the program's file, the one given to klc, is the root. The guide's chapter
-8 is the manual.
+9 is the manual.
 
 ```
 // shapes.kl                                  // main.kl
@@ -1459,11 +1463,11 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   are treated exactly as the program's own.
 - Tests: tests/run/{modules, modules_checked, modules_every}/ (a directory
   with a main.kl is one program), tests/fail/modules_*, tests/debug/modules
-  (lldb), tests/lsp/mods, and the guide's chapter 8.
+  (lldb), tests/lsp/mods, and the guide's chapter 9.
 
 ### C interop (F)
 
-Kl calls C and C calls Kl. The guide's chapter 9 is the manual.
+Kl calls C and C calls Kl. The guide's chapter 10 is the manual.
 
 ```
 // main.kl                                   // helpers.c
@@ -1583,7 +1587,81 @@ fn main() {                                  // klc run main.kl helpers.c
   ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
   tests/fail/ffi_*, raw_slices, unsafe_fn, unsafe_main; tests/debug/ffi;
   the language server's session; `c_files_cli`, `board_host` and
-  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 9. A test's `// c: FILE.c` lines name its C files.
+  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 10. A test's `// c: FILE.c` lines name its C files.
+
+### Methods (R)
+
+A struct or enum gets functions of its own in `impl` blocks. The guide's
+chapter 8 is the manual.
+
+```
+struct Point { x: i32, y: i32 }
+
+impl Point {
+    fn new(x: i32, y: i32) -> Self { Self { x: x, y: y } }   // Point.new(1, 2)
+    fn len(self) -> i32 { self.x + self.y }                   // p.len()
+    fn move_by(var self, dx: i32) { self.x += dx; }          // p.move_by(3)
+    fn into_x(self: Self) -> i32 { self.x }                  // p.into_x(): takes p
+}
+```
+
+- **Syntax**: `impl Name { [pub] [unsafe] fn ... }` (`impl` is a word only
+  before a name), for a struct or enum of the same module; several blocks
+  per type. A function without a receiver is an *associated function*,
+  called `Point.new(...)`. `Self` is the type inside the block (types,
+  struct literals, `Self.new(...)`); `self` is only a receiver.
+- **Receivers**: `self` is a `*const Self`, `var self` a `*Self`, `self:
+  Self` the value. `p.f(args)` passes what the explicit call would:
+  `Point.f(&p, args)` for `self` and `var self` (a `let` p is read-only, so
+  `var self` needs a `var`), `Point.f(p, args)` for `self: Self` (a copy,
+  or a move of an owner). On a view `q`, `q` itself (and `*q` for `self:
+  Self`; a `var self` method needs a writable view); a box lends its value;
+  a raw pointer only in `unsafe`; a temporary (`Point.new(1, 2).len()`,
+  chains) is kept in a hidden local for the call.
+- **The checks**: the receiver is an ordinary argument, so the ownership
+  and borrow checks see exactly the explicit call: the one-input rule (a
+  method may return a view of its receiver), loans and two-phase borrows
+  (`s.push(s.len())`), moves by `self: Self`, a view of a global owner
+  lent across the call (`G.count()` is an error, as `Bag.count(&G)` is).
+- **Values**: `Point.len` is a function value, `fn(*const Point) -> i32`;
+  `Point.len(&p)` calls with every argument; `p.len` without `()` is an
+  error with a hint. An `unsafe fn` method follows the `unsafe fn` rules
+  (called in `unsafe` only, no function value).
+- **Modules**: a method is private to its module unless `pub`; another
+  module writes `geo.Point.new(...)` and `p.norm1()`. A pub method of a pub
+  type can't show a private type of its module; a private type's methods
+  may be pub. lib/random.kl's `Rng` has `next`, `below` and `range`
+  methods, lib/text.kl's `Split` `next` and `next_word`: the modules'
+  functions, called on the value.
+- **Errors**: `impl` of a built-in type, a device, another module's type or
+  an unknown one; two functions of one name in a type; a method named like
+  a field (struct) or a variant (enum); `extern`/`export` methods; receivers
+  other than the three, or not first; `self` outside a method; `Self`
+  outside `impl`; `var self` on read-only data; an associated function
+  called on a value; private methods from outside; no such method (the
+  note lists the type's methods and fields).
+- **What `x.y` means**, in order: a used module's item; a field or method
+  of local `x`; a variant or function of enum `x`; a function of struct
+  `x`; a register of device `x`; a field or method of global `x`; else a
+  field or method of the expression's value. In a call, a method if `y` is
+  one, else the function value in field `y`.
+- **In the compiled program**: a method is a function keyed `Point::len`
+  (`geo.Point::len` in module `geo`), whose symbol is `@"kl::Point.len"`
+  (`@"kl.geo::Point.len"`): an empty module name for the program's, so no
+  type's name can meet klc's own `kl.g.` names. Messages, the debug
+  information (no linkage name) and lldb call it `Point.len`:
+  `bt` shows it so and `b Point.len` stops in it. Only the methods some
+  function (or a top-level value) refers to are lowered, so the IR of a
+  program that uses no methods, including the libraries' methods, is as
+  before.
+- **The language server**: completion after `p.` lists the fields and the
+  methods `p` may call, after `Point.` (and `geo.Point.`) the associated
+  functions; hover shows `fn Point.len(self) -> i32` and the doc comment;
+  definition and references work from calls; the outline lists `Point.len`.
+- Tests: tests/run/methods, methods_owners, methods_borrow_ok,
+  methods_modules/, library_methods; tests/fail/methods_syntax,
+  methods_decl, methods_calls, methods_borrows, methods_private/;
+  tests/debug/methods (lldb); tests/lsp/methods; the guide's chapter 8.
 
 ### Not yet
 
@@ -1698,7 +1776,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 15 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 16 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## The language server (`klc lsp`)
@@ -1773,7 +1851,8 @@ src/parser.rs   tokens -> syntax tree (recursive descent)
 src/ast.rs      the syntax tree
 src/modules.rs  modules: finding and loading the files `use` names, merging their
                 items under their keys, `pub`, `use m.{a}`, qualified names
-src/names.rs    top-level name resolution: structs, enums, devices, function signatures
+src/names.rs    top-level name resolution: structs, enums, devices, function signatures,
+                the methods of each type (R)
 src/device.rs   device declarations: registers, access modes, fields
 src/check.rs    type checking and local name resolution: ast -> hir; the constant
                 evaluator (top-level `let`s, array lengths)
@@ -1810,7 +1889,9 @@ calls of `extern fn`s and the wrappers of `export fn`s (`@NAME`, F) use
 the C ABI, and only those carry `signext`/`zeroext`, `byval` and `sret`
 attributes, as the target's clang does (the IR then differs between
 targets there). A function value is a pointer to the `@kl.NAME` function, and
-an indirect call passes arguments exactly as a direct call does. A tagged
+an indirect call passes arguments exactly as a direct call does. A method
+is a function like any other (`@"kl::Point.len"`), its receiver the first
+argument. A tagged
 union is `%enum.NAME = type { tag, [k x iA] }`; a variant's values are
 laid out in the payload area as the struct `{ T1, T2, ... }`. A `match`
 is a chain of compares (LLVM makes a switch of it). `==` on values that
@@ -1912,7 +1993,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 15 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 16 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over

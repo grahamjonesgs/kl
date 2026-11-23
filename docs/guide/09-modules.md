@@ -1,4 +1,4 @@
-# 8. Modules and libraries
+# 9. Modules and libraries
 
 A program can be split into files. Each file is a **module**, named after
 the file: `shapes.kl` is module `shapes`. The program's own file (the one
@@ -77,6 +77,7 @@ front:
 | a type, wherever a type goes | `shapes.Rect` in a parameter, a field, `let r: shapes.Rect`, `alloc(shapes.Rect)`, `[]shapes.Rect` |
 | a struct literal | `shapes.Rect { w: 3, h: 4 }` |
 | an enum's variant, in values and patterns | `shapes.Kind.Wide`, `shapes.Shape.Circle(r)` |
+| a type's `pub` function or method (chapter 8) | `shapes.Rect.new(2, 3)`, `r.area()` |
 
 A `pub` struct's fields and a `pub` enum's variants are all visible: there
 is no privacy inside a type. A `pub` item can't show a private type of its
@@ -221,13 +222,13 @@ klc's libraries:
 
 | Library | What it has | |
 |---|---|---|
-| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 10 |
-| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 10 |
-| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 11 |
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 11 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 11 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 12 |
 | `fmt` | numbers padded to a width: hex, binary, decimal | below |
 | `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
-| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 9 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 10 |
 
 ### `fmt`: numbers padded to a width
 
@@ -277,7 +278,9 @@ wrong when it can't: its result is a tagged union, `text.Parsed`. The
 other functions trim, compare ends, find, and split; what they return is a
 view of the str given (chapter 6's one-input rule), so it is used where it
 is made, or copied into a String to keep. A split remembers only where it
-is, in a `text.Split`, and takes the str again at each step:
+is, in a `text.Split`, and takes the str again at each step
+(`words.next_word(s)`, a method of the split, is `text.next_word(&words,
+s)`; chapter 8):
 
 ```kl
 use text;
@@ -287,7 +290,7 @@ fn main() {
     let line = "  set led 0x2A  ";
     var words = text.split(' ');
     loop {
-        let w = text.next_word(&words, text.trim(line));
+        let w = words.next_word(text.trim(line));
         if w.len == 0 {
             break;
         }
@@ -313,7 +316,7 @@ true 6
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
 | `text.find_char(s, c)`, `text.find(s, p)` | the index of the first, or -1 |
-| `text.split(c) -> text.Split`; `text.next(&sp, s)`, `text.next_word(&sp, s)` | the fields between the `c`s (empty ones too: `sp.done` once the last is given), or the non-empty ones (`""` at the end) |
+| `text.split(c) -> text.Split`; `sp.next(s)`, `sp.next_word(s)` (or `text.next(&sp, s)`, `text.next_word(&sp, s)`) | the fields between the `c`s (empty ones too: `sp.done` once the last is given), or the non-empty ones (`""` at the end) |
 | `text.is_space(c)` | a space, tab, CR or LF |
 
 `==` compares strs (and Strings) already.
@@ -322,8 +325,10 @@ true 6
 
 `random.seed(n)` makes a generator, a `random.Rng` (xorshift64\*): the same
 seed gives the same numbers on every target, which is what a test wants.
-`random.below(&rng, n)` gives 0 to n - 1 and `random.range(&rng, lo, hi)`
-lo to hi - 1, each value equally likely (no modulo bias):
+`rng.below(n)` gives 0 to n - 1 and `rng.range(lo, hi)` lo to hi - 1, each
+value equally likely (no modulo bias), and `rng.next()` 64 bits. These
+methods are the functions `random.below(&rng, n)`, `random.range(&rng, lo,
+hi)` and `random.next(&rng)`:
 
 ```kl
 use random;
@@ -332,7 +337,7 @@ fn main() {
     var rng = random.seed(2026);
     var counts = [0; 6];
     for _ in 0..600 {
-        let die = random.range(&rng, 1, 7);
+        let die = rng.range(1, 7);
         counts[die - 1] += 1;
     }
     var all = true;
@@ -340,7 +345,7 @@ fn main() {
         all = all && c > 50;
     }
     print("every face came up: ", all, "\n");
-    print(random.next(&rng) != random.next(&rng), "\n");
+    print(rng.next() != random.next(&rng), "\n");
 }
 ```
 ```text output
@@ -357,7 +362,7 @@ either is an error, while the generator works everywhere. On a CPU
 without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
 `hardware` panics.
 
-`klc lsp` (chapter 15) completes a module's items after `shapes.` with their
+`klc lsp` (chapter 16) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
 definition opens the module's file.
 
@@ -365,6 +370,7 @@ definition opens the module's file.
 
 The program's own items keep their names. A module's are its name, a dot
 and the item's name: an error message says `shapes.Rect`, a panic in a
-module gives the module's file and line, and a debugger (chapter 15) shows a
+module gives the module's file and line, and a debugger (chapter 16) shows a
 module's function as `shapes.area` in a backtrace and its types as
-`shapes.Rect`. Two modules can each have an `area`, and so can the program.
+`shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
+have an `area`, and so can the program.

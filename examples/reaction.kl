@@ -1,4 +1,4 @@
-// A reaction-time game, built up step by step in docs/guide/13-a-worked-project.md.
+// A reaction-time game, built up step by step in docs/guide/14-a-worked-project.md.
 // All the LEDs light after a random delay; flip switch 0 up as fast as you
 // can. Three rounds. Flipping it before the light is "too soon"; taking more
 // than a second is "too slow". The RGB LED 1 rates the round (green, orange,

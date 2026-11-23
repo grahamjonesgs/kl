@@ -40,7 +40,7 @@ and loop control"): `==`/`!=` on strings, arrays, slices, `[dyn]`, structs
 and tagged unions (memcmp where the layout allows, generated functions
 otherwise); constant array lengths; top-level constants built from other
 constants in any order, cycles reported; `break VALUE`, `..=` and labelled
-loops. The user guide (chapters 2, 3, 5, 6, 7, 12, 13) and the editors'
+loops. The user guide (chapters 2, 3, 5, 6, 7, 13, 14) and the editors'
 grammars follow. `cargo test` 751/751 (debug and release; x86_64 at -O0
 and -O2, klausscpu-linux builds, bare metal on klausscc). Reviewed by an
 independent Opus agent: no blocker or major findings; six minor and two
@@ -90,7 +90,7 @@ normal and checked; bare metal 8/8 normal and checked.
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
 a language server (`klc lsp`, T2), the VS Code extension (T3) and the
-guide's chapter 15 (T4). `cargo test` 2188/2188, debug and release (1759
+guide's chapter 16 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
 tested on gjs against a stub of the vscode API, and since used in VS Code
@@ -99,7 +99,7 @@ on the board's Linux (a breakpoint, variables).
 
 Then (2026-11-23, Graham's brief: a module system, then libraries as
 modules) **milestone M, modules** (§11; README "Modules (M)", the guide's
-chapter 8): one file is one module; `use NAME;` finds NAME.kl next to the
+chapter 9): one file is one module; `use NAME;` finds NAME.kl next to the
 file, else klc's library; `pub` items, `module.name` everywhere a name or
 type goes, `use module.{a, b}`; devices stay global; `fn main` and the
 handlers only in the program's file; cycles, clashes and private access are
@@ -115,7 +115,7 @@ SEG_RAW registers (not this work).
 
 Then (2026-11-23, the first of the six milestones chosen in OPEN_ITEMS.md)
 **milestone F, C interop** (§12; README "C interop (F)", the guide's new
-chapter 9): `extern fn` declares a C function, called only in `unsafe`;
+chapter 10): `extern fn` declares a C function, called only in `unsafe`;
 `export fn` gives a Kl function a C name C can call; integers, `bool`,
 C-like enums, pointers and structs of those cross, with C's layout and each
 target's C calling convention (matched to clang's, and tested both ways on
@@ -686,7 +686,7 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   (the `append` example), the one-input rule, matching owners, an arena
   list and then the `unsafe` one with raw back pointers, and what is left
   to run time; every example is tested, with `kl fail` ones for the main
-  errors. Chapters 4, 5 (read-only and moves), 7 (match bindings) and 13
+  errors. Chapters 4, 5 (read-only and moves), 7 (match bindings) and 15
   (types, keywords, built-ins, errors, limitations), the README, the
   editors' grammars (`box`, `unsafe`, `raw` after `*`/`[]`, `take`, `swap`,
   `clone`) and tools/build-guide-html.py's highlighter follow.
@@ -894,8 +894,8 @@ lldb-server on the board's Linux. Four steps, each a commit:
   lldb-dap (driven over DAP with the configurations the extension makes:
   a line breakpoint in the .kl file, the locals through the formatters,
   `next`).
-- **T4, docs**: the guide's chapter 15 (editing, building and debugging
-  in VS Code; Vim), chapters 1 and 14, the README, editors/*/README.md.
+- **T4, docs**: the guide's chapter 16 (editing, building and debugging
+  in VS Code; Vim), chapters 1 and 15, the README, editors/*/README.md.
 
 Not done or not tried: the extension in VS Code itself (Graham: install,
 reload, try the three debug targets); debugging on the board's Linux
@@ -978,10 +978,10 @@ What was built:
   document, else at the `use` with relatedInformation; a file without
   `fn main` checked as a module. The VS Code extension reads `= help:`
   lines; `pub` highlighted in VS Code and vim.
-- **M5, docs** (d0bf4e4): the guide's new chapter 8 (modules and
+- **M5, docs** (d0bf4e4): the guide's new chapter 9 (modules and
   libraries; the later chapters renumbered 9 to 14, the guide's tests and
   tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
-  the next program), chapter 14 (reference), 15 (the language server),
+  the next program), chapter 15 (reference), 16 (the language server),
   the README.
 
 Then the libraries as modules (Graham's part 2):
@@ -1124,10 +1124,10 @@ What was built:
   export fn C calls, `bt` through C, `step` into C); klc lsp hover shows
   `extern fn`/`export fn` with the C name (tests/lsp); `extern`/`export`
   highlighted in VS Code and Vim; the extension's `kl.buildArgs` (0.2.6).
-- **F3, docs** (5716d5d): the guide's chapter 9 "Calling C" (later chapters
+- **F3, docs** (5716d5d): the guide's chapter 10 "Calling C" (later chapters
   renumbered 10 to 15, every reference updated; a ```` ```c file=NAME.c ````
   block is a C file of the next program, tests/guide/mod.rs), chapters 1,
-  6, 8, 14 (reference: syntax, the C interop section, options, errors,
+  6, 9, 15 (reference: syntax, the C interop section, options, errors,
   limitations), 15; the README; this section; OPEN_ITEMS.md.
 
 Decisions the brief left open, and why:
@@ -1254,7 +1254,7 @@ in `unsafe` code; 12. `contexts` adds the export edges after building the
 facts and before every use of `calls`/`crit_calls`; 13. `RUNTIME_LIBC`
 must cover klrt.c's undefined symbols (the suite test fails otherwise).
 
-Known limitations (the guide's chapters 9 and 14): no varargs, unions,
+Known limitations (the guide's chapters 10 and 15): no varargs, unions,
 bitfields, C globals or `noreturn`; C calls Kl only by an export's name;
 a program always has Kl's `main`; `export fn` must be called on the
 program's thread, while it runs; C code is never checked.
