@@ -1021,7 +1021,9 @@ impl Parser<'_> {
 
     /// Does the token `k` ahead start a type?
     fn starts_type(&self, k: usize) -> bool {
-        matches!(self.peek_at(k), Tok::Ident(_) | Tok::Star | Tok::LBracket | Tok::Fn | Tok::Box | Tok::Const)
+        matches!(self.peek_at(k), Tok::Ident(_) | Tok::Star | Tok::LBracket | Tok::Fn | Tok::Box | Tok::Const | Tok::Bang)
+            // `()` (milestone S)
+            || (*self.peek_at(k) == Tok::LParen && *self.peek_at(k + 1) == Tok::RParen)
     }
 
     // ---- blocks and statements ----------------------------------------

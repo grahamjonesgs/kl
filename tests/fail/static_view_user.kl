@@ -1,0 +1,17 @@
+// Only klc's own libraries may return a read-only view from a function
+// without view parameters (`os.args()`, milestone S); a program's own
+// function may not, even one returning a view made in `unsafe`.
+var TABLE: [3]i64 = [1, 2, 3];
+
+fn table() -> []const i64 {
+    unsafe { (&TABLE as *raw [3]i64 as *raw i64)[0..3] as []const i64 }
+}
+
+fn first() -> *const i64 {
+    null
+}
+
+fn main() {}
+
+// error: static_view_user.kl:6:15: error: `table` returns a view ([]const i64), but has no view parameter for it to view
+// error: static_view_user.kl:10:15: error: `first` returns a view (*const i64), but has no view parameter for it to view

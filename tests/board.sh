@@ -122,6 +122,22 @@ cat > "$OUT/check.sh" <<'EOF'
 cd "$(dirname "$0")" || exit 1
 [ "$(id -u)" = 0 ] || echo "note: not root, so the hw-* and ex-* programs will fail (they need /dev/klausscpu-mmio)"
 T=${TMPDIR:-/tmp}/kl-check.$$
+# `{scratch}` in $1 replaced by $S: not with sed, since a TMPDIR may hold
+# `&` or `|`.
+subst() {
+	r=
+	t=$1
+	while :; do
+		case $t in
+		*'{scratch}'*)
+			r=$r${t%%'{scratch}'*}$S
+			t=${t#*'{scratch}'}
+			;;
+		*) break ;;
+		esac
+	done
+	printf '%s' "$r$t"
+}
 # The programs to run (default: all); "$@" is then each program's command.
 only=" $* "
 all=$#
@@ -141,13 +157,13 @@ while read -r name want; do
 	set -- env
 	if [ -f "$name.env" ]; then
 		while IFS= read -r a; do
-			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+			set -- "$@" "$(subst "$a")"
 		done < "$name.env"
 	fi
 	set -- "$@" ./"$name"
 	if [ -f "$name.args" ]; then
 		while IFS= read -r a; do
-			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+			set -- "$@" "$(subst "$a")"
 		done < "$name.args"
 	fi
 	input=/dev/null

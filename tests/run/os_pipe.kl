@@ -1,0 +1,83 @@
+// os.File over a pipe (milestone S's review): a writer interrupted by its
+// `every` timer while the pipe is full gets partial writes (the runtime's
+// SIGALRM has SA_RESTART, so a write that moved some bytes returns their
+// count), and `f.write` must go on with the rest; the reader gets what
+// has arrived. The program forks (C's pipe, fork and waitpid): the child
+// reads slowly, so the parent's writes block, and checks every byte.
+use os;
+
+extern fn pipe(fds: *raw i32) -> i32;
+extern fn fork() -> i32;
+extern fn waitpid(pid: i32, status: *raw i32, options: i32) -> i32;
+extern fn close(fd: i32) -> i32;
+
+shared var ticks: i64 = 0;
+
+every 1 ms {
+    ticks += 1;
+}
+
+let SIZE: i64 = 1 << 20;
+let ROUNDS: i64 = 4;
+
+/// The byte at position `i` of the stream.
+fn byte_at(i: i64) -> u8 {
+    (i % 251) as u8
+}
+
+fn reader(fd: i32) -> Result<(), os.Error> {
+    var r = os.File { fd: fd, open: true, ahead: null, have: 0, at: 0 };
+    var buf: [1000]u8 = [0; 1000];
+    var total: i64 = 0;
+    var wrong: i64 = 0;
+    loop {
+        let n = r.read(buf[..])? as i64;
+        if n == 0 {
+            break;
+        }
+        for i in 0..n {
+            if buf[i] != byte_at((total + i) % SIZE) {
+                wrong += 1;
+            }
+        }
+        total += n;
+        if total < 300000 {
+            os.sleep_ms(1);
+        }
+    }
+    r.close()?;
+    print("the reader got ", total, " bytes, ", wrong, " wrong\n");
+    Ok(())
+}
+
+fn main() -> Result<(), os.Error> {
+    var fds: [2]i32 = [0, 0];
+    if unsafe { pipe(&fds[0] as *raw i32) } != 0 {
+        panic("pipe failed");
+    }
+    let pid = unsafe { fork() };
+    if pid == 0 {
+        unsafe { close(fds[1]); }
+        let r = reader(fds[0]);
+        os.exit(if r.is_ok() { 0 } else { 1 });
+    }
+    unsafe { close(fds[0]); }
+    var data = alloc([]u8, SIZE);
+    for i in 0..SIZE {
+        data[i] = byte_at(i);
+    }
+    let w = os.File { fd: fds[1], open: true, ahead: null, have: 0, at: 0 };
+    for k in 0..ROUNDS {
+        w.write(data)?;
+    }
+    w.close()?;
+    free(data);
+    var status: i32 = -1;
+    unsafe { waitpid(pid, &status as *raw i32, 0); }
+    print("the writer wrote ", SIZE * ROUNDS, " bytes; the reader's status ", status, "; the timer ran: ", ticks > 0, "\n");
+    Ok(())
+}
+
+// targets: x86 linux
+// out: the reader got 4194304 bytes, 0 wrong
+// out: the writer wrote 4194304 bytes; the reader's status 0; the timer ran: true

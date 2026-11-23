@@ -532,16 +532,6 @@ _Noreturn void kl_rt_exit(int64_t code)
 	kl_exit((int)code);
 }
 
-/* `fn main() -> Result<(), E>` returned `Err(e)` (milestone S): "error: "
- * and the error's text on stderr; main then exits with status 1. */
-void kl_rt_main_error(const char *p, int64_t len)
-{
-	flush_stdout();
-	out_str(2, "error: ");
-	out(2, p, len);
-	out_str(2, "\n");
-}
-
 #ifndef KL_BAREMETAL
 /*
  * ---- the os module (lib/os.kl, milestone S) ---------------------------
@@ -621,20 +611,14 @@ int64_t kl_os_open(const char *path, int64_t how)
 
 /* errno's message. glibc writes the one of an unknown code into a buffer
  * that its next call reuses (musl's are all constants); Kl keeps the str,
- * so that one is a constant here. */
+ * so that one is a constant here, and musl's "No error information" for
+ * an unknown code is the same, so the PC and the board say the same. */
 const char *kl_os_strerror(int64_t code)
 {
 	const char *m = code > 0 && code < 4096 ? strerror((int)code) : NULL;
-	if (!m || strncmp(m, "Unknown error", 13) == 0)
+	if (!m || strncmp(m, "Unknown error", 13) == 0 || strcmp(m, "No error information") == 0)
 		return "unknown error";
 	return m;
-}
-
-/* main's `Err(e)` of an os.Error. */
-void kl_os_main_error(int64_t code)
-{
-	const char *m = kl_os_strerror(code);
-	kl_rt_main_error(m, (int64_t)strlen(m));
 }
 
 /* What `print` buffered, out before reading standard input (a prompt). */

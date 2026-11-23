@@ -1,0 +1,33 @@
+// A path or a variable's name holding a NUL byte (milestone S's review):
+// C would take it to end there, so os refuses it, EINVAL, rather than
+// write or remove another file; `exists` is false, `getenv` None.
+use os;
+
+fn main() -> Result<(), os.Error> {
+    var name: String = [];
+    var z: [1]u8 = [0];
+    append(&name, os.args()[1], "/victim", z[..] as str, ".log");
+    print("write_file: ", os.write_file(name, "no").unwrap_err().code(), "\n");
+    print("create: ", os.create(name).is_err(), ", open: ", os.open(name).is_err(), ", append_to: ", os.append_to(name).is_err(), "\n");
+    print("read_file: ", os.read_file(name).is_err(), ", remove: ", os.remove(name).unwrap_err().message(), "\n");
+    print("exists: ", os.exists(name), "\n");
+    var victim: String = [];
+    append(&victim, os.args()[1], "/victim");
+    print("victim made: ", os.exists(victim), "\n");
+    var env: String = [];
+    append(&env, "HOME", z[..] as str);
+    print("getenv: ", os.getenv(env).is_none(), "\n");
+    free(env);
+    free(victim);
+    free(name);
+    Ok(())
+}
+
+// targets: x86 linux
+// args: {scratch}
+// out: write_file: 22
+// out: create: true, open: true, append_to: true
+// out: read_file: true, remove: Invalid argument
+// out: exists: false
+// out: victim made: false
+// out: getenv: true

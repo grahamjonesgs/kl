@@ -1,0 +1,13 @@
+// `os.exit` takes 0 to 255 (milestone S's review): the shell would see
+// 256 as 0, success, so another status panics.
+use os;
+
+fn main() {
+    print("exiting\n");
+    os.exit(256);
+}
+
+// targets: x86 linux
+// out: exiting
+// exit: 101
+// stderr: os.exit: an exit status is 0 to 255, not 256

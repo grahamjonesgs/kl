@@ -56,6 +56,19 @@ struct Timespec {
 // matches ENOENT 2, EPERM 1, EACCES 13 and EEXIST 17).
 let EINTR: i64 = 4;
 let EIO: i64 = 5;
+let EBADF: i64 = 9;
+let EINVAL: i64 = 22;
+
+/// Does `s` hold a NUL byte? C would take the path (or name) to end
+/// there, so such a path is refused (EINVAL) rather than cut short.
+fn has_nul(s: str) -> bool {
+    for b in s {
+        if b == 0 {
+            return true;
+        }
+    }
+    false
+}
 
 // ---- errors -----------------------------------------------------------------
 
@@ -120,10 +133,14 @@ pub fn args() -> []const str {
     }
 }
 
-/// The environment variable `name`'s value, if it is set. The str is the
-/// environment's, which lives as long as the program; Kl takes it to view
-/// `name` too (the one-input rule), so copy it into a String to keep it.
+/// The environment variable `name`'s value, if it is set (None for a name
+/// with a NUL byte). The str is the environment's, which lives as long as
+/// the program; Kl takes it to view `name` too (the one-input rule), so it
+/// is static only for a literal name: copy it into a String to keep it.
 pub fn getenv(name: str) -> Option<str> {
+    if has_nul(name) {
+        return None;
+    }
     let cname = c.string(name);
     let p = unsafe { kl_os_getenv(c.ptr(cname)) };
     free(cname);
@@ -133,11 +150,17 @@ pub fn getenv(name: str) -> Option<str> {
     Some(unsafe { c.str(p as *const u8) })
 }
 
-/// Ends the program now with exit status `code` (0 to 255; 0 means
-/// success). What `print` buffered is written first, and `--leak-check`
-/// reports; `defer`red statements don't run, in this function or its
-/// callers (as C's `exit`).
+/// Ends the program now with exit status `code`, 0 to 255 (0 means
+/// success; another status panics, since the shell would see it cut to 8
+/// bits: 256 would be success). What `print` buffered is written first,
+/// and `--leak-check` reports; `defer`red statements don't run, in this
+/// function or its callers (as C's `exit`).
 pub fn exit(code: i64) -> ! {
+    if code < 0 || code > 255 {
+        var why: String = [];
+        append(&why, "os.exit: an exit status is 0 to 255, not ", code);
+        panic(why);
+    }
     unsafe { kl_os_exit(code) }
 }
 
@@ -151,9 +174,10 @@ var stdin_at: i64 = 0;
 
 /// Reads the next line of standard input into `line`, replacing what it
 /// held, without the line's end ("\n" or "\r\n"); false at the end of the
-/// input (or if it can't be read), when `line` is left empty. A last line
-/// without "\n" is still a line. What `print` buffered (a prompt) is
-/// written first.
+/// input, or if it can't be read (an error, even in the middle of a line,
+/// counts as the end), and `line` is then left empty. A last line without
+/// "\n" is still a line. What `print` buffered (a prompt) is written
+/// first.
 pub fn read_line(line: *String) -> bool {
     unsafe { kl_os_flush(); }
     line_from(0, stdin_ahead[..], &stdin_have, &stdin_at, line).unwrap_or(false)
@@ -197,11 +221,21 @@ fn line_from(fd: i32, ahead: []u8, have: *i64, at: *i64, line: *String) -> Resul
     // end if a "\n" comes next.
     var cr = false;
     loop {
-        if *at == *have && fill_from(fd, ahead, have, at)? == 0 {
-            if cr {
-                append(line, "\r");
+        if *at == *have {
+            let n = match fill_from(fd, ahead, have, at) {
+                Ok(n) => n,
+                Err(e) => {
+                    // What was read of the line is dropped with it.
+                    free(take(line));
+                    return Err(e);
+                }
+            };
+            if n == 0 {
+                if cr {
+                    append(line, "\r");
+                }
+                return Ok(got);
             }
-            return Ok(got);
         }
         got = true;
         let start = *at;
@@ -243,14 +277,24 @@ fn rest_from(fd: i32, ahead: []u8, have: *i64, at: *i64, s: *String) -> Result<(
 }
 
 // ---- files ------------------------------------------------------------------
+//
+// A path holding a NUL byte is refused with EINVAL (C would take it to end
+// there): `open`, `create`, `append_to`, `read_file`, `write_file` and
+// `remove` give that `Err`, and `exists` false.
 
 /// An open file: its descriptor, and the bytes `read_line` read ahead.
 /// A File owns them (it moves, like a String), and `close` takes it, so a
 /// closed File can't be used. Close every File you open: `--leak-check`
 /// reports those still open at exit.
+///
+/// The empty File (what `take(&f)` leaves, and `alloc` makes) is a closed
+/// one: `open` is false, and every method gives `Err` (EBADF), `close`
+/// too. Only `os.open`, `os.create` and `os.append_to` make an open File.
 pub struct File {
-    /// The file descriptor.
+    /// The file descriptor (meaningless unless `open`).
     fd: i32,
+    /// Is it an open file? False for the empty File.
+    open: bool,
     /// Bytes read ahead (none until `read_line` needs them):
     /// `ahead[at..have]` haven't been read yet.
     ahead: box []u8,
@@ -276,6 +320,9 @@ pub fn append_to(path: str) -> Result<File, Error> {
 }
 
 fn open_as(path: str, how: i64) -> Result<File, Error> {
+    if has_nul(path) {
+        return Err(Error { errno: EINVAL });
+    }
     let p = c.string(path);
     let fd = unsafe { kl_os_open(c.ptr(p), how) };
     free(p);
@@ -283,7 +330,7 @@ fn open_as(path: str, how: i64) -> Result<File, Error> {
         return Err(Error { errno: -fd });
     }
     unsafe { kl_os_files(1); }
-    Ok(File { fd: fd as i32, ahead: null, have: 0, at: 0 })
+    Ok(File { fd: fd as i32, open: true, ahead: null, have: 0, at: 0 })
 }
 
 impl File {
@@ -292,6 +339,9 @@ impl File {
     /// before the end (a pipe or a terminal gives what has arrived). Bytes
     /// `read_line` read ahead come first.
     pub fn read(var self, buf: []u8) -> Result<u64, Error> {
+        if !self.open {
+            return Err(Error { errno: EBADF });
+        }
         if buf.len == 0 {
             return Ok(0);
         }
@@ -321,6 +371,9 @@ impl File {
     /// Writes all of `bytes` (a str or a String is bytes too), however many
     /// calls the operating system needs.
     pub fn write(self, bytes: []const u8) -> Result<(), Error> {
+        if !self.open {
+            return Err(Error { errno: EBADF });
+        }
         var done: i64 = 0;
         while done < bytes.len {
             let n = unsafe { write(self.fd, &bytes[done], (bytes.len - done) as u64) };
@@ -341,9 +394,13 @@ impl File {
 
     /// Reads the next line into `line`, replacing what it held, without the
     /// line's end ("\n" or "\r\n"): Ok(true), or Ok(false) at the end of
-    /// the file, when `line` is left empty. A last line without "\n" is
-    /// still a line.
+    /// the file. A last line without "\n" is still a line. At the end, and
+    /// on an error, `line` is left empty.
     pub fn read_line(var self, line: *String) -> Result<bool, Error> {
+        if !self.open {
+            free(take(line));
+            return Err(Error { errno: EBADF });
+        }
         if self.ahead.len == 0 {
             self.ahead = alloc([]u8, 65536);
         }
@@ -351,9 +408,13 @@ impl File {
     }
 
     /// Closes the file. It takes the File (`f` moves into it), so nothing
-    /// can use it after; a write's error may only show here.
+    /// can use it after; a write's error may only show here. The empty
+    /// File gives `Err` (EBADF) and closes nothing.
     pub fn close(self: Self) -> Result<(), Error> {
         free(self.ahead);
+        if !self.open {
+            return Err(Error { errno: EBADF });
+        }
         unsafe { kl_os_files(-1); }
         // Linux closes the descriptor even when close fails (EINTR too), so
         // it is never tried again.
@@ -368,6 +429,9 @@ impl File {
 
     /// Appends the rest of the file to `s`.
     fn read_rest(var self, s: *String) -> Result<(), Error> {
+        if !self.open {
+            return Err(Error { errno: EBADF });
+        }
         if self.ahead.len == 0 {
             self.ahead = alloc([]u8, 65536);
         }
@@ -404,17 +468,26 @@ pub fn write_file(path: str, bytes: []const u8) -> Result<(), Error> {
 
 /// Removes the file at `path`.
 pub fn remove(path: str) -> Result<(), Error> {
+    if has_nul(path) {
+        return Err(Error { errno: EINVAL });
+    }
     let p = c.string(path);
     let r = unsafe { unlink(c.ptr(p)) };
+    // errno before `free`, which may change it.
+    let e = last_error();
     free(p);
     if r < 0 {
-        return Err(last_error());
+        return Err(e);
     }
     Ok(())
 }
 
-/// Is there a file (or directory) at `path`?
+/// Is there a file (or directory) at `path`? (False for a path with a NUL
+/// byte.)
 pub fn exists(path: str) -> bool {
+    if has_nul(path) {
+        return false;
+    }
     let p = c.string(path);
     let r = unsafe { access(c.ptr(p), 0) };
     free(p);

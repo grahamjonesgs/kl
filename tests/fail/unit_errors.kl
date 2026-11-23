@@ -38,6 +38,7 @@ fn main() {
         Err(_) => {}
     }
     let r: Result<(), str> = Ok(1);
+    let w: *raw () = null;
 }
 
 // error: unit_errors.kl:4:15: error: the field `S.u` can't be (): it holds nothing
@@ -56,3 +57,4 @@ fn main() {
 // error: unit_errors.kl:35:11: error: `print` takes integers, bools, strings and C-like enums, not ()
 // error: unit_errors.kl:37:12: error: mismatched types: `()` matches a value of type (), but this value of `Ok` is i64
 // error: unit_errors.kl:40:33: error: mismatched types: expected (), found i64
+// error: unit_errors.kl:41:17: error: what a pointer points to can't be (): it holds nothing

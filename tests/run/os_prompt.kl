@@ -1,0 +1,30 @@
+// `os.read_line` writes out what `print` buffered before it waits for
+// input (milestone S's review), so a prompt shows first. Here the bytes
+// after it go to stdout directly (C's write), around `print`'s buffer: a
+// prompt still in the buffer would come out after them.
+use os;
+
+extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
+
+fn main() {
+    print("your name? ");
+    var name: String = [];
+    os.read_line(&name);
+    let msg = "(read)\n";
+    unsafe { write(1, &msg[0], msg.len as u64); }
+    print("hello, ", name, "\n");
+    print("more? ");
+    let rest = os.read_all();
+    unsafe { write(1, &msg[0], msg.len as u64); }
+    print(rest.len, " bytes\n");
+    free(rest);
+    free(name);
+}
+
+// targets: x86 linux
+// stdin: Ada
+// stdin: more
+// out: your name? (read)
+// out: hello, Ada
+// out: more? (read)
+// out: 5 bytes

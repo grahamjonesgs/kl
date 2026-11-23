@@ -1,0 +1,60 @@
+// The empty os.File (what `take` leaves, and `alloc` makes) is a closed
+// File (milestone S's review), not descriptor 0: every method gives
+// EBADF, closing it closes nothing (standard input still reads), and
+// the open-file count of `--leak-check` stays right (one File here is
+// really left open).
+use os;
+
+fn main() -> Result<(), os.Error> {
+    var p: String = [];
+    append(&p, os.args()[1], "/f.txt");
+    var slot = os.create(p)?;
+    let real = take(&slot);
+    real.write("one\n")?;
+    real.close()?;
+    print("empty: open ", slot.open, "\n");
+    print("write: ", slot.write("no").unwrap_err().code(), "\n");
+    var line: String = [];
+    append(&line, "old");
+    match slot.read_line(&line) {
+        Ok(_) => print("read_line: ok?\n"),
+        Err(e) => print("read_line: ", e.message(), ", line ", line.len, "\n"),
+    }
+    var buf: [4]u8 = [0; 4];
+    print("read: ", slot.read(buf[..]).is_err(), "\n");
+    print("close: ", slot.close().unwrap_err().code(), "\n");
+    print("stdin still there: ", os.read_line(&line), " [", line, "]\n");
+    var fs = alloc([]os.File, 2);
+    print("alloc'd: ", fs[0].write("x").is_err(), " ", fs[1].open, "\n");
+    let a = take(&fs[0]);
+    a.close();
+    let b = take(&fs[1]);
+    b.close();
+    free(fs);
+    var bx = alloc(os.File);
+    print("a box: ", bx.write("x").is_err(), "\n");
+    free(bx);
+    // Left open on purpose: the leak report counts it.
+    let left = os.open(p)?;
+    let all = os.read_file(p)?;
+    print("read_file: ", all.len, "\n");
+    free(all);
+    free(line);
+    free(p);
+    Ok(())
+}
+
+// targets: x86 linux
+// flags: --leak-check
+// args: {scratch}
+// stdin: still here
+// out: empty: open false
+// out: write: 9
+// out: read_line: Bad file descriptor, line 0
+// out: read: true
+// out: close: 9
+// out: stdin still there: true [still here]
+// out: alloc'd: true false
+// out: a box: true
+// out: read_file: 4
+// stderr: leak check: 1 file still open

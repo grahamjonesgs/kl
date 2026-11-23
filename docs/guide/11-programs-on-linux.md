@@ -78,7 +78,8 @@ A program that ends normally exits with status 0, the shell's "it
 worked". There are three ways to say otherwise:
 
 - `fn main() -> i32` returns the status itself (chapter 4);
-- `os.exit(code)` ends the program at once, from anywhere;
+- `os.exit(code)` ends the program at once, from anywhere (a status is 0
+  to 255: another panics, since the shell would see 256 as 0);
 - `fn main() -> Result<(), E>` exits with 1 when it returns an `Err`,
   after printing the error (below).
 
@@ -138,7 +139,8 @@ value.
 `os.read_line(&line)` reads the next line of standard input into a
 String, replacing what it held, without the line's end: "\n" or "\r\n"
 (a file written on Windows reads the same). It returns false at the end
-of the input, which a last line without "\n" doesn't stop. This is `wc`,
+of the input, which a last line without "\n" doesn't stop, and also if
+the input can't be read, leaving the String empty. This is `wc`,
 the line, word and byte counter, for its input:
 
 ```kl
@@ -292,6 +294,12 @@ again. Close every File you open; `defer f.close();` right after the open
 does it on every way out (a `defer` ignores the result). `--leak-check`
 reports files left open at exit.
 
+What `take(&f)` leaves behind, and what `alloc` makes, is the empty File:
+a closed one (its `open` field is false). Each of its methods, `close`
+too, gives an `Err` ("Bad file descriptor"); only `os.open`, `os.create`
+and `os.append_to` open a file. A path with a NUL byte in it is refused
+(EINVAL), since C would read the path only up to that byte.
+
 This is a small `grep`: the lines of a file that contain a word, with
 their numbers. The file is a test's data file here; `{dir}` is where it
 is.
@@ -336,9 +344,11 @@ fn main() -> Result<(), os.Error> {
 For a whole file there are shortcuts: `os.read_file(path)` returns its
 contents as a String, and `os.write_file(path, bytes)` makes a file hold
 them. `os.remove(path)` deletes a file and `os.exists(path)` says whether
-there is one. Here a program keeps a small log, then reads it back:
+there is one. Here a program keeps a small log, then reads it back (in
+the directory named by its argument: the tests give each run an empty
+one, `{scratch}`):
 
-```kl args="{dir}"
+```kl args="{scratch}"
 use os;
 
 fn main() -> Result<(), os.Error> {

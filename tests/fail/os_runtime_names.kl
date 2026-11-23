@@ -1,0 +1,13 @@
+// The runtime's `kl_os_` functions are for klc's library `os` only
+// (milestone S): a program can't declare or define one.
+use os;
+
+extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+export fn kl_os_flush() {}
+
+fn main() {
+    print(os.args().len, "\n");
+}
+
+// error: os_runtime_names.kl:5:11: error: `kl_os_open` is a C name klc's runtime uses, so it can't be an `extern fn`
+// error: os_runtime_names.kl:6:11: error: `kl_os_flush` is a C name klc's runtime uses, so it can't be an `export fn`

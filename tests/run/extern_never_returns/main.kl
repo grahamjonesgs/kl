@@ -1,0 +1,22 @@
+// An `extern fn ... -> !` that returns after all (milestone S's review):
+// C's promise isn't checked, so klc traps right after the call (SIGILL
+// on x86_64) instead of running into whatever code follows. (A trap
+// loses what `print` buffered, so this writes to stderr.)
+use os;
+
+extern fn cret() -> !;
+
+fn after() {
+    os.eprint("after\n");
+}
+
+fn main() {
+    os.eprint("before\n");
+    unsafe { cret(); }
+}
+
+// targets: x86
+// c: helper.c
+// stderr: before
+// stderr: C returned
+// exit: 132

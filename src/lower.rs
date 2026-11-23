@@ -424,6 +424,9 @@ declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare i32 @memcmp(ptr, ptr, i64)
 ";
 
+/// After a call of an `extern fn ... -> !` (milestone S's review).
+const TRAP_DECL: &str = "declare void @llvm.trap() #1";
+
 /// `os.eprint`'s runtime functions (milestone S), declared when used.
 const EPRINT_DECLS: [&str; 4] = [
     "declare void @kl_eprint_str(ptr, i64) #0",
@@ -2185,7 +2188,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // A call of a `-> !` function (milestone S): made, then
             // nothing after it runs.
             match &e.kind {
-                H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
+                H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => {
+                    self.c_call(*id, args, &e.ty);
+                    // C's word that it never returns isn't checked: one
+                    // that does stops here, not in whatever follows.
+                    if !self.terminated {
+                        if !self.m.decls.contains(&TRAP_DECL) {
+                            self.m.decls.push(TRAP_DECL);
+                        }
+                        self.emit("call void @llvm.trap()");
+                    }
+                    Val::None
+                }
                 H::Call(id, args) => {
                     let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
                     self.call(false, &name, args, &e.ty, e.span)

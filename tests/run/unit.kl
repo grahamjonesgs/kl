@@ -55,6 +55,17 @@ fn consume(s: String, stop: bool) -> i64 {
     n
 }
 
+// The same through a function value of type `fn(str) -> !`.
+fn consume_with(s: String, stop: bool, die: fn(str) -> !) -> i64 {
+    if stop {
+        free(s);
+        die("stopped");
+    }
+    let n = s.len;
+    free(s);
+    n
+}
+
 fn main() {
     var a = Account { balance: 10 };
     match withdraw_twice(&a, 4) {
@@ -94,7 +105,9 @@ fn main() {
     free(units);
     var s: String = [];
     append(&s, "four");
-    print(pick(5), " ", consume(s, false), "\n");
+    var s2: String = [];
+    append(&s2, "three");
+    print(pick(5), " ", consume(s, false), " ", consume_with(s2, false, fail), "\n");
     let q: Result<(), str> = Err("broken");
     match q {
         Ok(()) => {}
@@ -112,7 +125,7 @@ fn main() {
 // out: through a function value
 // out: true true true
 // out: 2 of 3
-// out: 5 4
+// out: 5 4 5
 // out: err: broken
 // out: failing: negative
 // exit: 101

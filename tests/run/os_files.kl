@@ -131,7 +131,7 @@ fn main() -> Result<(), os.Error> {
         Ok(s) => free(s),
         Err(e) => print("read a directory: ", e.message(), ", ", e.kind(), "\n"),
     }
-    print("kinds: ", os.Error { errno: 17 }.kind(), " ", os.Error { errno: 1 }.kind(), " ", os.Error { errno: 99999 }.message(), "\n");
+    print("kinds: ", os.Error { errno: 17 }.kind(), " ", os.Error { errno: 1 }.kind(), " ", os.Error { errno: 99999 }.message(), ", ", os.Error { errno: 200 }.message(), "\n");
     Ok(())
 }
 
@@ -156,4 +156,4 @@ fn main() -> Result<(), os.Error> {
 // out: remove: true true
 // out: create in a missing directory: NotFound
 // out: read a directory: Is a directory, Other
-// out: kinds: AlreadyExists PermissionDenied unknown error
+// out: kinds: AlreadyExists PermissionDenied unknown error, unknown error

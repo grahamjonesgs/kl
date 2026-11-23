@@ -16,7 +16,8 @@
 //!   // out: TEXT     one line of expected stdout (`// out:` alone is an
 //!                    empty line); stdout must match exactly. On bare metal
 //!                    it is the UART output (with CR LF as LF)
-//!   // exit: N       expected exit status (default 0; not checked on bare
+//!   // exit: N       expected exit status (default 0; 128 + N for a
+//!                    program killed by signal N; not checked on bare
 //!                    metal, where the emulator doesn't report it)
 //!   // stderr: TEXT  a substring that stderr must contain (on bare metal:
 //!                    the UART output, which must then start with the
@@ -63,9 +64,10 @@
 //!   NAME.stdin       a file next to the program: its standard input,
 //!                    exactly (instead of the lines above)
 //!   // merged: LINE  one line of what the program writes with stdout and
-//!                    stderr both going to one file (it is run again so):
-//!                    with any, it must match exactly (a checked build's
-//!                    leak report left out)
+//!                    stderr both going to one file (it is run again so,
+//!                    with a new scratch directory, the same input and
+//!                    the same expected exit status): with any, it must
+//!                    match exactly (the leak report left out)
 //!   ```
 //!   Every program also runs as a checked build (`klc --checked`): on x86
 //!   at -O0 and -O2 and bare metal at -O2, built for klausscpu-linux, with
@@ -375,6 +377,44 @@ fn output_with_input(cmd: &mut Command, input: Option<Vec<u8>>, limit: std::time
     Ok(Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() })
 }
 
+/// A program's exit status; killed by a signal: 128 + its number, as a
+/// shell says.
+fn exit_code(st: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    st.code().or_else(|| st.signal().map(|s| 128 + s))
+}
+
+/// Run a command whose stdout and stderr are already set, with `input` as
+/// its standard input (None: /dev/null), killing it after `limit`.
+fn run_with_input(cmd: &mut Command, input: Option<Vec<u8>>, limit: std::time::Duration) -> Result<std::process::ExitStatus, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = cmd.stdin(stdin).spawn().map_err(|e| format!("can't run: {e}"))?;
+    let feed = input.map(|bytes| {
+        let mut w = child.stdin.take().unwrap();
+        std::thread::spawn(move || {
+            let _ = w.write_all(&bytes);
+        })
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(st) = child.try_wait().map_err(|e| format!("can't wait: {e}"))? {
+            break st;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("killed after {} s (it didn't finish)", limit.as_secs()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    if let Some(f) = feed {
+        let _ = f.join();
+    }
+    Ok(status)
+}
+
 fn klc(args: &[&str]) -> Output {
     Command::new(KLC).args(args).output().expect("can't run klc")
 }
@@ -459,21 +499,28 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     }
     let r = output_with_input(&mut cmd, stdin_of(path, &exp), RUN_TIMEOUT)?;
     if !exp.merged.is_empty() {
-        // Again, with stdout and stderr in one file: the order the two
-        // were written in.
+        // Again, with stdout and stderr in one file (the order the two
+        // were written in), as the first run: a new scratch directory,
+        // the same input, the same exit status. The leak report is left
+        // out, as tests/board.sh's check.sh leaves it out.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
         let file = out_dir.join(format!("{stem}{opt}{chk}.merged"));
         let f = std::fs::File::create(&file).unwrap();
         let mut again = Command::new(&exe);
-        again.env("KL_MMIO_MOCK", mock.join(",")).args(exp.args.iter().map(|a| scratch(a, &dir, path))).stdin(std::process::Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f);
+        again.env("KL_MMIO_MOCK", mock.join(",")).args(exp.args.iter().map(|a| scratch(a, &dir, path))).stdout(f.try_clone().unwrap()).stderr(f);
         for (k, v) in &exp.env {
             again.env(k, scratch(v, &dir, path));
         }
-        match again.status() {
-            Ok(_) => {
-                let got: String = std::fs::read_to_string(&file).unwrap_or_default().lines().filter(|l| !(checked && l.starts_with("leak check:"))).map(|l| format!("{l}\n")).collect();
+        match run_with_input(&mut again, stdin_of(path, &exp), RUN_TIMEOUT) {
+            Ok(st) => {
+                let got: String = std::fs::read_to_string(&file).unwrap_or_default().lines().filter(|l| !l.starts_with("leak check:")).map(|l| format!("{l}\n")).collect();
                 let want: String = exp.merged.iter().map(|l| format!("{l}\n")).collect();
                 if got != want {
                     problems.push(format!("stdout and stderr in one file differ\n--- expected\n{want}--- got\n{got}---"));
+                }
+                if exit_code(&st) != Some(exp.exit) {
+                    problems.push(format!("run again (stdout and stderr in one file): exit status {:?}, expected {}", exit_code(&st), exp.exit));
                 }
             }
             Err(e) => problems.push(format!("can't run it again: {e}")),
@@ -490,7 +537,8 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     if out != exp.stdout {
         problems.push(format!("stdout differs\n--- expected\n{}--- got\n{}---", exp.stdout, out));
     }
-    if r.status.code() != Some(exp.exit) {
+    let code = exit_code(&r.status);
+    if code != Some(exp.exit) {
         problems.push(format!("exit status {:?}, expected {}", r.status.code(), exp.exit));
     }
     let err = show(&r.stderr);

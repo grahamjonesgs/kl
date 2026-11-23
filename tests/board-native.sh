@@ -100,6 +100,22 @@ T=${TMPDIR:-/tmp}/kl-native.$$
 mkdir -m 700 "$T" || { echo "check.sh: can't make $T" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
+# `{scratch}` in $1 replaced by $S: not with sed, since a TMPDIR may hold
+# `&` or `|`.
+subst() {
+	r=
+	t=$1
+	while :; do
+		case $t in
+		*'{scratch}'*)
+			r=$r${t%%'{scratch}'*}$S
+			t=${t#*'{scratch}'}
+			;;
+		*) break ;;
+		esac
+	done
+	printf '%s' "$r$t"
+}
 # The programs to run (default: all); "$@" is then each program's command.
 only=" $* "
 all=$#
@@ -136,13 +152,13 @@ while read -r name want flags; do
 	set -- env
 	if [ -f "$name.env" ]; then
 		while IFS= read -r a; do
-			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+			set -- "$@" "$(subst "$a")"
 		done < "$name.env"
 	fi
 	set -- "$@" "$T/$name"
 	if [ -f "$name.args" ]; then
 		while IFS= read -r a; do
-			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+			set -- "$@" "$(subst "$a")"
 		done < "$name.args"
 	fi
 	input=/dev/null
