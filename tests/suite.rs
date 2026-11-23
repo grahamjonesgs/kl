@@ -65,6 +65,7 @@
 
 mod debug;
 mod guide;
+mod lsp;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -940,6 +941,9 @@ fn main() {
         if baremetal {
             jobs.push(("debug: lldb on the emulator's gdbserver (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_emulator(&d))));
         }
+    }
+    if filter.as_ref().is_none_or(|f| "lsp".contains(f.as_str())) {
+        jobs.push(("klc lsp: a scripted session (tests/lsp/sample.kl)".into(), Box::new(lsp::session)));
     }
     if filter.as_ref().is_none_or(|f| "ir.sums".contains(f.as_str())) {
         jobs.push(("the IR without --checked is unchanged (tests/ir.sums)".into(), Box::new(ir_unchanged)));

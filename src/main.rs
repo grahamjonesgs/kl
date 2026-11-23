@@ -12,6 +12,9 @@ mod diag;
 mod driver;
 mod gen_board;
 mod hir;
+mod ide;
+mod json;
+mod lsp;
 mod lexer;
 mod loans;
 mod lower;
@@ -31,6 +34,7 @@ const USAGE: &str = "\
 usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc run FILE.kl [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
+       klc lsp                                 (a language server on stdin/stdout)
 
   build      compile FILE.kl to an executable (default name: FILE)
   run        build for the machine klc runs on (x86_64-linux on the PC,
@@ -38,6 +42,9 @@ usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-
              its status
   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
              lib/board.overrides
+  lsp        serve the Language Server Protocol on stdin and stdout, for
+             editors: diagnostics, hover, go to definition, references,
+             completion and the outline (editors/vscode uses it)
   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
              or klausscpu-none (bare metal: an ELF for klausscc or the board).
@@ -94,6 +101,9 @@ fn klc_main() -> ExitCode {
     }
     if cmd == "gen-board" {
         return gen_board::main(&args[1..]);
+    }
+    if cmd == "lsp" {
+        return lsp::main();
     }
     let run = match cmd.as_str() {
         "build" => false,

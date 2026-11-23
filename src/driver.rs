@@ -67,6 +67,26 @@ pub fn compile_text(
     debug: Option<&str>,
     library: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Compiled, String> {
+    let Front { src, diags, prog, .. } = front_end(path, text, target, mmio, library);
+    match prog {
+        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked, debug), warnings: diags.render_all(&src) }),
+        _ => Err(diags.render_all(&src)),
+    }
+}
+
+/// What the phases before lowering make of a program.
+pub struct Front {
+    /// The program's file, then the libraries it uses.
+    pub src: Source,
+    pub diags: Diags,
+    /// The syntax tree, the libraries' items included.
+    pub module: crate::ast::Module,
+    /// The checked program; None after an error.
+    pub prog: Option<crate::hir::Program>,
+}
+
+/// Lex, parse, resolve and check (types, ownership and borrows).
+pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, library: &dyn Fn(&str) -> Option<String>) -> Front {
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
     let tokens = lexer::lex(&src.files[0].text, 0, &mut diags);
@@ -95,6 +115,7 @@ pub fn compile_text(
         for nested in lm.uses {
             diags.error(nested.span, "a library can't `use` another library");
         }
+        module.uses.push(u);
     }
     // Lexer and parser errors don't stop name resolution and checking: the
     // parser recovers, so later errors are still worth reporting. Only the
@@ -102,10 +123,7 @@ pub fn compile_text(
     let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone };
     let globals = names::collect(&module, opts, &mut diags);
     let prog = check::check(&module, globals, opts, &mut diags);
-    match prog {
-        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked, debug), warnings: diags.render_all(&src) }),
-        _ => Err(diags.render_all(&src)),
-    }
+    Front { src, diags, module, prog }
 }
 
 /// The clang that builds hosted programs for `target`:

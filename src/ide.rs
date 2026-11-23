@@ -1,0 +1,179 @@
+//! What the language server (lsp.rs) learns from the checker: which
+//! definition each name refers to, the type of each expression, and where
+//! each local variable is visible.
+//!
+//! The checker reports as it goes, through a thread-local recorder that
+//! the server turns on around one analysis (`start`, `take`). When it is
+//! off, as in every ordinary compilation, each report is a no-op.
+
+use std::cell::RefCell;
+
+use crate::device::{DeviceDef, RegDef};
+use crate::diag::Span;
+use crate::names::Globals;
+use crate::types::{Defs, EnumDef, StructDef, Type};
+
+/// What a name refers to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Def {
+    /// A local variable or parameter, by where it is declared.
+    Local(Span),
+    /// A top-level variable (`Globals::globals`).
+    Global(usize),
+    Func(usize),
+    Struct(usize),
+    /// A struct's field: the struct and the field's index.
+    Field(usize, usize),
+    Enum(usize),
+    /// An enum's variant: the enum and the variant's index.
+    Variant(usize, usize),
+    Device(usize),
+    Reg(usize),
+    /// A register's field: the register and the field's index.
+    RegField(usize, usize),
+    /// A built-in: `print`, `alloc`, ..., `.len`, `.cap`, `.trigger()`.
+    Builtin(&'static str),
+}
+
+/// A local variable as declared.
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub name: String,
+    pub ty: Type,
+    /// Its name where it is declared.
+    pub decl: Span,
+    /// `let`, `var`, `param`, `for` or `match`.
+    pub kind: &'static str,
+    /// Where the name can be used: its block (from the declaration on).
+    pub scope: Span,
+}
+
+/// A function's signature, for hovers.
+#[derive(Clone, Debug)]
+pub struct Sig {
+    pub name: String,
+    pub params: Vec<(String, Type)>,
+    pub ret: Type,
+    pub span: Span,
+}
+
+/// A top-level variable, for hovers.
+#[derive(Clone, Debug)]
+pub struct GlobalInfo {
+    pub name: String,
+    pub ty: Option<Type>,
+    pub mutable: bool,
+    pub shared: bool,
+    pub span: Span,
+}
+
+#[derive(Default)]
+pub struct Index {
+    /// Each name used (or declared), and what it refers to.
+    pub uses: Vec<(Span, Def)>,
+    /// Each expression checked, and its type.
+    pub exprs: Vec<(Span, Type)>,
+    pub locals: Vec<Local>,
+    /// The top level, as the checker saw it.
+    pub structs: Vec<StructDef>,
+    pub struct_spans: Vec<Span>,
+    pub enums: Vec<EnumDef>,
+    pub enum_spans: Vec<Span>,
+    pub devices: Vec<DeviceDef>,
+    pub device_spans: Vec<Span>,
+    pub regs: Vec<RegDef>,
+    pub funcs: Vec<Sig>,
+    pub globals: Vec<GlobalInfo>,
+}
+
+impl Index {
+    pub fn defs(&self) -> Defs<'_> {
+        Defs { structs: &self.structs, enums: &self.enums }
+    }
+
+    /// The local declared at `decl`.
+    pub fn local(&self, decl: Span) -> Option<&Local> {
+        self.locals.iter().find(|l| l.decl == decl)
+    }
+}
+
+thread_local! {
+    static INDEX: RefCell<Option<Index>> = const { RefCell::new(None) };
+}
+
+/// Start recording.
+pub fn start() {
+    INDEX.with(|i| *i.borrow_mut() = Some(Index::default()));
+}
+
+/// Stop recording; what was recorded.
+pub fn take() -> Index {
+    INDEX.with(|i| i.borrow_mut().take()).unwrap_or_default()
+}
+
+fn with(f: impl FnOnce(&mut Index)) {
+    INDEX.with(|i| {
+        if let Some(ix) = i.borrow_mut().as_mut() {
+            f(ix);
+        }
+    });
+}
+
+/// A name at `span` refers to `def`.
+pub fn use_(span: Span, def: Def) {
+    with(|ix| ix.uses.push((span, def)));
+}
+
+/// The expression at `span` has type `ty`.
+pub fn expr(span: Span, ty: &Type) {
+    with(|ix| ix.exprs.push((span, ty.clone())));
+}
+
+/// A local is declared; visible in `scope`.
+pub fn local(name: &str, ty: &Type, decl: Span, mutable: bool, scope: Span) {
+    with(|ix| {
+        let kind = if mutable { "var" } else { "let" };
+        ix.locals.push(Local { name: name.to_string(), ty: ty.clone(), decl, kind, scope });
+        ix.uses.push((decl, Def::Local(decl)));
+    });
+}
+
+/// How many locals have been declared (for `rescope`).
+pub fn mark() -> usize {
+    let mut n = 0;
+    with(|ix| n = ix.locals.len());
+    n
+}
+
+/// The locals declared since `mark` are visible in `scope`, and are of
+/// this kind (parameters, loop variables, a `match` arm's bindings).
+pub fn rescope(mark: usize, scope: Span, kind: &'static str) {
+    with(|ix| {
+        for l in ix.locals.iter_mut().skip(mark) {
+            l.scope = scope;
+            l.kind = kind;
+        }
+    });
+}
+
+/// The top level, once the checker has the top-level variables' types.
+pub fn top_level(g: &Globals) {
+    with(|ix| {
+        ix.structs = g.structs.clone();
+        ix.struct_spans = g.struct_spans.clone();
+        ix.enums = g.enums.clone();
+        ix.enum_spans = g.enum_spans.clone();
+        ix.devices = g.devices.clone();
+        ix.device_spans = g.device_spans.clone();
+        ix.regs = g.regs.clone();
+        ix.funcs = g
+            .funcs
+            .iter()
+            .map(|f| {
+                let name = g.func_ids.iter().find(|(_, id)| g.funcs[**id].span == f.span).map_or(String::new(), |(n, _)| n.clone());
+                Sig { name, params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(), ret: f.ret.clone(), span: f.span }
+            })
+            .collect();
+        ix.globals = g.globals.iter().map(|x| GlobalInfo { name: x.name.clone(), ty: x.ty.clone(), mutable: x.mutable, shared: x.shared, span: x.span }).collect();
+    });
+}

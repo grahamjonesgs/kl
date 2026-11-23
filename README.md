@@ -1370,6 +1370,38 @@ debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 lldb-server on the board; see the guide's chapter 13 and klausscpu-runtime's
 DEBUGGING.md.
 
+## The language server (`klc lsp`)
+
+`klc lsp` serves the Language Server Protocol on stdin and stdout, for
+editors (editors/vscode starts it; any LSP client can). Every change of a
+document runs klc's whole front end on its text, the ownership and borrow
+checks included (about 3 ms for 1000 lines in a release build), with
+src/ide.rs recording what the checker resolves. It gives:
+- diagnostics on open, change and save: klc's errors and warnings, a
+  note with a place as relatedInformation, one without appended to the
+  message (`= note: ...`);
+- hover: a local's or top-level variable's type, a function's signature,
+  a struct, enum or variant, and for registers the access mode, value
+  width, address and attributes from the device declaration (fields with
+  their bits and types); else the type of the expression under the
+  cursor;
+- go to definition and find references for functions, structs, fields,
+  enums, variants, locals, constants, devices, registers and register
+  fields (a library's items, `use board;`, open from a copy in
+  `~/.cache/klc/lib/`);
+- completion of the names in scope, keywords and types, and after `.` a
+  struct's fields (through pointers too), `len`/`cap`, an enum's
+  variants, a device's registers and a register's fields;
+- document symbols: functions, structs and their fields, enums and their
+  variants, devices with their registers, top-level variables, handlers.
+
+Positions are UTF-16, as LSP's default. The target decides some checks
+(Linux allows only the whitelisted registers, `interrupt` is bare metal
+only): `initializationOptions: {"target": "klausscpu-linux"}`, or
+`workspace/didChangeConfiguration` with `{"settings": {"kl": {"target":
+...}}}`; the default is x86_64-linux. tests/lsp/mod.rs drives a scripted
+session over the protocol in `cargo test`.
+
 ## Diagnostics
 
 Errors show `file:line:col`, the source line and a caret, and compilation
@@ -1403,6 +1435,9 @@ src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
 src/debuginfo.rs  the DWARF metadata of `-g` builds
+src/lsp.rs      klc lsp: the language server
+src/ide.rs      what the checker tells the language server (uses, types, scopes)
+src/json.rs     JSON for the language server
 src/target.rs   triples, data layouts, how registers are reached, the host
 src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,

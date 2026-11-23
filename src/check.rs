@@ -56,6 +56,7 @@ impl<'a> FnChecker<'a> {
             poisoned: false,
             defer_labels: Vec::new(),
             fn_name: None,
+            block_spans: Vec::new(),
         }
     }
 }
@@ -95,6 +96,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             g.globals[k].ty = Some(gl.as_ref().map_or(Type::Error, |x| x.ty.clone()));
         }
     }
+    crate::ide::top_level(&g);
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
@@ -302,6 +304,9 @@ struct FnChecker<'a> {
     poisoned: bool,
     /// The function being checked (for messages).
     fn_name: Option<String>,
+    /// The blocks being checked, innermost last (for the language
+    /// server: where a local can be used).
+    block_spans: Vec<Span>,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -1109,6 +1114,10 @@ impl FnChecker<'_> {
         self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
         self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let });
         self.scopes.last_mut().unwrap().insert(name.to_string(), id);
+        if !name.contains('.') {
+            let end = self.block_spans.last().map_or(span.hi, |b| b.hi);
+            crate::ide::local(name, &self.locals[id].ty, span, mutable, Span { lo: span.lo, hi: end });
+        }
         id
     }
 
@@ -1121,6 +1130,7 @@ impl FnChecker<'_> {
     fn func(&mut self, f: &ast::FnDecl, id: usize) -> hir::Func {
         let sig = &self.g.funcs[id];
         self.scopes.push(HashMap::new());
+        let mark = crate::ide::mark();
         let mut params = Vec::new();
         for (p, ty) in f.params.iter().zip(sig.params.clone()) {
             if self.scopes[0].contains_key(&p.name.name) {
@@ -1131,6 +1141,8 @@ impl FnChecker<'_> {
             self.locals[id].param = true;
             params.push(id);
         }
+        crate::ide::rescope(mark, f.body.span, "param");
+        crate::ide::use_(f.name.span, crate::ide::Def::Func(id));
         self.fn_name = Some(f.name.name.clone());
         let ret = self.ret.clone();
         let mut body = self.block(&f.body, Some(&ret));
@@ -1482,6 +1494,7 @@ impl FnChecker<'_> {
 
     fn block(&mut self, b: &ast::Block, expected: Option<&Type>) -> hir::Block {
         self.scopes.push(HashMap::new());
+        self.block_spans.push(b.span);
         let mut stmts = Vec::new();
         let mut diverges = false;
         for s in &b.stmts {
@@ -1501,6 +1514,7 @@ impl FnChecker<'_> {
             }
         }
         self.scopes.pop();
+        self.block_spans.pop();
         let ty = match &tail {
             Some(t) if !diverges => t.ty.clone(),
             _ if diverges => Type::Never,
@@ -2157,6 +2171,17 @@ impl FnChecker<'_> {
         if x.ty != Type::Never && operands_diverge(&x) {
             x.ty = Type::Never;
         }
+        // For the language server: the type, and what a name refers to.
+        crate::ide::expr(e.span, &x.ty);
+        if let A::Name(_) = &e.kind {
+            use crate::ide::Def;
+            match &x.kind {
+                H::Local(id) => crate::ide::use_(e.span, Def::Local(self.locals[*id].span)),
+                H::Global(id) => crate::ide::use_(e.span, Def::Global(*id)),
+                H::FuncRef(id) => crate::ide::use_(e.span, Def::Func(*id)),
+                _ => {}
+            }
+        }
         x
     }
 
@@ -2370,6 +2395,7 @@ impl FnChecker<'_> {
                         let def = &self.g.structs[*id];
                         match def.fields.iter().position(|(n, _)| *n == field.name) {
                             Some(i) => {
+                                crate::ide::use_(field.span, crate::ide::Def::Field(*id, i));
                                 let t = def.fields[i].1.clone();
                                 mk(H::Field(Box::new(b), i), t)
                             }
@@ -2385,9 +2411,13 @@ impl FnChecker<'_> {
                     Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String
                         if field.name == "len" =>
                     {
+                        crate::ide::use_(field.span, crate::ide::Def::Builtin("len"));
                         mk(H::Len(Box::new(b)), I64)
                     }
-                    Type::Dyn(_) | Type::String if field.name == "cap" => mk(H::Cap(Box::new(b)), I64),
+                    Type::Dyn(_) | Type::String if field.name == "cap" => {
+                        crate::ide::use_(field.span, crate::ide::Def::Builtin("cap"));
+                        mk(H::Cap(Box::new(b)), I64)
+                    }
                     Type::Never => b,
                     Type::Error => err_expr(span),
                     t => {
@@ -2931,11 +2961,13 @@ impl FnChecker<'_> {
             return err_expr(span);
         };
         let def = &self.g.structs[id];
+        crate::ide::use_(name.span, crate::ide::Def::Struct(id));
         let mut seen = vec![false; def.fields.len()];
         let mut out = Vec::new();
         for (f, v) in fields {
             match def.fields.iter().position(|(n, _)| *n == f.name) {
                 Some(i) => {
+                    crate::ide::use_(f.span, crate::ide::Def::Field(id, i));
                     if seen[i] {
                         self.error(f.span, format!("field `{}` is given twice", f.name));
                     }
@@ -3204,7 +3236,10 @@ impl FnChecker<'_> {
             match self.reg_path(base) {
                 RegPath::No => {}
                 RegPath::Bad => return err_expr(span),
-                RegPath::Reg(r, f) => return self.trigger(r, f, args, base.span, span),
+                RegPath::Reg(r, f) => {
+                    crate::ide::use_(m.span, crate::ide::Def::Builtin("trigger"));
+                    return self.trigger(r, f, args, base.span, span);
+                }
             }
         }
         // `Enum.Variant(values)`.
@@ -3294,6 +3329,11 @@ impl FnChecker<'_> {
     /// A call of a name that isn't a local: a built-in or a top-level
     /// function.
     fn named_call(&mut self, name: &str, name_span: Span, args: &[ast::Expr], span: Span) -> hir::Expr {
+        if let Some(b) = crate::names::BUILTIN_FUNCS.iter().find(|b| **b == name) {
+            crate::ide::use_(name_span, crate::ide::Def::Builtin(b));
+        } else if let Some(&id) = self.g.func_ids.get(name) {
+            crate::ide::use_(name_span, crate::ide::Def::Func(id));
+        }
         if name == "print" {
             let mut out = Vec::new();
             for a in args {
@@ -3334,16 +3374,21 @@ impl FnChecker<'_> {
     /// Is `e` the name of an enum (and not of a local)? Then `e.X` is a
     /// variant.
     fn enum_name(&self, e: &ast::Expr) -> Option<usize> {
-        match &e.kind {
+        let id = match &e.kind {
             A::Name(n) if self.lookup(n).is_none() => self.g.enum_ids.get(n).copied(),
             _ => None,
+        };
+        if let Some(id) = id {
+            crate::ide::use_(e.span, crate::ide::Def::Enum(id));
         }
+        id
     }
 
     /// The variant `name` of enum `eid`, or None (reported).
     fn find_variant(&mut self, eid: usize, name: &ast::Ident) -> Option<usize> {
         let def = &self.g.enums[eid];
         if let Some(i) = def.variants.iter().position(|v| v.name == name.name) {
+            crate::ide::use_(name.span, crate::ide::Def::Variant(eid, i));
             return Some(i);
         }
         let names: Vec<_> = def.variants.iter().map(|v| v.name.as_str()).collect();
@@ -3453,7 +3498,11 @@ impl FnChecker<'_> {
             let multi = arm.pats.len() > 1;
             let before = self.diags.list.len();
             self.bind_view = bind_view;
+            let mark = crate::ide::mark();
             let pats: Vec<hir::Pat> = arm.pats.iter().map(|p| self.pattern(p, &sty, matchable, multi)).collect();
+            if let Some(p) = arm.pats.first() {
+                crate::ide::rescope(mark, p.span.to(arm.body.span), "match");
+            }
             self.bind_view = None;
             pat_errors |= self.diags.list.len() > before;
             let saved = self.guard_floor.replace(self.loops.len());
@@ -3579,6 +3628,7 @@ impl FnChecker<'_> {
                     self.bind_all_as_error(fields);
                     return hir::Pat::Wild;
                 };
+                crate::ide::use_(enum_name.span, crate::ide::Def::Enum(eid));
                 let vi = self.find_variant(eid, variant);
                 if !skip && sty.enum_id() != Some(eid) {
                     let msg = format!(
@@ -3756,7 +3806,9 @@ impl FnChecker<'_> {
                 }
                 let ty = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
                 self.scopes.push(HashMap::new());
+                let mark = crate::ide::mark();
                 let id = self.declare(&var.name, ty, false, var.span);
+                crate::ide::rescope(mark, var.span.to(body.span), "for");
                 self.local_info[id].kind = LocalKind::Loop;
                 self.push_loop(label, "for", None);
                 let blk = self.unit_block(body);
@@ -3790,7 +3842,9 @@ impl FnChecker<'_> {
                     );
                 }
                 self.scopes.push(HashMap::new());
+                let mark = crate::ide::mark();
                 let id = self.declare(&var.name, elem, false, var.span);
+                crate::ide::rescope(mark, var.span.to(body.span), "for");
                 self.local_info[id].kind = LocalKind::Loop;
                 self.push_loop(label, "for", None);
                 let blk = self.unit_block(body);
@@ -3988,16 +4042,21 @@ impl FnChecker<'_> {
 
     /// Is `e` the name of a device (and not of a local)?
     fn device_name(&self, e: &ast::Expr) -> Option<usize> {
-        match &e.kind {
+        let id = match &e.kind {
             A::Name(n) if self.lookup(n).is_none() => self.g.device_ids.get(n).copied(),
             _ => None,
+        };
+        if let Some(id) = id {
+            crate::ide::use_(e.span, crate::ide::Def::Device(id));
         }
+        id
     }
 
     /// The register of device `d` called `name`, or None (reported).
     fn find_reg(&mut self, d: usize, name: &ast::Ident) -> Option<RegId> {
         let dev = &self.g.devices[d];
         if let Some(&r) = dev.regs.iter().find(|&&r| self.g.regs[r].name == name.name) {
+            crate::ide::use_(name.span, crate::ide::Def::Reg(r));
             return Some(r);
         }
         let names: Vec<_> = dev.regs.iter().map(|&r| self.g.regs[r].name.as_str()).collect();
@@ -4021,7 +4080,10 @@ impl FnChecker<'_> {
         let Some(r) = self.find_reg(d, reg) else { return RegPath::Bad };
         let def = &self.g.regs[r];
         match def.field(&last.name) {
-            Some(f) => RegPath::Reg(r, Some(f)),
+            Some(f) => {
+                crate::ide::use_(last.span, crate::ide::Def::RegField(r, f));
+                RegPath::Reg(r, Some(f))
+            }
             None => {
                 let msg = format!("register `{}` has no field `{}`", def.full_name, last.name);
                 let d = Diag::error(last.span, msg);

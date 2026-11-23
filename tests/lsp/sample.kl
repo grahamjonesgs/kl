@@ -1,0 +1,25 @@
+// The program tests/lsp/mod.rs's scripted language-server session asks
+// about (hovers, definitions, completion). It compiles cleanly.
+use board;
+
+struct Point { x: i32, y: i32 }
+
+enum Mode: u8 { Off, Slow = 4, Fast }
+
+let LIMIT: i64 = 10;
+
+fn scale(p: *const Point, k: i32) -> i32 {
+    return p.x * k + p.y;
+}
+
+fn main() {
+    let origin = Point { x: 1, y: 2 };
+    var mode = Mode.Slow;
+    Board.leds = 0x0f;
+    let sw = Board.switches.sw3;
+    if sw { mode = Mode.Fast; }
+    for i in 0..LIMIT {
+        let doubled = scale(&origin, i as i32);
+        print(doubled, " ", mode, "\n");
+    }
+}

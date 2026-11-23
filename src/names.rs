@@ -114,9 +114,13 @@ impl Globals {
                     "str" => Type::Str,
                     "String" => Type::String,
                     _ => match self.struct_ids.get(n) {
-                        Some(&id) => Type::Struct(id),
+                        Some(&id) => {
+                            crate::ide::use_(te.span, crate::ide::Def::Struct(id));
+                            Type::Struct(id)
+                        }
                         None if self.enum_ids.contains_key(n) => {
                             let id = self.enum_ids[n];
+                            crate::ide::use_(te.span, crate::ide::Def::Enum(id));
                             self.enums[id].ty(id)
                         }
                         None if self.broken.contains(n) => Type::Error,
