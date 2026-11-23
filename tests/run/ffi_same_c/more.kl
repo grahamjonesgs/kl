@@ -1,0 +1,6 @@
+// Another declaration of strlen, with `*const u8`.
+extern fn strlen(s: *const u8) -> u64;
+
+pub fn len(s: *const u8) -> u64 {
+    unsafe { strlen(s) }
+}

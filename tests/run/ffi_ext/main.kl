@@ -1,0 +1,30 @@
+// C interop: narrow integers are extended as the C ABI says (signext or
+// zeroext; KlaussCPU also sign-extends 32-bit ones). Each value is a wide
+// one cut down with `as`, so the register holds garbage above it unless
+// klc extends it; ext.c reads the whole register the ABI promises.
+extern fn seen_i8(x: i8) -> i64;
+extern fn seen_u8(x: u8) -> i64;
+extern fn seen_i16(x: i16) -> i64;
+extern fn seen_u16(x: u16) -> i64;
+extern fn seen_bool(b: bool) -> i64;
+extern fn seen_i32(x: i32) -> i64;
+extern fn seen_u32(x: u32) -> i64;
+
+fn main() {
+    var big: i64 = 0x1_7000_FF9C;
+    var other: i64 = 0x5_A5A5_0000;
+    unsafe {
+        print(seen_i8(big as i8), " ", seen_u8(big as u8), " ", seen_i16(big as i16), " ", seen_u16(big as u16), "\n");
+        print(seen_i32(big as i32), " ", seen_u32(big as u32), "\n");
+        let t = (other & big) != 0;
+        print(seen_bool(t), " ", seen_bool(big == other), "\n");
+        big = -2;
+        print(seen_i8(big as i8), " ", seen_u8(big as u8), " ", seen_i32(big as i32), "\n");
+    }
+}
+
+// c: ext.c
+// out: -100 156 -100 65436
+// out: 1879113628 1879113628
+// out: 1 0
+// out: -2 254 -2

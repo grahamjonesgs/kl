@@ -2,9 +2,10 @@
 //
 // A Kl str is a pointer and a length, and isn't NUL-terminated; a C string
 // is a pointer to bytes ending at the first NUL. `c.string` makes an owned
-// copy with the NUL that C wants, `c.ptr` the pointer to give C, and
-// `c.str` a view of a string C gives back. `c.malloc` and `c.free` are C's
-// heap, for memory C gives or takes.
+// copy with the NUL that C wants, `c.ptr` the pointer to give C, `c.str`
+// (an `unsafe fn`) a view of a string C gives back, and `c.str_in` the
+// string in a buffer Kl holds, bounded by it. `c.malloc` and `c.free` are
+// C's heap, for memory C gives or takes.
 //
 //     use c;
 //     extern fn puts(s: *const u8) -> i32;
@@ -47,15 +48,27 @@ pub fn ptr(b: []const u8) -> *const u8 {
     &b[0]
 }
 
-/// The C string at `p`, up to its NUL (left out), as a str: a view of C's
-/// memory, valid while C keeps it there (copy it into a String to keep
-/// it). `p` mustn't be null.
-pub fn str(p: *const u8) -> str {
+/// The C string at `p`, up to its NUL (left out), as a str: a view of the
+/// memory `p` points into, tied to what `p` views (the one-input rule).
+///
+/// Unsafe: strlen runs until it finds a NUL, so the caller must make sure
+/// there is one in the memory `p` views, and that C keeps it there while
+/// the str is used (copy it into a String to keep it). `p` mustn't be
+/// null. For bytes Kl holds, `c.str_in` is the safe, bounded form.
+pub unsafe fn str(p: *const u8) -> str {
     if p == null {
         panic("c.str: a null pointer");
     }
-    unsafe {
-        let n = strlen(p) as i64;
-        (p as *raw u8)[..n] as str
+    let n = strlen(p) as i64;
+    (p as *raw u8)[..n] as str
+}
+
+/// The C string in `b`: its bytes up to the first NUL, or all of `b` if
+/// it has none. Safe: it never reads past `b` (a buffer C filled, say).
+pub fn str_in(b: []const u8) -> str {
+    var n: i64 = 0;
+    while n < b.len && b[n] != 0 {
+        n += 1;
     }
+    unsafe { (b as []raw u8)[..n] as str }
 }

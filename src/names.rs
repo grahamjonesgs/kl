@@ -27,6 +27,8 @@ pub struct FnSig {
     pub span: Span,
     /// `extern fn` or `export fn` (milestone F).
     pub abi: ast::FnAbi,
+    /// `unsafe fn`: calls need `unsafe`.
+    pub unsafe_: bool,
 }
 
 impl FnSig {
@@ -467,7 +469,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             g.func_ids.insert(n.clone(), g.funcs.len());
-            g.funcs.push(FnSig { params: Vec::new(), param_names: f.params.iter().map(|p| p.name.name.clone()).collect(), ret: Type::Error, span: f.name.span, abi: f.abi });
+            g.funcs.push(FnSig { params: Vec::new(), param_names: f.params.iter().map(|p| p.name.name.clone()).collect(), ret: Type::Error, span: f.name.span, abi: f.abi, unsafe_: f.unsafe_.is_some() });
         }
     }
     globals_names(&mut g, module, diags);
@@ -657,6 +659,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if !sig.params.is_empty() {
                 diags.error(sig.span, "`main` takes no parameters");
             }
+            if sig.unsafe_ {
+                diags.error(sig.span, "`main` can't be an `unsafe fn`: nothing calls it from `unsafe` code (write an `unsafe` block inside it)");
+            }
             if !matches!(sig.ret, Type::Unit | Type::Int(IntTy::I32) | Type::Error) {
                 diags.error(
                     sig.span,
@@ -679,6 +684,23 @@ fn c_signature(g: &Globals, f: &ast::FnDecl, params: &[Type], ret: &Type, diags:
             let msg = format!("the {word} fn `{name}` can't pass {} (parameter `{}`) to or from C: {why}", g.show(t), p.name.name);
             diags.push(Diag::error(p.ty.span, msg).help(help));
         }
+    }
+    // A Kl function can't make a writable view of what a read-only view
+    // parameter views (its body is checked); an extern has no body, so its
+    // signature mustn't claim to.
+    if matches!(f.abi, ast::FnAbi::Extern(_))
+        && matches!(ret, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut))
+        && let Some(src) = crate::types::view_sources(params, ret, &g.defs())
+        && let [k] = src[..]
+        && params[k].is_const_view()
+    {
+        let at = f.ret.as_ref().map_or(f.name.span, |r| r.span);
+        let ro = g.show(ret).to_string().replacen('*', "*const ", 1).replacen("[]", "[]const ", 1);
+        diags.push(
+            Diag::error(at, format!("the extern fn `{name}` returns a writable view ({}) of what its read-only parameter `{}` views", g.show(ret), f.params[k].name.name))
+                .note(None, "the result views what that argument views (the one-input rule), so through it the caller could write data it may only read")
+                .help(format!("return a read-only view (`{ro}`), or a raw pointer (`*raw ...`) if the memory is C's")),
+        );
     }
     if let Some((why, help)) = crate::cabi::problem(ret, crate::cabi::Pos::Result, &g.defs()) {
         let at = f.ret.as_ref().map_or(f.name.span, |r| r.span);
@@ -710,6 +732,14 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
+        if export && crate::cabi::RUNTIME_LIBC.contains(&sym) {
+            diags.push(
+                Diag::error(f.name.span, format!("`{sym}` is a C library function klc's runtime calls, so an `export fn` can't take its name"))
+                    .note(None, format!("the program would define `{sym}` in the C library's place, and the runtime's (and the C library's) calls of it would reach this function"))
+                    .help("rename the function"),
+            );
+            continue;
+        }
         if crate::cabi::reserved(sym) {
             let kind = if export { "export" } else { "extern" };
             let mut d = Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses, so it can't be an `{kind} fn`"));
@@ -735,14 +765,23 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             } else {
                 let (a, b) = (&g.funcs[pid], &g.funcs[id]);
                 let same = a.params.len() == b.params.len()
-                    && a.params.iter().zip(&b.params).all(|(x, y)| crate::cabi::same_c_type(x, y))
-                    && crate::cabi::same_c_type(&a.ret, &b.ret);
+                    && a.params.iter().zip(&b.params).all(|(x, y)| crate::cabi::same_c_type(x, y, &g.defs()))
+                    && crate::cabi::same_c_type(&a.ret, &b.ret, &g.defs());
                 if !same {
+                    // The error goes on the program's declaration, not into
+                    // one of klc's libraries (lib/c.kl's private strlen).
+                    let builtin = |sp: Span| module.mods.list.get(module.mods.at(sp.lo)).is_some_and(|m| m.builtin);
+                    let (here, there, here_sig, there_sig, there_key) = if builtin(f.name.span) && !builtin(prev.name.span) {
+                        (prev.name.span, f.name.span, a, b, f.name.name.as_str())
+                    } else {
+                        (f.name.span, prev.name.span, b, a, *pkey)
+                    };
+                    let lib = if builtin(there) { format!(" (in klc's library `{}`)", there_key.split('.').next().unwrap_or("")) } else { String::new() };
                     diags.push(
-                        Diag::error(f.name.span, format!("the C function `{sym}` is declared twice with different types"))
-                            .note(Some(prev.name.span), format!("`{pkey}` declares it as {}", show_sig(g, a)))
-                            .note(None, format!("here it is {}", show_sig(g, b)))
-                            .help("declare it with the same parameter and result types (pointers of any kind to the same type are the same in C)"),
+                        Diag::error(here, format!("the C function `{sym}` is declared twice with different types"))
+                            .note(Some(there), format!("`{there_key}`{lib} declares it as {}", show_sig(g, there_sig)))
+                            .note(None, format!("here it is {}", show_sig(g, here_sig)))
+                            .help("declare it with the same parameter and result types (pointers of any kind to the same type are the same in C, and a raw pointer is any pointer)"),
                     );
                 }
             }

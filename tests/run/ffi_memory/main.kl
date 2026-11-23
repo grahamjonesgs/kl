@@ -46,22 +46,23 @@ fn main() {
     }
 
     // C strings: C's, viewed as a str; Kl's, copied with a NUL for C.
-    let g = c.str(unsafe { c_greeting() as *const u8 });
+    let g = unsafe { c.str(c_greeting() as *const u8) };
     print(g, " (", g.len, ")\n");
     let name = c.string("kl and c");
     defer free(name);
     print("strlen ", unsafe { strlen(c.ptr(name)) }, " c_strlen ", unsafe { c_strlen(c.ptr(name)) }, "\n");
     var buf = [0 as u8; 32];
     unsafe { c_upper(c.ptr(name), &buf[0], 32); }
-    print(c.str(&buf[0]), "\n");
+    print(c.str_in(buf[..]), "\n");
     // A NUL inside ends the string as C sees it.
     let cut = c.string("ab\0cd");
     defer free(cut);
-    print("cut ", cut.len, " ", c.str(&cut[0]), "\n");
+    let bare = ['n', 'o', ' ', 'n', 'u', 'l'];          // no NUL: all of it
+    print("cut ", cut.len, " ", c.str_in(cut), " ", c.str_in(bare[..]), "\n");
     // Copied into a String to keep.
     var kept: String = [];
     defer free(kept);
-    append(&kept, c.str(&buf[0]), "!");
+    append(&kept, c.str_in(buf[..]), "!");
     print(kept, "\n");
 
     // Memory C allocates goes back to C: `c.free` is C's free.
@@ -90,7 +91,7 @@ fn main() {
 // out: hello from C (12)
 // out: strlen 8 c_strlen 8
 // out: KL AND C
-// out: cut 6 ab
+// out: cut 6 ab no nul
 // out: KL AND C!
 // out: Kl and c
 // out: ok

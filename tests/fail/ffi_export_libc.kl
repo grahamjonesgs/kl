@@ -1,0 +1,15 @@
+// C interop (review of F): an `export fn` can't take the name of a C
+// library function klc's runtime calls (its calls would reach the Kl
+// function), nor of one LLVM calls for copies; declaring one `extern` is
+// fine.
+extern fn strlen(s: *const u8) -> u64;
+export fn malloc(n: u64) -> *raw u8 { null }
+export fn write(fd: i32, p: *raw u8, n: u64) -> i64 { 0 }
+export fn memcpy(d: *raw u8, s: *raw u8, n: u64) -> *raw u8 { d }
+export fn fwrite(p: *raw u8, n: u64, k: u64, f: *raw u8) -> u64 { 0 }
+fn main() {}
+
+// error: ffi_export_libc.kl:6:11: error: `malloc` is a C library function klc's runtime calls, so an `export fn` can't take its name
+// error: ffi_export_libc.kl:7:11: error: `write` is a C library function
+// error: ffi_export_libc.kl:8:11: error: `memcpy` is a C library function
+// error: ffi_export_libc.kl:9:11: error: `fwrite` is a C library function

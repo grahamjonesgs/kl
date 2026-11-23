@@ -1,0 +1,22 @@
+// `unsafe fn` (added after F's review): its callers are `unsafe` code.
+use mem;
+
+unsafe fn first(xs: *raw [3]i64) -> i64 {
+    xs[0]
+}
+
+fn main() {
+    var a: i64 = 1;
+    var b: i64 = 2;
+    let ra = &a as *raw i64;
+    let rb = &b as *raw i64;
+    unsafe {
+        mem.swap_at(ra, rb);
+        print(mem.peek(ra), " ", mem.peek(rb), "\n");
+    }
+    var xs = [7, 8, 9];
+    print(unsafe { first(&xs as *raw [3]i64) }, " ", mem.count(), "\n");
+}
+
+// out: 2 1
+// out: 7 2

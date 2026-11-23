@@ -1,0 +1,4 @@
+// `main` can't be an `unsafe fn`.
+unsafe fn main() {}
+
+// error: unsafe_main.kl:2:11: error: `main` can't be an `unsafe fn`

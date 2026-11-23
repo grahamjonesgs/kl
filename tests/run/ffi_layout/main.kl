@@ -20,7 +20,7 @@ extern fn fill_shape(s: *Shape);
 fn main() {
     let ms = [Mixed { a: 1, b: -2, c: 3, d: true, e: 4000000000, f: 255 }, Mixed { a: 0, b: 0, c: 0, d: false, e: 0, f: 0 }];
     let m = &ms[0];
-    print(c.str(unsafe { check_mixed(m, &m.a, &m.b, &m.c, &m.d, &m.e, &m.f) as *const u8 }));
+    print(unsafe { c.str(check_mixed(m, &m.a, &m.b, &m.c, &m.d, &m.e, &m.f) as *const u8) });
 
     let p = Point { x: 7, y: 8 };
     let name = c.string("tri");
@@ -33,10 +33,10 @@ fn main() {
     let s = &shapes[0];
     let sname = &s.name as *raw *raw u8 as *raw u8;
     let snext = &s.next as *raw *raw Point as *raw Point;
-    print(c.str(unsafe { check_shape(s, &s.corners, &s.level, sname, &s.tags, snext) as *const u8 }));
+    print(unsafe { c.str(check_shape(s, &s.corners, &s.level, sname, &s.tags, snext) as *const u8) });
 
     let tiny = [Tiny { on: false, v: 1 }, Tiny { on: true, v: 2 }];
-    print(c.str(unsafe { check_tiny(&tiny[0]) as *const u8 }));
+    print(unsafe { c.str(check_tiny(&tiny[0]) as *const u8) });
 
     var back = Mixed { a: 0, b: 0, c: 0, d: false, e: 0, f: 0 };
     unsafe { fill_mixed(&back); }

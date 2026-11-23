@@ -324,7 +324,7 @@ fn script(s: &mut Session) -> Result<(), String> {
 /// and the `unsafe` error as a diagnostic.
 fn c_interop(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "use c;\n\n/// C's string length.\nextern fn strlen(s: *const u8) -> u64;\n\n/// What C calls back.\nexport fn kl_tick(n: i64) -> i64 {\n    n + 1\n}\n\nfn main() {\n    let s = c.string(\"hi\");\n    let n = unsafe { strlen(c.ptr(s)) };\n    print(n, kl_tick(1));\n    unsafe { c.free(c.malloc(1)); }\n    free(s);\n}\n";
+    let text = "use c;\n\n/// C's string length.\nextern fn strlen(s: *const u8) -> u64;\n\n/// What C calls back.\nexport fn kl_tick(n: i64) -> i64 {\n    n + 1\n}\n\nfn main() {\n    let s = c.string(\"hi\");\n    let n = unsafe { strlen(c.ptr(s)) };\n    print(n, kl_tick(1));\n    unsafe { c.free(c.malloc(1)); }\n    print(unsafe { c.str(c.ptr(s)) });\n    free(s);\n}\n";
     let uri = format!("file://{}", dir.join("ffi.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -340,12 +340,14 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
     has("definition of an extern fn", &d, &[&uri, &format!(r#""start":{{"line":{dl},"character":10}}"#)])?;
     let h = s.request(64, "textDocument/hover", &at(&uri, pos(text, "c.free", 0, 3)))?;
     has("hover on a library's C function", &h, &["extern fn c.free(p: *raw u8)", "C function `free`"])?;
+    let h = s.request(67, "textDocument/hover", &at(&uri, pos(text, "c.str(c.ptr", 0, 3)))?;
+    has("hover on an unsafe fn", &h, &["unsafe fn c.str(p: *const u8) -> str"])?;
     let d = s.request(65, "textDocument/definition", &at(&uri, pos(text, "c.str", 0, 3)))?;
     has("definition of a library's function", &d, &["klc/lib/c.kl"])?;
     let typing = text.replace("    free(s);\n", "    free(s);\n    c.\n");
     change(s, &uri, 2, &typing);
     let c = s.request(66, "textDocument/completion", &at(&uri, pos(&typing, "    c.\n", 0, 6)))?;
-    has("completion of a library's C functions", &c, &[r#""label":"string""#, r#""label":"str""#, r#""label":"free""#, r#""detail":"extern fn c.free(p: *raw u8)""#])?;
+    has("completion of a library's C functions", &c, &[r#""label":"string""#, r#""label":"str""#, r#""label":"free""#, r#""detail":"extern fn c.free(p: *raw u8)""#, r#""label":"str_in""#, r#""detail":"unsafe fn c.str(p: *const u8) -> str""#])?;
     lacks("completion of a library's C functions", &c, &[r#""label":"strlen""#])?;
     let unsafe_missing = text.replace("unsafe { strlen(c.ptr(s)) }", "strlen(c.ptr(s))");
     change(s, &uri, 3, &unsafe_missing);

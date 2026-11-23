@@ -1,0 +1,8 @@
+// C interop (review of F): a declaration that clashes with one in klc's
+// library `c` (its private strlen) is reported at the program's own.
+use c;
+extern fn strlen(s: *const u8) -> u32;
+fn main() {}
+
+// error: ffi_clash_in_library.kl:4:11: error: the C function `strlen` is declared twice with different types
+// error: lib/c.kl:20:11: note: `c.strlen` (in klc's library `c`) declares it as fn(*const u8) -> u64

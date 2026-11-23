@@ -1,0 +1,18 @@
+// C interop, x86_64: a struct that exactly fills the integer registers
+// left goes in them (as clang passes it), not on the stack: an S16 with two
+// registers free, an S8 with one, both ways (the independent review's
+// test: ffi_abi had no such call, so `need >= free` passed it).
+struct S16 { a: i64, b: i64 }
+struct S8 { a: i32, b: i32 }
+extern fn fit2(a: i64, b: i64, c: i64, d: i64, s: S16, t: i64) -> i64;
+extern fn fit1(a: i64, b: i64, c: i64, d: i64, e: i64, s: S8, t: i64) -> i64;
+export fn kfit2(a: i64, b: i64, c: i64, d: i64, s: S16, t: i64) -> i64 { a + b + c + d + s.a * 100 + s.b * 1000 + t * 10000 }
+export fn kfit1(a: i64, b: i64, c: i64, d: i64, e: i64, s: S8, t: i64) -> i64 { a + b + c + d + e + s.a as i64 * 100 + s.b as i64 * 1000 + t * 10000 }
+extern fn drive() -> i64;
+fn main() {
+    unsafe {
+        print(fit2(1, 2, 3, 4, S16 { a: 5, b: 6 }, 7), " ", fit1(1, 2, 3, 4, 5, S8 { a: 6, b: 7 }, 8), " ", drive(), "\n");
+    }
+}
+// c: fit.c
+// out: 76510 87615 164125

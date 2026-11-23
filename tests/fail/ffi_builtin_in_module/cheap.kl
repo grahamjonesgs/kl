@@ -1,0 +1,8 @@
+// A module whose extern fn has a built-in's name: inside the module,
+// which `free` does an unqualified call mean?
+pub extern fn malloc(n: u64) -> *raw u8;
+pub extern fn free(p: *raw u8);
+pub fn round_trip() {
+    let p = unsafe { malloc(16) };
+    unsafe { free(p); }
+}

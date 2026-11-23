@@ -48,7 +48,7 @@ fn main() {}
 // error: ffi_types.kl:19:27: error: the extern fn `takes_holder` can't pass Holder (parameter `h`) to or from C: struct `Holder` has no C layout: its field `xs` is [dyn]i64
 // error: ffi_types.kl:20:26: error: the extern fn `takes_empty` can't pass Empty (parameter `e`) to or from C: struct `Empty` has size 0, which no C struct has
 // error: ffi_types.kl:21:28: error: the extern fn `returns_str` can't return str across C: a str has no C type
-// error: for a C string use `*raw u8` (C's `char *`): `c.str(p as *const u8)` views one C gives
+// error: for a C string use `*raw u8` (C's `char *`): `unsafe { c.str(p as *const u8) }` views one C gives
 // error: ffi_types.kl:22:30: error: the extern fn `returns_array` can't return [2]i64 across C: C returns no array ([2]i64) by value
 // error: ffi_types.kl:25:30: error: the export fn `exported_slice` can't pass []i64 (parameter `xs`) to or from C
 // error: ffi_types.kl:26:32: error: the export fn `exported_string` can't return String across C

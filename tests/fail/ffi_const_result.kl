@@ -1,0 +1,14 @@
+use c;
+// strchr declared the way C writes it: char *strchr(const char *, int).
+extern fn strchr(s: *const u8, ch: i32) -> *u8;
+fn main() {
+    let s = c.string("abc");          // `let`: never written
+    defer free(s);
+    let p = unsafe { strchr(c.ptr(s), 'b' as i32) };
+    *p = 'X';                          // safe code writes into `s`
+    print(s[1], "\n");
+    print(c.str_in(s), "\n");
+}
+
+// error: ffi_const_result.kl:3:44: error: the extern fn `strchr` returns a writable view (*u8) of what its read-only parameter `s` views
+// error: = help: return a read-only view (`*const u8`), or a raw pointer (`*raw ...`) if the memory is C's

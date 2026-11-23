@@ -946,6 +946,66 @@ fn c_files_cli() -> Result<(), String> {
     Ok(())
 }
 
+/// Every C library function klc's runtime calls (the undefined symbols of
+/// runtime/klrt.c's object, in every configuration klc builds it: hosted
+/// with the mock and the Linux driver, checked or not, for x86_64 and
+/// KlaussCPU, and bare metal) is a name `export fn` can't take (cabi.rs
+/// `RUNTIME_LIBC`; the review of F found `export fn malloc` replacing the
+/// runtime's). Needs klausscpu-llvm's llvm-nm.
+fn runtime_symbols_reserved() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/rt-syms");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let klrt = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/klrt.c");
+    let bin = debug::llvm_bin();
+    let rt = sibling("klausscpu-runtime");
+    let hosted = [vec!["-DKL_MMIO_MOCK"], vec!["-DKL_MMIO_LINUX"], vec!["-DKL_MMIO_MOCK", "-DKL_LEAK_CHECK", "-DKL_CHECKED"], vec!["-DKL_MMIO_LINUX", "-DKL_LEAK_CHECK", "-DKL_CHECKED"]];
+    let mut builds: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    for d in &hosted {
+        let mut flags: Vec<String> = d.iter().map(|x| x.to_string()).collect();
+        builds.push((PathBuf::from("clang"), flags.clone()));
+        if rt.join("linux-ws/dyn/sysroot").exists() {
+            flags.extend(["--target=klausscpu-unknown-linux-musl".to_string(), format!("--sysroot={}", rt.join("linux-ws/dyn/sysroot").display())]);
+            builds.push((bin.join("clang"), flags));
+        }
+    }
+    if rt.join("picolibc-install/include").exists() {
+        for extra in [vec![], vec!["-DKL_LEAK_CHECK", "-DKL_CHECKED"]] {
+            let mut flags: Vec<String> = ["-target", "klausscpu-unknown-elf", "-nostdlib", "-D__IEEE_LITTLE_ENDIAN", "-D_LDBL_EQ_DBL", "-DKL_BAREMETAL"].iter().map(|x| x.to_string()).collect();
+            flags.extend(["-isystem".to_string(), rt.join("picolibc-install/include").display().to_string(), "-I".to_string(), rt.display().to_string()]);
+            flags.extend(extra.iter().map(|x| x.to_string()));
+            builds.push((bin.join("clang"), flags));
+        }
+    }
+    let mut syms: Vec<String> = Vec::new();
+    for (k, (cc, flags)) in builds.iter().enumerate() {
+        let obj = dir.join(format!("klrt{k}.o"));
+        let o = Command::new(cc).args(flags).arg("-O2").arg("-c").arg(&klrt).arg("-o").arg(&obj).output().map_err(|e| format!("can't run {}: {e}", cc.display()))?;
+        if !o.status.success() {
+            return Err(format!("{} {flags:?} klrt.c failed:\n{}", cc.display(), show(&o.stderr)));
+        }
+        let o = Command::new(bin.join("llvm-nm")).arg("--undefined-only").arg(&obj).output().map_err(|e| format!("can't run llvm-nm: {e}"))?;
+        for l in show(&o.stdout).lines() {
+            if let Some(s) = l.split_whitespace().last().filter(|s| !syms.iter().any(|x| x == s)) {
+                syms.push(s.to_string());
+            }
+        }
+    }
+    if syms.len() < 10 {
+        return Err(format!("too few undefined symbols in klrt.o: {syms:?}"));
+    }
+    let prog: String = syms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
+    let f = dir.join("exports.kl");
+    std::fs::write(&f, prog).unwrap();
+    let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+    let err = show(&o.stderr);
+    let missed: Vec<&String> = syms.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
+    if o.status.code() != Some(1) || !missed.is_empty() {
+        return Err(format!("export fns of the runtime's C library functions {missed:?} aren't rejected:\n{err}"));
+    }
+    Ok(())
+}
+
 /// The 64-bit FNV-1a hash of `b` (stable, unlike std's hashers).
 fn fnv1a(b: &[u8]) -> u64 {
     b.iter().fold(0xcbf29ce484222325u64, |h, &c| (h ^ c as u64).wrapping_mul(0x100000001b3))
@@ -1126,6 +1186,9 @@ fn main() {
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
+        if debug::available() {
+            jobs.push(("export fn can't take a C library name the runtime calls".into(), Box::new(runtime_symbols_reserved)));
+        }
         jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));

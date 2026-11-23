@@ -154,6 +154,9 @@ pub struct FnDecl {
     /// `extern fn` (a C function, declared without a body) or `export fn`
     /// (a Kl function C can call by its plain name), milestone F.
     pub abi: FnAbi,
+    /// `unsafe fn`: only `unsafe` code may call it, and its body is
+    /// `unsafe` (milestone F's review). The span is the word `unsafe`.
+    pub unsafe_: Option<Span>,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
     /// An `extern fn`'s is empty (at its `;`).

@@ -1322,6 +1322,11 @@ impl FnChecker<'_> {
         }
         self.fn_name = Some(f.name.name.clone());
         self.func_id = Some(id);
+        // An `unsafe fn`'s body is `unsafe` code (no warning if it does
+        // nothing that needs it, as in Rust).
+        if f.unsafe_.is_some() {
+            self.unsafe_depth = 1;
+        }
         let ret = self.ret.clone();
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -2333,19 +2338,23 @@ impl FnChecker<'_> {
         false
     }
 
-    /// A call of the C function `name` (declared at `decl`) needs an
-    /// `unsafe` block; reports it outside one.
-    fn extern_needs_unsafe(&mut self, name: &str, span: Span, decl: Span) {
+    /// A call of the C function (`c`) or `unsafe fn` `name` (declared at
+    /// `decl`) needs an `unsafe` block; reports it outside one.
+    fn extern_needs_unsafe(&mut self, name: &str, span: Span, decl: Span, c: bool) {
         if self.unsafe_depth > 0 {
             self.unsafe_used += 1;
             return;
         }
-        self.diags.push(
+        let d = if c {
             Diag::error(span, format!("calling the C function `{name}` needs an `unsafe` block"))
                 .note(Some(decl), "it is declared `extern fn` here")
                 .note(None, "the compiler can't check what C code does with the pointers and memory it is given; write the call inside `unsafe { ... }`, where that is up to you")
-                .help(format!("`unsafe {{ {name}(...) }}`")),
-        );
+        } else {
+            Diag::error(span, format!("calling the unsafe fn `{name}` needs an `unsafe` block"))
+                .note(Some(decl), "it is declared `unsafe fn` here")
+                .note(None, "an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it")
+        };
+        self.diags.push(d.help(format!("`unsafe {{ {name}(...) }}`")));
     }
 
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
@@ -2434,6 +2443,16 @@ impl FnChecker<'_> {
                     if let Some(&id) = self.g.func_ids.get(k) {
                         // A top-level function as a value.
                         let sig = &self.g.funcs[id];
+                        if sig.unsafe_ {
+                            crate::ide::use_(span, crate::ide::Def::Func(id));
+                            self.diags.push(
+                                Diag::error(span, format!("`{n}` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
+                                    .note(Some(sig.span), "it is declared here")
+                                    .note(None, "a call of a function value needs no `unsafe`, so it would call `{n}` unchecked".replace("{n}", n))
+                                    .help(format!("wrap the call in a Kl function that ensures what `{n}` needs, and use that")),
+                            );
+                            return err_expr(span);
+                        }
                         if sig.is_extern() {
                             crate::ide::use_(span, crate::ide::Def::Func(id));
                             self.diags.push(
@@ -3577,6 +3596,30 @@ impl FnChecker<'_> {
         } else if let Some(&id) = self.g.func_ids.get(key.as_ref()) {
             crate::ide::use_(name_span, crate::ide::Def::Func(id));
         }
+        // In a module that declares an `extern fn` with a built-in's name
+        // (`pub extern fn free`), a plain `free(...)` could mean either.
+        if crate::names::BUILTIN_FUNCS.contains(&name) {
+            let m = self.g.mods.at(name_span.lo);
+            if m != 0 {
+                let mname = self.g.mods.list[m].name.clone();
+                let own = format!("{mname}.{name}");
+                if let Some(&id) = self.g.func_ids.get(&own) {
+                    self.diags.push(
+                        Diag::error(name_span, format!("`{name}` here could be Kl's built-in or this module's C function `{own}`"))
+                            .note(Some(self.g.funcs[id].span), format!("module `{mname}` declares `extern fn {name}` here"))
+                            .note(None, format!("a module's `extern fn` with a built-in's name is called only qualified, from other modules (`{own}(...)`); in its own module neither can be called unqualified"))
+                            .help(format!("call `{own}` from another module (a wrapper there), or move what needs Kl's `{name}` to another module")),
+                    );
+                    if self.unsafe_depth > 0 {
+                        self.unsafe_used += 1; // no second message about the `unsafe`
+                    }
+                    for a in args {
+                        self.expr(a, None);
+                    }
+                    return err_expr(span);
+                }
+            }
+        }
         if name == "print" {
             let mut out = Vec::new();
             for a in args {
@@ -3599,6 +3642,10 @@ impl FnChecker<'_> {
                 self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 self.error(name_span, format!("unknown function `{name}`"));
+            } else if self.unsafe_depth > 0 {
+                // A function that failed to parse (perhaps an `extern fn`):
+                // the `unsafe` around its call isn't reported as useless.
+                self.unsafe_used += 1;
             }
             for a in args {
                 self.expr(a, None);
@@ -3610,8 +3657,8 @@ impl FnChecker<'_> {
         let ret = sig.ret.clone();
         let decl = sig.span;
         let names = sig.param_names.clone();
-        if sig.is_extern() {
-            self.extern_needs_unsafe(name, name_span, decl);
+        if sig.is_extern() || sig.unsafe_ {
+            self.extern_needs_unsafe(name, name_span, decl, sig.is_extern());
         }
         match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
             Some(vals) => {
@@ -5003,6 +5050,21 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usi
             x
         })
         .collect();
+    // C can call back into Kl through any `export fn` while a C function
+    // runs, so a call of an `extern fn` may reach every export (the
+    // assumption loans.rs `across_call` makes too): the handler rules then
+    // cover export bodies that C reaches.
+    let exports: Vec<usize> = (0..funcs.len()).filter(|&f| matches!(funcs[f].abi, ast::FnAbi::Export(_))).collect();
+    let mut facts = facts;
+    let via_c = |f: usize| if exports.contains(&f) { " (perhaps through C, which may call any `export fn` while it runs)" } else { "" };
+    for fx in facts.iter_mut() {
+        if fx.calls.iter().any(|&c| funcs[c].is_extern()) {
+            fx.calls.extend(exports.iter().copied());
+        }
+        if fx.crit_calls.iter().any(|&c| funcs[c].is_extern()) {
+            fx.crit_calls.extend(exports.iter().copied());
+        }
+    }
     let in_main = reachable(&facts, main);
     let mut reported: Vec<u32> = Vec::new();
     // A `wait until` on shared variables that runs where interrupts are
@@ -5018,7 +5080,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usi
             let d = Diag::error(*span, format!("this `wait until` can never end: it waits for a `shared` variable, but {why}"))
                 .note(None, "only an interrupt handler (or `every`) can change the variable, and none can run there");
             diags.push(match at {
-                Some(a) => d.note(Some(a), format!("`{}` is called here", funcs[f].name)),
+                Some(a) => d.note(Some(a), format!("`{}` is called here{}", funcs[f].name, via_c(f))),
                 None => d,
             });
         }
@@ -5065,7 +5127,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usi
                 reported.push(span.lo);
                 let d = Diag::error(*span, format!("{op} can't be used in an interrupt or `every` handler, or in code it calls"))
                     .note(None, format!("the heap isn't safe there: {why}"));
-                let d = if f == h.func { d } else { d.note(Some(*hspan), format!("`{}` is called from {what}", funcs[f].name)) };
+                let d = if f == h.func { d } else { d.note(Some(*hspan), format!("`{}` is called from {what}{}", funcs[f].name, via_c(f))) };
                 diags.push(d);
             }
         }

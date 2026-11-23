@@ -142,6 +142,15 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == "extern" || k == "export") && matches!(self.peek_at(1), Tok::Fn)
     }
 
+    /// `unsafe fn` (or `unsafe extern fn`, rejected in fn_decl).
+    fn at_unsafe_fn(&self) -> bool {
+        self.at(&Tok::Unsafe) && match self.peek_at(1) {
+            Tok::Fn => true,
+            Tok::Ident(k) => (k == "extern" || k == "export") && matches!(self.peek_at(2), Tok::Fn),
+            _ => false,
+        }
+    }
+
     fn module(&mut self) -> Module {
         let mut items = Vec::new();
         let mut broken = Vec::new();
@@ -160,7 +169,7 @@ impl Parser<'_> {
                 let at = self.bump().span;
                 let what = match self.peek() {
                     Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => None,
-                    _ if self.at_shared() || self.at_abi_fn() => None,
+                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() => None,
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
@@ -175,7 +184,13 @@ impl Parser<'_> {
                 }
             }
             // The item's name, if the parse gets that far.
-            let at = if self.at_shared() || self.at_abi_fn() { 2 } else { 1 };
+            let at = if self.at_unsafe_fn() {
+                if matches!(self.peek_at(1), Tok::Fn) { 2 } else { 3 }
+            } else if self.at_shared() || self.at_abi_fn() {
+                2
+            } else {
+                1
+            };
             let name = match self.peek_at(at) {
                 Tok::Ident(n) => Some(n.clone()),
                 _ => None,
@@ -185,7 +200,7 @@ impl Parser<'_> {
                     f.public = public;
                     Item::Fn(f)
                 }),
-                _ if self.at_abi_fn() => self.fn_decl().map(|mut f| {
+                _ if self.at_abi_fn() || self.at_unsafe_fn() => self.fn_decl().map(|mut f| {
                     f.public = public;
                     Item::Fn(f)
                 }),
@@ -240,7 +255,7 @@ impl Parser<'_> {
     fn at_pub(&self) -> bool {
         matches!(self.peek(), Tok::Ident(k) if k == "pub")
             && match self.peek_at(1) {
-                Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => true,
+                Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var | Tok::Unsafe => true,
                 Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export"),
                 _ => false,
             }
@@ -300,6 +315,7 @@ impl Parser<'_> {
                         || self.at_contextual_item("interrupt")
                         || self.at_shared()
                         || self.at_abi_fn()
+                        || self.at_unsafe_fn()
                         || self.at_every()) =>
                 {
                     return;
@@ -377,6 +393,7 @@ impl Parser<'_> {
     /// `fn NAME(...) -> R { ... }`, `extern fn NAME(...) -> R;` or
     /// `export fn NAME(...) -> R { ... }`.
     fn fn_decl(&mut self) -> PResult<FnDecl> {
+        let unsafe_ = if self.at(&Tok::Unsafe) { Some(self.bump().span) } else { None };
         let abi = match self.peek() {
             Tok::Ident(k) if k == "extern" => FnAbi::Extern(self.bump().span),
             Tok::Ident(k) if k == "export" => FnAbi::Export(self.bump().span),
@@ -384,6 +401,14 @@ impl Parser<'_> {
         };
         self.expect(&Tok::Fn, "`fn`")?;
         let name = self.ident("a function name")?;
+        if let (Some(at), FnAbi::Extern(_) | FnAbi::Export(_)) = (unsafe_, abi) {
+            let why = if matches!(abi, FnAbi::Extern(_)) {
+                "every call of an `extern fn` needs `unsafe` already"
+            } else {
+                "C calls an `export fn`, so `unsafe` would say nothing to C; write an `unsafe fn` that the export calls"
+            };
+            self.diags.push(crate::diag::Diag::error(at, "`unsafe` can't go with `extern` or `export`").note(None, why).help("leave out `unsafe`"));
+        }
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();
         while !self.at(&Tok::RParen) {
@@ -421,7 +446,7 @@ impl Parser<'_> {
             }
             _ => self.block()?,
         };
-        Ok(FnDecl { name, public: false, abi, params, ret, body })
+        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body })
     }
 
     fn struct_decl(&mut self) -> PResult<StructDecl> {

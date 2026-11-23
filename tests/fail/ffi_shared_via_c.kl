@@ -1,0 +1,19 @@
+// `count` is used by the `every` handler and, through C, by the main
+// program (an export fn C calls): it must be `shared`, but klc doesn't see
+// the main program's use, since the export fn is reached only through C.
+var count: i64 = 0;
+
+export fn bump() { count += 1; }
+extern fn call_bump();
+
+every 1 ms {
+    if count > 5 { count = 0; }
+}
+
+fn main() {
+    var i = 0;
+    while i < 100 { unsafe { call_bump(); } i += 1; }
+}
+
+// error: ffi_shared_via_c.kl:10:20: error: `count` is used by the `every` handler and written by the main program, so it must be `shared`
+// error: ffi_shared_via_c.kl:6:20: note: the main program's write

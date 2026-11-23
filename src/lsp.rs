@@ -971,7 +971,8 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
         crate::ast::FnAbi::Extern(_) => "extern ",
         crate::ast::FnAbi::Export(_) => "export ",
     };
-    format!("{abi}fn {}({}){ret}", f.name, ps.join(", "))
+    let uns = if f.unsafe_ { "unsafe " } else { "" };
+    format!("{uns}{abi}fn {}({}){ret}", f.name, ps.join(", "))
 }
 
 /// Where a definition is declared.

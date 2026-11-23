@@ -1,0 +1,31 @@
+// A module with `pub unsafe fn`s: raw memory, with what each needs from
+// its caller in its doc comment.
+
+/// The i64 at `p`, which must point at a live i64.
+pub unsafe fn peek(p: *raw i64) -> i64 {
+    *p          // the body is `unsafe` code
+}
+
+/// Writes `v` at `p`, which must point at a live, writable i64.
+pub unsafe fn poke(p: *raw i64, v: i64) {
+    *p = v;
+    bump();
+}
+
+var pokes: i64 = 0;
+
+fn bump() {
+    pokes += 1;
+}
+
+/// How many pokes so far: a safe fn.
+pub fn count() -> i64 {
+    pokes
+}
+
+/// Calls an unsafe fn from another one, without a block.
+pub unsafe fn swap_at(a: *raw i64, b: *raw i64) {
+    let t = peek(a);
+    poke(a, peek(b));
+    poke(b, t);
+}

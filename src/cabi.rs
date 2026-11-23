@@ -193,7 +193,7 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
         ),
         Type::Str if pos == Pos::Result => no(
             "a str has no C type: it is a pointer and a length, and isn't NUL-terminated".into(),
-            "for a C string use `*raw u8` (C's `char *`): `c.str(p as *const u8)` views one C gives, in `unsafe`, and `c.string(s)` makes one for C (`use c;`)",
+            "for a C string use `*raw u8` (C's `char *`): `unsafe { c.str(p as *const u8) }` views one C gives, and `c.string(s)` makes one for C (`use c;`)",
         ),
         Type::Str => no(
             "a str has no C type: it is a pointer and a length, and isn't NUL-terminated".into(),
@@ -272,15 +272,38 @@ pub fn reserved(name: &str) -> bool {
     crate::driver::KLRT_C.match_indices(name).any(|(i, _)| (i == 0 || !word(b[i - 1])) && b.get(i + name.len()).is_none_or(|&c| !word(c)))
 }
 
-/// Do two Kl types mean the same C type (a C function declared twice)?
-/// Pointers of any kind (`*T`, `*const T`, `*raw T`) to the same type do.
-pub fn same_c_type(a: &Type, b: &Type) -> bool {
-    fn norm(t: &Type) -> Type {
-        match t {
-            Type::Ptr(e, _) => Type::Ptr(Box::new(norm(e)), View::Raw),
-            Type::Array(e, n) => Type::Array(Box::new(norm(e)), *n),
-            t => t.clone(),
-        }
+/// The C library's names that klc's runtime calls (the undefined symbols
+/// of runtime/klrt.c's object in every configuration: hosted, Linux,
+/// checked, bare metal), and the ones LLVM itself calls for memory copies:
+/// an `export fn` of one of these would take the C library's place, and
+/// the runtime's calls would reach the Kl function. (Declaring one as an
+/// `extern fn` is fine.) tests/suite.rs `runtime_symbols_reserved` checks
+/// the list against klrt.c's objects.
+pub const RUNTIME_LIBC: &[&str] = &[
+    "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "free", "fwrite", "getenv",
+    "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
+    "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
+    "stderr", "stdout", "strcspn", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",
+];
+
+/// Do two Kl types mean the same C type, as far as calling it goes (a C
+/// function declared twice)? Its calls then pass the same values the same
+/// way. A raw pointer is any pointer (C sees an opaque `void *`); other
+/// pointers of any kind to one type are one; a C-like enum is its tag's
+/// integer; 64-bit integers of either signedness are one (no extension).
+pub fn same_c_type(a: &Type, b: &Type, d: &Defs) -> bool {
+    let int = |t: &Type| match t {
+        Type::Int(i) => Some(*i),
+        Type::Enum(id) => Some(d.enums[*id].tag),
+        _ => None,
+    };
+    match (a, b) {
+        (Type::Ptr(_, View::Raw), Type::Ptr(..)) | (Type::Ptr(..), Type::Ptr(_, View::Raw)) => true,
+        (Type::Ptr(x, _), Type::Ptr(y, _)) => same_c_type(x, y, d),
+        (Type::Array(x, n), Type::Array(y, m)) => n == m && same_c_type(x, y, d),
+        _ => match (int(a), int(b)) {
+            (Some(x), Some(y)) => x.bits() == y.bits() && (x.signed() == y.signed() || x.bits() == 64),
+            _ => a == b,
+        },
     }
-    norm(a) == norm(b)
 }

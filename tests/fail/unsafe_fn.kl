@@ -1,0 +1,31 @@
+// `unsafe fn`: only `unsafe` code may call it, it is no function value,
+// and it can't go with `extern` or `export`. c.str is one (it runs strlen
+// on any pointer): safe code can't read past an object with it (the
+// review of F: tests/fail/unsafe_fn.kl's last lines read past `t.a`).
+use c;
+
+struct T { a: [4]u8, b: [4]u8, z: u8 }
+
+/// Reads `*p`: `p` must point at a live i64.
+unsafe fn read(p: *raw i64) -> i64 {
+    *p
+}
+
+unsafe extern fn twice(x: i64) -> i64;
+
+fn main() {
+    var x: i64 = 5;
+    let p = &x as *raw i64;
+    print(read(p), "\n");
+    let f = read;
+    let t = T { a: ['a', 'b', 'c', 'd'], b: ['E', 'F', 'G', 'H'], z: 0 };
+    let s = c.str(&t.a[0]);
+    print(s, unsafe { read(p) }, "\n");
+}
+
+// error: unsafe_fn.kl:14:1: error: `unsafe` can't go with `extern` or `export`
+// error: every call of an `extern fn` needs `unsafe` already
+// error: unsafe_fn.kl:19:11: error: calling the unsafe fn `read` needs an `unsafe` block
+// error: unsafe_fn.kl:10:11: note: it is declared `unsafe fn` here
+// error: unsafe_fn.kl:20:13: error: `read` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
+// error: unsafe_fn.kl:22:13: error: calling the unsafe fn `c.str` needs an `unsafe` block

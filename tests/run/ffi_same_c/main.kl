@@ -1,0 +1,25 @@
+// C interop (review of F): one C function declared in several places
+// needs only the same C types as far as calls go: any raw pointer is any
+// pointer, other pointers of any kind to one type are one, a 64-bit
+// integer's signedness doesn't matter. lib/c.kl declares strlen (u64) and
+// malloc (*raw u8) too.
+use c;
+use more;
+
+extern fn strlen(s: *raw u8) -> i64;
+extern fn malloc(n: u64) -> *raw i64;
+
+fn main() {
+    let s = c.string("four");
+    defer free(s);
+    unsafe {
+        print(strlen(&s[0] as *raw u8), " ", more.len(c.ptr(s)), "\n");
+        let p = malloc(16);
+        *p = 42;
+        print(*p, "\n");
+        c.free(p as *raw u8);
+    }
+}
+
+// out: 4 4
+// out: 42

@@ -1,0 +1,5 @@
+use cheap;
+fn main() { cheap.round_trip(); print("ok\n"); }
+
+// error: cheap.kl:7:14: error: `free` here could be Kl's built-in or this module's C function `cheap.free`
+// error: cheap.kl:4:15: note: module `cheap` declares `extern fn free` here
