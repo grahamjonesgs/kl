@@ -259,8 +259,21 @@
     "keywords": {
       "patterns": [
         {
+          "comment": "if let and while let: matching in a condition",
+          "match": "\\b(if|while)\\s+(let)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.kl" },
+            "2": { "name": "keyword.control.kl" }
+          }
+        },
+        {
           "name": "keyword.control.kl",
           "match": "\\b(?:if|else|while|loop|for|in|match|return|break|continue|defer|unsafe)\\b"
+        },
+        {
+          "comment": "the variants of Option and Result, written bare",
+          "name": "support.constant.variant.kl",
+          "match": "\\b(?:Some|None|Ok|Err)\\b"
         },
         {
           "name": "keyword.operator.word.kl",
@@ -288,7 +301,7 @@
         },
         {
           "name": "support.type.kl",
-          "match": "\\b(?:i(?:8|16|32|64)|u(?:[1-9]|[1-5][0-9]|6[0-4])|bool|str|String)\\b"
+          "match": "\\b(?:i(?:8|16|32|64)|u(?:[1-9]|[1-5][0-9]|6[0-4])|bool|str|String|Option|Result)\\b"
         }
       ]
     },
@@ -348,6 +361,7 @@
         { "name": "keyword.operator.assignment.kl", "match": "=" },
         { "name": "keyword.operator.arithmetic.kl", "match": "<<|>>|[-+*/%&|^!]" },
         { "name": "keyword.operator.at.kl", "match": "@" },
+        { "comment": "x?: return early on None or Err", "name": "keyword.operator.try.kl", "match": "\\?" },
         { "name": "punctuation.separator.kl", "match": "[,;:]" }
       ]
     }

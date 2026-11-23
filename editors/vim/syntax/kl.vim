@@ -31,6 +31,7 @@ syn match klNumber "\<[0-9][0-9_]*\>"
 
 " Keywords
 syn keyword klConditional if else match
+" `if let` and `while let` (`let` stays a keyword after them)
 syn keyword klRepeat      while loop for in
 syn keyword klStatement   return break continue defer
 syn keyword klOperatorWord as
@@ -42,11 +43,14 @@ syn keyword klStorageMod  const box
 syn match   klStorageMod  "\(\*\|\[\s*\]\)\s*\zsraw\>"
 syn keyword klStatement   unsafe
 syn keyword klBuiltin     print alloc free append panic take swap clone
-syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\)\>"
+syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\|Option\|Result\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations
 syn match klTypeName "\<[A-Z]\w*\>"
+" Option's and Result's variants, written bare; `x?` returns early
+syn keyword klVariant Some None Ok Err
+syn match klOperator "?"
 syn match klFnDecl   "\<fn\>\s\+\zs\h\w*"
 syn keyword klDeclKw fn
 syn match klTypeDecl "\<\(struct\|enum\)\>\s\+\zs\h\w*"
