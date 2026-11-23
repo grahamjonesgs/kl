@@ -270,6 +270,26 @@ impl Globals {
     }
 }
 
+/// The library (`use NAME;`) whose text holds `sp`; None for the program's.
+pub fn library_of(module: &ast::Module, sp: Span) -> Option<&str> {
+    module.libraries.iter().rev().find(|(_, base)| sp.lo >= *base).map(|(n, _)| n.as_str())
+}
+
+/// Name `n`, defined at `at`, was defined before at `prev`: the error
+/// `msg` at `at`, with `note` at `prev`. But when one of the two comes from
+/// a library and the other from the program, the error is at the program's,
+/// the one its author can rename, whichever came first.
+fn twice(module: &ast::Module, at: Span, prev: Span, n: &str, msg: String, note: &str) -> Diag {
+    let (mine, lib, theirs) = match (library_of(module, at), library_of(module, prev)) {
+        (Some(lib), None) => (prev, lib, at),
+        (None, Some(lib)) => (at, lib, prev),
+        _ => return Diag::error(at, msg).note(Some(prev), note),
+    };
+    Diag::error(mine, format!("`{n}` is already defined by `use {lib};`"))
+        .note(Some(theirs), format!("`use {lib};` defines `{n}` here"))
+        .note(None, "a library's items share the program's names: rename yours")
+}
+
 fn is_builtin_type(n: &str) -> bool {
     IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String")
 }
@@ -320,9 +340,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             continue;
         }
         if let Some(prev) = g.type_span(n) {
-            diags.push(
-                Diag::error(name.span, format!("{what} `{n}` is defined twice")).note(Some(prev), "first defined here"),
-            );
+            diags.push(twice(module, name.span, prev, n, format!("{what} `{n}` is defined twice"), "first defined here"));
             continue;
         }
         match item {
@@ -359,10 +377,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             if let Some(&prev) = g.func_ids.get(n) {
-                diags.push(
-                    Diag::error(f.name.span, format!("function `{n}` is defined twice"))
-                        .note(Some(g.funcs[prev].span), "first defined here"),
-                );
+                diags.push(twice(module, f.name.span, g.funcs[prev].span, n, format!("function `{n}` is defined twice"), "first defined here"));
                 continue;
             }
             g.func_ids.insert(n.clone(), g.funcs.len());
@@ -552,20 +567,14 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
         } else if is_builtin_type(n) {
             Some(format!("`{n}` is a built-in type"))
         } else if let Some(&f) = g.func_ids.get(n) {
-            diags.push(
-                Diag::error(v.name.span, format!("`{n}` is already a function"))
-                    .note(Some(g.funcs[f].span), "the function is defined here"),
-            );
+            diags.push(twice(module, v.name.span, g.funcs[f].span, n, format!("`{n}` is already a function"), "the function is defined here"));
             continue;
         } else if let Some(&k) = g.global_ids.get(n) {
-            diags.push(
-                Diag::error(v.name.span, format!("variable `{n}` is defined twice"))
-                    .note(Some(g.globals[k].span), "first defined here"),
-            );
+            diags.push(twice(module, v.name.span, g.globals[k].span, n, format!("variable `{n}` is defined twice"), "first defined here"));
             continue;
         } else {
             g.type_span(n).map(|at| {
-                diags.push(Diag::error(v.name.span, format!("`{n}` is already the name of a type or device")).note(Some(at), "defined here"));
+                diags.push(twice(module, v.name.span, at, n, format!("`{n}` is already the name of a type or device"), "defined here"));
                 String::new()
             })
         };

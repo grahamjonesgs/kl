@@ -109,6 +109,7 @@ pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, library
             continue;
         };
         let base = src.add(format!("lib/{}.kl", u.name), lib);
+        module.libraries.push((u.name.clone(), base as u32));
         let tokens = lexer::lex(&src.files.last().unwrap().text, base, &mut diags);
         let lm = parser::parse(tokens, &mut diags);
         module.items.extend(lm.items);

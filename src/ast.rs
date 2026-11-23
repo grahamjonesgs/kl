@@ -14,6 +14,10 @@ pub struct Module {
     pub items: Vec<Item>,
     /// `use NAME;` declarations: libraries built into klc (`board`).
     pub uses: Vec<Ident>,
+    /// The libraries whose items `items` holds: each one's name and the
+    /// position its text starts at (its `Source` file's base), in order.
+    /// Spans from there on are in that library.
+    pub libraries: Vec<(String, u32)>,
     /// Names of items that failed to parse. Uses of them aren't reported
     /// again as unknown names.
     pub broken: Vec<String>,

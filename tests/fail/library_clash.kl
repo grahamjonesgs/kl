@@ -1,0 +1,25 @@
+// A library's items (`use NAME;`) share the program's one namespace, so a
+// name the program defines again is an error, reported at the program's
+// definition, whichever kind of item either one is.
+use board;
+use display;
+
+let DISPLAY_DP: u8 = 1;
+
+fn display_text(s: str) -> u64 { s.len as u64 }
+
+fn DISPLAY_A() {}
+
+struct Seg7 { digits: u64 }
+
+fn main() {
+    print(display_text("x"), "\n");
+}
+
+// error: library_clash.kl:7:5: error: `DISPLAY_DP` is already defined by `use display;`
+// error: note: `use display;` defines `DISPLAY_DP` here
+// error: note: a library's items share the program's names: rename yours
+// error: library_clash.kl:9:4: error: `display_text` is already defined by `use display;`
+// error: library_clash.kl:11:4: error: `DISPLAY_A` is already defined by `use display;`
+// error: library_clash.kl:13:8: error: `Seg7` is already defined by `use board;`
+// error: note: `use board;` defines `Seg7` here

@@ -259,6 +259,33 @@ fn script(s: &mut Session) -> Result<(), String> {
     let h = s.request(23, "textDocument/hover", &at(wuri, (wl, wc)))?;
     has("hover after wide characters", &h, &["let n: i64", &format!(r#""start":{{"line":{wl},"character":{wc}}},"end":{{"line":{wl},"character":{}}}"#, wc + 1)])?;
 
+    // Two libraries: hover, definition and completion see both, and a
+    // name the program defines again is reported at the program's line.
+    let two = "use board;\nuse display;\nfn main() {\n    let p = display_text(\"HI\");\n    Seg7.all = DISPLAY_DP as u32;\n    print(p);\n}\n";
+    let turi = "file:///tmp/kl-lsp-test/two.kl";
+    open(s, turi, two);
+    let d = s.diagnostics(turi)?;
+    has("diagnostics with two libraries", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(30, "textDocument/hover", &at(turi, pos(two, "display_text", 0, 2)))?;
+    has("hover on a library's function", &h, &["fn display_text(s: str) -> u64"])?;
+    let h = s.request(31, "textDocument/hover", &at(turi, pos(two, "DISPLAY_DP", 0, 2)))?;
+    has("hover on a library's constant", &h, &["DISPLAY_DP: u8"])?;
+    let d = s.request(32, "textDocument/definition", &at(turi, pos(two, "display_text", 0, 2)))?;
+    has("definition in the second library", &d, &["klc/lib/display.kl"])?;
+    let d = s.request(33, "textDocument/definition", &at(turi, pos(two, "Seg7", 0, 1)))?;
+    has("definition in the first library", &d, &["klc/lib/board.kl"])?;
+    let c = s.request(34, "textDocument/completion", &at(turi, pos(two, "print(p)", 0, 0)))?;
+    has("completion from both libraries", &c, &[r#""label":"display_glyph""#, r#""label":"DISPLAY_BLANK""#, r#""label":"Seg7""#, r#""label":"p""#])?;
+    let clash = two.replace("fn main", "fn display_hex() {}\nfn main");
+    change(s, turi, 2, &clash);
+    let d = s.diagnostics(turi)?;
+    let (cl, cc) = pos(&clash, "display_hex", 0, 0);
+    has(
+        "a clash with a library",
+        &d,
+        &["`display_hex` is already defined by `use display;`", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#), "klc/lib/display.kl"],
+    )?;
+
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
     has("an unknown request", &e, &[r#""code":-32601"#])?;

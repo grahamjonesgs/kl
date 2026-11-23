@@ -182,7 +182,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, uses, broken }
+        Module { items, uses, broken, libraries: Vec::new() }
     }
 
     /// After an error at item level: skip to the next `fn`, `struct` or
