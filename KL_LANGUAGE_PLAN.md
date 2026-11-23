@@ -223,7 +223,9 @@ Code (0.4.0) formats documents and on save. One mechanical reformat
 (Z-reformat: 10 files and one guide fence; every program's IR
 byte-identical), after which `cargo test` checks that every .kl file and
 guide fence is formatted. Commits Z1–Z5 (850f78a, b00fab5, 778830b,
-9ed2e22, a79373b, Z5). Not yet run on the board.
+9ed2e22, a79373b, 9010846). `cargo test` 3742/3742 and 25 unit tests,
+debug and release (3740 before Z); editors/vscode-test 85/85. Not yet
+run on the board.
 
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
@@ -2591,8 +2593,9 @@ What was built:
 - **Z3** (778830b): tests/suite.rs `fmt_cli`.
 - **Z-reformat** (9ed2e22): every .kl file and the guide's Kl fences.
 - **Z4** (a79373b): tests/suite.rs `fmt_repository`.
-- **Z5**: the docs (the guide's chapters 18 and 19, README, editors' READMEs,
-  this section, OPEN_ITEMS) and tests/board-native.sh.
+- **Z5** (9010846): the docs (the guide's chapters 1, 18 and 19, README,
+  editors' READMEs, this section, OPEN_ITEMS) and tests/board-native.sh;
+  target/kl-native.tar.gz rebuilt. **Z6**: the counts.
 
 Decisions the brief left open (**decided by Claude, for Graham to
 review**), and why:
