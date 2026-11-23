@@ -406,9 +406,11 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
                     mods.list[m].imports.entry(a.name.clone()).or_insert((key, a.span));
                     continue;
                 }
-                if crate::names::BUILTIN_FUNCS.contains(&a.name.as_str()) {
+                let module_extern = |k: &str| out.items.iter().any(|it| matches!(it, Item::Fn(f) if f.name.name == k && matches!(f.abi, ast::FnAbi::Extern(_))));
+                if crate::names::BUILTIN_FUNCS.contains(&a.name.as_str()) && module_extern(&key) {
                     // A module's C function may have a built-in's name
                     // (`c.free`), but only qualified: here `free` is Kl's.
+                    // (Any other item of that name is an error already.)
                     diags.push(
                         Diag::error(a.span, format!("`{}` is a built-in function, so `{key}` can't be brought in unqualified", a.name))
                             .help(format!("write `{key}` where you call it, and leave `{}` out of the list", a.name)),
