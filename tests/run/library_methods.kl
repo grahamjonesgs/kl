@@ -1,0 +1,46 @@
+// The libraries' methods (milestone R): `random.Rng` and `text.Split` have
+// methods that are their module's functions called on them, so the two
+// forms give the same results.
+use random;
+use text;
+
+fn main() {
+    var a = random.seed(7);
+    var b = random.seed(7);
+    var same = true;
+    for _ in 0..100 {
+        same = same && a.next() == random.next(&b);
+        same = same && a.below(6) == random.below(&b, 6);
+        same = same && a.range(-3, 4) == random.range(&b, -3, 4);
+    }
+    print(same, "\n");
+    var r = random.seed(1);
+    var hits = [0, 0, 0];
+    for _ in 0..300 {
+        hits[r.below(3)] += 1;
+    }
+    print(hits[0] + hits[1] + hits[2], " ", hits[0] > 50 && hits[1] > 50 && hits[2] > 50, "\n");
+
+    let line = "  move  north 3 ";
+    var words = text.split(' ');
+    while !words.done {
+        let w = words.next_word(line);
+        if w.len > 0 {
+            print("[", w, "]");
+        }
+    }
+    print("\n");
+    let csv = "a,,b";
+    var fields = text.split(',');
+    var n = 0;
+    while !fields.done {
+        print("<", fields.next(csv), ">");
+        n += 1;
+    }
+    print(" ", n, "\n");
+}
+
+// out: true
+// out: 300 true
+// out: [move][north][3]
+// out: <a><><b> 3

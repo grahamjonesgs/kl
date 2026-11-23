@@ -6,7 +6,7 @@
 // secret. `below` and `range` have no modulo bias.
 //
 //     var rng = random.seed(42);
-//     let die = random.range(&rng, 1, 7);      // 1 to 6
+//     let die = rng.range(1, 7);    // 1 to 6: random.range(&rng, 1, 7)
 //
 // `hardware` reads the board's true random number generator (the TRNG,
 // MMIO_MAP.md "Crypto: TRNG"). Its registers aren't ones Linux lets a
@@ -109,4 +109,23 @@ pub fn hardware() -> u64 {
 /// each run.
 pub fn from_hardware() -> Rng {
     seed(hardware())
+}
+
+// The generator's methods: the functions above, called on it
+// (`rng.next()` is `random.next(&rng)`).
+impl Rng {
+    /// The next 64 random bits (`random.next`).
+    pub fn next(var self) -> u64 {
+        next(self)
+    }
+
+    /// A number from 0 to `n` - 1, each equally likely (`random.below`).
+    pub fn below(var self, n: u64) -> u64 {
+        below(self, n)
+    }
+
+    /// A number from `lo` to `hi` - 1 (`random.range`).
+    pub fn range(var self, lo: i64, hi: i64) -> i64 {
+        range(self, lo, hi)
+    }
 }

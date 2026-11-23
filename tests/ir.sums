@@ -188,6 +188,9 @@ fa14025f954bcea5 klausscpu-none tests/run/integers.kl
 cd6860570ecd3500 x86_64-linux tests/run/leak_report.kl
 2a0f955497bc8ce2 klausscpu-linux tests/run/leak_report.kl
 90e12461973734c2 klausscpu-none tests/run/leak_report.kl
+121a00698c819844 x86_64-linux tests/run/library_methods.kl
+b74fe510b91d2e5e klausscpu-linux tests/run/library_methods.kl
+ae05d0d523dc0aa3 klausscpu-none tests/run/library_methods.kl
 d73487fde3c4ef51 x86_64-linux tests/run/linked_list.kl
 2f353c134d0e366b klausscpu-linux tests/run/linked_list.kl
 0e4de243e853f3c5 klausscpu-none tests/run/linked_list.kl

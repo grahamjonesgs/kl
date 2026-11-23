@@ -125,6 +125,39 @@ fn func_symbol(name: &str) -> String {
     }
 }
 
+/// Which functions to lower: every function, handler and C declaration,
+/// and the methods and associated functions (milestone R, keyed with
+/// `::`) that they refer to, directly or through other methods, or that
+/// a top-level variable's value does. A library's methods a program
+/// doesn't use cost nothing, and the IR of a program that uses no
+/// methods is what it was before methods existed.
+fn lowered(prog: &Program) -> Vec<bool> {
+    let mut keep: Vec<bool> = prog.funcs.iter().map(|f| !f.name.contains("::")).collect();
+    let mut todo: Vec<usize> = (0..prog.funcs.len()).filter(|&i| keep[i]).collect();
+    let mut found: Vec<usize> = Vec::new();
+    for gl in &prog.globals {
+        crate::own::walk_expr(&gl.init, &mut |e| called(e, &mut found), &mut |_| {});
+    }
+    loop {
+        for f in found.drain(..) {
+            if !keep[f] {
+                keep[f] = true;
+                todo.push(f);
+            }
+        }
+        let Some(id) = todo.pop() else { break };
+        crate::own::walk_block(&prog.funcs[id].body, &mut |e| called(e, &mut found), &mut |_| {});
+    }
+    keep
+}
+
+/// The function `e` calls or refers to, if any.
+fn called(e: &hir::Expr, out: &mut Vec<usize>) {
+    if let H::Call(f, _) | H::FuncRef(f) = &e.kind {
+        out.push(*f);
+    }
+}
+
 pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>) -> String {
     let mut m = Module {
         di: debug.map(Di::new),
@@ -157,12 +190,16 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{dbg}", gl.name);
     }
     let baremetal = target == Target::KlausscpuNone;
+    let keep = lowered(prog);
     let mut funcs = String::new();
     // C functions (`extern fn`), each declared once, and the C wrappers of
     // `export fn`s (milestone F).
     let mut declared: Vec<String> = Vec::new();
     let mut exports = String::new();
     for (id, f) in prog.funcs.iter().enumerate() {
+        if !keep[id] {
+            continue;
+        }
         if f.is_extern() {
             let sym = c_symbol(&f.name);
             if !declared.iter().any(|d| d == sym) {

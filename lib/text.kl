@@ -153,7 +153,7 @@ pub struct Split {
 ///
 ///     var parts = text.split(',');
 ///     while !parts.done {
-///         let field = text.next(&parts, line);
+///         let field = parts.next(line);       // text.next(&parts, line)
 ///         ...
 ///     }
 pub fn split(sep: u8) -> Split {
@@ -188,4 +188,16 @@ pub fn next_word(sp: *Split, s: str) -> str {
         }
     }
     ""
+}
+
+impl Split {
+    /// The next field of `s` (`text.next`).
+    pub fn next(var self, s: str) -> str {
+        next(self, s)
+    }
+
+    /// The next field of `s` that isn't empty (`text.next_word`).
+    pub fn next_word(var self, s: str) -> str {
+        next_word(self, s)
+    }
 }
