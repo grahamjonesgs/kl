@@ -213,7 +213,9 @@ class KlDebug {
       const scp = await runProcess('scp', ['-q'].concat(sshOpts, [out, host + ':' + remote]), {}, this.out);
       if (scp.code !== 0) return this.fail(`copying ${path.basename(out)} to ${host}:${remote} failed; see the Kl output.`);
       const serve = [cfg.get('board.lldbServer') || 'lldb-server', 'gdbserver', '0.0.0.0:' + port, remote].concat(args);
-      const remoteCmd = 'chmod +x ' + util.shQuote(remote) + ' && exec ' + serve.map(util.shQuote).join(' ');
+      // ssh runs the command with the board's default PATH, which has no
+      // /usr/local/bin (where lldb-server is installed).
+      const remoteCmd = 'PATH="$PATH:/usr/local/bin" && chmod +x ' + util.shQuote(remote) + ' && exec ' + serve.map(util.shQuote).join(' ');
       // -tt: a pty on the board, so lldb-server's output isn't block-buffered
       // and it gets SIGHUP when the connection closes.
       started = await this.startServer(id, 'Kl: board lldb-server', 'ssh', ['-tt'].concat(sshOpts, [host, remoteCmd]),
