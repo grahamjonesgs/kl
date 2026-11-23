@@ -1,0 +1,191 @@
+// lib/text.kl: helpers for str (`use text;`): parsing integers, trimming,
+// prefixes and suffixes, finding, and splitting on a character.
+//
+// A str is a view, so what these return is a view of the str given (the
+// one-input rule): it can be used, compared and printed, and copied into a
+// String to keep. A split keeps only a position, in a `text.Split`, and
+// takes the str again at each step. `==` compares strs already.
+//
+// Pure code: it works on every target and allocates nothing.
+
+/// What `parse_int` made of a str.
+pub enum Parsed {
+    /// The number.
+    Ok(i64),
+    /// No digits: an empty str, or only a sign or "0x".
+    Empty,
+    /// The byte at this index isn't a digit.
+    Bad(i64),
+    /// Outside i64's range.
+    TooBig,
+}
+
+/// Is `c` a space, a tab, a CR or a LF?
+pub fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+/// `c`'s value as a digit in base `base` (10 or 16), or -1.
+fn digit(c: u8, base: i64) -> i64 {
+    if c >= '0' && c <= '9' {
+        return (c - '0') as i64;
+    }
+    if base == 16 && c >= 'a' && c <= 'f' {
+        return (c - 'a') as i64 + 10;
+    }
+    if base == 16 && c >= 'A' && c <= 'F' {
+        return (c - 'A') as i64 + 10;
+    }
+    -1
+}
+
+/// The integer `s` writes: decimal (`42`, `-7`, `+7`) or hex after `0x` or
+/// `0X` (`0xff`, `-0x10`). Nothing else may be there, not even spaces
+/// (`trim` first); `_` isn't allowed either.
+pub fn parse_int(s: str) -> Parsed {
+    var i: i64 = 0;
+    let negative = s.len > 0 && s[0] == '-';
+    if s.len > 0 && (s[0] == '-' || s[0] == '+') {
+        i = 1;
+    }
+    var base: i64 = 10;
+    if i + 1 < s.len && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X') {
+        base = 16;
+        i += 2;
+    }
+    if i == s.len {
+        return Parsed.Empty;
+    }
+    // The magnitude as a u64: i64's minimum is one more than its maximum.
+    let limit: u64 = if negative { 0x8000_0000_0000_0000 } else { 0x7FFF_FFFF_FFFF_FFFF };
+    var m: u64 = 0;
+    while i < s.len {
+        let d = digit(s[i], base);
+        if d < 0 {
+            return Parsed.Bad(i);
+        }
+        if m > (limit - d as u64) / base as u64 {
+            return Parsed.TooBig;
+        }
+        m = m * base as u64 + d as u64;
+        i += 1;
+    }
+    if negative {
+        return Parsed.Ok((0 - m) as i64);
+    }
+    Parsed.Ok(m as i64)
+}
+
+/// `s` without the spaces, tabs, CRs and LFs at its start and end.
+pub fn trim(s: str) -> str {
+    trim_end(trim_start(s))
+}
+
+/// `s` without the spaces, tabs, CRs and LFs at its start.
+pub fn trim_start(s: str) -> str {
+    var i: i64 = 0;
+    while i < s.len && is_space(s[i]) {
+        i += 1;
+    }
+    s[i..]
+}
+
+/// `s` without the spaces, tabs, CRs and LFs at its end.
+pub fn trim_end(s: str) -> str {
+    var n = s.len;
+    while n > 0 && is_space(s[n - 1]) {
+        n -= 1;
+    }
+    s[..n]
+}
+
+/// Does `s` start with `prefix`?
+pub fn starts_with(s: str, prefix: str) -> bool {
+    prefix.len <= s.len && s[..prefix.len] == prefix
+}
+
+/// Does `s` end with `suffix`?
+pub fn ends_with(s: str, suffix: str) -> bool {
+    suffix.len <= s.len && s[s.len - suffix.len..] == suffix
+}
+
+/// The index of the first `c` in `s`, or -1.
+pub fn find_char(s: str, c: u8) -> i64 {
+    for i in 0..s.len {
+        if s[i] == c {
+            return i;
+        }
+    }
+    -1
+}
+
+/// The index of the first `needle` in `s`, or -1 (0 for an empty needle).
+pub fn find(s: str, needle: str) -> i64 {
+    var i: i64 = 0;
+    while i + needle.len <= s.len {
+        if s[i..i + needle.len] == needle {
+            return i;
+        }
+        i += 1;
+    }
+    -1
+}
+
+/// Does `s` contain `needle`?
+pub fn contains(s: str, needle: str) -> bool {
+    find(s, needle) >= 0
+}
+
+/// A split of a str on a character, as it goes: where the next field
+/// starts. Fields are what lies between the separators, so "a,,b" has
+/// three ("a", "" and "b") and "" one (""). `done` is true once the last
+/// field has been given.
+pub struct Split {
+    at: i64,
+    /// The separator, a byte. (Not a u8: the one-input rule would take a
+    /// `*Split` for something `next`'s str could view.)
+    sep: i64,
+    done: bool,
+}
+
+/// A split on `sep`, at the start: give the str to `next` or `next_word`
+/// each time.
+///
+///     var parts = text.split(',');
+///     while !parts.done {
+///         let field = text.next(&parts, line);
+///         ...
+///     }
+pub fn split(sep: u8) -> Split {
+    Split { at: 0, sep: sep as i64, done: false }
+}
+
+/// The next field of `s` (the same str each time); "" once `sp.done`.
+pub fn next(sp: *Split, s: str) -> str {
+    if sp.done || sp.at > s.len {
+        sp.done = true;
+        return "";
+    }
+    let start = sp.at;
+    var i = start;
+    while i < s.len && s[i] as i64 != sp.sep {
+        i += 1;
+    }
+    if i == s.len {
+        sp.done = true;
+    }
+    sp.at = i + 1;
+    s[start..i]
+}
+
+/// The next field of `s` that isn't empty (words, on ' '), or "" when
+/// there is none left.
+pub fn next_word(sp: *Split, s: str) -> str {
+    while !sp.done {
+        let w = next(sp, s);
+        if w.len > 0 {
+            return w;
+        }
+    }
+    ""
+}

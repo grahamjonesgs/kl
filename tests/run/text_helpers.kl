@@ -1,0 +1,85 @@
+// lib/text.kl: parsing integers (decimal, hex, signs, the limits, and each
+// error), trimming, prefixes and suffixes, finding, and splitting on a
+// character, field by field and word by word.
+use text;
+use text.{Parsed, parse_int};
+
+fn show(s: str) {
+    print("\"", s, "\" -> ");
+    match parse_int(s) {
+        Parsed.Ok(n) => print(n),
+        Parsed.Empty => print("empty"),
+        Parsed.Bad(at) => print("bad at ", at),
+        Parsed.TooBig => print("too big"),
+    }
+    print("\n");
+}
+
+fn main() {
+    for s in ["42", "-7", "+7", "0", "0x1F", "0XfF", "-0x10", "9223372036854775807", "-9223372036854775808",
+              "9223372036854775808", "-9223372036854775809", "0x7fffffffffffffff", "0x8000000000000000",
+              "", "-", "0x", "12a", " 1", "1_000", "0x1g"] {
+        show(s);
+    }
+    let padded = "  \t hello world \r\n";
+    print("[", text.trim(padded), "] [", text.trim_start(padded).len, "] [", text.trim_end(padded), "]\n");
+    print("[", text.trim("   "), "] [", text.trim(""), "]\n");
+    print(text.starts_with("hello", "he"), " ", text.starts_with("he", "hello"), " ", text.starts_with("x", ""), "\n");
+    print(text.ends_with("hello", "llo"), " ", text.ends_with("hello", "hel"), " ", text.ends_with("", ""), "\n");
+    print(text.find_char("a,b,c", ','), " ", text.find_char("abc", 'z'), "\n");
+    print(text.find("hello world", "o w"), " ", text.find("hello", "lo!"), " ", text.find("abc", ""), " ", text.contains("key=value", "="), "\n");
+    // Fields: every one, empty ones too.
+    for line in ["a,,b,", "", "one"] {
+        var parts = text.split(',');
+        print(line.len, ":");
+        while !parts.done {
+            print(" [", text.next(&parts, line), "]");
+        }
+        print(" [", text.next(&parts, line), "]\n");
+    }
+    // Words: empty fields skipped.
+    let cmd = "  set   led 0x5  ";
+    var words = text.split(' ');
+    var n = 0;
+    loop {
+        let w = text.next_word(&words, cmd);
+        if w.len == 0 {
+            break;
+        }
+        print("word ", n, ": ", w, "\n");
+        n += 1;
+    }
+}
+
+// out: "42" -> 42
+// out: "-7" -> -7
+// out: "+7" -> 7
+// out: "0" -> 0
+// out: "0x1F" -> 31
+// out: "0XfF" -> 255
+// out: "-0x10" -> -16
+// out: "9223372036854775807" -> 9223372036854775807
+// out: "-9223372036854775808" -> -9223372036854775808
+// out: "9223372036854775808" -> too big
+// out: "-9223372036854775809" -> too big
+// out: "0x7fffffffffffffff" -> 9223372036854775807
+// out: "0x8000000000000000" -> too big
+// out: "" -> empty
+// out: "-" -> empty
+// out: "0x" -> empty
+// out: "12a" -> bad at 2
+// out: " 1" -> bad at 0
+// out: "1_000" -> bad at 1
+// out: "0x1g" -> bad at 3
+// out: [hello world] [14] [  	 hello world]
+// out: [] []
+// out: true false true
+// out: true false true
+// out: 1 -1
+// out: 4 -1 0 true
+// out: 5: [a] [] [b] [] []
+// out: 0: [] []
+// out: 3: [one] []
+// out: word 0: set
+// out: word 1: led
+// out: word 2: 0x5

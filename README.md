@@ -771,6 +771,30 @@ width (nothing is cut). Pure code, on every target; it allocates nothing.
 examples/switch_watch.kl and tests/hw/switch_watch.kl print the switches
 with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
 
+### str helpers (`use text;`)
+
+lib/text.kl, pure code on every target, allocating nothing. What it
+returns is a view of the str given (the one-input rule); a split keeps
+only a position (`pub struct Split { at, sep, done }`), and takes the str
+again at each step.
+
+| Item | Gives |
+|---|---|
+| `pub enum Parsed { Ok(i64), Empty, Bad(i64), TooBig }` | what `parse_int` made of a str: the number; no digits; the index of the first byte that isn't one; outside i64's range |
+| `text.parse_int(s: str) -> Parsed` | decimal (`42`, `-7`, `+7`) or hex after `0x`/`0X` (`-0x10`), nothing else (no spaces, no `_`) |
+| `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
+| `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
+| `text.find_char(s, c: u8) -> i64`, `text.find(s, p) -> i64` | the first index, or -1 |
+| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> str` | the fields between separators, empty ones included; `sp.done` once the last is given |
+| `text.next_word(sp, s) -> str` | the next non-empty field, `""` when none is left |
+| `text.is_space(c: u8) -> bool` | space, tab, CR or LF |
+
+Split's separator is kept as an i64: as a u8 the one-input rule would
+count the `*Split` as something `next`'s str could view. tests/run/
+command_dispatch.kl parses its commands with it; tests/run/text_helpers.kl
+tests it, tests/fail/text_borrow.kl that a trimmed view of a String keeps
+the String from growing.
+
 ### Interrupts (K5)
 
 A program can do work when an interrupt arrives: on bare metal with an
@@ -1597,7 +1621,7 @@ runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display, uart, fmt)
+lib/*.kl        klc's other libraries (modules: display, uart, fmt, text)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to

@@ -47,9 +47,9 @@ b0094a11e2a83a78 x86_64-linux tests/run/bools.kl
 a69d5fc70d554096 x86_64-linux tests/run/callback_table.kl
 1aa5f9020941e95c klausscpu-linux tests/run/callback_table.kl
 debeee62b71775d4 klausscpu-none tests/run/callback_table.kl
-9d51e6fd032ea88b x86_64-linux tests/run/command_dispatch.kl
-14d8872eae86a549 klausscpu-linux tests/run/command_dispatch.kl
-ffe3348e9838085b klausscpu-none tests/run/command_dispatch.kl
+de8af1b8b4fcec33 x86_64-linux tests/run/command_dispatch.kl
+ef0d0ca429699ed5 klausscpu-linux tests/run/command_dispatch.kl
+dbec6be367966333 klausscpu-none tests/run/command_dispatch.kl
 07eabe613fbb9c58 x86_64-linux tests/run/compound_assign.kl
 a668e319db507902 klausscpu-linux tests/run/compound_assign.kl
 65df643f675638da klausscpu-none tests/run/compound_assign.kl
@@ -293,6 +293,9 @@ bec0f83e6a02d41d klausscpu-linux tests/run/strings.kl
 b4d31ea47d7b31c0 x86_64-linux tests/run/tagged_unions.kl
 f30ab45bf7ec777a klausscpu-linux tests/run/tagged_unions.kl
 8642a55026e0c022 klausscpu-none tests/run/tagged_unions.kl
+1a2b1fb67835ca7c x86_64-linux tests/run/text_helpers.kl
+82533858105ff0c6 klausscpu-linux tests/run/text_helpers.kl
+a3dd917f1223e1e6 klausscpu-none tests/run/text_helpers.kl
 ad283a3ad319c9b6 x86_64-linux tests/run/tree.kl
 363353d1b529a7a8 klausscpu-linux tests/run/tree.kl
 ef5fcfb1bd8804b4 klausscpu-none tests/run/tree.kl

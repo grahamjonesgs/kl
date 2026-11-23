@@ -1,0 +1,17 @@
+// What lib/text.kl's functions return views the str given (the one-input
+// rule), across the module boundary as within a file: a trimmed view of a
+// String keeps the String from growing while the view is in use.
+use text;
+
+fn main() {
+    var s: String = [];
+    defer free(s);
+    append(&s, "  hello  ");
+    let t = text.trim(s[..]);
+    append(&s, "!");
+    print(t, "\n");
+}
+
+// error: text_borrow.kl:11:5: error: cannot append to `s` while a read-only view of `s[..]` is in use
+// error: text_borrow.kl:10:13: note: the view is taken here
+// error: text_borrow.kl:12:11: note: and used here, later

@@ -216,6 +216,7 @@ klc's libraries:
 | `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 9 |
 | `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 10 |
 | `fmt` | numbers padded to a width: hex, binary, decimal | below |
+| `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
 
 ### `fmt`: numbers padded to a width
 
@@ -257,6 +258,54 @@ fn main() {
 | `fmt.udec(&s, n, width)` | `fmt.print_udec(n, width)` | `n: u64`, spaces |
 
 `fill` is a printable ASCII character (`' '`, `'0'`, `'.'`...).
+
+### `text`: working with str
+
+`text.parse_int(s)` reads a decimal or `0x` hex integer and says what went
+wrong when it can't: its result is a tagged union, `text.Parsed`. The
+other functions trim, compare ends, find, and split; what they return is a
+view of the str given (chapter 6's one-input rule), so it is used where it
+is made, or copied into a String to keep. A split remembers only where it
+is, in a `text.Split`, and takes the str again at each step:
+
+```kl
+use text;
+use text.{Parsed};
+
+fn main() {
+    let line = "  set led 0x2A  ";
+    var words = text.split(' ');
+    loop {
+        let w = text.next_word(&words, text.trim(line));
+        if w.len == 0 {
+            break;
+        }
+        match text.parse_int(w) {
+            Parsed.Ok(n) => print("number ", n, "\n"),
+            Parsed.Bad(at) => print("word ", w, " (not a number at ", at, ")\n"),
+            Parsed.Empty | Parsed.TooBig => print("?\n"),
+        }
+    }
+    print(text.starts_with(line, "  set"), " ", text.find(line, "led"), "\n");
+}
+```
+```text output
+word set (not a number at 0)
+word led (not a number at 0)
+number 42
+true 6
+```
+
+| Function | Gives |
+|---|---|
+| `text.parse_int(s) -> text.Parsed` | `Ok(n)` for `42`, `-7`, `+7`, `0x1F`, `-0x10`; `Empty` (no digits), `Bad(i)` (the byte at `i` isn't a digit; spaces too: trim first), `TooBig` (outside i64) |
+| `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
+| `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
+| `text.find_char(s, c)`, `text.find(s, p)` | the index of the first, or -1 |
+| `text.split(c) -> text.Split`; `text.next(&sp, s)`, `text.next_word(&sp, s)` | the fields between the `c`s (empty ones too: `sp.done` once the last is given), or the non-empty ones (`""` at the end) |
+| `text.is_space(c)` | a space, tab, CR or LF |
+
+`==` compares strs (and Strings) already.
 
 `klc lsp` (chapter 14) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
