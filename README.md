@@ -1779,8 +1779,8 @@ fn main() -> Result<(), os.Error> {
 
 - **The program**: `os.args() -> []const str` (static strs; argv, kept by
   the runtime: main passes argc/argv when the program uses `os`);
-  `os.getenv(name) -> Option<str>`; `os.exit(code) -> !` (flushes `print`,
-  the leak report runs, `defer`s don't); `os.now_ms() -> u64` (monotonic)
+  `os.getenv(name) -> Option<str>`; `os.exit(code) -> !` (0 to 255, else a
+  panic; flushes `print`, the leak report runs, `defer`s don't); `os.now_ms() -> u64` (monotonic)
   and `os.sleep_ms(ms)` (resumed after a signal).
 - **Standard streams**: `os.read_line(&line) -> bool` (replaces the
   String's text with the next line without "\n" or "\r\n"; false at the end),
@@ -1794,7 +1794,9 @@ fn main() -> Result<(), os.Error> {
   -> Result<bool, Error>` (64 KiB read ahead), `f.close()`. A File owns its
   read-ahead buffer, so it is an owner: it moves, `close(self: Self)` takes
   it (use after close is a compile error), `clone` of one is refused, and
-  `--leak-check` reports files still open. `os.read_file(path) ->
+  `--leak-check` reports files still open. The empty File (`take(&f)`,
+  `alloc`) is a closed one: its methods give EBADF. A path with a NUL byte
+  is refused (EINVAL). `os.read_file(path) ->
   Result<String, Error>`, `os.write_file(path, bytes)`, `os.remove(path)`,
   `os.exists(path)`.
 - **Errors**: `os.Error` is errno: `e.code()`, `e.message()` (a static
@@ -1811,9 +1813,10 @@ fn main() -> Result<(), os.Error> {
   of it), so it costs nothing; it doesn't cross to C. **`-> !`** marks a
   function that never returns (os.exit, an `extern fn abort() -> !`): its
   body must diverge, and nothing after a call of it runs (the ownership
-  checker knows).
+  checker knows); an extern one that returns all the same traps.
 - **Bytes and str**: a str, or a String's text, goes where a `[]const u8`
-  is expected (`f.write("hi\n")`); `bytes as str` views bytes as a str.
+  is expected (`f.write("hi\n")`); `bytes as str` views bytes as a str,
+  borrowing them read-only as the slice did.
 - **`klc run FILE.kl -- ARGS`** passes arguments.
 - **Under the hood**: lib/os.kl is Kl over the C library (`extern fn read`,
   `write`, `close`, `unlink`, `access`, `clock_gettime`, `nanosleep`,

@@ -144,7 +144,7 @@ n=2 3 0 0 true 200
 A `[]T` or `*T` converts to `[]const T` or `*const T` (an argument, a
 result, an assignment, `==`), and never back. A `str` converts to `[]const
 u8` (and a String lends one); `b as str` views a `[]u8` or `[]const u8` as
-a str. A slice of, or `&` of,
+a str, borrowing them (read-only) as the slice did. A slice of, or `&` of,
 read-only data (a `let`, a parameter, or anything reached through a `const`
 view) is `const`. What an owner holds (a box's value, a `[dyn]` array's
 elements) is as writable as the place holding the owner. Chapter 5,
@@ -441,7 +441,9 @@ A panic prints `panic at FILE:LINE:COL: MESSAGE` on stderr (on the UART bare
 metal) and exits with status 101 (bare metal: halts with 101 in `r12`). A
 program that returns from `main` exits with `main`'s `i32`, or 0; a `main`
 returning `Result<(), E>` prints `error: ` and the error on stderr for an
-`Err` and exits with 1 (chapter 11); `os.exit(code)` exits with `code`.
+`Err` and exits with 1 (chapter 11); `os.exit(code)` exits with `code` (0
+to 255; another panics). A call of an `extern fn ... -> !` that returns
+all the same stops the program (a trap: SIGILL on x86_64).
 
 | Message | Cause |
 |---|---|

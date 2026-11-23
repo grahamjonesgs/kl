@@ -369,8 +369,9 @@ build a string, use a `String` (chapter 6).
 
 Since a str is bytes, it goes wherever a `[]const u8` is expected (a
 String's text too), and `as str` makes bytes a str, for printing or
-comparing them. The str views the same bytes, so it is no static string:
-like a slice, it can't be kept in a field.
+comparing them. The str views the same bytes, as the slice did: while
+it is in use they can't be written, freed or grown (chapter 6), and it is
+no static string, so, like a slice, it can't be kept in a field.
 
 ```kl
 fn checksum(b: []const u8) -> u8 {

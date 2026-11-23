@@ -186,7 +186,8 @@ type `()` (`Result<(), E>`, `Ok(())`) and `-> !` (functions that never
 return). A str is a `[]const u8`; `b as str`. The suite, tests/board.sh
 and board-native.sh give programs arguments, environment, standard input
 and scratch files. Commits S1–S5 (a159efa, afe9d1a, fe461bd, 42d2e18,
-fd14e42). `cargo test` 3337/3337, debug and release (3044 before S), and
+fd14e42), then an independent review's fixes, S7 2ccbfdc (a blocker:
+`bytes as str` kept no loan), S8 62c64e4 and S9 (docs). `cargo test` 3337/3337, debug and release (3044 before S), and
 editors/vscode-test 71/71; the IR of every earlier program unchanged.
 Not yet run on the board.
 
@@ -2103,13 +2104,67 @@ Invariants for a reviewer to attack:
 6. A File can't be copied: it is an owner (moves), `clone` of anything
    holding one is refused, and a struct literal `os.File { ... }` makes a
    new owner, as for any owner (a File made from a descriptor number is
-   the program's business, like C's `fdopen`).
+   the program's business, like C's `fdopen`). The empty File (zeroed:
+   `take`, `alloc`) is closed (`open` false): nothing reaches a
+   descriptor through it, and only `open_as` and `close` of an open File
+   move the open-file count.
 7. `os.eprint` is recognised by its key `os.eprint` only when klc's `os`
    module is in the program (a file os.kl of the program's own is
    another module, and `use os;` finding both is an error).
 8. `main$` matches on main's own result type (variant 0 `Ok`, 1 `Err`),
    frees only a String error, and is the C entry's callee; the program's
    `main` stays `kl.main` for the debugger.
+
+9. Every view-to-view conversion keeps its operand's loans: `b as str`
+   (borrow.rs `H::Retype`, read-only); the only loan-free ones turn a
+   view into a raw pointer or, in `unsafe`, back.
+
+**Review (2026-11-23)**: an independent Opus agent attacked S (fuzzing,
+mutants, the board's busybox scripts). Fixed in S7 (2ccbfdc) and S8
+(62c64e4), each with a regression test:
+- **Blocker**: `bytes as str` dropped the slice's loans (borrow.rs took a
+  non-owner `H::Retype` to view nothing): `let s = h[..] as str;
+  free(h); print(s)` compiled, and a function without view parameters
+  could return its own array's bytes as a str its callers took for
+  static, and kept in a global. The str now carries the slice's loans,
+  read-only, so reading `h` meanwhile is still fine
+  (tests/fail/bytes_str_loans, run/bytes_str_loans). The other
+  `H::Retype`s were audited: owners lent (already borrowed), raw
+  pointers made from views and views made from raw pointers in `unsafe`
+  (loan-free by design).
+- **Major**: the empty os.File (`take(&f)`, `alloc`) was descriptor 0,
+  stdin: closing it closed stdin, writing wrote to whatever reused fd 0,
+  and the open-file count went wrong. Graham's decision: the zero File is
+  a closed one. File gained `open: bool`; every method of a closed File
+  (`close` too) gives EBADF; the count moves only for real opens and
+  closes (run/os_file_empty).
+- A path or a variable's name with a NUL byte was cut there (a name
+  checked to end in ".log" wrote another file): EINVAL from every
+  function taking a path, `exists` false, `getenv` None (run/os_path_nul).
+- Graham kept `getenv` as it is (its str tied to the name: static for a
+  literal; C code could `setenv`); the guide says to copy it to keep it.
+- The guide's log example raced with itself in the parallel suite (39 of
+  600 runs): it writes in `{scratch}` now. The suite's `// merged:` run
+  gets a new scratch directory, the same input and its exit status
+  checked, as the board's check.sh does.
+- Nits: `os.exit` outside 0..=255 panics (256 was success); an extern
+  `-> !` that returns traps (`llvm.trap`, every build) rather than running
+  into what follows; musl's "No error information" is "unknown error" as
+  glibc's "Unknown error N" is; `os.remove` reads errno before `free`; an
+  error in the middle of a line empties it (`os.read_line`'s doc);
+  `kl_rt_main_error` and `kl_os_main_error` (dead) removed; check.sh
+  substitutes `{scratch}` without sed (a TMPDIR with `&` or `|`); `*raw
+  ()` gets the "can't be ()" message.
+- Mutants that survived, now killed: a `fn(...) -> !` value ending the
+  path (run/unit), a user function returning a static view
+  (fail/static_view_user), user `kl_os_` names (fail/os_runtime_names),
+  the flush before reading stdin (run/os_prompt: bytes written around
+  `print`'s buffer), `write` going on after a partial write
+  (run/os_pipe: a child process reads a pipe slowly while the parent's
+  `every` timer interrupts its blocked writes). EINTR can't reach `read`
+  or `write` in a Kl program: the runtime installs SIGALRM with
+  SA_RESTART, so the kernel restarts them (only `nanosleep` returns
+  EINTR, which run/os_time covers).
 
 Known limitations (the guide's chapters 11 and 17): `os` is Linux only;
 no directories, file information, seeking, read-and-write Files,
