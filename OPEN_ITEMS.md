@@ -198,7 +198,9 @@ and no files, only `print`.
 ## 5. Checks still to run
 
 - **JTAG debugging** of bare-metal programs on the board: needs a
-  bitstream with the debug port enabled (the CPU session's call).
+  bitstream with the debug port enabled. Graham (2026-11-23): ask the CPU
+  session now; asked the same day. Test it between milestones when it is
+  ready.
 - **The VS Code features added on 2026-11-23** in VS Code itself: the
   restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
   `.kl` file icon (0.2.5). Tested on the gjs harness only.
