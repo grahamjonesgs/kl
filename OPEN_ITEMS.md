@@ -242,7 +242,8 @@ found a blocker (raw and view types shared a printing function: safe code
 could print freed memory), three majors (`assert_eq` read its left side
 after the right; a test that exited early, or any bare-metal test that
 halted, passed; leaks never failed a test) and minors; fixed in P7 (a9af68a) with
-regression tests (docs P8). Decided by Claude (the coordinator's calls),
+regression tests (docs P8); `cargo test` 3740/3740 after them, debug
+and release, editors/vscode-test 81/81. Decided by Claude (the coordinator's calls),
 for Graham to review:
 - A test passes only if it reaches its end: the test program writes a
   marker line after it returns, which `klc test` requires (an early

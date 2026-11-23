@@ -2487,6 +2487,8 @@ the lenses, one test run for real); tests/board-native.sh.
 - tests/ir.sums: the seven programs using `unwrap`/`expect`/`unwrap_err`
   on a `Result` changed again (a panic's values evaluated before its
   head); P's own programs were added.
+- After the fixes: `cargo test` 3740/3740, debug and release;
+  editors/vscode-test 81/81; target/kl-native.tar.gz rebuilt.
 
 Known limitations (the guide's chapters 12 and 18): no format strings,
 widths or bases in `print` (`fmt` has them); a function value prints its
