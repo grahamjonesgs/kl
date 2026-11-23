@@ -1,0 +1,18 @@
+// `assert_eq` holds an owning left side as a view while the right side
+// runs, so a right side that changes it is a borrow error (milestone P's
+// review, M1).
+fn grow(s: *String) -> i64 {
+    append(s, "!");
+    s.len
+}
+
+fn main() {
+    var s: String = [];
+    append(&s, "hi");
+    assert_eq(s.len, grow(&s));
+    assert_eq(s, format(grow(&s)));
+    free(s);
+}
+
+// error: assert_eq_held.kl:13:25: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+// no-error: assert_eq_held.kl:12:

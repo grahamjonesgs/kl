@@ -1,0 +1,11 @@
+// `assert_eq` of two strs quotes them, so a doubled space shows (milestone
+// P's review, m6).
+fn main() {
+    let a = "a b";
+    assert_eq(a, "a  b");
+}
+
+// exit: 101
+// stderr: assert_eq_str.kl:5:5: assertion failed: left == right
+// stderr: left: "a b"
+// stderr: right: "a  b"

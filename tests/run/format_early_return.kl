@@ -1,0 +1,20 @@
+// `format` evaluates all its values before it makes its String, so a `?`
+// among them returns with nothing to leak (milestone P's review, m1).
+use text;
+
+fn label(s: str) -> Result<String, text.ParseError> {
+    Ok(format("value: ", text.parse_int(s)?))
+}
+
+fn main() {
+    let Err(e) = label("x1") else { return; };
+    print("error: ", e, "\n");
+    let Ok(s) = label("12") else { return; };
+    print(s, "\n");
+    free(s);
+}
+
+// flags: --leak-check
+// out: error: Bad
+// out: value: 12
+// stderr: leak check: 0 allocations outstanding

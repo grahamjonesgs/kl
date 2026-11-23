@@ -1,0 +1,29 @@
+// `assert_eq` reads its left side before its right side runs, as `==`
+// does, even when the left is a place the right changes (milestone P's
+// review, M1: the left was read again after the right ran).
+var counter: i64 = 0;
+
+fn tick() -> i64 {
+    counter += 1;
+    counter
+}
+
+fn bump(p: *i64) -> i64 {
+    *p = *p + 10;
+    *p
+}
+
+fn main() {
+    assert_ne(counter, tick());         // 0 and 1
+    assert_eq(counter, 1);              // tick ran once
+    print("== says ", counter == tick(), "\n");
+    var x = 1;
+    assert_eq(x, bump(&x));             // 1 and 11: fails
+    print("not reached\n");
+}
+
+// out: == says false
+// exit: 101
+// stderr: assert_eq_order.kl:21:5: assertion failed: left == right
+// stderr: left: 1
+// stderr: right: 11

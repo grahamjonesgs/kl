@@ -1,0 +1,18 @@
+// A checked build checks the String a box points to before printing it
+// at the top of a `print` (milestone P's review, m6).
+fn main() {
+    var b = alloc(String);
+    var t: String = [];
+    append(&t, "hi");
+    *b = t;
+    let keep = b as *raw String;
+    print(b, "\n");
+    free(b);
+    let again = unsafe { keep as box String };
+    print(again, "\n");
+}
+
+// flags: --checked
+// out: hi
+// exit: 101
+// stderr: checked_print_top_string.kl:12:11: use after free

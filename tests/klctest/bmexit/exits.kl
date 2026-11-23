@@ -1,0 +1,10 @@
+// Bare metal: a test that exits through C's exit(3) halts the emulator, as
+// a test that returns does; it fails, since it didn't reach its end
+// (milestone P's review, M2).
+extern fn bail();
+
+test fn exits_3() {
+    unsafe { bail(); }
+}
+
+test fn returns() {}

@@ -1,0 +1,16 @@
+// `assert_eq` with a side that never completes (`!`) runs its sides in
+// order, and the diverging one ends the program (milestone P's review, m2:
+// it was dropped).
+fn give_up() -> ! {
+    panic("give_up ran");
+}
+
+fn main() {
+    print("before\n");
+    assert_eq(give_up(), 1);
+    print("not reached\n");
+}
+
+// out: before
+// exit: 101
+// stderr: assert_eq_never.kl:5:5: give_up ran

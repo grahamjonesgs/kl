@@ -1,0 +1,9 @@
+// A test is part of the main program for the handler rules (milestone
+// P's review, m6): a global it writes that `every` uses must be `shared`.
+var count: i64 = 0;
+every 10 ms { count += 1; }
+test fn reads() { count = 5; print(count); }
+fn main() {}
+
+// error: test_roots.kl:4:15: error: `count` is used by the `every` handler and written by the main program, so it must be `shared`
+// error: test_roots.kl:5:19: note: the main program's write

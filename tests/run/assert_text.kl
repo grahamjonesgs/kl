@@ -1,0 +1,14 @@
+// `assert(c)` shows the condition as written: string literals exactly,
+// comments left out, a line break and its indentation one space
+// (milestone P's review, n1).
+fn main() {
+    let s = "a b";
+    let x = 5;
+    assert(x > 3 // big enough
+        && /* and small */ x < 9);
+    assert(s == "a  b"
+           || x == 0);
+}
+
+// exit: 101
+// stderr: assert_text.kl:9:5: assertion failed: s == "a  b" || x == 0

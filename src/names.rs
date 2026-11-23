@@ -161,13 +161,11 @@ pub struct Globals {
 }
 
 impl Globals {
-    /// The source text of `span`, if it is known, with each run of white
-    /// space (a condition written over several lines) made one space.
+    /// The source text of `span`, if it is known, exactly.
     pub fn text_of(&self, span: Span) -> Option<String> {
         let (lo, hi) = (span.lo as usize, span.hi as usize);
         let (base, text) = self.texts.iter().rev().find(|(b, _)| *b <= lo)?;
-        let t = text.get(lo - base..hi.checked_sub(*base)?)?;
-        Some(t.split_whitespace().collect::<Vec<_>>().join(" "))
+        text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
     }
 
     pub fn show<'a>(&'a self, ty: &'a Type) -> TypeDisplay<'a> {

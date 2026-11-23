@@ -19,8 +19,10 @@
 //! every test that ran passed.
 
 use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::driver::{BuildOptions, TestInfo};
@@ -39,6 +41,20 @@ pub struct TestOptions {
     pub timeout: f64,
     /// Arguments for each test's process (Linux).
     pub args: Vec<String>,
+}
+
+/// The line the test program writes when a test returned (runtime/klrt.c
+/// `kl_test_passed`): only a test that reaches its end passes (milestone
+/// P's review, M2).
+const PASSED: &str = "\u{1}klc test: passed\n";
+
+/// How the runtime's panic starts in the test program (`panic_head` in test
+/// mode): not text the test printed (the review's n2).
+const PANIC: &str = "\u{1}panic at ";
+
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+    fn signal(sig: i32, handler: usize) -> usize;
 }
 
 /// How one test ended.
@@ -63,6 +79,11 @@ fn klausscc() -> PathBuf {
 }
 
 pub fn main(mut opts: TestOptions) -> ExitCode {
+    // `klc test ... | head`: end quietly when the reader goes, as a filter
+    // does (SIGPIPE's default), rather than panic on a failed write.
+    unsafe {
+        signal(13, 0);
+    }
     let dir = match crate::driver::TempDir::new() {
         Ok(d) => d,
         Err(e) => {
@@ -74,6 +95,7 @@ pub fn main(mut opts: TestOptions) -> ExitCode {
     let exe = dir.0.join(if bare { "tests.elf" } else { "tests" });
     opts.build.output = exe.clone();
     opts.build.test = true;
+    let leaks = opts.build.leak_check || opts.build.checked;
     let tests = match crate::driver::build_program(&opts.build) {
         Ok(t) => t,
         Err(msg) => {
@@ -90,12 +112,15 @@ pub fn main(mut opts: TestOptions) -> ExitCode {
     if tests.is_empty() {
         println!("no tests: {} has no `test fn`", opts.build.input.display());
     } else if chosen.is_empty() {
+        // Asked for tests that aren't there: a typo shouldn't pass.
         let how = if opts.exact { "is" } else { "contains" };
-        println!("no test's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
+        println!("no test matches: no test's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
+        println!("0 passed, 0 failed");
+        return ExitCode::from(1);
     }
     let (mut passed, mut failed) = (0, 0);
     for (k, t) in chosen {
-        let r = if bare { run_emulated(&exe, k, t, &dir.0, opts.timeout) } else { run_native(&exe, k, t, &opts.args, opts.timeout) };
+        let r = if bare { run_emulated(&exe, k, t, &dir.0, opts.timeout, leaks) } else { run_native(&exe, k, t, &opts.args, opts.timeout, leaks) };
         let mut o = out.lock();
         match r {
             Outcome::Pass => {
@@ -123,45 +148,56 @@ pub fn main(mut opts: TestOptions) -> ExitCode {
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 
-/// What the process printed until it ended or the time ran out, its
-/// status (None after the time limit: then it was killed).
-fn run_limited(cmd: &mut Command, input: Option<&Path>, limit: f64) -> Result<(Vec<u8>, Vec<u8>, Option<std::process::ExitStatus>), String> {
-    match input {
-        Some(p) => cmd.stdin(std::fs::File::open(p).map_err(|e| e.to_string())?),
-        None => cmd.stdin(Stdio::null()),
-    };
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+/// A pipe read on a thread of its own, chunk by chunk into a buffer, so
+/// that what came before a kill is kept.
+fn drain(mut r: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, std::thread::JoinHandle<()>) {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let b = buf.clone();
+    let h = std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match r.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => b.lock().unwrap().extend_from_slice(&chunk[..n]),
+            }
+        }
+    });
+    (buf, h)
+}
+
+/// Run a test's process in a process group of its own, killed with
+/// everything the test started (a background child) when the test ends or
+/// its time runs out (milestone P's review, m5). What it printed until
+/// then, and its status (None after the time limit).
+fn run_limited(cmd: &mut Command, limit: f64) -> Result<(Vec<u8>, Vec<u8>, Option<std::process::ExitStatus>), String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     let mut child = cmd.spawn().map_err(|e| format!("can't run {}: {e}", cmd.get_program().to_string_lossy()))?;
-    // Each pipe read to its end on a thread of its own, sent back whole.
-    let reader = |mut r: Box<dyn Read + Send>| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut b = Vec::new();
-            let _ = r.read_to_end(&mut b);
-            let _ = tx.send(b);
-        });
-        rx
-    };
-    let ro = reader(Box::new(child.stdout.take().unwrap()));
-    let re = reader(Box::new(child.stderr.take().unwrap()));
+    let pid = child.id() as i32;
+    let (ob, oh) = drain(child.stdout.take().unwrap());
+    let (eb, eh) = drain(child.stderr.take().unwrap());
     let start = Instant::now();
     let limit = Duration::from_secs_f64(limit.max(0.001));
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
-            Ok(None) if start.elapsed() >= limit => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+            Ok(None) if start.elapsed() >= limit => break None,
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => {
+                unsafe { kill(-pid, 9) };
+                return Err(e.to_string());
+            }
         }
     };
-    // A process the test started that kept the pipes open would keep the
-    // readers going: what they have after a moment is the output.
-    let o = ro.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
-    let e = re.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+    // The group: the test (after a timeout) and what it left running, which
+    // would otherwise hold the pipes open and outlive klc.
+    unsafe { kill(-pid, 9) };
+    let _ = child.wait();
+    let until = Instant::now() + Duration::from_millis(500);
+    while !(oh.is_finished() && eh.is_finished()) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let o = ob.lock().unwrap().clone();
+    let e = eb.lock().unwrap().clone();
     Ok((o, e, status))
 }
 
@@ -170,12 +206,12 @@ fn secs(t: f64) -> String {
     if t.fract() == 0.0 { format!("{t:.0} s") } else { format!("{t} s") }
 }
 
-/// A panic's report in `text` (`panic at FILE:LINE:COL: MESSAGE`, the
-/// message running to the end): its location, its message's lines, and
-/// the text before it.
+/// The runtime's panic in `text` (`\x01panic at FILE:LINE:COL: MESSAGE`,
+/// the message running to the end): its location, its message's lines,
+/// and the text before it.
 fn find_panic(text: &str) -> Option<(String, Vec<String>, String)> {
-    let at = text.match_indices("panic at ").map(|(i, _)| i).filter(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n').last()?;
-    let rest = &text[at + "panic at ".len()..];
+    let at = text.rfind(PANIC)?;
+    let rest = &text[at + PANIC.len()..];
     // FILE:LINE:COL: (the file name may hold colons; the numbers can't).
     let b = rest.as_bytes();
     let mut i = 0;
@@ -210,38 +246,65 @@ fn find_panic(text: &str) -> Option<(String, Vec<String>, String)> {
     None
 }
 
+/// The leak report's line that says something leaked (`--leak-check`,
+/// `--checked`: the review's M3), if one does.
+fn leaked(text: &str) -> Option<String> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("leak check: "))
+        .find(|r| !r.starts_with("0 allocations outstanding"))
+        .map(|r| format!("leak check: {r}"))
+}
+
+/// How a test that didn't panic ended: passed (its end reached, nothing
+/// leaked when that is checked), or why not.
+fn judge(t: &TestInfo, passed: bool, why_not: String, text: &str, leaks: bool, output: String) -> Outcome {
+    let fail = |msg: String| Outcome::Fail { loc: t.loc.clone(), msg: vec![msg], output: output.clone() };
+    if !passed {
+        return fail(why_not);
+    }
+    match leaked(text).filter(|_| leaks) {
+        Some(l) => fail(l),
+        None => Outcome::Pass,
+    }
+}
+
+/// The marker lines out of what is shown.
+fn shown(s: &str) -> String {
+    s.replace(PASSED, "").replace('\u{1}', "")
+}
+
 /// A test in a process of its own: the test program with KLC_TEST set.
-fn run_native(exe: &Path, k: usize, t: &TestInfo, args: &[String], timeout: f64) -> Outcome {
+fn run_native(exe: &Path, k: usize, t: &TestInfo, args: &[String], timeout: f64, leaks: bool) -> Outcome {
     let mut cmd = Command::new(exe);
     cmd.args(args).env("KLC_TEST", k.to_string());
     let fail = |msg: String, output: String| Outcome::Fail { loc: t.loc.clone(), msg: vec![msg], output };
-    let (o, e, status) = match run_limited(&mut cmd, None, timeout) {
+    let (o, e, status) = match run_limited(&mut cmd, timeout) {
         Ok(r) => r,
         Err(m) => return fail(m, String::new()),
     };
     let (o, e) = (String::from_utf8_lossy(&o).into_owned(), String::from_utf8_lossy(&e).into_owned());
     let Some(status) = status else {
-        return fail(format!("timed out after {}", secs(timeout)), o + &e);
+        return fail(format!("timed out after {}", secs(timeout)), shown(&(o + &e)));
     };
-    if status.success() {
-        return Outcome::Pass;
-    }
     if let Some((loc, msg, before)) = find_panic(&e) {
-        return Outcome::Fail { loc, msg, output: o + &before };
+        return Outcome::Fail { loc, msg, output: shown(&(o + &before)) };
     }
-    let why = match status.code() {
-        Some(c) => format!("exit status {c}"),
+    let passed = e.contains(PASSED) && status.success();
+    let why_not = match status.code() {
+        Some(c) if e.contains(PASSED) => format!("exit status {c}"),
+        Some(c) => format!("the test exited before finishing (status {c})"),
         None => {
             use std::os::unix::process::ExitStatusExt;
             format!("killed by signal {}", status.signal().unwrap_or(0))
         }
     };
-    fail(why, o + &e)
+    let output = shown(&(o + &e));
+    judge(t, passed, why_not, &e, leaks, output)
 }
 
 /// A test in an emulator run of its own: klausscc types its index on the
 /// UART.
-fn run_emulated(elf: &Path, k: usize, t: &TestInfo, dir: &Path, timeout: f64) -> Outcome {
+fn run_emulated(elf: &Path, k: usize, t: &TestInfo, dir: &Path, timeout: f64, leaks: bool) -> Outcome {
     let fail = |msg: String, output: String| Outcome::Fail { loc: t.loc.clone(), msg: vec![msg], output };
     let typed = dir.join(format!("test{k}.uart-in"));
     if let Err(e) = std::fs::write(&typed, format!("{k}\r")) {
@@ -250,7 +313,7 @@ fn run_emulated(elf: &Path, k: usize, t: &TestInfo, dir: &Path, timeout: f64) ->
     let mut cmd = Command::new(klausscc());
     // The wall-clock limit ends a test, not the instruction count.
     cmd.arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(&typed).args(["--max-instructions", "100000000000000"]);
-    let (o, e, status) = match run_limited(&mut cmd, None, timeout) {
+    let (o, e, status) = match run_limited(&mut cmd, timeout) {
         Ok(r) => r,
         Err(m) => return fail(format!("{m} (bare metal runs on the klausscc emulator: set KLC_KLAUSSCC or put it on PATH)"), String::new()),
     };
@@ -261,17 +324,16 @@ fn run_emulated(elf: &Path, k: usize, t: &TestInfo, dir: &Path, timeout: f64) ->
         .unwrap_or("")
         .replace("\r\n", "\n");
     if status.is_none() {
-        return fail(format!("timed out after {}", secs(timeout)), uart);
+        return fail(format!("timed out after {}", secs(timeout)), shown(&uart));
     }
     if let Some((loc, msg, before)) = find_panic(&uart) {
-        return Outcome::Fail { loc, msg, output: before };
+        return Outcome::Fail { loc, msg, output: shown(&before) };
     }
-    if o.contains("stop = Halt") {
-        return Outcome::Pass;
-    }
+    let halted = o.contains("stop = Halt");
     let stop = o.lines().find_map(|l| l.split_once("stop = ").map(|(_, s)| s.trim_end_matches(" ---").to_string()));
-    match stop {
-        Some(s) => fail(format!("the emulator stopped: {s}"), uart),
-        None => fail("the emulator failed".into(), format!("{uart}{o}{e}")),
-    }
+    let Some(stop) = stop else {
+        return fail("the emulator failed".into(), format!("{uart}{o}{e}"));
+    };
+    let why_not = if halted { "the test exited before finishing (the program halted)".to_string() } else { format!("the emulator stopped: {stop}") };
+    judge(t, halted && uart.contains(PASSED), why_not, &uart, leaks, shown(&uart))
 }

@@ -11,13 +11,15 @@
 //!   then `  left: ` and ` right: ` with each value as inside another value
 //!   (strings quoted). `assert_ne` is the same with `!=`.
 //!
-//! Each side is evaluated once. A side that is a place read again
-//! unchanged (a local, a global, fields, `*p`, constant or variable
-//! indexes) or a literal is used as it is, so nothing moves; a side that
-//! owns memory and is another place (`v[i + 1]`) is held as a read-only
-//! pointer to it (`left$ = &v[i + 1]`, used as `*left$`), so nothing moves
-//! either; any other side (a call's result, a view) is held in the hidden
-//! local itself.
+//! Each side is evaluated once, the left first. A literal, or a side that
+//! is a place read again unchanged (a local, a global, fields, `*p`,
+//! constant or variable indexes) is used as it is, so nothing moves, unless
+//! it is the left side and the right side runs code (a call, which might
+//! change it): then it is held, as any other side is. A side that owns
+//! memory and is a place is held as a read-only pointer to it (`left$ =
+//! &v[i + 1]`, used as `*left$`), so nothing moves (and a right side that
+//! changes it is a borrow error); any other side (a call's result, a view,
+//! a place's value that owns nothing) is held in the hidden local itself.
 
 use super::*;
 
@@ -41,6 +43,72 @@ fn storage(e: &hir::Expr) -> bool {
         H::Field(b, _) | H::Index(b, _) => storage(b),
         _ => false,
     }
+}
+
+/// A condition's source text as `assert` shows it: exactly as written,
+/// but with comments left out, and each run of white space that holds a
+/// line break (a condition over several lines) made one space; string and
+/// character literals are kept as they are (milestone P's review, n1).
+fn condition_text(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            q @ (b'"' | b'\'') => {
+                // A literal, escapes and all.
+                let start = i;
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i = (i + 1).min(b.len());
+                out.extend_from_slice(&b[start..i]);
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                // Block comments nest.
+                let mut depth = 0;
+                while i < b.len() {
+                    if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                        depth += 1;
+                        i += 2;
+                    } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                        depth -= 1;
+                        i += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            c if c.is_ascii_whitespace() => {
+                let start = i;
+                while i < b.len() && b[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                let run = &b[start..i];
+                if run.contains(&b'\n') || out.last().is_some_and(|l| *l == b' ') {
+                    if !out.is_empty() && out.last() != Some(&b' ') {
+                        out.push(b' ');
+                    }
+                } else {
+                    out.extend_from_slice(run);
+                }
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).trim().to_string()
 }
 
 impl FnChecker<'_> {
@@ -69,7 +137,7 @@ impl FnChecker<'_> {
                     x
                 }
                 None => {
-                    let text = self.g.text_of(args[0].span).unwrap_or_else(|| "the condition".into());
+                    let text = self.g.text_of(args[0].span).map_or_else(|| "the condition".into(), |t| condition_text(&t));
                     hir::Expr { kind: H::Str(format!("assertion failed: {text}").into_bytes()), ty: Type::Str, span: args[0].span }
                 }
             };
@@ -99,11 +167,22 @@ impl FnChecker<'_> {
             }
             _ => return err_expr(span),
         };
-        if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
+        if a.ty.contains_error() || b.ty.contains_error() {
             return err_expr(span);
         }
-        let (sa, la) = self.hold(a, "left$");
-        let (sb, lb) = self.hold(b, "right$");
+        // A side that never completes (`!`, milestone P's review m2): the
+        // sides run in order, and the assertion never completes.
+        if a.ty == Type::Never || b.ty == Type::Never {
+            let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
+            return hir::Expr { kind: H::Block(hir::Block { stmts, tail: None, ty: Type::Unit }), ty: Type::Unit, span };
+        }
+        // The left side is read before the right side runs: when the right
+        // side runs code (a call that may change the left place), the left
+        // is held first, even when it is a place read again (milestone P's
+        // review, M1).
+        let right_runs = !reread(&b);
+        let (sa, la) = self.hold(a, "left$", right_runs);
+        let (sb, lb) = self.hold(b, "right$", false);
         let op = if ne { BinOp::Ne } else { BinOp::Eq };
         let kind = match how {
             0 => H::Binary(op, Box::new(la.clone()), Box::new(lb.clone())),
@@ -123,8 +202,9 @@ impl FnChecker<'_> {
 
     /// One side of `assert_eq`: a statement that holds it, if one is
     /// needed, and the expression that reads it.
-    fn hold(&mut self, e: hir::Expr, name: &str) -> (Option<hir::Stmt>, hir::Expr) {
-        if reread(&e) {
+    fn hold(&mut self, e: hir::Expr, name: &str, always: bool) -> (Option<hir::Stmt>, hir::Expr) {
+        let literal = matches!(e.kind, H::Int(_) | H::Bool(_) | H::Str(_) | H::Null);
+        if literal || (reread(&e) && !always) {
             return (None, e);
         }
         let (ty, sp) = (e.ty.clone(), e.span);

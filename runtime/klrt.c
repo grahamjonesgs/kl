@@ -227,10 +227,17 @@ void kl_eprint_bool(int64_t b)
 	out_str(2, b ? "true" : "false");
 }
 
+/* The test program of `klc test` (milestone P) is running a test: a panic's
+ * head starts with a \001 byte, so that klc test tells the runtime's panic
+ * from text the test printed (its review, n2). */
+static int kl_test_mode;
+
 /* "panic at file:line:col: " on stderr, after what was printed. */
 static void panic_head(const struct kl_loc *loc)
 {
 	flush_stdout();
+	if (kl_test_mode)
+		out_str(2, "\001");
 	out_str(2, "panic at ");
 	out(2, loc->file, loc->file_len);
 	out_str(2, ":");
@@ -1177,6 +1184,22 @@ void kl_put_quoted(const struct kl_sink *k, const char *p, int64_t n)
 	sink_put(k, "\"", 1);
 }
 
+#ifndef KL_BAREMETAL
+/* An os.Error (milestone P's review, m3): its message, as `e.message()`
+ * gives it; inside another value `os.Error("message")`. */
+void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
+{
+	const char *m = kl_os_strerror(code);
+	if (!nested) {
+		sink_put(k, m, (int64_t)strlen(m));
+		return;
+	}
+	sink_put(k, "os.Error(", 9);
+	kl_put_quoted(k, m, (int64_t)strlen(m));
+	sink_put(k, ")", 1);
+}
+#endif
+
 /*
  * ---- the test program of `klc test` (milestone P) ---------------------------
  *
@@ -1192,6 +1215,7 @@ void kl_put_quoted(const struct kl_sink *k, const char *p, int64_t n)
 int64_t kl_test_index(void)
 {
 	int64_t n = -1;
+	kl_test_mode = 1;
 #ifdef KL_BAREMETAL
 	for (;;) {
 		while (UART_STATUS & UART_RX_EMPTY)
@@ -1202,7 +1226,7 @@ int64_t kl_test_index(void)
 				break;
 			continue;
 		}
-		if (c < '0' || c > '9')
+		if (c < '0' || c > '9' || n > 100000000)
 			return -1;
 		n = (n < 0 ? 0 : n * 10) + (int64_t)(c - '0');
 	}
@@ -1211,12 +1235,22 @@ int64_t kl_test_index(void)
 	if (!s || !*s)
 		return -1;
 	for (n = 0; *s; s++) {
-		if (*s < '0' || *s > '9')
+		/* (no more than nine digits: no overflow) */
+		if (*s < '0' || *s > '9' || n > 100000000)
 			return -1;
 		n = n * 10 + (*s - '0');
 	}
 #endif
 	return n;
+}
+
+/* The test returned (milestone P's review, M2): klc test counts a test as
+ * passed only after this line, so a test that exits before its end (with
+ * any status) fails. On stderr, or the UART on bare metal. */
+void kl_test_passed(void)
+{
+	flush_stdout();
+	out_str(2, "\001klc test: passed\n");
 }
 
 _Noreturn void kl_test_none(int64_t n)

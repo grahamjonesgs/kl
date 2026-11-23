@@ -1302,9 +1302,9 @@ fn klc_test_cli(baremetal: bool) -> Result<(), String> {
     expect("modules/main.kl", run("modules", &["main.kl"]), all, 0);
     expect("modules/main.kl -O0 -g --checked", run("modules", &["main.kl", "-O0", "-g", "--checked"]), all, 0);
     expect("--filter", run("modules", &["main.kl", "--filter", "area"]), "ok    shapes.area_of_a_square\nok    shapes.area_of_nothing\n2 passed, 0 failed\n", 0);
-    expect("--filter matching nothing", run("modules", &["main.kl", "--filter", "nope"]), "no test's name contains `nope` (of 4)\n0 passed, 0 failed\n", 0);
+    expect("--filter matching nothing", run("modules", &["main.kl", "--filter", "nope"]), "no test matches: no test's name contains `nope` (of 4)\n0 passed, 0 failed\n", 1);
     expect("--filter --exact", run("modules", &["main.kl", "--filter", "doubles", "--exact"]), "ok    doubles\n1 passed, 0 failed\n", 0);
-    expect("--filter --exact, a part of a name", run("modules", &["main.kl", "--filter", "double", "--exact"]), "no test's name is `double` (of 4)\n0 passed, 0 failed\n", 0);
+    expect("--filter --exact, a part of a name", run("modules", &["main.kl", "--filter", "double", "--exact"]), "no test matches: no test's name is `double` (of 4)\n0 passed, 0 failed\n", 1);
     // Every way to fail: a panic, `assert_eq`, an `Err`, an exit status,
     // the time limit; and the arguments after `--`.
     let failing = "\
@@ -1318,7 +1318,7 @@ FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
 FAIL  panics (failing.kl:27:5: gave up)
       --- output
       a message first
-FAIL  exits (failing.kl:30:9: exit status 3)
+FAIL  exits (failing.kl:30:9: the test exited before finishing (status 3))
 FAIL  spins (failing.kl:34:9: timed out after 0.5 s)
 ok    sees_arguments
 2 passed, 5 failed
@@ -1333,9 +1333,48 @@ ok    sees_arguments
     expect(
         "checked.kl --checked",
         run(".", &["checked.kl", "--checked"]),
-        "FAIL  use_after_free (checked.kl:8:20: use after free)\n      --- output\n      leak check: 0 allocations outstanding (1 allocated, 1 freed)\nok    fine\n1 passed, 1 failed\n",
+        "FAIL  use_after_free (checked.kl:8:20: use after free)\n      --- output\n      leak check: 0 allocations outstanding (1 allocated, 1 freed)\nok    fine\nFAIL  leaks (checked.kl:18:9: leak check: 1 allocations outstanding (1 allocated, 0 freed))\n      --- output\n      leak check: 1 allocations outstanding (1 allocated, 0 freed)\n1 passed, 2 failed\n",
         1,
     );
+    // Without --leak-check or --checked a leak isn't looked for.
+    expect("checked.kl, plain", run(".", &["checked.kl", "--filter", "leaks"]), "ok    leaks\n1 passed, 0 failed\n", 0);
+    // Each test is the one its index names; a printed "panic at" is just
+    // text (milestone P's review).
+    let select = "FAIL  one (select.kl:5:5: one ran)\nFAIL  two (select.kl:9:5: two ran)\nFAIL  three (select.kl:13:5: three ran)\nok    prints_a_fake_panic\n1 passed, 3 failed\n";
+    expect("select.kl", run(".", &["select.kl"]), select, 1);
+    // A test passes only if it reaches its end (the review's M2).
+    expect(
+        "exits.kl",
+        run(".", &["exits.kl"]),
+        "FAIL  exits_with_0 (exits.kl:9:9: the test exited before finishing (status 0))\nFAIL  exits_with_3 (exits.kl:14:9: the test exited before finishing (status 3))\nok    finishes\nFAIL  opens (exits.kl:22:9: the test returned Err(No such file or directory))\n1 passed, 3 failed\n",
+        1,
+    );
+    // A background child is stopped with its test; output before a timeout
+    // is kept; klc doesn't wait for the child (the review's m5).
+    let started = std::time::Instant::now();
+    expect(
+        "background.kl",
+        run(".", &["background.kl", "--timeout", "1"]),
+        "ok    leaves_a_child\nFAIL  spins_after_a_child (background.kl:17:9: timed out after 1 s)\n      --- output\n      started\n1 passed, 1 failed\n",
+        1,
+    );
+    if started.elapsed() > std::time::Duration::from_secs(10) {
+        problems.borrow_mut().push(format!("background.kl took {:?}: klc waited for the tests' children", started.elapsed()));
+    }
+    // A reader that goes away (`klc test ... | head`): klc ends quietly.
+    let mut child = Command::new(KLC)
+        .args(["test", "select.kl"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("klc runs");
+    drop(child.stdout.take());
+    let o = child.wait_with_output().expect("klc ends");
+    if show(&o.stderr).contains("panicked") {
+        problems.borrow_mut().push(format!("klc test with its stdout closed panicked:\n{}", show(&o.stderr)));
+    }
     expect("none.kl", run(".", &["none.kl"]), "no tests: none.kl has no `test fn`\n0 passed, 0 failed\n", 0);
     let broken = run(".", &["broken.kl"]);
     if broken.2 != Some(1) || !broken.0.is_empty() || !broken.1.contains("broken.kl:3:5: error: mismatched types for `==`: i64 and str") {
@@ -1358,6 +1397,13 @@ FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
 ";
         expect("baremetal.kl", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--timeout", "1"]), bm, 1);
         expect("baremetal.kl --checked", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--checked", "--filter", "adds"]), "ok    adds\n1 passed, 0 failed\n", 0);
+        expect("select.kl on bare metal", run(".", &["select.kl", "--target", "klausscpu-none"]), select, 1);
+        expect(
+            "bmexit/exits.kl on bare metal",
+            run("bmexit", &["exits.kl", "exit3.c", "--target", "klausscpu-none"]),
+            "FAIL  exits_3 (exits.kl:6:9: the test exited before finishing (the program halted))\nok    returns\n1 passed, 1 failed\n",
+            1,
+        );
     }
     let problems = problems.into_inner();
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
@@ -1409,11 +1455,13 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
         std::fs::create_dir_all(&d).unwrap();
         let copy = d.join(p.file_name().unwrap());
         std::fs::write(&copy, &text).unwrap();
-        for extra in [&[][..], &["--checked"][..]] {
-            let o = Command::new(KLC).arg("test").arg(&copy).args(extra).stdin(std::process::Stdio::null()).output().expect("klc runs");
+        // In a directory of its own, and in place in lib/ (beside the other
+        // libraries, which are then klc's own: the review's m4).
+        for (file, extra) in [(&copy, &[][..]), (&copy, &["--checked"][..]), (&p, &[][..])] {
+            let o = Command::new(KLC).arg("test").arg(file).args(extra).stdin(std::process::Stdio::null()).output().expect("klc runs");
             let out = show(&o.stdout);
             if !o.status.success() || out.contains("FAIL") || out.starts_with("no test") {
-                problems.push(format!("klc test lib/{} {}: status {:?}\n{out}{}", file_name(&p), extra.join(" "), o.status.code(), show(&o.stderr)));
+                problems.push(format!("klc test {} {}: status {:?}\n{out}{}", file.display(), extra.join(" "), o.status.code(), show(&o.stderr)));
             }
         }
     }

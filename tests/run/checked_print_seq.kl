@@ -1,0 +1,16 @@
+// A checked build checks the elements a sequence prints (milestone P's
+// review, m6: the mutant without that check printed freed memory).
+fn main() {
+    var b = alloc([]i64, 3);
+    b[0] = 4;
+    let keep = b as []raw i64;
+    print(b, "\n");
+    free(b);
+    let again = unsafe { keep as box []i64 };
+    print(again, "\n");
+}
+
+// flags: --checked
+// out: [4, 0, 0]
+// exit: 101
+// stderr: checked_print_seq.kl:10:11: use after free

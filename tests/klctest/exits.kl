@@ -1,0 +1,25 @@
+// A test passes only if it reaches its end: one that exits first fails,
+// whatever its status (milestone P's review, M2).
+use os;
+
+fn helper() {
+    os.exit(0);
+}
+
+test fn exits_with_0() {
+    helper();
+    assert_eq(1, 2);
+}
+
+test fn exits_with_3() {
+    os.exit(3);
+}
+
+test fn finishes() {
+    print("done\n");
+}
+
+test fn opens() -> Result<(), os.Error> {
+    let f = os.open("/no/such/file")?;
+    f.close()
+}

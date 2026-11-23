@@ -1,0 +1,15 @@
+// A panic's values are evaluated before its head is printed, so what they
+// print comes first (milestone P's review, n3).
+fn note() -> str {
+    print("making the message\n");
+    "the count"
+}
+
+fn main() {
+    let r: Result<i64, str> = Err("bad");
+    print(r.expect(note()), "\n");
+}
+
+// out: making the message
+// exit: 101
+// stderr: expect_message_first.kl:10:13: the count: "bad"

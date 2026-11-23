@@ -1,0 +1,18 @@
+// Each test runs the test it names: three that fail with their own names
+// (on Linux and on the emulator), and one that prints what looks like a
+// panic and passes (milestone P's review).
+test fn one() {
+    panic("one ran");
+}
+
+test fn two() {
+    panic("two ran");
+}
+
+test fn three() {
+    panic("three ran");
+}
+
+test fn prints_a_fake_panic() {
+    print("panic at x.kl:1:2: fake\n");
+}

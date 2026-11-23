@@ -1,0 +1,14 @@
+// `unwrap` on a Result reached through a view, whose error owns memory:
+// the panic can't print the error (binding it would move it out of the
+// view), so it says only what happened (milestone P's review, m6).
+fn mk() -> String { var s: String = []; append(&s, "e"); s }
+struct S { r: Result<i64, String> }
+fn get(p: *S) -> i64 { p.r.unwrap() }
+fn main() {
+    var s = S { r: Ok(3) };
+    print(get(&s), "\n");
+    let Err(e) = s.r else { return; };
+    free(e);
+}
+
+// out: 3

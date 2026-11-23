@@ -104,7 +104,7 @@ FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
 FAIL  panics (failing.kl:27:5: gave up)
       --- output
       a message first
-FAIL  exits (failing.kl:30:9: exit status 3)
+FAIL  exits (failing.kl:30:9: the test exited before finishing (status 3))
 FAIL  spins (failing.kl:34:9: timed out after 3 s)
 ok    sees_arguments
 2 passed, 5 failed

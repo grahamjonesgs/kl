@@ -34,6 +34,9 @@ use super::*;
 use crate::types::View;
 
 /// The runtime functions that write to a sink, declared when used.
+/// `kl_put_errno` (hosted only: an os.Error's message), declared when used.
+const ERRNO_DECL: &str = "declare void @kl_put_errno(ptr, i64, i64) #0";
+
 pub(super) const PUT_DECLS: [&str; 6] = [
     "declare void @kl_put_str(ptr, ptr, i64) #0",
     "declare void @kl_put_quoted(ptr, ptr, i64) #0",
@@ -74,12 +77,47 @@ pub(super) fn top_sensitive(t: &Type) -> bool {
     }
 }
 
+/// A type as the printing functions tell types apart: `const` makes no
+/// difference (`*const T` prints as `*T` does), but a raw pointer or slice
+/// prints its address where a view or box prints what it points to, so
+/// `Raw` stays apart (`Type::erase_const` would make it `Mut`: milestone
+/// P's review, B1); and a function value prints its type, so a function
+/// type is kept exactly as written.
+fn print_key(t: &Type) -> Type {
+    match t {
+        Type::Ptr(x, v) => Type::Ptr(Box::new(print_key(x)), if *v == View::Const { View::Mut } else { *v }),
+        Type::Slice(x, v) => Type::Slice(Box::new(print_key(x)), if *v == View::Const { View::Mut } else { *v }),
+        Type::Array(x, n) => Type::Array(Box::new(print_key(x)), *n),
+        Type::Dyn(x) => Type::Dyn(Box::new(print_key(x))),
+        t => t.clone(),
+    }
+}
+
 /// The name users see of a struct or enum: without its module.
 fn short(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(_, n)| n)
 }
 
 impl Module<'_> {
+    /// The index of the `errno` field if `t` is klc's `os.Error` (an
+    /// os.Error prints as its message: milestone P's review, m3).
+    pub(super) fn os_error(&self, t: &Type) -> Option<usize> {
+        let Type::Struct(id) = t else { return None };
+        let def = &self.prog.structs[*id];
+        if !self.prog.os || def.name != "os.Error" {
+            return None;
+        }
+        def.fields.iter().position(|(n, _)| n == "errno")
+    }
+
+    /// Declare `kl_put_errno`.
+    pub(super) fn need_errno(&mut self) {
+        self.need_put();
+        if !self.decls.contains(&ERRNO_DECL) {
+            self.decls.push(ERRNO_DECL);
+        }
+    }
+
     /// Declare the runtime's sink functions.
     pub(super) fn need_put(&mut self) {
         for d in PUT_DECLS {
@@ -103,9 +141,9 @@ impl Module<'_> {
     pub(super) fn print_fn(&mut self, kind: PrintKind) -> String {
         self.need_put();
         let key = match &kind {
-            PrintKind::Val(t) => format!("Val({:?})", t.erase_const()),
-            PrintKind::Top(t) => format!("Top({:?})", t.erase_const()),
-            PrintKind::Seq(t) => format!("Seq({:?})", t.erase_const()),
+            PrintKind::Val(t) => format!("Val({:?})", print_key(t)),
+            PrintKind::Top(t) => format!("Top({:?})", print_key(t)),
+            PrintKind::Seq(t) => format!("Seq({:?})", print_key(t)),
         };
         if let Some(n) = self.print_fns.get(&key) {
             return n.clone();
@@ -225,6 +263,15 @@ impl Module<'_> {
                 let n = g.val(format!("load i64, ptr {np}"));
                 let f = self.print_fn(PrintKind::Seq((**e).clone()));
                 g.emit(format!("call void {f}(ptr {d}, i64 {n}, ptr %k{lp})"));
+            }
+            Type::Struct(_) if self.os_error(t).is_some() => {
+                // Inside a value: `os.Error("No such file or directory")`.
+                let fi = self.os_error(t).unwrap();
+                self.need_errno();
+                let st = self.llty(t);
+                let fp = g.val(format!("getelementptr inbounds {st}, ptr {pv}, i32 0, i32 {fi}"));
+                let code = g.val(format!("load i64, ptr {fp}"));
+                g.emit(format!("call void @kl_put_errno(ptr %k, i64 {code}, i64 1)"));
             }
             Type::Struct(_) | Type::Tagged(_) => {
                 let f = self.print_fn(PrintKind::Val(t.clone()));
@@ -351,15 +398,19 @@ impl Module<'_> {
             }
             PrintKind::Seq(e) => {
                 let ell = self.llty(e);
-                self.put_lit(&mut g, "[");
+                // The elements checked before anything is written.
                 let empty = g.val("icmp eq i64 %n, 0");
-                g.emit(format!("br i1 {empty}, label %end, label %elems"));
+                g.emit(format!("br i1 {empty}, label %none, label %elems"));
+                g.start("none");
+                self.put_lit(&mut g, "[]");
+                g.emit("ret void");
                 g.start("elems");
                 if self.checked {
                     let size = self.gen_size(&mut g, e);
                     let bytes = g.val(format!("mul i64 %n, {size}"));
                     self.gen_check(&mut g, "%d", &bytes);
                 }
+                self.put_lit(&mut g, "[");
                 self.gen_put(&mut g, e, "%d");
                 g.emit("store i64 1, ptr %i");
                 g.emit("br label %loop");
@@ -405,12 +456,13 @@ impl<'a> FnLower<'a, '_> {
         }
         match to {
             hir::PrintTo::Format => {
+                // Every value first, then the String: a value that returns
+                // early (`?`) or panics leaves no String behind (milestone
+                // P's review, m1).
+                let Some(vals) = self.eval_all(args) else { return Val::None };
                 let (hdr, sink) = self.string_sink(span);
-                for a in args {
-                    self.put_value(a, &sink, false);
-                    if self.terminated {
-                        return Val::None;
-                    }
+                for (a, v) in args.iter().zip(vals) {
+                    self.put_val(a, v, &sink, false);
                 }
                 Val::M(hdr)
             }
@@ -420,18 +472,18 @@ impl<'a> FnLower<'a, '_> {
                         self.m.decls.push(d);
                     }
                 }
+                // The values (an `expect`'s message) before the head, so
+                // that what they print comes first (the review's n3).
+                let Some(vals) = self.eval_all(args) else { return Val::None };
                 let loc = self.m.loc(span);
                 self.emit(format!("call void @kl_panic_begin(ptr {loc})"));
-                for (k, a) in args.iter().enumerate() {
+                for (k, (a, v)) in args.iter().zip(vals).enumerate() {
                     if k < 64 && quoted >> k & 1 == 1 {
                         self.m.need_put();
                         let sink = self.m.sink(2);
-                        self.put_value(a, &sink, true);
+                        self.put_val(a, v, &sink, true);
                     } else {
-                        self.print(a, to);
-                    }
-                    if self.terminated {
-                        return Val::None;
+                        self.print_val(a, v, to);
                     }
                 }
                 self.panic_call("call void @kl_panic_end()".into());
@@ -444,6 +496,27 @@ impl<'a> FnLower<'a, '_> {
                 Val::None
             }
         }
+    }
+
+    /// Evaluate the values in order, each aggregate copied (a later value
+    /// may change what an earlier one is); None if one never completes.
+    fn eval_all(&mut self, args: &'a [hir::Expr]) -> Option<Vec<Val>> {
+        let mut vals = Vec::new();
+        for a in args {
+            let v = match self.expr(a) {
+                Val::M(src) => {
+                    let tmp = self.alloca(&a.ty, "pv");
+                    self.copy(&a.ty, &tmp, &src);
+                    Val::M(tmp)
+                }
+                v => v,
+            };
+            if self.terminated {
+                return None;
+            }
+            vals.push(v);
+        }
+        Some(vals)
     }
 
     /// The address of value `v` of type `t` in memory (a scalar is stored
@@ -463,6 +536,16 @@ impl<'a> FnLower<'a, '_> {
     /// type's generated function, to `sink`.
     fn print_generated(&mut self, a: &'a hir::Expr, v: Val, sink: &str, quoted: bool) {
         let addr = self.in_memory(&a.ty, v);
+        // An os.Error at the top (of a `print`, or of a panic's values) is
+        // its message.
+        if let Some(fi) = self.m.os_error(&a.ty) {
+            self.m.need_errno();
+            let st = self.llty(&a.ty);
+            let fp = self.val(format!("getelementptr inbounds {st}, ptr {addr}, i32 0, i32 {fi}"));
+            let code = self.val(format!("load i64, ptr {fp}"));
+            self.emit(format!("call void @kl_put_errno(ptr {sink}, i64 {code}, i64 0)"));
+            return;
+        }
         let kind = if !quoted && top_sensitive(&a.ty) { PrintKind::Top(a.ty.clone()) } else { PrintKind::Val(a.ty.clone()) };
         let f = self.m.print_fn(kind);
         let lp = if self.m.checked { format!(", ptr {}", self.m.loc(a.span)) } else { String::new() };
@@ -470,16 +553,7 @@ impl<'a> FnLower<'a, '_> {
     }
 
     /// One value of `format` (or, `quoted`, of a panic as inside another
-    /// value): written to `sink`.
-    pub(super) fn put_value(&mut self, a: &'a hir::Expr, sink: &str, quoted: bool) {
-        let v = self.expr(a);
-        if self.terminated {
-            return;
-        }
-        self.put_val(a, v, sink, quoted);
-    }
-
-    /// `put_value` of `a`'s value `v`, already evaluated.
+    /// value), already evaluated to `v`: written to `sink`.
     fn put_val(&mut self, a: &'a hir::Expr, v: Val, sink: &str, quoted: bool) {
         match &a.ty {
             Type::Str | Type::String => {
@@ -515,6 +589,11 @@ impl<'a> FnLower<'a, '_> {
     /// message (milestone P).
     pub(super) fn print(&mut self, a: &'a hir::Expr, to: hir::PrintTo) {
         let v = self.expr(a);
+        self.print_val(a, v, to);
+    }
+
+    /// `print` of `a`'s value `v`, already evaluated.
+    fn print_val(&mut self, a: &'a hir::Expr, v: Val, to: hir::PrintTo) {
         let err = to != hir::PrintTo::Out;
         let pre = if err { "kl_eprint" } else { "kl_print" };
         match &a.ty {

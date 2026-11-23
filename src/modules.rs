@@ -271,7 +271,18 @@ impl Loader<'_> {
                 }
                 None => None,
             };
+            // klc's own library file tested in klc's checkout (`klc test
+            // lib/random.kl`, milestone P's review): it and the file next to
+            // it are klc's libraries themselves, so that file is the
+            // built-in library, not a second module of its name.
+            let own_library = |me: &ModInfo, t: &str, l: &str| {
+                t == l
+                    && me.disk.as_ref().is_some_and(|d| {
+                        matches!((self.files.read)(d), Some(Ok(mine)) if (self.files.library)(&me.name).is_some_and(|b| b == mine))
+                    })
+            };
             match (local_text, lib) {
+                (Some(t), Some(l)) if own_library(&self.infos[from], &t, &l) => (Identity::Lib(name.clone()), format!("lib/{name}.kl"), l, true),
                 (Some(t), Some(_)) => {
                     self.diags.push(
                         Diag::error(u.name.span, format!("`use {name};` is ambiguous: there is a file `{}`, and klc has a built-in library `{name}`", local.display()))

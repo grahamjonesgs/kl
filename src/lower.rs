@@ -313,7 +313,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         // The test the runtime names (KLC_TEST, or a line on the UART on
         // bare metal); every test returns nothing (a `Result` one through
         // its wrapper).
-        let _ = writeln!(out, "declare i64 @kl_test_index() #0\ndeclare void @kl_test_none(i64) #1\n");
+        let _ = writeln!(out, "declare i64 @kl_test_index() #0\ndeclare void @kl_test_none(i64) #1\ndeclare void @kl_test_passed() #0\n");
         entry.push_str("  %test = call i64 @kl_test_index()\n");
         let run: Vec<(usize, &hir::Test)> = prog.tests.iter().enumerate().filter(|(_, t)| !t.library).collect();
         let cases: Vec<String> = run.iter().map(|(k, _)| format!("i64 {k}, label %test.{k}")).collect();
@@ -321,7 +321,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         for (k, t) in run {
             let _ = writeln!(entry, "test.{k}:\n  call void @{}()\n  br label %test.done", func_symbol(&prog.funcs[t.run].name));
         }
-        entry.push_str("test.none:\n  call void @kl_test_none(i64 %test)\n  unreachable\ntest.done:\n");
+        entry.push_str("test.none:\n  call void @kl_test_none(i64 %test)\n  unreachable\ntest.done:\n  call void @kl_test_passed()\n");
     } else if main.ret == Type::Unit {
         let _ = writeln!(entry, "  call void @{}()", func_symbol(&main.name));
     } else {

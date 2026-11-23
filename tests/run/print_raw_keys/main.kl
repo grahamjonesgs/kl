@@ -1,0 +1,58 @@
+// A raw pointer or slice prints its address, a view or box what it points
+// to, whichever of the two a program prints first (milestone P's review,
+// B1: they shared one printing function, so safe code could print freed
+// memory, or read far past a slice). Function values print their own type
+// exactly, `const` and `raw` included.
+struct Node { v: i64 }
+
+/// A raw pointer with the address `a` (addr.c).
+extern fn kl_test_addr(a: i64) -> *raw u8;
+
+fn a(p: *raw i64) -> i64 { 0 }
+fn b(p: *const i64) -> i64 { 0 }
+
+fn main() {
+    // A view, then a raw slice of the same element type.
+    let arr: [3]i64 = [1, 2, 3];
+    print(arr[..], "\n");
+    let far = unsafe { (kl_test_addr(0x1000) as *raw i64)[0..100000000] };
+    print(far, " ", [far], "\n");
+    // A raw pointer, then a box and a view of the same type.
+    let q = unsafe { kl_test_addr(0x2000) } as *raw Node;
+    print(q, " ", Some(q), "\n");
+    var bx = alloc(Node);
+    bx.v = 7;
+    print(bx, "\n");
+    let n = Node { v: 5 };
+    let on: Option<*const Node> = Some(&n);
+    print(&n, " ", on, "\n");
+    // A box, then a raw pointer (to freed memory: only its address).
+    let keep = bx as *raw Node;
+    free(bx);
+    print(keep == null, " ", [keep][0] == keep, "\n");
+    let r = unsafe { kl_test_addr(0x3000) } as *raw Node;
+    print([r], "\n");
+    // A raw slice first, then a view of the same type.
+    let near = unsafe { kl_test_addr(0x4000)[0..2] };
+    print(near, "\n");
+    let bytes: [2]u8 = [8, 9];
+    print(bytes[..], "\n");
+    // Function types that differ only in `raw` or `const`.
+    let fa: fn(*raw i64) -> i64 = a;
+    let fb: fn(*const i64) -> i64 = b;
+    print(Some(fa), " ", Some(fb), "\n");
+    print([fa], " ", [fb], "\n");
+}
+
+// out: [1, 2, 3]
+// out: 0x1000 (len 100000000) [0x1000 (len 100000000)]
+// out: 0x2000 Some(0x2000)
+// out: Node { v: 7 }
+// out: Node { v: 5 } Some(Node { v: 5 })
+// out: false true
+// out: [0x3000]
+// out: 0x4000 (len 2)
+// out: [8, 9]
+// out: Some(<fn(*raw i64) -> i64>) Some(<fn(*const i64) -> i64>)
+// out: [<fn(*raw i64) -> i64>] [<fn(*const i64) -> i64>]
+// c: addr.c

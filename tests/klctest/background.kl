@@ -1,0 +1,20 @@
+// A test's background child is stopped with it, and what a test printed
+// before its time ran out is kept (milestone P's review, m5).
+use c;
+
+extern fn system(cmd: *const u8) -> i32;
+
+fn run(cmd: str) {
+    let cs = c.string(cmd);
+    unsafe { system(c.ptr(cs[..])); }
+    free(cs);
+}
+
+test fn leaves_a_child() {
+    run("sleep 30 &");
+}
+
+test fn spins_after_a_child() {
+    run("sleep 30 & echo started");
+    loop {}
+}

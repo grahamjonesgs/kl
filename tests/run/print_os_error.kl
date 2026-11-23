@@ -1,0 +1,24 @@
+// An os.Error prints as its message: at the top of a `print`, in `format`,
+// in an `expect` panic; inside another value as `os.Error("...")`
+// (milestone P's review, m3).
+use os;
+
+struct Attempt { path: str, error: os.Error }
+
+fn main() {
+    let e = os.open("/no/such/file").unwrap_err();
+    print(e, "\n");
+    print(Attempt { path: "/no/such/file", error: e }, "\n");
+    let s = format("[", e, "] ", [Some(e)]);
+    print(s, "\n");
+    free(s);
+    let f = os.open("/no/such/file").expect("opening the config");
+    let _ = f.close();
+}
+
+// targets: x86 linux
+// out: No such file or directory
+// out: Attempt { path: "/no/such/file", error: os.Error("No such file or directory") }
+// out: [No such file or directory] [Some(os.Error("No such file or directory"))]
+// exit: 101
+// stderr: print_os_error.kl:15:38: opening the config: No such file or directory

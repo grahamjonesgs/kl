@@ -1,0 +1,15 @@
+// A checked build checks the bytes of a string printed inside a value
+// (milestone P's review, m6): `format` panics before any output.
+fn main() {
+    var s: String = [];
+    append(&s, "hello");
+    let keep = s[..] as []raw u8;
+    free(s);
+    let gone = unsafe { keep as []u8 } as str;
+    let f = format(Some(gone));
+    print(f, "\n");
+}
+
+// flags: --checked
+// exit: 101
+// stderr: checked_print_nested_str.kl:9:20: use after free
