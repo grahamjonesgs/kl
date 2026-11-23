@@ -22,7 +22,7 @@ needs from the ones before:
 | O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d; review fixes O8 60a809d, O9; plan §14); merged 24c3747. Board: Linux 316/316 normal and checked, the board's klc 30/30, /usr/bin/klc updated |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, fd14e42; review fixes S7 2ccbfdc, S8 62c64e4, S9; plan §15); merged 5600ba1. Board: Linux 366/366 normal and checked, the board's klc 39/39, /usr/bin/klc updated |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | **done** 2026-11-23 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, 1336552; review fixes P7 a9af68a, P8 fd4a62e, P9 b644d3f; plan §16); merged b644d3f. Board: Linux 416/416 normal and checked, the board's klc 48/48, /usr/bin/klc updated |
-| Z | `klc fmt`, and formatting in VS Code | all the syntax above | **done** 2026-11-24 (850f78a, b00fab5, 778830b, Z-reformat 9ed2e22, a79373b, 9010846; plan §17). Board: not yet run |
+| Z | `klc fmt`, and formatting in VS Code | all the syntax above | **done** 2026-11-24 (850f78a, b00fab5, 778830b, Z-reformat 9ed2e22, a79373b, 9010846; plan §17); merged 0b72832. Board: Linux 416/416 normal and checked, the board's klc 52/52 (with `fmt`), /usr/bin/klc updated |
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
 a design choice, decide it, pick the safest reasonable option, and record it
@@ -431,6 +431,8 @@ Decided by Claude, for Graham to review (plan §17 says why):
 
 - The symlinks in ~/.cache (klausscc, klausscpu-llvm, klausscpu-runtime,
   klaussCPU, pointing at ~/Documents/src): a worktree in ~/.cache needs them,
-  since klc finds the toolchain and runtime next to its checkout. Remove them
-  after milestone Z (Graham agreed). The modules worktree and ~/.cache/klm-tmp
+  since klc finds the toolchain and runtime next to its checkout. Graham
+  agreed to remove them after Z. Z is done, but the tooling milestones that
+  follow (Graham, 2026-11-23) also work in ~/.cache worktrees, so they go
+  when the tooling work is finished. The modules worktree and ~/.cache/klm-tmp
   were removed on 2026-11-23.
