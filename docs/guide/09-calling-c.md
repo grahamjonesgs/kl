@@ -143,7 +143,10 @@ An `export fn` is an ordinary Kl function too: Kl code calls it as usual,
 and it can be a function value. klc adds a small C function of that name
 that C calls, which passes the arguments on in Kl's own convention. C
 should call `export fn`s only while the program runs, from within a C
-function Kl called (as here), and only from the program's own thread.
+function Kl called (as here), and only from the program's own thread. An
+`export fn` can't take the name of a C library function klc's runtime
+calls (`malloc`, `write`, `memcpy`, ...): the runtime's calls would reach
+it.
 
 ## What crosses
 
@@ -297,11 +300,16 @@ klc's library `c` (lib/c.kl) has what C strings need:
 |---|---|
 | `c.string(s: str) -> box []u8` | an owned copy of `s` with a NUL after it; `free` it when done. A NUL inside `s` ends the string as C sees it |
 | `c.ptr(b: []const u8) -> *const u8` | the first byte, for a `const char *` parameter (it panics unless `b` ends in a NUL) |
-| `c.str(p: *const u8) -> str` | the C string at `p` as a str, its length found by `strlen`: a view of C's memory, valid while C keeps it there (`append` it to a String to keep it; `p` mustn't be null) |
+| `unsafe fn c.str(p: *const u8) -> str` | the C string at `p` as a str, its length found by `strlen`: a view of what `p` views, valid while C keeps it there (`append` it to a String to keep it). Unsafe: you make sure there is a NUL there, and `p` isn't null |
+| `c.str_in(b: []const u8) -> str` | the C string in bytes Kl holds (a buffer C filled): up to the first NUL in `b`, or all of `b`. Safe: it never reads past `b` |
 | `c.malloc(n: u64) -> *raw u8`, `c.free(p: *raw u8)` | C's heap |
 
-`c.str` of a pointer C owns: declare it `*raw u8`, and make it a view in
-`unsafe`, where keeping it valid is up to you:
+`c.str` is an **`unsafe fn`**: a function only `unsafe` code may call,
+because it relies on its caller for something the compiler can't check
+(here, that strlen finds a NUL before the end of the memory `p` points
+into; chapter 6 has `unsafe fn`). For a string C fills into a Kl buffer,
+`c.str_in(buf[..])` is the safe form. For a pointer C owns, declare it
+`*raw u8` and view it in `unsafe`, where keeping it valid is up to you:
 
 ```kl
 use c;
@@ -315,7 +323,7 @@ fn main() {
     if v == null {
         print("not set\n");
     } else {
-        print(c.str(unsafe { v as *const u8 }), "\n");
+        print(unsafe { c.str(v as *const u8) }, "\n");
     }
 }
 ```
@@ -339,10 +347,20 @@ call is still checked as for a Kl call:
   variable that owns memory can't be held across a call of C, as across a
   call of a Kl function.
 
+- C can call back into Kl, so a call of C counts as a call of every
+  `export fn` for the rules of interrupt and `every` handlers (chapter
+  12): a handler that calls C can't reach an export that uses the heap,
+  and a top-level variable an export uses must be `shared` if a handler
+  uses it too.
+- An `extern fn` whose result is a writable view (`*T`) must take its view
+  argument writable too: `extern fn strchr(s: *const u8, ch: i32) -> *u8`
+  is an error (declare the result `*const u8`, or `*raw u8`).
+
 In return, C must keep to Kl's side of the deal: a `*T` it gets is valid
 only during the call, two `*T` parameters of an `export fn` must not
-overlap where one is written, and memory goes back to whoever allocated
-it.
+overlap where one is written, an `export fn`'s `*T` arguments must not
+point into memory a Kl top-level owner owns (the export could grow or
+free it), and memory goes back to whoever allocated it.
 
 ## Checked builds
 

@@ -227,7 +227,7 @@ klc's libraries:
 | `fmt` | numbers padded to a width: hex, binary, decimal | below |
 | `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
-| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)`, `c.malloc`, `c.free` | chapter 9 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 9 |
 
 ### `fmt`: numbers padded to a width
 

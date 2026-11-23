@@ -126,9 +126,12 @@ and bare metal with picolibc); lib/c.kl has C strings (`c.string`, `c.ptr`,
 `c.str`) and C's heap (`c.malloc`, `c.free`); raw pointers gain `p[a..b]`
 and `as *raw U` for C's memory; a checked build leaves memory it didn't
 allocate unchecked. The ownership checker treats an extern call as a Kl
-call. Commits F1–F3 (d8b4db6, 7eaede8, 633f0ae, 5716d5d); `cargo test` 2587/2587,
-debug and release (2414 before F), and editors/vscode-test 71/71; the IR
-of every earlier program unchanged. Not yet run on the board.
+call. Commits F1–F4 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8); then an
+independent review's fixes, F5–F6 (99bd9cf and the docs): `unsafe fn`
+(`c.str` is one; `c.str_in` the safe form), handlers through C, and five
+smaller ones. `cargo test` 2649/2649, debug and release (2414 before F), and
+editors/vscode-test 71/71; the IR of every earlier program unchanged. Not
+yet run on the board.
 
 Open items (chosen milestones R, O, S, P, Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
@@ -1195,6 +1198,61 @@ Invariants for a reviewer to check:
     handler that calls C, which calls an export fn that allocates, isn't
     caught. Documented (the guide: C may call export fns only within a
     call Kl made); `unsafe` is the promise.
+
+**Review (2026-11-23)**: an independent Opus agent attacked F (fuzzing
+about 360 programs on x86_64 and the emulator, and comparing about 5000
+signatures with clang's IR: no code-generation bug). Fixed in F5
+(99bd9cf), each with a regression test:
+- **Blocker**: lib/c.kl's `c.str` was a safe fn running strlen on any
+  `*const u8`, so safe code read past any object (`c.str(&t.a[0])` of a
+  4-byte array). Graham's decision: the language gains **`unsafe fn`**,
+  as in Rust: `[pub] unsafe fn` may be called only from `unsafe` code (a
+  block or another `unsafe fn`, check.rs `extern_needs_unsafe`), its body
+  is `unsafe` code (`unsafe_depth` 1, no "does nothing" warning), it is no
+  function value (calling one needs no `unsafe`), `main` can't be one, and
+  it doesn't go with `extern` (already unsafe to call) or `export`.
+  `c.str` is a `pub unsafe fn` with its view parameter kept (the one-input
+  rule ties the str to what `p` views); `c.str_in(b: []const u8)` is the
+  safe, bounded form (to the first NUL within `b`, or all of it).
+  `c.ptr`, `c.string`, `c.malloc` and `c.free` do nothing unsafe with a
+  caller's pointer (the last two are externs).
+- **Major**: the handler and `shared` analysis didn't see C calling back
+  into Kl: an `every` handler calling C, which called an export that
+  appended to a global `[dyn]`, compiled. check.rs `contexts` now takes
+  every extern call to call every `export fn` (the assumption
+  `across_call` makes); the notes say "perhaps through C".
+- An extern returning a writable view of what a read-only view parameter
+  views (`strchr(s: *const u8, ...) -> *u8`) let safe code write into a
+  `let` owner: an error now (names.rs `c_signature`); a Kl function's body
+  can't do it, and an extern has no body to check.
+- In a module declaring `pub extern fn free`, a plain `free(p)` silently
+  meant Kl's built-in: an error now (chosen over letting the extern shadow
+  the built-in in its module, which would leave that module without Kl's
+  `free` and make `free(x)` mean different things in different files).
+- `export fn malloc` (or `write`, `memcpy`) replaced the C library's
+  function the runtime calls: cabi.rs `RUNTIME_LIBC` lists klrt.c's
+  undefined symbols in every configuration klc builds it (and memcpy,
+  memmove, memset, which LLVM calls), and tests/suite.rs
+  `runtime_symbols_reserved` keeps it current with llvm-nm. Declaring one
+  `extern` stays fine.
+- Tests: ffi_abi had no x86_64 struct that exactly fills the registers
+  left (the reviewer's test is run/ffi_abi_fit); run/ffi_ext makes each
+  narrow argument from a wide value with `as`, so a dropped
+  signext/zeroext shows even at -O0 (checked by removing them: x86_64 at
+  -O0 and -O2 and the emulator all fail).
+- Nits: two declarations of one C function agree as their calls do (a raw
+  pointer is any pointer, 64-bit integers of either signedness, an enum
+  its tag: `cabi::same_c_type`), and a clash with lib/c.kl's private
+  strlen is reported at the program's declaration; the guide states that
+  an export's `*T` arguments mustn't point into memory a Kl top-level
+  owner owns; no "unsafe does nothing" warning around a call of an extern
+  that failed to parse.
+
+Invariants added by the review: 11. a call of an `unsafe fn` goes through
+`named_call` only (a function value of one is refused), so every call is
+in `unsafe` code; 12. `contexts` adds the export edges after building the
+facts and before every use of `calls`/`crit_calls`; 13. `RUNTIME_LIBC`
+must cover klrt.c's undefined symbols (the suite test fails otherwise).
 
 Known limitations (the guide's chapters 9 and 14): no varargs, unions,
 bitfields, C globals or `noreturn`; C calls Kl only by an export's name;

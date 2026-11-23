@@ -89,7 +89,8 @@ n=2 3 0 0 true 200
 - **Labels**: `'outer`, a quote and a name with no closing quote (`'a'` is a
   character, `'a` a label).
 - **Keywords**: `fn let var if else while loop for in break continue return
-  struct enum match as true false defer null const box unsafe`.
+  struct enum match as true false defer null const box unsafe` (`unsafe
+  fn` too).
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type, and
@@ -183,6 +184,7 @@ enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
+unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
 ```
@@ -248,16 +250,24 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
   target. By value, structs follow the target's C ABI (registers up to 16
   bytes, else memory).
 - **Names**: the C name is the function's own, never qualified by a
-  module; one function per C name in the program; not `main`, nor a name
-  klc's runtime uses (its own `kl_` functions, `memcmp`). A module's `extern fn` may
-  take a built-in's name and be called qualified: `c.free` is C's free.
+  module; one function per C name in the program (several declarations
+  of one C function must agree as C does: a raw pointer is any pointer, a
+  64-bit integer either signedness); not `main`, nor a name klc's runtime
+  uses (its own `kl_` functions, `memcmp`); an `export fn` not the name of
+  a C library function the runtime calls (`malloc`, `write`, `memcpy`,
+  ...). A module's `extern fn` may take a built-in's name and be called
+  qualified from other modules (`c.free` is C's free); in its own module
+  a plain call of that name is an error.
 - **Checking**: an extern call's view arguments and result follow the
   rules of a Kl call (borrowed for the call, the one-input rule), and no
-  view of a global owner is held across one (C may call back into Kl).
-  An `extern fn` is no function value.
+  view of a global owner is held across one (C may call back into Kl);
+  for the handler rules, a call of C calls every `export fn`. A writable
+  view result needs a writable view argument. An `extern fn` is no
+  function value.
 - **Library `c`**: `c.string(s) -> box []u8` (a NUL-terminated copy),
-  `c.ptr(b) -> *const u8`, `c.str(p) -> str` (through `strlen`),
-  `c.malloc(n)`, `c.free(p)` (C's heap).
+  `c.ptr(b) -> *const u8`, `unsafe fn c.str(p) -> str` (through `strlen`),
+  `c.str_in(b) -> str` (bounded by `b`), `c.malloc(n)`, `c.free(p)` (C's
+  heap).
 - **Checked builds**: memory klc didn't allocate isn't checked (except dead
   stack frames); a pointer into Kl's heap is, wherever it came from; Kl's
   `free` of C's memory panics.
@@ -430,6 +440,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `f` returns a view of `x`, a local variable `` | return the value (a copy or an owner) instead |
 | `can't dereference a raw pointer outside an `unsafe` block` | `unsafe { ... }`, after checking it yourself |
 | `calling the C function `f` needs an `unsafe` block` | `unsafe { f(...) }`: the compiler can't check what C does |
+| `calling the unsafe fn `f` needs an `unsafe` block` | make sure of what `f`'s doc comment asks, then `unsafe { f(...) }` |
+| `the extern fn `f` returns a writable view (*u8) of what its read-only parameter `s` views` | return `*const u8`, or `*raw u8` for C's memory |
+| `` `malloc` is a C library function klc's runtime calls `` | an `export fn` can't take that name: rename it |
 | `the extern fn `f` can't pass str (parameter `s`) to or from C` | a type C doesn't have: the message's help says what to use (`*const u8` and `c.string`, a pointer and a length, a raw pointer) |
 | `` `f` is a C function (`extern fn`): it can only be called `` | wrap it in a Kl function to use as a value |
 | `the C function `f` is declared twice with different types` | C names are global: declare it the same way everywhere |

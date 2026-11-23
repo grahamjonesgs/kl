@@ -1499,8 +1499,15 @@ fn main() {                                  // klc run main.kl helpers.c
   C function may be declared in several modules with the same C types:
   pointers of any kind to one type are one C type); not `main`, nor a name
   klc's runtime uses (its `kl_` functions, `memcmp`); an extern and an
-  export of one name is an error. A module's `extern fn` may take a
-  built-in function's name (called only qualified): `c.free` is C's free.
+  export of one name is an error; an `export fn` can't take the name of a
+  C library function the runtime calls (cabi.rs `RUNTIME_LIBC`: klrt.c's
+  undefined symbols, checked by tests/suite.rs, and memcpy, memmove,
+  memset), since the runtime's calls would reach it. Declarations of one C
+  function agree when their calls pass the same: a raw pointer is any
+  pointer, a 64-bit integer either signedness, an enum its tag. A module's
+  `extern fn` may take a built-in function's name (called only qualified,
+  from other modules): `c.free` is C's free; in its own module a plain
+  call of that name is an error.
 - **Types that cross** (src/cabi.rs `problem`): `i8`..`u64` as
   `int8_t`..`uint64_t`, `bool` as C's `bool`, a C-like enum as its tag's
   integer, `*T`/`*const T` when T crosses, `*raw T` for any T (opaque to C),
@@ -1528,7 +1535,11 @@ fn main() {                                  // klc run main.kl helpers.c
   view arguments are borrowed for the call (two of one place, one
   writable, is an error), a view result follows the one-input rule, and no
   view of a global owner may be live across it, since C may call back an
-  `export fn`. C must keep to Kl's side: a view is valid during the call
+  `export fn`. For the handler rules (no heap in a handler, `shared`
+  variables), a call of an extern calls every `export fn` (check.rs
+  `contexts`). An extern's writable view result needs a writable view
+  parameter (a Kl function's body couldn't make one; an extern has no
+  body to check). C must keep to Kl's side: a view is valid during the call
   only, and memory goes back to whoever allocated it.
 - **Raw pointers for C's memory**: `p[a..b]` of a `*raw T` (in `unsafe`)
   is the `[]raw T` of its elements a to b (0 <= a <= b is checked, and a
@@ -1537,8 +1548,15 @@ fn main() {                                  // klc run main.kl helpers.c
   `unsafe` now; it didn't before (a hole closed by F).
 - **The library `c`** (lib/c.kl): `c.string(s) -> box []u8` (a copy with a
   NUL), `c.ptr(b) -> *const u8` (its first byte; panics without the NUL),
-  `c.str(p) -> str` (a C string as a view, through strlen), `c.malloc`,
-  `c.free` (C's heap).
+  `unsafe fn c.str(p) -> str` (a C string as a view, through strlen: the
+  caller makes sure of the NUL), `c.str_in(b) -> str` (safe: up to the
+  first NUL within `b`), `c.malloc`, `c.free` (C's heap).
+- **`unsafe fn`** (added after F's review, since a safe `c.str` let safe
+  code read past any object): `[pub] unsafe fn f(...) { }` may be called
+  only from `unsafe` code (a block or another `unsafe fn`), its body is
+  `unsafe` code, and it is no function value; not with `extern` or
+  `export`, and `main` can't be one. tests/run/unsafe_fn,
+  tests/fail/unsafe_fn.kl.
 - **The build**: `klc build|run main.kl a.c ... -l NAME` (or `-lNAME`)
   compiles each C file on its own with the target's clang (the host clang
   and glibc; klausscpu-runtime's klausscpu-clang wrapper and the board's
@@ -1560,10 +1578,12 @@ fn main() {                                  // klc run main.kl helpers.c
 - **Not in F**: varargs (`printf`), C unions, bitfields, C globals,
   `noreturn`, C calling Kl through function values, a Kl library without
   `main`.
-- Tests: tests/run/ffi_abi, ffi_layout, ffi_memory, ffi_checked*,
-  raw_slice_*, tests/fail/ffi_*, raw_slices, tests/debug/ffi, the language
-  server's session, `c_files_cli` and `board_host` in tests/suite.rs, and
-  the guide's chapter 9. A test's `// c: FILE.c` lines name its C files.
+- Tests: tests/run/ffi_abi, ffi_abi_fit (structs that just fill the
+  registers left), ffi_ext (a dropped signext/zeroext shows), ffi_layout,
+  ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
+  tests/fail/ffi_*, raw_slices, unsafe_fn, unsafe_main; tests/debug/ffi;
+  the language server's session; `c_files_cli`, `board_host` and
+  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 9. A test's `// c: FILE.c` lines name its C files.
 
 ### Not yet
 

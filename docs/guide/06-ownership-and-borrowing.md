@@ -760,6 +760,45 @@ fn main() {
 An `unsafe` block that needs none of this gets a warning. Calling C is
 `unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 9).
 
+### `unsafe fn`
+
+A function that is only correct when its caller makes sure of something
+the compiler can't check is an **`unsafe fn`**: only `unsafe` code (a
+block, or another `unsafe fn`) may call it, and its body is `unsafe` code
+itself. Its doc comment says what the caller must make sure of. It can't
+be a function value, since calling a function value needs no `unsafe`.
+
+```kl
+/// The i64 at `p`: `p` must point at a live i64.
+unsafe fn peek(p: *raw i64) -> i64 {
+    *p                       // the body is `unsafe` code
+}
+
+fn main() {
+    var x: i64 = 7;
+    let p = &x as *raw i64;
+    print(unsafe { peek(p) }, "\n");   // x is alive: fine
+}
+```
+```text output
+7
+```
+
+```kl fail
+unsafe fn peek(p: *raw i64) -> i64 { *p }
+
+fn main() {
+    var x: i64 = 7;
+    print(peek(&x as *raw i64), "\n");
+}
+```
+```text error
+error: calling the unsafe fn `peek` needs an `unsafe` block
+```
+
+`pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
+`c.str` is one (chapter 9).
+
 ## What is left to run time
 
 The compiler doesn't make you free what you allocate: an owner that goes
