@@ -1067,12 +1067,6 @@ impl Parser<'_> {
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;
                 let name = self.ident("a variable name")?;
-                if name.name == "self" {
-                    self.diags.push(
-                        crate::diag::Diag::error(name.span, "`self` can't name a variable: it is a method's receiver")
-                            .help("pick another name (`me`, `this`, or what it is)"),
-                    );
-                }
                 let ty = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
                 if !self.at(&Tok::Eq) {
                     self.error_here("`=` and an initial value (variables must be initialised)");

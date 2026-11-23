@@ -149,8 +149,8 @@ breaks on `T.f`; the language server completes, hovers, finds
 definitions and references of methods. lib/random.kl's `Rng` and
 lib/text.kl's `Split` gained methods (added beside the functions); only
 the methods a program refers to are lowered, so the IR of every earlier
-program is unchanged. Commits R1–R6 (e85e03e, 0822455, c56960d, 6f60a18,
-1b4a5db, R6). `cargo test` 2760/2760, debug and release (2649 before R),
+program is unchanged. Commits R1–R7 (e85e03e, 0822455, c56960d, 6f60a18,
+1b4a5db, 1448344, R7). `cargo test` 2760/2760, debug and release (2649 before R),
 and editors/vscode-test 71/71. Not yet run on the board.
 
 Open items (chosen milestones O, S, P, Z, and everything else not
@@ -1366,8 +1366,11 @@ What was built:
 - **R5, docs** (1b4a5db): the guide's chapter 8 "Methods" (later chapters
   renumbered 9 to 16, every reference updated), chapters 9, 15 and 16,
   the README.
-- **R6**: this section, OPEN_ITEMS.md, tests/board-native.sh (the two
-  single-file method programs).
+- **R6** (1448344): this section, OPEN_ITEMS.md, tests/board-native.sh
+  (the two single-file method programs).
+- **R7**: `self` can name no local of any kind (a `for` variable, a
+  pattern's name), checked where locals are declared rather than in the
+  parser's `let`.
 
 ### The receiver
 
@@ -1459,8 +1462,8 @@ Decisions the brief left open, and why:
   isn't an error.
 - **`T.f(args)` with the receiver written** is allowed: `T.f` is a
   function, so calling it is calling a function value directly.
-- **`self` is reserved** in parameters and `let`/`var` (it would read as a
-  receiver); `Self` outside `impl` is an error that says what it is.
+- **`self` is reserved** in parameters and locals of every kind (it would
+  read as a receiver); `Self` outside `impl` is an error that says what it is.
   Neither is a keyword in the lexer: both stay ordinary identifier tokens,
   as `impl` does, so no existing name broke.
 - **`Self` by token substitution** in the `impl` block, before parsing:

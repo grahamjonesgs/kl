@@ -18,7 +18,7 @@ needs from the ones before:
 | # | Milestone | Needs | Status |
 |---|---|---|---|
 | F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); merged d02e97a. Board: Linux 274/274 normal and checked, the board's klc 24/24, /usr/bin/klc updated |
-| R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, R6; plan §13); not yet reviewed, merged or run on the board |
+| R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, R7; plan §13); not yet reviewed, merged or run on the board |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
@@ -97,7 +97,8 @@ debug names, the language server), R2 0822455 (tests; a pub method can't
 show a private type), R3 c56960d (editors), R4 6f60a18 (methods on
 `random.Rng` and `text.Split`; only the methods a program uses are
 lowered), R5 1b4a5db (docs: the guide's chapter 8, later chapters
-renumbered), R6 (the plan, this file, tests/board-native.sh). Several
+renumbered), R6 1448344 (the plan, this file, tests/board-native.sh), R7
+(`self` can name no local). Several
 `impl` blocks per type are allowed (the brief for R said so; "one `impl`
 per type" above meant one set of methods, no interfaces). `cargo test`
 2760/2760, debug and release; editors/vscode-test 71/71. Still to do: an

@@ -61,6 +61,7 @@ impl<'a> FnChecker<'a> {
             defer_labels: Vec::new(),
             fn_name: None,
             recv: None,
+            in_params: false,
             func_id: None,
             block_spans: Vec::new(),
         }
@@ -473,6 +474,8 @@ struct FnChecker<'a> {
     fn_name: Option<String>,
     /// The receiver of the method being checked (milestone R).
     recv: Option<ast::Recv>,
+    /// Declaring a function's parameters (which may be `self`).
+    in_params: bool,
     /// The function being checked (None for a handler or a global).
     func_id: Option<usize>,
     /// The blocks being checked, innermost last (for the language
@@ -1292,6 +1295,12 @@ impl FnChecker<'_> {
 
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let ty = if self.check_size(&ty, span) { ty } else { Type::Error };
+        if name == "self" && !self.in_params {
+            self.diags.push(
+                Diag::error(span, "`self` can't name a variable: it is a method's receiver")
+                    .help("pick another name (`me`, `this`, or what it is)"),
+            );
+        }
         if let Some((_, at)) = self.g.mods.used(self.g.mods.at(span.lo), name).filter(|_| !self.in_extern) {
             self.diags.push(
                 Diag::error(span, format!("`{name}` is the name of a module this file uses, so it can't name a local variable"))
@@ -1327,7 +1336,10 @@ impl FnChecker<'_> {
             if self.scopes[0].contains_key(&p.name.name) {
                 self.error(p.name.span, format!("parameter `{}` is declared twice", p.name.name));
             }
+            // (`self` as a parameter is the parser's to judge.)
+            self.in_params = true;
             let id = self.declare(&p.name.name, ty, false, p.name.span);
+            self.in_params = false;
             self.local_info[id].kind = LocalKind::Param;
             self.locals[id].param = true;
             params.push(id);

@@ -18,6 +18,7 @@ fn free_fn(self) {}
 
 fn main() {
     let self = 3;
+    for self in 0..2 {}
 }
 
 // error: methods_syntax.kl:4:1: error: `pub` isn't allowed here
@@ -32,3 +33,4 @@ fn main() {
 // error: = help: write `var self` for a writable view (`*Self`)
 // error: = help: write `self` for a read-only view (`*const Self`)
 // error: = note: an `impl` block isn't exported itself: write `pub` before each method other modules may call
+// error: methods_syntax.kl:21:9: error: `self` can't name a variable: it is a method's receiver
