@@ -1,4 +1,4 @@
-# 12. Talking to the hardware
+# 13. Talking to the hardware
 
 The board's devices are memory-mapped: a device is a block of 64-bit
 registers at fixed addresses, and reading or writing an address reads or
@@ -274,7 +274,7 @@ device NAME at BASE {
 | `trigger` | any write acts and the value doesn't matter: write it with `.trigger()` |
 | `shadowed` | the compiler keeps a copy of the last value written (starting at 0), so a field write needn't read the register. It is for write-only registers |
 | `linux` | the board's Linux driver allows it (next section) |
-| `waitable` | the driver can wait for it to change in the kernel (chapter 14) |
+| `waitable` | the driver can wait for it to change in the kernel (chapter 15) |
 
 ## What the compiler checks
 
@@ -397,7 +397,7 @@ fn main() {
 done
 ```
 
-This is polling, so it uses the CPU. Chapter 14 has `wait change`, which asks
+This is polling, so it uses the CPU. Chapter 15 has `wait change`, which asks
 the kernel to sleep until a register changes.
 
 ## How accesses run
@@ -470,7 +470,7 @@ been read some number of times: `0xf0040008@3=0x5` makes it read `0x5` from its
 fourth read on. That simulates someone flipping a switch. The mock is a
 register file, nothing more: it doesn't model a FIFO or a clock. The two
 exceptions are that each read of `Timer.clock_ms` or `Timer.count` adds 1
-to it afterwards, so that time passes, and `wait change` (chapter 14).
+to it afterwards, so that time passes, and `wait change` (chapter 15).
 
 ## Exercises
 

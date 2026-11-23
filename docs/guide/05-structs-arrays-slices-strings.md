@@ -367,6 +367,33 @@ may span lines
 `==` compares strings byte by byte. There is no concatenation operator: to
 build a string, use a `String` (chapter 6).
 
+Since a str is bytes, it goes wherever a `[]const u8` is expected (a
+String's text too), and `as str` makes bytes a str, for printing or
+comparing them. The str views the same bytes, so it is no static string:
+like a slice, it can't be kept in a field.
+
+```kl
+fn checksum(b: []const u8) -> u8 {
+    var sum: u8 = 0;
+    for x in b {
+        sum += x;
+    }
+    sum
+}
+
+fn main() {
+    print(checksum("abc"), "\n");
+    var buf: [5]u8 = ['h', 'e', 'l', 'l', 'o'];
+    buf[0] = 'j';
+    let word = buf[..] as str;
+    print(word, " ", word == "jello", "\n");
+}
+```
+```text output
+38
+jello true
+```
+
 `print` takes integers, bools, `str`s and `String`s, and C-like enums.
 Anything else, such as a struct, is an error:
 

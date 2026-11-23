@@ -59,7 +59,8 @@ fn main() {
 - Names can't be reused: two functions can't share a name, and a function
   can't be named `print`, `alloc`, `free`, `append`, `panic`, `take`, `swap`
   or `clone` (the built-ins).
-- `main` takes no parameters and returns nothing or an `i32`.
+- `main` takes no parameters and returns nothing, an `i32` (the exit
+  status), or a `Result<(), E>` (chapter 11).
 
 ```kl
 fn is_even(n: u32) -> bool {
@@ -120,6 +121,68 @@ fn main() {
 ```text output
 3 remainder 2
 ```
+
+## Nothing, `()`, and never returning
+
+A function without `-> R` returns `()`, the *unit type*, whose one value
+is also written `()`. Writing `-> ()` says the same, and `fn(str)` and
+`fn(str) -> ()` are one function type. A `()` holds nothing, so it costs
+nothing: it is never stored or passed. It matters where a type has to be
+written, above all in `Result<(), E>`, the result of something that can
+only fail (chapter 9):
+
+```kl
+fn check(n: i64) -> Result<(), str> {
+    if n < 0 {
+        return Err("negative");
+    }
+    Ok(())
+}
+
+fn main() {
+    print(check(3) == Ok(()), " ", check(-1).is_err(), "\n");
+    let u = check(5).unwrap();
+    print(u == (), "\n");
+}
+```
+```text output
+true true
+true
+```
+
+A local may hold a `()` (as `u` does), and `()` equals itself; but no
+field, element, pointer, global or parameter is a `()`, which would hold
+nothing.
+
+A function that never returns says so with `-> !`: `os.exit` is one
+(chapter 11). Its body must never finish (it ends in a `panic`, a call of
+another `-> !` function, or a `loop` without `break`), and a call of it
+fits wherever any value is expected, since none is ever needed:
+
+```kl exit=101
+fn fail(why: str) -> ! {
+    panic(why);
+}
+
+fn digit(c: u8) -> i64 {
+    if c >= '0' && c <= '9' { (c - '0') as i64 } else { fail("not a digit") }
+}
+
+fn main() {
+    print(digit('7'), "\n");
+    print(digit('x'), "\n");
+}
+```
+```text output
+7
+```
+```text stderr
+not a digit
+```
+
+The compiler also knows that nothing runs after the call, so a value
+moved or freed just before it doesn't count as gone on the paths that
+continue.
 
 ## Mistakes the compiler catches
 

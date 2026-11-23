@@ -40,7 +40,7 @@ and loop control"): `==`/`!=` on strings, arrays, slices, `[dyn]`, structs
 and tagged unions (memcmp where the layout allows, generated functions
 otherwise); constant array lengths; top-level constants built from other
 constants in any order, cycles reported; `break VALUE`, `..=` and labelled
-loops. The user guide (chapters 2, 3, 5, 6, 7, 14, 15) and the editors'
+loops. The user guide (chapters 2, 3, 5, 6, 7, 15, 16) and the editors'
 grammars follow. `cargo test` 751/751 (debug and release; x86_64 at -O0
 and -O2, klausscpu-linux builds, bare metal on klausscc). Reviewed by an
 independent Opus agent: no blocker or major findings; six minor and two
@@ -90,7 +90,7 @@ normal and checked; bare metal 8/8 normal and checked.
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
 a language server (`klc lsp`, T2), the VS Code extension (T3) and the
-guide's chapter 17 (T4). `cargo test` 2188/2188, debug and release (1759
+guide's chapter 18 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
 tested on gjs against a stub of the vscode API, and since used in VS Code
@@ -115,7 +115,7 @@ SEG_RAW registers (not this work).
 
 Then (2026-11-23, the first of the six milestones chosen in OPEN_ITEMS.md)
 **milestone F, C interop** (§12; README "C interop (F)", the guide's new
-chapter 11): `extern fn` declares a C function, called only in `unsafe`;
+chapter 12): `extern fn` declares a C function, called only in `unsafe`;
 `export fn` gives a Kl function a C name C can call; integers, `bool`,
 C-like enums, pointers and structs of those cross, with C's layout and each
 target's C calling convention (matched to clang's, and tested both ways on
@@ -173,7 +173,24 @@ guide follow. Commits O1–O6 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 9425
 editors/vscode-test 71/71; the IR of every program not using `text` or `uart`
 unchanged. Not yet run on the board.
 
-Open items (chosen milestones S, P, Z, and everything else not
+Then (2026-11-23, the fourth of the chosen milestones) **milestone S,
+the `os` module** (§15; README "The os module (S)", the guide's new
+chapter 11): `use os;` gives a Linux program its arguments, environment,
+exit status (`os.exit`, `-> !`), standard input (`os.read_line`,
+`os.read_all`) and error (`os.eprint`, a built-in), files (`os.File`,
+an owner that `close` takes; `read_file`, `write_file`, `remove`,
+`exists`), `os.Error` and time; bare metal refuses it. It is Kl over libc
+through `extern fn`, with a few `kl_os_` runtime functions. `fn main() ->
+Result<(), E>` prints `error: ` and the error and exits with 1. The unit
+type `()` (`Result<(), E>`, `Ok(())`) and `-> !` (functions that never
+return). A str is a `[]const u8`; `b as str`. The suite, tests/board.sh
+and board-native.sh give programs arguments, environment, standard input
+and scratch files. Commits S1–S5 (a159efa, afe9d1a, fe461bd, 42d2e18,
+S5). `cargo test` 3337/3337, debug and release (3044 before S), and
+editors/vscode-test 71/71; the IR of every earlier program unchanged.
+Not yet run on the board.
+
+Open items (chosen milestones P, Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -934,8 +951,8 @@ lldb-server on the board's Linux. Four steps, each a commit:
   lldb-dap (driven over DAP with the configurations the extension makes:
   a line breakpoint in the .kl file, the locals through the formatters,
   `next`).
-- **T4, docs**: the guide's chapter 17 (editing, building and debugging
-  in VS Code; Vim), chapters 1 and 16, the README, editors/*/README.md.
+- **T4, docs**: the guide's chapter 18 (editing, building and debugging
+  in VS Code; Vim), chapters 1 and 17, the README, editors/*/README.md.
 
 Not done or not tried: the extension in VS Code itself (Graham: install,
 reload, try the three debug targets); debugging on the board's Linux
@@ -1021,7 +1038,7 @@ What was built:
 - **M5, docs** (d0bf4e4): the guide's new chapter 10 (modules and
   libraries; the later chapters renumbered 9 to 14, the guide's tests and
   tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
-  the next program), chapter 16 (reference), 17 (the language server),
+  the next program), chapter 17 (reference), 18 (the language server),
   the README.
 
 Then the libraries as modules (Graham's part 2):
@@ -1164,7 +1181,7 @@ What was built:
   export fn C calls, `bt` through C, `step` into C); klc lsp hover shows
   `extern fn`/`export fn` with the C name (tests/lsp); `extern`/`export`
   highlighted in VS Code and Vim; the extension's `kl.buildArgs` (0.2.6).
-- **F3, docs** (5716d5d): the guide's chapter 11 "Calling C" (later chapters
+- **F3, docs** (5716d5d): the guide's chapter 12 "Calling C" (later chapters
   renumbered 10 to 15, every reference updated; a ```` ```c file=NAME.c ````
   block is a C file of the next program, tests/guide/mod.rs), chapters 1,
   6, 10, 16 (reference: syntax, the C interop section, options, errors,
@@ -1294,7 +1311,7 @@ in `unsafe` code; 12. `contexts` adds the export edges after building the
 facts and before every use of `calls`/`crit_calls`; 13. `RUNTIME_LIBC`
 must cover klrt.c's undefined symbols (the suite test fails otherwise).
 
-Known limitations (the guide's chapters 11 and 16): no varargs, unions,
+Known limitations (the guide's chapters 12 and 17): no varargs, unions,
 bitfields, C globals or `noreturn`; C calls Kl only by an export's name;
 a program always has Kl's `main`; `export fn` must be called on the
 program's thread, while it runs; C code is never checked.
@@ -1605,7 +1622,7 @@ Invariants for a reviewer to attack:
 9. Every diagnostic that names a hidden local has it rewritten
    (`hidden_names` runs after the ownership and borrow checks).
 
-Known limitations (the guide's chapters 8 and 16): no traits, generics or
+Known limitations (the guide's chapters 8 and 17): no traits, generics or
 operator overloading; no methods on built-in types; no `impl` of another
 module's type; no `var self: Self`; a method on a temporary that owns
 memory leaks it; a method no code refers to isn't in the program (so a
@@ -1759,7 +1776,7 @@ needs `unsafe`. The hidden locals (`value$`, `error$`, `let-else$`,
   sentinel results (`c.str_in` and `c.malloc` return pointers, null being
   C's own convention).
 - Their users: tests/run/text_helpers, command_dispatch, library_methods,
-  uart_poll, tests/fail/uart_linux, the guide's chapters 10 and 13, the
+  uart_poll, tests/fail/uart_linux, the guide's chapters 10 and 14, the
   README. tests/ir.sums: the six programs using `text` or `uart` changed
   (all of a library's functions are lowered, so `use uart;` alone changes
   the IR); each was checked: the uart ones differ only in `try_getc`'s type
@@ -1869,13 +1886,234 @@ tests/lsp):
   moves and the lazy `unwrap_or` stay, documented plainly in chapter 9;
   `Result<(), E>` waits for S's unit type (OPEN_ITEMS §1 S).
 
-Known limitations (the guide's chapters 9 and 16): no user generics; no
+Known limitations (the guide's chapters 9 and 17): no user generics; no
 `map`, `and_then`, `ok_or` (closures); nested patterns; no error
 conversion; not across C; not printable (P); a global can start only as
 a variant without values; an `Option` of a view can't be stored, nor a
 str out of one; `Option<*T>` doesn't convert to `Option<*const T>` (only
 the outermost `*`/`[]` converts, as for other types); `Result<(), E>`
 can't be written (Kl has no `()` type syntax), so a function that only
-fails returns `Option<E>` or `Result<bool, E>`; a method's or `?`'s
-temporary that owns memory and isn't moved out (`f().is_some()`) leaks
-it, as for R's methods.
+fails returns `Option<E>` or `Result<bool, E>` (S added `()`: §15); a
+method's or `?`'s temporary that owns memory and isn't moved out
+(`f().is_some()`) leaks it, as for R's methods.
+
+## 15. Milestone S: the `os` module
+
+The brief (OPEN_ITEMS.md §1 S, Graham 2026-11-23): the unit type `()`
+(Graham, after O), the same as a function's "nothing" if that fits;
+`lib/os.kl` for the Linux targets only (bare metal: an error naming the
+target and `uart`), in Kl over libc through `extern fn`, the runtime
+adding only what Kl can't do: `os.args()`, `os.getenv`, `os.exit` (`-> !`
+or the checker knowing it diverges; `defer`s don't run; flush first),
+`os.read_line` and `os.read_all` on stdin, `os.eprint` (likely a
+built-in; sane order with `print`), `os.File` (`open`, `create`,
+`append_to`; `read`, `write` (all of it, EINTR), `read_line`, `close`),
+the str-to-bytes conversion that was missing, a decision on whether a
+File is an owner, open files in `--leak-check`, `read_file`,
+`write_file`, `remove`, `exists`, `os.Error` (`code`, a static `message`,
+matchable kinds), `now_ms`, `sleep_ms`; `fn main() -> Result<(), E>`
+printing `error: ` and the error, status 1 (os.Error, C-like enum, str,
+String; anything else refused until P); the suite's arguments, stdin,
+environment and scratch files, mirrored in tests/board.sh's check.sh and
+tests/board-native.sh; the language server, VS Code's Run terminals, a
+guide chapter, the reference, README, this section, OPEN_ITEMS.
+
+What was built:
+
+- **S1, `()` and `-> !`** (a159efa):
+  - Syntax: `()` as a type (parser.rs `type_expr`, `TypeExprKind::Unit`)
+    and as a value (`ExprKind::Unit`, checked as the empty block `{}`, so
+    everything after the checker sees what it always did); `!` as a type
+    (`TypeExprKind::Never`); `Ok(())` in a pattern (the variant's value
+    kept as the name `()`, which no name can be; check.rs
+    `variant_pattern` treats it as `_` after checking the value's type is
+    `()`).
+  - `()` is `Type::Unit`, the type functions without `-> T` already had:
+    `-> ()` and `fn(A) -> ()` are the same types as before (and show as
+    before: `fn(A)`). names.rs `valueless`, called from `no_view_in` (so
+    from every storage position: fields, variant values, array, slice,
+    `[dyn]`, box and pointer targets, top-level variables) and for
+    parameters (declared and in `fn` types), refuses `()` and `!` there;
+    `&` of a `()` is refused (check.rs). `Option<()>`, `Result<(), E>`
+    (names.rs `generic` refuses only `!` now), `let x = f();` of a
+    nothing-returning `f`, `Some(())`, `()` locals and `==` on `()`
+    (both sides run, then `true`; check.rs) are allowed; `incomparable`
+    went (every value type compares now).
+  - Lowering (lower.rs): a `()` local has no slot (as a `!` one), a load of
+    `()` is no value, a `()` value in a variant is neither stored nor
+    bound (no GEP), a payload's `()` is LLVM's `{}`, and the comparison of
+    two `()` fields is `true`. Debug information: a payload's `()` is a
+    zero-size struct named `()`, which kl_lldb.py shows: `Ok(())`.
+  - `-> !`: the body must not complete (check.rs `func`, with its own
+    message); `return` in it is an error; a call of it (`H::Call` or a
+    function value of type `fn(...) -> !`) is lowered as the call and then
+    `unreachable` (lower.rs `never_returns`; before, any `Never`-typed
+    call was taken for one whose argument diverged, and not made); borrow.rs
+    ends the path after it (`cur = None`), so a value freed before the call
+    isn't "maybe freed" after the join (tests/run/unit's `consume`; checked
+    by removing the line). An `extern fn` may be `-> !` (C's `noreturn`):
+    cabi.rs passes it as `void`.
+- **S2, the os module** (afe9d1a):
+  - lib/os.kl, Kl over the C library: `read`, `write`, `close`, `unlink`,
+    `access`, `clock_gettime`, `nanosleep`, `__errno_location` (glibc and
+    musl both export it); `c.string` for paths. The runtime's `kl_os_`
+    functions (runtime/klrt.c, hosted only) do what Kl can't: keep argc
+    and argv (`kl_os_init`, called by the C `main`, which takes `argc` and
+    `argv` only when the program uses `os`, so every other program's IR
+    is unchanged), `open` (variadic in C: Kl has no varargs; O_CLOEXEC,
+    EINTR), `getenv` (os.kl's `getenv` has its name), exit through
+    `kl_exit` (flush, timer stopped, leak report; `_exit` inside an
+    `every` body), `strerror` made static, `fflush` of `print`'s buffer
+    before reading stdin, and the open-file count. names.rs `c_names` lets
+    only klc's own `os` module declare `kl_os_` functions, which klc's IR
+    never declares itself; cabi.rs `RUNTIME_LIBC` gained `strerror`.
+  - `os.args()` returns `[]const str` with no view parameter, which the
+    one-input rule refuses (the zero case allows only a static str). The
+    choice: klc's libraries may return a read-only view (`[]const T`,
+    `*const T`) from a function without view parameters (names.rs, step
+    4); loans.rs still checks the body, so what it returns must carry no
+    loan (args: a raw pointer's slice, made in `unsafe`). Callers get a
+    view without loans, as a static str; the strs read from it are static
+    (own.rs: read from storage). Users' functions keep the rule as it was.
+  - `os.getenv(name) -> Option<str>`: the str is the environment's, but the
+    signature has one str parameter, so callers take the result to view
+    `name` (static when `name` is a literal), and an `Option`'s str is
+    never static (O). Documented; copying into a String keeps it.
+  - `os.eprint(...)`: a built-in, since `print` is variadic and Kl has no
+    varargs. modules.rs `OS_BUILTINS` lets `os.eprint` (and `use
+    os.{eprint}`) through the qualified-name check for klc's `os` only;
+    check.rs `named_call` checks it as `print` and makes `H::Print(args,
+    true)`. It writes with `kl_eprint_*` (klrt.c `out(2, ...)`, which
+    flushes stdout first: the order holds when both go to one file), whose
+    declarations are emitted only by programs that use it (lower.rs
+    `decls`), so no other IR changes.
+  - `os.File` is an owner. Its read-ahead buffer (`ahead: box []u8`,
+    allocated on the first `read_line`) makes it one by §9's rules: it
+    moves; `close(self: Self)` takes it, so use after close or after a
+    move is the ownership checker's error; `read`, `read_line` take `var
+    self` (they move through the buffer), `write` takes `self`. `clone` of
+    anything holding an os.File is refused (check.rs `holds_file`): the
+    copy would close the descriptor twice. The moved-value note names it
+    ("an os.File, which owns an open file") and drops the `clone` advice.
+    Standard input's read-ahead is a module array (`stdin_ahead`, 16 KiB),
+    not the heap: a global owner can't be lent across a call (§9), and a
+    buffer left at exit would be a leak report.
+  - Reading lines (os.kl `line_from`, for stdin and Files): "\n" or
+    "\r\n" ends a line; a "\r" ending a block read ahead is held back and
+    dropped only if "\n" starts the next; a last line without "\n" is a
+    line; `false`/`Ok(false)` leaves the String empty. The String is
+    cleared with `free(take(line))` (Kl has no truncation).
+  - `os.Error { errno }` with `code()`, `message()` (a static str: no view
+    parameter, and the body's str comes from a raw pointer) and `kind()`,
+    an `os.ErrorKind` (ENOENT, EPERM/EACCES, EEXIST: the same numbers on
+    x86_64 and asm-generic).
+  - `fn main() -> Result<(), E>` (names.rs `main_result`): check.rs
+    `main_wrapper` makes `main$`, `match main() { Ok(()) => 0, Err(e) => {
+    eprint("error: ", TEXT, "\n"); free(e); 1 } }` in the typed tree (TEXT
+    `e.message()` for an os.Error), which the C entry calls: checked,
+    ownership-checked and lowered as any function (so checked builds and
+    `-g` need nothing new). Any target (bare metal prints on the UART).
+  - Bytes: a str converts to `[]const u8` (check.rs `coerces`), a String
+    lends one (`lendable`, `lend`), and `b as str` views a `[]u8` or
+    `[]const u8` as a str (`cast`, an `H::Retype`); own.rs counts such a
+    str as not static ("the bytes of a slice").
+  - `klc run FILE.kl -- ARGS`.
+- **S3, tests** (fe461bd), see "Tests" below.
+- **S4** (42d2e18): tests/board.sh and board-native.sh (tests/board-io.py),
+  the language server, VS Code 0.2.9, the grammars.
+- **S5, docs**: the guide's new chapter 11 "Programs on Linux: arguments,
+  files and exit status" (later chapters renumbered 11 to 17 → 12 to 18,
+  every reference updated), chapters 1, 4 (`()` and `-> !`), 5 (str as
+  bytes), 9 (`Result<(), E>`), 10, 12, 17 (reference), 18; the guide's
+  tests gained `args=`, `env=`, ```` ```text input ```` and ```` ```text
+  file=NAME ```` (tests/guide/mod.rs); README; this section; OPEN_ITEMS.
+
+Decisions the brief left open, and why:
+
+- **`()` is the existing `Type::Unit`**, so "returns nothing" and `-> ()`
+  are one type with no new rules for calls, function types, `return` or
+  debug information. It is a value only where it costs nothing: locals
+  (no slot), results (`void`), and inside `Option`/`Result` (no bytes).
+  Fields, elements, pointer targets, parameters and globals of `()` are
+  refused rather than given zero-size storage: Kl has no generics, so
+  nothing needs them, and each would touch layout, the C ABI and the
+  debug information for no use.
+- **`-> !` rather than a special case for `exit`**: Kl already had the
+  `Never` type for `return` and `panic`; a written `!` lets user functions
+  and C's `noreturn` functions say it too, and the ownership checker
+  benefits everywhere.
+- **File is an owner**, as the brief hoped: the read-ahead buffer makes
+  copies wrong anyway (two copies would each hold bytes the other lost),
+  and §9 then gives use-after-close, double close and use-after-move as
+  compile errors for free. The price: a File in a global can't be lent
+  across a call (§9's coarse rule), so standard input isn't a File, and
+  there is no `os.stdin()`.
+- **`os.eprint` is a built-in of the module**, not a global built-in: it
+  is an operating-system stream (bare metal has none), and `os.` keeps it
+  next to the rest. The module has no item for it; the language server
+  lists it after `os.` from `OS_BUILTINS`.
+- **`append_to`** for the append mode (the brief's suggestion).
+- **The runtime's part is small and private**: `kl_os_` functions only
+  the os module may declare, so a program can't bypass the module's
+  checks, and they never enter the IR of a program without `os`.
+- **`main$` in the typed tree** rather than IR written by hand in the C
+  entry: the error's message, enum name, String free and checked-build
+  checks come from the ordinary lowering.
+- **The str-to-bytes conversion is implicit** (only to `[]const u8`, which
+  can't write), like `[]T` to `[]const T`; the reverse needs `as str`.
+
+Tests: tests/run/unit, os_args, os_stdin, os_stdin_end, os_stdin_empty,
+os_stdin_big (186 KB of input), os_files (partial reads, 128 KiB with a
+CR LF split across reads and a lone CR at a read's end, append, create
+emptying, errors), os_permission (chmod through C; root reads anyway, so
+it prints the same as root), os_exit (nested calls, `defer`s not run,
+status 3), os_eprint (`// merged:`), os_time (`sleep_ms` under an `every`
+timer), os_leak_file (`--leak-check`: "1 file still open"),
+main_result_errno, _enum (also bare metal), _str, _string
+(`--leak-check`: freed), _ok, bytes_str, extern_never (C's `exit` as `->
+!`); tests/fail/unit_errors, os_baremetal, os_file_moved, os_file_let,
+os_misuse, main_result_ok_value, main_result_error_type,
+main_result_view, bytes_str, bytes_str_static, and three updated
+(equality_errors, operator_errors, option_infer: `()` compares, and
+`Some(())` is fine); tests/debug/option (`Ok(())`), tests/lsp
+(`os_module`). tests/suite.rs: `// args:` (`{scratch}`, `{dir}`), `//
+env:`, `// stdin:`, `// stdin-raw:`, `// stdin-repeat:`, NAME.stdin, `//
+merged:`. tests/ir.sums: additions only.
+
+Invariants for a reviewer to attack:
+
+1. No value of type `()` is ever stored or passed: `valueless` covers
+   every storage position (through `no_view_in`) and parameters; `&` of
+   one is refused; lowering gives `()` locals no slot, so any path that
+   reached one (`place` of a `()` local) would produce invalid IR, not a
+   silent bug.
+2. A call is lowered as a call iff it isn't an operand-diverging
+   expression: `never_returns` (the callee's own result is `!`) decides,
+   and after the call comes `unreachable`; borrow.rs's `cur = None` after
+   the same calls.
+3. The IR of a program that doesn't use `os`, `os.eprint`, a `Result`
+   main or `()` values is byte-identical: main's parameters, `kl_os_init`,
+   the `kl_eprint_*` declarations and `main$` appear only then
+   (tests/ir.sums).
+4. Only klc's `os` module may declare a `kl_os_` function, and klc's IR
+   declares none of them itself (so no second `declare`).
+5. The library exception to the one-input rule is for a read-only view
+   from a function of klc's own libraries with no view parameter; the
+   body's returned view must carry no loan (loans.rs `returned`).
+6. A File can't be copied: it is an owner (moves), `clone` of anything
+   holding one is refused, and a struct literal `os.File { ... }` makes a
+   new owner, as for any owner (a File made from a descriptor number is
+   the program's business, like C's `fdopen`).
+7. `os.eprint` is recognised by its key `os.eprint` only when klc's `os`
+   module is in the program (a file os.kl of the program's own is
+   another module, and `use os;` finding both is an error).
+8. `main$` matches on main's own result type (variant 0 `Ok`, 1 `Err`),
+   frees only a String error, and is the C entry's callee; the program's
+   `main` stays `kl.main` for the debugger.
+
+Known limitations (the guide's chapters 11 and 17): `os` is Linux only;
+no directories, file information, seeking, read-and-write Files,
+processes, sockets, or a File for standard output; an os.Error is the
+errno alone; `getenv`'s str is tied to the name; a File in a global can't
+be lent across a call; `()` is never stored or passed; main prints only
+the four kinds of error until P.

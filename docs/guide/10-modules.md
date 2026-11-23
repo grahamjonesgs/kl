@@ -222,13 +222,14 @@ klc's libraries:
 
 | Library | What it has | |
 |---|---|---|
-| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 12 |
-| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 12 |
-| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 13 |
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 13 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 13 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 14 |
 | `fmt` | numbers padded to a width: hex, binary, decimal | below |
 | `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
-| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 11 |
+| `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 11 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 12 |
 
 ### `fmt`: numbers padded to a width
 
@@ -356,7 +357,7 @@ either is an error, while the generator works everywhere. On a CPU
 without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
 `hardware` panics.
 
-`klc lsp` (chapter 17) completes a module's items after `shapes.` with their
+`klc lsp` (chapter 18) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
 definition opens the module's file.
 
@@ -364,7 +365,7 @@ definition opens the module's file.
 
 The program's own items keep their names. A module's are its name, a dot
 and the item's name: an error message says `shapes.Rect`, a panic in a
-module gives the module's file and line, and a debugger (chapter 17) shows a
+module gives the module's file and line, and a debugger (chapter 18) shows a
 module's function as `shapes.area` in a backtrace and its types as
 `shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
 have an `area`, and so can the program.

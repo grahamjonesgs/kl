@@ -44,7 +44,11 @@ and the library `c` has C strings. And milestone **R**, methods ("Methods
 (R)" below): `impl Point { ... }` gives a struct or enum associated
 functions (`Point.new(1, 2)`) and methods (`p.len()`), whose receiver
 `self`, `var self` or `self: Self` is lent or moved as an explicit
-argument would be.
+argument would be. And milestone **O**, `Option` and `Result` ("Option and
+Result (O)" below). And milestone **S**, the `os` module ("The os module
+(S)" below): arguments, the environment, exit status, standard input and
+error, files and time for programs under Linux, `fn main() ->
+Result<(), E>`, and the unit type `()`.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -1468,7 +1472,7 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
 
 ### C interop (F)
 
-Kl calls C and C calls Kl. The guide's chapter 11 is the manual.
+Kl calls C and C calls Kl. The guide's chapter 12 is the manual.
 
 ```
 // main.kl                                   // helpers.c
@@ -1588,7 +1592,7 @@ fn main() {                                  // klc run main.kl helpers.c
   ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
   tests/fail/ffi_*, raw_slices, unsafe_fn, unsafe_main; tests/debug/ffi;
   the language server's session; `c_files_cli`, `board_host` and
-  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 11. A test's `// c: FILE.c` lines name its C files.
+  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 12. A test's `// c: FILE.c` lines name its C files.
 
 ### Methods (R)
 
@@ -1746,6 +1750,82 @@ fn main() {
   tests/fail/option_*, ffi_option; tests/debug/option (lldb); tests/lsp
   (`option`); the guide's chapter 9.
 
+### The os module (S)
+
+`use os;` gives a program under Linux (x86_64-linux, klausscpu-linux) its
+surroundings; on bare metal `use os;` is an error that points to `uart`.
+The guide's chapter 11 is the manual.
+
+```
+use os;
+use text;
+
+fn main() -> Result<(), os.Error> {
+    let args = os.args();                       // []const str: name, then the arguments
+    if args.len != 3 {
+        os.eprint("usage: ", args[0], " WORD FILE\n");
+        os.exit(2);                             // -> !: never returns
+    }
+    var f = os.open(args[2])?;                  // an Err ends main: "error: ...", status 1
+    defer f.close();
+    var line: String = [];
+    defer free(line);
+    while f.read_line(&line)? {
+        if text.contains(line, args[1]) { print(line, "\n"); }
+    }
+    Ok(())
+}
+```
+
+- **The program**: `os.args() -> []const str` (static strs; argv, kept by
+  the runtime: main passes argc/argv when the program uses `os`);
+  `os.getenv(name) -> Option<str>`; `os.exit(code) -> !` (flushes `print`,
+  the leak report runs, `defer`s don't); `os.now_ms() -> u64` (monotonic)
+  and `os.sleep_ms(ms)` (resumed after a signal).
+- **Standard streams**: `os.read_line(&line) -> bool` (replaces the
+  String's text with the next line without "\n" or "\r\n"; false at the end),
+  `os.read_all() -> String`; both flush `print` first. `os.eprint(...)`
+  is `print` to stderr, a built-in of the module (`use os.{eprint}` works);
+  stdout is flushed before each write, so the order holds in one file.
+- **Files**: `os.open`, `os.create`, `os.append_to` give
+  `Result<os.File, os.Error>`; `f.read(buf) -> Result<u64, Error>` (0 at
+  the end; bytes `read_line` read ahead first), `f.write(bytes) ->
+  Result<(), Error>` (all of it: partial writes and EINTR), `f.read_line(&line)
+  -> Result<bool, Error>` (64 KiB read ahead), `f.close()`. A File owns its
+  read-ahead buffer, so it is an owner: it moves, `close(self: Self)` takes
+  it (use after close is a compile error), `clone` of one is refused, and
+  `--leak-check` reports files still open. `os.read_file(path) ->
+  Result<String, Error>`, `os.write_file(path, bytes)`, `os.remove(path)`,
+  `os.exists(path)`.
+- **Errors**: `os.Error` is errno: `e.code()`, `e.message()` (a static
+  str), `e.kind()`, an `os.ErrorKind` (`NotFound`, `PermissionDenied`,
+  `AlreadyExists`, `Other`).
+- **`fn main() -> Result<(), E>`** (any target): on `Err(e)` it prints
+  `error: ` and e on stderr (an os.Error's message, a C-like enum's name,
+  a str or a String, then freed) and exits with status 1. Other error
+  types are refused until P prints any value.
+- **The unit type `()`**: a function without `-> T` returns `()` (the same
+  type; `-> ()` may be written), `()` is its value, `Result<(), E>`,
+  `Ok(())` as a value and a pattern, `?` on one, locals and `==`. Never
+  stored or passed (no field, element, pointer target, parameter or global
+  of it), so it costs nothing; it doesn't cross to C. **`-> !`** marks a
+  function that never returns (os.exit, an `extern fn abort() -> !`): its
+  body must diverge, and nothing after a call of it runs (the ownership
+  checker knows).
+- **Bytes and str**: a str, or a String's text, goes where a `[]const u8`
+  is expected (`f.write("hi\n")`); `bytes as str` views bytes as a str.
+- **`klc run FILE.kl -- ARGS`** passes arguments.
+- **Under the hood**: lib/os.kl is Kl over the C library (`extern fn read`,
+  `write`, `close`, `unlink`, `access`, `clock_gettime`, `nanosleep`,
+  `__errno_location`); runtime/klrt.c adds only the `kl_os_` functions Kl
+  can't write (argv, `open` (variadic), exit through the runtime, a static
+  strerror, the open-file count), which only the os module may declare.
+- Tests: tests/run/os_*, main_result_*, unit, bytes_str, extern_never;
+  tests/fail/os_*, main_result_*, unit_errors, bytes_str*; tests/lsp
+  (`os_module`); tests/debug/option (`Ok(())`); the suite's `// args:`,
+  `// env:`, `// stdin:`, `// merged:` lines (and tests/board.sh's
+  check.sh); the guide's chapter 11.
+
 ### Not yet
 
 See the plan for: floats, user-defined generics (not planned; `Option`
@@ -1860,7 +1940,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 17 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 18 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## The language server (`klc lsp`)
@@ -1997,6 +2077,12 @@ the layout allows).
   is a substring of the expected diagnostics.
 - `// c: FILE.c` lines name a program's C files (next to it), compiled and
   linked with it on every target (C interop, F).
+- `// args:`, `// env:`, `// stdin:` (also `stdin-raw`, `stdin-repeat`, or a
+  NAME.stdin file) give a program its arguments, environment and standard
+  input (`{scratch}` is an empty directory per run, for files), and
+  `// merged:` its stdout and stderr in one file (milestone S); the
+  board's check.sh runs them the same way (tests/board-io.py writes the
+  files).
 - In `tests/run`, `tests/fail` and the examples, a directory with a
   `main.kl` is one program of several modules (main.kl and the files next
   to it); the guide's `kl module=NAME` blocks become such directories.
@@ -2077,7 +2163,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 17 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 18 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over

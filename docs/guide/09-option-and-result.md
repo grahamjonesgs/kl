@@ -282,6 +282,49 @@ fn main() {
 42 not a number
 ```
 
+### Only failing: `Result<(), E>`
+
+An operation that gives nothing back, but may fail, returns
+`Result<(), E>`: `()` is the unit type, what a function without `-> R`
+returns (chapter 4), and `Ok(())` says "done". `?` on one gives the `()`,
+so it stands alone as a statement. A pattern matches the `()` as `Ok(())`
+(or `Ok(_)`):
+
+```kl
+enum Fault { Full, Closed }
+
+struct Tank { level: i64, open: bool }
+
+fn fill(t: *Tank, n: i64) -> Result<(), Fault> {
+    if !t.open { return Err(Fault.Closed); }
+    if t.level + n > 100 { return Err(Fault.Full); }
+    t.level += n;
+    Ok(())
+}
+
+fn fill_twice(t: *Tank, n: i64) -> Result<(), Fault> {
+    fill(t, n)?;
+    fill(t, n)?;
+    Ok(())
+}
+
+fn main() {
+    var t = Tank { level: 0, open: true };
+    match fill_twice(&t, 40) {
+        Ok(()) => print("filled to ", t.level, "\n"),
+        Err(e) => print("failed: ", e, "\n"),
+    }
+    print(fill_twice(&t, 40) == Err(Fault.Full), " ", t.level, "\n");
+}
+```
+```text output
+filled to 80
+true 80
+```
+
+`main` itself may return `Result<(), E>`: an `Err` is printed and the
+program exits with status 1 (chapter 11).
+
 ## What they own, and what they view
 
 Chapter 6's rules carry over, decided by what the `Option` or `Result`
@@ -370,7 +413,7 @@ call and free before returning, as in tests/run/result.kl's `joined`.
 
 `wait change REG within T ms` without an `else` block gives an `Option`:
 `Some(new value)`, or `None` when the time passes without a change
-(chapter 14). In a let-else, put the wait in parentheses, since an `else`
+(chapter 15). In a let-else, put the wait in parentheses, since an `else`
 right after it is the wait's own:
 
 ```kl fragment
@@ -388,8 +431,8 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 - Patterns don't nest (`Some(Some(x))`, `Err(Fault.Low)`).
 - `?` converts no error type into another.
 - `print` doesn't show an `Option` or `Result` yet; `match` it (or use a
-  debugger: chapter 17's lldb shows `Some(3)`).
-- They can't cross to C (chapter 11): pass a value and a flag, or an error
+  debugger: chapter 18's lldb shows `Some(3)`).
+- They can't cross to C (chapter 12): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a
   value), not as `Some(x)`; it may not hold an `Option` of a view.

@@ -76,13 +76,19 @@ def labels(lang, words, keys):
             out.append(("io", f"switches = {keys['switches']}"))
         if "exit" in keys:
             out.append(("io", f"exit status {keys['exit']}"))
+        if "args" in keys:
+            out.append(("io", "arguments: " + keys["args"].replace("{dir}/", "")))
+        if "env" in keys:
+            out.append(("io", "environment: " + keys["env"]))
     elif lang == "c" and "file" in keys:
         out.append(("mod", f"C file {keys['file']} of the next program"))
+    elif lang == "text" and "file" in keys:
+        out.append(("mod", f"file {keys['file']} for the next program"))
     elif lang == "text" and words:
         kind = words[0]
         nice = {"output": "output", "error": "compiler error", "stderr": "stderr",
                 "warning": "compiler warning", "uart": "UART output", "io": "board I/O log",
-                "mmio": "register accesses (mock)"}
+                "mmio": "register accesses (mock)", "input": "standard input"}
         out.append(("res-" + kind, nice.get(kind, kind)))
     return out
 

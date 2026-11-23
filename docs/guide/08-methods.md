@@ -396,7 +396,7 @@ A dot has several meanings, and klc tries them in this order:
 3. `x` names an enum: its variant `y`, or its function `y`.
 4. `x` names a struct: its function `y`.
 5. `x` names a device: its register `y` (`Dev.reg.field` and
-   `Dev.reg.trigger()` as in chapter 12).
+   `Dev.reg.trigger()` as in chapter 13).
 6. `x` is a top-level variable: a field or method of its value.
 7. Anything else (`f().y`, `xs[i].y`, `(*p).y`): a field or method of the
    value.

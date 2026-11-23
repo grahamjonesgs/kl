@@ -1,4 +1,4 @@
-# 16. Reference
+# 17. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -24,7 +24,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 11)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 13)
     reg ctl: RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -40,7 +40,7 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
-extern fn labs(x: i64) -> i64;               // a C function (chapter 11)
+extern fn labs(x: i64) -> i64;               // a C function (chapter 12)
 export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
@@ -132,15 +132,19 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 11) |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 12) |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
+| `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
+| `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
 | `uN` (registers only) | an N-bit register or field value |
 
 A `[]T` or `*T` converts to `[]const T` or `*const T` (an argument, a
-result, an assignment, `==`), and never back. A slice of, or `&` of,
+result, an assignment, `==`), and never back. A `str` converts to `[]const
+u8` (and a String lends one); `b as str` views a `[]u8` or `[]const u8` as
+a str. A slice of, or `&` of,
 read-only data (a `let`, a parameter, or anything reached through a `const`
 view) is `const`. What an owner holds (a box's value, a `[dyn]` array's
 elements) is as writable as the place holding the owner. Chapter 5,
@@ -198,7 +202,8 @@ wait until cond;            wait change REG [from OLD] [within T ms|s [else { ..
 Patterns: `_`, a name, an integer or character literal (`-1`, `'a'`),
 `true`/`false`, `Enum.Variant`, `Enum.Variant(a, _, c)`, `m.Enum.Variant`,
 and `Some(x)`, `None`, `Ok(v)`, `Err(e)`; alternatives with `|` (binding
-no names). A variant's values bind names or `_`: patterns don't nest.
+no names). A variant's values bind names or `_`, or are `()` (`Ok(())`, a
+value of type `()`): patterns don't nest.
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
@@ -207,7 +212,7 @@ label; `break 'l` and `continue 'l` reach the loop it names.
 ## Items
 
 ```text
-fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }
+fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }     (R may be `()`, or `!`: never returns)
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
@@ -300,8 +305,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 12), `uart` (chapter
-  13), `fmt`, `text` and `random` (chapter 10), `c` (chapter 11).
+- The built-in libraries: `board`, `display` (chapter 13), `uart` (chapter
+  14), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11, Linux
+  only), `c` (chapter 12).
 
 ## Built-in functions
 
@@ -316,12 +322,13 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `swap(&a, &b)` | exchanges two values of one type |
 | `clone(x)` | a deep copy of an owner: every owner in it copied too |
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
+| `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
 | `Dev.reg.trigger()` | writes a trigger register |
 
 ## C interop
 
-Chapter 11.
+Chapter 12.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
@@ -370,34 +377,35 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 12
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 13
 and `lib/board.kl`.
 
 ## klc
 
 ```text
 klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
-klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
+klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked] [-- ARGS...]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 17)
+klc lsp                                        (a language server on stdin/stdout; chapter 18)
 ```
 
 | Option | |
 |---|---|
-| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 11) |
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 12) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 17) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 18) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
-| `--leak-check` | count heap blocks and report what is left at exit |
+| `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
-Linux on the board) into a private temporary directory, runs the program, and
-exits with its status. It takes no `-o`, `--target` or `--emit-ll`.
+Linux on the board) into a private temporary directory, runs the program
+with the arguments after `--` (and klc's standard input), and exits with
+its status. It takes no `-o`, `--target` or `--emit-ll`.
 
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure, 2 a
 usage error, 128 for `klc run` when the program was killed by a signal.
@@ -431,7 +439,9 @@ bare metal.
 
 A panic prints `panic at FILE:LINE:COL: MESSAGE` on stderr (on the UART bare
 metal) and exits with status 101 (bare metal: halts with 101 in `r12`). A
-program that returns from `main` exits with `main`'s `i32`, or 0.
+program that returns from `main` exits with `main`'s `i32`, or 0; a `main`
+returning `Result<(), E>` prints `error: ` and the error on stderr for an
+`Err` and exits with 1 (chapter 11); `os.exit(code)` exits with `code`.
 
 | Message | Cause |
 |---|---|
@@ -584,6 +594,12 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `the field `S.o` can't be an Option<*const T>: it holds a view` | an `Option` of a view is a view: store an index or an owner |
 | `a `Result` can't hold both an owner (...) and a view (...)` | make the error an owner too, or return an index |
 | `` `None` can't name a variable `` | `Some`, `None`, `Ok` and `Err` are the built-in variants: pick another name |
+| `the field `S.x` can't be (): it holds nothing` | a `()` is never stored or passed (chapter 4): leave it out |
+| `` function `f` is declared `-> !`, but its body can reach its end `` | end it in `panic`, a `-> !` call or a `loop` without `break` |
+| `` module `os` is for programs under Linux, and this one is built for bare metal `` | `use uart;` for the UART, or build for `klausscpu-linux` |
+| `` `main` can't print an error of type T `` | main's `Err` is an os.Error, a C-like enum, a str or a String: convert it |
+| `` `f` is an os.File, which owns an open file `` | a File moves, and `close` takes it: open the file again, or lend it (`*os.File`) |
+| `` `clone` can't copy an os.File `` | a copy would close the file twice: lend the File instead |
 
 ## Known limitations
 
@@ -596,7 +612,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   built in) and **no closures**: functions are plain values with no
   captured state. So `Option` and `Result` have no `map` or `and_then`.
 - **`Option` and `Result`** (chapter 9): `?` converts no error type into
-  another; they can't cross to C or be printed yet; a global may start as
+  another; `main` prints only an os.Error, a C-like enum, a str or a String
+  as its error; they can't cross to C or be printed yet; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a
   view); `unwrap_or` evaluates its default only when needed; a str taken out
   of an `Option<str>` counts as not static, even when it is.
@@ -638,9 +655,15 @@ error: mismatched types: expected [3]i64, found [2]i64
   works only for `waitable` registers (the switches).
 - **The mock is a register file**: no FIFOs, no device behaviour.
 - **Bare metal on the board** replaces Linux until the next boot.
+- **`os`** (chapter 11) is for Linux only: no directories, file
+  information, seeking, read-and-write files, processes or sockets; no
+  File for standard output; an `os.Error` is the errno alone.
+- **`()`** is never stored or passed: no field, element, pointer target,
+  parameter or global has that type.
 - **C interop** has no varargs (`printf`: call it from a C function with
-  fixed arguments), no C unions or bitfields, no C globals, no `noreturn`
-  C functions, and C calls Kl only by an `export fn`'s name, not through
+  fixed arguments), no C unions or bitfields, no C globals, `()` doesn't
+  cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
+  `export fn`'s name, not through
   Kl function values. A program always has Kl's `main`. C code is never
   checked, not even in a checked build.
 

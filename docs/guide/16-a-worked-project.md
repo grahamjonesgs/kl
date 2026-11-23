@@ -1,4 +1,4 @@
-# 15. A worked project: a reaction-time game
+# 16. A worked project: a reaction-time game
 
 This chapter builds one program in four steps: a game that lights the LEDs
 after a random delay and times how fast you flip a switch. It uses most of
@@ -113,7 +113,7 @@ Things to notice:
 - The RGB value is a whole 12-bit `Rgb.led1` write of `0xRGB`, four bits per
   channel, which is simpler than three field writes (three read-modify-writes).
 - The display wants a nibble per decimal digit, so `display.bcd` converts:
-  1234 becomes `0x1234`. `use display;` (chapter 12) brings in the display
+  1234 becomes `0x1234`. `use display;` (chapter 13) brings in the display
   module; its items are written `display.name`.
 
 ## Step 3: rounds, a random delay, cheating
@@ -264,7 +264,7 @@ What this step adds, and why:
 ## Step 4: a heartbeat with `every`
 
 A game that waits silently looks dead. Add a flashing RGB LED 2, driven by
-an `every` handler (chapter 14), which works the same under Linux and bare metal:
+an `every` handler (chapter 15), which works the same under Linux and bare metal:
 
 ```kl fragment
 /// RGB LED 2 flashes blue while the game runs. Only the handler uses `beat`,

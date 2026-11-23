@@ -14,6 +14,7 @@
 //! kl [WORD | KEY=VALUE]...        a Kl program (a VALUE with spaces is "quoted")
 //! text LABEL                      the expected result of the kl block above it
 //! c file=NAME.c                   a C file of the next kl program (C interop)
+//! text file=NAME                  a data file of the next kl program (milestone S)
 //! ```
 //!
 //! A `kl` block is a complete program, built for x86_64 at -O0 and -O2 and
@@ -34,6 +35,9 @@
 //! max-instructions=N   the emulator's limit
 //! uart-in="..."    bytes typed into the UART (`\r` is Enter; escapes as
 //!                  in tests/suite.rs's `// uart-in:`)
+//! args="..."       the program's arguments (tests/suite.rs's `// args:`;
+//!                  `{dir}` is the directory of the program and its files)
+//! env="K=V"        an environment variable for the program
 //! module=NAME      not a program: module NAME (NAME.kl) of the next
 //!                  program in the chapter, which is then tested as a
 //!                  directory of files (main.kl and its modules)
@@ -42,7 +46,9 @@
 //! A `c file=NAME.c` block is a C file of the next `kl` program in the
 //! chapter, which is then a directory (main.kl, its modules and C files)
 //! built with the C files (`klc build main.kl NAME.c`; tests/suite.rs's
-//! `// c:` lines). A `c` block without `file=` isn't tested.
+//! `// c:` lines). A `c` block without `file=` isn't tested. A `text
+//! file=NAME` block is a file of the next program's directory likewise,
+//! for it to read (`args="{dir}/NAME"`).
 //!
 //! The `text` blocks after a `kl` block (prose between them is fine, another
 //! kind of code block is not) say what must happen; a `kl` block without
@@ -53,6 +59,7 @@
 //! text error       substrings of the diagnostics, one per line (fail)
 //! text stderr      substrings of stderr, one per line
 //! text warning     substrings of klc's warnings, one per line
+//! text input       standard input, one line per line (milestone S)
 //! text uart        bare metal's UART output, when it isn't the stdout
 //! text io          klausscc's board-I/O log (after crt0's lines)
 //! text mmio        the mock's access log, exactly
@@ -116,7 +123,7 @@ fn words(info: &str) -> Vec<String> {
     out
 }
 
-const LABELS: [&str; 7] = ["output", "error", "stderr", "warning", "uart", "io", "mmio"];
+const LABELS: [&str; 8] = ["output", "error", "stderr", "warning", "uart", "io", "mmio", "input"];
 
 fn is_result(b: &Block) -> bool {
     let w = words(&b.info);
@@ -144,6 +151,8 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
         let mut modules: Vec<(String, String, String)> = Vec::new();
         // `c file=NAME.c` blocks waiting for their program: the same.
         let mut c_files: Vec<(String, String, String)> = Vec::new();
+        // `text file=NAME` blocks waiting for their program: the same.
+        let mut data_files: Vec<(String, String, String)> = Vec::new();
         while i < bs.len() {
             let b = &bs[i];
             i += 1;
@@ -160,6 +169,17 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                     } else {
                         c_files.push((f.to_string(), b.body.join("\n") + "\n", at.clone()));
                     }
+                }
+                continue;
+            }
+            // A data file of the next program (milestone S).
+            if w.first().is_some_and(|x| x == "text")
+                && let Some(f) = w.iter().find_map(|x| x.strip_prefix("file="))
+            {
+                if w.len() != 2 || f.contains('/') || f.ends_with(".kl") || f.ends_with(".c") {
+                    problems.push(format!("{at}: a data file is ```` ```text file=NAME ```` and nothing more"));
+                } else {
+                    data_files.push((f.to_string(), b.body.join("\n") + "\n", at.clone()));
                 }
                 continue;
             }
@@ -181,7 +201,7 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                 continue;
             }
             match program(b, &results, &w[1..]) {
-                Ok(Some(mut src)) if !modules.is_empty() || !c_files.is_empty() => {
+                Ok(Some(mut src)) if !modules.is_empty() || !c_files.is_empty() || !data_files.is_empty() => {
                     let dir = out_dir.join(format!("guide-{stem}-L{}", b.line));
                     std::fs::create_dir_all(&dir).unwrap();
                     for (name, body, _) in modules.drain(..) {
@@ -190,6 +210,9 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                     for (name, body, _) in c_files.drain(..) {
                         std::fs::write(dir.join(&name), body).unwrap();
                         src.push_str(&format!("// c: {name}\n"));
+                    }
+                    for (name, body, _) in data_files.drain(..) {
+                        std::fs::write(dir.join(&name), body).unwrap();
                     }
                     let f = dir.join("main.kl");
                     std::fs::write(&f, src).unwrap();
@@ -209,6 +232,9 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
         }
         for (name, _, at) in c_files {
             problems.push(format!("{at}: the C file `{name}` has no program after it"));
+        }
+        for (name, _, at) in data_files {
+            problems.push(format!("{at}: the file `{name}` has no program after it"));
         }
     }
     if problems.is_empty() { Ok(ex) } else { Err(problems.join("\n")) }
@@ -242,6 +268,8 @@ fn program(b: &Block, results: &[&Block], attrs: &[String]) -> Result<Option<Str
                 "exit" => tail.push(format!("// exit: {v}")),
                 "max-instructions" => tail.push(format!("// max-instructions: {v}")),
                 "uart-in" => tail.push(format!("// uart-in: {v}")),
+                "args" => tail.push(format!("// args: {v}")),
+                "env" => tail.push(format!("// env: {v}")),
                 _ => return Err(format!("unknown key `{k}` in the info string")),
             },
         }
@@ -261,6 +289,7 @@ fn program(b: &Block, results: &[&Block], attrs: &[String]) -> Result<Option<Str
             "warning" => "warning",
             "uart" => "uart",
             "io" => "io",
+            "input" => "stdin",
             _ => "mmio",
         };
         for l in &r.body {

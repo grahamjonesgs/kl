@@ -6,7 +6,7 @@ code block in it is compiled (and run, where that means something) by `cargo
 test`.
 
 0. [Introduction](00-introduction.md): what Kl is for, a taste of hardware code, how the guide works.
-1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors (chapter 17).
+1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors (chapter 18).
 2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals, constants built from constants.
 3. [Control flow](03-control-flow.md): `if` as an expression, `while`, `loop`, `for` with `..` and `..=`, `break` and `continue`, `loop` with a value, labels, `match` on integers.
 4. [Functions](04-functions.md): parameters, results, recursion, passing by value (and moving owners), what the compiler catches.
@@ -16,13 +16,14 @@ test`.
 8. [Methods](08-methods.md): `impl` blocks, associated functions (`Point.new`), the receivers `self`, `var self` and `self: Self`, what a call lends or moves, methods of enums, chains, methods as function values, methods in modules, what `x.y` means.
 9. [Option and Result](09-option-and-result.md): `Option<T>` (`Some(x)`, `None`) and `Result<T, E>` (`Ok(x)`, `Err(e)`), their types from the context, `match`, `if let`, `while let` and `let ... else`, the methods (`unwrap`, `unwrap_or`, ...), `?`, what they own and what they view, and their limits.
 10. [Modules and libraries](10-modules.md): one file is one module, `use`, `pub`, `module.name` and `use module.{a, b}`, devices and handlers, how modules are found; klc's libraries (`board`, `display`, `uart`, `fmt`, `text`, `random`, `c`).
-11. [Calling C](11-calling-c.md): `extern fn` and `unsafe` calls, C files and `-l` in the build, `export fn` for C to call, the types that cross and C's struct layout, raw pointers and C's memory, C strings (`use c;`), what is still checked, checked builds, the targets' C libraries.
-12. [Talking to the hardware](12-talking-to-the-hardware.md): `use board;`, registers and fields, access modes, the compiler's checks, how accesses run under Linux and bare metal, your own devices.
-13. [Bare metal](13-bare-metal.md): the `klausscpu-none` target, the emulator, loading on the board, the UART, panics.
-14. [Interrupts and time](14-interrupts-and-time.md): `every`, `shared`, `critical`, `interrupt` handlers, `wait change` with timeouts, and why Linux and bare metal differ.
-15. [A worked project](15-a-worked-project.md): a reaction-time game built in four steps, for Linux and bare metal.
-16. [Reference](16-reference.md): syntax, keywords, operators, built-ins, klc options, environment variables, panics, common errors, known limitations.
-17. [Editing, building and debugging in VS Code](17-editing-and-debugging.md): the extension and how to install it, `klc lsp` (errors as you type, hovers that show registers, definitions, completion), build and run commands, debug information (`klc build -g`) and debugging on the PC, the emulator and the board; Vim.
+11. [Programs on Linux: arguments, files and exit status](11-programs-on-linux.md): `use os;`: the command line and the environment, exit status (`os.exit`, `-> !`), standard input and error (`os.read_line`, `os.eprint`), `os.Error`, `main` returning `Result<(), E>`, files (`os.File`, an owner that `close` takes), whole-file helpers, time.
+12. [Calling C](12-calling-c.md): `extern fn` and `unsafe` calls, C files and `-l` in the build, `export fn` for C to call, the types that cross and C's struct layout, raw pointers and C's memory, C strings (`use c;`), what is still checked, checked builds, the targets' C libraries.
+13. [Talking to the hardware](13-talking-to-the-hardware.md): `use board;`, registers and fields, access modes, the compiler's checks, how accesses run under Linux and bare metal, your own devices.
+14. [Bare metal](14-bare-metal.md): the `klausscpu-none` target, the emulator, loading on the board, the UART, panics.
+15. [Interrupts and time](15-interrupts-and-time.md): `every`, `shared`, `critical`, `interrupt` handlers, `wait change` with timeouts, and why Linux and bare metal differ.
+16. [A worked project](16-a-worked-project.md): a reaction-time game built in four steps, for Linux and bare metal.
+17. [Reference](17-reference.md): syntax, keywords, operators, built-ins, klc options, environment variables, panics, common errors, known limitations.
+18. [Editing, building and debugging in VS Code](18-editing-and-debugging.md): the extension and how to install it, `klc lsp` (errors as you type, hovers that show registers, definitions, completion), build and run commands, debug information (`klc build -g`) and debugging on the PC, the emulator and the board; Vim.
 
 ## How the examples are tested
 
@@ -37,11 +38,13 @@ the test suite. The info string of a block says what to check:
   substrings of the diagnostics, one per line.
 - ```` ```kl fragment ```` is not a whole program and is not tested.
 - ```` ```c file=NAME.c ```` is a C file of the next program, built with it
-  (chapter 11).
+  (chapter 12).
+- ```` ```text file=NAME ```` is a data file of the next program, which
+  finds it in `{dir}` (chapter 11).
 - More words and `key=value` pairs (`targets=`, `mock=`, `switches=`, `flags=`,
-  `exit=`, `max-instructions=`) and the other result blocks (`text stderr`,
-  `warning`, `uart`, `io`, `mmio`) are described at the top of
-  `tests/guide/mod.rs`.
+  `exit=`, `max-instructions=`, `args=`, `env=`) and the other blocks
+  (`text input`, the program's standard input; `text stderr`, `warning`,
+  `uart`, `io`, `mmio`) are described at the top of `tests/guide/mod.rs`.
 
 Other examples to read: the programs in [`examples/`](../../examples) and
 the tests in [`tests/run`](../../tests/run) and [`tests/hw`](../../tests/hw).

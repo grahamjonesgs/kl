@@ -38,10 +38,11 @@ klc run hello.kl
 `klc run` builds the program for the machine klc is running on and runs it.
 On your PC that is x86_64 Linux. On the board it is the board's own Linux.
 The exit status is the program's: `klc run` passes it on, so a shell can test
-it.
+it. Arguments for the program go after `--` (`klc run hello.kl -- one
+two`); chapter 11 shows how a program reads them.
 
 `main` takes no parameters. It returns nothing, or an `i32`, which becomes
-the exit status:
+the exit status (or a `Result`, chapter 11):
 
 ```kl exit=3
 fn main() -> i32 {
@@ -69,7 +70,7 @@ klc build hello.kl --emit-ll -o -                    # print the LLVM IR
 ```
 
 C files after the program are compiled and linked with it (`klc build
-main.kl helpers.c -l m`; chapter 11). Other options are `-O0` to `-O3`
+main.kl helpers.c -l m`; chapter 12). Other options are `-O0` to `-O3`
 (clang's optimisation level; the default is `-O2`), `--leak-check` and
 `--checked`, which chapter 6 explains:
 `--checked` makes a slower build that panics on memory mistakes, such as
@@ -93,7 +94,7 @@ the hardware examples in this guide runnable by `cargo test`.
 
 Programs for the other two targets are cross-compiled on the PC. The ELF for
 bare metal is for the klausscc emulator or for loading onto the board
-(chapter 13).
+(chapter 14).
 
 ## Running on the board
 
@@ -110,7 +111,7 @@ the board.
 
 Programs that touch the hardware (`use board;`) must run **as root**. The
 registers are reached through the kernel driver `/dev/klausscpu-mmio`, which
-only root can open. Chapter 12 explains what the driver lets a program do.
+only root can open. Chapter 13 explains what the driver lets a program do.
 
 ## klc on the board itself
 
@@ -138,7 +139,7 @@ syntax files. The extension shows klc's errors as you type, the type of what
 is under the mouse (and a register's access mode and width), goes to
 definitions, completes names and fields, builds and runs programs on the PC,
 the emulator and the board, and debugs them with lldb; install it with
-`editors/install-vscode.sh`. Vim colours the code. Chapter 17 covers both,
+`editors/install-vscode.sh`. Vim colours the code. Chapter 18 covers both,
 and `klc build -g`, which puts debug information in a program.
 
 ## What an error looks like

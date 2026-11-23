@@ -1,4 +1,4 @@
-# 17. Editing, building and debugging in VS Code
+# 18. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -44,7 +44,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
-| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 11) |
+| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 12) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
@@ -122,8 +122,11 @@ the build land in the Problems view with a link to the line.
 | Kl: Run (checked) | as Run, with `--checked` | | |
 | Kl: Run on board | | | build, `scp` to the board, run it over `ssh` |
 
-The programs go to `.kl-build/<target>/` next to the source (add
-`.kl-build/` to your `.gitignore`). The same tasks can go in `tasks.json`
+A run's terminal is the program's: `kl.runArgs` are its arguments, and
+what you type there is its standard input (`os.read_line`, chapter 11),
+on the board too (`ssh -t` gives it a terminal); the terminal takes the
+focus when the run starts. The programs go to `.kl-build/<target>/` next
+to the source (add `.kl-build/` to your `.gitignore`). The same tasks can go in `tasks.json`
 with `"type": "kl"`; editors/vscode/README.md shows how.
 
 ## Debugging

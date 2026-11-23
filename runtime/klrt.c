@@ -451,8 +451,10 @@ void kl_every_start(int64_t ms, void (*body)(void))
 /* ---- the heap ------------------------------------------------------- */
 
 static int64_t n_allocs, n_frees;
+#ifndef KL_BAREMETAL
 /* Files lib/os.kl opened and hasn't closed (`kl_os_files`). */
 static int64_t n_files;
+#endif
 
 #ifdef KL_LEAK_CHECK
 static void leak_report(void)
@@ -465,11 +467,13 @@ static void leak_report(void)
 	out_str(2, " allocated, ");
 	out_i64(2, n_frees);
 	out_str(2, " freed)\n");
-	if (n_files != 0) {
+#ifndef KL_BAREMETAL
+	if (n_files > 0) {
 		out_str(2, "leak check: ");
 		out_i64(2, n_files);
 		out_str(2, n_files == 1 ? " file still open\n" : " files still open\n");
 	}
+#endif
 }
 #endif
 

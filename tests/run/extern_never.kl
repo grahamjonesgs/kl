@@ -1,0 +1,28 @@
+// A C function that never returns, declared `-> !` (milestone S): C's
+// `exit` here. A call of it ends the program; nothing after it runs, and
+// the compiler knows it (`s` is freed on the other path only).
+extern fn exit(code: i32) -> !;
+
+fn finish(s: String, early: bool) -> i64 {
+    if early {
+        print("leaving early\n");
+        unsafe { exit(4); }
+    }
+    let n = s.len;
+    free(s);
+    n
+}
+
+fn main() {
+    var a: String = [];
+    append(&a, "abc");
+    print(finish(a, false), "\n");
+    var b: String = [];
+    append(&b, "defg");
+    print(finish(b, true), "\n");
+}
+
+// targets: x86 linux
+// out: 3
+// out: leaving early
+// exit: 4

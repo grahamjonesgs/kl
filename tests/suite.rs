@@ -49,7 +49,9 @@
 //!   // args: A "B C" the program's arguments (x86 and the board's Linux),
 //!                    words split at spaces, "double quotes" keep spaces;
 //!                    `{scratch}` is an empty directory of the run's own,
-//!                    for a program that writes files (milestone S)
+//!                    for a program that writes files (milestone S), and
+//!                    `{dir}` the program's directory (x86 only: the
+//!                    guide's data files)
 //!   // env: K=V      an environment variable for the program (`{scratch}`
 //!                    as in `// args:`)
 //!   // stdin: TEXT   a line of standard input (TEXT and "\n"; the escapes
@@ -276,9 +278,10 @@ fn stdin_of(path: &Path, exp: &Expect) -> Option<Vec<u8>> {
     }
 }
 
-/// `{scratch}` in an argument or a variable's value: `dir`.
-fn scratch(s: &str, dir: &Path) -> String {
-    s.replace("{scratch}", &dir.to_string_lossy())
+/// `{scratch}` in an argument or a variable's value: `dir`; `{dir}`: the
+/// directory of the program at `path`.
+fn scratch(s: &str, dir: &Path, path: &Path) -> String {
+    s.replace("{scratch}", &dir.to_string_lossy()).replace("{dir}", &path.parent().unwrap().to_string_lossy())
 }
 
 /// The `// c:` files of the program at `path`, as paths for klc.
@@ -450,9 +453,9 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     let dir = out_dir.join("scratch").join(format!("{stem}{opt}{chk}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    cmd.args(exp.args.iter().map(|a| scratch(a, &dir)));
+    cmd.args(exp.args.iter().map(|a| scratch(a, &dir, path)));
     for (k, v) in &exp.env {
-        cmd.env(k, scratch(v, &dir));
+        cmd.env(k, scratch(v, &dir, path));
     }
     let r = output_with_input(&mut cmd, stdin_of(path, &exp), RUN_TIMEOUT)?;
     if !exp.merged.is_empty() {
@@ -461,9 +464,9 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
         let file = out_dir.join(format!("{stem}{opt}{chk}.merged"));
         let f = std::fs::File::create(&file).unwrap();
         let mut again = Command::new(&exe);
-        again.env("KL_MMIO_MOCK", mock.join(",")).args(exp.args.iter().map(|a| scratch(a, &dir))).stdin(std::process::Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f);
+        again.env("KL_MMIO_MOCK", mock.join(",")).args(exp.args.iter().map(|a| scratch(a, &dir, path))).stdin(std::process::Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f);
         for (k, v) in &exp.env {
-            again.env(k, scratch(v, &dir));
+            again.env(k, scratch(v, &dir, path));
         }
         match again.status() {
             Ok(_) => {

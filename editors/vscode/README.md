@@ -31,7 +31,9 @@ no npm, no build step.
   to your `.gitignore`). On the emulator, `klausscc --emulate` prints the
   UART output when the program halts (limit: `kl.emulatorMaxInstructions`).
   With `kl.runArgs` set, Run on the PC builds and runs the program itself
-  (`klc run` takes no program arguments).
+  with them. A run's terminal is the program's standard input (`os.read_line`;
+  on the board through `ssh -t`), and takes the focus when the run starts
+  (0.2.9).
 
 ## Install
 

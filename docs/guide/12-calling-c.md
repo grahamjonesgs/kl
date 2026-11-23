@@ -1,4 +1,4 @@
-# 11. Calling C
+# 12. Calling C
 
 Kl programs can call C, and C can call Kl. That opens the C library (glibc
 on the PC, musl on the board's Linux, picolibc on bare metal) and any C
@@ -159,7 +159,8 @@ it.
 | `*raw T` | `T *` or `void *` | any T: C sees an opaque pointer |
 | a struct of those | the struct with the same fields | by value or by pointer |
 | `[N]T` in a struct | `T name[N]` | |
-| `()` (no result) | `void` | |
+| `()` (no result, or `-> ()`) | `void` | only as the result: no parameter is a `()` |
+| `!` (`-> !`) | `void`, for a `noreturn` function | `extern fn abort() -> !;` |
 
 A Kl struct has **C's layout**: its fields are in the order written, each
 at its natural alignment, with the same padding C puts in, so
@@ -351,7 +352,7 @@ call is still checked as for a Kl call:
 
 - C can call back into Kl, so a call of C counts as a call of every
   `export fn` for the rules of interrupt and `every` handlers (chapter
-  14): a handler that calls C can't reach an export that uses the heap,
+  15): a handler that calls C can't reach an export that uses the heap,
   and a top-level variable an export uses must be `shared` if a handler
   uses it too.
 - An `extern fn` whose result is a writable view (`*T`) must take its view
@@ -389,7 +390,7 @@ checked.
 The same program and C files build for all of them; `--emit-ll` writes the
 IR alone and doesn't compile the C files. In VS Code, the setting
 `kl.buildArgs` (`["helpers.c", "-l", "m"]`) adds the C files and libraries
-to every build (chapter 17). With `-g`, lldb steps from Kl into C and back
+to every build (chapter 18). With `-g`, lldb steps from Kl into C and back
 and shows both in a backtrace; an `export fn` shows as its Kl function and
 the C function klc made for it.
 
@@ -399,8 +400,7 @@ the C function klc made for it.
   as if it had fixed ones is wrong on some targets. Write a C function with
   fixed arguments that calls it.
 - C unions and bitfields; C's global variables (write a C function that
-  returns the variable's address); C functions that never return can't be
-  declared so (`exit` is declared as returning nothing).
+  returns the variable's address).
 - C calling Kl through function values: C calls Kl only by an `export
   fn`'s name (C can take its address, as `sort.c` does above).
 - A program without `fn main` as a library for C.

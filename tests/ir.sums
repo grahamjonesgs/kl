@@ -125,6 +125,9 @@ d25acdeb815b0c07 klausscpu-none tests/run/exit_code.kl
 a9fe4814bb612245 x86_64-linux tests/run/expr_tree.kl
 787e845c06e31387 klausscpu-linux tests/run/expr_tree.kl
 625b3d0192044861 klausscpu-none tests/run/expr_tree.kl
+556170728f6cc079 x86_64-linux tests/run/extern_never.kl
+181ff0e4d87dba97 klausscpu-linux tests/run/extern_never.kl
+71d5fcd1e0e62af1 klausscpu-none tests/run/extern_never.kl
 e79d59af48b8996b x86_64-linux tests/run/ffi_abi/main.kl
 d5508df7079fe530 klausscpu-linux tests/run/ffi_abi/main.kl
 fb6703d3c32826b0 klausscpu-none tests/run/ffi_abi/main.kl
