@@ -1,0 +1,53 @@
+// The 7-segment display's raw segments (Seg7.raw, CPU_FEATURES[30]) with
+// `use display;`: text, numbers, decimal points, hex with a proper b and d,
+// a spinner and a count, each printed as it is shown. About 15 seconds; it
+// leaves "donE" up. Runs under Linux on the board (as root) and bare metal;
+// on a bitstream without SEG_RAW it says so and stops.
+use board;
+use display;
+
+/// Show `segs` and say what it should look like, then wait `ms`.
+fn show(segs: u64, what: str, ms: u64) {
+    Seg7.raw = segs;
+    print(what, "\n");
+    let start = Timer.clock_ms;
+    wait until Timer.clock_ms - start >= ms;
+}
+
+fn main() {
+    if !Timer.cpu_features.seg_raw {
+        print("this bitstream has no Seg7.raw (CPU_FEATURES[30])\n");
+        return;
+    }
+    show(display_text("HELLO"), "HELLO", 1500);
+    show(display_text("Kl 0.1"), "Kl 0.1", 1500);
+    show(display_dec(-42), "      -42 (right-aligned, blank leading digits)", 1500);
+    show(display_fixed(31415, 4), "   3.1415", 1500);
+    show(display_hex(0xBEEF, 4), "     bEEF (hex b and d drawn properly)", 1500);
+    show(display_text("dAd bAd"), "dAd bAd", 1500);
+
+    // A spinner on the rightmost digit: one outer segment at a time.
+    print("a spinner on the right digit\n");
+    let ring: [6]u8 = [DISPLAY_A, DISPLAY_B, DISPLAY_C, DISPLAY_D, DISPLAY_E, DISPLAY_F];
+    var segs = display_text("LOAd");
+    for turn in 0..24 {
+        segs = display_put(segs, 0, ring[turn % 6]);
+        Seg7.raw = segs;
+        let start = Timer.clock_ms;
+        wait until Timer.clock_ms - start >= 80;
+    }
+
+    // Count 0 to 200 in a little over 2 seconds.
+    print("counting to 200\n");
+    for n in 0..201 {
+        Seg7.raw = display_dec(n);
+        let start = Timer.clock_ms;
+        wait until Timer.clock_ms - start >= 10;
+    }
+    show(display_text("donE"), "donE", 0);
+}
+
+// It needs someone looking at the board: tests/board.sh builds it but
+// doesn't run it.
+// targets: linux
+// board: manual
