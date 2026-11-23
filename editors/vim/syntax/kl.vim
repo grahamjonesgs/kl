@@ -42,7 +42,7 @@ syn keyword klStorageMod  const box
 " `raw` is a word only after `*` or `[]` in a type
 syn match   klStorageMod  "\(\*\|\[\s*\]\)\s*\zsraw\>"
 syn keyword klStatement   unsafe
-syn keyword klBuiltin     print alloc free append panic take swap clone
+syn keyword klBuiltin     print eprint alloc free append panic take swap clone
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\|Option\|Result\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 

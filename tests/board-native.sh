@@ -10,10 +10,13 @@
 #   NAME-FILE.c                the C files of those that call C (F)
 #   MANIFEST                   NAME EXPECTED-EXIT [klc flags...] per program
 #   NAME.out, NAME.stderr      the expected stdout, stderr substrings
+#   NAME.args, .env, .stdin    its arguments, environment and standard
+#                              input, as in tests/board.sh (milestone S)
 #   check.sh                   compiles each program with the board's klc
 #                              (which runs /opt/llvm's clang), runs it and
 #                              compares; then klc's own checks: `klc run`
-#                              (also with a C file), --emit-ll, a compile
+#                              (also with a C file, and with arguments and
+#                              standard input), --emit-ll, a compile
 #                              error, the x86_64 and bare-metal errors, and
 #                              bare-metal builds with the kit (also with a
 #                              C file and -l m)
@@ -49,7 +52,9 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/string_builder.kl run/dyn_sort.kl run/match_review.kl run/heap.kl \
 	run/oob_panic.kl run/every_print.kl run/methods.kl run/methods_owners.kl hw/wait_change_board.kl \
 	run/option.kl run/result.kl run/option_owners.kl run/option_unwrap_none.kl \
-	run/ffi_abi/main.kl run/ffi_memory/main.kl run/ffi_layout/main.kl; do
+	run/ffi_abi/main.kl run/ffi_memory/main.kl run/ffi_layout/main.kl \
+	run/unit.kl run/os_args.kl run/os_stdin.kl run/os_files.kl run/os_exit.kl \
+	run/main_result_errno.kl run/main_result_string.kl run/bytes_str.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -69,8 +74,13 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" | sed 's/[[:space:]]*$//' |
 		sed "s|$(basename "$src" .kl)\\.kl|$name.kl|" > "$OUT/$name.stderr"
 	[ -s "$OUT/$name.stderr" ] || rm "$OUT/$name.stderr"
+	# Arguments, environment, standard input (milestone S).
+	python3 "$ROOT/tests/board-io.py" "$src" "$OUT/$name"
+	rm -f "$OUT/$name.merged"
 	echo "$name ${exit_status:-0} $flags" >> "$OUT/MANIFEST"
 done
+# `klc run FILE.kl -- ARGS` and standard input (milestone S).
+printf 'use os;\n\nfn main() {\n    for a in os.args()[1..] {\n        print("[", a, "]");\n    }\n    var line: String = [];\n    while os.read_line(&line) {\n        print(" ", line);\n    }\n    free(line);\n    print("\\n");\n}\n' > "$OUT/run_args.kl"
 # Something that doesn't compile, for the diagnostics.
 printf 'fn main() {\n    let x: i32 = 1;\n    let y: i64 = x;\n}\n' > "$OUT/bad.kl"
 
@@ -90,6 +100,9 @@ T=${TMPDIR:-/tmp}/kl-native.$$
 mkdir -m 700 "$T" || { echo "check.sh: can't make $T" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
+# The programs to run (default: all); "$@" is then each program's command.
+only=" $* "
+all=$#
 pass=0
 fail=0
 failed=
@@ -105,8 +118,8 @@ bad() {
 "$KLC" --help > /dev/null 2>&1 && ok "klc --help" || bad "klc --help" "klc doesn't run"
 while read -r name want flags; do
 	case $name in '#'* | '') continue ;; esac
-	if [ $# -gt 0 ]; then
-		case " $* " in *" $name "*) ;; *) continue ;; esac
+	if [ "$all" -gt 0 ]; then
+		case $only in *" $name "*) ;; *) continue ;; esac
 	fi
 	start=$(date +%s)
 	# shellcheck disable=SC2086 # the flags are split on purpose
@@ -116,7 +129,25 @@ while read -r name want flags; do
 		continue
 	fi
 	built=$(( $(date +%s) - start ))
-	"$T/$name" < /dev/null > "$T/$name.got" 2> "$T/$name.err"
+	# Its arguments, environment and standard input (milestone S);
+	# `{scratch}` is an empty directory of its own.
+	S=$T/scratch-$name
+	mkdir -p "$S"
+	set -- env
+	if [ -f "$name.env" ]; then
+		while IFS= read -r a; do
+			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+		done < "$name.env"
+	fi
+	set -- "$@" "$T/$name"
+	if [ -f "$name.args" ]; then
+		while IFS= read -r a; do
+			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+		done < "$name.args"
+	fi
+	input=/dev/null
+	[ -f "$name.stdin" ] && input=$name.stdin
+	"$@" < "$input" > "$T/$name.got" 2> "$T/$name.err"
 	got=$?
 	why=
 	cmp -s "$T/$name.got" "$name.out" || why="$why stdout"
@@ -138,7 +169,7 @@ while read -r name want flags; do
 	fi
 done < MANIFEST
 
-if [ $# -eq 0 ]; then
+if [ "$all" -eq 0 ]; then
 	# As a user would: the default output name, then run it.
 	rm -f hello
 	if "$KLC" build hello.kl < /dev/null && [ "$(./hello)" = "$(cat hello.out)" ]; then
@@ -154,6 +185,9 @@ if [ $# -eq 0 ]; then
 	"$KLC" run ffi_layout.kl ffi_layout-layout.c < /dev/null > "$T/run-c.out" 2>&1
 	cmp -s "$T/run-c.out" ffi_layout.out && ok "klc run with a C file" ||
 		{ bad "klc run with a C file" "output differs"; sed 's/^/  /' "$T/run-c.out"; }
+	# klc run with arguments and standard input (milestone S).
+	out=$(printf 'a line\nanother\n' | "$KLC" run run_args.kl -- one "two words" "" 2>&1)
+	[ "$out" = "[one][two words][] a line another" ] && ok "klc run with arguments and input" || bad "klc run with arguments and input" "got: $out"
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
 		ok "klc --emit-ll" || bad "klc --emit-ll" "no klausscpu triple in the IR"

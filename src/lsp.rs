@@ -353,6 +353,7 @@ const RESULT_METHODS: &[&str] = &["is_ok", "is_err", "unwrap", "unwrap_err", "ex
 fn builtin_doc(name: &str) -> &'static str {
     match name {
         "print" => "print(values...): prints integers, bools, strings and C-like enums, without a newline",
+        "eprint" => "os.eprint(values...): prints as `print` does, to standard error (what `print` buffered is written first, so the two keep their order)",
         "alloc" => "alloc(T) -> box T, alloc([]T, n) -> box []T: zeroed heap memory",
         "free" => "free(x): frees a box T, box []T, [dyn]T or String",
         "append" => "append(&xs, values...): appends to a [dyn]T, or formats onto a String as print does",
@@ -1400,6 +1401,13 @@ fn pub_items(a: &Analysis, m: usize) -> Vec<Json> {
             }
         };
         out.push(item(&it.name, k, detail, &doc));
+    }
+    // klc's `os` library: its built-in `eprint` (milestone S).
+    let md = &a.module.mods.list[m];
+    if md.builtin && md.name == "os" {
+        for b in crate::modules::OS_BUILTINS {
+            out.push(item(b, kind::CI_FUNCTION, format!("{b}(values...)"), builtin_doc(b)));
+        }
     }
     out
 }

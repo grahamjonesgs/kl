@@ -91,7 +91,9 @@ function makeTask(def, scope, spec) {
   const exec = new vscode.ProcessExecution(spec.cmd, spec.args, { cwd: spec.cwd });
   const task = new vscode.Task(def, scope, spec.name, 'kl', exec, spec.matchers);
   if (def.action === 'build') task.group = vscode.TaskGroup.Build;
-  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true, panel: vscode.TaskPanelKind.Dedicated };
+  // A run's terminal is the program's stdin (os.read_line): focus it, so
+  // typing goes to the program (the board's through `ssh -t`).
+  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true, panel: vscode.TaskPanelKind.Dedicated, focus: def.action !== 'build' };
   return task;
 }
 

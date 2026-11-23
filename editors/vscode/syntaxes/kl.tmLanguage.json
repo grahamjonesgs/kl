@@ -343,7 +343,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.kl",
-          "match": "\\b(?:print|alloc|free|append|panic|take|swap|clone)\\b(?=\\s*\\()"
+          "match": "\\b(?:print|eprint|alloc|free|append|panic|take|swap|clone)\\b(?=\\s*\\()"
         },
         {
           "name": "entity.name.function.call.kl",

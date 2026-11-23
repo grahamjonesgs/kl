@@ -307,6 +307,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     c_interop(s)?;
     methods(s)?;
     option(s)?;
+    os_module(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -434,6 +435,38 @@ fn option(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 3, &bad);
     let d = s.latest_diagnostics(&uri)?;
     has("diagnostics of a bad `?`", &d, &["returns early from `main`, which doesn't return an `Option` or a `Result`"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// The os module (milestone S): completion after `os.` (its functions,
+/// types and the built-in `eprint`) and after a File's `.`, hovers with
+/// signatures and doc comments, `()` in a result.
+fn os_module(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use os;\n\nfn main() -> Result<(), os.Error> {\n    var f = os.open(\"x.txt\")?;\n    var line: String = [];\n    let more = f.read_line(&line)?;\n    os.eprint(\"read \", more, \"\\n\");\n    free(line);\n    f.close()\n}\n";
+    let uri = format!("file://{}", dir.join("osmod.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program using os", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(100, "textDocument/hover", &at(&uri, pos(text, "os.open", 0, 4)))?;
+    has("hover on an os function", &h, &["fn os.open(path: str) -> Result<os.File, os.Error>", "Opens the file at `path` for reading."])?;
+    let h = s.request(101, "textDocument/hover", &at(&uri, pos(text, "os.eprint", 0, 4)))?;
+    has("hover on os.eprint", &h, &["os.eprint(values...)", "standard error"])?;
+    let h = s.request(102, "textDocument/hover", &at(&uri, pos(text, "f.read_line", 0, 3)))?;
+    has("hover on a File method", &h, &["fn os.File.read_line(var self, line: *String) -> Result<bool, os.Error>", "replacing what it held"])?;
+    let h = s.request(103, "textDocument/hover", &at(&uri, pos(text, "fn main", 0, 4)))?;
+    has("hover on main returning Result<(), E>", &h, &["fn main() -> Result<(), os.Error>"])?;
+    let typing = text.replace("    free(line);", "    os.\n    free(line);");
+    change(s, &uri, 2, &typing);
+    let c = s.request(104, "textDocument/completion", &at(&uri, pos(&typing, "    os.\n", 0, 7)))?;
+    has("completion after os.", &c, &[r#""label":"read_file""#, r#""label":"args""#, r#""label":"File""#, r#""label":"Error""#, r#""label":"eprint""#, r#""label":"exit""#])?;
+    lacks("completion after os.", &c, &[r#""label":"kl_os_open""#, r#""label":"open_as""#])?;
+    let typing = text.replace("    free(line);", "    f.\n    free(line);");
+    change(s, &uri, 3, &typing);
+    let c = s.request(105, "textDocument/completion", &at(&uri, pos(&typing, "    f.\n", 0, 6)))?;
+    has("completion of a File's methods", &c, &[r#""label":"read_line""#, r#""label":"write""#, r#""label":"close""#, r#""label":"fd""#])?;
+    lacks("completion of a File's methods", &c, &[r#""label":"read_rest""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

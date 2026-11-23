@@ -192,7 +192,7 @@ KEYWORDS = {
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result"],
-    "builtin": ["print", "alloc", "free", "append", "panic", "take", "swap", "clone"],
+    "builtin": ["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
              "bits", "ms", "s"],
 }

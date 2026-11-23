@@ -13,14 +13,24 @@
 #   MANIFEST        one line per program: NAME EXPECTED-EXIT-STATUS
 #   NAME.out        the expected stdout
 #   NAME.stderr     substrings the program's stderr must contain (if any)
+#   NAME.args       its arguments, one per line (`// args:`; milestone S)
+#   NAME.env        its environment variables, K=V per line (`// env:`)
+#   NAME.stdin      its standard input (`// stdin:` lines or the program's
+#                   NAME.stdin file; else it reads /dev/null)
+#   NAME.merged     what it writes with stdout and stderr in one file
+#                   (`// merged:`), compared after a second run so
 #   check.sh        runs them all and compares; POSIX sh, works with busybox
+#                   (`{scratch}` in an argument or a variable is an empty
+#                   directory of the run's own)
 #
 # Then on the board (it doesn't run anything on the board itself):
 #   scp -r OUTDIR root@board:/data/kl-board
 #   ssh root@board 'sh /data/kl-board/check.sh'      # or: check.sh NAME...
 #
 # The expected results come from the same comment lines that cargo test
-# reads (// out:, // exit:, // stderr:; see tests/suite.rs).
+# reads (// out:, // exit:, // stderr:, // args:, // env:, // stdin...,
+# // merged:; see tests/suite.rs). tests/board-io.py (python3, on the PC)
+# writes the arguments and standard input as tests/suite.rs reads them.
 #
 # KL_BOARD_TARGET=x86_64-linux builds the same directory for the PC, which
 # tests check.sh itself.
@@ -92,6 +102,12 @@ for src in run/*.kl run/*/main.kl hw/*.kl hw/*/main.kl ../examples/*.kl ../examp
 		sed -n 's|^[[:space:]]*// out: \{0,1\}||p' "$src" > "$OUT/$bin.out"
 		sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" > "$OUT/$bin.stderr"
 		[ -s "$OUT/$bin.stderr" ] || rm "$OUT/$bin.stderr"
+		# Arguments, environment, standard input, stdout and stderr in
+		# one file (milestone S).
+		stdin_file=${src%.kl}.stdin
+		if grep -q '^[[:space:]]*// \(args\|env\|stdin\|stdin-raw\|stdin-repeat\|merged\):' "$src" || [ -f "$stdin_file" ]; then
+			python3 "$ROOT/tests/board-io.py" "$src" "$OUT/$bin" "$stdin_file"
+		fi
 		echo "$bin ${exit_status:-0}" >> "$OUT/MANIFEST"
 		n=$((n + 1))
 	done
@@ -106,15 +122,37 @@ cat > "$OUT/check.sh" <<'EOF'
 cd "$(dirname "$0")" || exit 1
 [ "$(id -u)" = 0 ] || echo "note: not root, so the hw-* and ex-* programs will fail (they need /dev/klausscpu-mmio)"
 T=${TMPDIR:-/tmp}/kl-check.$$
+# The programs to run (default: all); "$@" is then each program's command.
+only=" $* "
+all=$#
 pass=0
 fail=0
 failed=
 while read -r name want; do
 	case $name in '#'* | '') continue ;; esac
-	if [ $# -gt 0 ]; then
-		case " $* " in *" $name "*) ;; *) continue ;; esac
+	if [ "$all" -gt 0 ]; then
+		case $only in *" $name "*) ;; *) continue ;; esac
 	fi
-	./"$name" > "$T.out" 2> "$T.err"
+	# Its command (milestone S): `env` with its variables, the program
+	# and its arguments; `{scratch}` is an empty directory of its own.
+	S=$T.scratch/$name
+	rm -rf "$S"
+	mkdir -p "$S"
+	set -- env
+	if [ -f "$name.env" ]; then
+		while IFS= read -r a; do
+			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+		done < "$name.env"
+	fi
+	set -- "$@" ./"$name"
+	if [ -f "$name.args" ]; then
+		while IFS= read -r a; do
+			set -- "$@" "$(printf '%s\n' "$a" | sed "s|{scratch}|$S|g")"
+		done < "$name.args"
+	fi
+	input=/dev/null
+	[ -f "$name.stdin" ] && input=$name.stdin
+	"$@" < "$input" > "$T.out" 2> "$T.err"
 	got=$?
 	why=
 	cmp -s "$T.out" "$name.out" || why="$why stdout"
@@ -123,6 +161,15 @@ while read -r name want; do
 		while IFS= read -r pat; do
 			grep -qF -- "$pat" "$T.err" || why="$why stderr"
 		done < "$name.stderr"
+	fi
+	if [ -f "$name.merged" ]; then
+		# Again, stdout and stderr in one file (a checked build's leak
+		# report left out).
+		rm -rf "$S"
+		mkdir -p "$S"
+		"$@" < "$input" > "$T.merged" 2>&1
+		grep -v '^leak check:' "$T.merged" > "$T.merged2"
+		cmp -s "$T.merged2" "$name.merged" || why="$why merged"
 	fi
 	if [ -z "$why" ]; then
 		pass=$((pass + 1))
@@ -138,7 +185,7 @@ while read -r name want; do
 		[ -s "$T.err" ] && { echo "  --- stderr"; sed 's/^/  /' "$T.err"; }
 	fi
 done < MANIFEST
-rm -f "$T.out" "$T.err"
+rm -rf "$T.out" "$T.err" "$T.merged" "$T.merged2" "$T.scratch"
 echo
 echo "$pass passed, $fail failed"
 [ -n "$failed" ] && echo "failed:$failed"
