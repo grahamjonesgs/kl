@@ -85,6 +85,7 @@
 //!   output and status `klc_test_cli` expects; the libraries' own tests
 //!   pass (`klc test lib/NAME.kl`); a program's `test fn`s don't change its
 //!   IR.
+//! - `klc fmt` (milestone Z): its command line.
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain, each `// no-error: TEXT` one a
 //!   substring they mustn't (`// flags:` apply).
@@ -1507,6 +1508,92 @@ fn klausscpu_clang_available() -> bool {
 
 type Job = (String, Box<dyn Fn() -> Result<(), String> + Send + Sync>);
 
+/// `klc fmt` (milestone Z) on the command line: files and directories
+/// rewritten in place (atomically, permissions kept, unchanged files not
+/// touched), `--check`, `--diff`, `--stdin`, a file with syntax errors left
+/// alone, usage errors.
+fn fmt_cli(out_dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = out_dir.join("fmt-cli");
+    let _ = std::fs::remove_dir_all(&dir);
+    for d in ["sub/deeper", ".hidden", "cache"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    let messy = "fn main()\n{\nlet x=1;\n    print(x);\n}\n";
+    let tidy = "fn main() {\n    let x = 1;\n    print(x);\n}\n";
+    let w = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let r = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    for f in ["a.kl", "sub/b.kl", "sub/deeper/c.kl", ".hidden/d.kl", "cache/e.kl", "sub/notes.txt"] {
+        w(f, messy);
+    }
+    w("cache/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n");
+    w("tidy.kl", tidy);
+    w("bad.kl", "fn main() {\n  let x = ;\n}\n");
+    std::fs::set_permissions(dir.join("a.kl"), std::fs::Permissions::from_mode(0o640)).unwrap();
+    let klc = |args: &[&str], input: Option<&str>| -> (i32, String, String) {
+        let mut c = Command::new(KLC);
+        c.arg("fmt").args(args).current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        let mut ch = c.spawn().expect("klc runs");
+        {
+            use std::io::Write;
+            let mut si = ch.stdin.take().unwrap();
+            let _ = si.write_all(input.unwrap_or("").as_bytes());
+        }
+        let o = ch.wait_with_output().unwrap();
+        (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let problems = std::cell::RefCell::new(Vec::new());
+    let expect = |what: &str, got: (i32, String, String), code: i32, out: &str, err: &str| {
+        if got.0 != code || got.1 != out || !got.2.contains(err) {
+            problems.borrow_mut().push(format!("{what}: expected status {code}, stdout\n{out}--- and stderr containing `{err}`; got status {}, stdout\n{}--- stderr\n{}", got.0, got.1, got.2));
+        }
+    };
+    // --stdin.
+    expect("--stdin", klc(&["--stdin"], Some(messy)), 0, tidy, "");
+    expect("--stdin, a syntax error", klc(&["--stdin"], Some("fn main() {")), 1, "", "<stdin>:1:");
+    expect("--stdin, empty", klc(&["--stdin"], Some("")), 0, "", "");
+    // --check and --diff change nothing.
+    expect("--check", klc(&["--check", "."], None), 1, "./a.kl\n./sub/b.kl\n./sub/deeper/c.kl\n", "bad.kl has syntax errors");
+    expect("--check a formatted file", klc(&["--check", "tidy.kl"], None), 0, "", "");
+    let diff = "--- a.kl\n+++ a.kl (formatted)\n@@ -1,5 +1,4 @@\n-fn main()\n-{\n-let x=1;\n+fn main() {\n+    let x = 1;\n     print(x);\n }\n";
+    expect("--diff", klc(&["--diff", "a.kl", "tidy.kl"], None), 1, diff, "");
+    if r("a.kl") != messy {
+        problems.borrow_mut().push("--check or --diff changed a file".into());
+    }
+    // In place: a directory, recursively; not hidden or cache directories;
+    // a file with syntax errors left as it is.
+    let tidy_mtime = std::fs::metadata(dir.join("tidy.kl")).unwrap().modified().unwrap();
+    expect("in place", klc(&["."], None), 1, "", "bad.kl has syntax errors; it is left as it is");
+    for (f, want) in [("a.kl", tidy), ("sub/b.kl", tidy), ("sub/deeper/c.kl", tidy), (".hidden/d.kl", messy), ("cache/e.kl", messy), ("sub/notes.txt", messy), ("bad.kl", "fn main() {\n  let x = ;\n}\n")] {
+        if r(f) != want {
+            problems.borrow_mut().push(format!("in place: {f} is\n{}", r(f)));
+        }
+    }
+    let mode = std::fs::metadata(dir.join("a.kl")).unwrap().permissions().mode() & 0o777;
+    if mode != 0o640 {
+        problems.borrow_mut().push(format!("in place: a.kl's permissions became {mode:o}"));
+    }
+    if std::fs::metadata(dir.join("tidy.kl")).unwrap().modified().unwrap() != tidy_mtime {
+        problems.borrow_mut().push("in place: a formatted file was written".into());
+    }
+    let left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("klc-fmt")).collect();
+    if !left.is_empty() {
+        problems.borrow_mut().push(format!("temporary files left: {left:?}"));
+    }
+    // A file named on the command line is formatted whatever its name.
+    expect("a named file", klc(&["sub/notes.txt"], None), 0, "", "");
+    if r("sub/notes.txt") != tidy {
+        problems.borrow_mut().push("a named file wasn't formatted".into());
+    }
+    // Usage.
+    expect("no files", klc(&[], None), 2, "", "no files given");
+    expect("an unknown option", klc(&["--frob", "a.kl"], None), 2, "", "unknown option `--frob`");
+    expect("--stdin with files", klc(&["--stdin", "a.kl"], None), 2, "", "--stdin takes no files");
+    expect("a missing file", klc(&["missing.kl"], None), 1, "", "missing.kl");
+    let problems = problems.into_inner();
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 fn main() {
     // klc on the PC must behave as on the PC: board_host sets KLC_HOST
     // itself. (Nothing else runs yet, so changing the environment is safe.)
@@ -1630,6 +1717,10 @@ fn main() {
         jobs.push(("klc test: the libraries' own tests (lib/*.kl)".into(), Box::new(move || library_tests(&d))));
         let d = out_dir.clone();
         jobs.push(("klc test: test fns aren't lowered in a normal build".into(), Box::new(move || tests_not_lowered(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("klc fmt: the command line".into(), Box::new(move || fmt_cli(&d))));
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
