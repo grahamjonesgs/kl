@@ -20,7 +20,8 @@ Both colour the keywords, the built-in types (`i8`..`u64`, `uN`, `bool`,
 ownership words (`box`, `unsafe`, and `raw` after `*` or `[]`), and the
 hardware syntax:
 `device`, `reg` with its access modes and attributes, bit fields,
-`interrupt`, `shared`, `every`, `critical` and `wait until`; and `extern`
-and `export` before `fn` (C interop). The contextual
+`interrupt`, `shared`, `every`, `critical` and `wait until`; `extern`
+and `export` before `fn` (C interop); and `impl` before a type's name,
+`self` and `Self` (methods). The contextual
 words are coloured only where they are syntax, so they stay ordinary names
 elsewhere.

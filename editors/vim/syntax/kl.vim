@@ -66,7 +66,11 @@ syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
-syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|let\|var\|shared\|extern\|export\)\>"
+syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|let\|var\|shared\|extern\|export\|unsafe\)\>"
+" impl Type { ... }: a type's methods; self, a method's receiver
+syn match klContext "\<impl\ze\s\+\h"
+syn match klTypeDecl "\<impl\>\s\+\zs\h\w*"
+syn keyword klSelf self
 " extern fn (a C function), export fn (C calls it)
 syn match klContext "\<\(extern\|export\)\ze\s\+fn\>"
 syn match klContext "\<interrupt\ze\s\+\h"
@@ -108,6 +112,7 @@ hi def link klType          Type
 hi def link klDeclKw        Structure
 hi def link klFnDecl        Function
 hi def link klTypeDecl      Type
+hi def link klSelf          Special
 hi def link klCall          Function
 hi def link klTypeName      Type
 hi def link klVariant       Constant

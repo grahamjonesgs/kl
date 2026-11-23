@@ -132,9 +132,26 @@
           }
         },
         {
-          "comment": "pub before an item another module may use",
+          "comment": "pub before an item another module may use, or a method",
           "name": "storage.modifier.kl",
-          "match": "\\bpub(?=\\s+(?:fn|struct|enum|let|var|shared|extern|export)\\b)"
+          "match": "\\bpub(?=\\s+(?:fn|struct|enum|let|var|shared|extern|export|unsafe)\\b)"
+        },
+        {
+          "comment": "impl Type { ... }: a type's methods (impl is a word only before a name)",
+          "match": "\\b(impl)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.impl.kl" },
+            "2": { "name": "entity.name.type.kl" }
+          }
+        },
+        {
+          "comment": "self, a method's receiver, and Self, the type of its impl block",
+          "name": "variable.language.self.kl",
+          "match": "\\bself\\b"
+        },
+        {
+          "name": "entity.name.type.self.kl",
+          "match": "\\bSelf\\b"
         },
         {
           "comment": "extern fn (a C function) and export fn (C calls it): words only before fn",
