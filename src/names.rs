@@ -261,6 +261,8 @@ impl Globals {
                 let e = self.resolve_type(elem, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "a slice's elements", diags);
+                } else {
+                    self.valueless(&e, elem.span, "a slice's elements", diags);
                 }
                 Type::Slice(Box::new(e), view(*k))
             }
@@ -268,6 +270,8 @@ impl Globals {
                 let e = self.resolve_type(elem, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
+                } else {
+                    self.valueless(&e, elem.span, "what a pointer points to", diags);
                 }
                 Type::Ptr(Box::new(e), view(*k))
             }
@@ -298,6 +302,9 @@ impl Globals {
             }
             TypeExprKind::Fn(params, ret) => {
                 let ps: Vec<Type> = params.iter().map(|p| self.resolve_type(p, diags)).collect();
+                for (p, t) in params.iter().zip(&ps) {
+                    self.valueless(t, p.span, "a parameter", diags);
+                }
                 let r = match ret {
                     Some(r) => self.resolve_type(r, diags),
                     None => Type::Unit,
@@ -307,6 +314,10 @@ impl Globals {
                 }
                 Type::Fn(ps, Box::new(r))
             }
+            // Milestone S. Where they may stand is checked by the type
+            // around them (`valueless`) and by the declaration.
+            TypeExprKind::Unit => Type::Unit,
+            TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
                 let ts: Vec<Type> = args.iter().map(|a| self.resolve_type(a, diags)).collect();
                 let Some(b) = Builtin::from_name(&name.name) else {
@@ -341,7 +352,8 @@ impl Globals {
         } else if self.mixed(b, &args, span, diags) {
             return Type::Error;
         }
-        if let Some(t) = args.iter().find(|t| matches!(t, Type::Unit | Type::Never)) {
+        // `Result<(), E>` (milestone S); never `!`, which has no value.
+        if let Some(t) = args.iter().find(|t| matches!(t, Type::Never)) {
             diags.error(span, format!("`{}` can't hold {}", b.name(), self.show(t)));
             return Type::Error;
         }
@@ -476,6 +488,9 @@ impl Globals {
     /// (`what`: "an array's elements"). A `str` may be stored (a static
     /// string there).
     pub fn no_view_in(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
+        if !self.valueless(t, span, what, diags) {
+            return false;
+        }
         if !crate::types::view_like(t, &self.defs()) || *t == Type::Str {
             return true;
         }
@@ -486,6 +501,26 @@ impl Globals {
             Diag::error(span, format!("{what} can't be {}: it holds a view, so it is a view itself", a_type(&self.show(t).to_string())))
                 .note(None, VIEW_STORAGE_NOTE)
                 .help("store an `Option` of an index or of an owner instead (`Option<i64>`, `Option<String>`)")
+        };
+        diags.push(d);
+        false
+    }
+}
+
+impl Globals {
+    /// Report `()` or `!` (milestone S) where a value is kept or passed
+    /// (`what`: "a parameter", "the field `P.x`"): `()` has nothing to
+    /// keep, and `!` is only a function's result. They stand as a
+    /// function's result, `()` also as a local's type and in `Option` and
+    /// `Result` (`Result<(), E>`).
+    pub fn valueless(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
+        let d = match t {
+            Type::Unit => Diag::error(span, format!("{what} can't be (): it holds nothing"))
+                .note(None, "`()` is the type of a function that returns nothing; its one value, `()`, needs no storage")
+                .help("leave it out (`Result<(), E>` and `Option<()>` hold it where a value is needed)"),
+            Type::Never => Diag::error(span, format!("{what} can't be !: `!` is only a function's result type"))
+                .note(None, "`-> !` says that a function never returns (as `os.exit`); there is no value of type `!`"),
+            _ => return true,
         };
         diags.push(d);
         false
@@ -877,6 +912,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             let params: Vec<Type> = f.params.iter().map(|p| g.resolve_type(&p.ty, diags)).collect();
+            let params: Vec<Type> = f.params.iter().zip(params).map(|(p, t)| if g.valueless(&t, p.ty.span, &format!("the parameter `{}`", p.name.name), diags) { t } else { Type::Error }).collect();
             let ret = match &f.ret {
                 Some(t) => g.resolve_type(t, diags),
                 None => Type::Unit,

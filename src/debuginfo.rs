@@ -256,7 +256,17 @@ impl Di {
                     let mut members = Vec::new();
                     for (k, ft) in v.fields.iter().enumerate() {
                         let (s, a) = size_align(ft, &d);
-                        members.push((format!("_{k}"), self.ty(prog, ft), s, a));
+                        // `Ok(())` (milestone S): a type named `()`, of no
+                        // size, so the debugger shows the value.
+                        let fty = if *ft == Type::Unit {
+                            {
+                            let none = self.node("!{}");
+                            format!("!{}", self.node(&format!("!DICompositeType(tag: DW_TAG_structure_type, name: \"()\", size: 0, align: 8, elements: !{none})")))
+                        }
+                        } else {
+                            self.ty(prog, ft)
+                        };
+                        members.push((format!("_{k}"), fty, s, a));
                     }
                     let (s, a) = crate::types::record_layout(v.fields.iter(), &d);
                     self.record(vs, "DW_TAG_structure_type", &format!("{}.{}", en.name, v.name), &members, s, a);

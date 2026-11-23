@@ -148,6 +148,9 @@ def tagged_summary(valobj, internal_dict, options=None):
     parts = []
     for i in range(fields.GetNumChildren()):
         c = fields.GetChildAtIndex(i)
+        if c.GetTypeName() == "()":
+            parts.append("()")  # `Ok(())` (milestone S)
+            continue
         parts.append(c.GetSummary() or c.GetValue() or "{...}")
     return "%s(%s)" % (name, ", ".join(parts))
 

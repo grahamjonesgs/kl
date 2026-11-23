@@ -90,10 +90,6 @@ impl FnChecker<'_> {
                 match &x.ty {
                     Type::Never => return x,
                     Type::Error => return err_expr(span),
-                    Type::Unit => {
-                        self.diags.push(Diag::error(x.span, "`Some` needs a value, and this has none (its type is ())"));
-                        return err_expr(span);
-                    }
                     _ => {}
                 }
                 let t = self.g.generic(Builtin::Option, vec![x.ty.clone()], span, self.diags);
@@ -311,7 +307,7 @@ impl FnChecker<'_> {
         let diverges = s.ty == Type::Never;
         // The names, in the order the pattern binds them.
         let names: Vec<ast::Ident> = match &pat.kind {
-            ast::PatKind::Variant { fields, .. } | ast::PatKind::Builtin { fields, .. } => fields.iter().flatten().flatten().cloned().collect(),
+            ast::PatKind::Variant { fields, .. } | ast::PatKind::Builtin { fields, .. } => fields.iter().flatten().flatten().filter(|n| n.name != "()").cloned().collect(),
             _ => Vec::new(),
         };
         // A name bound twice (each name gets a `let` of its own below, so

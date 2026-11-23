@@ -283,6 +283,12 @@ pub enum TypeExprKind {
     /// `Name<A, B>`: a built-in generic type, `Option<T>` or `Result<T, E>`
     /// (milestone O). The name and its span, and the arguments.
     Generic(Ident, Vec<TypeExpr>),
+    /// `()`, the unit type (milestone S): what a function without `-> T`
+    /// returns.
+    Unit,
+    /// `!`, a function's result type when it never returns (milestone S:
+    /// `os.exit`).
+    Never,
 }
 
 /// The word after `*` or `[]` in a type.
@@ -453,6 +459,8 @@ pub enum ExprKind {
     IfLet(Box<Pattern>, Box<Expr>, Block, Option<Box<Expr>>),
     /// `['label:] while let PATTERN = e { ... }` (milestone O).
     WhileLet(Option<Ident>, Box<Pattern>, Box<Expr>, Block),
+    /// `()`, the unit value (milestone S).
+    Unit,
 }
 
 #[derive(Clone, Debug)]

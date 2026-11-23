@@ -674,6 +674,7 @@ impl Rewriter<'_> {
                 }
             }
             TypeExprKind::Generic(_, args) => args.iter_mut().for_each(|a| self.ty(a)),
+            TypeExprKind::Unit | TypeExprKind::Never => {}
         }
     }
 
@@ -719,7 +720,7 @@ impl Rewriter<'_> {
 
     fn expr(&mut self, e: &mut Expr) {
         match &mut e.kind {
-            ExprKind::Int(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Null | ExprKind::Continue(_) => {}
+            ExprKind::Int(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Null | ExprKind::Continue(_) | ExprKind::Unit => {}
             ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::Unary(_, x) => self.expr(x),
             ExprKind::Alloc(t, n) => {
                 self.ty(t);

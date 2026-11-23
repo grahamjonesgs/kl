@@ -426,7 +426,7 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
         format!("target create {}", exe.display()),
         format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
         "run".into(),
-        "frame variable a b r e os w f".into(),
+        "frame variable a b r e os w f u v".into(),
         "frame variable --raw b".into(),
         "continue".into(),
     ];
@@ -440,6 +440,8 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
         "(Option<String>) os = Some(\"hi\")",
         "(Option<str>) w = Some(\"word\")",
         "(Option<i64>) f = Some(2)",
+        "(Result<(), str>) u = Ok(())",
+        "(Result<(), str>) v = Err(\"no\")",
         "(Option<i64>) b = {",
         "tag = None",
         "exited with status = 0",

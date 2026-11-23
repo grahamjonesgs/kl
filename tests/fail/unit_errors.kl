@@ -1,0 +1,58 @@
+// `()` and `!` (milestone S): `()` is a result, a local's type and what
+// `Option` and `Result` may hold, but nothing keeps or passes one; `!` is
+// only a function's result, and such a function must never return.
+struct S { u: () }
+enum E { A(()) }
+var G: () = ();
+
+fn takes(u: ()) {}
+fn value(f: fn(()) -> i64) {}
+
+fn stops() -> ! {
+    print("not stopping\n");
+}
+
+fn returns() -> ! {
+    return;
+}
+
+fn fine() -> ! {
+    loop {}
+}
+
+fn result() -> Result<i64, str> {
+    Ok(1)
+}
+
+fn main() {
+    let a: [3]() = [(), (), ()];
+    let p: *() = null;
+    let d: [dyn]() = [];
+    let n: ! = fine();
+    let o: Option<!> = None;
+    let u = ();
+    let q = &u;
+    print((), "\n");
+    match result() {
+        Ok(()) => {}
+        Err(_) => {}
+    }
+    let r: Result<(), str> = Ok(1);
+}
+
+// error: unit_errors.kl:4:15: error: the field `S.u` can't be (): it holds nothing
+// error: unit_errors.kl:5:12: error: a value of `E.A` can't be (): it holds nothing
+// error: unit_errors.kl:6:5: error: the top-level variable `G` can't be (): it holds nothing
+// error: unit_errors.kl:8:13: error: the parameter `u` can't be (): it holds nothing
+// error: unit_errors.kl:9:16: error: a parameter can't be (): it holds nothing
+// error: unit_errors.kl:13:1: error: function `stops` is declared `-> !`, but its body can reach its end
+// error: unit_errors.kl:16:5: error: `returns` is declared `-> !`, so it never returns: it can't `return`
+// error: unit_errors.kl:28:15: error: an array's elements can't be (): it holds nothing
+// error: unit_errors.kl:29:13: error: what a pointer points to can't be (): it holds nothing
+// error: unit_errors.kl:30:17: error: a [dyn] array's elements can't be (): it holds nothing
+// error: unit_errors.kl:31:12: error: a variable can't be !: `!` is only a function's result type
+// error: unit_errors.kl:32:12: error: `Option` can't hold !
+// error: unit_errors.kl:34:14: error: can't take a pointer to (): it holds nothing
+// error: unit_errors.kl:35:11: error: `print` takes integers, bools, strings and C-like enums, not ()
+// error: unit_errors.kl:37:12: error: mismatched types: `()` matches a value of type (), but this value of `Ok` is i64
+// error: unit_errors.kl:40:33: error: mismatched types: expected (), found i64

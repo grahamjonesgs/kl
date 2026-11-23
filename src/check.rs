@@ -1064,7 +1064,7 @@ fn err_expr(span: Span) -> hir::Expr {
 /// The array lengths written in a type.
 fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
     match &te.kind {
-        ast::TypeExprKind::Name(_) => {}
+        ast::TypeExprKind::Name(_) | ast::TypeExprKind::Unit | ast::TypeExprKind::Never => {}
         ast::TypeExprKind::Array(n, t) => {
             out.push(n);
             array_lens(t, out);
@@ -1490,6 +1490,20 @@ impl FnChecker<'_> {
             self.unsafe_depth = 1;
         }
         let ret = self.ret.clone();
+        if ret == Type::Never {
+            // `-> !` (milestone S): the body must never complete.
+            let body = self.block(&f.body, None);
+            if !matches!(body.ty, Type::Never | Type::Error) {
+                let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
+                self.diags.push(
+                    Diag::error(end, format!("function `{}` is declared `-> !`, but its body can reach its end", crate::names::shown(&f.name.name)))
+                        .note(Some(f.name.span), "the function is declared here")
+                        .note(None, "a `-> !` function never returns: its body must end in a call of another `-> !` function (`os.exit`), a `panic`, or a `loop` without `break`"),
+                );
+            }
+            self.scopes.pop();
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi };
+        }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
             body = self.lend_block(body, &ret, &Dest::Return);
@@ -1884,19 +1898,16 @@ impl FnChecker<'_> {
                 let (value, ty) = match ty {
                     Some(te) => {
                         let ty = self.resolve_type(te);
+                        let ty = if ty == Type::Never && !self.g.valueless(&ty, te.span, "a variable", self.diags) { Type::Error } else { ty };
                         (self.expr_into(init, &ty, &Dest::Var(name.name.clone())), ty)
                     }
                     None => {
+                        // `let x = f();` of a function returning nothing
+                        // binds `()` (milestone S); `let x = return;`: x is
+                        // never used (what follows is unreachable), so
+                        // Never is fine.
                         let v = self.expr(init, None);
-                        let ty = match &v.ty {
-                            Type::Unit => {
-                                self.error(init.span, "this expression has no value to bind (its type is ())");
-                                Type::Error
-                            }
-                            // `let x = return;`: x is never used (what
-                            // follows is unreachable), so Never is fine.
-                            t => t.clone(),
-                        };
+                        let ty = v.ty.clone();
                         (v, ty)
                     }
                 };
@@ -2570,6 +2581,9 @@ impl FnChecker<'_> {
             A::Char(c) => mk(H::Int(*c as u64), Type::Int(IntTy::U8)),
             A::Bool(b) => mk(H::Bool(*b), Type::Bool),
             A::Str(s) => mk(H::Str(s.clone()), Type::Str),
+            // `()`: the empty block's value (milestone S), so everything
+            // after the checker sees what `{}` gives.
+            A::Unit => mk(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit),
             A::Name(n) => match self.lookup(n) {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 // `self` is only ever a receiver (even if, by mistake,
@@ -3050,6 +3064,14 @@ impl FnChecker<'_> {
                 }
                 self.no_jump_from_guard(None, "return", span);
                 let ret = self.ret.clone();
+                if ret == Type::Never {
+                    let name = self.fn_name.clone().unwrap_or_default();
+                    self.error(span, format!("`{name}` is declared `-> !`, so it never returns: it can't `return`"));
+                    if let Some(v) = v {
+                        self.expr(v, None);
+                    }
+                    return mk(H::Return(None), Type::Never);
+                }
                 let v = match v {
                     Some(v) => {
                         if ret == Type::Unit {
@@ -3098,6 +3120,13 @@ impl FnChecker<'_> {
                 match (&p.kind, &p.ty) {
                     (_, Type::Never) => p,
                     (_, Type::Error) => err_expr(span),
+                    (_, Type::Unit) => {
+                        self.diags.push(
+                            Diag::error(x.span, "can't take a pointer to (): it holds nothing")
+                                .note(None, "`()` has one value and needs no storage (milestone S), so there is nothing to point to"),
+                        );
+                        err_expr(span)
+                    }
                     (H::RegRead(_), _) => {
                         self.error(x.span, "a device register has no address to point to (each use reads the register)");
                         err_expr(span)
@@ -3548,48 +3577,17 @@ impl FnChecker<'_> {
             self.diags.push(d);
             return err_expr(span);
         }
-        if let Some(why) = self.incomparable(&a.ty) {
-            let d = Diag::error(span, format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&a.ty)));
-            self.diags.push(if why.is_empty() { d } else { d.note(None, why) });
-            return err_expr(span);
+        if a.ty == Type::Unit {
+            // `()` has one value (milestone S): both sides run, and are equal.
+            let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
+            let tail = hir::Expr { kind: H::Bool(op == BinOp::Eq), ty: Type::Bool, span };
+            return mk(H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Bool }));
         }
         let scalar = a.ty.is_int() || matches!(a.ty, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_));
         if scalar {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
         mk(H::Equal(op == BinOp::Ne, Box::new(a), Box::new(b)))
-    }
-
-    /// Why values of type `t` can't be compared with `==`, naming the part
-    /// that can't, or None if they can. Every value type can (pointers and
-    /// function values by address); only `()`, which has no values to
-    /// compare, can't.
-    fn incomparable(&self, t: &Type) -> Option<String> {
-        self.incomparable_in(t, &mut Vec::new())
-    }
-
-    /// `incomparable`, with the structs and enums being looked at (a type
-    /// may hold itself through a slice or `[dyn]`).
-    fn incomparable_in(&self, t: &Type, seen: &mut Vec<Type>) -> Option<String> {
-        if seen.contains(t) {
-            return None;
-        }
-        let part = |t: &Type, what: String, seen: &mut Vec<Type>| self.incomparable_in(t, seen).map(|w| if w.is_empty() { what } else { w });
-        match t {
-            Type::Unit => Some(String::new()),
-            Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => part(e, format!("its elements are {}", self.show(e)), seen),
-            Type::Struct(id) => {
-                seen.push(t.clone());
-                let def = &self.g.structs[*id];
-                def.fields.iter().find_map(|(n, ft)| part(ft, format!("its field `{}.{n}` is {}", def.name, self.show(ft)), seen))
-            }
-            Type::Tagged(id) => {
-                seen.push(t.clone());
-                let def = &self.g.enums[*id];
-                def.variants.iter().find_map(|v| v.fields.iter().find_map(|ft| part(ft, format!("`{}.{}` holds a {}", def.name, v.name, self.show(ft)), seen)))
-            }
-            _ => None,
-        }
     }
 
     /// Check the second operand with the first operand's type as the hint.
@@ -4671,6 +4669,16 @@ impl FnChecker<'_> {
         let mut binds = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
         for (i, f) in fields.iter().flatten().enumerate() {
+            // `Ok(())` (milestone S): `_` for a value that is a `()`.
+            if let Some(id) = f.as_ref().filter(|id| id.name == "()") {
+                let ty = ftys.get(i).cloned().unwrap_or(Type::Error);
+                if !matches!(ty, Type::Unit | Type::Error) {
+                    let msg = format!("mismatched types: `()` matches a value of type (), but this value of `{full}` is {}", self.show(&ty));
+                    self.diags.push(Diag::error(id.span, msg).help("bind it to a name, or ignore it with `_`"));
+                }
+                binds.push(None);
+                continue;
+            }
             binds.push(f.as_ref().map(|id| {
                 no_bind(self, id.span);
                 if seen.contains(&id.name.as_str()) {
@@ -4697,7 +4705,7 @@ impl FnChecker<'_> {
     /// Declare a pattern's names with the Error type after a bad pattern,
     /// so the arm's uses of them aren't reported as unknown.
     fn bind_all_as_error(&mut self, fields: &Option<Vec<Option<ast::Ident>>>) {
-        for id in fields.iter().flatten().flatten() {
+        for id in fields.iter().flatten().flatten().filter(|id| id.name != "()") {
             self.declare(&id.name, Type::Error, false, id.span);
         }
     }

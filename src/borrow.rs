@@ -866,7 +866,11 @@ impl<'a> Builder<'a> {
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
                 let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { crate::names::shown(&fd.name) };
-                return self.call(&params, &e.ty, args, &name, e.span, &sources);
+                let r = self.call(&params, &e.ty, args, &name, e.span, &sources);
+                if fd.ret == Type::Never {
+                    self.cur = None; // `-> !` (milestone S): nothing follows
+                }
+                return r;
             }
             H::CallIndirect(fv, args) => {
                 self.expr(fv, Mode::Value);
@@ -875,7 +879,11 @@ impl<'a> Builder<'a> {
                     _ => Vec::new(),
                 };
                 let sources: Vec<usize> = (0..params.len()).filter(|&i| self.view_like(&params[i])).collect();
-                return self.call(&params, &e.ty, args, "the function value", e.span, &sources);
+                let r = self.call(&params, &e.ty, args, "the function value", e.span, &sources);
+                if matches!(&fv.ty, Type::Fn(_, r) if **r == Type::Never) {
+                    self.cur = None;
+                }
+                return r;
             }
             H::Print(args) => {
                 for a in args {

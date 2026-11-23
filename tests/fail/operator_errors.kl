@@ -6,7 +6,7 @@ fn main() {
     let b = !"text";
     let c = true + false;
     let d = "a" < "b";
-    let e = nothing() == nothing();
+    let e = nothing() < nothing();
     let f = true < false;
     let g = 1 < 2 < 3;
 }
@@ -17,6 +17,6 @@ fn nothing() {}
 // error: operator_errors.kl:6:13: error: cannot apply `!` to a value of type str
 // error: operator_errors.kl:7:13: error: operator `+` can't be applied to bool
 // error: operator_errors.kl:8:13: error: operator `<` can't be applied to str
-// error: operator_errors.kl:9:13: error: operator `==` can't be applied to ()
+// error: operator_errors.kl:9:13: error: operator `<` can't be applied to ()
 // error: operator_errors.kl:10:13: error: operator `<` can't be applied to bool
 // error: operator_errors.kl:11:19: error: comparison operators cannot be chained

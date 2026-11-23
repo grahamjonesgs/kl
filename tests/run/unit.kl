@@ -1,0 +1,119 @@
+// The unit type `()` (milestone S): the type of a function without
+// `-> T`, with the one value `()`. `Result<(), E>` for what only fails,
+// `?` on one, `Ok(())` as a value and a pattern, `()` locals, `==`, a
+// `-> ()` written out, function values, and `-> !`, a function that never
+// returns.
+struct Account { balance: i64 }
+
+enum Problem { Overdrawn, Frozen }
+
+fn withdraw(a: *Account, n: i64) -> Result<(), Problem> {
+    if n > a.balance {
+        return Err(Problem.Overdrawn);
+    }
+    a.balance -= n;
+    Ok(())
+}
+
+// `?` on a Result<(), E>: the `()` is the value of `withdraw(...)?`.
+fn withdraw_twice(a: *Account, n: i64) -> Result<(), Problem> {
+    withdraw(a, n)?;
+    let u = withdraw(a, n)?;
+    Ok(u)
+}
+
+fn said(s: str) -> () {
+    print(s);
+}
+
+fn nothing() {}
+
+fn check(ok: bool) -> Option<()> {
+    if ok { Some(()) } else { None }
+}
+
+// `-> !`: it never returns, so the code after a call of it is dead and
+// a value of any type may be expected there.
+fn fail(why: str) -> ! {
+    print("failing: ", why, "\n");
+    panic(why);
+}
+
+fn pick(n: i64) -> i64 {
+    if n >= 0 { n } else { fail("negative") }
+}
+
+// The ownership checker knows that nothing runs after a `-> !` call: `s`
+// is freed on that path only, and then the function never returns.
+fn consume(s: String, stop: bool) -> i64 {
+    if stop {
+        free(s);
+        fail("stopped");
+    }
+    let n = s.len;
+    free(s);
+    n
+}
+
+fn main() {
+    var a = Account { balance: 10 };
+    match withdraw_twice(&a, 4) {
+        Ok(()) => print("ok, ", a.balance, " left\n"),
+        Err(e) => print("no: ", e, "\n"),
+    }
+    match withdraw_twice(&a, 4) {
+        Ok(_) => print("ok\n"),
+        Err(e) => print("no: ", e, ", ", a.balance, " left\n"),
+    }
+    let r = withdraw(&a, 1);
+    print(r == Ok(()), " ", r.is_ok(), " ", withdraw(&a, 9) == Err(Problem.Overdrawn), "\n");
+    if let Ok(x) = withdraw(&a, 1) {
+        let y: () = x;
+        print("x and y: ", x == y, "\n");
+    }
+    let Ok(()) = withdraw(&a, 0) else { return; };
+    // `()` values: locals, results, comparisons.
+    let n = nothing();
+    var m: () = ();
+    m = said("said\n");
+    print(n == m, " ", () == (), " ", () != nothing(), "\n");
+    let f: fn(str) -> () = said;
+    let g: fn(str) = f;
+    g("through a function value\n");
+    print(check(true) == Some(()), " ", check(false).is_none(), " ", check(true).unwrap() == (), "\n");
+    let o = Some(());
+    var units: [dyn]Option<()> = [];
+    append(&units, o, None, Some(()));
+    var count = 0;
+    for u in units {
+        if u.is_some() {
+            count += 1;
+        }
+    }
+    print(count, " of ", units.len, "\n");
+    free(units);
+    var s: String = [];
+    append(&s, "four");
+    print(pick(5), " ", consume(s, false), "\n");
+    let q: Result<(), str> = Err("broken");
+    match q {
+        Ok(()) => {}
+        Err(s) => print("err: ", s, "\n"),
+    }
+    print(pick(-1), "\n");
+}
+
+// out: ok, 2 left
+// out: no: Overdrawn, 2 left
+// out: true true true
+// out: x and y: true
+// out: said
+// out: true true false
+// out: through a function value
+// out: true true true
+// out: 2 of 3
+// out: 5 4
+// out: err: broken
+// out: failing: negative
+// exit: 101
+// stderr: unit.kl:39:5: negative

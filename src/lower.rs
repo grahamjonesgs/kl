@@ -804,6 +804,8 @@ impl Module<'_> {
             _ => None,
         };
         match t {
+            // `Ok(())` (milestone S): one value, always equal.
+            Type::Unit => "true".into(),
             Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => {
                 let ll = self.llty(t);
                 let a = g.val(format!("load {ll}, ptr {pa}"));
@@ -1091,7 +1093,8 @@ impl Module<'_> {
 
     /// The LLVM type of a variant's values in the payload area.
     fn payload_ty_of(&self, fields: &[Type]) -> String {
-        let fs: Vec<String> = fields.iter().map(|t| self.llty(t)).collect();
+        // `Ok(())` (milestone S): `()` takes no room.
+        let fs: Vec<String> = fields.iter().map(|t| if *t == Type::Unit { "{}".to_string() } else { self.llty(t) }).collect();
         format!("{{ {} }}", fs.join(", "))
     }
 
@@ -1524,6 +1527,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Read a value of type `t` at `addr`. A volatile aggregate is copied
     /// (volatile) into a temporary right away.
     fn load_v(&mut self, t: &Type, addr: String, volatile: bool) -> Val {
+        if *t == Type::Unit {
+            return Val::None; // `()` (milestone S) is nothing in memory
+        }
         match (t.is_aggregate(), volatile) {
             (true, false) => Val::M(addr),
             (true, true) => {
@@ -1664,8 +1670,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 None => {
                     // A Never local (`let x = return;`) is only used in
-                    // unreachable code, which isn't generated.
-                    let slot = if matches!(local.ty, Type::Error | Type::Never) {
+                    // unreachable code, which isn't generated; a `()` one
+                    // (milestone S) holds nothing.
+                    let slot = if matches!(local.ty, Type::Error | Type::Never | Type::Unit) {
                         String::new()
                     } else {
                         self.alloca(&local.ty, &local.name)
@@ -2010,6 +2017,16 @@ impl<'a, 'm> FnLower<'a, 'm> {
         v
     }
 
+    /// Is `e` a call of a function that never returns (`-> !`, milestone
+    /// S), rather than an expression whose operand diverges?
+    fn never_returns(&self, e: &hir::Expr) -> bool {
+        match &e.kind {
+            H::Call(id, _) => self.m.prog.funcs[*id].ret == Type::Never,
+            H::CallIndirect(f, _) => matches!(&f.ty, Type::Fn(_, r) if **r == Type::Never),
+            _ => false,
+        }
+    }
+
     /// `for` over a range or a sequence.
     fn for_loop(&mut self, e: &'a hir::Expr) -> Val {
         match &e.kind {
@@ -2140,6 +2157,29 @@ impl<'a, 'm> FnLower<'a, 'm> {
     }
 
     fn expr_inner(&mut self, e: &'a hir::Expr) -> Val {
+        if e.ty == Type::Never && self.never_returns(e) {
+            // A call of a `-> !` function (milestone S): made, then
+            // nothing after it runs.
+            match &e.kind {
+                H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
+                H::Call(id, args) => {
+                    let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
+                    self.call(false, &name, args, &e.ty, e.span)
+                }
+                H::CallIndirect(f, args) => {
+                    let fp = self.expr(f).s();
+                    if self.terminated {
+                        return Val::None;
+                    }
+                    self.call(true, &fp, args, &e.ty, e.span)
+                }
+                _ => unreachable!(),
+            };
+            if !self.terminated {
+                self.terminate("unreachable");
+            }
+            return Val::None;
+        }
         if e.ty == Type::Never
             && !matches!(
                 e.kind,
@@ -3151,7 +3191,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("call void {callee}({ops})"));
                 Val::M(r)
             }
-            None if *ret == Type::Unit => {
+            None if matches!(ret, Type::Unit | Type::Never) => {
                 self.emit(format!("call void {callee}({ops})"));
                 Val::None
             }
@@ -3257,6 +3297,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let vty = self.payload_ty(id, vi);
         for (i, x) in vals.iter().enumerate() {
             let v = self.expr(x);
+            if x.ty == Type::Unit {
+                continue; // `Ok(())`: nothing to store (milestone S)
+            }
             let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
             self.store(&x.ty, v, &fp);
         }
@@ -3485,6 +3528,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let vty = self.payload_ty(*id, *vi);
                 for (i, b) in binds.iter().enumerate() {
                     let Some(local) = b else { continue };
+                    if self.f.locals[*local].ty == Type::Unit {
+                        continue; // `Ok(x)` of a `()` (milestone S)
+                    }
                     let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
                     let ft = self.f.locals[*local].ty.clone();
                     // A value bound as a pointer to it (an aggregate holding

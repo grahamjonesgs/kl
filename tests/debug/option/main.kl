@@ -1,6 +1,6 @@
 // lldb on Option and Result (tests/debug/mod.rs `lldb_option`): each shows
 // as its variant with its value, `Some(3)`, `None`, `Ok(42)`, `Err(Bad)`,
-// `Some("hi")`, through kl_lldb.py's tagged-union formatter.
+// `Some("hi")`, `Ok(())`, through kl_lldb.py's tagged-union formatter.
 use text;
 
 fn main() {
@@ -13,11 +13,13 @@ fn main() {
     let os = Some(s);
     let w: Option<str> = Some("word");
     let f = text.find_char("abc", 'c');
-    print(a.unwrap() + f.unwrap(), " ", b.is_none(), " ", r.is_ok(), " ", e.is_err(), " ", w.unwrap(), "\n"); // stop
+    let u: Result<(), str> = Ok(());
+    let v: Result<(), str> = Err("no");
+    print(a.unwrap() + f.unwrap(), " ", b.is_none(), " ", r.is_ok(), " ", e.is_err(), " ", w.unwrap(), " ", u.is_ok(), v.is_err(), "\n"); // stop
     match os {
         Some(x) => free(x),
         None => {}
     }
 }
 
-// out: 5 true true true word
+// out: 5 true true true word truetrue

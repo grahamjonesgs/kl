@@ -955,6 +955,16 @@ impl Parser<'_> {
                 let span = start.to(elem.span);
                 Ok(TypeExpr { kind: TypeExprKind::Array(Box::new(n), Box::new(elem)), span })
             }
+            // `()`, the unit type, and `!` (milestone S).
+            Tok::LParen if *self.peek_at(1) == Tok::RParen => {
+                self.bump();
+                let end = self.bump().span;
+                Ok(TypeExpr { kind: TypeExprKind::Unit, span: start.to(end) })
+            }
+            Tok::Bang => {
+                self.bump();
+                Ok(TypeExpr { kind: TypeExprKind::Never, span: start })
+            }
             Tok::Const => {
                 self.diags.push(
                     crate::diag::Diag::error(self.span(), "`const` goes after `*` or `[]`: `*const T` and `[]const T` are read-only views")
@@ -1394,6 +1404,12 @@ impl Parser<'_> {
                     return self.struct_lit(Ident { name: format!("{name}.{t}"), span: span.to(end) });
                 }
                 ExprKind::Name(name)
+            }
+            // `()`, the unit value (milestone S).
+            Tok::LParen if *self.peek_at(1) == Tok::RParen => {
+                self.bump();
+                let end = self.bump().span;
+                return Ok(Expr { kind: ExprKind::Unit, span: span.to(end) });
             }
             Tok::LParen => {
                 self.bump();
@@ -1839,7 +1855,19 @@ impl Parser<'_> {
                 }
                 return Err(());
             }
-            let f = self.ident("a name or `_` for the variant's value")?;
+            // `Ok(())` (milestone S): the value `()`, kept as the name
+            // `()` (no name can be that), which the checker treats as `_`
+            // after checking that the value is a `()`.
+            if self.at(&Tok::LParen) && *self.peek_at(1) == Tok::RParen {
+                let lo = self.bump().span;
+                let hi = self.bump().span;
+                fs.push(Some(Ident { name: "()".into(), span: lo.to(hi) }));
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+                continue;
+            }
+            let f = self.ident("a name, `_` or `()` for the variant's value")?;
             fs.push(if f.name == "_" { None } else { Some(f) });
             if !self.eat(&Tok::Comma) {
                 break;
