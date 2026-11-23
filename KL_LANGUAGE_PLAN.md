@@ -186,7 +186,7 @@ type `()` (`Result<(), E>`, `Ok(())`) and `-> !` (functions that never
 return). A str is a `[]const u8`; `b as str`. The suite, tests/board.sh
 and board-native.sh give programs arguments, environment, standard input
 and scratch files. Commits S1–S5 (a159efa, afe9d1a, fe461bd, 42d2e18,
-S5). `cargo test` 3337/3337, debug and release (3044 before S), and
+fd14e42). `cargo test` 3337/3337, debug and release (3044 before S), and
 editors/vscode-test 71/71; the IR of every earlier program unchanged.
 Not yet run on the board.
 
@@ -2021,7 +2021,7 @@ What was built:
 - **S3, tests** (fe461bd), see "Tests" below.
 - **S4** (42d2e18): tests/board.sh and board-native.sh (tests/board-io.py),
   the language server, VS Code 0.2.9, the grammars.
-- **S5, docs**: the guide's new chapter 11 "Programs on Linux: arguments,
+- **S5, docs** (fd14e42): the guide's new chapter 11 "Programs on Linux: arguments,
   files and exit status" (later chapters renumbered 11 to 17 → 12 to 18,
   every reference updated), chapters 1, 4 (`()` and `-> !`), 5 (str as
   bytes), 9 (`Result<(), E>`), 10, 12, 17 (reference), 18; the guide's

@@ -20,7 +20,7 @@ needs from the ones before:
 | F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); merged d02e97a. Board: Linux 274/274 normal and checked, the board's klc 24/24, /usr/bin/klc updated |
 | R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, 3977926; review fixes R8 714a829, R9; plan §13); merged f98de77. Board: Linux 294/294 normal and checked, the board's klc 26/26, /usr/bin/klc updated |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d; review fixes O8 60a809d, O9; plan §14); merged 24c3747. Board: Linux 316/316 normal and checked, the board's klc 30/30, /usr/bin/klc updated |
-| S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, S5; plan §15). Not yet reviewed, merged or run on the board |
+| S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, fd14e42; plan §15). Not yet reviewed, merged or run on the board |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
 
@@ -184,7 +184,7 @@ refused, open files in `--leak-check`; `fn main() -> Result<(), E>`; str
 as `[]const u8` and `b as str`; `klc run FILE -- ARGS`), S3 fe461bd (tests;
 the suite's `// args:`, `// env:`, `// stdin:`, `// merged:`), S4
 42d2e18 (tests/board.sh and board-native.sh with arguments, environment,
-stdin and scratch directories; the language server; VS Code 0.2.9), S5
+stdin and scratch directories; the language server; VS Code 0.2.9), S5 fd14e42
 (docs: the guide's chapter 11, chapters 12 to 18 renumbered). `cargo
 test` 3337/3337, debug and release; editors/vscode-test 71/71. Still to
 do: the review, the board run (tests/board.sh and board-native.sh have
