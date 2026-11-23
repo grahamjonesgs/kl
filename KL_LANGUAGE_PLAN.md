@@ -90,7 +90,7 @@ normal and checked; bare metal 8/8 normal and checked.
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
 a language server (`klc lsp`, T2), the VS Code extension (T3) and the
-guide's chapter 18 (T4). `cargo test` 2188/2188, debug and release (1759
+guide's chapter 19 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
 tested on gjs against a stub of the vscode API, and since used in VS Code
@@ -115,7 +115,7 @@ SEG_RAW registers (not this work).
 
 Then (2026-11-23, the first of the six milestones chosen in OPEN_ITEMS.md)
 **milestone F, C interop** (§12; README "C interop (F)", the guide's new
-chapter 12): `extern fn` declares a C function, called only in `unsafe`;
+chapter 13): `extern fn` declares a C function, called only in `unsafe`;
 `export fn` gives a Kl function a C name C can call; integers, `bool`,
 C-like enums, pointers and structs of those cross, with C's layout and each
 target's C calling convention (matched to clang's, and tested both ways on
@@ -191,7 +191,24 @@ fd14e42), then an independent review's fixes, S7 2ccbfdc (a blocker:
 editors/vscode-test 71/71; the IR of every earlier program unchanged.
 Not yet run on the board.
 
-Open items (chosen milestones P, Z, and everything else not
+Then (2026-11-23, the fifth of the chosen milestones) **milestone P,
+printing any value, `format`, `assert` and `klc test`** (§16; README
+"Printing any value, assert and tests (P)", the guide's new chapter 12):
+`print`, `os.eprint` and `format` take any value (`Point { x: 1, y: 2 }`,
+`[1, 2]`, `Shape.Circle(3)`, `Some("a")`, strings quoted inside values)
+through a printing function generated per type when used, writing to a
+sink that never allocates (handlers may print) or to a String; `append`
+to a String takes any value; `assert`, `assert_eq`, `assert_ne`; `unwrap`
+and `expect` print the error; `fn main() -> Result<(), E>` prints any E;
+`test fn` in any module, checked always and built only by `klc test`,
+which runs each test in a process (or emulator run) of its own with a time
+limit; the language server, the grammars, VS Code 0.3.0's "Run tests"
+with code lenses and the Problems view; the libraries' own tests. Commits
+P1–P6 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, P6). The IR of every
+earlier program that doesn't use `unwrap`, `expect` or `unwrap_err` on a
+`Result` is unchanged. Not yet run on the board.
+
+Open items (chosen milestones Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -952,7 +969,7 @@ lldb-server on the board's Linux. Four steps, each a commit:
   lldb-dap (driven over DAP with the configurations the extension makes:
   a line breakpoint in the .kl file, the locals through the formatters,
   `next`).
-- **T4, docs**: the guide's chapter 18 (editing, building and debugging
+- **T4, docs**: the guide's chapter 19 (editing, building and debugging
   in VS Code; Vim), chapters 1 and 17, the README, editors/*/README.md.
 
 Not done or not tried: the extension in VS Code itself (Graham: install,
@@ -1039,7 +1056,7 @@ What was built:
 - **M5, docs** (d0bf4e4): the guide's new chapter 10 (modules and
   libraries; the later chapters renumbered 9 to 14, the guide's tests and
   tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
-  the next program), chapter 17 (reference), 18 (the language server),
+  the next program), chapter 18 (reference), 19 (the language server),
   the README.
 
 Then the libraries as modules (Graham's part 2):
@@ -1182,7 +1199,7 @@ What was built:
   export fn C calls, `bt` through C, `step` into C); klc lsp hover shows
   `extern fn`/`export fn` with the C name (tests/lsp); `extern`/`export`
   highlighted in VS Code and Vim; the extension's `kl.buildArgs` (0.2.6).
-- **F3, docs** (5716d5d): the guide's chapter 12 "Calling C" (later chapters
+- **F3, docs** (5716d5d): the guide's chapter 13 "Calling C" (later chapters
   renumbered 10 to 15, every reference updated; a ```` ```c file=NAME.c ````
   block is a C file of the next program, tests/guide/mod.rs), chapters 1,
   6, 10, 16 (reference: syntax, the C interop section, options, errors,
@@ -1312,7 +1329,7 @@ in `unsafe` code; 12. `contexts` adds the export edges after building the
 facts and before every use of `calls`/`crit_calls`; 13. `RUNTIME_LIBC`
 must cover klrt.c's undefined symbols (the suite test fails otherwise).
 
-Known limitations (the guide's chapters 12 and 17): no varargs, unions,
+Known limitations (the guide's chapters 13 and 18): no varargs, unions,
 bitfields, C globals or `noreturn`; C calls Kl only by an export's name;
 a program always has Kl's `main`; `export fn` must be called on the
 program's thread, while it runs; C code is never checked.
@@ -1623,7 +1640,7 @@ Invariants for a reviewer to attack:
 9. Every diagnostic that names a hidden local has it rewritten
    (`hidden_names` runs after the ownership and borrow checks).
 
-Known limitations (the guide's chapters 8 and 17): no traits, generics or
+Known limitations (the guide's chapters 8 and 18): no traits, generics or
 operator overloading; no methods on built-in types; no `impl` of another
 module's type; no `var self: Self`; a method on a temporary that owns
 memory leaks it; a method no code refers to isn't in the program (so a
@@ -1887,9 +1904,9 @@ tests/lsp):
   moves and the lazy `unwrap_or` stay, documented plainly in chapter 9;
   `Result<(), E>` waits for S's unit type (OPEN_ITEMS §1 S).
 
-Known limitations (the guide's chapters 9 and 17): no user generics; no
+Known limitations (the guide's chapters 9 and 18): no user generics; no
 `map`, `and_then`, `ok_or` (closures); nested patterns; no error
-conversion; not across C; not printable (P); a global can start only as
+conversion; not across C; not printable (P; since §16 they are); a global can start only as
 a variant without values; an `Option` of a view can't be stored, nor a
 str out of one; `Option<*T>` doesn't convert to `Option<*const T>` (only
 the outermost `*`/`[]` converts, as for other types); `Result<(), E>`
@@ -2166,9 +2183,240 @@ mutants, the board's busybox scripts). Fixed in S7 (2ccbfdc) and S8
   SA_RESTART, so the kernel restarts them (only `nanosleep` returns
   EINTR, which run/os_time covers).
 
-Known limitations (the guide's chapters 11 and 17): `os` is Linux only;
+Known limitations (the guide's chapters 11 and 18): `os` is Linux only;
 no directories, file information, seeking, read-and-write Files,
 processes, sockets, or a File for standard output; an os.Error is the
 errno alone; `getenv`'s str is tied to the name; a File in a global can't
 be lent across a call; `()` is never stored or passed; main prints only
-the four kinds of error until P.
+the four kinds of error until P (P lifted that: §16).
+
+## 16. Milestone P: printing any value, `assert`, `klc test`
+
+The brief (OPEN_ITEMS.md §1 P, Graham 2026-11-23; his decisions are not to
+be changed): `print`, `os.eprint` and `format` take any value: structs,
+arrays, slices and `[dyn]`, tagged unions and enums (the C-like format
+kept), `()`, views and boxes as what they point to, raw pointers as an
+address, function values (or refused); strings quoted inside composites
+with escapes, as they are at the top (**Decided**); recursion through box
+and `[dyn]`; a printing function per type, generated only when used, so a
+program that prints no composite keeps its IR; printing composites never
+allocates (handlers); `format` returns an owner String (not in handlers);
+no format strings or widths. `assert(c)`, `assert(c, msg)` (the
+condition's source text), `assert_eq`/`assert_ne` printing both values;
+on every target and in handlers. `expect`/`unwrap` print the error, and
+`fn main() -> Result<(), E>` prints any E. `test fn name()` (**Decided**)
+in any module, returning `()` or `Result<(), E>`, checked but not lowered
+in normal builds; `klc test FILE.kl` builds a test program for the target
+and runs each test in its own process (Linux) or emulator run (bare
+metal), prints `ok`/`FAIL` per test and `N passed, M failed`, exits 0 only
+if all pass; `--filter`, `--checked`, `-O`, `-- ARGS`; fails on a panic, a
+non-zero exit, an `Err` or a timeout; no `main` needed; module tests named
+`module.name`; the board's own klc. VS Code "Kl: Run tests" with the
+Problems view (code lenses if cheap), version bump; the language server
+(outline, hover and completion); grammars; library tests and a `cargo
+test` step; tests on all three targets; the guide (a testing chapter,
+chapters 1 and 5, the old workarounds), the reference, README, this
+section, OPEN_ITEMS.
+
+What was built:
+
+- **P1, the language and klc** (0e994cd):
+  - `H::Print(args, PrintTo)` (hir.rs) replaced `H::Print(args, bool)`:
+    `Out` (`print`), `Err` (`os.eprint`), `Format` (`format`, type String)
+    and `Panic(mask)` (type `!`: `panic at LOC: ` and the values on
+    stderr, then status 101; bit k set prints value k as inside a value,
+    quoted). The checker takes any value (check.rs `named_call`; the old
+    `printable` error is gone) and marks `format` as heap use for the
+    handler rules (`Facts`).
+  - Lowering (src/lower/print.rs): integers, bools, strings and C-like
+    enums at the top of `print`/`os.eprint` go to `kl_print_*` and
+    `kl_eprint_*` as before; any other value is stored in memory and
+    passed with a sink to `@kl.print.N(ptr %v, ptr %k[, ptr %loc])`,
+    generated once per type (`PrintKind::Val`, keyed by the type without
+    `const`), and sequences to `@kl.print.N(ptr %d, i64 %n, ptr %k[, ptr
+    %loc])` (`Seq`). `Top` is a pointer chain ending in a str or String at
+    the top of a `print`, which prints it unquoted. The sink is the
+    runtime's `struct kl_sink { fd, String *s, loc }`: the constants
+    `@kl.sink.1`/`@kl.sink.2` (emitted when used) write through `out`,
+    which never allocates; `format` makes a String and a sink on the stack
+    that appends to it (`dyn_reserve`, "out of memory" at the call).
+    `kl_put_str`, `kl_put_quoted`, `kl_put_i64`, `kl_put_u64`,
+    `kl_put_bool`, `kl_put_hex` (runtime/klrt.c) and their declarations
+    appear only in programs that use them. A checked build checks every
+    read through a pointer, slice, `[dyn]`, str or String in the printing
+    functions (`kl.rt.check`, the stack pointer from `llvm.stacksave`).
+  - `append` to a String takes any value: one the runtime's parts don't
+    format is formatted into a temporary String (after every value was
+    evaluated, as before), appended as bytes, and freed.
+  - `assert`, `assert_eq`, `assert_ne` (src/check/assert.rs): desugared to
+    `if c {} else { panic(...) }` and `{ let left$ = a; let right$ = b; if
+    left$ == right$ {} else { PRINT-PANIC } }`, the comparison built as
+    `==` builds it (`equality`: its errors are `==`'s). The condition's
+    text comes from `Globals::texts` (driver.rs `front_end` copies the
+    source files), white space made single spaces.
+  - `unwrap`, `expect`, `unwrap_err` on a `Result` (check/option.rs): the
+    other arm binds the other value (`failed$`) and is a `PrintTo::Panic`
+    of the message, `: ` and the value (quoted), when that binding moves
+    nothing it can't (the receiver movable, or the value owning nothing);
+    otherwise the message alone, as before.
+  - `fn main() -> Result<(), E>`: `MainErr` is `Errno` (an os.Error's
+    message) or `Value` (any other E printed as `print` prints it; an
+    owner freed after).
+  - `test fn` (parser.rs `at_test_fn`: `test` before `fn` at item level,
+    so `test` stays a name elsewhere; ast `FnDecl::test`): names.rs
+    `test_signature` (no parameters, `()` or `Result<(), E>`, not `main`
+    or `unsafe`; the parser refuses `pub test fn`), `FnSig::test`; check.rs
+    refuses calling one or taking it as a value (`test_called`); the
+    handler and `shared` rules (`contexts`) take `main` and every test as
+    the main program's roots; `hir::Program::tests` lists them (a test
+    returning a `Result` runs through `test$NAME`, whose `Err` arm panics
+    with "the test returned Err(e)" at the test's name), with `library`
+    for those in klc's built-in libraries.
+  - Lowering: `lowered` keeps the tests out of every normal build; with
+    `test` (driver `BuildOptions::test`, `CheckOptions::test`: no `main`
+    needed), the C entry calls `kl_test_index()` and switches to the test
+    with that index (library tests left out), `kl_test_none` otherwise.
+    The runtime's `kl_test_index` reads `KLC_TEST` under Linux and a line
+    of digits from the UART on bare metal.
+  - `klc test` (src/testrun.rs): builds into a private temporary
+    directory, then for each test (in declaration order, `--filter TEXT`,
+    `--exact`) runs the program with `KLC_TEST=N` (Linux) or `klausscc -i
+    ELF --emulate --uart-in` with `N\r` (bare metal), stdin empty, output
+    captured, killed after `--timeout` seconds (10). A panic's location
+    and message come from the last `panic at FILE:L:C: ` line (a checked
+    build's leak report is moved to the output); otherwise the test's
+    declaration and the exit status, signal or timeout.
+- **P2, tests** (f3e3094): below.
+- **P3** (4dc4736): the language server, `klc test --exact`, the grammars,
+  VS Code 0.3.0.
+- **P4** (7cb7fa6): tests/board-native.sh runs `klc test` on the board;
+  the output pipes read through channels.
+- **P5, docs** (3a4de42): the guide's new chapter 12 "Testing your code" (chapters
+  12 to 18 renumbered 13 to 19, every reference updated), chapters 1 and 5
+  (printing), 7, 9, 10, 11, 16, 18 (reference), 19; the guide's
+  ```` ```kl test=NAME.kl ```` blocks (tests/guide/mod.rs; the suite's `//
+  klc-test:`); README. **P6**: this section, OPEN_ITEMS.
+
+Decisions the brief left open (decided by Claude, for Graham to review),
+and why:
+
+- **A type's name without its module** (`Point { ... }`, not `geo.Point
+  { ... }`): the same text wherever the value is printed, as Rust's `{:?}`;
+  the brief allowed either if consistent.
+- **Tagged unions print as written in Kl** (`Shape.Circle(3)`,
+  `Shape.Dot`, the brief's `Outcome.Reaction(250)`), `Option` and `Result`
+  bare (`Some(3)`), and **C-like enums keep their name alone** (`Red`),
+  also inside values (`Err(NotFound)`, the brief's form): today's top-level
+  format printed `TooSoon`, not `Outcome.TooSoon`, and it can't change.
+- **Pointers are transparent**: a view or box prints its target (`null`
+  when null); at the top of a `print`, a pointer to a str or String prints
+  the text as it is, as the str would. Raw pointers print `0x1f00`, raw
+  slices `0x1f00 (len 3)`: reading through them isn't safe. **Function
+  values print their type**, `<fn(i64) -> i64>` (or `null`): the name
+  isn't known at run time, and refusing them would make every struct with
+  a callback unprintable.
+- **An empty struct is `Empty {}`** (its literal); escapes are `\"`, `\\`,
+  `\n`, `\t`, `\r` and `\xNN` for other control bytes and DEL, which Kl's
+  lexer reads back; bytes from 0x80 pass through (UTF-8 text).
+- **`append` to a String takes any value too**, so that what `print`
+  prints can always be built into a String; values the runtime's parts
+  don't format go through a temporary String, freed at once.
+- **`assert(c, msg)`'s message is a str or String**, printed alone (as
+  Rust); `format` builds one. **`assert_eq`'s values print as inside a
+  value** (strings quoted, `left: "a "`), so trailing white space shows.
+- **How `assert_eq` holds its sides**: a place that reads again unchanged
+  (or a literal) is used twice; another place whose type owns memory is
+  held as `&place` (read through `*`), so nothing moves; anything else (a
+  call's result, a view) goes into a hidden local. A temporary owner
+  compared so leaks as it would with `==`.
+- **`unwrap`/`expect` print the other value only when binding it moves
+  nothing it can't**; an owning error reached through a view keeps the
+  old message.
+- **main's error**: any type now; an owner (box, `[dyn]`, String) is
+  freed, a struct holding one isn't (`free` takes owners only), which a
+  `--leak-check` build reports.
+- **`klc test`'s target is the machine klc runs on** (x86_64-linux on the
+  PC, the board's Linux on the board), not `build`'s default
+  (klausscpu-linux), since it runs what it builds; `--target
+  klausscpu-none` runs on klausscc; klausscpu-linux from the PC is a usage
+  error naming the alternatives.
+- **How a test is chosen**: one test program, the test's index from
+  `KLC_TEST` (so the program's arguments are the test's own, `-- ARGS`)
+  or, on bare metal, typed on the UART (klausscc `--uart-in`); the
+  alternatives were an ELF per test (a link each) or the switches (which
+  tests read).
+- **Tests run one after another**, each with a wall-clock limit (default
+  10 s, `--timeout`), the emulator's instruction limit set out of the
+  way; a test's output is shown only when it fails.
+- **The output** follows the suite's: `ok    NAME`, `FAIL  NAME (LOC:
+  first line of the message)`, the message's other lines and `--- output`
+  indented by six, `N passed, M failed`. A failure without a panic is at
+  the test's name. `no tests: FILE has no test fn` exits 0.
+- **Tests in klc's own libraries aren't run** by a program's `klc test`
+  (they test klc); `klc test lib/NAME.kl` runs them, and they sit at the
+  end of each library so no line (and no panic location in any program's
+  IR) moves. lib/text, fmt, random and display have them.
+- **`--exact`** (not in the brief): the code lens runs one test by name.
+- **VS Code's board target runs the tests on the PC**, with a note: `klc
+  test` can't run board programs from the PC, and copying a program and
+  its modules over ssh is more than the brief asked.
+- **The IR**: the seven programs that use `unwrap`, `expect` or
+  `unwrap_err` on a `Result` changed (re-blessed after checking the diff:
+  only those methods' `Err`/`Ok` arms); a program's test may add the type
+  definition of an `Option`/`Result` only it uses (every instantiation's
+  type is declared), so suite.rs `tests_not_lowered` compares the IR
+  without those lines.
+
+Invariants for a reviewer to attack:
+
+1. The IR of a program that prints only integers, bools, strings and C-like
+   enums (at the top of `print`/`os.eprint`), and uses no `format`,
+   `assert*`, `test fn`, composite `append` or `unwrap`/`expect`/
+   `unwrap_err` of a `Result`, is byte-identical (tests/ir.sums).
+2. Printing to stdout or stderr never allocates: the printing functions
+   call only `kl_put_*`, which with an fd sink call only `out` (as
+   `kl_print_*` do); only `format` and `append` (heap uses for the handler
+   rules) make a String sink.
+3. The printing functions never read through a raw pointer or slice, check
+   every view and box for null, and in a checked build check each read
+   through a pointer, slice, `[dyn]`, str or String before it.
+4. One printing function per (kind, type without `const`), generated only
+   if referenced; recursion through box and `[dyn]` is a call, not
+   unrolling.
+5. `assert_eq` evaluates left then right exactly once, before comparing,
+   never moves an owner out of a place, and compares exactly as `==` does
+   (`equality`'s `H::Binary` or `H::Equal`).
+6. A `PrintTo::Panic` is `!`: borrow.rs ends the path after it, lowering
+   ends it with `kl_panic_end` (noreturn) and `unreachable`; the head
+   `panic at LOC: ` comes before any value.
+7. A `test fn` is never lowered by a normal build (`lowered`), can't be
+   called or named as a value, and its body is checked like any function's,
+   including the handler rules (the tests are roots of the main program).
+8. The test program's entry runs exactly the test `kl_test_index` names
+   among the non-library tests, or exits with 2; `klc test` exits 0 only
+   if every test it ran passed.
+9. A `Result` test's wrapper matches on the test's own result type
+   (variant 0 `Ok`, 1 `Err`) and panics at the test's name on `Err`.
+
+Tests: tests/run/print_values (every kind of value, all targets, checked,
+leak-checked), print_format, print_eprint, print_handler, assert_pass,
+assert_eq_fail, assert_ne_fail, assert_fail, assert_fail_msg,
+unwrap_err_value, unwrap_err_ok_value, checked_print_freed,
+main_result_struct (was fail/main_result_error_type); tests/fail/
+print_errors, format_handler, test_fn_errors (and the old print errors
+removed from six); tests/klctest with suite.rs `klc_test_cli` (passing,
+failing in every way, a timeout, arguments, `--filter`, `--exact`,
+`--checked`, `-O0 -g`, no tests, a compile error, the board's target from
+the PC, bare metal), `library_tests` (`klc test` on lib/text, fmt, random,
+display, plain and checked), `tests_not_lowered`; tests/lsp `testing`; the
+guide's chapter 12 (`kl test=` blocks); editors/vscode-test (Run tests,
+the lenses, one test run for real); tests/board-native.sh.
+
+Known limitations (the guide's chapters 12 and 18): no format strings,
+widths or bases in `print` (`fmt` has them); a function value prints its
+type, not its name; printing a deep recursive value recurses as deep; no
+set-up or tear-down, `should_panic`, parallel tests or test parameters; a
+module's tests run only when the program uses it; `klc test` runs tests
+on the machine it runs on or the emulator only; a temporary owner given
+to `assert_eq` leaks as with `==`; a struct error holding owners isn't
+freed by main.

@@ -3,7 +3,7 @@
 Everything not yet done in Kl: the language, its libraries, its tooling, and
 checks still to run. The plan and the history of what is done are in
 KL_LANGUAGE_PLAN.md; the user's view of the current limits is the guide's
-chapter 17, "Known limitations". Update this file as items start and finish.
+chapter 18, "Known limitations". Update this file as items start and finish.
 
 Status words: **chosen** (agreed, not started), **in progress**, **done**
 (with the commit), **open** (not chosen yet), **won't do**.
@@ -21,7 +21,7 @@ needs from the ones before:
 | R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, 3977926; review fixes R8 714a829, R9; plan §13); merged f98de77. Board: Linux 294/294 normal and checked, the board's klc 26/26, /usr/bin/klc updated |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d; review fixes O8 60a809d, O9; plan §14); merged 24c3747. Board: Linux 316/316 normal and checked, the board's klc 30/30, /usr/bin/klc updated |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, fd14e42; review fixes S7 2ccbfdc, S8 62c64e4, S9; plan §15); merged 5600ba1. Board: Linux 366/366 normal and checked, the board's klc 39/39, /usr/bin/klc updated |
-| P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
+| P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | **done** 2026-11-23 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, P6; plan §16), on branch `print`; not yet reviewed, run on the board or merged |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
@@ -64,7 +64,7 @@ needs Kl code or a compiler change.
 - Not in F: varargs (`printf`), callbacks with C calling conventions beyond
   plain `fn` values, C unions, bitfields.
 
-**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 12):
+**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 13):
 F1 d8b4db6 and 7eaede8 (the language, the C ABI of x86_64 and KlaussCPU, C files and
 `-l`, lib/c.kl with `c.string`, `c.ptr`, `c.str`, `c.malloc`, `c.free`,
 raw pointer slices `p[a..b]` and casts, the checked-build rule), F2
@@ -219,6 +219,50 @@ the merge.
   `--filter NAME` runs some.
 - VS Code: "Kl: Run tests", with failures in the Problems view.
 
+**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §16, the guide's new chapter 12
+"Testing your code"; branch `print`): P1 0e994cd (the language and klc:
+printing any value through a function generated per type, writing to a
+sink that never allocates or to a String; `format`; `append` of any value;
+`assert`, `assert_eq`, `assert_ne`; `unwrap`/`expect` print the error;
+main prints any error; `test fn`; `klc test`), P2 f3e3094 (tests; the
+libraries' own tests), P3 4dc4736 (the language server, `--exact`, the
+grammars, VS Code 0.3.0 "Kl: Run tests" with "Run test" code lenses and
+the `$kl-test` problem matcher), P4 7cb7fa6 (tests/board-native.sh runs
+`klc test` on the board), P5 3a4de42 (docs: chapter 12, chapters 12 to 18
+renumbered 13 to 19, chapters 1 and 5 on printing, the reference, README),
+P6 (the plan, this file). `cargo test` 3601/3601, debug and release,
+editors/vscode-test 81/81. The IR of the seven programs that use `unwrap`,
+`expect` or `unwrap_err` on a `Result` changed (re-blessed after checking);
+every other earlier program's is unchanged. Still to do: an independent
+review, the board run (tests/board.sh and the new kl-native.tar.gz's
+check.sh), the merge.
+
+Decided by Claude, for Graham to review (the reasons are in plan §16,
+"Decisions the brief left open"):
+- A type prints without its module (`Point { ... }`, not `geo.Point`).
+- Today's C-like enum format is the name alone (`TooSoon`, not
+  `Outcome.TooSoon`) and stays so inside values (`Err(NotFound)`); a
+  tagged union's variant prints as written (`Outcome.Reaction(250)`,
+  `Outcome.TooSoon`); `Option`/`Result` bare (`Some(3)`).
+- Views and boxes print their target (`null` when null); a raw pointer its
+  address (`0x1f00`), a raw slice `0x1f00 (len 3)`; a function value its
+  type (`<fn(i64) -> i64>`), not refused. An empty struct is `Empty {}`.
+- `append` to a String takes any value, as `print` does.
+- `assert(c, msg)` takes a str or String and prints it alone; `assert_eq`
+  quotes strings in its values.
+- `klc test` builds for the machine it runs on by default (not
+  klausscpu-linux on the PC, where it couldn't run them); a test is chosen
+  by `KLC_TEST` (Linux) or a line on the UART (bare metal); tests run one
+  at a time, 10 s each by default (`--timeout`); `--exact` added for the
+  code lens.
+- Tests in klc's own libraries run only with `klc test lib/NAME.kl`, not
+  in every program that uses the library.
+- VS Code's "Run tests" with the board's Linux as the target runs the
+  tests on the PC, with a note (not over ssh).
+- `unwrap`/`expect` print the other value only when binding it moves
+  nothing it can't; main frees an owner error (a struct holding one isn't
+  freed).
+
 ### Z: `klc fmt`
 
 - **Decided** (Graham, 2026-11-23): gofmt style. It fixes indentation,
@@ -252,7 +296,7 @@ the merge.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
   glob imports, private fields; separate compilation (today every module is
   compiled every time).
-- **Ownership rules that are coarse** (chapter 17): one array's elements are
+- **Ownership rules that are coarse** (chapter 18): one array's elements are
   one place, a view of a global owner can't be held across a call, `for`
   can't bind owning elements, a returned view borrows all of its argument.
   Storing views needs lifetimes, which Kl chose not to have.
