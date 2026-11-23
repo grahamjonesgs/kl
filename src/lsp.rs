@@ -538,7 +538,8 @@ impl Server {
         let uri = p.get("textDocument").get("uri").str().unwrap_or("").to_string();
         let Some(doc) = self.docs.get(&uri) else { return none };
         let text = doc.text.clone();
-        let new = match crate::fmt::format(&text, &uri_to_path(&uri)) {
+        // The document's line endings are kept (CR LF or LF).
+        let new = match crate::fmt::format_with(&text, &uri_to_path(&uri), crate::fmt::uses_crlf(&text)) {
             Ok(t) => t,
             Err(crate::fmt::Error::Syntax(_)) => return none,
             Err(e) => {
@@ -548,28 +549,18 @@ impl Server {
             }
         };
         let (a, b) = (crate::fmt::lines_of(&text), crate::fmt::lines_of(&new));
-        let mut hunks = crate::fmt::hunks(&a, &b);
-        if range {
+        let hunks = if range {
             let r = p.get("range");
             let line = |q: &Json| q.get("line").num().unwrap_or(0.0) as usize;
-            let (first, mut last) = (line(r.get("start")), line(r.get("end")));
-            // A range ending at the start of a line doesn't take that line.
-            if last > first && r.get("end").get("character").num() == Some(0.0) {
-                last -= 1;
+            let (first, last) = (line(r.get("start")), line(r.get("end")));
+            let at_line_start = r.get("end").get("character").num() == Some(0.0);
+            match crate::fmt::range_hunks(&a, &b, first, last, at_line_start) {
+                Some(h) => h,
+                None => return none,
             }
-            hunks.retain(|&(ai, na, _, _)| ai <= last && ai + na.max(1) > first);
-            let mut partial = String::new();
-            let mut at = 0;
-            for &(ai, na, bj, nb) in &hunks {
-                partial.extend(a[at..ai].iter().copied());
-                partial.extend(b[bj..bj + nb].iter().copied());
-                at = ai + na;
-            }
-            partial.extend(a[at..].iter().copied());
-            if !crate::fmt::same_tokens(&text, &partial) {
-                return none;
-            }
-        }
+        } else {
+            crate::fmt::hunks(&a, &b)
+        };
         // Byte offsets of the lines' starts.
         let mut starts = vec![0];
         for l in &a {

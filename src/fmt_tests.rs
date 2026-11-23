@@ -455,3 +455,98 @@ const REGRESSIONS: &[(&str, &str)] = &[
     ("fn main() { x=f( /* c */\n1); }\n", "fn main() { x = f(/* c */\n    1); }\n"),
     ("fn main() {  x=f(   /* c */\n1); }\n", "fn main() { x = f(  /* c */\n    1); }\n"),
 ];
+
+// ---- the review's findings (Z7) -----------------------------------------
+
+/// Columns are measured going forward: a long line costs its length, not
+/// its length squared (a 1 MB line took 309 s). 200 KB in one line, with
+/// comments, must take well under the bound even in a debug build on a
+/// loaded machine (about 0.2 s here; quadratic, minutes).
+#[test]
+fn long_lines_are_linear() {
+    let mut line = String::from("fn main() { let a = [");
+    for i in 0..30000 {
+        line.push_str(&format!("{} /* {i} */,", i % 100));
+    }
+    line.push_str("]; print(a[0]); } // the end\n");
+    assert!(line.len() > 200_000);
+    let t = std::time::Instant::now();
+    let out = format(&line, "long.kl").unwrap();
+    let took = t.elapsed();
+    assert!(out.starts_with("fn main() { let a = [0 /* 0 */, 1 /* 1 */,"));
+    assert!(took.as_secs_f64() < 10.0, "200 KB in one line took {took:?}");
+}
+
+#[test]
+fn lone_cr_is_refused() {
+    for (src, at) in [("fn main() {\r    print(1);\r}\r", "t.kl:1:12"), ("fn main() {} // a\rb\n", "t.kl:1:18"), ("fn main() {}\r\n\r", "t.kl:2:1")] {
+        match format(src, "t.kl") {
+            Err(Error::Syntax(m)) => assert!(m.contains(&format!("{at}: error: a lone CR line ending")), "{m}"),
+            other => panic!("{src:?} gave {other:?}"),
+        }
+    }
+    // Inside a string literal a CR is the string's: kept.
+    is("fn main() { print(\"a\rb\"); }\n", "fn main() { print(\"a\rb\"); }\n");
+    is("fn main() {\r\n}\r\n", "fn main() {\n}\n");
+}
+
+#[test]
+fn crlf_output_for_the_language_server() {
+    let ok = "fn main() {\r\n    let x = 1; // one\r\n    /* a\r\n       b */\r\n    print(\"s\nt\");\r\n}\r\n";
+    assert!(uses_crlf(ok) && !uses_crlf("a\nb\r\n") && !uses_crlf("no line"));
+    assert_eq!(format_with(ok, "t.kl", true).unwrap(), ok);
+    assert_eq!(format_with("fn main()\r\n{\r\nlet x=1;\r\n\r\n\r\n}\r\n", "t.kl", true).unwrap(), "fn main() {\r\n    let x = 1;\r\n}\r\n");
+    // The string's LF stays an LF.
+    assert_eq!(format_with("fn main() {\r\nprint(\"s\nt\");\r\n}", "t.kl", true).unwrap(), "fn main() {\r\n    print(\"s\nt\");\r\n}\r\n");
+}
+
+/// The alignment rule needs two spaces before the comment in the input:
+/// with one, the comment keeps one, however the code before it shrinks.
+#[test]
+fn one_space_before_a_comment_is_not_alignment() {
+    is("fn main() { a  =  1; // c\n}\n", "fn main() { a = 1; // c\n}\n");
+}
+
+#[test]
+fn range_hunks_take_the_range_lines() {
+    let a = "fn main() {\nlet x=1;\n    print(1);\nlet y=2;\n    print(2);\nlet z=3;\n}\n";
+    let b = format(a, "t.kl").unwrap();
+    let (la, lb) = (lines_of(a), lines_of(&b));
+    let starts = |h: Vec<(usize, usize, usize, usize)>| h.iter().map(|x| x.0).collect::<Vec<_>>();
+    // Lines 1 to the start of line 3: line 1 only (and not line 3).
+    assert_eq!(starts(range_hunks(&la, &lb, 1, 3, true).unwrap()), vec![1]);
+    // Up to a character of line 3: lines 1 and 3.
+    assert_eq!(starts(range_hunks(&la, &lb, 1, 3, false).unwrap()), vec![1, 3]);
+    // A range of one line ending at character 0 of that line keeps it.
+    assert_eq!(starts(range_hunks(&la, &lb, 5, 5, true).unwrap()), vec![5]);
+    // Hunks that alone would change the tokens are refused.
+    let (x, y) = (lines_of("p\nq\nr\ns\nt\n"), lines_of("q\nq\nr\ns\np\n"));
+    assert!(range_hunks(&x, &y, 0, 0, false).is_none());
+}
+
+#[test]
+fn the_temporary_file_is_exclusive_and_removed_on_an_error() {
+    use std::os::unix::fs::symlink;
+    let dir = repo().join(format!("target/klc-fmt-unit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("target.kl/inside")).unwrap();
+    std::fs::write(dir.join("plain.kl"), "x").unwrap();
+    let meta = std::fs::metadata(dir.join("plain.kl")).unwrap();
+    let temps = || -> Vec<String> { std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("klc-fmt")).collect() };
+    // The rename fails (a directory is there): no temporary file is left.
+    assert!(write_atomically(&dir.join("target.kl"), "y", &meta).is_err());
+    assert!(temps().is_empty(), "{:?}", temps());
+    // A symbolic link planted where the temporary file goes isn't followed.
+    std::fs::write(dir.join("victim"), "safe").unwrap();
+    let tmp = dir.join(format!(".plain.kl.klc-fmt-{}.tmp", std::process::id()));
+    symlink(dir.join("victim"), &tmp).unwrap();
+    assert!(write_atomically(&dir.join("plain.kl"), "y", &meta).is_err());
+    assert_eq!(std::fs::read_to_string(dir.join("victim")).unwrap(), "safe");
+    assert_eq!(std::fs::read_to_string(dir.join("plain.kl")).unwrap(), "x");
+    std::fs::remove_file(&tmp).unwrap();
+    // Otherwise it works.
+    write_atomically(&dir.join("plain.kl"), "y", &meta).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("plain.kl")).unwrap(), "y");
+    assert!(temps().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

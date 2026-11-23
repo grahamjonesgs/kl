@@ -26,6 +26,7 @@ fn q(s: &str) -> String {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c => out.push(c),
         }
@@ -355,6 +356,28 @@ fn formatting(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 3, "fn main() {\n  print(1)\n  let x = ;\n}\n");
     let f = s.request(114, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
     has("formatting a document with a syntax error", &f, &[r#""result":[]"#])?;
+    // The review (Z7): a CR LF document keeps its line endings, so a
+    // formatted one gets no edits and a range edit stays on its line; a
+    // lone CR is refused; nesting too deep is an error, not a crash.
+    change(s, &uri, 4, "fn main() {\r\n    let x = 1;\r\n    print(x);\r\n}\r\n");
+    let f = s.request(115, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
+    has("formatting a formatted CR LF document", &f, &[r#""result":[]"#])?;
+    change(s, &uri, 5, "fn main() {\r\nlet x=1;\r\n    print(x);\r\nlet y=2;\r\n}\r\n");
+    let rf = s.request(
+        116,
+        "textDocument/rangeFormatting",
+        &format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":1,"character":0}},"end":{{"line":1,"character":3}}}},"options":{{}}}}"#, q(&uri)),
+    )?;
+    has("range formatting of a CR LF document", &rf, &[&format!(r#""result":[{}]"#, edit(1, 2, "    let x = 1;\r\n"))])?;
+    change(s, &uri, 6, "fn main() {\r    let x = 1;\r}\r");
+    let f = s.request(117, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
+    has("formatting a document with lone CRs", &f, &[r#""result":[]"#])?;
+    let deep = format!("fn main() {{\n    let a = {}1{};\n}}\n", "(".repeat(100_000), ")".repeat(100_000));
+    change(s, &uri, 7, &deep);
+    let d = s.latest_diagnostics(&uri)?;
+    has("nesting too deep", &d, &["this is nested too deeply"])?;
+    let f = s.request(118, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
+    has("formatting a document nested too deeply", &f, &[r#""result":[]"#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

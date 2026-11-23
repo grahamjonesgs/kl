@@ -63,20 +63,56 @@ impl Error {
     }
 }
 
-/// Format a Kl file's text. `path` names it in diagnostics.
+/// Format a Kl file's text, with LF line endings. `path` names it in
+/// diagnostics.
 pub fn format(src: &str, path: &str) -> Result<String, Error> {
+    format_with(src, path, false)
+}
+
+/// `format`, with CR LF line endings when `crlf` (the language server
+/// keeps a document's line endings). A string literal's bytes stay as
+/// they are either way.
+pub fn format_with(src: &str, path: &str, crlf: bool) -> Result<String, Error> {
     let mut diags = Diags::default();
     let toks = lexer::lex(src, 0, &mut diags);
     if !diags.has_errors() {
+        lone_cr(src, &toks, &mut diags);
+    }
+    if !diags.has_errors() {
         let (_, roles) = parser::parse_with_roles(toks.clone(), &mut diags);
         if !diags.has_errors() {
-            let out = Layout::new(src, &toks, &roles)?.emit();
+            let out = Layout::new(src, &toks, &roles)?.emit(if crlf { "\r\n" } else { "\n" });
             check(src, &out)?;
             return Ok(out);
         }
     }
     let src = Source::new(path.to_string(), src.to_string());
     Err(Error::Syntax(diags.render_all(&src)))
+}
+
+/// Does the document end its lines with CR LF? (Its first line break says.)
+pub fn uses_crlf(text: &str) -> bool {
+    text.find('\n').is_some_and(|i| i > 0 && text.as_bytes()[i - 1] == b'\r')
+}
+
+/// A CR not followed by LF outside a string or character literal: some
+/// editors show it as a line break, the lexer as white space, so the
+/// formatter would join the lines. Such a file is refused.
+fn lone_cr(src: &str, toks: &[lexer::Token], diags: &mut Diags) {
+    let b = src.as_bytes();
+    let mut literals = toks.iter().filter(|t| matches!(t.tok, Tok::Str(_) | Tok::Char(_))).map(|t| (t.span.lo as usize, t.span.hi as usize)).peekable();
+    for (i, _) in src.match_indices('\r') {
+        while literals.peek().is_some_and(|&(_, hi)| hi <= i) {
+            literals.next();
+        }
+        if literals.peek().is_some_and(|&(lo, _)| lo <= i) {
+            continue;
+        }
+        if b.get(i + 1) != Some(&b'\n') {
+            diags.error(crate::diag::Span::new(i, i + 1), "a lone CR line ending (a CR without an LF after it); convert the file's line endings to LF or CR LF");
+            return;
+        }
+    }
 }
 
 // ---- pieces: tokens and comments --------------------------------------
@@ -100,8 +136,6 @@ struct Piece {
     /// The indentation of the input line it starts on, when that line
     /// starts outside any token or comment.
     line_indent: Option<usize>,
-    /// Moved to the line before by `join_braces`: its column says nothing.
-    joined: bool,
 }
 
 impl Piece {
@@ -129,12 +163,6 @@ fn advance(col: usize, text: &str) -> usize {
         }
     }
     c
-}
-
-/// The column of byte `off` of `src`.
-fn column(src: &str, off: usize) -> usize {
-    let start = src[..off].rfind('\n').map_or(0, |i| i + 1);
-    advance(0, &src[start..off])
 }
 
 /// A comment's text as compared and written: as it is, but with CR LF as
@@ -284,6 +312,7 @@ impl Layout {
         // The pieces, and the input's line breaks outside them.
         let mut pieces = Vec::new();
         let mut breaks = Vec::new();
+        let mut cols = Columns { src, pos: 0, col: 0, line_start: 0, indent: None };
         let mut pos = 0;
         for (i, t) in toks.iter().enumerate() {
             let (lo, hi) = (t.span.lo as usize, t.span.hi as usize);
@@ -298,9 +327,8 @@ impl Layout {
                     col: 0,
                     end_col: 0,
                     line_indent: None,
-                    joined: false,
                 });
-                set_cols(src, pieces.last_mut().unwrap(), a, b, &breaks);
+                cols.set(pieces.last_mut().unwrap(), a, b, &breaks);
             }
             if t.tok == Tok::Eof {
                 break;
@@ -314,9 +342,8 @@ impl Layout {
                 col: 0,
                 end_col: 0,
                 line_indent: None,
-                joined: false,
             });
-            set_cols(src, pieces.last_mut().unwrap(), lo, hi, &breaks);
+            cols.set(pieces.last_mut().unwrap(), lo, hi, &breaks);
             pos = hi;
         }
         // Brackets' partners.
@@ -380,7 +407,6 @@ impl Layout {
             {
                 let last = &self.pieces[*prev.items.last().unwrap()];
                 if last.tok.is_some() && !matches!(last.tok, Some(Tok::Semi | Tok::Comma | Tok::LBrace | Tok::RBrace | Tok::LParen | Tok::LBracket)) {
-                    self.pieces[l.items[0]].joined = true;
                     prev.items.extend(l.items);
                     continue;
                 }
@@ -483,7 +509,9 @@ impl Layout {
         let (pa, pb) = (&self.pieces[a], &self.pieces[b]);
         let reg = |r: Role| matches!(r, Role::Reg | Role::RegColon);
         let alignable = (pb.tok.is_none() && last) || (n == 1 && pa.tok.is_some() && pb.tok.is_some() && reg(pa.role) && reg(pb.role));
-        if !alignable || pb.breaks > 0 || pb.joined || pb.col < pa.end_col + 2 {
+        // (A `{` moved by `join_braces` has `breaks` > 0: its column says
+        // nothing.)
+        if !alignable || pb.breaks > 0 || pb.col < pa.end_col + 2 {
             return n;
         }
         let delta = pb.line_indent.map_or(0, |i| (self.indent[li] * INDENT) as isize - i as isize);
@@ -491,8 +519,8 @@ impl Layout {
         if gap >= 2 && gap > n as isize { gap as usize } else { n }
     }
 
-    /// The formatted text.
-    fn emit(&self) -> String {
+    /// The formatted text, its lines ended with `nl`.
+    fn emit(&self, nl: &str) -> String {
         let mut out = String::new();
         for (li, line) in self.lines.iter().enumerate() {
             let first = &self.pieces[line.items[0]];
@@ -507,7 +535,7 @@ impl Layout {
                 }
             }
             for _ in 0..blank {
-                out.push('\n');
+                out.push_str(nl);
             }
             let ind = self.indent[li] * INDENT;
             out.extend(std::iter::repeat_n(' ', ind));
@@ -519,25 +547,61 @@ impl Layout {
                     col += n;
                 }
                 let text = &self.pieces[k].text;
-                out.push_str(text);
+                if nl != "\n" && self.pieces[k].tok.is_none() {
+                    out.push_str(&text.replace('\n', nl));
+                } else {
+                    out.push_str(text);
+                }
                 col = advance(col, text);
             }
-            out.push('\n');
+            out.push_str(nl);
         }
         out
     }
 }
 
-/// Record a piece's input columns.
-fn set_cols(src: &str, p: &mut Piece, lo: usize, hi: usize, breaks: &[usize]) {
-    p.col = column(src, lo);
-    p.end_col = column(src, hi);
-    // The indentation of the line it starts on, if that line starts in a gap
-    // (`breaks` holds every line break in a gap before `lo`).
-    let ls = src[..lo].rfind('\n').map_or(0, |i| i + 1);
-    if ls == 0 || breaks.binary_search(&(ls - 1)).is_ok() {
-        let first = src.len() - src[ls..].trim_start_matches([' ', '\t', '\r']).len();
-        p.line_indent = Some(column(src, first));
+/// The input's columns, measured going forward through it (pieces come in
+/// order), so a long line costs no more than its length.
+struct Columns<'a> {
+    src: &'a str,
+    /// Measured up to here: `col` is the column of `pos`, on the line that
+    /// starts at `line_start`.
+    pos: usize,
+    col: usize,
+    line_start: usize,
+    /// The line start whose first piece was seen, and that piece's column.
+    indent: Option<(usize, usize)>,
+}
+
+impl Columns<'_> {
+    fn at(&mut self, off: usize) -> usize {
+        for (i, ch) in self.src[self.pos..off].char_indices() {
+            match ch {
+                '\n' => {
+                    self.col = 0;
+                    self.line_start = self.pos + i + 1;
+                }
+                '\t' => self.col = (self.col / TAB + 1) * TAB,
+                _ => self.col += 1,
+            }
+        }
+        self.pos = off;
+        self.col
+    }
+
+    /// Record a piece's input columns, and the indentation of the line it
+    /// starts on if that line starts in a gap (`breaks` holds every line
+    /// break in a gap before `lo`): the column of the line's first piece.
+    fn set(&mut self, p: &mut Piece, lo: usize, hi: usize, breaks: &[usize]) {
+        p.col = self.at(lo);
+        let ls = self.line_start;
+        if self.indent.is_none_or(|(l, _)| l != ls) {
+            self.indent = Some((ls, p.col));
+        }
+        if ls == 0 || breaks.binary_search(&(ls - 1)).is_ok() {
+            p.line_indent = self.indent.map(|(_, c)| c);
+        }
+        p.end_col = self.at(hi);
     }
 }
 
@@ -720,6 +784,30 @@ pub fn hunks(a: &[&str], b: &[&str]) -> Vec<(usize, usize, usize, usize)> {
     out
 }
 
+/// The hunks (as `hunks` gives them) of formatting the lines `first` to
+/// `last` of `a` (a range ending at the start of line `last`, when
+/// `at_line_start`, doesn't take that line), `b` being all of `a`
+/// formatted: those touching the lines, if applying only them keeps `a`'s
+/// tokens and comments; else None. (Each hunk of a formatting normally
+/// keeps its tokens; the check is there in case the diff's alignment of
+/// equal lines ever splits a change.)
+pub fn range_hunks(a: &[&str], b: &[&str], first: usize, mut last: usize, at_line_start: bool) -> Option<Vec<(usize, usize, usize, usize)>> {
+    if last > first && at_line_start {
+        last -= 1;
+    }
+    let mut hunks = hunks(a, b);
+    hunks.retain(|&(ai, na, _, _)| ai <= last && ai + na.max(1) > first);
+    let mut partial = String::new();
+    let mut at = 0;
+    for &(ai, na, bj, nb) in &hunks {
+        partial.extend(a[at..ai].iter().copied());
+        partial.extend(b[bj..bj + nb].iter().copied());
+        at = ai + na;
+    }
+    partial.extend(a[at..].iter().copied());
+    same_tokens(&a.concat(), &partial).then_some(hunks)
+}
+
 /// A unified diff (3 lines of context) from `old` to `new`, both named
 /// `name`; empty when they are the same.
 pub fn unified_diff(old: &str, new: &str, name: &str) -> String {
@@ -792,7 +880,7 @@ pub fn unified_diff(old: &str, new: &str, name: &str) -> String {
 // ---- the command -----------------------------------------------------
 
 pub const USAGE: &str = "\
-usage: klc fmt [--check | --diff] PATH...
+usage: klc fmt [--check | --diff] [--] PATH...
        klc fmt --stdin
 
   Formats Kl files in Kl's one style: 4-space indentation, canonical spaces
@@ -805,8 +893,11 @@ usage: klc fmt [--check | --diff] PATH...
   --diff       change nothing; show what would change as a unified diff,
                and exit with 1 if anything would
   --stdin      format standard input to standard output
-  A file with syntax errors is left as it is, with the errors shown, and
-  klc fmt exits with 1.
+  A file is rewritten through a temporary file renamed over it (through a
+  symbolic link: its target; a file with other hard links is rewritten in
+  place instead, which isn't atomic). A file with syntax errors, a
+  read-only file, a missing path and anything that isn't a regular file
+  or directory are reported and left alone, and klc fmt exits with 1.
 ";
 
 fn usage_error(msg: &str) -> ExitCode {
@@ -818,8 +909,10 @@ fn usage_error(msg: &str) -> ExitCode {
 pub fn main(args: &[String]) -> ExitCode {
     let (mut check, mut diff, mut stdin) = (false, false, false);
     let mut paths = Vec::new();
-    for a in args {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
+            "--" => paths.extend(it.by_ref().map(PathBuf::from)),
             "--check" => check = true,
             "--diff" => diff = true,
             "--stdin" => stdin = true,
@@ -866,17 +959,21 @@ pub fn main(args: &[String]) -> ExitCode {
         return usage_error("--check and --diff don't go together");
     }
     let mut files = Vec::new();
+    let mut failed = false;
     for p in &paths {
         match std::fs::metadata(p) {
-            Ok(m) if m.is_dir() => walk(p, &mut files),
-            Ok(_) => files.push(p.clone()),
+            Ok(m) if m.is_dir() => failed |= !walk(p, &mut files),
+            Ok(m) if m.is_file() => files.push(p.clone()),
+            Ok(_) => {
+                eprintln!("klc fmt: {}: not a regular file or a directory", p.display());
+                failed = true;
+            }
             Err(e) => {
                 eprintln!("klc fmt: {}: {e}", p.display());
-                return ExitCode::from(1);
+                failed = true;
             }
         }
     }
-    let mut failed = false;
     let mut changed = false;
     for f in &files {
         let name = f.display().to_string();
@@ -909,8 +1006,8 @@ pub fn main(args: &[String]) -> ExitCode {
             println!("{name}");
         } else if diff {
             print!("{}", unified_diff(&text, &out, &name));
-        } else if let Err(e) = write_atomically(f, &out) {
-            eprintln!("klc fmt: {name}: can't write: {e}");
+        } else if let Err(e) = write_back(f, &out) {
+            eprintln!("klc fmt: can't write {name}: {e}");
             failed = true;
         }
     }
@@ -926,15 +1023,19 @@ fn report(e: &Error, name: &str) {
 
 /// A directory's .kl files, recursively, sorted; not hidden directories,
 /// cache directories (with a CACHEDIR.TAG, as Cargo's target/) or
-/// symbolic links.
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+/// symbolic links. False if a directory couldn't be read (reported).
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> bool {
     if dir.join("CACHEDIR.TAG").exists() {
-        return;
+        return true;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        eprintln!("klc fmt: can't read the directory {}", dir.display());
-        return;
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) => {
+            eprintln!("klc fmt: can't read the directory {}: {e}", dir.display());
+            return false;
+        }
     };
+    let mut ok = true;
     let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
@@ -945,26 +1046,59 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             continue;
         }
         if ft.is_dir() {
-            walk(&p, out);
+            ok &= walk(&p, out);
         } else if ft.is_file() && name.ends_with(".kl") {
             out.push(p);
         }
     }
+    ok
 }
 
-/// Write `text` to `path` through a temporary file next to it, renamed
-/// over it, with the file's permissions.
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+/// Write the formatted `text` over the file `path`: through a symbolic
+/// link, its target; a read-only file is refused; a file with other hard
+/// links is rewritten in place (truncated and written: every link sees
+/// the result, but it isn't atomic); any other file atomically
+/// (`write_atomically`).
+fn write_back(path: &Path, text: &str) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let real = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
+    let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
+    if meta.permissions().readonly() {
+        return Err("it is read-only".into());
+    }
+    if meta.nlink() > 1 {
+        use std::io::Write;
+        let r = (|| {
+            let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(&real)?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        })();
+        return r.map_err(|e| e.to_string());
+    }
+    write_atomically(&real, text, &meta).map_err(|e| e.to_string())
+}
+
+/// Write `text` to `path` through a new temporary file next to it (created
+/// exclusively, so nothing planted there is followed), given the file's
+/// permissions and, if it may, its owner and group, synced, then renamed
+/// over it. The temporary file is removed on an error.
+fn write_atomically(path: &Path, text: &str, meta: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.klc-fmt-{}.tmp", std::process::id()));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
     let r = (|| {
-        std::fs::write(&tmp, text)?;
-        if let Ok(m) = std::fs::metadata(path) {
-            std::fs::set_permissions(&tmp, m.permissions())?;
-        }
+        f.write_all(text.as_bytes())?;
+        f.set_permissions(meta.permissions())?;
+        // Root formatting someone else's file keeps it theirs; anyone else
+        // can't give a file away (EPERM), and it is theirs already.
+        let _ = std::os::unix::fs::fchown(&f, Some(meta.uid()), Some(meta.gid()));
+        f.sync_all()?;
         std::fs::rename(&tmp, path)
     })();
+    drop(f);
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

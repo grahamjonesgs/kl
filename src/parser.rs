@@ -52,10 +52,17 @@ pub enum Role {
     Reg,
 }
 
+/// How deeply expressions, blocks, types, prefix operators and `else if`s
+/// may nest. The parser, the checker and lowering recurse that deep, and
+/// a file of 100 000 nested parentheses would overflow klc's stack (64 MB,
+/// main.rs): 512 levels is far beyond real code and leaves the debug
+/// build, whose frames are larger, room to spare (it survives 1000).
+pub const MAX_NESTING: u32 = 512;
+
 /// `parse`, and each token's role (fmt.rs).
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
-    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false, in_cast: false, roles };
+    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false, in_cast: false, roles, depth: 0, too_deep: false };
     let m = p.module();
     (m, p.roles)
 }
@@ -72,6 +79,10 @@ struct Parser<'a> {
     in_cast: bool,
     /// Each token's role, for the formatter.
     roles: Vec<Role>,
+    /// How deeply the rules that recurse are nested (`nested`).
+    depth: u32,
+    /// The nesting limit was reported (once per file).
+    too_deep: bool,
 }
 
 impl Parser<'_> {
@@ -100,6 +111,22 @@ impl Parser<'_> {
             self.pos += 1;
         }
         t
+    }
+
+    /// Run `f` one level deeper, or fail with an error if that is more than
+    /// MAX_NESTING levels.
+    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        if self.depth >= MAX_NESTING {
+            if !self.too_deep {
+                self.too_deep = true;
+                self.diags.error(self.span(), format!("this is nested too deeply: more than {MAX_NESTING} levels of expressions, blocks, types or `else if`s"));
+            }
+            return Err(());
+        }
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        r
     }
 
     /// Mark the next token's role (fmt.rs).
@@ -943,6 +970,10 @@ impl Parser<'_> {
     }
 
     fn type_expr(&mut self) -> PResult<TypeExpr> {
+        self.nested(|p| p.type_expr_in())
+    }
+
+    fn type_expr_in(&mut self) -> PResult<TypeExpr> {
         let start = self.span();
         match self.peek() {
             Tok::Fn => {
@@ -1112,7 +1143,7 @@ impl Parser<'_> {
     fn block(&mut self) -> PResult<Block> {
         let start = self.expect(&Tok::LBrace, "`{`")?;
         // Inside braces struct literals are allowed again.
-        self.with_no_struct(false, |p| p.block_rest(start))
+        self.nested(|p| p.with_no_struct(false, |p| p.block_rest(start)))
     }
 
     fn block_rest(&mut self, start: Span) -> PResult<Block> {
@@ -1304,7 +1335,7 @@ impl Parser<'_> {
     // ---- expressions ---------------------------------------------------
 
     pub fn expr(&mut self) -> PResult<Expr> {
-        self.binary(0)
+        self.nested(|p| p.binary(0))
     }
 
     /// An expression in the head of `if`/`while`/`for`.
@@ -1350,7 +1381,12 @@ impl Parser<'_> {
     fn unary(&mut self) -> PResult<Expr> {
         if matches!(self.peek(), Tok::Minus | Tok::Bang | Tok::Amp | Tok::Star) {
             self.mark(Role::Unary);
+            return self.nested(|p| p.unary_in());
         }
+        self.unary_in()
+    }
+
+    fn unary_in(&mut self) -> PResult<Expr> {
         let op = match self.peek() {
             Tok::Minus => UnOp::Neg,
             Tok::Bang => UnOp::Not,
@@ -1764,7 +1800,7 @@ impl Parser<'_> {
         let then = self.block()?;
         let els = if self.eat(&Tok::Else) {
             if self.at(&Tok::If) {
-                Some(Box::new(self.if_expr()?))
+                Some(Box::new(self.nested(|p| p.if_expr())?))
             } else {
                 let b = self.block()?;
                 let span = b.span;

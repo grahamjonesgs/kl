@@ -101,7 +101,11 @@
 //!   x86_64, bare metal only with a kit, the board's clang).
 //!   tests/board-native.sh tests the real thing on the board.
 //!
-//! `cargo test -- NAME` runs only the tests whose file name contains NAME.
+//! `cargo test -- NAME` runs only the tests whose file name contains NAME;
+//! the jobs that aren't one file each (the language server, `lsp`; the
+//! debugger, `debug`; `ir.sums`; `klctest`; `klc fmt`; `checked/paths.kl`)
+//! run when NAME is part of that key (`cargo test -- lsp`), and the
+//! remaining few only without a NAME.
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
@@ -1512,7 +1516,10 @@ type Job = (String, Box<dyn Fn() -> Result<(), String> + Send + Sync>);
 /// `klc fmt` (milestone Z) on the command line: files and directories
 /// rewritten in place (atomically, permissions kept, unchanged files not
 /// touched), `--check`, `--diff`, `--stdin`, a file with syntax errors left
-/// alone, usage errors.
+/// alone, usage errors; and (the review, Z7) symbolic links (formatted
+/// through, never followed by a directory walk), hard links, read-only
+/// files, unreadable directories, missing paths, files that aren't
+/// regular, `--`.
 fn fmt_cli(out_dir: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let dir = out_dir.join("fmt-cli");
@@ -1531,6 +1538,14 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
     w("tidy.kl", tidy);
     w("bad.kl", "fn main() {\n  let x = ;\n}\n");
     std::fs::set_permissions(dir.join("a.kl"), std::fs::Permissions::from_mode(0o640)).unwrap();
+    // Symbolic links a walk mustn't follow: to a directory and to a file
+    // outside it.
+    let outside = out_dir.join("fmt-cli-outside");
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("x.kl"), messy).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("sub/linkdir")).unwrap();
+    std::os::unix::fs::symlink(outside.join("x.kl"), dir.join("sub/linked.kl")).unwrap();
     let klc = |args: &[&str], input: Option<&str>| -> (i32, String, String) {
         let mut c = Command::new(KLC);
         c.arg("fmt").args(args).current_dir(&dir).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
@@ -1574,6 +1589,9 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
     if mode != 0o640 {
         problems.borrow_mut().push(format!("in place: a.kl's permissions became {mode:o}"));
     }
+    if std::fs::read_to_string(outside.join("x.kl")).unwrap() != messy {
+        problems.borrow_mut().push("in place: the walk followed a symbolic link".into());
+    }
     if std::fs::metadata(dir.join("tidy.kl")).unwrap().modified().unwrap() != tidy_mtime {
         problems.borrow_mut().push("in place: a formatted file was written".into());
     }
@@ -1591,7 +1609,98 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
     expect("an unknown option", klc(&["--frob", "a.kl"], None), 2, "", "unknown option `--frob`");
     expect("--stdin with files", klc(&["--stdin", "a.kl"], None), 2, "", "--stdin takes no files");
     expect("a missing file", klc(&["missing.kl"], None), 1, "", "missing.kl");
+
+    // File handling (the review, Z7), in files/.
+    std::fs::create_dir_all(dir.join("files/locked")).unwrap();
+    let is_link = |f: &str| std::fs::symlink_metadata(dir.join(f)).unwrap().file_type().is_symlink();
+    // A symbolic link named: its target is formatted, it stays a link.
+    w("files/real.kl", messy);
+    std::os::unix::fs::symlink("real.kl", dir.join("files/link.kl")).unwrap();
+    expect("a symbolic link", klc(&["files/link.kl"], None), 0, "", "");
+    if !is_link("files/link.kl") || r("files/real.kl") != tidy {
+        problems.borrow_mut().push(format!("a symbolic link: link {}, target
+{}", is_link("files/link.kl"), r("files/real.kl")));
+    }
+    // Hard links: both see the result, and stay links.
+    w("files/h1.kl", messy);
+    std::fs::hard_link(dir.join("files/h1.kl"), dir.join("files/h2.kl")).unwrap();
+    expect("a hard link", klc(&["files/h1.kl"], None), 0, "", "");
+    {
+        use std::os::unix::fs::MetadataExt;
+        let n = std::fs::metadata(dir.join("files/h1.kl")).unwrap().nlink();
+        if n != 2 || r("files/h2.kl") != tidy {
+            problems.borrow_mut().push(format!("a hard link: {n} links, the other
+{}", r("files/h2.kl")));
+        }
+    }
+    // A read-only file is refused, unchanged.
+    w("files/ro.kl", messy);
+    std::fs::set_permissions(dir.join("files/ro.kl"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    expect("a read-only file", klc(&["files/ro.kl"], None), 1, "", "can't write files/ro.kl: it is read-only");
+    if r("files/ro.kl") != messy {
+        problems.borrow_mut().push("a read-only file was changed".into());
+    }
+    // A missing path is reported, and the others are still formatted.
+    w("files/after.kl", messy);
+    expect("a missing path first", klc(&["files/missing.kl", "files/after.kl"], None), 1, "", "files/missing.kl");
+    if r("files/after.kl") != tidy {
+        problems.borrow_mut().push("a missing path stopped the run".into());
+    }
+    // Not a regular file; `--` before a name that starts with `-`.
+    expect("not a regular file", klc(&["/dev/zero"], None), 1, "", "/dev/zero: not a regular file");
+    w("-dash.kl", messy);
+    expect("--", klc(&["--", "-dash.kl"], None), 0, "", "");
+    if r("-dash.kl") != tidy {
+        problems.borrow_mut().push("`--` -dash.kl wasn't formatted".into());
+    }
+    // An unreadable directory in a walk (not as root, who reads it anyway).
+    w("files/locked/x.kl", messy);
+    std::fs::set_permissions(dir.join("files/locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(dir.join("files/locked")).is_err() {
+        expect("an unreadable directory", klc(&["--check", "files/locked"], None), 1, "", "can't read the directory files/locked");
+    }
+    std::fs::set_permissions(dir.join("files/locked"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let left: Vec<String> = std::fs::read_dir(dir.join("files")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("klc-fmt")).collect();
+    if !left.is_empty() {
+        problems.borrow_mut().push(format!("temporary files left in files/: {left:?}"));
+    }
     let problems = problems.into_inner();
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// Nesting deeper than the parser's limit (parser::MAX_NESTING, 512) is a
+/// compile error, never a stack overflow, for klc build and klc fmt (and
+/// the language server: tests/lsp); 500 levels still compile and run.
+fn deep_nesting(out_dir: &Path) -> Result<(), String> {
+    let dir = out_dir.join("deep-nesting");
+    std::fs::create_dir_all(&dir).unwrap();
+    let n = 100_000;
+    let cases = [
+        ("parens", format!("fn main() {{ let a = {}1{}; }}\n", "(".repeat(n), ")".repeat(n))),
+        ("blocks", format!("fn main() {{ {}{} }}\n", "{ ".repeat(n), "} ".repeat(n))),
+        ("unary", format!("fn main() {{ let a = {}1; }}\n", "-".repeat(n))),
+        ("types", format!("fn f(x: {}i64{}) {{}}\nfn main() {{}}\n", "Option<".repeat(n), ">".repeat(n))),
+        ("pointers", format!("fn f(x: {}i64) {{}}\nfn main() {{}}\n", "*".repeat(n))),
+        ("else if", format!("fn main() {{ let x = 1; if x == 0 {{}} {} }}\n", "else if x == 1 {} ".repeat(n))),
+    ];
+    let mut problems = Vec::new();
+    for (what, text) in &cases {
+        let f = dir.join(format!("{}.kl", what.replace(' ', "_")));
+        std::fs::write(&f, text).unwrap();
+        for args in [vec!["build", "--emit-ll", "-o", "-"], vec!["fmt", "--check"]] {
+            let o = Command::new(KLC).args(&args).arg(&f).output().expect("klc runs");
+            let err = String::from_utf8_lossy(&o.stderr);
+            if o.status.code() != Some(1) || !err.contains("this is nested too deeply: more than 512 levels") || err.matches("nested too deeply").count() != 1 {
+                problems.push(format!("{what}, klc {}: status {:?}\n{}", args[0], o.status.code(), &err[..err.len().min(2000)]));
+            }
+        }
+    }
+    let ok = dir.join("deep_ok.kl");
+    std::fs::write(&ok, format!("fn main() {{\n    let a = {}1{};\n    print(a, \"\\n\");\n}}\n", "(".repeat(500), " + 1)".repeat(500))).unwrap();
+    let o = Command::new(KLC).args(["run"]).arg(&ok).output().expect("klc runs");
+    if !o.status.success() || o.stdout != b"501\n" {
+        problems.push(format!("500 levels: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
+    }
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
@@ -1604,6 +1713,10 @@ fn fmt_repository() -> Result<(), String> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut problems = Vec::new();
     let o = Command::new(KLC).args(["fmt", "--check", "examples", "lib", "tests", "docs", "editors"]).current_dir(repo).output().expect("klc runs");
+    let err = String::from_utf8_lossy(&o.stderr);
+    if !matches!(o.status.code(), Some(0 | 1)) || err.contains("panicked") || err.contains("internal error") {
+        problems.push(format!("klc fmt --check ended with {:?}:\n{err}", o.status.code()));
+    }
     let out = String::from_utf8_lossy(&o.stdout);
     if !out.is_empty() {
         problems.push(format!("not formatted (run `klc fmt` on them):\n{out}"));
@@ -1640,12 +1753,14 @@ fn fmt_repository() -> Result<(), String> {
                     c.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
                 }
                 let o = c.wait_with_output().unwrap();
-                if o.status.success() {
-                    if o.stdout != body.as_bytes() {
+                let err = String::from_utf8_lossy(&o.stderr);
+                match o.status.code() {
+                    Some(0) if o.stdout != body.as_bytes() => {
                         problems.push(format!("{at}: the fence isn't formatted; klc fmt makes it\n{}", String::from_utf8_lossy(&o.stdout)));
                     }
-                } else if !words.contains(&"fail") {
-                    problems.push(format!("{at}: klc fmt refuses it:\n{}", String::from_utf8_lossy(&o.stderr)));
+                    Some(0) => {}
+                    Some(1) if words.contains(&"fail") && err.contains("has syntax errors") && !err.contains("internal error") => {}
+                    code => problems.push(format!("{at}: klc fmt ended with {code:?}:\n{err}")),
                 }
             }
             i = j + 1;
@@ -1784,6 +1899,8 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("klc fmt: the command line".into(), Box::new(move || fmt_cli(&d))));
+        let d = out_dir.clone();
+        jobs.push(("klc fmt: nesting too deep is an error, not a crash".into(), Box::new(move || deep_nesting(&d))));
         jobs.push(("klc fmt: every .kl file and guide fence is formatted".into(), Box::new(fmt_repository)));
     }
     if filter.is_none() {
