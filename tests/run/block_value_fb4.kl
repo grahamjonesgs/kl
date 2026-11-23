@@ -1,0 +1,16 @@
+// A block whose value is a variable gives a copy of the value (moved
+// out of the variable), so giving the variable a new value later doesn't
+// change what the loop or append reads (review case fb4).
+fn main() {
+    var s: String = [];
+    append(&s, "a long string of text");
+    for c in { s } {
+        print(c, " ");
+        var t: String = [];
+        append(&t, "z");
+        s = t;
+    }
+    print("\n");
+}
+
+// out: 97 32 108 111 110 103 32 115 116 114 105 110 103 32 111 102 32 116 101 120 116 

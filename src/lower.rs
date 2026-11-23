@@ -903,6 +903,11 @@ fn pure(e: &hir::Expr) -> bool {
     }
 }
 
+/// Is `e` a place, whose value in the generated code is its storage?
+fn is_place(e: &hir::Expr) -> bool {
+    matches!(e.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_))
+}
+
 /// The value of an expression in the generated code.
 #[derive(Clone, Debug)]
 enum Val {
@@ -1823,6 +1828,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     Some(h) => {
                         // The body ran since the handle was last read.
                         self.check_header(seq, &Val::M(h.clone()));
+                        if self.m.checked {
+                            // A checked build: the element must still be
+                            // there (the loop's length is the start's).
+                            let now = self.header_field(&seq.ty, h, 1);
+                            let ok = self.val(format!("icmp ult i64 {i}, {now}"));
+                            let (good, bad) = (self.new_label("each.ok"), self.new_label("each.gone"));
+                            self.cond_br(&ok, &good, &bad);
+                            self.start(&bad);
+                            let loc = self.m.loc(seq.span);
+                            self.panic_call(format!("call void @kl_panic_bounds(i64 {i}, i64 {now}, i64 0, ptr {loc})"));
+                            self.start(&good);
+                        }
                         self.header_field(&seq.ty, h, 0)
                     }
                     None => data,
@@ -1845,7 +1862,24 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.start(&end);
                 Val::None
             }
-            H::Block(b) => self.block(b),
+            H::Block(b) => {
+                // `{ xs }` (also `unsafe { xs }`) is a value: when its tail
+                // is a place, the code would otherwise hand on that place's
+                // storage, which later code (a `for` re-reading a handle,
+                // an `append` reading a String's bytes) could see change.
+                // The borrow checker takes it for a fresh temporary: make
+                // it one. (With deferred statements `block` copies it.)
+                let v = self.block(b);
+                match (&v, b.tail.as_deref()) {
+                    // (A `shared` variable's value is already a volatile copy.)
+                    (Val::M(src), Some(t)) if !self.terminated && is_place(t) && !self.shared_place(t) && !b.stmts.iter().any(|s| matches!(s, Stmt::Defer(_))) => {
+                        let tmp = self.alloca(&b.ty, "blkv");
+                        self.copy(&b.ty, &tmp, &src.clone());
+                        Val::M(tmp)
+                    }
+                    _ => v,
+                }
+            }
             H::Return(v) => {
                 let val = match v {
                     Some(x) => self.expr(x),

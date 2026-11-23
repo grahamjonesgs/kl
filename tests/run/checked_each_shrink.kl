@@ -1,0 +1,24 @@
+// klc --checked: a `for` over a [dyn] array whose body replaces the array
+// with a shorter one (only `unsafe` code can, through a raw pointer): the
+// loop's length is the one at the start, and a checked build stops at the
+// first element that is no longer there.
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3, 4, 5, 6, 7, 8);
+    let r = &xs as *raw [dyn]i64;
+    unsafe {
+        for x in *r {
+            print(x, "\n");
+            var o: [dyn]i64 = [];
+            append(&o, 100);
+            free(take(&xs));
+            xs = o;
+        }
+    }
+    free(xs);
+}
+
+// flags: --checked
+// out: 1
+// exit: 101
+// stderr: index out of bounds: the len is 1 but the index is 1

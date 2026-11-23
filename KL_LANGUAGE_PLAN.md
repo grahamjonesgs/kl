@@ -81,7 +81,7 @@ it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
 stay a run-time matter. Commits D1–D6, then fixes from an adversarial
 review and a second one; the examples/ needed no change. `cargo test`
-1666/1666, debug and release (it was 1446 before D). Not yet run on the board.
+1711/1711, debug and release (it was 1446 before D). Not yet run on the board.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -748,3 +748,17 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   Reproducers: tests/run/base_first_*.kl (now valid programs: they view
   the value from before the bound or index), tests/fail/base_first.kl,
   tests/fail/review4_{ch4,ch5}.kl.
+- **Fifth review (2026-11-23)**, of 2873e7b: a block whose value is a
+  place (`{ xs }`, `unsafe { xs }`) handed the code that place's storage,
+  which the checker took for a moved-out temporary; a later `xs = o`
+  changed what a `for` (re-reading a `[dyn]`/String handle each pass) or
+  an `append` (reading a String's bytes at the end) read. The lowering
+  now copies such a value into a temporary (IR changed only for the three
+  reproducer programs that do it, run/base_first_bl1-3). A checked build
+  also checks, at each pass of a `for` over a `[dyn]`/String, that the
+  element is still within the array's current length (this class of
+  mistake now panics there in `unsafe` code: run/checked_each_shrink.kl).
+  A second table in src/borrow.rs, "value or storage", lists what each
+  kind of value is in the code (a place's storage or a fresh temporary)
+  and what the checker takes it for; the block row was the one mismatch.
+  Reproducers: tests/run/block_value_{fb2,fb3,fb4,ap1}.kl.

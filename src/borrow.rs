@@ -30,6 +30,23 @@
 // | `match` | place (tag read), per arm: bindings, guard, moves, body | tag once; bindings at each arm's start (on a copy when a guard could change the place) | yes |
 // | `return e` | e, defers, then e's view used | e stored, defers, ret | yes |
 //
+// Value or storage: an aggregate's value in lower.rs is an address, either
+// a fresh temporary's or a place's own storage. Storage can change before a
+// late reader reads it, so the checker must take such a value for that
+// place (borrowed, and held until read), or the lowering must copy it
+// (checked 2026-11-23).
+//
+// | Value | Code gives | Checker takes it for | Same? |
+// |---|---|---|---|
+// | a local, global, field, element, `*p` | the place's storage | the place: read, moved or borrowed where it is evaluated; the late readers (`for`, a String `append`ed, an index or slice, `==`) borrow or hold it, or the code copies it at once (call arguments, literals, `let`, `return`) | yes |
+// | `{ e }`, `unsafe { e }` with a place as `e` | was: that place's storage | a temporary (`e` moved or read into it) | NO, fixed: the code copies it into a temporary |
+// | a block with deferred statements, `critical { e }` | a copy, made before the deferred statements | a temporary | yes |
+// | `if`, `match`, a `loop`'s `break` value | stored into the expression's own slot | a temporary | yes |
+// | a call's result, a literal, a slice, `take`, `clone`, `null`, `[]` | a fresh temporary | a temporary | yes |
+// | an implicit borrow of a box or `box []` (`Retype`) | the owner place's storage (a `box []`'s header) | a view of that place, live until used | yes |
+// | `return e` | stored into the result before the deferred statements | its view used after them | yes |
+// | `for x in seq` | a place's storage (re-read each pass for a `[dyn]`/String), or a temporary | a view of the place for the whole loop, or of the temporary | yes |
+//
 // The other kind of mismatch, value identity: a variable's value taken for
 // an operand is its own view; a loan the variable gets afterwards (from a
 // later operand) is not the operand's (loans.rs `conflicts`).

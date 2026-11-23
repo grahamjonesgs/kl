@@ -1,0 +1,17 @@
+// A block whose value is a variable gives a copy of the value (moved
+// out of the variable), so giving the variable a new value later doesn't
+// change what the loop or append reads (review case fb3).
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1, 2, 3, 4, 5, 6, 7, 8);
+    for x in unsafe { xs } {
+        print(x, " ");
+        var o: [dyn]i64 = [];
+        append(&o, 100);
+        xs = o;
+    }
+    print("\n");
+}
+
+// out: 1 2 3 4 5 6 7 8 
+// warning: this `unsafe` block does nothing that needs it
