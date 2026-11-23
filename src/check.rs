@@ -183,7 +183,18 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         return None;
     }
     let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap_or(0), globals, handlers };
+    let os = g.os_module().is_some();
+    // `fn main() -> Result<(), E>` (milestone S): the C entry runs a wrapper
+    // that prints an `Err` and gives the exit status.
+    let mut funcs = funcs;
+    let main = match (g.main, g.main_err) {
+        (Some(m), Some(how)) => {
+            funcs.push(main_wrapper(&g, &funcs[m], m, how));
+            funcs.len() - 1
+        }
+        (m, _) => m.unwrap_or(0),
+    };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -658,6 +669,8 @@ fn coerces(found: &Type, want: &Type) -> bool {
         // Only a view becomes a read-only view: an owner lends one (an
         // implicit borrow, `lend`), and a raw pointer needs `unsafe`.
         (Type::Ptr(a, View::Mut | View::Const), Type::Ptr(b, View::Const)) | (Type::Slice(a, View::Mut | View::Const), Type::Slice(b, View::Const)) => a == b,
+        // A str is a read-only view of bytes (milestone S: `f.write("hi")`).
+        (Type::Str, Type::Slice(b, View::Const)) => **b == Type::Int(IntTy::U8),
         _ => found == want,
     }
 }
@@ -704,6 +717,8 @@ fn lendable(found: &Type, want: &Type) -> bool {
         (Type::Ptr(a, View::Own), Type::Ptr(b, View::Mut | View::Const)) => a == b,
         (Type::Slice(a, View::Own) | Type::Dyn(a), Type::Slice(b, View::Mut | View::Const)) => a == b,
         (Type::String, Type::Str) => true,
+        // A String lends its bytes too (milestone S).
+        (Type::String, Type::Slice(b, View::Const)) => **b == Type::Int(IntTy::U8),
         _ => false,
     }
 }
@@ -858,7 +873,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => never(l) || never(r),
-        H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().any(never),
+        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -1055,6 +1070,60 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
 /// A block's closing brace.
 fn block_end(b: &ast::Block) -> Span {
     Span { lo: b.span.hi.saturating_sub(1).max(b.span.lo), hi: b.span.hi }
+}
+
+/// The function the C entry runs for `fn main() -> Result<(), E>`
+/// (milestone S), `main$`:
+///
+/// ```text
+/// match main() {
+///     Ok(()) => 0,
+///     Err(e) => { os.eprint("error: ", TEXT, "\n"); free(e); 1 }
+/// }
+/// ```
+///
+/// TEXT is `e.message()` for an os.Error, else `e` (a C-like enum prints
+/// its variant's name); `free(e)` only for a String. Ordinary code, so it
+/// is checked, and lowered, as any other.
+fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr) -> hir::Func {
+    let span = main.span;
+    let ex = |kind, ty| hir::Expr { kind, ty, span };
+    let rty = main.ret.clone();
+    let eid = rty.enum_id().expect("main returns a Result");
+    let ety = g.enums[eid].variants[1].fields[0].clone();
+    let e: LocalId = 0;
+    let locals = vec![hir::Local { name: "error$".into(), ty: ety.clone(), span, param: false }];
+    let text = match how {
+        hir::MainErr::Errno => {
+            let Type::Struct(sid) = ety else { unreachable!("os.Error is a struct") };
+            let mid = g.methods[&(Owner::Struct(sid), "message".to_string())];
+            let recv = ex(H::AddrOf(Box::new(ex(H::Local(e), ety.clone()))), Type::Ptr(Box::new(ety.clone()), View::Const));
+            ex(H::Call(mid, vec![recv]), Type::Str)
+        }
+        _ => ex(H::Local(e), ety.clone()),
+    };
+    let print = ex(H::Print(vec![ex(H::Str(b"error: ".to_vec()), Type::Str), text, ex(H::Str(b"\n".to_vec()), Type::Str)], true), Type::Unit);
+    let mut stmts = vec![hir::Stmt::Expr(print)];
+    if how == hir::MainErr::String {
+        stmts.push(hir::Stmt::Expr(ex(H::Free(Box::new(ex(H::Local(e), ety.clone()))), Type::Unit)));
+    }
+    let i32t = Type::Int(IntTy::I32);
+    let err_body = ex(H::Block(hir::Block { stmts, tail: Some(Box::new(ex(H::Int(1), i32t.clone()))), ty: i32t.clone() }), i32t.clone());
+    let arms = vec![
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![None])], guard: None, body: ex(H::Int(0), i32t.clone()) },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![Some(e)])], guard: None, body: err_body },
+    ];
+    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new()), rty)), arms), i32t.clone());
+    hir::Func {
+        name: "main$".into(),
+        params: Vec::new(),
+        ret: i32t.clone(),
+        locals,
+        body: hir::Block { stmts: Vec::new(), tail: Some(Box::new(m)), ty: i32t },
+        span,
+        end: main.end,
+        abi: ast::FnAbi::Kl,
+    }
 }
 
 fn err_expr(span: Span) -> hir::Expr {
@@ -1681,6 +1750,7 @@ impl FnChecker<'_> {
                 let writable = matches!(self.place_access(&x), Access::Write);
                 let view = if writable { View::Mut } else { View::Const };
                 let ty = match (&x.ty, want) {
+                    (Type::String, Type::Slice(..)) => Type::Slice(Box::new(Type::Int(IntTy::U8)), View::Const),
                     (Type::String, _) => Type::Str,
                     (Type::Ptr(t, _), _) => Type::Ptr(t.clone(), view),
                     (Type::Slice(t, _) | Type::Dyn(t), _) => Type::Slice(t.clone(), view),
@@ -2132,6 +2202,18 @@ impl FnChecker<'_> {
                 if crate::types::view_like(&x.ty, &self.g.defs()) {
                     let msg = format!("`clone` copies an owner, and {} is a view: assignment already copies it", crate::names::a_type(&self.show(&x.ty)));
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "to copy what a view points to, read it (`*p`), or append a str to a String"));
+                    return err_expr(span);
+                }
+                // Milestone S: a copy of an os.File would close its
+                // descriptor a second time.
+                if self.g.os_module().is_some() && self.holds_file(&x.ty, &mut Vec::new()) {
+                    let what = self.show(&x.ty).to_string();
+                    let msg = if what == "os.File" {
+                        "`clone` can't copy an os.File: the copy would have the same file descriptor, closed twice".to_string()
+                    } else {
+                        format!("`clone` can't copy {}: it holds an os.File, whose copy would have the same file descriptor, closed twice", crate::names::a_type(&what))
+                    };
+                    self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
                     return err_expr(span);
                 }
                 let t = x.ty.clone();
@@ -2661,7 +2743,7 @@ impl FnChecker<'_> {
                         }
                         return mk(H::FuncRef(id), ty);
                     }
-                    if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) {
+                    if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) || (k == "os.eprint" && self.g.os_module().is_some()) {
                         self.error(span, format!("`{n}` is a built-in function; it can only be called, not used as a value"));
                     } else if self.g.struct_ids.contains_key(k) || self.g.enum_ids.contains_key(k) {
                         let hint = if self.g.enum_ids.contains_key(k) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
@@ -3590,6 +3672,27 @@ impl FnChecker<'_> {
         mk(H::Equal(op == BinOp::Ne, Box::new(a), Box::new(b)))
     }
 
+    /// Does a value of type `t` hold an os.File (milestone S), in a field,
+    /// an element, a variant or a box?
+    fn holds_file(&self, t: &Type, seen: &mut Vec<Type>) -> bool {
+        if seen.contains(t) {
+            return false;
+        }
+        match t {
+            Type::Struct(id) if self.g.structs[*id].name == "os.File" => true,
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                self.g.structs[*id].fields.iter().any(|(_, f)| self.holds_file(f, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                self.g.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| self.holds_file(f, seen)))
+            }
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => self.holds_file(e, seen),
+            _ => false,
+        }
+    }
+
     /// Check the second operand with the first operand's type as the hint.
     fn operand_like(&mut self, e: &ast::Expr, other: &hir::Expr, hint: Option<&Type>) -> hir::Expr {
         if other.ty.is_flexible() {
@@ -3635,6 +3738,11 @@ impl FnChecker<'_> {
             if !self.raw_needs_unsafe(span, &format!("convert a raw pointer to a {}", self.show(&target))) {
                 return err_expr(span);
             }
+            return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
+        }
+        // Bytes as a str (milestone S): both are views of bytes, and a str
+        // needn't be UTF-8. The str views what the slice views.
+        if matches!((&v.ty, &target), (Type::Slice(e, View::Mut | View::Const), Type::Str) if **e == Type::Int(IntTy::U8)) {
             return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
         }
         let ok = match (&v.ty, &target) {
@@ -4278,17 +4386,24 @@ impl FnChecker<'_> {
                 }
             }
         }
-        if name == "print" {
+        // `os.eprint(...)` (milestone S): `print` to stderr, a built-in of
+        // klc's `os` library.
+        let eprint = key == "os.eprint" && self.g.os_module().is_some();
+        if eprint {
+            crate::ide::use_(name_span, crate::ide::Def::Builtin("eprint"));
+        }
+        if name == "print" || eprint {
+            let what = if eprint { "os.eprint" } else { "print" };
             let mut out = Vec::new();
             for a in args {
                 let x = self.expr(a, None);
                 if !printable(&x.ty) {
-                    let msg = format!("`print` takes integers, bools, strings and C-like enums, not {}", self.show(&x.ty));
+                    let msg = format!("`{what}` takes integers, bools, strings and C-like enums, not {}", self.show(&x.ty));
                     self.error(a.span, msg);
                 }
                 out.push(x);
             }
-            return hir::Expr { kind: H::Print(out), ty: Type::Unit, span };
+            return hir::Expr { kind: H::Print(out, eprint), ty: Type::Unit, span };
         }
         if matches!(name, "free" | "append" | "panic" | "take" | "swap" | "clone") {
             return self.memory_builtin(name, args, span);
@@ -4887,7 +5002,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().for_each(go),
+        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);
@@ -5651,7 +5766,7 @@ impl Facts<'_> {
                 self.expr(x);
             }
             H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
-            H::ArrayLit(xs) | H::Print(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
+            H::ArrayLit(xs) | H::Print(xs, _) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
             H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => {
                 self.expr(l);
                 self.expr(r);

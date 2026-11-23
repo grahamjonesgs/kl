@@ -23,6 +23,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("text", include_str!("../lib/text.kl")),
     ("random", include_str!("../lib/random.kl")),
     ("c", include_str!("../lib/c.kl")),
+    ("os", include_str!("../lib/os.kl")),
 ];
 
 /// The built-in libraries' names.

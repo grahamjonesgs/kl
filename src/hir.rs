@@ -27,6 +27,24 @@ pub struct Program {
     /// Interrupt handlers and the `every` handler; each body is a function
     /// in `funcs` (with no parameters, returning nothing).
     pub handlers: Vec<Handler>,
+    /// The program uses klc's library `os` (milestone S): main passes argc
+    /// and argv to the runtime.
+    pub os: bool,
+}
+
+/// The error type of `fn main() -> Result<(), E>`, which says how main
+/// prints an `Err(e)` before it exits with status 1 (check.rs
+/// `main_wrapper`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MainErr {
+    /// `os.Error`: its errno's message.
+    Errno,
+    /// A C-like enum: its variant's name.
+    Enum(EnumId),
+    /// A str, as it is.
+    Str,
+    /// A String, as it is (then freed).
+    String,
 }
 
 /// A top-level variable and its constant initial value.
@@ -230,7 +248,8 @@ pub enum ExprKind {
     /// `Enum.Variant` or `Enum.Variant(values)`: the variant's index.
     Variant(EnumId, usize, Vec<Expr>),
     /// The `print` built-in.
-    Print(Vec<Expr>),
+    /// `print(...)`, or `os.eprint(...)` to stderr (the flag; milestone S).
+    Print(Vec<Expr>, bool),
     /// Read a register or a field (`Board.switches`, `Uart.status.tx_busy`).
     RegRead(RegAccess),
     /// Write a register or a field; `ty` is Unit. A field write starts from

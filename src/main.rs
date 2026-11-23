@@ -34,14 +34,14 @@ use target::{Mmio, Target};
 
 const USAGE: &str = "\
 usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
-       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
+       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
   build      compile FILE.kl to an executable (default name: FILE)
   run        build for the machine klc runs on (x86_64-linux on the PC,
-             klausscpu-linux on the board) and run the program; exits with
-             its status
+             klausscpu-linux on the board) and run the program, with the
+             ARGS after `--` as its arguments; exits with its status
   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
              lib/board.overrides
   lsp        serve the Language Server Protocol on stdin and stdout, for
@@ -130,8 +130,14 @@ fn klc_main() -> ExitCode {
     let mut c_files = Vec::new();
     let mut libs = Vec::new();
     let mut it = args[1..].iter();
+    // `klc run FILE.kl -- ARGS...`: the program's arguments (milestone S).
+    let mut prog_args: Vec<String> = Vec::new();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--" if run => {
+                prog_args.extend(it.by_ref().cloned());
+                break;
+            }
             "-o" => match it.next() {
                 Some(o) => output = Some(PathBuf::from(o)),
                 None => return usage_error("-o needs a file name"),
@@ -176,7 +182,7 @@ fn klc_main() -> ExitCode {
         if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
             return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs });
+        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs }, &prog_args);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
@@ -202,7 +208,7 @@ fn with_newline(mut s: String) -> String {
 }
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
-fn run_program(mut opts: BuildOptions) -> ExitCode {
+fn run_program(mut opts: BuildOptions, args: &[String]) -> ExitCode {
     // In a private directory of its own (see driver::TempDir), removed after.
     let dir = match driver::TempDir::new() {
         Ok(d) => d,
@@ -217,7 +223,7 @@ fn run_program(mut opts: BuildOptions) -> ExitCode {
         eprint!("{}", with_newline(msg));
         return ExitCode::from(1);
     }
-    let status = Command::new(&exe).status();
+    let status = Command::new(&exe).args(args).status();
     drop(dir);
     match status {
         Ok(s) => match s.code() {

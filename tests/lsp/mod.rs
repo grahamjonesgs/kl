@@ -588,7 +588,7 @@ fn modules(s: &mut Session) -> Result<(), String> {
     let turi = format!("file://{}", dir.join("two.kl").display());
     open(s, &turi, two);
     let d = s.latest_diagnostics(&turi)?;
-    has("two problems at one place", &d, &["`main` takes no parameters", "`main` must return nothing or i32, not u8"])?;
+    has("two problems at one place", &d, &["`main` takes no parameters", "`main` must return nothing, an i32 (the exit status), or a `Result<(), E>`, not u8"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&turi)));
 
     // A module that uses a device the program brings in (`use board;`):

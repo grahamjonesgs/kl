@@ -885,7 +885,7 @@ impl<'a> Builder<'a> {
                 }
                 return r;
             }
-            H::Print(args) => {
+            H::Print(args, _) => {
                 for a in args {
                     self.read_expr(a);
                 }
@@ -1625,9 +1625,15 @@ impl<'a> Moves<'a> {
         let t = crate::types::TypeDisplay { ty: &ty, defs: self.prog.defs() }.to_string();
         let help = if freed {
             format!("after `free`, `{qn}` has no value: give it a new one (`{qn} = ...`) before using it again")
+        } else if self.prog.os && t == "os.File" {
+            // Milestone S: no `clone` for a File (see check.rs).
+            format!(
+                "`{qn}` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it. To use it without moving it, lend it (a function whose parameter is a `*os.File` borrows it), or give it a new value before using it again"
+            )
         } else {
             format!(
-                "`{qn}` is a {t}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again"
+                "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again",
+                crate::names::a_type(&t)
             )
         };
         out.push(d.note(None, help));

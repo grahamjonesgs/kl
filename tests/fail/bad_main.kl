@@ -3,4 +3,4 @@ fn main(argc: i32) -> u8 {
 }
 
 // error: bad_main.kl:1:4: error: `main` takes no parameters
-// error: bad_main.kl:1:4: error: `main` must return nothing or i32, not u8
+// error: bad_main.kl:1:4: error: `main` must return nothing, an i32 (the exit status), or a `Result<(), E>`, not u8

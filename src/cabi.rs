@@ -295,7 +295,7 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "free", "fwrite", "getenv",
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
-    "stderr", "stdout", "strcspn", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",
+    "stderr", "stdout", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",
 ];
 
 /// Do two Kl types mean the same C type, as far as calling it goes (a C

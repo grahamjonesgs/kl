@@ -1,0 +1,448 @@
+// lib/os.kl: a Linux program's surroundings (`use os;`): its arguments,
+// environment and exit status, standard input and error, files, and time.
+//
+// For the Linux targets only (x86_64-linux and klausscpu-linux): on bare
+// metal there is no operating system, and `use os;` is an error there
+// (`uart` is the bare-metal I/O).
+//
+// It is Kl over the C library (`extern fn`, milestone F). The runtime
+// (runtime/klrt.c, the `kl_os_` functions) adds only what Kl can't do:
+// keeping main's argc and argv, calling `open` (a C variadic function),
+// leaving through the runtime's exit (what `print` buffered is flushed
+// first), a static message for every errno, and counting open files for
+// `--leak-check`. `os.eprint` is built into klc, as `print` is.
+//
+//     use os;
+//
+//     fn main() -> Result<(), os.Error> {
+//         let args = os.args();
+//         if args.len != 2 {
+//             os.eprint("usage: ", args[0], " FILE\n");
+//             os.exit(2);
+//         }
+//         let text = os.read_file(args[1])?;
+//         defer free(text);
+//         print(text.len, " bytes\n");
+//         Ok(())
+//     }
+use c;
+
+// ---- the C library and the runtime -----------------------------------------
+
+extern fn read(fd: i32, buf: *u8, n: u64) -> i64;
+extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
+extern fn close(fd: i32) -> i32;
+extern fn unlink(path: *const u8) -> i32;
+extern fn access(path: *const u8, mode: i32) -> i32;
+extern fn clock_gettime(clock: i32, ts: *Timespec) -> i32;
+extern fn nanosleep(req: *const Timespec, rem: *Timespec) -> i32;
+extern fn __errno_location() -> *raw i32;
+
+extern fn kl_os_args(out: *raw []raw str);
+extern fn kl_os_getenv(name: *const u8) -> *raw u8;
+extern fn kl_os_open(path: *const u8, how: i64) -> i64;
+extern fn kl_os_strerror(code: i64) -> *raw u8;
+extern fn kl_os_flush();
+extern fn kl_os_files(delta: i64);
+extern fn kl_os_exit(code: i64) -> !;
+
+/// C's `struct timespec` on a 64-bit Linux.
+struct Timespec {
+    sec: i64,
+    nsec: i64,
+}
+
+// errno values (the same on x86_64 and KlaussCPU, asm-generic; `kind`
+// matches ENOENT 2, EPERM 1, EACCES 13 and EEXIST 17).
+let EINTR: i64 = 4;
+let EIO: i64 = 5;
+
+// ---- errors -----------------------------------------------------------------
+
+/// Why something the operating system was asked to do failed: C's errno.
+/// `fn main() -> Result<(), os.Error>` prints its message.
+pub struct Error {
+    /// The errno value (`e.code()`).
+    errno: i64,
+}
+
+/// The errors programs most often tell apart (`e.kind()`).
+pub enum ErrorKind {
+    /// No such file or directory (ENOENT).
+    NotFound,
+    /// Not allowed (EACCES, EPERM).
+    PermissionDenied,
+    /// The file is there already (EEXIST).
+    AlreadyExists,
+    /// Any other error: see `e.code()` and `e.message()`.
+    Other,
+}
+
+impl Error {
+    /// The errno value: 2 (ENOENT) for a missing file, 13 (EACCES) for one
+    /// that may not be read, and so on.
+    pub fn code(self) -> i64 {
+        self.errno
+    }
+
+    /// What the C library says the error is, "No such file or directory":
+    /// a static str ("unknown error" for a code it doesn't know).
+    pub fn message(self) -> str {
+        unsafe { c.str(kl_os_strerror(self.errno) as *const u8) }
+    }
+
+    /// Which of the common errors it is, for a `match`.
+    pub fn kind(self) -> ErrorKind {
+        match self.errno {
+            2 => ErrorKind.NotFound,
+            1 | 13 => ErrorKind.PermissionDenied,
+            17 => ErrorKind.AlreadyExists,
+            _ => ErrorKind.Other,
+        }
+    }
+}
+
+/// The error C's last failed call left in errno.
+fn last_error() -> Error {
+    Error { errno: unsafe { *__errno_location() } as i64 }
+}
+
+// ---- the program ------------------------------------------------------------
+
+/// The program's arguments, its name first (as it was run): `os.args()[1]`
+/// is the first argument. They live as long as the program, so each is a
+/// static str.
+pub fn args() -> []const str {
+    var all: []raw str = null;
+    unsafe {
+        kl_os_args(&all as *raw []raw str);
+        all as []const str
+    }
+}
+
+/// The environment variable `name`'s value, if it is set. The str is the
+/// environment's, which lives as long as the program; Kl takes it to view
+/// `name` too (the one-input rule), so copy it into a String to keep it.
+pub fn getenv(name: str) -> Option<str> {
+    let cname = c.string(name);
+    let p = unsafe { kl_os_getenv(c.ptr(cname)) };
+    free(cname);
+    if p == null {
+        return None;
+    }
+    Some(unsafe { c.str(p as *const u8) })
+}
+
+/// Ends the program now with exit status `code` (0 to 255; 0 means
+/// success). What `print` buffered is written first, and `--leak-check`
+/// reports; `defer`red statements don't run, in this function or its
+/// callers (as C's `exit`).
+pub fn exit(code: i64) -> ! {
+    unsafe { kl_os_exit(code) }
+}
+
+// ---- standard input ---------------------------------------------------------
+
+/// Standard input's read-ahead, `stdin_ahead[stdin_at..stdin_have]`: not
+/// on the heap, so nothing is left for `--leak-check` to report.
+var stdin_ahead: [16384]u8 = [0; 16384];
+var stdin_have: i64 = 0;
+var stdin_at: i64 = 0;
+
+/// Reads the next line of standard input into `line`, replacing what it
+/// held, without the line's end ("\n" or "\r\n"); false at the end of the
+/// input (or if it can't be read), when `line` is left empty. A last line
+/// without "\n" is still a line. What `print` buffered (a prompt) is
+/// written first.
+pub fn read_line(line: *String) -> bool {
+    unsafe { kl_os_flush(); }
+    line_from(0, stdin_ahead[..], &stdin_have, &stdin_at, line).unwrap_or(false)
+}
+
+/// All of standard input that is left (after what `read_line` read), until
+/// its end, as a String to `free`. If it can't be read, what was read.
+pub fn read_all() -> String {
+    unsafe { kl_os_flush(); }
+    var s: String = [];
+    rest_from(0, stdin_ahead[..], &stdin_have, &stdin_at, &s);
+    s
+}
+
+// ---- reading ahead (standard input and Files) -------------------------------
+
+/// Empties the read-ahead buffer `ahead` and fills it again from `fd`:
+/// how many bytes came (`*have`), 0 at the end.
+fn fill_from(fd: i32, ahead: []u8, have: *i64, at: *i64) -> Result<i64, Error> {
+    *at = 0;
+    *have = 0;
+    loop {
+        let n = unsafe { read(fd, &ahead[0], ahead.len as u64) };
+        if n >= 0 {
+            *have = n;
+            return Ok(n);
+        }
+        let e = last_error();
+        if e.errno != EINTR {
+            return Err(e);
+        }
+    }
+}
+
+/// The next line from `fd`, read ahead into `ahead[*at..*have]`, into
+/// `line` (see `File.read_line`).
+fn line_from(fd: i32, ahead: []u8, have: *i64, at: *i64, line: *String) -> Result<bool, Error> {
+    free(take(line));
+    var got = false;
+    // A "\r" at the end of what was read ahead, held back: it is the line's
+    // end if a "\n" comes next.
+    var cr = false;
+    loop {
+        if *at == *have && fill_from(fd, ahead, have, at)? == 0 {
+            if cr {
+                append(line, "\r");
+            }
+            return Ok(got);
+        }
+        got = true;
+        let start = *at;
+        if cr {
+            cr = false;
+            if ahead[start] != '\n' {
+                append(line, "\r");
+            }
+        }
+        var i = start;
+        while i < *have && ahead[i] != '\n' {
+            i += 1;
+        }
+        var end = i;
+        if end > start && ahead[end - 1] == '\r' {
+            end -= 1;
+            cr = i == *have;
+        }
+        append(line, ahead[start..end] as str);
+        if i < *have {
+            *at = i + 1;
+            return Ok(true);
+        }
+        *at = *have;
+    }
+}
+
+/// Appends what is left of `fd`, `ahead[*at..*have]` first, to `s`.
+fn rest_from(fd: i32, ahead: []u8, have: *i64, at: *i64, s: *String) -> Result<(), Error> {
+    loop {
+        if *at < *have {
+            append(s, ahead[*at..*have] as str);
+            *at = *have;
+        }
+        if fill_from(fd, ahead, have, at)? == 0 {
+            return Ok(());
+        }
+    }
+}
+
+// ---- files ------------------------------------------------------------------
+
+/// An open file: its descriptor, and the bytes `read_line` read ahead.
+/// A File owns them (it moves, like a String), and `close` takes it, so a
+/// closed File can't be used. Close every File you open: `--leak-check`
+/// reports those still open at exit.
+pub struct File {
+    /// The file descriptor.
+    fd: i32,
+    /// Bytes read ahead (none until `read_line` needs them):
+    /// `ahead[at..have]` haven't been read yet.
+    ahead: box []u8,
+    have: i64,
+    at: i64,
+}
+
+/// Opens the file at `path` for reading.
+pub fn open(path: str) -> Result<File, Error> {
+    open_as(path, 0)
+}
+
+/// Opens the file at `path` for writing, creating it if it isn't there and
+/// emptying it if it is.
+pub fn create(path: str) -> Result<File, Error> {
+    open_as(path, 1)
+}
+
+/// Opens the file at `path` for writing at its end, creating it if it
+/// isn't there.
+pub fn append_to(path: str) -> Result<File, Error> {
+    open_as(path, 2)
+}
+
+fn open_as(path: str, how: i64) -> Result<File, Error> {
+    let p = c.string(path);
+    let fd = unsafe { kl_os_open(c.ptr(p), how) };
+    free(p);
+    if fd < 0 {
+        return Err(Error { errno: -fd });
+    }
+    unsafe { kl_os_files(1); }
+    Ok(File { fd: fd as i32, ahead: null, have: 0, at: 0 })
+}
+
+impl File {
+    /// Reads into `buf` what there is, up to buf.len bytes: how many it
+    /// read, 0 at the end of the file. It may read fewer than buf.len
+    /// before the end (a pipe or a terminal gives what has arrived). Bytes
+    /// `read_line` read ahead come first.
+    pub fn read(var self, buf: []u8) -> Result<u64, Error> {
+        if buf.len == 0 {
+            return Ok(0);
+        }
+        if self.at < self.have {
+            var n = self.have - self.at;
+            if n > buf.len {
+                n = buf.len;
+            }
+            for i in 0..n {
+                buf[i] = self.ahead[self.at + i];
+            }
+            self.at += n;
+            return Ok(n as u64);
+        }
+        loop {
+            let n = unsafe { read(self.fd, &buf[0], buf.len as u64) };
+            if n >= 0 {
+                return Ok(n as u64);
+            }
+            let e = last_error();
+            if e.errno != EINTR {
+                return Err(e);
+            }
+        }
+    }
+
+    /// Writes all of `bytes` (a str or a String is bytes too), however many
+    /// calls the operating system needs.
+    pub fn write(self, bytes: []const u8) -> Result<(), Error> {
+        var done: i64 = 0;
+        while done < bytes.len {
+            let n = unsafe { write(self.fd, &bytes[done], (bytes.len - done) as u64) };
+            if n < 0 {
+                let e = last_error();
+                if e.errno == EINTR {
+                    continue;
+                }
+                return Err(e);
+            }
+            if n == 0 {
+                return Err(Error { errno: EIO });
+            }
+            done += n;
+        }
+        Ok(())
+    }
+
+    /// Reads the next line into `line`, replacing what it held, without the
+    /// line's end ("\n" or "\r\n"): Ok(true), or Ok(false) at the end of
+    /// the file, when `line` is left empty. A last line without "\n" is
+    /// still a line.
+    pub fn read_line(var self, line: *String) -> Result<bool, Error> {
+        if self.ahead.len == 0 {
+            self.ahead = alloc([]u8, 65536);
+        }
+        line_from(self.fd, self.ahead, &self.have, &self.at, line)
+    }
+
+    /// Closes the file. It takes the File (`f` moves into it), so nothing
+    /// can use it after; a write's error may only show here.
+    pub fn close(self: Self) -> Result<(), Error> {
+        free(self.ahead);
+        unsafe { kl_os_files(-1); }
+        // Linux closes the descriptor even when close fails (EINTR too), so
+        // it is never tried again.
+        if unsafe { close(self.fd) } < 0 {
+            let e = last_error();
+            if e.errno != EINTR {
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    /// Appends the rest of the file to `s`.
+    fn read_rest(var self, s: *String) -> Result<(), Error> {
+        if self.ahead.len == 0 {
+            self.ahead = alloc([]u8, 65536);
+        }
+        rest_from(self.fd, self.ahead, &self.have, &self.at, s)
+    }
+}
+
+/// The whole file at `path`, as a String to `free`.
+pub fn read_file(path: str) -> Result<String, Error> {
+    var f = open(path)?;
+    var s: String = [];
+    match f.read_rest(&s) {
+        Ok(()) => {
+            f.close();
+            Ok(s)
+        }
+        Err(e) => {
+            f.close();
+            free(s);
+            Err(e)
+        }
+    }
+}
+
+/// Makes the file at `path` hold `bytes` (a str or a String is bytes too):
+/// created if it isn't there, replaced if it is.
+pub fn write_file(path: str, bytes: []const u8) -> Result<(), Error> {
+    let f = create(path)?;
+    let written = f.write(bytes);
+    let closed = f.close();
+    written?;
+    closed
+}
+
+/// Removes the file at `path`.
+pub fn remove(path: str) -> Result<(), Error> {
+    let p = c.string(path);
+    let r = unsafe { unlink(c.ptr(p)) };
+    free(p);
+    if r < 0 {
+        return Err(last_error());
+    }
+    Ok(())
+}
+
+/// Is there a file (or directory) at `path`?
+pub fn exists(path: str) -> bool {
+    let p = c.string(path);
+    let r = unsafe { access(c.ptr(p), 0) };
+    free(p);
+    r == 0
+}
+
+// ---- time -------------------------------------------------------------------
+
+/// Milliseconds on a clock that only goes forward (CLOCK_MONOTONIC): the
+/// difference of two readings is the time between them.
+pub fn now_ms() -> u64 {
+    var ts = Timespec { sec: 0, nsec: 0 };
+    unsafe { clock_gettime(1, &ts); }
+    (ts.sec * 1000 + ts.nsec / 1000000) as u64
+}
+
+/// Waits `ms` milliseconds (all of them, even if a signal comes: an
+/// `every` handler's timer, say).
+pub fn sleep_ms(ms: u64) {
+    var req = Timespec { sec: (ms / 1000) as i64, nsec: (ms % 1000 * 1000000) as i64 };
+    var rem = Timespec { sec: 0, nsec: 0 };
+    loop {
+        if unsafe { nanosleep(&req, &rem) } == 0 {
+            return;
+        }
+        if last_error().errno != EINTR {
+            return;
+        }
+        req = rem;
+    }
+}

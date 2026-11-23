@@ -186,6 +186,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         clone_todo: Vec::new(),
         helpers: String::new(),
         target,
+        decls: Vec::new(),
     };
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
@@ -254,6 +255,13 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(out, "{} = type {{ i{}, [{} x i{}] }}", enum_ty_name(&e.name), e.tag.bits(), size / align, align * 8);
     }
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
+    // Milestone S: main gives the `os` library argc and argv.
+    if prog.os {
+        m.decls.push("declare void @kl_os_init(i64, ptr) #0");
+    }
+    if !m.decls.is_empty() {
+        let _ = writeln!(out, "{}\n", m.decls.join("\n"));
+    }
     if checked {
         let _ = writeln!(out, "{}", CHECKED_DECLS);
     }
@@ -278,11 +286,16 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
     let mut entry = String::from("  call void @kl_rt_init()\n");
+    if prog.os {
+        entry.push_str("  %argc64 = sext i32 %argc to i64\n  call void @kl_os_init(i64 %argc64, ptr %argv)\n");
+    }
+    let params = if prog.os { "i32 signext %argc, ptr %argv" } else { "" };
     entry.push_str(&start_handlers(prog, baremetal));
     if main.ret == Type::Unit {
-        entry.push_str("  call void @kl.main()\n");
+        let _ = writeln!(entry, "  call void @{}()", func_symbol(&main.name));
     } else {
-        entry.push_str("  %r = call i32 @kl.main()\n");
+        // `main`, or `main$` for a main returning a Result (milestone S).
+        let _ = writeln!(entry, "  %r = call i32 @{}()", func_symbol(&main.name));
     }
     let r = if main.ret == Type::Unit { "0" } else { "%r" };
     if target == Target::KlausscpuNone {
@@ -298,7 +311,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     }
     match m.di.as_mut() {
         None => {
-            let _ = write!(out, "define signext i32 @main() #0 {{\nentry:\n{entry}}}\n\n");
+            let _ = write!(out, "define signext i32 @main({params}) #0 {{\nentry:\n{entry}}}\n\n");
         }
         Some(di) => {
             // An artificial subprogram at Kl's `main`, so that its code
@@ -306,7 +319,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             let sp = di.subprogram(prog, src, main.span.lo, "main", "main", &[], &Type::Int(IntTy::I32), false, true);
             let (_, line, col) = src.locate(main.span.lo);
             let loc = di.loc(line, col, sp);
-            let _ = write!(out, "define signext i32 @main() #0 !dbg !{sp} {{\nentry:\n");
+            let _ = write!(out, "define signext i32 @main({params}) #0 !dbg !{sp} {{\nentry:\n");
             for l in entry.lines() {
                 let _ = writeln!(out, "{l}, !dbg !{loc}");
             }
@@ -411,6 +424,14 @@ declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare i32 @memcmp(ptr, ptr, i64)
 ";
 
+/// `os.eprint`'s runtime functions (milestone S), declared when used.
+const EPRINT_DECLS: [&str; 4] = [
+    "declare void @kl_eprint_str(ptr, i64) #0",
+    "declare void @kl_eprint_i64(i64) #0",
+    "declare void @kl_eprint_u64(i64) #0",
+    "declare void @kl_eprint_bool(i64) #0",
+];
+
 /// The function a handler's body becomes: called from the trampoline
 /// `kl_irq_entry_N` on bare metal, by the runtime's signal handler hosted.
 fn handler_body_name(h: &hir::Handler, baremetal: bool) -> String {
@@ -510,6 +531,9 @@ struct Module<'a> {
     di: Option<Di>,
     /// For C's calling convention (milestone F).
     target: Target,
+    /// Runtime functions declared only when used (milestone S's
+    /// `os.eprint`), so that the IR of other programs doesn't change.
+    decls: Vec<&'static str>,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -2288,9 +2312,16 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Variant(id, vi, vals) => self.variant(*id, *vi, vals, &e.ty),
             H::Match(scrut, arms) => self.match_expr(scrut, arms, &e.ty, e.span),
-            H::Print(args) => {
+            H::Print(args, err) => {
+                if *err {
+                    for d in EPRINT_DECLS {
+                        if !self.m.decls.contains(&d) {
+                            self.m.decls.push(d);
+                        }
+                    }
+                }
                 for a in args {
-                    self.print(a);
+                    self.print(a, *err);
                 }
                 Val::None
             }
@@ -2927,7 +2958,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
-            H::Call(_, args) | H::Print(args) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().collect(),
+            H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().collect(),
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
             H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
@@ -3564,27 +3595,29 @@ impl<'a, 'm> FnLower<'a, 'm> {
         (p, l)
     }
 
-    fn print(&mut self, a: &'a hir::Expr) {
+    /// One value of `print`, or of `os.eprint` (`err`, milestone S).
+    fn print(&mut self, a: &'a hir::Expr, err: bool) {
         let v = self.expr(a);
+        let pre = if err { "kl_eprint" } else { "kl_print" };
         match &a.ty {
             Type::Str | Type::String => {
                 let (p, l) = self.ptr_len(&a.ty, v);
                 self.check(&p, &l, a.span);
-                self.emit(format!("call void @kl_print_str(ptr {p}, i64 {l})"));
+                self.emit(format!("call void @{pre}_str(ptr {p}, i64 {l})"));
             }
             Type::Bool => {
                 let x = self.val(format!("zext i1 {} to i64", v.s()));
-                self.emit(format!("call void @kl_print_bool(i64 {x})"));
+                self.emit(format!("call void @{pre}_bool(i64 {x})"));
             }
             Type::Int(t) => {
                 let x = self.widen_i64(v.s(), &a.ty);
-                let f = if t.signed() { "kl_print_i64" } else { "kl_print_u64" };
-                self.emit(format!("call void @{f}(i64 {x})"));
+                let f = if t.signed() { "i64" } else { "u64" };
+                self.emit(format!("call void @{pre}_{f}(i64 {x})"));
             }
             Type::Enum(id) => {
                 let tag = v.s();
                 let (p, l) = self.enum_name(*id, &tag);
-                self.emit(format!("call void @kl_print_str(ptr {p}, i64 {l})"));
+                self.emit(format!("call void @{pre}_str(ptr {p}, i64 {l})"));
             }
             _ => {} // Never: unreachable code
         }

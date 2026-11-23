@@ -224,7 +224,16 @@ impl<'a> StaticStrs<'a> {
                 _ => None,
             },
             H::Loop(_) => Some(Why { what: "a value a `break` gives".into(), at: None }),
-            H::Retype(_) => Some(Why { what: "a String's bytes".into(), at: None }),
+            H::Retype(x) => Some(Why {
+                what: match &x.ty {
+                    Type::Slice(_, crate::types::View::Raw) => "memory through a raw pointer",
+                    // `bytes as str` (milestone S).
+                    Type::Slice(..) => "the bytes of a slice",
+                    _ => "a String's bytes",
+                }
+                .into(),
+                at: None,
+            }),
             _ => None,
         }
     }
@@ -314,7 +323,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::Alloc(n) => n.iter().map(|x| E(x)).collect(),
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
-        H::ArrayLit(xs) | H::Call(_, xs) | H::Variant(_, _, xs) | H::Print(xs) => xs.iter().map(E).collect(),
+        H::ArrayLit(xs) | H::Call(_, xs) | H::Variant(_, _, xs) | H::Print(xs, _) => xs.iter().map(E).collect(),
         H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),
         H::RegWait(w) => {

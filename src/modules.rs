@@ -532,8 +532,17 @@ fn reserved_module(n: &str) -> Option<&'static str> {
 /// Check a use of `x` from module `dep` (written `mname.x` at `span`):
 /// it must exist and be `pub`. Reports a problem (and marks the key as
 /// broken, so the checker doesn't report it again).
+/// The built-ins klc's library `os` has besides its items: `os.eprint`,
+/// which takes any number of values as `print` does, so it can't be a Kl
+/// function (milestone S).
+pub const OS_BUILTINS: &[&str] = &["eprint"];
+
 fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broken: &mut Vec<String>, diags: &mut Diags) -> bool {
     let key = format!("{mname}.{x}");
+    // A built-in of klc's library `os`, called like `print` (milestone S).
+    if mods.list[dep].builtin && mods.list[dep].name == "os" && OS_BUILTINS.contains(&x) {
+        return true;
+    }
     match mods.items.get(&key) {
         Some(it) if it.public => true,
         Some(it) => {

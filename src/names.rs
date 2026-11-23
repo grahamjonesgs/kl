@@ -117,6 +117,8 @@ pub struct Globals {
     /// their own names (milestone R).
     pub methods: HashMap<(Owner, String), FuncId>,
     pub main: Option<FuncId>,
+    /// How main prints its `Err` (milestone S), when it returns a `Result`.
+    pub main_err: Option<crate::hir::MainErr>,
     /// Top-level variables, in declaration order.
     pub globals: Vec<GlobalSig>,
     pub global_ids: HashMap<String, usize>,
@@ -508,6 +510,12 @@ impl Globals {
 }
 
 impl Globals {
+    /// The module of klc's library `os` (milestone S), if the program uses
+    /// it: a file os.kl of the program's own is another module.
+    pub fn os_module(&self) -> Option<usize> {
+        self.mods.list.iter().position(|m| m.builtin && m.name == "os")
+    }
+
     /// Report `()` or `!` (milestone S) where a value is kept or passed
     /// (`what`: "a parameter", "the field `P.x`"): `()` has nothing to
     /// keep, and `!` is only a function's result. They stand as a
@@ -642,6 +650,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         func_ids: HashMap::new(),
         methods: HashMap::new(),
         main: None,
+        main_err: None,
         globals: Vec::new(),
         global_ids: HashMap::new(),
         broken: module.broken.clone(),
@@ -657,6 +666,21 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         linux_calls: RefCell::new(Vec::new()),
         pending_mixed: RefCell::new(Vec::new()),
     };
+
+    // 0. klc's `os` library is for Linux (milestone S).
+    if opts.baremetal
+        && let Some(os) = g.os_module()
+    {
+        for m in &g.mods.list {
+            for (_, _, span) in m.uses.iter().filter(|(n, id, _)| n == "os" && *id == Some(os)) {
+                diags.push(
+                    Diag::error(*span, "module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)")
+                        .note(None, "on bare metal there is no operating system: no arguments, files, environment or exit status")
+                        .help("for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`"),
+                );
+            }
+        }
+    }
 
     // 1. Struct and enum names, so field types and signatures can refer to
     //    any of them. Whether an enum is a tagged union is known from the
@@ -917,7 +941,17 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 Some(t) => g.resolve_type(t, diags),
                 None => Type::Unit,
             };
-            if let Some(rt) = &f.ret {
+            // klc's libraries may return a read-only view of memory that
+            // lives as long as the program, made in `unsafe` code, from a
+            // function with no view parameter (milestone S: `os.args()`).
+            // The body is still checked: what it returns carries no loan.
+            let defs = g.defs();
+            let static_view = g.mods.list[g.mods.at(f.name.span.lo)].builtin
+                && matches!(ret, Type::Slice(_, View::Const) | Type::Ptr(_, View::Const))
+                && !params.iter().any(|p| crate::types::view_like(p, &defs));
+            if let Some(rt) = &f.ret
+                && !static_view
+            {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
                 g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
             }
@@ -953,16 +987,43 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if sig.unsafe_ {
                 diags.error(sig.span, "`main` can't be an `unsafe fn`: nothing calls it from `unsafe` code (write an `unsafe` block inside it)");
             }
-            if !matches!(sig.ret, Type::Unit | Type::Int(IntTy::I32) | Type::Error) {
-                diags.error(
-                    sig.span,
-                    format!("`main` must return nothing or i32, not {}", g.show(&sig.ret)),
-                );
+            match main_result(&g, &sig.ret, sig.span) {
+                Ok(e) => g.main_err = e,
+                Err(d) => diags.push(d),
             }
             g.main = Some(id);
         }
     }
     g
+}
+
+/// What `main` may return: nothing, an i32 (the exit status), or (milestone
+/// S) a `Result<(), E>` whose error main prints: an os.Error, a C-like
+/// enum, a str or a String. Some(how) for a `Result`.
+fn main_result(g: &Globals, ret: &Type, span: Span) -> Result<Option<crate::hir::MainErr>, Diag> {
+    use crate::hir::MainErr;
+    let what = "`main` must return nothing, an i32 (the exit status), or a `Result<(), E>`";
+    if matches!(ret, Type::Unit | Type::Int(IntTy::I32) | Type::Error) {
+        return Ok(None);
+    }
+    let Some((Builtin::Result, args)) = ret.enum_id().and_then(|id| g.enums[id].generic.clone()) else {
+        return Err(Diag::error(span, format!("{what}, not {}", g.show(ret))));
+    };
+    if args[0] != Type::Unit {
+        return Err(Diag::error(span, format!("{what}, not {}", g.show(ret)))
+            .note(None, "`Ok` holds nothing in main's result: the program's success is its exit status 0")
+            .help(format!("return `Result<(), {}>`", g.show(&args[1]))));
+    }
+    match &args[1] {
+        Type::Struct(id) if g.os_module().is_some() && g.structs[*id].name == "os.Error" => Ok(Some(MainErr::Errno)),
+        Type::Enum(id) => Ok(Some(MainErr::Enum(*id))),
+        Type::Str => Ok(Some(MainErr::Str)),
+        Type::String => Ok(Some(MainErr::String)),
+        Type::Error => Ok(None),
+        e => Err(Diag::error(span, format!("`main` can't print an error of type {}: on `Err(e)` it prints `error: ` and e, then exits with status 1", g.show(e)))
+            .note(None, "main prints an os.Error (its message), a C-like enum (its variant's name), a str or a String; printing any value comes with milestone P")
+            .help("convert the error first: `Err(e) => return Err(\"what went wrong\")`, or a C-like enum of your errors")),
+    }
 }
 
 /// An `extern fn` or `export fn` (milestone F): each parameter and the
@@ -1031,7 +1092,10 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
-        if crate::cabi::reserved(sym) {
+        // klc's `os` library calls the runtime's `kl_os_` functions, which
+        // klc's own IR never declares (milestone S).
+        let os_runtime = !export && sym.starts_with("kl_os_") && g.os_module() == Some(g.mods.at(f.name.span.lo));
+        if crate::cabi::reserved(sym) && !os_runtime {
             let kind = if export { "export" } else { "extern" };
             let mut d = Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses, so it can't be an `{kind} fn`"));
             if sym == "memcmp" {

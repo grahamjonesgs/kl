@@ -26,6 +26,7 @@
 #include <string.h>
 #ifndef KL_BAREMETAL
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/time.h>
 #include <time.h>
@@ -202,6 +203,28 @@ void kl_print_u64(uint64_t v)
 void kl_print_bool(int64_t b)
 {
 	out_str(1, b ? "true" : "false");
+}
+
+/* `os.eprint` (milestone S): as `print`, to stderr. out() flushes what
+ * `print` buffered first, so the two keep their order in one file. */
+void kl_eprint_str(const char *p, int64_t len)
+{
+	out(2, p, len);
+}
+
+void kl_eprint_i64(int64_t v)
+{
+	out_i64(2, v);
+}
+
+void kl_eprint_u64(uint64_t v)
+{
+	out_u64(2, v);
+}
+
+void kl_eprint_bool(int64_t b)
+{
+	out_str(2, b ? "true" : "false");
 }
 
 /* "panic at file:line:col: " on stderr, after what was printed. */
@@ -428,6 +451,8 @@ void kl_every_start(int64_t ms, void (*body)(void))
 /* ---- the heap ------------------------------------------------------- */
 
 static int64_t n_allocs, n_frees;
+/* Files lib/os.kl opened and hasn't closed (`kl_os_files`). */
+static int64_t n_files;
 
 #ifdef KL_LEAK_CHECK
 static void leak_report(void)
@@ -440,6 +465,11 @@ static void leak_report(void)
 	out_str(2, " allocated, ");
 	out_i64(2, n_frees);
 	out_str(2, " freed)\n");
+	if (n_files != 0) {
+		out_str(2, "leak check: ");
+		out_i64(2, n_files);
+		out_str(2, n_files == 1 ? " file still open\n" : " files still open\n");
+	}
 }
 #endif
 
@@ -497,6 +527,129 @@ _Noreturn void kl_rt_exit(int64_t code)
 {
 	kl_exit((int)code);
 }
+
+/* `fn main() -> Result<(), E>` returned `Err(e)` (milestone S): "error: "
+ * and the error's text on stderr; main then exits with status 1. */
+void kl_rt_main_error(const char *p, int64_t len)
+{
+	flush_stdout();
+	out_str(2, "error: ");
+	out(2, p, len);
+	out_str(2, "\n");
+}
+
+#ifndef KL_BAREMETAL
+/*
+ * ---- the os module (lib/os.kl, milestone S) ---------------------------
+ *
+ * lib/os.kl is Kl over the C library; these are what it can't do itself:
+ * keep main's argc and argv, call `open` (a C variadic function), leave
+ * through kl_exit (what `print` buffered is flushed, the `every` timer
+ * stopped, the leak report made), make errno's message static, and count
+ * open files for the leak report. Only a program that uses `os` calls
+ * them (klc's main passes argc and argv then).
+ */
+/* A Kl str: klc's { ptr, i64 }. */
+struct kl_str {
+	const char *p;
+	int64_t n;
+};
+
+/* A slice of strs: klc's { ptr, i64 }. */
+struct kl_args {
+	const struct kl_str *p;
+	int64_t n;
+};
+
+static struct kl_str *os_args;
+static int64_t os_argc;
+
+/* Called by main, before Kl's main. The strs view argv's strings, which
+ * live as long as the program. */
+void kl_os_init(int64_t argc, char **argv)
+{
+	os_args = calloc(argc > 0 ? (size_t)argc : 1, sizeof *os_args);
+	if (!os_args)
+		return;
+	os_argc = argc;
+	for (int64_t i = 0; i < argc; i++) {
+		os_args[i].p = argv[i];
+		os_args[i].n = (int64_t)strlen(argv[i]);
+	}
+}
+
+/* `os.args()`: a Kl `[]raw str`, { ptr, i64 }. */
+void kl_os_args(struct kl_args *out)
+{
+	out->p = os_args;
+	out->n = os_argc;
+}
+
+/* lib/os.kl's `getenv` has the C function's name. */
+const char *kl_os_getenv(const char *name)
+{
+	return getenv(name);
+}
+
+/* Open `path` for reading (how 0), creating or truncating it for writing
+ * (1), or for appending (2, created if missing): the descriptor, or
+ * -errno. */
+int64_t kl_os_open(const char *path, int64_t how)
+{
+	int flags = O_CLOEXEC;
+	switch (how) {
+	case 0:
+		flags |= O_RDONLY;
+		break;
+	case 1:
+		flags |= O_WRONLY | O_CREAT | O_TRUNC;
+		break;
+	default:
+		flags |= O_WRONLY | O_CREAT | O_APPEND;
+		break;
+	}
+	int fd;
+	do
+		fd = open(path, flags, 0666);
+	while (fd < 0 && errno == EINTR);
+	return fd < 0 ? -(int64_t)errno : fd;
+}
+
+/* errno's message. glibc writes the one of an unknown code into a buffer
+ * that its next call reuses (musl's are all constants); Kl keeps the str,
+ * so that one is a constant here. */
+const char *kl_os_strerror(int64_t code)
+{
+	const char *m = code > 0 && code < 4096 ? strerror((int)code) : NULL;
+	if (!m || strncmp(m, "Unknown error", 13) == 0)
+		return "unknown error";
+	return m;
+}
+
+/* main's `Err(e)` of an os.Error. */
+void kl_os_main_error(int64_t code)
+{
+	const char *m = kl_os_strerror(code);
+	kl_rt_main_error(m, (int64_t)strlen(m));
+}
+
+/* What `print` buffered, out before reading standard input (a prompt). */
+void kl_os_flush(void)
+{
+	flush_stdout();
+}
+
+/* A file opened (+1) or closed (-1). */
+void kl_os_files(int64_t delta)
+{
+	n_files += delta;
+}
+
+_Noreturn void kl_os_exit(int64_t code)
+{
+	kl_exit((int)code);
+}
+#endif
 
 _Noreturn static void panic_msg(const char *msg, const struct kl_loc *loc)
 {
