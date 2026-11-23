@@ -59,6 +59,7 @@ impl<'a> FnChecker<'a> {
             poisoned: false,
             defer_labels: Vec::new(),
             fn_name: None,
+            func_id: None,
             block_spans: Vec::new(),
         }
     }
@@ -157,6 +158,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
     }
+    linux_library_uses(&g, diags);
     if diags.has_errors() {
         return None;
     }
@@ -181,6 +183,64 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         return None;
     }
     Some(prog)
+}
+
+/// Under Linux, the functions of klc's libraries that use registers Linux
+/// doesn't allow (directly, or through the library's other functions) are
+/// errors where the program's code calls them: `uart.puts` is for bare
+/// metal, but `use uart;` alone, or a library's portable functions beside
+/// such ones, are fine.
+fn linux_library_uses(g: &Globals, diags: &mut Diags) {
+    let direct = g.linux_lib.borrow();
+    if direct.is_empty() {
+        return;
+    }
+    let calls = g.linux_calls.borrow();
+    let mods = &g.mods;
+    let in_library = |sp: Span| {
+        let m = mods.at(sp.lo);
+        m != 0 && mods.list[m].builtin
+    };
+    // Each tainted function: the register and where it is used.
+    let mut tainted: HashMap<usize, (RegId, Span)> = HashMap::new();
+    for &(f, r, sp) in direct.iter() {
+        tainted.entry(f).or_insert((r, sp));
+    }
+    loop {
+        let mut more = false;
+        for &(caller, callee, sp) in calls.iter() {
+            if let (Some(c), Some(&t)) = (caller, tainted.get(&callee))
+                && in_library(sp)
+                && !tainted.contains_key(&c)
+            {
+                tainted.insert(c, t);
+                more = true;
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    let allowed: Vec<&str> = g.regs.iter().filter(|r| r.linux).map(|r| r.full_name.as_str()).collect();
+    let mut reported: Vec<usize> = Vec::new();
+    let mut sites: Vec<&(Option<usize>, usize, Span)> = calls.iter().filter(|(_, callee, sp)| tainted.contains_key(callee) && !in_library(*sp)).collect();
+    sites.sort_by_key(|(_, _, sp)| sp.lo);
+    for &&(_, callee, sp) in &sites {
+        if reported.contains(&callee) {
+            continue;
+        }
+        reported.push(callee);
+        let (r, at) = tainted[&callee];
+        let name = g.func_ids.iter().find(|(_, id)| **id == callee).map_or(String::new(), |(n, _)| n.clone());
+        let lib = name.split_once('.').map_or(name.as_str(), |(m, _)| m).to_string();
+        let def = &g.regs[r];
+        let mut d = Diag::error(sp, format!("`{name}` is for bare metal only: it uses `{}` (0x{:X}), which Linux doesn't allow a program", def.full_name, def.addr))
+            .note(Some(at), format!("module `{lib}` uses `{}` here", def.full_name));
+        if reported.len() == 1 {
+            d = d.note(None, format!("a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: {}", allowed.join(", ")));
+        }
+        diags.push(d.help("build for bare metal (`--target klausscpu-none`)"));
+    }
 }
 
 /// The source `interrupt Dev.name` names, and `Dev.name`; None after an
@@ -310,6 +370,8 @@ struct FnChecker<'a> {
     poisoned: bool,
     /// The function being checked (for messages).
     fn_name: Option<String>,
+    /// The function being checked (None for a handler or a global).
+    func_id: Option<usize>,
     /// The blocks being checked, innermost last (for the language
     /// server: where a local can be used).
     block_spans: Vec<Span>,
@@ -1191,6 +1253,7 @@ impl FnChecker<'_> {
         crate::ide::rescope(mark, f.body.span, "param");
         crate::ide::use_(f.name.span, crate::ide::Def::Func(id));
         self.fn_name = Some(f.name.name.clone());
+        self.func_id = Some(id);
         let ret = self.ret.clone();
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -2288,6 +2351,9 @@ impl FnChecker<'_> {
                         // A top-level function as a value.
                         let sig = &self.g.funcs[id];
                         let ty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+                        if self.opts.linux_mmio {
+                            self.g.linux_calls.borrow_mut().push((self.func_id, id, span));
+                        }
                         return mk(H::FuncRef(id), ty);
                     }
                     if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) {
@@ -3421,7 +3487,12 @@ impl FnChecker<'_> {
         let decl = sig.span;
         let names = sig.param_names.clone();
         match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
-            Some(vals) => hir::Expr { kind: H::Call(id, vals), ty: ret, span },
+            Some(vals) => {
+                if self.opts.linux_mmio {
+                    self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
+                }
+                hir::Expr { kind: H::Call(id, vals), ty: ret, span }
+            }
             None => err_expr(span),
         }
     }
@@ -4163,29 +4234,15 @@ impl FnChecker<'_> {
             return true;
         }
         let allowed: Vec<&str> = self.g.regs.iter().filter(|r| r.linux).map(|r| r.full_name.as_str()).collect();
-        // In one of klc's libraries: once, at the `use` that brings it in
-        // (the library is for bare metal; the user can't change it).
-        let mods = &self.g.mods;
-        let m = mods.at(span.lo);
-        if m != 0 && mods.list[m].builtin {
-            let name = mods.list[m].name.clone();
-            let msg = format!("module `{name}` is for bare metal only: it uses registers that Linux doesn't allow a program");
-            if self.diags.list.iter().any(|d| d.msg == msg) {
-                return false;
+        // In one of klc's libraries: allowed here, and an error only if
+        // the program calls the function (`linux_library_uses`), so that a
+        // library can have functions for bare metal beside portable ones.
+        let m = self.g.mods.at(span.lo);
+        if m != 0 && self.g.mods.list[m].builtin {
+            if let Some(f) = self.func_id {
+                self.g.linux_lib.borrow_mut().push((f, r, span));
             }
-            let at = mods
-                .list
-                .iter()
-                .find_map(|x| x.uses.iter().find(|(_, id, _)| *id == Some(m)).filter(|_| !x.builtin).map(|(_, _, sp)| *sp))
-                .or(mods.list[m].via)
-                .unwrap_or(span);
-            self.diags.push(
-                Diag::error(at, msg)
-                    .note(Some(span), format!("`{name}` uses `{}` (0x{:X}) here, for one", def.full_name, def.addr))
-                    .note(None, format!("a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: {}", allowed.join(", ")))
-                    .help(format!("build for bare metal (`--target klausscpu-none`), or do without module `{name}` under Linux")),
-            );
-            return false;
+            return true;
         }
         let msg = format!(
             "`{}` (0x{:X}) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists",

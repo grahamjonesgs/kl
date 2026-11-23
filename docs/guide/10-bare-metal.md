@@ -155,8 +155,8 @@ Don't mix your own UART output with `print`'s within a line without care:
 both use the same transmitter, a byte at a time.
 
 Under Linux the UART belongs to the kernel console, and the driver doesn't
-allow it, so the `uart` module is for bare metal only:
-`--target klausscpu-linux` gives one error, at the `use uart;`.
+allow it, so the `uart` module's functions are for bare metal only: with
+`--target klausscpu-linux`, a call of one is an error that says so.
 
 ## What is different under Linux
 

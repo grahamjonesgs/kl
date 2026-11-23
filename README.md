@@ -747,9 +747,13 @@ it is busy is lost).
 | `uart.read_line(line: *String)` | a line typed at a terminal, into `line` (emptied first): echoed; Backspace and DEL erase the last character, Ctrl-U the line; other control bytes ignored; Enter (CR, LF, or CR LF counted once) ends it, not stored |
 
 Under Linux the UART is the kernel's console, which /dev/klausscpu-mmio
-doesn't allow: a klausscpu-linux program that uses the module gets one
-error at its `use uart;` (a register Linux refuses inside one of klc's
-libraries is reported so, once, rather than at each use in the library).
+doesn't allow: a klausscpu-linux program that calls one of the module's
+functions gets an error at the call (once per function), which names the
+register and the place in lib/uart.kl. Generally, a register Linux refuses
+inside one of klc's libraries is allowed there, and a call from the
+program's code of a library function that uses one (directly or through
+the library's other functions) is the error: a library can have functions
+for bare metal beside portable ones.
 examples/uart_hello.kl uses it; tests/run/uart_shell.kl and uart_poll.kl
 type into it (`// uart-in:`: klausscc's `--uart-in` on bare metal, the
 mock's RX_DATA on the PC).

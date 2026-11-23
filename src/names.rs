@@ -92,6 +92,11 @@ pub struct Globals {
     pub length_errors: RefCell<Vec<Span>>,
     /// The program's modules (modules.rs), for `key`.
     pub mods: crate::modules::Modules,
+    /// Under Linux, the registers Linux refuses that klc's libraries'
+    /// functions use (function, register, where), and the calls made
+    /// (caller, callee, where): check.rs `linux_library_uses`.
+    pub linux_lib: RefCell<Vec<(FuncId, usize, Span)>>,
+    pub linux_calls: RefCell<Vec<(Option<FuncId>, FuncId, Span)>>,
 }
 
 impl Globals {
@@ -334,6 +339,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         early_consts: RefCell::new(Vec::new()),
         length_errors: RefCell::new(Vec::new()),
         mods: module.mods.clone(),
+        linux_lib: RefCell::new(Vec::new()),
+        linux_calls: RefCell::new(Vec::new()),
     };
 
     // 1. Struct and enum names, so field types and signatures can refer to

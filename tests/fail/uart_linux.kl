@@ -1,15 +1,24 @@
 // lib/uart.kl is for bare metal: under Linux the UART is the kernel's
-// console, which /dev/klausscpu-mmio doesn't allow. One error, at the
-// `use`, rather than one for each register the library uses.
+// console, which /dev/klausscpu-mmio doesn't allow. A call of one of its
+// functions is an error at the call, once for each function, rather than
+// one for each register the library uses; `use uart;` alone, and the
+// enum, are fine.
 use uart;
+use uart.{Rx};
 
 fn main() {
     uart.puts("hello\n");
+    uart.puts("again\n");
+    let f: fn() -> u8 = uart.getc;
+    let r = Rx.Empty;
+    print(f(), r == Rx.Empty, "\n");
 }
 
 // flags: --target klausscpu-linux
-// error: uart_linux.kl:4:1: error: module `uart` is for bare metal only: it uses registers that Linux doesn't allow a program
+// error: uart_linux.kl:10:5: error: `uart.puts` is for bare metal only: it uses `Uart.status` (0xF0010010), which Linux doesn't allow a program
 // error: lib/uart.kl:
-// error: note: `uart` uses `Uart.status` (0xF0010010) here, for one
-// error: = help: build for bare metal (`--target klausscpu-none`), or do without module `uart` under Linux
-// error: 1 error found
+// error: note: module `uart` uses `Uart.status` here
+// error: = note: a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists
+// error: = help: build for bare metal (`--target klausscpu-none`)
+// error: uart_linux.kl:12:25: error: `uart.getc` is for bare metal only
+// error: 2 errors found
