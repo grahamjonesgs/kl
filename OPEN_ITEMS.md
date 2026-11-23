@@ -24,6 +24,10 @@ needs from the ones before:
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
 
+Graham (2026-11-23): go through all six without waiting for him, board
+tests and merges included, with a short report after each merge; stop only
+for a failure or a review finding that needs his call.
+
 Each milestone follows the usual route: an Opus agent builds it, an
 independent Opus reviewer attacks it, the findings are fixed with
 regression tests, then `cargo test`, the board (Linux normal and checked,
@@ -93,7 +97,8 @@ Why: the guide twice works around their absence (`-1` for "none yet", and
   `unwrap_or`, `is_ok`, `is_err`.
 - Ownership: an `Option` of an owner is an owner; `match` and `?` move out
   of it.
-- Uses in the libraries: `text.parse_int` returns `Result<i64, ParseError>`;
+- Uses in the libraries (**Decided**, Graham 2026-11-23: replace the old
+  forms, no second API): `text.parse_int` returns `Result<i64, ParseError>`;
   `uart.try_getc` returns `Option<u8>`; `wait change ... within T ms`
   without `else` could give an `Option` (to decide in O).
 
@@ -138,6 +143,10 @@ and no files, only `print`.
   "Format Document" and format-on-save work.
 - `cargo test` checks that every example, test program and library file is
   already formatted, and that formatting twice changes nothing.
+- **Decided** (Graham, 2026-11-23): when Z lands, every existing `.kl` file
+  (examples, libraries, tests, guide examples) is reformatted in one
+  mechanical commit; expectations whose line numbers move are re-blessed
+  after checking.
 
 ## 2. Open: the language
 
@@ -199,6 +208,8 @@ and no files, only `print`.
 
 ## 6. Housekeeping
 
-- The merged `modules` branch's worktree, ~/.cache/kl-modules, and the
-  symlinks the modules agent left in ~/.cache (klausscc, klausscpu-llvm,
-  klausscpu-runtime, klaussCPU, klm-tmp) can be removed (ask Graham).
+- The symlinks in ~/.cache (klausscc, klausscpu-llvm, klausscpu-runtime,
+  klaussCPU, pointing at ~/Documents/src): a worktree in ~/.cache needs them,
+  since klc finds the toolchain and runtime next to its checkout. Remove them
+  after milestone Z (Graham agreed). The modules worktree and ~/.cache/klm-tmp
+  were removed on 2026-11-23.
