@@ -1,0 +1,17 @@
+// klc --checked across modules: the program keeps a raw pointer to a box,
+// a module frees the box, and another of its functions follows the
+// pointer: the panic names the module's file and line.
+use cells;
+
+fn main() {
+    var c = cells.make(3);
+    let keep = c as *raw cells.Cell;
+    print(cells.get(c), "\n");
+    cells.drop(c);
+    print(cells.peek(keep), "\n");
+}
+
+// flags: --checked
+// out: 3
+// exit: 101
+// stderr: modules_checked/cells.kl:21:14: use after free

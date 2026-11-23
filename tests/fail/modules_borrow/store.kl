@@ -1,0 +1,19 @@
+pub struct Cell { v: i64 }
+
+pub fn fill(xs: *[dyn]i64, n: i64) {
+    for i in 0..n {
+        append(xs, i);
+    }
+}
+
+pub fn largest(xs: []const i64) -> *const i64 {
+    &xs[xs.len - 1]
+}
+
+pub fn consume(xs: [dyn]i64) {
+    free(xs);
+}
+
+pub fn drop(c: box Cell) {
+    free(c);
+}

@@ -1,0 +1,2 @@
+pub fn hammer() {}
+pub fn saw() {}

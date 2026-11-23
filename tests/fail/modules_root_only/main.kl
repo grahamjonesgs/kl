@@ -1,0 +1,13 @@
+// `fn main`, `interrupt` handlers and `every` belong in the program's file,
+// not in a module.
+use worker;
+
+fn main() {
+    worker.work();
+}
+
+// flags: --target klausscpu-none
+// error: worker.kl:6:4: error: `fn main` must be in the program's file, not in module `worker`
+// error: worker.kl:8:1: error: an `interrupt` handler must be in the program's file, not in module `worker`
+// error: worker.kl:10:1: error: an `every` handler must be in the program's file, not in module `worker`
+// error: 3 errors found

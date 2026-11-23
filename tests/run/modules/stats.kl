@@ -1,0 +1,13 @@
+// Used by the program and by `shapes`: one module, one copy of its state.
+var calls: i64 = 0;
+pub var total: i64 = 0;
+pub let LIMIT: i64 = 100;
+
+pub fn add(n: i64) {
+    calls += 1;
+    total += n;
+}
+
+pub fn count() -> i64 {
+    calls
+}

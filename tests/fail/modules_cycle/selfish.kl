@@ -1,0 +1,2 @@
+use selfish;
+pub fn s() {}

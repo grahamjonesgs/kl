@@ -1,0 +1,22 @@
+pub struct Cell { v: i64, spare: i64 }
+
+pub fn make(v: i64) -> box Cell {
+    var c = alloc(Cell);
+    c.v = v;
+    c
+}
+
+pub fn get(c: *const Cell) -> i64 {
+    c.v
+}
+
+/// Frees the cell.
+pub fn drop(c: box Cell) {
+    free(c);
+}
+
+/// Follows a raw pointer: after `drop`, a use after free, which a checked
+/// build catches.
+pub fn peek(p: *raw Cell) -> i64 {
+    unsafe { p.v }
+}

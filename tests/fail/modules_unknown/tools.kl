@@ -1,0 +1,4 @@
+pub struct Blade { edge: i64 }
+
+/// Uses the program's `helper`, which a module can't see.
+pub fn blade() -> Blade { Blade { edge: helper() } }

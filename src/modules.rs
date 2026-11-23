@@ -201,16 +201,14 @@ impl Loader<'_> {
                 let mut cycle: Vec<&str> = self.stack[k..].iter().map(|&x| self.infos[x].name.as_str()).collect();
                 cycle.push(&self.infos[dep].name);
                 let chain = cycle.join(" -> ");
-                let msg = if dep == id {
-                    format!("module `{name}` can't use itself")
+                let d = if dep == id {
+                    Diag::error(u.name.span, format!("module `{name}` can't use itself")).note(None, "a module's own items are visible in it without `use`")
                 } else {
-                    format!("`use {name};` makes a cycle of modules: {chain}")
-                };
-                self.diags.push(
-                    Diag::error(u.name.span, msg)
+                    Diag::error(u.name.span, format!("`use {name};` makes a cycle of modules: {chain}"))
                         .note(None, "a module is compiled after the modules it uses, so modules can't use each other in a cycle")
-                        .help("move what the modules in the cycle share into a module of its own, which they can all use"),
-                );
+                        .help("move what the modules in the cycle share into a module of its own, which they can all use")
+                };
+                self.diags.push(d);
                 self.infos[id].uses.push((name.clone(), None, u.span));
                 continue;
             }
@@ -352,8 +350,17 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
             let Some((dep, _)) = mods.used(m, &u.name.name) else { continue };
             for a in &u.names {
                 let key = format!("{}.{}", u.name.name, a.name);
-                if let Some(dep) = dep {
-                    check_ref(&mods, dep, &u.name.name, &a.name, a.span, &mut out.broken, diags);
+                let found = match dep {
+                    Some(dep) => check_ref(&mods, dep, &u.name.name, &a.name, a.span, &mut out.broken, diags),
+                    None => {
+                        out.broken.push(key.clone());
+                        false
+                    }
+                };
+                if !found {
+                    // Recorded, so its uses aren't reported again.
+                    mods.list[m].imports.entry(a.name.clone()).or_insert((key, a.span));
+                    continue;
                 }
                 if let Some((prev, at)) = mods.list[m].imports.get(&a.name) {
                     let what = if *prev == key { format!("`{}` is brought in twice", a.name) } else { format!("`{}` is brought in from two modules (`{prev}` and `{key}`)", a.name) };
@@ -399,7 +406,7 @@ fn module_clashes(mods: &Modules, m: usize, uses: &[ast::Use], diags: &mut Diags
     let mut seen: Vec<&str> = Vec::new();
     for u in uses {
         let n = &u.name.name;
-        if seen.contains(&n.as_str()) {
+        if seen.contains(&n.as_str()) || !matches!(mods.used(m, n), Some((Some(_), _))) {
             continue;
         }
         seen.push(n);
@@ -423,10 +430,10 @@ fn module_clashes(mods: &Modules, m: usize, uses: &[ast::Use], diags: &mut Diags
 /// Check a use of `x` from module `dep` (written `mname.x` at `span`):
 /// it must exist and be `pub`. Reports a problem (and marks the key as
 /// broken, so the checker doesn't report it again).
-fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broken: &mut Vec<String>, diags: &mut Diags) {
+fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broken: &mut Vec<String>, diags: &mut Diags) -> bool {
     let key = format!("{mname}.{x}");
     match mods.items.get(&key) {
-        Some(it) if it.public => {}
+        Some(it) if it.public => true,
         Some(it) => {
             let path = &mods.list[dep].path;
             let what = match it.kind {
@@ -441,8 +448,9 @@ fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broke
                     .note(Some(it.span), format!("`{x}` is declared here, without `pub`"))
                     .help(format!("if other modules should use it, add `pub` in {path}: `pub {what} {x}`")),
             );
+            true
         }
-        None if mods.keys.contains(&key) => {}
+        None if mods.keys.contains(&key) => true,
         None => {
             let mut d = Diag::error(span, format!("module `{mname}` has no item `{x}`"));
             if mods.devices.contains(x) {
@@ -461,6 +469,7 @@ fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broke
             }
             diags.push(d);
             broken.push(key);
+            false
         }
     }
 }
@@ -529,7 +538,9 @@ impl Rewriter<'_> {
     fn path(&mut self, name: &str, span: Span, what: &str) {
         let Some((m, x)) = name.split_once('.') else { return };
         match self.mods.used(self.m, m) {
-            Some((Some(dep), _)) => check_ref(self.mods, dep, m, x, span, self.broken, self.diags),
+            Some((Some(dep), _)) => {
+                check_ref(self.mods, dep, m, x, span, self.broken, self.diags);
+            }
             Some((None, _)) => self.broken.push(name.to_string()),
             None => {
                 if !self.broken.iter().any(|b| b == name) {
@@ -625,7 +636,9 @@ impl Rewriter<'_> {
                 {
                     let key = format!("{m}.{}", f.name);
                     match dep {
-                        Some(dep) => check_ref(self.mods, dep, m, &f.name, f.span, self.broken, self.diags),
+                        Some(dep) => {
+                            check_ref(self.mods, dep, m, &f.name, f.span, self.broken, self.diags);
+                        }
                         None => self.broken.push(key.clone()),
                     }
                     let span = base.span.to(f.span);

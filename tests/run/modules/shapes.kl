@@ -1,0 +1,36 @@
+// Shapes: pub types and functions, a private helper, and calls into
+// `stats`, which the program uses too.
+use stats;
+
+pub struct Rect { w: i64, h: i64 }
+
+pub enum Kind: u8 { Tall = 2, Wide = 1 }
+
+pub enum Shape { Square(i64), Circle(i64), Dot }
+
+pub fn area(r: *const Rect) -> i64 {
+    stats.add(1);
+    mul(r.w, r.h)
+}
+
+pub fn square(n: i64) -> Rect {
+    Rect { w: n, h: n }
+}
+
+/// Takes the box and frees it.
+pub fn boxed_area(b: box Rect) -> i64 {
+    defer free(b);
+    area(&*b)
+}
+
+pub fn size(s: Shape) -> i64 {
+    match s {
+        Shape.Square(n) => mul(n, n),
+        Shape.Circle(r) => mul(3, mul(r, r)),
+        Shape.Dot => 0,
+    }
+}
+
+fn mul(a: i64, b: i64) -> i64 {
+    a * b
+}

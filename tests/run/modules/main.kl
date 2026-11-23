@@ -1,0 +1,88 @@
+// A program of several modules (modules.rs): pub structs and enums across
+// modules, in types, struct literals, `alloc`, casts and patterns; names
+// brought in with `use m.{a}` beside qualified ones; a module's globals,
+// private and pub; `stats` used by both `main` and `shapes` (one copy of
+// its state); a device declared in a module, used here unqualified; and
+// the ownership and borrow rules across the boundary.
+use board;
+use shapes;
+use shapes.{area, Shape};
+use stats;
+use lights;
+use buffers;
+
+/// The program's own function, beside `area` brought in from `shapes`.
+fn perimeter(r: *const shapes.Rect) -> i64 {
+    2 * (r.w + r.h)
+}
+
+/// A program's struct holding another module's.
+struct Labelled {
+    label: str,
+    rect: shapes.Rect,
+    kind: shapes.Kind,
+}
+
+fn describe(s: Shape) -> str {
+    match s {
+        shapes.Shape.Square(n) if n > 5 => "big square",
+        Shape.Square(_) => "square",
+        shapes.Shape.Circle(_) => "circle",
+        shapes.Shape.Dot => "dot",
+    }
+}
+
+fn main() {
+    let r = shapes.Rect { w: 3, h: 4 };
+    print(area(&r), " ", shapes.area(&r), " ", perimeter(&r), "\n");
+    let l = Labelled { label: "box", rect: shapes.square(2), kind: shapes.Kind.Wide };
+    print(l.label, " ", area(&l.rect), " ", l.kind as i64, " ", shapes.Kind.Tall as i64, "\n");
+    for s in [shapes.Shape.Square(9), Shape.Square(2), shapes.Shape.Circle(1), shapes.Shape.Dot] {
+        print(describe(s), " ", shapes.size(s), "\n");
+    }
+    // `alloc` and a box of another module's type, freed by it.
+    var b = alloc(shapes.Rect);
+    b.w = 5;
+    b.h = 6;
+    print(shapes.boxed_area(b), "\n");
+    // Globals: `stats` counts the calls of both modules.
+    stats.add(10);
+    print(stats.count(), " ", stats.total, " ", stats.LIMIT, "\n");
+    stats.total = 100;
+    stats.add(1);
+    print(stats.count(), " ", stats.total, "\n");
+    // A device declared in a module is global.
+    Status.leds = 0x5A;
+    lights.flash(3);
+    print(Status.leds, "\n");
+    // Views and owners across the boundary.
+    var xs: [dyn]i64 = [];
+    buffers.fill(&xs, 4);
+    print(buffers.sum(xs[..]), " ", *buffers.largest(xs[..]), "\n");
+    let w = buffers.first_word("hello modules");
+    print(w, "\n");
+    var name: String = [];
+    buffers.greet(&name, "Ada");
+    print(name, "\n");
+    buffers.consume(xs);
+    free(name);
+}
+
+// out: 12 12 14
+// out: box 4 1 2
+// out: big square 81
+// out: square 4
+// out: circle 3
+// out: dot 0
+// out: 30
+// out: 5 14 100
+// out: 6 101
+// out: 3
+// out: 10 4
+// out: hello
+// out: hello, Ada
+// mmio: write Status.leds @0xf0040000 = 0x5a
+// mmio: write Status.leds @0xf0040000 = 0x3
+// mmio: read  Status.leds @0xf0040000 -> 0x3
+// io: LEDS 0x005a
+// io: LEDS 0x0003

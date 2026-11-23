@@ -1,0 +1,12 @@
+// `use NAME;` finds NAME.kl next to the file, else klc's built-in library:
+// both is an error naming both.
+use display;
+
+fn main() {
+    print(display.text("x"), "\n");
+}
+
+// error: main.kl:3:5: error: `use display;` is ambiguous: there is a file `
+// error: modules_ambiguous/display.kl`, and klc has a built-in library `display`
+// error: = help: rename `
+// error: 1 error found

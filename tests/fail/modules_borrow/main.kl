@@ -1,0 +1,25 @@
+// The ownership and borrow checks treat another module's functions as the
+// program's own: an owner moved into one can't be used after; a view one
+// returns (the one-input rule) keeps its source borrowed.
+use store;
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    store.fill(&xs, 3);
+    let big = store.largest(xs[..]);
+    append(&xs, 4);
+    print(*big, "\n");
+    store.consume(xs);
+    print(xs.len, "\n");
+    let b = alloc(store.Cell);
+    store.drop(b);
+    store.drop(b);
+}
+
+// error: main.kl:10:5: error: cannot append to `xs` while a read-only view of `xs[..]` is in use
+// error: main.kl:9:15: note: the view is taken here
+// error: main.kl:13:11: error: `xs` is used here after it was moved
+// error: main.kl:12:19: note: `xs` is moved here
+// error: main.kl:16:16: error: `b` is moved here after it was moved
+// error: `b` is a box store.Cell, which owns memory
+// error: 3 errors found

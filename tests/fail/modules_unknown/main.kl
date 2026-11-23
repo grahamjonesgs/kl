@@ -1,0 +1,29 @@
+// Unknown names around modules: a module that doesn't exist, an item a
+// module doesn't have, a qualifier that isn't a module this file uses, a
+// module's item used unqualified without `use m.{x}`, a module as a value,
+// and (in the module) the program's own items, which modules can't see.
+use nowhere;
+use tools;
+
+fn helper() -> i64 { 1 }
+
+fn main() {
+    tools.sharpen();
+    let t: tools.Blade = tools.blade();
+    let u: knives.Blade = tools.blade();
+    print(t.edge, u.edge, nowhere.thing, "\n");
+    print(blade().edge, "\n");
+    print(tools, "\n");
+}
+
+// error: main.kl:5:5: error: no module `nowhere`
+// error: main.kl:11:11: error: module `tools` has no item `sharpen`
+// error: note: its `pub` items are: `Blade`, `blade`
+// error: main.kl:13:12: error: unknown type `knives.Blade`: this file doesn't use a module `knives`
+// error: = help: to use module `knives`'s items, add `use knives;` to this file
+// error: main.kl:15:11: error: unknown function `blade`
+// error: = help: `blade` is module `tools`'s: write `tools.blade`, or bring it in with `use tools.{blade};`
+// error: main.kl:16:11: error: `tools` is a module, not a value
+// error: tools.kl:4:41: error: unknown function `helper`
+// error: main.kl:8:4: note: the program's file defines a function `helper`, but a module can't see the program's items
+// error: 6 errors found

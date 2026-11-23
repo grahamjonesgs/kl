@@ -1,0 +1,37 @@
+// A module's name can't be another name the file sees: a local, a
+// function, a global, a type or a device. A name brought in with
+// `use m.{a}` can't be one the module defines, or a device's, or come
+// from two modules.
+use board;
+use tools;
+use parts;
+use Board;
+use tools.{hammer, saw, Uart};
+use parts.{saw, wheel};
+use wheel;
+
+fn hammer() {}
+
+struct wheel { n: i64 }
+
+fn main() {
+    let tools = 1;
+    print(tools, "\n");
+    for parts in 0..2 {
+        print(parts, "\n");
+    }
+}
+
+// error: main.kl:8:5: error: module `Board` has the same name as a device
+// error: main.kl:9:12: error: `use tools.{hammer}` brings in `hammer`, but this module defines a function `hammer` too
+// error: main.kl:13:4: note: the function `hammer` is defined here
+// error: = help: rename one, or leave `hammer` out of the list and write `tools.hammer`
+// error: main.kl:9:25: error: module `tools` has no item `Uart`
+// error: `Uart` is a device, and devices are visible in every module: write `Uart`, not `tools.Uart`
+// error: main.kl:10:12: error: `saw` is brought in from two modules (`tools.saw` and `parts.saw`)
+// error: main.kl:9:20: note: it is brought in here first
+// error: main.kl:11:5: error: module `wheel` has the same name as a struct of this module
+// error: main.kl:15:8: note: the struct `wheel` is defined here
+// error: main.kl:18:9: error: `tools` is the name of a module this file uses, so it can't name a local variable
+// error: main.kl:6:1: note: `use tools;` brings it in here
+// error: main.kl:20:9: error: `parts` is the name of a module this file uses, so it can't name a local variable

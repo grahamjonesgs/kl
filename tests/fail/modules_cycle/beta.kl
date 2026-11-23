@@ -1,0 +1,4 @@
+// beta uses alpha, which uses beta.
+use alpha;
+pub fn b() {}
+pub fn c() { alpha.a(); }

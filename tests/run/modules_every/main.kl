@@ -1,0 +1,21 @@
+// The program's `every` handler calls a module, whose `shared var` the
+// main program waits on: a module's globals and functions in a handler's
+// context, as the program's own would be.
+use ticker;
+use ticker.{ticks};
+
+every 5 ms {
+    ticker.step(3);
+}
+
+fn main() {
+    print("main starts\n");
+    wait until ticks == 3;
+    print("main saw ", ticker.ticks, " ticks\n");
+}
+
+// out: main starts
+// out: tick 1
+// out: tick 2
+// out: tick 3
+// out: main saw 3 ticks

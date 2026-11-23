@@ -1,0 +1,23 @@
+// The syntax around modules: no glob imports, an empty list, `pub` only
+// before what other modules can use.
+use display.*;
+use display.{};
+pub use board;
+
+pub device Gadget at 0xF000_0000 {
+    reg a : RW u8 @ 0x00;
+}
+
+pub every 10 ms {}
+
+pub fn main() {}
+
+// error: modules_syntax.kl:3:13: error: expected `{` and the names to bring in
+// error: (there are no glob imports)
+// error: modules_syntax.kl:4:14: error: `use NAME.{}` brings in nothing
+// error: modules_syntax.kl:5:1: error: `pub` isn't allowed here
+// error: `use` brings a module in for this file only; it can't be `pub`
+// error: modules_syntax.kl:7:1: error: `pub` isn't allowed here
+// error: a device is visible in every module, so it takes no `pub`
+// error: modules_syntax.kl:11:1: error: `pub` isn't allowed here
+// error: a handler belongs to the program

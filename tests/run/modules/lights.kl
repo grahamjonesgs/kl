@@ -1,0 +1,8 @@
+// A device declared in a module is visible everywhere, unqualified.
+device Status at 0xF004_0000 {
+    reg leds : RW u16 @ 0x00 linux;
+}
+
+pub fn flash(n: u16) {
+    Status.leds = n;
+}

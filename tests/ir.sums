@@ -179,6 +179,12 @@ d73487fde3c4ef51 x86_64-linux tests/run/linked_list.kl
 b8acfa69b217345e x86_64-linux tests/run/match_review.kl
 917eff04364515c0 klausscpu-linux tests/run/match_review.kl
 6475d548bc0332cc klausscpu-none tests/run/match_review.kl
+3028634e817fc3c9 x86_64-linux tests/run/modules/main.kl
+dfdc7e3407d0790f klausscpu-linux tests/run/modules/main.kl
+3ce6917b77481810 klausscpu-none tests/run/modules/main.kl
+7198c772659bbca3 x86_64-linux tests/run/modules_every/main.kl
+e62a55282c140981 klausscpu-linux tests/run/modules_every/main.kl
+cb6ea0ba611ef064 klausscpu-none tests/run/modules_every/main.kl
 0fa8222ad6cd6023 x86_64-linux tests/run/moves.kl
 5b33d561d238695d klausscpu-linux tests/run/moves.kl
 82faee62c54241eb klausscpu-none tests/run/moves.kl

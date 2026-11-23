@@ -1,0 +1,10 @@
+use board;
+
+pub fn work() {}
+
+/// Not the program's start: an error.
+fn main() {}
+
+interrupt Timer.tick {}
+
+every 10 ms {}

@@ -1,0 +1,46 @@
+// Views and owners across a module boundary: the ownership and borrow
+// rules treat these functions as they treat the program's own.
+
+/// Appends 1..=n.
+pub fn fill(xs: *[dyn]i64, n: i64) {
+    for i in 1..=n {
+        append(xs, i);
+    }
+}
+
+pub fn sum(xs: []const i64) -> i64 {
+    var s = 0;
+    for x in xs {
+        s += x;
+    }
+    s
+}
+
+/// A view into `xs` (the one-input rule): the largest element.
+pub fn largest(xs: []const i64) -> *const i64 {
+    var k = 0;
+    for i in 1..xs.len {
+        if xs[i] > xs[k] {
+            k = i;
+        }
+    }
+    &xs[k]
+}
+
+/// The text up to the first space: a view of `s`.
+pub fn first_word(s: str) -> str {
+    var i = 0;
+    while i < s.len && s[i] != ' ' {
+        i += 1;
+    }
+    s[..i]
+}
+
+pub fn greet(out: *String, who: str) {
+    append(out, "hello, ", who);
+}
+
+/// Takes the array and frees it.
+pub fn consume(xs: [dyn]i64) {
+    free(xs);
+}

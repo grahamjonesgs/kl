@@ -1,0 +1,13 @@
+pub shared var ticks: u32 = 0;
+
+fn show(n: u32) {
+    print("tick ", n, "\n");
+}
+
+/// Counts up to `limit`, printing each tick.
+pub fn step(limit: u32) {
+    if ticks < limit {
+        ticks += 1;
+        show(ticks);
+    }
+}

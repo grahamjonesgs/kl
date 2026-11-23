@@ -1,0 +1,32 @@
+// Items are private to their module unless `pub`: each use from outside
+// is an error with a note at the item and a help line to add `pub`.
+use vault;
+use vault.{open, Secret};
+
+fn main() {
+    print(vault.code(), "\n");
+    let s: vault.Secret = vault.make();
+    print(vault.PIN, vault.tries, "\n");
+    match vault.state() {
+        vault.State.Locked => {}
+        vault.State.Open => {}
+    }
+    open();
+    let p = vault.Point { x: 1, y: 2 };
+    print(p.x, "\n");
+}
+
+// error: main.kl:4:12: error: the function `open` is private to module `vault`
+// error: main.kl:4:18: error: the struct `Secret` is private to module `vault`
+// error: main.kl:7:17: error: the function `code` is private to module `vault`
+// error: vault.kl:4:4: note: `code` is declared here, without `pub`
+// error: = help: if other modules should use it, add `pub` in
+// error: vault.kl: `pub fn code`
+// error: main.kl:8:12: error: the struct `Secret` is private to module `vault`
+// error: = help: if other modules should use it, add `pub` in
+// error: main.kl:9:17: error: the constant `PIN` is private to module `vault`
+// error: `pub let PIN`
+// error: main.kl:9:28: error: the variable `tries` is private to module `vault`
+// error: `pub var tries`
+// error: main.kl:11:9: error: the enum `State` is private to module `vault`
+// error: `pub enum State`

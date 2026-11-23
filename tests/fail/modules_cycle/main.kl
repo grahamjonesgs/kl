@@ -1,0 +1,15 @@
+// Modules can't use each other in a cycle: the error names the cycle, at
+// the `use` that closes it. A module using itself is the shortest cycle.
+use alpha;
+use selfish;
+
+fn main() {
+    alpha.a();
+}
+
+// error: beta.kl:2:5: error: `use alpha;` makes a cycle of modules: alpha -> beta -> alpha
+// error: = note: a module is compiled after the modules it uses, so modules can't use each other in a cycle
+// error: = help: move what the modules in the cycle share into a module of its own, which they can all use
+// error: selfish.kl:1:5: error: module `selfish` can't use itself
+// error: = note: a module's own items are visible in it without `use`
+// error: 2 errors found
