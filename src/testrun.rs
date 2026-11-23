@@ -132,18 +132,18 @@ fn run_limited(cmd: &mut Command, input: Option<&Path>, limit: f64) -> Result<(V
     };
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("can't run {}: {e}", cmd.get_program().to_string_lossy()))?;
-    let mut so = child.stdout.take().unwrap();
-    let mut se = child.stderr.take().unwrap();
-    let ro = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = so.read_to_end(&mut b);
-        b
-    });
-    let re = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = se.read_to_end(&mut b);
-        b
-    });
+    // Each pipe read to its end on a thread of its own, sent back whole.
+    let reader = |mut r: Box<dyn Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = r.read_to_end(&mut b);
+            let _ = tx.send(b);
+        });
+        rx
+    };
+    let ro = reader(Box::new(child.stdout.take().unwrap()));
+    let re = reader(Box::new(child.stderr.take().unwrap()));
     let start = Instant::now();
     let limit = Duration::from_secs_f64(limit.max(0.001));
     let status = loop {
@@ -158,10 +158,10 @@ fn run_limited(cmd: &mut Command, input: Option<&Path>, limit: f64) -> Result<(V
             Err(e) => return Err(e.to_string()),
         }
     };
-    // A grandchild that kept the pipes open would keep the readers going:
-    // they end with the process here (its children are the test's affair).
-    let o = ro.join().unwrap_or_default();
-    let e = re.join().unwrap_or_default();
+    // A process the test started that kept the pipes open would keep the
+    // readers going: what they have after a moment is the output.
+    let o = ro.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+    let e = re.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
     Ok((o, e, status))
 }
 

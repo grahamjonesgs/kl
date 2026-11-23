@@ -17,9 +17,10 @@
 #                              compares; then klc's own checks: `klc run`
 #                              (also with a C file, and with arguments and
 #                              standard input), --emit-ll, a compile
-#                              error, the x86_64 and bare-metal errors, and
+#                              error, the x86_64 and bare-metal errors,
 #                              bare-metal builds with the kit (also with a
-#                              C file and -l m)
+#                              C file and -l m), and `klc test` (milestone
+#                              P) on klctest/ and libtest/text.kl
 #
 # It doesn't touch the board. Then, from the PC:
 #   scp target/kl-native.tar.gz root@board:/data/
@@ -54,7 +55,9 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/option.kl run/result.kl run/option_owners.kl run/option_unwrap_none.kl \
 	run/ffi_abi/main.kl run/ffi_memory/main.kl run/ffi_layout/main.kl \
 	run/unit.kl run/os_args.kl run/os_stdin.kl run/os_files.kl run/os_exit.kl \
-	run/main_result_errno.kl run/main_result_string.kl run/bytes_str.kl; do
+	run/main_result_errno.kl run/main_result_string.kl run/bytes_str.kl \
+	run/print_values.kl run/print_format.kl run/print_handler.kl run/assert_eq_fail.kl \
+	run/unwrap_err_value.kl run/main_result_struct.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -81,6 +84,31 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 done
 # `klc run FILE.kl -- ARGS` and standard input (milestone S).
 printf 'use os;\n\nfn main() {\n    for a in os.args()[1..] {\n        print("[", a, "]");\n    }\n    var line: String = [];\n    while os.read_line(&line) {\n        print(" ", line);\n    }\n    free(line);\n    print("\\n");\n}\n' > "$OUT/run_args.kl"
+# `klc test` (milestone P): tests/klctest's samples (a program with a
+# module, and every way a test fails), and a library's own tests, each in a
+# directory of its own (lib/text.kl beside the programs would be their
+# module `text`).
+mkdir -p "$OUT/klctest/modules" "$OUT/libtest"
+cp klctest/modules/main.kl klctest/modules/shapes.kl "$OUT/klctest/modules/"
+cp klctest/failing.kl "$OUT/klctest/"
+cp ../lib/text.kl "$OUT/libtest/"
+printf '%s\n' 'ok    doubles' 'ok    parses' 'ok    shapes.area_of_a_square' 'ok    shapes.area_of_nothing' '4 passed, 0 failed' > "$OUT/klctest/modules.expected"
+cat > "$OUT/klctest/failing.expected" <<'EXPECTED'
+ok    passes
+FAIL  unequal (failing.kl:17:5: assertion failed: left == right)
+        left: Some("a")
+       right: None
+      --- output
+      about to compare
+FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
+FAIL  panics (failing.kl:27:5: gave up)
+      --- output
+      a message first
+FAIL  exits (failing.kl:30:9: exit status 3)
+FAIL  spins (failing.kl:34:9: timed out after 3 s)
+ok    sees_arguments
+2 passed, 5 failed
+EXPECTED
 # Something that doesn't compile, for the diagnostics.
 printf 'fn main() {\n    let x: i32 = 1;\n    let y: i64 = x;\n}\n' > "$OUT/bad.kl"
 
@@ -204,6 +232,21 @@ if [ "$all" -eq 0 ]; then
 	# klc run with arguments and standard input (milestone S).
 	out=$(printf 'a line\nanother\n' | "$KLC" run run_args.kl -- one "two words" "" 2>&1)
 	[ "$out" = "[one][two words][] a line another" ] && ok "klc run with arguments and input" || bad "klc run with arguments and input" "got: $out"
+	# klc test (milestone P): a program's tests and its module's; every way
+	# to fail (with a 3 s limit for the one that spins) and the arguments
+	# after `--`; the text library's own tests.
+	out=$(cd klctest/modules && "$KLC" test main.kl < /dev/null 2>&1)
+	st=$?
+	[ $st = 0 ] && [ "$out" = "$(cat klctest/modules.expected)" ] && ok "klc test" ||
+		{ bad "klc test" "status $st"; echo "$out" | sed 's/^/  /'; }
+	out=$(cd klctest && "$KLC" test failing.kl --timeout 3 -- one "two words" < /dev/null 2>&1)
+	st=$?
+	[ $st = 1 ] && [ "$out" = "$(cat klctest/failing.expected)" ] && ok "klc test: failing tests" ||
+		{ bad "klc test: failing tests" "status $st"; echo "$out" | sed 's/^/  /'; }
+	out=$(cd libtest && "$KLC" test text.kl < /dev/null 2>&1)
+	st=$?
+	[ $st = 0 ] && echo "$out" | grep -q '^5 passed, 0 failed$' && ok "klc test text.kl (the library's tests)" ||
+		{ bad "klc test text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
 		ok "klc --emit-ll" || bad "klc --emit-ll" "no klausscpu triple in the IR"
