@@ -1,0 +1,77 @@
+// `bytes as str` views what the bytes view (milestone S's review): the
+// str carries the slice's loans, read-only, so what it views can't be
+// freed, grown or written while it is in use, and a function can't
+// return one of its own locals (it would be taken as static).
+fn freed() {
+    var h: [dyn]u8 = [];
+    append(&h, 'h');
+    let s = h[..] as str;
+    free(h);
+    print(s, "\n");
+}
+
+fn grown() {
+    var h: [dyn]u8 = [];
+    append(&h, 'h');
+    let s = h[..] as str;
+    for i in 0..100 { append(&h, 'x'); }
+    print(s, "\n");
+    free(h);
+}
+
+fn written() {
+    var h: [dyn]u8 = [];
+    append(&h, 'h');
+    let s = h[..] as str;
+    h[0] = 'j';
+    print(s, "\n");
+    free(h);
+}
+
+fn through_str() {
+    var h: String = [];
+    append(&h, "hi");
+    let s: str = h;
+    let b: []const u8 = s;
+    let t = b as str;
+    free(h);
+    print(t, "\n");
+}
+
+fn through_slice() {
+    var h: [dyn]u8 = [];
+    append(&h, 'h');
+    let b: []const u8 = h;
+    let s = b as str;
+    free(h);
+    print(s, "\n");
+}
+
+fn dangling() -> str {
+    var a: [8]u8 = ['d', 'a', 'n', 'g', 'l', 'e', '!', '!'];
+    a[..] as str
+}
+
+fn dangling_heap() -> str {
+    var h: [dyn]u8 = [];
+    append(&h, 'x');
+    let s = h[..] as str;
+    free(h);
+    s
+}
+
+var G: str = "";
+
+fn main() {
+    G = dangling();
+    G = dangling_heap();
+}
+
+// error: bytes_str_loans.kl:9:10: error: cannot free `h` while a read-only view of `h[..]` is in use
+// error: bytes_str_loans.kl:17:23: error: cannot append to `h` while a read-only view of `h[..]` is in use
+// error: bytes_str_loans.kl:26:5: error: cannot assign to `h[..]` while a read-only view of `h[..]` is in use
+// error: bytes_str_loans.kl:37:10: error: cannot free `h` while a read-only view of `h[..]` is in use
+// error: bytes_str_loans.kl:46:10: error: cannot free `h` while a read-only view of `h[..]` is in use
+// error: bytes_str_loans.kl:52:5: error: `dangling` returns a view of `a`, a local variable, which is gone when `dangling` returns
+// error: bytes_str_loans.kl:59:10: error: cannot free `h` while a read-only view of `h[..]` is in use
+// error: bytes_str_loans.kl:60:5: error: `dangling_heap` returns a view of `h`, a local variable, which is gone when `dangling_heap` returns

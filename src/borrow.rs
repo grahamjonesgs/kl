@@ -743,7 +743,19 @@ impl<'a> Builder<'a> {
                         self.expr(x, Mode::Value);
                     }
                     None
+                } else if e.ty == Type::Str && matches!(x.ty, Type::Slice(_, crate::types::View::Mut | crate::types::View::Const)) {
+                    // `bytes as str` (milestone S; the review's fix): the
+                    // str views what the slice views, read-only (a slice
+                    // made here is borrowed so).
+                    self.read_next = matches!(x.kind, H::Slice(..) | H::Retype(_));
+                    let v = self.expr(x, Mode::Value)?;
+                    let d = self.temp();
+                    self.set_base(d, v);
+                    self.emit(Ev::Copy { dst: d, srcs: vec![v] });
+                    return Some(d);
                 } else {
+                    // Only a raw pointer is left (made from a view, or a
+                    // view made from one in `unsafe`): it carries no loan.
                     let v = self.expr(x, Mode::Value);
                     if let Some(v) = v {
                         self.emit(Ev::Use(v, x.span));

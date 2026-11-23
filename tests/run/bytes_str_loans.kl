@@ -1,0 +1,22 @@
+// `bytes as str` borrows what the bytes view read-only (milestone S's
+// review): reading the array while the str is in use stays fine, and so
+// does freeing it once the str is no longer used.
+fn main() {
+    var h: [dyn]u8 = [];
+    append(&h, 'h');
+    let s = h[..] as str;
+    print(h[0], " ", s, "\n");
+    let b: []u8 = h[..];
+    let t = b as str;
+    print(b[0], " ", t, "\n");
+    var u: [dyn]u8 = [];
+    append(&u, 'u');
+    let v = u[..] as str;
+    print(v, "\n");
+    free(u);
+    free(h);
+}
+
+// out: 104 h
+// out: 104 h
+// out: u
