@@ -3,6 +3,8 @@
 self-contained web page: a chapter sidebar, Kl syntax colouring, and the test
 labels of each example (from its fenced block's info string, the same one
 `cargo test` reads; see tests/guide/mod.rs).  Default OUT: target/guide.html.
+After the chapters come appendices (EXTRAS): the design plan and the VS Code
+extension's README, whose code blocks are shown without test labels.
 
 Needs Python-Markdown.  Publish the result as a page, or open it in a browser.
 """
@@ -24,6 +26,13 @@ FENCE = re.compile(r"^(\s*)(`{3,})([^`\n]*)$", re.M)
 
 def chapter_files():
     return sorted(p for p in GUIDE.glob("[0-9][0-9]-*.md"))
+
+
+# Appendices after the chapters: (letter, file, title in the sidebar).
+EXTRAS = [
+    ("A", "KL_LANGUAGE_PLAN.md", "The design plan"),
+    ("B", "editors/vscode/README.md", "The VS Code extension"),
+]
 
 
 def split_info(info):
@@ -73,7 +82,7 @@ def labels(lang, words, keys):
     return out
 
 
-def chapter_html(idx, path, slugs):
+def chapter_html(idx, path, slugs, pre=None, base="docs/guide", tested=True):
     text = path.read_text()
     metas = []
 
@@ -85,11 +94,12 @@ def chapter_html(idx, path, slugs):
         metas.append((lang, words, keys))
         return f"{indent}{ticks}{lang or 'text'}"
 
-    text = FENCE.sub(fence, text)
+    if tested:
+        text = FENCE.sub(fence, text)
     md = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "sane_lists"],
                            extension_configs={"toc": {"permalink": False}})
     body = md.convert(text)
-    pre = f"c{idx:02d}"
+    pre = pre or f"c{idx:02d}"
 
     # Unique ids per chapter, and links rewritten to them.
     body = re.sub(r' id="([^"]+)"', lambda m: f' id="{pre}-{m.group(1)}"', body)
@@ -103,7 +113,7 @@ def chapter_html(idx, path, slugs):
         if href.startswith("#"):
             return f'href="#{pre}-{href[1:]}"'
         if re.match(r"^[\w./-]+$", href) and not href.startswith("http"):
-            return f'href="https://github.com/grahamjonesgs/kl/blob/main/docs/guide/{href}"'
+            return f'href="https://github.com/grahamjonesgs/kl/blob/main/{base + "/" if base else ""}{href}"'
         return m.group(0)
 
     body = re.sub(r'href="([^"]+)"', link, body)
@@ -127,7 +137,12 @@ def chapter_html(idx, path, slugs):
         head = f'<div class="blockhead">{tags}</div>' if tags else ""
         return f'<figure class="code {cls}"{kind}>{head}{m.group(0)}</figure>'
 
-    body = re.sub(r"<pre><code[^>]*>.*?</code></pre>", code, body, flags=re.S)
+    if tested:
+        body = re.sub(r"<pre><code[^>]*>.*?</code></pre>", code, body, flags=re.S)
+    else:
+        body = re.sub(r'<pre><code( class="language-kl")?[^>]*>.*?</code></pre>',
+                      lambda m: f'<figure class="code {"kl" if m.group(1) else "plain"}">{m.group(0)}</figure>',
+                      body, flags=re.S)
     title = re.search(r"<h1[^>]*>(.*?)</h1>", body, re.S)
     title_txt = re.sub(r"<[^>]+>", "", title.group(1)) if title else path.stem
     return title_txt, f'<section class="chapter" id="{pre}" aria-label="{html.escape(title_txt)}">{body}</section>'
@@ -141,13 +156,25 @@ def main():
         f'<li><a href="#c{i:02d}"><span class="num">{i:02d}</span>'
         f'<span>{html.escape(re.sub(r"^\d+\.\s*", "", t))}</span></a></li>'
         for i, (t, _) in enumerate(chapters))
-    content = "\n".join(c for _, c in chapters)
+    extras = []
+    for letter, rel, nav_title in EXTRAS:
+        p = ROOT / rel
+        parent = pathlib.Path(rel).parent.as_posix()
+        _, sec = chapter_html(0, p, None, pre=f"x{letter}", tested=False,
+                              base="" if parent == "." else parent)
+        note = (f'<p class="appendix-note">Appendix {letter}: <code>{html.escape(rel)}</code> from the kl '
+                f'repository, as it stands; its code is not tested by <code>cargo test</code>.</p>')
+        extras.append((letter, nav_title, sec.replace(">", ">" + note, 1)))
+    nav += '<li class="navsep" aria-hidden="true"></li>' + "".join(
+        f'<li><a href="#x{l}"><span class="num">{l}</span><span>{html.escape(t)}</span></a></li>'
+        for l, t, _ in extras)
+    content = "\n".join(c for _, c in chapters) + "\n" + "\n".join(c for _, _, c in extras)
     page = TEMPLATE.replace("{{NAV}}", nav).replace("{{CONTENT}}", content) \
                    .replace("{{REV}}", html.escape(rev)) \
                    .replace("{{KEYWORDS}}", json.dumps(KEYWORDS))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(page)
-    print(f"{OUT}: {len(chapters)} chapters, {len(page) // 1024} KiB")
+    print(f"{OUT}: {len(chapters)} chapters, {len(extras)} appendices, {len(page) // 1024} KiB")
 
 
 KEYWORDS = {
@@ -240,6 +267,8 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
 .tok-kw { color: var(--k-kw); font-weight: 600; } .tok-type { color: var(--k-type); }
 .tok-num { color: var(--k-num); } .tok-str { color: var(--k-str); } .tok-com { color: var(--k-com); font-style: italic; }
 .tok-fn { color: var(--k-fn); } .tok-attr { color: var(--k-attr); } .tok-dev { color: var(--k-dev); } .tok-const { color: var(--k-num); }
+.navsep { height: 1px; background: var(--rule); margin: 10px 8px; }
+.appendix-note { font-size: .85rem; color: var(--muted); border-left: 3px solid var(--rule); padding: 4px 10px; margin: 0 0 18px; }
 .mobilenav { display: none; }
 @media (max-width: 860px) {
   .wrap { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 20px 64px; }
