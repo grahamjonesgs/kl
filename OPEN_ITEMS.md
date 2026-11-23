@@ -19,7 +19,7 @@ needs from the ones before:
 |---|---|---|---|
 | F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); merged d02e97a. Board: Linux 274/274 normal and checked, the board's klc 24/24, /usr/bin/klc updated |
 | R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, 3977926; review fixes R8 714a829, R9; plan §13); merged f98de77. Board: Linux 294/294 normal and checked, the board's klc 26/26, /usr/bin/klc updated |
-| O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d; plan §14); not yet reviewed, merged or run on the board |
+| O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d; review fixes O8 60a809d, O9; plan §14); not yet merged or run on the board |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
@@ -146,8 +146,11 @@ a function value's `Option<str>` parameter, the server's enum table, a
 O5 4e33326 (docs: the new chapter 9, chapters 10 to 17 renumbered), O6
 942505d (a fail test). **Decided**
 (Graham, in the brief): `wait change ... within T ms` without `else`
-gives an `Option`. `cargo test` 3028/3028, debug and release; editors/vscode-test 71/71. Still to do: an
-independent review, the board run (tests/board.sh and
+gives an `Option`. `cargo test` 3044/3044 after the review fixes, debug and release; editors/vscode-test 71/71. An
+independent review (2026-11-23) found no blocker or major issue; its
+minor findings and nits are fixed in O8 (60a809d) with regression tests, and
+examples/reaction.kl's best time is an `Option` (plan §14, "Review").
+Still to do: the board run (tests/board.sh and
 tests/board-native.sh include the new programs), the merge.
 
 ### S: the `os` module (Linux targets)
@@ -166,6 +169,10 @@ and no files, only `print`.
   message.
 - Written in Kl over libc through F's `extern fn`. Bare metal: `use os;` is
   an error naming the target (`uart` is the bare-metal I/O).
+- **A unit type** (Graham, after O's review, 2026-11-23): `Result<(), E>`
+  can't be written yet (Kl has no `()` type syntax), and `f.close()` and
+  `f.write(bytes)` want it; S adds a unit type so they can return
+  `Result<(), os.Error>`.
 
 ### P: printing, `assert`, `klc test`
 

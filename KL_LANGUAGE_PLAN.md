@@ -168,8 +168,8 @@ a second-class view carrying its loans. The libraries replaced their
 sentinels: `text.parse_int` gives `Result<i64, text.ParseError>`,
 `find`/`find_char` `Option<i64>`, the split `Option<str>`, `uart.try_getc`
 `Option<u8>`. lldb shows `Some(3)`; the language server, editors and
-guide follow. Commits O1–O6 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d).
-`cargo test` 3028/3028, debug and release (2824 before O), and
+guide follow. Commits O1–O6 (a3f2dea, e944bff, 5887e99, 78443b4, 4e33326, 942505d), then the review's fixes, O8 60a809d and O9 (docs).
+`cargo test` 3044/3044, debug and release (2824 before O), and
 editors/vscode-test 71/71; the IR of every program not using `text` or `uart`
 unchanged. Not yet run on the board.
 
@@ -1834,6 +1834,41 @@ Invariants for a reviewer to attack:
 9. The language server's enum table is refreshed after the bodies are
    checked (ide.rs `enums`), since bodies add instantiations.
 
+**Review (2026-11-23)**: an independent Opus agent attacked O and found
+no blocker or major issue. Fixed in O8 (60a809d; docs O9), each with a regression test
+(tests/fail/option_review, option_hidden_names, option_fn_value_view,
+option_eq_held, option_module_names/; tests/run/option_review;
+tests/lsp):
+- A let-else binding one name twice (`let E.B(z, z) = ...`) compiled, the
+  second `let` hiding the first and leaking an owner: `match`'s error now.
+- The owner-and-view check of a `Result` ran before the fields of a
+  struct declared later were known (`fn(Result<A, str>)` above `struct A
+  { s: String }` passed): `Globals::generic` records the instantiations
+  written before the layouts are ready, and `mixed_later` checks them
+  once they are.
+- `Some(1)` took i64 before the other side could type it (`Some(1) ==
+  o`, `if` and `match` branches, array elements, with `o: Option<u8>`):
+  check.rs `context_rank` orders what is checked first, 2 for what has no
+  type of its own (`None`, `Ok`, `Err`), 1 for what has one only when
+  nothing says otherwise (literals, `[1, 2]`, `Some(1)`), 0 for the rest;
+  `if`, `match`, `==`, array literals and `if let` use it.
+- Test gaps that mutants survived: a function value with an Option-of-
+  view parameter, `[Some(s); n]` of an owner, `==` holding its left
+  Option's loans.
+- Nits: the hidden locals are named for what they are in messages
+  (`HIDDEN_O`, as R's `self$`); "an Option<String>"; `[Ok(0); n]` repeats
+  (a variant whose values own nothing is empty); `>=` and `>>=` right
+  after type arguments are split (`Option<i64>= None`); `Option.Some(x)`
+  in a pattern says the variants are written bare; the language server's
+  hover shows no tag for a built-in variant and says a name is bound by
+  `if let`, `while let` or `let ... else`; `Option`, `Result`, `Some`,
+  `None`, `Ok` and `Err` can't name a module (modules.rs
+  `reserved_module`).
+- Graham's decisions on the open points: examples/reaction.kl's best time
+  is an `Option` now (its IR sums re-blessed after checking); payload-only
+  moves and the lazy `unwrap_or` stay, documented plainly in chapter 9;
+  `Result<(), E>` waits for S's unit type (OPEN_ITEMS §1 S).
+
 Known limitations (the guide's chapters 9 and 16): no user generics; no
 `map`, `and_then`, `ok_or` (closures); nested patterns; no error
 conversion; not across C; not printable (P); a global can start only as
@@ -1843,5 +1878,4 @@ the outermost `*`/`[]` converts, as for other types); `Result<(), E>`
 can't be written (Kl has no `()` type syntax), so a function that only
 fails returns `Option<E>` or `Result<bool, E>`; a method's or `?`'s
 temporary that owns memory and isn't moved out (`f().is_some()`) leaks
-it, as for R's methods; examples/reaction.kl still uses -1 for "no best
-time" (its IR is kept; the guide's chapter 15 shows the `Option`).
+it, as for R's methods.

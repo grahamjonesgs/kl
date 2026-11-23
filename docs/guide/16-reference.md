@@ -105,9 +105,10 @@ n=2 3 0 0 true 200
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `extern` and `export` before `fn`, and `impl` before a type's name.
 - **`Some`, `None`, `Ok`, `Err`**: the variants of `Option` and `Result`,
-  written bare; they can name no function, type, global, local or
-  parameter (a variant, field or method may take them: those are written
-  qualified). `Option` and `Result` are built-in types.
+  written bare; they can name no function, type, global, local, parameter
+  or module (a variant, field or method may take them: those are written
+  qualified). `Option` and `Result` are built-in types, and name no type,
+  global or module of yours either.
 - **`self` and `Self`**: `self` is a method's receiver, `Self` the type of
   the `impl` block it is in; neither can name anything else (a variable,
   parameter, function, type, field, variant or method).

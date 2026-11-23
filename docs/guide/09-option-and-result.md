@@ -47,7 +47,9 @@ without deciding what `None` means: `match` must cover both.
 
 ### Where the type comes from
 
-`Some(5)` is an `Option<i64>`: the value gives the type. `None` gives
+`Some(5)` is an `Option<i64>`: the value gives the type (a literal's
+type comes from the context first, as for any literal: next to an
+`o: Option<u8>`, `Some(5) == o` compares `Option<u8>`s). `None` gives
 nothing, so it takes its type from where it is used: a variable's declared
 type, a parameter, the function's result (`return None`, or the body's
 value), a struct's field, the other branch of an `if` or `match`, the other
@@ -92,7 +94,8 @@ help: give the variable a type: `let x: Option<i64> = None;`
 
 `is_some` and `is_none` take the receiver as `self` (they only look); the
 other three as `self: Self` (chapter 8): they take the value, which for an
-owner is a move (below). A panic says where:
+owner is a move of the value out of it (below: after `o.unwrap()`, `o`'s
+value is gone but `o.is_some()` still reads its tag). A panic says where:
 
 ```kl exit=101
 fn main() {
@@ -109,9 +112,11 @@ nobody
 called `unwrap` on `None`
 ```
 
-`unwrap_or`'s default is evaluated only when it is needed: Kl has no
-destructors, so a default String made and then dropped would leak. It works
-as Rust's `unwrap_or_else` does, without the closure.
+**Unlike Rust, `unwrap_or`'s default is evaluated only when it is
+needed**, on `None` (or an `Err`): `o.unwrap_or(f())` doesn't call `f`
+when `o` is `Some`. Kl has no destructors, so a default String made and
+then dropped would leak. It works as Rust's `unwrap_or_else` does, without
+the closure.
 
 ## `if let`, `while let` and `let ... else`
 

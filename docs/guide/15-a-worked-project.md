@@ -256,8 +256,7 @@ What this step adds, and why:
 - **The display**: `(round as u32) << 28 | display.bcd(ms as u32)` puts the round
   number in the top digit and the time in the four low digits.
 - **`print` and `match`** on the outcome; `best` tracks the lowest reaction,
-  an `Option` (chapter 9): `None` until a round has a time. (The finished
-  examples/reaction.kl, from before Kl had `Option`, uses -1 for that.)
+  an `Option` (chapter 9): `None` until a round has a time.
 
 `for round in 1..ROUNDS + 1` is an `i64` loop (both bounds are `i64`), so
 `round as u32` converts it for the display.
