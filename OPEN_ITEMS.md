@@ -17,7 +17,7 @@ needs from the ones before:
 
 | # | Milestone | Needs | Status |
 |---|---|---|---|
-| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 633f0ae, F3 docs; plan §12); board run to do |
+| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d; plan §12); board run to do |
 | R | Methods: `impl` blocks, `p.len()` | – | chosen |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
@@ -54,11 +54,11 @@ needs Kl code or a compiler change.
   plain `fn` values, C unions, bitfields.
 
 **Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 9):
-F1 d8b4db6 (the language, the C ABI of x86_64 and KlaussCPU, C files and
+F1 d8b4db6 and 7eaede8 (the language, the C ABI of x86_64 and KlaussCPU, C files and
 `-l`, lib/c.kl with `c.string`, `c.ptr`, `c.str`, `c.malloc`, `c.free`,
 raw pointer slices `p[a..b]` and casts, the checked-build rule), F2
 633f0ae (lldb across C, the language server, editors, `kl.buildArgs`), F3
-the docs. Still to do: the board run (tests/board.sh and
+5716d5d (the docs). `cargo test` 2587/2587, debug and release. Still to do: the board run (tests/board.sh and
 tests/board-native.sh include the C programs).
 
 ### R: methods

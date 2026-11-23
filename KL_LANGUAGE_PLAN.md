@@ -126,8 +126,9 @@ and bare metal with picolibc); lib/c.kl has C strings (`c.string`, `c.ptr`,
 `c.str`) and C's heap (`c.malloc`, `c.free`); raw pointers gain `p[a..b]`
 and `as *raw U` for C's memory; a checked build leaves memory it didn't
 allocate unchecked. The ownership checker treats an extern call as a Kl
-call. Commits F1–F3; `cargo test` (debug and release) TOTAL_TESTS, the IR of every
-earlier program unchanged.
+call. Commits F1–F3 (d8b4db6, 7eaede8, 633f0ae, 5716d5d); `cargo test` 2587/2587,
+debug and release (2414 before F), and editors/vscode-test 71/71; the IR
+of every earlier program unchanged. Not yet run on the board.
 
 Open items (chosen milestones R, O, S, P, Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
@@ -372,7 +373,7 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 
 | **M modules** | files as modules: `use`, `pub`, qualified names, `use m.{a}`; klc's libraries as modules | **done 2026-11-23** (§11): the module system, its tests, debug information and the language server; lib/display.kl converted (`display.bcd` added); new lib/uart.kl, fmt.kl, text.kl, random.kl |
 
-| **F C interop** | `extern fn`, `export fn`, C types and layout, the C ABI, C strings, C files and `-l` in the build | **done 2026-11-23** (§12): F1 the language, the ABI, the build and lib/c.kl (d8b4db6), F2 the tools (633f0ae), F3 docs. On the PC and the emulator; the board's Linux builds made, to be run there |
+| **F C interop** | `extern fn`, `export fn`, C types and layout, the C ABI, C strings, C files and `-l` in the build | **done 2026-11-23** (§12): F1 the language, the ABI, the build and lib/c.kl (d8b4db6), F2 the tools (633f0ae), F3 docs (5716d5d). On the PC and the emulator; the board's Linux builds made, to be run there |
 
 Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 2–3 days including the driver; K5 about 1 day.
@@ -1040,7 +1041,7 @@ through function values.
 
 What was built:
 
-- **F1, the language, the ABI and the build** (d8b4db6):
+- **F1, the language, the ABI and the build** (d8b4db6, and 7eaede8):
   - Syntax: `[pub] extern fn name(params) [-> R];` and `[pub] export fn
     name(params) [-> R] { body }`; `extern` and `export` are contextual
     words before `fn` (no program used either as a name, and they stay
@@ -1120,7 +1121,7 @@ What was built:
   export fn C calls, `bt` through C, `step` into C); klc lsp hover shows
   `extern fn`/`export fn` with the C name (tests/lsp); `extern`/`export`
   highlighted in VS Code and Vim; the extension's `kl.buildArgs` (0.2.6).
-- **F3, docs**: the guide's chapter 9 "Calling C" (later chapters
+- **F3, docs** (5716d5d): the guide's chapter 9 "Calling C" (later chapters
   renumbered 10 to 15, every reference updated; a ```` ```c file=NAME.c ````
   block is a C file of the next program, tests/guide/mod.rs), chapters 1,
   6, 8, 14 (reference: syntax, the C interop section, options, errors,

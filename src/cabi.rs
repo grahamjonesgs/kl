@@ -257,7 +257,6 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
 /// IR's declarations): an `extern fn` or `export fn` of one of them would
 /// clash with klc's.
 pub fn reserved(name: &str) -> bool {
-    const KLRT_C: &str = include_str!("../runtime/klrt.c");
     if matches!(name, "main" | "memcmp") {
         return true;
     }
@@ -268,9 +267,9 @@ pub fn reserved(name: &str) -> bool {
         return true;
     }
     // Any `kl_` name of the runtime's, as a whole word.
-    let b = KLRT_C.as_bytes();
+    let b = crate::driver::KLRT_C.as_bytes();
     let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-    KLRT_C.match_indices(name).any(|(i, _)| (i == 0 || !word(b[i - 1])) && b.get(i + name.len()).is_none_or(|&c| !word(c)))
+    crate::driver::KLRT_C.match_indices(name).any(|(i, _)| (i == 0 || !word(b[i - 1])) && b.get(i + name.len()).is_none_or(|&c| !word(c)))
 }
 
 /// Do two Kl types mean the same C type (a C function declared twice)?

@@ -9,7 +9,7 @@ use crate::modules::Files;
 use crate::{check, lower, names};
 
 /// The runtime's source, built into klc so it works from any directory.
-const KLRT_C: &str = include_str!("../runtime/klrt.c");
+pub const KLRT_C: &str = include_str!("../runtime/klrt.c");
 
 /// The libraries `use NAME;` can name, built into klc like the runtime
 /// (modules.rs; a file NAME.kl next to the program's comes first).

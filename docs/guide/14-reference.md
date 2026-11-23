@@ -249,7 +249,7 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
   bytes, else memory).
 - **Names**: the C name is the function's own, never qualified by a
   module; one function per C name in the program; not `main`, nor a name
-  klc's runtime uses (`kl_...`, `memcmp`). A module's `extern fn` may
+  klc's runtime uses (its own `kl_` functions, `memcmp`). A module's `extern fn` may
   take a built-in's name and be called qualified: `c.free` is C's free.
 - **Checking**: an extern call's view arguments and result follow the
   rules of a Kl call (borrowed for the call, the one-input rule), and no

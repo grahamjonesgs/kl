@@ -31,7 +31,8 @@ strlen says 8
 A Kl `str` is a pointer and a length; a C string is a pointer to bytes
 that end at a NUL byte. `c.string(s)` (from klc's library `c`, below) makes
 an owned copy with the NUL, and `c.ptr` gives the pointer to its first byte.
-The copy is a `box []u8`, so it is freed like any owner.
+The copy is a `box []u8`, so it is freed like any owner. (With `use c;`,
+`c` is the module's name in that file, so no local can be called `c`.)
 
 `extern fn name(params) -> R;` declares a C function: Kl calls it with C's
 calling convention, under its plain C name (`strlen` here). Every call needs
