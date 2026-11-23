@@ -30,8 +30,8 @@ regression tests, then `cargo test`, the board (Linux normal and checked,
 bare metal), the guide's chapters, the editors' grammars and the language
 server.
 
-The designs below are proposals: the syntax questions marked **decide** are
-Graham's to settle before that milestone starts.
+The designs below are proposals, refined as each milestone is built. Graham
+settled the three syntax questions on 2026-11-23 (marked **Decided**).
 
 ### F: C interop
 
@@ -65,7 +65,7 @@ impl Point {
 }
 ```
 
-- **decide**: the receiver syntax. Proposal: `self` is a read-only view
+- **Decided** (Graham, 2026-11-23): the receiver syntax. `self` is a read-only view
   (`*const Self`), `var self` a writable one (`*Self`), `self: Self` takes
   the value (a move for owners). Calls borrow automatically: `p.move_by(3)`
   takes `&p`, and needs `p` to be a `var`.
@@ -82,7 +82,7 @@ impl Point {
 Why: the guide twice works around their absence (`-1` for "none yet", and
 `wait`'s `else` branch); errors are ad hoc enums.
 
-- **decide**: the spelling. Proposal, as Rust: built-in generic enums
+- **Decided** (Graham, 2026-11-23): the spelling, as Rust. Built-in generic enums
   `Option<T>` (`Some(x)`, `None`) and `Result<T, E>` (`Ok(x)`, `Err(e)`),
   with the variant names usable bare. Built in like `[dyn]T`: no
   user-defined generics.
@@ -122,7 +122,7 @@ and no files, only `print`.
   returns a String. No format strings: `fmt` keeps widths and bases.
 - `assert(cond)` and `assert_eq(a, b)` panic with the source line and, for
   `assert_eq`, both values.
-- **decide**: the test syntax. Proposal: `test fn parse_negative() { ... }`
+- **Decided** (Graham, 2026-11-23): the test syntax. `test fn parse_negative() { ... }`
   in any module. `klc test FILE.kl` builds a test program and runs each test
   in its own process (x86 and the board's Linux) or emulator run (bare
   metal), and prints `ok`/`FAIL` per test with a summary and exit status.
