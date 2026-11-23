@@ -1,0 +1,13 @@
+// A module's item can't take a built-in's name, as the program's can't: a
+// module's `print` would lose to the built-in everywhere, unnoticed.
+use log;
+use log.{print};
+
+fn main() {
+    log.twice("a\n");
+}
+
+// error: log.kl:3:8: error: `print` is a built-in function and can't be redefined
+// error: log.kl:6:12: error: `i64` is a built-in type and can't be redefined
+// error: log.kl:7:9: error: `free` is a built-in function, so it can't name a variable
+// error: 3 errors found

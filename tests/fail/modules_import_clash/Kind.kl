@@ -1,0 +1,2 @@
+use shapes;
+pub let Tall: shapes.Kind = shapes.Kind.Wide;

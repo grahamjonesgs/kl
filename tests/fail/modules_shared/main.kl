@@ -1,0 +1,16 @@
+// A module's variable used by the program's `every` handler (through the
+// module's functions) and by the main program must be `shared`; the
+// message names it as it is written where it is used.
+use ticks;
+
+every 10 ms {
+    ticks.bump();
+}
+
+fn main() {
+    while ticks.get() < 3 {}
+    print("done\n");
+}
+
+// error: ticks.kl:2:17: error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
+// error: ticks.kl:1:5: note: declare it `shared var count`, so that every access reads or writes memory

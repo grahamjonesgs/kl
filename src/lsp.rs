@@ -199,8 +199,8 @@ fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc]) -> Analysis 
     let path = uri_to_path(uri);
     crate::ide::start();
     // A module's text: its open document's, else the file's.
-    let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| d.text.clone()).or_else(|| driver::read_file(p));
-    let files = crate::modules::Files { library: &driver::library, read: &read };
+    let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| Ok(d.text.clone())).or_else(|| driver::read_file(p));
+    let files = crate::modules::Files { library: &driver::library, read: &read, context: &[] };
     let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true)));
     let index = crate::ide::take();
     let (src, module, diags) = match front {

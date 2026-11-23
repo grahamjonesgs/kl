@@ -1,0 +1,11 @@
+// `use m;` beside an empty `use m.{}`: the list's one problem, that it
+// brings in nothing, and not that the `use` appears twice.
+use display;
+use display.{};
+
+fn main() {
+    print(display.bcd(12), "\n");
+}
+
+// error: modules_empty_list.kl:4:14: error: `use NAME.{}` brings in nothing: list some names, or write `use NAME;`
+// error: 1 error found

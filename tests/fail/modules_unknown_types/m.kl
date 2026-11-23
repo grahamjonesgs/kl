@@ -1,0 +1,3 @@
+use shapes;
+pub fn f(r: Rect) -> i64 { r.w }
+pub fn g(p: Point) {}

@@ -1,0 +1,19 @@
+// An unknown type gets the same help as an unknown name: another module's
+// type not brought in, the program's type seen from a module, a module as
+// a type.
+use m;
+use shapes;
+
+struct Point { x: i64 }
+
+fn main() {
+    let r: Rect = shapes.Rect { w: 1 };
+    let s: shapes = 0;
+}
+
+// error: main.kl:10:12: error: unknown type `Rect`
+// error: = help: `Rect` is module `shapes`'s: write `shapes.Rect`, or bring it in with `use shapes.{Rect};`
+// error: main.kl:11:12: error: `shapes` is a module, not a type
+// error: m.kl:2:13: error: unknown type `Rect`
+// error: m.kl:3:13: error: unknown type `Point`
+// error: main.kl:7:8: note: the program's file defines a struct `Point`, but a module can't see the program's items

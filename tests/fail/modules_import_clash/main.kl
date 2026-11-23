@@ -1,0 +1,24 @@
+// A module's name can't be a name the file brings in with `use m.{x}`:
+// `Kind.Tall` would mean module Kind's item in an expression and the enum's
+// variant in a pattern. Checked once the names brought in are known.
+use shapes;
+use shapes.{Kind};
+use Kind;
+use a;
+use a.{b, a};
+use b;
+
+fn main() {
+    let k = Kind.Tall;
+    match k {
+        Kind.Tall => print("Tall\n"),
+        Kind.Wide => print("Wide\n"),
+    }
+    print(b.x, "\n");
+}
+
+// error: main.kl:6:5: error: module `Kind` has the same name as `shapes.Kind`, which `use shapes.{Kind}` brings in as `Kind`
+// error: main.kl:5:13: note: `shapes.Kind` is brought in as `Kind` here
+// error: = help: leave `Kind` out of the list and write `shapes.Kind`
+// error: main.kl:7:5: error: module `a` has the same name as `a.a`, which `use a.{a}` brings in as `a`
+// error: main.kl:9:5: error: module `b` has the same name as `a.b`, which `use a.{b}` brings in as `b`

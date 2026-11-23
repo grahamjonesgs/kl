@@ -1,0 +1,2 @@
+// café
+pub fn trim(s: str) -> str { "mine" }

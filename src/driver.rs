@@ -35,9 +35,14 @@ pub const LIBRARY_NAMES: [&str; LIBRARIES.len()] = {
     out
 };
 
-/// A file's text, from the disk.
-pub fn read_file(p: &Path) -> Option<String> {
-    std::fs::read_to_string(p).ok()
+/// A file's text, from the disk: None if there is no such file, else the
+/// text or why it can't be read.
+pub fn read_file(p: &Path) -> Option<Result<String, String>> {
+    match std::fs::read(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(Err(e.to_string())),
+        Ok(bytes) => Some(String::from_utf8(bytes).map_err(|e| format!("it isn't UTF-8 text (a bad byte at offset {})", e.utf8_error().valid_up_to()))),
+    }
 }
 
 pub struct BuildOptions {
@@ -74,7 +79,7 @@ pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool, de
     let text = std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?;
     // The debugger finds the source as this directory and the path given.
     let dir = if debug { Some(std::env::current_dir().map_or_else(|_| ".".to_string(), |d| d.display().to_string())) } else { None };
-    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), &Files { library: &library, read: &read_file })
+    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), &Files { library: &library, read: &read_file, context: &[] })
 }
 
 /// The text of a library built into klc (`use NAME;`).

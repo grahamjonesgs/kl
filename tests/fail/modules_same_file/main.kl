@@ -1,0 +1,13 @@
+// One file under two names (b.kl is a link to a.kl) would be two modules,
+// or one module with two names: an error.
+use a;
+use b;
+
+fn main() {
+    print(a.f(), b.f(), "\n");
+}
+
+// error: main.kl:4:5: error: `
+// error: b.kl` and `
+// error: a.kl` are the same file, so `b` would be module `a` again under another name
+// error: = help: write `use a;`

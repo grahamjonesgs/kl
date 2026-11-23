@@ -241,6 +241,7 @@ impl Parser<'_> {
         let start = self.bump().span; // `use`
         let name = self.ident("a module name")?;
         let mut names = Vec::new();
+        let listed = self.at(&Tok::Dot);
         if self.eat(&Tok::Dot) {
             if !self.at(&Tok::LBrace) {
                 self.diags.push(
@@ -262,7 +263,7 @@ impl Parser<'_> {
             }
         }
         let end = self.expect(&Tok::Semi, "`;`")?;
-        Ok(Use { name, names, span: start.to(end) })
+        Ok(Use { name, names, listed, span: start.to(end) })
     }
 
     /// After an error at item level: skip to the next `fn`, `struct` or

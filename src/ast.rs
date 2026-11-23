@@ -33,6 +33,8 @@ pub struct Module {
 pub struct Use {
     pub name: Ident,
     pub names: Vec<Ident>,
+    /// Written with a list, `use NAME.{...}` (perhaps an empty one).
+    pub listed: bool,
     /// From `use` to the `;`.
     pub span: Span,
 }

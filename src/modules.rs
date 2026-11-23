@@ -35,9 +35,14 @@ use crate::{lexer, parser};
 pub struct Files<'a> {
     /// The text of klc's built-in library NAME (lib/NAME.kl), if any.
     pub library: &'a dyn Fn(&str) -> Option<String>,
-    /// The text of a file, if it exists (the language server gives an
-    /// open document's text rather than the file's).
-    pub read: &'a dyn Fn(&Path) -> Option<String>,
+    /// The text of a file: None if there is no such file, an error (why)
+    /// if there is one that can't be read as text (the language server
+    /// gives an open document's text rather than the file's).
+    pub read: &'a dyn Fn(&Path) -> Option<Result<String, String>>,
+    /// Modules to load besides those the file uses, for their devices
+    /// (global) only: the language server checks a module that is open
+    /// with the other modules of an open program that uses it.
+    pub context: &'a [String],
 }
 
 /// One module: a file of the program.
@@ -129,6 +134,16 @@ impl Modules {
         Cow::Borrowed(n)
     }
 
+    /// How the item `key` is written at position `pos`: its own name in its
+    /// module or where `use m.{x}` brought it in, else its key.
+    pub fn written(&self, key: &str, pos: u32) -> String {
+        let m = self.at(pos);
+        match self.items.get(key) {
+            Some(it) if it.module == m || self.list.get(m).is_some_and(|x| x.imports.get(&it.name).is_some_and(|(k, _)| k == key)) => it.name.clone(),
+            _ => key.to_string(),
+        }
+    }
+
     /// The module used as `name` in module `m`, if it uses one so named
     /// (Some(None) if its `use` failed).
     pub fn used(&self, m: usize, name: &str) -> Option<(Option<usize>, Span)> {
@@ -175,6 +190,17 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
     let mut l = Loader { files, src, diags, parsed: vec![root], infos: vec![info], ids: HashMap::new(), stack: Vec::new() };
     l.ids.insert(identity(Path::new(&root_path)), 0);
     l.visit(0);
+    // The context's modules: loaded, not used (their problems are the
+    // program's).
+    for name in files.context {
+        if l.infos[0].uses.iter().any(|(n, _, _)| n == name) || l.infos[0].name == *name {
+            continue;
+        }
+        let saved = std::mem::take(l.diags);
+        let u = ast::Use { name: ast::Ident { name: name.clone(), span: Span::default() }, names: Vec::new(), listed: false, span: Span::default() };
+        l.find(0, &u);
+        *l.diags = saved;
+    }
     let Loader { parsed, infos, diags, .. } = l;
     merge(parsed, infos, diags)
 }
@@ -188,8 +214,8 @@ impl Loader<'_> {
             if let Some(&(_, _, prev)) = self.infos[id].uses.iter().find(|(n, _, _)| n == name) {
                 // `use m;` and `use m.{a};` may both be written; the same
                 // `use` twice is a slip.
-                let same = uses.iter().filter(|x| x.name.name == *name && x.names.is_empty()).count() > 1;
-                if same && u.names.is_empty() {
+                let same = uses.iter().filter(|x| x.name.name == *name && !x.listed).count() > 1;
+                if same && !u.listed {
                     self.diags.push(Diag::error(u.name.span, format!("`use {name};` appears twice")).note(Some(prev), "the first is here"));
                 }
                 continue;
@@ -235,7 +261,16 @@ impl Loader<'_> {
         } else {
             let dir = self.infos[from].disk.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
             let local = dir.join(format!("{name}.kl"));
-            let local_text = (self.files.read)(&local);
+            let local_text = match (self.files.read)(&local) {
+                Some(Ok(t)) => Some(t),
+                // A file that is there but can't be read is an error, not
+                // a reason to take a built-in library of the same name.
+                Some(Err(why)) => {
+                    self.diags.push(Diag::error(u.name.span, format!("can't read `{}`: {why}", local.display())).note(None, format!("`use {name};` names module `{name}`, the file `{}`", local.display())));
+                    return None;
+                }
+                None => None,
+            };
             match (local_text, lib) {
                 (Some(t), Some(_)) => {
                     self.diags.push(
@@ -257,13 +292,23 @@ impl Loader<'_> {
             }
         };
         if let Some(&id) = self.ids.get(&ident) {
+            // One file under two names (a link): it would be two modules.
+            if self.infos[id].name != *name {
+                let other = &self.infos[id];
+                self.diags.push(
+                    Diag::error(u.name.span, format!("`{path}` and `{}` are the same file, so `{name}` would be module `{}` again under another name", other.path, other.name))
+                        .note(None, "a file is one module, with one name: its file's (one of the two names is a link to the other)")
+                        .help(format!("write `use {};`", other.name)),
+                );
+                return None;
+            }
             return Some(id);
         }
         let base = self.src.add(path.clone(), text);
         let tokens = lexer::lex(&self.src.files.last().unwrap().text, base, self.diags);
         let parsed = parser::parse(tokens, self.diags);
         let id = self.infos.len();
-        let via = if from == 0 { Some(u.span) } else { self.infos[from].via };
+        let via = if from == 0 { Some(u.span).filter(|sp| *sp != Span::default()) } else { self.infos[from].via };
         let disk = if builtin { None } else { Some(PathBuf::from(&path)) };
         self.infos.push(ModInfo { name: name.clone(), path, disk, builtin, base: base as u32, via, ..Default::default() });
         self.parsed.push(parsed);
@@ -345,7 +390,6 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
     // `use m.{a, b}`, and module names that clash.
     mods.list = std::mem::take(&mut infos);
     for (m, uses) in uses_of.iter().enumerate() {
-        module_clashes(&mods, m, uses, diags);
         for u in uses {
             let Some((dep, _)) = mods.used(m, &u.name.name) else { continue };
             for a in &u.names {
@@ -388,6 +432,10 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
             }
         }
     }
+    // Module names that clash, once the names brought in are known.
+    for (m, uses) in uses_of.iter().enumerate() {
+        module_clashes(&mods, m, uses, diags);
+    }
     // Qualified names.
     let mut broken = std::mem::take(&mut out.broken);
     for item in &mut out.items {
@@ -417,6 +465,14 @@ fn module_clashes(mods: &Modules, m: usize, uses: &[ast::Use], diags: &mut Diags
                     .note(Some(it.span), format!("the {} `{n}` is defined here", it.kind))
                     .note(None, format!("`{n}.x` must mean one thing: an item of module `{n}`"))
                     .help(format!("rename the {}", it.kind)),
+            );
+        } else if let Some((key, at)) = mods.list[m].imports.get(n) {
+            let from = key.split_once('.').map_or("", |(x, _)| x);
+            diags.push(
+                Diag::error(u.name.span, format!("module `{n}` has the same name as `{key}`, which `use {from}.{{{n}}}` brings in as `{n}`"))
+                    .note(Some(*at), format!("`{key}` is brought in as `{n}` here"))
+                    .note(None, format!("`{n}.x` must mean one thing: an item of module `{n}`"))
+                    .help(format!("leave `{n}` out of the list and write `{key}`")),
             );
         } else if mods.devices.contains(n) {
             diags.push(

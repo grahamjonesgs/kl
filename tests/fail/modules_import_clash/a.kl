@@ -1,0 +1,2 @@
+pub struct a { b: i64 }
+pub var b: a = a { b: 1 };

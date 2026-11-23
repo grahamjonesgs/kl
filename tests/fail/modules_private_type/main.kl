@@ -1,0 +1,19 @@
+// A module's pub item can't show a private type of the module in its
+// interface: a pub function's parameters and result, a pub struct's
+// fields, a pub enum's values, a pub global's type.
+use vault;
+
+fn main() {
+    var s = vault.make();
+    print(s.pin, "\n");
+}
+
+// error: vault.kl:3:12: error: the pub struct `Box2` shows the private struct `Secret` in its field `s`
+// error: vault.kl:1:8: note: `Secret` is declared here, without `pub`
+// error: = help: make `Secret` pub, or `Box2` private
+// error: vault.kl:3:12: error: the pub struct `Box2` shows the private enum `Mode` in its field `m`
+// error: vault.kl:4:8: error: the pub function `make` shows the private struct `Secret` in its result
+// error: vault.kl:5:8: error: the pub function `check` shows the private struct `Secret` in its parameter `s`
+// error: vault.kl:6:10: error: the pub enum `Lock` shows the private struct `Secret` in its variant `Held`
+// error: vault.kl:8:9: error: the pub variable `level` shows the private enum `Level` in its type
+// error: 6 errors found

@@ -101,6 +101,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         }
     }
     crate::ide::top_level(&g);
+    private_in_public(&g, diags);
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
@@ -183,6 +184,84 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         return None;
     }
     Some(prog)
+}
+
+/// The structs and enums a type names (through pointers, arrays, function
+/// types, ...): (is a struct, id).
+fn named_types(t: &Type, out: &mut Vec<(bool, usize)>) {
+    match t {
+        Type::Struct(id) => out.push((true, *id)),
+        Type::Enum(id) | Type::Tagged(id) => out.push((false, *id)),
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => named_types(e, out),
+        Type::Fn(ps, r) => {
+            ps.iter().for_each(|p| named_types(p, out));
+            named_types(r, out);
+        }
+        _ => {}
+    }
+}
+
+/// A module's `pub` item can't show a private type of the module in its
+/// interface (Rust's "private type in public interface"): a pub function's
+/// parameters and result, a pub struct's fields, a pub enum's values and a
+/// pub global's type. Other modules couldn't name such a type, though
+/// they'd hold its values.
+fn private_in_public(g: &Globals, diags: &mut Diags) {
+    let mods = &g.mods;
+    let mut items: Vec<(&String, &crate::modules::ItemMeta)> = mods.items.iter().filter(|(_, it)| it.module != 0 && it.public).collect();
+    items.sort_by_key(|(_, it)| it.span.lo);
+    for (key, it) in items {
+        // (the part of the interface, its type)
+        let mut parts: Vec<(String, Type)> = Vec::new();
+        match it.kind {
+            "function" => {
+                if let Some(&f) = g.func_ids.get(key.as_str()) {
+                    let sig = &g.funcs[f];
+                    for (n, t) in sig.param_names.iter().zip(&sig.params) {
+                        parts.push((format!("its parameter `{n}`"), t.clone()));
+                    }
+                    parts.push(("its result".into(), sig.ret.clone()));
+                }
+            }
+            "struct" => {
+                if let Some(&id) = g.struct_ids.get(key.as_str()) {
+                    parts.extend(g.structs[id].fields.iter().map(|(n, t)| (format!("its field `{n}`"), t.clone())));
+                }
+            }
+            "enum" => {
+                if let Some(&id) = g.enum_ids.get(key.as_str()) {
+                    for v in &g.enums[id].variants {
+                        parts.extend(v.fields.iter().map(|t| (format!("its variant `{}`", v.name), t.clone())));
+                    }
+                }
+            }
+            _ => {
+                if let Some(&k) = g.global_ids.get(key.as_str())
+                    && let Some(t) = &g.globals[k].ty
+                {
+                    parts.push(("its type".into(), t.clone()));
+                }
+            }
+        }
+        for (part, t) in parts {
+            let mut named = Vec::new();
+            named_types(&t, &mut named);
+            for (is_struct, id) in named {
+                let (tkey, kind, span) = if is_struct { (&g.structs[id].name, "struct", g.struct_spans[id]) } else { (&g.enums[id].name, "enum", g.enum_spans[id]) };
+                let Some(ti) = mods.items.get(tkey.as_str()) else { continue };
+                if ti.public || ti.module != it.module {
+                    continue;
+                }
+                diags.push(
+                    Diag::error(it.span, format!("the pub {} `{}` shows the private {kind} `{}` in {part}", it.kind, it.name, ti.name))
+                        .note(Some(span), format!("`{}` is declared here, without `pub`", ti.name))
+                        .note(None, "other modules couldn't name the type of what they get or give here")
+                        .help(format!("make `{}` pub, or `{}` private", ti.name, it.name)),
+                );
+                break;
+            }
+        }
+    }
 }
 
 /// Under Linux, the functions of klc's libraries that use registers Linux
@@ -1178,35 +1257,8 @@ impl FnChecker<'_> {
         true
     }
 
-    /// An unknown name `n` (a `what`, at `span`) that the modules explain:
-    /// a module's name, another module's item not brought in, or (in a
-    /// module) the program's item.
     fn module_note(&self, n: &str, span: Span, what: &str) -> Option<Diag> {
-        let mods = &self.g.mods;
-        let m = mods.at(span.lo);
-        if let Some((_, at)) = mods.used(m, n) {
-            return Some(
-                Diag::error(span, format!("`{n}` is a module, not a {}", if what == "name" { "value" } else { what }))
-                    .note(Some(at), format!("`use {n};` brings it in here"))
-                    .help(format!("its items are written `{n}.name`")),
-            );
-        }
-        for (mn, dep, _) in &mods.list.get(m)?.uses {
-            let key = format!("{mn}.{n}");
-            if dep.is_some() && mods.items.get(&key).is_some_and(|it| it.public) {
-                return Some(Diag::error(span, format!("unknown {what} `{n}`")).help(format!("`{n}` is module `{mn}`'s: write `{key}`, or bring it in with `use {mn}.{{{n}}};`")));
-            }
-        }
-        if m != 0
-            && let Some(it) = mods.items.get(n).filter(|it| it.module == 0)
-        {
-            return Some(
-                Diag::error(span, format!("unknown {what} `{n}`"))
-                    .note(Some(it.span), format!("the program's file defines a {} `{n}`, but a module can't see the program's items", it.kind))
-                    .help("move it into a module that both use"),
-            );
-        }
-        None
+        self.g.module_note(n, span, what)
     }
 
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
@@ -4963,11 +5015,12 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usi
                 _ => None,
             };
             if let Some((at, other, how)) = clash {
-                let name = &gl.name;
+                let name = g.mods.written(&gl.name, at.lo);
+                let decl = gl.name.split_once('.').map_or(gl.name.as_str(), |(_, n)| n);
                 diags.push(
                     Diag::error(at, format!("`{name}` is used by {what} and {how} by the main program, so it must be `shared`"))
                         .note(Some(other), format!("the main program's {}", if how == "written" { "write" } else { "use" }))
-                        .note(Some(g.globals[k].span), format!("declare it `shared var {name}`, so that every access reads or writes memory")),
+                        .note(Some(g.globals[k].span), format!("declare it `shared var {decl}`, so that every access reads or writes memory")),
                 );
             }
         }

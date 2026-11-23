@@ -191,7 +191,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 ```
 
 - Items are private unless `pub` (`fn`, `struct`, `enum`, top-level `let`,
-  `var`, `shared var`); a pub type's fields and variants are all visible.
+  `var`, `shared var`); a pub type's fields and variants are all visible;
+  a pub item's interface can't show a private type of its module.
 - A module sees its own items unqualified, the modules it uses, and the
   devices; not the program's items. Devices (and their interrupt sources)
   are global, in every module, unqualified.

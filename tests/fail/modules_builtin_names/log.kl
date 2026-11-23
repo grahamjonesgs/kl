@@ -1,0 +1,11 @@
+var lines: i64 = 0;
+/// Meant to print with a line number.
+pub fn print(s: str) {
+    lines += 1;
+}
+pub struct i64 { v: u8 }
+pub let free: u8 = 5;
+pub fn twice(s: str) {
+    print(s);
+    print(s);
+}

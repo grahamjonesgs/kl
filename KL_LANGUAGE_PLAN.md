@@ -992,9 +992,11 @@ Then the libraries as modules (Graham's part 2):
   then DATA) and `from_hardware` seeds from it; bare metal only, since
   the TRNG's registers aren't `linux`.
 
-Deviations from the brief and choices it left open: a `pub` item may name
-a private type in its signature (the caller can hold the value without
-naming its type); `board.Seg7` is an error that says devices are written
+Deviations from the brief and choices it left open: a `pub` item can't
+show a private type of its module in its interface (a pub function's
+parameters and result, a pub struct's fields, a pub enum's values, a pub
+global's type), as in Rust (first allowed, then an error after the
+review); `board.Seg7` is an error that says devices are written
 unqualified; a module's struct, enum or global can't take a device's name
 (a function can, as in the program's file); `use m.{a}` alone also uses
 module `m`; a module's functions are `@"kl.m::f"` in the IR, quoted, and

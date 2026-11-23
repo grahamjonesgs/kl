@@ -79,8 +79,12 @@ front:
 | an enum's variant, in values and patterns | `shapes.Kind.Wide`, `shapes.Shape.Circle(r)` |
 
 A `pub` struct's fields and a `pub` enum's variants are all visible: there
-is no privacy inside a type. Using a private item from another module is an
-error that says where the item is and how to make it visible:
+is no privacy inside a type. A `pub` item can't show a private type of its
+module, either: a pub function's parameters and result, a pub struct's
+fields, a pub enum's values and a pub global's type must be types other
+modules can name (make the type `pub` too). Using a private item from
+another module is an error that says where the item is and how to make it
+visible:
 
 ```kl module=vault
 fn code() -> i64 { 42 }
@@ -200,6 +204,11 @@ sources, declared in any module is visible in every module by its plain
 name. `use board;` brings in the board's devices as it always has, and
 `Board.leds` is written the same in every file. Nothing else may take a
 device's name, and `board.Board` is an error: write `Board`.
+
+A module that uses the board's devices should say `use board;` itself,
+though the program's `use board;` would do: then the module stands alone,
+for another program, and for the editor when the module is open without
+its program.
 
 ## Where modules come from
 

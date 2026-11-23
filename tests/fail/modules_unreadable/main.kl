@@ -1,0 +1,11 @@
+// A module file that is there but can't be read (here: not UTF-8) is an
+// error, not a reason to take klc's built-in library of the same name.
+use text;
+
+fn main() {
+    print(text.trim("  x  "), "\n");
+}
+
+// error: main.kl:3:5: error: can't read `
+// error: modules_unreadable/text.kl`: it isn't UTF-8 text (a bad byte at offset 6)
+// error: 1 error found

@@ -108,6 +108,37 @@ impl Globals {
         Defs { structs: &self.structs, enums: &self.enums }
     }
 
+    /// An unknown name `n` (a `what`, at `span`) that the modules explain:
+    /// a module's name, another module's item not brought in, or (in a
+    /// module) the program's item.
+    pub fn module_note(&self, n: &str, span: Span, what: &str) -> Option<Diag> {
+        let mods = &self.mods;
+        let m = mods.at(span.lo);
+        if let Some((_, at)) = mods.used(m, n) {
+            return Some(
+                Diag::error(span, format!("`{n}` is a module, not a {}", if what == "name" { "value" } else { what }))
+                    .note(Some(at), format!("`use {n};` brings it in here"))
+                    .help(format!("its items are written `{n}.name`")),
+            );
+        }
+        for (mn, dep, _) in &mods.list.get(m)?.uses {
+            let key = format!("{mn}.{n}");
+            if dep.is_some() && mods.items.get(&key).is_some_and(|it| it.public) {
+                return Some(Diag::error(span, format!("unknown {what} `{n}`")).help(format!("`{n}` is module `{mn}`'s: write `{key}`, or bring it in with `use {mn}.{{{n}}};`")));
+            }
+        }
+        if m != 0
+            && let Some(it) = mods.items.get(n).filter(|it| it.module == 0)
+        {
+            return Some(
+                Diag::error(span, format!("unknown {what} `{n}`"))
+                    .note(Some(it.span), format!("the program's file defines a {} `{n}`, but a module can't see the program's items", it.kind))
+                    .help("move it into a module that both use"),
+            );
+        }
+        None
+    }
+
     /// The key of the item a name written at `at` stands for, if it isn't
     /// a local (modules.rs `Modules::key`).
     pub fn key<'n>(&self, n: &'n str, at: Span) -> std::borrow::Cow<'n, str> {
@@ -140,7 +171,10 @@ impl Globals {
                         }
                         None if self.broken.iter().any(|b| b == k) => Type::Error,
                         None => {
-                            diags.error(te.span, format!("unknown type `{n}`"));
+                            match self.module_note(n, te.span, "type") {
+                                Some(d) => diags.push(d),
+                                None => diags.error(te.span, format!("unknown type `{n}`")),
+                            }
                             Type::Error
                         }
                     },
@@ -309,6 +343,12 @@ fn twice(module: &ast::Module, at: Span, prev: Span, n: &str, msg: String, note:
         .note(None, "a device is visible in every module, so its name can't be used for anything else: rename yours")
 }
 
+/// An item's own name: its key without the module (`log.print` is
+/// `print`).
+fn bare(key: &str) -> &str {
+    key.split_once('.').map_or(key, |(_, n)| n)
+}
+
 fn is_builtin_type(n: &str) -> bool {
     IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String")
 }
@@ -357,8 +397,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             Item::Fn(_) | Item::Global(_) | Item::Interrupt(_) | Item::Every(_) => continue,
         };
         let n = &name.name;
-        if is_builtin_type(n) {
-            diags.error(name.span, format!("`{n}` is a built-in type and can't be redefined"));
+        if is_builtin_type(bare(n)) {
+            diags.error(name.span, format!("`{}` is a built-in type and can't be redefined", bare(n)));
+            g.broken.push(n.clone());
             continue;
         }
         if let Some(prev) = g.type_span(n) {
@@ -394,8 +435,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     for item in &module.items {
         if let Item::Fn(f) = item {
             let n = &f.name.name;
-            if BUILTIN_FUNCS.contains(&n.as_str()) {
-                diags.error(f.name.span, format!("`{n}` is a built-in function and can't be redefined"));
+            if BUILTIN_FUNCS.contains(&bare(n)) {
+                diags.error(f.name.span, format!("`{}` is a built-in function and can't be redefined", bare(n)));
+                g.broken.push(n.clone());
                 continue;
             }
             if let Some(&prev) = g.func_ids.get(n) {
@@ -607,10 +649,10 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
     for item in &module.items {
         let Item::Global(v) = item else { continue };
         let n = &v.name.name;
-        let clash = if BUILTIN_FUNCS.contains(&n.as_str()) {
-            Some(format!("`{n}` is a built-in function"))
-        } else if is_builtin_type(n) {
-            Some(format!("`{n}` is a built-in type"))
+        let clash = if BUILTIN_FUNCS.contains(&bare(n)) {
+            Some(format!("`{}` is a built-in function", bare(n)))
+        } else if is_builtin_type(bare(n)) {
+            Some(format!("`{}` is a built-in type", bare(n)))
         } else if let Some(&f) = g.func_ids.get(n) {
             diags.push(twice(module, v.name.span, g.funcs[f].span, n, format!("`{n}` is already a function"), "the function is defined here"));
             continue;
@@ -627,6 +669,7 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
             Some(m) if m.is_empty() => continue,
             Some(m) => {
                 diags.error(v.name.span, format!("{m}, so it can't name a variable"));
+                g.broken.push(n.clone());
                 continue;
             }
             None => {}
