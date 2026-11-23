@@ -4163,6 +4163,30 @@ impl FnChecker<'_> {
             return true;
         }
         let allowed: Vec<&str> = self.g.regs.iter().filter(|r| r.linux).map(|r| r.full_name.as_str()).collect();
+        // In one of klc's libraries: once, at the `use` that brings it in
+        // (the library is for bare metal; the user can't change it).
+        let mods = &self.g.mods;
+        let m = mods.at(span.lo);
+        if m != 0 && mods.list[m].builtin {
+            let name = mods.list[m].name.clone();
+            let msg = format!("module `{name}` is for bare metal only: it uses registers that Linux doesn't allow a program");
+            if self.diags.list.iter().any(|d| d.msg == msg) {
+                return false;
+            }
+            let at = mods
+                .list
+                .iter()
+                .find_map(|x| x.uses.iter().find(|(_, id, _)| *id == Some(m)).filter(|_| !x.builtin).map(|(_, _, sp)| *sp))
+                .or(mods.list[m].via)
+                .unwrap_or(span);
+            self.diags.push(
+                Diag::error(at, msg)
+                    .note(Some(span), format!("`{name}` uses `{}` (0x{:X}) here, for one", def.full_name, def.addr))
+                    .note(None, format!("a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: {}", allowed.join(", ")))
+                    .help(format!("build for bare metal (`--target klausscpu-none`), or do without module `{name}` under Linux")),
+            );
+            return false;
+        }
         let msg = format!(
             "`{}` (0x{:X}) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists",
             def.full_name, def.addr

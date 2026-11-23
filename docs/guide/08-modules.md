@@ -214,6 +214,7 @@ klc's libraries:
 |---|---|---|
 | `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 9 |
 | `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 9 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 10 |
 
 `klc lsp` (chapter 14) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to

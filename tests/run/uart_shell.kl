@@ -1,0 +1,55 @@
+// lib/uart.kl: a command shell's input. The keys typed are the
+// `// uart-in:` lines: on bare metal klausscc types them into the UART, on
+// the PC the mock's RX_DATA reads them (and STATUS reads 0, a byte always
+// there). `print` goes to the UART on bare metal and to stdout on the PC,
+// so the prompts and the echo show only in the UART output. Backspace and
+// DEL erase, Ctrl-U erases the line, other control bytes are ignored, and
+// CR LF is one Enter.
+use uart;
+
+fn main() {
+    uart.puts("kl shell\n");
+    var line: String = [];
+    defer free(line);
+    var n = 0;
+    loop {
+        uart.puts("> ");
+        uart.read_line(&line);
+        if line == "quit" {
+            break;
+        }
+        n += 1;
+        print("[", line, "] ", line.len, "\n");
+    }
+    uart.putc('!');
+    uart.write_byte('\n');
+    print(n, " lines\n");
+}
+
+// targets: x86 baremetal
+// uart-in: help\r
+// uart-in: abx\bc\r\n
+// uart-in: one two\x15three\r
+// uart-in: \x01ok\x7f\x7fyes\r
+// uart-in: \r
+// uart-in: \b\bquit\r
+// out: [help] 4
+// out: [abc] 3
+// out: [three] 5
+// out: [yes] 3
+// out: [] 0
+// out: 5 lines
+// uart: kl shell
+// uart: > help
+// uart: [help] 4
+// uart: > abx\x08 \x08c
+// uart: [abc] 3
+// uart: > one two\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08\x08 \x08three
+// uart: [three] 5
+// uart: > ok\x08 \x08\x08 \x08yes
+// uart: [yes] 3
+// uart: > 
+// uart: [] 0
+// uart: > quit
+// uart: !
+// uart: 5 lines

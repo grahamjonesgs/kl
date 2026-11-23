@@ -731,6 +731,29 @@ examples/display_art.kl draws patterns as ASCII art; examples
 seg7_counter, every_counter, irq_blink and reaction show counts with
 `display.bcd`.
 
+### The UART (`use uart;`)
+
+lib/uart.kl, for bare metal, is the UART byte by byte (`print` already
+writes to it): each write waits for the transmitter (a byte written while
+it is busy is lost).
+
+| Item | Does |
+|---|---|
+| `uart.putc(c: u8)`, `uart.puts(s: str)` | send a byte, a str; `'\n'` goes as `"\r\n"` |
+| `uart.write_byte(b: u8)` | send a byte as it is |
+| `uart.getc() -> u8` | the next byte received, waiting for one |
+| `uart.try_getc() -> uart.Rx` | `Rx.Byte(b)` if a byte has come, else `Rx.Empty` at once (`pub enum Rx { Byte(u8), Empty }`) |
+| `uart.ready() -> bool` | whether a byte has come |
+| `uart.read_line(line: *String)` | a line typed at a terminal, into `line` (emptied first): echoed; Backspace and DEL erase the last character, Ctrl-U the line; other control bytes ignored; Enter (CR, LF, or CR LF counted once) ends it, not stored |
+
+Under Linux the UART is the kernel's console, which /dev/klausscpu-mmio
+doesn't allow: a klausscpu-linux program that uses the module gets one
+error at its `use uart;` (a register Linux refuses inside one of klc's
+libraries is reported so, once, rather than at each use in the library).
+examples/uart_hello.kl uses it; tests/run/uart_shell.kl and uart_poll.kl
+type into it (`// uart-in:`: klausscc's `--uart-in` on bare metal, the
+mock's RX_DATA on the PC).
+
 ### Interrupts (K5)
 
 A program can do work when an interrupt arrives: on bare metal with an
@@ -1557,7 +1580,7 @@ runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display)
+lib/*.kl        klc's other libraries (modules: display, uart)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to

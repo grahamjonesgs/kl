@@ -5,7 +5,7 @@
 # target/kl-board), at -O2 (NAME) and -O0 (NAME-O0): every tests/run/*.kl,
 # and the hardware tests tests/hw/*.kl (as hw-NAME) and demos
 # examples/*.kl (as ex-NAME) whose `// targets:` line includes linux (the
-# default). The hardware programs use /dev/klausscpu-mmio, so check.sh must
+# default); a directory DIR/main.kl there is the program DIR, of modules. The hardware programs use /dev/klausscpu-mmio, so check.sh must
 # run as root. A program with a `// board: manual` line needs someone at
 # the board (examples/switch_watch.kl): it is built (at -O2) but not in the
 # MANIFEST, and listed in MANUAL to run by hand. Each other one comes with:
@@ -56,14 +56,19 @@ REV=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
 # Build from tests/ so panic messages name run/NAME.kl, as under cargo test.
 cd "$ROOT/tests"
 n=0
-for src in run/*.kl hw/*.kl ../examples/*.kl; do
+# A directory with a main.kl is one program of several modules.
+for src in run/*.kl run/*/main.kl hw/*.kl hw/*/main.kl ../examples/*.kl ../examples/*/main.kl; do
 	[ -f "$src" ] || continue
 	targets=$(sed -n 's|^[[:space:]]*// targets:||p' "$src" | tail -n 1)
 	case " ${targets:- linux } " in *" linux "*) ;; *) continue ;; esac
 	case $src in
-	hw/*) name=hw-$(basename "$src" .kl) ;;
-	../examples/*) name=ex-$(basename "$src" .kl) ;;
-	*) name=$(basename "$src" .kl) ;;
+	*/main.kl) base=$(basename "$(dirname "$src")") ;;
+	*) base=$(basename "$src" .kl) ;;
+	esac
+	case $src in
+	hw/*) name=hw-$base ;;
+	../examples/*) name=ex-$base ;;
+	*) name=$base ;;
 	esac
 	exit_status=$(sed -n 's|^[[:space:]]*// exit:[[:space:]]*||p' "$src" | tail -n 1)
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')

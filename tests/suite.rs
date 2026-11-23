@@ -34,7 +34,13 @@
 //!   // io: LINE      one line of klausscc's --board-io-log (after crt0's
 //!                    start-up LEDS lines); with any, the log must match
 //!   // uart: LINE    bare metal's expected UART output, when it isn't
-//!                    the `// out:` text
+//!                    the `// out:` text (`\xNN`, `\b`, `\r`, `\n` and `\\` are
+//!                    escapes, for a terminal's control bytes)
+//!   // uart-in: TEXT bytes typed into the UART (the same escapes; a line's
+//!                    end isn't typed: write `\r` for Enter): klausscc's
+//!                    --uart-in on bare metal, and on x86 the mock's
+//!                    RX_DATA reads them one by one (its STATUS reads 0:
+//!                    a byte is always there)
 //!   // max-instructions: N  klausscc's limit (default 50000000)
 //!   // board: manual  tests/board.sh builds it but doesn't run it (it
 //!                    needs someone at the board)
@@ -86,8 +92,42 @@ struct Expect {
     switches: Option<String>,
     io: Vec<String>,
     uart: Option<String>,
+    uart_in: Vec<u8>,
     max_instructions: Option<String>,
     targets: Option<Vec<String>>,
+}
+
+/// The bytes of a `// uart:` or `// uart-in:` line: `\xNN`, `\b`, `\r`,
+/// `\n` and `\\` are escapes.
+fn unescape(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() {
+            match b[i + 1] {
+                b'b' => out.push(8),
+                b'r' => out.push(b'\r'),
+                b'n' => out.push(b'\n'),
+                b'\\' => out.push(b'\\'),
+                b'x' if i + 3 < b.len() && s.is_char_boundary(i + 4) && u8::from_str_radix(&s[i + 2..i + 4], 16).is_ok() => {
+                    out.push(u8::from_str_radix(&s[i + 2..i + 4], 16).unwrap());
+                    i += 4;
+                    continue;
+                }
+                _ => {
+                    out.push(b[i]);
+                    i += 1;
+                    continue;
+                }
+            }
+            i += 2;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
 }
 
 /// `// key: value` with the one space after the colon removed.
@@ -102,9 +142,11 @@ fn parse_expect(src: &str) -> Expect {
         if let Some(rest) = line.strip_prefix("// out:") {
             e.stdout.push_str(rest.strip_prefix(' ').unwrap_or(rest));
             e.stdout.push('\n');
+        } else if let Some(rest) = value(line, "// uart-in:") {
+            e.uart_in.extend(unescape(rest));
         } else if let Some(rest) = value(line, "// uart:") {
             let u = e.uart.get_or_insert_with(String::new);
-            u.push_str(rest);
+            u.push_str(&String::from_utf8_lossy(&unescape(rest)));
             u.push('\n');
         } else if let Some(rest) = value(line, "// mmio:") {
             e.mmio.push(rest.to_string());
@@ -267,6 +309,10 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     if let Some(sw) = &exp.switches {
         mock.push(format!("0xf0040008={sw}"));
     }
+    // What is typed: RX_DATA's reads, one byte each.
+    for (i, b) in exp.uart_in.iter().enumerate() {
+        mock.push(format!("0xf0010008@{i}={b:#x}"));
+    }
     let mut cmd = Command::new(&exe);
     cmd.env("KL_MMIO_LOG", &log).env("KL_MMIO_MOCK", mock.join(","));
     let r = output_within(&mut cmd, RUN_TIMEOUT)?;
@@ -385,6 +431,11 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Resu
     cmd.arg("--max-instructions").arg((if checked { limit * 4 } else { limit }).to_string());
     if let Some(sw) = &exp.switches {
         cmd.arg("--switches").arg(sw);
+    }
+    if !exp.uart_in.is_empty() {
+        let typed = out_dir.join(format!("{stem}{opt}{chk}.uart-in"));
+        std::fs::write(&typed, &exp.uart_in).unwrap();
+        cmd.arg("--uart-in").arg(&typed);
     }
     let r = cmd.output().map_err(|e| format!("can't run klausscc: {e}"))?;
     let out = show(&r.stdout);

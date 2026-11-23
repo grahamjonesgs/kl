@@ -1,0 +1,15 @@
+// lib/uart.kl is for bare metal: under Linux the UART is the kernel's
+// console, which /dev/klausscpu-mmio doesn't allow. One error, at the
+// `use`, rather than one for each register the library uses.
+use uart;
+
+fn main() {
+    uart.puts("hello\n");
+}
+
+// flags: --target klausscpu-linux
+// error: uart_linux.kl:4:1: error: module `uart` is for bare metal only: it uses registers that Linux doesn't allow a program
+// error: lib/uart.kl:
+// error: note: `uart` uses `Uart.status` (0xF0010010) here, for one
+// error: = help: build for bare metal (`--target klausscpu-none`), or do without module `uart` under Linux
+// error: 1 error found

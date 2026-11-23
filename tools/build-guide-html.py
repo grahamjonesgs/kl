@@ -58,6 +58,8 @@ def labels(lang, words, keys):
         if t:
             names = {"x86": "PC", "linux": "board Linux", "baremetal": "bare metal"}
             out.append(("tgt", " · ".join(names.get(x, x) for x in t.split(","))))
+        if "uart-in" in keys:
+            out.append(("io", "typed: " + keys["uart-in"].replace("\\r", "⏎ ").strip()))
         if "switches" in keys:
             out.append(("io", f"switches = {keys['switches']}"))
         if "exit" in keys:

@@ -1,29 +1,16 @@
-// Bare metal: "hello" straight to the UART, polling its status register
-// before each byte (a byte written while the transmitter is busy is lost).
-// The UART is the Linux console, so this is for bare metal only.
-use board;
-
-fn putc(c: u8) {
-    wait until !Uart.status.tx_busy;
-    Uart.tx_data = c;
-}
-
-fn puts(s: str) {
-    for c in s {
-        if c == '\n' {
-            putc('\r');
-        }
-        putc(c);
-    }
-}
+// Bare metal: "hello" straight to the UART with lib/uart.kl, which polls
+// the status register before each byte (a byte written while the
+// transmitter is busy is lost). The UART is the Linux console, so this is
+// for bare metal only.
+use uart;
 
 fn main() {
-    puts("hello from Kl, byte by byte\n");
+    uart.puts("hello from Kl, byte by byte\n");
     var n = 0;
     for i in 0..3 {
-        puts("tick ");
-        putc('0' + i as u8);
-        putc('\n');
+        uart.puts("tick ");
+        uart.putc('0' + i as u8);
+        uart.putc('\n');
         n += 1;
     }
 }

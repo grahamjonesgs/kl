@@ -1,0 +1,35 @@
+// lib/uart.kl without waiting: `try_getc` gives `Rx.Empty` until a byte
+// has come (how many polls that takes depends on the emulator's typing),
+// `ready` says whether one has, and `getc` waits for the next.
+use uart;
+use uart.{Rx};
+
+fn main() {
+    var polls = 0;
+    var got: u8 = 0;
+    loop {
+        match uart.try_getc() {
+            Rx.Byte(b) => {
+                got = b;
+                break;
+            }
+            Rx.Empty => polls += 1,
+        }
+    }
+    print("first ", got, "\n");
+    print("polls counted ", polls >= 0, "\n");
+    let second = uart.getc();
+    print("second ", second, "\n");
+    var waited = 0;
+    while !uart.ready() {
+        waited += 1;
+    }
+    print("third ", uart.getc(), "\n");
+}
+
+// targets: x86 baremetal
+// uart-in: KLm
+// out: first 75
+// out: polls counted true
+// out: second 76
+// out: third 109

@@ -31,6 +31,8 @@
 //! flags="..."      extra klc options (--leak-check, --target T, ...)
 //! exit=N           the exit status (default 0)
 //! max-instructions=N   the emulator's limit
+//! uart-in="..."    bytes typed into the UART (`\r` is Enter; escapes as
+//!                  in tests/suite.rs's `// uart-in:`)
 //! module=NAME      not a program: module NAME (NAME.kl) of the next
 //!                  program in the chapter, which is then tested as a
 //!                  directory of files (main.kl and its modules)
@@ -214,6 +216,7 @@ fn program(b: &Block, results: &[&Block], attrs: &[String]) -> Result<Option<Str
                 "flags" => tail.push(format!("// flags: {v}")),
                 "exit" => tail.push(format!("// exit: {v}")),
                 "max-instructions" => tail.push(format!("// max-instructions: {v}")),
+                "uart-in" => tail.push(format!("// uart-in: {v}")),
                 _ => return Err(format!("unknown key `{k}` in the info string")),
             },
         }

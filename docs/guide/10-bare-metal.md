@@ -88,35 +88,22 @@ On bare metal the panic message appears on the UART, after the program's own
 output. The test checks that the UART starts with the expected output and
 contains the message.
 
-## The UART directly
+## The UART directly: `use uart;`
 
-`print` is built on the `Uart` device, and you can use it yourself. The
-transmitter takes one byte at a time, and **a byte written while it is busy is
-lost**, so wait first:
+`print` is built on the `Uart` device. To read what is typed, or to write
+single bytes, use the `uart` module (lib/uart.kl, one of klc's libraries;
+chapter 8). The transmitter takes one byte at a time, and **a byte written
+while it is busy is lost**, so its functions wait first:
 
 ```kl hw targets=x86,baremetal
-use board;
-
-fn putc(c: u8) {
-    wait until !Uart.status.tx_busy;
-    Uart.tx_data = c;
-}
-
-fn puts(s: str) {
-    for c in s {
-        if c == '\n' {
-            putc('\r');
-        }
-        putc(c);
-    }
-}
+use uart;
 
 fn main() {
-    puts("byte by byte\n");
+    uart.puts("byte by byte\n");       // '\n' goes out as "\r\n"
     for i in 0..3 {
-        puts("tick ");
-        putc('0' + i as u8);
-        putc('\n');
+        uart.puts("tick ");
+        uart.putc('0' + i as u8);
+        uart.putc('\n');
     }
 }
 ```
@@ -128,14 +115,48 @@ tick 2
 ```
 
 On the PC this program prints nothing (the mock has no UART), so the block
-above gives the *UART* output, which is what the emulator checks. Receiving is
-`Uart.rx_data` (a `consuming` register) and `Uart.status.rx_empty`. Don't
-mix your own UART output with `print`'s without care: both use the same
-transmitter.
+above gives the *UART* output, which is what the emulator checks.
+
+| Function | Does |
+|---|---|
+| `uart.putc(c)`, `uart.puts(s)` | send a byte, a str; `'\n'` goes as `"\r\n"` |
+| `uart.write_byte(b)` | send a byte as it is |
+| `uart.getc() -> u8` | the next byte received, waiting for one |
+| `uart.try_getc() -> uart.Rx` | `Rx.Byte(b)` if a byte has come, else `Rx.Empty` at once |
+| `uart.ready() -> bool` | whether a byte has come |
+| `uart.read_line(&line)` | a line typed at a terminal, into a String: echoed, Backspace and DEL erase, Ctrl-U erases the line, Enter (CR, LF or CR LF) ends it |
+
+A command shell is a loop around `read_line` (the tests type into the
+emulator's UART, as you would at a terminal):
+
+```kl hw targets=baremetal uart-in="hello\rquit\r"
+use uart;
+
+fn main() {
+    var line: String = [];
+    defer free(line);
+    loop {
+        uart.puts("> ");
+        uart.read_line(&line);
+        if line == "quit" {
+            break;
+        }
+        print("you said: ", line, "\n");
+    }
+}
+```
+```text uart
+> hello
+you said: hello
+> quit
+```
+
+Don't mix your own UART output with `print`'s within a line without care:
+both use the same transmitter, a byte at a time.
 
 Under Linux the UART belongs to the kernel console, and the driver doesn't
-allow it, so this program is for bare metal only. (`--target klausscpu-linux`
-rejects `Uart` at compile time.)
+allow it, so the `uart` module is for bare metal only:
+`--target klausscpu-linux` gives one error, at the `use uart;`.
 
 ## What is different under Linux
 

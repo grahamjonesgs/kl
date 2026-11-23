@@ -15,7 +15,11 @@ const KLRT_C: &str = include_str!("../runtime/klrt.c");
 /// (modules.rs; a file NAME.kl next to the program's comes first).
 /// lib/board.kl is generated from klaussCPU's MMIO_MAP.md (`klc gen-board`);
 /// the others are written by hand.
-const LIBRARIES: &[(&str, &str)] = &[("board", include_str!("../lib/board.kl")), ("display", include_str!("../lib/display.kl"))];
+const LIBRARIES: &[(&str, &str)] = &[
+    ("board", include_str!("../lib/board.kl")),
+    ("display", include_str!("../lib/display.kl")),
+    ("uart", include_str!("../lib/uart.kl")),
+];
 
 /// The built-in libraries' names.
 pub const LIBRARY_NAMES: [&str; LIBRARIES.len()] = {

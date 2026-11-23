@@ -1,0 +1,110 @@
+// lib/uart.kl: the UART byte by byte, for bare-metal programs (`use uart;`).
+//
+// `print` already writes to the UART on bare metal; this module adds input,
+// single bytes and a line editor for a command shell. Under Linux the UART
+// is the kernel's console and /dev/klausscpu-mmio doesn't allow it, so this
+// module is for `--target klausscpu-none`: a klausscpu-linux program that
+// uses it is an error at its `use uart;`. (On the PC the mock's registers
+// read 0 unless a test sets them: writes go to its log, and `getc` reads
+// zeros at once.)
+//
+// The transmitter takes one byte at a time and drops a byte written while
+// it is busy, so every write waits for it first. Output may be mixed with
+// `print`'s: both wait for the transmitter.
+use board;
+
+/// What `try_getc` found: a byte, or nothing yet.
+pub enum Rx { Byte(u8), Empty }
+
+/// The last line `read_line` read ended with a CR: a LF right after it is
+/// the same Enter (a terminal may send CR LF), not an empty line.
+var after_cr = false;
+
+/// Sends byte `b` as it is (no newline translation).
+pub fn write_byte(b: u8) {
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = b;
+}
+
+/// Sends character `c`; a '\n' goes as "\r\n", as terminals want.
+pub fn putc(c: u8) {
+    if c == '\n' {
+        write_byte('\r');
+    }
+    write_byte(c);
+}
+
+/// Sends the text `s`, each '\n' as "\r\n".
+pub fn puts(s: str) {
+    for c in s {
+        putc(c);
+    }
+}
+
+/// Has a byte arrived (one `getc` would return at once)?
+pub fn ready() -> bool {
+    !Uart.status.rx_empty
+}
+
+/// The next byte received, waiting for one.
+pub fn getc() -> u8 {
+    wait until !Uart.status.rx_empty;
+    Uart.rx_data
+}
+
+/// The next byte received if one has arrived (`Rx.Byte(b)`), else
+/// `Rx.Empty` at once.
+pub fn try_getc() -> Rx {
+    if Uart.status.rx_empty {
+        return Rx.Empty;
+    }
+    Rx.Byte(Uart.rx_data)
+}
+
+/// Reads a line typed at a terminal into `line`, which it empties first,
+/// echoing what is typed. Enter (CR or LF; CR LF counts once) ends the
+/// line, echoed as "\r\n" and not stored. Backspace (0x08) and DEL (0x7F)
+/// remove the last character and erase it on the screen; Ctrl-U removes
+/// them all. Other control characters are ignored, so the line holds only
+/// printable text (and bytes from 0x80 up, kept as they come).
+pub fn read_line(line: *String) {
+    free(take(line));
+    loop {
+        let c = getc();
+        if c == '\n' && after_cr {
+            after_cr = false;
+            continue;
+        }
+        after_cr = c == '\r';
+        if c == '\r' || c == '\n' {
+            puts("\n");
+            return;
+        }
+        if c == 0x08 || c == 0x7F {
+            if line.len > 0 {
+                drop_last(line, 1);
+                puts("\x08 \x08");
+            }
+        } else if c == 0x15 {
+            let n = line.len;
+            for _ in 0..n {
+                puts("\x08 \x08");
+            }
+            free(take(line));
+        } else if c >= 0x20 {
+            // A String formats what is appended, so add a byte's room
+            // and write the byte into it.
+            append(line, " ");
+            line[line.len - 1] = c;
+            putc(c);
+        }
+    }
+}
+
+/// `s` without its last `n` bytes (a String doesn't shrink in place: the
+/// rest is copied into a new one).
+fn drop_last(s: *String, n: i64) {
+    let old = take(s);
+    append(s, old[..old.len - n]);
+    free(old);
+}

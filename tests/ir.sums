@@ -293,6 +293,10 @@ f30ab45bf7ec777a klausscpu-linux tests/run/tagged_unions.kl
 ad283a3ad319c9b6 x86_64-linux tests/run/tree.kl
 363353d1b529a7a8 klausscpu-linux tests/run/tree.kl
 ef5fcfb1bd8804b4 klausscpu-none tests/run/tree.kl
+01d60ee00317dd01 x86_64-linux tests/run/uart_poll.kl
+e2c42a69875cf930 klausscpu-none tests/run/uart_poll.kl
+d284ee1c207b7f6a x86_64-linux tests/run/uart_shell.kl
+39909d7f9738716d klausscpu-none tests/run/uart_shell.kl
 6480b65bd05a8e85 x86_64-linux tests/run/unsafe_list.kl
 182b5e13f328daeb klausscpu-linux tests/run/unsafe_list.kl
 c20d225a39285131 klausscpu-none tests/run/unsafe_list.kl
@@ -383,5 +387,5 @@ d1a60b0c8c1e44b3 klausscpu-linux examples/seg7_counter.kl
 df8623717e3c427d x86_64-linux examples/switch_watch.kl
 97afa9cc3097b2ab klausscpu-linux examples/switch_watch.kl
 af9ad24c0356ebe5 klausscpu-none examples/switch_watch.kl
-d3dc5dd4d5c68fa1 x86_64-linux examples/uart_hello.kl
-987fc13f2baaf330 klausscpu-none examples/uart_hello.kl
+2f525a0c1c9e5a8a x86_64-linux examples/uart_hello.kl
+5947d334a5cb49b7 klausscpu-none examples/uart_hello.kl
