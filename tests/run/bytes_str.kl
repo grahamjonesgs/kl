@@ -1,0 +1,38 @@
+// A str is bytes (milestone S): a str, or a String's text, goes where a
+// `[]const u8` is expected, and `bytes as str` views bytes as a str.
+fn sum(b: []const u8) -> i64 {
+    var n: i64 = 0;
+    for x in b {
+        n += x as i64;
+    }
+    n
+}
+
+fn first(b: []const u8) -> u8 {
+    b[0]
+}
+
+fn main() {
+    print(sum("AB"), " ", first("xyz"), "\n");
+    var s: String = [];
+    append(&s, "abc");
+    print(sum(s), " ", s.len, "\n");
+    let view: []const u8 = s;
+    print(view.len, " ", view[2], "\n");
+    var buf: [5]u8 = ['h', 'e', 'l', 'l', 'o'];
+    let t = buf[1..4] as str;
+    print("[", t, "] ", t == "ell", "\n");
+    let w: []u8 = buf[..];
+    print("[", w as str, "]\n");
+    // An `if` joins a str and bytes as bytes.
+    let pick: []const u8 = if s.len > 2 { "long" } else { view };
+    print(pick.len, "\n");
+    free(s);
+}
+
+// out: 131 120
+// out: 294 3
+// out: 3 99
+// out: [ell] true
+// out: [hello]
+// out: 4

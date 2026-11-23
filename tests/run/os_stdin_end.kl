@@ -1,0 +1,32 @@
+// The os module (milestone S): a last line without "\n", one ending in a
+// lone "\r", and a "\r\n" split across reads can't be checked from the
+// suite's lines alone: this one ends without a line's end.
+use os;
+
+/// Prints `s` with each CR shown as `\r`.
+fn show(s: str) {
+    var from = 0;
+    for i in 0..s.len {
+        if s[i] == '\r' {
+            print(s[from..i], "\\r");
+            from = i + 1;
+        }
+    }
+    print(s[from..]);
+}
+
+fn main() {
+    var line: String = [];
+    while os.read_line(&line) {
+        print("[");
+        show(line);
+        print("] ", line.len, "\n");
+    }
+    free(line);
+}
+
+// targets: x86 linux
+// stdin: one
+// stdin-raw: two\r
+// out: [one] 3
+// out: [two\r] 4

@@ -1,0 +1,159 @@
+// The os module (milestone S): files. Create, write, append, read whole,
+// by lines and in pieces, remove; a file over 64 KiB (what a File reads
+// ahead), with a "\r\n" split across two reads; the errors of a missing
+// file. The scratch directory is the first argument.
+use os;
+
+fn path(dir: str, name: str) -> String {
+    var p: String = [];
+    append(&p, dir, "/", name);
+    p
+}
+
+fn main() -> Result<(), os.Error> {
+    let dir = os.args()[1];
+    let a = path(dir, "a.txt");
+    defer free(a);
+
+    // Write, then read it all back.
+    os.write_file(a, "one\ntwo\r\nthree")?;
+    print("exists: ", os.exists(a), "\n");
+    let text = os.read_file(a)?;
+    print("read ", text.len, " bytes\n");
+    free(text);
+
+    // Append (twice: the second open appends after the first).
+    var f = os.append_to(a)?;
+    f.write("\nfour\n")?;
+    f.close()?;
+    f = os.append_to(a)?;
+    var more: String = [];
+    append(&more, "five ", 5, "\n");
+    f.write(more)?;
+    free(more);
+    f.close()?;
+
+    // By lines.
+    var g = os.open(a)?;
+    var line: String = [];
+    var n = 0;
+    while g.read_line(&line)? {
+        n += 1;
+        print(n, ": [", line, "]\n");
+    }
+    g.close()?;
+
+    // In pieces of 4 bytes: partial reads, then 0 at the end.
+    var h = os.open(a)?;
+    var buf: [4]u8 = [0; 4];
+    var total: u64 = 0;
+    var reads = 0;
+    loop {
+        let k = h.read(buf[..])?;
+        if k == 0 {
+            break;
+        }
+        reads += 1;
+        total += k;
+    }
+    print(reads, " reads, ", total, " bytes\n");
+    // A line, then `read` gives what was read ahead first.
+    h.close()?;
+    var r = os.open(a)?;
+    r.read_line(&line)?;
+    var buf2: [8]u8 = [0; 8];
+    let k = r.read(buf2[..])?;
+    print("after [", line, "]: ", k, " bytes, [", buf2[..3] as str, "], a CR LF: ", buf2[3] == '\r' && buf2[4] == '\n', "\n");
+    r.close()?;
+
+    // `create` empties a file that is there.
+    let e = os.create(a)?;
+    e.close()?;
+    let empty = os.read_file(a)?;
+    print("emptied: ", empty.len, "\n");
+    free(empty);
+
+    // Over 64 KiB: 65535 'a', "\r" ending the first block read ahead and
+    // "\n" starting the next; then 65534 'b', a "\r" ending the second
+    // block, and "c" starting the third (a lone CR, kept).
+    let big = path(dir, "big.txt");
+    defer free(big);
+    var w = os.create(big)?;
+    var chunk: [1000]u8 = ['a'; 1000];
+    for i in 0..65 {
+        w.write(chunk[..])?;
+    }
+    w.write(chunk[..535])?;
+    w.write("\r\n")?;
+    chunk = ['b'; 1000];
+    for i in 0..65 {
+        w.write(chunk[..])?;
+    }
+    w.write(chunk[..534])?;
+    w.write("\rc\nlast")?;
+    w.close()?;
+    var b = os.open(big)?;
+    while b.read_line(&line)? {
+        let cr = line.len > 0 && line[line.len - 1] == '\r';
+        var has_cr = false;
+        for c in line {
+            if c == '\r' {
+                has_cr = true;
+            }
+        }
+        print("a line of ", line.len, " bytes, from '", line[0..1], "', with a CR: ", has_cr, ", ending in one: ", cr, "\n");
+    }
+    b.close()?;
+    let whole = os.read_file(big)?;
+    print("all of it: ", whole.len, " bytes\n");
+    free(whole);
+    free(line);
+
+    os.remove(big)?;
+    os.remove(a)?;
+    print("removed: ", !os.exists(a), "\n");
+
+    // A missing file.
+    match os.open(a) {
+        Ok(f) => {
+            print("opened?\n");
+            f.close()?;
+        }
+        Err(e) => print("open: ", e.code(), ", ", e.message(), ", ", e.kind(), "\n"),
+    }
+    let r = os.remove(a);
+    print("remove: ", r.is_err(), " ", r.unwrap_err().kind() == os.ErrorKind.NotFound, "\n");
+    let nope = path(dir, "no/such/dir/file");
+    defer free(nope);
+    print("create in a missing directory: ", os.create(nope).unwrap_err().kind(), "\n");
+    // A directory can't be read as a file.
+    match os.read_file(dir) {
+        Ok(s) => free(s),
+        Err(e) => print("read a directory: ", e.message(), ", ", e.kind(), "\n"),
+    }
+    print("kinds: ", os.Error { errno: 17 }.kind(), " ", os.Error { errno: 1 }.kind(), " ", os.Error { errno: 99999 }.message(), "\n");
+    Ok(())
+}
+
+// targets: x86 linux
+// args: {scratch}
+// out: exists: true
+// out: read 14 bytes
+// out: 1: [one]
+// out: 2: [two]
+// out: 3: [three]
+// out: 4: [four]
+// out: 5: [five 5]
+// out: 7 reads, 27 bytes
+// out: after [one]: 8 bytes, [two], a CR LF: true
+// out: emptied: 0
+// out: a line of 65535 bytes, from 'a', with a CR: false, ending in one: false
+// out: a line of 65536 bytes, from 'b', with a CR: true, ending in one: false
+// out: a line of 4 bytes, from 'l', with a CR: false, ending in one: false
+// out: all of it: 131078 bytes
+// out: removed: true
+// out: open: 2, No such file or directory, NotFound
+// out: remove: true true
+// out: create in a missing directory: NotFound
+// out: read a directory: Is a directory, Other
+// out: kinds: AlreadyExists PermissionDenied unknown error

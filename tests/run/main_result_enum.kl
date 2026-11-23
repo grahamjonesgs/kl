@@ -1,0 +1,22 @@
+// `fn main() -> Result<(), E>` with E a C-like enum (milestone S): an
+// `Err` prints its variant's name. Any target (bare metal prints it on
+// the UART).
+use text;
+
+fn total(words: [3]str) -> Result<i64, text.ParseError> {
+    var sum: i64 = 0;
+    for w in words {
+        sum += text.parse_int(w)?;
+    }
+    Ok(sum)
+}
+
+fn main() -> Result<(), text.ParseError> {
+    print(total(["1", "2", "3"])?, "\n");
+    print(total(["4", "five", "6"])?, "\n");
+    Ok(())
+}
+
+// out: 6
+// exit: 1
+// stderr: error: Bad

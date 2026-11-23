@@ -1,0 +1,7 @@
+// `main` may return `Result<(), E>` (milestone S): its `Ok` holds nothing.
+fn main() -> Result<i64, str> {
+    Ok(0)
+}
+
+// error: main_result_ok_value.kl:2:4: error: `main` must return nothing, an i32 (the exit status), or a `Result<(), E>`, not Result<i64, str>
+// error: help: return `Result<(), str>`

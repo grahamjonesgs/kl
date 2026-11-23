@@ -1,0 +1,27 @@
+// Mistakes with the os module (milestone S): `os.eprint` takes what
+// `print` takes and is no function value; the arguments are views (no
+// field may hold one); an os.Error isn't printed by `print` (its
+// `message()` is); a File can't be cloned.
+use os;
+
+struct Saved { args: []const str }
+
+fn main() {
+    let e = os.Error { errno: 2 };
+    os.eprint("error ", e, "\n");
+    print(e, "\n");
+    let f = os.eprint;
+    os.nosuch();
+    let m = os.open("m.txt").unwrap();
+    let copy = clone(m);
+    var files: [dyn]os.File = [];
+    let more = clone(files);
+}
+
+// error: os_misuse.kl:7:22: error: the field `Saved.args` can't be a view ([]const str)
+// error: os_misuse.kl:11:25: error: `os.eprint` takes integers, bools, strings and C-like enums, not os.Error
+// error: os_misuse.kl:12:11: error: `print` takes integers, bools, strings and C-like enums, not os.Error
+// error: os_misuse.kl:13:13: error: `os.eprint` is a built-in function; it can only be called, not used as a value
+// error: os_misuse.kl:14:8: error: module `os` has no item `nosuch`
+// error: os_misuse.kl:16:22: error: `clone` can't copy an os.File: the copy would have the same file descriptor, closed twice
+// error: os_misuse.kl:18:22: error: `clone` can't copy a [dyn]os.File: it holds an os.File

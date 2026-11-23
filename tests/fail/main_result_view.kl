@@ -1,0 +1,9 @@
+// `fn main() -> Result<(), str>`: the str must be static, as any str a
+// function without view parameters returns (milestone S).
+fn main() -> Result<(), str> {
+    var s: String = [];
+    append(&s, "built");
+    Err(s[..])
+}
+
+// error: main_result_view.kl:6:5: error: `main` returns a view of `s`, a local variable, which is gone when `main` returns

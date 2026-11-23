@@ -1,0 +1,10 @@
+// A str made from bytes (`b as str`, milestone S) views them: it isn't
+// static, so no field may keep it.
+struct Name { s: str }
+
+fn main() {
+    var buf: [2]u8 = ['h', 'i'];
+    let n = Name { s: buf[..] as str };
+}
+
+// error: bytes_str_static.kl:7:23: error: can't store this str in the field `Name.s`: it views the bytes of a slice, which may not live as long

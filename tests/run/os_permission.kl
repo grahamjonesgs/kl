@@ -1,0 +1,41 @@
+// The os module (milestone S): permission denied. The test takes the
+// read permission away with C's chmod (calling C, milestone F); root
+// may read it all the same (the board's tests run as root), so either
+// way it prints the same.
+use os;
+use c;
+
+extern fn chmod(path: *const u8, mode: u32) -> i32;
+extern fn geteuid() -> u32;
+
+fn main() -> Result<(), os.Error> {
+    var p: String = [];
+    append(&p, os.args()[1], "/secret.txt");
+    os.write_file(p, "hidden\n")?;
+    let cp = c.string(p);
+    unsafe { chmod(c.ptr(cp), 0); }
+    free(cp);
+    let root = unsafe { geteuid() } == 0;
+    match os.read_file(p) {
+        Ok(s) => {
+            print("read it: ", root, "\n");
+            free(s);
+        }
+        Err(e) => print("read it: ", e.kind() == os.ErrorKind.PermissionDenied, "\n"),
+    }
+    match os.open(p) {
+        Ok(f) => {
+            print("denied: ", root, "\n");
+            f.close()?;
+        }
+        Err(e) => print("denied: ", e.code() == 13 && e.message() == "Permission denied", "\n"),
+    }
+    os.remove(p)?;
+    free(p);
+    Ok(())
+}
+
+// targets: x86 linux
+// args: {scratch}
+// out: read it: true
+// out: denied: true

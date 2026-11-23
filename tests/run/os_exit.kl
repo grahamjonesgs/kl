@@ -1,0 +1,41 @@
+// The os module (milestone S): `os.exit` in nested calls ends the program
+// at once with its status. Deferred statements don't run, in the function
+// that calls it or in its callers (as C's exit); what `print` buffered is
+// written first.
+use os;
+
+fn inner(n: i64) -> i64 {
+    defer print("inner's defer: not printed\n");
+    if n > 2 {
+        print("exiting from depth ", n, "\n");
+        os.exit(n);
+    }
+    inner(n + 1) + 1
+}
+
+fn outer() -> i64 {
+    defer print("outer's defer: not printed\n");
+    var s: String = [];
+    append(&s, "owned");
+    // `-> !`: nothing after the call runs, so `s` needn't be freed there.
+    let r = inner(0);
+    free(s);
+    r
+}
+
+fn main() {
+    defer print("main's defer: not printed\n");
+    print("start\n");
+    os.eprint("on stderr before exit\n");
+    let r = outer();
+    print("not reached ", r, "\n");
+}
+
+// targets: x86 linux
+// out: start
+// out: exiting from depth 3
+// exit: 3
+// stderr: on stderr before exit
+// merged: start
+// merged: on stderr before exit
+// merged: exiting from depth 3

@@ -1,0 +1,49 @@
+// The os module (milestone S): the program's arguments and environment.
+use os;
+use text;
+
+fn main() {
+    let args = os.args();
+    print(args.len, " arguments\n");
+    // The program's name first: run/os_args, or os_args-O0 on the board.
+    print("args[0] names the program: ", text.contains(args[0], "os_args"), "\n");
+    for i in 1..args.len {
+        print(i, ": [", args[i], "] ", args[i].len, "\n");
+    }
+    // Each is a static str: it may be stored.
+    var kept: [dyn]str = [];
+    for a in args[1..] {
+        append(&kept, a);
+    }
+    print("kept ", kept.len, ", the last [", kept[kept.len - 1], "]\n");
+    free(kept);
+    match os.getenv("KL_OS_TEST") {
+        Some(v) => print("KL_OS_TEST=[", v, "]\n"),
+        None => print("KL_OS_TEST isn't set\n"),
+    }
+    print("KL_OS_EMPTY set: ", os.getenv("KL_OS_EMPTY").is_some(), ", empty: ", os.getenv("KL_OS_EMPTY").unwrap_or("x") == "", "\n");
+    print("KL_OS_UNSET set: ", os.getenv("KL_OS_UNSET_ANYWHERE").is_some(), "\n");
+    // A name from a String: its value is tied to the name's text (the
+    // one-input rule) while it is used.
+    var name: String = [];
+    append(&name, "KL_OS", "_TEST");
+    let v = os.getenv(name).unwrap_or("none");
+    print("through a String: ", v, "\n");
+    free(name);
+}
+
+// targets: x86 linux
+// args: one "two words" ""   three
+// env: KL_OS_TEST=a value=with equals
+// env: KL_OS_EMPTY=
+// out: 5 arguments
+// out: args[0] names the program: true
+// out: 1: [one] 3
+// out: 2: [two words] 9
+// out: 3: [] 0
+// out: 4: [three] 5
+// out: kept 4, the last [three]
+// out: KL_OS_TEST=[a value=with equals]
+// out: KL_OS_EMPTY set: true, empty: true
+// out: KL_OS_UNSET set: false
+// out: through a String: a value=with equals

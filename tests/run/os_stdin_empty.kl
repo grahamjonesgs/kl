@@ -1,0 +1,16 @@
+// The os module (milestone S): no standard input at all.
+use os;
+
+fn main() {
+    var line: String = [];
+    append(&line, "old text");
+    print(os.read_line(&line), " [", line, "]\n");
+    let all = os.read_all();
+    print(all.len, "\n");
+    free(all);
+    free(line);
+}
+
+// targets: x86 linux
+// out: false []
+// out: 0

@@ -1,0 +1,23 @@
+// `fn main() -> Result<(), String>` (milestone S): the String is printed,
+// then freed (the leak check finds nothing left).
+fn find(name: str) -> Result<i64, String> {
+    if name == "widget" {
+        return Ok(3);
+    }
+    var msg: String = [];
+    append(&msg, "no part called `", name, "` (", name.len, " letters)");
+    Err(msg)
+}
+
+fn main() -> Result<(), String> {
+    print("widget: ", find("widget")?, "\n");
+    let g = find("gadget")?;
+    print("gadget: ", g, "\n");
+    Ok(())
+}
+
+// flags: --leak-check
+// out: widget: 3
+// exit: 1
+// stderr: error: no part called `gadget` (6 letters)
+// stderr: leak check: 0 allocations outstanding (1 allocated, 1 freed)

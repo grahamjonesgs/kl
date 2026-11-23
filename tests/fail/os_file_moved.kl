@@ -1,0 +1,35 @@
+// An os.File owns its descriptor and read-ahead (milestone S): it moves,
+// and `close` takes it, so a closed or moved File can't be used.
+use os;
+
+fn keep(f: os.File) {}
+
+fn main() -> Result<(), os.Error> {
+    let f = os.create("x.txt")?;
+    f.close()?;
+    f.write("after close")?;
+
+    let g = os.create("y.txt")?;
+    g.close()?;
+    g.close()?;
+
+    let h = os.create("z.txt")?;
+    let h2 = h;
+    h.write("moved")?;
+    h2.close()?;
+
+    var k = os.open("k.txt")?;
+    var line: String = [];
+    k.read_line(&line)?;
+    keep(k);
+    k.read_line(&line)?;
+    free(line);
+    Ok(())
+}
+
+// error: os_file_moved.kl:10:5: error: `f` is borrowed here after it was moved
+// error: os_file_moved.kl:9:5: note: `f` is moved here
+// error: = note: `f` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it
+// error: os_file_moved.kl:14:5: error: `g` is moved here after it was moved
+// error: os_file_moved.kl:18:5: error: `h` is borrowed here after it was moved
+// error: os_file_moved.kl:25:5: error: `k` is borrowed here after it was moved

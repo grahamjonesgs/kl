@@ -1,0 +1,48 @@
+// The os module (milestone S): `os.eprint` writes to stderr as `print`
+// writes to stdout, and the two keep their order when both go to one
+// file (`print` is buffered; stderr's writes flush it first). It may be
+// brought in unqualified, as an item can (`use os.{eprint}`).
+use os;
+use os.{eprint};
+
+enum Level { Low, High }
+
+fn main() {
+    print("out 1\n");
+    os.eprint("err 1: ", 42, " ", -7, " ", 255 as u8, " ", true, " ", Level.High, "\n");
+    print("out 2, ");
+    print("still out 2\n");
+    os.eprint("err 2\n");
+    for i in 0..3 {
+        print("out loop ", i, "\n");
+        os.eprint("err loop ", i, "\n");
+    }
+    var s: String = [];
+    append(&s, "a String");
+    eprint(s, " and a str\n");
+    free(s);
+    print("out end\n");
+}
+
+// targets: x86 linux
+// out: out 1
+// out: out 2, still out 2
+// out: out loop 0
+// out: out loop 1
+// out: out loop 2
+// out: out end
+// stderr: err 1: 42 -7 255 true High
+// stderr: err loop 2
+// stderr: a String and a str
+// merged: out 1
+// merged: err 1: 42 -7 255 true High
+// merged: out 2, still out 2
+// merged: err 2
+// merged: out loop 0
+// merged: err loop 0
+// merged: out loop 1
+// merged: err loop 1
+// merged: out loop 2
+// merged: err loop 2
+// merged: a String and a str
+// merged: out end

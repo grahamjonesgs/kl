@@ -1,0 +1,26 @@
+// The os module (milestone S): `now_ms` and `sleep_ms`. A sleep lasts its
+// whole time even while an `every` handler's timer interrupts it (the
+// signal ends nanosleep early: it sleeps the rest).
+use os;
+
+shared var ticks: i64 = 0;
+
+every 5 ms {
+    ticks += 1;
+}
+
+fn main() {
+    let t0 = os.now_ms();
+    os.sleep_ms(60);
+    let t1 = os.now_ms();
+    let n = ticks;
+    print("slept 60 ms or more: ", t1 - t0 >= 60, "\n");
+    print("the timer ran meanwhile: ", n > 2, "\n");
+    os.sleep_ms(0);
+    print("the clock goes forward: ", os.now_ms() >= t1, "\n");
+}
+
+// targets: x86 linux
+// out: slept 60 ms or more: true
+// out: the timer ran meanwhile: true
+// out: the clock goes forward: true

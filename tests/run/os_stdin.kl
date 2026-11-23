@@ -1,0 +1,59 @@
+// The os module (milestone S): standard input by lines. "\n" and "\r\n"
+// end a line, a lone "\r" doesn't, the last line needs no end, an empty
+// line is a line; `read_all` takes what is left.
+use os;
+
+/// Prints `s` with each CR shown as `\r`.
+fn show(s: str) {
+    var from = 0;
+    for i in 0..s.len {
+        if s[i] == '\r' {
+            print(s[from..i], "\\r");
+            from = i + 1;
+        }
+    }
+    print(s[from..]);
+}
+
+fn main() {
+    var line: String = [];
+    var n = 0;
+    while n < 6 && os.read_line(&line) {
+        n += 1;
+        print(n, ": [");
+        show(line);
+        print("] ", line.len, "\n");
+    }
+    let rest = os.read_all();
+    print("rest: ", rest.len, " bytes [");
+    show(rest);
+    print("]\n");
+    free(rest);
+    // At the end: false, and the line is left empty.
+    print(os.read_line(&line), " ", line.len, "\n");
+    let again = os.read_all();
+    print("again: ", again.len, "\n");
+    free(again);
+    free(line);
+}
+
+// targets: x86 linux
+// stdin: first
+// stdin: second\r
+// stdin:
+// stdin: a\rb
+// stdin: \r
+// stdin: sixth
+// stdin: the rest
+// stdin-raw: and a last line\r\nwithout its end
+// out: 1: [first] 5
+// out: 2: [second] 6
+// out: 3: [] 0
+// out: 4: [a\rb] 3
+// out: 5: [] 0
+// out: 6: [sixth] 5
+// out: rest: 41 bytes [the rest
+// out: and a last line\r
+// out: without its end]
+// out: false 0
+// out: again: 0

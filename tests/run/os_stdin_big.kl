@@ -1,0 +1,35 @@
+// The os module (milestone S): standard input much bigger than what is
+// read ahead (16 KiB), so lines cross the refills; then `read_all` of
+// the rest, over 64 KiB.
+use os;
+
+fn main() {
+    var line: String = [];
+    var lines = 0;
+    var bytes = 0;
+    var bad = 0;
+    while lines < 3000 && os.read_line(&line) {
+        lines += 1;
+        bytes += line.len;
+        if line != "0123456789 abcdefghijklmnopqrstuvwxyz\r" && line != "0123456789 abcdefghijklmnopqrstuvwxyz" {
+            bad += 1;
+        }
+    }
+    print(lines, " lines, ", bytes, " bytes, ", bad, " unlike the others\n");
+    let rest = os.read_all();
+    var crlf = 0;
+    for i in 1..rest.len {
+        if rest[i] == '\n' && rest[i - 1] == '\r' {
+            crlf += 1;
+        }
+    }
+    print("the rest: ", rest.len, " bytes, ", crlf, " CR LF\n");
+    free(rest);
+    free(line);
+}
+
+// targets: x86 linux
+// stdin-repeat: 2000 0123456789 abcdefghijklmnopqrstuvwxyz
+// stdin-repeat: 3000 0123456789 abcdefghijklmnopqrstuvwxyz\r
+// out: 3000 lines, 111000 bytes, 0 unlike the others
+// out: the rest: 78000 bytes, 2000 CR LF

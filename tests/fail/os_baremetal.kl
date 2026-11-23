@@ -1,0 +1,11 @@
+// The os module (milestone S) is for Linux: on bare metal `use os;` is an
+// error naming the target and pointing to `uart`.
+use os;
+
+fn main() {
+    print(os.args().len, "\n");
+}
+
+// flags: --target klausscpu-none
+// error: os_baremetal.kl:3:1: error: module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+// error: help: for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`

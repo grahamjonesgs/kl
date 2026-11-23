@@ -1,0 +1,18 @@
+// An os.File's reading methods take `var self` (milestone S): they move
+// through what was read ahead, so the File must be a `var`.
+use os;
+
+fn main() -> Result<(), os.Error> {
+    let k = os.open("k.txt")?;
+    var line: String = [];
+    k.read_line(&line)?;
+    var buf: [8]u8 = [0; 8];
+    k.read(buf[..])?;
+    k.close()?;
+    free(line);
+    Ok(())
+}
+
+// error: os_file_let.kl:8:5: error: the method `os.File.read_line` takes `var self`, a writable view, but a pointer to a `let` variable is read-only
+// error: os_file_let.kl:10:5: error: the method `os.File.read` takes `var self`
+// error: help: declare `k` with `var`

@@ -1,0 +1,14 @@
+// A str is read-only bytes (milestone S): it lends a `[]const u8`, never
+// a `[]u8`; only bytes become a str with `as`.
+
+fn change(b: []u8) {}
+
+fn main() {
+    change("text");
+    let w: []u8 = "text";
+    let x = 5 as str;
+}
+
+// error: bytes_str.kl:7:12: error: mismatched types: expected []u8, found str
+// error: bytes_str.kl:8:19: error: mismatched types: expected []u8, found str
+// error: bytes_str.kl:9:13: error: cannot cast i64 to str

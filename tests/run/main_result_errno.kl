@@ -1,0 +1,19 @@
+// `fn main() -> Result<(), os.Error>` (milestone S): `?` on an os.Error
+// returns it from main, which prints "error: " and its message on stderr
+// and exits with status 1. What was printed before comes first.
+use os;
+
+fn main() -> Result<(), os.Error> {
+    print("reading\n");
+    let text = os.read_file("/nonexistent-kl-dir/settings.txt")?;
+    print("read ", text.len, " bytes\n");
+    free(text);
+    Ok(())
+}
+
+// targets: x86 linux
+// out: reading
+// exit: 1
+// stderr: error: No such file or directory
+// merged: reading
+// merged: error: No such file or directory

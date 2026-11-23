@@ -1,0 +1,23 @@
+// `fn main() -> Result<(), str>` (milestone S): a static str error.
+// `defer` runs before main's result is printed.
+fn check(n: i64) -> Result<(), str> {
+    if n > 10 {
+        return Err("too many widgets");
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), str> {
+    defer print("main's defer\n");
+    for n in [3, 7, 12, 4] {
+        check(n)?;
+        print(n, " is fine\n");
+    }
+    Ok(())
+}
+
+// out: 3 is fine
+// out: 7 is fine
+// out: main's defer
+// exit: 1
+// stderr: error: too many widgets

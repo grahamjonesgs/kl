@@ -46,6 +46,24 @@
 //!   // max-instructions: N  klausscc's limit (default 50000000)
 //!   // board: manual  tests/board.sh builds it but doesn't run it (it
 //!                    needs someone at the board)
+//!   // args: A "B C" the program's arguments (x86 and the board's Linux),
+//!                    words split at spaces, "double quotes" keep spaces;
+//!                    `{scratch}` is an empty directory of the run's own,
+//!                    for a program that writes files (milestone S)
+//!   // env: K=V      an environment variable for the program (`{scratch}`
+//!                    as in `// args:`)
+//!   // stdin: TEXT   a line of standard input (TEXT and "\n"; the escapes
+//!                    of `// uart-in:`); without any, and without
+//!                    NAME.stdin, standard input is empty (/dev/null)
+//!   // stdin-raw: TEXT  bytes of standard input, without a "\n" after
+//!                    them (a last line without its end)
+//!   // stdin-repeat: N TEXT  N lines of TEXT (big inputs)
+//!   NAME.stdin       a file next to the program: its standard input,
+//!                    exactly (instead of the lines above)
+//!   // merged: LINE  one line of what the program writes with stdout and
+//!                    stderr both going to one file (it is run again so):
+//!                    with any, it must match exactly (a checked build's
+//!                    leak report left out)
 //!   ```
 //!   Every program also runs as a checked build (`klc --checked`): on x86
 //!   at -O0 and -O2 and bare metal at -O2, built for klausscpu-linux, with
@@ -102,6 +120,45 @@ struct Expect {
     max_instructions: Option<String>,
     targets: Option<Vec<String>>,
     c_files: Vec<String>,
+    /// `// args:` (milestone S).
+    args: Vec<String>,
+    /// `// env:` K=V pairs.
+    env: Vec<(String, String)>,
+    /// `// stdin:`, `// stdin-raw:` and `// stdin-repeat:`; None when there
+    /// are none.
+    stdin: Option<Vec<u8>>,
+    /// `// merged:` lines.
+    merged: Vec<String>,
+}
+
+/// The words of an `// args:` line: split at spaces, except inside
+/// "double quotes" (removed).
+fn words(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let (mut quoted, mut any) = (false, false);
+    for c in s.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(cur);
+    }
+    out
 }
 
 /// The bytes of a `// uart:` or `// uart-in:` line: `\xNN`, `\b`, `\r`,
@@ -181,9 +238,47 @@ fn parse_expect(src: &str) -> Expect {
             e.errors.push(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("// no-error:") {
             e.no_errors.push(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("// merged:") {
+            e.merged.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+        } else if let Some(rest) = value(line, "// args:") {
+            e.args.extend(words(rest));
+        } else if let Some(rest) = value(line, "// env:") {
+            let (k, v) = rest.trim().split_once('=').expect("`// env:` takes K=V");
+            e.env.push((k.to_string(), v.to_string()));
+        } else if let Some(rest) = value(line, "// stdin:") {
+            let s = e.stdin.get_or_insert_with(Vec::new);
+            s.extend(unescape(rest));
+            s.push(b'\n');
+        } else if let Some(rest) = value(line, "// stdin-raw:") {
+            e.stdin.get_or_insert_with(Vec::new).extend(unescape(rest));
+        } else if let Some(rest) = value(line, "// stdin-repeat:") {
+            let (n, text) = rest.split_once(' ').expect("`// stdin-repeat:` takes N TEXT");
+            let s = e.stdin.get_or_insert_with(Vec::new);
+            for _ in 0..n.parse::<usize>().expect("bad `// stdin-repeat:` count") {
+                s.extend(unescape(text));
+                s.push(b'\n');
+            }
         }
     }
     e
+}
+
+/// A program's standard input: its NAME.stdin file (main.stdin in a
+/// directory of modules), else its `// stdin` lines, else nothing.
+fn stdin_of(path: &Path, exp: &Expect) -> Option<Vec<u8>> {
+    let file = path.with_extension("stdin");
+    match std::fs::read(&file) {
+        Ok(bytes) => {
+            assert!(exp.stdin.is_none(), "{}: both `// stdin` lines and {}", path.display(), file.display());
+            Some(bytes)
+        }
+        Err(_) => exp.stdin.clone(),
+    }
+}
+
+/// `{scratch}` in an argument or a variable's value: `dir`.
+fn scratch(s: &str, dir: &Path) -> String {
+    s.replace("{scratch}", &dir.to_string_lossy())
 }
 
 /// The `// c:` files of the program at `path`, as paths for klc.
@@ -232,11 +327,24 @@ fn stem(p: &Path) -> String {
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Run a command to completion, as `Command::output`, but kill it after
-/// `limit`.
+/// `limit`. Standard input is empty.
 fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Output, String> {
-    use std::io::Read;
+    output_with_input(cmd, None, limit)
+}
+
+/// `output_within`, with `input` as standard input (None: /dev/null).
+fn output_with_input(cmd: &mut Command, input: Option<Vec<u8>>, limit: std::time::Duration) -> Result<Output, String> {
+    use std::io::{Read, Write};
     use std::process::Stdio;
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("can't run: {e}"))?;
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("can't run: {e}"))?;
+    // Written from a thread: the program may write a lot before it reads.
+    let feed = input.map(|bytes| {
+        let mut w = child.stdin.take().unwrap();
+        std::thread::spawn(move || {
+            let _ = w.write_all(&bytes);
+        })
+    });
     let drain = |mut p: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
             let mut v = Vec::new();
@@ -258,6 +366,9 @@ fn output_within(cmd: &mut Command, limit: std::time::Duration) -> Result<Output
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
+    if let Some(f) = feed {
+        let _ = f.join();
+    }
     Ok(Output { status, stdout: out.join().unwrap(), stderr: err.join().unwrap() })
 }
 
@@ -334,7 +445,37 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     }
     let mut cmd = Command::new(&exe);
     cmd.env("KL_MMIO_LOG", &log).env("KL_MMIO_MOCK", mock.join(","));
-    let r = output_within(&mut cmd, RUN_TIMEOUT)?;
+    // Arguments, environment and standard input (milestone S); a fresh
+    // scratch directory for each run (they run in parallel).
+    let dir = out_dir.join("scratch").join(format!("{stem}{opt}{chk}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    cmd.args(exp.args.iter().map(|a| scratch(a, &dir)));
+    for (k, v) in &exp.env {
+        cmd.env(k, scratch(v, &dir));
+    }
+    let r = output_with_input(&mut cmd, stdin_of(path, &exp), RUN_TIMEOUT)?;
+    if !exp.merged.is_empty() {
+        // Again, with stdout and stderr in one file: the order the two
+        // were written in.
+        let file = out_dir.join(format!("{stem}{opt}{chk}.merged"));
+        let f = std::fs::File::create(&file).unwrap();
+        let mut again = Command::new(&exe);
+        again.env("KL_MMIO_MOCK", mock.join(",")).args(exp.args.iter().map(|a| scratch(a, &dir))).stdin(std::process::Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f);
+        for (k, v) in &exp.env {
+            again.env(k, scratch(v, &dir));
+        }
+        match again.status() {
+            Ok(_) => {
+                let got: String = std::fs::read_to_string(&file).unwrap_or_default().lines().filter(|l| !(checked && l.starts_with("leak check:"))).map(|l| format!("{l}\n")).collect();
+                let want: String = exp.merged.iter().map(|l| format!("{l}\n")).collect();
+                if got != want {
+                    problems.push(format!("stdout and stderr in one file differ\n--- expected\n{want}--- got\n{got}---"));
+                }
+            }
+            Err(e) => problems.push(format!("can't run it again: {e}")),
+        }
+    }
     if !exp.mmio.is_empty() {
         let got = std::fs::read_to_string(&log).unwrap_or_default();
         let want: String = exp.mmio.iter().map(|l| format!("{l}\n")).collect();

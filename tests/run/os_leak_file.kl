@@ -1,0 +1,23 @@
+// The os module (milestone S): `--leak-check` reports files still open
+// at exit (a File that was never closed), besides memory.
+use os;
+
+fn main() -> Result<(), os.Error> {
+    let dir = os.args()[1];
+    var p: String = [];
+    append(&p, dir, "/left-open.txt");
+    let f = os.create(p)?;
+    f.write("not closed\n")?;
+    let g = os.create(p)?;
+    g.close()?;
+    free(p);
+    print("done\n");
+    Ok(())
+}
+
+// targets: x86 linux
+// flags: --leak-check
+// args: {scratch}
+// out: done
+// stderr: leak check: 0 allocations outstanding
+// stderr: leak check: 1 file still open
