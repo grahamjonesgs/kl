@@ -32,8 +32,9 @@ def chapter_files():
 
 # Appendices after the chapters: (letter, file, title in the sidebar).
 EXTRAS = [
-    ("A", "KL_LANGUAGE_PLAN.md", "The design plan"),
-    ("B", "editors/vscode/README.md", "The VS Code extension"),
+    ("A", "OPEN_ITEMS.md", "Open items"),
+    ("B", "KL_LANGUAGE_PLAN.md", "The design plan"),
+    ("C", "editors/vscode/README.md", "The VS Code extension"),
 ]
 
 

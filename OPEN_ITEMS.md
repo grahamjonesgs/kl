@@ -1,0 +1,204 @@
+# Kl: open items
+
+Everything not yet done in Kl: the language, its libraries, its tooling, and
+checks still to run. The plan and the history of what is done are in
+KL_LANGUAGE_PLAN.md; the user's view of the current limits is the guide's
+chapter 13, "Known limitations". Update this file as items start and finish.
+
+Status words: **chosen** (agreed, not started), **in progress**, **done**
+(with the commit), **open** (not chosen yet), **won't do**.
+
+## 1. Chosen: the next milestones (Graham, 2026-11-23)
+
+Graham chose items 1–4 of the 2026-11-23 review of gaps: "Let's do all of
+1,2,3 and 4. Big project but will really improve the language and support."
+They are split into six milestones, in this order because of what each
+needs from the ones before:
+
+| # | Milestone | Needs | Status |
+|---|---|---|---|
+| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | chosen |
+| R | Methods: `impl` blocks, `p.len()` | – | chosen |
+| O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
+| S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
+| P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
+| Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
+
+Each milestone follows the usual route: an Opus agent builds it, an
+independent Opus reviewer attacks it, the findings are fixed with
+regression tests, then `cargo test`, the board (Linux normal and checked,
+bare metal), the guide's chapters, the editors' grammars and the language
+server.
+
+The designs below are proposals: the syntax questions marked **decide** are
+Graham's to settle before that milestone starts.
+
+### F: C interop
+
+Why: the C runtime, picolibc, libc on the board's Linux and any C Graham has
+written can't be called from Kl today, so every missing library function
+needs Kl code or a compiler change.
+
+- `extern fn strlen(s: *const u8) -> u64;` declares a C function; calls to
+  it are `unsafe` (the compiler can't check what C does with pointers).
+- `export fn kl_tick(n: i64) -> i64 { ... }` gives a Kl function a plain C
+  symbol, so C can call it.
+- C types: Kl's integer types, `bool`, `*T` and `*const T` map directly;
+  structs passed to C get C layout (Kl's layout already is LLVM's natural
+  layout; the milestone makes that a guarantee and tests it against clang).
+- C strings: `str` isn't NUL-terminated, so the library gets `c.string(s)`
+  (an owned, terminated copy) and `c.str(p)` (a view of a C string).
+- The build: `klc build main.kl helpers.c` compiles and links C files with
+  the target's clang; `-l NAME` links a library.
+- Not in F: varargs (`printf`), callbacks with C calling conventions beyond
+  plain `fn` values, C unions, bitfields.
+
+### R: methods
+
+Why: every Rust-like language has them; today it's `point_len(p)`.
+
+```
+impl Point {
+    fn new(x: i32, y: i32) -> Point { Point { x: x, y: y } }   // Point.new(1, 2)
+    fn len(self) -> i32 { abs(self.x) + abs(self.y) }        // p.len()
+    fn move_by(var self, dx: i32) { self.x += dx; }          // p.move_by(3)
+}
+```
+
+- **decide**: the receiver syntax. Proposal: `self` is a read-only view
+  (`*const Self`), `var self` a writable one (`*Self`), `self: Self` takes
+  the value (a move for owners). Calls borrow automatically: `p.move_by(3)`
+  takes `&p`, and needs `p` to be a `var`.
+- Methods on structs and enums of the program and its modules; `impl` in the
+  same module as the type. No methods on built-in types (`str`, `[dyn]T`)
+  in R.
+- `pub` on a method exports it; `Self` names the type inside `impl`.
+- The language server: completion after `p.` lists fields and methods;
+  hover and go-to-definition work on method calls.
+- No traits, no generics: one `impl` per type, no interfaces.
+
+### O: `Option` and `Result`
+
+Why: the guide twice works around their absence (`-1` for "none yet", and
+`wait`'s `else` branch); errors are ad hoc enums.
+
+- **decide**: the spelling. Proposal, as Rust: built-in generic enums
+  `Option<T>` (`Some(x)`, `None`) and `Result<T, E>` (`Ok(x)`, `Err(e)`),
+  with the variant names usable bare. Built in like `[dyn]T`: no
+  user-defined generics.
+- `?` returns early: on `None` from a function returning `Option`, on
+  `Err(e)` from one returning `Result<_, E>` (the same `E`).
+- `let Some(x) = f() else { return; };` (let-else), and `match` as today.
+- Methods (from R): `is_some`, `is_none`, `unwrap` (panics with a message),
+  `unwrap_or`, `is_ok`, `is_err`.
+- Ownership: an `Option` of an owner is an owner; `match` and `?` move out
+  of it.
+- Uses in the libraries: `text.parse_int` returns `Result<i64, ParseError>`;
+  `uart.try_getc` returns `Option<u8>`; `wait change ... within T ms`
+  without `else` could give an `Option` (to decide in O).
+
+### S: the `os` module (Linux targets)
+
+Why: under Linux a Kl program has no arguments, no exit status, no stdin
+and no files, only `print`.
+
+- `os.args() -> []const str` (static strings), `os.exit(code)`,
+  `os.getenv(name) -> Option<str>`.
+- stdin: `os.read_line(&line) -> bool` (false at end of input); stderr:
+  `os.eprint(...)`.
+- Files: `os.open(path) -> Result<File, os.Error>`, `os.create(path)`,
+  `f.read(buf) -> Result<u64, os.Error>`, `f.write(bytes)`,
+  `f.read_line(&line)`, `f.close()`; `os.read_file(path) -> Result<String,
+  os.Error>` for the simple case. `os.Error` carries errno and prints its
+  message.
+- Written in Kl over libc through F's `extern fn`. Bare metal: `use os;` is
+  an error naming the target (`uart` is the bare-metal I/O).
+
+### P: printing, `assert`, `klc test`
+
+- `print` takes any value: structs as `Point { x: 1, y: 2 }`, arrays and
+  slices as `[1, 2, 3]`, enums as `Some(3)` or `Outcome.TooSoon`, strings
+  quoted inside composites. `format(...)` takes the same arguments and
+  returns a String. No format strings: `fmt` keeps widths and bases.
+- `assert(cond)` and `assert_eq(a, b)` panic with the source line and, for
+  `assert_eq`, both values.
+- **decide**: the test syntax. Proposal: `test fn parse_negative() { ... }`
+  in any module. `klc test FILE.kl` builds a test program and runs each test
+  in its own process (x86 and the board's Linux) or emulator run (bare
+  metal), and prints `ok`/`FAIL` per test with a summary and exit status.
+  `--filter NAME` runs some.
+- VS Code: "Kl: Run tests", with failures in the Problems view.
+
+### Z: `klc fmt`
+
+- `klc fmt FILE...` rewrites files in one canonical style (4-space indent,
+  the guide's style); `--check` lists files that would change (for CI).
+  Comments are kept where they are.
+- The language server answers `textDocument/formatting`, so VS Code's
+  "Format Document" and format-on-save work.
+- `cargo test` checks that every example, test program and library file is
+  already formatted, and that formatting twice changes nothing.
+
+## 2. Open: the language
+
+- **Floating point** (`f64`): software float through compiler-rt on
+  KlaussCPU, which has no FPU. Wanted for sensor maths.
+- **User-defined generics and traits**: the largest missing feature. O
+  covers the commonest need with built-in generic types.
+- **Capturing closures**: an open question since the plan (§8): who frees
+  the environment under manual memory? Probably won't do; a function value
+  plus a context pointer covers hardware code.
+- **Tuples** (multiple return values), **nested patterns** in `match`.
+- **Integer to enum** and **integer to `bool`** conversions with `as`.
+- **Ranges with a step**; labels on blocks.
+- **Orderings** (`<` etc.) on strings and other non-integers.
+- **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
+  glob imports, private fields; separate compilation (today every module is
+  compiled every time).
+- **Ownership rules that are coarse** (chapter 13): one array's elements are
+  one place, a view of a global owner can't be held across a call, `for`
+  can't bind owning elements, a returned view borrows all of its argument.
+  Storing views needs lifetimes, which Kl chose not to have.
+- **Leaks at compile time**: they stay a run-time check (`--leak-check`) by
+  decision (milestone D).
+- **Self-hosting** (klc written in Kl): not started.
+
+## 3. Open: systems and hardware
+
+- **Inline assembly or intrinsics**: special registers, cache instructions,
+  LR/SC. Today these need a compiler change.
+- **Atomics**: `shared` variables are only volatile; a read-modify-write
+  shared with a handler needs `critical { }`.
+- **Memory layout**: `sizeof`, alignment, packed structs, placing a buffer
+  at an address or in a linker section (DMA buffers, SD sectors).
+- **Interrupt handlers under Linux**: only `every`, and one per program.
+- **The mock** is a register file only: no FIFOs or device behaviour.
+- **SVD import**: generating device descriptions from a device file instead
+  of MMIO_MAP.md.
+
+## 4. Open: tooling
+
+- Language server: **rename**, **signature help**, **quick fixes** (the
+  checker's notes already suggest many fixes).
+- **`klc doc`**: reference pages from `///` comments, for the libraries
+  first.
+- **The VS Code extension restarts its server only on a rebuilt release
+  klc**: it watches the `klc` that `kl.klcPath` or `kl-install.json` names
+  (target/release/klc), so a debug-only `cargo build` isn't noticed.
+
+## 5. Checks still to run
+
+- **JTAG debugging** of bare-metal programs on the board: needs a
+  bitstream with the debug port enabled (the CPU session's call).
+- **The VS Code features added on 2026-11-23** in VS Code itself: the
+  restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
+  `.kl` file icon (0.2.5). Tested on the gjs harness only.
+- **The bare-metal `reaction` on the board** with switch 0 up: it should
+  now print "switch 0 is up: flip it down to start" (seen under Linux on
+  2026-11-23, not yet bare metal).
+
+## 6. Housekeeping
+
+- The merged `modules` branch's worktree, ~/.cache/kl-modules, and the
+  symlinks the modules agent left in ~/.cache (klausscc, klausscpu-llvm,
+  klausscpu-runtime, klaussCPU, klm-tmp) can be removed (ask Graham).

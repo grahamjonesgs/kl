@@ -9,7 +9,8 @@ compiler, `klc`, is written in Rust and emits LLVM IR text; clang (the
 KlaussCPU fork of LLVM for the board, the host clang for x86_64) turns that
 into an executable linked with a small C runtime.
 
-The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md).
+The design and the milestones are in [KL_LANGUAGE_PLAN.md](KL_LANGUAGE_PLAN.md);
+everything not yet done is tracked in [OPEN_ITEMS.md](OPEN_ITEMS.md).
 This README describes what is implemented: milestones **K1**, the core
 language; **K2**, memory: pointers, the heap, `defer`, and growable
 arrays and strings; **K3**, function values, enums and `match`;

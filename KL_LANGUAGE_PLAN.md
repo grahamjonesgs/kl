@@ -44,8 +44,8 @@ loops. The user guide (chapters 2, 3, 5, 6, 7, 12, 13) and the editors'
 grammars follow. `cargo test` 751/751 (debug and release; x86_64 at -O0
 and -O2, klausscpu-linux builds, bare metal on klausscc). Reviewed by an
 independent Opus agent: no blocker or major findings; six minor and two
-nits fixed with regression tests. Not yet run on the board (tests/board.sh
-picks the new programs up).
+nits fixed with regression tests. Since run on the board with every later
+milestone (tests/board.sh).
 
 Then (2026-11-22, Graham's brief "two memory-safety features") **read-only
 views**, `*const T` and `[]const T` (README "Read-only views"): `let` data
@@ -70,8 +70,8 @@ all three targets (bare metal on the emulator; interrupts off around
 table changes). Without `--checked` the IR is unchanged (tests/ir.sums).
 Cost on the PC: 2–7×. `cargo test` runs the whole corpus checked too:
 1446/1446 (after the review fixes).
-Not yet run on the board: `KL_CHECKED=1 tests/board.sh` and
-`tests/board-baremetal.sh` build the checked variants.
+Since run on the board: `KL_CHECKED=1 tests/board.sh` (Linux) and the
+checked bare-metal demos, with every later milestone.
 
 Then (2026-11-22, Graham's brief: compile-time memory safety) **milestone
 D, ownership and second-class borrows** (§9; README "Ownership and
@@ -84,7 +84,8 @@ it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
 stay a run-time matter. Commits D1–D6, then fixes from an adversarial
 review and a second one; the examples/ needed no change. `cargo test`
-1759/1759, debug and release (it was 1446 before D). Not yet run on the board.
+1759/1759, debug and release (it was 1446 before D). Board Linux 232/232
+normal and checked; bare metal 8/8 normal and checked.
 
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
@@ -92,8 +93,9 @@ a language server (`klc lsp`, T2), the VS Code extension (T3) and the
 guide's chapter 14 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
-tested on gjs against a stub of the vscode API, not yet in VS Code
-itself; debugging on the board's Linux not yet tried.
+tested on gjs against a stub of the vscode API, and since used in VS Code
+itself with Graham (2026-11-23): highlighting, Run on board, and debugging
+on the board's Linux (a breakpoint, variables).
 
 Then (2026-11-23, Graham's brief: a module system, then libraries as
 modules) **milestone M, modules** (§11; README "Modules (M)", the guide's
@@ -110,6 +112,9 @@ one file that doesn't use a library is byte-identical. `cargo test
 --release`: 2391 of 2393 pass; the other two compare lib/board.kl with
 klaussCPU's MMIO_MAP.md and the runtime's driver, which have the newer
 SEG_RAW registers (not this work).
+
+Open items (chosen milestones F, R, O, S, P, Z, and everything else not
+done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
