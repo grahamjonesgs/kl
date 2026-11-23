@@ -311,8 +311,14 @@ fence; every program's IR byte-identical, so tests/ir.sums and every
 expectation unchanged), Z4 a79373b (`cargo test` checks that every .kl
 file and guide fence is formatted), Z5 9010846 (docs,
 tests/board-native.sh). `cargo test` 3742/3742 plus 25 unit tests, debug
-and release; editors/vscode-test 85/85. Still to do: an independent review, the board run (tests/board-native.sh
-has `klc fmt --check` and a `--stdin` round trip), the merge.
+and release; editors/vscode-test 85/85. An independent review (2026-11-24) found no blocker, no change of meaning
+and no failure of idempotence or token identity; its one major (a
+symbolic link replaced by a file), minors and nits are fixed in Z7
+onwards with regression tests (Z7 5178b17, Z8; plan §17, "Review"): `cargo
+test` 3743/3743 plus 31 unit tests, debug and release; editors/vscode-test
+85/85. Still to do: the
+board run (tests/board-native.sh has `klc fmt --check` and a `--stdin`
+round trip), the merge.
 
 Decided by Claude, for Graham to review (plan §17 says why):
 - trailing comments keep their column when aligned (two or more spaces
@@ -330,7 +336,15 @@ Decided by Claude, for Graham to review (plan §17 says why):
   (CACHEDIR.TAG) and symbolic links;
 - range formatting gives the changed runs of lines touching the range,
   only if they alone keep the tokens;
-- the guide's `kl fragment` fences aren't formatted or checked.
+- the guide's `kl fragment` fences aren't formatted or checked;
+- after the review (the coordinator's decisions): a symbolic link is
+  formatted through (its target rewritten, the link kept); a file with
+  other hard links is rewritten in place (not atomic); a read-only file is
+  refused; the language server keeps a CR LF document's line endings; a
+  file with a lone CR line ending is refused; nesting deeper than 512
+  levels (expressions, blocks, types, prefix operators, `else if`s) is a
+  parse error, so `else if` chains of more than about 500 arms, which
+  compiled before, are refused.
 
 ## 2. Open: the language
 

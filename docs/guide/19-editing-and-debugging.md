@@ -158,9 +158,16 @@ Formatting never changes what a program means: klc fmt checks that the
 result has exactly the same tokens and comments, in the same order, and
 writes nothing otherwise. A file with a syntax error isn't formatted at all
 (the error list says why), so a save with a half-typed line leaves the file
-as it is. Two things can still move: a panic's column (`panic at
-main.kl:4:13`), when spaces change before it on its line, and the text
-`assert(c)` prints, which is the condition as written (with its spaces).
+as it is. Two things can still change: where a panic says it is (`panic
+at main.kl:4:13`): its column when spaces change before it on its line,
+and its line when blank lines go or a `{` joins the line before; and the
+text a failed `assert(c)` prints, which is the condition as written (only
+a line break and the next line's indentation become one space, so spaces
+the formatter adds or removes inside it show).
+
+A file whose lines end with a lone CR (old Mac line endings, no LF) isn't
+formatted: convert it to LF or CR LF first. Files with CR LF become LF on
+disk; in the editor a CR LF document keeps CR LF.
 
 From the command line:
 
@@ -174,9 +181,14 @@ klc fmt --stdin < a.kl > b.kl # standard input to standard output
 
 `--check` and `--diff` exit with 1 when something would change, so a
 script or a commit hook can insist on formatted code. A directory's hidden
-directories and cache directories (Cargo's `target/`) are skipped. A file
-is rewritten through a new file renamed over it, so an interrupted run
-never leaves half a file.
+directories, cache directories (Cargo's `target/`) and symbolic links are
+skipped. A file is rewritten through a new file renamed over it, so an
+interrupted run never leaves half a file; through a symbolic link named
+on the command line, the file it points to is rewritten and the link
+stays. A file with other hard links is rewritten in place instead, so
+every link sees the result (that isn't atomic). A read-only file isn't
+written: klc fmt says so and exits with 1, as it does for a missing path
+or a directory it can't read, after doing the rest.
 
 ## Building and running
 

@@ -442,11 +442,20 @@ files, recursively, but not in hidden directories or cache directories
 rewrites each file that changes (through a temporary file next to it,
 renamed over it, with its permissions); `--check` lists the files that
 would change and `--diff` shows how (a unified diff), both changing
-nothing; `--stdin` formats standard input to standard output. A file with
-syntax errors, or that isn't UTF-8, is left alone with the errors shown.
-The result always has the input's tokens and comments, in order (klc fmt
-checks, and writes nothing if not: an internal error), and formatting it
-again changes nothing.
+nothing; `--stdin` formats standard input to standard output; `--` ends
+the options. A file with syntax errors, a lone CR line ending (convert to
+LF or CR LF), or that isn't UTF-8 is left alone with the errors shown; so
+is a read-only file, and a missing path or anything that isn't a regular
+file or directory is reported; klc fmt does the rest and exits with 1. A
+symbolic link named on the command line is formatted through (its target
+is rewritten, the link stays); a directory walk doesn't follow links. A
+file with other hard links is rewritten in place (every link sees it; not
+atomic). The result always has the input's tokens and comments, in order
+(klc fmt checks, and writes nothing if not: an internal error), and
+formatting it again changes nothing. Formatting can move a panic's
+position (its column, and its line when blank lines go or a `{` joins the
+line before) and change the text a failed `assert(c)` prints (the
+condition as written).
 
 | Option | |
 |---|---|
@@ -683,6 +692,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Printing has no format strings**, widths or bases (`fmt` has widths
   and bases); `<` and the other orderings compare integers only (`==` and
   `!=` compare any values).
+- **Nesting**: more than 512 levels of nested expressions, blocks, types,
+  prefix operators or `else if`s is an error ("nested too deeply").
 - **`klc fmt`** (chapter 19) keeps your line breaks: it doesn't wrap long
   lines or join short ones, and it doesn't reindent the later lines of a
   multi-line comment. It doesn't format a file with syntax errors.

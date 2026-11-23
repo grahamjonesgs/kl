@@ -2069,7 +2069,13 @@ klc fmt --stdin                standard input to standard output
   `<>`). Before anything is written the result is lexed again: its tokens
   (kind and text) and comments must be the input's, in order, or klc fmt
   reports an internal error and writes nothing. Files are replaced through
-  a temporary file renamed over them.
+  a temporary file (created exclusively, synced) renamed over them; a
+  symbolic link's target is the file replaced; a file with other hard
+  links is rewritten in place (not atomic); read-only files, missing
+  paths, unreadable directories and non-regular files are reported (exit
+  status 1) and the rest is done. A lone CR line ending is refused.
+- **Line endings**: `klc fmt` writes LF; the language server keeps a CR LF
+  document's CR LF.
 - **Idempotent**: formatting a formatted file changes nothing.
 - **Editors**: the language server answers `textDocument/formatting` and
   `rangeFormatting`, so VS Code's Format Document, Format Selection and
@@ -2139,7 +2145,8 @@ session over the protocol in `cargo test`.
 ## Diagnostics
 
 Errors show `file:line:col`, the source line and a caret, and compilation
-continues past an error where it can: the parser resynchronises at the next
+continues past an error where it can (nesting more than 512 levels deep,
+which would overflow klc's stack, is one error: "nested too deeply"): the parser resynchronises at the next
 statement or item, and the checker marks bad expressions so that one
 mistake isn't reported many times.
 

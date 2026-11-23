@@ -2671,13 +2671,20 @@ Invariants for a reviewer to attack:
    removed (only at most one kept, none at a block's start or end or the
    file's start or end).
 6. `--check` and `--diff` never write; in place, an unchanged file isn't
-   written, and a changed one is replaced by a rename, keeping its
-   permissions, with no temporary file left.
+   written, and a changed one is replaced by a rename (of a temporary file
+   created exclusively and synced), keeping its permissions (and, for
+   root, its owner), with no temporary file left; a symbolic link's
+   target is the file written; a file with other hard links is rewritten
+   in place; a read-only file is never written.
 7. The parser's roles change nothing in compilation: `parse` builds the
    same tree; every program's IR is unchanged (tests/ir.sums).
 8. A program's meaning doesn't change with formatting; what can is a
-   panic's column (spaces before it on its line) and the text `assert(c)`
-   prints (the condition as written, spaces made single).
+   panic's position (its column when spaces change before it on its line;
+   its line when blank lines are removed or a `{` joins the line before)
+   and the text a failed `assert(c)` prints (the condition as written:
+   only a line break and the next line's indentation become one space,
+   runs of spaces within a line are kept, so spaces the formatter adds
+   or removes inside the condition show).
 
 The reformat (Z-reformat): 10 files and one guide fence changed (`reg
 ctl: RW` to `reg ctl : RW`, `{ }` to `{}`, continuation lines one level
@@ -2713,3 +2720,79 @@ Known limitations (the guide's chapters 18 and 19): no wrapping or joining
 of lines; the later lines of a multi-line comment aren't reindented; files
 with syntax errors aren't formatted; `kl fragment` fences of the guide
 aren't checked.
+
+**Review (2026-11-24)**: an independent Opus agent attacked Z. It found
+no blocker, no change of meaning, and no failure of idempotence or token
+identity in about 75 000 fuzzed inputs; the IR matched. Fixed in Z7
+onwards, each with a regression test (the coordinator's decisions,
+**decided by Claude, for Graham to review**):
+- **Major 1**: `klc fmt LINK` replaced a symbolic link by a regular file
+  and left its target unformatted. The path is now made canonical and the
+  temporary file written next to the real target, so the link stays a
+  link (suite.rs `fmt_cli`, which also has links a directory walk must
+  not follow).
+- m2: **hard links**: a file with more than one link is rewritten in
+  place (truncated, written, synced), so every link sees the result; that
+  path isn't atomic (documented).
+- m3: **a read-only file** is refused ("can't write FILE: it is
+  read-only", exit status 1), as gofmt does; the temporary file gets the
+  original's owner and group (`fchown`, before the rename; EPERM ignored,
+  so root formatting someone else's file keeps it theirs).
+- m4: **an unreadable directory** in a walk is reported and makes the exit
+  status 1; m9: **a missing path** is reported and the other files are
+  still done (status 1).
+- m5: **formatting was quadratic in a line's length** (a 1 MB line took
+  309 s): columns are now measured going forward through the input
+  (`Columns`), so 870 KB in one line takes 0.2 s in release
+  (fmt_tests.rs `long_lines_are_linear`: 200 KB in one line, with
+  comments, under 10 s even in a debug build; about 0.2 s).
+- m6: **the language server keeps a document's line endings**: for a CR
+  LF document (its first line break says) the formatted text has CR LF
+  (`format_with`; a comment's line breaks too, a string's bytes never),
+  so a formatted CR LF document gets no edits and a range edit stays on
+  its lines (tests/lsp). `klc fmt` on disk still writes LF.
+- m7: `fmt_repository` checks klc fmt's exit status (0 or 1) and that its
+  stderr has no "panicked" or "internal error"; a `kl fail` fence passes
+  only when refused for "has syntax errors".
+- m8: **a lone CR** (a CR not followed by LF, outside string and
+  character literals) made the formatter join lines that some editors
+  show apart. Such a file is refused ("a lone CR line ending ...; convert
+  the file's line endings to LF or CR LF", at its line and column), by
+  `klc fmt` and the language server (no edits).
+- NIT 10: the docs (the guide's chapters 18 and 19, invariant 8) now say
+  a panic's line can move too (blank lines removed, a `{` joined), and
+  that `assert(c)`'s text keeps runs of spaces within a line.
+- NIT 11: the temporary file is created exclusively (`create_new`, mode
+  0600 until the original's permissions are set), so a symbolic link
+  planted at its name isn't followed; synced before the rename; removed
+  on an error (fmt_tests.rs
+  `the_temporary_file_is_exclusive_and_removed_on_an_error`).
+- NIT 12: **nesting too deep crashed klc** (100 000 nested parentheses
+  overflowed the stack in `klc build`, `klc fmt` and `klc lsp`). The
+  parser now refuses more than `MAX_NESTING` = 512 levels of
+  expressions, blocks, types, prefix operators and `else if`s, once per
+  file ("this is nested too deeply: more than 512 levels ..."). 512
+  because the debug build survives 1000 levels of each through the
+  checker and lowering (a 2000-arm `else if` chain overflowed it), and no
+  real code comes near; an `else if` chain is a nesting in the tree, so
+  chains of more than about 500 arms are now refused (they compiled
+  before; `match` is the way). suite.rs `deep_nesting` (parentheses,
+  blocks, prefix operators, types, pointers, `else if`, each with `klc
+  build` and `klc fmt`; 500 levels still run), tests/lsp. Every program's
+  IR is unchanged (tests/ir.sums).
+- NIT 13: a path that isn't a regular file or a directory is refused (so
+  `klc fmt /dev/zero` doesn't read forever); `--` ends the options; the
+  dead `joined` flag is gone (a joined `{` has line breaks before it,
+  which already keeps it out of the alignment rule).
+- Test gaps the reviewer's mutants survived: the alignment guard's `+ 2`
+  (`a  =  1; // c` keeps one space), the range's rule for an end at
+  character 0, and range formatting's token check, now `fmt::range_hunks`
+  with a unit test where applying only the selected hunks would change
+  the tokens (with the hunks of a real formatting that can't happen; the
+  check guards against the diff aligning equal lines across a change).
+  tests/suite.rs's filter: the language server's job runs under `cargo
+  test -- lsp` and unfiltered, like the other jobs that aren't one file
+  (debug, ir.sums, klctest, klc fmt); its header now says so.
+- After the fixes (Z7 5178b17, Z8 docs): `cargo test` 3743/3743 plus 31
+  unit tests, debug and release; editors/vscode-test 85/85; tests/ir.sums
+  unchanged; target/kl-native.tar.gz rebuilt.
