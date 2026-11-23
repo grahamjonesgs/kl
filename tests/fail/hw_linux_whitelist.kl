@@ -12,7 +12,7 @@ fn main() {
 
 // flags: --target klausscpu-linux
 // error: hw_linux_whitelist.kl:7:5: error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-// error: note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+// error: note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 // error: hw_linux_whitelist.kl:8:17: error: `Uart.status` (0xF0010010) can't be used in a klausscpu-linux program
 // error: hw_linux_whitelist.kl:9:5: error: `Timer.mask` (0xF00F0000) can't be used in a klausscpu-linux program
 // error: 3 errors found

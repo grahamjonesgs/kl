@@ -48,6 +48,8 @@ device Seg7 "7-Segment Display" strip SEG_
     SEG_HIGH linux
     SEG_ALL linux
     SEG_BLANK trigger linux
+    SEG_RAW linux
+    SEG_MODE linux
 
 device Board "LEDs and switches"
     LEDS linux
@@ -63,7 +65,7 @@ device Timer "Timers / interrupts" strip INT_ TIMER_
     INT_PENDING fields { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 }
     TIMER_COUNT linux
     CLOCK_MS linux
-    CPU_FEATURES linux fields { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27 }
+    CPU_FEATURES linux fields { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27, user_step: bit 28, watchpoints: bit 29, seg_raw: bit 30 }
     INT2_EN fields { eth: bit 0, sd: bit 1 }
     INT2_PENDING fields { eth: bit 0, sd: bit 1 }
     # The sources (CPU_ARCHITECTURE.md §13.1). The timer's pending bit is

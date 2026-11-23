@@ -392,7 +392,7 @@ fn main() {
 ```
 ```text error
 error: `Uart.tx_data` (0xF0010000) can't be used in a klausscpu-linux program: Linux allows only the registers that /dev/klausscpu-mmio whitelists
-note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
+note: the whitelisted registers are: Rgb.led1, Rgb.led2, Seg7.low, Seg7.high, Seg7.all, Seg7.blank, Seg7.raw, Seg7.mode, Board.leds, Board.switches, Timer.count, Timer.clock_ms, Timer.cpu_features
 ```
 
 (The UART is the Linux console, and Linux owns the timers' interrupt

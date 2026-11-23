@@ -28,6 +28,8 @@ device Seg7 at 0xF003_0000 {
     reg high : W u16, R u32 @ 0x08 linux;                    // SEG_HIGH
     reg all : W u32, R u64 @ 0x10 linux;                     // SEG_ALL
     reg blank : W @ 0x18 trigger linux;                      // SEG_BLANK
+    reg raw : RW u64 @ 0x20 linux;                           // SEG_RAW
+    reg mode : R u1 @ 0x28 linux;                            // SEG_MODE
 }
 
 // Board (MMIO_MAP.md "LEDs and switches", base 0xF0040000)
@@ -54,7 +56,7 @@ device Timer at 0xF00F_0000 {
     reg period : RW u32 @ 0x30;                              // TIMER_PERIOD
     reg count : R u32 @ 0x38 linux;                          // TIMER_COUNT
     reg clock_ms : R u64 @ 0x40 linux;                       // CLOCK_MS
-    reg cpu_features : R u64 @ 0x48 linux { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27 } // CPU_FEATURES
+    reg cpu_features : R u64 @ 0x48 linux { mmu: bit 0, mpu: bit 1, tlb: bit 2, llsc: bit 3, mpu_regions: bits 7..4, tlb_entries: bits 15..8, aes: bit 16, gcm: bit 17, sha: bit 18, hmac: bit 19, trng: bit 20, sd_native: bit 21, dcbz: bit 22, mal64: bit 23, eth_rx_slots: bit 24, tlb_walker: bit 25, l2: bit 26, cache_range_ops: bit 27, user_step: bit 28, watchpoints: bit 29, seg_raw: bit 30 } // CPU_FEATURES
     reg int2_en : RW u2 @ 0x50 { eth: bit 0, sd: bit 1 }     // INT2_EN
     reg int2_pending : R u2 @ 0x58 { eth: bit 0, sd: bit 1 } // INT2_PENDING
     interrupt tick = 0;                                      // interrupt source 0
