@@ -123,19 +123,27 @@ pub struct Diag {
     pub msg: String,
     /// Secondary messages, each optionally pointing somewhere else.
     pub notes: Vec<(Option<Span>, String)>,
+    /// Suggestions (`= help: ...`), after the notes.
+    pub helps: Vec<String>,
 }
 
 impl Diag {
     pub fn error(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, warning: false, msg: msg.into(), notes: Vec::new() }
+        Diag { span, warning: false, msg: msg.into(), notes: Vec::new(), helps: Vec::new() }
     }
 
     pub fn warning(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, warning: true, msg: msg.into(), notes: Vec::new() }
+        Diag { span, warning: true, msg: msg.into(), notes: Vec::new(), helps: Vec::new() }
     }
 
     pub fn note(mut self, span: Option<Span>, msg: impl Into<String>) -> Diag {
         self.notes.push((span, msg.into()));
+        self
+    }
+
+    /// A suggestion, shown as `= help: ...`.
+    pub fn help(mut self, msg: impl Into<String>) -> Diag {
+        self.helps.push(msg.into());
         self
     }
 
@@ -150,6 +158,9 @@ impl Diag {
                     let _ = writeln!(out, "  = note: {note}");
                 }
             }
+        }
+        for h in &self.helps {
+            let _ = writeln!(out, "  = help: {h}");
         }
         out
     }

@@ -33,7 +33,7 @@ pub fn ir_verifies(files: &[PathBuf], target: &str, out_dir: &Path) -> Result<()
     let mut built = 0;
     for f in files {
         let exp = parse_expect(&std::fs::read_to_string(f).unwrap());
-        let ll = out_dir.join(format!("{}.{target}.g.ll", f.file_stem().unwrap().to_string_lossy()));
+        let ll = out_dir.join(format!("{}.{target}.g.ll", super::stem(f)));
         let mut args = vec!["build", f.to_str().unwrap(), "-g", "--target", target, "--emit-ll", "-o", ll.to_str().unwrap()];
         args.extend(exp.flags.iter().map(String::as_str));
         let b = Command::new(KLC).args(&args).output().expect("can't run klc");

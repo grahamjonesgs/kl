@@ -142,13 +142,31 @@ impl Parser<'_> {
         let mut uses = Vec::new();
         while !self.at(&Tok::Eof) {
             if self.at_contextual_item("use") {
-                self.bump();
-                let name = self.ident("a library name").unwrap();
-                if self.expect(&Tok::Semi, "`;`").is_err() {
-                    self.sync_item();
+                match self.use_decl() {
+                    Ok(u) => uses.push(u),
+                    Err(()) => self.sync_item(),
                 }
-                uses.push(name);
                 continue;
+            }
+            // `pub` before an item another module may use.
+            let public = self.at_pub();
+            if public {
+                let at = self.bump().span;
+                let what = match self.peek() {
+                    Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => None,
+                    _ if self.at_shared() => None,
+                    _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
+                    _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
+                    _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
+                    _ => {
+                        self.error_here("`fn`, `struct`, `enum`, `let` or `var` after `pub`");
+                        self.sync_item();
+                        continue;
+                    }
+                };
+                if let Some(why) = what {
+                    self.diags.push(crate::diag::Diag::error(at, "`pub` isn't allowed here").note(None, why));
+                }
             }
             // The item's name, if the parse gets that far.
             let at = if self.at_shared() { 2 } else { 1 };
@@ -157,14 +175,37 @@ impl Parser<'_> {
                 _ => None,
             };
             let r = match self.peek() {
-                Tok::Fn => self.fn_decl().map(Item::Fn),
-                Tok::Struct => self.struct_decl().map(Item::Struct),
-                Tok::Enum => self.enum_decl().map(Item::Enum),
-                Tok::Let | Tok::Var => self.global_decl().map(Item::Global),
-                _ if self.at_shared() => self.global_decl().map(Item::Global),
+                Tok::Fn => self.fn_decl().map(|mut f| {
+                    f.public = public;
+                    Item::Fn(f)
+                }),
+                Tok::Struct => self.struct_decl().map(|mut d| {
+                    d.public = public;
+                    Item::Struct(d)
+                }),
+                Tok::Enum => self.enum_decl().map(|mut d| {
+                    d.public = public;
+                    Item::Enum(d)
+                }),
+                Tok::Let | Tok::Var => self.global_decl().map(|mut g| {
+                    g.public = public;
+                    Item::Global(g)
+                }),
+                _ if self.at_shared() => self.global_decl().map(|mut g| {
+                    g.public = public;
+                    Item::Global(g)
+                }),
                 _ if self.at_contextual_item("device") => self.device_decl().map(Item::Device),
                 _ if self.at_contextual_item("interrupt") => self.interrupt_decl().map(Item::Interrupt),
                 _ if self.at_every() => self.every_decl().map(Item::Every),
+                _ if self.at_contextual_item("use") => {
+                    // After `pub` (reported): parse it as a `use`.
+                    match self.use_decl() {
+                        Ok(u) => uses.push(u),
+                        Err(()) => self.sync_item(),
+                    }
+                    continue;
+                }
                 Tok::Const => {
                     self.const_item();
                     Err(())
@@ -182,7 +223,46 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, uses, broken, libraries: Vec::new() }
+        Module { items, uses, broken, mods: Default::default() }
+    }
+
+    /// `pub` before an item.
+    fn at_pub(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "pub")
+            && match self.peek_at(1) {
+                Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => true,
+                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use"),
+                _ => false,
+            }
+    }
+
+    /// `use NAME;` or `use NAME.{a, b};` (`use` is next).
+    fn use_decl(&mut self) -> PResult<Use> {
+        let start = self.bump().span; // `use`
+        let name = self.ident("a module name")?;
+        let mut names = Vec::new();
+        if self.eat(&Tok::Dot) {
+            if !self.at(&Tok::LBrace) {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "expected `{` and the names to bring in")
+                        .note(None, format!("write `use {}.{{a, b}};` to use a module's items without `{}.` (there are no glob imports)", name.name, name.name)),
+                );
+                return Err(());
+            }
+            self.bump();
+            while !self.at(&Tok::RBrace) {
+                names.push(self.ident("a name to bring in")?);
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+            }
+            let close = self.expect(&Tok::RBrace, "`}` or `,`")?;
+            if names.is_empty() {
+                self.diags.error(close, "`use NAME.{}` brings in nothing: list some names, or write `use NAME;`");
+            }
+        }
+        let end = self.expect(&Tok::Semi, "`;`")?;
+        Ok(Use { name, names, span: start.to(end) })
     }
 
     /// After an error at item level: skip to the next `fn`, `struct` or
@@ -204,6 +284,7 @@ impl Parser<'_> {
                 Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
                 _ if depth <= 0
                     && (self.at_contextual_item("device")
+                        || self.at_pub()
                         || self.at_contextual_item("use")
                         || self.at_contextual_item("interrupt")
                         || self.at_shared()
@@ -251,7 +332,7 @@ impl Parser<'_> {
         self.bump();
         let init = self.expr()?;
         self.expect(&Tok::Semi, "`;`")?;
-        Ok(GlobalDecl { name, mutable, shared, ty, init })
+        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init })
     }
 
     /// `interrupt Dev.source { body }`.
@@ -298,7 +379,7 @@ impl Parser<'_> {
         self.expect(&Tok::RParen, "`)` or `,`")?;
         let ret = if self.eat(&Tok::Arrow) { Some(self.type_expr()?) } else { None };
         let body = self.block()?;
-        Ok(FnDecl { name, params, ret, body })
+        Ok(FnDecl { name, public: false, params, ret, body })
     }
 
     fn struct_decl(&mut self) -> PResult<StructDecl> {
@@ -316,7 +397,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, fields })
+        Ok(StructDecl { name, public: false, fields })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {
@@ -366,7 +447,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(EnumDecl { name, tag, variants })
+        Ok(EnumDecl { name, public: false, tag, variants })
     }
 
     /// An integer literal (an address, offset or bit number) and its span.
@@ -533,6 +614,12 @@ impl Parser<'_> {
             }
             Tok::Ident(_) => {
                 let id = self.ident("a type")?;
+                // `module.Type`: another module's.
+                if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
+                    self.bump();
+                    let t = self.ident("a type")?;
+                    return Ok(TypeExpr { kind: TypeExprKind::Name(format!("{}.{}", id.name, t.name)), span: id.span.to(t.span) });
+                }
                 Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span })
             }
             Tok::Star => {
@@ -920,6 +1007,16 @@ impl Parser<'_> {
                 if self.at(&Tok::LBrace) && !self.no_struct {
                     return self.struct_lit(Ident { name, span });
                 }
+                // `module.Type { ... }`: another module's struct.
+                if !self.no_struct
+                    && self.at(&Tok::Dot)
+                    && let Tok::Ident(t) = self.peek_at(1).clone()
+                    && *self.peek_at(2) == Tok::LBrace
+                {
+                    self.bump();
+                    let end = self.bump().span;
+                    return self.struct_lit(Ident { name: format!("{name}.{t}"), span: span.to(end) });
+                }
                 ExprKind::Name(name)
             }
             Tok::LParen => {
@@ -1274,9 +1371,16 @@ impl Parser<'_> {
                 PatKind::Wild
             }
             Tok::Ident(_) if *self.peek_at(1) == Tok::Dot => {
-                let enum_name = self.ident("an enum name")?;
+                let mut enum_name = self.ident("an enum name")?;
                 self.bump();
-                let variant = self.ident("a variant name")?;
+                let mut variant = self.ident("a variant name")?;
+                // `module.Enum.Variant`: another module's enum.
+                if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
+                    self.bump();
+                    let v = self.ident("a variant name")?;
+                    enum_name = Ident { name: format!("{}.{}", enum_name.name, variant.name), span: enum_name.span.to(variant.span) };
+                    variant = v;
+                }
                 let fields = if self.eat(&Tok::LParen) {
                     let mut fs = Vec::new();
                     while !self.at(&Tok::RParen) {

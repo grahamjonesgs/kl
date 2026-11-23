@@ -11,6 +11,7 @@
 // down on the 5th, up on the 6th (too soon), down on the 8th and up on the
 // 10th. Bare metal, the emulator's switches stay down: every round is too slow.
 use board;
+use display;
 
 let ROUNDS: i64 = 3;
 let DELAY_MIN_MS: i64 = 300;      // the light goes on 0.3 to 1 s after the start
@@ -25,19 +26,6 @@ var seed: u64 = 12345;
 fn next_delay() -> i64 {
     seed = (seed * 1103515245 + 12345) & 0x7FFF_FFFF;
     DELAY_MIN_MS + ((seed >> 8) % DELAY_SPREAD_MS as u64) as i64
-}
-
-/// The seven-segment display wants one hex nibble per decimal digit.
-fn bcd(n: u32) -> u32 {
-    var v = n;
-    var out: u32 = 0;
-    var shift: u32 = 0;
-    while v > 0 {
-        out |= (v % 10) << shift;
-        v /= 10;
-        shift += 4;
-    }
-    out
 }
 
 /// The RGB colour (0xRGB, four bits each) that rates an outcome.
@@ -90,7 +78,7 @@ fn main() {
         print("round ", round, ": ");
         match o {
             Outcome.Reaction(ms) => {
-                Seg7.all = (round as u32) << 28 | bcd(ms as u32);
+                Seg7.all = (round as u32) << 28 | display.bcd(ms as u32);
                 print(ms, " ms\n");
                 if best < 0 || ms < best { best = ms; }
             }

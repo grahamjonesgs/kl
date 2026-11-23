@@ -3,24 +3,12 @@
 // so the count is shown in binary-coded decimal. Runs under Linux on the
 // board (as root) and bare metal.
 use board;
-
-/// `n` in binary-coded decimal: 1234 is 0x1234.
-fn bcd(n: u32) -> u32 {
-    var v = n;
-    var out: u32 = 0;
-    var shift: u32 = 0;
-    while v > 0 {
-        out |= (v % 10) << shift;
-        v /= 10;
-        shift += 4;
-    }
-    out
-}
+use display;
 
 fn main() {
     let start = Timer.clock_ms;
     for n in 0..21 {
-        Seg7.all = bcd(n as u32);
+        Seg7.all = display.bcd(n as u32);
         wait until Timer.clock_ms - start >= (n as u64 + 1) * 100;
     }
     print("counted to 20\n");

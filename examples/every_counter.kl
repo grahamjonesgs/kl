@@ -3,26 +3,14 @@
 // for it. Runs under Linux on the board (as root; the handler runs from a
 // timer signal) and bare metal (from the timer interrupt). About 2 s.
 use board;
+use display;
 
 shared var count: u32 = 0;
-
-/// `n` in binary-coded decimal: 1234 is 0x1234.
-fn bcd(n: u32) -> u32 {
-    var v = n;
-    var out: u32 = 0;
-    var shift: u32 = 0;
-    while v > 0 {
-        out |= (v % 10) << shift;
-        v /= 10;
-        shift += 4;
-    }
-    out
-}
 
 every 100 ms {
     if count < 20 {
         count += 1;
-        Seg7.all = bcd(count);
+        Seg7.all = display.bcd(count);
     }
 }
 

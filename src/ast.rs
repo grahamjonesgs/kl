@@ -11,16 +11,30 @@ pub struct Ident {
 
 #[derive(Debug, Default)]
 pub struct Module {
+    /// The items of every module of the program (modules.rs): the
+    /// program's file first, then the modules it uses. A module's items
+    /// are named by their key (`display.text`); the program's own by their
+    /// plain name.
     pub items: Vec<Item>,
-    /// `use NAME;` declarations: libraries built into klc (`board`).
-    pub uses: Vec<Ident>,
-    /// The libraries whose items `items` holds: each one's name and the
-    /// position its text starts at (its `Source` file's base), in order.
-    /// Spans from there on are in that library.
-    pub libraries: Vec<(String, u32)>,
-    /// Names of items that failed to parse. Uses of them aren't reported
-    /// again as unknown names.
+    /// `use NAME;` and `use NAME.{a, b};` declarations, of one file as
+    /// parsed (modules.rs moves them into `mods`).
+    pub uses: Vec<Use>,
+    /// The program's modules and their items (modules.rs).
+    pub mods: crate::modules::Modules,
+    /// Names (keys) of items that failed to parse, or that a qualified
+    /// name couldn't find. Uses of them aren't reported again as unknown
+    /// names.
     pub broken: Vec<String>,
+}
+
+/// `use NAME;`, or `use NAME.{a, b};`, which also brings those of the
+/// module's `pub` items in unqualified.
+#[derive(Clone, Debug)]
+pub struct Use {
+    pub name: Ident,
+    pub names: Vec<Ident>,
+    /// From `use` to the `;`.
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +56,8 @@ pub enum Item {
 #[derive(Clone, Debug)]
 pub struct GlobalDecl {
     pub name: Ident,
+    /// `pub`: other modules may use it.
+    pub public: bool,
     pub mutable: bool,
     /// `shared`, with its span: every access is volatile, so the main
     /// program and interrupt handlers see each other's writes.
@@ -131,6 +147,8 @@ pub struct RegFieldDecl {
 #[derive(Clone, Debug)]
 pub struct FnDecl {
     pub name: Ident,
+    /// `pub`: other modules may use it.
+    pub public: bool,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
     pub body: Block,
@@ -145,6 +163,8 @@ pub struct Param {
 #[derive(Clone, Debug)]
 pub struct StructDecl {
     pub name: Ident,
+    /// `pub`: other modules may use it (and all its fields).
+    pub public: bool,
     pub fields: Vec<FieldDecl>,
 }
 
@@ -152,6 +172,8 @@ pub struct StructDecl {
 #[derive(Clone, Debug)]
 pub struct EnumDecl {
     pub name: Ident,
+    /// `pub`: other modules may use it (and all its variants).
+    pub public: bool,
     /// The tag type after `:`, if given.
     pub tag: Option<TypeExpr>,
     pub variants: Vec<VariantDecl>,
@@ -180,7 +202,8 @@ pub struct TypeExpr {
 
 #[derive(Clone, Debug)]
 pub enum TypeExprKind {
-    /// A named type: a built-in such as `i32` or `str`, or a struct.
+    /// A named type: a built-in such as `i32` or `str`, a struct or an
+    /// enum; `module.Name` for another module's.
     Name(String),
     /// `[N]T`. The length is a constant expression (an integer literal,
     /// `let` constants and arithmetic on them), evaluated by names.rs.
@@ -390,7 +413,8 @@ pub enum PatKind {
     Int(i128),
     Bool(bool),
     /// `Enum.Variant` or `Enum.Variant(a, _, c)`: each field is bound to a
-    /// name or ignored with `_` (None).
+    /// name or ignored with `_` (None). Another module's enum is
+    /// `module.Enum` (one `enum_name`).
     Variant { enum_name: Ident, variant: Ident, fields: Option<Vec<Option<Ident>>> },
 }
 

@@ -5,15 +5,33 @@ use std::process::Command;
 
 use crate::diag::{Diags, Source};
 use crate::target::{Mmio, Target};
-use crate::{check, lexer, lower, names, parser};
+use crate::modules::Files;
+use crate::{check, lower, names};
 
 /// The runtime's source, built into klc so it works from any directory.
 const KLRT_C: &str = include_str!("../runtime/klrt.c");
 
-/// The libraries `use NAME;` can name, built into klc like the runtime.
+/// The libraries `use NAME;` can name, built into klc like the runtime
+/// (modules.rs; a file NAME.kl next to the program's comes first).
 /// lib/board.kl is generated from klaussCPU's MMIO_MAP.md (`klc gen-board`);
-/// lib/display.kl (7-segment patterns) is written by hand.
+/// the others are written by hand.
 const LIBRARIES: &[(&str, &str)] = &[("board", include_str!("../lib/board.kl")), ("display", include_str!("../lib/display.kl"))];
+
+/// The built-in libraries' names.
+pub const LIBRARY_NAMES: [&str; LIBRARIES.len()] = {
+    let mut out = [""; LIBRARIES.len()];
+    let mut i = 0;
+    while i < LIBRARIES.len() {
+        out[i] = LIBRARIES[i].0;
+        i += 1;
+    }
+    out
+};
+
+/// A file's text, from the disk.
+pub fn read_file(p: &Path) -> Option<String> {
+    std::fs::read_to_string(p).ok()
+}
 
 pub struct BuildOptions {
     pub input: PathBuf,
@@ -49,7 +67,7 @@ pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool, de
     let text = std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?;
     // The debugger finds the source as this directory and the path given.
     let dir = if debug { Some(std::env::current_dir().map_or_else(|_| ".".to_string(), |d| d.display().to_string())) } else { None };
-    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), &library)
+    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), &Files { library: &library, read: &read_file })
 }
 
 /// The text of a library built into klc (`use NAME;`).
@@ -57,18 +75,10 @@ pub fn library(name: &str) -> Option<String> {
     LIBRARIES.iter().find(|(n, _)| *n == name).map(|(_, t)| t.to_string())
 }
 
-/// Compile source text; `library` gives the text of a library `use`d.
+/// Compile source text; `files` gives the text of the modules it uses.
 /// `debug` is the directory for debug information (`-g`), if wanted.
-pub fn compile_text(
-    path: String,
-    text: String,
-    target: Target,
-    mmio: Mmio,
-    checked: bool,
-    debug: Option<&str>,
-    library: &dyn Fn(&str) -> Option<String>,
-) -> Result<Compiled, String> {
-    let Front { src, diags, prog, .. } = front_end(path, text, target, mmio, library);
+pub fn compile_text(path: String, text: String, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, files: &Files) -> Result<Compiled, String> {
+    let Front { src, diags, prog, .. } = front_end(path, text, target, mmio, files, false);
     match prog {
         Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked, debug), warnings: diags.render_all(&src) }),
         _ => Err(diags.render_all(&src)),
@@ -77,52 +87,29 @@ pub fn compile_text(
 
 /// What the phases before lowering make of a program.
 pub struct Front {
-    /// The program's file, then the libraries it uses.
+    /// The program's file, then the modules it uses (in the order of
+    /// `module.mods.list`).
     pub src: Source,
     pub diags: Diags,
-    /// The syntax tree, the libraries' items included.
+    /// The syntax tree, the modules' items included.
     pub module: crate::ast::Module,
     /// The checked program; None after an error.
     pub prog: Option<crate::hir::Program>,
 }
 
-/// Lex, parse, resolve and check (types, ownership and borrows).
-pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, library: &dyn Fn(&str) -> Option<String>) -> Front {
+/// Lex, parse, resolve and check (types, ownership and borrows): the
+/// program's file and every module it uses. With `module_ok` (the
+/// language server, on a document that may be a module), a file without
+/// `fn main` is checked as a module rather than rejected.
+pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool) -> Front {
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
-    let tokens = lexer::lex(&src.files[0].text, 0, &mut diags);
-    let mut module = parser::parse(tokens, &mut diags);
-    // `use NAME;`: the library's items join the program's.
-    let mut used: Vec<String> = Vec::new();
-    for u in std::mem::take(&mut module.uses) {
-        if used.contains(&u.name) {
-            diags.error(u.span, format!("`use {};` appears twice", u.name));
-            continue;
-        }
-        used.push(u.name.clone());
-        let Some(lib) = library(&u.name) else {
-            let known: Vec<_> = LIBRARIES.iter().map(|(n, _)| format!("`{n}`")).collect();
-            diags.push(
-                crate::diag::Diag::error(u.span, format!("unknown library `{}`", u.name))
-                    .note(None, format!("klc's libraries are: {}", known.join(", "))),
-            );
-            continue;
-        };
-        let base = src.add(format!("lib/{}.kl", u.name), lib);
-        module.libraries.push((u.name.clone(), base as u32));
-        let tokens = lexer::lex(&src.files.last().unwrap().text, base, &mut diags);
-        let lm = parser::parse(tokens, &mut diags);
-        module.items.extend(lm.items);
-        module.broken.extend(lm.broken);
-        for nested in lm.uses {
-            diags.error(nested.span, "a library can't `use` another library");
-        }
-        module.uses.push(u);
-    }
+    let module = crate::modules::load(files, &mut src, &mut diags);
     // Lexer and parser errors don't stop name resolution and checking: the
     // parser recovers, so later errors are still worth reporting. Only the
     // items that parsed are checked.
-    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone };
+    let library = module_ok && !module.items.iter().any(|i| matches!(i, crate::ast::Item::Fn(f) if f.name.name == "main"));
+    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, library };
     let globals = names::collect(&module, opts, &mut diags);
     let prog = check::check(&module, globals, opts, &mut diags);
     Front { src, diags, module, prog }

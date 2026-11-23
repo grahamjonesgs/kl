@@ -133,15 +133,39 @@ fn parse_expect(src: &str) -> Expect {
     e
 }
 
+/// The programs in `dir`: its .kl files, and the main.kl of each
+/// directory in it (a program of several modules: main.kl and the modules
+/// next to it).
 fn kl_files(dir: &Path, filter: &Option<String>) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|d| d.unwrap().path())
+        .filter_map(|p| if p.is_dir() { Some(p.join("main.kl")).filter(|m| m.exists()) } else { Some(p) })
         .filter(|p| p.extension().is_some_and(|x| x == "kl"))
-        .filter(|p| filter.as_ref().is_none_or(|f| p.file_name().unwrap().to_string_lossy().contains(f.as_str())))
+        .filter(|p| filter.as_ref().is_none_or(|f| file_name(p).contains(f.as_str())))
         .collect();
     v.sort();
     v
+}
+
+/// A program's name: its file's, or `DIR/main.kl` for a program of
+/// several modules.
+fn file_name(p: &Path) -> String {
+    let name = p.file_name().unwrap().to_string_lossy().into_owned();
+    match p.parent().and_then(|d| d.file_name()) {
+        Some(d) if name == "main.kl" => format!("{}/{name}", d.to_string_lossy()),
+        _ => name,
+    }
+}
+
+/// The stem for a program's outputs: its file's, or its directory's for
+/// a main.kl.
+fn stem(p: &Path) -> String {
+    let s = p.file_stem().unwrap().to_string_lossy().into_owned();
+    match p.parent().and_then(|d| d.file_name()) {
+        Some(d) if s == "main" => d.to_string_lossy().into_owned(),
+        _ => s,
+    }
 }
 
 /// How long a test program may run (a `wait until` that never ends, or
@@ -202,7 +226,7 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     let checked = build == Build::Checked;
     let src = std::fs::read_to_string(path).unwrap();
     let exp = parse_expect(&src);
-    let stem = path.file_stem().unwrap().to_string_lossy();
+    let stem = stem(path);
     let chk = match build {
         Build::Plain => "",
         Build::Checked => "-checked",
@@ -276,7 +300,7 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
     if exp.errors.is_empty() {
         return Err("no `// error:` line in the test".into());
     }
-    let ll = out_dir.join(format!("{}.ll", path.file_stem().unwrap().to_string_lossy()));
+    let ll = out_dir.join(format!("{}.ll", stem(path)));
     let mut args = vec!["build", path.to_str().unwrap(), "--emit-ll", "-o", ll.to_str().unwrap()];
     if !exp.flags.iter().any(|f| f == "--target") {
         args.extend(["--target", "x86_64-linux"]);
@@ -298,7 +322,7 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
 /// Build (don't run) a program for the board, checked or not.
 fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String> {
     let chk = if checked { "-checked" } else { "" };
-    let exe = out_dir.join(format!("{}{chk}.klausscpu", path.file_stem().unwrap().to_string_lossy()));
+    let exe = out_dir.join(format!("{}{chk}.klausscpu", stem(path)));
     let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-linux", "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
@@ -331,7 +355,7 @@ fn baremetal_available() -> bool {
 /// `--checked` (and allows the leak report it implies at the end).
 fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Result<(), String> {
     let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
-    let stem = path.file_stem().unwrap().to_string_lossy();
+    let stem = stem(path);
     let chk = if checked { "-checked" } else { "" };
     let elf = out_dir.join(format!("{stem}{opt}{chk}.elf"));
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-none", opt, "-o", elf.to_str().unwrap()];
@@ -794,7 +818,7 @@ fn ir_unchanged() -> Result<(), String> {
         old.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(' ')).map(|(h, k)| (k.to_string(), h.to_string())).collect();
     let mut files = Vec::new();
     for dir in ["tests/run", "tests/hw", "examples"] {
-        files.extend(kl_files(&root.join(dir), &None).into_iter().map(|p| format!("{dir}/{}", p.file_name().unwrap().to_string_lossy())));
+        files.extend(kl_files(&root.join(dir), &None).into_iter().map(|p| format!("{dir}/{}", file_name(&p))));
     }
     let mut lines = vec!["# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)".to_string()];
     let mut problems = Vec::new();
@@ -870,7 +894,7 @@ fn main() {
     let programs = [("run", root.join("run")), ("hw", root.join("hw")), ("examples", root.join("../examples")), ("", guide_out.clone())];
     for (dir, path) in programs {
         for p in kl_files(&path, &filter) {
-            let name = if dir.is_empty() { p.file_name().unwrap().to_string_lossy().into_owned() } else { format!("{dir}/{}", p.file_name().unwrap().to_string_lossy()) };
+            let name = if dir.is_empty() { file_name(&p) } else { format!("{dir}/{}", file_name(&p)) };
             let exp = parse_expect(&std::fs::read_to_string(&p).unwrap());
             let targets = exp.targets.unwrap_or_else(|| ["x86", "linux", "baremetal"].map(String::from).to_vec());
             let on = |t: &str| targets.iter().any(|x| x == t);
@@ -960,7 +984,7 @@ fn main() {
         }
     }
     for p in kl_files(&root.join("fail"), &filter) {
-        let name = format!("fail/{}", p.file_name().unwrap().to_string_lossy());
+        let name = format!("fail/{}", file_name(&p));
         let d = out_dir.clone();
         jobs.push((name, Box::new(move || fail_test(&p, &d))));
     }

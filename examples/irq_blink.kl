@@ -5,6 +5,7 @@
 // the timer interrupt (see every_counter.kl for a portable version). About
 // 5 s.
 use board;
+use display;
 
 /// Ticks of the timer, counted by the handler, read by the main program.
 shared var ticks: u32 = 0;
@@ -19,26 +20,13 @@ interrupt Timer.tick {
     }
 }
 
-/// `n` in binary-coded decimal: 1234 is 0x1234.
-fn bcd(n: u32) -> u32 {
-    var v = n;
-    var out: u32 = 0;
-    var shift: u32 = 0;
-    while v > 0 {
-        out |= (v % 10) << shift;
-        v /= 10;
-        shift += 4;
-    }
-    out
-}
-
 fn main() {
     Board.leds = 0x00FF;
     Timer.period = 1_000_000;           // 100 MHz cycles: 10 ms
     Timer.mask.timer = 1;               // the handler was installed before main
     let steps: u32 = 21;
     for n in 0..steps {
-        Seg7.all = bcd(n);
+        Seg7.all = display.bcd(n);
         wait until ticks >= (n + 1) * 25;
     }
     Timer.mask.timer = 0;

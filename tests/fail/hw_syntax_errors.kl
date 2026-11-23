@@ -17,8 +17,8 @@ fn main() {
     wait until true
 }
 
-// error: hw_syntax_errors.kl:4:5: error: unknown library `gadgets`
-// error: note: klc's libraries are: `board`
+// error: hw_syntax_errors.kl:4:5: error: no module `gadgets`
+// error: note: klc's built-in libraries are: `board`
 // error: hw_syntax_errors.kl:5:5: error: `use board;` appears twice
 // error: hw_syntax_errors.kl:8:19: error: expected `=` and the interrupt source's number (`interrupt tick = 0;`), found `;`
 // error: hw_syntax_errors.kl:12:11: error: expected `:` and the register's access mode (`R`, `W` or `RW`), found `@`

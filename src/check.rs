@@ -26,6 +26,9 @@ pub struct CheckOptions {
     pub linux_mmio: bool,
     /// Bare metal (klausscpu-none): `interrupt` handlers are allowed.
     pub baremetal: bool,
+    /// The language server checks a file without `fn main` as a module:
+    /// no `main` is needed, and nothing is lowered.
+    pub library: bool,
 }
 
 /// The longest `every` period, in milliseconds: TIMER_PERIOD is a 32-bit
@@ -161,12 +164,15 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     funcs.sort_by_key(|(id, _)| *id);
     let funcs: Vec<hir::Func> = funcs.into_iter().map(|(_, f)| f).collect();
     let globals: Vec<hir::Global> = globals.into_iter().map(Option::unwrap).collect();
-    contexts(&funcs, &globals, &g, g.main.unwrap(), &handlers, diags);
+    // A module checked on its own (the language server) has no `main`.
+    if let Some(main) = g.main {
+        contexts(&funcs, &globals, &g, main, &handlers, diags);
+    }
     if diags.has_errors() {
         return None;
     }
     let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap(), globals, handlers };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main: g.main.unwrap_or(0), globals, handlers };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -873,7 +879,7 @@ impl Globals {
         let span = e.span;
         match &e.kind {
             A::Int(_) | A::Char(_) | A::Bool(_) | A::Str(_) => Ok(()),
-            A::Name(n) => match self.global_ids.get(n) {
+            A::Name(n) => match self.global_ids.get(self.key(n, span).as_ref()) {
                 Some(&k) if self.globals[k].mutable => {
                     Err((span, format!("`{n}` is a `var` (only `let` constants are compile-time values)")))
                 }
@@ -883,7 +889,7 @@ impl Globals {
                     let init = self.globals[k].decl.init.clone();
                     self.length_ok(&init, seen)
                 }
-                None if self.func_ids.contains_key(n) => Err((span, format!("`{n}` is a function"))),
+                None if self.func_ids.contains_key(self.key(n, span).as_ref()) => Err((span, format!("`{n}` is a function"))),
                 // An unknown name: the checker reports it.
                 None => Ok(()),
             },
@@ -899,8 +905,8 @@ impl Globals {
             }
             A::Field(base, f) => {
                 if let A::Name(n) = &base.kind
-                    && !self.global_ids.contains_key(n)
-                    && let Some(&id) = self.enum_ids.get(n)
+                    && !self.global_ids.contains_key(self.key(n, base.span).as_ref())
+                    && let Some(&id) = self.enum_ids.get(self.key(n, base.span).as_ref())
                 {
                     if self.enums[id].tagged {
                         return Err((span, format!("`{n}.{}` is a variant of an enum whose variants hold values", f.name)));
@@ -987,7 +993,9 @@ impl Globals {
                 lens.into_iter().for_each(|e| const_names(e, &mut names));
             }
             let todo = |&j: &usize| !self.globals[j].mutable && matches!(self.consts.borrow()[j], crate::names::ConstState::Todo);
-            names.into_iter().filter_map(|n| self.global_ids.get(&n).copied()).filter(todo).collect::<Vec<usize>>()
+            // The names are in the constant's module.
+            let at = d.name.span;
+            names.into_iter().filter_map(|n| self.global_ids.get(self.key(&n, at).as_ref()).copied()).filter(todo).collect::<Vec<usize>>()
         };
         // One path for every pass under way: a constant on it is being
         // dealt with further out (a cycle, which `const_global` reports).
@@ -1108,8 +1116,47 @@ impl FnChecker<'_> {
         true
     }
 
+    /// An unknown name `n` (a `what`, at `span`) that the modules explain:
+    /// a module's name, another module's item not brought in, or (in a
+    /// module) the program's item.
+    fn module_note(&self, n: &str, span: Span, what: &str) -> Option<Diag> {
+        let mods = &self.g.mods;
+        let m = mods.at(span.lo);
+        if let Some((_, at)) = mods.used(m, n) {
+            return Some(
+                Diag::error(span, format!("`{n}` is a module, not a {}", if what == "name" { "value" } else { what }))
+                    .note(Some(at), format!("`use {n};` brings it in here"))
+                    .help(format!("its items are written `{n}.name`")),
+            );
+        }
+        for (mn, dep, _) in &mods.list.get(m)?.uses {
+            let key = format!("{mn}.{n}");
+            if dep.is_some() && mods.items.get(&key).is_some_and(|it| it.public) {
+                return Some(Diag::error(span, format!("unknown {what} `{n}`")).help(format!("`{n}` is module `{mn}`'s: write `{key}`, or bring it in with `use {mn}.{{{n}}};`")));
+            }
+        }
+        if m != 0
+            && let Some(it) = mods.items.get(n).filter(|it| it.module == 0)
+        {
+            return Some(
+                Diag::error(span, format!("unknown {what} `{n}`"))
+                    .note(Some(it.span), format!("the program's file defines a {} `{n}`, but a module can't see the program's items", it.kind))
+                    .help("move it into a module that both use"),
+            );
+        }
+        None
+    }
+
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let ty = if self.check_size(&ty, span) { ty } else { Type::Error };
+        if let Some((_, at)) = self.g.mods.used(self.g.mods.at(span.lo), name) {
+            self.diags.push(
+                Diag::error(span, format!("`{name}` is the name of a module this file uses, so it can't name a local variable"))
+                    .note(Some(at), format!("`use {name};` brings it in here"))
+                    .note(None, format!("`{name}.x` must mean one thing: an item of module `{name}`"))
+                    .help("rename the variable"),
+            );
+        }
         let id = self.locals.len();
         self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
         self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let });
@@ -2206,7 +2253,9 @@ impl FnChecker<'_> {
             A::Name(n) => match self.lookup(n) {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 None => {
-                    if let Some(&id) = self.g.global_ids.get(n) {
+                    let key = self.g.key(n, span);
+                    let k = key.as_ref();
+                    if let Some(&id) = self.g.global_ids.get(k) {
                         let sig = &self.g.globals[id];
                         if self.in_global && sig.mutable {
                             // Not a constant, and its type may not be known yet.
@@ -2235,7 +2284,7 @@ impl FnChecker<'_> {
                         }
                         return mk(H::Global(id), ty);
                     }
-                    if let Some(&id) = self.g.func_ids.get(n) {
+                    if let Some(&id) = self.g.func_ids.get(k) {
                         // A top-level function as a value.
                         let sig = &self.g.funcs[id];
                         let ty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
@@ -2243,13 +2292,15 @@ impl FnChecker<'_> {
                     }
                     if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) {
                         self.error(span, format!("`{n}` is a built-in function; it can only be called, not used as a value"));
-                    } else if self.g.struct_ids.contains_key(n) || self.g.enum_ids.contains_key(n) {
-                        let hint = if self.g.enum_ids.contains_key(n) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
+                    } else if self.g.struct_ids.contains_key(k) || self.g.enum_ids.contains_key(k) {
+                        let hint = if self.g.enum_ids.contains_key(k) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
                         self.error(span, format!("`{n}` is a type, not a value{hint}"));
-                    } else if let Some(&d) = self.g.device_ids.get(n) {
+                    } else if let Some(&d) = self.g.device_ids.get(k) {
                         let ex = self.g.devices[d].regs.first().map_or("reg".to_string(), |&r| self.g.regs[r].name.clone());
                         self.error(span, format!("`{n}` is a device, not a value; use one of its registers (`{n}.{ex}`)"));
-                    } else if !self.g.broken.contains(n) {
+                    } else if let Some(d) = self.module_note(n, span, "name") {
+                        self.diags.push(d);
+                    } else if !self.g.broken.iter().any(|b| b == k) {
                         self.error(span, format!("unknown name `{n}`"));
                     }
                     err_expr(span)
@@ -2947,12 +2998,13 @@ impl FnChecker<'_> {
     }
 
     fn struct_lit(&mut self, name: &ast::Ident, fields: &[(ast::Ident, ast::Expr)], span: Span) -> hir::Expr {
-        let Some(&id) = self.g.struct_ids.get(&name.name) else {
-            if let Some(&eid) = self.g.enum_ids.get(&name.name) {
+        let key = self.g.key(&name.name, name.span);
+        let Some(&id) = self.g.struct_ids.get(key.as_ref()) else {
+            if let Some(&eid) = self.g.enum_ids.get(key.as_ref()) {
                 let e = &self.g.enums[eid];
                 let ex = format!("{}.{}", e.name, e.variants.first().map_or("Name", |v| v.name.as_str()));
                 self.error(name.span, format!("`{}` is an enum, not a struct; its values are variants such as `{ex}`", name.name));
-            } else if !self.g.broken.contains(&name.name) {
+            } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 self.error(name.span, format!("unknown struct `{}`", name.name));
             }
             for (_, v) in fields {
@@ -3251,7 +3303,7 @@ impl FnChecker<'_> {
         if let A::Name(name) = &callee.kind {
             let var_ty = match self.lookup(name) {
                 Some(id) => Some(self.locals[id].ty.clone()),
-                None => self.g.global_ids.get(name).map(|&k| self.g.globals[k].ty.clone().unwrap_or(Type::Error)),
+                None => self.g.global_ids.get(self.g.key(name, callee.span).as_ref()).map(|&k| self.g.globals[k].ty.clone().unwrap_or(Type::Error)),
             };
             if let Some(ty) = var_ty {
                 if !matches!(ty, Type::Fn(..)) && !ty.is_flexible() {
@@ -3329,9 +3381,10 @@ impl FnChecker<'_> {
     /// A call of a name that isn't a local: a built-in or a top-level
     /// function.
     fn named_call(&mut self, name: &str, name_span: Span, args: &[ast::Expr], span: Span) -> hir::Expr {
+        let key = self.g.key(name, name_span);
         if let Some(b) = crate::names::BUILTIN_FUNCS.iter().find(|b| **b == name) {
             crate::ide::use_(name_span, crate::ide::Def::Builtin(b));
-        } else if let Some(&id) = self.g.func_ids.get(name) {
+        } else if let Some(&id) = self.g.func_ids.get(key.as_ref()) {
             crate::ide::use_(name_span, crate::ide::Def::Func(id));
         }
         if name == "print" {
@@ -3349,10 +3402,12 @@ impl FnChecker<'_> {
         if matches!(name, "free" | "append" | "panic" | "take" | "swap" | "clone") {
             return self.memory_builtin(name, args, span);
         }
-        let Some(&id) = self.g.func_ids.get(name) else {
-            if self.g.struct_ids.contains_key(name) || self.g.enum_ids.contains_key(name) {
+        let Some(&id) = self.g.func_ids.get(key.as_ref()) else {
+            if self.g.struct_ids.contains_key(key.as_ref()) || self.g.enum_ids.contains_key(key.as_ref()) {
                 self.error(name_span, format!("`{name}` is a type, not a function"));
-            } else if !self.g.broken.contains(&name.to_string()) {
+            } else if let Some(d) = self.module_note(name, name_span, "function") {
+                self.diags.push(d);
+            } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 self.error(name_span, format!("unknown function `{name}`"));
             }
             for a in args {
@@ -3375,7 +3430,7 @@ impl FnChecker<'_> {
     /// variant.
     fn enum_name(&self, e: &ast::Expr) -> Option<usize> {
         let id = match &e.kind {
-            A::Name(n) if self.lookup(n).is_none() => self.g.enum_ids.get(n).copied(),
+            A::Name(n) if self.lookup(n).is_none() => self.g.enum_ids.get(self.g.key(n, e.span).as_ref()).copied(),
             _ => None,
         };
         if let Some(id) = id {
@@ -3621,8 +3676,9 @@ impl FnChecker<'_> {
                 }
             },
             ast::PatKind::Variant { enum_name, variant, fields } => {
-                let Some(&eid) = self.g.enum_ids.get(&enum_name.name) else {
-                    if !self.g.broken.contains(&enum_name.name) {
+                let key = self.g.key(&enum_name.name, enum_name.span);
+                let Some(&eid) = self.g.enum_ids.get(key.as_ref()) else {
+                    if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                         self.error(enum_name.span, format!("unknown enum `{}`", enum_name.name));
                     }
                     self.bind_all_as_error(fields);

@@ -1,25 +1,21 @@
-// A library's items (`use NAME;`) share the program's one namespace, so a
-// name the program defines again is an error, reported at the program's
-// definition, whichever kind of item either one is.
+// A device is visible in every module, so a name the program defines that
+// a module's device already has is an error, reported at the program's
+// definition. A module's other items don't clash with the program's:
+// `display.text` and the program's `text` are different names.
 use board;
 use display;
 
-let DISPLAY_DP: u8 = 1;
+fn text(s: str) -> u64 { s.len as u64 }
 
-fn display_text(s: str) -> u64 { s.len as u64 }
-
-fn DISPLAY_A() {}
+let SEG_DP: u8 = 1;
 
 struct Seg7 { digits: u64 }
 
 fn main() {
-    print(display_text("x"), "\n");
+    print(text("x"), display.text("x") != 0, SEG_DP, "\n");
 }
 
-// error: library_clash.kl:7:5: error: `DISPLAY_DP` is already defined by `use display;`
-// error: note: `use display;` defines `DISPLAY_DP` here
-// error: note: a library's items share the program's names: rename yours
-// error: library_clash.kl:9:4: error: `display_text` is already defined by `use display;`
-// error: library_clash.kl:11:4: error: `DISPLAY_A` is already defined by `use display;`
-// error: library_clash.kl:13:8: error: `Seg7` is already defined by `use board;`
+// error: library_clash.kl:12:8: error: `Seg7` is already defined by `use board;`
 // error: note: `use board;` defines `Seg7` here
+// error: note: a device is visible in every module, so its name can't be used for anything else: rename yours
+// error: 1 error found

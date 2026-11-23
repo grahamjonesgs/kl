@@ -90,6 +90,8 @@ pub struct Globals {
     /// Where an array length's error was reported (`length_ok` meets a
     /// constant again for each length that uses it).
     pub length_errors: RefCell<Vec<Span>>,
+    /// The program's modules (modules.rs), for `key`.
+    pub mods: crate::modules::Modules,
 }
 
 impl Globals {
@@ -101,6 +103,12 @@ impl Globals {
         Defs { structs: &self.structs, enums: &self.enums }
     }
 
+    /// The key of the item a name written at `at` stands for, if it isn't
+    /// a local (modules.rs `Modules::key`).
+    pub fn key<'n>(&self, n: &'n str, at: Span) -> std::borrow::Cow<'n, str> {
+        self.mods.key(n, at.lo)
+    }
+
     /// Resolve a written type. Unknown names are reported and become
     /// `Type::Error`.
     pub fn resolve_type(&self, te: &TypeExpr, diags: &mut Diags) -> Type {
@@ -109,21 +117,23 @@ impl Globals {
                 if let Some(t) = IntTy::from_name(n) {
                     return Type::Int(t);
                 }
+                let key = self.key(n, te.span);
+                let k = key.as_ref();
                 match n.as_str() {
                     "bool" => Type::Bool,
                     "str" => Type::Str,
                     "String" => Type::String,
-                    _ => match self.struct_ids.get(n) {
+                    _ => match self.struct_ids.get(k) {
                         Some(&id) => {
                             crate::ide::use_(te.span, crate::ide::Def::Struct(id));
                             Type::Struct(id)
                         }
-                        None if self.enum_ids.contains_key(n) => {
-                            let id = self.enum_ids[n];
+                        None if self.enum_ids.contains_key(k) => {
+                            let id = self.enum_ids[k];
                             crate::ide::use_(te.span, crate::ide::Def::Enum(id));
                             self.enums[id].ty(id)
                         }
-                        None if self.broken.contains(n) => Type::Error,
+                        None if self.broken.iter().any(|b| b == k) => Type::Error,
                         None => {
                             diags.error(te.span, format!("unknown type `{n}`"));
                             Type::Error
@@ -270,15 +280,19 @@ impl Globals {
     }
 }
 
-/// The library (`use NAME;`) whose text holds `sp`; None for the program's.
+/// The module (`use NAME;`) whose text holds `sp`; None for the program's.
 pub fn library_of(module: &ast::Module, sp: Span) -> Option<&str> {
-    module.libraries.iter().rev().find(|(_, base)| sp.lo >= *base).map(|(n, _)| n.as_str())
+    match module.mods.at(sp.lo) {
+        0 => None,
+        m => Some(module.mods.list[m].name.as_str()),
+    }
 }
 
 /// Name `n`, defined at `at`, was defined before at `prev`: the error
-/// `msg` at `at`, with `note` at `prev`. But when one of the two comes from
-/// a library and the other from the program, the error is at the program's,
-/// the one its author can rename, whichever came first.
+/// `msg` at `at`, with `note` at `prev`. Only devices, which are global,
+/// can clash across modules: when one of the two comes from a module and
+/// the other from the program, the error is at the program's, the one its
+/// author can rename, whichever came first.
 fn twice(module: &ast::Module, at: Span, prev: Span, n: &str, msg: String, note: &str) -> Diag {
     let (mine, lib, theirs) = match (library_of(module, at), library_of(module, prev)) {
         (Some(lib), None) => (prev, lib, at),
@@ -287,7 +301,7 @@ fn twice(module: &ast::Module, at: Span, prev: Span, n: &str, msg: String, note:
     };
     Diag::error(mine, format!("`{n}` is already defined by `use {lib};`"))
         .note(Some(theirs), format!("`use {lib};` defines `{n}` here"))
-        .note(None, "a library's items share the program's names: rename yours")
+        .note(None, "a device is visible in every module, so its name can't be used for anything else: rename yours")
 }
 
 fn is_builtin_type(n: &str) -> bool {
@@ -319,6 +333,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         layouts_ready: false,
         early_consts: RefCell::new(Vec::new()),
         length_errors: RefCell::new(Vec::new()),
+        mods: module.mods.clone(),
     };
 
     // 1. Struct and enum names, so field types and signatures can refer to
@@ -385,6 +400,29 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     globals_names(&mut g, module, diags);
+
+    // A module's type or variable can't take a device's name: devices are
+    // visible in every module (the program's own are checked above).
+    let mut clash: Vec<(Span, String, &str)> = Vec::new();
+    for (key, it) in &g.mods.items {
+        if it.module != 0
+            && it.kind != "function"
+            && let Some(&d) = g.device_ids.get(&it.name)
+        {
+            clash.push((it.span, key.clone(), it.kind));
+            let _ = d;
+        }
+    }
+    clash.sort_by_key(|c| c.0.lo);
+    for (span, key, kind) in clash {
+        let name = key.split_once('.').map_or(key.as_str(), |(_, n)| n);
+        let d = g.device_ids[name];
+        diags.push(
+            Diag::error(span, format!("the {kind} `{name}` has the name of a device"))
+                .note(Some(g.device_spans[d]), format!("the device `{name}` is declared here"))
+                .note(None, "devices are visible in every module, so their names can't be used for anything else"),
+        );
+    }
 
     // 1c. Enums' tag types and values (their payloads come in step 2b), so
     //     that a constant can use a C-like enum's variant.
@@ -537,7 +575,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).
     match g.func_ids.get("main") {
         // After a syntax error `main` may just have failed to parse.
-        None if diags.has_errors() => {}
+        None if diags.has_errors() || opts.library => {}
         None => diags.error(Span::new(0, 0), "the program has no `main` function"),
         Some(&id) => {
             let sig = &g.funcs[id];

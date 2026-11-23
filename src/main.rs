@@ -15,6 +15,7 @@ mod hir;
 mod ide;
 mod json;
 mod lsp;
+mod modules;
 mod lexer;
 mod loans;
 mod lower;

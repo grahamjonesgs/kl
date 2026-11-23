@@ -1,7 +1,7 @@
 // lib/display.kl's 7-segment patterns drawn as ASCII art, three lines of
 // `_` and `|` for the eight digits, so they can be checked by eye on the PC.
 // Pure computation: it runs everywhere. On a bitstream with the SEG_RAW
-// register, `Seg7.raw = display_text("HELLO");` would show the real thing.
+// register, `Seg7.raw = display.text("HELLO");` would show the real thing.
 use display;
 
 /// `on` if segment `bit` of `g` is lit, else blanks.
@@ -20,13 +20,13 @@ fn draw(label: str, segs: u64) {
         var i: u64 = 8;
         while i > 0 {
             i -= 1;
-            let g = display_digit(segs, i);
+            let g = display.digit(segs, i);
             if row == 0 {
-                append(&line, " ", lit(g, DISPLAY_A, "_"), "  ");
+                append(&line, " ", lit(g, display.SEG_A, "_"), "  ");
             } else if row == 1 {
-                append(&line, lit(g, DISPLAY_F, "|"), lit(g, DISPLAY_G, "_"), lit(g, DISPLAY_B, "|"), " ");
+                append(&line, lit(g, display.SEG_F, "|"), lit(g, display.SEG_G, "_"), lit(g, display.SEG_B, "|"), " ");
             } else {
-                append(&line, lit(g, DISPLAY_E, "|"), lit(g, DISPLAY_D, "_"), lit(g, DISPLAY_C, "|"), lit(g, DISPLAY_DP, "."));
+                append(&line, lit(g, display.SEG_E, "|"), lit(g, display.SEG_D, "_"), lit(g, display.SEG_C, "|"), lit(g, display.SEG_DP, "."));
             }
         }
         var end = line.len;
@@ -38,41 +38,41 @@ fn draw(label: str, segs: u64) {
 }
 
 fn main() {
-    draw("display_text(\"HELLO\")", display_text("HELLO"));
-    draw("display_text(\"Pi 3.1416\")", display_text("Pi 3.1416"));
-    draw("display_dec(-1234567)", display_dec(-1234567));
-    draw("display_fixed(-5, 2)", display_fixed(-5, 2));
-    draw("display_hex(0xBADC0DE, 8)", display_hex(0xBAD_C0DE, 8));
-    draw("display_dec(123456789): too wide", display_dec(123456789));
-    draw("display_text(\"[uSE] ?\")", display_text("[uSE] ?"));
+    draw("display.text(\"HELLO\")", display.text("HELLO"));
+    draw("display.text(\"Pi 3.1416\")", display.text("Pi 3.1416"));
+    draw("display.dec(-1234567)", display.dec(-1234567));
+    draw("display.fixed(-5, 2)", display.fixed(-5, 2));
+    draw("display.hex(0xBADC0DE, 8)", display.hex(0xBAD_C0DE, 8));
+    draw("display.dec(123456789): too wide", display.dec(123456789));
+    draw("display.text(\"[uSE] ?\")", display.text("[uSE] ?"));
 }
 
 // targets: x86 linux baremetal
-// out: display_text("HELLO")
+// out: display.text("HELLO")
 // out:          _           _
 // out:     |_| |_  |   |   | |
 // out:     | | |_  |_  |_  |_|
-// out: display_text("Pi 3.1416")
+// out: display.text("Pi 3.1416")
 // out:      _           _               _
 // out:     |_| |        _|   | |_|   | |_
 // out:     |   |        _|.  |   |   | |_|
-// out: display_dec(-1234567)
+// out: display.dec(-1234567)
 // out:              _   _       _   _   _
 // out:      _    |  _|  _| |_| |_  |_    |
 // out:           | |_   _|   |  _| |_|   |
-// out: display_fixed(-5, 2)
+// out: display.fixed(-5, 2)
 // out:                          _   _   _
 // out:                      _  | | | | |_
 // out:                         |_|.|_|  _|
-// out: display_hex(0xBADC0DE, 8)
+// out: display.hex(0xBADC0DE, 8)
 // out:      _       _       _   _       _
 // out:     | | |_  |_|  _| |   | |  _| |_
 // out:     |_| |_| | | |_| |_  |_| |_| |_
-// out: display_dec(123456789): too wide
+// out: display.dec(123456789): too wide
 // out:
 // out:      _   _   _   _   _   _   _   _
 // out:
-// out: display_text("[uSE] ?")
+// out: display.text("[uSE] ?")
 // out:      _       _   _   _       _
 // out:     |       |_  |_    |      _|
 // out:     |_  |_|  _| |_   _|     |

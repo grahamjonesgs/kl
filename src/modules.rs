@@ -1,0 +1,700 @@
+//! Modules: one file is one module, named after the file.
+//!
+//! `use NAME;` finds NAME.kl in the importing file's directory, else klc's
+//! built-in library lib/NAME.kl (a built-in library finds only built-in
+//! ones); both is an error. Modules may use other modules, but not in a
+//! cycle, and each is read once however many use it. `use NAME.{a, b};`
+//! also brings those of NAME's `pub` items in unqualified.
+//!
+//! The program is still compiled as a whole: this pass loads every module
+//! the program's file reaches and merges their items into one
+//! `ast::Module`, each named by its key. The program's own items keep
+//! their names (so a one-file program compiles exactly as before); a
+//! module's are `module.name` (`display.text`), which is also how other
+//! modules write them, and their name in the IR and the debug
+//! information. Devices are global: a device (and its interrupt sources)
+//! keeps its plain name wherever it is declared.
+//!
+//! The pass then resolves what it can without knowing local variables:
+//! `use m.{a}` lists, and every qualified name, `m.x` in expressions,
+//! `m.T` in types and struct literals, `m.E.V` in patterns, which it
+//! rewrites to the name `m.x` (the key) after checking that `x` exists and
+//! is `pub`. The checker resolves the unqualified names, which locals may
+//! shadow: `Modules::key` gives the key a name written in some module
+//! stands for.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use crate::ast::{self, Block, Expr, ExprKind, ForIter, Item, PatKind, Stmt, TypeExpr, TypeExprKind};
+use crate::diag::{Diag, Diags, Source, Span};
+use crate::{lexer, parser};
+
+/// Where module texts come from.
+pub struct Files<'a> {
+    /// The text of klc's built-in library NAME (lib/NAME.kl), if any.
+    pub library: &'a dyn Fn(&str) -> Option<String>,
+    /// The text of a file, if it exists (the language server gives an
+    /// open document's text rather than the file's).
+    pub read: &'a dyn Fn(&Path) -> Option<String>,
+}
+
+/// One module: a file of the program.
+#[derive(Clone, Debug, Default)]
+pub struct ModInfo {
+    /// The file's name without `.kl`.
+    pub name: String,
+    /// Its path in messages: as found next to the file that uses it, or
+    /// `lib/NAME.kl` for a built-in library.
+    pub path: String,
+    /// The file on disk (None for a built-in library).
+    pub disk: Option<PathBuf>,
+    pub builtin: bool,
+    /// Its text's start in the position space all files share.
+    pub base: u32,
+    /// The modules it uses: name, module (None if not found) and the
+    /// `use` declaration's span.
+    pub uses: Vec<(String, Option<usize>, Span)>,
+    /// What its `use m.{a}` declarations bring in: name -> (key, where the
+    /// name is written).
+    pub imports: HashMap<String, (String, Span)>,
+    /// The `use` in the program's file through which this module was
+    /// first reached (the language server reports a problem in a module
+    /// that isn't open there).
+    pub via: Option<Span>,
+}
+
+/// What an item is, for messages and the language server.
+#[derive(Clone, Debug)]
+pub struct ItemMeta {
+    pub module: usize,
+    /// Its name as declared (without the module).
+    pub name: String,
+    pub public: bool,
+    /// Its name in the declaration.
+    pub span: Span,
+    /// "function", "struct", "enum", "constant" or "variable".
+    pub kind: &'static str,
+}
+
+/// The program's modules: the program's file is module 0.
+#[derive(Clone, Debug, Default)]
+pub struct Modules {
+    pub list: Vec<ModInfo>,
+    /// Every item that parsed (not devices), by key.
+    pub items: HashMap<String, ItemMeta>,
+    /// Every item's key, those that failed to parse included.
+    pub keys: HashSet<String>,
+    /// Every device's name (they are global).
+    pub devices: HashSet<String>,
+}
+
+impl Modules {
+    /// The module whose text holds position `pos`.
+    pub fn at(&self, pos: u32) -> usize {
+        self.list.iter().rposition(|m| m.base <= pos).unwrap_or(0)
+    }
+
+    /// The key of the item that name `n`, written at `pos`, stands for
+    /// (if it isn't a local variable): a qualified name (`display.text`,
+    /// already checked) is one; else the module's own item, else one its
+    /// `use m.{n}` brought in, else a device. The program's items aren't
+    /// visible in its modules.
+    pub fn key<'a>(&self, n: &'a str, pos: u32) -> Cow<'a, str> {
+        if n.contains('.') || self.list.len() < 2 {
+            return Cow::Borrowed(n);
+        }
+        let m = self.at(pos);
+        if m == 0 {
+            if self.keys.contains(n) {
+                return Cow::Borrowed(n);
+            }
+            return match self.list[0].imports.get(n) {
+                Some((k, _)) => Cow::Owned(k.clone()),
+                None => Cow::Borrowed(n),
+            };
+        }
+        let own = format!("{}.{n}", self.list[m].name);
+        if self.keys.contains(&own) {
+            return Cow::Owned(own);
+        }
+        if let Some((k, _)) = self.list[m].imports.get(n) {
+            return Cow::Owned(k.clone());
+        }
+        if self.keys.contains(n) {
+            // The program's item: not visible here.
+            return Cow::Owned(own);
+        }
+        Cow::Borrowed(n)
+    }
+
+    /// The module used as `name` in module `m`, if it uses one so named
+    /// (Some(None) if its `use` failed).
+    pub fn used(&self, m: usize, name: &str) -> Option<(Option<usize>, Span)> {
+        self.list.get(m)?.uses.iter().find(|(n, _, _)| n == name).map(|(_, id, sp)| (*id, *sp))
+    }
+}
+
+/// Which file a module is, so each is read once.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Identity {
+    Disk(PathBuf),
+    Lib(String),
+}
+
+struct Loader<'a> {
+    files: &'a Files<'a>,
+    src: &'a mut Source,
+    diags: &'a mut Diags,
+    parsed: Vec<ast::Module>,
+    infos: Vec<ModInfo>,
+    ids: HashMap<Identity, usize>,
+    /// The modules being loaded, outermost first (for cycles).
+    stack: Vec<usize>,
+}
+
+fn identity(p: &Path) -> Identity {
+    Identity::Disk(std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()))
+}
+
+/// A file's module name: its name without `.kl`.
+fn stem(path: &str) -> String {
+    let p = Path::new(path);
+    p.file_stem().map_or_else(|| path.to_string(), |s| s.to_string_lossy().into_owned())
+}
+
+/// Lex and parse the program's file and every module it reaches, then
+/// resolve the modules' names (see the top of this file). The program's
+/// file is `src`'s first file.
+pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
+    let root_path = src.files[0].path.clone();
+    let tokens = lexer::lex(&src.files[0].text, 0, diags);
+    let root = parser::parse(tokens, diags);
+    let info = ModInfo { name: stem(&root_path), path: root_path.clone(), disk: Some(PathBuf::from(&root_path)), builtin: false, base: 0, ..Default::default() };
+    let mut l = Loader { files, src, diags, parsed: vec![root], infos: vec![info], ids: HashMap::new(), stack: Vec::new() };
+    l.ids.insert(identity(Path::new(&root_path)), 0);
+    l.visit(0);
+    let Loader { parsed, infos, diags, .. } = l;
+    merge(parsed, infos, diags)
+}
+
+impl Loader<'_> {
+    fn visit(&mut self, id: usize) {
+        self.stack.push(id);
+        let uses = std::mem::take(&mut self.parsed[id].uses);
+        for u in &uses {
+            let name = &u.name.name;
+            if let Some(&(_, _, prev)) = self.infos[id].uses.iter().find(|(n, _, _)| n == name) {
+                // `use m;` and `use m.{a};` may both be written; the same
+                // `use` twice is a slip.
+                let same = uses.iter().filter(|x| x.name.name == *name && x.names.is_empty()).count() > 1;
+                if same && u.names.is_empty() {
+                    self.diags.push(Diag::error(u.name.span, format!("`use {name};` appears twice")).note(Some(prev), "the first is here"));
+                }
+                continue;
+            }
+            let dep = self.find(id, u);
+            if let Some(dep) = dep
+                && let Some(k) = self.stack.iter().position(|&x| x == dep)
+            {
+                let mut cycle: Vec<&str> = self.stack[k..].iter().map(|&x| self.infos[x].name.as_str()).collect();
+                cycle.push(&self.infos[dep].name);
+                let chain = cycle.join(" -> ");
+                let msg = if dep == id {
+                    format!("module `{name}` can't use itself")
+                } else {
+                    format!("`use {name};` makes a cycle of modules: {chain}")
+                };
+                self.diags.push(
+                    Diag::error(u.name.span, msg)
+                        .note(None, "a module is compiled after the modules it uses, so modules can't use each other in a cycle")
+                        .help("move what the modules in the cycle share into a module of its own, which they can all use"),
+                );
+                self.infos[id].uses.push((name.clone(), None, u.span));
+                continue;
+            }
+            self.infos[id].uses.push((name.clone(), dep, u.span));
+        }
+        // `use` lists, kept for `merge`.
+        self.parsed[id].uses = uses;
+        self.stack.pop();
+    }
+
+    /// The module `use u` names, loading it (and what it uses) if it is
+    /// new; None if there is none (reported).
+    fn find(&mut self, from: usize, u: &ast::Use) -> Option<usize> {
+        let name = &u.name.name;
+        let lib = (self.files.library)(name);
+        let (ident, path, text, builtin) = if self.infos[from].builtin {
+            match lib {
+                Some(t) => (Identity::Lib(name.clone()), format!("lib/{name}.kl"), t, true),
+                None => {
+                    self.diags.push(Diag::error(u.name.span, format!("klc has no built-in library `{name}`")).note(None, "a built-in library can use only other built-in libraries"));
+                    return None;
+                }
+            }
+        } else {
+            let dir = self.infos[from].disk.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
+            let local = dir.join(format!("{name}.kl"));
+            let local_text = (self.files.read)(&local);
+            match (local_text, lib) {
+                (Some(t), Some(_)) => {
+                    self.diags.push(
+                        Diag::error(u.name.span, format!("`use {name};` is ambiguous: there is a file `{}`, and klc has a built-in library `{name}`", local.display()))
+                            .note(None, format!("`{}` and klc's `lib/{name}.kl` would both be module `{name}`", local.display()))
+                            .help(format!("rename `{}` (a module is named after its file)", local.display())),
+                    );
+                    (identity(&local), local.display().to_string(), t, false)
+                }
+                (Some(t), None) => (identity(&local), local.display().to_string(), t, false),
+                (None, Some(t)) => (Identity::Lib(name.clone()), format!("lib/{name}.kl"), t, true),
+                (None, None) => {
+                    self.diags.push(
+                        Diag::error(u.name.span, format!("no module `{name}`: there is no file `{}`, and klc has no built-in library `{name}`", local.display()))
+                            .note(None, format!("klc's built-in libraries are: {}", crate::driver::LIBRARY_NAMES.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))),
+                    );
+                    return None;
+                }
+            }
+        };
+        if let Some(&id) = self.ids.get(&ident) {
+            return Some(id);
+        }
+        let base = self.src.add(path.clone(), text);
+        let tokens = lexer::lex(&self.src.files.last().unwrap().text, base, self.diags);
+        let parsed = parser::parse(tokens, self.diags);
+        let id = self.infos.len();
+        let via = if from == 0 { Some(u.span) } else { self.infos[from].via };
+        let disk = if builtin { None } else { Some(PathBuf::from(&path)) };
+        self.infos.push(ModInfo { name: name.clone(), path, disk, builtin, base: base as u32, via, ..Default::default() });
+        self.parsed.push(parsed);
+        self.ids.insert(ident, id);
+        self.visit(id);
+        Some(id)
+    }
+}
+
+/// An item's declared name, its kind and `pub` (None for devices and
+/// handlers, which have no key).
+fn item_name(item: &mut Item) -> Option<(&mut ast::Ident, &'static str, bool)> {
+    match item {
+        Item::Fn(f) => Some((&mut f.name, "function", f.public)),
+        Item::Struct(s) => Some((&mut s.name, "struct", s.public)),
+        Item::Enum(e) => Some((&mut e.name, "enum", e.public)),
+        Item::Global(g) => {
+            let kind = if g.mutable { "variable" } else { "constant" };
+            Some((&mut g.name, kind, g.public))
+        }
+        Item::Device(_) | Item::Interrupt(_) | Item::Every(_) => None,
+    }
+}
+
+/// Merge the modules' items into one tree, named by their keys, and
+/// resolve what is resolved here.
+fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -> ast::Module {
+    let mut mods = Modules::default();
+    let mut out = ast::Module::default();
+    let mut uses_of: Vec<Vec<ast::Use>> = Vec::new();
+    for (m, pm) in parsed.into_iter().enumerate() {
+        let mname = infos[m].name.clone();
+        let qualify = |n: &str| if m == 0 { n.to_string() } else { format!("{mname}.{n}") };
+        for mut item in pm.items {
+            match &item {
+                Item::Device(d) => {
+                    mods.devices.insert(d.name.name.clone());
+                }
+                Item::Interrupt(d) if m != 0 => {
+                    diags.push(
+                        Diag::error(d.span, format!("an `interrupt` handler must be in the program's file, not in module `{mname}`"))
+                            .note(None, "a source has one handler for the whole program, so handlers belong to the program")
+                            .help("write the handler in the program's file, and call the module's functions from it"),
+                    );
+                    continue;
+                }
+                Item::Every(e) if m != 0 => {
+                    diags.push(
+                        Diag::error(e.span, format!("an `every` handler must be in the program's file, not in module `{mname}`"))
+                            .note(None, "a program has one `every`, so it belongs to the program")
+                            .help("write the `every` in the program's file, and call the module's functions from it"),
+                    );
+                    continue;
+                }
+                Item::Fn(f) if m != 0 && f.name.name == "main" => {
+                    diags.push(
+                        Diag::error(f.name.span, format!("`fn main` must be in the program's file, not in module `{mname}`"))
+                            .note(None, format!("the program starts at the `main` of the file given to klc; `{}` is a module it uses", infos[m].path))
+                            .help("rename this function, or build this file as a program of its own"),
+                    );
+                }
+                _ => {}
+            }
+            if let Some((name, kind, public)) = item_name(&mut item) {
+                let key = qualify(&name.name);
+                mods.keys.insert(key.clone());
+                mods.items.entry(key.clone()).or_insert(ItemMeta { module: m, name: name.name.clone(), public, span: name.span, kind });
+                name.name = key;
+            }
+            out.items.push(item);
+        }
+        for b in pm.broken {
+            let key = qualify(&b);
+            mods.keys.insert(key.clone());
+            out.broken.push(key);
+        }
+        uses_of.push(pm.uses);
+    }
+    // `use m.{a, b}`, and module names that clash.
+    mods.list = std::mem::take(&mut infos);
+    for (m, uses) in uses_of.iter().enumerate() {
+        module_clashes(&mods, m, uses, diags);
+        for u in uses {
+            let Some((dep, _)) = mods.used(m, &u.name.name) else { continue };
+            for a in &u.names {
+                let key = format!("{}.{}", u.name.name, a.name);
+                if let Some(dep) = dep {
+                    check_ref(&mods, dep, &u.name.name, &a.name, a.span, &mut out.broken, diags);
+                }
+                if let Some((prev, at)) = mods.list[m].imports.get(&a.name) {
+                    let what = if *prev == key { format!("`{}` is brought in twice", a.name) } else { format!("`{}` is brought in from two modules (`{prev}` and `{key}`)", a.name) };
+                    diags.push(Diag::error(a.span, what).note(Some(*at), "it is brought in here first"));
+                    continue;
+                }
+                let own = if m == 0 { a.name.clone() } else { format!("{}.{}", mods.list[m].name, a.name) };
+                if let Some(it) = mods.items.get(&own) {
+                    diags.push(
+                        Diag::error(a.span, format!("`use {}.{{{}}}` brings in `{}`, but this module defines a {} `{}` too", u.name.name, a.name, a.name, it.kind, a.name))
+                            .note(Some(it.span), format!("the {} `{}` is defined here", it.kind, a.name))
+                            .help(format!("rename one, or leave `{}` out of the list and write `{key}`", a.name)),
+                    );
+                    continue;
+                }
+                if mods.devices.contains(&a.name) {
+                    diags.push(
+                        Diag::error(a.span, format!("`{}` is already the name of a device", a.name))
+                            .note(None, "devices are visible in every module, so nothing brought in may take a device's name")
+                            .help(format!("leave `{}` out of the list and write `{key}`", a.name)),
+                    );
+                    continue;
+                }
+                mods.list[m].imports.insert(a.name.clone(), (key, a.span));
+            }
+        }
+    }
+    // Qualified names.
+    let mut broken = std::mem::take(&mut out.broken);
+    for item in &mut out.items {
+        let m = mods.at(item_span(item).lo);
+        let mut r = Rewriter { mods: &mods, m, diags, broken: &mut broken };
+        r.item(item);
+    }
+    out.broken = broken;
+    out.uses = uses_of.into_iter().next().unwrap_or_default();
+    out.mods = mods;
+    out
+}
+
+/// A module name that is also the name of something else module `m` sees.
+fn module_clashes(mods: &Modules, m: usize, uses: &[ast::Use], diags: &mut Diags) {
+    let mut seen: Vec<&str> = Vec::new();
+    for u in uses {
+        let n = &u.name.name;
+        if seen.contains(&n.as_str()) {
+            continue;
+        }
+        seen.push(n);
+        let own = if m == 0 { n.clone() } else { format!("{}.{n}", mods.list[m].name) };
+        if let Some(it) = mods.items.get(&own) {
+            diags.push(
+                Diag::error(u.name.span, format!("module `{n}` has the same name as a {} of this module", it.kind))
+                    .note(Some(it.span), format!("the {} `{n}` is defined here", it.kind))
+                    .note(None, format!("`{n}.x` must mean one thing: an item of module `{n}`"))
+                    .help(format!("rename the {}", it.kind)),
+            );
+        } else if mods.devices.contains(n) {
+            diags.push(
+                Diag::error(u.name.span, format!("module `{n}` has the same name as a device"))
+                    .note(None, format!("devices are visible in every module, so `{n}.x` would mean both a register and a module's item")),
+            );
+        }
+    }
+}
+
+/// Check a use of `x` from module `dep` (written `mname.x` at `span`):
+/// it must exist and be `pub`. Reports a problem (and marks the key as
+/// broken, so the checker doesn't report it again).
+fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broken: &mut Vec<String>, diags: &mut Diags) {
+    let key = format!("{mname}.{x}");
+    match mods.items.get(&key) {
+        Some(it) if it.public => {}
+        Some(it) => {
+            let path = &mods.list[dep].path;
+            let what = match it.kind {
+                "function" => "fn",
+                "struct" => "struct",
+                "enum" => "enum",
+                "constant" => "let",
+                _ => "var",
+            };
+            diags.push(
+                Diag::error(span, format!("the {} `{x}` is private to module `{mname}`", it.kind))
+                    .note(Some(it.span), format!("`{x}` is declared here, without `pub`"))
+                    .help(format!("if other modules should use it, add `pub` in {path}: `pub {what} {x}`")),
+            );
+        }
+        None if mods.keys.contains(&key) => {}
+        None => {
+            let mut d = Diag::error(span, format!("module `{mname}` has no item `{x}`"));
+            if mods.devices.contains(x) {
+                d = d.note(None, format!("`{x}` is a device, and devices are visible in every module: write `{x}`, not `{mname}.{x}`"));
+            } else {
+                let pubs: Vec<&str> = {
+                    let mut v: Vec<&str> = mods.items.iter().filter(|(_, it)| it.module == dep && it.public).map(|(_, it)| it.name.as_str()).collect();
+                    v.sort();
+                    v
+                };
+                if pubs.is_empty() {
+                    d = d.note(None, format!("module `{mname}` ({}) has no `pub` items", mods.list[dep].path));
+                } else if pubs.len() <= 12 {
+                    d = d.note(None, format!("its `pub` items are: {}", pubs.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")));
+                }
+            }
+            diags.push(d);
+            broken.push(key);
+        }
+    }
+}
+
+fn item_span(item: &Item) -> Span {
+    match item {
+        Item::Fn(f) => f.name.span,
+        Item::Struct(s) => s.name.span,
+        Item::Enum(e) => e.name.span,
+        Item::Device(d) => d.name.span,
+        Item::Global(g) => g.name.span,
+        Item::Interrupt(d) => d.span,
+        Item::Every(e) => e.span,
+    }
+}
+
+/// Rewrites the qualified names in one module's item.
+struct Rewriter<'a> {
+    mods: &'a Modules,
+    m: usize,
+    diags: &'a mut Diags,
+    broken: &'a mut Vec<String>,
+}
+
+impl Rewriter<'_> {
+    fn item(&mut self, item: &mut Item) {
+        match item {
+            Item::Fn(f) => {
+                for p in &mut f.params {
+                    self.ty(&mut p.ty);
+                }
+                if let Some(t) = &mut f.ret {
+                    self.ty(t);
+                }
+                self.block(&mut f.body);
+            }
+            Item::Struct(s) => s.fields.iter_mut().for_each(|f| self.ty(&mut f.ty)),
+            Item::Enum(e) => {
+                if let Some(t) = &mut e.tag {
+                    self.ty(t);
+                }
+                for v in &mut e.variants {
+                    v.fields.iter_mut().flatten().for_each(|t| self.ty(t));
+                }
+            }
+            Item::Device(d) => {
+                for r in &mut d.regs {
+                    r.modes.iter_mut().filter_map(|(_, t, _)| t.as_mut()).for_each(|t| self.ty(t));
+                    r.fields.iter_mut().filter_map(|f| f.ty.as_mut()).for_each(|t| self.ty(t));
+                }
+            }
+            Item::Global(g) => {
+                if let Some(t) = &mut g.ty {
+                    self.ty(t);
+                }
+                self.expr(&mut g.init);
+            }
+            Item::Interrupt(d) => self.block(&mut d.body),
+            Item::Every(e) => self.block(&mut e.body),
+        }
+    }
+
+    /// A qualified name `m.x` written at `span` (in a type, a struct
+    /// literal or a pattern, where it can be nothing else): checked; it
+    /// stays as it is, the key.
+    fn path(&mut self, name: &str, span: Span, what: &str) {
+        let Some((m, x)) = name.split_once('.') else { return };
+        match self.mods.used(self.m, m) {
+            Some((Some(dep), _)) => check_ref(self.mods, dep, m, x, span, self.broken, self.diags),
+            Some((None, _)) => self.broken.push(name.to_string()),
+            None => {
+                if !self.broken.iter().any(|b| b == name) {
+                    self.diags.push(
+                        Diag::error(span, format!("unknown {what} `{name}`: this file doesn't use a module `{m}`"))
+                            .help(format!("to use module `{m}`'s items, add `use {m};` to this file")),
+                    );
+                    self.broken.push(name.to_string());
+                }
+            }
+        }
+    }
+
+    fn ty(&mut self, t: &mut TypeExpr) {
+        match &mut t.kind {
+            TypeExprKind::Name(n) => {
+                let n = n.clone();
+                self.path(&n, t.span, "type");
+            }
+            TypeExprKind::Array(n, e) => {
+                self.expr(n);
+                self.ty(e);
+            }
+            TypeExprKind::Slice(e, _) | TypeExprKind::Ptr(e, _) | TypeExprKind::Box(e) | TypeExprKind::Dyn(e) => self.ty(e),
+            TypeExprKind::Fn(ps, r) => {
+                ps.iter_mut().for_each(|p| self.ty(p));
+                if let Some(r) = r {
+                    self.ty(r);
+                }
+            }
+        }
+    }
+
+    fn block(&mut self, b: &mut Block) {
+        for s in &mut b.stmts {
+            self.stmt(s);
+        }
+        if let Some(t) = &mut b.tail {
+            self.expr(t);
+        }
+    }
+
+    fn stmt(&mut self, s: &mut Stmt) {
+        match s {
+            Stmt::Let { ty, init, .. } => {
+                if let Some(t) = ty {
+                    self.ty(t);
+                }
+                self.expr(init);
+            }
+            Stmt::Assign { place, value, .. } => {
+                self.expr(place);
+                self.expr(value);
+            }
+            Stmt::Defer(s) => self.stmt(s),
+            Stmt::WaitUntil(e, _) => self.expr(e),
+            Stmt::Expr { expr, .. } => self.expr(expr),
+        }
+    }
+
+    fn expr(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            ExprKind::Int(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Null | ExprKind::Continue(_) => {}
+            ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::Unary(_, x) => self.expr(x),
+            ExprKind::Alloc(t, n) => {
+                self.ty(t);
+                if let Some(n) = n {
+                    self.expr(n);
+                }
+            }
+            ExprKind::StructLit { name, fields } => {
+                let (n, sp) = (name.name.clone(), name.span);
+                self.path(&n, sp, "struct");
+                fields.iter_mut().for_each(|(_, v)| self.expr(v));
+            }
+            ExprKind::ArrayLit(xs) => xs.iter_mut().for_each(|x| self.expr(x)),
+            ExprKind::ArrayRepeat(x, n) | ExprKind::Binary(_, x, n) | ExprKind::Index(x, n) => {
+                self.expr(x);
+                self.expr(n);
+            }
+            ExprKind::Cast(x, t) => {
+                self.expr(x);
+                self.ty(t);
+            }
+            ExprKind::Call(f, args) => {
+                self.expr(f);
+                args.iter_mut().for_each(|a| self.expr(a));
+            }
+            ExprKind::Field(base, f) => {
+                // `m.x`, `m` a module this file uses: the key.
+                if let ExprKind::Name(m) = &base.kind
+                    && let Some((dep, _)) = self.mods.used(self.m, m)
+                {
+                    let key = format!("{m}.{}", f.name);
+                    match dep {
+                        Some(dep) => check_ref(self.mods, dep, m, &f.name, f.span, self.broken, self.diags),
+                        None => self.broken.push(key.clone()),
+                    }
+                    let span = base.span.to(f.span);
+                    *e = Expr { kind: ExprKind::Name(key), span };
+                    return;
+                }
+                self.expr(base);
+            }
+            ExprKind::Slice(x, lo, hi, _) => {
+                self.expr(x);
+                if let Some(lo) = lo {
+                    self.expr(lo);
+                }
+                if let Some(hi) = hi {
+                    self.expr(hi);
+                }
+            }
+            ExprKind::If(c, then, els) => {
+                self.expr(c);
+                self.block(then);
+                if let Some(x) = els {
+                    self.expr(x);
+                }
+            }
+            ExprKind::While(_, c, b) => {
+                self.expr(c);
+                self.block(b);
+            }
+            ExprKind::Loop(_, b) | ExprKind::Block(b) | ExprKind::Critical(b) | ExprKind::Unsafe(b) => self.block(b),
+            ExprKind::For(_, _, it, b) => {
+                match it {
+                    ForIter::Range(lo, hi, _) => {
+                        self.expr(lo);
+                        self.expr(hi);
+                    }
+                    ForIter::Each(x) => self.expr(x),
+                }
+                self.block(b);
+            }
+            ExprKind::Match(x, arms, _) => {
+                self.expr(x);
+                for arm in arms {
+                    for p in &mut arm.pats {
+                        if let PatKind::Variant { enum_name, .. } = &p.kind {
+                            let (n, sp) = (enum_name.name.clone(), enum_name.span);
+                            self.path(&n, sp, "enum");
+                        }
+                    }
+                    if let Some(g) = &mut arm.guard {
+                        self.expr(g);
+                    }
+                    self.expr(&mut arm.body);
+                }
+            }
+            ExprKind::Return(x) | ExprKind::Break(_, x) => {
+                if let Some(x) = x {
+                    self.expr(x);
+                }
+            }
+            ExprKind::WaitChange(w) => {
+                self.expr(&mut w.reg);
+                if let Some(f) = &mut w.from {
+                    self.expr(f);
+                }
+                if let Some((t, _, b)) = &mut w.within {
+                    self.expr(t);
+                    self.block(b);
+                }
+            }
+        }
+    }
+}

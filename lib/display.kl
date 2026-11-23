@@ -13,11 +13,14 @@
 //
 // Nothing here touches a register (and nothing needs `use board;`), so it
 // works on every target. The display will take such a pattern through its
-// SEG_RAW register on a newer bitstream (`Seg7.raw = display_text("HELLO");`).
-// The names are prefixed `display_` and `DISPLAY_` because a library's items
-// join the program's one namespace.
+// SEG_RAW register on a newer bitstream (`Seg7.raw = display.text("HELLO");`).
+// For the hex registers it has now (Seg7.all, low and high), `bcd` turns a
+// number into binary-coded decimal.
 //
-// The glyphs (display_glyph; either case unless both are listed):
+// A module: write `display.text(...)`, `display.SEG_DP`, or bring names in
+// with `use display.{text, dec};`.
+//
+// The glyphs (glyph; either case unless both are listed):
 //
 //     0-9         the usual digits (O is drawn as 0)
 //     A b C d E F G H I J L P q r S t U y   the usual letters
@@ -33,24 +36,24 @@
 //     '.'         the decimal point alone
 //     anything else           '-' (segment g)
 
-let DISPLAY_A: u8 = 0x01;      // top
-let DISPLAY_B: u8 = 0x02;      // upper right
-let DISPLAY_C: u8 = 0x04;      // lower right
-let DISPLAY_D: u8 = 0x08;      // bottom
-let DISPLAY_E: u8 = 0x10;      // lower left
-let DISPLAY_F: u8 = 0x20;      // upper left
-let DISPLAY_G: u8 = 0x40;      // middle
-let DISPLAY_DP: u8 = 0x80;     // the decimal point
+pub let SEG_A: u8 = 0x01;      // top
+pub let SEG_B: u8 = 0x02;      // upper right
+pub let SEG_C: u8 = 0x04;      // lower right
+pub let SEG_D: u8 = 0x08;      // bottom
+pub let SEG_E: u8 = 0x10;      // lower left
+pub let SEG_F: u8 = 0x20;      // upper left
+pub let SEG_G: u8 = 0x40;      // middle
+pub let SEG_DP: u8 = 0x80;     // the decimal point
 
 /// Every digit blank.
-let DISPLAY_BLANK: u64 = 0;
+pub let BLANK: u64 = 0;
 
-/// Every digit '-': what display_dec and display_fixed show for a number that
+/// Every digit '-': what `dec` and `fixed` show for a number that
 /// doesn't fit.
-let DISPLAY_DASHES: u64 = 0x4040_4040_4040_4040;
+pub let DASHES: u64 = 0x4040_4040_4040_4040;
 
 /// The segments that draw ASCII character `c` (the table above).
-fn display_glyph(c: u8) -> u8 {
+pub fn glyph(c: u8) -> u8 {
     match c {
         '0' | 'O' => 0x3F,          // a b c d e f
         '1' => 0x06,                // b c
@@ -101,7 +104,7 @@ fn display_glyph(c: u8) -> u8 {
 
 /// `segs` with digit `i` (0 the rightmost, 7 the leftmost) replaced by
 /// `glyph`. An `i` past 7 changes nothing.
-fn display_put(segs: u64, i: u64, glyph: u8) -> u64 {
+pub fn put(segs: u64, i: u64, glyph: u8) -> u64 {
     if i > 7 {
         return segs;
     }
@@ -110,7 +113,7 @@ fn display_put(segs: u64, i: u64, glyph: u8) -> u64 {
 }
 
 /// Digit `i` of `segs` (0 the rightmost); 0 (blank) for an `i` past 7.
-fn display_digit(segs: u64, i: u64) -> u8 {
+pub fn digit(segs: u64, i: u64) -> u8 {
     if i > 7 {
         return 0;
     }
@@ -122,14 +125,14 @@ fn display_digit(segs: u64, i: u64) -> u8 {
 /// of its own ("12.34" takes four), unless there is none or its point is
 /// lit already: then it is a blank digit with the point lit (".5", "1..").
 /// Characters past the eighth digit are dropped.
-fn display_text(s: str) -> u64 {
-    var out = DISPLAY_BLANK;
+pub fn text(s: str) -> u64 {
+    var out = BLANK;
     var n: u64 = 0;             // digits used, from the left
     for c in s {
-        if c == '.' && n > 0 && display_digit(out, 8 - n) & DISPLAY_DP == 0 {
-            out = display_put(out, 8 - n, display_digit(out, 8 - n) | DISPLAY_DP);
+        if c == '.' && n > 0 && digit(out, 8 - n) & SEG_DP == 0 {
+            out = put(out, 8 - n, digit(out, 8 - n) | SEG_DP);
         } else if n < 8 {
-            out = display_put(out, 7 - n, display_glyph(c));
+            out = put(out, 7 - n, glyph(c));
             n += 1;
         } else {
             break;
@@ -140,25 +143,25 @@ fn display_text(s: str) -> u64 {
 
 /// `n` right-aligned with a decimal point lit on digit `places` (0 the
 /// rightmost; none for 0) and zeros up to it, '-' before a negative value,
-/// the digits to the left blank. DISPLAY_DASHES if it doesn't fit.
-fn display_fixed(n: i64, places: u64) -> u64 {
+/// the digits to the left blank. DASHES if it doesn't fit.
+pub fn fixed(n: i64, places: u64) -> u64 {
     // The magnitude as a u64: right for i64's minimum too, whose negation
     // doesn't fit an i64.
     var m = n as u64;
     if n < 0 {
         m = 0 - m;
     }
-    var out = DISPLAY_BLANK;
+    var out = BLANK;
     var i: u64 = 0;
     loop {
         if i > 7 {
-            return DISPLAY_DASHES;
+            return DASHES;
         }
-        var g = display_glyph('0' + (m % 10) as u8);
+        var g = glyph('0' + (m % 10) as u8);
         if places > 0 && i == places {
-            g |= DISPLAY_DP;
+            g |= SEG_DP;
         }
-        out = display_put(out, i, g);
+        out = put(out, i, g);
         m /= 10;
         i += 1;
         if m == 0 && i > places {
@@ -167,35 +170,48 @@ fn display_fixed(n: i64, places: u64) -> u64 {
     }
     if n < 0 {
         if i > 7 {
-            return DISPLAY_DASHES;
+            return DASHES;
         }
-        out = display_put(out, i, DISPLAY_G);
+        out = put(out, i, SEG_G);
     }
     out
 }
 
 /// `n` right-aligned in decimal, '-' before a negative value, the digits to
-/// the left blank. DISPLAY_DASHES if it takes more than eight digits, the sign
+/// the left blank. DASHES if it takes more than eight digits, the sign
 /// included.
-fn display_dec(n: i64) -> u64 {
-    display_fixed(n, 0)
+pub fn dec(n: i64) -> u64 {
+    fixed(n, 0)
 }
 
 /// The low `digits` hex digits of `n` (1 to 8; fewer are 1, more 8),
 /// right-aligned with leading zeros, the digits to the left blank. The
 /// letters are A b C d E F.
-fn display_hex(n: u64, digits: u64) -> u64 {
+pub fn hex(n: u64, digits: u64) -> u64 {
     var count = digits;
     if count < 1 {
         count = 1;
     } else if count > 8 {
         count = 8;
     }
-    var out = DISPLAY_BLANK;
+    var out = BLANK;
     for i in 0..count {
         let v = ((n >> (i * 4)) & 0xF) as u8;
         let c = if v < 10 { '0' + v } else { 'A' + v - 10 };
-        out = display_put(out, i, display_glyph(c));
+        out = put(out, i, glyph(c));
+    }
+    out
+}
+
+/// `n` in binary-coded decimal, one decimal digit to a hex nibble (1234 is
+/// 0x1234), for the display's hex registers: `Seg7.all = display.bcd(n);`.
+/// A u32 holds eight digits: of a larger `n` only the low eight are kept.
+pub fn bcd(n: u32) -> u32 {
+    var v = n;
+    var out: u32 = 0;
+    for i in 0..8 {
+        out |= (v % 10) << (i * 4) as u32;
+        v /= 10;
     }
     out
 }

@@ -49,7 +49,7 @@ pub fn generate(map: &str, overrides: &str) -> Result<String, String> {
         Mmio::Mock,
         false,
         None,
-        &|_| Some(text.clone()),
+        &crate::modules::Files { library: &|n| (n == "board").then(|| text.clone()), read: &|_| None },
     );
     match check {
         Ok(_) => Ok(text),

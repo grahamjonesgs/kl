@@ -175,7 +175,7 @@ impl Analysis {
 fn analyze(uri: &str, text: &str, target: Target) -> Analysis {
     let path = uri_to_path(uri);
     crate::ide::start();
-    let front = std::panic::catch_unwind(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &driver::library));
+    let front = std::panic::catch_unwind(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &crate::modules::Files { library: &driver::library, read: &driver::read_file }, true));
     let index = crate::ide::take();
     let (src, module, diags) = match front {
         Ok(f) => (f.src, f.module, f.diags.list),
@@ -819,6 +819,9 @@ fn diagnostics(a: &Analysis) -> Json {
                 Some(sp) => related.push(obj(vec![("location", location(a, *sp)), ("message", s(note.clone()))])),
                 None => msg.push_str(&format!("\n= note: {note}")),
             }
+        }
+        for h in &d.helps {
+            msg.push_str(&format!("\n= help: {h}"));
         }
         // A problem in a library is shown at the top of the document.
         let span = if a.in_main(d.span.lo) {

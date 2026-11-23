@@ -57,21 +57,9 @@ tagged union (chapter 7):
 
 ```kl hw mock="0xf0040008@1=0x1" targets=x86,linux,baremetal max-instructions=300000000
 use board;
+use display;
 
 enum Outcome { Reaction(i64), TooSoon, TooSlow }
-
-/// The seven-segment display wants one hex nibble per decimal digit.
-fn bcd(n: u32) -> u32 {
-    var v = n;
-    var out: u32 = 0;
-    var shift: u32 = 0;
-    while v > 0 {
-        out |= (v % 10) << shift;
-        v /= 10;
-        shift += 4;
-    }
-    out
-}
 
 /// The RGB colour (0xRGB, four bits each) that rates an outcome.
 fn colour(o: Outcome) -> u16 {
@@ -99,7 +87,7 @@ fn main() {
     Rgb.led1 = colour(o);
     match o {
         Outcome.Reaction(ms) => {
-            Seg7.all = bcd(ms as u32);
+            Seg7.all = display.bcd(ms as u32);
             print("reaction: ", ms, " ms\n");
         }
         Outcome.TooSoon => print("too soon\n"),
@@ -124,8 +112,9 @@ Things to notice:
   Delete the `TooSlow` arm and see.
 - The RGB value is a whole 12-bit `Rgb.led1` write of `0xRGB`, four bits per
   channel, which is simpler than three field writes (three read-modify-writes).
-- The display wants a nibble per decimal digit, so `bcd` converts: 1234 becomes
-  `0x1234`.
+- The display wants a nibble per decimal digit, so `display.bcd` converts:
+  1234 becomes `0x1234`. `use display;` (chapter 8) brings in the display
+  module; its items are written `display.name`.
 
 ## Step 3: rounds, a random delay, cheating
 
@@ -134,6 +123,7 @@ for an early press, and the best time.
 
 ```kl hw mock="0xf0040008@2=0x1,0xf0040008@4=0x0,0xf0040008@5=0x1,0xf0040008@7=0x0,0xf0040008@9=0x1" targets=x86,linux,baremetal max-instructions=1500000000
 use board;
+use display;
 
 let ROUNDS: i64 = 3;
 let DELAY_MIN_MS: i64 = 300;      // the light goes on 0.3 to 1 s after the start
@@ -148,19 +138,6 @@ var seed: u64 = 12345;
 fn next_delay() -> i64 {
     seed = (seed * 1103515245 + 12345) & 0x7FFF_FFFF;
     DELAY_MIN_MS + ((seed >> 8) % DELAY_SPREAD_MS as u64) as i64
-}
-
-/// The seven-segment display wants one hex nibble per decimal digit.
-fn bcd(n: u32) -> u32 {
-    var v = n;
-    var out: u32 = 0;
-    var shift: u32 = 0;
-    while v > 0 {
-        out |= (v % 10) << shift;
-        v /= 10;
-        shift += 4;
-    }
-    out
 }
 
 /// The RGB colour (0xRGB, four bits each) that rates an outcome.
@@ -204,7 +181,7 @@ fn main() {
         print("round ", round, ": ");
         match o {
             Outcome.Reaction(ms) => {
-                Seg7.all = (round as u32) << 28 | bcd(ms as u32);
+                Seg7.all = (round as u32) << 28 | display.bcd(ms as u32);
                 print(ms, " ms\n");
                 if best < 0 || ms < best { best = ms; }
             }
@@ -272,7 +249,7 @@ What this step adds, and why:
   didn't wait for the light.
 - **Making the player reset**: `play` starts by waiting for switch 0 to go
   down, with a plain `wait change ... from true`.
-- **The display**: `(round as u32) << 28 | bcd(ms as u32)` puts the round
+- **The display**: `(round as u32) << 28 | display.bcd(ms as u32)` puts the round
   number in the top digit and the time in the four low digits.
 - **`print` and `match`** on the outcome; `best` tracks the lowest reaction.
   A `-1` stands for "none yet", since Kl has no option type.

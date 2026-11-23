@@ -64,6 +64,17 @@ use crate::types::{IntTy, Type};
 /// Lower a checked program to IR. With `debug` (the directory the
 /// compilation runs in), the IR carries debug information (`klc -g`);
 /// without it, it is exactly what it was before debug information existed.
+/// A function's symbol: `kl.NAME` for the program's own, and for a
+/// module's (named `module.name`) `"kl.module::name"`, quoted: `kl.g.`,
+/// `kl.rt.` and the other prefixes klc uses can't be mistaken for a
+/// module's name then.
+fn func_symbol(name: &str) -> String {
+    match name.split_once('.') {
+        Some((m, n)) => format!("\"kl.{m}::{n}\""),
+        None => format!("kl.{name}"),
+    }
+}
+
 pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>) -> String {
     let mut m = Module {
         di: debug.map(Di::new),
@@ -449,7 +460,7 @@ impl Module<'_> {
             H::Null if e.ty.is_aggregate() => "zeroinitializer".into(),
             H::Null => "null".into(),
             H::EmptyGrowable => "zeroinitializer".into(),
-            H::FuncRef(id) => format!("@kl.{}", self.prog.funcs[*id].name),
+            H::FuncRef(id) => format!("@{}", func_symbol(&self.prog.funcs[*id].name)),
             H::Str(bytes) => {
                 let data = self.bytes(bytes);
                 format!("{{ ptr {data}, i64 {} }}", bytes.len())
@@ -1336,7 +1347,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let (prog, src) = (self.m.prog, self.m.src);
             let (name, linkage, local) = match &self.handler {
                 Some((n, _)) => (f.name.clone(), n.clone(), false),
-                None => (f.name.clone(), format!("kl.{}", f.name), true),
+                None => (f.name.clone(), func_symbol(&f.name).trim_matches('"').to_string(), true),
             };
             let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
             let sp = self.m.di.as_mut().unwrap().subprogram(prog, src, f.span.lo, &name, &linkage, &params, &f.ret, local, false);
@@ -1405,7 +1416,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let header = match &self.handler {
             // Not internal: called from module asm or the runtime.
             Some((name, _)) => format!("define void @{name}() {attrs} {{\n"),
-            None => format!("define internal {} @kl.{}({}) {attrs} {{\n", ret_ll, f.name, params.join(", ")),
+            None => format!("define internal {} @{}({}) {attrs} {{\n", ret_ll, func_symbol(&f.name), params.join(", ")),
         };
         if let Some((_, Some((reg, value)))) = self.handler.clone() {
             // A level-triggered source's acknowledge, before the body: an
@@ -1956,10 +1967,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::S(self.cast(v, &from, &e.ty))
             }
             H::Call(id, args) => {
-                let name = format!("@kl.{}", self.m.prog.funcs[*id].name);
+                let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
                 self.call(false, &name, args, &e.ty, e.span)
             }
-            H::FuncRef(id) => Val::S(format!("@kl.{}", self.m.prog.funcs[*id].name)),
+            H::FuncRef(id) => Val::S(format!("@{}", func_symbol(&self.m.prog.funcs[*id].name))),
             H::CallIndirect(f, args) => {
                 let fp = self.expr(f).s();
                 self.call(true, &fp, args, &e.ty, e.span)
