@@ -131,10 +131,13 @@ the 100 MHz CPU is compiling the runtime too. Two limits to know:
 
 ## Editor support
 
-There is syntax highlighting for VS Code and Vim in the `editors/` directory
-of the repository (see `editors/README.md` for installing it). It colours the
-keywords, types, literals, comments, and the hardware syntax. It does not do
-completion or diagnostics.
+The `editors/` directory of the repository has a VS Code extension and Vim
+syntax files. The extension shows klc's errors as you type, the type of what
+is under the mouse (and a register's access mode and width), goes to
+definitions, completes names and fields, builds and runs programs on the PC,
+the emulator and the board, and debugs them with lldb; install it with
+`editors/install-vscode.sh`. Vim colours the code. Chapter 13 covers both,
+and `klc build -g`, which puts debug information in a program.
 
 ## What an error looks like
 

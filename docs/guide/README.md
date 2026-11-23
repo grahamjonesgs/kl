@@ -6,7 +6,7 @@ code block in it is compiled (and run, where that means something) by `cargo
 test`.
 
 0. [Introduction](00-introduction.md): what Kl is for, a taste of hardware code, how the guide works.
-1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors.
+1. [Getting started](01-getting-started.md): building klc, hello world, `klc build` and `klc run`, targets, the board, klc on the board, editors (chapter 13).
 2. [Values and types](02-values-and-types.md): integers, literals, `bool`, `as`, wrapping arithmetic, `let` and `var`, globals, constants built from constants.
 3. [Control flow](03-control-flow.md): `if` as an expression, `while`, `loop`, `for` with `..` and `..=`, `break` and `continue`, `loop` with a value, labels, `match` on integers.
 4. [Functions](04-functions.md): parameters, results, recursion, passing by value (and moving owners), what the compiler catches.
@@ -18,6 +18,7 @@ test`.
 10. [Interrupts and time](10-interrupts-and-time.md): `every`, `shared`, `critical`, `interrupt` handlers, `wait change` with timeouts, and why Linux and bare metal differ.
 11. [A worked project](11-a-worked-project.md): a reaction-time game built in four steps, for Linux and bare metal.
 12. [Reference](12-reference.md): syntax, keywords, operators, built-ins, klc options, environment variables, panics, common errors, known limitations.
+13. [Editing, building and debugging in VS Code](13-editing-and-debugging.md): the extension and how to install it, `klc lsp` (errors as you type, hovers that show registers, definitions, completion), build and run commands, debug information (`klc build -g`) and debugging on the PC, the emulator and the board; Vim.
 
 ## How the examples are tested
 

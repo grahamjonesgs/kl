@@ -30,7 +30,10 @@ and milestone **D**, ownership and borrowing ("Ownership and borrowing"
 below): owners (`box T`, `box []T`, `[dyn]T`, String) move, views (`*T`,
 `[]T`, `str`) borrow and can't be stored, and the compiler rejects use
 after move or free, double frees, dangling views and views invalidated by
-growth, with `unsafe` and raw pointers as the escape hatch.
+growth, with `unsafe` and raw pointers as the escape hatch. And the
+tooling: debug information (`klc build -g`, "Debug information" below), a
+language server (`klc lsp`) and a VS Code extension that edits, builds,
+runs and debugs Kl programs ("Editor support").
 
 ```
 struct Point { x: i32, y: i32 }
@@ -1545,4 +1548,17 @@ on the board").
 
 ## Editor support
 
-Syntax highlighting for VS Code and Vim is in [editors/](editors/README.md).
+[editors/](editors/README.md): a VS Code extension (editors/vscode, plain
+JavaScript, no build step) and Vim syntax files. The extension runs
+`klc lsp` (above) for errors as you type, hovers, definitions, references,
+completion and the outline; has a status-bar target picker, Kl: Build /
+Run / Run (checked) / Run on board commands as tasks with a problem
+matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
+on klausscc's gdbserver (bare metal) and on the board's Linux
+(lldb-server over ssh). Install with `editors/install-vscode.sh`; the
+guide's chapter 13 is the manual. `editors/vscode-test/run.sh` tests the
+extension without VS Code, on gjs: its pure parts, and an end-to-end run
+against a stub of the vscode API with the real klc, klausscc and lldb-dap
+(the configurations it makes for the PC and the emulator, driven over
+DAP). Vim has highlighting only; `editors/vim/README.md` shows LSP client
+configurations for Neovim and vim-lsp.

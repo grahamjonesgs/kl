@@ -207,9 +207,10 @@ and `lib/board.kl`.
 ## klc
 
 ```text
-klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-O0..-O3] [--leak-check] [--checked]
-klc run   FILE.kl [--mmio linux|mock] [-O0..-O3] [--leak-check] [--checked]
+klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
+klc run   FILE.kl [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
+klc lsp                                        (a language server on stdin/stdout; chapter 13)
 ```
 
 | Option | |
@@ -218,7 +219,8 @@ klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable |
-| `-O0`..`-O3` | clang's level (default `-O2`) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 13) |
+| `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
 

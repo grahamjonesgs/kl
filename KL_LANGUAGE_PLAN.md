@@ -83,6 +83,15 @@ stay a run-time matter. Commits D1–D6, then fixes from an adversarial
 review and a second one; the examples/ needed no change. `cargo test`
 1759/1759, debug and release (it was 1446 before D). Not yet run on the board.
 
+Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
+**milestone T, tooling** (§10): debug information (`klc build -g`, T1),
+a language server (`klc lsp`, T2), the VS Code extension (T3) and the
+guide's chapter 13 (T4). `cargo test` 2188/2188, debug and release (1759
+before: each x86 program now also runs as a `-g` build at -O0 and -O2,
+plus the debug-information and language-server tests). The extension is
+tested on gjs against a stub of the vscode API, not yet in VS Code
+itself; debugging on the board's Linux not yet tried.
+
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
 
@@ -318,6 +327,8 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 | **K4 hardware** | `device`/`reg` syntax; a generator from MMIO_MAP.md to `board.kl`; access checking; bare-metal target (crt0, UART print, linked like klausscc programs); Linux target via the kernel driver | on the board: LEDs follow switches, 7-seg counter, under Linux and bare metal; the error table of §3 is caught. **x86_64/emulator: done 2026-11-21** (README "Hardware (K4)"): `device` blocks with `R`/`W`/`RW` registers typed `uN` (or `W u16, R u32`), `consuming`/`trigger`/`shadowed`/`linux`, `bit`/`bits` fields (bool, unsigned, `as Enum`); reads, writes, field read-modify-writes, shadowed writes, `op=`, `.trigger()`, `wait until`; every check of §3 plus the Linux whitelist, and klc's first warning (a consuming register read twice). Reviewed by an independent Opus agent: no blockers or majors; five minor findings (diagnostic cascades, two gaps in the warning, two gen-board overrides-parsing bugs, one a panic) fixed with regression tests. `klc gen-board` makes lib/board.kl (`use board;`) from MMIO_MAP.md and lib/board.overrides: LEDs/switches, 7-seg, RGB, UART, timers/INTC, cache, perf counters, TRNG, blitter, AES, GCM. Targets: klausscpu-none (volatile i64 accesses; klausscpu-runtime's crt0, UART glue and picolibc), klausscpu-linux (/dev/klausscpu-mmio), x86_64 (a mock with an access log). `cargo test` runs every program on the mock, builds it for the board's Linux, and runs it bare metal on klausscc (UART output and the device log); demos in examples/. **Board: done 2026-11-21**: tests/board.sh's 114 programs (hw-* and ex-* included, check.sh as root) all pass on the board's Linux; tests/board-baremetal.sh's 4 demo ELFs, loaded over the UART, print their expected output (the first load while Linux was up was swallowed; the retry worked) |
 | **K5 interrupts** | `interrupt` blocks for bare metal; optional Linux IRQ delivery through the driver | bare-metal timer blink; Linux if done. **x86_64/emulator: done 2026-11-21** (README "Interrupts (K5)"): top-level `var`/`let` with constant values; `shared var` (volatile; scalars and arrays of them, no pointers or slices into them); `interrupt Dev.source { }` on bare metal (an error elsewhere, pointing to `every`): an entry in module asm that saves all sixteen registers, `di`, calls the body and returns with `iret`, installed in INT_VECn before main, the program unmasking; sources declared in devices with an optional acknowledge (`interrupt blitter = 1 ack Blit.status = 2;`), lib/board.kl's Timer.tick/blitter/int2/vsync and a Vga device; `every N ms { }` (one per program, 1–42949 ms): TIMER_PERIOD and source 0 on bare metal, setitimer/SIGALRM under Linux; `critical { }` (DI/EI, sigprocmask), restored on every exit; `wait until` on shared variables sleeps (WAIT, sigsuspend) without a lost wakeup; compile errors for heap use in handlers and what they call, for a non-shared `var` used by a handler and the main program, and for waiting on a shared variable with interrupts off. The runtime's output is async-signal-safe (write(2) once `every` runs; the UART directly on bare metal, each byte atomic). Evidence for the entry: examples/irq_register_stress.kl (fourteen live values, a tick every 2003 cycles, results checked against the same work in `critical`), and compilers whose entry omitted one register each: any of r0–r3, r8–r14 fails it. Reviewed by an independent Opus agent: one major finding, a whole-array copy of a `shared` array tearing elements (a volatile memcpy lowered to a byte-copying libcall), now a loop of element-wise volatile accesses; minor ones fixed with regression tests: shadowed-register read-modify-writes racing a handler (now with interrupts off), an acknowledge bypassing the shadow copy, `wait until` deadlocks through calls and in programs without handlers, INT_MASK writes in handlers (now errors), an internal error on a global naming a global, the leak report on a handler panic. (A parser-recovery remark turned out to predate K5.) **Board: done 2026-11-21**: tests/board.sh's 130 programs (the `every` ones included) all pass on the board's Linux; tests/board-baremetal.sh's 7 demos (irq_blink, every_counter and irq_register_stress added) all print their expected output on the board |
 | **K6 extras** | `klc` cross-built to run on the board; editor syntax highlighting; maybe self-hosting later | **klc on the board: built 2026-11-21** (README "klc on the board"): tools/build-board-klc.sh cross-builds klc for klausscpu-unknown-linux-musl with the KlaussCPU Rust cross-compiler (static, 1.8 MB); the runtime and libraries are compiled in, so it needs no source tree. On the board it builds klausscpu-linux programs with the board's /opt/llvm clang (`klc build x.kl && ./x`, `klc run`), bare metal with a kit (klc-baremetal-kit.tar.gz: crt0, the UART glue, klausscpu.ld and picolibc, via KLC_KLAUSSCPU_RUNTIME), and gives a clear error for x86_64; `KLC_HOST=klausscpu-linux` tests that behaviour on the PC. Reviewed by an independent Opus agent: two major findings, both fixed: predictable temporary directories that another user of the board's /tmp could pre-create (klc's, and check.sh's, which runs as root), and relative kit paths breaking bare-metal builds; minor ones (OUTDIR deletion, archive ownership, KLC_HOST leaking into tests, test coverage) fixed too. tests/board-native.sh makes the board test (11 programs built and run by the board's klc, plus klc's own checks); not yet run on the board. Editor syntax highlighting: editors/ (another agent). **Self-hosting: not started** |
+
+| **T tooling** | debug information; a language server; a VS Code extension to edit, build, run and debug; the guide's chapter on it | **done 2026-11-23** (§10): T1 `klc build -g` (7b13a1f), T2 `klc lsp` (b91247a), T3 editors/vscode 0.2.0 (e5e57aa), T4 docs. On the PC and the emulator, tested end to end; in VS Code itself and on the board, not yet |
 
 Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 2–3 days including the driver; K5 about 1 day.
@@ -777,3 +788,68 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
   Also: `[[null; 3]; 2]` repeats an empty owner nested; a `loop`'s
   `break` value lends an owner where the loop's value is a view.
   Reproducers: tests/run/review5_*.kl, tests/fail/review5_*.kl.
+
+## 10. Milestone T: editing, building and debugging (tooling)
+
+Graham's brief (2026-11-23): the tooling to edit, compile and debug Kl in
+VS Code, with no node or npm on the PC (so the extension is plain
+JavaScript on the vscode API), connecting to the debug back ends that
+already exist: lldb-dap on the PC, `klausscc --gdbserver` for bare metal,
+lldb-server on the board's Linux. Four steps, each a commit:
+
+- **T1, debug information** (7b13a1f; README "Debug information";
+  src/debuginfo.rs): `klc build -g` and `run -g` emit DWARF metadata: a
+  compile unit, a subprogram per function (and an artificial one for the C
+  `main`, so `-O2` inlining keeps lines), a location on every instruction
+  from its statement or expression, lexical blocks for blocks, `match`
+  arms, `for` loops and a shadowing `let`, `#dbg_declare` records for
+  locals and parameters (an aggregate parameter through a slot holding
+  its pointer), the top-level variables, and types: integers and pointers
+  as typedefs named as in Kl, `str`/slices `{ ptr, len }`, `[dyn]`/String
+  `{ ptr, len, cap }`, structs, arrays, C-like enums as enumerations,
+  tagged unions as `{ tag, payload }` with a union of one struct per
+  variant. `-g` makes `-O0` the default; without `-g` the IR is
+  byte-identical (tests/ir.sums). `nameTableKind: None`, as clang on
+  Linux: LLVM leaves the base types it makes for `DW_OP_convert` out of
+  `.debug_names`, which llvm-dwarfdump --verify reports (C too).
+  editors/vscode/lldb/kl_lldb.py: lldb formatters. Tests
+  (tests/debug/mod.rs): every x86 program also as a `-g` build at -O0 and
+  -O2 with llvm-dwarfdump --verify (GNU ld's tail-merged strings allowed:
+  C shows them too); every program's `-g` IR verifies for all three
+  targets; lldb on the PC and on klausscc's gdbserver: a breakpoint by
+  file:line, step in, by line, finish, and locals of eight kinds.
+- **T2, `klc lsp`** (b91247a; README "The language server"): LSP over
+  stdio with hand-written JSON (src/json.rs; klc still has no
+  dependencies). Every change reruns the front end (driver::front_end,
+  ownership and borrows included; about 3 ms for 1000 lines, release),
+  with the checker reporting uses, expression types and local scopes to a
+  thread-local recorder (src/ide.rs), a no-op in ordinary compiles.
+  Diagnostics (notes with a place as relatedInformation, others in the
+  message), hover (registers: access mode, width, address, attributes,
+  fields), definition, references, completion (names in scope, keywords,
+  and after `.` fields, len/cap, variants, registers and register fields,
+  on text that doesn't parse: the checker is rerun with a placeholder
+  name after the dot), document symbols, UTF-16 positions, the target
+  from the initialization options or didChangeConfiguration. Test: a
+  scripted session over the protocol (tests/lsp/mod.rs).
+- **T3, the VS Code extension** (e5e57aa; editors/vscode 0.2.0, written
+  by a subagent and reviewed): a hand-written LSP client, settings, a
+  status-bar target picker, Build/Run/Run (checked)/Run on board as tasks
+  with a `$kl` problem matcher, and a `kl` debug type resolved into
+  lldb-dap configurations for the PC (launch), the emulator (klausscc
+  --gdbserver, attach), the board's Linux (scp, ssh lldb-server, attach)
+  and JTAG (untested). editors/install-vscode.sh installs it (done on the
+  PC, replacing the 0.1.0 symlinks). Tested without VS Code by
+  editors/vscode-test/run.sh on gjs: syntax, unit tests, and an end-to-end
+  run against a stub vscode API with the real klc lsp, klc, klausscc and
+  lldb-dap (driven over DAP with the configurations the extension makes:
+  a line breakpoint in the .kl file, the locals through the formatters,
+  `next`).
+- **T4, docs**: the guide's chapter 13 (editing, building and debugging
+  in VS Code; Vim), chapters 1 and 12, the README, editors/*/README.md.
+
+Not done or not tried: the extension in VS Code itself (Graham: install,
+reload, try the three debug targets); debugging on the board's Linux
+(needs lldb-server on the board) and over JTAG (a DEBUG_EN bitstream); no
+rename, formatting or signature help in the server; Vim keeps
+highlighting only (LSP client configurations documented, untested).
