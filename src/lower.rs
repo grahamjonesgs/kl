@@ -70,6 +70,9 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
+mod print;
+use print::PrintKind;
+
 /// The C symbol of an `extern fn` or `export fn` (names.rs `c_symbol`).
 fn c_symbol(name: &str) -> &str {
     crate::names::c_symbol(name)
@@ -142,8 +145,13 @@ fn func_symbol(name: &str) -> String {
 /// a top-level variable's value does. A library's methods a program
 /// doesn't use cost nothing, and the IR of a program that uses no
 /// methods is what it was before methods existed.
-fn lowered(prog: &Program) -> Vec<bool> {
+fn lowered(prog: &Program, test: bool) -> Vec<bool> {
     let mut keep: Vec<bool> = prog.funcs.iter().map(|f| !f.name.contains("::")).collect();
+    // The tests (milestone P) only in the test program (`klc test`).
+    for t in &prog.tests {
+        keep[t.func] = test && !t.library;
+        keep[t.run] = test && !t.library;
+    }
     let mut todo: Vec<usize> = (0..prog.funcs.len()).filter(|&i| keep[i]).collect();
     let mut found: Vec<usize> = Vec::new();
     for gl in &prog.globals {
@@ -169,7 +177,10 @@ fn called(e: &hir::Expr, out: &mut Vec<usize>) {
     }
 }
 
-pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>) -> String {
+/// With `test`, the test program of `klc test` (milestone P): its tests are
+/// lowered, and the C entry runs the one the runtime's `kl_test_index`
+/// names instead of `main`.
+pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool) -> String {
     let mut m = Module {
         di: debug.map(Di::new),
         prog,
@@ -184,6 +195,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         eq_todo: Vec::new(),
         clone_fns: HashMap::new(),
         clone_todo: Vec::new(),
+        print_fns: HashMap::new(),
+        print_todo: Vec::new(),
+        sinks: Vec::new(),
         helpers: String::new(),
         target,
         decls: Vec::new(),
@@ -202,7 +216,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{dbg}", gl.name);
     }
     let baremetal = target == Target::KlausscpuNone;
-    let keep = lowered(prog);
+    let keep = lowered(prog, test);
     let mut funcs = String::new();
     // C functions (`extern fn`), each declared once, and the C wrappers of
     // `export fn`s (milestone F).
@@ -239,6 +253,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     // The copying functions of `clone` (and those they use).
     while let Some((t, name)) = m.clone_todo.pop() {
         m.clone_helper(&t, &name);
+    }
+    // The printing functions (milestone P), and those they use.
+    while let Some((kind, name)) = m.print_todo.pop() {
+        m.print_helper(kind, &name);
     }
 
     let mut out = String::new();
@@ -291,20 +309,34 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     }
     let params = if prog.os { "i32 signext %argc, ptr %argv" } else { "" };
     entry.push_str(&start_handlers(prog, baremetal));
-    if main.ret == Type::Unit {
+    if test {
+        // The test the runtime names (KLC_TEST, or a line on the UART on
+        // bare metal); every test returns nothing (a `Result` one through
+        // its wrapper).
+        let _ = writeln!(out, "declare i64 @kl_test_index() #0\ndeclare void @kl_test_none(i64) #1\n");
+        entry.push_str("  %test = call i64 @kl_test_index()\n");
+        let run: Vec<(usize, &hir::Test)> = prog.tests.iter().enumerate().filter(|(_, t)| !t.library).collect();
+        let cases: Vec<String> = run.iter().map(|(k, _)| format!("i64 {k}, label %test.{k}")).collect();
+        let _ = writeln!(entry, "  switch i64 %test, label %test.none [ {} ]", cases.join(" "));
+        for (k, t) in run {
+            let _ = writeln!(entry, "test.{k}:\n  call void @{}()\n  br label %test.done", func_symbol(&prog.funcs[t.run].name));
+        }
+        entry.push_str("test.none:\n  call void @kl_test_none(i64 %test)\n  unreachable\ntest.done:\n");
+    } else if main.ret == Type::Unit {
         let _ = writeln!(entry, "  call void @{}()", func_symbol(&main.name));
     } else {
         // `main`, or `main$` for a main returning a Result (milestone S).
         let _ = writeln!(entry, "  %r = call i32 @{}()", func_symbol(&main.name));
     }
-    let r = if main.ret == Type::Unit { "0" } else { "%r" };
+    let unit = test || main.ret == Type::Unit;
+    let r = if unit { "0" } else { "%r" };
     if target == Target::KlausscpuNone {
         // crt0 halts when main returns, without running exit's handlers
         // (the leak report), so exit explicitly.
-        if main.ret != Type::Unit {
+        if !unit {
             entry.push_str("  %r64 = sext i32 %r to i64\n");
         }
-        let r64 = if main.ret == Type::Unit { "0" } else { "%r64" };
+        let r64 = if unit { "0" } else { "%r64" };
         let _ = write!(entry, "  call void @kl_rt_exit(i64 {r64})\n  unreachable\n");
     } else {
         let _ = writeln!(entry, "  ret i32 {r}");
@@ -321,7 +353,11 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             let loc = di.loc(line, col, sp);
             let _ = write!(out, "define signext i32 @main({params}) #0 !dbg !{sp} {{\nentry:\n");
             for l in entry.lines() {
-                let _ = writeln!(out, "{l}, !dbg !{loc}");
+                if l.ends_with(':') {
+                    let _ = writeln!(out, "{l}"); // a label (the test program's)
+                } else {
+                    let _ = writeln!(out, "{l}, !dbg !{loc}");
+                }
             }
             out.push_str("}\n\n");
         }
@@ -528,7 +564,13 @@ struct Module<'a> {
     clone_fns: HashMap<String, String>,
     /// Those not generated yet.
     clone_todo: Vec<(Type, String)>,
-    /// The generated comparison and copying functions.
+    /// The printing functions asked for (milestone P), by kind and type.
+    print_fns: HashMap<String, String>,
+    /// Those not generated yet.
+    print_todo: Vec<(PrintKind, String)>,
+    /// The constant sinks emitted (`@kl.sink.FD`).
+    sinks: Vec<u32>,
+    /// The generated comparison, copying and printing functions.
     helpers: String,
     /// Debug information (`-g`).
     di: Option<Di>,
@@ -2230,6 +2272,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     | H::Continue(_)
                     | H::Local(_)
                     | H::Panic(_)
+                    | H::Print(_, hir::PrintTo::Panic(_))
             )
         {
             // An operand never completes (the checker's `operands_diverge`).
@@ -2326,19 +2369,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Variant(id, vi, vals) => self.variant(*id, *vi, vals, &e.ty),
             H::Match(scrut, arms) => self.match_expr(scrut, arms, &e.ty, e.span),
-            H::Print(args, err) => {
-                if *err {
-                    for d in EPRINT_DECLS {
-                        if !self.m.decls.contains(&d) {
-                            self.m.decls.push(d);
-                        }
-                    }
-                }
-                for a in args {
-                    self.print(a, *err);
-                }
-                Val::None
-            }
+            H::Print(args, to) => self.print_values(args, *to, e.span),
             H::RegRead(acc) => {
                 let base = self.mmio_load(acc.reg, e.span);
                 Val::S(self.reg_value(acc, &base, false))
@@ -2918,7 +2949,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 // so a value that points into the String itself survives
                 // the String growing.
                 let parts = self.alloca_ll(&format!("[{} x {{ i64, ptr, i64 }}]", vs.len()), "parts");
+                // Values the parts don't format (milestone P: any value)
+                // are formatted into temporary Strings first, freed after.
+                let mut temps = Vec::new();
                 for (i, ((a, v), snap)) in vals.iter().zip(vs).zip(snaps).enumerate() {
+                    let (v, snap) = if crate::check::printable(&a.ty) || a.ty.is_flexible() {
+                        (v, snap)
+                    } else {
+                        let (t, p, l) = self.format_temp(a, v, span);
+                        temps.push(p.clone());
+                        let _ = t;
+                        (Val::None, Some((p, l)))
+                    };
                     let (kind, p, n) = match (&a.ty, snap) {
                         (Type::Str, Some((sp, sl))) => {
                             self.check(&sp, &sl, a.span);
@@ -2935,6 +2977,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                             let (p, l) = self.enum_name(*id, &v.s());
                             (0, p, l)
                         }
+                        (_, Some((p, l))) => (0, p, l),
                         _ => continue,
                     };
                     let base = format!("getelementptr inbounds [{} x {{ i64, ptr, i64 }}], ptr {parts}, i64 0, i64 {i}", vals.len());
@@ -2947,6 +2990,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     "call void @kl_string_append_parts(ptr {hdr}, ptr {parts}, i64 {}, ptr {loc})",
                     vals.len()
                 ));
+                for p in temps {
+                    if self.m.checked {
+                        self.emit(format!("call void @kl_free_at(ptr {p}, ptr {loc})"));
+                    } else {
+                        self.emit(format!("call void @kl_free(ptr {p})"));
+                    }
+                }
             }
         }
     }
@@ -3607,34 +3657,6 @@ impl<'a, 'm> FnLower<'a, 'm> {
             l = self.val(format!("select i1 {c}, i64 {}, i64 {l}", name.len()));
         }
         (p, l)
-    }
-
-    /// One value of `print`, or of `os.eprint` (`err`, milestone S).
-    fn print(&mut self, a: &'a hir::Expr, err: bool) {
-        let v = self.expr(a);
-        let pre = if err { "kl_eprint" } else { "kl_print" };
-        match &a.ty {
-            Type::Str | Type::String => {
-                let (p, l) = self.ptr_len(&a.ty, v);
-                self.check(&p, &l, a.span);
-                self.emit(format!("call void @{pre}_str(ptr {p}, i64 {l})"));
-            }
-            Type::Bool => {
-                let x = self.val(format!("zext i1 {} to i64", v.s()));
-                self.emit(format!("call void @{pre}_bool(i64 {x})"));
-            }
-            Type::Int(t) => {
-                let x = self.widen_i64(v.s(), &a.ty);
-                let f = if t.signed() { "i64" } else { "u64" };
-                self.emit(format!("call void @{pre}_{f}(i64 {x})"));
-            }
-            Type::Enum(id) => {
-                let tag = v.s();
-                let (p, l) = self.enum_name(*id, &tag);
-                self.emit(format!("call void @{pre}_str(ptr {p}, i64 {l})"));
-            }
-            _ => {} // Never: unreachable code
-        }
     }
 
     /// A slice bound as i64, or `default` when it is absent.

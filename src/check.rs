@@ -18,6 +18,7 @@ use crate::hir::{self, ExprKind as H, LocalId};
 use crate::names::{Globals, Owner};
 use crate::types::{IntTy, Type, View, I64};
 
+mod assert;
 mod option;
 
 /// What the checker needs to know about the target.
@@ -31,6 +32,9 @@ pub struct CheckOptions {
     /// The language server checks a file without `fn main` as a module:
     /// no `main` is needed, and nothing is lowered.
     pub library: bool,
+    /// `klc test` (milestone P): the program is built to run its `test fn`s,
+    /// so it needs no `main`.
+    pub test: bool,
 }
 
 /// The longest `every` period, in milliseconds: TIMER_PERIOD is a 32-bit
@@ -175,9 +179,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     funcs.sort_by_key(|(id, _)| *id);
     let funcs: Vec<hir::Func> = funcs.into_iter().map(|(_, f)| f).collect();
     let globals: Vec<hir::Global> = globals.into_iter().map(Option::unwrap).collect();
-    // A module checked on its own (the language server) has no `main`.
-    if let Some(main) = g.main {
-        contexts(&funcs, &globals, &g, main, &handlers, diags);
+    // The main program: `main` and the tests (milestone P), which run as
+    // `main` does. A module checked on its own (the language server) may
+    // have neither.
+    let test_ids: Vec<usize> = (0..g.funcs.len()).filter(|&f| g.funcs[f].test).collect();
+    let roots: Vec<usize> = g.main.into_iter().chain(test_ids.iter().copied()).collect();
+    if !roots.is_empty() {
+        contexts(&funcs, &globals, &g, &roots, &handlers, diags);
     }
     if diags.has_errors() {
         return None;
@@ -194,7 +202,20 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         }
         (m, _) => m.unwrap_or(0),
     };
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os };
+    // The tests (milestone P); one returning a `Result` runs through a
+    // wrapper that panics on an `Err`.
+    let mut tests = Vec::new();
+    for &t in &test_ids {
+        let run = if funcs[t].ret == Type::Unit {
+            t
+        } else {
+            funcs.push(test_wrapper(&g, &funcs[t], t));
+            funcs.len() - 1
+        };
+        let library = g.mods.list[g.mods.at(g.funcs[t].span.lo)].builtin;
+        tests.push(hir::Test { func: t, run, name: crate::names::shown(&g.funcs[t].key), span: g.funcs[t].span, library });
+    }
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -208,7 +229,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
 
 /// The hidden locals of check/option.rs (milestone O), and what messages
 /// call them instead.
-const HIDDEN_O: [(&str, &str); 5] = [
+const HIDDEN_O: [(&str, &str); 8] = [
+    ("failed$", "the value `unwrap` or `expect` panics with"),
+    ("left$", "`assert_eq`'s left value"),
+    ("right$", "`assert_eq`'s right value"),
     ("value$", "the value taken out of the `Option` or `Result`"),
     ("error$", "the error `?` returns"),
     ("let-else$", "the value the let-else matches"),
@@ -901,9 +925,10 @@ fn sliceable(t: &Type) -> bool {
     matches!(t, Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String | Type::Error | Type::Never)
 }
 
-/// What `print` and `append` to a String accept. C-like enums print the
+/// What `append` to a String formats with the runtime's parts (milestone
+/// P formats the rest through a temporary String). C-like enums append the
 /// variant's name.
-fn printable(t: &Type) -> bool {
+pub fn printable(t: &Type) -> bool {
     t.is_int() || matches!(t, Type::Bool | Type::Str | Type::String | Type::Enum(_)) || t.is_flexible()
 }
 
@@ -1102,9 +1127,9 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         }
         _ => ex(H::Local(e), ety.clone()),
     };
-    let print = ex(H::Print(vec![ex(H::Str(b"error: ".to_vec()), Type::Str), text, ex(H::Str(b"\n".to_vec()), Type::Str)], true), Type::Unit);
+    let print = ex(H::Print(vec![ex(H::Str(b"error: ".to_vec()), Type::Str), text, ex(H::Str(b"\n".to_vec()), Type::Str)], hir::PrintTo::Err), Type::Unit);
     let mut stmts = vec![hir::Stmt::Expr(print)];
-    if how == hir::MainErr::String {
+    if how == hir::MainErr::Value && ety.is_owner() {
         stmts.push(hir::Stmt::Expr(ex(H::Free(Box::new(ex(H::Local(e), ety.clone()))), Type::Unit)));
     }
     let i32t = Type::Int(IntTy::I32);
@@ -1122,6 +1147,46 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         body: hir::Block { stmts: Vec::new(), tail: Some(Box::new(m)), ty: i32t },
         span,
         end: main.end,
+        abi: ast::FnAbi::Kl,
+    }
+}
+
+/// A `test fn` called, or used as a value (milestone P).
+fn test_called(name: &str, span: Span, decl: Span) -> Diag {
+    Diag::error(span, format!("`{name}` is a `test fn`: only `klc test` runs it"))
+        .note(Some(decl), "it is declared here")
+        .note(None, "a test's body is checked in every build but built only by `klc test`, so nothing else can call it")
+        .help("move what the test and the program share into an ordinary function, and call that")
+}
+
+/// `test$NAME`, which `klc test` runs for `test fn NAME() -> Result<(), E>`
+/// (milestone P): `match NAME() { Ok(()) => {}, Err(e) => PANIC }`, the
+/// panic at the test's name: "the test returned Err(e)", e as inside a
+/// value.
+fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
+    let span = test.span;
+    let ex = |kind, ty| hir::Expr { kind, ty, span };
+    let rty = test.ret.clone();
+    let eid = rty.enum_id().expect("a test returns a Result");
+    let ety = g.enums[eid].variants[1].fields[0].clone();
+    let e: LocalId = 0;
+    let locals = vec![hir::Local { name: "error$".into(), ty: ety.clone(), span, param: false }];
+    let text = |s: &str| ex(H::Str(s.as_bytes().to_vec()), Type::Str);
+    let values = vec![text("the test returned Err("), ex(H::Local(e), ety.clone()), text(")")];
+    let fail = ex(H::Print(values, hir::PrintTo::Panic(0b010)), Type::Never);
+    let arms = vec![
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![None])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit) },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![Some(e)])], guard: None, body: fail },
+    ];
+    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new()), rty)), arms), Type::Unit);
+    hir::Func {
+        name: format!("test${}", test.name),
+        params: Vec::new(),
+        ret: Type::Unit,
+        locals,
+        body: hir::Block { stmts: vec![hir::Stmt::Expr(m)], tail: None, ty: Type::Unit },
+        span,
+        end: test.end,
         abi: ast::FnAbi::Kl,
     }
 }
@@ -2255,18 +2320,9 @@ impl FnChecker<'_> {
                             let t = (**t).clone();
                             self.expr_as(a, &t)
                         }
-                        Some(_) => {
-                            // A String: values are formatted like `print`.
-                            let x = self.expr(a, None);
-                            if !printable(&x.ty) {
-                                let msg = format!(
-                                    "`append` to a String takes integers, bools, strings and C-like enums, not {}",
-                                    self.show(&x.ty)
-                                );
-                                self.error(a.span, msg);
-                            }
-                            x
-                        }
+                        // A String: values are formatted like `print`
+                        // (any value, milestone P).
+                        Some(_) => self.expr(a, None),
                         None => self.expr(a, None),
                     });
                 }
@@ -2717,6 +2773,11 @@ impl FnChecker<'_> {
                     if let Some(&id) = self.g.func_ids.get(k) {
                         // A top-level function as a value.
                         let sig = &self.g.funcs[id];
+                        if sig.test {
+                            crate::ide::use_(span, crate::ide::Def::Func(id));
+                            self.diags.push(test_called(n, span, sig.span));
+                            return err_expr(span);
+                        }
                         if sig.unsafe_ {
                             crate::ide::use_(span, crate::ide::Def::Func(id));
                             self.diags.push(
@@ -4392,18 +4453,18 @@ impl FnChecker<'_> {
         if eprint {
             crate::ide::use_(name_span, crate::ide::Def::Builtin("eprint"));
         }
-        if name == "print" || eprint {
-            let what = if eprint { "os.eprint" } else { "print" };
-            let mut out = Vec::new();
-            for a in args {
-                let x = self.expr(a, None);
-                if !printable(&x.ty) {
-                    let msg = format!("`{what}` takes integers, bools, strings and C-like enums, not {}", self.show(&x.ty));
-                    self.error(a.span, msg);
-                }
-                out.push(x);
-            }
-            return hir::Expr { kind: H::Print(out, eprint), ty: Type::Unit, span };
+        // `print`, `os.eprint` and `format` (milestone P) take any value.
+        if name == "print" || name == "format" || eprint {
+            let (to, ty) = match (eprint, name) {
+                (true, _) => (hir::PrintTo::Err, Type::Unit),
+                (_, "format") => (hir::PrintTo::Format, Type::String),
+                _ => (hir::PrintTo::Out, Type::Unit),
+            };
+            let out: Vec<hir::Expr> = args.iter().map(|a| self.expr(a, None)).collect();
+            return hir::Expr { kind: H::Print(out, to), ty, span };
+        }
+        if matches!(name, "assert" | "assert_eq" | "assert_ne") {
+            return self.assert_call(name, args, span);
         }
         if matches!(name, "free" | "append" | "panic" | "take" | "swap" | "clone") {
             return self.memory_builtin(name, args, span);
@@ -4426,6 +4487,14 @@ impl FnChecker<'_> {
             return err_expr(span);
         };
         let sig = &self.g.funcs[id];
+        if sig.test {
+            let decl = sig.span;
+            self.diags.push(test_called(name, span, decl));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
         let params = sig.params.clone();
         let ret = sig.ret.clone();
         let decl = sig.span;
@@ -5766,7 +5835,13 @@ impl Facts<'_> {
                 self.expr(x);
             }
             H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
-            H::ArrayLit(xs) | H::Print(xs, _) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
+            H::Print(xs, to) => {
+                if *to == hir::PrintTo::Format {
+                    self.heap.push(("`format`", e.span));
+                }
+                xs.iter().for_each(|x| self.expr(x));
+            }
+            H::ArrayLit(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
             H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => {
                 self.expr(l);
                 self.expr(r);
@@ -5834,7 +5909,7 @@ fn reachable(facts: &[Facts], root: usize) -> Vec<bool> {
 ///   one of them writing it, must be `shared`: otherwise the compiler may
 ///   keep it in a register on either side, and neither sees the other's
 ///   writes.
-fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usize, handlers: &[(hir::Handler, Span, String)], diags: &mut Diags) {
+fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[usize], handlers: &[(hir::Handler, Span, String)], diags: &mut Diags) {
     let init_refs: Vec<Vec<usize>> = globals
         .iter()
         .map(|gl| {
@@ -5877,7 +5952,13 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, main: usi
             fx.crit_calls.extend(exports.iter().copied());
         }
     }
-    let in_main = reachable(&facts, main);
+    // The main program: `main`, and the tests (milestone P).
+    let mut in_main = vec![false; facts.len()];
+    for &r in roots {
+        for (f, seen) in reachable(&facts, r).into_iter().enumerate() {
+            in_main[f] |= seen;
+        }
+    }
     let mut reported: Vec<u32> = Vec::new();
     // A `wait until` on shared variables that runs where interrupts are
     // off never ends. Those written inside `critical` or a handler were

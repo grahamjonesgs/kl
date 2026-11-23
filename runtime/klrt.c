@@ -248,6 +248,20 @@ _Noreturn static void panic_exit(void)
 	kl_exit(101);
 }
 
+/* A panic that prints values (milestone P: `assert_eq`, `unwrap` of an
+ * `Err`): its head, then klc's code prints the values to stderr, then the
+ * end. */
+void kl_panic_begin(const struct kl_loc *loc)
+{
+	panic_head(loc);
+}
+
+_Noreturn void kl_panic_end(void)
+{
+	out_str(2, "\n");
+	panic_exit();
+}
+
 _Noreturn void kl_panic(const char *msg, int64_t len, const struct kl_loc *loc)
 {
 	panic_head(loc);
@@ -1064,6 +1078,158 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
 		memcpy(s->data + s->len, p, (size_t)pt->n);
 		s->len += pt->n;
 	}
+}
+
+/*
+ * ---- printing any value (milestone P) -------------------------------------
+ *
+ * klc generates a function per type that prints values of it (src/lower/
+ * print.rs), writing to a sink with the kl_put_* functions: file
+ * descriptor fd through out() (fd 1 or 2; the UART on bare metal), which
+ * never allocates, so printing stays allowed in handlers; or, when s isn't
+ * null, appended to the String s (`format`), growing it (loc: where, for
+ * "out of memory").
+ */
+struct kl_sink {
+	int64_t fd;
+	struct kl_dyn *s;
+	const struct kl_loc *loc;
+};
+
+static void sink_put(const struct kl_sink *k, const char *p, int64_t n)
+{
+	if (!k->s) {
+		out((int)k->fd, p, n);
+		return;
+	}
+	if (n <= 0)
+		return;
+	dyn_reserve(k->s, n, 1, k->loc, 1);
+	memcpy(k->s->data + k->s->len, p, (size_t)n);
+	k->s->len += n;
+}
+
+void kl_put_str(const struct kl_sink *k, const char *p, int64_t n)
+{
+	sink_put(k, p, n);
+}
+
+void kl_put_i64(const struct kl_sink *k, int64_t v)
+{
+	char b[24];
+	sink_put(k, b, fmt_i64(b, v));
+}
+
+void kl_put_u64(const struct kl_sink *k, uint64_t v)
+{
+	char b[24];
+	sink_put(k, b, fmt_u64(b, v));
+}
+
+void kl_put_bool(const struct kl_sink *k, int64_t b)
+{
+	if (b)
+		sink_put(k, "true", 4);
+	else
+		sink_put(k, "false", 5);
+}
+
+/* A raw pointer: its address, "0x" and hex digits. */
+void kl_put_hex(const struct kl_sink *k, uint64_t v)
+{
+	char b[24];
+	sink_put(k, b, fmt_hex(b, v));
+}
+
+/*
+ * A string inside another value, quoted as Kl writes it: `"`, `\`, newline,
+ * tab and CR escaped as \", \\, \n, \t, \r, other control bytes (and DEL) as
+ * \xNN; other bytes (UTF-8 text) as they are.
+ */
+void kl_put_quoted(const struct kl_sink *k, const char *p, int64_t n)
+{
+	sink_put(k, "\"", 1);
+	int64_t run = 0;
+	for (int64_t i = 0; i < n; i++) {
+		unsigned char c = (unsigned char)p[i];
+		char e[4];
+		int en = 2;
+		e[0] = '\\';
+		switch (c) {
+		case '"': e[1] = '"'; break;
+		case '\\': e[1] = '\\'; break;
+		case '\n': e[1] = 'n'; break;
+		case '\t': e[1] = 't'; break;
+		case '\r': e[1] = 'r'; break;
+		default:
+			if (c >= 0x20 && c != 0x7f)
+				continue;
+			e[1] = 'x';
+			e[2] = "0123456789abcdef"[c >> 4];
+			e[3] = "0123456789abcdef"[c & 15];
+			en = 4;
+		}
+		sink_put(k, p + run, i - run);
+		sink_put(k, e, en);
+		run = i + 1;
+	}
+	sink_put(k, p + run, n - run);
+	sink_put(k, "\"", 1);
+}
+
+/*
+ * ---- the test program of `klc test` (milestone P) ---------------------------
+ *
+ * Its entry runs one test, by index: under Linux from the environment
+ * variable KLC_TEST (so the program's own arguments stay its own), on bare
+ * metal from a line typed on the UART (klausscc --uart-in). -1 if none.
+ */
+#ifdef KL_BAREMETAL
+#define UART_RX (*(volatile uint64_t *)0xF0010008u)
+#define UART_RX_EMPTY 2u
+#endif
+
+int64_t kl_test_index(void)
+{
+	int64_t n = -1;
+#ifdef KL_BAREMETAL
+	for (;;) {
+		while (UART_STATUS & UART_RX_EMPTY)
+			;
+		unsigned c = (unsigned)(UART_RX & 0xff);
+		if (c == '\r' || c == '\n') {
+			if (n >= 0)
+				break;
+			continue;
+		}
+		if (c < '0' || c > '9')
+			return -1;
+		n = (n < 0 ? 0 : n * 10) + (int64_t)(c - '0');
+	}
+#else
+	const char *s = getenv("KLC_TEST");
+	if (!s || !*s)
+		return -1;
+	for (n = 0; *s; s++) {
+		if (*s < '0' || *s > '9')
+			return -1;
+		n = n * 10 + (*s - '0');
+	}
+#endif
+	return n;
+}
+
+_Noreturn void kl_test_none(int64_t n)
+{
+	flush_stdout();
+	if (n < 0) {
+		out_str(2, "this is a test program: `klc test FILE.kl` builds and runs it\n");
+	} else {
+		out_str(2, "this test program has no test ");
+		out_i64(2, n);
+		out_str(2, "\n");
+	}
+	kl_exit(2);
 }
 
 /* ---- device registers ----------------------------------------------- */

@@ -897,9 +897,12 @@ impl<'a> Builder<'a> {
                 }
                 return r;
             }
-            H::Print(args, _) => {
+            H::Print(args, to) => {
                 for a in args {
                     self.read_expr(a);
+                }
+                if matches!(to, crate::hir::PrintTo::Panic(_)) {
+                    self.cur = None; // a panic (milestone P): nothing follows
                 }
                 None
             }

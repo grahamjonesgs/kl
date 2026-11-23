@@ -395,19 +395,19 @@ fn main() {
 jello true
 ```
 
-`print` takes integers, bools, `str`s and `String`s, and C-like enums.
-Anything else, such as a struct, is an error:
+`print` takes any value: a struct prints as `P { x: 1 }`, an array or a
+slice as `[1, 2, 3]` (chapter 1 has the whole format):
 
-```kl fail
+```kl
 struct P { x: i32 }
 
 fn main() {
     let p = P { x: 1 };
-    print(p);
+    print(p, " ", [p, p], "\n");
 }
 ```
-```text error
-error: `print` takes integers, bools, strings and C-like enums, not P
+```text output
+P { x: 1 } [P { x: 1 }, P { x: 1 }]
 ```
 
 ## Comparing with ==

@@ -70,22 +70,39 @@ pub struct BuildOptions {
     pub c_files: Vec<PathBuf>,
     /// Libraries to link (`-l NAME`).
     pub libs: Vec<String>,
+    /// The test program of `klc test` (milestone P): the `test fn`s are
+    /// built, and run by the index the runtime is given; no `main` needed.
+    pub test: bool,
 }
 
 /// The result of compiling to IR: the IR, and the rendered warnings.
 pub struct Compiled {
     pub ll: String,
     pub warnings: String,
+    /// The `test fn`s (milestone P), in the order of their indexes in the
+    /// test program.
+    pub tests: Vec<TestInfo>,
+}
+
+/// A `test fn` of the program (milestone P).
+#[derive(Clone, Debug)]
+pub struct TestInfo {
+    /// `name`, or `module.name`.
+    pub name: String,
+    /// Where it is declared: `FILE:LINE:COL` of its name.
+    pub loc: String,
+    /// Its index in the test program (the runtime's `kl_test_index`).
+    pub index: usize,
 }
 
 /// Compile a Kl file to LLVM IR text. On errors, returns the rendered
 /// diagnostics (warnings included).
 /// With `debug`, the IR has debug information (`-g`).
-pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool, debug: bool) -> Result<Compiled, String> {
+pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool, debug: bool, test: bool) -> Result<Compiled, String> {
     let text = std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?;
     // The debugger finds the source as this directory and the path given.
     let dir = if debug { Some(std::env::current_dir().map_or_else(|_| ".".to_string(), |d| d.display().to_string())) } else { None };
-    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), &Files { library: &library, read: &read_file, context: &[] })
+    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), test, &Files { library: &library, read: &read_file, context: &[] })
 }
 
 /// The text of a library built into klc (`use NAME;`).
@@ -95,10 +112,25 @@ pub fn library(name: &str) -> Option<String> {
 
 /// Compile source text; `files` gives the text of the modules it uses.
 /// `debug` is the directory for debug information (`-g`), if wanted.
-pub fn compile_text(path: String, text: String, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, files: &Files) -> Result<Compiled, String> {
-    let Front { src, diags, prog, .. } = front_end(path, text, target, mmio, files, false);
+/// With `test`, the test program (milestone P); without tests it isn't
+/// lowered (the IR is empty).
+pub fn compile_text(path: String, text: String, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool, files: &Files) -> Result<Compiled, String> {
+    let Front { src, diags, prog, .. } = front_end_for(path, text, target, mmio, files, false, test);
     match prog {
-        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked, debug), warnings: diags.render_all(&src) }),
+        Some(p) if !diags.has_errors() => {
+            let tests: Vec<TestInfo> = p
+                .tests
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| !t.library)
+                .map(|(index, t)| {
+                    let (f, line, col) = src.locate(t.span.lo);
+                    TestInfo { name: t.name.clone(), loc: format!("{}:{line}:{col}", f.path), index }
+                })
+                .collect();
+            let ll = if test && tests.is_empty() { String::new() } else { lower::lower(&p, &src, target, mmio, checked, debug, test) };
+            Ok(Compiled { ll, warnings: diags.render_all(&src), tests })
+        }
         _ => Err(diags.render_all(&src)),
     }
 }
@@ -120,6 +152,12 @@ pub struct Front {
 /// language server, on a document that may be a module), a file without
 /// `fn main` is checked as a module rather than rejected.
 pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool) -> Front {
+    front_end_for(path, text, target, mmio, files, module_ok, false)
+}
+
+/// `front_end`, for the test program of `klc test` when `test` (no `main`
+/// needed; milestone P).
+pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool, test: bool) -> Front {
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
     let module = crate::modules::load(files, &mut src, &mut diags);
@@ -127,8 +165,9 @@ pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, files: 
     // parser recovers, so later errors are still worth reporting. Only the
     // items that parsed are checked.
     let library = module_ok && !module.items.iter().any(|i| matches!(i, crate::ast::Item::Fn(f) if f.name.name == "main"));
-    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, library };
-    let globals = names::collect(&module, opts, &mut diags);
+    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, library, test };
+    let mut globals = names::collect(&module, opts, &mut diags);
+    globals.texts = src.files.iter().map(|f| (f.base, f.text.clone())).collect();
     let prog = check::check(&module, globals, opts, &mut diags);
     Front { src, diags, module, prog }
 }
@@ -241,15 +280,24 @@ impl Drop for TempDir {
 }
 
 pub fn build(opts: &BuildOptions) -> Result<(), String> {
+    build_program(opts).map(|_| ())
+}
+
+/// `build`, giving the program's `test fn`s (milestone P). A test program
+/// (`opts.test`) without tests isn't built.
+pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     let mmio = opts.mmio.unwrap_or(opts.target.default_mmio());
-    let Compiled { ll, warnings } = compile_to_ll(&opts.input, opts.target, mmio, opts.checked, opts.debug)?;
+    let Compiled { ll, warnings, tests } = compile_to_ll(&opts.input, opts.target, mmio, opts.checked, opts.debug, opts.test)?;
     eprint!("{warnings}");
+    if opts.test && tests.is_empty() {
+        return Ok(tests);
+    }
     if opts.emit_ll {
         if opts.output == Path::new("-") {
             print!("{ll}");
-            return Ok(());
+            return Ok(tests);
         }
-        return std::fs::write(&opts.output, ll).map_err(|e| format!("klc: can't write {}: {e}", opts.output.display()));
+        return std::fs::write(&opts.output, ll).map_err(|e| format!("klc: can't write {}: {e}", opts.output.display())).map(|()| tests);
     }
     for c in &opts.c_files {
         if !c.is_file() {
@@ -264,7 +312,7 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
     std::fs::write(&ll_path, ll).map_err(|e| format!("klc: {e}"))?;
     std::fs::write(&rt_path, KLRT_C).map_err(|e| format!("klc: {e}"))?;
     if opts.target == Target::KlausscpuNone {
-        return build_baremetal(opts, &tmp.0, &ll_path, &rt_path);
+        return build_baremetal(opts, &tmp.0, &ll_path, &rt_path).map(|()| tests);
     }
 
     let clang = clang.unwrap();
@@ -309,7 +357,7 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
     for l in &opts.libs {
         cmd.arg(format!("-l{l}"));
     }
-    run_clang(&mut cmd, &clang)
+    run_clang(&mut cmd, &clang).map(|()| tests)
 }
 
 /// A C file's object in the temporary directory: numbered, so that two

@@ -32,7 +32,6 @@ fn main() {
 // error: pointer_errors.kl:16:13: error: can't tell which pointer or function type `null` is here
 // error: pointer_errors.kl:17:18: error: can't tell which pointer or function type `null` is here
 // error: pointer_errors.kl:18:19: error: mismatched types: expected *i32, found *i64
-// error: pointer_errors.kl:19:11: error: `print` takes integers, bools, strings and C-like enums, not *i64
 // error: pointer_errors.kl:22:5: error: cannot assign through `d`, a read-only pointer (*const i64)
 // error: pointer_errors.kl:10:9: note: `d` is declared here as *const i64
 // error: pointer_errors.kl:23:5: error: cannot assign through `t`, a read-only pointer (*const u8)

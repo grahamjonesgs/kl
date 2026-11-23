@@ -30,6 +30,27 @@ pub struct Program {
     /// The program uses klc's library `os` (milestone S): main passes argc
     /// and argv to the runtime.
     pub os: bool,
+    /// The `test fn`s of the program and its modules (milestone P), in
+    /// declaration order (the program's file first).
+    pub tests: Vec<Test>,
+}
+
+/// A `test fn` (milestone P).
+#[derive(Clone, Debug)]
+pub struct Test {
+    /// The test's function.
+    pub func: FuncId,
+    /// What the test program's entry calls: the function itself, or for
+    /// one returning a `Result`, a wrapper that panics on an `Err`.
+    pub run: FuncId,
+    /// As `klc test` shows it: `name`, or `module.name` in a module.
+    pub name: String,
+    /// The test's name in its declaration.
+    pub span: Span,
+    /// In one of klc's built-in libraries (lib/*.kl) the program uses:
+    /// not run by the program's `klc test` (`klc test lib/NAME.kl` runs
+    /// them), and never lowered.
+    pub library: bool,
 }
 
 /// The error type of `fn main() -> Result<(), E>`, which says how main
@@ -39,12 +60,10 @@ pub struct Program {
 pub enum MainErr {
     /// `os.Error`: its errno's message.
     Errno,
-    /// A C-like enum: its variant's name.
-    Enum(EnumId),
-    /// A str, as it is.
-    Str,
-    /// A String, as it is (then freed).
-    String,
+    /// Any other value, printed as `print` prints it (milestone P; S took
+    /// only C-like enums, str and String); an owner (`box`, `[dyn]`,
+    /// String) is then freed.
+    Value,
 }
 
 /// A top-level variable and its constant initial value.
@@ -247,9 +266,10 @@ pub enum ExprKind {
     CallIndirect(Box<Expr>, Vec<Expr>),
     /// `Enum.Variant` or `Enum.Variant(values)`: the variant's index.
     Variant(EnumId, usize, Vec<Expr>),
-    /// The `print` built-in.
-    /// `print(...)`, or `os.eprint(...)` to stderr (the flag; milestone S).
-    Print(Vec<Expr>, bool),
+    /// `print(...)`, `os.eprint(...)` to stderr (milestone S), `format(...)`
+    /// into a new String, or a panic that prints its values (milestone P:
+    /// `assert_eq`, `unwrap` of an `Err`, a test's `Err`).
+    Print(Vec<Expr>, PrintTo),
     /// Read a register or a field (`Board.switches`, `Uart.status.tx_busy`).
     RegRead(RegAccess),
     /// Write a register or a field; `ty` is Unit. A field write starts from
@@ -297,6 +317,22 @@ pub enum ExprKind {
     /// content. The operands' types are the same, or both sequences of
     /// the same element type (check.rs `seq_elem`).
     Equal(bool, Box<Expr>, Box<Expr>),
+}
+
+/// Where `H::Print` writes its values (milestone P).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrintTo {
+    /// `print`: standard output (the UART on bare metal). Type ().
+    Out,
+    /// `os.eprint`: standard error. Type ().
+    Err,
+    /// `format`: a new String (its type), which the values are appended to.
+    Format,
+    /// A panic at the expression's span: `panic at FILE:LINE:COL: ` and
+    /// the values on standard error, then the exit with status 101. Type !.
+    /// Bit k set: value k prints as inside another value (a string quoted,
+    /// `assert_eq`'s `left: "a"`).
+    Panic(u64),
 }
 
 #[derive(Clone)]

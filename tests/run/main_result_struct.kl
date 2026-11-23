@@ -1,0 +1,23 @@
+// `fn main() -> Result<(), E>` prints any E (milestone P; S took only an
+// os.Error, a C-like enum, a str or a String): `error: ` and the value as
+// `print` prints it, then exit status 1.
+struct Problem { code: i64, why: str }
+
+fn check(n: i64) -> Result<(), Problem> {
+    if n > 2 {
+        return Err(Problem { code: n, why: "too big" });
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), Problem> {
+    check(1)?;
+    print("1 is fine\n");
+    check(3)?;
+    print("not reached\n");
+    Ok(())
+}
+
+// out: 1 is fine
+// exit: 1
+// stderr: error: Problem { code: 3, why: "too big" }

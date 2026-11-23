@@ -19,8 +19,6 @@ fn main() {
 }
 
 // error: os_misuse.kl:7:22: error: the field `Saved.args` can't be a view ([]const str)
-// error: os_misuse.kl:11:25: error: `os.eprint` takes integers, bools, strings and C-like enums, not os.Error
-// error: os_misuse.kl:12:11: error: `print` takes integers, bools, strings and C-like enums, not os.Error
 // error: os_misuse.kl:13:13: error: `os.eprint` is a built-in function; it can only be called, not used as a value
 // error: os_misuse.kl:14:8: error: module `os` has no item `nosuch`
 // error: os_misuse.kl:16:22: error: `clone` can't copy an os.File: the copy would have the same file descriptor, closed twice

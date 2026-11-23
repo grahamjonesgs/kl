@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Builtin, Defs, EnumDef, EnumId, Enums, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef, View};
 
 /// Names the language reserves for built-in functions.
-pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone"];
+pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
 
 pub struct FnSig {
     /// Its key: `f`, `module.f`, or for a method `Type::f`,
@@ -34,6 +34,8 @@ pub struct FnSig {
     pub unsafe_: bool,
     /// A function of an `impl` block (milestone R).
     pub method: Option<MethodSig>,
+    /// `test fn` (milestone P): only `klc test` calls it.
+    pub test: bool,
 }
 
 /// A struct or an enum, which may have methods (milestone R).
@@ -152,9 +154,22 @@ pub struct Globals {
     /// `Option`/`Result` types written before the fields were resolved,
     /// for the owner-and-view check (`mixed_later`).
     pub pending_mixed: RefCell<Vec<(Builtin, Vec<Type>, Span)>>,
+    /// The source files' texts, with their base positions (driver.rs
+    /// `front_end`): `assert(cond)` panics with its condition's text
+    /// (milestone P).
+    pub texts: Vec<(usize, String)>,
 }
 
 impl Globals {
+    /// The source text of `span`, if it is known, with each run of white
+    /// space (a condition written over several lines) made one space.
+    pub fn text_of(&self, span: Span) -> Option<String> {
+        let (lo, hi) = (span.lo as usize, span.hi as usize);
+        let (base, text) = self.texts.iter().rev().find(|(b, _)| *b <= lo)?;
+        let t = text.get(lo - base..hi.checked_sub(*base)?)?;
+        Some(t.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
     pub fn show<'a>(&'a self, ty: &'a Type) -> TypeDisplay<'a> {
         TypeDisplay { ty, defs: self.defs() }
     }
@@ -665,6 +680,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         linux_lib: RefCell::new(Vec::new()),
         linux_calls: RefCell::new(Vec::new()),
         pending_mixed: RefCell::new(Vec::new()),
+        texts: Vec::new(),
     };
 
     // 0. klc's `os` library is for Linux (milestone S).
@@ -766,6 +782,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 abi: f.abi,
                 unsafe_: f.unsafe_.is_some(),
                 method: None,
+                test: f.test.is_some(),
             });
         }
     }
@@ -958,6 +975,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if f.abi != ast::FnAbi::Kl {
                 c_signature(&g, f, &params, &ret, diags);
             }
+            if let Some(at) = f.test {
+                test_signature(&g, f, at, &params, &ret, diags);
+            }
             g.funcs[id].params = params;
             g.funcs[id].ret = ret;
         }
@@ -977,7 +997,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).
     match g.func_ids.get("main") {
         // After a syntax error `main` may just have failed to parse.
-        None if diags.has_errors() || opts.library => {}
+        None if diags.has_errors() || opts.library || opts.test => {}
         None => diags.error(Span::new(0, 0), "the program has no `main` function"),
         Some(&id) => {
             let sig = &g.funcs[id];
@@ -998,8 +1018,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
 }
 
 /// What `main` may return: nothing, an i32 (the exit status), or (milestone
-/// S) a `Result<(), E>` whose error main prints: an os.Error, a C-like
-/// enum, a str or a String. Some(how) for a `Result`.
+/// S) a `Result<(), E>` whose error main prints: an os.Error's message, or
+/// any other value as `print` prints it (milestone P). Some(how) for a
+/// `Result`.
 fn main_result(g: &Globals, ret: &Type, span: Span) -> Result<Option<crate::hir::MainErr>, Diag> {
     use crate::hir::MainErr;
     let what = "`main` must return nothing, an i32 (the exit status), or a `Result<(), E>`";
@@ -1016,13 +1037,41 @@ fn main_result(g: &Globals, ret: &Type, span: Span) -> Result<Option<crate::hir:
     }
     match &args[1] {
         Type::Struct(id) if g.os_module().is_some() && g.structs[*id].name == "os.Error" => Ok(Some(MainErr::Errno)),
-        Type::Enum(id) => Ok(Some(MainErr::Enum(*id))),
-        Type::Str => Ok(Some(MainErr::Str)),
-        Type::String => Ok(Some(MainErr::String)),
         Type::Error => Ok(None),
-        e => Err(Diag::error(span, format!("`main` can't print an error of type {}: on `Err(e)` it prints `error: ` and e, then exits with status 1", g.show(e)))
-            .note(None, "main prints an os.Error (its message), a C-like enum (its variant's name), a str or a String; printing any value comes with milestone P")
-            .help("convert the error first: `Err(e) => return Err(\"what went wrong\")`, or a C-like enum of your errors")),
+        // Any other error prints as `print` prints it (milestone P).
+        _ => Ok(Some(MainErr::Value)),
+    }
+}
+
+/// A `test fn` (milestone P): it takes nothing and returns nothing or a
+/// `Result<(), E>` (an `Err` fails the test, printed); it is no `main`,
+/// `unsafe fn` or C function.
+fn test_signature(g: &Globals, f: &ast::FnDecl, at: Span, params: &[Type], ret: &Type, diags: &mut Diags) {
+    let name = bare(&f.name.name);
+    if name == "main" {
+        diags.push(Diag::error(f.name.span, "`main` can't be a `test fn`").help("give the test another name; `klc test` runs the tests, not `main`"));
+    }
+    if let Some(u) = f.unsafe_ {
+        diags.push(Diag::error(u, "a `test fn` can't be `unsafe`").help("write an `unsafe` block inside it"));
+    }
+    if let Some(p) = f.params.first() {
+        diags.push(
+            Diag::error(p.name.span.to(f.params.last().unwrap().ty.span), format!("the test `{name}` takes parameters, but `klc test` passes none"))
+                .note(Some(at), "a `test fn` takes no parameters"),
+        );
+    }
+    let _ = params;
+    let ok = match ret {
+        Type::Unit | Type::Error => true,
+        t => t.enum_id().and_then(|id| g.enums[id].generic.clone()).is_some_and(|(b, args)| b == Builtin::Result && matches!(args[0], Type::Unit | Type::Error)),
+    };
+    if !ok {
+        let sp = f.ret.as_ref().map_or(f.name.span, |r| r.span);
+        diags.push(
+            Diag::error(sp, format!("a `test fn` returns nothing or a `Result<(), E>`, not {}", g.show(ret)))
+                .note(None, "a test passes when it returns (or returns `Ok(())`); a panic, an `Err` or a non-zero exit fails it")
+                .help("check the value inside the test with `assert_eq(...)`"),
+        );
     }
 }
 
@@ -1378,6 +1427,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         abi: f.abi,
         unsafe_: f.unsafe_.is_some(),
         method: Some(MethodSig { owner, name, recv: md.recv.map(|(r, _)| r), public: f.public }),
+        test: false,
     });
 }
 

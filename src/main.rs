@@ -24,6 +24,7 @@ mod names;
 mod own;
 mod parser;
 mod target;
+mod testrun;
 mod types;
 
 use std::path::PathBuf;
@@ -35,6 +36,7 @@ use target::{Mmio, Target};
 const USAGE: &str = "\
 usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
+       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT] [--timeout SECONDS] [-- ARGS...]
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
@@ -42,6 +44,14 @@ usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--
   run        build for the machine klc runs on (x86_64-linux on the PC,
              klausscpu-linux on the board) and run the program, with the
              ARGS after `--` as its arguments; exits with its status
+  test       build FILE.kl's tests (each `test fn` in it and its modules)
+             and run each in a process of its own, or an emulator run of its
+             own for klausscpu-none (klausscc --emulate); prints `ok` or
+             `FAIL` per test and a summary; exits with 0 only if all pass.
+             The target is this machine's (the default) or klausscpu-none.
+             --filter TEXT runs the tests whose name contains TEXT;
+             --timeout SECONDS limits each test (default 10); the ARGS after
+             `--` are each test's arguments
   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
              lib/board.overrides
   lsp        serve the Language Server Protocol on stdin and stdout, for
@@ -112,11 +122,14 @@ fn klc_main() -> ExitCode {
     if cmd == "lsp" {
         return lsp::main();
     }
-    let run = match cmd.as_str() {
-        "build" => false,
-        "run" => true,
+    let (run, test) = match cmd.as_str() {
+        "build" => (false, false),
+        "run" => (true, false),
+        "test" => (false, true),
         _ => return usage_error(&format!("unknown command `{cmd}`")),
     };
+    let mut filter = None;
+    let mut timeout = None;
 
     let mut input = None;
     let mut output = None;
@@ -134,10 +147,18 @@ fn klc_main() -> ExitCode {
     let mut prog_args: Vec<String> = Vec::new();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--" if run => {
+            "--" if run || test => {
                 prog_args.extend(it.by_ref().cloned());
                 break;
             }
+            "--filter" if test => match it.next() {
+                Some(f) => filter = Some(f.clone()),
+                None => return usage_error("--filter needs the text a test's name contains"),
+            },
+            "--timeout" if test => match it.next().map(|t| t.parse::<f64>()) {
+                Some(Ok(t)) if t > 0.0 && t.is_finite() => timeout = Some(t),
+                _ => return usage_error("--timeout needs a number of seconds (`--timeout 30`)"),
+            },
             "-o" => match it.next() {
                 Some(o) => output = Some(PathBuf::from(o)),
                 None => return usage_error("-o needs a file name"),
@@ -177,12 +198,35 @@ fn klc_main() -> ExitCode {
     };
     let opt = opt.unwrap_or(if debug { 0 } else { 2 });
 
+    if test {
+        let host = target::host();
+        let target = target.unwrap_or(host);
+        if target != host && target != Target::KlausscpuNone {
+            return usage_error(&format!(
+                "`test` runs the tests, so it builds for this machine ({}) or for bare metal on the emulator (klausscpu-none); for {}, run `klc test` there",
+                host.name(),
+                target.name()
+            ));
+        }
+        if emit_ll || output.is_some() {
+            return usage_error("`test` takes no -o or --emit-ll");
+        }
+        if mmio.is_some() && target == Target::KlausscpuNone {
+            return usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
+        }
+        if !prog_args.is_empty() && target == Target::KlausscpuNone {
+            return usage_error("a bare-metal test has no arguments (the `--` ARGS are for Linux)");
+        }
+        let build = BuildOptions { input, output: PathBuf::new(), target, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: true };
+        return testrun::main(testrun::TestOptions { build, filter, timeout: timeout.unwrap_or(testrun::DEFAULT_TIMEOUT), args: prog_args });
+    }
+
     if run {
         let host = target::host();
         if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
             return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs }, &prog_args);
+        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: false }, &prog_args);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
@@ -190,7 +234,7 @@ fn klc_main() -> ExitCode {
         return usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
     }
     let output = output.unwrap_or_else(|| input.with_extension(if emit_ll { "ll" } else { "" }));
-    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs };
+    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs, test: false };
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {

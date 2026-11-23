@@ -149,6 +149,11 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == "extern" || k == "export") && matches!(self.peek_at(1), Tok::Fn)
     }
 
+    /// `test fn` (milestone P; `test` stays an ordinary name elsewhere).
+    fn at_test_fn(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "test") && matches!(self.peek_at(1), Tok::Fn)
+    }
+
     /// `unsafe fn` (or `unsafe extern fn`, rejected in fn_decl).
     fn at_unsafe_fn(&self) -> bool {
         self.at(&Tok::Unsafe) && match self.peek_at(1) {
@@ -185,6 +190,7 @@ impl Parser<'_> {
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
                     _ if self.at_contextual_item("impl") => Some("an `impl` block isn't exported itself: write `pub` before each method other modules may call"),
+                    _ if self.at_test_fn() => Some("a test belongs to its module and only `klc test` runs it, so it takes no `pub`"),
                     _ => {
                         self.error_here("`fn`, `struct`, `enum`, `let` or `var` after `pub`");
                         self.sync_item();
@@ -198,7 +204,7 @@ impl Parser<'_> {
             // The item's name, if the parse gets that far.
             let at = if self.at_unsafe_fn() {
                 if matches!(self.peek_at(1), Tok::Fn) { 2 } else { 3 }
-            } else if self.at_shared() || self.at_abi_fn() {
+            } else if self.at_shared() || self.at_abi_fn() || self.at_test_fn() {
                 2
             } else {
                 1
@@ -216,6 +222,13 @@ impl Parser<'_> {
                     f.public = public;
                     Item::Fn(f)
                 }),
+                _ if self.at_test_fn() => {
+                    let at = self.bump().span; // `test`
+                    self.fn_decl().map(|mut f| {
+                        f.test = Some(at);
+                        Item::Fn(f)
+                    })
+                }
                 Tok::Struct => self.struct_decl().map(|mut d| {
                     d.public = public;
                     Item::Struct(d)
@@ -253,7 +266,7 @@ impl Parser<'_> {
                     Err(())
                 }
                 _ => {
-                    self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt` or `every`");
+                    self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`");
                     Err(())
                 }
             };
@@ -273,7 +286,8 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == "pub")
             && match self.peek_at(1) {
                 Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var | Tok::Unsafe => true,
-                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export" | "impl"),
+                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export" | "impl")
+                    || (n == "test" && matches!(self.peek_at(2), Tok::Fn)),
                 _ => false,
             }
     }
@@ -334,6 +348,7 @@ impl Parser<'_> {
                         || self.at_shared()
                         || self.at_abi_fn()
                         || self.at_unsafe_fn()
+                        || self.at_test_fn()
                         || self.at_every()) =>
                 {
                     return;
@@ -484,7 +499,7 @@ impl Parser<'_> {
             _ => self.block()?,
         };
         let method = of.map(|t| MethodDecl { ty: t.clone(), recv });
-        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method })
+        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method, test: None })
     }
 
     /// Is a receiver next in a parameter list: `self` (not `self_x`) or

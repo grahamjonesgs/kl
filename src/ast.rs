@@ -166,6 +166,10 @@ pub struct FnDecl {
     /// `self`, of the type the receiver stands for (`*const T`, `*T` or
     /// `T`).
     pub method: Option<MethodDecl>,
+    /// `test fn` (milestone P): a test that `klc test` runs; the span is
+    /// the word `test`. Checked in every build, lowered only in the test
+    /// program.
+    pub test: Option<Span>,
 }
 
 /// What makes a function of an `impl T { ... }` block one (milestone R).

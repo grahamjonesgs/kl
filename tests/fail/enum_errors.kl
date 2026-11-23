@@ -57,7 +57,6 @@ fn main() {
 // error: enum_errors.kl:26:13: error: mismatched types for `+`: Color and i64 (convert one with `as`)
 // error: enum_errors.kl:27:13: error: mismatched types for `==`: Color and i64
 // error: enum_errors.kl:28:13: error: operator `<` can't be applied to Color
-// error: enum_errors.kl:29:11: error: `print` takes integers, bools, strings and C-like enums, not Shape
 // error: enum_errors.kl:30:31: error: mismatched types: the value is Color, but this pattern is a variant of `Shape`
 // error: enum_errors.kl:31:31: error: unknown enum `Hue`
 // error: enum_errors.kl:32:13: error: unknown name `Nope`

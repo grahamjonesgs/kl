@@ -1,5 +1,5 @@
-// `unwrap` on an `Err` panics and says it found an `Err`; P will add the
-// error's value (milestone O).
+// `unwrap` on an `Err` panics and says it found an `Err`, with the error's
+// value (milestone O; the value since milestone P).
 use text;
 
 fn main() {
@@ -9,4 +9,4 @@ fn main() {
 
 // out: 12
 // exit: 101
-// stderr: result_unwrap_err.kl:7:32: called `unwrap` on an `Err` value
+// stderr: result_unwrap_err.kl:7:32: called `unwrap` on an `Err` value: Bad

@@ -474,7 +474,7 @@ all the same stops the program (a trap: SIGILL on x86_64).
 
 ## The common compiler errors
 
-This program makes sixteen of them. Each line below is checked against the
+This program makes fifteen of them. Each line below is checked against the
 compiler, and the table after it says what they mean.
 
 ```kl fail
@@ -496,7 +496,6 @@ fn main() {
     print(undefined_name);
     let r = &5;
     let s: i32 = "text";
-    print(P { x: 1, y: 2 });
     let q = P { x: 1 };
     let v = if n > 0 { 1 };
     nope();
@@ -515,7 +514,6 @@ error: `add` takes 2 arguments but 1 was given
 error: unknown name `undefined_name`
 error: cannot take the address of a temporary value; store it in a `var` first
 error: mismatched types: expected i32, found str
-error: `print` takes integers, bools, strings and C-like enums, not P
 error: missing field `y` in `P` literal
 error: `if` without `else` can't produce a value (found i64)
 error: unknown function `nope`
@@ -674,7 +672,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 1. In the syntax example, work out why `total` is 201, and why `big` is the
    word it is. *(Hint: the `for i in 0..4` loop adds 6, and the `for c in "ab"`
    loop adds the bytes of the string, 97 and 98.)*
-2. Take the sixteen-error program and fix the errors one at a time. Which
+2. Take the fifteen-error program and fix the errors one at a time. Which
    fix removes more than one message? *(Hint: `n`.)*
 3. Look up a register in `lib/board.kl` that you haven't used (say
    `Cache.info`), and read its fields on bare metal and print them.
