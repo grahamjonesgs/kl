@@ -41,7 +41,9 @@ like `new` and `origin`, is an *associated function*: it is called as
 `Point.new(...)`, the type's name, a dot and the function's, the way an
 enum's variant is written. Inside the block, `Self` names the type, in
 parameter, result and local types and in struct literals (`Self { x: 0,
-y: 0 }`), and `Self.new(...)` calls another of its functions.
+y: 0 }`), and `Self.new(...)` calls another of its functions. `self` and
+`Self` name nothing else: no variable, function, type, field, variant or
+method may take either name.
 
 A type may have several `impl` blocks, anywhere in its module; their
 functions share one namespace. Kl has no constructors: `new` is a
@@ -134,11 +136,18 @@ The receiver can be any value of the type:
 - **A view** (`q: *Point` or `*const Point`): `q` itself, so methods work
   through pointers, and on `self` inside another method. A `var self`
   method needs a writable view.
-- **A box** (`b: box Point`): it lends a view of what it holds, as for
-  any argument, writable when `b` is a `var`.
-- **A temporary** (a call's result, a literal): it is kept for the call,
-  so `Point.new(5, 5).len()` works, and so do chains.
-- **A raw pointer**: in `unsafe` only, like `r.x`.
+- **A box** (`b: box Point`, or a view of one, `*box Point`): it lends a
+  view of what it holds, as for any argument, writable when `b` is a `var`.
+- **A temporary** (a call's result, a literal, a register field): for a
+  `self` method it is kept for the call, so `Point.new(5, 5).len()` works,
+  and so do chains. A `var self` method needs a place, as `&` does: what
+  it changed in a temporary would be lost (in a register field, the
+  register would never be written). Store the value in a `var`, call, and
+  write it back if it came from a register. An `if`, `match` or block
+  value that owns memory can't be a view receiver either: viewing it would
+  move the owner it gives (a variable's) into the temporary.
+- **A raw pointer**: in `unsafe` only, like `r.x`; for `self: Self`, the
+  value `*r`.
 
 A `self: Self` method gets the value. For a type that owns memory that is
 a move, and the receiver can't be used afterwards; a receiver reached
@@ -369,6 +378,8 @@ Two of klc's libraries have methods: `random`'s generator
 (`rng.next()`, `rng.below(n)`, `rng.range(lo, hi)`) and `text`'s split
 (`parts.next(s)`, `parts.next_word(s)`); each is the module's function
 called on the value (`rng.range(1, 7)` is `random.range(&rng, 1, 7)`).
+`random.Rng.seed(n)` and `text.Split.new(c)` are `random.seed(n)` and
+`text.split(c)` as associated functions.
 
 ## What `x.y` means
 

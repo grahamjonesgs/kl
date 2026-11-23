@@ -200,7 +200,11 @@ backtrace (`shapes.Rect.area` for a module's type), and `b Point.len` or
 `breakpoint set --name Point.len` stops in it. As for any function, a
 breakpoint by name stops before the parameters are stored, so `self`
 shows its value from the first line on. A method nothing calls isn't in the
-program, so there is nothing to stop in.
+program, so there is nothing to stop in. One clash of names is possible:
+the program's `Counter.bump` (a method) and a function `bump` of a module
+named `Counter` (used by another module) are both `Counter.bump` to the
+debugger; their symbols differ, so the program is right, but a breakpoint
+by that name stops in both. Rename one, or break by file and line.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

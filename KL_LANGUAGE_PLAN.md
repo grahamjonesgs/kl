@@ -150,7 +150,7 @@ definitions and references of methods. lib/random.kl's `Rng` and
 lib/text.kl's `Split` gained methods (added beside the functions); only
 the methods a program refers to are lowered, so the IR of every earlier
 program is unchanged. Commits R1–R7 (e85e03e, 0822455, c56960d, 6f60a18,
-1b4a5db, 1448344, R7). `cargo test` 2760/2760, debug and release (2649 before R),
+1b4a5db, 1448344, 3977926), then an independent review's fixes, R8 714a829 and R9 (docs). `cargo test` 2824/2824, debug and release (2649 before R),
 and editors/vscode-test 71/71. Not yet run on the board.
 
 Open items (chosen milestones O, S, P, Z, and everything else not
@@ -1368,9 +1368,56 @@ What was built:
   the README.
 - **R6** (1448344): this section, OPEN_ITEMS.md, tests/board-native.sh
   (the two single-file method programs).
-- **R7**: `self` can name no local of any kind (a `for` variable, a
-  pattern's name), checked where locals are declared rather than in the
-  parser's `let`.
+- **R7** (3977926): `self` can name no local of any kind (a `for`
+  variable, a pattern's name), checked where locals are declared rather
+  than in the parser's `let`.
+- **Review (2026-11-23)**: an independent Opus agent attacked R. No
+  memory-safety hole in receivers; fixed in R8 (714a829; docs R9), each with a regression
+  test:
+  - **Major**: `Dev.ctl.speed.faster()` (`var self` on a register field)
+    compiled and changed a hidden copy: the register was never written,
+    while the explicit `Speed.faster(&Dev.ctl.speed)` is refused. Graham's
+    decision: `var self` needs a place, exactly as `&` would, so it is
+    refused on every temporary (registers, call results, literals), with
+    the explicit form's reason and a help (for a register: read it into a
+    `var`, call, write it back; else store it in a `var` first). `self`
+    and `self: Self` on temporaries stay (fail/methods_temporaries).
+  - The hidden local `self$` showed in messages: it is now `self$T.f$`,
+    and check.rs `hidden_names` rewrites it in every diagnostic to "the
+    temporary receiver of `T.f`" (fail/methods_hidden_names, which also
+    checks no `self$` is left).
+  - `r.into_items()` with `r: *raw Bag` passed `*` of a view made from
+    `r`, a move out of a view, while `Bag.into_items(*r)` compiles: a raw
+    receiver for `self: Self` is now `*r` itself (run/methods_receiver_forms).
+  - Mutants that no test caught: tests now cover a method used only as a
+    function value (run/methods_value_only) or only in a global's value
+    (methods_value_in_global), a `var self` call on `(*q)` and on a global
+    writing through (methods_deref_receiver), a `self` receiver as a read
+    loan beside `&p` (methods_self_read_loan), and a clashing method giving
+    up its name (fail/methods_decl with `// no-error:` lines, a new kind of
+    expectation in tests/suite.rs: substrings the diagnostics mustn't have).
+  - Nits: `self` and `Self` are reserved names (no item, field, variant,
+    method or local may take them; names.rs `reserved_names`), so `self.x`
+    in an associated function can't read a global `self` (and says the
+    function has no receiver); `Self` isn't substituted after a `.`;
+    `Self` outside `impl` in an expression or literal gets the type's
+    message; the receiver's synthesized type is named at `impl Name`
+    rather than at `self`, so the language server's hover on `self` shows
+    the parameter and references of the type leave `self` out; completion
+    after `Self.` in an `impl` (found in the text, which may not parse
+    yet); a `*box T` receiver finds `T`'s methods; an `if`/`match`/block
+    receiver that owns memory is refused for view receivers (it moved the
+    owner into the hidden local; the explicit `&(...)` is refused).
+  - Shown names can collide (not fixed, documented): the program's method
+    `Counter.bump` and a function `bump` of a module named `Counter` (used
+    by another module) have distinct symbols (`"kl::Counter.bump"`,
+    `"kl.Counter::bump"`), so the program is right, but messages and the
+    debug information call both `Counter.bump`, and a breakpoint by that
+    name stops in both. Making the DWARF names differ would mean showing
+    users a name they never write.
+  - Also: `random.Rng.seed(n)` and `text.Split.new(sep)`, associated
+    functions beside `random.seed` and `text.split` (at the ends of the
+    files, as before).
 
 ### The receiver
 
@@ -1381,10 +1428,10 @@ receiver:
 | `r` is | `self` | `var self` | `self: Self` |
 |---|---|---|---|
 | a place of type T (a local, global, field, element, `*p`) | `&r`, read-only | `&r`, which must be writable (else an error naming why it is read-only and both fixes) | `r` (a copy, or a move) |
-| a temporary of type T (a call's result, a literal, a register field) | `&tmp`, `tmp` a hidden local given `r` first | the same, a `var` | `r` |
+| a temporary of type T (a call's result, a literal, a register field) | `&tmp`, `tmp` a hidden local given `r` first; refused for an `if`, `match`, block or `loop` value that owns memory (it would move a variable's owner into `tmp`) | refused, as `&r` is: the change would be lost (for a register field, the register never written) | `r` |
 | `*T` / `*const T` | `r` (a `*T` as a read-only loan) | `r`, which must be a `*T` | `*r` |
-| `box T` | the box lends (`Retype`, as for any argument) | the same, writable only from a writable place | `*r` (a move out of the box for owners) |
-| `*raw T` | in `unsafe` only: `r` as a view (no loans) | the same | `*r` |
+| `box T`, or a view of one (`*box T`: `*r` is the box) | the box lends (`Retype`, as for any argument) | the same, writable only from a writable place | `*r` (a move out of the box for owners) |
+| `*raw T` | in `unsafe` only: `r` as a view (no loans) | the same | `*r`, the raw pointer followed (as `T.f(*r)` in `unsafe`) |
 
 The argument is built in HIR exactly as `expr_into` would build the
 explicit one (`AddrOf`, `Retype`, `Deref`, a view's type narrowed to the
@@ -1462,8 +1509,9 @@ Decisions the brief left open, and why:
   isn't an error.
 - **`T.f(args)` with the receiver written** is allowed: `T.f` is a
   function, so calling it is calling a function value directly.
-- **`self` is reserved** in parameters and locals of every kind (it would
-  read as a receiver); `Self` outside `impl` is an error that says what it is.
+- **`self` and `Self` are reserved** everywhere: parameters, locals of
+  every kind, items, fields, variants and methods (either would read as
+  the receiver or the type); `Self` outside `impl` is an error that says what it is.
   Neither is a keyword in the lexer: both stay ordinary identifier tokens,
   as `impl` does, so no existing name broke.
 - **`Self` by token substitution** in the `impl` block, before parsing:
@@ -1475,9 +1523,11 @@ Decisions the brief left open, and why:
   said for fields; variants added because `E.V` must mean one thing.
 - **A pub method of a private type is fine; a pub method of a pub type
   showing a private type isn't**: Rust's rule, and M's for functions.
-- **Temporary receivers are allowed**, for chains and `T.new(...).f()`;
-  the alternative (an error asking for a `var`) made the brief's
-  `a.b().c()` chains impossible on values.
+- **Temporary receivers are allowed for `self`**, for chains and
+  `T.new(...).f()`; the alternative (an error asking for a `var`) made the
+  brief's `a.b().c()` chains impossible on values. Not for `var self`
+  (the review: a change to a temporary is lost), nor for an `if`, `match`
+  or block value that owns memory.
 - **Raw-pointer receivers in `unsafe`**, as `r.x` is.
 - **Unused methods aren't lowered** (R4), to add library methods without
   changing any program's IR. They are still type-, ownership- and
@@ -1529,6 +1579,11 @@ Invariants for a reviewer to attack:
    `self` method can't call a `var self` one on `self`.
 7. The IR of every program without methods is unchanged (tests/ir.sums,
    only additions), libraries included.
+
+8. A `var self` call is made only on a place whose `place_access` is
+   `Write`, or a writable view or box: never on a hidden temporary (R8).
+9. Every diagnostic that names a hidden local has it rewritten
+   (`hidden_names` runs after the ownership and borrow checks).
 
 Known limitations (the guide's chapters 8 and 15): no traits, generics or
 operator overloading; no methods on built-in types; no `impl` of another

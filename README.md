@@ -1615,9 +1615,13 @@ impl Point {
   `Point.f(&p, args)` for `self` and `var self` (a `let` p is read-only, so
   `var self` needs a `var`), `Point.f(p, args)` for `self: Self` (a copy,
   or a move of an owner). On a view `q`, `q` itself (and `*q` for `self:
-  Self`; a `var self` method needs a writable view); a box lends its value;
-  a raw pointer only in `unsafe`; a temporary (`Point.new(1, 2).len()`,
-  chains) is kept in a hidden local for the call.
+  Self`; a `var self` method needs a writable view); a box (or a `*box T`)
+  lends its value; a raw pointer only in `unsafe` (`*r` for `self: Self`);
+  a temporary (`Point.new(1, 2).len()`, chains, a register field) is kept
+  in a hidden local for a `self` call. `var self` needs a place, as `&`
+  does: on a temporary or a register field it is an error (the change
+  would be lost), and so is viewing an `if`/`match`/block value that owns
+  memory (it would move the owner into the temporary).
 - **The checks**: the receiver is an ordinary argument, so the ownership
   and borrow checks see exactly the explicit call: the one-input rule (a
   method may return a view of its receiver), loans and two-phase borrows
@@ -1631,13 +1635,14 @@ impl Point {
   module writes `geo.Point.new(...)` and `p.norm1()`. A pub method of a pub
   type can't show a private type of its module; a private type's methods
   may be pub. lib/random.kl's `Rng` has `next`, `below` and `range`
-  methods, lib/text.kl's `Split` `next` and `next_word`: the modules'
-  functions, called on the value.
+  methods and `Rng.seed(n)`, lib/text.kl's `Split` `next` and `next_word`
+  and `Split.new(sep)`: the modules' functions, under the type.
 - **Errors**: `impl` of a built-in type, a device, another module's type or
   an unknown one; two functions of one name in a type; a method named like
   a field (struct) or a variant (enum); `extern`/`export` methods; receivers
   other than the three, or not first; `self` outside a method; `Self`
-  outside `impl`; `var self` on read-only data; an associated function
+  outside `impl`; `self` or `Self` as any other name; `var self` on
+  read-only data or a temporary; an associated function
   called on a value; private methods from outside; no such method (the
   note lists the type's methods and fields).
 - **What `x.y` means**, in order: a used module's item; a field or method

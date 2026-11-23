@@ -104,8 +104,9 @@ n=2 3 0 0 true 200
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `extern` and `export` before `fn`, and `impl` before a type's name.
-- **`self` and `Self`**: `self` is a method's receiver, and can name no other
-  parameter or variable; `Self` is the type of the `impl` block it is in.
+- **`self` and `Self`**: `self` is a method's receiver, `Self` the type of
+  the `impl` block it is in; neither can name anything else (a variable,
+  parameter, function, type, field, variant or method).
   (`as` also follows a field's bits.)
 - **Built-in functions**: `print alloc free append panic take swap clone`. They can't be
   redefined or used as values.
@@ -221,8 +222,11 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
 - A receiver is lent or moved as the explicit argument would be: the borrow
   and ownership rules, the one-input rule and two-phase borrows apply to it
   unchanged. On a view the method gets the view (or `*view` for `self:
-  Self`), a box lends its value, a temporary is kept for the call, a raw
-  pointer works only in `unsafe`.
+  Self`), a box (or a view of one) lends its value, a raw pointer works
+  only in `unsafe` (`*r` for `self: Self`). A temporary (a call's result, a
+  literal, a register field) is kept for a `self` call; `var self` needs a
+  place, as `&` does, and an `if`, `match` or block value that owns memory
+  can't be viewed (it would move the owner into the temporary).
 - No two functions of one type may have one name; a method can't have one of
   its struct's fields' names, nor a function one of its enum's variants'.
 - No methods on built-in types (`str`, slices, `[dyn]T`, String, integers),
@@ -522,6 +526,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `methods of `m.T` can only be defined in module `m`` | add the method there, or write a function here |
 | `` the method `f` of `m.T` is private to module `m` `` | add `pub` to it in `m` |
 | `a receiver is `self`, `var self` or `self: Self`` | write one of those as the first parameter |
+| `the method `T.f` takes `var self`, which needs a place to change, and this T is a temporary value` | store it in a `var`, then call |
+| `a device register has no address to point to ..., so the method `T.f` (`var self`) can't change it` | read the register into a `var`, call, write it back |
+| `` `self` is a method's receiver, and this function has none `` | an associated function has no `self`: give it a receiver or a parameter |
+| `` `self` can't name a variable `` / `` `Self` can't name a field `` | the two names are reserved: pick another |
 
 ## Known limitations
 
