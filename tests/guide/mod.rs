@@ -13,6 +13,7 @@
 //! ```text
 //! kl [WORD | KEY=VALUE]...        a Kl program (a VALUE with spaces is "quoted")
 //! text LABEL                      the expected result of the kl block above it
+//! c file=NAME.c                   a C file of the next kl program (C interop)
 //! ```
 //!
 //! A `kl` block is a complete program, built for x86_64 at -O0 and -O2 and
@@ -37,6 +38,11 @@
 //!                  program in the chapter, which is then tested as a
 //!                  directory of files (main.kl and its modules)
 //! ```
+//!
+//! A `c file=NAME.c` block is a C file of the next `kl` program in the
+//! chapter, which is then a directory (main.kl, its modules and C files)
+//! built with the C files (`klc build main.kl NAME.c`; tests/suite.rs's
+//! `// c:` lines). A `c` block without `file=` isn't tested.
 //!
 //! The `text` blocks after a `kl` block (prose between them is fine, another
 //! kind of code block is not) say what must happen; a `kl` block without
@@ -136,6 +142,8 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
         let mut i = 0;
         // `module=NAME` blocks waiting for their program: name, body, at.
         let mut modules: Vec<(String, String, String)> = Vec::new();
+        // `c file=NAME.c` blocks waiting for their program: the same.
+        let mut c_files: Vec<(String, String, String)> = Vec::new();
         while i < bs.len() {
             let b = &bs[i];
             i += 1;
@@ -143,6 +151,16 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
             let at = format!("{name}:{}", b.line);
             if is_result(b) {
                 problems.push(format!("{at}: a `{}` block must follow a `kl` block", b.info));
+                continue;
+            }
+            if w.first().is_some_and(|x| x == "c") {
+                if let Some(f) = w.iter().find_map(|x| x.strip_prefix("file=")) {
+                    if w.len() != 2 || !f.ends_with(".c") || f.contains('/') {
+                        problems.push(format!("{at}: a C file is ```` ```c file=NAME.c ```` and nothing more"));
+                    } else {
+                        c_files.push((f.to_string(), b.body.join("\n") + "\n", at.clone()));
+                    }
+                }
                 continue;
             }
             if w.first().is_none_or(|x| x != "kl") {
@@ -163,11 +181,15 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                 continue;
             }
             match program(b, &results, &w[1..]) {
-                Ok(Some(src)) if !modules.is_empty() => {
+                Ok(Some(mut src)) if !modules.is_empty() || !c_files.is_empty() => {
                     let dir = out_dir.join(format!("guide-{stem}-L{}", b.line));
                     std::fs::create_dir_all(&dir).unwrap();
                     for (name, body, _) in modules.drain(..) {
                         std::fs::write(dir.join(format!("{name}.kl")), body).unwrap();
+                    }
+                    for (name, body, _) in c_files.drain(..) {
+                        std::fs::write(dir.join(&name), body).unwrap();
+                        src.push_str(&format!("// c: {name}\n"));
                     }
                     let f = dir.join("main.kl");
                     std::fs::write(&f, src).unwrap();
@@ -184,6 +206,9 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
         }
         for (name, _, at) in modules {
             problems.push(format!("{at}: module `{name}` has no program after it"));
+        }
+        for (name, _, at) in c_files {
+            problems.push(format!("{at}: the C file `{name}` has no program after it"));
         }
     }
     if problems.is_empty() { Ok(ex) } else { Err(problems.join("\n")) }

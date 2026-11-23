@@ -3,7 +3,7 @@
 Everything not yet done in Kl: the language, its libraries, its tooling, and
 checks still to run. The plan and the history of what is done are in
 KL_LANGUAGE_PLAN.md; the user's view of the current limits is the guide's
-chapter 13, "Known limitations". Update this file as items start and finish.
+chapter 14, "Known limitations". Update this file as items start and finish.
 
 Status words: **chosen** (agreed, not started), **in progress**, **done**
 (with the commit), **open** (not chosen yet), **won't do**.
@@ -17,7 +17,7 @@ needs from the ones before:
 
 | # | Milestone | Needs | Status |
 |---|---|---|---|
-| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | chosen |
+| F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 633f0ae, F3 docs; plan §12); board run to do |
 | R | Methods: `impl` blocks, `p.len()` | – | chosen |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
@@ -52,6 +52,14 @@ needs Kl code or a compiler change.
   the target's clang; `-l NAME` links a library.
 - Not in F: varargs (`printf`), callbacks with C calling conventions beyond
   plain `fn` values, C unions, bitfields.
+
+**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 9):
+F1 d8b4db6 (the language, the C ABI of x86_64 and KlaussCPU, C files and
+`-l`, lib/c.kl with `c.string`, `c.ptr`, `c.str`, `c.malloc`, `c.free`,
+raw pointer slices `p[a..b]` and casts, the checked-build rule), F2
+633f0ae (lldb across C, the language server, editors, `kl.buildArgs`), F3
+the docs. Still to do: the board run (tests/board.sh and
+tests/board-native.sh include the C programs).
 
 ### R: methods
 
@@ -155,13 +163,16 @@ and no files, only `print`.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
   glob imports, private fields; separate compilation (today every module is
   compiled every time).
-- **Ownership rules that are coarse** (chapter 13): one array's elements are
+- **Ownership rules that are coarse** (chapter 14): one array's elements are
   one place, a view of a global owner can't be held across a call, `for`
   can't bind owning elements, a returned view borrows all of its argument.
   Storing views needs lifetimes, which Kl chose not to have.
 - **Leaks at compile time**: they stay a run-time check (`--leak-check`) by
   decision (milestone D).
 - **Self-hosting** (klc written in Kl): not started.
+- **C interop beyond F**: varargs (`printf`), C unions and bitfields, C
+  globals (`extern let`), `noreturn` C functions, C calling Kl through
+  function values, a Kl library without `main` for a C program.
 
 ## 3. Open: systems and hardware
 

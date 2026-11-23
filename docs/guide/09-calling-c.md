@@ -1,0 +1,385 @@
+# 9. Calling C
+
+Kl programs can call C, and C can call Kl. That opens the C library (glibc
+on the PC, musl on the board's Linux, picolibc on bare metal) and any C
+you have written: give klc the C files next to the program and it compiles
+and links them with the same toolchain. C can't follow Kl's rules, so a
+call of C is `unsafe`, and only values C understands cross: integers,
+`bool`, C-like enums, pointers and structs of those.
+
+## A first call
+
+`strlen` is in every C library. Declare it with `extern fn`, without a
+body, and call it inside `unsafe`:
+
+```kl targets=x86,linux,baremetal
+use c;
+
+extern fn strlen(s: *const u8) -> u64;
+
+fn main() {
+    let s = c.string("hello, C");
+    defer free(s);
+    let n = unsafe { strlen(c.ptr(s)) };
+    print("strlen says ", n, "\n");
+}
+```
+```text output
+strlen says 8
+```
+
+A Kl `str` is a pointer and a length; a C string is a pointer to bytes
+that end at a NUL byte. `c.string(s)` (from klc's library `c`, below) makes
+an owned copy with the NUL, and `c.ptr` gives the pointer to its first byte.
+The copy is a `box []u8`, so it is freed like any owner.
+
+`extern fn name(params) -> R;` declares a C function: Kl calls it with C's
+calling convention, under its plain C name (`strlen` here). Every call needs
+`unsafe`, because the compiler can't see what C does with the pointers it
+is given; without it:
+
+```kl fail
+extern fn abs(x: i32) -> i32;
+
+fn main() {
+    print(abs(-3), "\n");
+}
+```
+```text error
+error: calling the C function `abs` needs an `unsafe` block
+note: it is declared `extern fn` here
+```
+
+## Your own C
+
+C files go on klc's command line after the program, for `klc build` and
+`klc run` alike:
+
+```
+klc build main.kl helpers.c                # then ./main
+klc run main.kl helpers.c util.c -l m      # -l NAME links a library (libm here)
+```
+
+klc compiles each C file with the target's C compiler (the same clang and
+C library it links with: see "Where it runs" below) at the program's `-O`
+level, with `-g` too under `-g`, and links them in. In this guide, a block
+marked as a C file is a file next to the program after it:
+
+```c file=gcd.c
+#include <stdint.h>
+
+/* The greatest common divisor, Euclid's way. */
+int64_t gcd(int64_t a, int64_t b)
+{
+	while (b != 0) {
+		int64_t t = a % b;
+		a = b;
+		b = t;
+	}
+	return a;
+}
+```
+
+```kl targets=x86,linux,baremetal
+extern fn gcd(a: i64, b: i64) -> i64;
+
+fn main() {
+    print(unsafe { gcd(1071, 462) }, "\n");
+}
+```
+```text output
+21
+```
+
+## C calling Kl: `export fn`
+
+`export fn` makes a Kl function C can call by its plain name. Here the C
+library's `qsort` sorts an array with a comparison written in Kl: a C file
+passes the `export fn` to `qsort`.
+
+```c file=sort.c
+#include <stdint.h>
+#include <stdlib.h>
+
+/* Written in Kl (export fn). */
+int32_t by_last_digit(const int64_t *a, const int64_t *b);
+
+static int compare(const void *a, const void *b)
+{
+	return by_last_digit(a, b);
+}
+
+void sort_by_last_digit(int64_t *xs, int64_t n)
+{
+	qsort(xs, (size_t)n, sizeof *xs, compare);
+}
+```
+
+```kl targets=x86,linux,baremetal
+extern fn sort_by_last_digit(xs: *i64, n: i64);
+
+/// For qsort, through sort.c: negative, zero or positive.
+export fn by_last_digit(a: *const i64, b: *const i64) -> i32 {
+    let x = *a % 10;
+    let y = *b % 10;
+    if x < y { -1 } else if x > y { 1 } else { 0 }
+}
+
+fn main() {
+    var xs = [53, 21, 99, 40, 17];
+    unsafe { sort_by_last_digit(&xs[0], xs.len); }
+    for x in xs {
+        print(x, " ");
+    }
+    print("\n");
+}
+```
+```text output
+40 21 53 17 99 
+```
+
+An `export fn` is an ordinary Kl function too: Kl code calls it as usual,
+and it can be a function value. klc adds a small C function of that name
+that C calls, which passes the arguments on in Kl's own convention. C
+should call `export fn`s only while the program runs, from within a C
+function Kl called (as here), and only from the program's own thread.
+
+## What crosses
+
+| Kl | C | |
+|---|---|---|
+| `i8` .. `i64`, `u8` .. `u64` | `int8_t` .. `int64_t`, `uint8_t` .. `uint64_t` | |
+| `bool` | `bool` (`_Bool`) | one byte, 0 or 1 |
+| a C-like enum (`enum E: u8 { ... }`) | its tag's integer type | `i64` without `: T` |
+| `*T`, `*const T` | `T *`, `const T *` | T must cross too |
+| `*raw T` | `T *` or `void *` | any T: C sees an opaque pointer |
+| a struct of those | the struct with the same fields | by value or by pointer |
+| `[N]T` in a struct | `T name[N]` | |
+| `()` (no result) | `void` | |
+
+A Kl struct has **C's layout**: its fields are in the order written, each
+at its natural alignment, with the same padding C puts in, so
+`struct Mixed { a: u8, b: i64, c: i16 }` and the C struct with the same
+fields have the same size (24) and offsets (0, 8, 16) on every target.
+That is a promise of the language, and the tests check it against clang on
+all three targets. Structs pass by value both ways, as C passes them on
+each target: in registers when they are small, else in memory:
+
+```c file=geometry.c
+#include <stdint.h>
+
+struct Point { int32_t x, y; };
+struct Rect { struct Point lo, hi; uint8_t layer; };
+
+int64_t area(struct Rect b)
+{
+	return (int64_t)(b.hi.x - b.lo.x) * (b.hi.y - b.lo.y);
+}
+
+struct Point centre(const struct Rect *b)
+{
+	struct Point c = { (b->lo.x + b->hi.x) / 2, (b->lo.y + b->hi.y) / 2 };
+	return c;
+}
+
+void grow(struct Rect *b, int32_t by)
+{
+	b->lo.x -= by, b->lo.y -= by, b->hi.x += by, b->hi.y += by;
+}
+```
+
+```kl targets=x86,linux,baremetal
+struct Point { x: i32, y: i32 }
+struct Rect { lo: Point, hi: Point, layer: u8 }
+
+extern fn area(r: Rect) -> i64;
+extern fn centre(r: *const Rect) -> Point;
+extern fn grow(r: *Rect, by: i32);
+
+fn main() {
+    var r = Rect { lo: Point { x: 0, y: 0 }, hi: Point { x: 4, y: 6 }, layer: 1 };
+    unsafe {
+        print(area(r), "\n");
+        grow(&r, 1);
+        let mid = centre(&r);
+        print(area(r), " ", mid.x, ",", mid.y, "\n");
+    }
+}
+```
+```text output
+24
+48 2,3
+```
+
+What can't cross is an error that says what to use instead:
+
+```kl fail
+extern fn takes_text(s: str);
+extern fn takes_items(xs: []i64);
+extern fn takes_list(xs: [dyn]i64);
+extern fn takes_fn(f: fn(i64) -> i64);
+
+fn main() {}
+```
+```text error
+the extern fn `takes_text` can't pass str (parameter `s`) to or from C: a str has no C type
+= help: for a C string use `*const u8`
+the extern fn `takes_items` can't pass []i64 (parameter `xs`) to or from C: a slice ([]i64) has no C type
+pass a pointer to the first element and the length (`p: *const i64, n: u64`, called with `&xs[0], xs.len as u64`)
+an owner ([dyn]i64) can't cross to C: C doesn't follow Kl's ownership
+C can call a Kl function declared `export fn` by its name
+```
+
+The others: `String` (pass a C string), `box T` (pass a view of what it
+holds, `*T`), tagged unions (use a C-like enum or a struct), arrays by
+value (pass a pointer), and structs that hold any of these.
+
+## Pointers, and memory C owns
+
+A `*T` or `*const T` parameter is a view, with the same rules as for a Kl
+function (chapter 6): the argument is borrowed for the call, two views of
+one place where one is writable are an error, and a view result follows
+the one-input rule, so the compiler takes it to point into the one view
+argument. That suits a C function like `strchr`. A pointer C owns (from
+`malloc`, a static buffer, `getenv`) is better declared a **raw pointer**,
+`*raw T`, which the compiler doesn't track. Struct fields that hold
+pointers are raw too, since a view can't be stored.
+
+A raw pointer is followed inside `unsafe`. Two things make C's memory easy
+to use there:
+
+- `p[a..b]` of a `*raw T` is a raw slice, `[]raw T`, of the elements from
+  `p`'s `a`-th to before its `b`-th: C's pointer and length as a Kl slice,
+  bounds-checked from then on. It needs the end (`p[..n]`), checks only
+  that `a <= b`, and panics on a null `p` unless it is empty.
+- `p as *raw U` makes a raw pointer of another type from one (C's
+  `void *`), and is safe, as making any raw pointer is.
+
+Memory C allocated goes back to C: `c.free(p)` is C's `free` (Kl's own
+`free` takes only what `alloc` made), and `c.malloc(n)` is C's `malloc`.
+
+```kl targets=x86,linux,baremetal
+use c;
+
+extern fn strdup(s: *const u8) -> *raw u8;
+
+fn main() {
+    let name = c.string("kl");
+    defer free(name);
+    unsafe {
+        let copy = strdup(c.ptr(name));       // C's memory
+        let bytes = copy[..2];                // []raw u8, two bytes
+        bytes[0] = 'K';
+        print(c.str(copy as *const u8), "\n");
+        c.free(copy);
+
+        let squares = c.malloc(4 * 8) as *raw i64;
+        let xs = squares[..4];
+        for i in 0..4 {
+            xs[i] = i * i;
+        }
+        print(xs[3], "\n");
+        c.free(squares as *raw u8);
+    }
+}
+```
+```text output
+Kl
+9
+```
+
+## C strings: `use c;`
+
+klc's library `c` (lib/c.kl) has what C strings need:
+
+| | |
+|---|---|
+| `c.string(s: str) -> box []u8` | an owned copy of `s` with a NUL after it; `free` it when done. A NUL inside `s` ends the string as C sees it |
+| `c.ptr(b: []const u8) -> *const u8` | the first byte, for a `const char *` parameter (it panics unless `b` ends in a NUL) |
+| `c.str(p: *const u8) -> str` | the C string at `p` as a str, its length found by `strlen`: a view of C's memory, valid while C keeps it there (`append` it to a String to keep it; `p` mustn't be null) |
+| `c.malloc(n: u64) -> *raw u8`, `c.free(p: *raw u8)` | C's heap |
+
+`c.str` of a pointer C owns: declare it `*raw u8`, and make it a view in
+`unsafe`, where keeping it valid is up to you:
+
+```kl
+use c;
+
+extern fn getenv(name: *const u8) -> *raw u8;
+
+fn main() {
+    let key = c.string("KL_GUIDE_NO_SUCH_VARIABLE");
+    defer free(key);
+    let v = unsafe { getenv(c.ptr(key)) };
+    if v == null {
+        print("not set\n");
+    } else {
+        print(c.str(unsafe { v as *const u8 }), "\n");
+    }
+}
+```
+```text output
+not set
+```
+
+## What `unsafe` covers, and what is still checked
+
+Calling C is `unsafe` because C can do anything with what it is given: keep
+a pointer past the call, write past the end of a buffer, free Kl's memory.
+Those are yours to get right, as with raw pointers. Everything around the
+call is still checked as for a Kl call:
+
+- a view argument is borrowed for the call, so the owner can't be freed
+  or grown meanwhile, and a writable view can't share its place with
+  another argument;
+- a view result is tied to the view argument (the one-input rule), so it
+  can't outlive it;
+- C can call back into Kl (any `export fn`), so a view of a top-level
+  variable that owns memory can't be held across a call of C, as across a
+  call of a Kl function.
+
+In return, C must keep to Kl's side of the deal: a `*T` it gets is valid
+only during the call, two `*T` parameters of an `export fn` must not
+overlap where one is written, and memory goes back to whoever allocated
+it.
+
+## Checked builds
+
+A checked build (`--checked`, chapter 6) checks every access through a
+pointer against Kl's own heap and stack. Memory klc didn't allocate (C's
+heap, C's static data, a string C returns) is **foreign**: accesses to it
+aren't checked, since the build doesn't know where C's blocks begin and
+end. Two things are still caught: an access to a dead stack frame (C's
+frames included: a pointer to a local of a C function that returned), and
+a pointer C hands back into Kl's heap, which is checked as always (a use
+after free, say). Kl's `free` of C's memory panics in a checked build,
+since only `alloc`'s blocks may be freed with it; C's code itself is never
+checked.
+
+## Where it runs
+
+| Target | C compiler and C library |
+|---|---|
+| `x86_64-linux` | the PC's `clang` (`KLC_CLANG`) and its C library (glibc) |
+| `klausscpu-linux` from the PC | klausscpu-runtime's `klausscpu-clang` wrapper and the board's sysroot (musl), linked static |
+| `klausscpu-linux` on the board | the board's own clang (/opt/llvm) and C library |
+| `klausscpu-none` | klausscpu-llvm's clang with picolibc's headers; `-l NAME` takes picolibc's libraries (libm), or the kit's on the board |
+
+The same program and C files build for all of them; `--emit-ll` writes the
+IR alone and doesn't compile the C files. In VS Code, the setting
+`kl.buildArgs` (`["helpers.c", "-l", "m"]`) adds the C files and libraries
+to every build (chapter 15). With `-g`, lldb steps from Kl into C and back
+and shows both in a backtrace; an `export fn` shows as its Kl function and
+the C function klc made for it.
+
+## Not there yet
+
+- C functions with a variable number of arguments (`printf`): calling one
+  as if it had fixed ones is wrong on some targets. Write a C function with
+  fixed arguments that calls it.
+- C unions and bitfields; C's global variables (write a C function that
+  returns the variable's address); C functions that never return can't be
+  declared so (`exit` is declared as returning nothing).
+- C calling Kl through function values: C calls Kl only by an `export
+  fn`'s name (C can take its address, as `sort.c` does above).
+- A program without `fn main` as a library for C.

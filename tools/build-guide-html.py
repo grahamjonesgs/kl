@@ -76,6 +76,8 @@ def labels(lang, words, keys):
             out.append(("io", f"switches = {keys['switches']}"))
         if "exit" in keys:
             out.append(("io", f"exit status {keys['exit']}"))
+    elif lang == "c" and "file" in keys:
+        out.append(("mod", f"C file {keys['file']} of the next program"))
     elif lang == "text" and words:
         kind = words[0]
         nice = {"output": "output", "error": "compiler error", "stderr": "stderr",
@@ -185,7 +187,7 @@ KEYWORDS = {
     "kw": ["fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue",
            "return", "struct", "enum", "match", "defer", "as", "const", "use", "device", "reg", "at",
            "interrupt", "shared", "critical", "every", "wait", "until", "change", "from",
-           "within", "ack", "box", "unsafe", "raw", "pub"],
+           "within", "ack", "box", "unsafe", "raw", "pub", "extern", "export"],
     "const": ["true", "false", "null"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn"],
     "builtin": ["print", "alloc", "free", "append", "panic", "take", "swap", "clone"],

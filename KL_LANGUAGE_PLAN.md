@@ -90,7 +90,7 @@ normal and checked; bare metal 8/8 normal and checked.
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
 a language server (`klc lsp`, T2), the VS Code extension (T3) and the
-guide's chapter 14 (T4). `cargo test` 2188/2188, debug and release (1759
+guide's chapter 15 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
 tested on gjs against a stub of the vscode API, and since used in VS Code
@@ -113,7 +113,23 @@ one file that doesn't use a library is byte-identical. `cargo test
 klaussCPU's MMIO_MAP.md and the runtime's driver, which have the newer
 SEG_RAW registers (not this work).
 
-Open items (chosen milestones F, R, O, S, P, Z, and everything else not
+Then (2026-11-23, the first of the six milestones chosen in OPEN_ITEMS.md)
+**milestone F, C interop** (§12; README "C interop (F)", the guide's new
+chapter 9): `extern fn` declares a C function, called only in `unsafe`;
+`export fn` gives a Kl function a C name C can call; integers, `bool`,
+C-like enums, pointers and structs of those cross, with C's layout and each
+target's C calling convention (matched to clang's, and tested both ways on
+x86_64, the emulator and the board's Linux build); what can't cross is an
+error that says what to use; `klc build main.kl helpers.c -l m` compiles
+and links C with the target's clang and C library (also klc on the board,
+and bare metal with picolibc); lib/c.kl has C strings (`c.string`, `c.ptr`,
+`c.str`) and C's heap (`c.malloc`, `c.free`); raw pointers gain `p[a..b]`
+and `as *raw U` for C's memory; a checked build leaves memory it didn't
+allocate unchecked. The ownership checker treats an extern call as a Kl
+call. Commits F1–F3; `cargo test` (debug and release) TOTAL_TESTS, the IR of every
+earlier program unchanged.
+
+Open items (chosen milestones R, O, S, P, Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -355,6 +371,8 @@ emulator and the board (`linux/userland/tests/mmio`: PASS).
 | **T tooling** | debug information; a language server; a VS Code extension to edit, build, run and debug; the guide's chapter on it | **done 2026-11-23** (§10): T1 `klc build -g` (7b13a1f), T2 `klc lsp` (b91247a), T3 editors/vscode 0.2.0 (e5e57aa), T4 docs. On the PC and the emulator, tested end to end. In real VS Code with Graham on 2026-11-23: highlighting, Run on board and Debug on the board's Linux (a breakpoint, the variables) work, after two fixes found there (install as a .vsix, 2aa7bda; lldb-server's PATH, d6f3f53) |
 
 | **M modules** | files as modules: `use`, `pub`, qualified names, `use m.{a}`; klc's libraries as modules | **done 2026-11-23** (§11): the module system, its tests, debug information and the language server; lib/display.kl converted (`display.bcd` added); new lib/uart.kl, fmt.kl, text.kl, random.kl |
+
+| **F C interop** | `extern fn`, `export fn`, C types and layout, the C ABI, C strings, C files and `-l` in the build | **done 2026-11-23** (§12): F1 the language, the ABI, the build and lib/c.kl (d8b4db6), F2 the tools (633f0ae), F3 docs. On the PC and the emulator; the board's Linux builds made, to be run there |
 
 Rough effort: K1 about 1–2 days; K2 and K3 about 1–2 days each; K4 about
 2–3 days including the driver; K5 about 1 day.
@@ -872,8 +890,8 @@ lldb-server on the board's Linux. Four steps, each a commit:
   lldb-dap (driven over DAP with the configurations the extension makes:
   a line breakpoint in the .kl file, the locals through the formatters,
   `next`).
-- **T4, docs**: the guide's chapter 14 (editing, building and debugging
-  in VS Code; Vim), chapters 1 and 13, the README, editors/*/README.md.
+- **T4, docs**: the guide's chapter 15 (editing, building and debugging
+  in VS Code; Vim), chapters 1 and 14, the README, editors/*/README.md.
 
 Not done or not tried: the extension in VS Code itself (Graham: install,
 reload, try the three debug targets); debugging on the board's Linux
@@ -959,7 +977,7 @@ What was built:
 - **M5, docs** (d0bf4e4): the guide's new chapter 8 (modules and
   libraries; the later chapters renumbered 9 to 14, the guide's tests and
   tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
-  the next program), chapter 13 (reference), 14 (the language server),
+  the next program), chapter 14 (reference), 15 (the language server),
   the README.
 
 Then the libraries as modules (Graham's part 2):
@@ -1009,3 +1027,175 @@ have no DWARF linkage name (the program's own keep theirs); `text.Split`
 keeps its separator as an i64 (as a u8, the one-input rule would count a
 `*Split` as something `next`'s str could view).
 
+## 12. Milestone F: C interop
+
+The brief (OPEN_ITEMS.md §1 F, Graham 2026-11-23): `extern fn` to call C
+(in `unsafe`), `export fn` for C to call Kl, C types with a tested layout
+guarantee and the targets' C ABIs, clear errors for what can't cross, a
+library `c` for C strings, C files and `-l` in the build on every target
+(klc on the board too), a rule for checked builds, the ownership checker
+kept sound around C calls; the language server, DWARF, editors and the
+guide's chapter. Out of scope: varargs, unions, bitfields, C calling Kl
+through function values.
+
+What was built:
+
+- **F1, the language, the ABI and the build** (d8b4db6):
+  - Syntax: `[pub] extern fn name(params) [-> R];` and `[pub] export fn
+    name(params) [-> R] { body }`; `extern` and `export` are contextual
+    words before `fn` (no program used either as a name, and they stay
+    names elsewhere). ast::FnAbi on FnDecl, names::FnSig and hir::Func. An
+    extern's body is empty; its parameters are names only (a module's
+    name may be one, `in_extern` in check.rs).
+  - Checking (names.rs `c_signature`, `c_names`; check.rs): each parameter
+    and the result must cross (cabi.rs `problem`, with a help line each);
+    a call of an extern needs `unsafe` (and counts as a use of it); an
+    extern is no function value; C names: the bare name (`c.strlen` is
+    `strlen`); one function per C name in the program, except the same C
+    function declared in several modules with the same C types (pointers
+    of any kind to one type are one type, `same_c_type`); not `main` for
+    an export; not a name klc's IR or runtime uses (`reserved`: `main`,
+    `memcmp`, every `kl_` word of runtime/klrt.c, `kl_irq_*`,
+    `kl_every_body`). A module's extern may take a built-in function's
+    name, called only qualified (`c.free`); `use c.{free}` is an error.
+  - Lowering (lower.rs `c_call`, `export_wrapper`, `c_decl_parts`): an
+    extern is `declare`d once under its symbol, where the function would
+    be, and called with cabi.rs's classification; an export is lowered as
+    any Kl function (`@kl.NAME`; Kl calls it so, and a function value of it
+    is that) plus `define @NAME` converting C's arguments; with `-g` the
+    wrapper has an artificial subprogram, as `main`.
+  - The ABI (src/cabi.rs), from klausscpu-llvm's
+    clang/lib/CodeGen/Targets/KlaussCPU.cpp and clang's x86_64 lowering,
+    each checked with `clang -S -emit-llvm` on a C file of every shape:
+    narrow integers `signext`/`zeroext` (bool `zeroext`; KlaussCPU
+    sign-extends every i32, x86_64 none); x86_64 structs up to 16 bytes as
+    one or two integer parts (`i(8*min(size,8))`, then `i(8*(size-8))`,
+    returned as `iN` or `{ i64, iN }`), byval (align max(align, 8)) when
+    the integer registers left (6, 5 with sret) can't hold all its parts,
+    or when bigger than 16; KlaussCPU structs up to 8 bytes as `iN`, up to
+    16 as `[2 x i64]`, bigger ones as a pointer to a caller's copy; sret
+    for results that don't fit. Parts go through a 16-byte, 8-aligned
+    temporary. Where clang picks a narrower part type (`{ i64, i8 }` for a
+    16-byte struct whose last 7 bytes are padding) klc's is the same
+    register or stack slot.
+  - Raw pointers: `p[a..b]` of a `*raw T` whose T can't itself be sliced
+    is a `[]raw T` in `unsafe` (lower.rs `slice_ptr`: 0 <= a <= b as
+    signed, b >= 0; a null p panics unless the slice is empty; no loans);
+    `p as *raw U` between raw pointer types, safe. Slicing *through* a
+    `*raw [N]T` needs `unsafe` now: it didn't (a hole found while adding
+    this: `p[..]` read a dead frame in safe code; tests/fail/raw_slices).
+  - The ownership checker: an extern call is an `H::Call`, so it is
+    checked as a call of a Kl function with that signature (argument
+    loans, two-phase, conflicting arguments, the one-input rule for a view
+    result, `across_call` for views of global owners, whose message says
+    C may call back an export fn); own.rs and borrow.rs skip the empty
+    bodies.
+  - The build (driver.rs): `FILE.c` arguments and `-l NAME`/`-lNAME`;
+    each C file compiled on its own (`-O` level, `-g`; not with the
+    runtime's `-D` options) into the private temporary directory as
+    `cK-STEM.o`, then linked: hosted with the same clang (host clang;
+    klausscpu-clang with the board's sysroot, `-static`; the board's own
+    clang under KLC_HOST=klausscpu-linux), bare metal with
+    klausscpu-llvm's clang, picolibc's headers and `-L
+    picolibc-install/lib -lNAME` before libc.a. `--emit-ll` ignores them;
+    a missing C file is klc's error. The bare-metal kit gains libm.a.
+  - lib/c.kl: `string(s) -> box []u8` (an existing owner, freed with
+    `free`, that lends the `[]const u8` `ptr` takes: no new type), `ptr`,
+    `str` (strlen and `p[..n] as str`), `malloc`, `free`.
+  - Checked builds: no runtime change was needed. kl_check_slow already
+    passes an address in no block of its table and not in the dead stack,
+    so C's memory is unchecked ("foreign"), while Kl's blocks reached
+    through C are checked and a pointer into a returned C frame panics.
+    Kl's `free` of C's memory panics (checked; undefined otherwise).
+  - Tests: run/ffi_abi (every struct size 1–24 and shapes, all scalar
+    widths both ways, registers running out, sret with stack arguments,
+    exports C calls), ffi_layout (C measures Kl's sizeof and offsetof on
+    Kl's values and checks them against its own), ffi_memory,
+    ffi_checked, ffi_checked_{freed,free_c,frame}, raw_slice_{null,bounds};
+    fail/ffi_{types,calls,names,dup_names,borrows,builtin_names},
+    raw_slices; tests/suite.rs `// c:` lines, `c_files_cli`, and
+    `board_host` with a C file and `-l m` (fake clang) and bare metal with
+    the kit; tests/board.sh and board-native.sh build the C files.
+- **F2, the tools** (633f0ae): tests/debug/ffi (lldb: a breakpoint in an
+  export fn C calls, `bt` through C, `step` into C); klc lsp hover shows
+  `extern fn`/`export fn` with the C name (tests/lsp); `extern`/`export`
+  highlighted in VS Code and Vim; the extension's `kl.buildArgs` (0.2.6).
+- **F3, docs**: the guide's chapter 9 "Calling C" (later chapters
+  renumbered 10 to 15, every reference updated; a ```` ```c file=NAME.c ````
+  block is a C file of the next program, tests/guide/mod.rs), chapters 1,
+  6, 8, 14 (reference: syntax, the C interop section, options, errors,
+  limitations), 15; the README; this section; OPEN_ITEMS.md.
+
+Decisions the brief left open, and why:
+
+- **The C ABI in klc, not C shims.** klc could have generated a C file of
+  wrappers for clang to compile, getting the ABI for free; instead it
+  emits clang's own lowering, so `--emit-ll` stays the whole program, no
+  extra C compile runs, and the IR of Kl-to-Kl calls is untouched. The
+  risk, a mismatch with clang, is what tests/run/ffi_abi covers on x86_64
+  and the emulator (and the board's build), passing every size and shape
+  both ways.
+- **`c.string` returns `box []u8`**, an existing owner type, rather than a
+  new CString type: moves, `free`, `defer free`, the leak checker and the
+  borrow rules apply unchanged, and it lends the `[]const u8` that
+  `c.ptr` takes, so the checker keeps it alive across the call.
+- **Pointers C owns are `*raw T`**; struct fields holding pointers are raw
+  (views can't be stored). A `*T` parameter is a view with a Kl call's
+  rules; a view result follows the one-input rule (right for `strchr`,
+  conservative for others), so the guide recommends `*raw` for C-owned
+  results.
+- **`*raw T` is opaque to C for any T**; `*T`/`*const T` require T to cross
+  (C reads through them).
+- **Foreign pointers are unchecked** in checked builds, as above: the
+  build can't know C's blocks, and treating them as errors would make
+  every C buffer unusable.
+- **`p[a..b]` and raw casts** were needed for `c.str` (a str from a
+  pointer and a length) and for C's buffers; slicing a raw pointer is the
+  smallest form that fits Kl's slices (Zig has the same).
+- **C names are never qualified**, so `pub extern fn` in two modules can
+  declare one C function; Kl names stay qualified.
+- **`kl.buildArgs`** in the VS Code extension (not asked for): without it a
+  program with C files can't be built from the editor.
+
+Invariants for a reviewer to check:
+
+1. `c_call` and `export_wrapper` take their IR parameter list from
+   `c_decl_parts`, consuming it in order: sret first, then one entry per
+   Scalar or Indirect parameter and one per Direct part. A change to one
+   of the three must change the others.
+2. The x86_64 register count runs over the parameters in order: a scalar
+   takes one register while any are left (saturating), a Direct struct
+   needs all its parts free or goes byval. Clang turns such a struct into
+   one integer when no register is left at all (`getIndirectResult`): the
+   same stack slot, so equivalent.
+3. A Direct part never reaches past the 16-byte temporary, and only the
+   struct's own bytes are copied into it (the rest is undefined, as in
+   clang's coercion through memory).
+4. An export's Indirect parameter is handed to the Kl function as its own
+   copy, which Kl may write: x86_64's byval is the callee's copy, and
+   KlaussCPU's caller makes a temporary the callee may change
+   (`dead_on_return` in clang's IR).
+5. Without `extern`/`export`, the IR is byte-identical (tests/ir.sums,
+   only additions).
+6. Every symbol klc's IR declares or defines itself is `reserved`, else a
+   second `declare` of it breaks the IR; `kl_irq_body_N`, `kl_irq_entry_N`
+   and `kl_every_body` come from the handlers, the rest from klrt.c.
+7. Two declarations of one C function produce one `declare`; their types
+   must agree as C types (`same_c_type`), since every call site uses the
+   attributes of its own declaration's types.
+8. A raw pointer's slice creates no loan (borrow.rs treats it as a raw
+   slice), so it needs `unsafe`; slicing through a raw pointer to an array
+   needs it too.
+9. An extern call's place in the checker is a Kl call's: if a future
+   change special-cases `H::Call` (for example skipping `across_call` for
+   calls known not to reach a global), externs must stay "may call any
+   export fn".
+10. The handler analysis (check.rs `contexts`) can't see through C: a
+    handler that calls C, which calls an export fn that allocates, isn't
+    caught. Documented (the guide: C may call export fns only within a
+    call Kl made); `unsafe` is the promise.
+
+Known limitations (the guide's chapters 9 and 14): no varargs, unions,
+bitfields, C globals or `noreturn`; C calls Kl only by an export's name;
+a program always has Kl's `main`; `export fn` must be called on the
+program's thread, while it runs; C code is never checked.

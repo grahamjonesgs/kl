@@ -1,4 +1,4 @@
-# 13. Reference
+# 14. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -19,7 +19,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 9)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 10)
     reg ctl: RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -35,6 +35,8 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
+extern fn labs(x: i64) -> i64;               // a C function (chapter 9)
+export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
     let p = Point { x: 1, y: 2 };            // an immutable variable
@@ -66,12 +68,14 @@ fn main() {
     print(big, " ", d, " ", total, " ", area(Shape.Circle(2)), " ", apply(twice, 4), "\n");
     print(s, " ", h.x, " ", zeros[3], " ", fresh, " ", safe >= 0, " ", LIMIT, "\n");
     print(first, " ", s == "n=2", " ", zeros == [0, 0, 0, 0], "\n");   // == by content
+    print(unsafe { labs(-7) }, " ", kl_half(9), "\n");   // calling C needs unsafe
 }
 ```
 ```text output
 big East 201 12 8
 n=2 3 0 0 true 200
 4 true true
+7 4
 ```
 
 ## Lexical
@@ -88,7 +92,8 @@ n=2 3 0 0 true 200
   struct enum match as true false defer null const box unsafe`.
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
-  linux waitable R W RW bit bits`, and `raw` after `*` or `[]` in a type.
+  linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type, and
+  `extern` and `export` before `fn`.
   (`as` also follows a field's bits.)
 - **Built-in functions**: `print alloc free append panic take swap clone`. They can't be
   redefined or used as values.
@@ -109,7 +114,7 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe` |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 9) |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `uN` (registers only) | an N-bit register or field value |
@@ -150,7 +155,9 @@ From the tightest to the loosest. Binary operators associate to the left.
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
 side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `[a..=b]`,
-`f(x)`, `.len`, `.cap`, `.trigger()`.
+`f(x)`, `.len`, `.cap`, `.trigger()`. `as` also makes raw pointers: `p as
+*raw T` from a view or owner, `p as *raw U` from another raw pointer, and
+back to a view or owner in `unsafe`.
 
 ## Statements and expressions
 
@@ -175,6 +182,7 @@ fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
+extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
 ```
@@ -201,8 +209,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 9), `uart` (chapter
-  10), `fmt`, `text` and `random` (chapter 8).
+- The built-in libraries: `board`, `display` (chapter 10), `uart` (chapter
+  11), `fmt`, `text` and `random` (chapter 8), `c` (chapter 9).
 
 ## Built-in functions
 
@@ -220,6 +228,40 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
 | `Dev.reg.trigger()` | writes a trigger register |
 
+## C interop
+
+Chapter 9.
+
+```text
+extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
+export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl calls it as usual)
+klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
+```
+
+- **What crosses**: integers (`int8_t` .. `uint64_t`), `bool` (C's `bool`),
+  C-like enums (their tag type), `*T`, `*const T` (T must cross), `*raw T`
+  (any T: opaque to C), and structs of those (arrays inside). Not: `str`,
+  slices, `[dyn]T`, String, `box`, tagged unions, function values, arrays
+  by value, structs of size 0.
+- **Layout**: a struct's fields are in order, naturally aligned, padded as
+  C pads them: the C struct with the same fields matches it on every
+  target. By value, structs follow the target's C ABI (registers up to 16
+  bytes, else memory).
+- **Names**: the C name is the function's own, never qualified by a
+  module; one function per C name in the program; not `main`, nor a name
+  klc's runtime uses (`kl_...`, `memcmp`). A module's `extern fn` may
+  take a built-in's name and be called qualified: `c.free` is C's free.
+- **Checking**: an extern call's view arguments and result follow the
+  rules of a Kl call (borrowed for the call, the one-input rule), and no
+  view of a global owner is held across one (C may call back into Kl).
+  An `extern fn` is no function value.
+- **Library `c`**: `c.string(s) -> box []u8` (a NUL-terminated copy),
+  `c.ptr(b) -> *const u8`, `c.str(p) -> str` (through `strlen`),
+  `c.malloc(n)`, `c.free(p)` (C's heap).
+- **Checked builds**: memory klc didn't allocate isn't checked (except dead
+  stack frames); a pointer into Kl's heap is, wherever it came from; Kl's
+  `free` of C's memory panics.
+
 ## Hardware syntax
 
 ```text
@@ -229,25 +271,27 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 9
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 10
 and `lib/board.kl`.
 
 ## klc
 
 ```text
-klc build FILE.kl [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
-klc run   FILE.kl [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
+klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
+klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 14)
+klc lsp                                        (a language server on stdin/stdout; chapter 15)
 ```
 
 | Option | |
 |---|---|
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 9) |
+| `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
-| `--emit-ll` | write LLVM IR instead of an executable |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 14) |
+| `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 15) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
@@ -267,6 +311,10 @@ usage error, 128 for `klc run` when the program was killed by a signal.
 | `klausscpu-linux` (from the PC) | `../klausscpu-runtime/linux/rustc/klausscpu-clang` | `KLC_KLAUSSCPU_CLANG` |
 | `klausscpu-none` | `../klausscpu-llvm/build/bin` clang and ld.lld; `../klausscpu-runtime` with `picolibc-install` | `KLAUSSCPU_LLVM_BIN`, `KLC_KLAUSSCPU_RUNTIME` |
 | on the board | `clang` from PATH (`/opt/llvm/bin`) | `KLC_CLANG` |
+
+A program's C files are compiled by the same compiler with the target's C
+library: glibc on the PC, the board's musl sysroot, picolibc's headers on
+bare metal.
 
 ### Environment variables
 
@@ -381,6 +429,11 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `f` returns a view (*T), but has 2 view parameters it could view `` | the one-input rule: return an index, an owner, or a value |
 | `` `f` returns a view of `x`, a local variable `` | return the value (a copy or an owner) instead |
 | `can't dereference a raw pointer outside an `unsafe` block` | `unsafe { ... }`, after checking it yourself |
+| `calling the C function `f` needs an `unsafe` block` | `unsafe { f(...) }`: the compiler can't check what C does |
+| `the extern fn `f` can't pass str (parameter `s`) to or from C` | a type C doesn't have: the message's help says what to use (`*const u8` and `c.string`, a pointer and a length, a raw pointer) |
+| `` `f` is a C function (`extern fn`): it can only be called `` | wrap it in a Kl function to use as a value |
+| `the C function `f` is declared twice with different types` | C names are global: declare it the same way everywhere |
+| `slicing a raw pointer needs an end` | `p[..n]`: a pointer doesn't know its length |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
 | `non-exhaustive match ...` | add the missing arms, or `_` |
@@ -440,6 +493,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   works only for `waitable` registers (the switches).
 - **The mock is a register file**: no FIFOs, no device behaviour.
 - **Bare metal on the board** replaces Linux until the next boot.
+- **C interop** has no varargs (`printf`: call it from a C function with
+  fixed arguments), no C unions or bitfields, no C globals, no `noreturn`
+  C functions, and C calls Kl only by an `export fn`'s name, not through
+  Kl function values. A program always has Kl's `main`. C code is never
+  checked, not even in a checked build.
 
 ## Exercises
 

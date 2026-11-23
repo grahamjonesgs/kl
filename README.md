@@ -37,6 +37,10 @@ language server (`klc lsp`) and a VS Code extension that edits, builds,
 runs and debugs Kl programs ("Editor support"). And milestone **M**,
 modules ("Modules" below): one file is one module, `pub` items,
 `module.name` and `use module.{a, b}`, with klc's libraries as modules.
+And milestone **F**, C interop ("C interop (F)" below): `extern fn` calls
+C, `export fn` lets C call Kl, structs have C's layout and pass by the
+target's C ABI, `klc build main.kl helpers.c -l m` compiles and links C,
+and the library `c` has C strings.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -76,6 +80,7 @@ target/debug/klc build prog.kl -o prog --target x86_64-linux
 target/debug/klc build prog.kl -o prog            # for the board's Linux (the default target)
 target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
 target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
+target/debug/klc run prog.kl helpers.c -l m       # with C files and a library (F)
 target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
@@ -86,7 +91,8 @@ Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 (debug information: DWARF for lldb and gdb; see "Debug information"
 below), `--leak-check` and
 `--checked` (see Memory below), `--mmio linux|mock` (how a hosted program reaches device
-registers; see Hardware below). `klc run` builds for the machine klc runs
+registers; see Hardware below), C files (`FILE.c`, compiled and linked
+with the program) and `-l NAME` (link libNAME; see "C interop (F)"). `klc run` builds for the machine klc runs
 on (x86_64 on the PC, the board's Linux on the board) and exits with the
 program's status.
 
@@ -1455,6 +1461,110 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   with a main.kl is one program), tests/fail/modules_*, tests/debug/modules
   (lldb), tests/lsp/mods, and the guide's chapter 8.
 
+### C interop (F)
+
+Kl calls C and C calls Kl. The guide's chapter 9 is the manual.
+
+```
+// main.kl                                   // helpers.c
+use c;                                       #include <stdint.h>
+                                             struct Point { int32_t x, y; };
+struct Point { x: i32, y: i32 }              int64_t kl_area(struct Point p);
+extern fn strlen(s: *const u8) -> u64;
+extern fn scale(p: Point, k: i32) -> Point;  struct Point scale(struct Point p, int32_t k)
+extern fn area_of(p: *const Point) -> i64;   { p.x *= k; p.y *= k; return p; }
+export fn kl_area(p: Point) -> i64 {
+    p.x as i64 * p.y as i64                  int64_t area_of(const struct Point *p)
+}                                            { return kl_area(*p); }
+
+fn main() {                                  // klc run main.kl helpers.c
+    let s = c.string("hi");
+    defer free(s);
+    let p = unsafe { scale(Point { x: 2, y: 3 }, 10) };
+    print(unsafe { strlen(c.ptr(s)) }, " ", unsafe { area_of(&p) }, "\n");
+}
+```
+
+- **`extern fn name(params) -> R;`** declares a C function: no body, called
+  under its plain C symbol with the target's C calling convention. Every
+  call needs `unsafe` (the compiler can't check what C does with
+  pointers). It is no function value. `pub extern fn` in a module exports
+  the declaration; the C name is never qualified (`c.strlen` calls
+  `strlen`).
+- **`export fn name(...) { ... }`** is a Kl function with a C wrapper of
+  its plain name, so C can call it (Kl calls the Kl function directly, as
+  any other). C should call it only from within a call Kl made, on the
+  program's thread.
+- **C names** are global: one function per name in the program (the same
+  C function may be declared in several modules with the same C types:
+  pointers of any kind to one type are one C type); not `main`, nor a name
+  klc's runtime uses (its `kl_` functions, `memcmp`); an extern and an
+  export of one name is an error. A module's `extern fn` may take a
+  built-in function's name (called only qualified): `c.free` is C's free.
+- **Types that cross** (src/cabi.rs `problem`): `i8`..`u64` as
+  `int8_t`..`uint64_t`, `bool` as C's `bool`, a C-like enum as its tag's
+  integer, `*T`/`*const T` when T crosses, `*raw T` for any T (opaque to C),
+  and structs whose fields all cross (arrays inside them too). The others
+  are errors whose help says what to use: `str` (`*const u8` from
+  `c.string`, or a pointer and a length), slices (a pointer and a length),
+  `[dyn]T`, String, `box` (a view, or a raw pointer), tagged unions (a
+  C-like enum or a struct), `fn` values (C calls an `export fn` by name),
+  arrays by value (a pointer), size-0 structs.
+- **Layout guarantee**: a struct is laid out as LLVM lays out its
+  `%struct` under the target's data layout, which is clang's layout of the
+  C struct with the same fields: in order, naturally aligned, padded at the
+  end to its alignment. tests/run/ffi_layout has C measure Kl's sizes and
+  offsets on Kl's own values, on all three targets.
+- **The C ABI** (src/cabi.rs, from clang's own lowering; `klc --emit-ll`
+  shows the declarations): narrow integers are `signext`/`zeroext` (bool
+  `zeroext`; KlaussCPU sign-extends every 32-bit one). x86_64: a struct up
+  to 16 bytes goes in one or two integer registers (as `iN` parts), or
+  whole on the stack (`byval`) when the registers left can't hold it (an
+  `sret` pointer takes one); bigger ones `byval`, returned through `sret`.
+  KlaussCPU (Linux and bare metal): up to 8 bytes one `iN`, up to 16
+  `[2 x i64]`, bigger ones by a pointer to a copy the caller makes, and
+  `sret`. tests/run/ffi_abi passes every size and shape both ways.
+- **Ownership**: an extern call is checked as a Kl call of its signature:
+  view arguments are borrowed for the call (two of one place, one
+  writable, is an error), a view result follows the one-input rule, and no
+  view of a global owner may be live across it, since C may call back an
+  `export fn`. C must keep to Kl's side: a view is valid during the call
+  only, and memory goes back to whoever allocated it.
+- **Raw pointers for C's memory**: `p[a..b]` of a `*raw T` (in `unsafe`)
+  is the `[]raw T` of its elements a to b (0 <= a <= b is checked, and a
+  null `p` only when empty), and `p as *raw U` changes a raw pointer's
+  type, safely. Slicing *through* a raw pointer (`(*raw [N]T)[..]`) needs
+  `unsafe` now; it didn't before (a hole closed by F).
+- **The library `c`** (lib/c.kl): `c.string(s) -> box []u8` (a copy with a
+  NUL), `c.ptr(b) -> *const u8` (its first byte; panics without the NUL),
+  `c.str(p) -> str` (a C string as a view, through strlen), `c.malloc`,
+  `c.free` (C's heap).
+- **The build**: `klc build|run main.kl a.c ... -l NAME` (or `-lNAME`)
+  compiles each C file on its own with the target's clang (the host clang
+  and glibc; klausscpu-runtime's klausscpu-clang wrapper and the board's
+  musl sysroot; the board's own clang under klc on the board; klausscpu-llvm's
+  clang with picolibc's headers for bare metal) at the program's `-O` level
+  (and `-g`), and links the objects and libraries (bare metal: `-L`
+  picolibc-install/lib before libc.a, so `-l m` is picolibc's libm; the
+  bare-metal kit has libm.a). `--emit-ll` writes the IR alone. A missing
+  C file is klc's error; a C error is clang's.
+- **Checked builds**: memory klc didn't allocate (C's heap, data, strings)
+  is foreign, and its accesses aren't checked (the build can't know C's
+  blocks); a dead stack frame (C's too) is still caught, and a pointer C
+  hands back into Kl's heap is checked as always. Kl's `free` of C's
+  memory panics. C code isn't instrumented.
+- **Debug information**: `-g` builds the C files with `-g` too; an
+  `export fn`'s wrapper has an artificial subprogram, so lldb's `bt` shows
+  the Kl function, its wrapper, the C caller and Kl's `main`
+  (tests/debug/ffi).
+- **Not in F**: varargs (`printf`), C unions, bitfields, C globals,
+  `noreturn`, C calling Kl through function values, a Kl library without
+  `main`.
+- Tests: tests/run/ffi_abi, ffi_layout, ffi_memory, ffi_checked*,
+  raw_slice_*, tests/fail/ffi_*, raw_slices, tests/debug/ffi, the language
+  server's session, `c_files_cli` and `board_host` in tests/suite.rs, and
+  the guide's chapter 9. A test's `// c: FILE.c` lines name its C files.
+
 ### Not yet
 
 See the plan for: floats, user-defined generics (not planned) and
@@ -1497,6 +1607,9 @@ PC's klc behave the same way, for tests.
   linked static, as from the PC. Each build compiles the runtime too
   (about 1100 lines of C), so on the board's 100 MHz CPU expect several
   seconds (not measured yet).
+- **C files** (`klc build main.kl helpers.c`) are compiled by the same
+  clang, the board's, for klausscpu-linux, and with the kit's picolibc
+  headers for bare metal (whose `-l m` takes the kit's libm.a).
 - **klausscpu-none** (bare metal) needs klausscpu-runtime's start-up code
   and picolibc, which the board doesn't have. Without them klc says so
   and how to get them. build-board-klc.sh also makes
@@ -1565,7 +1678,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 14 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 15 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## The language server (`klc lsp`)
@@ -1648,6 +1761,7 @@ src/own.rs      the static-str rule (D)
 src/borrow.rs   the ownership checker's control flow graph, and moves (D)
 src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
 src/types.rs    Kl's types
+src/cabi.rs     C interop: the types that cross to C, the targets' C calling conventions
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
 src/debuginfo.rs  the DWARF metadata of `-g` builds
@@ -1660,19 +1774,22 @@ runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random)
+lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random, c)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to
 registers), handles structs, arrays, slices and tagged unions by address
 and copies them with `llvm.memcpy`, and has no target-specific
-attributes: only the `target datalayout` and `target triple` lines, and
-the register accesses (volatile loads and stores, or runtime calls),
+attributes (except C calls, below): only the `target datalayout` and
+`target triple` lines, and the register accesses (volatile loads and stores, or runtime calls),
 differ between targets, and on bare metal the interrupt entries (module
 asm) and the start-up code that installs them. A top-level variable is
 the global `@kl.g.NAME`. Kl functions are `internal`; only the `main`
-wrapper and the handlers' bodies (`kl_irq_body_N`, `kl_every_body`) use
-the C ABI. A function value is a pointer to the `@kl.NAME` function, and
+wrapper, the handlers' bodies (`kl_irq_body_N`, `kl_every_body`), the
+calls of `extern fn`s and the wrappers of `export fn`s (`@NAME`, F) use
+the C ABI, and only those carry `signext`/`zeroext`, `byval` and `sret`
+attributes, as the target's clang does (the IR then differs between
+targets there). A function value is a pointer to the `@kl.NAME` function, and
 an indirect call passes arguments exactly as a direct call does. A tagged
 union is `%enum.NAME = type { tag, [k x iA] }`; a variant's values are
 laid out in the payload area as the struct `{ T1, T2, ... }`. A `match`
@@ -1693,6 +1810,8 @@ the layout allows).
   baremetal`, the default). tests/suite.rs's header lists every line.
 - `tests/fail/*.kl`: programs that must be rejected; each `// error:` line
   is a substring of the expected diagnostics.
+- `// c: FILE.c` lines name a program's C files (next to it), compiled and
+  linked with it on every target (C interop, F).
 - In `tests/run`, `tests/fail` and the examples, a directory with a
   `main.kl` is one program of several modules (main.kl and the files next
   to it); the guide's `kl module=NAME` blocks become such directories.
@@ -1773,7 +1892,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 14 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 15 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over
