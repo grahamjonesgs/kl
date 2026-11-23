@@ -710,10 +710,9 @@ patterns for the eight-digit display: a `u64` with one byte per digit, byte
 0 the rightmost, bits 0..6 the segments a..g and bit 7 the decimal point.
 The functions are pure (no register access, no `use board;` needed), so
 they run and test on every target; showing the result takes the display's
-`SEG_RAW` register (`Seg7.raw = display.text("HELLO");`), which comes with
-a newer bitstream and isn't in lib/board.kl yet. Until then the board has
-the hex registers (`Seg7.all` and the rest), for which `display.bcd` gives
-decimal digits.
+`SEG_RAW` register (`Seg7.raw = display.text("HELLO");`, bitstreams with
+`Timer.cpu_features.seg_raw`, from seg7raw_release_8ad3039). For the hex
+registers (`Seg7.all` and the rest), `display.bcd` gives decimal digits.
 
 | Item | Gives |
 |---|---|

@@ -93,8 +93,9 @@ Some details of the common ones:
 
 ## Letters on the display: `use display;`
 
-The hex registers can only show the digits 0 to F. Newer bitstreams add a
-register, `SEG_RAW`, that drives the segments directly: one byte per digit,
+The hex registers can only show the digits 0 to F. A second register,
+`Seg7.raw` (`SEG_RAW`, on bitstreams from seg7raw_release_8ad3039, which
+set `Timer.cpu_features.seg_raw`), drives the segments directly: one byte per digit,
 byte 0 the rightmost, bits 0 to 6 the segments a to g and bit 7 the decimal
 point.
 
@@ -151,17 +152,33 @@ and `display.BLANK` and `display.DASHES` the all-blank and all-`-` patterns.
 lib/display.kl lists every character's glyph. `use display.{text, dec};`
 brings those two in so that they can be written without `display.`.
 
-Showing a pattern needs `SEG_RAW`, which is **coming soon**: a newer
-bitstream has it, and lib/board.kl will get it as `Seg7.raw` once that
-bitstream is the board's. Then this will work:
+To show a pattern, write it to `Seg7.raw`. Check the feature bit first if
+the program may meet an older bitstream, where the register reads 0 and
+ignores writes:
 
-```kl fragment
-Seg7.raw = display.text("HELLO");
+```kl hw targets=x86,linux,baremetal mock="0xf00f0048=0x40000000"
+use board;
+use display;
+
+fn main() {
+    if Timer.cpu_features.seg_raw {
+        Seg7.raw = display.text("HELLO");
+        print("HELLO is up\n");
+    } else {
+        print("no Seg7.raw on this bitstream\n");
+    }
+}
+```
+```text output
+HELLO is up
 ```
 
-Until then, the board's display has the hex registers, `Seg7.all` and the
-others above, which show hex digits; `display.bcd` turns a number into the
-decimal digits they show:
+A write to `Seg7.all`, `Seg7.low`, `Seg7.high` or `Seg7.blank` goes back to
+hex digits. examples/display_demo.kl shows text, numbers, decimal points, a
+spinner and a count on the board.
+
+For the hex registers, `display.bcd` turns a number into the decimal
+digits they show:
 
 ```kl hw targets=x86,linux,baremetal
 use board;

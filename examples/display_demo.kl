@@ -19,19 +19,19 @@ fn main() {
         print("this bitstream has no Seg7.raw (CPU_FEATURES[30])\n");
         return;
     }
-    show(display_text("HELLO"), "HELLO", 1500);
-    show(display_text("Kl 0.1"), "Kl 0.1", 1500);
-    show(display_dec(-42), "      -42 (right-aligned, blank leading digits)", 1500);
-    show(display_fixed(31415, 4), "   3.1415", 1500);
-    show(display_hex(0xBEEF, 4), "     bEEF (hex b and d drawn properly)", 1500);
-    show(display_text("dAd bAd"), "dAd bAd", 1500);
+    show(display.text("HELLO"), "HELLO", 1500);
+    show(display.text("Kl 0.1"), "Kl 0.1", 1500);
+    show(display.dec(-42), "      -42 (right-aligned, blank leading digits)", 1500);
+    show(display.fixed(31415, 4), "   3.1415", 1500);
+    show(display.hex(0xBEEF, 4), "     bEEF (hex b and d drawn properly)", 1500);
+    show(display.text("dAd bAd"), "dAd bAd", 1500);
 
     // A spinner on the rightmost digit: one outer segment at a time.
     print("a spinner on the right digit\n");
-    let ring: [6]u8 = [DISPLAY_A, DISPLAY_B, DISPLAY_C, DISPLAY_D, DISPLAY_E, DISPLAY_F];
-    var segs = display_text("LOAd");
+    let ring: [6]u8 = [display.SEG_A, display.SEG_B, display.SEG_C, display.SEG_D, display.SEG_E, display.SEG_F];
+    var segs = display.text("LOAd");
     for turn in 0..24 {
-        segs = display_put(segs, 0, ring[turn % 6]);
+        segs = display.put(segs, 0, ring[turn % 6]);
         Seg7.raw = segs;
         let start = Timer.clock_ms;
         wait until Timer.clock_ms - start >= 80;
@@ -40,11 +40,11 @@ fn main() {
     // Count 0 to 200 in a little over 2 seconds.
     print("counting to 200\n");
     for n in 0..201 {
-        Seg7.raw = display_dec(n);
+        Seg7.raw = display.dec(n);
         let start = Timer.clock_ms;
         wait until Timer.clock_ms - start >= 10;
     }
-    show(display_text("donE"), "donE", 0);
+    show(display.text("donE"), "donE", 0);
 }
 
 // It needs someone looking at the board: tests/board.sh builds it but

@@ -12,8 +12,9 @@
 //      ddd  .dp
 //
 // Nothing here touches a register (and nothing needs `use board;`), so it
-// works on every target. The display will take such a pattern through its
-// SEG_RAW register on a newer bitstream (`Seg7.raw = display.text("HELLO");`).
+// works on every target. The display takes such a pattern through its
+// SEG_RAW register (`Seg7.raw = display.text("HELLO");`; bitstreams with
+// `Timer.cpu_features.seg_raw`).
 // For the hex registers it has now (Seg7.all, low and high), `bcd` turns a
 // number into binary-coded decimal.
 //
