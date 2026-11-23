@@ -1,0 +1,29 @@
+// `None`, `Ok(x)` and `Err(e)` need a type from their context; a context
+// of another type is a mismatch; the variants' values (milestone O).
+fn main() {
+    let a = None;
+    let b = Ok(3);
+    let c = Err("bad");
+    let d: i64 = None;
+    let e: Option<i64> = Some("x");
+    let f: Option<i64> = Some;
+    let g: Option<i64> = None(1);
+    let h: Result<i64, str> = Ok(1, 2);
+    let i = Some(print("x"));
+    let j: Result<i64, str> = Some(1);
+    print(None == None, "\n");
+}
+
+// error: option_infer.kl:4:13: error: can't tell which `Option` type `None` is here
+// error: option_infer.kl:5:13: error: can't tell which `Result` type `Ok(...)` is here: it needs both the value's type and the error's
+// error: option_infer.kl:6:13: error: can't tell which `Result` type `Err(...)` is here: it needs both the value's type and the error's
+// error: option_infer.kl:7:18: error: mismatched types: expected i64, found `None`, a variant of `Option`
+// error: option_infer.kl:8:31: error: mismatched types: expected i64, found str
+// error: option_infer.kl:9:26: error: `Some` holds a value: write `Some(x)`
+// error: option_infer.kl:10:26: error: `None` holds no value; write it without `()`
+// error: option_infer.kl:11:31: error: `Ok` holds one value, but 2 were given
+// error: option_infer.kl:12:18: error: `Some` needs a value, and this has none (its type is ())
+// error: option_infer.kl:13:31: error: mismatched types: expected Result<i64, str>, found Option<i64>
+// error: option_infer.kl:14:11: error: can't tell which `Option` type `None` is here
+// error: help: give the variable a type: `let x: Option<i64> = None;`
+// no-error: option_infer.kl:14:19:

@@ -1,0 +1,51 @@
+// `wait change ... within T` without `else` gives an `Option` (milestone
+// O): `Some(new value)`, or `None` when the time is up. On the mock, whose
+// KL_MMIO_MOCK script changes registers after a number of reads (each
+// sample of a wait is one): a whole register, a field, an enum field in a
+// `while let`, and a let-else (tests/fail/option_syntax.kl: without the
+// parentheses there).
+use board;
+
+enum Mode: u8 { Idle = 0, Run = 1, Stop = 2, Fault = 3 }
+
+device Dev at 0xF009_0000 {
+    reg st : R u8 @ 0x00 waitable { mode: bits 1..0 as Mode, ready: bit 7 }
+}
+
+fn main() {
+    // The switches read 0x1, then 0x9 from their 3rd read on.
+    var sw = Board.switches;
+    match wait change Board.switches from sw within 5 s {
+        Some(v) => {
+            print("changed to ", v, "\n");
+            sw = v;
+        }
+        None => print("no change\n"),
+    }
+    let up = wait change Board.switches.sw3 from false within 100 ms;
+    print("sw3 up: ", up == Some(true), "\n");
+    let same = wait change Board.switches from sw within 30 ms;
+    print("timeout gives None: ", same.is_none(), "\n");
+    var n = 0;
+    while let Some(m) = wait change Dev.st.mode within 50 ms {
+        print("mode ", m, "\n");
+        n += 1;
+    }
+    print(n, " mode changes\n");
+    // In a let-else the wait is in parentheses (else `else` is its own).
+    let Some(r) = (wait change Dev.st.ready from false within 1 s) else {
+        panic("never ready");
+    };
+    print("ready: ", r, "\n");
+}
+
+// mock: 0xf0040008=0x1,0xf0040008@3=0x9
+// mock: 0xf0090000@2=0x1,0xf0090000@4=0x3,0xf0090000@7=0x83
+// out: changed to 9
+// out: sw3 up: true
+// out: timeout gives None: true
+// out: mode Run
+// out: mode Fault
+// out: 2 mode changes
+// out: ready: true
+// targets: x86

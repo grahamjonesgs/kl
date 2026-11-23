@@ -1,0 +1,48 @@
+// The methods of Option and Result (milestone O): unknown ones (`map`
+// needs closures), the wrong number of arguments, the wrong kind of
+// argument, a method not called, one of the other type, and the methods
+// that take the value out of a place reached through a view.
+struct Holder { name: Option<String>, n: Option<i64> }
+
+fn get(h: *const Holder) -> String {
+    h.name.unwrap()
+}
+
+fn get_n(h: *const Holder) -> i64 {
+    h.n.unwrap()
+}
+
+fn main() {
+    let o: Option<i64> = Some(1);
+    let r: Result<i64, str> = Ok(1);
+    o.map(1);
+    o.len();
+    o.unwrap(1);
+    o.expect();
+    o.unwrap_or("x");
+    o.expect(5);
+    let f = o.unwrap;
+    let g = o.len;
+    o.is_ok();
+    r.is_some();
+    o.unwrap_err();
+    let h = Holder { name: None, n: Some(2) };
+    print(get_n(&h), "\n");
+}
+
+// error: option_methods.kl:8:12: error: `unwrap` takes the value out of Option<String>, which owns memory and is reached through a view, an index or a global
+// error: option_methods.kl:18:7: error: `Option<i64>` has no method `map`
+// error: option_methods.kl:19:7: error: `Option<i64>` has no method `len`
+// error: option_methods.kl:20:5: error: `unwrap` takes no arguments, but 1 was given
+// error: option_methods.kl:21:5: error: `expect` takes one argument, the message, but 0 were given
+// error: option_methods.kl:22:17: error: mismatched types: expected i64, found str
+// error: option_methods.kl:23:14: error: mismatched types: expected str, found i64
+// error: option_methods.kl:24:15: error: `unwrap` is a method of `Option<i64>`, so it must be called: `.unwrap(...)`
+// error: option_methods.kl:25:15: error: `Option<i64>` has no field `len`
+// error: option_methods.kl:26:7: error: `Option<i64>` has no method `is_ok`
+// error: option_methods.kl:27:7: error: `Result<i64, str>` has no method `is_some`
+// error: option_methods.kl:28:7: error: `Option<i64>` has no method `unwrap_err`
+// error: note: methods that take a function (`map`, `and_then`) need closures, which Kl doesn't have: use `match` or `if let`
+// error: note: its methods are: is_some, is_none, unwrap, expect, unwrap_or
+// error: note: its methods are: is_ok, is_err, unwrap, unwrap_err, expect, unwrap_or
+// error: help: take it out first, `take(&...).unwrap(...)`, which leaves `None` behind

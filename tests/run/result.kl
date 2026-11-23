@@ -1,0 +1,107 @@
+// Result<T, E> (milestone O): `Ok(x)` and `Err(e)` typed by the context;
+// `?` returning the error at once, through several functions, running
+// the deferred statements on the way out; the methods; `==`; an error
+// that is an enum, a str or a String; `match` on both.
+
+enum Fault { Low, High(i64) }
+
+fn check(n: i64) -> Result<i64, Fault> {
+    if n < 0 { return Err(Fault.Low); }
+    if n > 100 { return Err(Fault.High(n)); }
+    Ok(n)
+}
+
+fn sum3(a: i64, b: i64, c: i64) -> Result<i64, Fault> {
+    defer print("(sum3 done) ");
+    let x = check(a)?;
+    let y = check(b)?;
+    Ok(x + y + check(c)?)
+}
+
+fn twice(n: i64) -> Result<i64, Fault> {
+    let s = sum3(n, n, 0)?;
+    Ok(s * 2)
+}
+
+fn describe(r: Result<i64, Fault>) {
+    match r {
+        Ok(v) => print("Ok(", v, ")"),
+        Err(e) => match e {
+            Fault.Low => print("Err(Low)"),
+            Fault.High(n) => print("Err(High(", n, "))"),
+        },
+    }
+    print("\n");
+}
+
+fn word(n: i64) -> Result<str, str> {
+    if n == 1 { Ok("one") } else if n == 2 { Ok("two") } else { Err("no word") }
+}
+
+fn owned(n: i64) -> Result<String, String> {
+    var s: String = [];
+    if n < 0 {
+        append(&s, "negative: ", n);
+        return Err(s);
+    }
+    append(&s, "#", n);
+    Ok(s)
+}
+
+fn joined(a: i64, b: i64) -> Result<String, String> {
+    var s = owned(a)?;
+    // `?` would leave `s` unfreed: Kl frees nothing by itself.
+    let t = match owned(b) {
+        Ok(t) => t,
+        Err(e) => {
+            free(s);
+            return Err(e);
+        }
+    };
+    append(&s, t);
+    free(t);
+    Ok(s)
+}
+
+fn main() {
+    describe(sum3(1, 2, 3));
+    describe(sum3(1, -2, 3));
+    describe(sum3(1, 2, 300));
+    describe(twice(10));
+    describe(twice(-1));
+    let r: Result<i64, Fault> = Ok(5);
+    let e = check(-3);
+    print(r.is_ok(), " ", r.is_err(), " ", e.is_err(), " ", r.unwrap(), " ", e.unwrap_or(-1), " ", r.expect("r is Ok"), "\n");
+    match e.unwrap_err() { Fault.Low => print("low\n"), _ => print("other\n") }
+    print(r == Ok(5), " ", r != Ok(6), " ", check(200) == Err(Fault.High(200)), " ", check(200) == Err(Fault.High(1)), "\n");
+    let Ok(v) = check(7) else { return; };
+    let Err(f) = check(-1) else { return; };
+    print("v ", v, " low ", f == Fault.Low, "\n");
+    for n in 1..4 {
+        match word(n) {
+            Ok(w) => print(w, " "),
+            Err(m) => print("(", m, ")"),
+        }
+    }
+    print("\n");
+    for p in [[1, 2], [3, -4], [-5, 6]] {
+        match joined(p[0], p[1]) {
+            Ok(s) => { print("ok ", s, "\n"); free(s); }
+            Err(s) => { print("err ", s, "\n"); free(s); }
+        }
+    }
+}
+
+// out: (sum3 done) Ok(6)
+// out: (sum3 done) Err(Low)
+// out: (sum3 done) Err(High(300))
+// out: (sum3 done) Ok(40)
+// out: (sum3 done) Err(Low)
+// out: true false true 5 -1 5
+// out: low
+// out: true true true false
+// out: v 7 low true
+// out: one two (no word)
+// out: ok #1#2
+// out: err negative: -4
+// out: err negative: -5

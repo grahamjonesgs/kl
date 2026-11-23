@@ -1,0 +1,12 @@
+// `unwrap` on an `Err` panics and says it found an `Err`; P will add the
+// error's value (milestone O).
+use text;
+
+fn main() {
+    print(text.parse_int("12").unwrap(), "\n");
+    print(text.parse_int("1x").unwrap(), "\n");
+}
+
+// out: 12
+// exit: 101
+// stderr: result_unwrap_err.kl:7:32: called `unwrap` on an `Err` value

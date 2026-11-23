@@ -1,0 +1,38 @@
+// Option and Result across modules (milestone O): a module's functions
+// give and take `Option<sensor.Reading>` and `Result<i64, sensor.Fault>`;
+// the instantiations are the same types in both files, and the variants
+// written bare work on the module's types.
+use sensor;
+use sensor.{Fault};
+
+fn show(r: Result<i64, Fault>) {
+    match r {
+        Ok(v) => print("ok ", v),
+        Err(f) => match f {
+            Fault.Missing => print("missing"),
+            Fault.OutOfRange(v) => print("out of range ", v),
+        },
+    }
+    print("\n");
+}
+
+fn main() {
+    let r: Option<sensor.Reading> = sensor.read(3);
+    if let Some(x) = r { print("reading ", x.id, "\n"); }
+    print(sensor.read(-1).is_none(), "\n");
+    for id in [2, -1, 9] {
+        show(sensor.checked(id));
+    }
+    let mine: Result<i64, sensor.Fault> = Err(Fault.Missing);
+    show(mine);
+    let names = ["a", "b"];
+    print(sensor.name(names[..], 1).unwrap_or("?"), sensor.name(names[..], 5).unwrap_or("?"), "\n");
+}
+
+// out: reading 3
+// out: true
+// out: ok 21
+// out: missing
+// out: out of range 90
+// out: missing
+// out: b?

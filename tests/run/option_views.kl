@@ -1,0 +1,105 @@
+// An Option (or Result) of a view is a view (milestone O): it lives in
+// parameters, locals and temporaries, a function returns one under the
+// one-input rule (`first(xs)` views what `xs` views), and what `match`,
+// `?`, `unwrap` and the others take out of it views what it did. A
+// writable one writes through; an owner lends one (a String's text, a
+// box's value). The borrow checker's side: tests/fail/option_borrows.kl.
+
+struct P { x: i64, y: i64 }
+
+fn first(xs: []const i64) -> Option<*const i64> {
+    if xs.len == 0 { return None; }
+    Some(&xs[0])
+}
+
+/// A writable view of the largest element (a view of `xs`'s elements).
+fn largest(xs: []i64) -> Option<*i64> {
+    if xs.len == 0 { return None; }
+    var k = 0;
+    for i in 1..xs.len {
+        if xs[i] > xs[k] { k = i; }
+    }
+    Some(&xs[k])
+}
+
+/// The second element, through `first` and `?`.
+fn second(xs: []const i64) -> Option<*const i64> {
+    if xs.len < 2 { return None; }
+    let p = first(xs[1..])?;
+    Some(p)
+}
+
+/// What follows the first space of `s` (one view parameter: the result
+/// views what `s` views).
+fn after_space(s: str) -> Option<str> {
+    for i in 0..s.len {
+        if s[i] == ' ' {
+            return Some(s[i + 1..]);
+        }
+    }
+    None
+}
+
+fn xs_of(p: *const P) -> Result<*const i64, str> {
+    if p.x < 0 { return Err("negative"); }
+    Ok(&p.x)
+}
+
+fn bump(o: Option<*i64>) {
+    if let Some(p) = o {
+        *p += 100;
+    }
+}
+
+fn main() {
+    var nums: [dyn]i64 = [];
+    append(&nums, 4, 9, 2);
+    match first(nums[..]) {
+        Some(p) => print("first ", *p, "\n"),
+        None => print("empty\n"),
+    }
+    print("second ", *second(nums[..]).unwrap(), " ", second(nums[..1]).is_none(), "\n");
+    if let Some(m) = largest(nums[..]) {
+        *m = 0;
+    }
+    print(nums[0], " ", nums[1], " ", nums[2], "\n");
+    bump(largest(nums[..]));
+    print(nums[0], "\n");
+    // The view ends with its last use: then `nums` may grow.
+    let f = first(nums[..]);
+    print("still ", *f.unwrap(), "\n");
+    append(&nums, 7);
+    print("len ", nums.len, "\n");
+    free(nums);
+
+    // An Option<str>: views of the str it was given (here a String's).
+    var line: String = [];
+    append(&line, "led 0x2A");
+    let w = after_space(line);
+    print(w.unwrap_or("?"), " ", after_space("none").is_none(), "\n");
+    let lent: Option<str> = Some(line);
+    print(lent == Some("led 0x2A"), "\n");
+    free(line);
+
+    // A Result of a view; an owner lends one (`b` holds the P).
+    var b = alloc(P);
+    b.x = 6;
+    match xs_of(b) {
+        Ok(p) => print("x ", *p, "\n"),
+        Err(m) => print(m, "\n"),
+    }
+    b.x = -1;
+    print(xs_of(b).unwrap_err(), "\n");
+    free(b);
+}
+
+// out: first 4
+// out: second 9 true
+// out: 4 0 2
+// out: 104
+// out: still 104
+// out: len 4
+// out: 0x2A true
+// out: true
+// out: x 6
+// out: negative

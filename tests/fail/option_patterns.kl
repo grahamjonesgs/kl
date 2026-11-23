@@ -1,0 +1,49 @@
+// Patterns of Option and Result (milestone O): a variant of another type,
+// a user enum's variant written bare, nested patterns, values miscounted;
+// `if let`/`while let` patterns that can't fail; let-else's `else` that
+// finishes. (Syntax errors: option_syntax.kl.)
+
+enum E { None, Some(i64) }
+
+fn opt() -> Option<i64> { Some(1) }
+
+fn main() {
+    let e = E.Some(3);
+    match e {
+        Some(x) => {}
+        None => {}
+    }
+    match opt() {
+        E.Some(x) => {}
+        _ => {}
+    }
+    match opt() {
+        Some => {}
+        None(x) => {}
+    }
+    match opt() {
+        Some(x) => {}
+    }
+    match opt() {
+        Some(_) => {}
+        None => {}
+        Some(_) => {}
+    }
+    if let x = opt() {}
+    while let _ = opt() {}
+    let Some(v) = opt() else { print("no\n"); };
+}
+
+// error: option_patterns.kl:13:9: error: mismatched types: the value is E, but this pattern is a variant of `Option`
+// error: option_patterns.kl:14:9: error: mismatched types: the value is E, but this pattern is a variant of `Option`
+// error: option_patterns.kl:17:9: error: mismatched types: the value is Option<i64>, but this pattern is a variant of `E`
+// error: option_patterns.kl:21:9: error: `Some` holds 1 value; match them with names or `_`: `Some(_)`
+// error: option_patterns.kl:22:9: error: `None` holds no values; write it without `()`
+// error: option_patterns.kl:24:5: error: non-exhaustive match: missing variant `None`
+// error: option_patterns.kl:30:9: error: this pattern is never reached: `Some` is already matched above
+// error: option_patterns.kl:32:12: error: this pattern matches every value, so `if let` has nothing to test
+// error: option_patterns.kl:33:15: error: this pattern matches every value, so `while let` has nothing to test
+// error: option_patterns.kl:34:47: error: the `else` block of a let-else must not finish: the names after it would have no value
+// error: help: a variant of `E` is written `E.Some`
+// error: help: a variant of `E` is written `E.None`
+// error: note: end it with `return`, `break`, `continue` or `panic(...)`

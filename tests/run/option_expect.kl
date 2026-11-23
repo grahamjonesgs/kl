@@ -1,0 +1,12 @@
+// `expect` on `None` panics with its message, at the call (milestone O).
+
+fn main() {
+    let a: Option<i64> = Some(1);
+    let b: Option<i64> = None;
+    print(a.expect("a is set"), "\n");
+    print(b.expect("b must be set by now"), "\n");
+}
+
+// out: 1
+// exit: 101
+// stderr: option_expect.kl:7:13: b must be set by now

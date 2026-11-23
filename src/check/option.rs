@@ -111,11 +111,11 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
             let (what, example) = match b {
-                Builtin::Option => (format!("which `Option` type `{n}` is"), "`let x: Option<i64> = None;`".to_string()),
-                Builtin::Result => (format!("which `Result` type `{n}(...)` is (it needs both the value's type and the error's)"), format!("`let r: Result<i64, text.ParseError> = {n}(...);`")),
+                Builtin::Option => (format!("which `Option` type `{n}` is here"), "`let x: Option<i64> = None;`".to_string()),
+                Builtin::Result => (format!("which `Result` type `{n}(...)` is here: it needs both the value's type and the error's"), format!("`let r: Result<i64, text.ParseError> = {n}(...);`")),
             };
             self.diags.push(
-                Diag::error(span, format!("can't tell {what} here"))
+                Diag::error(span, format!("can't tell {what}"))
                     .note(None, "`None`, `Ok(x)` and `Err(e)` take their type from where they are used: a variable's declared type, a parameter, the function's result, or the other branch of an `if` or `match`")
                     .help(format!("give the variable a type: {example}")),
             );

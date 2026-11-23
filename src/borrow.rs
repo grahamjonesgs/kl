@@ -1035,6 +1035,14 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Use(vb, e.span));
                 None
             }
+            // (A view's clone is an error, check.rs; were it not, the copy
+            // would view what the view does.)
+            H::Clone(x) if is_view => {
+                let v = self.view(x);
+                let d = self.temp();
+                self.emit(Ev::Copy { dst: d, srcs: vec![v] });
+                return Some(d);
+            }
             H::Clone(x) => {
                 self.read_expr(x);
                 None

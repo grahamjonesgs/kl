@@ -8,7 +8,9 @@ The VS Code extension loads this for every Kl debug session. It shows
 - slices (`[]T`, `[]const T`, `box []T`, `[]raw T`) and `[dyn]T` with
   their elements as children (`[0]`, `[1]`, ...), and a `len=N` summary;
 - a tagged union as its active variant: `Rect(6, 7)`, with that variant's
-  values as children;
+  values as children; `Option` and `Result` are tagged unions too, so they
+  show as `Some(3)`, `None`, `Ok("hi")`, `Err(Bad)` (each instantiation is
+  its own type, named as written: `Option<i64>`, `Result<i64, text.ParseError>`);
 - `u8` and `i8` as numbers, not characters.
 
 klc's debug information (src/debuginfo.rs) describes `str` and slices as

@@ -306,6 +306,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     modules(s)?;
     c_interop(s)?;
     methods(s)?;
+    option(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -388,6 +389,46 @@ fn methods(s: &mut Session) -> Result<(), String> {
     lacks("references of a type with methods", &r, &[&format!(r#""start":{{"line":{sl},"character":{sc}}}"#)])?;
     let sym = s.request(82, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
     has("symbols with methods", &sym, &[r#""name":"Point.sum""#, r#""detail":"fn(self) -> i64""#, r#""name":"Point.shift""#, r#""detail":"fn(var self, d: i64)""#, r#""name":"Point.origin""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// `Option` and `Result` (milestone O): hover shows the instantiation
+/// (`Option<i64>`) and the built-ins' documentation (`Some`, `unwrap`);
+/// completion offers the variants and the types by name, and the methods
+/// after `o.`; no instantiation is offered as a name; `?` errors show.
+fn option(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use text;\n\nfn half(n: i64) -> Option<i64> {\n    if n % 2 == 0 { Some(n / 2) } else { None }\n}\n\nfn main() {\n    let o = half(4);\n    let r = text.parse_int(\"7\");\n    let q = Some(r);\n    if let Some(h) = o { print(h); }\n    print(o.unwrap(), q.is_some());\n}\n";
+    let uri = format!("file://{}", dir.join("option.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with Option", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(90, "textDocument/hover", &at(&uri, pos(text, "o.unwrap", 0, 0)))?;
+    has("hover on an Option local", &h, &["let o: Option<i64>"])?;
+    let h = s.request(91, "textDocument/hover", &at(&uri, pos(text, "Some(r)", 0, 5)))?;
+    has("hover on a Result local", &h, &["let r: Result<i64, text.ParseError>"])?;
+    // An instantiation only a body makes (the checker adds it then).
+    let h = s.request(97, "textDocument/hover", &at(&uri, pos(text, "q.is_some", 0, 0)))?;
+    has("hover on an Option the body made", &h, &["let q: Option<Result<i64, text.ParseError>>"])?;
+    let h = s.request(92, "textDocument/hover", &at(&uri, pos(text, "Some(n / 2)", 0, 1)))?;
+    has("hover on Some", &h, &["Some(x): an Option<T> holding x"])?;
+    let h = s.request(93, "textDocument/hover", &at(&uri, pos(text, "o.unwrap", 0, 3)))?;
+    has("hover on a built-in method", &h, &["unwrap(self: Self) -> T"])?;
+    let h = s.request(94, "textDocument/hover", &at(&uri, pos(text, "Some(h)", 0, 0)))?;
+    has("hover on a variant in a pattern", &h, &["Some(i64)", "variant of `Option<i64>`"])?;
+    let typing = text.replace("    print(o.unwrap()", "    o.\n    print(o.unwrap()");
+    change(s, &uri, 2, &typing);
+    let c = s.request(95, "textDocument/completion", &at(&uri, pos(&typing, "    o.\n", 0, 6)))?;
+    has("completion of Option's methods", &c, &[r#""label":"is_some""#, r#""label":"unwrap_or""#, r#""label":"expect""#])?;
+    lacks("completion of Option's methods", &c, &[r#""label":"is_ok""#])?;
+    let c = s.request(96, "textDocument/completion", &at(&uri, pos(text, "print(o.unwrap", 0, 0)))?;
+    has("completion of names with Option", &c, &[r#""label":"Some""#, r#""label":"None""#, r#""label":"Ok""#, r#""label":"Err""#, r#""label":"Option""#, r#""label":"Result""#])?;
+    lacks("completion of names with Option", &c, &[r#""label":"Option<i64>""#])?;
+    let bad = text.replace("print(o.unwrap(), q.is_some());", "let x = o?;");
+    change(s, &uri, 3, &bad);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a bad `?`", &d, &["returns early from `main`, which doesn't return an `Option` or a `Result`"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

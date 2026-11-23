@@ -1,0 +1,23 @@
+// lldb on Option and Result (tests/debug/mod.rs `lldb_option`): each shows
+// as its variant with its value, `Some(3)`, `None`, `Ok(42)`, `Err(Bad)`,
+// `Some("hi")`, through kl_lldb.py's tagged-union formatter.
+use text;
+
+fn main() {
+    let a: Option<i64> = Some(3);
+    let b: Option<i64> = None;
+    let r = text.parse_int("42");
+    let e = text.parse_int("4x");
+    var s: String = [];
+    append(&s, "hi");
+    let os = Some(s);
+    let w: Option<str> = Some("word");
+    let f = text.find_char("abc", 'c');
+    print(a.unwrap() + f.unwrap(), " ", b.is_none(), " ", r.is_ok(), " ", e.is_err(), " ", w.unwrap(), "\n"); // stop
+    match os {
+        Some(x) => free(x),
+        None => {}
+    }
+}
+
+// out: 5 true true true word

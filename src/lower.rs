@@ -719,6 +719,17 @@ impl Module<'_> {
                 let data = self.bytes(bytes);
                 format!("{{ ptr {data}, i64 {} }}", bytes.len())
             }
+            // A tagged union's variant without values (milestone O): its
+            // tag and a zeroed payload.
+            H::Variant(id, vi, _) if self.prog.enums[*id].tagged => {
+                let en = &self.prog.enums[*id];
+                let tag = en.variants[*vi].value as i64 as u64;
+                if tag == 0 {
+                    return "zeroinitializer".into();
+                }
+                let (size, align) = en.payload_layout(&self.prog.defs());
+                format!("{{ i{} {}, [{} x i{}] zeroinitializer }}", en.tag.bits(), const_int(en.tag.bits(), tag), size / align, align * 8)
+            }
             H::Variant(id, vi, _) => {
                 let en = &self.prog.enums[*id];
                 const_int(en.tag.bits(), en.variants[*vi].value as i64 as u64)

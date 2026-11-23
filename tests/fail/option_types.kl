@@ -1,0 +1,42 @@
+// The types `Option<T>` and `Result<T, E>` (milestone O): their type
+// arguments, other names with arguments, a `Result` of an owner and a
+// view, a type that holds itself, and the names they reserve.
+struct Loop { next: Option<Loop> }
+struct Option { x: i64 }
+enum Result { A, B }
+fn None() {}
+var Some: i64 = 1;
+let Err: i64 = 2;
+
+fn main() {
+    let a: Option = 1;
+    let b: Result<i64> = 1;
+    let c: Option<i64, i64> = 1;
+    let d: i64<u8> = 1;
+    let e: Vec<i64> = 1;
+    let f: Result<String, str> = 1;
+    let Ok = 3;
+    let g = Option.Some(1);
+    for None in 0..3 {}
+}
+
+fn param(Ok: i64) {}
+
+// error: option_types.kl:4:8: error: struct `Loop` contains itself, so its size would be infinite
+// error: option_types.kl:5:8: error: `Option` is a built-in type and can't be redefined
+// error: option_types.kl:6:6: error: `Result` is a built-in type and can't be redefined
+// error: option_types.kl:7:4: error: `None` can't name a function: it is a variant of the built-in `Option`, written bare (`None`)
+// error: option_types.kl:8:5: error: `Some` can't name a variable: it is a variant of the built-in `Option`, written bare (`Some`)
+// error: option_types.kl:9:5: error: `Err` can't name a variable: it is a variant of the built-in `Result`, written bare (`Err`)
+// error: option_types.kl:12:12: error: `Option` needs its type argument: `Option<T>`
+// error: option_types.kl:13:12: error: `Result` takes two type arguments, `Result<T, E>`, but 1 was given
+// error: option_types.kl:14:12: error: `Option` takes one type argument, `Option<T>`, but 2 were given
+// error: option_types.kl:15:12: error: `i64` takes no type arguments
+// error: option_types.kl:16:12: error: unknown type `Vec`
+// error: option_types.kl:17:12: error: a `Result` can't hold both an owner (String) and a view (str)
+// error: option_types.kl:18:15: error: expected `else { ... }`: a `let` with a pattern needs an `else` block
+// error: option_types.kl:19:13: error: `Option` is a type, not a value
+// error: option_types.kl:20:9: error: `None` can't name a variable: it is a variant of the built-in `Option`, written bare
+// error: option_types.kl:23:10: error: `Ok` can't name a variable: it is a variant of the built-in `Result`, written bare
+// error: help: its variants are written bare: `Some(x)` and `None`
+// error: note: only the built-in `Option<T>` and `Result<T, E>` take type arguments: Kl has no generics of its own

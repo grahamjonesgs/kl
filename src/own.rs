@@ -217,7 +217,8 @@ impl<'a> StaticStrs<'a> {
             }
             H::CallIndirect(fv, args) => match &fv.ty {
                 Type::Fn(ps, _) => {
-                    let views: Vec<usize> = (0..ps.len()).filter(|&i| ps[i].is_view()).collect();
+                    // (An `Option` or `Result` of views counts, milestone O.)
+                    let views: Vec<usize> = (0..ps.len()).filter(|&i| crate::types::view_like(&ps[i], &self.prog.defs())).collect();
                     self.why_result(ps, &views, args, "the function value")
                 }
                 _ => None,

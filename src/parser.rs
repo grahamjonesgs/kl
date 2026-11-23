@@ -1113,6 +1113,19 @@ impl Parser<'_> {
                 let pat = self.pattern()?;
                 self.expect(&Tok::Eq, "`=` and the value to match")?;
                 let init = self.expr()?;
+                // `let Some(v) = wait change R within T ms else { ... };`: the
+                // `else` went to the wait.
+                if !self.at(&Tok::Else)
+                    && let ExprKind::WaitChange(w) = &init.kind
+                    && matches!(w.within, Some((_, _, Some(_))))
+                {
+                    self.diags.push(
+                        crate::diag::Diag::error(init.span, "this `else` is the `wait change`'s, so the let-else has none")
+                            .note(None, "a `wait change ... within` takes the `else` after it as what to do on a timeout")
+                            .help("put the wait in parentheses: `let Some(v) = (wait change R within T ms) else { ... };`"),
+                    );
+                    return Err(());
+                }
                 if !self.at(&Tok::Else) {
                     self.diags.push(
                         crate::diag::Diag::error(self.span(), "expected `else { ... }`: a `let` with a pattern needs an `else` block")

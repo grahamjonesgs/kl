@@ -1,0 +1,102 @@
+// An Option (or Result) holding an owner is an owner (milestone O): it
+// moves; `match`, `?`, `unwrap` and let-else move the owner out of it;
+// `take(&o)` leaves `None`; `clone` copies it; a struct may hold one. A
+// list whose links are `Option<box Node>`. The leak check counts every
+// allocation back.
+
+struct Node {
+    value: i64,
+    next: Option<box Node>,
+}
+
+struct Cache {
+    name: Option<String>,
+    hits: i64,
+}
+
+fn push(head: Option<box Node>, value: i64) -> Option<box Node> {
+    var n = alloc(Node);
+    n.value = value;
+    n.next = head;
+    Some(n)
+}
+
+fn sum(head: *const Option<box Node>) -> i64 {
+    match *head {
+        Some(n) => n.value + sum(&n.next),
+        None => 0,
+    }
+}
+
+fn free_list(head: Option<box Node>) {
+    var cur = head;
+    while let Some(n) = take(&cur) {
+        var node = n;
+        cur = take(&node.next);
+        free(node);
+    }
+}
+
+fn label(n: i64) -> Option<String> {
+    if n < 0 { return None; }
+    var s: String = [];
+    append(&s, "item ", n);
+    Some(s)
+}
+
+fn two_labels(a: i64, b: i64) -> Option<String> {
+    var s = label(a)?;
+    let Some(t) = label(b) else {
+        free(s);
+        return None;
+    };
+    append(&s, " and ", t);
+    free(t);
+    Some(s)
+}
+
+fn main() {
+    var list: Option<box Node> = None;
+    for i in 1..5 {
+        list = push(take(&list), i);
+    }
+    print("sum ", sum(&list), "\n");
+    free_list(list);
+
+    var c = Cache { name: label(3), hits: 0 };
+    if let Some(n) = take(&c.name) {
+        print(n, " ", c.name.is_none(), "\n");
+        c.name = Some(n);
+    }
+    let copy = clone(c.name);
+    print(copy == c.name, "\n");
+    let s = copy.unwrap();
+    free(s);
+    let o = take(&c.name);
+    free(o.expect("c had a name"));
+
+    match two_labels(1, 2) {
+        Some(s) => { print(s, "\n"); free(s); }
+        None => print("none\n"),
+    }
+    print(two_labels(1, -2).is_none(), " ", two_labels(-1, 2).is_none(), "\n");
+
+    var a = label(10);
+    var b = label(20);
+    swap(&a, &b);
+    let r: Result<String, i64> = Ok(a.unwrap());
+    let Ok(t) = r else { return; };
+    let u = b.unwrap_or(label(0).unwrap());
+    print(t, " ", u, "\n");
+    free(t);
+    free(u);
+}
+
+// out: sum 10
+// out: item 3 true
+// out: true
+// out: item 1 and item 2
+// out: true true
+// out: item 20 item 10
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

@@ -1,0 +1,93 @@
+// An Option or Result of a view is a view (milestone O), with the loans
+// of what it holds: what views the same place can't change it while the
+// Option is in use, through `match`, `if let`, `unwrap`, a call's result,
+// a copy, or another Option holding it; and it can't escape its function.
+// (The one-input rule on signatures: option_one_input.kl.)
+
+fn first(xs: []const i64) -> Option<*const i64> {
+    if xs.len == 0 { return None; }
+    Some(&xs[0])
+}
+
+fn first_mut(xs: []i64) -> Option<*i64> {
+    if xs.len == 0 { return None; }
+    Some(&xs[0])
+}
+
+fn param_view(xs: []const i64, n: i64) -> Option<*const i64> {
+    let copy = [n, n];
+    if n > 0 { return Some(&copy[0]); }
+    first(xs)
+}
+
+fn grow_after_match() {
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    let f = first(v[..]);
+    match f {
+        Some(p) => {
+            append(&v, 2);
+            print(*p);
+        }
+        None => {}
+    }
+    free(v);
+}
+
+fn free_after_unwrap() {
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    let p = first(v[..]).unwrap();
+    free(v);
+    print(*p);
+}
+
+fn copied() {
+    var x = 1;
+    let o = Some(&x);
+    let o2 = o;
+    x = 2;
+    print(*o2.unwrap());
+}
+
+fn nested() {
+    var x = 1;
+    let o = Some(Some(&x));
+    x = 3;
+    if let Some(inner) = o {
+        if let Some(p) = inner { print(*p); }
+    }
+}
+
+fn writable_alias() {
+    var xs = [1, 2];
+    let m = first_mut(xs[..]);
+    print(xs[0]);
+    if let Some(p) = m { *p = 5; }
+}
+
+fn two(o: Option<*i64>, p: *i64) {}
+
+fn args() {
+    var x = 1;
+    two(Some(&x), &x);
+}
+
+fn lent_string() {
+    var s: String = [];
+    append(&s, "hi");
+    let o: Option<str> = Some(s);
+    free(s);
+    print(o.unwrap());
+}
+
+fn main() {}
+
+// error: option_borrows.kl:19:23: error: `param_view` returns a view of `copy`, a local variable, which is gone when `param_view` returns
+// error: option_borrows.kl:29:13: error: cannot append to `v` while a read-only view of `v[..]` is in use
+// error: option_borrows.kl:41:10: error: cannot free `v` while a read-only view of `v[..]` is in use
+// error: option_borrows.kl:49:5: error: cannot assign to `x` while a view of `x` is in use
+// error: option_borrows.kl:56:5: error: cannot assign to `x` while a view of `x` is in use
+// error: option_borrows.kl:65:11: error: cannot use `xs[..]` while a writable view of `xs[..]` is in use
+// error: option_borrows.kl:73:5: error: this call gets two views of `x`, and may write through one of them
+// error: option_borrows.kl:80:10: error: cannot free `s` while a read-only view of `s[..]` is in use

@@ -165,6 +165,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
     }
+    // The instantiations the bodies made, for the language server.
+    crate::ide::enums(&g);
     linux_library_uses(&g, diags);
     if diags.has_errors() {
         return None;
@@ -883,8 +885,10 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
     match e.kind {
         H::Int(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) => Ok(e),
         H::Variant(id, vi, vals) => {
-            if !vals.is_empty() || g.enums[id].tagged {
-                return Err((span, " (a tagged union's variant isn't one)".into()));
+            // A tagged union's variant without values is its tag and a
+            // zeroed payload: `None` (milestone O), `Shape.Empty`.
+            if !vals.is_empty() {
+                return Err((span, " (a variant holding values isn't one; only one without, such as `None`)".into()));
             }
             mk(H::Variant(id, vi, vals))
         }
@@ -1527,7 +1531,7 @@ impl FnChecker<'_> {
                 Err((span, why)) => {
                     self.diags.push(
                         Diag::error(span, format!("a top-level variable's initial value must be a constant{why}"))
-                            .note(None, "constants are literals, `null`, `[]`, C-like enum variants, function names, top-level `let` constants, integer arithmetic and casts of them, and arrays and structs of them"),
+                            .note(None, "constants are literals, `null`, `[]`, enum variants without values (C-like ones, `None`), function names, top-level `let` constants, integer arithmetic and casts of them, and arrays and structs of them"),
                     );
                     err_expr(v.init.span)
                 }
@@ -2073,8 +2077,9 @@ impl FnChecker<'_> {
             }
             "clone" => {
                 let x = self.expr(&args[0], None);
-                if x.ty.is_view() {
-                    let msg = format!("`clone` copies an owner, and a {} is a view: assignment already copies it", self.show(&x.ty));
+                // (An `Option` or `Result` of a view is a view too.)
+                if crate::types::view_like(&x.ty, &self.g.defs()) {
+                    let msg = format!("`clone` copies an owner, and {} is a view: assignment already copies it", crate::names::a_type(&self.show(&x.ty)));
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "to copy what a view points to, read it (`*p`), or append a str to a String"));
                     return err_expr(span);
                 }
@@ -3477,7 +3482,10 @@ impl FnChecker<'_> {
             (a, b)
         } else {
             let a = self.expr(l, None);
-            let b = self.expr(r, cmp_hint(&a.ty).as_ref());
+            // After an error on the left, the right side reports nothing
+            // that came of it (`None == None`).
+            let hint = if a.ty == Type::Error { Some(Type::Error) } else { cmp_hint(&a.ty) };
+            let b = self.expr(r, hint.as_ref());
             (a, b)
         };
         if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {

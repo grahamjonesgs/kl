@@ -1,0 +1,19 @@
+// Option and Result can't cross to C (milestone O): as an extern fn's
+// parameter or result, an export fn's, or behind a pointer C reads.
+
+extern fn lookup(key: i64) -> Option<i64>;
+extern fn report(r: Result<i64, u8>);
+extern fn fill(p: *Option<u8>);
+
+export fn kl_get(flag: bool) -> Option<u8> {
+    None
+}
+
+fn main() {}
+
+// error: ffi_option.kl:4:31: error: the extern fn `lookup` can't return Option<i64> across C: Option<i64> can't cross to C: Kl's `Option` and `Result` have no C layout
+// error: ffi_option.kl:5:21: error: the extern fn `report` can't pass Result<i64, u8> (parameter `r`) to or from C: Result<i64, u8> can't cross to C: Kl's `Option` and `Result` have no C layout
+// error: ffi_option.kl:6:19: error: the extern fn `fill` can't pass *Option<u8> (parameter `p`) to or from C: C would read what it points to, and Option<u8> can't cross to C: Kl's `Option` and `Result` have no C layout
+// error: ffi_option.kl:8:33: error: the export fn `kl_get` can't return Option<u8> across C: Option<u8> can't cross to C: Kl's `Option` and `Result` have no C layout
+// error: help: pass the value and a separate bool (or a C-like enum) saying whether it is there, or a raw pointer that is null for `None` (`*raw T`)
+// error: help: return the value through a pointer parameter and an error code as the result (an integer or a C-like enum), as C functions do

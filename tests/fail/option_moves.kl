@@ -1,0 +1,83 @@
+// An Option or Result holding an owner is an owner (milestone O): it
+// moves, and `match`, `?`, `unwrap` and let-else move the owner out of
+// it; a use after that, a second move, a guard that moves it, a move out
+// of a global or an element, and a `defer` that uses one are errors.
+
+fn label() -> Option<String> {
+    var s: String = [];
+    append(&s, "x");
+    Some(s)
+}
+
+var G: Option<String> = None;
+
+fn twice() {
+    let o = label();
+    let a = o.unwrap();
+    let b = o.unwrap();
+}
+
+fn after_move() {
+    let o = label();
+    let p = o;
+    print(o.is_some());
+}
+
+fn match_twice() {
+    let o = label();
+    match o { Some(s) => free(s), None => {} }
+    match o { Some(s) => free(s), None => {} }
+}
+
+fn let_else_then_use() {
+    let o = label();
+    let Some(s) = o else { return; };
+    let again = o;
+}
+
+fn try_twice() -> Option<i64> {
+    let o = label();
+    let s = o?;
+    let t = o?;
+    Some(1)
+}
+
+fn guard() {
+    let o = label();
+    match o {
+        Some(s) if consume(s) => {}
+        _ => {}
+    }
+}
+
+fn consume(s: String) -> bool {
+    free(s);
+    true
+}
+
+fn global() {
+    let o = G;
+}
+
+fn element() {
+    var xs = [label(), None];
+    let o = xs[0];
+}
+
+fn deferred() {
+    let o = label();
+    defer print(o.is_some());
+    let p = o;
+}
+
+fn main() {}
+
+// error: option_moves.kl:17:13: error: `o.Some.0` is moved here after it was moved
+// error: option_moves.kl:23:11: error: `o` is used here after it was moved
+// error: option_moves.kl:29:11: error: `o.Some.0` is moved here, but it may have been moved
+// error: option_moves.kl:35:17: error: `o` is moved here, but `o.Some.0` was moved out of it
+// error: option_moves.kl:41:13: error: `o.Some.0` is moved here after it was moved
+// error: option_moves.kl:48:28: error: cannot move `s` in a `match` guard
+// error: option_moves.kl:59:13: error: cannot move this Option<String> out of the top-level variable `G`
+// error: option_moves.kl:64:13: error: cannot move this Option<String> out of an element of an array
+// error: option_moves.kl:70:13: error: cannot move `o` here: a deferred statement uses it when the block ends

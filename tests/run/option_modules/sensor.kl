@@ -1,0 +1,35 @@
+// A module whose API uses Option and Result (tests/run/option_modules).
+
+/// Why a reading failed.
+pub enum Fault { Missing, OutOfRange(i64) }
+
+pub struct Reading {
+    id: i64,
+    value: i64,
+}
+
+/// The reading of sensor `id`, if it has one.
+pub fn read(id: i64) -> Option<Reading> {
+    if id < 0 { return None; }
+    Some(Reading { id: id, value: id * 10 })
+}
+
+/// Its value, checked.
+pub fn value(r: *const Reading) -> Result<i64, Fault> {
+    if r.value > 50 { return Err(Fault.OutOfRange(r.value)); }
+    Ok(r.value)
+}
+
+/// Both steps, with `?`.
+pub fn checked(id: i64) -> Result<i64, Fault> {
+    let Some(r) = read(id) else {
+        return Err(Fault.Missing);
+    };
+    let v = value(&r)?;
+    Ok(v + 1)
+}
+
+/// A view of the name in `names` at `i`, if there is one.
+pub fn name(names: []const str, i: i64) -> Option<str> {
+    if i < 0 || i >= names.len { None } else { Some(names[i]) }
+}

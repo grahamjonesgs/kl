@@ -1,0 +1,91 @@
+// `if let`, `while let` and let-else with any enum's variant (milestone
+// O): several names (each bound by a `let` of its own; a temporary is
+// matched once, kept in a hidden local), owners moved out of a local,
+// values bound as views through a pointer, and a pattern without names.
+// Also a global `Option` (`None` and other variants without values are
+// constants).
+
+enum Shape { Circle(i64), Rect(i64, i64), Empty }
+
+enum Msg {
+    Text(String, i64),
+    Stop,
+}
+
+var LAST: Shape = Shape.Empty;
+var SAVED: Option<String> = None;
+
+fn area(s: Shape) -> i64 {
+    let Shape.Rect(w, h) = s else {
+        return 0;
+    };
+    w * h
+}
+
+fn make(n: i64) -> Shape {
+    if n > 0 { Shape.Rect(n, n + 1) } else { Shape.Circle(-n) }
+}
+
+/// A message's text length and count, through a view: the String is
+/// bound as a str.
+fn peek(m: *const Msg) -> i64 {
+    let Msg.Text(t, k) = *m else {
+        return -1;
+    };
+    t.len * k
+}
+
+fn main() {
+    print(area(Shape.Rect(3, 4)), " ", area(Shape.Circle(2)), "\n");
+    // Several names from a temporary (matched once) and from a place.
+    let Shape.Rect(w, h) = make(2) else { return; };
+    var v = Shape.Rect(5, 6);
+    var Shape.Rect(a, b) = v else { panic("no"); };
+    a += 1;
+    print(w, " ", h, " ", a, " ", b, "\n");
+    // From a global (a place read again for each name).
+    LAST = Shape.Rect(8, 9);
+    let Shape.Rect(gx, gy) = LAST else { return; };
+    print(gx + gy, "\n");
+    // No names.
+    let Shape.Empty = Shape.Empty else { return; };
+    // `if let`, chained.
+    for n in [-3, 4] {
+        if let Shape.Circle(r) = make(n) {
+            print("circle ", r, "\n");
+        } else if let Shape.Rect(x, _) = make(n) {
+            print("rect ", x, "\n");
+        }
+    }
+    // Owners move out of a local; through a view they are views.
+    var t: String = [];
+    append(&t, "hey");
+    let m = Msg.Text(t, 3);
+    let stop = Msg.Stop;
+    print(peek(&m), " ", peek(&stop), "\n");
+    let Msg.Text(s, k) = m else { return; };
+    print(s, " x", k, "\n");
+    // A global Option (`None` is a constant) holds it for a while.
+    SAVED = Some(s);
+    print(SAVED.is_some(), "\n");
+    free(take(&SAVED).unwrap());
+    // `while let` on a countdown.
+    var cur = Shape.Circle(3);
+    while let Shape.Circle(r) = cur {
+        print("r=", r, " ");
+        cur = if r > 1 { Shape.Circle(r - 1) } else { Shape.Empty };
+    }
+    print("done\n");
+}
+
+// out: 12 0
+// out: 2 3 6 6
+// out: 17
+// out: circle 3
+// out: rect 4
+// out: 9 -1
+// out: hey x3
+// out: true
+// out: r=3 r=2 r=1 done
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

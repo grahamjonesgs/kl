@@ -1,0 +1,19 @@
+// `unwrap` on `None` panics, saying so, at the call (milestone O).
+
+fn find(xs: []const i64, want: i64) -> Option<i64> {
+    for i in 0..xs.len {
+        if xs[i] == want { return Some(i); }
+    }
+    None
+}
+
+fn main() {
+    let xs = [3, 5, 7];
+    print(find(xs[..], 5).unwrap(), "\n");
+    print(find(xs[..], 4).unwrap(), "\n");
+    print("not reached\n");
+}
+
+// out: 1
+// exit: 101
+// stderr: option_unwrap_none.kl:13:27: called `unwrap` on `None`

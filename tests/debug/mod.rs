@@ -7,7 +7,8 @@
 //!   file:line, stepping by line, and the locals of several types, built
 //!   for this PC and, on the klausscc emulator's gdbserver, bare metal;
 //!   and tests/debug/ffi, a program that calls C and is called back;
-//!   and tests/debug/methods, methods by name (`b Counter.bump`).
+//!   and tests/debug/methods, methods by name (`b Counter.bump`);
+//!   and tests/debug/option, `Option` and `Result` values (`Some(3)`).
 //!
 //! The tools come from klausscpu-llvm's build/bin (KLAUSSCPU_LLVM_BIN); the
 //! tests are skipped (with a note) when it isn't there.
@@ -405,6 +406,48 @@ pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
     .map(|s| s.to_string())
     .collect();
     let out = lldb(&script, out_dir, "methods")?;
+    in_order(&out, &expect)
+}
+
+/// lldb on `Option` and `Result` (milestone O): tests/debug/option/main.kl
+/// has some of each; kl_lldb.py's tagged-union formatter shows them as
+/// their variant and value (`Some(3)`, `None`, `Ok(42)`, `Err(Bad)`,
+/// `Some("hi")`), each instantiation under its own type name.
+pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/option");
+    let exe = out_dir.join("option.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable a b r e os w f".into(),
+        "frame variable --raw b".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(Option<i64>) a = Some(3)",
+        "_0 = 3",
+        "(Option<i64>) b = None",
+        "(Result<i64, text.ParseError>) r = Ok(42)",
+        "(Result<i64, text.ParseError>) e = Err(Bad)",
+        "(Option<String>) os = Some(\"hi\")",
+        "(Option<str>) w = Some(\"word\")",
+        "(Option<i64>) f = Some(2)",
+        "(Option<i64>) b = {",
+        "tag = None",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "option")?;
     in_order(&out, &expect)
 }
 

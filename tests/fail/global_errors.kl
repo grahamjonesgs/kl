@@ -7,7 +7,7 @@ fn f() -> i32 { 1 }
 var a: i32 = f();
 var b: i32 = a + 1;
 let c: u8 = 1 / 0;
-var d: E = E.B;
+var d: E = E.A(1);
 var print: i32 = 0;
 var S: i32 = 0;
 var f: i32 = 0;
@@ -27,11 +27,11 @@ fn main() {
 }
 
 // error: global_errors.kl:7:14: error: a top-level variable's initial value must be a constant
-// error: note: constants are literals, `null`, `[]`, C-like enum variants
+// error: note: constants are literals, `null`, `[]`, enum variants without values (C-like ones, `None`)
 // error: global_errors.kl:8:14: error: `a` is a `var`, so its value isn't known when the program is compiled
 // error: note: only `let` constants are compile-time values; make `a` a `let`, or set this in `main`
 // error: global_errors.kl:9:13: error: a top-level variable's initial value must be a constant (it divides by zero)
-// error: global_errors.kl:10:12: error: a top-level variable's initial value must be a constant (a tagged union's variant isn't one)
+// error: global_errors.kl:10:12: error: a top-level variable's initial value must be a constant (a variant holding values isn't one; only one without, such as `None`)
 // error: global_errors.kl:11:5: error: `print` is a built-in function, so it can't name a variable
 // error: global_errors.kl:12:5: error: `S` is already the name of a type or device
 // error: global_errors.kl:13:5: error: `f` is already a function

@@ -1,0 +1,33 @@
+// A str taken out of an `Option<str>` (or a `Result`) may view any text:
+// the Option is a local value, not storage, so the str isn't static
+// (milestone O). Storing it is an error, whether it comes out through a
+// `match`, `unwrap_or`, a function or a function value.
+
+var G: str = "";
+
+fn pick(o: Option<str>) -> str {
+    o.unwrap_or("")
+}
+
+fn by_match(s: str) {
+    let o = Some(s);
+    match o {
+        Some(t) => G = t,
+        None => {}
+    }
+}
+
+fn by_call(s: str) {
+    G = pick(Some(s));
+}
+
+fn by_value(s: str) {
+    let f: fn(Option<str>) -> str = pick;
+    G = f(Some(s));
+}
+
+fn main() {}
+
+// error: option_static_str.kl:15:24: error: can't store this str in the top-level variable `G`: it views the str an Option<str> holds (through `t`), which may not live as long
+// error: option_static_str.kl:21:9: error: can't store this str in the top-level variable `G`: it views what `pick` returns (it may view what an argument views), which may not live as long
+// error: option_static_str.kl:26:9: error: can't store this str in the top-level variable `G`: it views what `the function value` returns (it may view what an argument views), which may not live as long

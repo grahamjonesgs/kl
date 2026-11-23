@@ -163,6 +163,13 @@ pub fn rescope(mark: usize, scope: Span, kind: &'static str) {
     });
 }
 
+/// The enums again once every body is checked: the instantiations of
+/// `Option` and `Result` the bodies made (milestone O) are added to the
+/// table then.
+pub fn enums(g: &Globals) {
+    with(|ix| ix.enums = g.enums.clone());
+}
+
 /// The top level, once the checker has the top-level variables' types.
 pub fn top_level(g: &Globals) {
     with(|ix| {
