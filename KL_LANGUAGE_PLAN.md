@@ -22,8 +22,11 @@ not done above"), also done on 2026-11-21:
 - **`wait change`** (README "Waiting for a register to change"). Under
   Linux it waits in the kernel, with KLMMIO_WAIT (runtime 5c9f5b0). Tests:
   `cargo test` 444/444; on the board's Linux, 136/136 including the
-  wait-change tests. A live switch flip with Graham at the board is still to
-  do: ~/kl/switch_watch, run as root.
+  wait-change tests. The live switch flip with Graham at the board passed
+  on 2026-11-23 (examples/switch_watch.kl with a 60 s window): 12 changes,
+  each switch and direction right, timed to the tenth of a second. The
+  10 ms sampling also catches contact bounce (up, down, up within one
+  tenth); the example reports it as it is.
 - **K6: klc runs on the board.** tests/board-native.sh passes 19/19 on the
   board, and `klc build hello.kl && ./hello` as graham takes 13 s. klc is
   installed as /usr/bin/klc on the board's overlay.
