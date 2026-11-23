@@ -18,7 +18,7 @@ needs from the ones before:
 | # | Milestone | Needs | Status |
 |---|---|---|---|
 | F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); merged d02e97a. Board: Linux 274/274 normal and checked, the board's klc 24/24, /usr/bin/klc updated |
-| R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, 3977926; review fixes R8 714a829, R9; plan §13); not yet merged or run on the board |
+| R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, 3977926; review fixes R8 714a829, R9; plan §13); merged f98de77. Board: Linux 294/294 normal and checked, the board's klc 26/26, /usr/bin/klc updated |
 | O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
