@@ -391,9 +391,9 @@ a77fa12e75003f32 klausscpu-none examples/irq_blink.kl
 884a79a781e524fd x86_64-linux examples/leds_follow_switches.kl
 6a4dcb8d91d3856b klausscpu-linux examples/leds_follow_switches.kl
 57b5e90e5cbf6787 klausscpu-none examples/leds_follow_switches.kl
-cb7b2ec18cb20468 x86_64-linux examples/reaction.kl
-3da3afa92cf64f46 klausscpu-linux examples/reaction.kl
-c8485176e8d06566 klausscpu-none examples/reaction.kl
+e5e85f1e0050e5e6 x86_64-linux examples/reaction.kl
+5fbcc94482d111c4 klausscpu-linux examples/reaction.kl
+329afd50e57c2014 klausscpu-none examples/reaction.kl
 569b09fd5516d6da x86_64-linux examples/rgb_cycle.kl
 383a60d46c9cd1c8 klausscpu-linux examples/rgb_cycle.kl
 fb5c3dd5ce3d2610 klausscpu-none examples/rgb_cycle.kl

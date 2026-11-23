@@ -151,8 +151,9 @@ fn colour(o: Outcome) -> u16 {
 }
 
 fn play() -> Outcome {
-    // Switch 0 must be down to start.
+    // Switch 0 must be down to start: say so, rather than wait in silence.
     if Board.switches.sw0 {
+        print("switch 0 is up: flip it down to start\n");
         wait change Board.switches.sw0 from true;
     }
     Board.leds = 0;
@@ -200,7 +201,9 @@ fn main() {
 ```
 ```text output
 round 1: 1 ms
+switch 0 is up: flip it down to start
 round 2: too soon
+switch 0 is up: flip it down to start
 round 3: 1 ms
 best: 1 ms
 ```
@@ -248,7 +251,9 @@ What this step adds, and why:
 - **A check at the end of the delay**: if switch 0 is already up, the player
   didn't wait for the light.
 - **Making the player reset**: `play` starts by waiting for switch 0 to go
-  down, with a plain `wait change ... from true`.
+  down, with a plain `wait change ... from true`. It says so first: a program
+  that waits in silence looks hung. (In the PC run the mock leaves switch 0
+  up after rounds 1 and 2, so the message shows twice.)
 - **The display**: `(round as u32) << 28 | display.bcd(ms as u32)` puts the round
   number in the top digit and the time in the four low digits.
 - **`print` and `match`** on the outcome; `best` tracks the lowest reaction.

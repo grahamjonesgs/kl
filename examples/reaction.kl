@@ -39,8 +39,9 @@ fn colour(o: Outcome) -> u16 {
 }
 
 fn play() -> Outcome {
-    // Switch 0 must be down to start.
+    // Switch 0 must be down to start: say so, rather than wait in silence.
     if Board.switches.sw0 {
+        print("switch 0 is up: flip it down to start\n");
         wait change Board.switches.sw0 from true;
     }
     Board.leds = 0;
@@ -98,7 +99,9 @@ fn main() {
 
 // mock: 0xf0040008@2=0x1,0xf0040008@4=0x0,0xf0040008@5=0x1,0xf0040008@7=0x0,0xf0040008@9=0x1
 // out: round 1: 1 ms
+// out: switch 0 is up: flip it down to start
 // out: round 2: too soon
+// out: switch 0 is up: flip it down to start
 // out: round 3: 1 ms
 // out: best: 1 ms
 // uart: round 1: too slow
