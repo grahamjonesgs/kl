@@ -33,6 +33,8 @@ pub struct TestOptions {
     pub build: BuildOptions,
     /// Run only the tests whose name contains this.
     pub filter: Option<String>,
+    /// The filter is the whole name (`--exact`).
+    pub exact: bool,
     /// Seconds a test may run.
     pub timeout: f64,
     /// Arguments for each test's process (Linux).
@@ -82,12 +84,14 @@ pub fn main(mut opts: TestOptions) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let chosen: Vec<(usize, &TestInfo)> = tests.iter().filter(|t| opts.filter.as_ref().is_none_or(|f| t.name.contains(f.as_str()))).map(|t| (t.index, t)).collect();
+    let wanted = |t: &TestInfo| opts.filter.as_ref().is_none_or(|f| if opts.exact { t.name == *f } else { t.name.contains(f.as_str()) });
+    let chosen: Vec<(usize, &TestInfo)> = tests.iter().filter(|t| wanted(t)).map(|t| (t.index, t)).collect();
     let out = std::io::stdout();
     if tests.is_empty() {
         println!("no tests: {} has no `test fn`", opts.build.input.display());
     } else if chosen.is_empty() {
-        println!("no test's name contains `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
+        let how = if opts.exact { "is" } else { "contains" };
+        println!("no test's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
     }
     let (mut passed, mut failed) = (0, 0);
     for (k, t) in chosen {

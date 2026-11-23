@@ -35,3 +35,18 @@ check('board with C files', specs.boardC.args[1].split('\n')[2].endsWith("-o '/w
 check('runChecked', specs.runChecked.args, ['run', file, '--checked']);
 check('board name', specs.runBoard.name, "Run on board my prog's.kl");
 check('matchers', specs.runBoard.matchers, ['$kl']);
+
+// Run tests (milestone P): klc test; the emulator's klausscc for bare metal;
+// the board's Linux target runs them on this PC, with a note.
+settings.emulatorMaxInstructions = 0;
+settings.runArgs = [];
+const tx = T.taskSpec({ action: 'test', file });
+check('test', [tx.cmd, tx.args, tx.matchers, tx.name], ['/fake/bin/klc', ['test', file], ['$kl', '$kl-test'], "Run tests my prog's.kl (x86_64-linux)"]);
+const tf = T.taskSpec({ action: 'test', file, filter: 'parse', exact: true, checked: true });
+check('one test, checked', tf.args, ['test', file, '--checked', '--filter', 'parse', '--exact']);
+const tn = T.taskSpec({ action: 'test', file, target: 'klausscpu-none' });
+check('test on the emulator', [tn.cmd, tn.args[1]], ['bash', "export KLC_KLAUSSCC=/fake/bin/klausscc\nexec /fake/bin/klc test '/w/my prog'\\''s.kl' --target klausscpu-none"]);
+const tb = T.taskSpec({ action: 'test', file, target: 'klausscpu-linux' });
+check('test for the board runs here', tb.args[1].split('\n')[1], "exec /fake/bin/klc test '/w/my prog'\\''s.kl'");
+settings.runArgs = ['x y'];
+check('test arguments', T.taskSpec({ action: 'test', file }).args, ['test', file, '--', 'x y']);

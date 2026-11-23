@@ -24,6 +24,7 @@ no npm, no build step.
   | Kl: Run | `klc run` | as Run on board | build, then `klausscc -i ELF --emulate` |
   | Kl: Run (checked) | the same with `--checked` | | |
   | Kl: Run on board | build for klausscpu-linux, `scp` to `kl.board.remoteDir`, `ssh -t` to run it | | |
+  | Kl: Run tests | `klc test` (each `test fn`) | `klc test` on this PC (the board's own klc runs them there) | `klc test --target klausscpu-none` (klausscc) |
   | Kl: Debug | see Debugging | | |
   | Kl: Select Target, Kl: Restart Language Server | | | |
 
@@ -34,6 +35,11 @@ no npm, no build step.
   with them. A run's terminal is the program's standard input (`os.read_line`;
   on the board through `ssh -t`), and takes the focus when the run starts
   (0.2.9).
+- **Tests** (0.3.0): Kl: Run tests runs `klc test` on the file; a failing
+  test's line, `FAIL  NAME (FILE:LINE:COL: message)`, goes to the Problems
+  view at the panic (or the test) through the `$kl-test` problem matcher.
+  A **Run test** code lens above each `test fn` runs that test alone
+  (`--filter NAME --exact`). `kl.runArgs` are the tests' arguments.
 
 ## Install
 
@@ -93,8 +99,10 @@ can be put in `tasks.json`:
 }
 ```
 
-`action`: `build`, `run`, `runChecked` or `runOnBoard`; `file` (default
-`${file}`), `target` (default `kl.target`), `args`, `checked`.
+`action`: `build`, `run`, `runChecked`, `runOnBoard` or `test`; `file`
+(default `${file}`), `target` (default `kl.target`), `args`, `checked`,
+`filter` (`test`: the tests whose name contains it). A `test` task's problem
+matchers are `$kl` and `$kl-test`.
 
 ## Debugging
 

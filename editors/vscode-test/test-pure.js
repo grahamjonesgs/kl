@@ -103,6 +103,8 @@ check('parseDiagnostics', U.parseDiagnostics(stderr), [
   { file: '/w/a.kl', line: 1, column: 1, severity: 'warning', message: 'unused' },
   { file: '/w/b.kl', line: 10, column: 2, severity: 'note', message: 'defined here' },
 ]);
+// test fns for the code lenses (milestone P)
+check('testFns', U.testFns('fn a() {}\ntest fn one() {\n}\n  test  fn two_2() -> Result<(), E> {}\n// test fn no() {}\n/* \ntest fn hidden() {}\n*/\nlet test = 1;\ntest fn(x)\n'), [{ name: 'one', line: 1 }, { name: 'two_2', line: 3 }]);
 // tool finding with a virtual fs
 __vfs['/fake/bin/klc'] = { exec: true, link: '/src/kl/target/release/klc' };
 __vfs['/src/kl/target/release/klc'] = { exec: true };

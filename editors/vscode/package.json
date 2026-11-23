@@ -1,8 +1,8 @@
 {
   "name": "kl-language",
   "displayName": "Kl language",
-  "description": "Kl (KlaussCPU): highlighting, klc's language server, build/run tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.2.9",
+  "description": "Kl (KlaussCPU): highlighting, klc's language server, build/run/test tasks and lldb-dap debugging on the PC, the emulator and the board",
+  "version": "0.3.0",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
@@ -18,6 +18,8 @@
     "onCommand:kl.run",
     "onCommand:kl.runChecked",
     "onCommand:kl.runOnBoard",
+    "onCommand:kl.runTests",
+    "onCommand:kl.runTest",
     "onCommand:kl.debug",
     "onCommand:kl.selectTarget",
     "onCommand:kl.restartServer",
@@ -120,6 +122,8 @@
       { "command": "kl.run", "title": "Run", "category": "Kl" },
       { "command": "kl.runChecked", "title": "Run (checked)", "category": "Kl" },
       { "command": "kl.runOnBoard", "title": "Run on board", "category": "Kl" },
+      { "command": "kl.runTests", "title": "Run tests", "category": "Kl" },
+      { "command": "kl.runTest", "title": "Run test", "category": "Kl" },
       { "command": "kl.debug", "title": "Debug", "category": "Kl" },
       { "command": "kl.selectTarget", "title": "Select Target", "category": "Kl" },
       { "command": "kl.restartServer", "title": "Restart Language Server", "category": "Kl" }
@@ -130,6 +134,8 @@
         { "command": "kl.run", "when": "editorLangId == kl" },
         { "command": "kl.runChecked", "when": "editorLangId == kl" },
         { "command": "kl.runOnBoard", "when": "editorLangId == kl" },
+        { "command": "kl.runTests", "when": "editorLangId == kl" },
+        { "command": "kl.runTest", "when": "false" },
         { "command": "kl.debug", "when": "editorLangId == kl" }
       ]
     },
@@ -147,6 +153,20 @@
           "severity": 4,
           "message": 5
         }
+      },
+      {
+        "name": "kl-test",
+        "owner": "kl",
+        "source": "klc test",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^FAIL  (\\S+) \\((.+?):(\\d+):(\\d+): (.*)\\)$",
+          "file": 2,
+          "line": 3,
+          "column": 4,
+          "message": 5
+        }
       }
     ],
     "taskDefinitions": [
@@ -156,8 +176,8 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["build", "run", "runChecked", "runOnBoard"],
-            "description": "build, run (on this PC, the emulator or the board, by target), runChecked (run with --checked) or runOnBoard"
+            "enum": ["build", "run", "runChecked", "runOnBoard", "test"],
+            "description": "build, run (on this PC, the emulator or the board, by target), runChecked (run with --checked), runOnBoard, or test (`klc test`: the file's tests)"
           },
           "file": {
             "type": "string",
@@ -176,6 +196,10 @@
           "checked": {
             "type": "boolean",
             "description": "A checked build (--checked)"
+          },
+          "filter": {
+            "type": "string",
+            "description": "test: only the tests whose name contains this (`klc test --filter`)"
           }
         }
       }

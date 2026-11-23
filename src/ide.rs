@@ -62,6 +62,8 @@ pub struct Sig {
     /// A function of an `impl` block (milestone R): its type, receiver
     /// and `pub`.
     pub method: Option<crate::names::MethodSig>,
+    /// `test fn` (milestone P).
+    pub test: bool,
 }
 
 /// A top-level variable, for hovers.
@@ -202,6 +204,7 @@ pub fn top_level(g: &Globals) {
                 abi: f.abi,
                 unsafe_: f.unsafe_,
                 method: f.method.clone(),
+                test: f.test,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo { name: x.name.clone(), ty: x.ty.clone(), mutable: x.mutable, shared: x.shared, span: x.span }).collect();

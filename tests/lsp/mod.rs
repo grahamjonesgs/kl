@@ -308,6 +308,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     methods(s)?;
     option(s)?;
     os_module(s)?;
+    testing(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -467,6 +468,40 @@ fn os_module(s: &mut Session) -> Result<(), String> {
     let c = s.request(105, "textDocument/completion", &at(&uri, pos(&typing, "    f.\n", 0, 6)))?;
     has("completion of a File's methods", &c, &[r#""label":"read_line""#, r#""label":"write""#, r#""label":"close""#, r#""label":"fd""#])?;
     lacks("completion of a File's methods", &c, &[r#""label":"read_rest""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone P: `test fn` in the outline and its hover, hover and
+/// completion of `format`, `assert`, `assert_eq` and `assert_ne`, and a
+/// file of tests without `main` checked without error.
+fn testing(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "struct P { x: i64 }\n\nfn double(n: i64) -> i64 {\n    n * 2\n}\n\n/// Doubling works.\ntest fn doubles() {\n    let s = format(P { x: 1 });\n    assert(s.len > 0);\n    assert_eq(double(2), 4);\n    assert_ne(double(2), 5);\n    free(s);\n}\n";
+    let uri = format!("file://{}", dir.join("testing.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a file of tests", &d, &[r#""diagnostics":[]"#])?;
+    let sym = s.request(110, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("a test in the outline", &sym, &[r#""name":"test doubles""#, r#""name":"double""#])?;
+    let h = s.request(111, "textDocument/hover", &at(&uri, pos(text, "fn doubles", 0, 4)))?;
+    has("hover on a test", &h, &["test fn doubles()", "`klc test` runs it", "Doubling works."])?;
+    let h = s.request(112, "textDocument/hover", &at(&uri, pos(text, "format(", 0, 1)))?;
+    has("hover on format", &h, &["format(values...) -> String"])?;
+    let h = s.request(113, "textDocument/hover", &at(&uri, pos(text, "assert_eq", 0, 1)))?;
+    has("hover on assert_eq", &h, &["assert_eq(left, right)", "left == right"])?;
+    let h = s.request(114, "textDocument/hover", &at(&uri, pos(text, "assert_ne", 0, 1)))?;
+    has("hover on assert_ne", &h, &["assert_ne(left, right)"])?;
+    let h = s.request(115, "textDocument/hover", &at(&uri, pos(text, "assert(", 0, 1)))?;
+    has("hover on assert", &h, &["assert(condition)"])?;
+    let typing = text.replace("    free(s);", "    ass\n    free(s);");
+    change(s, &uri, 2, &typing);
+    let c = s.request(116, "textDocument/completion", &at(&uri, pos(&typing, "    ass\n", 0, 7)))?;
+    has("completion of assert", &c, &[r#""label":"assert""#, r#""label":"assert_eq""#, r#""label":"assert_ne""#])?;
+    let typing = text.replace("    free(s);", "    form\n    free(s);");
+    change(s, &uri, 3, &typing);
+    let c = s.request(117, "textDocument/completion", &at(&uri, pos(&typing, "    form\n", 0, 8)))?;
+    has("completion of format", &c, &[r#""label":"format""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

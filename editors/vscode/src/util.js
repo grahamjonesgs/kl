@@ -165,7 +165,29 @@ function parseDiagnostics(text) {
   return out;
 }
 
+// The `test fn`s of a Kl file's text (milestone P), for the "Run test"
+// code lenses: [{name, line}] (line 0-based), outside comments.
+function testFns(text) {
+  const out = [];
+  const lines = text.split('\n');
+  let inBlock = 0;
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i];
+    if (inBlock) {
+      const end = l.indexOf('*/');
+      if (end < 0) continue;
+      inBlock = 0;
+      l = l.slice(end + 2);
+    }
+    const m = /^\s*test\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(l);
+    if (m) out.push({ name: m[1], line: i });
+    if (/^\s*\/\*/.test(l) && !/\*\//.test(l)) inBlock = 1;
+  }
+  return out;
+}
+
 module.exports = {
+  testFns,
   klcPath,
   TARGETS, expandHome, isExecutable, which, klCheckout, siblingTool, toolPath,
   shQuote, lldbQuote, hostOf, buildOutput, remotePath, substituteVars,

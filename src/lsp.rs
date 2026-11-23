@@ -342,6 +342,7 @@ mod kind {
 const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
+    "test",
 ];
 const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "Option", "Result"];
 
@@ -352,11 +353,15 @@ const RESULT_METHODS: &[&str] = &["is_ok", "is_err", "unwrap", "unwrap_err", "ex
 /// What each built-in is, for hovers and completion.
 fn builtin_doc(name: &str) -> &'static str {
     match name {
-        "print" => "print(values...): prints integers, bools, strings and C-like enums, without a newline",
+        "print" => "print(values...): prints any values, without a newline: strings as they are, structs as `Point { x: 1, y: 2 }`, arrays and slices as `[1, 2, 3]`, enums as `Some(3)` or `Shape.Circle(2)` (strings inside them quoted)",
+        "format" => "format(values...) -> String: a new String of the values, as `print` prints them (it allocates: not in handlers; free it)",
+        "assert" => "assert(condition), assert(condition, message): panics with `assertion failed: CONDITION` (as written), or the message, if the condition is false",
+        "assert_eq" => "assert_eq(left, right): panics if they aren't equal (`==`), printing both: `assertion failed: left == right`, `  left: ...`, ` right: ...`",
+        "assert_ne" => "assert_ne(left, right): panics if they are equal (`==`), printing both",
         "eprint" => "os.eprint(values...): prints as `print` does, to standard error (what `print` buffered is written first, so the two keep their order)",
         "alloc" => "alloc(T) -> box T, alloc([]T, n) -> box []T: zeroed heap memory",
         "free" => "free(x): frees a box T, box []T, [dyn]T or String",
-        "append" => "append(&xs, values...): appends to a [dyn]T, or formats onto a String as print does",
+        "append" => "append(&xs, values...): appends to a [dyn]T, or formats any values onto a String as print does",
         "panic" => "panic(message): stops the program with a message",
         "take" => "take(p) -> T: the value p points to, leaving the type's zero value there",
         "swap" => "swap(a, b): exchanges the values two pointers point to",
@@ -878,6 +883,7 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 crate::ast::FnAbi::Extern(_) => format!("\n\nC function `{sym}`: calls need `unsafe`"),
                 crate::ast::FnAbi::Export(_) => format!("\n\nC calls it as `{sym}`"),
             };
+            let what = if f.test { format!("{what}\n\na test: `klc test` runs it") } else { what };
             let what = match &f.method {
                 Some(m) if m.recv.is_some() => format!("{what}\n\nmethod of `{}`", owner_name(a, m.owner)),
                 Some(m) => format!("{what}\n\nassociated function of `{}`", owner_name(a, m.owner)),
@@ -1017,7 +1023,8 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
     };
     let uns = if f.unsafe_ { "unsafe " } else { "" };
     let public = if f.method.as_ref().is_some_and(|m| m.public) { "pub " } else { "" };
-    format!("{public}{uns}{abi}fn {}({}){ret}", f.name, ps.join(", "))
+    let test = if f.test { "test " } else { "" };
+    format!("{public}{uns}{abi}{test}fn {}({}){ret}", f.name, ps.join(", "))
 }
 
 /// The name of a struct or enum that has methods.
@@ -1139,9 +1146,12 @@ fn symbols(a: &Analysis) -> Json {
                 let ret = f.ret.as_ref().map_or(String::new(), |t| format!(" -> {}", type_text(a, t)));
                 let (name, k) = match f.method {
                     Some(_) => (crate::names::shown(&f.name.name), kind::SYM_METHOD),
+                    // A test (milestone P), marked as one.
+                    None if f.test.is_some() => (format!("test {}", f.name.name), kind::SYM_FUNCTION),
                     None => (f.name.name.clone(), kind::SYM_FUNCTION),
                 };
-                out.push(symbol(a, &name, format!("fn({}){ret}", ps.join(", ")), k, f.body.span, f.name.span, Vec::new()));
+                let at = f.test.map_or(f.name.span, |t| t.to(f.name.span));
+                out.push(symbol(a, &name, format!("fn({}){ret}", ps.join(", ")), k, f.body.span, at, Vec::new()));
             }
             Item::Struct(sd) if a.in_main(sd.name.span.lo) => {
                 let ch: Vec<Json> =

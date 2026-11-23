@@ -11,6 +11,7 @@ const ACTIONS = {
   run: 'Run',
   runChecked: 'Run (checked)',
   runOnBoard: 'Run on board',
+  test: 'Run tests',
 };
 
 // The bash script for "Run on board": build for the board's Linux, copy it
@@ -62,6 +63,7 @@ function taskSpec(def) {
   const build = [klc, 'build', file, '--target', target, '-o', out].concat(checkedArg, extra);
 
   if (action === 'build') return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build)] });
+  if (action === 'test') return Object.assign(spec, testSpec(def, cfg, klc, file, target, checkedArg, extra, args), { matchers: ['$kl', '$kl-test'] });
   if (target === 'x86_64-linux') {
     if (args.length === 0) return Object.assign(spec, { cmd: klc, args: ['run', file].concat(checkedArg, extra) });
     return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build, [out].concat(args))] });
@@ -82,6 +84,26 @@ function taskSpec(def) {
   return Object.assign(spec, { args: ['-c', script] });
 }
 
+// "Run tests" (milestone P): `klc test` on the file, for this PC or the
+// emulator. klc runs tests only where it can: the board's Linux target
+// runs them on this PC (the board's own klc runs `klc test` there).
+function testSpec(def, cfg, klc, file, target, checkedArg, extra, args) {
+  const filter = def.filter ? ['--filter', String(def.filter)].concat(def.exact ? ['--exact'] : []) : [];
+  const which = def.filter ? ` ${def.filter}` : '';
+  const q = (words) => words.map(util.shQuote).join(' ');
+  if (target === 'klausscpu-none') {
+    const emu = util.toolPath(cfg.get('klaussccPath'), klc, 'klausscc/target/release/klausscc', 'klausscc').path;
+    const cmd = [klc, 'test', file, '--target', 'klausscpu-none'].concat(checkedArg, extra, filter);
+    return { name: `Run tests${which} ${path.basename(file)} (klausscpu-none)`, cmd: 'bash', args: ['-c', 'export KLC_KLAUSSCC=' + util.shQuote(emu) + '\nexec ' + q(cmd)] };
+  }
+  const cmd = [klc, 'test', file].concat(checkedArg, extra, filter, args.length ? ['--'].concat(args) : []);
+  if (target === 'klausscpu-linux') {
+    const note = "kl: tests run on this PC (x86_64-linux); on the board, run its klc: klc test FILE.kl";
+    return { name: `Run tests${which} ${path.basename(file)} (x86_64-linux)`, cmd: 'bash', args: ['-c', q(['echo', note]) + '\nexec ' + q(cmd)] };
+  }
+  return { name: `Run tests${which} ${path.basename(file)} (${target})`, cmd: klc, args: cmd.slice(1) };
+}
+
 function scopeFor(file) {
   return vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file)) || vscode.TaskScope.Workspace;
 }
@@ -93,7 +115,7 @@ function makeTask(def, scope, spec) {
   if (def.action === 'build') task.group = vscode.TaskGroup.Build;
   // A run's terminal is the program's stdin (os.read_line): focus it, so
   // typing goes to the program (the board's through `ssh -t`).
-  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true, panel: vscode.TaskPanelKind.Dedicated, focus: def.action !== 'build' };
+  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, clear: true, panel: vscode.TaskPanelKind.Dedicated, focus: def.action !== 'build' && def.action !== 'test' };
   return task;
 }
 
@@ -131,14 +153,16 @@ class KlTaskProvider {
   }
 }
 
-// The commands: run ACTION on the active .kl file (saved first).
-async function runAction(action, out) {
+// The commands: run ACTION on the active .kl file (saved first), or on
+// MORE.uri; MORE's other fields go into the task's definition (`filter`).
+async function runAction(action, out, more) {
   const editor = vscode.window.activeTextEditor;
-  if (!editor || editor.document.languageId !== 'kl') {
+  const fromLens = more && more.uri ? vscode.workspace.textDocuments.find((d) => d.uri.toString() === more.uri.toString()) : undefined;
+  if (!fromLens && (!editor || editor.document.languageId !== 'kl')) {
     vscode.window.showErrorMessage('Kl: open a .kl file first.');
     return;
   }
-  const doc = editor.document;
+  const doc = fromLens || editor.document;
   if (doc.isUntitled) {
     vscode.window.showErrorMessage('Kl: save the file first.');
     return;
@@ -146,6 +170,7 @@ async function runAction(action, out) {
   if (doc.isDirty && !(await doc.save())) return;
   const file = doc.uri.fsPath;
   const def = { type: 'kl', action, file };
+  if (more && more.filter) Object.assign(def, { filter: more.filter, exact: !!more.exact });
   const spec = taskSpec(def);
   const task = makeTask(def, scopeFor(file), spec);
   try {
@@ -158,4 +183,13 @@ async function runAction(action, out) {
   }
 }
 
-module.exports = { KlTaskProvider, runAction, taskSpec, boardRunScript, buildThenScript, ACTIONS };
+// "Run test" above each `test fn` (milestone P).
+class KlTestLenses {
+  provideCodeLenses(doc) {
+    return util.testFns(doc.getText()).map((t) => new vscode.CodeLens(new vscode.Range(t.line, 0, t.line, 0), {
+      title: 'Run test', command: 'kl.runTest', arguments: [doc.uri, t.name],
+    }));
+  }
+}
+
+module.exports = { KlTaskProvider, KlTestLenses, runAction, taskSpec, boardRunScript, buildThenScript, ACTIONS };

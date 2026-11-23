@@ -154,9 +154,9 @@
           "match": "\\bSelf\\b"
         },
         {
-          "comment": "extern fn (a C function) and export fn (C calls it): words only before fn",
+          "comment": "extern fn (a C function), export fn (C calls it) and test fn (klc test runs it): words only before fn",
           "name": "storage.modifier.kl",
-          "match": "\\b(?:extern|export)(?=\\s+fn\\b)"
+          "match": "\\b(?:extern|export|test)(?=\\s+fn\\b)"
         },
         {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -343,7 +343,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.kl",
-          "match": "\\b(?:print|eprint|alloc|free|append|panic|take|swap|clone)\\b(?=\\s*\\()"
+          "match": "\\b(?:print|eprint|alloc|free|append|panic|take|swap|clone|format|assert|assert_eq|assert_ne)\\b(?=\\s*\\()"
         },
         {
           "name": "entity.name.function.call.kl",

@@ -36,7 +36,7 @@ use target::{Mmio, Target};
 const USAGE: &str = "\
 usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
-       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT] [--timeout SECONDS] [-- ARGS...]
+       klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
@@ -49,8 +49,8 @@ usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--
              own for klausscpu-none (klausscc --emulate); prints `ok` or
              `FAIL` per test and a summary; exits with 0 only if all pass.
              The target is this machine's (the default) or klausscpu-none.
-             --filter TEXT runs the tests whose name contains TEXT;
-             --timeout SECONDS limits each test (default 10); the ARGS after
+             --filter TEXT runs the tests whose name contains TEXT (with
+             --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
              `--` are each test's arguments
   gen-board  generate lib/board.kl from klaussCPU's MMIO_MAP.md and
              lib/board.overrides
@@ -129,6 +129,7 @@ fn klc_main() -> ExitCode {
         _ => return usage_error(&format!("unknown command `{cmd}`")),
     };
     let mut filter = None;
+    let mut exact = false;
     let mut timeout = None;
 
     let mut input = None;
@@ -155,6 +156,7 @@ fn klc_main() -> ExitCode {
                 Some(f) => filter = Some(f.clone()),
                 None => return usage_error("--filter needs the text a test's name contains"),
             },
+            "--exact" if test => exact = true,
             "--timeout" if test => match it.next().map(|t| t.parse::<f64>()) {
                 Some(Ok(t)) if t > 0.0 && t.is_finite() => timeout = Some(t),
                 _ => return usage_error("--timeout needs a number of seconds (`--timeout 30`)"),
@@ -218,7 +220,10 @@ fn klc_main() -> ExitCode {
             return usage_error("a bare-metal test has no arguments (the `--` ARGS are for Linux)");
         }
         let build = BuildOptions { input, output: PathBuf::new(), target, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: true };
-        return testrun::main(testrun::TestOptions { build, filter, timeout: timeout.unwrap_or(testrun::DEFAULT_TIMEOUT), args: prog_args });
+        if exact && filter.is_none() {
+            return usage_error("--exact goes with --filter NAME: it runs the test named NAME");
+        }
+        return testrun::main(testrun::TestOptions { build, filter, exact, timeout: timeout.unwrap_or(testrun::DEFAULT_TIMEOUT), args: prog_args });
     }
 
     if run {

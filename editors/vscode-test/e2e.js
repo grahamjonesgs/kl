@@ -47,6 +47,7 @@ const vscode = {
   SnippetString: class { constructor(v) { this.value = v; } },
   DocumentSymbol: class { constructor(n, d, k, r, s) { this.name = n; this.detail = d; this.kind = k; this.range = r; this.selectionRange = s; this.children = []; } },
   SymbolInformation: class { constructor(n, k, c, l) { this.name = n; this.kind = k; this.location = l; } },
+  CodeLens: class { constructor(r, c) { this.range = r; this.command = c; } },
   SymbolKind: { Variable: 12 },
   StatusBarAlignment: { Left: 1 },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
@@ -72,6 +73,7 @@ const vscode = {
     registerReferenceProvider: (sel, p) => { providers.references = p; return disposable; },
     registerCompletionItemProvider: (sel, p, ...trig) => { providers.completion = p; providers.trigger = trig; return disposable; },
     registerDocumentSymbolProvider: (sel, p) => { providers.symbols = p; return disposable; },
+    registerCodeLensProvider: (sel, p) => { providers.lenses = p; return disposable; },
   },
   window: {
     activeTextEditor: undefined,
@@ -153,6 +155,24 @@ for (const f of listeners.config) f({ affectsConfiguration: (s) => s === 'kl.tar
 // Tasks.
 await providers['cmd:kl.build']();
 check('Kl: Build runs a task', tasks.length === 1 && tasks[0].execution.process === 'bash' && tasks[0].execution.args[1].includes('--target') && tasks[0].problemMatchers[0] === '$kl', JSON.stringify(tasks[0] && tasks[0].execution));
+
+// Tests (milestone P): Run tests, and a "Run test" lens above each test fn.
+const testsPath = TMP + '/t.kl';
+const testsText = 'fn double(n: i64) -> i64 { n * 2 }\n\ntest fn doubles() {\n    assert_eq(double(2), 4);\n}\n\n/*\ntest fn commented() {}\n*/\n  test fn second() -> Result<(), str> { Ok(()) }\n';
+imports.gi.GLib.file_set_contents(testsPath, testsText);
+const dt = doc(testsPath, testsText);
+vscode.workspace.textDocuments.push(dt);
+vscode.window.activeTextEditor = { document: dt };
+await providers['cmd:kl.runTests']();
+const tt = tasks[tasks.length - 1];
+check('Kl: Run tests runs klc test', tt.execution.args.join(' ') === `test ${testsPath}` && tt.problemMatchers.join(' ') === '$kl $kl-test', JSON.stringify(tt.execution) + JSON.stringify(tt.problemMatchers));
+const lenses = providers.lenses.provideCodeLenses(dt);
+check('a lens above each test fn', lenses.map((l) => [l.range.start.line, l.command.title, l.command.arguments[1]]), [[2, 'Run test', 'doubles'], [9, 'Run test', 'second']]);
+await providers['cmd:kl.runTest'](...lenses[1].command.arguments);
+const t1 = tasks[tasks.length - 1];
+check('Run test runs one test', t1.execution.args.join(' ') === `test ${testsPath} --filter second --exact` && t1.definition.filter === 'second', JSON.stringify(t1.execution));
+const run = imports.gi.GLib.spawn_sync(TMP, [KL + '/target/debug/klc'].concat(t1.execution.args), null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
+check('which passes', imports.byteArray.toString(run[1]), 'ok    second\n1 passed, 0 failed\n');
 
 // Debugging on the PC: build -g and a launch config.
 const dbg = KL + '/tests/debug/locals.kl';

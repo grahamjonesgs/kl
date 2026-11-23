@@ -1293,6 +1293,8 @@ fn klc_test_cli(baremetal: bool) -> Result<(), String> {
     expect("modules/main.kl -O0 -g --checked", run("modules", &["main.kl", "-O0", "-g", "--checked"]), all, 0);
     expect("--filter", run("modules", &["main.kl", "--filter", "area"]), "ok    shapes.area_of_a_square\nok    shapes.area_of_nothing\n2 passed, 0 failed\n", 0);
     expect("--filter matching nothing", run("modules", &["main.kl", "--filter", "nope"]), "no test's name contains `nope` (of 4)\n0 passed, 0 failed\n", 0);
+    expect("--filter --exact", run("modules", &["main.kl", "--filter", "doubles", "--exact"]), "ok    doubles\n1 passed, 0 failed\n", 0);
+    expect("--filter --exact, a part of a name", run("modules", &["main.kl", "--filter", "double", "--exact"]), "no test's name is `double` (of 4)\n0 passed, 0 failed\n", 0);
     // Every way to fail: a panic, `assert_eq`, an `Err`, an exit status,
     // the time limit; and the arguments after `--`.
     let failing = "\

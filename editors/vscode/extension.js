@@ -6,7 +6,7 @@
 const vscode = require('vscode');
 const util = require('./src/util');
 const { KlLanguageClient } = require('./src/language');
-const { KlTaskProvider, runAction } = require('./src/tasks');
+const { KlTaskProvider, KlTestLenses, runAction } = require('./src/tasks');
 const { KlDebug } = require('./src/debug');
 
 let client = null;
@@ -75,6 +75,10 @@ function activate(context) {
     vscode.commands.registerCommand('kl.run', () => runAction('run', out)),
     vscode.commands.registerCommand('kl.runChecked', () => runAction('runChecked', out)),
     vscode.commands.registerCommand('kl.runOnBoard', () => runAction('runOnBoard', out)),
+    // Milestone P: `klc test` on the file, or one test (its code lens).
+    vscode.commands.registerCommand('kl.runTests', () => runAction('test', out)),
+    vscode.commands.registerCommand('kl.runTest', (uri, name) => runAction('test', out, uri && name ? { uri, filter: name, exact: true } : undefined)),
+    vscode.languages.registerCodeLensProvider({ language: 'kl' }, new KlTestLenses()),
     vscode.commands.registerCommand('kl.debug', () => debug.debugActive()),
     vscode.tasks.registerTaskProvider('kl', new KlTaskProvider()));
 }
