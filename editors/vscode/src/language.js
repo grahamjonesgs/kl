@@ -23,6 +23,10 @@ function toRange(r) {
   return new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
 }
 
+function toTextEdit(e) {
+  return new vscode.TextEdit(toRange(e.range), e.newText);
+}
+
 function fromPosition(p) {
   return { line: p.line, character: p.character };
 }
@@ -188,6 +192,8 @@ class KlLanguageClient {
             contextSupport: true,
           },
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+          formatting: { dynamicRegistration: false },
+          rangeFormatting: { dynamicRegistration: false },
         },
       },
       initializationOptions: { target: this.target() },
@@ -468,7 +474,25 @@ class KlLanguageClient {
           const r = await this.send('textDocument/documentSymbol', { textDocument: { uri: doc.uri.toString() } }, token);
           return toSymbols(r);
         },
+      }),
+      // Format Document, Format Selection and editor.formatOnSave: klc fmt
+      // (milestone Z). Edits made for an older version of the document
+      // are dropped.
+      vscode.languages.registerDocumentFormattingEditProvider(sel, {
+        provideDocumentFormattingEdits: (doc, options, token) => this.format(doc, 'textDocument/formatting', {}, options, token),
+      }),
+      vscode.languages.registerDocumentRangeFormattingEditProvider(sel, {
+        provideDocumentRangeFormattingEdits: (doc, range, options, token) =>
+          this.format(doc, 'textDocument/rangeFormatting', { range: { start: fromPosition(range.start), end: fromPosition(range.end) } }, options, token),
       }));
+  }
+
+  async format(doc, method, extra, options, token) {
+    const version = doc.version;
+    const params = Object.assign({ textDocument: { uri: doc.uri.toString() }, options: { tabSize: options.tabSize, insertSpaces: options.insertSpaces } }, extra);
+    const r = await this.send(method, params, token);
+    if (!Array.isArray(r) || doc.version !== version) return undefined;
+    return r.map(toTextEdit);
   }
 }
 

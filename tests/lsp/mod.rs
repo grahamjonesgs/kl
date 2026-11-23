@@ -1,6 +1,7 @@
 //! `klc lsp`: a scripted session over its stdin and stdout, as an editor
 //! would drive it: initialize, open documents, change them, and ask for
-//! diagnostics, hovers, definitions, references, completion and symbols.
+//! diagnostics, hovers, definitions, references, completion, symbols and
+//! formatting.
 //! The program asked about is tests/lsp/sample.kl.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -171,7 +172,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     let uri = format!("file://{}", path.display());
 
     let init = s.request(1, "initialize", r#"{"processId":null,"capabilities":{},"initializationOptions":{"target":"x86_64-linux"}}"#)?;
-    has("initialize", &init, &[r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#])?;
+    has("initialize", &init, &[r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
     s.notify("initialized", "{}");
     open(s, &uri, &text);
     let d = s.diagnostics(&uri)?;
@@ -309,9 +310,10 @@ fn script(s: &mut Session) -> Result<(), String> {
     option(s)?;
     os_module(s)?;
     testing(s)?;
+    formatting(s)?;
 
     // An unknown request, then a clean exit.
-    let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
+    let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
     has("an unknown request", &e, &[r#""code":-32601"#])?;
     let r = s.request(25, "shutdown", "null")?;
     has("shutdown", &r, &[r#""result":null"#])?;
@@ -320,6 +322,41 @@ fn script(s: &mut Session) -> Result<(), String> {
         Ok(st) if st.success() => Ok(()),
         other => Err(format!("klc lsp didn't exit cleanly: {other:?}")),
     }
+}
+
+/// Formatting (milestone Z): `textDocument/formatting` gives the edits
+/// `klc fmt` makes, one per changed run of lines; `rangeFormatting` only
+/// those touching the range; a document with a syntax error gets none.
+fn formatting(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let uri = format!("file://{}", dir.join("unformatted.kl").display());
+    let text = "fn main() {\nlet x=1;\n    print(x);\n\n\n    let y=[1,2];\n    print(y[0]); // ok\n}\n";
+    open(s, &uri, text);
+    let edit = |l0: usize, l1: usize, t: &str| format!(r#"{{"range":{{"start":{{"line":{l0},"character":0}},"end":{{"line":{l1},"character":0}}}},"newText":{}}}"#, q(t));
+    let f = s.request(110, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{"tabSize":4,"insertSpaces":true}}}}"#, q(&uri)))?;
+    has("formatting", &f, &[&format!(r#""result":[{},{}]"#, edit(1, 2, "    let x = 1;\n"), edit(4, 6, "    let y = [1, 2];\n"))])?;
+    // Only the lines of the range (line 5 to the start of line 6).
+    let rf = s.request(
+        111,
+        "textDocument/rangeFormatting",
+        &format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":5,"character":0}},"end":{{"line":6,"character":0}}}},"options":{{"tabSize":4,"insertSpaces":true}}}}"#, q(&uri)),
+    )?;
+    has("range formatting", &rf, &[&format!(r#""result":[{}]"#, edit(4, 6, "    let y = [1, 2];\n"))])?;
+    let rf = s.request(
+        112,
+        "textDocument/rangeFormatting",
+        &format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":6,"character":2}},"end":{{"line":7,"character":1}}}},"options":{{"tabSize":4,"insertSpaces":true}}}}"#, q(&uri)),
+    )?;
+    has("range formatting of formatted lines", &rf, &[r#""result":[]"#])?;
+    // Formatted already: no edits. A syntax error: none either.
+    change(s, &uri, 2, "fn main() {\n    print(1);\n}\n");
+    let f = s.request(113, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
+    has("formatting a formatted document", &f, &[r#""result":[]"#])?;
+    change(s, &uri, 3, "fn main() {\n  print(1)\n  let x = ;\n}\n");
+    let f = s.request(114, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
+    has("formatting a document with a syntax error", &f, &[r#""result":[]"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
 }
 
 /// Methods (milestone R, tests/lsp/methods): hover on a method and an

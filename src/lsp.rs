@@ -15,7 +15,10 @@
 //!   fields, `len`/`cap`, an enum's variants, a device's registers, a
 //!   register's fields and a module's `pub` items (with their doc
 //!   comments); after `use `, the modules there are;
-//! - document symbols: the outline of the file's items.
+//! - document symbols: the outline of the file's items;
+//! - formatting (milestone Z): `klc fmt` of the whole document, or of the
+//!   lines of a range, as the edits that change only the lines that change;
+//!   none for a document with syntax errors (its diagnostics say why).
 //!
 //! A program's modules (`use NAME;`) are read from the open documents
 //! first, then from the disk, so a change to a module is seen by the
@@ -496,6 +499,8 @@ impl Server {
             "textDocument/definition" => Some(self.at(p, Self::definition)),
             "textDocument/references" => Some(self.at(p, Self::references)),
             "textDocument/completion" => Some(self.at(p, Self::completion)),
+            "textDocument/formatting" => Some(self.formatting(p, false)),
+            "textDocument/rangeFormatting" => Some(self.formatting(p, true)),
             "textDocument/documentSymbol" => {
                 let uri = p.get("textDocument").get("uri").str().unwrap_or("").to_string();
                 Some(self.with_analysis(&uri, |a, _| symbols(a)).unwrap_or(Json::Arr(Vec::new())))
@@ -518,8 +523,71 @@ impl Server {
             ("referencesProvider", Json::Bool(true)),
             ("completionProvider", obj(vec![("triggerCharacters", Json::Arr(vec![s(".")]))])),
             ("documentSymbolProvider", Json::Bool(true)),
+            ("documentFormattingProvider", Json::Bool(true)),
+            ("documentRangeFormattingProvider", Json::Bool(true)),
         ]);
         obj(vec![("capabilities", caps), ("serverInfo", obj(vec![("name", s("klc")), ("version", s(env!("CARGO_PKG_VERSION")))]))])
+    }
+
+    /// `textDocument/formatting` and (`range`) `rangeFormatting`: the
+    /// edits `klc fmt` makes, one per changed run of lines; for a range,
+    /// only the runs that touch its lines, if those alone keep the
+    /// document's tokens (else none).
+    fn formatting(&mut self, p: &Json, range: bool) -> Json {
+        let none = Json::Arr(Vec::new());
+        let uri = p.get("textDocument").get("uri").str().unwrap_or("").to_string();
+        let Some(doc) = self.docs.get(&uri) else { return none };
+        let text = doc.text.clone();
+        let new = match crate::fmt::format(&text, &uri_to_path(&uri)) {
+            Ok(t) => t,
+            Err(crate::fmt::Error::Syntax(_)) => return none,
+            Err(e) => {
+                let msg = format!("klc fmt: the document is left as it is: {}", e.message());
+                self.notify("window/showMessage", obj(vec![("type", n(2)), ("message", s(msg))]));
+                return none;
+            }
+        };
+        let (a, b) = (crate::fmt::lines_of(&text), crate::fmt::lines_of(&new));
+        let mut hunks = crate::fmt::hunks(&a, &b);
+        if range {
+            let r = p.get("range");
+            let line = |q: &Json| q.get("line").num().unwrap_or(0.0) as usize;
+            let (first, mut last) = (line(r.get("start")), line(r.get("end")));
+            // A range ending at the start of a line doesn't take that line.
+            if last > first && r.get("end").get("character").num() == Some(0.0) {
+                last -= 1;
+            }
+            hunks.retain(|&(ai, na, _, _)| ai <= last && ai + na.max(1) > first);
+            let mut partial = String::new();
+            let mut at = 0;
+            for &(ai, na, bj, nb) in &hunks {
+                partial.extend(a[at..ai].iter().copied());
+                partial.extend(b[bj..bj + nb].iter().copied());
+                at = ai + na;
+            }
+            partial.extend(a[at..].iter().copied());
+            if !crate::fmt::same_tokens(&text, &partial) {
+                return none;
+            }
+        }
+        // Byte offsets of the lines' starts.
+        let mut starts = vec![0];
+        for l in &a {
+            starts.push(starts.last().unwrap() + l.len());
+        }
+        let lines = Lines::new(&text);
+        let pos = |off: usize| {
+            let (l, c) = lines.pos(&text, off);
+            obj(vec![("line", n(l as f64)), ("character", n(c as f64))])
+        };
+        let edits = hunks
+            .iter()
+            .map(|&(ai, na, bj, nb)| {
+                let range = obj(vec![("start", pos(starts[ai])), ("end", pos(starts[ai + na]))]);
+                obj(vec![("range", range), ("newText", s(b[bj..bj + nb].concat()))])
+            })
+            .collect();
+        Json::Arr(edits)
     }
 
     fn notification(&mut self, method: &str, p: &Json) {

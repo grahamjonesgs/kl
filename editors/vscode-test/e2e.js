@@ -48,6 +48,7 @@ const vscode = {
   DocumentSymbol: class { constructor(n, d, k, r, s) { this.name = n; this.detail = d; this.kind = k; this.range = r; this.selectionRange = s; this.children = []; } },
   SymbolInformation: class { constructor(n, k, c, l) { this.name = n; this.kind = k; this.location = l; } },
   CodeLens: class { constructor(r, c) { this.range = r; this.command = c; } },
+  TextEdit: class { constructor(r, t) { this.range = r; this.newText = t; } },
   SymbolKind: { Variable: 12 },
   StatusBarAlignment: { Left: 1 },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
@@ -74,6 +75,8 @@ const vscode = {
     registerCompletionItemProvider: (sel, p, ...trig) => { providers.completion = p; providers.trigger = trig; return disposable; },
     registerDocumentSymbolProvider: (sel, p) => { providers.symbols = p; return disposable; },
     registerCodeLensProvider: (sel, p) => { providers.lenses = p; return disposable; },
+    registerDocumentFormattingEditProvider: (sel, p) => { providers.format = p; return disposable; },
+    registerDocumentRangeFormattingEditProvider: (sel, p) => { providers.formatRange = p; return disposable; },
   },
   window: {
     activeTextEditor: undefined,
@@ -108,7 +111,7 @@ function posOf(text, pat, delta) { const off = text.indexOf(pat) + delta; const 
 const ext = requireExt('extension.js');
 const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.7' } } };
 ext.activate(context);
-check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider, Object.keys(providers).join(' '));
+check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider && providers.format && providers.formatRange, Object.keys(providers).join(' '));
 check('completion triggers on .', JSON.stringify(providers.trigger) === '["."]');
 
 // The server starts and the open document's diagnostics arrive.
@@ -136,6 +139,34 @@ check('completion after .', c && c.map((i) => i.label).join(',') === 'x,y' && c[
 for (const f of listeners.change) f({ document: d, contentChanges: [{}] });
 await waitFor(() => (collections.kl.get(d.uri) || []).length === 0, 10000, 'diagnostics cleared');
 check('diagnostics cleared after undo', true);
+
+// Format Document and Format Selection (milestone Z): the edits, applied,
+// give what klc fmt gives; edits for an older version are dropped.
+const applyEdits = (text, edits) => {
+  const lines = text.split('\n');
+  const off = (p) => lines.slice(0, p.line).reduce((n, l) => n + l.length + 1, 0) + p.character;
+  const sorted = edits.slice().sort((a, b) => off(b.range.start) - off(a.range.start));
+  for (const e of sorted) text = text.slice(0, off(e.range.start)) + e.newText + text.slice(off(e.range.end));
+  return text;
+};
+const fmtPath = TMP + '/fmt.kl';
+const fmtText = 'fn main()\n{\nlet x=1;   // one\n    print(x);\n  if x>0 {print(x);}\n    print(x);\n\n\n  let v=[1,2,\n  3];\n}\n';
+const fmtWant = 'fn main() {\n    let x = 1; // one\n    print(x);\n    if x > 0 { print(x); }\n    print(x);\n\n    let v = [1, 2,\n        3];\n}\n';
+imports.gi.GLib.file_set_contents(fmtPath, fmtText);
+const df = doc(fmtPath, fmtText);
+for (const f of listeners.open) f(df);
+const opts = { tabSize: 4, insertSpaces: true };
+const fe = await providers.format.provideDocumentFormattingEdits(df, opts, tok);
+check('Format Document', fe && fe.length > 0 && applyEdits(fmtText, fe) === fmtWant, JSON.stringify(fe));
+const fr = await providers.formatRange.provideDocumentRangeFormattingEdits(df, new Range(4, 0, 4, 5), opts, tok);
+check('Format Selection: only its lines', fr && applyEdits(fmtText, fr) === fmtText.replace('  if x>0 {print(x);}', '    if x > 0 { print(x); }'), JSON.stringify(fr));
+const dfOld = Object.assign({}, df);
+let ver = 1;
+Object.defineProperty(dfOld, 'version', { get: () => ver++ });
+const stale = await providers.format.provideDocumentFormattingEdits(dfOld, opts, tok);
+check('Format Document: edits for an older version dropped', stale === undefined, JSON.stringify(stale));
+const run2 = imports.gi.GLib.spawn_sync(TMP, [KL + '/target/debug/klc', 'fmt', '--check', fmtPath], null, 0, null);
+check('klc fmt --check lists the file', imports.byteArray.toString(run2[1]), fmtPath + '\n');
 
 // The target picker tells the server: Uart under Linux is an error.
 const uartPath = TMP + '/uart.kl';
