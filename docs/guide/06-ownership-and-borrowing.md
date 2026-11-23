@@ -600,8 +600,11 @@ The details:
   call that is given the parameter.
 - What `xs[i]`, `a == b` and a `match` work on is held while their other
   parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
-  `match` guard can't change what is matched, keep a view of an owner it
-  binds, or jump out of the `match` (`break`, `continue`, `return`).
+  `match` guard can't change what is matched, or keep a view of an owner
+  it binds; and no guard, whatever it binds, may jump out of the `match`
+  (`break`, `continue`, `return`).
+- An index or a slice reads what it indexes first: `v[{ v = w; 0 }..]`
+  slices the value `v` had before the bound ran.
 
 ## Returning views: the one-input rule
 

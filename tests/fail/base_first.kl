@@ -1,0 +1,19 @@
+// Base first: an array's (or a view's) header is read before the index or
+// bounds run, so the array is held while they do: an index or bound that
+// grows, frees or replaces it is an error.
+fn grow(a: *[dyn]i64) -> i64 {
+    for i in 0..100 { append(a, i); }
+    1
+}
+
+fn main() {
+    var b: [dyn]i64 = [];
+    append(&b, 10, 20, 30);
+    let sl = b[grow(&b)..2];
+    print(sl.len, "\n");
+    print(b[grow(&b)], "\n");
+    free(b);
+}
+
+// error: base_first.kl:12:16: error: cannot lend a writable view of `b` to this call while a read-only view of `b[..]` is in use
+// error: base_first.kl:14:13: error: cannot lend a writable view of `b` to this call while a read-only view of `b[..]` is in use

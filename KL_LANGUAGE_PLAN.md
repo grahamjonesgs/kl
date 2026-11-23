@@ -81,7 +81,7 @@ it moved or was freed, free twice, keep a view past what it views, or
 write through a view while another view of the same place is live. Leaks
 stay a run-time matter. Commits D1–D6, then fixes from an adversarial
 review and a second one; the examples/ needed no change. `cargo test`
-1612/1612, debug and release (it was 1446 before D). Not yet run on the board.
+1666/1666, debug and release (it was 1446 before D). Not yet run on the board.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
 klausscc's models of the LEDs, switches, 7-seg and RGB LEDs (d3414ed).
@@ -722,3 +722,29 @@ value-semantics structs and arrays; `defer`, `--leak-check` and
     either exactly or because a loan or a hold covers a late read (`for`
     over a `[dyn]`, a String appended, an owner indexed).
   Reproducers: tests/fail/review3_*.kl, tests/run/review3_*.kl.
+- **Fourth review (2026-11-23)**, of aef9cf7, fixed at the root:
+  - **Evaluation order of indexes and slices**: the lowering now reads the
+    header of a slice, str, `[dyn]` or String being indexed or sliced
+    *before* an index or bound that runs code (base first, left to right,
+    as in Rust), for every base expression (it read it after, so `{ v
+    }[{ v = b; 0 }..]` sliced the new value while the checker had a
+    special case for a bare variable only, now removed). An index or bound
+    that runs no code keeps the old instruction order. The checker's one
+    model, base first and held while the index or bounds run, is now what
+    the code does. IR changed for one unchanged program, run/diverging.kl
+    (an index that is an `if`), on its three targets; a slice bound that
+    grows the array it slices (run/growth.kl had one) is now a compile
+    error (tests/fail/base_first.kl). The sweep table in src/borrow.rs is
+    updated; the rows read later (`for` over a `[dyn]`, a String appended,
+    an array's element) are still covered by a loan or a hold.
+  - **The cursor exemption**: a loan held only by a view and the
+    variables it was made from counts as one of the view's possible
+    places only while those variables haven't been given a new value
+    since the view was made (tracked on every path, so a loop can't carry
+    one pass's loans into the next: `while ... { let d = c.next; cut(c, {
+    c = d; 0 }); }` is an error).
+  - The rule that a guard can't `break`, `continue` or `return` out of
+    the `match` applies to every guard.
+  Reproducers: tests/run/base_first_*.kl (now valid programs: they view
+  the value from before the bound or index), tests/fail/base_first.kl,
+  tests/fail/review4_{ch4,ch5}.kl.

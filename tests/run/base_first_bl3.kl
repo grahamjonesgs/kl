@@ -1,0 +1,17 @@
+// Base first: the indexed or sliced value is read before the index or
+// bounds run, so the result views the value it had then (review case bl3).
+fn main() {
+    var s: String = [];
+    append(&s, "hello");
+    var t: String = [];
+    append(&t, "world");
+    var v: str = s;
+    let w = { v }[{ v = t; 1 }..];
+    free(t);
+    print(w, "\n");
+    free(s);
+}
+
+// flags: --leak-check
+// out: ello
+// stderr: leak check: 0 allocations outstanding

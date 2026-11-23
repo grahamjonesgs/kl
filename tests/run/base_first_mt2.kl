@@ -1,4 +1,5 @@
-// the same through a match on an index of a view variable
+// Base first: the indexed or sliced value is read before the index or
+// bounds run, so the result views the value it had then (review case mt2).
 fn main() {
     var a: [dyn]i64 = [];
     append(&a, 1);
@@ -15,4 +16,6 @@ fn main() {
     free(a);
 }
 
-// error: review3_mt2.kl:13:10: error: cannot free `b` while a view of `b[..]` is in use
+// flags: --leak-check
+// out: 1
+// stderr: leak check: 0 allocations outstanding

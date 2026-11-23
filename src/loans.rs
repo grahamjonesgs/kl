@@ -49,6 +49,9 @@ struct State {
     vars: BTreeMap<Var, BTreeSet<LoanId>>,
     /// Loans of call arguments taken before the call: read-only until it.
     reserved: BTreeSet<LoanId>,
+    /// The views made from a variable (copies of its value, views made
+    /// through it) whose variable got a new value since, on some path.
+    stale: BTreeSet<Var>,
 }
 
 static NONE: BTreeSet<LoanId> = BTreeSet::new();
@@ -59,6 +62,7 @@ impl State {
             self.vars.entry(*v).or_default().extend(b.iter().copied());
         }
         self.reserved.extend(o.reserved.iter().copied());
+        self.stale.extend(o.stale.iter().copied());
     }
 
     fn get(&self, v: Var) -> &BTreeSet<LoanId> {
@@ -110,12 +114,20 @@ pub struct Loans<'a> {
     /// For each block: the variables live when it starts.
     live_in: Vec<BTreeSet<Var>>,
     anc_cache: std::cell::RefCell<HashMap<LoanId, std::rc::Rc<BTreeSet<LoanId>>>>,
+    /// For each variable, the views made from it (`Cfg::bases` reversed).
+    made_from: HashMap<Var, Vec<Var>>,
 }
 
 impl<'a> Loans<'a> {
     pub fn new(prog: &'a Program, f: &'a Func, cfg: &'a Cfg) -> Self {
         let (live, live_in) = liveness(cfg);
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default() }
+        let mut made_from: HashMap<Var, Vec<Var>> = HashMap::new();
+        for (v, b) in cfg.bases.iter().enumerate() {
+            if let Some(b) = b {
+                made_from.entry(*b).or_default().push(v);
+            }
+        }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), made_from }
     }
 
     pub fn run(&mut self, out: &mut Vec<Diag>) {
@@ -223,6 +235,14 @@ impl<'a> Loans<'a> {
     fn step(&mut self, st: &mut State, b: usize, i: usize, out: Option<&mut Vec<Found>>) {
         let cfg = self.cfg;
         let ev = &cfg.blocks[b].evs[i];
+        // A variable set here: views made from it before are stale now,
+        // and the variable itself is fresh.
+        if let Ev::Borrow { dst, .. } | Ev::Copy { dst, .. } | Ev::Clear(dst) | Ev::Param(dst, _) = ev {
+            st.stale.remove(dst);
+            if let Some(made) = self.made_from.get(dst) {
+                st.stale.extend(made.iter().copied());
+            }
+        }
         let check = out.is_some();
         let mut errs: Vec<Found> = Vec::new();
         match ev {
@@ -336,6 +356,12 @@ impl<'a> Loans<'a> {
             // view (or a copy made of a variable for it) held it when it was
             // made: a loan its source variable got later (a new value given
             // by a later operand) is another view's.
+            // And the chain stops at a variable that got a new value since
+            // the view was made from it: its loans now are another view's.
+            let mut chain = chain.clone();
+            if let Some(k) = chain.iter().position(|v| st.stale.contains(v)) {
+                chain.truncate(k + 1);
+            }
             let own = |m: LoanId| {
                 !chain.is_empty()
                     && chain.iter().enumerate().any(|(k, &v)| (k == 0 || self.cfg.bases[v].is_some()) && st.get(v).contains(&m))

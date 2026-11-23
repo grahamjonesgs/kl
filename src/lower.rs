@@ -1503,12 +1503,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Address of `base[idx]`, after the bounds check.
     fn elem_addr(&mut self, base: &'a hir::Expr, idx: &'a hir::Expr, span: Span) -> String {
         let bv = if self.shared_place(base) && matches!(base.ty, Type::Array(..)) { Val::M(self.place(base)) } else { self.expr(base) };
+        // Base first: a slice's, str's, [dyn]'s or String's header is read
+        // before an index that runs code (which may give the base a new
+        // value); the borrow checker holds the base meanwhile. (A pure
+        // index runs no code: the order doesn't matter.)
+        let early = (!pure(idx) && !matches!(base.ty, Type::Array(..))).then(|| self.ptr_len(&base.ty, bv.clone()));
         let i = self.expr(idx).s();
         let i = self.widen_i64(i, &idx.ty);
-        if !pure(idx) {
-            self.check_header(base, &bv);
-        }
-        let (data, len) = self.ptr_len(&base.ty, bv);
+        let (data, len) = match early {
+            Some(dl) => dl,
+            None => self.ptr_len(&base.ty, bv),
+        };
         let ok = self.val(format!("icmp ult i64 {i}, {len}"));
         let (good, bad) = (self.new_label("idx.ok"), self.new_label("idx.oob"));
         self.cond_br(&ok, &good, &bad);
@@ -2941,14 +2946,16 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     fn slice(&mut self, base: &'a hir::Expr, lo: Option<&'a hir::Expr>, hi: Option<&'a hir::Expr>, inclusive: bool, e: &'a hir::Expr) -> Val {
         let bv = self.expr(base);
-        // The bounds are evaluated before the header is read: evaluating
-        // them may grow (and move) a [dyn]T or String.
+        // Base first: the header is read before bounds that run code (the
+        // borrow checker holds the base while they do).
+        let impure = !lo.is_none_or(pure) || !hi.is_none_or(pure);
+        let early = (impure && !matches!(base.ty, Type::Array(..))).then(|| self.ptr_len(&base.ty, bv.clone()));
         let a = self.bound(lo, "0");
         let b_given = hi.map(|h| self.bound(Some(h), ""));
-        if !lo.is_none_or(pure) || !hi.is_none_or(pure) {
-            self.check_header(base, &bv);
-        }
-        let (data, len) = self.ptr_len(&base.ty, bv);
+        let (data, len) = match early {
+            Some(dl) => dl,
+            None => self.ptr_len(&base.ty, bv),
+        };
         let b_written = b_given.unwrap_or_else(|| len.clone());
         // 0 <= lo <= hi <= len, as unsigned compares (a negative bound
         // becomes huge and fails). For `lo..=j`, hi is j + 1, and the test

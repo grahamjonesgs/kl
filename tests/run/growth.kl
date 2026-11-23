@@ -1,7 +1,7 @@
 // Values taken before a [dyn] array or String grows stay valid: append
-// evaluates its values first (copying them), and slice bounds are
-// evaluated before the array is read. (A view kept across the growth is a
-// compile error: tests/fail/views.kl.)
+// evaluates its values first (copying them). (A view kept across the
+// growth, or an array indexed or sliced by an expression that grows it,
+// is a compile error: tests/fail/views.kl, base_first.kl.)
 fn grow(a: *[dyn]i64) -> i64 {
     for i in 0..100 { append(a, i); }
     1
@@ -35,25 +35,17 @@ fn main() {
     }
     print(a.len, " ", sum, "\n");
 
-    // A slice bound that grows the array.
-    var b: [dyn]i64 = [];
-    append(&b, 10, 20, 30);
-    let sl = b[grow(&b)..2];
-    print(sl.len, " ", sl[0], " ", b.len, "\n");
-
     var n: i64 = 5;
     print(pick(true, &n) == null, " ", *pick(false, &n), "\n");
 
     free(words);
     free(names);
     free(a);
-    free(b);
 }
 
 // flags: --leak-check
 // out: w1
 // out: first third
 // out: 2048 523776
-// out: 1 20 103
 // out: true 5
-// stderr: leak check: 0 allocations outstanding (4 allocated, 4 freed)
+// stderr: leak check: 0 allocations outstanding (3 allocated, 3 freed)

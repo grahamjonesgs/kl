@@ -1,0 +1,17 @@
+// Base first: the indexed or sliced value is read before the index or
+// bounds run, so the result views the value it had then (review case sl2).
+fn main() {
+    var a: [dyn]i64 = [];
+    append(&a, 1, 2);
+    var b: [dyn]i64 = [];
+    append(&b, 3, 4);
+    var v: []const i64 = a;
+    let w = &v[{ v = b; 0 }];
+    free(b);
+    print(*w, "\n");
+    free(a);
+}
+
+// flags: --leak-check
+// out: 1
+// stderr: leak check: 0 allocations outstanding

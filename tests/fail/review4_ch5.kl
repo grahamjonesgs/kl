@@ -1,0 +1,14 @@
+// straight-line version of ch4 (expected: rejected)
+struct Node { v: i64, next: box Node }
+fn cut(p: *Node, n: i64) { free(take(&p.next)); }
+fn main() {
+    var head = alloc(Node);
+    head.next = alloc(Node);
+    var c: *Node = head;
+    let d: *Node = c.next;
+    cut(c, { c = d; 0 });
+    print(c.v, "\n");
+    free(head);
+}
+
+// error: review4_ch5.kl:9:5: error: cannot lend a writable view of `*head` to this call while a view of `*head.next` is in use
