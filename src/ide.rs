@@ -59,6 +59,9 @@ pub struct Sig {
     pub abi: crate::ast::FnAbi,
     /// `unsafe fn`.
     pub unsafe_: bool,
+    /// A function of an `impl` block (milestone R): its type, receiver
+    /// and `pub`.
+    pub method: Option<crate::names::MethodSig>,
 }
 
 /// A top-level variable, for hovers.
@@ -173,9 +176,14 @@ pub fn top_level(g: &Globals) {
         ix.funcs = g
             .funcs
             .iter()
-            .map(|f| {
-                let name = g.func_ids.iter().find(|(_, id)| g.funcs[**id].span == f.span).map_or(String::new(), |(n, _)| n.clone());
-                Sig { name, params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(), ret: f.ret.clone(), span: f.span, abi: f.abi, unsafe_: f.unsafe_ }
+            .map(|f| Sig {
+                name: crate::names::shown(&f.key),
+                params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(),
+                ret: f.ret.clone(),
+                span: f.span,
+                abi: f.abi,
+                unsafe_: f.unsafe_,
+                method: f.method.clone(),
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo { name: x.name.clone(), ty: x.ty.clone(), mutable: x.mutable, shared: x.shared, span: x.span }).collect();

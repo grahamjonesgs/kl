@@ -850,7 +850,7 @@ impl<'a> Builder<'a> {
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
-                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { fd.name.clone() };
+                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { crate::names::shown(&fd.name) };
                 return self.call(&params, &e.ty, args, &name, e.span, &sources);
             }
             H::CallIndirect(fv, args) => {

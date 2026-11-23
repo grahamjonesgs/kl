@@ -16,6 +16,10 @@ use crate::lexer::{Tok, Token};
 
 type PResult<T> = Result<T, ()>;
 
+/// A receiver as parsed: its parameter (None when there is nothing to
+/// check it as), and its kind (None after an error).
+type Receiver = (Option<Param>, Option<(Recv, Span)>);
+
 pub fn parse(tokens: Vec<Token>, diags: &mut Diags) -> Module {
     let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false };
     p.module()
@@ -163,6 +167,10 @@ impl Parser<'_> {
                 }
                 continue;
             }
+            if self.at_contextual_item("impl") {
+                self.impl_decl(&mut items, &mut broken);
+                continue;
+            }
             // `pub` before an item another module may use.
             let public = self.at_pub();
             if public {
@@ -173,6 +181,7 @@ impl Parser<'_> {
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
+                    _ if self.at_contextual_item("impl") => Some("an `impl` block isn't exported itself: write `pub` before each method other modules may call"),
                     _ => {
                         self.error_here("`fn`, `struct`, `enum`, `let` or `var` after `pub`");
                         self.sync_item();
@@ -223,6 +232,11 @@ impl Parser<'_> {
                 _ if self.at_contextual_item("device") => self.device_decl().map(Item::Device),
                 _ if self.at_contextual_item("interrupt") => self.interrupt_decl().map(Item::Interrupt),
                 _ if self.at_every() => self.every_decl().map(Item::Every),
+                _ if self.at_contextual_item("impl") => {
+                    // After `pub` (reported).
+                    self.impl_decl(&mut items, &mut broken);
+                    continue;
+                }
                 _ if self.at_contextual_item("use") => {
                     // After `pub` (reported): parse it as a `use`.
                     match self.use_decl() {
@@ -256,7 +270,7 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == "pub")
             && match self.peek_at(1) {
                 Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var | Tok::Unsafe => true,
-                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export"),
+                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export" | "impl"),
                 _ => false,
             }
     }
@@ -310,6 +324,7 @@ impl Parser<'_> {
                 Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
                 _ if depth <= 0
                     && (self.at_contextual_item("device")
+                        || self.at_contextual_item("impl")
                         || self.at_pub()
                         || self.at_contextual_item("use")
                         || self.at_contextual_item("interrupt")
@@ -393,6 +408,12 @@ impl Parser<'_> {
     /// `fn NAME(...) -> R { ... }`, `extern fn NAME(...) -> R;` or
     /// `export fn NAME(...) -> R { ... }`.
     fn fn_decl(&mut self) -> PResult<FnDecl> {
+        self.fn_decl_in(None)
+    }
+
+    /// A function, of the `impl` block for the type `of` if given (then
+    /// its first parameter may be a receiver).
+    fn fn_decl_in(&mut self, of: Option<&Ident>) -> PResult<FnDecl> {
         let unsafe_ = if self.at(&Tok::Unsafe) { Some(self.bump().span) } else { None };
         let abi = match self.peek() {
             Tok::Ident(k) if k == "extern" => FnAbi::Extern(self.bump().span),
@@ -411,7 +432,20 @@ impl Parser<'_> {
         }
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();
+        let mut recv = None;
         while !self.at(&Tok::RParen) {
+            if self.at_receiver() {
+                let first = params.is_empty() && recv.is_none();
+                let (p, r) = self.receiver(of, first)?;
+                if r.is_some() {
+                    recv = r;
+                }
+                params.extend(p);
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+                continue;
+            }
             let pname = self.ident("a parameter name")?;
             self.expect(&Tok::Colon, "`:` and the parameter's type")?;
             let ty = self.type_expr()?;
@@ -446,7 +480,181 @@ impl Parser<'_> {
             }
             _ => self.block()?,
         };
-        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body })
+        let method = of.map(|t| MethodDecl { ty: t.clone(), recv });
+        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method })
+    }
+
+    /// Is a receiver next in a parameter list: `self` (not `self_x`) or
+    /// `var self`?
+    fn at_receiver(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(n) if n == "self") || (self.at(&Tok::Var) && matches!(self.peek_at(1), Tok::Ident(n) if n == "self"))
+    }
+
+    /// A receiver, `self`, `var self` or `self: Self` (the next tokens),
+    /// as the parameter `self` of the type it stands for, for a function
+    /// of `impl of`. One anywhere else (`first` false, or not in an
+    /// `impl`) is reported, and None given for its kind.
+    fn receiver(&mut self, of: Option<&Ident>, first: bool) -> PResult<Receiver> {
+        use crate::diag::Diag;
+        let var = if self.at(&Tok::Var) { Some(self.bump().span) } else { None };
+        let me = self.ident("`self`")?;
+        let mut span = var.map_or(me.span, |v| v.to(me.span));
+        let written = if self.eat(&Tok::Colon) {
+            let t = self.type_expr()?;
+            span = span.to(t.span);
+            Some(t)
+        } else {
+            None
+        };
+        let Some(of) = of else {
+            self.diags.push(
+                Diag::error(span, "`self` is a method's receiver, and this function isn't in an `impl` block")
+                    .note(None, "a method is declared in `impl Type { ... }`, and called `value.method(...)`")
+                    .help("rename the parameter, or move the function into an `impl` block of its type"),
+            );
+            return Ok((written.map(|ty| Param { name: me, ty }), None));
+        };
+        if !first {
+            self.diags.push(
+                Diag::error(span, "`self` can only be a method's first parameter")
+                    .note(None, "the receiver comes first: `fn name(self, ...)`, `fn name(var self, ...)` or `fn name(self: Self, ...)`"),
+            );
+            let ty = written.unwrap_or(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span });
+            return Ok((Some(Param { name: me, ty }), None));
+        }
+        let named = |kind| TypeExpr { kind, span: me.span };
+        let own = || Box::new(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span: me.span });
+        let r = match (&var, &written) {
+            (None, None) => Recv::Ref,
+            (Some(_), None) => Recv::Mut,
+            (None, Some(t)) if matches!(&t.kind, TypeExprKind::Name(n) if *n == of.name) => Recv::Value,
+            (Some(at), Some(t)) if matches!(&t.kind, TypeExprKind::Name(n) if *n == of.name) => {
+                self.diags.push(
+                    Diag::error(*at, "a parameter can't be `var`, so neither can `self: Self`")
+                        .note(None, "`self: Self` takes the value (a copy, or a move for owners); `var self` is a writable view of the caller's")
+                        .help("copy it into a variable to change it: `var me = self;`"),
+                );
+                Recv::Value
+            }
+            (_, Some(t)) => {
+                let shown = match &t.kind {
+                    TypeExprKind::Ptr(e, ViewKw::Const) if matches!(&e.kind, TypeExprKind::Name(n) if *n == of.name) => Some("write `self` for a read-only view (`*const Self`)"),
+                    TypeExprKind::Ptr(e, ViewKw::Plain) if matches!(&e.kind, TypeExprKind::Name(n) if *n == of.name) => Some("write `var self` for a writable view (`*Self`)"),
+                    _ => None,
+                };
+                let mut d = Diag::error(t.span, "a receiver is `self`, `var self` or `self: Self`")
+                    .note(None, "`self` is a read-only view (`*const Self`), `var self` a writable one (`*Self`), and `self: Self` takes the value");
+                if let Some(h) = shown {
+                    d = d.help(h);
+                }
+                self.diags.push(d);
+                return Ok((Some(Param { name: me, ty: t.clone() }), None));
+            }
+        };
+        let ty = match r {
+            Recv::Ref => named(TypeExprKind::Ptr(own(), ViewKw::Const)),
+            Recv::Mut => named(TypeExprKind::Ptr(own(), ViewKw::Plain)),
+            Recv::Value => named(TypeExprKind::Name(of.name.clone())),
+        };
+        Ok((Some(Param { name: me, ty }), Some((r, span))))
+    }
+
+    /// `impl Type { fn ... }` (`impl` is next): each function becomes an
+    /// item of its own, a method or associated function of `Type`
+    /// (milestone R). `Self` inside stands for `Type`.
+    fn impl_decl(&mut self, items: &mut Vec<Item>, broken: &mut Vec<String>) {
+        use crate::diag::Diag;
+        self.bump(); // `impl`
+        let Ok(ty) = self.ident("a type name") else {
+            self.sync_item();
+            return;
+        };
+        if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
+            self.bump();
+            let t = self.bump();
+            let Tok::Ident(tn) = t.tok else { unreachable!() };
+            self.diags.push(
+                Diag::error(ty.span.to(t.span), format!("methods of `{}.{tn}` can only be defined in module `{}`", ty.name, ty.name))
+                    .note(None, "an `impl` block must be in the same module as its type, so a type's methods are all in one place")
+                    .help(format!("write a function here that takes a `{}.{tn}`, or add the method in module `{}`", ty.name, ty.name)),
+            );
+            self.sync_item();
+            return;
+        }
+        if !self.at(&Tok::LBrace) {
+            self.error_here("`{` and the `impl` block's functions");
+            self.sync_item();
+            return;
+        }
+        // `Self` is the type, everywhere in the block.
+        let mut depth = 0usize;
+        for t in &mut self.toks[self.pos..] {
+            match &t.tok {
+                Tok::LBrace => depth += 1,
+                Tok::RBrace => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                Tok::Ident(n) if n == "Self" => t.tok = Tok::Ident(ty.name.clone()),
+                _ => {}
+            }
+        }
+        self.bump(); // `{`
+        while !self.at(&Tok::RBrace) && !self.at(&Tok::Eof) {
+            let public = matches!(self.peek(), Tok::Ident(k) if k == "pub") && matches!(self.peek_at(1), Tok::Fn | Tok::Unsafe | Tok::Ident(_));
+            if public {
+                self.bump();
+            }
+            if !(self.at(&Tok::Fn) || self.at_unsafe_fn() || self.at_abi_fn()) {
+                self.error_here("`fn` (an `impl` block holds functions) or `}`");
+                self.sync_method();
+                continue;
+            }
+            let at = if self.at_unsafe_fn() || self.at_abi_fn() { 2 } else { 1 };
+            let name = match self.peek_at(at) {
+                Tok::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
+            match self.fn_decl_in(Some(&ty)) {
+                Ok(mut f) => {
+                    f.public = public;
+                    items.push(Item::Fn(f));
+                }
+                Err(()) => {
+                    broken.extend(name.map(|n| format!("{}::{n}", ty.name)));
+                    self.sync_method();
+                }
+            }
+        }
+        let _ = self.expect(&Tok::RBrace, "`}`");
+    }
+
+    /// After an error in an `impl` block: skip to its next function or
+    /// its closing `}` (not consumed).
+    fn sync_method(&mut self) {
+        let mut depth = 0i32;
+        if !self.at(&Tok::Eof) && !self.at(&Tok::RBrace) {
+            match self.bump().tok {
+                Tok::LBrace => depth += 1,
+                Tok::RBrace => depth -= 1,
+                _ => {}
+            }
+        }
+        loop {
+            match self.peek() {
+                Tok::Eof => return,
+                Tok::RBrace if depth <= 0 => return,
+                Tok::Fn if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
+                Tok::Ident(k) if depth <= 0 && k == "pub" && matches!(self.peek_at(1), Tok::Fn | Tok::Unsafe) => return,
+                _ if depth <= 0 && (self.at_unsafe_fn() || self.at_abi_fn()) => return,
+                Tok::LBrace => depth += 1,
+                Tok::RBrace => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
     }
 
     fn struct_decl(&mut self) -> PResult<StructDecl> {
@@ -859,6 +1067,12 @@ impl Parser<'_> {
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;
                 let name = self.ident("a variable name")?;
+                if name.name == "self" {
+                    self.diags.push(
+                        crate::diag::Diag::error(name.span, "`self` can't name a variable: it is a method's receiver")
+                            .help("pick another name (`me`, `this`, or what it is)"),
+                    );
+                }
                 let ty = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
                 if !self.at(&Tok::Eq) {
                     self.error_here("`=` and an initial value (variables must be initialised)");

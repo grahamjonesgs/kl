@@ -20,6 +20,9 @@ use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, Type
 pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone"];
 
 pub struct FnSig {
+    /// Its key: `f`, `module.f`, or for a method `Type::f`,
+    /// `module.Type::f` (`shown` gives the name users see).
+    pub key: String,
     pub params: Vec<Type>,
     /// The parameters' names (for messages).
     pub param_names: Vec<String>,
@@ -29,6 +32,33 @@ pub struct FnSig {
     pub abi: ast::FnAbi,
     /// `unsafe fn`: calls need `unsafe`.
     pub unsafe_: bool,
+    /// A function of an `impl` block (milestone R).
+    pub method: Option<MethodSig>,
+}
+
+/// A struct or an enum, which may have methods (milestone R).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Owner {
+    Struct(StructId),
+    Enum(EnumId),
+}
+
+/// What a function of an `impl` block is (milestone R).
+#[derive(Clone, Debug)]
+pub struct MethodSig {
+    pub owner: Owner,
+    /// Its own name (`len`).
+    pub name: String,
+    /// The receiver; None for an associated function.
+    pub recv: Option<ast::Recv>,
+    pub public: bool,
+}
+
+/// The name users see for the function keyed `key`: a method's
+/// `Type::name` key is `Type.name` (`m.Type.name` in module `m`), as it
+/// is written and as debuggers show it; other keys are their names.
+pub fn shown(key: &str) -> String {
+    key.replacen("::", ".", 1)
 }
 
 impl FnSig {
@@ -83,6 +113,9 @@ pub struct Globals {
     pub regs: Vec<RegDef>,
     pub funcs: Vec<FnSig>,
     pub func_ids: HashMap<String, FuncId>,
+    /// The methods and associated functions of each struct and enum, by
+    /// their own names (milestone R).
+    pub methods: HashMap<(Owner, String), FuncId>,
     pub main: Option<FuncId>,
     /// Top-level variables, in declaration order.
     pub globals: Vec<GlobalSig>,
@@ -187,6 +220,13 @@ impl Globals {
                             self.enums[id].ty(id)
                         }
                         None if self.broken.iter().any(|b| b == k) => Type::Error,
+                        None if n == "Self" => {
+                            diags.push(
+                                Diag::error(te.span, "`Self` names the type of an `impl` block, and this isn't in one")
+                                    .help("write the type's name"),
+                            );
+                            Type::Error
+                        }
                         None => {
                             match self.module_note(n, te.span, "type") {
                                 Some(d) => diags.push(d),
@@ -259,6 +299,19 @@ impl Globals {
         }
     }
 
+    /// The name of a struct or enum (its key).
+    pub fn owner_name(&self, o: Owner) -> &str {
+        match o {
+            Owner::Struct(id) => &self.structs[id].name,
+            Owner::Enum(id) => &self.enums[id].name,
+        }
+    }
+
+    /// The name users see for function `id` (`shown`).
+    pub fn func_name(&self, id: FuncId) -> String {
+        shown(&self.funcs[id].key)
+    }
+
     /// Where a type or device name is declared, if it is a struct, an enum
     /// or a device (they share one namespace).
     fn type_span(&self, n: &str) -> Option<Span> {
@@ -268,6 +321,21 @@ impl Globals {
             (_, _, Some(&id)) => Some(self.device_spans[id]),
             _ => None,
         }
+    }
+}
+
+/// The struct or enum a value of type `t` is, or points to (through a
+/// view, a box or a raw pointer).
+pub fn owner_of(t: &Type) -> Option<Owner> {
+    match t {
+        Type::Struct(id) => Some(Owner::Struct(*id)),
+        Type::Enum(id) | Type::Tagged(id) => Some(Owner::Enum(*id)),
+        Type::Ptr(inner, _) => match &**inner {
+            Type::Struct(id) => Some(Owner::Struct(*id)),
+            Type::Enum(id) | Type::Tagged(id) => Some(Owner::Enum(*id)),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -384,6 +452,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         regs: Vec::new(),
         funcs: Vec::new(),
         func_ids: HashMap::new(),
+        methods: HashMap::new(),
         main: None,
         globals: Vec::new(),
         global_ids: HashMap::new(),
@@ -450,6 +519,12 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 1b. Function names (their signatures come in step 4) and top-level
     //     variables, so that the array lengths in types can use constants.
     for item in &module.items {
+        if let Item::Fn(f) = item
+            && let Some(md) = &f.method
+        {
+            method_name(&mut g, module, f, md, diags);
+            continue;
+        }
         if let Item::Fn(f) = item {
             let n = &f.name.name;
             // A module's C function may have a built-in's name (`c.free`,
@@ -469,7 +544,16 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             g.func_ids.insert(n.clone(), g.funcs.len());
-            g.funcs.push(FnSig { params: Vec::new(), param_names: f.params.iter().map(|p| p.name.name.clone()).collect(), ret: Type::Error, span: f.name.span, abi: f.abi, unsafe_: f.unsafe_.is_some() });
+            g.funcs.push(FnSig {
+                key: n.clone(),
+                params: Vec::new(),
+                param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
+                ret: Type::Error,
+                span: f.name.span,
+                abi: f.abi,
+                unsafe_: f.unsafe_.is_some(),
+                method: None,
+            });
         }
     }
     globals_names(&mut g, module, diags);
@@ -540,6 +624,10 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             di += 1;
         }
     }
+
+    // 2c'. A method can't take a field's or a variant's name (milestone R):
+    //     `p.x` and `E.V` must each mean one thing.
+    method_clashes(&mut g, diags);
 
     // 2c. Devices: registers and fields (a field's `as E` names an enum).
     let enum_type = |te: &TypeExpr, diags: &mut Diags| match g.resolve_type(te, diags) {
@@ -628,7 +716,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             };
             if let Some(rt) = &f.ret {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
-                g.one_input(&params, &ret, rt.span, &format!("`{}`", f.name.name), Some(&names), true, diags);
+                g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
             }
             if f.abi != ast::FnAbi::Kl {
                 c_signature(&g, f, &params, &ret, diags);
@@ -933,4 +1021,133 @@ fn type_contains(g: &Globals, t: &Type, target: Node, path: &mut Vec<Node>) -> b
         _ => return false,
     };
     n == target || contains_node(g, n, target, path)
+}
+
+/// Register a function of an `impl` block (milestone R), keyed
+/// `Type::name` by modules.rs: its type must be a struct or enum of the
+/// same module, and no other function of the type may have its name.
+fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast::MethodDecl, diags: &mut Diags) {
+    let key = f.name.name.clone();
+    let name = key.rsplit("::").next().unwrap_or(&key).to_string();
+    let tn = &md.ty.name;
+    let tkey = g.key(tn, md.ty.span).into_owned();
+    let owner = if is_builtin_type(tn) {
+        diags.push(
+            Diag::error(md.ty.span, format!("`{tn}` is a built-in type, and built-in types have no methods"))
+                .note(None, "methods can be added only to the program's own structs and enums")
+                .help(format!("write a function that takes the `{tn}` as a parameter instead")),
+        );
+        None
+    } else if let Some(&id) = g.struct_ids.get(&tkey) {
+        Some(Owner::Struct(id))
+    } else if let Some(&id) = g.enum_ids.get(&tkey) {
+        Some(Owner::Enum(id))
+    } else if g.device_ids.contains_key(tn) {
+        diags.push(Diag::error(md.ty.span, format!("`{tn}` is a device, not a struct or enum: it can't have methods")).help("write functions that use its registers"));
+        None
+    } else if g.broken.contains(&tkey) {
+        None
+    } else if g.func_ids.contains_key(&tkey) || g.global_ids.contains_key(&tkey) || module.mods.items.contains_key(&tkey) {
+        diags.push(Diag::error(md.ty.span, format!("`{tn}` isn't a struct or enum, so it can't have methods")));
+        None
+    } else {
+        match g.module_note(tn, md.ty.span, "type") {
+            Some(d) => diags.push(d),
+            None => diags.error(md.ty.span, format!("unknown type `{tn}`")),
+        }
+        None
+    };
+    let Some(owner) = owner else {
+        g.broken.push(key);
+        return;
+    };
+    // The same module as the type (`use m.{T}` brings another's in).
+    let here = g.mods.at(md.ty.span.lo);
+    let decl = match owner {
+        Owner::Struct(id) => g.struct_spans[id],
+        Owner::Enum(id) => g.enum_spans[id],
+    };
+    if g.mods.at(decl.lo) != here {
+        let tm = g.mods.list[g.mods.at(decl.lo)].name.clone();
+        diags.push(
+            Diag::error(md.ty.span, format!("methods of `{tkey}` can only be defined in module `{tm}`"))
+                .note(Some(decl), format!("`{tkey}` is declared here"))
+                .note(None, "an `impl` block must be in the same module as its type, so a type's methods are all in one place")
+                .help(format!("write a function here that takes a `{tkey}`, or add the method in module `{tm}`")),
+        );
+        g.broken.push(key);
+        return;
+    }
+    if f.abi != ast::FnAbi::Kl {
+        let (word, at) = match f.abi {
+            ast::FnAbi::Extern(at) => ("extern", at),
+            ast::FnAbi::Export(at) => ("export", at),
+            ast::FnAbi::Kl => unreachable!(),
+        };
+        diags.push(
+            Diag::error(at, format!("an `{word} fn` can't be a method: C names its functions by plain names"))
+                .help(format!("declare the `{word} fn` outside the `impl` block, and call it from a method")),
+        );
+        g.broken.push(key);
+        return;
+    }
+    if let Some(&prev) = g.func_ids.get(&key) {
+        diags.push(
+            Diag::error(f.name.span, format!("`{tkey}` has two functions named `{name}`"))
+                .note(Some(g.funcs[prev].span), "the first is here")
+                .note(None, "a type's methods and associated functions share one namespace, across all its `impl` blocks"),
+        );
+        return;
+    }
+    let id = g.funcs.len();
+    g.func_ids.insert(key.clone(), id);
+    g.methods.insert((owner, name.clone()), id);
+    g.funcs.push(FnSig {
+        key,
+        params: Vec::new(),
+        param_names: f.params.iter().map(|p| p.name.name.clone()).collect(),
+        ret: Type::Error,
+        span: f.name.span,
+        abi: f.abi,
+        unsafe_: f.unsafe_.is_some(),
+        method: Some(MethodSig { owner, name, recv: md.recv.map(|(r, _)| r), public: f.public }),
+    });
+}
+
+/// A method named like a field of its struct, or a variant of its enum.
+fn method_clashes(g: &mut Globals, diags: &mut Diags) {
+    let mut found: Vec<(Span, Diag)> = Vec::new();
+    let mut out: Vec<(Owner, String)> = Vec::new();
+    for f in &g.funcs {
+        let Some(m) = &f.method else { continue };
+        let (what, at) = match m.owner {
+            Owner::Struct(id) => match g.structs[id].fields.iter().position(|(n, _)| *n == m.name) {
+                Some(_) => ("field", g.struct_spans[id]),
+                None => continue,
+            },
+            Owner::Enum(id) => match g.enums[id].variants.iter().position(|v| v.name == m.name) {
+                Some(_) => ("variant", g.enum_spans[id]),
+                None => continue,
+            },
+        };
+        let tn = g.owner_name(m.owner);
+        out.push((m.owner, m.name.clone()));
+        let (call, other) = if what == "field" { (format!("`value.{}`", m.name), "a field") } else { (format!("`{tn}.{}`", m.name), "a variant") };
+        found.push((
+            f.span,
+            Diag::error(f.span, format!("`{tn}` has a {what} `{}`, so it can't have a method of that name", m.name))
+                .note(Some(at), format!("`{tn}` is declared here"))
+                .note(None, format!("{call} must mean one thing: {other} or a method"))
+                .help("rename the method"),
+        ));
+    }
+    found.sort_by_key(|(sp, _)| sp.lo);
+    for (_, d) in found {
+        diags.push(d);
+    }
+    // The field or variant keeps the name (the method's body is still
+    // checked).
+    for k in out {
+        g.methods.remove(&k);
+    }
 }

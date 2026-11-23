@@ -363,6 +363,17 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
                     );
                     continue;
                 }
+                Item::Fn(f) if f.method.is_some() => {
+                    // A method or associated function (milestone R): keyed
+                    // `Type::name` after its type's key, `m.Type::name` in
+                    // module `m`. Not a module item: it is reached through
+                    // its type.
+                    let Item::Fn(f) = &mut item else { unreachable!() };
+                    let ty = &f.method.as_ref().unwrap().ty.name;
+                    f.name.name = format!("{}::{}", qualify(ty), f.name.name);
+                    out.items.push(item);
+                    continue;
+                }
                 Item::Fn(f) if m != 0 && f.name.name == "main" => {
                     diags.push(
                         Diag::error(f.name.span, format!("`fn main` must be in the program's file, not in module `{mname}`"))

@@ -466,7 +466,7 @@ impl<'a> Loans<'a> {
         if views.len() > 1 {
             return; // the signature is reported
         }
-        let fname = &self.f.name;
+        let fname = &crate::names::shown(&self.f.name);
         for &l in st.get(v) {
             let mut anc = BTreeSet::new();
             self.ancestors(l, &mut anc);

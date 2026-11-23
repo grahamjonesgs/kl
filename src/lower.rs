@@ -107,7 +107,18 @@ fn load_direct(g: &mut Gen, parts: &[(String, u64)], tmp: &str) -> String {
 /// module's (named `module.name`) `"kl.module::name"`, quoted: `kl.g.`,
 /// `kl.rt.` and the other prefixes klc uses can't be mistaken for a
 /// module's name then.
+///
+/// A method (milestone R), keyed `Type::f` or `m.Type::f`, is named as
+/// users write it after the module: `"kl.m::Type.f"`, and `"kl::Type.f"`
+/// (an empty module) for the program's own, which can't be mistaken for
+/// klc's `kl.g.` and other prefixes either.
 fn func_symbol(name: &str) -> String {
+    if let Some((ty, f)) = name.split_once("::") {
+        return match ty.split_once('.') {
+            Some((m, t)) => format!("\"kl.{m}::{t}.{f}\""),
+            None => format!("\"kl::{ty}.{f}\""),
+        };
+    }
     match name.split_once('.') {
         Some((m, n)) => format!("\"kl.{m}::{n}\""),
         None => format!("kl.{name}"),
@@ -1301,6 +1312,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
         if self.scopes.is_empty() || self.declared[id] || self.slots[id].is_empty() {
             return;
         }
+        // A local klc made that the program can't name (a method call's
+        // temporary receiver, `self$`): no variable for the debugger.
+        if self.f.locals[id].name.contains('$') {
+            return;
+        }
         self.declared[id] = true;
         let f: &'a Func = self.f;
         let local = &f.locals[id];
@@ -1542,7 +1558,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let (prog, src) = (self.m.prog, self.m.src);
             let (name, linkage, local) = match &self.handler {
                 Some((n, _)) => (f.name.clone(), n.clone(), false),
-                None => (f.name.clone(), func_symbol(&f.name).trim_matches('"').to_string(), true),
+                None => (crate::names::shown(&f.name), func_symbol(&f.name).trim_matches('"').to_string(), true),
             };
             let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
             let sp = self.m.di.as_mut().unwrap().subprogram(prog, src, f.span.lo, &name, &linkage, &params, &f.ret, local, false);

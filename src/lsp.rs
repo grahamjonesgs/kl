@@ -318,12 +318,14 @@ mod kind {
     pub const SYM_PROPERTY: f64 = 7.0;
     pub const SYM_FIELD: f64 = 8.0;
     pub const SYM_ENUM: f64 = 10.0;
+    pub const SYM_METHOD: f64 = 6.0;
     pub const SYM_FUNCTION: f64 = 12.0;
     pub const SYM_VARIABLE: f64 = 13.0;
     pub const SYM_CONSTANT: f64 = 14.0;
     pub const SYM_ENUM_MEMBER: f64 = 22.0;
     pub const SYM_STRUCT: f64 = 23.0;
     pub const SYM_EVENT: f64 = 24.0;
+    pub const CI_METHOD: f64 = 2.0;
     pub const CI_FUNCTION: f64 = 3.0;
     pub const CI_FIELD: f64 = 5.0;
     pub const CI_VARIABLE: f64 = 6.0;
@@ -853,6 +855,11 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 crate::ast::FnAbi::Extern(_) => format!("\n\nC function `{sym}`: calls need `unsafe`"),
                 crate::ast::FnAbi::Export(_) => format!("\n\nC calls it as `{sym}`"),
             };
+            let what = match &f.method {
+                Some(m) if m.recv.is_some() => format!("{what}\n\nmethod of `{}`", owner_name(a, m.owner)),
+                Some(m) => format!("{what}\n\nassociated function of `{}`", owner_name(a, m.owner)),
+                None => what,
+            };
             with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
@@ -964,7 +971,13 @@ fn variant_text(a: &Analysis, v: &crate::types::VariantDef) -> String {
 }
 
 fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
-    let ps: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, t))).collect();
+    let mut ps: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, t))).collect();
+    // A method's receiver as declared (milestone R).
+    if let Some(r) = f.method.as_ref().and_then(|m| m.recv)
+        && !ps.is_empty()
+    {
+        ps[0] = r.written().to_string();
+    }
     let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", show(a, &f.ret)) };
     let abi = match f.abi {
         crate::ast::FnAbi::Kl => "",
@@ -972,7 +985,31 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
         crate::ast::FnAbi::Export(_) => "export ",
     };
     let uns = if f.unsafe_ { "unsafe " } else { "" };
-    format!("{uns}{abi}fn {}({}){ret}", f.name, ps.join(", "))
+    let public = if f.method.as_ref().is_some_and(|m| m.public) { "pub " } else { "" };
+    format!("{public}{uns}{abi}fn {}({}){ret}", f.name, ps.join(", "))
+}
+
+/// The name of a struct or enum that has methods.
+fn owner_name(a: &Analysis, o: crate::names::Owner) -> &str {
+    match o {
+        crate::names::Owner::Struct(id) => &a.index.structs[id].name,
+        crate::names::Owner::Enum(id) => &a.index.enums[id].name,
+    }
+}
+
+/// The functions of the type `o` that code at `pos` may use (a private
+/// one only in its own module): its methods (`recv`) or its associated
+/// functions, as completion items.
+fn type_functions(a: &Analysis, o: crate::names::Owner, recv: bool, pos: u32) -> Vec<Json> {
+    let here = a.module.mods.at(pos);
+    let mut fs: Vec<&crate::ide::Sig> = a
+        .index
+        .funcs
+        .iter()
+        .filter(|f| f.method.as_ref().is_some_and(|m| m.owner == o && m.recv.is_some() == recv && (m.public || a.module.mods.at(f.span.lo) == here)))
+        .collect();
+    fs.sort_by_key(|f| f.span.lo);
+    fs.iter().map(|f| item(&f.method.as_ref().unwrap().name, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span))).collect()
 }
 
 /// Where a definition is declared.
@@ -1062,9 +1099,18 @@ fn symbols(a: &Analysis) -> Json {
     for item in &a.module.items {
         match item {
             Item::Fn(f) if a.in_main(f.name.span.lo) => {
-                let ps: Vec<String> = f.params.iter().map(|p| format!("{}: {}", p.name.name, type_text(a, &p.ty))).collect();
+                let mut ps: Vec<String> = f.params.iter().map(|p| format!("{}: {}", p.name.name, type_text(a, &p.ty))).collect();
+                if let Some((r, _)) = f.method.as_ref().and_then(|m| m.recv)
+                    && !ps.is_empty()
+                {
+                    ps[0] = r.written().to_string();
+                }
                 let ret = f.ret.as_ref().map_or(String::new(), |t| format!(" -> {}", type_text(a, t)));
-                out.push(symbol(a, &f.name.name, format!("fn({}){ret}", ps.join(", ")), kind::SYM_FUNCTION, f.body.span, f.name.span, Vec::new()));
+                let (name, k) = match f.method {
+                    Some(_) => (crate::names::shown(&f.name.name), kind::SYM_METHOD),
+                    None => (f.name.name.clone(), kind::SYM_FUNCTION),
+                };
+                out.push(symbol(a, &name, format!("fn({}){ret}", ps.join(", ")), k, f.body.span, f.name.span, Vec::new()));
             }
             Item::Struct(sd) if a.in_main(sd.name.span.lo) => {
                 let ch: Vec<Json> =
@@ -1140,13 +1186,26 @@ fn visible_locals(a: &Analysis, off: usize) -> Vec<&crate::ide::Local> {
     v
 }
 
-/// The members of a value of type `t`.
-fn members(a: &Analysis, t: &Type) -> Vec<Json> {
+/// The members of a value of type `t`, for code at `pos`: fields, and
+/// the methods it may call (milestone R).
+fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
+    let mut out = Vec::new();
+    if let Some(o) = crate::names::owner_of(t) {
+        out.extend(type_functions(a, o, true, pos).into_iter().map(|mut j| {
+            if let Json::Obj(fs) = &mut j {
+                for (k, v) in fs.iter_mut() {
+                    if k == "kind" {
+                        *v = n(kind::CI_METHOD);
+                    }
+                }
+            }
+            j
+        }));
+    }
     let t = match t {
         Type::Ptr(inner, v) if *v != View::Raw => inner,
         t => t,
     };
-    let mut out = Vec::new();
     match t {
         Type::Struct(id) => {
             for (name, ft) in &a.index.structs[*id].fields {
@@ -1207,7 +1266,7 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         let k = if g.mutable { kind::CI_VARIABLE } else { kind::CI_CONSTANT };
         out.push(item(&l, k, g.ty.as_ref().map_or(String::new(), |t| show(a, t)), &doc_comment(a, g.span)));
     }
-    for f in &ix.funcs {
+    for f in ix.funcs.iter().filter(|f| f.method.is_none()) {
         let Some(l) = label(&f.name).filter(|l| !l.is_empty()) else { continue };
         out.push(item(&l, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span)));
     }
@@ -1334,9 +1393,16 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         }
         let key = format!("{root}.{}", chain[1]);
         if chain.len() == 2
-            && let Some(e) = ix.enums.iter().find(|e| e.name == key)
+            && let Some(id) = ix.enums.iter().position(|e| e.name == key)
         {
-            return e.variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
+            let mut out: Vec<Json> = ix.enums[id].variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
+            out.extend(type_functions(a, crate::names::Owner::Enum(id), false, dot as u32));
+            return out;
+        }
+        if chain.len() == 2
+            && let Some(id) = ix.structs.iter().position(|st| st.name == key)
+        {
+            return type_functions(a, crate::names::Owner::Struct(id), false, dot as u32);
         }
     }
     if let Some(root) = chain.first().filter(|r| !r.is_empty() && !local_named(r)) {
@@ -1356,10 +1422,21 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
             }
             return Vec::new();
         }
+        // `Enum.` and `Struct.`: the variants, and the type's associated
+        // functions (milestone R). A type brought in by `use m.{T}` is
+        // `m.T`.
+        let key = if chain.len() == 1 { a.module.mods.key(root, dot as u32).into_owned() } else { String::new() };
         if chain.len() == 1
-            && let Some(e) = ix.enums.iter().find(|e| e.name == *root)
+            && let Some(id) = ix.enums.iter().position(|e| e.name == key)
         {
-            return e.variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
+            let mut out: Vec<Json> = ix.enums[id].variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
+            out.extend(type_functions(a, crate::names::Owner::Enum(id), false, dot as u32));
+            return out;
+        }
+        if chain.len() == 1
+            && let Some(id) = ix.structs.iter().position(|st| st.name == key)
+        {
+            return type_functions(a, crate::names::Owner::Struct(id), false, dot as u32);
         }
     }
     // The receiver's type: from the checker, on the text with a name
@@ -1373,7 +1450,7 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     let p = analyze(uri, &probe, target, &a.open, &probe_context(a), a.program.clone());
     let ty = p.index.exprs.iter().filter(|(sp, t)| sp.hi as usize == dot && !t.is_flexible()).max_by_key(|(sp, _)| sp.hi - sp.lo).map(|(_, t)| t.clone());
     if let Some(t) = ty {
-        return members(&p, &t);
+        return members(&p, &t, dot as u32);
     }
     // Else by names: a local (or top-level variable) and its fields.
     let mut ty = match chain.first() {
@@ -1395,5 +1472,5 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
             }
         });
     }
-    ty.map_or_else(Vec::new, |t| members(a, &t))
+    ty.map_or_else(Vec::new, |t| members(a, &t, dot as u32))
 }

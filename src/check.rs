@@ -15,7 +15,7 @@ use crate::ast::{self, BinOp, ExprKind as A, ForIter, UnOp};
 use crate::device::RegId;
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::{self, ExprKind as H, LocalId};
-use crate::names::Globals;
+use crate::names::{Globals, Owner};
 use crate::types::{IntTy, Type, View, I64};
 
 /// What the checker needs to know about the target.
@@ -60,6 +60,7 @@ impl<'a> FnChecker<'a> {
             poisoned: false,
             defer_labels: Vec::new(),
             fn_name: None,
+            recv: None,
             func_id: None,
             block_spans: Vec::new(),
         }
@@ -311,7 +312,7 @@ fn linux_library_uses(g: &Globals, diags: &mut Diags) {
         }
         reported.push(callee);
         let (r, at) = tainted[&callee];
-        let name = g.func_ids.iter().find(|(_, id)| **id == callee).map_or(String::new(), |(n, _)| n.clone());
+        let name = g.func_name(callee);
         let lib = name.split_once('.').map_or(name.as_str(), |(m, _)| m).to_string();
         let def = &g.regs[r];
         let mut d = Diag::error(sp, format!("`{name}` is for bare metal only: it uses `{}` (0x{:X}), which Linux doesn't allow a program", def.full_name, def.addr))
@@ -453,6 +454,8 @@ struct FnChecker<'a> {
     poisoned: bool,
     /// The function being checked (for messages).
     fn_name: Option<String>,
+    /// The receiver of the method being checked (milestone R).
+    recv: Option<ast::Recv>,
     /// The function being checked (None for a handler or a global).
     func_id: Option<usize>,
     /// The blocks being checked, innermost last (for the language
@@ -1320,7 +1323,8 @@ impl FnChecker<'_> {
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
             return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi };
         }
-        self.fn_name = Some(f.name.name.clone());
+        self.fn_name = Some(crate::names::shown(&f.name.name));
+        self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         self.func_id = Some(id);
         // An `unsafe fn`'s body is `unsafe` code (no warning if it does
         // nothing that needs it, as in Rust).
@@ -1339,7 +1343,7 @@ impl FnChecker<'_> {
                 (None, _) if body.ty == Type::Unit => {
                     let end = Span { lo: f.body.span.hi - 1, hi: f.body.span.hi };
                     self.diags.push(
-                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", f.name.name, self.show(&ret)))
+                        Diag::error(end, format!("function `{}` must return {}, but its body can end without a value", crate::names::shown(&f.name.name), self.show(&ret)))
                             .note(Some(f.name.span), "the function is declared here"),
                     );
                 }
@@ -1668,10 +1672,7 @@ impl FnChecker<'_> {
                 Some((n, _)) => (format!("the field `{n}` is a read-only {kind}"), Vec::new(), None),
                 None => (format!("this {kind} is read-only"), Vec::new(), None),
             },
-            H::Call(f, _) => match self.g.func_ids.iter().find(|(_, id)| **id == *f) {
-                Some((n, _)) => (format!("`{n}` returns a read-only {kind}"), Vec::new(), None),
-                None => (format!("this {kind} is read-only"), Vec::new(), None),
-            },
+            H::Call(f, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
             _ => (format!("this {kind} is read-only"), Vec::new(), None),
         }
     }
@@ -2293,7 +2294,9 @@ impl FnChecker<'_> {
                 };
                 if let Some((n, Some(at))) = holder {
                     d = d.note(Some(*at), format!("`{n}` is declared here as {}", self.show(ty)));
-                    let help = if self.is_param_named(n) {
+                    let help = if n == "self" && self.recv == Some(ast::Recv::Ref) && self.is_param_named(n) {
+                        format!("a {cw} {kind} only reads; if this method writes through `self`, declare it `var self` (callers then need a writable value)")
+                    } else if self.is_param_named(n) {
                         format!("a {cw} {kind} only reads; if this function writes through `{n}`, declare the parameter `{n}: {writable}` (callers then pass a writable one)")
                     } else {
                         format!("a {cw} {kind} only reads; to write through `{n}`, make it a {writable}: {source}")
@@ -2607,7 +2610,13 @@ impl FnChecker<'_> {
             A::Call(callee, args) => self.call(callee, args, span),
             A::Field(base, field) => {
                 if let Some(eid) = self.enum_name(base) {
+                    if self.g.methods.contains_key(&(Owner::Enum(eid), field.name.clone())) {
+                        return self.method_value(Owner::Enum(eid), field, span);
+                    }
                     return self.variant(eid, field, None, span);
+                }
+                if let Some(sid) = self.struct_name(base) {
+                    return self.method_value(Owner::Struct(sid), field, span);
                 }
                 match self.reg_path(e) {
                     RegPath::Bad => return err_expr(span),
@@ -2615,47 +2624,7 @@ impl FnChecker<'_> {
                     RegPath::No => {}
                 }
                 let b = self.expr(base, None);
-                // (A raw slice's `.len` is its own: no `unsafe`.)
-                if matches!(b.ty, Type::Ptr(_, View::Raw)) && !self.raw_needs_unsafe(base.span, "read a field through a raw pointer") {
-                    return err_expr(span);
-                }
-                let b = auto_deref(b);
-                match &b.ty {
-                    Type::Struct(id) => {
-                        let def = &self.g.structs[*id];
-                        match def.fields.iter().position(|(n, _)| *n == field.name) {
-                            Some(i) => {
-                                crate::ide::use_(field.span, crate::ide::Def::Field(*id, i));
-                                let t = def.fields[i].1.clone();
-                                mk(H::Field(Box::new(b), i), t)
-                            }
-                            None => {
-                                let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
-                                let msg = format!("struct `{}` has no field `{}`", def.name, field.name);
-                                let note = format!("its fields are: {}", names.join(", "));
-                                self.diags.push(Diag::error(field.span, msg).note(None, note));
-                                err_expr(span)
-                            }
-                        }
-                    }
-                    Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String
-                        if field.name == "len" =>
-                    {
-                        crate::ide::use_(field.span, crate::ide::Def::Builtin("len"));
-                        mk(H::Len(Box::new(b)), I64)
-                    }
-                    Type::Dyn(_) | Type::String if field.name == "cap" => {
-                        crate::ide::use_(field.span, crate::ide::Def::Builtin("cap"));
-                        mk(H::Cap(Box::new(b)), I64)
-                    }
-                    Type::Never => b,
-                    Type::Error => err_expr(span),
-                    t => {
-                        let msg = format!("type {} has no field `{}`", self.show(t), field.name);
-                        self.error(field.span, msg);
-                        err_expr(span)
-                    }
-                }
+                self.field_access(b, base.span, field, span, false)
             }
             A::Index(base, idx) => {
                 let b = self.expr(base, None);
@@ -3503,11 +3472,35 @@ impl FnChecker<'_> {
                 }
             }
         }
-        // `Enum.Variant(values)`.
+        // `Enum.Variant(values)`, or `Enum.f(...)`, an enum's function.
         if let A::Field(base, variant) = &callee.kind
             && let Some(eid) = self.enum_name(base)
         {
+            if self.g.methods.contains_key(&(Owner::Enum(eid), variant.name.clone())) {
+                return self.assoc_call(Owner::Enum(eid), variant, args, span);
+            }
             return self.variant(eid, variant, Some(args), span);
+        }
+        // `Struct.f(...)`: a struct's function.
+        if let A::Field(base, name) = &callee.kind
+            && let Some(sid) = self.struct_name(base)
+        {
+            return self.assoc_call(Owner::Struct(sid), name, args, span);
+        }
+        // `x.f(...)`: a method of x's value, or a function value in its
+        // field `f` (not a device's register, which the code below reports).
+        if let A::Field(base, name) = &callee.kind
+            && !self.names_device(base)
+        {
+            let b = self.expr(base, None);
+            if let Some(o) = crate::names::owner_of(&b.ty)
+                && let Some(&fid) = self.g.methods.get(&(o, name.name.clone()))
+            {
+                return self.method_call(b, base.span, fid, name, args, span);
+            }
+            let f = self.field_access(b, base.span, name, callee.span, true);
+            crate::ide::expr(callee.span, &f.ty);
+            return self.call_value(f, callee, args, span);
         }
         if let A::Name(name) = &callee.kind {
             let var_ty = match self.lookup(name) {
@@ -3529,6 +3522,11 @@ impl FnChecker<'_> {
             }
         }
         let f = self.expr(callee, None);
+        self.call_value(f, callee, args, span)
+    }
+
+    /// A call of the function value `f` (written `callee`).
+    fn call_value(&mut self, f: hir::Expr, callee: &ast::Expr, args: &[ast::Expr], span: Span) -> hir::Expr {
         let (params, ret) = match &f.ty {
             Type::Fn(ps, r) => (ps.clone(), (**r).clone()),
             Type::Never | Type::Error => {
@@ -3538,7 +3536,14 @@ impl FnChecker<'_> {
             }
             t => {
                 let msg = format!("cannot call a value of type {} (not a function)", self.show(t));
-                self.error(callee.span, msg);
+                let mut d = Diag::error(callee.span, msg);
+                if let A::Field(_, n) = &callee.kind
+                    && matches!(n.name.as_str(), "len" | "cap")
+                    && matches!(f.kind, H::Len(_) | H::Cap(_))
+                {
+                    d = d.note(None, format!("`.{}` is a built-in field, written without `()`", n.name));
+                }
+                self.diags.push(d);
                 for a in args {
                     self.expr(a, None);
                 }
@@ -3553,6 +3558,393 @@ impl FnChecker<'_> {
             Some(vals) => hir::Expr { kind: H::CallIndirect(Box::new(f), vals), ty: ret, span },
             None => err_expr(span),
         }
+    }
+
+    /// `base.field` once the base is checked (`b`): a struct's field, `.len`
+    /// or `.cap`, through a pointer if need be. For a call (`call`), the
+    /// field holds the function value called; a method of that name is
+    /// handled before (milestone R), and is an error here otherwise.
+    fn field_access(&mut self, b: hir::Expr, base_span: Span, field: &ast::Ident, span: Span, call: bool) -> hir::Expr {
+        let mk = |kind, ty| hir::Expr { kind, ty, span };
+        // (A raw slice's `.len` is its own: no `unsafe`.)
+        if matches!(b.ty, Type::Ptr(_, View::Raw)) && !self.raw_needs_unsafe(base_span, "read a field through a raw pointer") {
+            return err_expr(span);
+        }
+        // `p.len` without `()` of a method `len`.
+        if !call
+            && let Some(o) = crate::names::owner_of(&b.ty)
+            && let Some(&fid) = self.g.methods.get(&(o, field.name.clone()))
+        {
+            crate::ide::use_(field.span, crate::ide::Def::Func(fid));
+            let tn = self.g.owner_name(o).to_string();
+            let sig = &self.g.funcs[fid];
+            let d = if sig.method.as_ref().is_some_and(|m| m.recv.is_some()) {
+                Diag::error(field.span, format!("`{}` is a method of `{tn}`, so it must be called: `.{}(...)`", field.name, field.name))
+                    .note(Some(sig.span), "it is declared here")
+                    .help(format!("as a function value, it is `{tn}.{}` (it takes the receiver as its first argument)", field.name))
+            } else {
+                Diag::error(field.span, format!("`{}` is an associated function of `{tn}` (it has no `self`), so it isn't reached through a value", field.name))
+                    .note(Some(sig.span), "it is declared here")
+                    .help(format!("call it `{tn}.{}(...)`", field.name))
+            };
+            self.diags.push(d);
+            return err_expr(span);
+        }
+        let b = auto_deref(b);
+        match &b.ty {
+            Type::Struct(id) => {
+                let def = &self.g.structs[*id];
+                match def.fields.iter().position(|(n, _)| *n == field.name) {
+                    Some(i) => {
+                        crate::ide::use_(field.span, crate::ide::Def::Field(*id, i));
+                        let t = def.fields[i].1.clone();
+                        mk(H::Field(Box::new(b), i), t)
+                    }
+                    None => {
+                        let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
+                        let methods = self.method_names(Owner::Struct(*id), true);
+                        let (msg, note) = if call {
+                            let mut note = format!("its fields are: {}", names.join(", "));
+                            if !methods.is_empty() {
+                                note = format!("its methods are: {}; {note}", methods.join(", "));
+                            }
+                            (format!("struct `{}` has no method `{}`", def.name, field.name), note)
+                        } else {
+                            (format!("struct `{}` has no field `{}`", def.name, field.name), format!("its fields are: {}", names.join(", ")))
+                        };
+                        self.diags.push(Diag::error(field.span, msg).note(None, note));
+                        err_expr(span)
+                    }
+                }
+            }
+            Type::Enum(id) | Type::Tagged(id) if call => {
+                let id = *id;
+                let name = self.g.enums[id].name.clone();
+                let mut d = Diag::error(field.span, format!("enum `{name}` has no method `{}`", field.name));
+                let methods = self.method_names(Owner::Enum(id), true);
+                if !methods.is_empty() {
+                    d = d.note(None, format!("its methods are: {}", methods.join(", ")));
+                }
+                self.diags.push(d);
+                err_expr(span)
+            }
+            Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String if field.name == "len" => {
+                crate::ide::use_(field.span, crate::ide::Def::Builtin("len"));
+                mk(H::Len(Box::new(b)), I64)
+            }
+            Type::Dyn(_) | Type::String if field.name == "cap" => {
+                crate::ide::use_(field.span, crate::ide::Def::Builtin("cap"));
+                mk(H::Cap(Box::new(b)), I64)
+            }
+            Type::Never => b,
+            Type::Error => err_expr(span),
+            t if call => {
+                let msg = format!("type {} has no method `{}`", self.show(t), field.name);
+                self.diags.push(Diag::error(field.span, msg).note(None, "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none"));
+                err_expr(span)
+            }
+            t => {
+                let msg = format!("type {} has no field `{}`", self.show(t), field.name);
+                self.error(field.span, msg);
+                err_expr(span)
+            }
+        }
+    }
+
+    /// The names of the methods of `o` (with a receiver, when `recv`; else
+    /// its associated functions), for messages.
+    fn method_names(&self, o: Owner, recv: bool) -> Vec<String> {
+        let mut v: Vec<(u32, String)> = self
+            .g
+            .methods
+            .iter()
+            .filter(|((ow, _), _)| *ow == o)
+            .filter(|(_, id)| self.g.funcs[**id].method.as_ref().is_some_and(|m| m.recv.is_some() == recv))
+            .map(|((_, n), id)| (self.g.funcs[*id].span.lo, n.clone()))
+            .collect();
+        v.sort();
+        v.into_iter().map(|(_, n)| n).collect()
+    }
+
+    /// Is `e` the name of a struct (and not of a local)? Then `e.f` is one
+    /// of its functions (milestone R).
+    fn struct_name(&self, e: &ast::Expr) -> Option<usize> {
+        let id = match &e.kind {
+            A::Name(n) if self.lookup(n).is_none() => self.g.struct_ids.get(self.g.key(n, e.span).as_ref()).copied(),
+            _ => None,
+        };
+        if let Some(id) = id {
+            crate::ide::use_(e.span, crate::ide::Def::Struct(id));
+        }
+        id
+    }
+
+    /// Does `e` name a device (`Dev`) or a register (`Dev.reg`), not a
+    /// local? (Without reporting anything.)
+    fn names_device(&self, e: &ast::Expr) -> bool {
+        let dev = |e: &ast::Expr| matches!(&e.kind, A::Name(n) if self.lookup(n).is_none() && self.g.device_ids.contains_key(n));
+        match &e.kind {
+            A::Field(b, _) => dev(b),
+            _ => dev(e),
+        }
+    }
+
+    /// The function `fid` of a type, used at `span` (its name): a private
+    /// one only in its own module (reported).
+    fn method_visible(&mut self, fid: usize, span: Span) -> bool {
+        let sig = &self.g.funcs[fid];
+        let Some(m) = &sig.method else { return true };
+        let (here, there) = (self.g.mods.at(span.lo), self.g.mods.at(sig.span.lo));
+        if m.public || here == there {
+            return true;
+        }
+        let info = &self.g.mods.list[there];
+        let what = if m.recv.is_some() { "method" } else { "function" };
+        let tn = self.g.owner_name(m.owner).to_string();
+        let uns = if sig.unsafe_ { "unsafe " } else { "" };
+        self.diags.push(
+            Diag::error(span, format!("the {what} `{}` of `{tn}` is private to module `{}`", m.name, info.name))
+                .note(Some(sig.span), format!("`{}` is declared here, without `pub`", m.name))
+                .help(format!("if other modules should use it, add `pub` in {}: `pub {uns}fn {}`", info.path, m.name)),
+        );
+        false
+    }
+
+    /// `T.f` without a call: function `f` of the struct or enum `o` as a
+    /// function value (a method takes its receiver as the first argument).
+    fn method_value(&mut self, o: Owner, name: &ast::Ident, span: Span) -> hir::Expr {
+        let tn = self.g.owner_name(o).to_string();
+        let Some(&fid) = self.g.methods.get(&(o, name.name.clone())) else {
+            let fns: Vec<String> = self.method_names(o, false).into_iter().chain(self.method_names(o, true)).collect();
+            let mut d = Diag::error(name.span, format!("`{tn}` has no function `{}`", name.name));
+            if fns.is_empty() {
+                d = d.note(None, format!("`{tn}` is a type: `{tn}.f` names one of its functions, declared in `impl {tn} {{ ... }}`"));
+            } else {
+                d = d.note(None, format!("its functions are: {}", fns.join(", ")));
+            }
+            self.diags.push(d);
+            return err_expr(span);
+        };
+        crate::ide::use_(name.span, crate::ide::Def::Func(fid));
+        if !self.method_visible(fid, name.span) {
+            return err_expr(span);
+        }
+        let sig = &self.g.funcs[fid];
+        if sig.unsafe_ {
+            let n = crate::names::shown(&sig.key);
+            self.diags.push(
+                Diag::error(span, format!("`{n}` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
+                    .note(Some(sig.span), "it is declared here")
+                    .note(None, format!("a call of a function value needs no `unsafe`, so it would call `{n}` unchecked"))
+                    .help(format!("wrap the call in a Kl function that ensures what `{n}` needs, and use that")),
+            );
+            return err_expr(span);
+        }
+        let ty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+        if self.opts.linux_mmio {
+            self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
+        }
+        hir::Expr { kind: H::FuncRef(fid), ty, span }
+    }
+
+    /// `T.f(args)`: function `f` of the struct or enum `o`, called with
+    /// all its arguments (a method's receiver first, as written).
+    fn assoc_call(&mut self, o: Owner, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
+        let Some(&fid) = self.g.methods.get(&(o, name.name.clone())) else {
+            self.method_value(o, name, span); // reports it
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        };
+        crate::ide::use_(name.span, crate::ide::Def::Func(fid));
+        if !self.method_visible(fid, name.span) {
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let sig = &self.g.funcs[fid];
+        let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
+        let shown = crate::names::shown(&sig.key);
+        if sig.unsafe_ {
+            self.extern_needs_unsafe(&shown, name.span, decl, false);
+        }
+        match self.args(&params, args, &format!("`{shown}`"), Some(decl), span, Some((&shown, &names))) {
+            Some(vals) => {
+                if self.opts.linux_mmio {
+                    self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
+                }
+                hir::Expr { kind: H::Call(fid, vals), ty: ret, span }
+            }
+            None => err_expr(span),
+        }
+    }
+
+    /// `r.f(args)` (`r` checked, written at `rspan`): the method `fid`,
+    /// with the receiver passed as its first argument, exactly as the
+    /// explicit form would pass it: `T.f(&r, args)` for `self` and `var
+    /// self`, `T.f(r, args)` for `self: Self` (on a view `r`, `r` and `*r`).
+    fn method_call(&mut self, r: hir::Expr, rspan: Span, fid: usize, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
+        crate::ide::use_(name.span, crate::ide::Def::Func(fid));
+        let sig = &self.g.funcs[fid];
+        let m = sig.method.clone().unwrap();
+        let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
+        let shown = crate::names::shown(&sig.key);
+        let unsafe_ = sig.unsafe_;
+        if !self.method_visible(fid, name.span) {
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let Some(kind) = m.recv else {
+            let tn = self.g.owner_name(m.owner).to_string();
+            self.diags.push(
+                Diag::error(name.span, format!("`{}` is an associated function of `{tn}` (it has no `self`), so it isn't called on a value", m.name))
+                    .note(Some(decl), "it is declared here")
+                    .help(format!("call it `{tn}.{}(...)`", m.name)),
+            );
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        };
+        if unsafe_ {
+            self.extern_needs_unsafe(&shown, name.span, decl, false);
+        }
+        let (temp, recv) = self.receiver(r, rspan, kind, &params[0], &shown);
+        let what = format!("the method `{shown}`");
+        let rest = self.args(&params[1..], args, &what, Some(decl), span, Some((&shown, &names[1..])));
+        let Some(rest) = rest else { return err_expr(span) };
+        if self.opts.linux_mmio {
+            self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
+        }
+        let mut vals = vec![recv];
+        vals.extend(rest);
+        let call = hir::Expr { kind: H::Call(fid, vals), ty: ret.clone(), span };
+        match temp {
+            // A temporary receiver lives in a hidden local for the call:
+            // `{ let tmp = r; T.f(&tmp, args) }`.
+            Some((id, init)) => {
+                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone() };
+                hir::Expr { kind: H::Block(blk), ty: ret, span }
+            }
+            None => call,
+        }
+    }
+
+    /// The receiver argument of a method call: `r` (checked, written at
+    /// `rspan`) passed for a receiver of `kind` whose parameter type is
+    /// `want`. A view of a temporary needs a place: then the hidden local
+    /// and its value come first.
+    fn receiver(&mut self, r: hir::Expr, rspan: Span, kind: ast::Recv, want: &Type, shown: &str) -> (Option<(LocalId, hir::Expr)>, hir::Expr) {
+        use ast::Recv;
+        let with_ty = |x: hir::Expr, ty: &Type| hir::Expr { ty: ty.clone(), ..x };
+        if r.ty.is_flexible() || want.contains_error() {
+            return (None, r);
+        }
+        let deref = |x: hir::Expr| {
+            let ty = match &x.ty {
+                Type::Ptr(t, _) => (**t).clone(),
+                t => t.clone(),
+            };
+            hir::Expr { kind: H::Deref(Box::new(x)), ty, span: rspan }
+        };
+        match &r.ty {
+            Type::Ptr(_, View::Raw) => {
+                if !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") {
+                    return (None, err_expr(rspan));
+                }
+                let r = hir::Expr { kind: H::Retype(Box::new(r.clone())), ty: mutable_view(&r.ty), span: rspan };
+                match kind {
+                    Recv::Value => (None, deref(r)),
+                    _ => (None, with_ty(r, want)),
+                }
+            }
+            Type::Ptr(_, View::Own) => match kind {
+                // What the box holds: a move out of it for owners (`*b`).
+                Recv::Value => (None, deref(r)),
+                Recv::Ref => (None, self.lend(r, want, &Dest::Other)),
+                Recv::Mut => {
+                    let lent = self.lend(r.clone(), &const_view(want), &Dest::Other);
+                    if matches!(self.place_access(&r), Access::Write) {
+                        (None, with_ty(lent, want))
+                    } else {
+                        self.recv_read_only(&lent, rspan, shown);
+                        (None, err_expr(rspan))
+                    }
+                }
+            },
+            Type::Ptr(_, v) => match kind {
+                Recv::Value => (None, deref(r)),
+                Recv::Ref => (None, with_ty(r, want)),
+                Recv::Mut if *v == View::Mut => (None, r),
+                Recv::Mut => {
+                    self.recv_read_only(&r, rspan, shown);
+                    (None, err_expr(rspan))
+                }
+            },
+            // The value itself: a copy, or a move of an owner.
+            _ if kind == Recv::Value => (None, r),
+            _ => {
+                if self.shared_root(&r).is_some() {
+                    self.shared_no_view(&r, rspan, "call a method of");
+                    return (None, err_expr(rspan));
+                }
+                let place = matches!(r.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
+                let access = if place { self.place_access(&r) } else { Access::Temp };
+                match access {
+                    Access::Write => (None, hir::Expr { kind: H::AddrOf(Box::new(r)), ty: want.clone(), span: rspan }),
+                    Access::Read(_) => {
+                        let p = hir::Expr { kind: H::AddrOf(Box::new(r)), ty: const_view(want), span: rspan };
+                        if kind == Recv::Mut {
+                            self.recv_read_only(&p, rspan, shown);
+                            return (None, err_expr(rspan));
+                        }
+                        (None, p)
+                    }
+                    Access::Temp => {
+                        let ty = r.ty.clone();
+                        let id = self.declare_hidden("self$", ty.clone(), kind == Recv::Mut, rspan);
+                        let local = hir::Expr { kind: H::Local(id), ty, span: rspan };
+                        (Some((id, r)), hir::Expr { kind: H::AddrOf(Box::new(local)), ty: want.clone(), span: rspan })
+                    }
+                }
+            }
+        }
+    }
+
+    /// A `var self` method called on a read-only receiver (`p`, the view
+    /// it would be given).
+    fn recv_read_only(&mut self, p: &hir::Expr, span: Span, shown: &str) {
+        let (origin, notes, fix) = self.const_origin(p, "pointer");
+        let mname = shown.rsplit('.').next().unwrap_or(shown);
+        let mut d = Diag::error(span, format!("the method `{shown}` takes `var self`, a writable view, but {origin}"));
+        for (at, n) in notes {
+            d = d.note(at, n);
+        }
+        if let H::Local(id) = &p.kind
+            && self.locals[*id].name == "self"
+            && self.recv == Some(ast::Recv::Ref)
+        {
+            d = d.help("this method has a read-only `self`: declare it `var self` to call methods that change it");
+        } else if let Some(f) = fix {
+            d = d.help(format!("{f}; or, if `{mname}` doesn't change `self`, declare it `self`"));
+        } else {
+            d = d.help(format!("if `{mname}` doesn't change `self`, declare it `self`"));
+        }
+        self.diags.push(d);
+    }
+
+    /// A local the code needs and the program can't name (a method call's
+    /// temporary receiver): no debug variable, nothing for the language
+    /// server.
+    fn declare_hidden(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
+        let id = self.locals.len();
+        self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
+        self.local_info.push(LocalInfo { mutable, span, kind: LocalKind::Let });
+        id
     }
 
     /// Check call arguments against parameter types. None after a wrong
@@ -3693,7 +4085,11 @@ impl FnChecker<'_> {
         }
         let names: Vec<_> = def.variants.iter().map(|v| v.name.as_str()).collect();
         let msg = format!("enum `{}` has no variant `{}`", def.name, name.name);
-        let note = format!("its variants are: {}", names.join(", "));
+        let mut note = format!("its variants are: {}", names.join(", "));
+        let fns: Vec<String> = self.method_names(Owner::Enum(eid), false).into_iter().chain(self.method_names(Owner::Enum(eid), true)).collect();
+        if !fns.is_empty() {
+            note = format!("{note}; its functions are: {}", fns.join(", "));
+        }
         self.diags.push(Diag::error(name.span, msg).note(None, note));
         None
     }

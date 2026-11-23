@@ -161,6 +161,43 @@ pub struct FnDecl {
     pub ret: Option<TypeExpr>,
     /// An `extern fn`'s is empty (at its `;`).
     pub body: Block,
+    /// A function of an `impl` block (milestone R): a method or an
+    /// associated function. Its receiver, if any, is `params[0]`, named
+    /// `self`, of the type the receiver stands for (`*const T`, `*T` or
+    /// `T`).
+    pub method: Option<MethodDecl>,
+}
+
+/// What makes a function of an `impl T { ... }` block one (milestone R).
+#[derive(Clone, Debug)]
+pub struct MethodDecl {
+    /// The type `impl` names, as written (`Self` stands for it inside).
+    pub ty: Ident,
+    /// The receiver and the span of its declaration (`self`, `var self`,
+    /// `self: Self`); None for an associated function (`Point.new`).
+    pub recv: Option<(Recv, Span)>,
+}
+
+/// How a method takes the value it is called on (milestone R).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recv {
+    /// `self`: a read-only view, `*const Self`.
+    Ref,
+    /// `var self`: a writable view, `*Self`.
+    Mut,
+    /// `self: Self`: the value (a copy, or a move for owners).
+    Value,
+}
+
+impl Recv {
+    /// The receiver as declared.
+    pub fn written(self) -> &'static str {
+        match self {
+            Recv::Ref => "self",
+            Recv::Mut => "var self",
+            Recv::Value => "self: Self",
+        }
+    }
 }
 
 /// How a function meets C (milestone F).
