@@ -19,6 +19,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("board", include_str!("../lib/board.kl")),
     ("display", include_str!("../lib/display.kl")),
     ("uart", include_str!("../lib/uart.kl")),
+    ("fmt", include_str!("../lib/fmt.kl")),
 ];
 
 /// The built-in libraries' names.

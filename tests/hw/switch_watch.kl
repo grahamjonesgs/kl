@@ -2,23 +2,17 @@
 // change after their 3rd and 5th reads (each sample of a wait is one).
 // The mock's clock counts reads, so the times show 0.0 s.
 use board;
+use fmt;
 
 /// How long to watch, in milliseconds.
 let WATCH_MS: u64 = 300;
-
-/// The switches as 16 digits, switch 15 first.
-fn bits(v: u16) {
-    for i in 0..16 {
-        print(if v >> (15 - i) & 1 == 1 { "1" } else { "0" });
-    }
-}
 
 fn main() {
     let start = Timer.clock_ms;
     var sw = Board.switches;
     Board.leds = sw;
     print("watching the switches for ", WATCH_MS / 1000, " s: ");
-    bits(sw);
+    fmt.print_bin(sw as u64, 16);      // switch 15 first
     print("\n");
     var changes = 0;
     loop {
@@ -29,7 +23,7 @@ fn main() {
         let now = wait change Board.switches from sw within WATCH_MS - gone ms else { break };
         let t = Timer.clock_ms - start;
         print(t / 1000, ".", t / 100 % 10, " s  ");
-        bits(now);
+        fmt.print_bin(now as u64, 16);
         for i in 0..16 {
             let bit: u16 = 1 << i;
             if (now ^ sw) & bit != 0 {

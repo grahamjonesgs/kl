@@ -125,6 +125,9 @@ a9fe4814bb612245 x86_64-linux tests/run/expr_tree.kl
 a64179082912df22 x86_64-linux tests/run/fibonacci.kl
 2f27df7bb2c7b670 klausscpu-linux tests/run/fibonacci.kl
 a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
+444820be24ff0912 x86_64-linux tests/run/fmt_numbers.kl
+76b783200ea156e4 klausscpu-linux tests/run/fmt_numbers.kl
+81cd09ed2ef12a20 klausscpu-none tests/run/fmt_numbers.kl
 3970b77d3bcc791d x86_64-linux tests/run/fn_values.kl
 62e23e76b7b038a3 klausscpu-linux tests/run/fn_values.kl
 133bed829b0414d9 klausscpu-none tests/run/fn_values.kl
@@ -327,9 +330,9 @@ c152d774c2b0be9d klausscpu-none tests/hw/order.kl
 a0286af5aa85a28d klausscpu-none tests/hw/readback.kl
 fc2019dae43b387d x86_64-linux tests/hw/shadowed.kl
 d35fc49c8129093b klausscpu-none tests/hw/shadowed.kl
-0ee415a9d6ce4091 x86_64-linux tests/hw/switch_watch.kl
-9d46fed2d16c1f2b klausscpu-linux tests/hw/switch_watch.kl
-1e340ff4af52b509 klausscpu-none tests/hw/switch_watch.kl
+c1111009b6302ca3 x86_64-linux tests/hw/switch_watch.kl
+065b0c3ccc822ec9 klausscpu-linux tests/hw/switch_watch.kl
+93815b6fc9f4290a klausscpu-none tests/hw/switch_watch.kl
 87808a9ea947e825 x86_64-linux tests/hw/wait_change.kl
 7e7ea85968902ef9 klausscpu-none tests/hw/wait_change.kl
 3bc26ce82f138210 x86_64-linux tests/hw/wait_change_board.kl
@@ -384,8 +387,8 @@ fb5c3dd5ce3d2610 klausscpu-none examples/rgb_cycle.kl
 f3862d47957ef91d x86_64-linux examples/seg7_counter.kl
 d1a60b0c8c1e44b3 klausscpu-linux examples/seg7_counter.kl
 9d728c628ff9dacd klausscpu-none examples/seg7_counter.kl
-df8623717e3c427d x86_64-linux examples/switch_watch.kl
-97afa9cc3097b2ab klausscpu-linux examples/switch_watch.kl
-af9ad24c0356ebe5 klausscpu-none examples/switch_watch.kl
+5b66f07db66fc81e x86_64-linux examples/switch_watch.kl
+006b53351330e114 klausscpu-linux examples/switch_watch.kl
+77dba66be85a841f klausscpu-none examples/switch_watch.kl
 2f525a0c1c9e5a8a x86_64-linux examples/uart_hello.kl
 5947d334a5cb49b7 klausscpu-none examples/uart_hello.kl

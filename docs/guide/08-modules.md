@@ -215,6 +215,48 @@ klc's libraries:
 | `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 9 |
 | `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 9 |
 | `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 10 |
+| `fmt` | numbers padded to a width: hex, binary, decimal | below |
+
+### `fmt`: numbers padded to a width
+
+`print` and `append` write numbers in decimal, as wide as they are. `fmt`
+writes hex (lower case) and binary padded with zeros, and decimal padded
+with spaces, to at least a width (a number that needs more takes more).
+Each function appends to a String; each has a `print_` form that writes
+straight out instead, which allocates nothing, for bare metal; and each
+`_fill` form takes the padding character:
+
+```kl
+use fmt;
+
+fn main() {
+    var s: String = [];
+    defer free(s);
+    fmt.hex(&s, 0xBEEF, 8);              // 0000beef
+    append(&s, " ");
+    fmt.dec(&s, -42, 6);                 //    -42
+    append(&s, " ");
+    fmt.dec_fill(&s, -42, 6, '0');       // -00042
+    print(s, "\n");
+    fmt.print_bin(0xA5, 16);             // 0000000010100101
+    print(" ");
+    fmt.print_hex_fill(0xFF, 4, ' ');    //   ff
+    print("\n");
+}
+```
+```text output
+0000beef    -42 -00042
+0000000010100101   ff
+```
+
+| Appends to `s` | Prints | |
+|---|---|---|
+| `fmt.hex(&s, n, width)`, `fmt.hex_fill(&s, n, width, fill)` | `fmt.print_hex(n, width)`, `fmt.print_hex_fill(...)` | `n: u64`, zeros by default |
+| `fmt.bin(&s, n, width)`, `fmt.bin_fill(...)` | `fmt.print_bin(n, width)`, `fmt.print_bin_fill(...)` | `n: u64`, zeros by default |
+| `fmt.dec(&s, n, width)`, `fmt.dec_fill(...)` | `fmt.print_dec(n, width)`, `fmt.print_dec_fill(...)` | `n: i64`, spaces by default; zeros go after the sign |
+| `fmt.udec(&s, n, width)` | `fmt.print_udec(n, width)` | `n: u64`, spaces |
+
+`fill` is a printable ASCII character (`' '`, `'0'`, `'.'`...).
 
 `klc lsp` (chapter 14) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to

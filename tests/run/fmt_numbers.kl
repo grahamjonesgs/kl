@@ -1,0 +1,58 @@
+// lib/fmt.kl: hex, binary and decimal padded to a width, appended to a
+// String and printed straight out; widths smaller than the number (nothing
+// cut), zero, i64's minimum, u64's maximum, and the fill characters.
+use fmt;
+
+fn main() {
+    var s: String = [];
+    defer free(s);
+    fmt.hex(&s, 0xBEEF, 8);
+    append(&s, "|");
+    fmt.hex(&s, 0, 0);
+    append(&s, "|");
+    fmt.hex(&s, 0xFFFF_FFFF_FFFF_FFFF, 4);
+    append(&s, "|");
+    fmt.hex_fill(&s, 0xAB, 6, ' ');
+    append(&s, "|");
+    fmt.bin(&s, 5, 8);
+    append(&s, "|");
+    fmt.bin_fill(&s, 5, 8, '.');
+    append(&s, "|");
+    fmt.bin(&s, 0x8000_0000_0000_0000, 0);
+    print(s, "\n");
+    free(take(&s));
+    fmt.dec(&s, -42, 6);
+    append(&s, "|");
+    fmt.dec_fill(&s, -42, 6, '0');
+    append(&s, "|");
+    fmt.dec_fill(&s, 42, 6, '*');
+    append(&s, "|");
+    fmt.dec(&s, -9223372036854775807 - 1, 0);
+    append(&s, "|");
+    fmt.udec(&s, 0xFFFF_FFFF_FFFF_FFFF, 22);
+    append(&s, "|");
+    fmt.dec(&s, 0, 3);
+    append(&s, "|");
+    fmt.dec(&s, 1000, 4);
+    print(s, "\n");
+    fmt.print_bin(0xA5, 16);
+    print("|");
+    fmt.print_bin_fill(0, 3, ' ');
+    print("|");
+    fmt.print_hex(0xC0FFEE, 2);
+    print("|");
+    fmt.print_hex_fill(255, 4, '_');
+    print("|");
+    fmt.print_dec(12345, 3);
+    print("|");
+    fmt.print_dec_fill(-7, 4, '0');
+    print("|");
+    fmt.print_dec_fill(7, 3, '\x01');
+    print("|");
+    fmt.print_udec(10000000000000000000, 21);
+    print("\n");
+}
+
+// out: 0000beef|0|ffffffffffffffff|    ab|00000101|.....101|1000000000000000000000000000000000000000000000000000000000000000
+// out:    -42|-00042|****42|-9223372036854775808|  18446744073709551615|  0|1000
+// out: 0000000010100101|  0|c0ffee|__ff|12345|-007|??7| 10000000000000000000

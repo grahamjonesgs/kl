@@ -754,6 +754,23 @@ examples/uart_hello.kl uses it; tests/run/uart_shell.kl and uart_poll.kl
 type into it (`// uart-in:`: klausscc's `--uart-in` on bare metal, the
 mock's RX_DATA on the PC).
 
+### Numbers padded to a width (`use fmt;`)
+
+lib/fmt.kl writes numbers as `print` and `append` can't: hex (lower case)
+and binary padded with zeros, decimal padded with spaces, to at least a
+width (nothing is cut). Pure code, on every target; it allocates nothing.
+
+| Appends to a String | Prints | |
+|---|---|---|
+| `fmt.hex(s: *String, n: u64, width: i64)` | `fmt.print_hex(n, width)` | `fmt.hex(&s, 0xBEEF, 8)` is `0000beef` |
+| `fmt.bin(s, n: u64, width)` | `fmt.print_bin(n, width)` | `fmt.print_bin(5, 8)` prints `00000101` |
+| `fmt.dec(s, n: i64, width)` | `fmt.print_dec(n, width)` | right-aligned: `fmt.dec(&s, -42, 6)` is `   -42` |
+| `fmt.udec(s, n: u64, width)` | `fmt.print_udec(n, width)` | all of u64's range |
+| `fmt.hex_fill`, `bin_fill`, `dec_fill` (`..., fill: u8`) | `fmt.print_hex_fill`, `print_bin_fill`, `print_dec_fill` | another padding character (printable ASCII); a decimal's zeros go after the sign: `-00042` |
+
+examples/switch_watch.kl and tests/hw/switch_watch.kl print the switches
+with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
+
 ### Interrupts (K5)
 
 A program can do work when an interrupt arrives: on bare metal with an
@@ -1580,7 +1597,7 @@ runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display, uart)
+lib/*.kl        klc's other libraries (modules: display, uart, fmt)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to

@@ -1,0 +1,171 @@
+// lib/fmt.kl: numbers as text, padded to a width (`use fmt;`): what
+// `print` and `append` can't do.
+//
+// Hex (lower case) and binary, padded with zeros; decimal, padded with
+// spaces; each `_fill` form takes the padding character. The width is the
+// least number of characters (the sign included): a number that needs more
+// takes more, nothing is cut. Each function appends to a String:
+//
+//     fmt.hex(&s, 0xBEEF, 8);          // "0000beef"
+//     fmt.dec(&s, -42, 6);             // "   -42"
+//     fmt.bin_fill(&s, 5, 8, '.');     // ".....101"
+//
+// and each has a `print_` form that writes straight out instead, as
+// `print` does, so a bare-metal program needn't allocate:
+//
+//     fmt.print_bin(Board.switches as u64, 16);    // 0000000010100101
+//
+// Pure code: it works on every target, and allocates nothing of its own.
+
+/// The digits, as text: one is `DIGITS[d..d + 1]`.
+let DIGITS = "0123456789abcdef";
+
+/// Writes `text`: appended to `out`, or printed when `out` is null.
+fn emit(out: *String, text: str) {
+    if out == null {
+        print(text);
+    } else {
+        append(out, text);
+    }
+}
+
+/// The printable ASCII characters, from ' ' (0x20) to '~' (0x7E): `c` is
+/// `ASCII[c - 0x20..c - 0x1F]`.
+let ASCII = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+
+/// `count` copies of the character `fill` (a printable ASCII character;
+/// any other is written as '?').
+fn pad(out: *String, count: i64, fill: u8) {
+    let k = if fill >= 0x20 && fill <= 0x7E { (fill - 0x20) as i64 } else { '?' as i64 - 0x20 };
+    for _ in 0..count {
+        emit(out, ASCII[k..k + 1]);
+    }
+}
+
+/// `n` in base 2^`bits` (1 or 4), at least `width` characters.
+fn digits_pow2(out: *String, n: u64, bits: u64, width: i64, fill: u8) {
+    let mask: u64 = (1 << bits) - 1;
+    var nd: u64 = 1;
+    while nd * bits < 64 && n >> (nd * bits) != 0 {
+        nd += 1;
+    }
+    pad(out, width - nd as i64, fill);
+    var i = nd;
+    while i > 0 {
+        i -= 1;
+        let d = ((n >> (i * bits)) & mask) as i64;
+        emit(out, DIGITS[d..d + 1]);
+    }
+}
+
+/// `m` in decimal, `-` first if `negative`, at least `width` characters:
+/// the padding goes before the sign when it is spaces, after it otherwise
+/// ("  -42", "-0042").
+fn digits_dec(out: *String, m: u64, negative: bool, width: i64, fill: u8) {
+    var p: u64 = 1;
+    var nd: i64 = 1;
+    while p <= m / 10 {
+        p *= 10;
+        nd += 1;
+    }
+    let sign: i64 = if negative { 1 } else { 0 };
+    if fill == ' ' {
+        pad(out, width - nd - sign, fill);
+    }
+    if negative {
+        emit(out, "-");
+    }
+    if fill != ' ' {
+        pad(out, width - nd - sign, fill);
+    }
+    var v = m;
+    while p > 0 {
+        let d = (v / p) as i64;
+        emit(out, DIGITS[d..d + 1]);
+        v %= p;
+        p /= 10;
+    }
+}
+
+/// The magnitude of `n` as a u64 (right for i64's minimum too).
+fn magnitude(n: i64) -> u64 {
+    if n < 0 { 0 - n as u64 } else { n as u64 }
+}
+
+// ---- appending to a String ----------------------------------------------
+
+/// Appends `n` in hex (lower case), padded with zeros to `width`.
+pub fn hex(s: *String, n: u64, width: i64) {
+    digits_pow2(s, n, 4, width, '0');
+}
+
+/// Appends `n` in hex (lower case), padded with `fill` (a printable ASCII
+/// character) to `width`.
+pub fn hex_fill(s: *String, n: u64, width: i64, fill: u8) {
+    digits_pow2(s, n, 4, width, fill);
+}
+
+/// Appends `n` in binary, padded with zeros to `width`.
+pub fn bin(s: *String, n: u64, width: i64) {
+    digits_pow2(s, n, 1, width, '0');
+}
+
+/// Appends `n` in binary, padded with `fill` to `width`.
+pub fn bin_fill(s: *String, n: u64, width: i64, fill: u8) {
+    digits_pow2(s, n, 1, width, fill);
+}
+
+/// Appends `n` in decimal, right-aligned: padded with spaces to `width`.
+pub fn dec(s: *String, n: i64, width: i64) {
+    digits_dec(s, magnitude(n), n < 0, width, ' ');
+}
+
+/// Appends `n` in decimal, padded with `fill` to `width` (zeros go after
+/// the sign: "-0042").
+pub fn dec_fill(s: *String, n: i64, width: i64, fill: u8) {
+    digits_dec(s, magnitude(n), n < 0, width, fill);
+}
+
+/// Appends the u64 `n` in decimal (all of its range), padded with spaces
+/// to `width`.
+pub fn udec(s: *String, n: u64, width: i64) {
+    digits_dec(s, n, false, width, ' ');
+}
+
+// ---- printing --------------------------------------------------------------
+
+/// Prints `n` in hex (lower case), padded with zeros to `width`.
+pub fn print_hex(n: u64, width: i64) {
+    digits_pow2(null, n, 4, width, '0');
+}
+
+/// Prints `n` in hex (lower case), padded with `fill` to `width`.
+pub fn print_hex_fill(n: u64, width: i64, fill: u8) {
+    digits_pow2(null, n, 4, width, fill);
+}
+
+/// Prints `n` in binary, padded with zeros to `width`.
+pub fn print_bin(n: u64, width: i64) {
+    digits_pow2(null, n, 1, width, '0');
+}
+
+/// Prints `n` in binary, padded with `fill` to `width`.
+pub fn print_bin_fill(n: u64, width: i64, fill: u8) {
+    digits_pow2(null, n, 1, width, fill);
+}
+
+/// Prints `n` in decimal, right-aligned: padded with spaces to `width`.
+pub fn print_dec(n: i64, width: i64) {
+    digits_dec(null, magnitude(n), n < 0, width, ' ');
+}
+
+/// Prints `n` in decimal, padded with `fill` to `width` (zeros go after
+/// the sign: "-0042").
+pub fn print_dec_fill(n: i64, width: i64, fill: u8) {
+    digits_dec(null, magnitude(n), n < 0, width, fill);
+}
+
+/// Prints the u64 `n` in decimal, padded with spaces to `width`.
+pub fn print_udec(n: u64, width: i64) {
+    digits_dec(null, n, false, width, ' ');
+}
