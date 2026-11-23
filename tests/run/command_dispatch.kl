@@ -13,12 +13,10 @@ fn parse(line: str) -> Cmd {
     // "say WORDS", "add A B", "rep N WORD", "quit"; words are separated by
     // spaces, as many as you like (lib/text.kl's `next_word`).
     var words = text.split(' ');
-    let w = text.next_word(&words, line);
+    let Some(w) = text.next_word(&words, line) else { return Cmd.Quit; };
     if w == "say" {
         var s: String = [];
-        loop {
-            let x = text.next_word(&words, line);
-            if x.len == 0 { break; }
+        while let Some(x) = text.next_word(&words, line) {
             if s.len > 0 { append(&s, " "); }
             append(&s, x);
         }
@@ -31,18 +29,16 @@ fn parse(line: str) -> Cmd {
     if w == "rep" {
         let n = number(text.next_word(&words, line));
         var s: String = [];
-        append(&s, text.next_word(&words, line));
+        append(&s, text.next_word(&words, line).unwrap_or(""));
         return Cmd.Repeat(n, s);
     }
     Cmd.Quit
 }
 
-/// A number, or 0 if the word isn't one.
-fn number(s: str) -> i64 {
-    match text.parse_int(s) {
-        text.Parsed.Ok(n) => n,
-        _ => 0,
-    }
+/// A number, or 0 if the word is missing or isn't one.
+fn number(w: Option<str>) -> i64 {
+    let Some(s) = w else { return 0; };
+    text.parse_int(s).unwrap_or(0)
 }
 
 // Runs a command; false means stop. The command's String is freed here.

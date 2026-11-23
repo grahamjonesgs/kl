@@ -2,15 +2,14 @@
 // error), trimming, prefixes and suffixes, finding, and splitting on a
 // character, field by field and word by word.
 use text;
-use text.{Parsed, parse_int};
+use text.{ParseError, parse_int};
 
 fn show(s: str) {
     print("\"", s, "\" -> ");
     match parse_int(s) {
-        Parsed.Ok(n) => print(n),
-        Parsed.Empty => print("empty"),
-        Parsed.Bad(at) => print("bad at ", at),
-        Parsed.TooBig => print("too big"),
+        Ok(n) => print(n),
+        Err(e) if e == ParseError.Empty => print("empty"),
+        Err(e) => print("error ", e),
     }
     print("\n");
 }
@@ -26,29 +25,26 @@ fn main() {
     print("[", text.trim("   "), "] [", text.trim(""), "]\n");
     print(text.starts_with("hello", "he"), " ", text.starts_with("he", "hello"), " ", text.starts_with("x", ""), "\n");
     print(text.ends_with("hello", "llo"), " ", text.ends_with("hello", "hel"), " ", text.ends_with("", ""), "\n");
-    print(text.find_char("a,b,c", ','), " ", text.find_char("abc", 'z'), "\n");
-    print(text.find("hello world", "o w"), " ", text.find("hello", "lo!"), " ", text.find("abc", ""), " ", text.contains("key=value", "="), "\n");
-    // Fields: every one, empty ones too.
+    print(text.find_char("a,b,c", ',').unwrap(), " ", text.find_char("abc", 'z').is_none(), "\n");
+    print(text.find("hello world", "o w").unwrap(), " ", text.find("hello", "lo!") == None, " ", text.find("abc", "") == Some(0), " ", text.contains("key=value", "="), "\n");
+    // Fields: every one, empty ones too; then `None`.
     for line in ["a,,b,", "", "one"] {
         var parts = text.split(',');
         print(line.len, ":");
-        while !parts.done {
-            print(" [", text.next(&parts, line), "]");
+        while let Some(f) = text.next(&parts, line) {
+            print(" [", f, "]");
         }
-        print(" [", text.next(&parts, line), "]\n");
+        print(" ", parts.done, " ", text.next(&parts, line).is_none(), "\n");
     }
     // Words: empty fields skipped.
     let cmd = "  set   led 0x5  ";
     var words = text.split(' ');
     var n = 0;
-    loop {
-        let w = text.next_word(&words, cmd);
-        if w.len == 0 {
-            break;
-        }
+    while let Some(w) = text.next_word(&words, cmd) {
         print("word ", n, ": ", w, "\n");
         n += 1;
     }
+    print(text.next_word(&words, cmd).is_none(), "\n");
 }
 
 // out: "42" -> 42
@@ -60,26 +56,27 @@ fn main() {
 // out: "-0x10" -> -16
 // out: "9223372036854775807" -> 9223372036854775807
 // out: "-9223372036854775808" -> -9223372036854775808
-// out: "9223372036854775808" -> too big
-// out: "-9223372036854775809" -> too big
+// out: "9223372036854775808" -> error TooBig
+// out: "-9223372036854775809" -> error TooBig
 // out: "0x7fffffffffffffff" -> 9223372036854775807
-// out: "0x8000000000000000" -> too big
+// out: "0x8000000000000000" -> error TooBig
 // out: "" -> empty
 // out: "-" -> empty
 // out: "0x" -> empty
-// out: "12a" -> bad at 2
-// out: " 1" -> bad at 0
-// out: "1_000" -> bad at 1
-// out: "0x1g" -> bad at 3
+// out: "12a" -> error Bad
+// out: " 1" -> error Bad
+// out: "1_000" -> error Bad
+// out: "0x1g" -> error Bad
 // out: [hello world] [14] [  	 hello world]
 // out: [] []
 // out: true false true
 // out: true false true
-// out: 1 -1
-// out: 4 -1 0 true
-// out: 5: [a] [] [b] [] []
-// out: 0: [] []
-// out: 3: [one] []
+// out: 1 true
+// out: 4 true true true
+// out: 5: [a] [] [b] [] true true
+// out: 0: [] true true
+// out: 3: [one] true true
 // out: word 0: set
 // out: word 1: led
 // out: word 2: 0x5
+// out: true

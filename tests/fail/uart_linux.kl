@@ -1,17 +1,17 @@
 // lib/uart.kl is for bare metal: under Linux the UART is the kernel's
 // console, which /dev/klausscpu-mmio doesn't allow. A call of one of its
 // functions is an error at the call, once for each function, rather than
-// one for each register the library uses; `use uart;` alone, and the
-// enum, are fine.
+// one for each register the library uses; `use uart;` alone, and an
+// `Option<u8>` like `try_getc`'s, are fine.
 use uart;
-use uart.{Rx};
+// (no other imports)
 
 fn main() {
     uart.puts("hello\n");
     uart.puts("again\n");
     let f: fn() -> u8 = uart.getc;
-    let r = Rx.Empty;
-    print(f(), r == Rx.Empty, "\n");
+    let r: Option<u8> = None;
+    print(f(), r == None, "\n");
 }
 
 // flags: --target klausscpu-linux

@@ -13,9 +13,6 @@
 // `print`'s: both wait for the transmitter.
 use board;
 
-/// What `try_getc` found: a byte, or nothing yet.
-pub enum Rx { Byte(u8), Empty }
-
 /// The last line `read_line` read ended with a CR: a LF right after it is
 /// the same Enter (a terminal may send CR LF), not an empty line.
 var after_cr = false;
@@ -52,13 +49,13 @@ pub fn getc() -> u8 {
     Uart.rx_data
 }
 
-/// The next byte received if one has arrived (`Rx.Byte(b)`), else
-/// `Rx.Empty` at once.
-pub fn try_getc() -> Rx {
+/// The next byte received if one has arrived (`Some(b)`), else `None` at
+/// once.
+pub fn try_getc() -> Option<u8> {
     if Uart.status.rx_empty {
-        return Rx.Empty;
+        return None;
     }
-    Rx.Byte(Uart.rx_data)
+    Some(Uart.rx_data)
 }
 
 /// Reads a line typed at a terminal into `line`, which it empties first,

@@ -1,19 +1,18 @@
-// lib/uart.kl without waiting: `try_getc` gives `Rx.Empty` until a byte
-// has come (how many polls that takes depends on the emulator's typing),
+// lib/uart.kl without waiting: `try_getc` gives `None` until a byte has
+// come (how many polls that takes depends on the emulator's typing),
 // `ready` says whether one has, and `getc` waits for the next.
 use uart;
-use uart.{Rx};
 
 fn main() {
     var polls = 0;
     var got: u8 = 0;
     loop {
         match uart.try_getc() {
-            Rx.Byte(b) => {
+            Some(b) => {
                 got = b;
                 break;
             }
-            Rx.Empty => polls += 1,
+            None => polls += 1,
         }
     }
     print("first ", got, "\n");

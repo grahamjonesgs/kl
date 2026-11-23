@@ -273,50 +273,44 @@ fn main() {
 
 ### `text`: working with str
 
-`text.parse_int(s)` reads a decimal or `0x` hex integer and says what went
-wrong when it can't: its result is a tagged union, `text.Parsed`. The
-other functions trim, compare ends, find, and split; what they return is a
-view of the str given (chapter 6's one-input rule), so it is used where it
-is made, or copied into a String to keep. A split remembers only where it
+`text.parse_int(s)` reads a decimal or `0x` hex integer, or says what
+went wrong: its result is a `Result<i64, text.ParseError>`. The other
+functions trim, compare ends, find, and split; what they return is a view
+of the str given (chapter 6's one-input rule), so it is used where it is
+made, or copied into a String to keep. A split remembers only where it
 is, in a `text.Split`, and takes the str again at each step
 (`words.next_word(s)`, a method of the split, is `text.next_word(&words,
-s)`; chapter 8):
+s)`; chapter 8), giving `None` when nothing is left:
 
 ```kl
 use text;
-use text.{Parsed};
 
 fn main() {
     let line = "  set led 0x2A  ";
     var words = text.split(' ');
-    loop {
-        let w = words.next_word(text.trim(line));
-        if w.len == 0 {
-            break;
-        }
+    while let Some(w) = words.next_word(text.trim(line)) {
         match text.parse_int(w) {
-            Parsed.Ok(n) => print("number ", n, "\n"),
-            Parsed.Bad(at) => print("word ", w, " (not a number at ", at, ")\n"),
-            Parsed.Empty | Parsed.TooBig => print("?\n"),
+            Ok(n) => print("number ", n, "\n"),
+            Err(e) => print("word ", w, " (", e, ")\n"),
         }
     }
-    print(text.starts_with(line, "  set"), " ", text.find(line, "led"), "\n");
+    print(text.starts_with(line, "  set"), " ", text.find(line, "led").unwrap_or(-1), "\n");
 }
 ```
 ```text output
-word set (not a number at 0)
-word led (not a number at 0)
+word set (Bad)
+word led (Bad)
 number 42
 true 6
 ```
 
 | Function | Gives |
 |---|---|
-| `text.parse_int(s) -> text.Parsed` | `Ok(n)` for `42`, `-7`, `+7`, `0x1F`, `-0x10`; `Empty` (no digits), `Bad(i)` (the byte at `i` isn't a digit; spaces too: trim first), `TooBig` (outside i64) |
+| `text.parse_int(s) -> Result<i64, text.ParseError>` | `Ok(n)` for `42`, `-7`, `+7`, `0x1F`, `-0x10`; else `Err` of `ParseError.Empty` (no digits), `Bad` (a byte that isn't a digit; spaces too: trim first) or `TooBig` (outside i64) |
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
-| `text.find_char(s, c)`, `text.find(s, p)` | the index of the first, or -1 |
-| `text.split(c) -> text.Split`; `sp.next(s)`, `sp.next_word(s)` (or `text.next(&sp, s)`, `text.next_word(&sp, s)`) | the fields between the `c`s (empty ones too: `sp.done` once the last is given), or the non-empty ones (`""` at the end) |
+| `text.find_char(s, c)`, `text.find(s, p) -> Option<i64>` | the index of the first, or `None` |
+| `text.split(c) -> text.Split`; `sp.next(s)`, `sp.next_word(s) -> Option<str>` (or `text.next(&sp, s)`, `text.next_word(&sp, s)`) | the next field between the `c`s (empty ones too; `sp.done` once the last is given), or the next non-empty one; `None` when there are no more |
 | `text.is_space(c)` | a space, tab, CR or LF |
 
 `==` compares strs (and Strings) already.

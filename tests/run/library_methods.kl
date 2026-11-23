@@ -24,18 +24,15 @@ fn main() {
 
     let line = "  move  north 3 ";
     var words = text.split(' ');
-    while !words.done {
-        let w = words.next_word(line);
-        if w.len > 0 {
-            print("[", w, "]");
-        }
+    while let Some(w) = words.next_word(line) {
+        print("[", w, "]");
     }
     print("\n");
     let csv = "a,,b";
     var fields = text.Split.new(',');
     var n = 0;
-    while !fields.done {
-        print("<", fields.next(csv), ">");
+    while let Some(f) = fields.next(csv) {
+        print("<", f, ">");
         n += 1;
     }
     print(" ", n, "\n");

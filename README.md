@@ -752,7 +752,7 @@ it is busy is lost).
 | `uart.putc(c: u8)`, `uart.puts(s: str)` | send a byte, a str; `'\n'` goes as `"\r\n"` |
 | `uart.write_byte(b: u8)` | send a byte as it is |
 | `uart.getc() -> u8` | the next byte received, waiting for one |
-| `uart.try_getc() -> uart.Rx` | `Rx.Byte(b)` if a byte has come, else `Rx.Empty` at once (`pub enum Rx { Byte(u8), Empty }`) |
+| `uart.try_getc() -> Option<u8>` | `Some(b)` if a byte has come, else `None` at once |
 | `uart.ready() -> bool` | whether a byte has come |
 | `uart.read_line(line: *String)` | a line typed at a terminal, into `line` (emptied first): echoed; Backspace and DEL erase the last character, Ctrl-U the line; other control bytes ignored; Enter (CR, LF, or CR LF counted once) ends it, not stored |
 
@@ -794,13 +794,13 @@ again at each step.
 
 | Item | Gives |
 |---|---|
-| `pub enum Parsed { Ok(i64), Empty, Bad(i64), TooBig }` | what `parse_int` made of a str: the number; no digits; the index of the first byte that isn't one; outside i64's range |
-| `text.parse_int(s: str) -> Parsed` | decimal (`42`, `-7`, `+7`) or hex after `0x`/`0X` (`-0x10`), nothing else (no spaces, no `_`) |
+| `pub enum ParseError { Empty, Bad, TooBig }` | why `parse_int` couldn't read a number: no digits; a byte that isn't one; outside i64's range |
+| `text.parse_int(s: str) -> Result<i64, ParseError>` | decimal (`42`, `-7`, `+7`) or hex after `0x`/`0X` (`-0x10`), nothing else (no spaces, no `_`) |
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
-| `text.find_char(s, c: u8) -> i64`, `text.find(s, p) -> i64` | the first index, or -1 |
-| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> str` | the fields between separators, empty ones included; `sp.done` once the last is given; also the method `sp.next(s)` |
-| `text.next_word(sp, s) -> str` | the next non-empty field, `""` when none is left; also `sp.next_word(s)` |
+| `text.find_char(s, c: u8) -> Option<i64>`, `text.find(s, p) -> Option<i64>` | the first index, or `None` |
+| `text.split(sep: u8) -> Split`, `text.next(sp: *Split, s) -> Option<str>` | the next field between separators, empty ones included; `None` after the last (`sp.done` once it is given); also the method `sp.next(s)` |
+| `text.next_word(sp, s) -> Option<str>` | the next non-empty field, `None` when none is left; also `sp.next_word(s)` |
 | `text.is_space(c: u8) -> bool` | space, tab, CR or LF |
 
 Split's separator is kept as an i64: as a u8 the one-input rule would

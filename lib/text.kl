@@ -8,14 +8,12 @@
 //
 // Pure code: it works on every target and allocates nothing.
 
-/// What `parse_int` made of a str.
-pub enum Parsed {
-    /// The number.
-    Ok(i64),
+/// Why `parse_int` couldn't read a number.
+pub enum ParseError {
     /// No digits: an empty str, or only a sign or "0x".
     Empty,
-    /// The byte at this index isn't a digit.
-    Bad(i64),
+    /// A byte that isn't a digit (spaces too: `trim` first).
+    Bad,
     /// Outside i64's range.
     TooBig,
 }
@@ -25,24 +23,24 @@ pub fn is_space(c: u8) -> bool {
     c == ' ' || c == '\t' || c == '\r' || c == '\n'
 }
 
-/// `c`'s value as a digit in base `base` (10 or 16), or -1.
-fn digit(c: u8, base: i64) -> i64 {
+/// `c`'s value as a digit in base `base` (10 or 16), if it is one.
+fn digit(c: u8, base: i64) -> Option<i64> {
     if c >= '0' && c <= '9' {
-        return (c - '0') as i64;
+        return Some((c - '0') as i64);
     }
     if base == 16 && c >= 'a' && c <= 'f' {
-        return (c - 'a') as i64 + 10;
+        return Some((c - 'a') as i64 + 10);
     }
     if base == 16 && c >= 'A' && c <= 'F' {
-        return (c - 'A') as i64 + 10;
+        return Some((c - 'A') as i64 + 10);
     }
-    -1
+    None
 }
 
 /// The integer `s` writes: decimal (`42`, `-7`, `+7`) or hex after `0x` or
 /// `0X` (`0xff`, `-0x10`). Nothing else may be there, not even spaces
 /// (`trim` first); `_` isn't allowed either.
-pub fn parse_int(s: str) -> Parsed {
+pub fn parse_int(s: str) -> Result<i64, ParseError> {
     var i: i64 = 0;
     let negative = s.len > 0 && s[0] == '-';
     if s.len > 0 && (s[0] == '-' || s[0] == '+') {
@@ -54,26 +52,25 @@ pub fn parse_int(s: str) -> Parsed {
         i += 2;
     }
     if i == s.len {
-        return Parsed.Empty;
+        return Err(ParseError.Empty);
     }
     // The magnitude as a u64: i64's minimum is one more than its maximum.
     let limit: u64 = if negative { 0x8000_0000_0000_0000 } else { 0x7FFF_FFFF_FFFF_FFFF };
     var m: u64 = 0;
     while i < s.len {
-        let d = digit(s[i], base);
-        if d < 0 {
-            return Parsed.Bad(i);
-        }
+        let Some(d) = digit(s[i], base) else {
+            return Err(ParseError.Bad);
+        };
         if m > (limit - d as u64) / base as u64 {
-            return Parsed.TooBig;
+            return Err(ParseError.TooBig);
         }
         m = m * base as u64 + d as u64;
         i += 1;
     }
     if negative {
-        return Parsed.Ok((0 - m) as i64);
+        return Ok((0 - m) as i64);
     }
-    Parsed.Ok(m as i64)
+    Ok(m as i64)
 }
 
 /// `s` without the spaces, tabs, CRs and LFs at its start and end.
@@ -109,37 +106,38 @@ pub fn ends_with(s: str, suffix: str) -> bool {
     suffix.len <= s.len && s[s.len - suffix.len..] == suffix
 }
 
-/// The index of the first `c` in `s`, or -1.
-pub fn find_char(s: str, c: u8) -> i64 {
+/// The index of the first `c` in `s`, if there is one.
+pub fn find_char(s: str, c: u8) -> Option<i64> {
     for i in 0..s.len {
         if s[i] == c {
-            return i;
+            return Some(i);
         }
     }
-    -1
+    None
 }
 
-/// The index of the first `needle` in `s`, or -1 (0 for an empty needle).
-pub fn find(s: str, needle: str) -> i64 {
+/// The index of the first `needle` in `s`, if there is one (0 for an
+/// empty needle).
+pub fn find(s: str, needle: str) -> Option<i64> {
     var i: i64 = 0;
     while i + needle.len <= s.len {
         if s[i..i + needle.len] == needle {
-            return i;
+            return Some(i);
         }
         i += 1;
     }
-    -1
+    None
 }
 
 /// Does `s` contain `needle`?
 pub fn contains(s: str, needle: str) -> bool {
-    find(s, needle) >= 0
+    find(s, needle).is_some()
 }
 
 /// A split of a str on a character, as it goes: where the next field
 /// starts. Fields are what lies between the separators, so "a,,b" has
 /// three ("a", "" and "b") and "" one (""). `done` is true once the last
-/// field has been given.
+/// field has been given (`next` gives `None` from then on).
 pub struct Split {
     at: i64,
     /// The separator, a byte. (Not a u8: the one-input rule would take a
@@ -152,19 +150,19 @@ pub struct Split {
 /// each time.
 ///
 ///     var parts = text.split(',');
-///     while !parts.done {
-///         let field = parts.next(line);       // text.next(&parts, line)
+///     while let Some(field) = parts.next(line) {   // text.next(&parts, line)
 ///         ...
 ///     }
 pub fn split(sep: u8) -> Split {
     Split { at: 0, sep: sep as i64, done: false }
 }
 
-/// The next field of `s` (the same str each time); "" once `sp.done`.
-pub fn next(sp: *Split, s: str) -> str {
+/// The next field of `s` (the same str each time); `None` once the last
+/// was given (`sp.done`).
+pub fn next(sp: *Split, s: str) -> Option<str> {
     if sp.done || sp.at > s.len {
         sp.done = true;
-        return "";
+        return None;
     }
     let start = sp.at;
     var i = start;
@@ -175,19 +173,18 @@ pub fn next(sp: *Split, s: str) -> str {
         sp.done = true;
     }
     sp.at = i + 1;
-    s[start..i]
+    Some(s[start..i])
 }
 
-/// The next field of `s` that isn't empty (words, on ' '), or "" when
+/// The next field of `s` that isn't empty (words, on ' '), or `None` when
 /// there is none left.
-pub fn next_word(sp: *Split, s: str) -> str {
-    while !sp.done {
-        let w = next(sp, s);
+pub fn next_word(sp: *Split, s: str) -> Option<str> {
+    while let Some(w) = next(sp, s) {
         if w.len > 0 {
-            return w;
+            return Some(w);
         }
     }
-    ""
+    None
 }
 
 impl Split {
@@ -197,12 +194,12 @@ impl Split {
     }
 
     /// The next field of `s` (`text.next`).
-    pub fn next(var self, s: str) -> str {
+    pub fn next(var self, s: str) -> Option<str> {
         next(self, s)
     }
 
     /// The next field of `s` that isn't empty (`text.next_word`).
-    pub fn next_word(var self, s: str) -> str {
+    pub fn next_word(var self, s: str) -> Option<str> {
         next_word(self, s)
     }
 }

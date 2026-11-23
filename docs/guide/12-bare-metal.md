@@ -122,7 +122,7 @@ above gives the *UART* output, which is what the emulator checks.
 | `uart.putc(c)`, `uart.puts(s)` | send a byte, a str; `'\n'` goes as `"\r\n"` |
 | `uart.write_byte(b)` | send a byte as it is |
 | `uart.getc() -> u8` | the next byte received, waiting for one |
-| `uart.try_getc() -> uart.Rx` | `Rx.Byte(b)` if a byte has come, else `Rx.Empty` at once |
+| `uart.try_getc() -> Option<u8>` | `Some(b)` if a byte has come, else `None` at once |
 | `uart.ready() -> bool` | whether a byte has come |
 | `uart.read_line(&line)` | a line typed at a terminal, into a String: echoed, Backspace and DEL erase, Ctrl-U erases the line, Enter (CR, LF or CR LF) ends it |
 
