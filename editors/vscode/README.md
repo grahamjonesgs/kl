@@ -61,6 +61,7 @@ For debugging, also install the **LLDB DAP** extension
 | `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (`target/release/klc`, else `target/debug/klc`; recorded in `kl-install.json` in the installed copy). |
 | `kl.restartOnKlcChange` | `true` | Restart the language server when the klc binary changes. |
 | `kl.target` | `x86_64-linux` | The target for checking, building, running, debugging. |
+| `kl.buildArgs` | `[]` | More klc arguments for every build (Build, Run, Run on board, Debug): the program's C files, relative to its folder, and libraries (`["helpers.c", "-l", "m"]`). Set it for the program's folder. |
 | `kl.runArgs` | `[]` | The program's arguments (Run, Run on board, Debug; not bare metal). |
 | `kl.board.host` | `root@192.168.68.59` | The board's ssh destination. |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | Its key (empty: ssh's defaults). ssh runs with `BatchMode=yes`, so the key must work without a prompt. |

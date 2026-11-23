@@ -15,7 +15,7 @@ const ACTIONS = {
 
 // The bash script for "Run on board": build for the board's Linux, copy it
 // over, run it there with a terminal. o: {klc, file, out, key, host, remote,
-// args, checked}.
+// args, checked, extra (kl.buildArgs)}.
 function boardRunScript(o) {
   const q = (words) => words.map(util.shQuote).join(' ');
   const sshOpts = (o.key ? ['-i', o.key] : []).concat(['-o', 'BatchMode=yes']);
@@ -23,7 +23,7 @@ function boardRunScript(o) {
   return [
     'set -e',
     q(['mkdir', '-p', path.dirname(o.out)]),
-    q([o.klc, 'build', o.file, '--target', 'klausscpu-linux', '-o', o.out].concat(o.checked ? ['--checked'] : [])),
+    q([o.klc, 'build', o.file, '--target', 'klausscpu-linux', '-o', o.out].concat(o.checked ? ['--checked'] : [], o.extra || [])),
     q(['echo', `kl: copying to ${o.host}:${o.remote}`]),
     q(['scp', '-q'].concat(sshOpts, [o.out, o.host + ':' + o.remote])),
     q(['exec', 'ssh', '-t'].concat(sshOpts, [o.host, remoteCmd])),
@@ -50,6 +50,8 @@ function taskSpec(def) {
   if (action === 'runOnBoard') target = 'klausscpu-linux';
   const checked = action === 'runChecked' || !!def.checked;
   const args = Array.isArray(def.args) ? def.args.map(String) : cfg.get('runArgs', []);
+  // C files and libraries (`kl.buildArgs`), relative to the file's folder.
+  const extra = cfg.get('buildArgs', []).map(String);
   const dir = path.dirname(file);
   const base = path.basename(file);
   const out = util.buildOutput(file, target);
@@ -57,11 +59,11 @@ function taskSpec(def) {
   const name = `${ACTIONS[action] || action} ${base}` + (action === 'runOnBoard' ? '' : ` (${target})`);
   const outDir = path.dirname(out);
   const spec = { name, cwd: dir, matchers: ['$kl'], cmd: 'bash' };
-  const build = [klc, 'build', file, '--target', target, '-o', out].concat(checkedArg);
+  const build = [klc, 'build', file, '--target', target, '-o', out].concat(checkedArg, extra);
 
   if (action === 'build') return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build)] });
   if (target === 'x86_64-linux') {
-    if (args.length === 0) return Object.assign(spec, { cmd: klc, args: ['run', file].concat(checkedArg) });
+    if (args.length === 0) return Object.assign(spec, { cmd: klc, args: ['run', file].concat(checkedArg, extra) });
     return Object.assign(spec, { args: ['-c', buildThenScript(outDir, build, [out].concat(args))] });
   }
   if (target === 'klausscpu-none') {
@@ -72,7 +74,7 @@ function taskSpec(def) {
   }
   // klausscpu-linux: on the board
   const script = boardRunScript({
-    klc, file, out, checked, args,
+    klc, file, out, checked, args, extra,
     key: util.expandHome(cfg.get('board.sshKey') || ''),
     host: cfg.get('board.host'),
     remote: util.remotePath(cfg.get('board.remoteDir'), out),

@@ -1,6 +1,7 @@
 //! Compilation targets. The generated IR is identical for all targets apart
-//! from the `target datalayout` and `target triple` lines, and how device
-//! registers are reached (Mmio); the IR uses no target-specific attributes.
+//! from the `target datalayout` and `target triple` lines, how device
+//! registers are reached (Mmio), and calls to and from C (src/cabi.rs: the
+//! only target-specific attributes).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {

@@ -134,7 +134,12 @@
         {
           "comment": "pub before an item another module may use",
           "name": "storage.modifier.kl",
-          "match": "\\bpub(?=\\s+(?:fn|struct|enum|let|var|shared)\\b)"
+          "match": "\\bpub(?=\\s+(?:fn|struct|enum|let|var|shared|extern|export)\\b)"
+        },
+        {
+          "comment": "extern fn (a C function) and export fn (C calls it): words only before fn",
+          "name": "storage.modifier.kl",
+          "match": "\\b(?:extern|export)(?=\\s+fn\\b)"
         },
         {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",

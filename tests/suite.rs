@@ -1111,6 +1111,8 @@ fn main() {
         jobs.push(("debug: lldb on the PC (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_pc(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on a program of modules (tests/debug/modules)".into(), Box::new(move || debug::lldb_modules(&d2))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb across C and Kl (tests/debug/ffi)".into(), Box::new(move || debug::lldb_ffi(&d2))));
         if baremetal {
             jobs.push(("debug: lldb on the emulator's gdbserver (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_emulator(&d))));
         }

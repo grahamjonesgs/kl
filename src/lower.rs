@@ -11,7 +11,16 @@
 //! - Kl functions are `internal` and named `kl.<name>`. An aggregate argument
 //!   is passed as a pointer to a copy the caller made; an aggregate result is
 //!   written through a hidden first pointer parameter. Scalars are passed by
-//!   value. Only `main` (a wrapper) follows the C ABI.
+//!   value. Only `main` (a wrapper) follows the C ABI, and the C interop
+//!   below.
+//! - C interop (milestone F): a call of an `extern fn` is a call of its
+//!   plain C symbol (`declare`d once) with the target's C calling
+//!   convention (src/cabi.rs: extension attributes, structs as register
+//!   parts through a 16-byte temporary, `byval` or a pointer to a copy,
+//!   `sret`); an `export fn` is lowered as any Kl function, plus a C
+//!   function `@NAME` that converts C's arguments and calls it. These are
+//!   the only target-dependent parts of the IR besides the triple, the
+//!   data layout and register accesses.
 //! - A function value is a plain pointer to its `@kl.<name>`, and an
 //!   indirect call passes arguments exactly as a direct call does. Calling a
 //!   null function value panics.

@@ -304,6 +304,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     )?;
 
     modules(s)?;
+    c_interop(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "textDocument/formatting", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -315,6 +316,43 @@ fn script(s: &mut Session) -> Result<(), String> {
         Ok(st) if st.success() => Ok(()),
         other => Err(format!("klc lsp didn't exit cleanly: {other:?}")),
     }
+}
+
+/// C interop (milestone F): hover on an `extern fn` (at a call and at its
+/// declaration) and an `export fn`, definition from a call to the
+/// declaration, library C functions (`c.free`) in completion and hover,
+/// and the `unsafe` error as a diagnostic.
+fn c_interop(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use c;\n\n/// C's string length.\nextern fn strlen(s: *const u8) -> u64;\n\n/// What C calls back.\nexport fn kl_tick(n: i64) -> i64 {\n    n + 1\n}\n\nfn main() {\n    let s = c.string(\"hi\");\n    let n = unsafe { strlen(c.ptr(s)) };\n    print(n, kl_tick(1));\n    unsafe { c.free(c.malloc(1)); }\n    free(s);\n}\n";
+    let uri = format!("file://{}", dir.join("ffi.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program calling C", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(60, "textDocument/hover", &at(&uri, pos(text, "strlen(c.ptr", 0, 2)))?;
+    has("hover on a call of an extern fn", &h, &["extern fn strlen(s: *const u8) -> u64", "C function `strlen`: calls need `unsafe`", "C's string length."])?;
+    let h = s.request(61, "textDocument/hover", &at(&uri, pos(text, "fn strlen", 0, 4)))?;
+    has("hover on an extern fn's declaration", &h, &["extern fn strlen(s: *const u8) -> u64"])?;
+    let h = s.request(62, "textDocument/hover", &at(&uri, pos(text, "kl_tick(1)", 0, 2)))?;
+    has("hover on an export fn", &h, &["export fn kl_tick(n: i64) -> i64", "C calls it as `kl_tick`", "What C calls back."])?;
+    let (dl, _) = pos(text, "extern fn strlen", 0, 0);
+    let d = s.request(63, "textDocument/definition", &at(&uri, pos(text, "strlen(c.ptr", 0, 2)))?;
+    has("definition of an extern fn", &d, &[&uri, &format!(r#""start":{{"line":{dl},"character":10}}"#)])?;
+    let h = s.request(64, "textDocument/hover", &at(&uri, pos(text, "c.free", 0, 3)))?;
+    has("hover on a library's C function", &h, &["extern fn c.free(p: *raw u8)", "C function `free`"])?;
+    let d = s.request(65, "textDocument/definition", &at(&uri, pos(text, "c.str", 0, 3)))?;
+    has("definition of a library's function", &d, &["klc/lib/c.kl"])?;
+    let typing = text.replace("    free(s);\n", "    free(s);\n    c.\n");
+    change(s, &uri, 2, &typing);
+    let c = s.request(66, "textDocument/completion", &at(&uri, pos(&typing, "    c.\n", 0, 6)))?;
+    has("completion of a library's C functions", &c, &[r#""label":"string""#, r#""label":"str""#, r#""label":"free""#, r#""detail":"extern fn c.free(p: *raw u8)""#])?;
+    lacks("completion of a library's C functions", &c, &[r#""label":"strlen""#])?;
+    let unsafe_missing = text.replace("unsafe { strlen(c.ptr(s)) }", "strlen(c.ptr(s))");
+    change(s, &uri, 3, &unsafe_missing);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a C call outside `unsafe`", &d, &["calling the C function `strlen` needs an `unsafe` block"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
 }
 
 /// A program of modules (tests/lsp/mods): completion of a module's `pub`

@@ -2,7 +2,7 @@
   "name": "kl-language",
   "displayName": "Kl language",
   "description": "Kl (KlaussCPU): highlighting, klc's language server, build/run tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
@@ -59,6 +59,12 @@
           "enumDescriptions": ["This PC (Linux)", "The board's Linux", "Bare metal: the klausscc emulator (or the board over JTAG)"],
           "default": "x86_64-linux",
           "description": "The target for checking, building, running and debugging. Also set from the status bar."
+        },
+        "kl.buildArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "More klc arguments for every build (Build, Run, Run on board, Debug): the program's C files, relative to its folder, and libraries, e.g. [\"helpers.c\", \"-l\", \"m\"]. Best set for that folder (.vscode/settings.json)."
         },
         "kl.runArgs": {
           "type": "array",

@@ -1,0 +1,20 @@
+// lldb across C and Kl (tests/debug/mod.rs `lldb_ffi`): a breakpoint in
+// an `export fn` that C calls, the frames of both languages in `bt`, and
+// stepping from Kl into C.
+struct Pair { a: i64, b: i64 }
+
+extern fn c_drive(n: i64) -> i64;
+
+export fn kl_step(p: Pair, i: i64) -> i64 {
+    let s = p.a + p.b; // step
+    s * i
+}
+
+fn main() {
+    let n: i64 = 3;
+    let t = unsafe { c_drive(n) }; // drive
+    print(t, "\n");
+}
+
+// c: drive.c
+// out: 55

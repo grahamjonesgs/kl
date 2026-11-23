@@ -5,7 +5,8 @@
 //!   x86 program's `-g` build by the suite's run tests: `dwarf_ok`);
 //! - lldb (klausscpu-llvm's) debugs tests/debug/locals.kl: a breakpoint by
 //!   file:line, stepping by line, and the locals of several types, built
-//!   for this PC and, on the klausscc emulator's gdbserver, bare metal.
+//!   for this PC and, on the klausscc emulator's gdbserver, bare metal;
+//!   and tests/debug/ffi, a program that calls C and is called back.
 //!
 //! The tools come from klausscpu-llvm's build/bin (KLAUSSCPU_LLVM_BIN); the
 //! tests are skipped (with a note) when it isn't there.
@@ -345,5 +346,60 @@ pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
     .map(|s| s.to_string())
     .collect();
     let out = lldb(&script, out_dir, "modules")?;
+    in_order(&out, &expect)
+}
+
+/// lldb across C and Kl (milestone F): tests/debug/ffi/main.kl calls C,
+/// which calls back an `export fn`. A breakpoint by file:line in it,
+/// `bt` through the C wrapper and the C function to Kl's main, the C
+/// frame's locals, and `step` from Kl into C.
+pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/ffi");
+    let exe = out_dir.join("ffi.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).arg(dir.join("drive.c")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let src = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let (step, drive) = (line_of(&src, "step"), line_of(&src, "drive"));
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {step}"),
+        "run".into(),
+        "continue".into(),
+        "bt".into(),
+        "frame variable p i".into(),
+        "up".into(),
+        "up".into(),
+        "frame variable i total".into(),
+        "breakpoint delete 1".into(),
+        format!("breakpoint set --file main.kl --line {drive}"),
+        "kill".into(),
+        "run".into(),
+        "step".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1".to_string(),
+        format!("kl_step(p=(a = 0, b = 0), i=0) at main.kl:{step}"),
+        format!("kl_step(p=(a = 1, b = 10), i=1) at main.kl:{step}"),
+        // bt: the Kl function, its C wrapper, C, Kl's main.
+        format!("`kl.kl_step(p=(a = 1, b = 10), i=1) at main.kl:{step}"),
+        format!("`kl_step at main.kl:{}", step - 1),
+        "`c_drive(n=3) at drive.c:12".into(),
+        format!("`kl.main at main.kl:{drive}"),
+        "(Pair) p = (a = 1, b = 10)".into(),
+        "(i64) i = 1".into(),
+        "(int64_t) i = 1".into(),
+        "(int64_t) total = 0".into(),
+        "stop reason = breakpoint 2.1".into(),
+        "stop reason = step in".into(),
+        "`c_drive(n=3) at drive.c:9".into(),
+        "55".into(),
+        "exited with status = 0".into(),
+    ]
+    .to_vec();
+    let out = lldb(&script, out_dir, "ffi")?;
     in_order(&out, &expect)
 }

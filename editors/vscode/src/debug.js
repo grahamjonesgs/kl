@@ -233,7 +233,9 @@ class KlDebug {
   async build(klc, file, target, out, checked) {
     try { fs.mkdirSync(path.dirname(out), { recursive: true }); } catch (e) { /* klc says */ }
     this.buildDiagnostics.clear();
-    const args = ['build', '-g', file, '--target', target, '-o', out].concat(checked ? ['--checked'] : []);
+    // C files and libraries (`kl.buildArgs`), relative to the file's folder.
+    const extra = vscode.workspace.getConfiguration('kl', vscode.Uri.file(file)).get('buildArgs', []).map(String);
+    const args = ['build', '-g', file, '--target', target, '-o', out].concat(checked ? ['--checked'] : [], extra);
     const r = await runProcess(klc, args, { cwd: path.dirname(file) }, this.out);
     if (r.code === 0) return true;
     if (r.code === null) return this.fail(`cannot run klc ("${klc}"): ${r.error ? r.error.message : ''}. Set kl.klcPath.`) || false;
