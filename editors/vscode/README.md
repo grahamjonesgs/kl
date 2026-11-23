@@ -39,12 +39,15 @@ From the kl checkout:
 editors/install-vscode.sh            # or --dry-run to see what it would do
 ```
 
-It copies this folder to `~/.vscode/extensions/local.kl-language-<version>`
-(and to `~/.vscode-server/extensions/` when that exists, for Remote-SSH),
-removing older `local.kl-language-*` copies or symlinks first. Then
-Command Palette: "Developer: Reload Window". Run it again after changing
-the extension. (A symlink to this folder works too and needs no re-install,
-but the script replaces it with a copy.)
+It packages this folder as `target/kl-language-<version>.vsix`
+(editors/make-vsix.py, plain Python: no node or vsce) and installs it with
+`code --install-extension`. Then Command Palette: "Developer: Reload
+Window". Run it again after changing the extension. VS Code loads only the
+extensions recorded in its `extensions.json`, which the install updates: a
+folder or symlink put in `~/.vscode/extensions` by hand is marked obsolete
+and ignored, so the script moves any such old `local.kl-language-*` to
+`~/.cache/kl-vscode-old/`. For Remote-SSH, install the same `.vsix` in the
+remote window with "Extensions: Install from VSIX...".
 
 For debugging, also install the **LLDB DAP** extension
 (`llvm-vs-code-extensions.lldb-dap`; with Remote-SSH, on the remote host).

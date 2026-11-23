@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Install the Kl VS Code extension: copy editors/vscode to
-#   ~/.vscode/extensions/local.kl-language-<version>
-# and, when ~/.vscode-server/extensions exists (Remote-SSH), to
-#   ~/.vscode-server/extensions/local.kl-language-<version>
-# after removing any local.kl-language-* already there (a symlink is removed
-# as a link; what it points to is left alone). Then reload the VS Code window.
+# Install the Kl VS Code extension: package editors/vscode as
+# target/kl-language-<version>.vsix (editors/make-vsix.py; no node needed)
+# and install it with `code --install-extension`. Then reload the VS Code
+# window.
+#
+# VS Code (1.75 and later) loads only the extensions recorded in its
+# extensions.json, which the install updates: a folder copied into
+# ~/.vscode/extensions by hand is marked obsolete and ignored. So an old
+# hand-copied local.kl-language-* folder is moved aside to
+# ~/.cache/kl-vscode-old/.
+#
+# For a Remote-SSH window, install the same .vsix there with the Command
+# Palette's "Extensions: Install from VSIX...".
 #
 #   editors/install-vscode.sh [--dry-run]
 set -eu
@@ -18,61 +25,44 @@ case "${1:-}" in
   *) usage >&2; exit 2 ;;
 esac
 
-SRC=$(cd "$(dirname "$0")/vscode" && pwd -P)
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+SRC=$HERE/vscode
+ROOT=$(cd "$HERE/.." && pwd -P)
 [ -f "$SRC/package.json" ] || { echo "no $SRC/package.json" >&2; exit 1; }
-if command -v python3 >/dev/null 2>&1; then
-  VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$SRC/package.json")
-else
-  VERSION=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$SRC/package.json" | head -n 1)
-fi
-[ -n "$VERSION" ] || { echo "cannot read the version from $SRC/package.json" >&2; exit 1; }
-NAME=local.kl-language-$VERSION
+VERSION=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$SRC/package.json")
+VSIX=$ROOT/target/kl-language-$VERSION.vsix
 
 run() {
   echo "  $*"
   if [ "$DRY" = 0 ]; then "$@"; fi
 }
 
-install_into() {
-  local dir=$1 old
-  echo "$dir:"
-  if [ ! -d "$dir" ]; then run mkdir -p "$dir"; fi
-  for old in "$dir"/local.kl-language-*; do
-    if [ -L "$old" ]; then
-      run rm -f -- "$old"            # the link only (no trailing slash, no -r)
-    elif [ -d "$old" ]; then
-      if [ "$(cd "$old" && pwd -P)" = "$SRC" ]; then
-        echo "  $old is the source tree itself; not touching it" >&2
-        exit 1
-      fi
-      run rm -rf -- "$old"
-    elif [ -e "$old" ]; then
-      run rm -f -- "$old"
-    fi
-  done
-  run cp -R -- "$SRC" "$dir/$NAME"
-  # Where this checkout's klc is, for when kl.klcPath is the default and
-  # there is no klc on PATH.
-  if [ -n "$KLC" ]; then
-    echo "  record klc: $KLC"
-    if [ "$DRY" = 0 ]; then
-      printf '{ "klc": "%s" }\n' "$KLC" > "$dir/$NAME/kl-install.json"
-    fi
-  fi
-}
-
 # This checkout's klc (release, else debug), if built.
-ROOT=$(cd "$SRC/../.." && pwd -P)
 KLC=
 for k in "$ROOT/target/release/klc" "$ROOT/target/debug/klc"; do
   if [ -x "$k" ]; then KLC=$k; break; fi
 done
 [ -n "$KLC" ] || echo "note: no klc built in $ROOT/target; build it (cargo build --release) or set kl.klcPath"
-case "$KLC" in *'"'*|*'\'*) KLC= ;; esac   # not representable as is in JSON
+
+CODE=${CODE:-code}
+command -v "$CODE" >/dev/null 2>&1 || { echo "no \`$CODE\` on PATH (set CODE=/path/to/code)" >&2; exit 1; }
 
 [ "$DRY" = 1 ] && echo "dry run: nothing is changed"
-install_into "$HOME/.vscode/extensions"
-if [ -d "$HOME/.vscode-server/extensions" ]; then
-  install_into "$HOME/.vscode-server/extensions"
+run mkdir -p "$ROOT/target"
+run python3 "$HERE/make-vsix.py" "$VSIX" ${KLC:+--klc "$KLC"}
+
+# Hand-copied installs from before (never recorded in extensions.json).
+EXT=$HOME/.vscode/extensions
+if [ -f "$EXT/extensions.json" ]; then
+  for old in "$EXT"/local.kl-language-*; do
+    [ -e "$old" ] || continue
+    base=$(basename "$old")
+    if ! grep -q "\"relativeLocation\":\"$base\"" "$EXT/extensions.json"; then
+      run mkdir -p "$HOME/.cache/kl-vscode-old"
+      run mv -- "$old" "$HOME/.cache/kl-vscode-old/$base.$(date +%s)"
+    fi
+  done
 fi
-echo "installed $NAME; reload the VS Code window (Command Palette: Developer: Reload Window)"
+
+run "$CODE" --install-extension "$VSIX" --force
+echo "installed local.kl-language $VERSION; reload the VS Code window (Command Palette: Developer: Reload Window)"

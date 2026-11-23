@@ -24,10 +24,12 @@ cargo build --release              # klc, at target/release/klc
 editors/install-vscode.sh          # --dry-run shows what it would do
 ```
 
-The script copies `editors/vscode` to
-`~/.vscode/extensions/local.kl-language-<version>` (and to
-`~/.vscode-server/extensions/` when that exists, for Remote-SSH), replacing
-any older `local.kl-language-*`, and records where this checkout's klc is.
+The script packages `editors/vscode` as `target/kl-language-<version>.vsix`,
+recording where this checkout's klc is, and installs it with
+`code --install-extension`. (Copying the folder into
+`~/.vscode/extensions` by hand doesn't work: VS Code ignores an extension
+it didn't install. For Remote-SSH, install the same `.vsix` in the remote
+window with **Extensions: Install from VSIX...**.)
 Then run **Developer: Reload Window** from the Command Palette. Run the
 script again after pulling changes to the extension.
 
