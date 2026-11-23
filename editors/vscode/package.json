@@ -2,7 +2,7 @@
   "name": "kl-language",
   "displayName": "Kl language",
   "description": "Kl (KlaussCPU): highlighting, klc's language server, build/run tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
@@ -29,6 +29,7 @@
         "id": "kl",
         "aliases": ["Kl", "kl"],
         "extensions": [".kl"],
+        "icon": { "light": "./images/kl-file.png", "dark": "./images/kl-file.png" },
         "configuration": "./language-configuration.json"
       }
     ],

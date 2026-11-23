@@ -8,6 +8,7 @@ extension's README, whose code blocks are shown without test labels.
 
 Needs Python-Markdown.  Publish the result as a page, or open it in a browser.
 """
+import base64
 import html
 import json
 import pathlib
@@ -19,6 +20,7 @@ import markdown
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs" / "guide"
+LOGO = ROOT / "editors" / "vscode" / "images" / "icon.png"  # tools/make-logo.py
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target" / "guide.html"
 
 FENCE = re.compile(r"^(\s*)(`{3,})([^`\n]*)$", re.M)
@@ -169,7 +171,8 @@ def main():
         f'<li><a href="#x{l}"><span class="num">{l}</span><span>{html.escape(t)}</span></a></li>'
         for l, t, _ in extras)
     content = "\n".join(c for _, c in chapters) + "\n" + "\n".join(c for _, _, c in extras)
-    page = TEMPLATE.replace("{{NAV}}", nav).replace("{{CONTENT}}", content) \
+    logo = "data:image/png;base64," + base64.b64encode(LOGO.read_bytes()).decode()
+    page = TEMPLATE.replace("{{LOGO}}", logo).replace("{{NAV}}", nav).replace("{{CONTENT}}", content) \
                    .replace("{{REV}}", html.escape(rev)) \
                    .replace("{{KEYWORDS}}", json.dumps(KEYWORDS))
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -224,7 +227,9 @@ body { background: var(--bg); color: var(--fg); font: 16px/1.65 var(--f-body);
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .wrap { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1120px; margin: 0 auto; padding-block: 32px 96px; }
 .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; }
-.brand { font: 700 1.5rem/1.1 var(--f-display); letter-spacing: -0.01em; margin: 0 0 4px; }
+.brand { font: 700 1.5rem/1.1 var(--f-display); letter-spacing: -0.01em; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+.brand img { width: 48px; height: 48px; margin-left: -6px; }
+.mobilenav summary img { width: 26px; height: 26px; vertical-align: middle; margin: -4px 6px -2px 0; }
 .brand b { color: var(--accent); }
 .sub { color: var(--muted); font-size: .85rem; margin: 0 0 20px; }
 .rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -284,13 +289,13 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
 </style>
 <div class="wrap">
   <aside class="rail" aria-label="Chapters">
-    <p class="brand">K<b>l</b> guide</p>
+    <p class="brand"><img src="{{LOGO}}" alt=""><span>K<b>l</b> guide</span></p>
     <p class="sub">A Rust-like language for the KlaussCPU board</p>
     <ol id="nav">{{NAV}}</ol>
     <p class="rev">from kl {{REV}}<br>every complete example<br>is run by <code>cargo test</code></p>
   </aside>
   <main>
-    <details class="mobilenav"><summary>Chapters</summary><ol>{{NAV}}</ol></details>
+    <details class="mobilenav"><summary><img src="{{LOGO}}" alt="">Kl guide: chapters</summary><ol>{{NAV}}</ol></details>
     {{CONTENT}}
   </main>
 </div>
