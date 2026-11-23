@@ -1372,6 +1372,42 @@ fn use_list(a: &Analysis, uri: &str, name: &str, off: usize, target: Target) -> 
     pub_items(&p, m)
 }
 
+/// The type of the `impl` block around offset `at`, from the text (it
+/// may not parse while being typed): the last `impl NAME {` before `at`
+/// whose braces haven't closed.
+fn enclosing_impl(text: &str, at: usize) -> Option<&str> {
+    let before = &text[..at];
+    let mut from = before.len();
+    while let Some(i) = before[..from].rfind("impl ") {
+        from = i;
+        if i > 0 && is_ident(before.as_bytes()[i - 1]) {
+            continue;
+        }
+        let rest = &before[i + 5..];
+        let name_len = rest.bytes().take_while(|&b| is_ident(b)).count();
+        let after = rest[name_len..].trim_start();
+        if name_len == 0 || !after.starts_with('{') {
+            continue;
+        }
+        let open = before.len() - after.len();
+        let mut depth = 0i64;
+        for b in before[open..].bytes() {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return None; // the block closed before `at`
+                    }
+                }
+                _ => {}
+            }
+        }
+        return (depth > 0).then(|| &rest[..name_len]);
+    }
+    None
+}
+
 /// Completion after the `.` at `dot`.
 fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Target) -> Vec<Json> {
     let text = a.text();
@@ -1381,7 +1417,14 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     while cstart > 0 && (is_ident(b[cstart - 1]) || b[cstart - 1] == b'.') {
         cstart -= 1;
     }
-    let chain: Vec<&str> = text[cstart..dot].split('.').collect();
+    let mut chain: Vec<&str> = text[cstart..dot].split('.').collect();
+    // `Self.` in an `impl` block: its type's.
+    let impl_ty = enclosing_impl(text, dot);
+    if chain.first() == Some(&"Self")
+        && let Some(t) = impl_ty
+    {
+        chain[0] = t;
+    }
     let ix = &a.index;
     let local_named = |n: &str| visible_locals(a, dot).iter().any(|l| l.name == n);
     if let Some(root) = chain.first().filter(|r| !r.is_empty() && !local_named(r))

@@ -372,7 +372,20 @@ fn methods(s: &mut Session) -> Result<(), String> {
     has("completion of a module's associated functions", &c, &[r#""label":"new""#])?;
     let c = s.request(81, "textDocument/completion", &at(&uri, pos(&text, "print(p.sum", 0, 0)))?;
     lacks("completion of names leaves methods out", &c, &[r#""label":"Point.sum""#, r#""label":"sum""#, r#""label":"shift""#])?;
-    change(s, &uri, 3, &text);
+    // `Self.` in an `impl` block: the type's associated functions (the
+    // block is found in the text, which doesn't parse yet).
+    let typing = text.replace("        self.x + self.y\n", "        Self.\n        self.x + self.y\n");
+    change(s, &uri, 3, &typing);
+    let c = s.request(83, "textDocument/completion", &at(&uri, pos(&typing, "Self.\n", 0, 5)))?;
+    has("completion after Self.", &c, &[r#""label":"origin""#])?;
+    // The receiver: a parameter, and not a use of the type (review of R).
+    change(s, &uri, 4, &text);
+    let h = s.request(84, "textDocument/hover", &at(&uri, pos(&text, "sum(self", 0, 5)))?;
+    has("hover on a receiver", &h, &["self: *const Point", "parameter"])?;
+    lacks("hover on a receiver", &h, &["struct Point {"])?;
+    let r = s.request(85, "textDocument/references", &at(&uri, pos(&text, "struct Point", 0, 8)))?;
+    let (sl, sc) = pos(&text, "sum(self", 0, 4);
+    lacks("references of a type with methods", &r, &[&format!(r#""start":{{"line":{sl},"character":{sc}}}"#)])?;
     let sym = s.request(82, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
     has("symbols with methods", &sym, &[r#""name":"Point.sum""#, r#""detail":"fn(self) -> i64""#, r#""name":"Point.shift""#, r#""detail":"fn(var self, d: i64)""#, r#""name":"Point.origin""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));

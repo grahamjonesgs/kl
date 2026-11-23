@@ -325,7 +325,7 @@ impl Globals {
 }
 
 /// The struct or enum a value of type `t` is, or points to (through a
-/// view, a box or a raw pointer).
+/// view, a box or a raw pointer, or a view of a box).
 pub fn owner_of(t: &Type) -> Option<Owner> {
     match t {
         Type::Struct(id) => Some(Owner::Struct(*id)),
@@ -333,6 +333,12 @@ pub fn owner_of(t: &Type) -> Option<Owner> {
         Type::Ptr(inner, _) => match &**inner {
             Type::Struct(id) => Some(Owner::Struct(*id)),
             Type::Enum(id) | Type::Tagged(id) => Some(Owner::Enum(*id)),
+            // A view of a box (`*box T`): the box's.
+            Type::Ptr(b, View::Own) => match &**b {
+                Type::Struct(id) => Some(Owner::Struct(*id)),
+                Type::Enum(id) | Type::Tagged(id) => Some(Owner::Enum(*id)),
+                _ => None,
+            },
             _ => None,
         },
         _ => None,
@@ -438,7 +444,43 @@ fn is_builtin_type(n: &str) -> bool {
     IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String")
 }
 
+/// `self` and `Self` name nothing but a method's receiver and an `impl`
+/// block's type (milestone R): no item, field, variant or method may take
+/// them, so `self.x` in a method and `Self { ... }` mean one thing.
+fn reserved_names(module: &ast::Module, diags: &mut Diags) {
+    let mut bad: Vec<(Span, String, &str)> = Vec::new();
+    let mut check = |id: &ast::Ident, what: &'static str, n: &str| {
+        if n == "self" || n == "Self" {
+            bad.push((id.span, n.to_string(), what));
+        }
+    };
+    for item in &module.items {
+        match item {
+            Item::Fn(f) => {
+                let n = f.name.name.rsplit("::").next().unwrap_or(&f.name.name);
+                check(&f.name, if f.method.is_some() { "a method" } else { "a function" }, bare(n));
+            }
+            Item::Struct(st) => {
+                check(&st.name, "a struct", bare(&st.name.name));
+                st.fields.iter().for_each(|f| check(&f.name, "a field", &f.name.name));
+            }
+            Item::Enum(e) => {
+                check(&e.name, "an enum", bare(&e.name.name));
+                e.variants.iter().for_each(|v| check(&v.name, "a variant", &v.name.name));
+            }
+            Item::Global(g) => check(&g.name, "a variable", bare(&g.name.name)),
+            Item::Device(d) => check(&d.name, "a device", &d.name.name),
+            Item::Interrupt(_) | Item::Every(_) => {}
+        }
+    }
+    for (span, n, what) in bad {
+        let why = if n == "self" { "it is a method's receiver" } else { "it names the type of an `impl` block" };
+        diags.push(Diag::error(span, format!("`{n}` can't name {what}: {why}")).help("pick another name"));
+    }
+}
+
 pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> Globals {
+    reserved_names(module, diags);
     let mut g = Globals {
         structs: Vec::new(),
         struct_ids: HashMap::new(),

@@ -191,6 +191,11 @@ pub fn next_word(sp: *Split, s: str) -> str {
 }
 
 impl Split {
+    /// A split on `sep`, at the start (`text.split`): `text.Split.new(',')`.
+    pub fn new(sep: u8) -> Split {
+        split(sep)
+    }
+
     /// The next field of `s` (`text.next`).
     pub fn next(var self, s: str) -> str {
         next(self, s)

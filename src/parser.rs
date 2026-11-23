@@ -522,8 +522,11 @@ impl Parser<'_> {
             let ty = written.unwrap_or(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span });
             return Ok((Some(Param { name: me, ty }), None));
         }
+        // The type the receiver stands for is written nowhere: its name is
+        // the `impl`'s (so the language server's uses of the type are at
+        // `impl Name`, not at `self`), the pointer around it at `self`.
         let named = |kind| TypeExpr { kind, span: me.span };
-        let own = || Box::new(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span: me.span });
+        let own = || Box::new(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span: of.span });
         let r = match (&var, &written) {
             (None, None) => Recv::Ref,
             (Some(_), None) => Recv::Mut,
@@ -554,7 +557,7 @@ impl Parser<'_> {
         let ty = match r {
             Recv::Ref => named(TypeExprKind::Ptr(own(), ViewKw::Const)),
             Recv::Mut => named(TypeExprKind::Ptr(own(), ViewKw::Plain)),
-            Recv::Value => named(TypeExprKind::Name(of.name.clone())),
+            Recv::Value => TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span: written.as_ref().map_or(of.span, |t| t.span) },
         };
         Ok((Some(Param { name: me, ty }), Some((r, span))))
     }
@@ -588,6 +591,7 @@ impl Parser<'_> {
         }
         // `Self` is the type, everywhere in the block.
         let mut depth = 0usize;
+        let mut after_dot = false;
         for t in &mut self.toks[self.pos..] {
             match &t.tok {
                 Tok::LBrace => depth += 1,
@@ -597,9 +601,12 @@ impl Parser<'_> {
                         break;
                     }
                 }
-                Tok::Ident(n) if n == "Self" => t.tok = Tok::Ident(ty.name.clone()),
+                // Not after a `.`: `x.Self` would be a field (refused
+                // elsewhere), not the type.
+                Tok::Ident(n) if n == "Self" && !after_dot => t.tok = Tok::Ident(ty.name.clone()),
                 _ => {}
             }
+            after_dot = t.tok == Tok::Dot;
         }
         self.bump(); // `{`
         while !self.at(&Tok::RBrace) && !self.at(&Tok::Eof) {

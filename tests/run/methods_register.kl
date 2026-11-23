@@ -1,0 +1,21 @@
+// A `self` method on a register field reads the register and views the
+// value (a `var self` one is refused: fail/methods_temporaries.kl).
+enum Speed: u8 { Slow, Fast }
+
+impl Speed {
+    fn is_fast(self) -> bool { *self == Speed.Fast }
+}
+
+device Dev at 0xF009_0000 {
+    reg ctl: RW u16 @ 0x00 { speed: bits 1..0 as Speed }
+}
+
+fn main() {
+    Dev.ctl = 1;
+    print(Dev.ctl.speed.is_fast(), "\n");
+}
+
+// targets: x86
+// out: true
+// mmio: write Dev.ctl @0xf0090000 = 0x1
+// mmio: read  Dev.ctl @0xf0090000 -> 0x1

@@ -1,0 +1,16 @@
+// Review of R (M4): a method used only as a function value, never called
+// directly, must still be in the program (lower.rs `lowered` follows
+// `FuncRef` as well as calls).
+struct P { x: i64 }
+
+impl P {
+    fn len(self) -> i64 { self.x }
+}
+
+fn main() {
+    let p = P { x: 4 };
+    let g = P.len;
+    print(g(&p), "\n");
+}
+
+// out: 4

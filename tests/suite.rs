@@ -55,7 +55,8 @@
 //! - `tests/ir.sums`: the IR without `--checked` of tests/run, tests/hw and
 //!   examples must hash as recorded (`KL_BLESS_IR=1` rewrites it).
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
-//!   substring the diagnostics must contain (`// flags:` apply).
+//!   substring the diagnostics must contain, each `// no-error: TEXT` one a
+//!   substring they mustn't (`// flags:` apply).
 //! - lib/board.kl must be what `klc gen-board` makes of ../klaussCPU's
 //!   MMIO_MAP.md, and its `linux` registers what the klausscpu-mmio driver
 //!   in ../klausscpu-runtime allows (each checked when the file is there),
@@ -87,6 +88,9 @@ struct Expect {
     exit: i32,
     stderr: Vec<String>,
     errors: Vec<String>,
+    /// `// no-error:` substrings the diagnostics of a fail test must not
+    /// contain (no cascade).
+    no_errors: Vec<String>,
     flags: Vec<String>,
     warnings: Vec<String>,
     mmio: Vec<String>,
@@ -175,6 +179,8 @@ fn parse_expect(src: &str) -> Expect {
             e.flags.extend(rest.split_whitespace().map(String::from));
         } else if let Some(rest) = line.strip_prefix("// error:") {
             e.errors.push(rest.trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("// no-error:") {
+            e.no_errors.push(rest.trim().to_string());
         }
     }
     e
@@ -371,6 +377,10 @@ fn fail_test(path: &Path, out_dir: &Path) -> Result<(), String> {
     }
     let err = show(&b.stderr);
     let missing: Vec<_> = exp.errors.iter().filter(|s| !err.contains(s.as_str())).collect();
+    let unwanted: Vec<_> = exp.no_errors.iter().filter(|s| err.contains(s.as_str())).collect();
+    if !unwanted.is_empty() {
+        return Err(format!("diagnostics have {unwanted:?}, which they mustn't; they were:\n{err}"));
+    }
     if missing.is_empty() {
         Ok(())
     } else {

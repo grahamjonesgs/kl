@@ -1,0 +1,31 @@
+// `self` and `Self` name only a method's receiver and an `impl` block's
+// type (review of R): no item, field, variant, method or local may take
+// them, `self` outside a method and `Self` outside `impl` say so.
+var self: i32 = 3;
+fn Self() {}
+struct P { x: i32, Self: i32 }
+enum E { self, B }
+struct Q { y: i32 }
+
+impl Q {
+    fn self(self) {}
+    fn make() -> i32 { self.y }
+}
+
+fn f() -> i32 {
+    let Self = 1;
+    let s = Self { y: 1 };
+    Self.new()
+}
+
+fn main() {}
+
+// error: methods_reserved.kl:4:5: error: `self` can't name a variable: it is a method's receiver
+// error: methods_reserved.kl:5:4: error: `Self` can't name a function: it names the type of an `impl` block
+// error: methods_reserved.kl:6:20: error: `Self` can't name a field: it names the type of an `impl` block
+// error: methods_reserved.kl:7:10: error: `self` can't name a variant: it is a method's receiver
+// error: methods_reserved.kl:11:8: error: `self` can't name a method: it is a method's receiver
+// error: methods_reserved.kl:12:24: error: `self` is a method's receiver, and this function has none
+// error: = note: an associated function (declared without `self`) isn't called on a value
+// error: methods_reserved.kl:16:9: error: `Self` can't name a variable: it names the type of an `impl` block
+// error: methods_reserved.kl:17:13: error: `Self` names the type of an `impl` block, and this isn't in one

@@ -114,6 +114,11 @@ pub fn from_hardware() -> Rng {
 // The generator's methods: the functions above, called on it
 // (`rng.next()` is `random.next(&rng)`).
 impl Rng {
+    /// A generator seeded with `n` (`random.seed`): `random.Rng.seed(42)`.
+    pub fn seed(n: u64) -> Rng {
+        seed(n)
+    }
+
     /// The next 64 random bits (`random.next`).
     pub fn next(var self) -> u64 {
         next(self)

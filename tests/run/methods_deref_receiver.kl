@@ -1,0 +1,20 @@
+// Review of R (M16): a `var self` method on `*q` (q a writable view) and
+// on a global changes them, not a copy.
+struct P { x: i64 }
+
+impl P {
+    fn inc(var self) { self.x += 1; }
+}
+
+var G: P = P { x: 0 };
+
+fn main() {
+    var p = P { x: 0 };
+    let q = &p;
+    (*q).inc();
+    G.inc();
+    G.inc();
+    print(p.x, " ", G.x, "\n");
+}
+
+// out: 1 2

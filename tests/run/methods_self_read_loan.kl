@@ -1,0 +1,19 @@
+// Review of R (M1): a `self` receiver is a read-only loan even on a `var`
+// place, so the call may take another read-only view of the same value,
+// and a read-only view of it may be live across the call.
+struct P { x: i64 }
+
+impl P {
+    fn both(self, o: *const P) -> i64 { self.x + o.x }
+    fn len(self) -> i64 { self.x }
+}
+
+fn main() {
+    var p = P { x: 1 };
+    print(p.both(&p), "\n");
+    let q: *const P = &p;
+    print(p.len(), " ", q.x, "\n");
+}
+
+// out: 2
+// out: 1 1

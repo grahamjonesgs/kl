@@ -1,0 +1,47 @@
+// A `var self` method needs a place, as the explicit `&` argument would
+// (review of R): not a register field (the write would be lost), not a
+// call's result or another temporary. A view receiver can't be an `if`,
+// `match` or block value that owns memory (it would move the owner into
+// a temporary). `self` on a fresh temporary stays fine.
+struct Point { x: i32 }
+
+impl Point {
+    fn new(x: i32) -> Point { Point { x: x } }
+    fn bump(var self) { self.x += 1; }
+    fn get(self) -> i32 { self.x }
+}
+
+struct Bag { items: [dyn]i64 }
+
+impl Bag {
+    fn count(self) -> i64 { self.items.len }
+}
+
+enum Speed: u8 { Slow, Fast }
+
+impl Speed {
+    fn faster(var self) { *self = Speed.Fast; }
+}
+
+device Dev at 0xF009_0000 {
+    reg ctl: RW u16 @ 0x00 linux { speed: bits 1..0 as Speed }
+}
+
+fn main() {
+    Dev.ctl.speed.faster();
+    Point.new(1).bump();
+    print(Point.new(2).get(), "\n");
+    var a = Bag { items: [] };
+    var b = Bag { items: [] };
+    let c = true;
+    print((if c { a } else { b }).count(), "\n");
+    free(a.items);
+    free(b.items);
+}
+
+// error: methods_temporaries.kl:31:5: error: a device register has no address to point to (each use reads the register), so the method `Speed.faster` (`var self`) can't change it
+// error: = help: read the register into a `var`, call the method, and write it back: `var v = Dev.ctl.speed; v.faster(); Dev.ctl.speed = v;`
+// error: methods_temporaries.kl:32:5: error: the method `Point.bump` takes `var self`, which needs a place to change, and this Point is a temporary value
+// error: = help: store it in a `var` first, and call the method on that
+// error: methods_temporaries.kl:37:11: error: this Bag comes from an `if`, `match` or block, so viewing it for the method `Bag.count` would move the owner it gives into a temporary
+// no-error: methods_temporaries.kl:33

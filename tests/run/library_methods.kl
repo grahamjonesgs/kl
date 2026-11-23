@@ -1,12 +1,13 @@
 // The libraries' methods (milestone R): `random.Rng` and `text.Split` have
 // methods that are their module's functions called on them, so the two
-// forms give the same results.
+// forms give the same results; `random.Rng.seed` and `text.Split.new` are
+// `random.seed` and `text.split`.
 use random;
 use text;
 
 fn main() {
     var a = random.seed(7);
-    var b = random.seed(7);
+    var b = random.Rng.seed(7);
     var same = true;
     for _ in 0..100 {
         same = same && a.next() == random.next(&b);
@@ -31,7 +32,7 @@ fn main() {
     }
     print("\n");
     let csv = "a,,b";
-    var fields = text.split(',');
+    var fields = text.Split.new(',');
     var n = 0;
     while !fields.done {
         print("<", fields.next(csv), ">");

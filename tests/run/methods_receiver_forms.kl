@@ -1,0 +1,35 @@
+// Review of R: receivers that match their explicit calls. `self: Self`
+// through a raw pointer is `*r` (in `unsafe`), as `T.f(*r)` is; a view of
+// a box (`*box P`) reaches the box's methods, as `P.f(*r)` would. (A
+// register field read for a `self` method: run/methods_register.kl.)
+struct Bag { items: [dyn]i64 }
+
+impl Bag {
+    fn into_items(self: Self) -> [dyn]i64 { self.items }
+}
+
+struct P { x: i32 }
+
+impl P {
+    fn get(self) -> i32 { self.x }
+    fn set(var self, v: i32) { self.x = v; }
+}
+
+fn main() {
+    var b = Bag { items: [] };
+    append(&b.items, 7);
+    let r = &b as *raw Bag;
+    let ys = unsafe { r.into_items() };
+    print(ys[0], "\n");
+    free(ys);
+
+    var bx = alloc(P);
+    let v = &bx;
+    v.set(5);
+    print(v.get(), "\n");
+    free(bx);
+
+}
+
+// out: 7
+// out: 5

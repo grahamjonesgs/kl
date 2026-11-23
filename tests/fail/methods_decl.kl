@@ -51,3 +51,8 @@ fn main() {
 // error: = note: `value.x` must mean one thing: a field or a method
 // error: = note: `E.A` must mean one thing: a variant or a method
 // error: callers couldn't tell which one the result views
+// A method that clashes with a field or variant gives up the name, so
+// `self.x` and `E.A` above still mean the field and the variant (review
+// of R, M9):
+// no-error: is a method of
+// no-error: mismatched types

@@ -183,10 +183,57 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
     }
+    hidden_names(diags);
     if diags.has_errors() {
         return None;
     }
     Some(prog)
+}
+
+/// A method call's temporary receiver is the hidden local `self$T.f$`
+/// (milestone R); the messages that name a local name it so, quoted
+/// (`` `self$T.f$` ``, or a path `` `self$T.f$.items[..]` ``). Say what it
+/// is instead: "the temporary receiver of `T.f`".
+fn hidden_names(diags: &mut Diags) {
+    fn fix(s: &str) -> String {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find("`self$") {
+            let after = &rest[i + 6..];
+            let (Some(d), Some(q)) = (after.find('$'), after.find('`')) else { break };
+            if d > q {
+                out.push_str(&rest[..i + 6]);
+                rest = after;
+                continue;
+            }
+            out.push_str(&rest[..i]);
+            let (method, path) = (&after[..d], &after[d + 1..q]);
+            if path.is_empty() {
+                out.push_str(&format!("the temporary receiver of `{method}`"));
+            } else {
+                out.push_str(&format!("`{}` of the temporary receiver of `{method}`", path.trim_start_matches('.')));
+            }
+            rest = &after[q + 1..];
+            if let Some(r) = rest.strip_prefix(", a local variable") {
+                out.push_str(", a local the call keeps it in");
+                rest = r;
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+    for d in &mut diags.list {
+        if !d.msg.contains("`self$") && !d.notes.iter().any(|(_, n)| n.contains("`self$")) && !d.helps.iter().any(|h| h.contains("`self$")) {
+            continue;
+        }
+        d.msg = fix(&d.msg);
+        for (_, n) in &mut d.notes {
+            *n = fix(n);
+        }
+        for h in &mut d.helps {
+            *h = fix(h);
+        }
+    }
 }
 
 /// The structs and enums a type names (through pointers, arrays, function
@@ -1300,6 +1347,9 @@ impl FnChecker<'_> {
                 Diag::error(span, "`self` can't name a variable: it is a method's receiver")
                     .help("pick another name (`me`, `this`, or what it is)"),
             );
+        }
+        if name == "Self" {
+            self.diags.push(Diag::error(span, "`Self` can't name a variable: it names the type of an `impl` block").help("pick another name"));
         }
         if let Some((_, at)) = self.g.mods.used(self.g.mods.at(span.lo), name).filter(|_| !self.in_extern) {
             self.diags.push(
@@ -2440,6 +2490,18 @@ impl FnChecker<'_> {
             A::Str(s) => mk(H::Str(s.clone()), Type::Str),
             A::Name(n) => match self.lookup(n) {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
+                // `self` is only ever a receiver (even if, by mistake,
+                // something else is named so: that is reported).
+                None if n == "self" => {
+                    let d = Diag::error(span, "`self` is a method's receiver, and this function has none");
+                    let d = if self.fn_name.as_deref().is_some_and(|f| f.contains('.')) {
+                        d.note(None, "an associated function (declared without `self`) isn't called on a value").help("give it a receiver, `fn name(self, ...)`, or a parameter for the value")
+                    } else {
+                        d.help("a method is declared in `impl Type { ... }` with `self` as its first parameter")
+                    };
+                    self.diags.push(d);
+                    err_expr(span)
+                }
                 None => {
                     let key = self.g.key(n, span);
                     let k = key.as_ref();
@@ -2509,6 +2571,8 @@ impl FnChecker<'_> {
                     } else if let Some(&d) = self.g.device_ids.get(k) {
                         let ex = self.g.devices[d].regs.first().map_or("reg".to_string(), |&r| self.g.regs[r].name.clone());
                         self.error(span, format!("`{n}` is a device, not a value; use one of its registers (`{n}.{ex}`)"));
+                    } else if n == "Self" {
+                        self.diags.push(Diag::error(span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
                     } else if let Some(d) = self.module_note(n, span, "name") {
                         self.diags.push(d);
                     } else if !self.g.broken.iter().any(|b| b == k) {
@@ -3206,6 +3270,8 @@ impl FnChecker<'_> {
                 let e = &self.g.enums[eid];
                 let ex = format!("{}.{}", e.name, e.variants.first().map_or("Name", |v| v.name.as_str()));
                 self.error(name.span, format!("`{}` is an enum, not a struct; its values are variants such as `{ex}`", name.name));
+            } else if name.name == "Self" {
+                self.diags.push(Diag::error(name.span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 self.error(name.span, format!("unknown struct `{}`", name.name));
             }
@@ -3880,15 +3946,24 @@ impl FnChecker<'_> {
             };
             hir::Expr { kind: H::Deref(Box::new(x)), ty, span: rspan }
         };
+        // A view of a box (`*box T`): the box it points to is the receiver,
+        // as `*r` would be the explicit argument.
+        let r = match &r.ty {
+            Type::Ptr(inner, View::Mut | View::Const) if matches!(&**inner, Type::Ptr(_, View::Own)) => deref(r),
+            _ => r,
+        };
         match &r.ty {
             Type::Ptr(_, View::Raw) => {
                 if !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") {
                     return (None, err_expr(rspan));
                 }
-                let r = hir::Expr { kind: H::Retype(Box::new(r.clone())), ty: mutable_view(&r.ty), span: rspan };
                 match kind {
+                    // `*r`, as the explicit `T.f(*r)` (in `unsafe`).
                     Recv::Value => (None, deref(r)),
-                    _ => (None, with_ty(r, want)),
+                    _ => {
+                        let r = hir::Expr { kind: H::Retype(Box::new(r.clone())), ty: mutable_view(&r.ty), span: rspan };
+                        (None, with_ty(r, want))
+                    }
                 }
             }
             Type::Ptr(_, View::Own) => match kind {
@@ -3934,14 +4009,61 @@ impl FnChecker<'_> {
                         (None, p)
                     }
                     Access::Temp => {
+                        if let Some(why) = self.no_temp_receiver(&r, kind) {
+                            self.recv_not_place(&r, rspan, shown, kind, why);
+                            return (None, err_expr(rspan));
+                        }
                         let ty = r.ty.clone();
-                        let id = self.declare_hidden("self$", ty.clone(), kind == Recv::Mut, rspan);
+                        let id = self.declare_hidden(&format!("self${shown}$"), ty.clone(), false, rspan);
                         let local = hir::Expr { kind: H::Local(id), ty, span: rspan };
                         (Some((id, r)), hir::Expr { kind: H::AddrOf(Box::new(local)), ty: want.clone(), span: rspan })
                     }
                 }
             }
         }
+    }
+
+    /// Why a receiver that isn't a place (`r`) can't be kept in a hidden
+    /// local for a view receiver, as the explicit `&r` couldn't be taken:
+    /// `var self` needs a place (what it changes must be stored back
+    /// somewhere: a register field, or a temporary nobody sees again);
+    /// and an `if`, `match` or block whose value owns memory would move
+    /// the owner it gives (a local's) into the temporary. A call's or a
+    /// literal's value is fresh, so `self` may view a copy of it.
+    fn no_temp_receiver(&self, r: &hir::Expr, kind: ast::Recv) -> Option<&'static str> {
+        if kind == ast::Recv::Mut {
+            return Some(if matches!(r.kind, H::RegRead(_)) { "register" } else { "temporary" });
+        }
+        let moves = matches!(r.kind, H::If(..) | H::Match(..) | H::Block(_) | H::Loop(_));
+        (moves && crate::types::owns(&r.ty, &self.g.defs())).then_some("owner")
+    }
+
+    /// A view receiver that isn't a place, refused (`no_temp_receiver`).
+    fn recv_not_place(&mut self, r: &hir::Expr, span: Span, shown: &str, kind: ast::Recv, why: &str) {
+        let mname = shown.rsplit('.').next().unwrap_or(shown);
+        let ty = self.show(&r.ty);
+        let reg = match &r.kind {
+            H::RegRead(acc) => {
+                let def = &self.g.regs[acc.reg];
+                match acc.field.and_then(|(lo, _)| def.fields.iter().find(|f| f.lo == lo)) {
+                    Some(f) => format!("{}.{}", def.full_name, f.name),
+                    None => def.full_name.clone(),
+                }
+            }
+            _ => String::new(),
+        };
+        let d = match (why, kind) {
+            ("register", _) => Diag::error(span, format!("a device register has no address to point to (each use reads the register), so the method `{shown}` (`var self`) can't change it"))
+                .note(None, "the explicit call would take `&` of the register, which is refused")
+                .help(format!("read the register into a `var`, call the method, and write it back: `var v = {reg}; v.{mname}(); {reg} = v;`")),
+            ("temporary", _) => Diag::error(span, format!("the method `{shown}` takes `var self`, which needs a place to change, and this {ty} is a temporary value"))
+                .note(None, "the explicit call would take `&` of the value, and a temporary has no address; what the method changed would be lost")
+                .help("store it in a `var` first, and call the method on that"),
+            _ => Diag::error(span, format!("this {ty} comes from an `if`, `match` or block, so viewing it for the method `{shown}` would move the owner it gives into a temporary"))
+                .note(None, "the explicit call would take `&` of a temporary value, which is refused")
+                .help("store it in a variable first, or call the method in each branch"),
+        };
+        self.diags.push(d);
     }
 
     /// A `var self` method called on a read-only receiver (`p`, the view

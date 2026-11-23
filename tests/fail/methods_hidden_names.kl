@@ -1,0 +1,33 @@
+// A method call's temporary receiver is named so in messages, not by the
+// hidden local that holds it (review of R).
+struct Bag { items: [dyn]i64, name: String }
+
+impl Bag {
+    fn mk(n: i64) -> Bag {
+        var b = Bag { items: [], name: [] };
+        append(&b.items, n);
+        append(&b.name, "abc");
+        b
+    }
+    fn first(self) -> *const i64 { &self.items[0] }
+    fn label(self) -> str { self.name[..] }
+}
+
+fn f(x: *const i64) -> *const i64 { Bag.mk(1).first() }
+
+fn g() -> str { Bag.mk(1).label() }
+
+fn main() {
+    var keep: *const i64 = &Bag.mk(0).items[0];
+    for i in 0..3 {
+        let v = Bag.mk(i).first();
+        if i == 0 { keep = v; }
+    }
+    var y = 1;
+    print(*keep, *f(&y), g(), "\n");
+}
+
+// error: methods_hidden_names.kl:16:37: error: `f` returns a view of the temporary receiver of `Bag.first`, a local the call keeps it in, which is gone when `f` returns
+// error: methods_hidden_names.kl:18:17: error: `g` returns a view of the temporary receiver of `Bag.label`
+// error: methods_hidden_names.kl:23:17: error: the temporary receiver of `Bag.first` gets a new value here (again, in a loop) while a view of its old one, the temporary receiver of `Bag.first`, is in use
+// no-error: self$

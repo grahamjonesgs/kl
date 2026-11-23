@@ -1,0 +1,16 @@
+// Review of R (M5): a method named only in a top-level constant's value
+// must still be in the program (`lowered` walks the globals' values).
+struct P { x: i64 }
+
+impl P {
+    fn len(self) -> i64 { self.x }
+}
+
+let F: fn(*const P) -> i64 = P.len;
+
+fn main() {
+    let p = P { x: 4 };
+    print(F(&p), "\n");
+}
+
+// out: 4
