@@ -91,7 +91,8 @@ one target and wrong for another.
   (unsaved changes included), else from the disk. A problem in a module
   shows in the module's editor when it is open, else on the `use` line that
   brings it in, with a link to the place. A file without `fn main` is
-  checked as a module.
+  checked as a module: with the program that uses it, when that is open
+  too (so the devices of the program's `use board;` are there).
 - **The outline** (and Go to Symbol, Ctrl+Shift+O) lists the functions,
   structs and their fields, enums and their variants, devices with their
   registers, top-level variables and handlers.

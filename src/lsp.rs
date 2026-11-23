@@ -32,7 +32,9 @@
 //! ...}}}`; the default is x86_64-linux. A library's items (`use board;`)
 //! are shown from a copy of its text in klc's cache directory.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -161,6 +163,10 @@ struct Analysis {
     uri: String,
     /// The open documents when it was made.
     open: Vec<OpenDoc>,
+    /// The open program this document is a module of, when it was checked
+    /// with that program's modules (for their devices): that program's
+    /// analysis gives this document's diagnostics.
+    program: Option<String>,
     src: Source,
     lines: Lines,
     module: ast::Module,
@@ -182,25 +188,44 @@ impl Analysis {
     }
 }
 
-/// An open document: its path, URI and text.
+/// An open document: its path, URI and text (shared, not copied, by the
+/// analyses that read it).
 #[derive(Clone)]
 struct OpenDoc {
     path: PathBuf,
     uri: String,
-    text: String,
+    text: Rc<String>,
+}
+
+thread_local! {
+    /// Paths made canonical (only those that could be).
+    static CANONICAL: RefCell<HashMap<PathBuf, PathBuf>> = RefCell::new(HashMap::new());
+}
+
+/// `p` made canonical, remembered: a document's analysis asks often.
+fn canonical(p: &Path) -> Option<PathBuf> {
+    if let Some(c) = CANONICAL.with(|m| m.borrow().get(p).cloned()) {
+        return Some(c);
+    }
+    let c = std::fs::canonicalize(p).ok()?;
+    CANONICAL.with(|m| m.borrow_mut().insert(p.to_path_buf(), c.clone()));
+    Some(c)
 }
 
 /// Is `a` the file `b`?
 fn same_file(a: &Path, b: &Path) -> bool {
-    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+    a == b || matches!((canonical(a), canonical(b)), (Some(x), Some(y)) if x == y)
 }
 
-fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc]) -> Analysis {
+/// Analyse a document's text. `context`: the names of the other modules
+/// of the open program this document is a module of (`program`), loaded
+/// for their devices.
+fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc], context: &[String], program: Option<String>) -> Analysis {
     let path = uri_to_path(uri);
     crate::ide::start();
     // A module's text: its open document's, else the file's.
-    let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| Ok(d.text.clone())).or_else(|| driver::read_file(p));
-    let files = crate::modules::Files { library: &driver::library, read: &read, context: &[] };
+    let read = |p: &Path| open.iter().find(|d| same_file(&d.path, p)).map(|d| Ok(d.text.as_ref().clone())).or_else(|| driver::read_file(p));
+    let files = crate::modules::Files { library: &driver::library, read: &read, context };
     let front = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| driver::front_end(path.clone(), text.to_string(), target, target.default_mmio(), &files, true)));
     let index = crate::ide::take();
     let (src, module, diags) = match front {
@@ -211,7 +236,7 @@ fn analyze(uri: &str, text: &str, target: Target, open: &[OpenDoc]) -> Analysis 
         }
     };
     let lines = Lines::new(text);
-    let mut a = Analysis { uri: uri.to_string(), open: open.to_vec(), src, lines, module, index, diags, decls: Vec::new() };
+    let mut a = Analysis { uri: uri.to_string(), open: open.to_vec(), program, src, lines, module, index, diags, decls: Vec::new() };
     a.decls = declarations(&a);
     a
 }
@@ -273,7 +298,7 @@ fn declarations(a: &Analysis) -> Vec<(Span, Def)> {
 }
 
 struct Doc {
-    text: String,
+    text: Rc<String>,
     version: Option<f64>,
     analysis: Option<Analysis>,
     /// Changed since its diagnostics were published.
@@ -477,7 +502,7 @@ impl Server {
         match method {
             "textDocument/didOpen" => {
                 let text = td.get("text").str().unwrap_or("").to_string();
-                self.docs.insert(uri, Doc { text, version: td.get("version").num(), analysis: None, dirty: true });
+                self.docs.insert(uri, Doc { text: Rc::new(text), version: td.get("version").num(), analysis: None, dirty: true });
                 self.invalidate();
             }
             "textDocument/didChange" => {
@@ -486,12 +511,12 @@ impl Server {
                     let new = c.get("text").str().unwrap_or("");
                     let r = c.get("range");
                     if r.is_null() {
-                        doc.text = new.to_string();
+                        doc.text = Rc::new(new.to_string());
                     } else {
                         let lines = Lines::new(&doc.text);
                         let at = |q: &Json| lines.offset(&doc.text, q.get("line").num().unwrap_or(0.0) as usize, q.get("character").num().unwrap_or(0.0) as usize);
                         let (lo, hi) = (at(r.get("start")), at(r.get("end")));
-                        doc.text.replace_range(lo..hi.max(lo), new);
+                        Rc::make_mut(&mut doc.text).replace_range(lo..hi.max(lo), new);
                     }
                 }
                 doc.version = td.get("version").num();
@@ -528,18 +553,47 @@ impl Server {
     }
 
     fn open_docs(&self) -> Vec<OpenDoc> {
-        self.docs.iter().map(|(u, d)| OpenDoc { path: PathBuf::from(uri_to_path(u)), uri: u.clone(), text: d.text.clone() }).collect()
+        self.docs.iter().map(|(u, d)| OpenDoc { path: PathBuf::from(uri_to_path(u)), uri: u.clone(), text: Rc::clone(&d.text) }).collect()
     }
 
     /// Analyse a document if its text changed; run `f` on the analysis.
+    /// A document without `fn main` that an open program uses as a module
+    /// is checked with that program's other modules, for their devices
+    /// (a module may use `Board` because the program says `use board;`).
     fn with_analysis<R>(&mut self, uri: &str, f: impl FnOnce(&Analysis, &str) -> R) -> Option<R> {
         let target = self.target;
         if self.docs.get(uri)?.analysis.is_none() {
+            let (context, program) = self.program_of(uri);
             let open = self.open_docs();
             let doc = self.docs.get_mut(uri)?;
-            doc.analysis = Some(analyze(uri, &doc.text, target, &open));
+            doc.analysis = Some(analyze(uri, &doc.text, target, &open, &context, program));
         }
         Some(f(self.docs[uri].analysis.as_ref().unwrap(), uri))
+    }
+
+    /// The open program (a document with `fn main`) that uses the
+    /// document `uri` as a module, if it has no `fn main` itself: the
+    /// program's URI and its other modules' names.
+    fn program_of(&mut self, uri: &str) -> (Vec<String>, Option<String>) {
+        if self.docs[uri].text.contains("fn main") {
+            return (Vec::new(), None);
+        }
+        let me = PathBuf::from(uri_to_path(uri));
+        let mut candidates: Vec<String> = self.docs.iter().filter(|(u, d)| *u != uri && d.text.contains("fn main")).map(|(u, _)| u.clone()).collect();
+        candidates.sort();
+        for p in candidates {
+            // A program's analysis never looks for a program (it has
+            // `fn main`), so this doesn't recurse.
+            let found = self.with_analysis(&p, |a, _| {
+                let mods = &a.module.mods.list;
+                let mine = mods.iter().skip(1).position(|m| m.disk.as_ref().is_some_and(|d| same_file(d, &me)))?;
+                Some(mods.iter().enumerate().skip(1).filter(|(i, _)| *i != mine + 1).map(|(_, m)| m.name.clone()).collect::<Vec<String>>())
+            });
+            if let Some(Some(context)) = found {
+                return (context, Some(p));
+            }
+        }
+        (Vec::new(), None)
     }
 
     /// Publish the diagnostics of every document that changed: each
@@ -559,14 +613,18 @@ impl Server {
                 found.extend(list.into_iter().map(|(on, at, d)| (on, u.clone(), at, d)));
             }
         }
+        let programs: HashMap<String, Option<String>> = self.docs.iter().map(|(u, d)| (u.clone(), d.analysis.as_ref().and_then(|a| a.program.clone()))).collect();
         for uri in dirty {
-            // The document's own analysis first: a problem another
-            // document's analysis finds at the same place is the same
-            // problem (perhaps worded for the module's items' full names).
+            // A module of an open program: the program's analysis says
+            // what is wrong with it (in the program's context). Else the
+            // document's own analysis first: a problem another document's
+            // analysis finds at the same place, with the same message, is
+            // the same problem.
+            let program = programs.get(&uri).cloned().flatten();
             found.sort_by_key(|(_, from, _, _)| *from != uri);
             let mut seen: Vec<&str> = Vec::new();
             let mut out = Vec::new();
-            for (_, _, at, d) in found.iter().filter(|(on, _, _, _)| *on == uri) {
+            for (_, _, at, d) in found.iter().filter(|(on, from, _, _)| *on == uri && (program.is_none() || *from != uri)) {
                 if !seen.contains(&at.as_str()) {
                     seen.push(at);
                     out.push(d.clone());
@@ -650,6 +708,16 @@ fn range(a: &Analysis, sp: Span) -> Json {
     obj(vec![("start", pos(lines.pos(&f.text, rel(sp.lo)))), ("end", pos(lines.pos(&f.text, rel(sp.hi.max(sp.lo)))))])
 }
 
+/// The context modules an analysis was made with (for a probe of the same
+/// document): those of its program, beside the ones it uses.
+fn probe_context(a: &Analysis) -> Vec<String> {
+    if a.program.is_none() {
+        return Vec::new();
+    }
+    let used: Vec<&str> = a.module.mods.list[0].uses.iter().map(|(n, _, _)| n.as_str()).collect();
+    a.module.mods.list.iter().skip(1).filter(|m| !used.contains(&m.name.as_str())).map(|m| m.name.clone()).collect()
+}
+
 /// The URI of the file holding position `pos`: the document, a module's
 /// file (its open document's URI if it is open), or a built-in library's
 /// copy on disk.
@@ -662,7 +730,7 @@ fn file_uri(a: &Analysis, pos: u32) -> String {
         if let Some(d) = a.open.iter().find(|d| same_file(&d.path, disk)) {
             return d.uri.clone();
         }
-        let abs = std::fs::canonicalize(disk).unwrap_or_else(|_| disk.clone());
+        let abs = canonical(disk).unwrap_or_else(|| disk.clone());
         return path_to_uri(&abs.to_string_lossy());
     }
     let f = a.src.file(pos);
@@ -938,17 +1006,24 @@ fn diagnostics(a: &Analysis) -> Vec<(String, String, Json)> {
         let (on, span) = if shown_there {
             (file, d.span)
         } else {
+            // Each problem of a module that isn't open, at the `use` that
+            // brings it in: the message says where it is.
             related.insert(0, obj(vec![("location", location(a, d.span)), ("message", s("the problem is here"))]));
+            let (f, line, col) = a.src.locate(d.span.lo);
+            msg = format!("{}:{line}:{col}: {msg}", f.path.rsplit('/').next().unwrap_or(&f.path));
             let m = a.module.mods.at(d.span.lo);
             let via = a.module.mods.list.get(m).and_then(|m| m.via).unwrap_or_default();
             (a.uri.clone(), via)
         };
         let r = range(a, span);
-        let mut fields = vec![("range", r.clone()), ("severity", n(if d.warning { 2 } else { 1 })), ("source", s("klc")), ("message", s(msg))];
+        let severity = if d.warning { 2 } else { 1 };
+        // Where, how bad and what: two problems at one place are two.
+        let key = format!("{r} {severity} {msg}");
+        let mut fields = vec![("range", r), ("severity", n(severity)), ("source", s("klc")), ("message", s(msg))];
         if !related.is_empty() {
             fields.push(("relatedInformation", Json::Arr(related)));
         }
-        out.push((on, r.to_string(), obj(fields)));
+        out.push((on, key, obj(fields)));
     }
     out
 }
@@ -1221,7 +1296,7 @@ fn use_list(a: &Analysis, uri: &str, name: &str, off: usize, target: Target) -> 
     let ls = text[..off].rfind('\n').map_or(0, |i| i + 1);
     let le = text[off..].find('\n').map_or(text.len(), |i| off + i);
     let probe = format!("{}use {name};{}", &text[..ls], &text[le..]);
-    let p = analyze(uri, &probe, target, &a.open);
+    let p = analyze(uri, &probe, target, &a.open, &probe_context(a), a.program.clone());
     let Some(m) = p.module.mods.list.iter().position(|x| x.name == name).filter(|&m| m > 0) else { return Vec::new() };
     pub_items(&p, m)
 }
@@ -1283,7 +1358,7 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         let dummy = if rest.trim().is_empty() { "kl__complete;" } else { "kl__complete" };
         probe.insert_str(off, dummy);
     }
-    let p = analyze(uri, &probe, target, &a.open);
+    let p = analyze(uri, &probe, target, &a.open, &probe_context(a), a.program.clone());
     let ty = p.index.exprs.iter().filter(|(sp, t)| sp.hi as usize == dot && !t.is_flexible()).max_by_key(|(sp, _)| sp.hi - sp.lo).map(|(_, t)| t.clone());
     if let Some(t) = ty {
         return members(&p, &t);

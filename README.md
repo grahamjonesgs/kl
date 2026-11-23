@@ -1411,8 +1411,12 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   compiled whole, with the same commands and toolchain.
 - **Visibility**: items are private unless `pub`: `fn`, `struct`, `enum`,
   top-level `let`, `var`, `shared var` (Kl has no type aliases). A pub
-  type's fields and variants are all visible. A module's own items are
-  visible in it unqualified; it can't see the program's items.
+  type's fields and variants are all visible, and a pub item can't show a
+  private type of its module (in a pub function's parameters or result, a
+  pub struct's fields, a pub enum's values, a pub global's type). A
+  module's own items are visible in it unqualified; it can't see the
+  program's items. A module can't take a built-in's name (`print`,
+  `i64`, ...), as the program can't.
 - **Names**: another module's items are `m.f(...)`, `m.CONST`, `m.Type` in
   every type position (parameters, fields, `alloc(m.Type)`, `[]m.Type`),
   `m.Type { ... }` literals, and `m.Enum.Variant` in values and patterns.
@@ -1421,7 +1425,10 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   any module, are visible everywhere unqualified, so `use board;` works as
   it always has. Nothing else may take a device's name.
 - **Root only**: `fn main`, `interrupt` handlers and `every`.
-- **Errors**, each with notes: a private item used from outside (a note at
+- **Errors**, each with notes: a module name that is also a name `use
+  m.{x}` brings in; a module file that can't be read (not UTF-8, no
+  permission: not a reason to take a built-in library of that name); one
+  file under two names (a link); a private item used from outside (a note at
   the item and `= help: ... add pub`), an unknown module or item (a device
   written `board.Seg7`; a module's item not brought in; the program's item
   from a module), a cycle, a file next to the program with a built-in
@@ -1592,10 +1599,14 @@ src/ide.rs recording what the checker resolves. It gives:
 
 Modules (`use NAME;`) are read from the open documents first, then the
 disk, and every document is analysed again when any changes. A problem in
-a module is published on the module's document when it is open (merged
-with that document's own analysis), else at the `use` that brings the
-module in, with the place as relatedInformation. A document without `fn
-main` is checked as a module (no "no `main`" error).
+a module is published on the module's document when it is open (two
+analyses' diagnostics with the same place, severity and message are one),
+else at the `use` that brings the module in, each one, its message
+starting with the place (`faulty.kl:4:5: ...`), and the place as
+relatedInformation. A document without `fn main` is checked as a module
+(no "no `main`" error), and, when an open program uses it, with that
+program's other modules, for their devices: its diagnostics are then the
+program's analysis's.
 
 Positions are UTF-16, as LSP's default. The target decides some checks
 (Linux allows only the whitelisted registers, `interrupt` is bare metal

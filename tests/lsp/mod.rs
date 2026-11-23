@@ -414,11 +414,38 @@ fn modules(s: &mut Session) -> Result<(), String> {
         "a problem in a module that isn't open",
         &d,
         &[
-            "mismatched types",
+            "faulty.kl:4:5: mismatched types",
+            "faulty.kl:8:5: unknown name `missing`",
             r#""range":{"start":{"line":0,"character":0},"end":{"line":0,"character":11}}"#,
             r#""message":"the problem is here""#,
             &format!("file://{}", fpath.display()),
         ],
     )?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uuri)));
+
+    // Two problems at one place are two diagnostics.
+    let two = "fn main(x: i64) -> u8 {\n    0\n}\n";
+    let turi = format!("file://{}", dir.join("two.kl").display());
+    open(s, &turi, two);
+    let d = s.latest_diagnostics(&turi)?;
+    has("two problems at one place", &d, &["`main` takes no parameters", "`main` must return nothing or i32, not u8"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&turi)));
+
+    // A module that uses a device the program brings in (`use board;`):
+    // open beside the program, it is checked in the program's context.
+    let lpath = dir.join("lights.kl");
+    let ltext = std::fs::read_to_string(&lpath).unwrap();
+    let luri = format!("file://{}", lpath.display());
+    let prog = text.replace("use shapes;\n", "use shapes;\nuse lights;\n").replace("    let r = square(3);\n", "    let r = square(3);\n    lights.on(1);\n");
+    change(s, &uri, 6, &prog);
+    open(s, &luri, &ltext);
+    let d = s.latest_diagnostics(&luri)?;
+    has("a module in its program's context", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(52, "textDocument/hover", &at(&luri, pos(&ltext, "Board.leds", 0, 7)))?;
+    has("hover in a module on its program's device", &h, &["reg Board.leds : RW u16"])?;
+    // Without the program, it is checked alone.
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    let d = s.latest_diagnostics(&luri)?;
+    has("a module checked alone", &d, &["unknown name `Board`"])?;
     Ok(())
 }

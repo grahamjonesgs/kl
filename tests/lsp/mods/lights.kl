@@ -1,0 +1,6 @@
+// tests/lsp/mod.rs: a module that uses a device without `use board;` of
+// its own: fine in the program (devices are global), and the language
+// server checks it in that program's context when the program is open.
+pub fn on(n: u16) {
+    Board.leds = n;
+}
