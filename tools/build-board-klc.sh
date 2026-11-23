@@ -7,7 +7,7 @@
 #                                (/data/bin, say). It needs the board's
 #                                clang (/opt/llvm/bin, on PATH in login
 #                                shells) and nothing else: the runtime and
-#                                lib/board.kl are compiled into it.
+#                                libraries (lib/*.kl) are compiled into it.
 #   klc-baremetal-kit.tar.gz     what `--target klausscpu-none` needs from
 #                                klausscpu-runtime (klausscpu.ld, mmio.h, the
 #                                start-up code in src/ and picolibc-install);

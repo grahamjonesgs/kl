@@ -91,6 +91,75 @@ Some details of the common ones:
 - `Timer.clock_ms` is a 64-bit read-only millisecond clock. It is the way to
   tell the time.
 
+## Letters on the display: `use display;`
+
+The hex registers can only show the digits 0 to F. Newer bitstreams add a
+register, `SEG_RAW`, that drives the segments directly: one byte per digit,
+byte 0 the rightmost, bits 0 to 6 the segments a to g and bit 7 the decimal
+point.
+
+```text
+ aaa
+f   b
+ ggg
+e   c
+ ddd  .dp
+```
+
+`use display;` (lib/display.kl) computes those patterns. Its functions are
+pure arithmetic, so they work on every target, with or without `use board;`:
+
+```kl
+use display;
+
+fn main() {
+    // Text, left-aligned; a '.' lights the point of the digit before it.
+    let t = display_text("12.5 C");
+    print(display_digit(t, 6) == display_glyph('2') | DISPLAY_DP, "\n");
+    // Numbers, right-aligned, with blank leading digits.
+    print(display_dec(-42) == display_text("     -42"), "\n");
+    print(display_fixed(5, 2) == display_text("     0.05"), "\n");
+    print(display_dec(123456789) == DISPLAY_DASHES, "\n");    // too wide
+    // Hex with a lower-case b and d, which aren't 8 and 0.
+    print(display_hex(0xBD, 2) == display_text("      bd"), "\n");
+    print(display_glyph('b') == DISPLAY_C | DISPLAY_D | DISPLAY_E | DISPLAY_F | DISPLAY_G, "\n");
+}
+```
+```text output
+true
+true
+true
+true
+true
+true
+```
+
+| Function | Gives |
+|---|---|
+| `display_text(s)` | `s` left-aligned; characters past the eighth digit are dropped |
+| `display_dec(n)` | `n` right-aligned, `-` before a negative; all `-` if it doesn't fit |
+| `display_fixed(n, places)` | the same with the point `places` digits from the right, zero-padded |
+| `display_hex(n, digits)` | the low `digits` (1 to 8) hex digits |
+| `display_glyph(c)` | the segments of one ASCII character (anything unknown is `-`) |
+| `display_put(segs, i, g)`, `display_digit(segs, i)` | replace or read digit `i`, 0 the rightmost |
+
+`DISPLAY_A` to `DISPLAY_G` and `DISPLAY_DP` are the segment bits, and
+`DISPLAY_BLANK` and `DISPLAY_DASHES` the all-blank and all-`-` patterns.
+lib/display.kl lists every character's glyph. The names start with
+`display_` because a library's items share the program's names.
+
+Showing a pattern needs `SEG_RAW`, which is **coming soon**: a newer
+bitstream has it, and lib/board.kl will get it as `Seg7.raw` once that
+bitstream is the board's. Then this will work:
+
+```kl fragment
+Seg7.raw = display_text("HELLO");
+```
+
+Until then, the board's display has the hex registers, `Seg7.all` and the
+others above. examples/display_art.kl draws patterns as ASCII art, to see
+them without the board.
+
 ## Declaring a register
 
 `lib/board.kl` is written in the same language you can use. A device looks

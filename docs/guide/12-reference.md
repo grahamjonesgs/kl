@@ -171,7 +171,7 @@ label; `break 'l` and `continue 'l` reach the loop it names.
 ```text
 fn name(a: T, ...) [-> R] { }            struct Name { f: T, ... }
 enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use `let` constants)
-shared var NAME: T = const;               use board;
+shared var NAME: T = const;               use board;   use display;
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
 ```
@@ -376,8 +376,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 ## Known limitations
 
 - **No floating point.**
-- **No modules**: `use` takes only klc's built-in library, `board`. A program
-  is one file.
+- **No modules**: `use` takes only klc's built-in libraries, `board` and
+  `display`, whose items join the program's one namespace. A program is one
+  file.
 - **No generics** (growable arrays and `String` are built in) and **no
   closures**: functions are plain values with no captured state.
 - **No printing** of structs, arrays or tagged unions; `<` and the other

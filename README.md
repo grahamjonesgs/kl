@@ -701,6 +701,33 @@ hardware and Kl has no floating point yet).
 - crt0 shows its progress on the LEDs (0x1111 to 0x4444, then 0) before
   `main` runs.
 
+### 7-segment patterns (`use display;`)
+
+`use display;` (lib/display.kl) computes segment patterns for the
+eight-digit display: a `u64` with one byte per digit, byte 0 the rightmost,
+bits 0..6 the segments a..g and bit 7 the decimal point. The functions are
+pure (no register access, no `use board;` needed), so they run and test on
+every target; showing the result takes the display's `SEG_RAW` register
+(`Seg7.raw = display_text("HELLO");`), which comes with a newer bitstream
+and isn't in lib/board.kl yet. Until then the board has the hex registers
+(`Seg7.all` and the rest).
+
+| Item | Gives |
+|---|---|
+| `display_text(s: str) -> u64` | `s` left-aligned, blank-padded; a `.` lights the previous digit's point (`"12.34"` takes 4 digits); past 8 digits dropped |
+| `display_dec(n: i64) -> u64` | `n` right-aligned, `-` for negatives; all `-` if it needs more than 8 digits |
+| `display_fixed(n: i64, places: u64) -> u64` | like `display_dec` with the point `places` digits from the right, zero-padded (`display_fixed(-5, 2)` shows `-0.05`) |
+| `display_hex(n: u64, digits: u64) -> u64` | the low `digits` (1 to 8) hex digits, with `b` and `d` in lower case |
+| `display_glyph(c: u8) -> u8` | the segments of an ASCII character (the table is in lib/display.kl; unknown characters give `-`) |
+| `display_put(segs, i, glyph)`, `display_digit(segs, i)` | replace or read digit `i` (0 the rightmost) |
+| `DISPLAY_A` .. `DISPLAY_G`, `DISPLAY_DP` | the segment bits (u8) |
+| `DISPLAY_BLANK`, `DISPLAY_DASHES` | all blank, all `-` (u64) |
+
+Since `use` copies a library's items into the program's one namespace,
+the names carry a `display_` prefix, and a program that defines one of them
+again gets an error at its own definition. examples/display_art.kl draws
+patterns as ASCII art.
+
 ### Interrupts (K5)
 
 A program can do work when an interrupt arrives: on bare metal with an

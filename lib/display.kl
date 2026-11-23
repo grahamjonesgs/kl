@@ -1,0 +1,201 @@
+// lib/display.kl: 7-segment patterns for Kl programs (`use display;`).
+//
+// Pure functions that compute a 64-bit pattern for the eight-digit display:
+// one byte per digit, byte 0 the rightmost digit and byte 7 the leftmost.
+// In each byte bits 0..6 are the segments a..g and bit 7 the decimal point,
+// 1 = lit:
+//
+//      aaa
+//     f   b
+//      ggg
+//     e   c
+//      ddd  .dp
+//
+// Nothing here touches a register (and nothing needs `use board;`), so it
+// works on every target. The display will take such a pattern through its
+// SEG_RAW register on a newer bitstream (`Seg7.raw = display_text("HELLO");`).
+// The names are prefixed `display_` and `DISPLAY_` because a library's items
+// join the program's one namespace.
+//
+// The glyphs (display_glyph; either case unless both are listed):
+//
+//     0-9         the usual digits (O is drawn as 0)
+//     A b C d E F G H I J L P q r S t U y   the usual letters
+//     n o         N and O in lower case: n, o (O upper case is 0)
+//     c h u o     lower-case forms for c, h, u, o; C, H, U, O are upper
+//     K           an approximation: H with a top bar and no upper right
+//     M           an approximation: an upside-down U (a b c e f)
+//     V           drawn as u
+//     Z           drawn as 2
+//     W X         can't be drawn: '-'
+//     ' ' blank   '-' g      '_' d      '=' d g    '"' b f    '\'' b
+//     '[' a d e f            ']' a b c d           '?' a b e g
+//     '.'         the decimal point alone
+//     anything else           '-' (segment g)
+
+let DISPLAY_A: u8 = 0x01;      // top
+let DISPLAY_B: u8 = 0x02;      // upper right
+let DISPLAY_C: u8 = 0x04;      // lower right
+let DISPLAY_D: u8 = 0x08;      // bottom
+let DISPLAY_E: u8 = 0x10;      // lower left
+let DISPLAY_F: u8 = 0x20;      // upper left
+let DISPLAY_G: u8 = 0x40;      // middle
+let DISPLAY_DP: u8 = 0x80;     // the decimal point
+
+/// Every digit blank.
+let DISPLAY_BLANK: u64 = 0;
+
+/// Every digit '-': what display_dec and display_fixed show for a number that
+/// doesn't fit.
+let DISPLAY_DASHES: u64 = 0x4040_4040_4040_4040;
+
+/// The segments that draw ASCII character `c` (the table above).
+fn display_glyph(c: u8) -> u8 {
+    match c {
+        '0' | 'O' => 0x3F,          // a b c d e f
+        '1' => 0x06,                // b c
+        '2' | 'Z' | 'z' => 0x5B,    // a b d e g
+        '3' => 0x4F,                // a b c d g
+        '4' => 0x66,                // b c f g
+        '5' | 'S' | 's' => 0x6D,    // a c d f g
+        '6' => 0x7D,                // a c d e f g
+        '7' => 0x07,                // a b c
+        '8' => 0x7F,                // a b c d e f g
+        '9' => 0x6F,                // a b c d f g
+        'A' | 'a' => 0x77,          // a b c e f g
+        'B' | 'b' => 0x7C,          // c d e f g
+        'C' => 0x39,                // a d e f
+        'c' => 0x58,                // d e g
+        'D' | 'd' => 0x5E,          // b c d e g
+        'E' | 'e' => 0x79,          // a d e f g
+        'F' | 'f' => 0x71,          // a e f g
+        'G' | 'g' => 0x3D,          // a c d e f
+        'H' => 0x76,                // b c e f g
+        'h' => 0x74,                // c e f g
+        'I' | 'i' => 0x30,          // e f
+        'J' | 'j' => 0x1E,          // b c d e
+        'K' | 'k' => 0x75,          // a c e f g
+        'L' | 'l' => 0x38,          // d e f
+        'M' | 'm' => 0x37,          // a b c e f
+        'N' | 'n' => 0x54,          // c e g
+        'o' => 0x5C,                // c d e g
+        'P' | 'p' => 0x73,          // a b e f g
+        'Q' | 'q' => 0x67,          // a b c f g
+        'R' | 'r' => 0x50,          // e g
+        'T' | 't' => 0x78,          // d e f g
+        'U' => 0x3E,                // b c d e f
+        'u' | 'V' | 'v' => 0x1C,    // c d e
+        'Y' | 'y' => 0x6E,          // b c d f g
+        ' ' => 0x00,
+        '_' => 0x08,                // d
+        '=' => 0x48,                // d g
+        '"' => 0x22,                // b f
+        '\'' => 0x02,               // b
+        '[' => 0x39,                // a d e f
+        ']' => 0x0F,                // a b c d
+        '?' => 0x53,                // a b e g
+        '.' => 0x80,                // dp
+        _ => 0x40,                  // '-', and W, X and the rest: g
+    }
+}
+
+/// `segs` with digit `i` (0 the rightmost, 7 the leftmost) replaced by
+/// `glyph`. An `i` past 7 changes nothing.
+fn display_put(segs: u64, i: u64, glyph: u8) -> u64 {
+    if i > 7 {
+        return segs;
+    }
+    let shift = i * 8;
+    (segs & !(0xFF << shift)) | ((glyph as u64) << shift)
+}
+
+/// Digit `i` of `segs` (0 the rightmost); 0 (blank) for an `i` past 7.
+fn display_digit(segs: u64, i: u64) -> u8 {
+    if i > 7 {
+        return 0;
+    }
+    (segs >> (i * 8)) as u8
+}
+
+/// `s` left-aligned on the display, the digits after it blank. A '.' lights
+/// the decimal point of the character before it instead of taking a digit
+/// of its own ("12.34" takes four), unless there is none or its point is
+/// lit already: then it is a blank digit with the point lit (".5", "1..").
+/// Characters past the eighth digit are dropped.
+fn display_text(s: str) -> u64 {
+    var out = DISPLAY_BLANK;
+    var n: u64 = 0;             // digits used, from the left
+    for c in s {
+        if c == '.' && n > 0 && display_digit(out, 8 - n) & DISPLAY_DP == 0 {
+            out = display_put(out, 8 - n, display_digit(out, 8 - n) | DISPLAY_DP);
+        } else if n < 8 {
+            out = display_put(out, 7 - n, display_glyph(c));
+            n += 1;
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// `n` right-aligned with a decimal point lit on digit `places` (0 the
+/// rightmost; none for 0) and zeros up to it, '-' before a negative value,
+/// the digits to the left blank. DISPLAY_DASHES if it doesn't fit.
+fn display_fixed(n: i64, places: u64) -> u64 {
+    // The magnitude as a u64: right for i64's minimum too, whose negation
+    // doesn't fit an i64.
+    var m = n as u64;
+    if n < 0 {
+        m = 0 - m;
+    }
+    var out = DISPLAY_BLANK;
+    var i: u64 = 0;
+    loop {
+        if i > 7 {
+            return DISPLAY_DASHES;
+        }
+        var g = display_glyph('0' + (m % 10) as u8);
+        if places > 0 && i == places {
+            g |= DISPLAY_DP;
+        }
+        out = display_put(out, i, g);
+        m /= 10;
+        i += 1;
+        if m == 0 && i > places {
+            break;
+        }
+    }
+    if n < 0 {
+        if i > 7 {
+            return DISPLAY_DASHES;
+        }
+        out = display_put(out, i, DISPLAY_G);
+    }
+    out
+}
+
+/// `n` right-aligned in decimal, '-' before a negative value, the digits to
+/// the left blank. DISPLAY_DASHES if it takes more than eight digits, the sign
+/// included.
+fn display_dec(n: i64) -> u64 {
+    display_fixed(n, 0)
+}
+
+/// The low `digits` hex digits of `n` (1 to 8; fewer are 1, more 8),
+/// right-aligned with leading zeros, the digits to the left blank. The
+/// letters are A b C d E F.
+fn display_hex(n: u64, digits: u64) -> u64 {
+    var count = digits;
+    if count < 1 {
+        count = 1;
+    } else if count > 8 {
+        count = 8;
+    }
+    var out = DISPLAY_BLANK;
+    for i in 0..count {
+        let v = ((n >> (i * 4)) & 0xF) as u8;
+        let c = if v < 10 { '0' + v } else { 'A' + v - 10 };
+        out = display_put(out, i, display_glyph(c));
+    }
+    out
+}

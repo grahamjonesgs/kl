@@ -1,0 +1,78 @@
+// lib/display.kl's 7-segment patterns drawn as ASCII art, three lines of
+// `_` and `|` for the eight digits, so they can be checked by eye on the PC.
+// Pure computation: it runs everywhere. On a bitstream with the SEG_RAW
+// register, `Seg7.raw = display_text("HELLO");` would show the real thing.
+use display;
+
+/// `on` if segment `bit` of `g` is lit, else blanks.
+fn lit(g: u8, bit: u8, on: str) -> str {
+    if g & bit != 0 { on } else { " " }
+}
+
+/// The three lines of `segs`, four columns a digit (the last one for the
+/// decimal point), leftmost digit first; no blanks at the ends of lines.
+fn draw(label: str, segs: u64) {
+    print(label, "\n");
+    for row in 0..3 {
+        var line: String = [];
+        defer free(line);
+        append(&line, "    ");
+        var i: u64 = 8;
+        while i > 0 {
+            i -= 1;
+            let g = display_digit(segs, i);
+            if row == 0 {
+                append(&line, " ", lit(g, DISPLAY_A, "_"), "  ");
+            } else if row == 1 {
+                append(&line, lit(g, DISPLAY_F, "|"), lit(g, DISPLAY_G, "_"), lit(g, DISPLAY_B, "|"), " ");
+            } else {
+                append(&line, lit(g, DISPLAY_E, "|"), lit(g, DISPLAY_D, "_"), lit(g, DISPLAY_C, "|"), lit(g, DISPLAY_DP, "."));
+            }
+        }
+        var end = line.len;
+        while end > 0 && line[end - 1] == ' ' {
+            end -= 1;
+        }
+        print(line[..end], "\n");
+    }
+}
+
+fn main() {
+    draw("display_text(\"HELLO\")", display_text("HELLO"));
+    draw("display_text(\"Pi 3.1416\")", display_text("Pi 3.1416"));
+    draw("display_dec(-1234567)", display_dec(-1234567));
+    draw("display_fixed(-5, 2)", display_fixed(-5, 2));
+    draw("display_hex(0xBADC0DE, 8)", display_hex(0xBAD_C0DE, 8));
+    draw("display_dec(123456789): too wide", display_dec(123456789));
+    draw("display_text(\"[uSE] ?\")", display_text("[uSE] ?"));
+}
+
+// targets: x86 linux baremetal
+// out: display_text("HELLO")
+// out:          _           _
+// out:     |_| |_  |   |   | |
+// out:     | | |_  |_  |_  |_|
+// out: display_text("Pi 3.1416")
+// out:      _           _               _
+// out:     |_| |        _|   | |_|   | |_
+// out:     |   |        _|.  |   |   | |_|
+// out: display_dec(-1234567)
+// out:              _   _       _   _   _
+// out:      _    |  _|  _| |_| |_  |_    |
+// out:           | |_   _|   |  _| |_|   |
+// out: display_fixed(-5, 2)
+// out:                          _   _   _
+// out:                      _  | | | | |_
+// out:                         |_|.|_|  _|
+// out: display_hex(0xBADC0DE, 8)
+// out:      _       _       _   _       _
+// out:     | | |_  |_|  _| |   | |  _| |_
+// out:     |_| |_| | | |_| |_  |_| |_| |_
+// out: display_dec(123456789): too wide
+// out:
+// out:      _   _   _   _   _   _   _   _
+// out:
+// out: display_text("[uSE] ?")
+// out:      _       _   _   _       _
+// out:     |       |_  |_    |      _|
+// out:     |_  |_|  _| |_   _|     |

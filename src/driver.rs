@@ -11,8 +11,9 @@ use crate::{check, lexer, lower, names, parser};
 const KLRT_C: &str = include_str!("../runtime/klrt.c");
 
 /// The libraries `use NAME;` can name, built into klc like the runtime.
-/// lib/board.kl is generated from klaussCPU's MMIO_MAP.md (`klc gen-board`).
-const LIBRARIES: &[(&str, &str)] = &[("board", include_str!("../lib/board.kl"))];
+/// lib/board.kl is generated from klaussCPU's MMIO_MAP.md (`klc gen-board`);
+/// lib/display.kl (7-segment patterns) is written by hand.
+const LIBRARIES: &[(&str, &str)] = &[("board", include_str!("../lib/board.kl")), ("display", include_str!("../lib/display.kl"))];
 
 pub struct BuildOptions {
     pub input: PathBuf,

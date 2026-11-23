@@ -1,0 +1,143 @@
+// lib/display.kl: the patterns of every glyph class, text with dots and
+// truncation, decimal (i64's minimum and the overflows included), fixed
+// point, hex, and replacing and reading single digits. With `use board;`
+// too: the two libraries share the namespace without a clash.
+use board;
+use display;
+
+let HEX = "0123456789abcdef";
+
+/// `v` as 16 hex digits, a byte to a digit pair.
+fn hex(v: u64) {
+    print("0x");
+    var i: i64 = 15;
+    while i >= 0 {
+        let d = ((v >> (i * 4) as u64) & 0xF) as i64;
+        print(HEX[d..d + 1]);
+        i -= 1;
+    }
+}
+
+/// The glyph of each character of `s`, as two hex digits each.
+fn glyphs(label: str, s: str) {
+    print(label, ":");
+    for c in s {
+        let g = display_glyph(c) as i64;
+        print(" ", HEX[g >> 4..(g >> 4) + 1], HEX[g & 0xF..(g & 0xF) + 1]);
+    }
+    print("\n");
+}
+
+fn show(label: str, v: u64) {
+    print(label, " ");
+    hex(v);
+    print("\n");
+}
+
+fn main() {
+    glyphs("digits", "0123456789");
+    glyphs("upper", "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    glyphs("lower", "abcdefghijklmnopqrstuvwxyz");
+    glyphs("marks", " -_=\"'[]?.");
+    glyphs("other", "!#@~\x01\x7f\xff");
+    print("bits ", DISPLAY_A, " ", DISPLAY_B, " ", DISPLAY_C, " ", DISPLAY_D, " ", DISPLAY_E, " ", DISPLAY_F, " ", DISPLAY_G, " ", DISPLAY_DP, " ", DISPLAY_BLANK, "\n");
+
+    show("text HELLO", display_text("HELLO"));
+    show("text 12.34", display_text("12.34"));
+    show("text .5", display_text(".5"));
+    show("text ..", display_text(".."));
+    show("text 1..2", display_text("1..2"));
+    show("text empty", display_text(""));
+    show("text 123456789", display_text("123456789"));
+    show("text 12345678.9", display_text("12345678.9"));
+    show("text a.b.c.d.e.f.g.h.i.", display_text("a.b.c.d.e.f.g.h.i."));
+    show("text Hi there", display_text("Hi there"));
+
+    show("dec 0", display_dec(0));
+    show("dec 7", display_dec(7));
+    show("dec -1", display_dec(-1));
+    show("dec 12345678", display_dec(12345678));
+    show("dec -1234567", display_dec(-1234567));
+    show("dec 123456789", display_dec(123456789));
+    show("dec -12345678", display_dec(-12345678));
+    show("dec i64 min", display_dec(-9223372036854775807 - 1));
+    show("dec i64 max", display_dec(9223372036854775807));
+
+    show("fixed 5 2", display_fixed(5, 2));
+    show("fixed -5 2", display_fixed(-5, 2));
+    show("fixed -5 1", display_fixed(-5, 1));
+    show("fixed 12345 2", display_fixed(12345, 2));
+    show("fixed 42 0", display_fixed(42, 0));
+    show("fixed 0 3", display_fixed(0, 3));
+    show("fixed 1234567 7", display_fixed(1234567, 7));
+    show("fixed -1234567 7", display_fixed(-1234567, 7));
+    show("fixed -123456 5", display_fixed(-123456, 5));
+    show("fixed 5 8", display_fixed(5, 8));
+    show("fixed 5 huge", display_fixed(5, 0xFFFF_FFFF_FFFF_FFFF));
+    show("fixed i64 min 3", display_fixed(-9223372036854775807 - 1, 3));
+
+    show("hex bd 2", display_hex(0xBD, 2));
+    show("hex deadbeef 8", display_hex(0xDEAD_BEEF, 8));
+    show("hex abcdef 6", display_hex(0xAB_CDEF, 6));
+    show("hex 12345 3", display_hex(0x1_2345, 3));
+    show("hex 1 0", display_hex(1, 0));
+    show("hex ffffffffff 9", display_hex(0xFF_FFFF_FFFF, 9));
+
+    let hello = display_text("HELLO");
+    show("put 0 dp", display_put(hello, 0, DISPLAY_DP));
+    show("put 7 L", display_put(hello, 7, display_glyph('L')));
+    show("put 3 dp on O", display_put(hello, 3, display_digit(hello, 3) | DISPLAY_DP));
+    show("put 8", display_put(hello, 8, 0xFF));
+    show("put blank 4", display_put(DISPLAY_BLANK, 4, DISPLAY_A | DISPLAY_D | DISPLAY_G));
+    print("digit 7 ", display_digit(hello, 7), " 3 ", display_digit(hello, 3), " 0 ", display_digit(hello, 0), " 8 ", display_digit(hello, 8), "\n");
+}
+
+// out: digits: 3f 06 5b 4f 66 6d 7d 07 7f 6f
+// out: upper: 77 7c 39 5e 79 71 3d 76 30 1e 75 38 37 54 3f 73 67 50 6d 78 3e 1c 40 40 6e 5b
+// out: lower: 77 7c 58 5e 79 71 3d 74 30 1e 75 38 37 54 5c 73 67 50 6d 78 1c 1c 40 40 6e 5b
+// out: marks: 00 40 08 48 22 02 39 0f 53 80
+// out: other: 40 40 40 40 40 40 40
+// out: bits 1 2 4 8 16 32 64 128 0
+// out: text HELLO 0x767938383f000000
+// out: text 12.34 0x06db4f6600000000
+// out: text .5 0x806d000000000000
+// out: text .. 0x8080000000000000
+// out: text 1..2 0x86805b0000000000
+// out: text empty 0x0000000000000000
+// out: text 123456789 0x065b4f666d7d077f
+// out: text 12345678.9 0x065b4f666d7d07ff
+// out: text a.b.c.d.e.f.g.h.i. 0xf7fcd8def9f1bdf4
+// out: text Hi there 0x7630007874795079
+// out: dec 0 0x000000000000003f
+// out: dec 7 0x0000000000000007
+// out: dec -1 0x0000000000004006
+// out: dec 12345678 0x065b4f666d7d077f
+// out: dec -1234567 0x40065b4f666d7d07
+// out: dec 123456789 0x4040404040404040
+// out: dec -12345678 0x4040404040404040
+// out: dec i64 min 0x4040404040404040
+// out: dec i64 max 0x4040404040404040
+// out: fixed 5 2 0x0000000000bf3f6d
+// out: fixed -5 2 0x0000000040bf3f6d
+// out: fixed -5 1 0x000000000040bf6d
+// out: fixed 12345 2 0x000000065bcf666d
+// out: fixed 42 0 0x000000000000665b
+// out: fixed 0 3 0x00000000bf3f3f3f
+// out: fixed 1234567 7 0xbf065b4f666d7d07
+// out: fixed -1234567 7 0x4040404040404040
+// out: fixed -123456 5 0x0040865b4f666d7d
+// out: fixed 5 8 0x4040404040404040
+// out: fixed 5 huge 0x4040404040404040
+// out: fixed i64 min 3 0x4040404040404040
+// out: hex bd 2 0x0000000000007c5e
+// out: hex deadbeef 8 0x5e79775e7c797971
+// out: hex abcdef 6 0x0000777c395e7971
+// out: hex 12345 3 0x00000000004f666d
+// out: hex 1 0 0x0000000000000006
+// out: hex ffffffffff 9 0x7171717171717171
+// out: put 0 dp 0x767938383f000080
+// out: put 7 L 0x387938383f000000
+// out: put 3 dp on O 0x76793838bf000000
+// out: put 8 0x767938383f000000
+// out: put blank 4 0x0000004900000000
+// out: digit 7 118 3 63 0 0 8 0

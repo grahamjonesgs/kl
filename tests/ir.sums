@@ -71,6 +71,9 @@ bbbcefe7677f806c klausscpu-linux tests/run/control_flow.kl
 41bb1bd4ec7038a7 x86_64-linux tests/run/defer.kl
 202d9aa1ce55e231 klausscpu-linux tests/run/defer.kl
 a8de550365222e97 klausscpu-none tests/run/defer.kl
+1d62aea44599c4c4 x86_64-linux tests/run/display_patterns.kl
+6657ddbb2867890a klausscpu-linux tests/run/display_patterns.kl
+69be73def1d99af6 klausscpu-none tests/run/display_patterns.kl
 66a9870d3fa96978 x86_64-linux tests/run/div_zero_panic.kl
 bd8829788024f666 klausscpu-linux tests/run/div_zero_panic.kl
 f99be0eccad3d822 klausscpu-none tests/run/div_zero_panic.kl
@@ -351,6 +354,9 @@ d493802e771bd208 klausscpu-linux tests/hw/wait_trigger.kl
 f20b5a6749c02cfb x86_64-linux tests/hw/whole_registers.kl
 5faafd69e4546ead klausscpu-linux tests/hw/whole_registers.kl
 e5e08832a01733b9 klausscpu-none tests/hw/whole_registers.kl
+f26c4f7580ac2114 x86_64-linux examples/display_art.kl
+249fb5592b77b3be klausscpu-linux examples/display_art.kl
+0659248c8dff05c6 klausscpu-none examples/display_art.kl
 e2c45beead7d586c x86_64-linux examples/every_counter.kl
 bcc4c3c4c52b3642 klausscpu-linux examples/every_counter.kl
 f588e5ce3f46dc3f klausscpu-none examples/every_counter.kl
