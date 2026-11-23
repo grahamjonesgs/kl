@@ -1,0 +1,19 @@
+// Where Option and Result values are taken from (milestone O): a let-else
+// with several names matches its value once per name, so the value must
+// be a place read again unchanged, or movable into a hidden local; a
+// method through a raw pointer needs `unsafe`.
+enum Shape { Rect(i64, i64), Empty }
+
+var SHAPES: [2]Shape = [Shape.Empty, Shape.Empty];
+
+fn pick() -> i64 { 1 }
+
+fn main() {
+    let Shape.Rect(w, h) = SHAPES[pick()] else { return; };
+    let o: Option<i64> = Some(1);
+    let r = &o as *raw Option<i64>;
+    print(r.is_some(), "\n");
+}
+
+// error: option_places.kl:12:28: error: a let-else with several names matches its value once per name, and this place can't be read again unchanged (it isn't a variable, or it has an index that runs code)
+// error: option_places.kl:15:11: error: can't call a method through a raw pointer outside an `unsafe` block
