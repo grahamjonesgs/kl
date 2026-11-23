@@ -24,14 +24,18 @@ needs from the ones before:
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
 
+Graham (2026-11-23): go through all six without waiting for him, board
+tests and merges included, with a short report after each merge; stop only
+for a failure or a review finding that needs his call.
+
 Each milestone follows the usual route: an Opus agent builds it, an
 independent Opus reviewer attacks it, the findings are fixed with
 regression tests, then `cargo test`, the board (Linux normal and checked,
 bare metal), the guide's chapters, the editors' grammars and the language
 server.
 
-The designs below are proposals: the syntax questions marked **decide** are
-Graham's to settle before that milestone starts.
+The designs below are proposals, refined as each milestone is built. Graham
+settled the three syntax questions on 2026-11-23 (marked **Decided**).
 
 ### F: C interop
 
@@ -75,7 +79,7 @@ impl Point {
 }
 ```
 
-- **decide**: the receiver syntax. Proposal: `self` is a read-only view
+- **Decided** (Graham, 2026-11-23): the receiver syntax. `self` is a read-only view
   (`*const Self`), `var self` a writable one (`*Self`), `self: Self` takes
   the value (a move for owners). Calls borrow automatically: `p.move_by(3)`
   takes `&p`, and needs `p` to be a `var`.
@@ -92,7 +96,7 @@ impl Point {
 Why: the guide twice works around their absence (`-1` for "none yet", and
 `wait`'s `else` branch); errors are ad hoc enums.
 
-- **decide**: the spelling. Proposal, as Rust: built-in generic enums
+- **Decided** (Graham, 2026-11-23): the spelling, as Rust. Built-in generic enums
   `Option<T>` (`Some(x)`, `None`) and `Result<T, E>` (`Ok(x)`, `Err(e)`),
   with the variant names usable bare. Built in like `[dyn]T`: no
   user-defined generics.
@@ -103,7 +107,8 @@ Why: the guide twice works around their absence (`-1` for "none yet", and
   `unwrap_or`, `is_ok`, `is_err`.
 - Ownership: an `Option` of an owner is an owner; `match` and `?` move out
   of it.
-- Uses in the libraries: `text.parse_int` returns `Result<i64, ParseError>`;
+- Uses in the libraries (**Decided**, Graham 2026-11-23: replace the old
+  forms, no second API): `text.parse_int` returns `Result<i64, ParseError>`;
   `uart.try_getc` returns `Option<u8>`; `wait change ... within T ms`
   without `else` could give an `Option` (to decide in O).
 
@@ -132,7 +137,7 @@ and no files, only `print`.
   returns a String. No format strings: `fmt` keeps widths and bases.
 - `assert(cond)` and `assert_eq(a, b)` panic with the source line and, for
   `assert_eq`, both values.
-- **decide**: the test syntax. Proposal: `test fn parse_negative() { ... }`
+- **Decided** (Graham, 2026-11-23): the test syntax. `test fn parse_negative() { ... }`
   in any module. `klc test FILE.kl` builds a test program and runs each test
   in its own process (x86 and the board's Linux) or emulator run (bare
   metal), and prints `ok`/`FAIL` per test with a summary and exit status.
@@ -148,6 +153,10 @@ and no files, only `print`.
   "Format Document" and format-on-save work.
 - `cargo test` checks that every example, test program and library file is
   already formatted, and that formatting twice changes nothing.
+- **Decided** (Graham, 2026-11-23): when Z lands, every existing `.kl` file
+  (examples, libraries, tests, guide examples) is reformatted in one
+  mechanical commit; expectations whose line numbers move are re-blessed
+  after checking.
 
 ## 2. Open: the language
 
@@ -202,7 +211,9 @@ and no files, only `print`.
 ## 5. Checks still to run
 
 - **JTAG debugging** of bare-metal programs on the board: needs a
-  bitstream with the debug port enabled (the CPU session's call).
+  bitstream with the debug port enabled. Graham (2026-11-23): ask the CPU
+  session now; asked the same day. Test it between milestones when it is
+  ready.
 - **The VS Code features added on 2026-11-23** in VS Code itself: the
   restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
   `.kl` file icon (0.2.5). Tested on the gjs harness only.
@@ -212,6 +223,8 @@ and no files, only `print`.
 
 ## 6. Housekeeping
 
-- The merged `modules` branch's worktree, ~/.cache/kl-modules, and the
-  symlinks the modules agent left in ~/.cache (klausscc, klausscpu-llvm,
-  klausscpu-runtime, klaussCPU, klm-tmp) can be removed (ask Graham).
+- The symlinks in ~/.cache (klausscc, klausscpu-llvm, klausscpu-runtime,
+  klaussCPU, pointing at ~/Documents/src): a worktree in ~/.cache needs them,
+  since klc finds the toolchain and runtime next to its checkout. Remove them
+  after milestone Z (Graham agreed). The modules worktree and ~/.cache/klm-tmp
+  were removed on 2026-11-23.
