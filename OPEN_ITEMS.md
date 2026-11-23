@@ -24,6 +24,13 @@ needs from the ones before:
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
 
+Graham (2026-11-23, before an unattended night): if a review finding needs
+a design choice, decide it, pick the safest reasonable option, and record it
+here as "decided by Claude, for Graham to review". Stop only for the board's
+flash, other repositories, or a board failure that can't be explained.
+After Z, go on to tooling: language-server rename, signature help and quick
+fixes, then `klc doc`, by the same route. Stop after those.
+
 Graham (2026-11-23): go through all six without waiting for him, board
 tests and merges included, with a short report after each merge; stop only
 for a failure or a review finding that needs his call.
@@ -177,8 +184,10 @@ and no files, only `print`.
 ### P: printing, `assert`, `klc test`
 
 - `print` takes any value: structs as `Point { x: 1, y: 2 }`, arrays and
-  slices as `[1, 2, 3]`, enums as `Some(3)` or `Outcome.TooSoon`, strings
-  quoted inside composites. `format(...)` takes the same arguments and
+  slices as `[1, 2, 3]`, enums as `Some(3)` or `Outcome.TooSoon`.
+  **Decided** (Graham, 2026-11-23): strings are quoted inside composites,
+  as Rust's `{:?}` does (`Person { name: "Ann" }`, `["a", "b c"]`); a
+  top-level string prints as it is. `format(...)` takes the same arguments and
   returns a String. No format strings: `fmt` keeps widths and bases.
 - `assert(cond)` and `assert_eq(a, b)` panic with the source line and, for
   `assert_eq`, both values.
@@ -191,6 +200,9 @@ and no files, only `print`.
 
 ### Z: `klc fmt`
 
+- **Decided** (Graham, 2026-11-23): gofmt style. It fixes indentation,
+  spacing, blank lines and brace placement, keeps the author's line breaks,
+  and never rewraps long lines.
 - `klc fmt FILE...` rewrites files in one canonical style (4-space indent,
   the guide's style); `--check` lists files that would change (for CI).
   Comments are kept where they are.
