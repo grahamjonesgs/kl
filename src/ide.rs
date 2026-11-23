@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::Span;
 use crate::names::Globals;
-use crate::types::{Defs, EnumDef, StructDef, Type};
+use crate::types::{Defs, Enums, StructDef, Type};
 
 /// What a name refers to.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +84,7 @@ pub struct Index {
     /// The top level, as the checker saw it.
     pub structs: Vec<StructDef>,
     pub struct_spans: Vec<Span>,
-    pub enums: Vec<EnumDef>,
+    pub enums: Enums,
     pub enum_spans: Vec<Span>,
     pub devices: Vec<DeviceDef>,
     pub device_spans: Vec<Span>,

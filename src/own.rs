@@ -49,14 +49,22 @@ impl<'a> StaticStrs<'a> {
                 if let H::Match(s, arms) = &e.kind
                     && let Type::Tagged(eid) = s.ty
                 {
+                    // An `Option` or `Result` holding a str (milestone O)
+                    // is a local value, not storage: the str it holds may
+                    // be any (a parameter's, a String's).
+                    let held = prog.enums[eid].generic.is_some();
                     for a in arms {
                         for p in &a.pats {
                             let hir::Pat::Variant(vi, binds) = p else { continue };
                             for (k, b) in binds.iter().enumerate() {
-                                if let Some(id) = b
-                                    && f.locals[*id].ty == Type::Str
-                                    && prog.enums[eid].variants[*vi].fields[k] != Type::Str
-                                {
+                                let Some(id) = b else { continue };
+                                if f.locals[*id].ty != Type::Str {
+                                    continue;
+                                }
+                                if held {
+                                    me.dynamic[*id] = true;
+                                    me.whys[*id] = Some(format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &s.ty, defs: prog.defs() }.to_string())));
+                                } else if prog.enums[eid].variants[*vi].fields[k] != Type::Str {
                                     me.dynamic[*id] = true;
                                     me.whys[*id] = Some("a String's bytes".to_string());
                                 }
@@ -145,6 +153,9 @@ impl<'a> StaticStrs<'a> {
                 }
             }
             H::ArrayRepeat(x, _) if x.ty == Type::Str => out.push((x, "an array's elements".into())),
+            // An `Option` or `Result` isn't storage: it holds a str only as
+            // a local value (it can't be stored when it does, milestone O).
+            H::Variant(eid, _, _) if defs.enums[*eid].generic.is_some() => {}
             H::Variant(eid, vi, xs) => {
                 let def = &defs.enums[*eid];
                 for x in xs.iter().filter(|x| x.ty == Type::Str) {

@@ -14,7 +14,7 @@ use crate::check::CheckOptions;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
-use crate::types::{Defs, EnumDef, EnumId, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef, View};
+use crate::types::{Builtin, Defs, EnumDef, EnumId, Enums, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef, View};
 
 /// Names the language reserves for built-in functions.
 pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone"];
@@ -103,7 +103,7 @@ pub struct Globals {
     pub struct_ids: HashMap<String, StructId>,
     /// Where each struct is declared (for messages).
     pub struct_spans: Vec<Span>,
-    pub enums: Vec<EnumDef>,
+    pub enums: Enums,
     pub enum_ids: HashMap<String, EnumId>,
     pub enum_spans: Vec<Span>,
     pub devices: Vec<DeviceDef>,
@@ -209,6 +209,14 @@ impl Globals {
                     "bool" => Type::Bool,
                     "str" => Type::Str,
                     "String" => Type::String,
+                    "Option" | "Result" => {
+                        let args = if n == "Option" { "<T>" } else { "<T, E>" };
+                        diags.push(
+                            Diag::error(te.span, format!("`{n}` needs its type argument{}: `{n}{args}`", if n == "Option" { "" } else { "s" }))
+                                .help(format!("for example `{n}{}`", if n == "Option" { "<i64>" } else { "<i64, text.ParseError>" })),
+                        );
+                        Type::Error
+                    }
                     _ => match self.struct_ids.get(k) {
                         Some(&id) => {
                             crate::ide::use_(te.span, crate::ide::Def::Struct(id));
@@ -296,7 +304,49 @@ impl Globals {
                 }
                 Type::Fn(ps, Box::new(r))
             }
+            TypeExprKind::Generic(name, args) => {
+                let ts: Vec<Type> = args.iter().map(|a| self.resolve_type(a, diags)).collect();
+                let Some(b) = Builtin::from_name(&name.name) else {
+                    let n = &name.name;
+                    let known = is_builtin_type(n) || self.struct_ids.contains_key(self.key(n, name.span).as_ref()) || self.enum_ids.contains_key(self.key(n, name.span).as_ref());
+                    let msg = if known { format!("`{n}` takes no type arguments") } else { format!("unknown type `{n}`") };
+                    diags.push(Diag::error(te.span, msg).note(None, "only the built-in `Option<T>` and `Result<T, E>` take type arguments: Kl has no generics of its own"));
+                    return Type::Error;
+                };
+                if ts.len() != b.arity() {
+                    let want = if b == Builtin::Option { "one type argument, `Option<T>`" } else { "two type arguments, `Result<T, E>`" };
+                    diags.push(Diag::error(te.span, format!("`{}` takes {want}, but {} {} given", b.name(), ts.len(), if ts.len() == 1 { "was" } else { "were" })));
+                    return Type::Error;
+                }
+                if ts.iter().any(Type::contains_error) {
+                    return Type::Error;
+                }
+                self.generic(b, ts, te.span, diags)
+            }
         }
+    }
+
+    /// The type `Option<T>` or `Result<T, E>` (written at `span`), made
+    /// once per instantiation (`Enums::intern`). An argument may be any
+    /// value type; a `Result` can't hold both an owner and a view (it
+    /// would be both: moved, and live only where views may).
+    pub fn generic(&self, b: Builtin, args: Vec<Type>, span: Span, diags: &mut Diags) -> Type {
+        let defs = self.defs();
+        let owner = args.iter().find(|t| crate::types::owns(t, &defs));
+        let viewer = args.iter().find(|t| crate::types::view_like(t, &defs));
+        if let (Some(o), Some(v)) = (owner, viewer) {
+            diags.push(
+                Diag::error(span, format!("a `{}` can't hold both an owner ({}) and a view ({})", b.name(), self.show(o), self.show(v)))
+                    .note(None, "an `Option` or `Result` holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both")
+                    .help("make the error an owner too (a String, an enum of codes), or return an index instead of the view"),
+            );
+            return Type::Error;
+        }
+        if let Some(t) = args.iter().find(|t| matches!(t, Type::Unit | Type::Never)) {
+            diags.error(span, format!("`{}` can't hold {}", b.name(), self.show(t)));
+            return Type::Error;
+        }
+        Type::Tagged(self.enums.intern(b, args, &self.structs))
     }
 
     /// The name of a struct or enum (its key).
@@ -369,19 +419,20 @@ impl Globals {
     /// counts every view parameter (its structs may not be laid out yet).
     #[allow(clippy::too_many_arguments)]
     pub fn one_input(&self, params: &[Type], ret: &Type, span: Span, what: &str, names: Option<&[String]>, refined: bool, diags: &mut Diags) {
-        if !ret.is_view() {
+        let defs = self.defs();
+        if !crate::types::view_like(ret, &defs) {
             return;
         }
         let views: Vec<usize> = if refined {
-            crate::types::view_sources(params, ret, &self.defs()).unwrap_or_default()
+            crate::types::view_sources(params, ret, &defs).unwrap_or_default()
         } else {
-            (0..params.len()).filter(|&i| params[i].is_view()).collect()
+            (0..params.len()).filter(|&i| crate::types::view_like(&params[i], &defs)).collect()
         };
         let r = self.show(ret);
         let rule = "a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)";
         let msg = match views.len() {
             1 => return,
-            0 if *ret == Type::Str => return,
+            0 if only_strs(ret, &defs) => return,
             0 => format!("{what} returns a view ({r}), but has no view parameter for it to view"),
             n => {
                 let list = match names {
@@ -402,11 +453,35 @@ impl Globals {
     /// (`what`: "an array's elements"). A `str` may be stored (a static
     /// string there).
     pub fn no_view_in(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
-        if !t.is_view() || *t == Type::Str {
+        if !crate::types::view_like(t, &self.defs()) || *t == Type::Str {
             return true;
         }
-        diags.push(Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE));
+        let d = if t.is_view() {
+            Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE)
+        } else {
+            // An `Option` or `Result` holding a view (milestone O).
+            Diag::error(span, format!("{what} can't be {}: it holds a view, so it is a view itself", a_type(&self.show(t).to_string())))
+                .note(None, VIEW_STORAGE_NOTE)
+                .help("store an `Option` of an index or of an owner instead (`Option<i64>`, `Option<String>`)")
+        };
+        diags.push(d);
         false
+    }
+}
+
+/// A type's name with its article: "an Option<str>", "a Result<...>".
+pub fn a_type(t: &str) -> String {
+    let an = t.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']);
+    format!("{} {t}", if an { "an" } else { "a" })
+}
+
+/// Is every view a value of type `t` holds a `str` (so that, from a
+/// function with no view parameter, it may be static)?
+fn only_strs(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Str => true,
+        Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().all(|a| !crate::types::view_like(a, d) || only_strs(a, d))),
+        _ => false,
     }
 }
 
@@ -441,7 +516,13 @@ fn bare(key: &str) -> &str {
 }
 
 fn is_builtin_type(n: &str) -> bool {
-    IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String")
+    IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String") || Builtin::from_name(n).is_some()
+}
+
+/// `Some`, `None`, `Ok` or `Err`, the built-in enums' variants, which are
+/// written bare (milestone O): the built-in enum the name is a variant of.
+pub fn builtin_variant(n: &str) -> Option<Builtin> {
+    crate::types::BUILTIN_VARIANTS.iter().find(|(v, _, _)| *v == n).map(|(_, b, _)| *b)
 }
 
 /// `self` and `Self` name nothing but a method's receiver and an `impl`
@@ -450,7 +531,10 @@ fn is_builtin_type(n: &str) -> bool {
 fn reserved_names(module: &ast::Module, diags: &mut Diags) {
     let mut bad: Vec<(Span, String, &str)> = Vec::new();
     let mut check = |id: &ast::Ident, what: &'static str, n: &str| {
-        if n == "self" || n == "Self" {
+        // A variant or field named `None` is written qualified (`E.None`,
+        // `p.None`), so it means one thing.
+        let variant = builtin_variant(n).is_some() && !matches!(what, "a variant" | "a field" | "a method");
+        if n == "self" || n == "Self" || variant {
             bad.push((id.span, n.to_string(), what));
         }
     };
@@ -474,7 +558,11 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
         }
     }
     for (span, n, what) in bad {
-        let why = if n == "self" { "it is a method's receiver" } else { "it names the type of an `impl` block" };
+        let why = match builtin_variant(&n) {
+            Some(b) => format!("it is a variant of the built-in `{}`, written bare (`{n}`)", b.name()),
+            None if n == "self" => "it is a method's receiver".to_string(),
+            None => "it names the type of an `impl` block".to_string(),
+        };
         diags.push(Diag::error(span, format!("`{n}` can't name {what}: {why}")).help("pick another name"));
     }
 }
@@ -485,7 +573,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         structs: Vec::new(),
         struct_ids: HashMap::new(),
         struct_spans: Vec::new(),
-        enums: Vec::new(),
+        enums: Enums::default(),
         enum_ids: HashMap::new(),
         enum_spans: Vec::new(),
         devices: Vec::new(),
@@ -544,7 +632,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             Item::Enum(e) => {
                 let tagged = e.variants.iter().any(|v| v.fields.is_some());
                 g.enum_ids.insert(n.clone(), g.enums.len());
-                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged });
+                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None });
                 g.enum_spans.push(e.name.span);
                 enum_decls.push(e);
             }
@@ -696,6 +784,13 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         if !contains_node(&g, node, node, &mut Vec::new()) {
             continue;
         }
+        // An `Option` or `Result` can't hold itself but through a struct or
+        // enum of the program, which comes first and is reported (and cut).
+        if let Node::Enum(id) = node
+            && g.enums[id].generic.is_some()
+        {
+            continue;
+        }
         let (what, name, span) = match node {
             Node::Struct(id) => ("struct", &g.structs[id].name, g.struct_spans[id]),
             Node::Enum(id) => ("enum", &g.enums[id].name, g.enum_spans[id]),
@@ -734,6 +829,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     for id in 0..g.enums.len() {
+        // An `Option` or `Result` too large is reported where it is used
+        // (a variable's type is checked when it is declared).
+        if g.enums[id].generic.is_some() {
+            continue;
+        }
         let (size, _) = crate::types::size_align(&g.enums[id].ty(id), &g.defs());
         if size > crate::types::MAX_SIZE {
             let name = g.enums[id].name.clone();
@@ -1020,7 +1120,7 @@ fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
         variants.push(VariantDef { name: v.name.name.clone(), value, fields: Vec::new() });
         spans.push(v.name.span);
     }
-    EnumDef { name: e.name.name.clone(), tag, variants, tagged }
+    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None }
 }
 
 /// A struct or an enum, for the containment check.

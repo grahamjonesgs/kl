@@ -75,6 +75,17 @@ fn c_symbol(name: &str) -> &str {
     crate::names::c_symbol(name)
 }
 
+/// The LLVM type of a tagged union: `%enum.NAME`, quoted when the name
+/// has characters an LLVM identifier can't (an instantiation of a
+/// built-in generic enum, `%"enum.Option<i64>"`, milestone O).
+fn enum_ty_name(name: &str) -> String {
+    if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') {
+        format!("%enum.{name}")
+    } else {
+        format!("%\"enum.{}\"", escape_name(name))
+    }
+}
+
 /// The LLVM type of a struct passed in registers: the part's type, or a
 /// literal struct of the two.
 fn direct_ty(parts: &[(String, u64)]) -> String {
@@ -240,7 +251,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     }
     for e in prog.enums.iter().filter(|e| e.tagged) {
         let (size, align) = e.payload_layout(&prog.defs());
-        let _ = writeln!(out, "%enum.{} = type {{ i{}, [{} x i{}] }}", e.name, e.tag.bits(), size / align, align * 8);
+        let _ = writeln!(out, "{} = type {{ i{}, [{} x i{}] }}", enum_ty_name(&e.name), e.tag.bits(), size / align, align * 8);
     }
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
     if checked {
@@ -686,7 +697,7 @@ impl Module<'_> {
             Type::Dyn(_) | Type::String => DYN_TY.into(),
             Type::Ptr(..) | Type::Fn(..) => "ptr".into(),
             Type::Enum(id) => format!("i{}", self.prog.enums[*id].tag.bits()),
-            Type::Tagged(id) => format!("%enum.{}", self.prog.enums[*id].name),
+            Type::Tagged(id) => enum_ty_name(&self.prog.enums[*id].name),
             Type::Array(e, n) => format!("[{} x {}]", n, self.llty(e)),
             Type::Struct(id) => format!("%struct.{}", self.prog.structs[*id].name),
             Type::Unit | Type::Never => "void".into(),

@@ -62,6 +62,8 @@ pub enum Tok {
     FatArrow,
     /// `@`, before a register's offset in a `device` block.
     At,
+    /// `?` (milestone O).
+    Question,
     Eq,
     EqEq,
     Ne,
@@ -154,6 +156,7 @@ impl Tok {
             Tok::Arrow => "->",
             Tok::FatArrow => "=>",
             Tok::At => "@",
+            Tok::Question => "?",
             Tok::Eq => "=",
             Tok::EqEq => "==",
             Tok::Ne => "!=",
@@ -368,6 +371,7 @@ impl Lexer<'_> {
             [Some(b'|'), ..] => (Tok::Pipe, 1),
             [Some(b'^'), ..] => (Tok::Caret, 1),
             [Some(b'@'), ..] => (Tok::At, 1),
+            [Some(b'?'), ..] => (Tok::Question, 1),
             [Some(b'!'), ..] => (Tok::Bang, 1),
             _ => {
                 // Skip a whole UTF-8 character so the message shows it intact.

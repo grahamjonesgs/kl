@@ -280,6 +280,9 @@ pub enum TypeExprKind {
     Dyn(Box<TypeExpr>),
     /// `fn(A, B) -> R`; no result type for `fn(A)`.
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>),
+    /// `Name<A, B>`: a built-in generic type, `Option<T>` or `Result<T, E>`
+    /// (milestone O). The name and its span, and the arguments.
+    Generic(Ident, Vec<TypeExpr>),
 }
 
 /// The word after `*` or `[]` in a type.
@@ -312,6 +315,11 @@ pub enum Stmt {
     /// block-like expression (`if`, `while`, ...) written without `;`, whose
     /// value must then be ().
     Expr { expr: Expr, semi: bool },
+    /// `let PATTERN = e else { ... };` (milestone O): the pattern's names
+    /// are bound for the rest of the block (with `var`, as variables); when
+    /// it doesn't match, the `else` block runs, which must not end
+    /// normally. `span` is from `let` to the `;`.
+    LetElse { pat: Pattern, mutable: bool, init: Expr, els: Block, span: Span },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -438,6 +446,13 @@ pub enum ExprKind {
     /// wait starts); the value is the new value, or the `else` block's on a
     /// timeout.
     WaitChange(Box<WaitChange>),
+    /// `e?` (milestone O): the value in `Some(x)` or `Ok(x)`; on `None` or
+    /// `Err(e)` the function returns that at once.
+    Try(Box<Expr>),
+    /// `if let PATTERN = e { ... } else ...` (milestone O).
+    IfLet(Box<Pattern>, Box<Expr>, Block, Option<Box<Expr>>),
+    /// `['label:] while let PATTERN = e { ... }` (milestone O).
+    WhileLet(Option<Ident>, Box<Pattern>, Box<Expr>, Block),
 }
 
 #[derive(Clone, Debug)]
@@ -445,8 +460,10 @@ pub struct WaitChange {
     /// `Dev.reg` or `Dev.reg.field`.
     pub reg: Expr,
     pub from: Option<Expr>,
-    /// The timeout, its unit (`ms` or `s`), and the block run on a timeout.
-    pub within: Option<(Expr, Ident, Block)>,
+    /// The timeout, its unit (`ms` or `s`), and the block run on a timeout;
+    /// without one (milestone O) the wait gives an `Option`: `Some(new
+    /// value)`, or `None` when the time is up.
+    pub within: Option<(Expr, Ident, Option<Block>)>,
 }
 
 /// `pat | pat if guard => body`.
@@ -477,6 +494,9 @@ pub enum PatKind {
     /// name or ignored with `_` (None). Another module's enum is
     /// `module.Enum` (one `enum_name`).
     Variant { enum_name: Ident, variant: Ident, fields: Option<Vec<Option<Ident>>> },
+    /// A built-in generic enum's variant, written bare (milestone O):
+    /// `Some(x)`, `None`, `Ok(v)`, `Err(e)`. Its enum is the matched value's.
+    Builtin { variant: Ident, fields: Option<Vec<Option<Ident>>> },
 }
 
 #[derive(Clone, Debug)]

@@ -18,6 +18,8 @@ use crate::hir::{self, ExprKind as H, LocalId};
 use crate::names::{Globals, Owner};
 use crate::types::{IntTy, Type, View, I64};
 
+mod option;
+
 /// What the checker needs to know about the target.
 #[derive(Clone, Copy, Default)]
 pub struct CheckOptions {
@@ -64,6 +66,7 @@ impl<'a> FnChecker<'a> {
             in_params: false,
             func_id: None,
             block_spans: Vec::new(),
+            pending_stmts: Vec::new(),
         }
     }
 }
@@ -238,14 +241,20 @@ fn hidden_names(diags: &mut Diags) {
 
 /// The structs and enums a type names (through pointers, arrays, function
 /// types, ...): (is a struct, id).
-fn named_types(t: &Type, out: &mut Vec<(bool, usize)>) {
+fn named_types(t: &Type, g: &Globals, out: &mut Vec<(bool, usize)>) {
     match t {
         Type::Struct(id) => out.push((true, *id)),
+        // `Option<T>` names what T names (milestone O).
+        Type::Tagged(id) if g.enums[*id].generic.is_some() => {
+            for a in &g.enums[*id].generic.as_ref().unwrap().1 {
+                named_types(a, g, out);
+            }
+        }
         Type::Enum(id) | Type::Tagged(id) => out.push((false, *id)),
-        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => named_types(e, out),
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => named_types(e, g, out),
         Type::Fn(ps, r) => {
-            ps.iter().for_each(|p| named_types(p, out));
-            named_types(r, out);
+            ps.iter().for_each(|p| named_types(p, g, out));
+            named_types(r, g, out);
         }
         _ => {}
     }
@@ -312,7 +321,7 @@ fn private_in_public(g: &Globals, diags: &mut Diags) {
         }
         for (part, t) in parts {
             let mut named = Vec::new();
-            named_types(&t, &mut named);
+            named_types(&t, g, &mut named);
             for (is_struct, id) in named {
                 let (tkey, kind, span) = if is_struct { (&g.structs[id].name, "struct", g.struct_spans[id]) } else { (&g.enums[id].name, "enum", g.enum_spans[id]) };
                 let Some(ti) = mods.items.get(tkey.as_str()) else { continue };
@@ -528,6 +537,9 @@ struct FnChecker<'a> {
     /// The blocks being checked, innermost last (for the language
     /// server: where a local can be used).
     block_spans: Vec<Span>,
+    /// Statements a statement adds after itself in its block (a let-else
+    /// with several names binds each with a `let` of its own).
+    pending_stmts: Vec<hir::Stmt>,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -640,6 +652,8 @@ fn view_of(t: &Type, v: View) -> Type {
 fn empty_value(x: &hir::Expr) -> bool {
     match &x.kind {
         H::Null | H::EmptyGrowable => true,
+        // `None`, or a variant holding only empty values.
+        H::Variant(_, _, xs) => xs.iter().all(empty_value),
         H::ArrayRepeat(e, _) => empty_value(e),
         H::ArrayLit(xs) => xs.iter().all(empty_value),
         _ => false,
@@ -709,6 +723,23 @@ fn literal_like(e: &ast::Expr) -> bool {
             op if op.is_comparison() || matches!(op, BinOp::LogAnd | BinOp::LogOr) => false,
             _ => literal_like(l) && literal_like(r),
         },
+        _ => false,
+    }
+}
+
+/// Does `e` take its type from its context alone (milestone O): `None`,
+/// `Ok(x)`, `Err(e)`, `Some` of one of those, or a block ending in one?
+/// Then the other branch of an `if` or `match`, or the other operand of
+/// `==`, is checked first, to give it the type.
+fn needs_context(e: &ast::Expr) -> bool {
+    match &e.kind {
+        A::Name(n) => n == "None",
+        A::Call(f, args) => match &f.kind {
+            A::Name(n) if n == "Ok" || n == "Err" => true,
+            A::Name(n) if n == "Some" => args.len() == 1 && needs_context(&args[0]),
+            _ => false,
+        },
+        A::Block(b) | A::Unsafe(b) => b.tail.as_deref().is_some_and(needs_context),
         _ => false,
     }
 }
@@ -999,6 +1030,7 @@ fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
             ps.iter().for_each(|p| array_lens(p, out));
             r.iter().for_each(|r| array_lens(r, out));
         }
+        ast::TypeExprKind::Generic(_, args) => args.iter().for_each(|a| array_lens(a, out)),
     }
 }
 
@@ -1350,6 +1382,9 @@ impl FnChecker<'_> {
         }
         if name == "Self" {
             self.diags.push(Diag::error(span, "`Self` can't name a variable: it names the type of an `impl` block").help("pick another name"));
+        }
+        if let Some(b) = crate::names::builtin_variant(name) {
+            self.diags.push(Diag::error(span, format!("`{name}` can't name a variable: it is a variant of the built-in `{}`, written bare", b.name())).help("pick another name"));
         }
         if let Some((_, at)) = self.g.mods.used(self.g.mods.at(span.lo), name).filter(|_| !self.in_extern) {
             self.diags.push(
@@ -1765,6 +1800,7 @@ impl FnChecker<'_> {
             let (st, d) = self.stmt(s);
             diverges |= d;
             stmts.push(st);
+            stmts.append(&mut self.pending_stmts);
         }
         let tail = b.tail.as_ref().map(|t| Box::new(self.expr(t, expected)));
         if let Some(t) = &tail {
@@ -1901,6 +1937,7 @@ impl FnChecker<'_> {
                 let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
                 (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
             }
+            ast::Stmt::LetElse { pat, mutable, init, els, span } => self.let_else(pat, *mutable, init, els, *span),
             ast::Stmt::Expr { expr: e, semi } => {
                 let x = self.expr(e, None);
                 if !semi && !matches!(x.ty, Type::Unit | Type::Never | Type::Error) {
@@ -2502,6 +2539,8 @@ impl FnChecker<'_> {
                     self.diags.push(d);
                     err_expr(span)
                 }
+                // `None` (and `Some`, `Ok`, `Err` without their value).
+                None if crate::names::builtin_variant(n).is_some() => self.bare_variant(n, span, None, expected, span),
                 None => {
                     let key = self.g.key(n, span);
                     let k = key.as_ref();
@@ -2573,6 +2612,9 @@ impl FnChecker<'_> {
                         self.error(span, format!("`{n}` is a device, not a value; use one of its registers (`{n}.{ex}`)"));
                     } else if n == "Self" {
                         self.diags.push(Diag::error(span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
+                    } else if crate::types::Builtin::from_name(n).is_some() {
+                        let vs = if n == "Option" { "`Some(x)` and `None`" } else { "`Ok(x)` and `Err(e)`" };
+                        self.diags.push(Diag::error(span, format!("`{n}` is a type, not a value")).help(format!("its variants are written bare: {vs}")));
                     } else if let Some(d) = self.module_note(n, span, "name") {
                         self.diags.push(d);
                     } else if !self.g.broken.iter().any(|b| b == k) {
@@ -2595,7 +2637,7 @@ impl FnChecker<'_> {
                 let mut elem_ty = want_elem.clone();
                 // Without an expected type, the first element that isn't
                 // just literals sets the type: `[1, x]` with x: u8 is [2]u8.
-                if let (None, Some(k)) = (&elem_ty, elems.iter().position(|el| !literal_like(el))) {
+                if let (None, Some(k)) = (&elem_ty, elems.iter().position(|el| !literal_like(el) && !needs_context(el))) {
                     let x = self.expr(&elems[k], None);
                     if !x.ty.is_flexible() {
                         elem_ty = Some(x.ty.clone());
@@ -2700,6 +2742,12 @@ impl FnChecker<'_> {
             A::Unary(op, x) => self.unary(*op, x, expected, span),
             A::Binary(op, l, r) => self.binary(*op, l, r, expected, span),
             A::Cast(x, te) => self.cast(x, te, span),
+            // `Some(x)`, `Ok(x)`, `Err(e)`: they may take their type from
+            // the context.
+            A::Call(callee, args) if matches!(&callee.kind, A::Name(n) if crate::names::builtin_variant(n).is_some() && self.lookup(n).is_none()) => {
+                let A::Name(n) = &callee.kind else { unreachable!() };
+                self.bare_variant(n, callee.span, Some(args), expected, span)
+            }
             A::Call(callee, args) => self.call(callee, args, span),
             A::Field(base, field) => {
                 if let Some(eid) = self.enum_name(base) {
@@ -2799,10 +2847,11 @@ impl FnChecker<'_> {
                 let c = self.expr_as(cond, &Type::Bool);
                 // `if c { null } else { p }` with no expected type: the else
                 // branch types the literal, as `p == null` does.
-                let then_literal = then.stmts.is_empty() && then.tail.as_deref().is_some_and(literal_like);
+                let untyped = |e: &ast::Expr| literal_like(e) || needs_context(e);
+                let then_literal = then.stmts.is_empty() && then.tail.as_deref().is_some_and(untyped);
                 let else_typed = els.as_deref().filter(|x| match &x.kind {
-                    A::Block(b) => !b.tail.as_deref().is_some_and(literal_like),
-                    _ => true,
+                    A::Block(b) => !b.tail.as_deref().is_some_and(untyped),
+                    _ => !needs_context(x),
                 });
                 if let (None, true, Some(x)) = (expected, then_literal, else_typed) {
                     let else_span = x.span;
@@ -3027,6 +3076,17 @@ impl FnChecker<'_> {
                         self.diags.push(Diag::error(x.span, format!("can't take a pointer to a view ({t})")).note(None, crate::names::VIEW_STORAGE_NOTE));
                         err_expr(span)
                     }
+                    // An `Option` or `Result` holding a view is a view
+                    // (milestone O): a pointer to it could store another.
+                    (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str => {
+                        let t = self.show(t);
+                        self.diags.push(
+                            Diag::error(x.span, format!("can't take a pointer to {t}: it holds a view, so it is a view itself"))
+                                .note(None, crate::names::VIEW_STORAGE_NOTE)
+                                .help("copy it instead (it is a value), or match it and take what you need"),
+                        );
+                        err_expr(span)
+                    }
                     // `&` of read-only data is a `*const T`.
                     (H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_), _) => {
                         let view = match self.place_access(&p) {
@@ -3097,6 +3157,9 @@ impl FnChecker<'_> {
                     (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Own)),
                 }
             }
+            A::Try(x) => self.try_expr(x, expected, span),
+            A::IfLet(pat, x, then, els) => self.if_let(pat, x, then, els.as_deref(), expected, span),
+            A::WhileLet(label, pat, x, body) => self.while_let(label, pat, x, body, span),
             A::Int(_) => unreachable!("integer literals are handled above"),
         }
     }
@@ -3407,7 +3470,8 @@ impl FnChecker<'_> {
         let mk = |kind| hir::Expr { kind, ty: Type::Bool, span };
         // A side that is only literals (`[1, 2]`, `0`) takes the other
         // side's type, so the other side is checked first.
-        let (a, b) = if untyped_literal(l) && !untyped_literal(r) {
+        let untyped = |e: &ast::Expr| untyped_literal(e) || needs_context(e);
+        let (a, b) = if untyped(l) && !untyped(r) {
             let b = self.expr(r, None);
             let a = self.expr(l, cmp_hint(&b.ty).as_ref());
             (a, b)
@@ -3588,6 +3652,10 @@ impl FnChecker<'_> {
             && !self.names_device(base)
         {
             let b = self.expr(base, None);
+            // A method of `Option` or `Result` (milestone O).
+            if self.builtin_receiver(&b.ty).is_some() {
+                return self.builtin_method(b, base.span, name, args, span);
+            }
             if let Some(o) = crate::names::owner_of(&b.ty)
                 && let Some(&fid) = self.g.methods.get(&(o, name.name.clone()))
             {
@@ -3684,6 +3752,9 @@ impl FnChecker<'_> {
             };
             self.diags.push(d);
             return err_expr(span);
+        }
+        if !call && self.builtin_receiver(&b.ty).is_some() {
+            return self.builtin_field(&b, field, span);
         }
         let b = auto_deref(b);
         match &b.ty {
@@ -4332,7 +4403,7 @@ impl FnChecker<'_> {
         // so `match x { 0 => 1, _ => y }` with y: u8 is u8.
         let mut order: Vec<usize> = (0..arms.len()).collect();
         if expected.is_none() {
-            order.sort_by_key(|&k| literal_like(&arms[k].body));
+            order.sort_by_key(|&k| literal_like(&arms[k].body) || needs_context(&arms[k].body));
         }
         let mut want: Option<Type> = expected.cloned();
         let mut ty: Option<Type> = None;
@@ -4497,58 +4568,76 @@ impl FnChecker<'_> {
                     self.bind_all_as_error(fields);
                     return hir::Pat::Wild;
                 };
-                let def = &self.g.enums[eid];
-                let full = format!("{}.{}", def.name, def.variants[vi].name);
-                let ftys = def.variants[vi].fields.clone();
-                let n = ftys.len();
-                let given = fields.as_ref().map_or(0, Vec::len);
-                match fields {
-                    None if n > 0 => {
-                        let blanks = vec!["_"; n].join(", ");
-                        let msg = format!(
-                            "`{full}` holds {n} value{}; match them with names or `_`: `{full}({blanks})`",
-                            if n == 1 { "" } else { "s" }
-                        );
-                        self.error(p.span, msg);
-                    }
-                    Some(_) if n == 0 => {
-                        self.error(p.span, format!("`{full}` holds no values; write it without `()`"));
-                    }
-                    Some(_) if given != n => {
-                        let msg = format!(
-                            "`{full}` holds {n} value{}, but the pattern has {given}",
-                            if n == 1 { "" } else { "s" }
-                        );
-                        self.error(p.span, msg);
-                    }
-                    _ => {}
-                }
-                let mut binds = Vec::new();
-                let mut seen: Vec<&str> = Vec::new();
-                for (i, f) in fields.iter().flatten().enumerate() {
-                    binds.push(f.as_ref().map(|id| {
-                        no_bind(self, id.span);
-                        if seen.contains(&id.name.as_str()) {
-                            self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
-                        }
-                        seen.push(&id.name);
-                        let ty = ftys.get(i).cloned().unwrap_or(Type::Error);
-                        let ty = match self.bind_view {
-                            Some(v) if crate::types::owns(&ty, &self.g.defs()) => view_of(&ty, v),
-                            _ => ty,
-                        };
-                        let local = self.declare(&id.name, ty, false, id.span);
-                        self.local_info[local].kind = LocalKind::Pattern;
-                        local
-                    }));
-                }
-                if given != n {
-                    // Reported above; keep lowering's view consistent.
+                self.variant_pattern(eid, vi, fields, p.span, multi)
+            }
+            ast::PatKind::Builtin { variant, fields } => {
+                if skip {
+                    self.bind_all_as_error(fields);
                     return hir::Pat::Wild;
                 }
-                hir::Pat::Variant(vi, binds)
+                self.builtin_pattern(variant, fields, sty, p.span, multi)
             }
         }
+    }
+
+    /// The pattern `E.V(fields)` (variant `vi` of enum `eid`, matching the
+    /// scrutinee), declaring its bindings.
+    fn variant_pattern(&mut self, eid: usize, vi: usize, fields: &Option<Vec<Option<ast::Ident>>>, pspan: Span, multi: bool) -> hir::Pat {
+        let no_bind = |c: &mut Self, at: Span| {
+            if multi {
+                c.error(at, "a pattern with `|` alternatives can't bind names; use `_`");
+            }
+        };
+        let def = &self.g.enums[eid];
+        let full = self.variant_shown(eid, vi);
+        let ftys = def.variants[vi].fields.clone();
+        let n = ftys.len();
+        let given = fields.as_ref().map_or(0, Vec::len);
+        match fields {
+            None if n > 0 => {
+                let blanks = vec!["_"; n].join(", ");
+                let msg = format!(
+                    "`{full}` holds {n} value{}; match them with names or `_`: `{full}({blanks})`",
+                    if n == 1 { "" } else { "s" }
+                );
+                self.error(pspan, msg);
+            }
+            Some(_) if n == 0 => {
+                self.error(pspan, format!("`{full}` holds no values; write it without `()`"));
+            }
+            Some(_) if given != n => {
+                let msg = format!(
+                    "`{full}` holds {n} value{}, but the pattern has {given}",
+                    if n == 1 { "" } else { "s" }
+                );
+                self.error(pspan, msg);
+            }
+            _ => {}
+        }
+        let mut binds = Vec::new();
+        let mut seen: Vec<&str> = Vec::new();
+        for (i, f) in fields.iter().flatten().enumerate() {
+            binds.push(f.as_ref().map(|id| {
+                no_bind(self, id.span);
+                if seen.contains(&id.name.as_str()) {
+                    self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
+                }
+                seen.push(&id.name);
+                let ty = ftys.get(i).cloned().unwrap_or(Type::Error);
+                let ty = match self.bind_view {
+                    Some(v) if crate::types::owns(&ty, &self.g.defs()) => view_of(&ty, v),
+                    _ => ty,
+                };
+                let local = self.declare(&id.name, ty, false, id.span);
+                self.local_info[local].kind = LocalKind::Pattern;
+                local
+            }));
+        }
+        if given != n {
+            // Reported above; keep lowering's view consistent.
+            return hir::Pat::Wild;
+        }
+        hir::Pat::Variant(vi, binds)
     }
 
     /// Declare a pattern's names with the Error type after a bad pattern,
@@ -4575,10 +4664,7 @@ impl FnChecker<'_> {
             for (p, hp) in a.pats.iter().zip(&h.pats) {
                 let already = match hp {
                     _ if all2 => Some("an earlier pattern matches every value".to_string()),
-                    hir::Pat::Variant(i, _) if v2[*i] => {
-                        let e = &self.g.enums[eid.unwrap()];
-                        Some(format!("`{}.{}` is already matched above", e.name, e.variants[*i].name))
-                    }
+                    hir::Pat::Variant(i, _) if v2[*i] => Some(format!("`{}` is already matched above", self.variant_shown(eid.unwrap(), *i))),
                     hir::Pat::Bool(b) if b2[*b as usize] => Some(format!("`{b}` is already matched above")),
                     hir::Pat::Int(v) if i2.contains(v) => Some("this value is already matched above".to_string()),
                     _ => None,
@@ -4603,14 +4689,7 @@ impl FnChecker<'_> {
         }
         match sty {
             Type::Enum(e) | Type::Tagged(e) => {
-                let def = &self.g.enums[*e];
-                let missing: Vec<String> = def
-                    .variants
-                    .iter()
-                    .zip(&variants)
-                    .filter(|(_, c)| !**c)
-                    .map(|(v, _)| format!("`{}.{}`", def.name, v.name))
-                    .collect();
+                let missing: Vec<String> = (0..variants.len()).filter(|&i| !variants[i]).map(|i| format!("`{}`", self.variant_shown(*e, i))).collect();
                 if !missing.is_empty() {
                     let msg = format!(
                         "non-exhaustive match: missing variant{} {}",
@@ -5042,7 +5121,9 @@ impl FnChecker<'_> {
             }
             if let Some((t, _, b)) = &w.within {
                 c.expr(t, None);
-                c.block(b, hint.as_ref());
+                if let Some(b) = b {
+                    c.block(b, hint.as_ref());
+                }
             }
             err_expr(span)
         };
@@ -5106,10 +5187,17 @@ impl FnChecker<'_> {
             None => def.read.map_or(64, |s| s.width),
         };
         let old = w.from.as_ref().map(|o| self.write_value(o, &ty, width, &name, f.is_some()));
+        // `within T ms` without `else`: an `Option` (milestone O).
+        if let Some((t, unit, None)) = &w.within {
+            let tv = self.expr(t, None);
+            self.require_int(&tv, t.span, "the timeout");
+            return self.wait_option(acc, old, tv, if unit.name == "s" { 1000 } else { 1 }, span);
+        }
         let mut result = ty.clone();
         let within = match &w.within {
             None => None,
-            Some((t, unit, b)) => {
+            Some((_, _, None)) => unreachable!("handled above"),
+            Some((t, unit, Some(b))) => {
                 let tv = self.expr(t, None);
                 self.require_int(&tv, t.span, "the timeout");
                 let els = self.block(b, Some(&ty));

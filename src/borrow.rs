@@ -57,7 +57,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
-use crate::types::{owns, Type, View};
+use crate::types::{owns, view_like, view_writes, Type, View};
 
 pub fn check(prog: &Program, diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
@@ -314,7 +314,9 @@ impl<'a> Builder<'a> {
         b.exit = b.new_block();
         b.cur = Some(entry);
         for (id, l) in f.locals.iter().enumerate() {
-            if l.ty.is_view() {
+            // A view, or an `Option`/`Result` holding one (milestone O):
+            // a variable with the loans of what it holds.
+            if view_like(&l.ty, &prog.defs()) {
                 b.local_var[id] = Some(b.vars.len());
                 b.vars.push(Some(id));
             }
@@ -325,7 +327,7 @@ impl<'a> Builder<'a> {
             }
         }
         let v = b.block(&f.body, Mode::Value);
-        if let (Some(v), true) = (v, f.ret.is_view()) {
+        if let (Some(v), true) = (v, view_like(&f.ret, &prog.defs())) {
             let span = f.body.tail.as_ref().map_or(Span::default(), |t| t.span);
             b.emit(Ev::Ret(v, span));
         }
@@ -651,6 +653,11 @@ impl<'a> Builder<'a> {
         self.emit(Ev::Move { place: p, span, free, id, defer });
     }
 
+    /// A view, or an `Option`/`Result` holding one (types.rs `view_like`).
+    fn view_like(&self, t: &Type) -> bool {
+        view_like(t, &self.prog.defs())
+    }
+
     fn prog_show(&self, t: &Type) -> String {
         crate::types::TypeDisplay { ty: t, defs: self.prog.defs() }.to_string()
     }
@@ -662,7 +669,7 @@ impl<'a> Builder<'a> {
     fn expr(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
         let reserved = std::mem::take(&mut self.reserve_next);
         let read_only = std::mem::take(&mut self.read_next);
-        let is_view = e.ty.is_view();
+        let is_view = self.view_like(&e.ty);
         if is_place(e) {
             return self.place_value(e, mode);
         }
@@ -791,6 +798,14 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            // An `Option` or `Result` holding a view (milestone O) is a view
+            // with the loans of the views it is made of.
+            H::Variant(_, _, xs) if is_view => {
+                let srcs: Vec<Var> = xs.iter().filter_map(|x| self.expr(x, Mode::Value)).collect();
+                let d = self.temp();
+                self.emit(Ev::Copy { dst: d, srcs });
+                return Some(d);
+            }
             H::ArrayLit(xs) | H::Variant(_, _, xs) => {
                 for x in xs {
                     self.expr(x, Mode::Value);
@@ -826,7 +841,7 @@ impl<'a> Builder<'a> {
             H::Equal(_, l, r) => {
                 // Both sides are read when they are compared, after the
                 // right one runs: the left one is held until then.
-                if l.ty.is_view() {
+                if self.view_like(&l.ty) {
                     self.read_next = matches!(l.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
                     let v = self.view(l);
                     self.read_expr(r);
@@ -859,7 +874,7 @@ impl<'a> Builder<'a> {
                     Type::Fn(ps, _) => ps.clone(),
                     _ => Vec::new(),
                 };
-                let sources: Vec<usize> = (0..params.len()).filter(|&i| params[i].is_view()).collect();
+                let sources: Vec<usize> = (0..params.len()).filter(|&i| self.view_like(&params[i])).collect();
                 return self.call(&params, &e.ty, args, "the function value", e.span, &sources);
             }
             H::Print(args) => {
@@ -969,7 +984,7 @@ impl<'a> Builder<'a> {
             H::Return(x) => {
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
                 self.run_defers(0);
-                if let (Some(v), true) = (v, self.f.ret.is_view()) {
+                if let (Some(v), true) = (v, self.view_like(&self.f.ret)) {
                     self.emit(Ev::Ret(v, x.as_ref().unwrap().span));
                 }
                 let exit = self.exit;
@@ -1045,7 +1060,7 @@ impl<'a> Builder<'a> {
 
     /// The value of a place expression.
     fn place_value(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
-        if e.ty.is_view() {
+        if self.view_like(&e.ty) {
             if let H::Local(id) = e.kind
                 && let Some(v) = self.local_var[id]
             {
@@ -1073,7 +1088,7 @@ impl<'a> Builder<'a> {
 
     /// Read `e` without moving it (`print`, `==`, `clone`).
     fn read_expr(&mut self, e: &'a hir::Expr) {
-        if e.ty.is_view() {
+        if self.view_like(&e.ty) {
             self.read_next = matches!(e.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
             let v = self.view(e);
             self.read(Place::View(v, Vec::new()), e.span, true);
@@ -1088,7 +1103,7 @@ impl<'a> Builder<'a> {
     /// A value `append` formats into a String: a str, or a String lent for
     /// the call (read-only); its variable, if it is a view.
     fn lend_read(&mut self, e: &'a hir::Expr) -> Option<Var> {
-        if e.ty.is_view() {
+        if self.view_like(&e.ty) {
             return Some(self.view(e));
         }
         if e.ty == Type::String {
@@ -1131,13 +1146,13 @@ impl<'a> Builder<'a> {
         let mut args_w = Vec::new();
         for (i, a) in args.iter().enumerate() {
             match params.get(i) {
-                Some(t) if t.is_view() => {
+                Some(t) if self.view_like(t) => {
                     let v = self.arg_view(a);
                     views.push(v);
                     if sources.contains(&i) {
                         from.push(v);
                     }
-                    args_w.push((v, matches!(t, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut))));
+                    args_w.push((v, view_writes(t, &self.prog.defs())));
                 }
                 _ => {
                     self.expr(a, Mode::Value);
@@ -1163,7 +1178,7 @@ impl<'a> Builder<'a> {
         for &v in &views {
             self.emit(Ev::Use(v, span));
         }
-        if !ret.is_view() {
+        if !self.view_like(ret) {
             return None;
         }
         // The result is a view made through the view argument: a view of
@@ -1173,7 +1188,7 @@ impl<'a> Builder<'a> {
             let defer = self.defer();
             let d = self.temp();
             self.set_base(d, v);
-            let write = matches!(ret, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
+            let write = view_writes(ret, &self.prog.defs());
             self.emit(Ev::Borrow { dst: d, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer });
             return Some(d);
         }
@@ -1183,9 +1198,18 @@ impl<'a> Builder<'a> {
     }
 
     fn match_expr(&mut self, e: &'a hir::Expr, s: &'a hir::Expr, arms: &'a [hir::Arm], mode: Mode) -> Option<Var> {
-        let sp = if is_place(s) { Some(self.place(s)) } else {
-            self.expr(s, Mode::Value);
-            None
+        // An `Option` or `Result` holding a view (milestone O): its views
+        // are bound with its loans. It lives only in a local (or is a
+        // temporary): views can't be stored anywhere else, or pointed to.
+        let sv = if self.view_like(&s.ty) { Some(self.view(s)) } else { None };
+        let sp = match &s.kind {
+            H::Local(id) if sv.is_some() => Some(Place::Path(Path { root: Root::Local(*id), proj: Vec::new() })),
+            _ if sv.is_some() => None,
+            _ if is_place(s) => Some(self.place(s)),
+            _ => {
+                self.expr(s, Mode::Value);
+                None
+            }
         };
         if let Some(p) = &sp {
             self.read(p.clone(), s.span, false);
@@ -1205,7 +1229,7 @@ impl<'a> Builder<'a> {
             }
             _ => None,
         };
-        let r = if e.ty.is_view() { Some(self.temp()) } else { None };
+        let r = if self.view_like(&e.ty) { Some(self.temp()) } else { None };
         let join = self.new_block();
         for arm in arms {
             let (body, next) = (self.new_block(), self.new_block());
@@ -1213,7 +1237,7 @@ impl<'a> Builder<'a> {
             self.cur = Some(body);
             let mut moves: Vec<(Place, &'a hir::Expr, LocalId)> = Vec::new();
             for p in &arm.pats {
-                self.bind(p, &sp, s, &mut moves, hold);
+                self.bind(p, &sp, s, &mut moves, hold, sv);
             }
             if let Some(g) = &arm.guard {
                 // The owner bindings (moved out of the place, or out of a
@@ -1263,9 +1287,35 @@ impl<'a> Builder<'a> {
     /// Bind a pattern's names from the matched place `sp` (None: a
     /// temporary value). Owner values that move out are added to `moves`
     /// (they move once the guard, if any, has passed).
-    fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>, hold: Option<Var>) {
+    fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>, hold: Option<Var>, sv: Option<Var>) {
         let defs = self.prog.defs();
         let init = |b: &mut Self, id: LocalId| b.bind_local(id);
+        // From an `Option` or `Result` holding views (`sv`, milestone O): a
+        // view bound from it (the whole value, or a view it holds) has its
+        // loans; its other values are copies (it owns nothing).
+        if let Some(sv) = sv {
+            let ids: Vec<(LocalId, Option<(usize, usize)>)> = match p {
+                Pat::Bind(id) => vec![(*id, None)],
+                Pat::Variant(vi, binds) => binds.iter().enumerate().filter_map(|(k, b)| b.map(|id| (id, Some((*vi, k))))).collect(),
+                _ => Vec::new(),
+            };
+            for (id, part) in ids {
+                match self.local_var[id] {
+                    Some(lv) => self.emit(Ev::Copy { dst: lv, srcs: vec![sv] }),
+                    None => {
+                        if let Some(pl) = sp {
+                            let pl = match part {
+                                Some((vi, k)) => pl.clone().with(Proj::Payload(vi as u32, k as u32)),
+                                None => pl.clone(),
+                            };
+                            self.read(pl, self.f.locals[id].span, true);
+                        }
+                        init(self, id);
+                    }
+                }
+            }
+            return;
+        }
         match p {
             Pat::Bind(id) => {
                 if let Some(pl) = sp {
@@ -1625,6 +1675,9 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
         Root::Param(id) => match &f.locals[id].ty {
             Type::Ptr(t, _) if p.proj.is_empty() => (format!("*{}", f.locals[id].name), (**t).clone()),
             Type::Ptr(t, _) => (f.locals[id].name.clone(), (**t).clone()),
+            // An `Option` or `Result` of views (milestone O): what its view
+            // points to.
+            t @ Type::Tagged(_) => (format!("*{}", f.locals[id].name), param_target(prog, t)),
             t => (format!("{}[..]", f.locals[id].name), t.elem().unwrap_or(Type::Error)),
         },
         Root::Temp(_) => ("a temporary".to_string(), Type::Error),
@@ -1664,6 +1717,7 @@ pub fn path_ty(prog: &Program, f: &Func, p: &Path) -> Type {
         Root::Global(g) => prog.globals[g].ty.clone(),
         Root::Param(id) => match &f.locals[id].ty {
             Type::Ptr(t, _) => (**t).clone(),
+            t @ Type::Tagged(_) => param_target(prog, t),
             t => t.elem().unwrap_or(Type::Error),
         },
         Root::Temp(_) => Type::Error,
@@ -1672,4 +1726,13 @@ pub fn path_ty(prog: &Program, f: &Func, p: &Path) -> Type {
         ty = step_ty(&ty, pr, prog);
     }
     ty
+}
+
+/// What a view parameter of type `t`, an `Option` or `Result` of views,
+/// points to (milestone O): its view's target, when it holds one kind.
+fn param_target(prog: &Program, t: &Type) -> Type {
+    match crate::types::view_targets(t, &prog.defs())[..] {
+        [ref one] => one.clone(),
+        _ => Type::Error,
+    }
 }

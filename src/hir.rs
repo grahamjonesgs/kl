@@ -7,7 +7,7 @@
 use crate::ast::{BinOp, UnOp};
 use crate::device::{RegDef, RegId};
 use crate::diag::Span;
-use crate::types::{Defs, EnumDef, EnumId, StructDef, Type};
+use crate::types::{Defs, EnumId, Enums, StructDef, Type};
 
 pub type LocalId = usize;
 pub type FuncId = usize;
@@ -16,7 +16,7 @@ pub type GlobalId = usize;
 
 pub struct Program {
     pub structs: Vec<StructDef>,
-    pub enums: Vec<EnumDef>,
+    pub enums: Enums,
     pub funcs: Vec<Func>,
     /// Every device register (RegAccess::reg indexes this).
     pub regs: Vec<RegDef>,

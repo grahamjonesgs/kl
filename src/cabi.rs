@@ -215,6 +215,18 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("an owner ({}) can't cross to C: C doesn't follow Kl's ownership", show(t)),
             "pass a pointer to its elements and their number (`&xs[0]`, `xs.len as u64`)",
         ),
+        // `Option<T>` and `Result<T, E>` (milestone O).
+        Type::Tagged(id) if d.enums[*id].generic.is_some() => {
+            let is_option = d.enums[*id].name.starts_with("Option<");
+            no(
+                format!("{} can't cross to C: Kl's `Option` and `Result` have no C layout", show(t)),
+                if is_option {
+                    "pass the value and a separate bool (or a C-like enum) saying whether it is there, or a raw pointer that is null for `None` (`*raw T`)"
+                } else {
+                    "return the value through a pointer parameter and an error code as the result (an integer or a C-like enum), as C functions do"
+                },
+            )
+        }
         Type::Tagged(_) => no(
             format!("the enum {} holds values (a tagged union), which has no C layout", show(t)),
             "use a C-like enum (variants without values), or a struct",

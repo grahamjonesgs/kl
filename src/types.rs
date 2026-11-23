@@ -1,5 +1,7 @@
 //! Kl's semantic types.
 
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,7 +86,7 @@ pub type StructId = usize;
 /// Index into `Program::enums`.
 pub type EnumId = usize;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Int(IntTy),
     Bool,
@@ -245,22 +247,53 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
     }
 }
 
+/// What a value of type `t` views: the target type of each view it is or
+/// holds. A view (`*T`, `*const T`, `[]T`, `[]const T`: T; `str`: u8), or
+/// an `Option` or `Result` holding views (milestone O), which is a view
+/// too. Empty for every other type (views can't be stored elsewhere).
+pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
+    match t {
+        Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => vec![(**e).clone()],
+        Type::Str => vec![Type::Int(IntTy::U8)],
+        Type::Tagged(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().flat_map(|a| view_targets(a, d)).collect(),
+            None => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
+}
+
+/// Is a value of type `t` a view, or an `Option` or `Result` holding one
+/// (milestone O)? Such values live only in parameters, locals and
+/// temporaries, and carry the loans of the views they hold. `is_view`
+/// without the enums: the views themselves only.
+pub fn view_like(t: &Type, d: &Defs) -> bool {
+    t.is_view() || !view_targets(t, d).is_empty()
+}
+
+/// Does a value of type `t` hold a writable view (`*T`, `[]T`), itself
+/// or in an `Option` or `Result`?
+pub fn view_writes(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
+        Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
+        _ => false,
+    }
+}
+
 /// The parameters a returned view may view (the one-input rule): the view
 /// parameters through whose target the view's own target type can be
 /// reached (through fields, elements and what owners hold; views can't be
-/// stored, so nothing else leads further). None if `ret` isn't a view.
+/// stored, so nothing else leads further). None if `ret` isn't a view. An
+/// `Option` or `Result` of views counts as the views it holds (milestone
+/// O), as a parameter or as the result.
 pub fn view_sources(params: &[Type], ret: &Type, d: &Defs) -> Option<Vec<usize>> {
-    let target = match ret {
-        Type::Ptr(t, View::Mut | View::Const) | Type::Slice(t, View::Mut | View::Const) => (**t).clone(),
-        Type::Str => Type::Int(IntTy::U8),
-        _ => return None,
-    };
-    let pointee = |t: &Type| match t {
-        Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => Some((**e).clone()),
-        Type::Str => Some(Type::Int(IntTy::U8)),
-        _ => None,
-    };
-    Some((0..params.len()).filter(|&i| pointee(&params[i]).is_some_and(|p| reaches(&p, &target, d, &mut Vec::new()))).collect())
+    let targets = view_targets(ret, d);
+    if targets.is_empty() {
+        return None;
+    }
+    let reaches_one = |p: &Type| targets.iter().any(|t| reaches(p, t, d, &mut Vec::new()));
+    Some((0..params.len()).filter(|&i| view_targets(&params[i], d).iter().any(reaches_one)).collect())
 }
 
 /// Can a place of type `from` hold (or be) a `to`?
@@ -333,7 +366,7 @@ pub fn record_layout<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> (u
 #[derive(Clone, Copy)]
 pub struct Defs<'a> {
     pub structs: &'a [StructDef],
-    pub enums: &'a [EnumDef],
+    pub enums: &'a Enums,
 }
 
 #[derive(Clone, Debug)]
@@ -351,6 +384,158 @@ pub struct EnumDef {
     /// Some variant carries values: a tagged union (`Type::Tagged`), else
     /// C-like (`Type::Enum`).
     pub tagged: bool,
+    /// An instantiation of a built-in generic enum, `Option<T>` or
+    /// `Result<T, E>` (milestone O), with its type arguments; None for an
+    /// enum the program declares.
+    pub generic: Option<(Builtin, Vec<Type>)>,
+}
+
+/// The built-in generic enums (milestone O). Each instantiation is an
+/// ordinary tagged union in the enum table (`Enums::intern`), so `match`,
+/// `==`, layout, moves and debug information treat it as any other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Builtin {
+    /// `Option<T>`: `None` (tag 0, so zeroed memory is `None`) and
+    /// `Some(T)`.
+    Option,
+    /// `Result<T, E>`: `Ok(T)` (tag 0) and `Err(E)`.
+    Result,
+}
+
+impl Builtin {
+    pub fn name(self) -> &'static str {
+        match self {
+            Builtin::Option => "Option",
+            Builtin::Result => "Result",
+        }
+    }
+
+    /// How many type arguments it takes.
+    pub fn arity(self) -> usize {
+        match self {
+            Builtin::Option => 1,
+            Builtin::Result => 2,
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Builtin> {
+        match n {
+            "Option" => Some(Builtin::Option),
+            "Result" => Some(Builtin::Result),
+            _ => None,
+        }
+    }
+}
+
+/// The variant names of the built-in generic enums, usable bare (`Some(x)`,
+/// `None`, `Ok(v)`, `Err(e)`), with the enum each belongs to and its index
+/// there.
+pub const BUILTIN_VARIANTS: [(&str, Builtin, usize); 4] =
+    [("None", Builtin::Option, 0), ("Some", Builtin::Option, 1), ("Ok", Builtin::Result, 0), ("Err", Builtin::Result, 1)];
+
+/// The table of enums: the program's (indexed by `EnumId`, in declaration
+/// order), then the instantiations of `Option` and `Result` it uses, added
+/// when first met (`intern`), also while function bodies are checked
+/// (`let x = Some(p)` makes `Option<Point>`), through a shared reference.
+///
+/// It is a segmented vector of `OnceCell`s: an element never moves once
+/// set, so `&EnumDef`s handed out stay valid while more are added, without
+/// `unsafe` code. Segment k holds `SEG0 << k` elements.
+pub struct Enums {
+    segs: [OnceCell<Box<[OnceCell<EnumDef>]>>; SEGS],
+    len: Cell<usize>,
+    generic: RefCell<HashMap<(Builtin, Vec<Type>), EnumId>>,
+}
+
+const SEG0: usize = 64;
+const SEGS: usize = 40;
+
+impl Default for Enums {
+    fn default() -> Self {
+        Enums { segs: std::array::from_fn(|_| OnceCell::new()), len: Cell::new(0), generic: RefCell::new(HashMap::new()) }
+    }
+}
+
+impl Clone for Enums {
+    fn clone(&self) -> Self {
+        let e = Enums::default();
+        for d in self.iter() {
+            e.push(d.clone());
+        }
+        e
+    }
+}
+
+impl fmt::Debug for Enums {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+/// The segment and offset of element `i`.
+fn seg_of(i: usize) -> (usize, usize) {
+    let k = (usize::BITS - 1 - (i / SEG0 + 1).leading_zeros()) as usize;
+    (k, i - SEG0 * ((1 << k) - 1))
+}
+
+impl Enums {
+    pub fn len(&self) -> usize {
+        self.len.get()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &EnumDef> {
+        (0..self.len()).map(move |i| &self[i])
+    }
+
+    /// Add an enum; its id.
+    pub fn push(&self, def: EnumDef) -> EnumId {
+        let id = self.len();
+        let (k, off) = seg_of(id);
+        let seg = self.segs[k].get_or_init(|| (0..SEG0 << k).map(|_| OnceCell::new()).collect());
+        if seg[off].set(def).is_err() {
+            unreachable!("enum {id} is set twice");
+        }
+        self.len.set(id + 1);
+        id
+    }
+
+    /// The instantiation `b<args>` (`Option<i64>`): the same id each time.
+    /// Its variants hold the arguments as they are (an `Option` of a view
+    /// is allowed: the option is then a view itself, check.rs).
+    pub fn intern(&self, b: Builtin, args: Vec<Type>, structs: &[StructDef]) -> EnumId {
+        let key = (b, args);
+        if let Some(&id) = self.generic.borrow().get(&key) {
+            return id;
+        }
+        let (b, args) = key;
+        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self } }.to_string()).collect();
+        let name = format!("{}<{}>", b.name(), shown.join(", "));
+        let v = |name: &str, value: i128, fields: Vec<Type>| VariantDef { name: name.to_string(), value, fields };
+        let variants = match b {
+            Builtin::Option => vec![v("None", 0, Vec::new()), v("Some", 1, vec![args[0].clone()])],
+            Builtin::Result => vec![v("Ok", 0, vec![args[0].clone()]), v("Err", 1, vec![args[1].clone()])],
+        };
+        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())) });
+        self.generic.borrow_mut().insert((b, args), id);
+        id
+    }
+}
+
+impl std::ops::Index<EnumId> for Enums {
+    type Output = EnumDef;
+    fn index(&self, i: EnumId) -> &EnumDef {
+        assert!(i < self.len(), "enum {i} of {}", self.len());
+        let (k, off) = seg_of(i);
+        self.segs[k].get().and_then(|s| s[off].get()).expect("a set enum")
+    }
+}
+
+impl std::ops::IndexMut<EnumId> for Enums {
+    fn index_mut(&mut self, i: EnumId) -> &mut EnumDef {
+        assert!(i < self.len(), "enum {i} of {}", self.len());
+        let (k, off) = seg_of(i);
+        self.segs[k].get_mut().and_then(|s| s[off].get_mut()).expect("a set enum")
+    }
 }
 
 #[derive(Clone, Debug)]

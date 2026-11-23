@@ -270,7 +270,7 @@ impl<'a> Loans<'a> {
             }
             Ev::Clear(dst) => st.set(*dst, BTreeSet::new()),
             Ev::Param(dst, id) => {
-                let write = matches!(self.f.locals[*id].ty, Type::Ptr(_, crate::types::View::Mut) | Type::Slice(_, crate::types::View::Mut));
+                let write = crate::types::view_writes(&self.f.locals[*id].ty, &self.prog.defs());
                 let l = self.loan(u32::MAX - *id as u32, Path { root: Root::Param(*id), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(*id));
                 st.set(*dst, [l].into_iter().collect());
             }

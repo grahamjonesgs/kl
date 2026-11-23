@@ -21,7 +21,7 @@ type PResult<T> = Result<T, ()>;
 type Receiver = (Option<Param>, Option<(Recv, Span)>);
 
 pub fn parse(tokens: Vec<Token>, diags: &mut Diags) -> Module {
-    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false };
+    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false, in_cast: false };
     p.module()
 }
 
@@ -32,6 +32,9 @@ struct Parser<'a> {
     /// Set while parsing the head of `if`, `while` and `for`, where `x {`
     /// starts the body rather than a struct literal (Rust's rule).
     no_struct: bool,
+    /// Parsing the type after `as`: `x as i8 < 0` compares, so only
+    /// `Option` and `Result` take `<` type arguments there.
+    in_cast: bool,
 }
 
 impl Parser<'_> {
@@ -896,6 +899,20 @@ impl Parser<'_> {
             }
             Tok::Ident(_) => {
                 let id = self.ident("a type")?;
+                // `Option<T>`, `Result<T, E>`: a built-in generic type (any
+                // other name with `<` is reported by the checker).
+                if self.at(&Tok::Lt) && (!self.in_cast || matches!(id.name.as_str(), "Option" | "Result")) {
+                    self.bump();
+                    let mut args = Vec::new();
+                    loop {
+                        args.push(self.type_expr()?);
+                        if !self.eat(&Tok::Comma) || self.at_close_angle() {
+                            break;
+                        }
+                    }
+                    let end = self.close_angle()?;
+                    return Ok(TypeExpr { kind: TypeExprKind::Generic(id.clone(), args), span: id.span.to(end) });
+                }
                 // `module.Type`: another module's.
                 if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
                     self.bump();
@@ -950,6 +967,24 @@ impl Parser<'_> {
                 Err(())
             }
         }
+    }
+
+    /// Is the next token a `>` closing type arguments (or `>>`, two)?
+    fn at_close_angle(&self) -> bool {
+        matches!(self.peek(), Tok::Gt | Tok::Shr)
+    }
+
+    /// The `>` closing type arguments: `>>` closes two (`Option<Option<T>>`),
+    /// so it is split, and the second `>` stays for the outer type.
+    fn close_angle(&mut self) -> PResult<Span> {
+        if self.at(&Tok::Shr) {
+            let t = &mut self.toks[self.pos];
+            let first = Span { lo: t.span.lo, hi: t.span.lo + 1 };
+            t.tok = Tok::Gt;
+            t.span.lo += 1;
+            return Ok(first);
+        }
+        self.expect(&Tok::Gt, "`>` or `,` after the type arguments")
     }
 
     /// `const` or `raw` after `*` or `[]` (`raw` is a word only there,
@@ -1071,6 +1106,25 @@ impl Parser<'_> {
                 let end = self.expect(&Tok::Semi, "`;`")?;
                 Ok(StmtOrTail::Stmt(Stmt::WaitUntil(cond, start.to(end))))
             }
+            Tok::Let | Tok::Var if self.at_let_pattern() => {
+                // `let PATTERN = e else { ... };`
+                let start = self.span();
+                let mutable = self.bump().tok == Tok::Var;
+                let pat = self.pattern()?;
+                self.expect(&Tok::Eq, "`=` and the value to match")?;
+                let init = self.expr()?;
+                if !self.at(&Tok::Else) {
+                    self.diags.push(
+                        crate::diag::Diag::error(self.span(), "expected `else { ... }`: a `let` with a pattern needs an `else` block")
+                            .note(None, "`let PATTERN = value else { ... };` runs the `else` block (which must return, break, continue or panic) when the value doesn't match"),
+                    );
+                    return Err(());
+                }
+                self.bump();
+                let els = self.block()?;
+                let end = self.expect(&Tok::Semi, "`;` after the `else` block")?;
+                Ok(StmtOrTail::Stmt(Stmt::LetElse { pat, mutable, init, els, span: start.to(end) }))
+            }
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;
                 let name = self.ident("a variable name")?;
@@ -1122,6 +1176,16 @@ impl Parser<'_> {
         }
     }
 
+    /// After `let` or `var`: a pattern rather than a name? `Some(x)`,
+    /// `None`, `Ok(v)`, `Err(e)` or `Enum.Variant(...)` (let-else).
+    fn at_let_pattern(&self) -> bool {
+        match self.peek_at(1) {
+            Tok::Ident(n) if is_builtin_variant(n) => true,
+            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot),
+            _ => false,
+        }
+    }
+
     // ---- expressions ---------------------------------------------------
 
     pub fn expr(&mut self) -> PResult<Expr> {
@@ -1158,7 +1222,10 @@ impl Parser<'_> {
     fn cast(&mut self) -> PResult<Expr> {
         let mut e = self.unary()?;
         while self.eat(&Tok::As) {
-            let ty = self.type_expr()?;
+            let saved = std::mem::replace(&mut self.in_cast, true);
+            let ty = self.type_expr();
+            self.in_cast = saved;
+            let ty = ty?;
             let span = e.span.to(ty.span);
             e = Expr { kind: ExprKind::Cast(Box::new(e), ty), span };
         }
@@ -1205,6 +1272,11 @@ impl Parser<'_> {
                 Tok::LBracket => {
                     self.bump();
                     e = self.with_no_struct(false, |p| p.index_or_slice(e))?;
+                }
+                Tok::Question => {
+                    let end = self.bump().span;
+                    let span = e.span.to(end);
+                    e = Expr { kind: ExprKind::Try(Box::new(e)), span };
                 }
                 _ => return Ok(e),
             }
@@ -1366,16 +1438,15 @@ impl Parser<'_> {
                     return Err(());
                 }
             };
-            if !self.at(&Tok::Else) {
-                self.diags.push(
-                    crate::diag::Diag::error(self.span(), "expected `else { ... }` after the timeout")
-                        .note(None, "a `wait change ... within` needs an `else` block: what to do when the time is up"),
-                );
-                return Err(());
-            }
-            self.bump();
-            let els = self.block()?;
-            end = els.span;
+            // Without `else`, the wait gives an `Option` (milestone O).
+            let els = if self.eat(&Tok::Else) {
+                let b = self.block()?;
+                end = b.span;
+                Some(b)
+            } else {
+                end = unit.span;
+                None
+            };
             Some((t, unit, els))
         } else {
             if self.at(&Tok::Else) {
@@ -1503,9 +1574,18 @@ impl Parser<'_> {
             Tok::If => return self.if_expr(),
             Tok::While => {
                 self.bump();
-                let cond = self.cond_expr()?;
-                let body = self.block()?;
-                ExprKind::While(label, Box::new(cond), body)
+                // `while let PATTERN = e { ... }`.
+                if self.eat(&Tok::Let) {
+                    let p = self.pattern()?;
+                    self.expect(&Tok::Eq, "`=` and the value to match")?;
+                    let x = self.cond_expr()?;
+                    let body = self.block()?;
+                    ExprKind::WhileLet(label, Box::new(p), Box::new(x), body)
+                } else {
+                    let cond = self.cond_expr()?;
+                    let body = self.block()?;
+                    ExprKind::While(label, Box::new(cond), body)
+                }
             }
             Tok::Loop => {
                 self.bump();
@@ -1546,6 +1626,14 @@ impl Parser<'_> {
 
     fn if_expr(&mut self) -> PResult<Expr> {
         let start = self.expect(&Tok::If, "`if`")?;
+        // `if let PATTERN = e { ... }`.
+        let pat = if self.eat(&Tok::Let) {
+            let p = self.pattern()?;
+            self.expect(&Tok::Eq, "`=` and the value to match")?;
+            Some(p)
+        } else {
+            None
+        };
         let cond = self.cond_expr()?;
         let then = self.block()?;
         let els = if self.eat(&Tok::Else) {
@@ -1559,7 +1647,11 @@ impl Parser<'_> {
         } else {
             None
         };
-        Ok(Expr { kind: ExprKind::If(Box::new(cond), then, els), span: start.to(self.prev_span()) })
+        let kind = match pat {
+            Some(p) => ExprKind::IfLet(Box::new(p), Box::new(cond), then, els),
+            None => ExprKind::If(Box::new(cond), then, els),
+        };
+        Ok(Expr { kind, span: start.to(self.prev_span()) })
     }
 }
 
@@ -1652,6 +1744,13 @@ impl Parser<'_> {
                 self.bump();
                 PatKind::Wild
             }
+            // `Some(x)`, `None`, `Ok(v)`, `Err(e)`: a built-in enum's
+            // variant, bare.
+            Tok::Ident(n) if is_builtin_variant(&n) => {
+                let variant = self.ident("a variant name")?;
+                let fields = self.variant_fields()?;
+                PatKind::Builtin { variant, fields }
+            }
             Tok::Ident(_) if *self.peek_at(1) == Tok::Dot => {
                 let mut enum_name = self.ident("an enum name")?;
                 self.bump();
@@ -1663,42 +1762,7 @@ impl Parser<'_> {
                     enum_name = Ident { name: format!("{}.{}", enum_name.name, variant.name), span: enum_name.span.to(variant.span) };
                     variant = v;
                 }
-                let fields = if self.eat(&Tok::LParen) {
-                    let mut fs = Vec::new();
-                    while !self.at(&Tok::RParen) {
-                        let nested = match self.peek() {
-                            Tok::Ident(_) => matches!(self.peek_at(1), Tok::Dot | Tok::LParen),
-                            Tok::Int(_) | Tok::Char(_) | Tok::True | Tok::False | Tok::Minus => true,
-                            _ => false,
-                        };
-                        if nested {
-                            self.diags.push(
-                                crate::diag::Diag::error(self.span(), "a variant's values can only be bound to names or ignored with `_`")
-                                    .note(None, "nested patterns aren't supported; bind the value and `match` it in the arm"),
-                            );
-                            // Skip to after this variant's `)`, so the arm
-                            // can be skipped as a whole.
-                            let mut depth = 1;
-                            while depth > 0 && !self.at(&Tok::Eof) {
-                                match self.bump().tok {
-                                    Tok::LParen => depth += 1,
-                                    Tok::RParen => depth -= 1,
-                                    _ => {}
-                                }
-                            }
-                            return Err(());
-                        }
-                        let f = self.ident("a name or `_` for the variant's value")?;
-                        fs.push(if f.name == "_" { None } else { Some(f) });
-                        if !self.eat(&Tok::Comma) {
-                            break;
-                        }
-                    }
-                    self.expect(&Tok::RParen, "`)` or `,`")?;
-                    Some(fs)
-                } else {
-                    None
-                };
+                let fields = self.variant_fields()?;
                 PatKind::Variant { enum_name, variant, fields }
             }
             Tok::Ident(_) => PatKind::Bind(self.ident("a pattern")?),
@@ -1717,12 +1781,57 @@ impl Parser<'_> {
             }
             Tok::True | Tok::False => PatKind::Bool(self.bump().tok == Tok::True),
             _ => {
-                self.error_here("a pattern (`Enum.Variant`, a literal, a name or `_`)");
+                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, a literal, a name or `_`)");
                 return Err(());
             }
         };
         Ok(Pattern { kind, span: start.to(self.prev_span()) })
     }
+
+    /// A variant pattern's values after its name, `(a, _, c)`, if any.
+    fn variant_fields(&mut self) -> PResult<Option<Vec<Option<Ident>>>> {
+        if !self.eat(&Tok::LParen) {
+            return Ok(None);
+        }
+        let mut fs = Vec::new();
+        while !self.at(&Tok::RParen) {
+            let nested = match self.peek() {
+                Tok::Ident(n) => is_builtin_variant(n) || matches!(self.peek_at(1), Tok::Dot | Tok::LParen),
+                Tok::Int(_) | Tok::Char(_) | Tok::True | Tok::False | Tok::Minus => true,
+                _ => false,
+            };
+            if nested {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "a variant's values can only be bound to names or ignored with `_`")
+                        .note(None, "nested patterns aren't supported; bind the value and `match` it in the arm"),
+                );
+                // Skip to after this variant's `)`, so the arm can be
+                // skipped as a whole.
+                let mut depth = 1;
+                while depth > 0 && !self.at(&Tok::Eof) {
+                    match self.bump().tok {
+                        Tok::LParen => depth += 1,
+                        Tok::RParen => depth -= 1,
+                        _ => {}
+                    }
+                }
+                return Err(());
+            }
+            let f = self.ident("a name or `_` for the variant's value")?;
+            fs.push(if f.name == "_" { None } else { Some(f) });
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(&Tok::RParen, "`)` or `,`")?;
+        Ok(Some(fs))
+    }
+}
+
+/// `Some`, `None`, `Ok` or `Err`: the bare variants of the built-in
+/// generic enums (milestone O).
+fn is_builtin_variant(n: &str) -> bool {
+    crate::types::BUILTIN_VARIANTS.iter().any(|(v, _, _)| *v == n)
 }
 
 /// The operator of an assignment token: `=` is `Some(None)`.

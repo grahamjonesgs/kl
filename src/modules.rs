@@ -27,7 +27,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::ast::{self, Block, Expr, ExprKind, ForIter, Item, PatKind, Stmt, TypeExpr, TypeExprKind};
+use crate::ast::{self, Block, Expr, ExprKind, ForIter, Item, PatKind, Pattern, Stmt, TypeExpr, TypeExprKind};
 use crate::diag::{Diag, Diags, Source, Span};
 use crate::{lexer, parser};
 
@@ -649,6 +649,15 @@ impl Rewriter<'_> {
                     self.ty(r);
                 }
             }
+            TypeExprKind::Generic(_, args) => args.iter_mut().for_each(|a| self.ty(a)),
+        }
+    }
+
+    /// A pattern's enum, if it names one (`m.E.V`).
+    fn pat(&mut self, p: &Pattern) {
+        if let PatKind::Variant { enum_name, .. } = &p.kind {
+            let (n, sp) = (enum_name.name.clone(), enum_name.span);
+            self.path(&n, sp, "enum");
         }
     }
 
@@ -676,6 +685,11 @@ impl Rewriter<'_> {
             Stmt::Defer(s) => self.stmt(s),
             Stmt::WaitUntil(e, _) => self.expr(e),
             Stmt::Expr { expr, .. } => self.expr(expr),
+            Stmt::LetElse { pat, init, els, .. } => {
+                self.pat(pat);
+                self.expr(init);
+                self.block(els);
+            }
         }
     }
 
@@ -759,11 +773,8 @@ impl Rewriter<'_> {
             ExprKind::Match(x, arms, _) => {
                 self.expr(x);
                 for arm in arms {
-                    for p in &mut arm.pats {
-                        if let PatKind::Variant { enum_name, .. } = &p.kind {
-                            let (n, sp) = (enum_name.name.clone(), enum_name.span);
-                            self.path(&n, sp, "enum");
-                        }
+                    for p in &arm.pats {
+                        self.pat(p);
                     }
                     if let Some(g) = &mut arm.guard {
                         self.expr(g);
@@ -776,6 +787,20 @@ impl Rewriter<'_> {
                     self.expr(x);
                 }
             }
+            ExprKind::Try(x) => self.expr(x),
+            ExprKind::IfLet(p, x, then, els) => {
+                self.pat(p);
+                self.expr(x);
+                self.block(then);
+                if let Some(e) = els {
+                    self.expr(e);
+                }
+            }
+            ExprKind::WhileLet(_, p, x, b) => {
+                self.pat(p);
+                self.expr(x);
+                self.block(b);
+            }
             ExprKind::WaitChange(w) => {
                 self.expr(&mut w.reg);
                 if let Some(f) = &mut w.from {
@@ -783,7 +808,9 @@ impl Rewriter<'_> {
                 }
                 if let Some((t, _, b)) = &mut w.within {
                     self.expr(t);
-                    self.block(b);
+                    if let Some(b) = b {
+                        self.block(b);
+                    }
                 }
             }
         }

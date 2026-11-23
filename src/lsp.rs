@@ -343,7 +343,11 @@ const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
 ];
-const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String"];
+const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "Option", "Result"];
+
+/// The methods of `Option<T>` and `Result<T, E>` (milestone O).
+const OPTION_METHODS: &[&str] = &["is_some", "is_none", "unwrap", "expect", "unwrap_or"];
+const RESULT_METHODS: &[&str] = &["is_ok", "is_err", "unwrap", "unwrap_err", "expect", "unwrap_or"];
 
 /// What each built-in is, for hovers and completion.
 fn builtin_doc(name: &str) -> &'static str {
@@ -359,6 +363,20 @@ fn builtin_doc(name: &str) -> &'static str {
         "len" => "len: i64, the number of elements (bytes for str and String)",
         "cap" => "cap: i64, how many elements fit before the array grows",
         "trigger" => "trigger(): writes the trigger register (any write acts)",
+        "Option" => "Option<T>: a value that may be absent, `Some(x)` or `None`",
+        "Result" => "Result<T, E>: a value or an error, `Ok(x)` or `Err(e)`",
+        "Some" => "Some(x): an Option<T> holding x",
+        "None" => "None: an Option<T> holding nothing (its type comes from where it is used)",
+        "Ok" => "Ok(x): a Result<T, E> holding the value x (its type comes from where it is used)",
+        "Err" => "Err(e): a Result<T, E> holding the error e (its type comes from where it is used)",
+        "is_some" => "is_some(self) -> bool: is it `Some`?",
+        "is_none" => "is_none(self) -> bool: is it `None`?",
+        "is_ok" => "is_ok(self) -> bool: is it `Ok`?",
+        "is_err" => "is_err(self) -> bool: is it `Err`?",
+        "unwrap" => "unwrap(self: Self) -> T: the value in `Some` or `Ok`; panics on `None` or `Err`",
+        "unwrap_err" => "unwrap_err(self: Self) -> E: the error in `Err`; panics on `Ok`",
+        "expect" => "expect(self: Self, message: str) -> T: the value in `Some` or `Ok`; panics with the message otherwise",
+        "unwrap_or" => "unwrap_or(self: Self, default: T) -> T: the value in `Some` or `Ok`, else `default` (evaluated only then)",
         _ => "",
     }
 }
@@ -879,6 +897,11 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let doc = ix.enum_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
             with_doc(md_code(&format!("enum {}: {} {{\n{}\n}}", e.name, e.tag.name(), vs.join("\n"))), &doc)
         }
+        // `Some(x)` in a pattern: a built-in enum's variant (milestone O).
+        Def::Variant(id, i) if ix.enums[*id].generic.is_some() => {
+            let e = &ix.enums[*id];
+            format!("{}\n\nvariant of `{}`", md_code(&variant_text(a, &e.variants[*i])), e.name)
+        }
         Def::Variant(id, i) => {
             let e = &ix.enums[*id];
             format!("{}\n\nvariant of enum `{}`", md_code(&format!("{}.{}", e.name, variant_text(a, &e.variants[*i]))), e.name)
@@ -1190,6 +1213,17 @@ fn visible_locals(a: &Analysis, off: usize) -> Vec<&crate::ide::Local> {
 /// the methods it may call (milestone R).
 fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     let mut out = Vec::new();
+    // `Option` and `Result` (or a pointer to one): their built-in methods.
+    let inner = match t {
+        Type::Ptr(i, _) => i,
+        t => t,
+    };
+    if let Type::Tagged(id) = inner
+        && let Some((b, _)) = &a.index.enums[*id].generic
+    {
+        let list = if *b == crate::types::Builtin::Option { OPTION_METHODS } else { RESULT_METHODS };
+        return list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), builtin_doc(m))).collect();
+    }
     if let Some(o) = crate::names::owner_of(t) {
         out.extend(type_functions(a, o, true, pos).into_iter().map(|mut j| {
             if let Json::Obj(fs) = &mut j {
@@ -1274,7 +1308,7 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         let Some(l) = label(&st.name) else { continue };
         out.push(item(&l, kind::CI_STRUCT, "struct".into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }
-    for (i, e) in ix.enums.iter().enumerate() {
+    for (i, e) in ix.enums.iter().enumerate().filter(|(_, e)| e.generic.is_none()) {
         let Some(l) = label(&e.name) else { continue };
         out.push(item(&l, kind::CI_ENUM, "enum".into(), &ix.enum_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }
@@ -1295,7 +1329,10 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         out.push(item(bname, kind::CI_FUNCTION, "built-in".into(), builtin_doc(bname)));
     }
     for t in TYPES {
-        out.push(item(t, kind::CI_TYPE, "type".into(), ""));
+        out.push(item(t, kind::CI_TYPE, "type".into(), builtin_doc(t)));
+    }
+    for (v, _, _) in crate::types::BUILTIN_VARIANTS {
+        out.push(item(v, kind::CI_ENUM_MEMBER, "built-in".into(), builtin_doc(v)));
     }
     for k in KEYWORDS {
         out.push(item(k, kind::CI_KEYWORD, String::new(), ""));
