@@ -1,0 +1,16 @@
+// `klc test --checked`: a test that uses freed memory fails.
+struct Point { x: i64 }
+
+test fn use_after_free() {
+    var p = alloc(Point);
+    let keep = p as *raw Point;
+    free(p);
+    print(unsafe { keep.x });
+}
+
+test fn fine() {
+    var p = alloc(Point);
+    p.x = 1;
+    assert_eq(p.x, 1);
+    free(p);
+}

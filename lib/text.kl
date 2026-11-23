@@ -203,3 +203,57 @@ impl Split {
         next_word(self, s)
     }
 }
+
+// ---- tests (`klc test lib/text.kl`; milestone P) ---------------------------
+
+test fn parse_int_decimal_and_hex() {
+    assert_eq(parse_int("42"), Ok(42));
+    assert_eq(parse_int("-7"), Ok(-7));
+    assert_eq(parse_int("+7"), Ok(7));
+    assert_eq(parse_int("0xff"), Ok(255));
+    assert_eq(parse_int("-0x10"), Ok(-16));
+    assert_eq(parse_int("9223372036854775807"), Ok(9223372036854775807));
+    assert_eq(parse_int("-9223372036854775808"), Ok(-9223372036854775807 - 1));
+}
+
+test fn parse_int_errors() {
+    assert_eq(parse_int(""), Err(ParseError.Empty));
+    assert_eq(parse_int("-"), Err(ParseError.Empty));
+    assert_eq(parse_int("0x"), Err(ParseError.Empty));
+    assert_eq(parse_int("1x"), Err(ParseError.Bad));
+    assert_eq(parse_int(" 1"), Err(ParseError.Bad));
+    assert_eq(parse_int("9223372036854775808"), Err(ParseError.TooBig));
+}
+
+test fn trimming() {
+    assert_eq(trim("  a b \t\r\n"), "a b");
+    assert_eq(trim_start("  x "), "x ");
+    assert_eq(trim_end("  x "), "  x");
+    assert_eq(trim("   "), "");
+}
+
+test fn prefixes_and_finding() {
+    assert(starts_with("hello", "he"));
+    assert(!starts_with("he", "hello"));
+    assert(ends_with("hello", "llo"));
+    assert_eq(find_char("hello", 'l'), Some(2));
+    assert_eq(find_char("hello", 'z'), None);
+    assert_eq(find("hello", "lo"), Some(3));
+    assert_eq(find("hello", ""), Some(0));
+    assert(contains("hello", "ell"));
+    assert(!contains("hello", "olé"));
+}
+
+test fn splitting() {
+    let line = "a,,b";
+    var parts = split(',');
+    assert_eq(parts.next(line), Some("a"));
+    assert_eq(parts.next(line), Some(""));
+    assert_eq(parts.next(line), Some("b"));
+    assert_eq(parts.next(line), None);
+    var words = Split.new(' ');
+    let s = "  two  words ";
+    assert_eq(words.next_word(s), Some("two"));
+    assert_eq(words.next_word(s), Some("words"));
+    assert_eq(words.next_word(s), None);
+}

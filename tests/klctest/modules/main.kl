@@ -1,0 +1,22 @@
+// Tests in the program and its module; `main` is checked, not run.
+use shapes;
+use text;
+
+fn double(x: i64) -> i64 {
+    x * 2
+}
+
+test fn doubles() {
+    assert_eq(double(21), 42);
+}
+
+test fn parses() -> Result<(), text.ParseError> {
+    let n = text.parse_int("12")?;
+    assert_eq(double(n), 24);
+    Ok(())
+}
+
+fn main() {
+    print("main isn't run by klc test\n");
+    panic("main ran");
+}

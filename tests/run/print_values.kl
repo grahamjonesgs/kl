@@ -1,0 +1,96 @@
+// `print` takes any value (milestone P): structs, arrays, slices, [dyn],
+// tagged unions and Option/Result, (), views and boxes (what they point
+// to), raw pointers (their address), function values. Strings are quoted
+// inside other values, as they are at the top. C-like enums print their
+// variant's name, as before P.
+struct Point { x: i32, y: i32 }
+struct Person { name: String, age: u8, tags: [dyn]str, home: Option<Point> }
+struct Empty {}
+enum Color: u8 { Red, Green = 5 }
+enum Outcome { TooSoon, Reaction(i64), Pair(bool, str), Colored(Color) }
+struct Node { value: i64, next: Option<box Node> }
+struct Tree { label: str, kids: [dyn]Tree }
+struct Holder { f: fn(i64) -> i64, raw: *raw u8, flag: bool }
+
+fn twice(x: i64) -> i64 { x * 2 }
+fn nothing() -> Option<i64> { None }
+fn found(ok: bool) -> Result<u16, Color> { if ok { Ok(7) } else { Err(Color.Green) } }
+fn done() -> Result<(), str> { Ok(()) }
+
+fn main() {
+    let p = Point { x: 1, y: -2 };
+    print(p, "\n");
+    print([1, 2, 3], " ", [p, p], " ", [[1, 2], [3, 4]], "\n");
+    let empty: [0]i64 = [];
+    print(empty, " ", Empty {}, "\n");
+    var name: String = [];
+    append(&name, "Ann \"Q\"\n\tx\\y\r\x01\x7f é");
+    var tags: [dyn]str = [];
+    append(&tags, "a", "b c");
+    let ann = Person { name: name, age: 30, tags: tags, home: Some(Point { x: 3, y: 4 }) };
+    print(ann, "\n");
+    print(ann.tags[..], " ", ann.tags[1..], " ", ann.name[0..3], "\n");
+    print(Some(3), " ", nothing(), " ", found(true), " ", found(false), " ", done(), "\n");
+    print(Color.Red, " ", Color.Green, " ", [Color.Red], "\n");
+    print(Outcome.Reaction(250), " ", Outcome.TooSoon, " ", Outcome.Pair(true, "q"), " ", Outcome.Colored(Color.Green), "\n");
+    print((), " ", Some(()), "\n");
+    var last = alloc(Node);
+    last.value = 3;
+    let list = Node { value: 1, next: Some(alloc(Node)) };
+    print(list, "\n");
+    var kids: [dyn]Tree = [];
+    append(&kids, Tree { label: "leaf", kids: [] });
+    let tree = Tree { label: "root", kids: kids };
+    print(tree, "\n");
+    var hi: String = [];
+    append(&hi, "hi \"there\"");
+    print(&p, " ", &hi, " ", &ann.tags, " ", last, "\n");
+    free(hi);
+    let np: *Point = null;
+    let some_np: Option<*Point> = Some(np);
+    print(np, " ", some_np, "\n");
+    let h = Holder { f: twice, raw: null, flag: false };
+    print(h, "\n");
+    unsafe {
+        let none = h.raw[0..0];
+        print(none, "\n");
+    }
+    let nf: fn(i64) -> i64 = null;
+    print(nf, " ", twice, "\n");
+    let small: [3]u8 = [1, 2, 255];
+    let big: i64 = -9223372036854775807 - 1;
+    print(small, " ", [big], " ", [true, false], " ", ["x"], "\n");
+    let words: [2]str = ["tab\there", ""];
+    print(words, "\n");
+    os_free(ann);
+    free(tree.kids);
+    free(last);
+    let Some(b) = list.next else { return; };
+    free(b);
+}
+
+fn os_free(p: Person) {
+    free(p.name);
+    free(p.tags);
+}
+
+// out: Point { x: 1, y: -2 }
+// out: [1, 2, 3] [Point { x: 1, y: -2 }, Point { x: 1, y: -2 }] [[1, 2], [3, 4]]
+// out: [] Empty {}
+// out: Person { name: "Ann \"Q\"\n\tx\\y\r\x01\x7f é", age: 30, tags: ["a", "b c"], home: Some(Point { x: 3, y: 4 }) }
+// out: ["a", "b c"] ["b c"] Ann
+// out: Some(3) None Ok(7) Err(Green) Ok(())
+// out: Red Green [Red]
+// out: Outcome.Reaction(250) Outcome.TooSoon Outcome.Pair(true, "q") Outcome.Colored(Green)
+// out: () Some(())
+// out: Node { value: 1, next: Some(Node { value: 0, next: None }) }
+// out: Tree { label: "root", kids: [Tree { label: "leaf", kids: [] }] }
+// out: Point { x: 1, y: -2 } hi "there" ["a", "b c"] Node { value: 3, next: None }
+// out: null Some(null)
+// out: Holder { f: <fn(i64) -> i64>, raw: 0x0, flag: false }
+// out: 0x0 (len 0)
+// out: null <fn(i64) -> i64>
+// out: [1, 2, 255] [-9223372036854775808] [true, false] ["x"]
+// out: ["tab\there", ""]
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

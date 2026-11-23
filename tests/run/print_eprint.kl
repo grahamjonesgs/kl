@@ -1,0 +1,18 @@
+// `os.eprint` takes any value too (milestone P), on standard error.
+use os;
+
+struct Point { x: i32, y: i32 }
+
+fn main() {
+    print("out ", Point { x: 1, y: 2 }, "\n");
+    os.eprint("err ", Point { x: 3, y: 4 }, " ", [Some(1), None], "\n");
+    print("out again\n");
+}
+
+// targets: x86 linux
+// out: out Point { x: 1, y: 2 }
+// out: out again
+// stderr: err Point { x: 3, y: 4 } [Some(1), None]
+// merged: out Point { x: 1, y: 2 }
+// merged: err Point { x: 3, y: 4 } [Some(1), None]
+// merged: out again

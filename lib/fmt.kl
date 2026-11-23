@@ -169,3 +169,33 @@ pub fn print_dec_fill(n: i64, width: i64, fill: u8) {
 pub fn print_udec(n: u64, width: i64) {
     digits_dec(null, n, false, width, ' ');
 }
+
+// ---- tests (`klc test lib/fmt.kl`; milestone P) ----------------------------
+
+test fn hex_and_binary() {
+    var s: String = [];
+    hex(&s, 0xBEEF, 8);
+    append(&s, "|");
+    hex_fill(&s, 0xff, 4, ' ');
+    append(&s, "|");
+    bin(&s, 5, 8);
+    append(&s, "|");
+    bin_fill(&s, 5, 8, '.');
+    append(&s, "|");
+    hex(&s, 0x123456789, 2);
+    assert_eq(s, "0000beef|  ff|00000101|.....101|123456789");
+    free(s);
+}
+
+test fn decimal() {
+    var s: String = [];
+    dec(&s, -42, 6);
+    append(&s, "|");
+    dec_fill(&s, -42, 5, '0');
+    append(&s, "|");
+    dec(&s, -9223372036854775807 - 1, 0);
+    append(&s, "|");
+    udec(&s, 18446744073709551615, 3);
+    assert_eq(s, "   -42|-0042|-9223372036854775808|18446744073709551615");
+    free(s);
+}

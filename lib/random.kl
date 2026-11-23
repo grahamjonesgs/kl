@@ -134,3 +134,25 @@ impl Rng {
         range(self, lo, hi)
     }
 }
+
+// ---- tests (`klc test lib/random.kl`; milestone P) -------------------------
+
+test fn same_seed_same_numbers() {
+    var a = seed(42);
+    var b = Rng.seed(42);
+    for i in 0..10 {
+        assert_eq(a.next(), b.next());
+    }
+    var c = seed(43);
+    assert_ne(seed(42).state, c.state);
+}
+
+test fn below_and_range_stay_inside() {
+    var r = seed(7);
+    for i in 0..1000 {
+        let d = r.range(1, 7);
+        assert(d >= 1 && d < 7);
+        assert(r.below(3) < 3);
+    }
+    assert_eq(r.below(1), 0);
+}

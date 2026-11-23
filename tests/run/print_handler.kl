@@ -1,0 +1,22 @@
+// Printing a struct or an array allocates nothing (milestone P), so an
+// `every` handler may print one, as it may print an integer.
+struct Tick { n: i64, even: bool }
+
+shared var ticks: i64 = 0;
+
+every 10 ms {
+    if ticks < 3 {
+        print(Tick { n: ticks, even: ticks % 2 == 0 }, " ", [ticks, ticks * 10], "\n");
+    }
+    ticks += 1;
+}
+
+fn main() {
+    wait until ticks >= 4;
+    print("done\n");
+}
+
+// out: Tick { n: 0, even: true } [0, 0]
+// out: Tick { n: 1, even: false } [1, 10]
+// out: Tick { n: 2, even: true } [2, 20]
+// out: done

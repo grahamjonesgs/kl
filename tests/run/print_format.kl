@@ -1,0 +1,35 @@
+// `format(...)` takes what `print` takes and gives a new String (milestone
+// P); `append` to a String takes any value too (formatted the same way).
+struct Point { x: i32, y: i32 }
+enum Shape { Dot, Circle(i64) }
+
+fn label(p: Point) -> String {
+    format("(", p.x, ", ", p.y, ")")
+}
+
+fn main() {
+    let p = Point { x: 3, y: -4 };
+    let s = format(p, " ", [1, 2], " ", Shape.Circle(5), " ", "top", " ", true, " ", -7, " ", 200 as u8, " ", ());
+    print(s, "\n");
+    print(s.len, "\n");
+    let l = label(p);
+    print(l, "\n");
+    var out: String = [];
+    append(&out, "p=", p, ", none=", Shape.Dot, ", opt=", Some("x"), ", n=", 1);
+
+    print(out, "\n");
+    let empty = format();
+    print(empty.len, "\n");
+    free(s);
+    free(l);
+    free(out);
+    free(empty);
+}
+
+// flags: --leak-check
+// out: Point { x: 3, y: -4 } [1, 2] Shape.Circle(5) top true -7 200 ()
+// out: 63
+// out: (3, -4)
+// out: p=Point { x: 3, y: -4 }, none=Shape.Dot, opt=Some("x"), n=1
+// out: 0
+// stderr: leak check: 0 allocations outstanding

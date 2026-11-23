@@ -1,0 +1,18 @@
+// `format` allocates, so an `every` handler (and what it calls) can't use
+// it; `print` of the same value can (milestone P).
+struct P { x: i64 }
+
+fn label(p: P) -> String {
+    format("p", p)
+}
+
+every 10 ms {
+    print(P { x: 1 }, "\n");
+    let s = label(P { x: 2 });
+}
+
+fn main() {}
+
+// error: format_handler.kl:6:5: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+// error: format_handler.kl:9:1: note: `label` is called from the `every` handler
+// no-error: format_handler.kl:10:

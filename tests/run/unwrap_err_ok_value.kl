@@ -1,0 +1,9 @@
+// `unwrap_err` on an `Ok` prints the `Ok` value (milestone P).
+fn get() -> Result<str, i64> { Ok("fine") }
+
+fn main() {
+    print(get().unwrap_err(), "\n");
+}
+
+// exit: 101
+// stderr: unwrap_err_ok_value.kl:5:17: called `unwrap_err` on an `Ok` value: "fine"

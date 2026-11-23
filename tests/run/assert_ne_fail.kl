@@ -1,0 +1,11 @@
+// A failing `assert_ne`: the two values were equal.
+struct Point { x: i32, y: i32 }
+
+fn main() {
+    assert_ne(Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+}
+
+// exit: 101
+// stderr: assert_ne_fail.kl:5:5: assertion failed: left != right
+// stderr:   left: Point { x: 1, y: 2 }
+// stderr:  right: Point { x: 1, y: 2 }

@@ -1,0 +1,46 @@
+// Every way a test can fail, and two that pass.
+use os;
+
+enum Problem { NotFound, Bad }
+
+fn find(ok: bool) -> Result<i64, Problem> {
+    if ok { Ok(1) } else { Err(Problem.NotFound) }
+}
+
+test fn passes() {
+    assert(find(true).is_ok());
+}
+
+test fn unequal() {
+    print("about to compare\n");
+    let got: Option<str> = Some("a");
+    assert_eq(got, None);
+}
+
+test fn returns_err() -> Result<(), Problem> {
+    find(false)?;
+    Ok(())
+}
+
+test fn panics() {
+    os.eprint("a message first\n");
+    panic("gave up");
+}
+
+test fn exits() {
+    os.exit(3);
+}
+
+test fn spins() {
+    var n: u64 = 0;
+    loop {
+        n += 1;
+    }
+}
+
+test fn sees_arguments() {
+    let args = os.args();
+    assert_eq(args.len, 3);
+    assert_eq(args[1], "one");
+    assert_eq(args[2], "two words");
+}

@@ -1,0 +1,9 @@
+// `assert(cond, msg)` panics with the message.
+fn main() {
+    let n = 7;
+    let why = format("n is ", n, ", not even");
+    assert(n % 2 == 0, why);
+}
+
+// exit: 101
+// stderr: assert_fail_msg.kl:5:5: n is 7, not even

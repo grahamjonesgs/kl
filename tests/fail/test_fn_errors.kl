@@ -1,0 +1,28 @@
+// Misuses of `test fn` (milestone P).
+test fn takes(x: i64) {}
+
+test fn gives() -> i64 { 1 }
+
+test fn gives_ok() -> Result<i64, str> { Ok(1) }
+
+test fn main() {}
+
+pub test fn public() {}
+
+test fn fine() {}
+
+fn caller() {
+    fine();
+    let f = fine;
+}
+
+// error: test_fn_errors.kl:2:15: error: the test `takes` takes parameters, but `klc test` passes none
+// error: test_fn_errors.kl:2:1: note: a `test fn` takes no parameters
+// error: test_fn_errors.kl:4:20: error: a `test fn` returns nothing or a `Result<(), E>`, not i64
+// error: test_fn_errors.kl:6:23: error: a `test fn` returns nothing or a `Result<(), E>`, not Result<i64, str>
+// error: test_fn_errors.kl:8:9: error: `main` can't be a `test fn`
+// error: test_fn_errors.kl:10:1: error: `pub` isn't allowed here
+// error: test_fn_errors.kl:15:5: error: `fine` is a `test fn`: only `klc test` runs it
+// error: test_fn_errors.kl:12:9: note: it is declared here
+// error: test_fn_errors.kl:16:13: error: `fine` is a `test fn`: only `klc test` runs it
+// error: test_fn_errors.kl:12:9: note: it is declared here

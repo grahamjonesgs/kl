@@ -76,6 +76,10 @@
 //!   memory, one case per value of the switches (`// case N:` lines).
 //! - `tests/ir.sums`: the IR without `--checked` of tests/run, tests/hw and
 //!   examples must hash as recorded (`KL_BLESS_IR=1` rewrites it).
+//! - `klc test` (milestone P) on the samples in tests/klctest gives the
+//!   output and status `klc_test_cli` expects; the libraries' own tests
+//!   pass (`klc test lib/NAME.kl`); a program's `test fn`s don't change its
+//!   IR.
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain, each `// no-error: TEXT` one a
 //!   substring they mustn't (`// flags:` apply).
@@ -1268,6 +1272,142 @@ fn ir_unchanged() -> Result<(), String> {
     }
 }
 
+/// `klc test` (milestone P) on the samples in tests/klctest, run there so
+/// that the locations it prints are relative: its output and exit status.
+fn klc_test_cli(baremetal: bool) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/klctest");
+    let run = |sub: &str, args: &[&str]| -> (String, String, Option<i32>) {
+        let o = Command::new(KLC).arg("test").args(args).current_dir(dir.join(sub)).stdin(std::process::Stdio::null()).output().expect("klc runs");
+        (show(&o.stdout), show(&o.stderr), o.status.code())
+    };
+    let problems = std::cell::RefCell::new(Vec::new());
+    let expect = |what: &str, got: (String, String, Option<i32>), out: &str, code: i32| {
+        if got.0 != out || got.2 != Some(code) {
+            problems.borrow_mut().push(format!("{what}: expected status {code} and\n{out}--- got status {:?} and\n{}--- stderr\n{}", got.2, got.0, got.1));
+        }
+    };
+    // A program's tests and its module's; `main` isn't run; the tests of
+    // klc's library `text`, which it uses, aren't either.
+    let all = "ok    doubles\nok    parses\nok    shapes.area_of_a_square\nok    shapes.area_of_nothing\n4 passed, 0 failed\n";
+    expect("modules/main.kl", run("modules", &["main.kl"]), all, 0);
+    expect("modules/main.kl -O0 -g --checked", run("modules", &["main.kl", "-O0", "-g", "--checked"]), all, 0);
+    expect("--filter", run("modules", &["main.kl", "--filter", "area"]), "ok    shapes.area_of_a_square\nok    shapes.area_of_nothing\n2 passed, 0 failed\n", 0);
+    expect("--filter matching nothing", run("modules", &["main.kl", "--filter", "nope"]), "no test's name contains `nope` (of 4)\n0 passed, 0 failed\n", 0);
+    // Every way to fail: a panic, `assert_eq`, an `Err`, an exit status,
+    // the time limit; and the arguments after `--`.
+    let failing = "\
+ok    passes
+FAIL  unequal (failing.kl:17:5: assertion failed: left == right)
+        left: Some(\"a\")
+       right: None
+      --- output
+      about to compare
+FAIL  returns_err (failing.kl:20:9: the test returned Err(NotFound))
+FAIL  panics (failing.kl:27:5: gave up)
+      --- output
+      a message first
+FAIL  exits (failing.kl:30:9: exit status 3)
+FAIL  spins (failing.kl:34:9: timed out after 0.5 s)
+ok    sees_arguments
+2 passed, 5 failed
+";
+    expect("failing.kl", run(".", &["failing.kl", "--timeout", "0.5", "--", "one", "two words"]), failing, 1);
+    expect(
+        "failing.kl without the arguments",
+        run(".", &["failing.kl", "--filter", "sees_"]),
+        "FAIL  sees_arguments (failing.kl:43:5: assertion failed: left == right)\n        left: 1\n       right: 3\n0 passed, 1 failed\n",
+        1,
+    );
+    expect(
+        "checked.kl --checked",
+        run(".", &["checked.kl", "--checked"]),
+        "FAIL  use_after_free (checked.kl:8:20: use after free)\n      --- output\n      leak check: 0 allocations outstanding (1 allocated, 1 freed)\nok    fine\n1 passed, 1 failed\n",
+        1,
+    );
+    expect("none.kl", run(".", &["none.kl"]), "no tests: none.kl has no `test fn`\n0 passed, 0 failed\n", 0);
+    let broken = run(".", &["broken.kl"]);
+    if broken.2 != Some(1) || !broken.0.is_empty() || !broken.1.contains("broken.kl:3:5: error: mismatched types for `==`: i64 and str") {
+        problems.borrow_mut().push(format!("broken.kl: expected klc's error and status 1, got {:?}:\n{}{}", broken.2, broken.0, broken.1));
+    }
+    let bad = run(".", &["failing.kl", "--target", "klausscpu-linux"]);
+    if bad.2 != Some(2) || !bad.1.contains("`test` runs the tests, so it builds for this machine (x86_64-linux) or for bare metal") {
+        problems.borrow_mut().push(format!("--target klausscpu-linux on the PC: expected a usage error, got {:?}:\n{}", bad.2, bad.1));
+    }
+    if baremetal {
+        let bm = "\
+ok    adds
+FAIL  fails (baremetal.kl:11:5: assertion failed: left == right)
+        left: [1, 2]
+       right: [1, 3]
+      --- output
+      on the UART
+FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
+1 passed, 2 failed
+";
+        expect("baremetal.kl", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--timeout", "1"]), bm, 1);
+        expect("baremetal.kl --checked", run(".", &["baremetal.kl", "--target", "klausscpu-none", "--checked", "--filter", "adds"]), "ok    adds\n1 passed, 0 failed\n", 0);
+    }
+    let problems = problems.into_inner();
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// The libraries' own tests (milestone P): `klc test lib/NAME.kl` for each
+/// library with tests, run as the program (a copy in a directory of its
+/// own, so that its `use` of other libraries finds klc's).
+fn library_tests(out_dir: &Path) -> Result<(), String> {
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("lib");
+    let mut problems = Vec::new();
+    let mut ran = 0;
+    for p in kl_files(&lib, &None) {
+        let text = std::fs::read_to_string(&p).unwrap();
+        if !text.contains("\ntest fn ") {
+            continue;
+        }
+        ran += 1;
+        let d = out_dir.join(format!("libtest-{}", stem(&p)));
+        std::fs::create_dir_all(&d).unwrap();
+        let copy = d.join(p.file_name().unwrap());
+        std::fs::write(&copy, &text).unwrap();
+        for extra in [&[][..], &["--checked"][..]] {
+            let o = Command::new(KLC).arg("test").arg(&copy).args(extra).stdin(std::process::Stdio::null()).output().expect("klc runs");
+            let out = show(&o.stdout);
+            if !o.status.success() || out.contains("FAIL") || out.starts_with("no test") {
+                problems.push(format!("klc test lib/{} {}: status {:?}\n{out}{}", file_name(&p), extra.join(" "), o.status.code(), show(&o.stderr)));
+            }
+        }
+    }
+    if ran < 4 {
+        problems.push(format!("only {ran} libraries have tests (text, fmt, random and display should)"));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// IR text without the type definitions of tagged unions.
+fn ir_without_enum_types(ir: &[u8]) -> String {
+    String::from_utf8_lossy(ir).lines().filter(|l| !l.starts_with("%\"enum.")).collect::<Vec<_>>().join("\n")
+}
+
+/// A program's `test fn`s are checked but not lowered in a normal build:
+/// its IR is the IR of the same program without them (milestone P), but
+/// for the type of an `Option` or `Result` that only a test uses (every
+/// instantiation's type is declared).
+fn tests_not_lowered(out_dir: &Path) -> Result<(), String> {
+    let prog = "struct P { x: i64 }\nimpl P { fn get(self) -> i64 { self.x } }\nfn double(x: i64) -> i64 { x * 2 }\nfn main() { print(double(2), \"\\n\"); }\n";
+    let tests = "test fn doubles() { assert_eq(double(2), 4); print(P { x: 1 }.get(), \"\\n\"); }\ntest fn fails() -> Result<(), str> { Err(\"no\") }\n";
+    let mut irs = Vec::new();
+    for (k, text) in [prog.to_string(), format!("{prog}{tests}")].iter().enumerate() {
+        let d = out_dir.join(format!("not-lowered-{k}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("prog.kl"), text).unwrap();
+        let o = Command::new(KLC).args(["build", "prog.kl", "--target", "x86_64-linux", "--emit-ll", "-o", "-"]).current_dir(&d).output().expect("klc runs");
+        if !o.status.success() {
+            return Err(format!("build failed:\n{}", show(&o.stderr)));
+        }
+        irs.push(ir_without_enum_types(&o.stdout));
+    }
+    if irs[0] != irs[1] { Err("the IR changed when tests were added".into()) } else { Ok(()) }
+}
+
 fn klausscpu_clang_available() -> bool {
     let p = std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("../klausscpu-runtime/linux/rustc/klausscpu-clang"),
@@ -1388,6 +1528,13 @@ fn main() {
     }
     if filter.as_ref().is_none_or(|f| "ir.sums".contains(f.as_str())) {
         jobs.push(("the IR without --checked is unchanged (tests/ir.sums)".into(), Box::new(ir_unchanged)));
+    }
+    if filter.as_ref().is_none_or(|f| "klctest".contains(f.as_str())) {
+        jobs.push(("klc test: the samples in tests/klctest".into(), Box::new(move || klc_test_cli(baremetal))));
+        let d = out_dir.clone();
+        jobs.push(("klc test: the libraries' own tests (lib/*.kl)".into(), Box::new(move || library_tests(&d))));
+        let d = out_dir.clone();
+        jobs.push(("klc test: test fns aren't lowered in a normal build".into(), Box::new(move || tests_not_lowered(&d))));
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));

@@ -1,0 +1,49 @@
+// `assert`, `assert_eq` and `assert_ne` that hold (milestone P): nothing
+// happens, and each side is evaluated once.
+struct Point { x: i32, y: i32 }
+
+fn next(c: *i64) -> i64 {
+    *c += 1;
+    *c
+}
+
+fn make() -> String {
+    var s: String = [];
+    append(&s, "made");
+    s
+}
+
+fn main() {
+    var c = 0;
+    assert(c == 0);
+    assert(c == 0, "c starts at 0");
+    assert_eq(next(&c), 1);
+    assert_ne(next(&c), 1);
+    assert_eq(c, 2);
+    let p = Point { x: 1, y: 2 };
+    assert_eq(p, Point { x: 1, y: 2 });
+    assert_ne(p, Point { x: 2, y: 1 });
+    assert_eq([1, 2, 3][..2], [1, 2]);
+    assert_eq("ab", "ab");
+    var owned: [dyn]String = [];
+    append(&owned, make());
+    let i = 0;
+    assert_eq(owned[i], "made");
+    assert_eq(owned[i + 0], "made");
+    assert_eq(owned[next(&c) - 3], "made");
+    assert_eq(c, 3);
+    let t = make();
+    assert_eq(t, owned[0]);
+    let o: Option<str> = Some("x");
+    assert_eq(o, Some("x"));
+    assert_ne(o, None);
+    assert_eq((), ());
+    print("all held, c = ", c, ", t = ", t, "\n");
+    free(t);
+    free(take(&owned[0]));
+    free(owned);
+}
+
+// flags: --leak-check
+// out: all held, c = 3, t = made
+// stderr: leak check: 0 allocations outstanding

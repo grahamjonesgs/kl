@@ -1,0 +1,14 @@
+// A failing `assert_eq` panics with both values, strings quoted (milestone
+// P).
+fn main() {
+    let got: Option<str> = Some("a \"b\"");
+    print("before\n");
+    assert_eq(got, None);
+    print("not reached\n");
+}
+
+// out: before
+// exit: 101
+// stderr: assert_eq_fail.kl:6:5: assertion failed: left == right
+// stderr:   left: Some("a \"b\"")
+// stderr:  right: None

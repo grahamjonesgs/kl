@@ -216,3 +216,18 @@ pub fn bcd(n: u32) -> u32 {
     }
     out
 }
+
+// ---- tests (`klc test lib/display.kl`; milestone P) ------------------------
+
+test fn bcd_digits() {
+    assert_eq(bcd(0), 0);
+    assert_eq(bcd(1234), 0x1234);
+    assert_eq(bcd(99999999), 0x99999999);
+}
+
+test fn put_and_digit() {
+    let segs = put(0, 2, glyph('8'));
+    assert_eq(digit(segs, 2), glyph('8'));
+    assert_eq(digit(segs, 0), 0);
+    assert_ne(glyph('1'), glyph('7'));
+}

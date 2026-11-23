@@ -1,0 +1,4 @@
+// A test that doesn't compile.
+test fn broken() {
+    assert_eq(1, "one");
+}

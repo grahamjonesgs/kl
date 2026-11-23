@@ -1,0 +1,14 @@
+// A module with tests: `klc test main.kl` runs them as `shapes.NAME`.
+pub struct Rect { w: i64, h: i64 }
+
+pub fn area(r: Rect) -> i64 {
+    r.w * r.h
+}
+
+test fn area_of_a_square() {
+    assert_eq(area(Rect { w: 3, h: 3 }), 9);
+}
+
+test fn area_of_nothing() {
+    assert_eq(area(Rect { w: 0, h: 5 }), 0);
+}

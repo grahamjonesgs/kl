@@ -1,0 +1,19 @@
+// `klc test --target klausscpu-none`: each test in an emulator run of its
+// own.
+struct Point { x: i64, y: i64 }
+
+test fn adds() {
+    assert_eq(Point { x: 1, y: 2 }, Point { x: 1, y: 2 });
+}
+
+test fn fails() {
+    print("on the UART\n");
+    assert_eq([1, 2], [1, 3]);
+}
+
+test fn spins() {
+    var n: u64 = 0;
+    loop {
+        n += 1;
+    }
+}

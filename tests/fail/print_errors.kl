@@ -1,0 +1,27 @@
+// Misuses of `format`, `assert`, `assert_eq` and `assert_ne` (milestone P).
+struct P { x: i64 }
+
+fn format(x: i64) -> i64 { x }
+
+fn main() {
+    assert();
+    assert(1);
+    assert(true, 5);
+    assert(true, "a", "b");
+    assert_eq(1);
+    assert_eq(1, "x");
+    assert_ne(P { x: 1 }, 2);
+    let f = assert_eq;
+    let g = format;
+}
+
+// error: print_errors.kl:4:4: error: `format` is a built-in function and can't be redefined
+// error: print_errors.kl:7:5: error: `assert` takes a condition and perhaps a message, but 0 arguments were given
+// error: print_errors.kl:8:12: error: mismatched types: expected bool, found i64
+// error: print_errors.kl:9:18: error: `assert`'s message is a str or String, not i64
+// error: print_errors.kl:10:5: error: `assert` takes a condition and perhaps a message, but 3 arguments were given
+// error: print_errors.kl:11:5: error: `assert_eq` takes two values, but 1 was given
+// error: print_errors.kl:12:5: error: mismatched types for `==`: i64 and str
+// error: print_errors.kl:13:5: error: mismatched types for `==`: P and i64
+// error: print_errors.kl:14:13: error: `assert_eq` is a built-in function; it can only be called, not used as a value
+// error: print_errors.kl:15:13: error: `format` is a built-in function; it can only be called, not used as a value

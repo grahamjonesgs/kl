@@ -1,0 +1,11 @@
+// A failing `assert(cond)` panics with the condition as written (white
+// space made single spaces).
+fn main() {
+    let x = 5;
+    assert(x > 3);
+    assert(x > 3 &&
+           x < 4);
+}
+
+// exit: 101
+// stderr: assert_fail.kl:6:5: assertion failed: x > 3 && x < 4

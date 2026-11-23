@@ -1,0 +1,21 @@
+// `unwrap`, `expect` and `unwrap_err` print the other value when they panic
+// on a `Result` (milestone P): its error (or its `Ok` value), as inside a
+// value.
+struct Bad { line: i64, why: str }
+
+fn parse(ok: bool) -> Result<i64, Bad> {
+    if ok { Ok(1) } else { Err(Bad { line: 3, why: "no digits" }) }
+}
+
+fn main() {
+    print(parse(true).unwrap(), "\n");
+    print(parse(true).expect("parsing"), "\n");
+    print(parse(false).unwrap_err().line, "\n");
+    print(parse(false).expect("parsing the config"), "\n");
+}
+
+// out: 1
+// out: 1
+// out: 3
+// exit: 101
+// stderr: unwrap_err_value.kl:14:24: parsing the config: Bad { line: 3, why: "no digits" }

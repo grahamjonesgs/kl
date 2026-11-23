@@ -1,0 +1,19 @@
+// A checked build checks what printing reads through a box (milestone P):
+// a freed one is a use after free.
+struct Point { x: i64, y: i64 }
+struct Holder { p: *raw Point }
+
+fn main() {
+    var p = alloc(Point);
+    p.x = 3;
+    let keep = p as *raw Point;
+    print(p, "\n");
+    free(p);
+    let again = unsafe { keep as box Point };
+    print(again, "\n");
+}
+
+// flags: --checked
+// out: Point { x: 3, y: 0 }
+// exit: 101
+// stderr: use after free
