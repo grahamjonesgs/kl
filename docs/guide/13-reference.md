@@ -201,7 +201,7 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
 - The built-in libraries: `board`, `display` (chapter 9), `uart` (chapter
-  10), `fmt` and `text` (chapter 8).
+  10), `fmt`, `text` and `random` (chapter 8).
 
 ## Built-in functions
 

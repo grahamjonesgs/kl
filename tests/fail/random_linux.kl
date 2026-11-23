@@ -1,0 +1,18 @@
+// lib/random.kl under Linux: the generator is fine, but `hardware` (and
+// `from_hardware`, which calls it) read the TRNG, which /dev/klausscpu-mmio
+// doesn't allow: each call is an error that says so.
+use random;
+
+fn main() {
+    var r = random.seed(1);
+    print(random.next(&r), random.below(&r, 6), random.range(&r, 1, 7), "\n");
+    var h = random.from_hardware();
+    print(random.hardware(), random.next(&h), "\n");
+}
+
+// flags: --target klausscpu-linux
+// error: random_linux.kl:9:13: error: `random.from_hardware` is for bare metal only: it uses `Trng.ctrl` (0xF00C0000), which Linux doesn't allow a program
+// error: lib/random.kl:
+// error: note: module `random` uses `Trng.ctrl` here
+// error: random_linux.kl:10:11: error: `random.hardware` is for bare metal only
+// error: 2 errors found

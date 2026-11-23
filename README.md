@@ -753,7 +753,7 @@ register and the place in lib/uart.kl. Generally, a register Linux refuses
 inside one of klc's libraries is allowed there, and a call from the
 program's code of a library function that uses one (directly or through
 the library's other functions) is the error: a library can have functions
-for bare metal beside portable ones.
+for bare metal beside portable ones (lib/random.kl's `hardware`).
 examples/uart_hello.kl uses it; tests/run/uart_shell.kl and uart_poll.kl
 type into it (`// uart-in:`: klausscc's `--uart-in` on bare metal, the
 mock's RX_DATA on the PC).
@@ -798,6 +798,30 @@ count the `*Split` as something `next`'s str could view. tests/run/
 command_dispatch.kl parses its commands with it; tests/run/text_helpers.kl
 tests it, tests/fail/text_borrow.kl that a trimmed view of a String keeps
 the String from growing.
+
+### Random numbers (`use random;`)
+
+lib/random.kl: a seeded generator, xorshift64\* (its seed spread by
+SplitMix64's finalizer), the same numbers for a seed on every target; not
+for secrets.
+
+| Item | Gives |
+|---|---|
+| `pub struct Rng { state: u64 }` | a generator (a value: a copy goes on from the same state) |
+| `random.seed(n: u64) -> Rng` | a generator seeded with `n` |
+| `random.next(r: *Rng) -> u64` | the next 64 bits |
+| `random.below(r, n: u64) -> u64` | 0 to `n` - 1, by rejection: no modulo bias (`n` 0 panics) |
+| `random.range(r, lo: i64, hi: i64) -> i64` | `lo` to `hi` - 1 (`hi <= lo` panics); i64's whole range works |
+| `random.hardware() -> u64` | 64 bits from the TRNG (bare metal): checks CPU_FEATURES bit 20 (panics without a TRNG, as on klausscc's emulator), turns it on, reseeds after a failed health test, polls READY (at most a million times, then panics), reads TRNG_DATA |
+| `random.from_hardware() -> Rng` | a generator seeded from the TRNG (bare metal) |
+
+The TRNG's registers aren't `linux` in lib/board.kl (the driver doesn't
+allow them), so under klausscpu-linux a call of `hardware` or
+`from_hardware` is a compile error, and the generator works. Tests:
+tests/run/random_rng.kl (the sequence for a seed, checked against a
+reference; bounds and coverage), tests/hw/random_hardware.kl (the TRNG
+protocol on the mock), tests/run/random_no_trng.kl, tests/fail/
+random_linux.kl.
 
 ### Interrupts (K5)
 
@@ -1625,7 +1649,7 @@ runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display, uart, fmt, text)
+lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to

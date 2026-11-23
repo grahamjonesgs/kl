@@ -1,0 +1,112 @@
+// lib/random.kl: random numbers (`use random;`).
+//
+// A seeded pseudo-random generator, xorshift64* (Vigna, 2016): fast, 64
+// bits of state, good enough for games, tests and jitter, and the same
+// sequence for the same seed on every target. Not for keys or anything
+// secret. `below` and `range` have no modulo bias.
+//
+//     var rng = random.seed(42);
+//     let die = random.range(&rng, 1, 7);      // 1 to 6
+//
+// `hardware` reads the board's true random number generator (the TRNG,
+// MMIO_MAP.md "Crypto: TRNG"). Its registers aren't ones Linux lets a
+// program use (they aren't `linux` in lib/board.kl), so `hardware` and
+// `from_hardware` are for bare metal: under klausscpu-linux a call of
+// either is a compile error. The rest works everywhere.
+use board;
+
+/// A generator's state. Make one with `seed` (or `from_hardware`); the
+/// state is never 0.
+pub struct Rng {
+    state: u64,
+}
+
+/// SplitMix64's finalizer: spreads a seed's bits, so that seeds 1, 2, 3
+/// start far apart.
+fn mix(n: u64) -> u64 {
+    var z = n + 0x9E37_79B9_7F4A_7C15;
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9;
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB;
+    z ^ (z >> 31)
+}
+
+/// A generator seeded with `n`: the same seed gives the same numbers.
+pub fn seed(n: u64) -> Rng {
+    var s = mix(n);
+    if s == 0 {
+        s = 0x9E37_79B9_7F4A_7C15;
+    }
+    Rng { state: s }
+}
+
+/// The next 64 random bits.
+pub fn next(r: *Rng) -> u64 {
+    var x = r.state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    r.state = x;
+    x * 0x2545_F491_4F6C_DD1D
+}
+
+/// A number from 0 to `n` - 1, each equally likely (`n` must be at least
+/// 1). The numbers of `next` past the largest multiple of `n` are drawn
+/// again, so that no remainder comes up more often than another.
+pub fn below(r: *Rng, n: u64) -> u64 {
+    if n == 0 {
+        panic("random.below: n is 0 (it gives a number from 0 to n - 1)");
+    }
+    // 2^64 mod n: the first `skip` values of next are the incomplete set.
+    let skip = (0 - n) % n;
+    loop {
+        let x = next(r);
+        if x >= skip {
+            return x % n;
+        }
+    }
+}
+
+/// A number from `lo` to `hi` - 1, as `lo..hi` counts (`hi` must be above
+/// `lo`).
+pub fn range(r: *Rng, lo: i64, hi: i64) -> i64 {
+    if hi <= lo {
+        panic("random.range: hi must be above lo (it gives lo to hi - 1)");
+    }
+    // The span as a u64 (right even for i64's whole range).
+    let span = hi as u64 - lo as u64;
+    (lo as u64 + below(r, span)) as i64
+}
+
+/// How many times `hardware` reads TRNG_STATUS for a number before it
+/// gives up (a word comes about every 2.6 µs).
+let MAX_POLLS: i64 = 1_000_000;
+
+/// 64 random bits from the board's TRNG (bare metal only). It turns the
+/// TRNG on the first time, reseeds it if its health test has failed, and
+/// waits until a word is ready. Panics on a CPU without a TRNG
+/// (CPU_FEATURES bit 20, as klausscc's emulator) or if none comes.
+pub fn hardware() -> u64 {
+    if !Timer.cpu_features.trng {
+        panic("random.hardware: this CPU has no TRNG (CPU_FEATURES bit 20 is 0)");
+    }
+    if !Trng.ctrl.enable {
+        Trng.ctrl.enable = true;
+    }
+    if !Trng.status.health_ok {
+        Trng.ctrl.reseed = true;
+    }
+    var polls: i64 = 0;
+    while !Trng.status.ready {
+        polls += 1;
+        if polls > MAX_POLLS {
+            panic("random.hardware: the TRNG gives no numbers (its health test has failed)");
+        }
+    }
+    Trng.data
+}
+
+/// A generator seeded from the TRNG (bare metal only): different numbers
+/// each run.
+pub fn from_hardware() -> Rng {
+    seed(hardware())
+}

@@ -1,0 +1,16 @@
+// lib/random.kl's `hardware` on a CPU without a TRNG (CPU_FEATURES bit 20
+// is 0: the mock's default, and klausscc's emulator) panics, rather than
+// waiting for ever for a number. The generator works anywhere.
+use random;
+
+fn main() {
+    var r = random.seed(1);
+    print(random.below(&r, 100) < 100, "\n");
+    print(random.hardware(), "\n");
+}
+
+// targets: x86 baremetal
+// out: true
+// exit: 101
+// stderr: panic at
+// stderr: random.hardware: this CPU has no TRNG (CPU_FEATURES bit 20 is 0)

@@ -217,6 +217,7 @@ klc's libraries:
 | `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 10 |
 | `fmt` | numbers padded to a width: hex, binary, decimal | below |
 | `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
+| `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
 
 ### `fmt`: numbers padded to a width
 
@@ -306,6 +307,45 @@ true 6
 | `text.is_space(c)` | a space, tab, CR or LF |
 
 `==` compares strs (and Strings) already.
+
+### `random`: random numbers
+
+`random.seed(n)` makes a generator, a `random.Rng` (xorshift64\*): the same
+seed gives the same numbers on every target, which is what a test wants.
+`random.below(&rng, n)` gives 0 to n - 1 and `random.range(&rng, lo, hi)`
+lo to hi - 1, each value equally likely (no modulo bias):
+
+```kl
+use random;
+
+fn main() {
+    var rng = random.seed(2026);
+    var counts = [0; 6];
+    for _ in 0..600 {
+        let die = random.range(&rng, 1, 7);
+        counts[die - 1] += 1;
+    }
+    var all = true;
+    for c in counts {
+        all = all && c > 50;
+    }
+    print("every face came up: ", all, "\n");
+    print(random.next(&rng) != random.next(&rng), "\n");
+}
+```
+```text output
+every face came up: true
+true
+```
+
+`random.hardware()` reads 64 bits from the board's true random number
+generator (turning it on, and reseeding it after a failed health test),
+and `random.from_hardware()` seeds a generator so, for different numbers
+each run. The TRNG's registers aren't ones Linux lets a program use, so
+those two are for bare metal: under `--target klausscpu-linux` a call of
+either is an error, while the generator works everywhere. On a CPU
+without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
+`hardware` panics.
 
 `klc lsp` (chapter 14) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to

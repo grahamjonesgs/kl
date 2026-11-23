@@ -1,0 +1,35 @@
+// lib/random.kl's `hardware` on the mock, which has a TRNG here: it checks
+// CPU_FEATURES' TRNG bit, turns the TRNG on, reseeds it since its health
+// test has failed (HEALTH_OK is 0), waits for READY (the 3rd read of
+// TRNG_STATUS) and takes the word. `from_hardware` seeds a generator so.
+// Bare metal only on the board (TRNG isn't a `linux` register); klausscc's
+// emulator has no TRNG (random_no_trng.kl).
+use board;
+use random;
+
+fn main() {
+    let x = random.hardware();
+    print(x == 0x0123_4567_89AB_CDEF, "\n");
+    var r = random.from_hardware();
+    print(random.below(&r, 10) < 10, "\n");
+}
+
+// targets: x86
+// mock: 0xf00f0048=0x100000,0xf00c0008=0x0,0xf00c0008@2=0x3,0xf00c0010=0x0123456789abcdef
+// out: true
+// out: true
+// mmio: read  Timer.cpu_features @0xf00f0048 -> 0x100000
+// mmio: read  Trng.ctrl @0xf00c0000 -> 0x0
+// mmio: read  Trng.ctrl @0xf00c0000 -> 0x0
+// mmio: write Trng.ctrl @0xf00c0000 = 0x1
+// mmio: read  Trng.status @0xf00c0008 -> 0x0
+// mmio: read  Trng.ctrl @0xf00c0000 -> 0x1
+// mmio: write Trng.ctrl @0xf00c0000 = 0x3
+// mmio: read  Trng.status @0xf00c0008 -> 0x0
+// mmio: read  Trng.status @0xf00c0008 -> 0x3
+// mmio: read  Trng.data @0xf00c0010 -> 0x123456789abcdef
+// mmio: read  Timer.cpu_features @0xf00f0048 -> 0x100000
+// mmio: read  Trng.ctrl @0xf00c0000 -> 0x3
+// mmio: read  Trng.status @0xf00c0008 -> 0x3
+// mmio: read  Trng.status @0xf00c0008 -> 0x3
+// mmio: read  Trng.data @0xf00c0010 -> 0x123456789abcdef

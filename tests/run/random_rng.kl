@@ -1,0 +1,69 @@
+// lib/random.kl's generator: the same seed gives the same numbers on every
+// target (xorshift64*, its seed spread by SplitMix64's finalizer); `below`
+// and `range` stay in bounds, cover them, and are without modulo bias
+// (rejection), for spans of 1, small ones, huge ones, and i64's whole
+// range; the generator is a value, so a copy goes on from the same place.
+use random;
+use random.{Rng};
+
+fn main() {
+    var r = random.seed(42);
+    for _ in 0..4 {
+        print(random.next(&r), "\n");
+    }
+    var z = random.seed(0);
+    print("seed 0: ", random.next(&z), "\n");
+    // A copy is a second generator in the same state.
+    var a = random.seed(7);
+    var b: Rng = a;
+    print(random.next(&a) == random.next(&b), "\n");
+
+    // Dice: each face about 1/6 of 60000, and nothing else.
+    var counts = [0; 6];
+    var d = random.seed(2026);
+    for _ in 0..60000 {
+        let face = random.range(&d, 1, 7);
+        counts[face - 1] += 1;
+    }
+    var ok = true;
+    for c in counts {
+        if c < 9500 || c > 10500 {
+            ok = false;
+        }
+    }
+    print("dice even: ", ok, "\n");
+    // `below(1)` is always 0; `below(3)` gives 0, 1 and 2.
+    var seen = [false; 3];
+    var zero = true;
+    for _ in 0..100 {
+        zero = zero && random.below(&d, 1) == 0;
+        seen[random.below(&d, 3)] = true;
+    }
+    print("below 1: ", zero, ", below 3: ", seen[0] && seen[1] && seen[2], "\n");
+    // A span just over 2^63: half of next's values are drawn again.
+    let big: u64 = 0x8000_0000_0000_0001;
+    var in_range = true;
+    for _ in 0..1000 {
+        in_range = in_range && random.below(&d, big) < big;
+    }
+    print("below 2^63+1: ", in_range, "\n");
+    // i64's whole range less one, and a negative range.
+    var neg = true;
+    for _ in 0..1000 {
+        let v = random.range(&d, -9223372036854775807 - 1, 9223372036854775807);
+        let w = random.range(&d, -3, 0);
+        neg = neg && v < 9223372036854775807 && w >= -3 && w < 0;
+    }
+    print("ranges: ", neg, "\n");
+}
+
+// out: 3580622183945639842
+// out: 10378725325292465923
+// out: 8967075514996744559
+// out: 5001014893397904463
+// out: seed 0: 8916199331640804048
+// out: true
+// out: dice even: true
+// out: below 1: true, below 3: true
+// out: below 2^63+1: true
+// out: ranges: true

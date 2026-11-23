@@ -218,6 +218,11 @@ d96939f8a80fd80f x86_64-linux tests/run/panic_builtin.kl
 bcb62f8a0fc5469a x86_64-linux tests/run/pointers.kl
 9a3c44585f9165e8 klausscpu-linux tests/run/pointers.kl
 8ff13a1d7707d460 klausscpu-none tests/run/pointers.kl
+8a7825d9da54d21d x86_64-linux tests/run/random_no_trng.kl
+ff3c21996464b28a klausscpu-none tests/run/random_no_trng.kl
+678cbbf17fc3cc70 x86_64-linux tests/run/random_rng.kl
+d85bc0f9a9d905ea klausscpu-linux tests/run/random_rng.kl
+5753cb0c7f56746f klausscpu-none tests/run/random_rng.kl
 d3a770a6fb6f16e7 x86_64-linux tests/run/reborrow.kl
 796108b1061ee549 klausscpu-linux tests/run/reborrow.kl
 2cfa192412bc5cff klausscpu-none tests/run/reborrow.kl
@@ -328,6 +333,8 @@ ec69dc42267124ee x86_64-linux tests/hw/linux_no_driver.kl
 fd1898323f19c7ff x86_64-linux tests/hw/order.kl
 be2eef8561991eb9 klausscpu-linux tests/hw/order.kl
 c152d774c2b0be9d klausscpu-none tests/hw/order.kl
+a2073bb89ea76c86 x86_64-linux tests/hw/random_hardware.kl
+758c9ebce802f357 klausscpu-none tests/hw/random_hardware.kl
 38ebe0baa315fefa x86_64-linux tests/hw/readback.kl
 767556321d837278 klausscpu-linux tests/hw/readback.kl
 a0286af5aa85a28d klausscpu-none tests/hw/readback.kl
