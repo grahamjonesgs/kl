@@ -1015,8 +1015,8 @@ Waiting is allowed in `every` and interrupt handlers (it uses no heap, and
 the Linux runtime's calls are async-signal-safe), but it holds up the
 program for as long as it waits there.
 
-examples/switch_watch.kl prints each change of the switches for 20
-seconds.
+examples/switch_watch.kl prints each change of the switches for 60
+seconds, and the LEDs follow the switches.
 
 ### Equality, constants and loop control
 

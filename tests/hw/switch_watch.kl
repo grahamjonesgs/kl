@@ -16,6 +16,7 @@ fn bits(v: u16) {
 fn main() {
     let start = Timer.clock_ms;
     var sw = Board.switches;
+    Board.leds = sw;
     print("watching the switches for ", WATCH_MS / 1000, " s: ");
     bits(sw);
     print("\n");
@@ -36,9 +37,11 @@ fn main() {
             }
         }
         print("\n");
+        Board.leds = now;
         sw = now;
         changes += 1;
     }
+    Board.leds = 0;
     print(changes, " changes\n");
 }
 
