@@ -215,10 +215,18 @@ and no files, only `print`.
   A `-g` bare-metal Kl program loaded with `klausscc --gdbserver --board -s`:
   a breakpoint on a line, locals (a slice, a tagged union, a `[dyn]`), the
   backtrace, `next`, a write watchpoint, continue: all as on the emulator.
-  Open: the write watchpoint halts three instructions late on the board
-  (at the next call's target, not after the store), reported to the CPU
-  session as a hardware question; reading MMIO (CPU_FEATURES) through the
-  debugger fails. Still to try: the same from VS Code (`"board": true`).
+  The CPU session explained both oddities:
+  - The write watchpoint halts a few instructions late on the board (at
+    the next call's target, not right after the store). That is the debug
+    module's documented, imprecise stop: "the next instruction boundary
+    after the access", CPU_ARCHITECTURE §15. Stores now post through the
+    store queue, so it is one instruction later than in October. The new
+    value is always in memory at the halt. Making it precise is a pipeline
+    change, Graham's call (the CPU session puts it to him).
+  - Reading MMIO through the debugger is off by design in klausscc (some
+    reads have side effects); `process plugin packet monitor mmio on`
+    allows it. The guide's debugging chapter should say so.
+  Still to try: the same from VS Code (`"board": true`).
 - **The VS Code features added on 2026-11-23** in VS Code itself: the
   restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
   `.kl` file icon (0.2.5). Tested on the gjs harness only.
