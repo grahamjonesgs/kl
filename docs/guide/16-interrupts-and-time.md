@@ -1,4 +1,4 @@
-# 15. Interrupts and time
+# 16. Interrupts and time
 
 Many hardware programs have two threads of control: the main program, and
 something that happens on its own, such as a timer tick. Kl has a few tools
@@ -131,8 +131,10 @@ effect (klc warns).
 A handler body, and every function it calls, must obey these. They are compile
 errors, so you find out early:
 
-- **No heap**: `alloc`, `free` and `append` are not allowed, because the
-  interrupt may arrive while the main program is inside `malloc`.
+- **No heap**: `alloc`, `free`, `append`, `clone` and `format` are not
+  allowed, because the interrupt may arrive while the main program is
+  inside `malloc`. `print` is fine, of any value (a struct, an array, an
+  `Option`): printing allocates nothing, and nor does `assert_eq`.
 
 ```kl fail hw
 use board;
@@ -167,7 +169,7 @@ note: `note` is called from the `every` handler
 
 ## wait until on shared variables sleeps
 
-In chapter 13, `wait until` polled a register. When the condition reads only
+In chapter 14, `wait until` polled a register. When the condition reads only
 `shared` variables and locals (no registers, calls or pointers), only a
 handler can make it true, so the wait doesn't poll. It tests the condition with
 interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's

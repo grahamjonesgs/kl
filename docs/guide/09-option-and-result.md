@@ -34,12 +34,17 @@ fn main() {
     }
     let missing = find(xs[..], 4);
     print(missing.is_none(), " ", missing == None, " ", find(xs[..], 7) == Some(2), "\n");
+    print(find(xs[..], 7), " ", missing, "\n");
 }
 ```
 ```text output
 5 is at 1
 true true true
+Some(2) None
 ```
+
+`print` shows an `Option` or a `Result` as it is written: `Some(2)`,
+`None`, `Ok(())`, `Err(High)`.
 
 Where C would return -1 (and hope the caller checks), `find` says in its
 type that there may be no answer, and the caller can't use the index
@@ -244,8 +249,9 @@ true 0 true
 ```
 
 `Result`'s methods are `is_ok`, `is_err`, `unwrap` (panics on an `Err`,
-saying so), `unwrap_err` (the error; panics on an `Ok`), `expect` and
-`unwrap_or`. When the error types differ, `?` is an error that says so;
+saying so and printing the error: `called \`unwrap\` on an \`Err\` value:
+High`), `unwrap_err` (the error; panics on an `Ok`, printing its value),
+`expect` (its message, then `: ` and the error) and `unwrap_or`. When the error types differ, `?` is an error that says so;
 `match` the error and return one of the function's type:
 
 ```kl fail
@@ -413,7 +419,7 @@ call and free before returning, as in tests/run/result.kl's `joined`.
 
 `wait change REG within T ms` without an `else` block gives an `Option`:
 `Some(new value)`, or `None` when the time passes without a change
-(chapter 15). In a let-else, put the wait in parentheses, since an `else`
+(chapter 16). In a let-else, put the wait in parentheses, since an `else`
 right after it is the wait's own:
 
 ```kl fragment
@@ -430,9 +436,7 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
   `match` and `if let` do it.
 - Patterns don't nest (`Some(Some(x))`, `Err(Fault.Low)`).
 - `?` converts no error type into another.
-- `print` doesn't show an `Option` or `Result` yet; `match` it (or use a
-  debugger: chapter 18's lldb shows `Some(3)`).
-- They can't cross to C (chapter 12): pass a value and a flag, or an error
+- They can't cross to C (chapter 13): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a
   value), not as `Some(x)`; it may not hold an `Option` of a view.

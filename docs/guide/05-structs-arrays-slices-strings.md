@@ -395,20 +395,66 @@ fn main() {
 jello true
 ```
 
-`print` takes any value: a struct prints as `P { x: 1 }`, an array or a
-slice as `[1, 2, 3]` (chapter 1 has the whole format):
+## Printing values
+
+`print` takes any value. At the top of a `print`, a string prints as it
+is; a struct, an array or any other value prints as you would write it in
+Kl, with the strings inside it quoted:
+
+```kl
+struct Person { name: str, age: u8, scores: [3]i32 }
+
+fn main() {
+    let ada = Person { name: "Ada", age: 36, scores: [9, -2, 7] };
+    print(ada, "\n");
+    print(ada.name, " ", ada.scores[1..], "\n");
+    let words: [2]str = ["a \"quote\"", "tab\there"];
+    print(words, "\n");
+}
+```
+```text output
+Person { name: "Ada", age: 36, scores: [9, -2, 7] }
+Ada [-2, 7]
+["a \"quote\"", "tab\there"]
+```
+
+| Value | Prints as |
+|---|---|
+| integers, bools | `42`, `-7`, `true` |
+| `str`, `String` | as they are at the top of a `print`; inside a value quoted, with `\"`, `\\`, `\n`, `\t`, `\r` and `\xNN` for other control bytes |
+| a struct | `Point { x: 1, y: 2 }`, `Empty {}`: its name without its module |
+| arrays, slices, `[dyn]` arrays (chapter 6) | `[1, 2, 3]`, `[]` |
+| a C-like enum (chapter 7) | its variant's name: `Red` |
+| a tagged union (chapter 7) | `Shape.Circle(5)`, `Shape.Dot` |
+| `Option` and `Result` (chapter 9) | `Some(3)`, `None`, `Ok(())`, `Err(NotFound)` |
+| `()` | `()` |
+| a pointer, view or box (chapter 6) | what it points to, or `null` |
+| a raw pointer (chapter 6) | its address, `0x7ffc5d10`; a raw slice `0x7ffc5d10 (len 3)` |
+| a function value (chapter 7) | its type, `<fn(i64) -> i64>`, or `null` |
+
+Values inside values follow the same rules, to any depth; a list of boxes
+(chapter 6) prints each box's target. Printing allocates nothing, so a
+handler may print any value (chapter 16).
+
+`format(...)` takes what `print` takes and gives a new String of it (an
+owner, chapter 6, that you free); `append` to a String takes any value
+too:
 
 ```kl
 struct P { x: i32 }
 
 fn main() {
-    let p = P { x: 1 };
-    print(p, " ", [p, p], "\n");
+    let s = format("p=", P { x: 1 }, ", list=", [1, 2]);
+    print(s, " (", s.len, " bytes)\n");
+    free(s);
 }
 ```
 ```text output
-P { x: 1 } [P { x: 1 }, P { x: 1 }]
+p=P { x: 1 }, list=[1, 2] (25 bytes)
 ```
+
+`format` needs the heap, so a handler can't use it. For numbers in hex or
+binary, or padded to a width, there is the `fmt` library (chapter 10).
 
 ## Comparing with ==
 

@@ -1,4 +1,4 @@
-# 18. Editing, building and debugging in VS Code
+# 19. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -44,7 +44,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
-| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 12) |
+| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 13) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
@@ -121,6 +121,7 @@ the build land in the Problems view with a link to the line.
 | Kl: Run | `klc run` | build, then `klausscc --emulate` | as Run on board |
 | Kl: Run (checked) | as Run, with `--checked` | | |
 | Kl: Run on board | | | build, `scp` to the board, run it over `ssh` |
+| Kl: Run tests | `klc test` | `klc test --target klausscpu-none` (on the emulator) | `klc test` on the PC (the board's klc runs them there) |
 
 A run's terminal is the program's: `kl.runArgs` are its arguments, and
 what you type there is its standard input (`os.read_line`, chapter 11),
@@ -128,6 +129,15 @@ on the board too (`ssh -t` gives it a terminal); the terminal takes the
 focus when the run starts. The programs go to `.kl-build/<target>/` next
 to the source (add `.kl-build/` to your `.gitignore`). The same tasks can go in `tasks.json`
 with `"type": "kl"`; editors/vscode/README.md shows how.
+
+### Tests
+
+"Kl: Run tests" runs the active file's tests (chapter 12) with `klc test`.
+Each failing test's line, `FAIL  NAME (FILE:LINE:COL: message)`, also goes
+to the Problems view, at the panic's line (an `assert_eq`, an `unwrap`) or,
+when nothing panicked, at the test. Above each `test fn` a **Run test**
+link (a code lens) runs that test alone (`klc test FILE --filter NAME
+--exact`).
 
 ## Debugging
 

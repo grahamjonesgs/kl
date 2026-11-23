@@ -63,6 +63,11 @@
 //!   // stdin-repeat: N TEXT  N lines of TEXT (big inputs)
 //!   NAME.stdin       a file next to the program: its standard input,
 //!                    exactly (instead of the lines above)
+//!   // klc-test: NAME.kl  the file is tests, not a program: it is copied
+//!                    as NAME.kl (a directory's main.kl, with its modules)
+//!                    and run with `klc test NAME.kl` there (x86 only);
+//!                    `// out:` is what klc test prints, `// exit:` its
+//!                    status, `// flags:` more options (milestone P)
 //!   // merged: LINE  one line of what the program writes with stdout and
 //!                    stderr both going to one file (it is run again so,
 //!                    with a new scratch directory, the same input and
@@ -137,6 +142,9 @@ struct Expect {
     stdin: Option<Vec<u8>>,
     /// `// merged:` lines.
     merged: Vec<String>,
+    /// `// klc-test: NAME.kl` (milestone P): not a program but tests, run
+    /// with `klc test NAME.kl`; `// out:` is klc test's output.
+    klc_test: Option<String>,
 }
 
 /// The words of an `// args:` line: split at spaces, except inside
@@ -246,6 +254,8 @@ fn parse_expect(src: &str) -> Expect {
             e.errors.push(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("// no-error:") {
             e.no_errors.push(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// klc-test:") {
+            e.klc_test = Some(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("// merged:") {
             e.merged.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
         } else if let Some(rest) = value(line, "// args:") {
@@ -1353,6 +1363,35 @@ FAIL  spins (baremetal.kl:14:9: timed out after 1 s)
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// A file of tests (`// klc-test: NAME.kl`, the guide's ```` ```kl
+/// test=NAME.kl ````): copied as NAME.kl, with its directory's modules,
+/// and run with `klc test NAME.kl` there; its output and status checked.
+fn klc_test_file(path: &Path, name: &str, out_dir: &Path) -> Result<(), String> {
+    let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
+    let d = out_dir.join(format!("klc-test-{}-{}", stem(path), path.parent().map(file_name).unwrap_or_default().replace('/', "-")));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    if path.file_name().is_some_and(|f| f == "main.kl") {
+        for f in std::fs::read_dir(path.parent().unwrap()).unwrap() {
+            let f = f.unwrap().path();
+            if f.file_name().is_some_and(|n| n != "main.kl") {
+                std::fs::copy(&f, d.join(f.file_name().unwrap())).unwrap();
+            }
+        }
+    }
+    std::fs::copy(path, d.join(name)).unwrap();
+    let o = Command::new(KLC).arg("test").arg(name).args(&exp.flags).current_dir(&d).stdin(std::process::Stdio::null()).output().expect("klc runs");
+    let out = show(&o.stdout);
+    let mut problems = Vec::new();
+    if out != exp.stdout {
+        problems.push(format!("klc test's output differs\n--- expected\n{}--- got\n{out}---\n{}", exp.stdout, show(&o.stderr)));
+    }
+    if o.status.code() != Some(exp.exit) {
+        problems.push(format!("klc test's status: expected {}, got {:?}\n{}", exp.exit, o.status.code(), show(&o.stderr)));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 /// The libraries' own tests (milestone P): `klc test lib/NAME.kl` for each
 /// library with tests, run as the program (a copy in a directory of its
 /// own, so that its `use` of other libraries finds klc's).
@@ -1449,6 +1488,12 @@ fn main() {
             let exp = parse_expect(&std::fs::read_to_string(&p).unwrap());
             let targets = exp.targets.unwrap_or_else(|| ["x86", "linux", "baremetal"].map(String::from).to_vec());
             let on = |t: &str| targets.iter().any(|x| x == t);
+            if let Some(kname) = exp.klc_test.clone() {
+                // Tests, run with `klc test` (milestone P).
+                let (p, d) = (p.clone(), out_dir.clone());
+                jobs.push((format!("{name} klc test"), Box::new(move || klc_test_file(&p, &kname, &d))));
+                continue;
+            }
             if !exp.errors.is_empty() {
                 // A guide program that must not compile.
                 let (p, d) = (p.clone(), out_dir.clone());

@@ -41,6 +41,10 @@
 //! module=NAME      not a program: module NAME (NAME.kl) of the next
 //!                  program in the chapter, which is then tested as a
 //!                  directory of files (main.kl and its modules)
+//! test=NAME.kl     not a program but tests (milestone P): run with `klc
+//!                  test NAME.kl` (as NAME.kl, beside its modules); the
+//!                  `output` block is what klc test prints, `exit=` its
+//!                  status
 //! ```
 //!
 //! A `c file=NAME.c` block is a C file of the next `kl` program in the
@@ -270,6 +274,12 @@ fn program(b: &Block, results: &[&Block], attrs: &[String]) -> Result<Option<Str
                 "uart-in" => tail.push(format!("// uart-in: {v}")),
                 "args" => tail.push(format!("// args: {v}")),
                 "env" => tail.push(format!("// env: {v}")),
+                "test" => {
+                    if !v.ends_with(".kl") || v.contains('/') {
+                        return Err("`test=` names the file of tests, `test=NAME.kl`".into());
+                    }
+                    tail.push(format!("// klc-test: {v}"));
+                }
                 _ => return Err(format!("unknown key `{k}` in the info string")),
             },
         }

@@ -1,4 +1,4 @@
-# 17. Reference
+# 18. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -40,7 +40,7 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
-extern fn labs(x: i64) -> i64;               // a C function (chapter 12)
+extern fn labs(x: i64) -> i64;               // a C function (chapter 13)
 export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
@@ -103,7 +103,8 @@ n=2 3 0 0 true 200
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
-  `extern` and `export` before `fn`, and `impl` before a type's name.
+  `extern`, `export` and `test` before `fn`, and `impl` before a type's
+  name.
 - **`Some`, `None`, `Ok`, `Err`**: the variants of `Option` and `Result`,
   written bare; they can name no function, type, global, local, parameter
   or module (a variant, field or method may take them: those are written
@@ -113,8 +114,9 @@ n=2 3 0 0 true 200
   the `impl` block it is in; neither can name anything else (a variable,
   parameter, function, type, field, variant or method).
   (`as` also follows a field's bits.)
-- **Built-in functions**: `print alloc free append panic take swap clone`. They can't be
-  redefined or used as values.
+- **Built-in functions**: `print format alloc free append panic take swap
+  clone assert assert_eq assert_ne`. They can't be redefined or used as
+  values.
 
 ## Types
 
@@ -132,7 +134,7 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 12) |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 13) |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
@@ -219,6 +221,7 @@ pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ..
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
+test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }
 ```
@@ -276,12 +279,14 @@ e?                                     the value; returns None, or Err(e) unchan
 ```
 
 - `unwrap` panics with "called `unwrap` on `None`" (or "... on an `Err`
-  value"), `expect` with its message, at the call.
+  value: " and the error), `expect` with its message (and, for an `Err`,
+  ": " and the error), at the call.
 - `?` needs a function returning an `Option` (for an `Option`) or a
   `Result` with the same error type (for a `Result`): no conversion.
 - Each instantiation is its own type; `==` compares them when their values
-  compare. They can't cross to C, can't be printed yet, and a top-level
-  variable may start as `None` but not `Some(x)`.
+  compare. `print` shows them as written (`Some(3)`, `Err(Bad)`). They
+  can't cross to C, and a top-level variable may start as `None` but not
+  `Some(x)`.
 
 ## Modules
 
@@ -305,19 +310,22 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 13), `uart` (chapter
-  14), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11, Linux
-  only), `c` (chapter 12).
+- The built-in libraries: `board`, `display` (chapter 14), `uart` (chapter
+  15), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11, Linux
+  only), `c` (chapter 13).
 
 ## Built-in functions
 
 | Call | Does |
 |---|---|
-| `print(a, b, ...)` | writes integers, bools, strs, Strings and C-like enums, no separators or newline (stdout, or the UART) |
+| `print(a, b, ...)` | writes any values, no separators or newline (stdout, or the UART): strings as they are, other values as written in Kl (chapter 5's table), strings inside them quoted; allocates nothing |
+| `format(a, b, ...)` | a new String of the values, as `print` writes them (allocates: not in handlers) |
+| `assert(c)`, `assert(c, msg)` | panics with `assertion failed: C` (C as written) or `msg` if `c` is false |
+| `assert_eq(a, b)`, `assert_ne(a, b)` | panics if `a != b` (`a == b`), printing both: `assertion failed: left == right`, `  left: ...`, ` right: ...`; each side evaluated once, nothing moved |
 | `alloc(T)` | a `box T`, the owner of a zeroed T |
 | `alloc([]T, n)` | a `box []T`, the owner of `n` zeroed elements |
 | `free(x)` | frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a String |
-| `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of the values to a String |
+| `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of any values (as `print` writes them) to a String |
 | `take(&x)` | moves the value out of `x`, leaving the empty value (null, `[]`, 0) |
 | `swap(&a, &b)` | exchanges two values of one type |
 | `clone(x)` | a deep copy of an owner: every owner in it copied too |
@@ -328,7 +336,7 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 
 ## C interop
 
-Chapter 12.
+Chapter 13.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
@@ -377,7 +385,7 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 13
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 14
 and `lib/board.kl`.
 
 ## klc
@@ -385,19 +393,21 @@ and `lib/board.kl`.
 ```text
 klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked] [-- ARGS...]
+klc test  FILE.kl [FILE.c...] [-l NAME...] [--target T] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
+          [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 18)
+klc lsp                                        (a language server on stdin/stdout; chapter 19)
 ```
 
 | Option | |
 |---|---|
-| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 12) |
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 13) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 18) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 19) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
@@ -407,8 +417,20 @@ Linux on the board) into a private temporary directory, runs the program
 with the arguments after `--` (and klc's standard input), and exits with
 its status. It takes no `-o`, `--target` or `--emit-ll`.
 
-Exit statuses of klc itself: 0 success, 1 a compile error or build failure, 2 a
-usage error, 128 for `klc run` when the program was killed by a signal.
+`klc test` (chapter 12) builds the `test fn`s of FILE.kl and the modules it
+uses (not those of klc's libraries) into a test program, and runs each in
+a process of its own (`--target klausscpu-none`: a klausscc emulator run of
+its own), for this machine or bare metal only. It prints `ok    NAME` or
+`FAIL  NAME (FILE:LINE:COL: MESSAGE)` per test (a module's tests are
+`module.NAME`), then `N passed, M failed`, and exits with 0 only if every
+test it ran passed. `--filter TEXT` runs the tests whose name contains
+TEXT (`--exact`: is TEXT), `--timeout` sets each test's limit in seconds
+(default 10), and the arguments after `--` are each test's. FILE.kl needs
+no `main`; one it has isn't run.
+
+Exit statuses of klc itself: 0 success, 1 a compile error or build failure
+(or, for `klc test`, a failed test), 2 a usage error, 128 for `klc run`
+when the program was killed by a signal.
 
 ### Toolchains
 
@@ -432,6 +454,8 @@ bare metal.
 | `KLAUSSCPU_LLVM_BIN` | klc | bare metal: the directory with clang and ld.lld |
 | `KLC_KLAUSSCPU_RUNTIME` | klc | bare metal: the klausscpu-runtime checkout, or the kit |
 | `KLC_HOST` | klc | `x86_64-linux` or `klausscpu-linux`: behave as on that machine (tests) |
+| `KLC_KLAUSSCC` | `klc test` | bare metal: the klausscc emulator (default: the checkout next to klc's, else `klausscc` on PATH) |
+| `KLC_TEST` | a test program | the number of the test to run (`klc test` sets it) |
 | `KL_MMIO_LOG` | the mock | a file for the access log (default: stderr, each line prefixed `mmio: `) |
 | `KL_MMIO_MOCK` | the mock | initial registers `A=V`, scripted changes `A@N=V`, `wait=enotty`, `wait=eperm`, comma-separated |
 
@@ -459,7 +483,10 @@ all the same stops the program (a trap: SIGILL on x86_64).
 | ``called `unwrap` on `None` `` | `o.unwrap()` on `None` (chapter 9) |
 | ``called `unwrap` on an `Err` value`` | `r.unwrap()` on an `Err` |
 | ``called `unwrap_err` on an `Ok` value`` | `r.unwrap_err()` on an `Ok` |
-| the message given | `o.expect(message)` on `None` or an `Err` |
+| the message given | `o.expect(message)` on `None` (on an `Err`: then `: ` and the error) |
+| `assertion failed: COND` | `assert(COND)` was false (`assert(c, msg)`: the message) |
+| `assertion failed: left == right` and the two values | `assert_eq` (or `left != right`, `assert_ne`) |
+| `the test returned Err(E)` | a `test fn` returning a `Result` returned an `Err` (`klc test`) |
 | `alloc with a negative length` | `alloc([]T, n)` with `n < 0` |
 | `use after free` | (`--checked`) an access to freed memory |
 | `use after free: the [dyn] array grew and moved its elements` | (`--checked`) a slice, element pointer or handle copy from before an `append` that grew the array |
@@ -597,7 +624,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `the field `S.x` can't be (): it holds nothing` | a `()` is never stored or passed (chapter 4): leave it out |
 | `` function `f` is declared `-> !`, but its body can reach its end `` | end it in `panic`, a `-> !` call or a `loop` without `break` |
 | `` module `os` is for programs under Linux, and this one is built for bare metal `` | `use uart;` for the UART, or build for `klausscpu-linux` |
-| `` `main` can't print an error of type T `` | main's `Err` is an os.Error, a C-like enum, a str or a String: convert it |
+| `` `f` is a `test fn`: only `klc test` runs it `` | move what the test and the program share into an ordinary function |
+| `a `test fn` returns nothing or a `Result<(), E>`` | check the value with `assert_eq` in the test instead |
+| `` `format` can't be used in an interrupt or `every` handler `` | `format` allocates: `print` the values instead |
 | `` `f` is an os.File, which owns an open file `` | a File moves, and `close` takes it: open the file again, or lend it (`*os.File`) |
 | `` `clone` can't copy an os.File `` | a copy would close the file twice: lend the File instead |
 
@@ -612,8 +641,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   built in) and **no closures**: functions are plain values with no
   captured state. So `Option` and `Result` have no `map` or `and_then`.
 - **`Option` and `Result`** (chapter 9): `?` converts no error type into
-  another; `main` prints only an os.Error, a C-like enum, a str or a String
-  as its error; they can't cross to C or be printed yet; a global may start as
+  another; they can't cross to C; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a
   view); `unwrap_or` evaluates its default only when needed; a str taken out
   of an `Option<str>` counts as not static, even when it is.
@@ -624,8 +652,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   leaks it, as passing such a temporary to any function does. A method
   nothing calls isn't in the compiled program, so a debugger can't stop in
   it.
-- **No printing** of structs, arrays or tagged unions; `<` and the other
-  orderings compare integers only (`==` and `!=` compare any values).
+- **Printing has no format strings**, widths or bases (`fmt` has widths
+  and bases); `<` and the other orderings compare integers only (`==` and
+  `!=` compare any values).
+- **Tests** (chapter 12): no set-up or tear-down, no tests that must panic,
+  none in parallel; a module's tests run only when a program uses it; `klc
+  test` runs tests on this machine and the emulator, not from the PC on
+  the board's Linux.
 - **Ranges have no step**: `for` counts up by one; use `while` for anything
   else. Labels go on loops only, not on blocks.
 - **Array lengths in structs and enums are computed from integers**:

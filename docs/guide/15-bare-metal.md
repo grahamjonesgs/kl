@@ -1,8 +1,8 @@
-# 14. Bare metal
+# 15. Bare metal
 
 `--target klausscpu-none` builds a program that runs with no operating
 system. It starts at the CPU's reset entry, owns every register, and can take
-interrupts (chapter 15). The same source compiles for it, apart from the
+interrupts (chapter 16). The same source compiles for it, apart from the
 things only Linux has.
 
 ```kl hw targets=x86,baremetal

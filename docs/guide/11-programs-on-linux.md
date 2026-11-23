@@ -30,7 +30,7 @@ The examples in this chapter use [chapter 9](09-option-and-result.md)'s
 `Result` and `?` and [chapter 10](10-modules.md)'s modules. `os` is for
 the Linux targets only: on bare metal there is no operating system, and
 `use os;` is an error that says so (the UART, `use uart;`, is the
-bare-metal way in and out; chapter 14).
+bare-metal way in and out; chapter 15).
 
 ## Arguments and the environment
 
@@ -246,13 +246,34 @@ loading
 error: No such file or directory
 ```
 
-The error printed is, by its type: an `os.Error`'s message, a C-like
-enum's variant name (as `text.ParseError`'s `Bad`), or a str or String as
-it is (a String is freed after). Errors of other types can't be printed
-yet (milestone P will print any value): convert them first, with `match`
-or a C-like enum of your own. The message says what went wrong but not
-with what, so a program with several files to read can do better by
-saying which itself.
+The error printed is an `os.Error`'s message, and any other error as
+`print` prints it: a C-like enum's variant name (as `text.ParseError`'s
+`Bad`), a str or String as it is (an owner such as a String is freed
+after), a struct with its fields:
+
+```kl exit=1
+struct BadLine { line: i64, why: str }
+
+fn check(lines: []const str) -> Result<(), BadLine> {
+    for i in 0..lines.len {
+        if lines[i].len == 0 {
+            return Err(BadLine { line: i + 1, why: "empty" });
+        }
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), BadLine> {
+    let lines: [3]str = ["a", "", "c"];
+    check(lines[..])
+}
+```
+```text stderr
+error: BadLine { line: 2, why: "empty" }
+```
+
+An `os.Error`'s message says what went wrong but not with what, so a
+program with several files to read can do better by saying which itself.
 
 ## Files
 
@@ -492,7 +513,7 @@ demo: speed 40, level 3
 `os.now_ms()` reads a clock in milliseconds that only goes forward (the
 difference of two readings is the time between them), and
 `os.sleep_ms(ms)` waits. Under Linux they don't need the board's timer
-(chapter 15), and they work the same on the PC:
+(chapter 16), and they work the same on the PC:
 
 ```kl
 use os;
@@ -522,5 +543,5 @@ interrupts it.
 - An `os.Error` is only the errno: to say which file failed, say it
   yourself.
 - Under the `os` functions is the C library, through `extern fn`
-  (chapter 12): what `os` lacks, a program can declare and call itself,
+  (chapter 13): what `os` lacks, a program can declare and call itself,
   in `unsafe`.

@@ -145,7 +145,9 @@ A tagged union is a value like a struct: copied by `let`, assignment and
 calls (or moved, when a variant holds an owner: chapter 6). It is as big as its largest variant. `==` is true for the same
 variant with equal values (compared as chapter 5 describes), so
 `s == Shape.Empty` tests for one variant; use `match` to get at the values.
-It can't be printed. To name the values, make a variant hold a struct. A
+`print` writes it as it is written: `Shape.Circle(5)`, `Shape.Empty` (a
+C-like enum's variant prints by its name alone, `North`). A variant's
+values have no names; to name them, make a variant hold a struct. A
 variant isn't a function (`Shape.Circle` alone is an error).
 
 ```kl

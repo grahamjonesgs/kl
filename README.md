@@ -48,7 +48,11 @@ argument would be. And milestone **O**, `Option` and `Result` ("Option and
 Result (O)" below). And milestone **S**, the `os` module ("The os module
 (S)" below): arguments, the environment, exit status, standard input and
 error, files and time for programs under Linux, `fn main() ->
-Result<(), E>`, and the unit type `()`.
+Result<(), E>`, and the unit type `()`. And milestone **P**, printing and
+testing ("Printing any value, assert and tests (P)" below): `print`,
+`os.eprint` and `format` take any value (`Point { x: 1, y: 2 }`, `[1, 2]`,
+`Some("a")`); `assert`, `assert_eq` and `assert_ne`; `test fn` and `klc
+test FILE.kl`, which runs each test in a process of its own.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -63,7 +67,7 @@ fn sum(xs: []const i64) -> i64 {          // reads only
 
 fn main() {
     let p = add(Point { x: 1, y: 2 }, Point { x: 3, y: 4 });
-    print("p = ", p.x, ",", p.y, "\n");
+    print("p = ", p, "\n");               // p = Point { x: 4, y: 6 }
     let nums = [1, 2, 3, 4];                // [4]i64
     print("sum = ", sum(nums[..]), "\n");
 
@@ -74,6 +78,11 @@ fn main() {
     defer free(s);
     append(&s, names.len, " names, first ", names[0]);
     print(s, "\n");
+    assert_eq(names[..], ["ada", "bob"]);
+}
+
+test fn adds() {                            // `klc test` runs it
+    assert_eq(add(Point { x: 1, y: 1 }, Point { x: 2, y: 3 }), Point { x: 3, y: 4 });
 }
 ```
 
@@ -89,6 +98,7 @@ target/debug/klc build prog.kl -o prog            # for the board's Linux (the d
 target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
 target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
 target/debug/klc run prog.kl helpers.c -l m       # with C files and a library (F)
+target/debug/klc test prog.kl                     # run its `test fn`s, each on its own (P)
 target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
@@ -210,9 +220,12 @@ any directory.
 - `main` takes no parameters and returns nothing or `i32` (the exit
   status).
 
-**`print(a, b, ...)`.** A built-in taking any number of integers, bools,
-strs and Strings, printed with no separators (bools as `true`/`false`),
-and C-like enums (K3), printed as the variant's name.
+**`print(a, b, ...)`.** A built-in taking any number of values, printed
+with no separators: integers, bools (`true`/`false`), strs and Strings as
+they are, and (since milestone P) any other value as it is written in Kl:
+`Point { x: 1, y: 2 }`, `[1, 2, 3]`, C-like enums (K3) by the variant's
+name, tagged unions as `Shape.Circle(5)`, `Some(3)`; see "Printing any
+value, assert and tests (P)".
 
 **Slices are views.** A slice doesn't keep its storage alive. (Until
 milestone D a slice of a local array returned from its function pointed
@@ -303,7 +316,8 @@ defer free(buf);
 formatting.
 - `var s: String = [];` makes an empty one.
 - `append(&s, ...)` takes the same values as `print`: integers (in
-  decimal), bools and strs or Strings.
+  decimal), bools and strs or Strings, and (milestone P) any other value,
+  written as `print` writes it.
 - `s[..]` or `s[a..b]` is a `str` view. `s[i]` is a byte you can read and
   write. `s.len` and `s.cap` work as for `[dyn]T`.
 - `print(s)` prints it; `free(s)` frees it.
@@ -1472,7 +1486,7 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
 
 ### C interop (F)
 
-Kl calls C and C calls Kl. The guide's chapter 12 is the manual.
+Kl calls C and C calls Kl. The guide's chapter 13 is the manual.
 
 ```
 // main.kl                                   // helpers.c
@@ -1592,7 +1606,7 @@ fn main() {                                  // klc run main.kl helpers.c
   ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
   tests/fail/ffi_*, raw_slices, unsafe_fn, unsafe_main; tests/debug/ffi;
   the language server's session; `c_files_cli`, `board_host` and
-  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 12. A test's `// c: FILE.c` lines name its C files.
+  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 13. A test's `// c: FILE.c` lines name its C files.
 
 ### Methods (R)
 
@@ -1803,9 +1817,9 @@ fn main() -> Result<(), os.Error> {
   str), `e.kind()`, an `os.ErrorKind` (`NotFound`, `PermissionDenied`,
   `AlreadyExists`, `Other`).
 - **`fn main() -> Result<(), E>`** (any target): on `Err(e)` it prints
-  `error: ` and e on stderr (an os.Error's message, a C-like enum's name,
-  a str or a String, then freed) and exits with status 1. Other error
-  types are refused until P prints any value.
+  `error: ` and e on stderr (an os.Error's message; since P any other
+  error as `print` prints it, an owner then freed) and exits with
+  status 1.
 - **The unit type `()`**: a function without `-> T` returns `()` (the same
   type; `-> ()` may be written), `()` is its value, `Result<(), E>`,
   `Ok(())` as a value and a pattern, `?` on one, locals and `==`. Never
@@ -1828,6 +1842,81 @@ fn main() -> Result<(), os.Error> {
   (`os_module`); tests/debug/option (`Ok(())`); the suite's `// args:`,
   `// env:`, `// stdin:`, `// merged:` lines (and tests/board.sh's
   check.sh); the guide's chapter 11.
+
+### Printing any value, assert and tests (P)
+
+`print`, `os.eprint` and `format` take any value; `assert`, `assert_eq`
+and `assert_ne` check; `test fn` declares a test and `klc test` runs them.
+The guide's chapters 5 (printing) and 12 (testing) are the manual.
+
+```
+struct Point { x: i32, y: i32 }
+enum Shape { Dot, Circle(i64) }
+
+fn main() {
+    let p = Point { x: 1, y: -2 };
+    print(p, " ", [p, p], " ", Shape.Circle(3), " ", Some("a"), "\n");
+    // Point { x: 1, y: -2 } [Point { x: 1, y: -2 }, Point { x: 1, y: -2 }] Shape.Circle(3) Some("a")
+    let s = format("at ", p);             // a String
+    assert_eq(s, "at Point { x: 1, y: -2 }");
+    free(s);
+}
+
+test fn circles_differ() {
+    assert_ne(Shape.Circle(1), Shape.Circle(2));
+}
+```
+
+- **The format**: a struct `Point { x: 1, y: 2 }` (its name without its
+  module; `Empty {}`), arrays, slices and `[dyn]` `[1, 2, 3]`, a tagged
+  union's variant `Shape.Circle(3)` or `Shape.Dot`, `Option`/`Result`
+  written bare (`Some(3)`, `None`, `Ok(())`, `Err(NotFound)`), C-like enums
+  by name as before (`Red`), `()`, a view or box as what it points to (or
+  `null`), a raw pointer as its address (`0x1f00`, a raw slice `0x1f00
+  (len 3)`), a function value as its type (`<fn(i64) -> i64>`, or `null`).
+  Strings at the top of a `print` are written as they are; inside a value
+  quoted, with `\"`, `\\`, `\n`, `\t`, `\r` and `\xNN` for other control
+  bytes (UTF-8 passes through).
+- **Cost**: integers, bools, strings and C-like enums at the top of a
+  `print` are lowered as before (the IR of programs printing only those is
+  unchanged); any other type gets a printing function, generated once per
+  type and only if something prints it, writing to a sink: stdout or
+  stderr through the runtime's output (no heap: handlers may print any
+  value) or a String. `format(...)` returns a new String (it allocates, so
+  not in handlers); `append` to a String takes any value too.
+- **`assert(c)`, `assert(c, msg)`**: panic with `assertion failed: C` (C
+  as written in the source) or `msg`. **`assert_eq(a, b)`, `assert_ne(a,
+  b)`**: compare with `==` and panic with `assertion failed: left ==
+  right` (or `!=`) and the two values on the next lines (`  left: ...`,
+  ` right: ...`, strings quoted). Each side is evaluated once and nothing
+  moves. Every target; in handlers too.
+- **`unwrap`, `expect`, `unwrap_err`** on a `Result` print the other value
+  in their panic: ``called `unwrap` on an `Err` value: NotFound``,
+  `reading the config: NotFound`.
+- **`test fn NAME() { }`** (or `-> Result<(), E>`), in the program's file
+  or any of its modules: checked in every build (types, ownership,
+  borrows), built only by `klc test`; nothing can call it or take it as a
+  value. A module's tests are named `module.NAME`. klc's own libraries'
+  tests (lib/text.kl and others) run only with `klc test lib/NAME.kl`.
+- **`klc test FILE.kl`** builds a test program (no `main` needed; one that
+  is there isn't run) and runs each test in a process of its own
+  (`KLC_TEST=N` names it), or for `--target klausscpu-none` in a klausscc
+  emulator run of its own (the number typed on the UART). It prints `ok
+  NAME` or `FAIL  NAME (FILE:LINE:COL: MESSAGE)` per test, a long
+  message's other lines and the test's output under it, then `N passed, M
+  failed`; the exit status is 0 only if all passed. A test fails on a
+  panic, an `Err`, a non-zero exit or its time limit. Options: `--filter
+  TEXT` (`--exact`), `--timeout SECONDS` (default 10), `--checked`, `-O`,
+  `-g`, C files, `-- ARGS` (each test's arguments). The target is this
+  machine's (x86_64-linux on the PC, the board's Linux on the board) or
+  bare metal.
+- **VS Code** 0.3.0: "Kl: Run tests", a "Run test" code lens above each
+  `test fn`, failures in the Problems view (`$kl-test`).
+- Tests: tests/run/print_*, assert_*, unwrap_err_*, checked_print_freed,
+  main_result_struct; tests/fail/print_errors, format_handler,
+  test_fn_errors; tests/klctest (suite.rs `klc_test_cli`); the libraries'
+  own tests (`library_tests`); tests/lsp (`testing`); the guide's chapter
+  12 (```` ```kl test=NAME.kl ```` blocks run `klc test`).
 
 ### Not yet
 
@@ -1943,7 +2032,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 18 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 19 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## The language server (`klc lsp`)
@@ -2089,6 +2178,10 @@ the layout allows).
 - In `tests/run`, `tests/fail` and the examples, a directory with a
   `main.kl` is one program of several modules (main.kl and the files next
   to it); the guide's `kl module=NAME` blocks become such directories.
+- `// klc-test: NAME.kl`: the file is tests, run with `klc test NAME.kl`;
+  `// out:` is klc test's output (milestone P). `tests/klctest` holds
+  samples for `klc test` itself, and `cargo test` also runs `klc test` on
+  each library with tests.
 - `docs/guide/*.md`: the user guide. `cargo test` compiles (and runs, where
   that means something) every code block in it: see `tests/guide/mod.rs` for the
   info-string grammar, and docs/guide/README.md.
@@ -2166,7 +2259,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 18 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 19 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over
