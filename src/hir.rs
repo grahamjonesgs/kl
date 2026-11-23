@@ -38,6 +38,8 @@ pub struct Global {
     /// Every access is volatile.
     pub shared: bool,
     pub init: Expr,
+    /// Where it is declared (its name), for debug info.
+    pub span: Span,
 }
 
 pub struct Handler {
@@ -105,6 +107,10 @@ pub struct Func {
     /// variables), indexed by `LocalId`. Shadowing makes new locals.
     pub locals: Vec<Local>,
     pub body: Block,
+    /// The name (a handler's declaration), and the body's closing brace,
+    /// for debug info.
+    pub span: Span,
+    pub end: Span,
 }
 
 pub struct Local {

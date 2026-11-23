@@ -31,6 +31,8 @@ pub struct BuildOptions {
     /// access through a pointer or view, and the runtime's allocator
     /// keeps freed blocks (KL_CHECKED; implies the leak check).
     pub checked: bool,
+    /// Debug information (`-g`): DWARF for lldb and gdb.
+    pub debug: bool,
 }
 
 /// The result of compiling to IR: the IR, and the rendered warnings.
@@ -41,20 +43,28 @@ pub struct Compiled {
 
 /// Compile a Kl file to LLVM IR text. On errors, returns the rendered
 /// diagnostics (warnings included).
-pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool) -> Result<Compiled, String> {
+/// With `debug`, the IR has debug information (`-g`).
+pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool, debug: bool) -> Result<Compiled, String> {
     let text = std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?;
-    compile_text(input.display().to_string(), text, target, mmio, checked, &|n| {
-        LIBRARIES.iter().find(|(name, _)| *name == n).map(|(_, t)| t.to_string())
-    })
+    // The debugger finds the source as this directory and the path given.
+    let dir = if debug { Some(std::env::current_dir().map_or_else(|_| ".".to_string(), |d| d.display().to_string())) } else { None };
+    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), &library)
+}
+
+/// The text of a library built into klc (`use NAME;`).
+pub fn library(name: &str) -> Option<String> {
+    LIBRARIES.iter().find(|(n, _)| *n == name).map(|(_, t)| t.to_string())
 }
 
 /// Compile source text; `library` gives the text of a library `use`d.
+/// `debug` is the directory for debug information (`-g`), if wanted.
 pub fn compile_text(
     path: String,
     text: String,
     target: Target,
     mmio: Mmio,
     checked: bool,
+    debug: Option<&str>,
     library: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Compiled, String> {
     let mut src = Source::new(path, text);
@@ -93,7 +103,7 @@ pub fn compile_text(
     let globals = names::collect(&module, opts, &mut diags);
     let prog = check::check(&module, globals, opts, &mut diags);
     match prog {
-        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked), warnings: diags.render_all(&src) }),
+        Some(p) if !diags.has_errors() => Ok(Compiled { ll: lower::lower(&p, &src, target, mmio, checked, debug), warnings: diags.render_all(&src) }),
         _ => Err(diags.render_all(&src)),
     }
 }
@@ -207,7 +217,7 @@ impl Drop for TempDir {
 
 pub fn build(opts: &BuildOptions) -> Result<(), String> {
     let mmio = opts.mmio.unwrap_or(opts.target.default_mmio());
-    let Compiled { ll, warnings } = compile_to_ll(&opts.input, opts.target, mmio, opts.checked)?;
+    let Compiled { ll, warnings } = compile_to_ll(&opts.input, opts.target, mmio, opts.checked, opts.debug)?;
     eprint!("{warnings}");
     if opts.emit_ll {
         if opts.output == Path::new("-") {

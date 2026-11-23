@@ -81,7 +81,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
                 let sig = &g.globals[id];
-                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span) }
+                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span }
             }));
             continue;
         }
@@ -116,7 +116,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                     // Still check the body for its own errors.
                     let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
                     c.handler = Some(format!("the interrupt handler `{}.{}`", d.device.name, d.source.name));
-                    c.handler_body(&d.body, "irq");
+                    c.handler_body(&d.body, "irq", d.span);
                     continue;
                 };
                 let what = format!("the interrupt handler `{name}`");
@@ -147,7 +147,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             hir::HandlerKind::Interrupt(n) => format!("irq.{n}"),
             hir::HandlerKind::Every(_) => "every".to_string(),
         };
-        let f = c.handler_body(body, &name);
+        let f = c.handler_body(body, &name, span);
         let id = g.funcs.len() + handlers.len();
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
@@ -746,6 +746,11 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
     }
 }
 
+/// A block's closing brace.
+fn block_end(b: &ast::Block) -> Span {
+    Span { lo: b.span.hi.saturating_sub(1).max(b.span.lo), hi: b.span.hi }
+}
+
 fn err_expr(span: Span) -> hir::Expr {
     hir::Expr { kind: H::Int(0), ty: Type::Error, span }
 }
@@ -914,7 +919,7 @@ impl Globals {
     pub fn const_global(&self, k: usize, diags: &mut Diags) -> Option<hir::Global> {
         let state = self.consts.borrow()[k].clone();
         match state {
-            crate::names::ConstState::Done(gl) => return const_ok(&gl).then_some(gl),
+            crate::names::ConstState::Done(gl) => return const_ok(&gl).then_some(*gl),
             crate::names::ConstState::Busy => {
                 let stack = self.const_stack.borrow().clone();
                 let from = stack.iter().position(|&x| x == k).unwrap_or(0);
@@ -943,7 +948,7 @@ impl Globals {
         }
         self.const_deps_first(k, diags);
         if let crate::names::ConstState::Done(gl) = self.consts.borrow()[k].clone() {
-            return const_ok(&gl).then_some(gl);
+            return const_ok(&gl).then_some(*gl);
         }
         self.consts.borrow_mut()[k] = crate::names::ConstState::Busy;
         self.const_stack.borrow_mut().push(k);
@@ -956,7 +961,7 @@ impl Globals {
         c.in_global = true;
         let gl = c.global(&decl, k, written);
         self.const_stack.borrow_mut().pop();
-        self.consts.borrow_mut()[k] = crate::names::ConstState::Done(gl.clone());
+        self.consts.borrow_mut()[k] = crate::names::ConstState::Done(Box::new(gl.clone()));
         const_ok(&gl).then_some(gl)
     }
 }
@@ -1153,11 +1158,13 @@ impl FnChecker<'_> {
             ret,
             locals: std::mem::take(&mut self.locals),
             body,
+            span: f.name.span,
+            end: block_end(&f.body),
         }
     }
 
     /// A handler's body: a function without parameters returning nothing.
-    fn handler_body(&mut self, body: &ast::Block, name: &str) -> hir::Func {
+    fn handler_body(&mut self, body: &ast::Block, name: &str, span: Span) -> hir::Func {
         self.scopes.push(HashMap::new());
         let b = self.block(body, Some(&Type::Unit));
         if !matches!(b.ty, Type::Unit | Type::Never | Type::Error) {
@@ -1166,7 +1173,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body) }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
@@ -1219,7 +1226,7 @@ impl FnChecker<'_> {
                     .note(None, "`shared` variables are integers, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
             );
         }
-        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init }
+        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span }
     }
 
     /// Can a value of type `found` be used where `want` is expected? The

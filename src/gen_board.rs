@@ -48,6 +48,7 @@ pub fn generate(map: &str, overrides: &str) -> Result<String, String> {
         Target::X86_64Linux,
         Mmio::Mock,
         false,
+        None,
         &|_| Some(text.clone()),
     );
     match check {

@@ -54,14 +54,19 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::ast::{BinOp, UnOp};
+use crate::debuginfo::Di;
 use crate::device::RegId;
 use crate::diag::{Source, Span};
 use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
-pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool) -> String {
+/// Lower a checked program to IR. With `debug` (the directory the
+/// compilation runs in), the IR carries debug information (`klc -g`);
+/// without it, it is exactly what it was before debug information existed.
+pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>) -> String {
     let mut m = Module {
+        di: debug.map(Di::new),
         prog,
         src,
         mmio,
@@ -83,7 +88,11 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let ll = m.llty(&gl.ty);
         let v = m.const_val(&gl.init);
         let kind = if gl.mutable { "global" } else { "constant" };
-        let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}", gl.name);
+        let dbg = match m.di.as_mut() {
+            Some(di) => format!(", !dbg !{}", di.global_var(prog, src, gl.span.lo, &gl.name, &format!("kl.g.{}", gl.name), &gl.ty)),
+            None => String::new(),
+        };
+        let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{dbg}", gl.name);
     }
     let baremetal = target == Target::KlausscpuNone;
     let mut funcs = String::new();
@@ -141,28 +150,48 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
 
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
-    out.push_str("define signext i32 @main() #0 {\nentry:\n  call void @kl_rt_init()\n");
-    out.push_str(&start_handlers(prog, baremetal));
+    let mut entry = String::from("  call void @kl_rt_init()\n");
+    entry.push_str(&start_handlers(prog, baremetal));
     if main.ret == Type::Unit {
-        out.push_str("  call void @kl.main()\n");
+        entry.push_str("  call void @kl.main()\n");
     } else {
-        out.push_str("  %r = call i32 @kl.main()\n");
+        entry.push_str("  %r = call i32 @kl.main()\n");
     }
     let r = if main.ret == Type::Unit { "0" } else { "%r" };
     if target == Target::KlausscpuNone {
         // crt0 halts when main returns, without running exit's handlers
         // (the leak report), so exit explicitly.
         if main.ret != Type::Unit {
-            out.push_str("  %r64 = sext i32 %r to i64\n");
+            entry.push_str("  %r64 = sext i32 %r to i64\n");
         }
         let r64 = if main.ret == Type::Unit { "0" } else { "%r64" };
-        let _ = write!(out, "  call void @kl_rt_exit(i64 {r64})\n  unreachable\n}}\n\n");
+        let _ = write!(entry, "  call void @kl_rt_exit(i64 {r64})\n  unreachable\n");
     } else {
-        let _ = write!(out, "  ret i32 {r}\n}}\n\n");
+        let _ = writeln!(entry, "  ret i32 {r}");
+    }
+    match m.di.as_mut() {
+        None => {
+            let _ = write!(out, "define signext i32 @main() #0 {{\nentry:\n{entry}}}\n\n");
+        }
+        Some(di) => {
+            // An artificial subprogram at Kl's `main`, so that its code
+            // keeps its lines when it is inlined here (-O1 and up).
+            let sp = di.subprogram(prog, src, main.span.lo, "main", "main", &[], &Type::Int(IntTy::I32), false, true);
+            let (_, line, col) = src.locate(main.span.lo);
+            let loc = di.loc(line, col, sp);
+            let _ = write!(out, "define signext i32 @main() #0 !dbg !{sp} {{\nentry:\n");
+            for l in entry.lines() {
+                let _ = writeln!(out, "{l}, !dbg !{loc}");
+            }
+            out.push_str("}\n\n");
+        }
     }
     out.push_str("attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
     if checked {
         out.push_str("attributes #2 = { noinline nounwind }\n");
+    }
+    if let Some(di) = m.di.take() {
+        out.push_str(&di.finish(src));
     }
     out
 }
@@ -350,6 +379,8 @@ struct Module<'a> {
     clone_todo: Vec<(Type, String)>,
     /// The generated comparison and copying functions.
     helpers: String,
+    /// Debug information (`-g`).
+    di: Option<Di>,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -970,6 +1001,17 @@ struct FnLower<'a, 'm> {
     /// Lowering a handler's body: its function's name, and the
     /// acknowledge to write first.
     handler: Option<(String, Option<(RegId, u64)>)>,
+    /// Debug info (`-g`): the function's subprogram and the lexical
+    /// blocks inside it, innermost last (empty without `-g`).
+    scopes: Vec<usize>,
+    /// The current location, `!N` (empty without `-g`): every instruction
+    /// emitted gets it.
+    dbg: String,
+    /// The locals whose variables have been declared to the debugger.
+    declared: Vec<bool>,
+    /// The names of the locals declared so far: a `let` of one of them
+    /// again starts a lexical block, so the debugger shows the new one.
+    names_seen: std::collections::HashSet<String>,
 }
 
 impl<'a, 'm> FnLower<'a, 'm> {
@@ -986,6 +1028,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             loops: Vec::new(),
             defer_scopes: Vec::new(),
             handler: None,
+            scopes: Vec::new(),
+            dbg: String::new(),
+            declared: vec![false; f.locals.len()],
+            names_seen: std::collections::HashSet::new(),
         }
     }
 
@@ -1011,7 +1057,68 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let _ = writeln!(self.body, "{l}:");
             self.terminated = false;
         }
-        let _ = writeln!(self.body, "  {}", s.as_ref());
+        if self.dbg.is_empty() {
+            let _ = writeln!(self.body, "  {}", s.as_ref());
+        } else {
+            let _ = writeln!(self.body, "  {}, !dbg {}", s.as_ref(), self.dbg);
+        }
+    }
+
+    // ---- debug info (-g) -----------------------------------------------
+
+    /// The current location becomes `span`'s start (with `-g`). A span in
+    /// another file than the function's (a library's) is ignored.
+    fn set_loc(&mut self, span: Span) {
+        let Some(&scope) = self.scopes.last() else { return };
+        let src = self.m.src;
+        if src.file(span.lo).base != src.file(self.f.span.lo).base {
+            return;
+        }
+        let (_, line, col) = src.locate(span.lo);
+        let id = self.m.di.as_mut().unwrap().loc(line, col, scope);
+        self.dbg = format!("!{id}");
+    }
+
+    /// Open a lexical block at `span` (with `-g`).
+    fn push_scope(&mut self, span: Span) {
+        let Some(&parent) = self.scopes.last() else { return };
+        let src = self.m.src;
+        if src.file(span.lo).base != src.file(self.f.span.lo).base {
+            return;
+        }
+        let id = self.m.di.as_mut().unwrap().lexical_block(src, parent, span.lo);
+        self.scopes.push(id);
+    }
+
+    /// Tell the debugger where local `id` lives (with `-g`), once.
+    fn declare_var(&mut self, id: usize) {
+        if self.scopes.is_empty() || self.declared[id] || self.slots[id].is_empty() {
+            return;
+        }
+        self.declared[id] = true;
+        let f: &'a Func = self.f;
+        let local = &f.locals[id];
+        let arg = f.params.iter().position(|&p| p == id).map(|k| k + 1);
+        let scope = if arg.is_some() { self.scopes[0] } else { *self.scopes.last().unwrap() };
+        let (prog, src) = (self.m.prog, self.m.src);
+        let di = self.m.di.as_mut().unwrap();
+        let var = di.local_var(prog, src, scope, local.span.lo, &local.name, &local.ty, arg);
+        let (_, line, col) = src.locate(local.span.lo);
+        let loc = di.loc(line, col, scope);
+        let mut slot = self.slots[id].clone();
+        let mut expr = "!DIExpression()";
+        if arg.is_some() && local.ty.is_aggregate() && !self.m.checked {
+            // The caller's copy, through the pointer argument: kept in a
+            // slot of its own (the register holding it is reused).
+            let p = self.alloca_ll("ptr", &format!("{}.addr", local.name));
+            self.emit(format!("store ptr {slot}, ptr {p}"));
+            slot = p;
+            expr = "!DIExpression(DW_OP_deref)";
+        }
+        let rec = format!("#dbg_declare(ptr {slot}, !{var}, {expr}, !{loc})");
+        let saved = std::mem::take(&mut self.dbg);
+        self.emit(rec);
+        self.dbg = saved;
     }
 
     /// `%t = <instr>`; returns `%t`.
@@ -1224,6 +1331,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     fn function(&mut self) {
         let f = self.f;
+        if self.m.di.is_some() {
+            // The subprogram; the code before the body is at the name.
+            let (prog, src) = (self.m.prog, self.m.src);
+            let (name, linkage, local) = match &self.handler {
+                Some((n, _)) => (f.name.clone(), n.clone(), false),
+                None => (f.name.clone(), format!("kl.{}", f.name), true),
+            };
+            let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
+            let sp = self.m.di.as_mut().unwrap().subprogram(prog, src, f.span.lo, &name, &linkage, &params, &f.ret, local, false);
+            self.scopes.push(sp);
+            self.set_loc(f.span);
+        }
         let mut params = Vec::new();
         if f.ret.is_aggregate() {
             params.push("ptr %ret".to_string());
@@ -1274,8 +1393,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
             }
         }
+        for &p in &f.params {
+            self.declare_var(p);
+        }
         let ret_ll = if f.ret.is_aggregate() { "void".into() } else { self.llty(&f.ret) };
         let attrs = if self.m.checked { "#2" } else { "#0" };
+        let attrs = match self.scopes.first() {
+            Some(sp) => format!("{attrs} !dbg !{sp}"),
+            None => attrs.to_string(),
+        };
         let header = match &self.handler {
             // Not internal: called from module asm or the runtime.
             Some((name, _)) => format!("define void @{name}() {attrs} {{\n"),
@@ -1292,6 +1418,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
         let v = self.block(&f.body);
         if !self.terminated {
+            // Falling off the end: at the closing brace.
+            self.set_loc(f.end);
             self.ret(&f.body.ty, v);
         }
         self.allocas.insert_str(0, &header);
@@ -1339,6 +1467,25 @@ impl<'a, 'm> FnLower<'a, 'm> {
     // ---- statements and blocks -----------------------------------------
 
     fn block(&mut self, b: &'a hir::Block) -> Val {
+        let depth = self.scopes.len();
+        if depth > 0 && !std::ptr::eq(b, &self.f.body) {
+            // With -g, a lexical block from its first statement.
+            let first = b.stmts.iter().find_map(|s| match s {
+                Stmt::Let(id, _) => Some(self.f.locals[*id].span),
+                Stmt::Assign(p, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
+                Stmt::Expr(e) => Some(e.span),
+                Stmt::Defer(_) => None,
+            });
+            if let Some(span) = first.or(b.tail.as_ref().map(|t| t.span)) {
+                self.push_scope(span);
+            }
+        }
+        let v = self.block_inner(b);
+        self.scopes.truncate(depth);
+        v
+    }
+
+    fn block_inner(&mut self, b: &'a hir::Block) -> Val {
         self.defer_scopes.push(Vec::new());
         for s in &b.stmts {
             if self.terminated {
@@ -1384,11 +1531,41 @@ impl<'a, 'm> FnLower<'a, 'm> {
     }
 
     fn stmt(&mut self, s: &'a Stmt) {
+        if self.scopes.is_empty() {
+            return self.stmt_inner(s);
+        }
+        // With -g: a statement's instructions are at its start (a `let`'s
+        // at its name).
+        let saved = self.dbg.clone();
+        let span = match s {
+            Stmt::Let(id, _) => Some(self.f.locals[*id].span),
+            Stmt::Assign(p, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
+            Stmt::Expr(e) => Some(e.span),
+            Stmt::Defer(_) => None,
+        };
+        if let Some(span) = span {
+            self.set_loc(span);
+        }
+        self.stmt_inner(s);
+        self.dbg = saved;
+    }
+
+    fn stmt_inner(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Let(id, e) => {
                 let v = self.expr(e);
                 if self.terminated {
                     return;
+                }
+                if !self.scopes.is_empty() {
+                    // `let x = ...` again: the new `x` gets a lexical block
+                    // from here (after its value, which may use the old one).
+                    let local = &self.f.locals[*id];
+                    if !self.names_seen.insert(local.name.clone()) {
+                        self.push_scope(local.span);
+                        self.set_loc(local.span);
+                    }
+                    self.declare_var(*id);
                 }
                 let slot = self.slots[*id].clone();
                 let t = self.f.locals[*id].ty.clone();
@@ -1541,6 +1718,147 @@ impl<'a, 'm> FnLower<'a, 'm> {
     // ---- expressions ---------------------------------------------------
 
     fn expr(&mut self, e: &'a hir::Expr) -> Val {
+        if self.scopes.is_empty() {
+            return self.expr_inner(e);
+        }
+        // With -g: the expression's instructions are at its start.
+        let saved = self.dbg.clone();
+        self.set_loc(e.span);
+        let v = self.expr_inner(e);
+        self.dbg = saved;
+        v
+    }
+
+    /// `for` over a range or a sequence.
+    fn for_loop(&mut self, e: &'a hir::Expr) -> Val {
+        match &e.kind {
+            H::ForRange(id, lo, hi, inclusive, body) => {
+                let t = lo.ty.clone();
+                let ll = self.llty(&t);
+                let a = self.expr(lo).s();
+                let b = self.expr(hi).s();
+                let slot = self.slots[*id].clone();
+                self.declare_var(*id);
+                self.emit(format!("store {ll} {a}, ptr {slot}"));
+                let (head, bodyl, step, end) = (
+                    self.new_label("for.cond"),
+                    self.new_label("for.body"),
+                    self.new_label("for.step"),
+                    self.new_label("for.end"),
+                );
+                let signed = t.int().is_some_and(IntTy::signed);
+                if *inclusive {
+                    // `a..=b`: nothing if a > b; else the body, then stop
+                    // after `i == b`, so that b may be the type's largest
+                    // value (`i + 1` would wrap).
+                    let le = if signed { "sle" } else { "ule" };
+                    let c = self.val(format!("icmp {le} {ll} {a}, {b}"));
+                    self.cond_br(&c, &bodyl, &end);
+                } else {
+                    self.start(&head);
+                    let i = self.val(format!("load {ll}, ptr {slot}"));
+                    let lt = if signed { "slt" } else { "ult" };
+                    let c = self.val(format!("icmp {lt} {ll} {i}, {b}"));
+                    self.cond_br(&c, &bodyl, &end);
+                }
+                self.start(&bodyl);
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
+                self.block(body);
+                self.loops.pop();
+                self.start(&step);
+                // The loop variable is immutable in the body, so it is also
+                // the counter. `i < hi` held, so `i + 1` can't overflow.
+                let i = self.val(format!("load {ll}, ptr {slot}"));
+                if *inclusive {
+                    let last = self.val(format!("icmp eq {ll} {i}, {b}"));
+                    let next = self.new_label("for.next");
+                    self.cond_br(&last, &end, &next);
+                    self.start(&next);
+                    let n = self.val(format!("add {ll} {i}, 1"));
+                    self.emit(format!("store {ll} {n}, ptr {slot}"));
+                    self.br(&bodyl);
+                } else {
+                    let n = self.val(format!("add {ll} {i}, 1"));
+                    self.emit(format!("store {ll} {n}, ptr {slot}"));
+                    self.br(&head);
+                }
+                self.start(&end);
+                Val::None
+            }
+            H::ForEach(id, seq, body) => {
+                let mut sv = self.expr(seq);
+                if let (Type::Array(..), Val::M(src)) = (&seq.ty, &sv) {
+                    // `for x in a` iterates over a copy of the array, so the
+                    // body may change `a` without affecting the loop.
+                    let tmp = self.alloca(&seq.ty, "seq");
+                    self.copy(&seq.ty, &tmp, &src.clone());
+                    sv = Val::M(tmp);
+                }
+                // A [dyn]T or String may grow (and move) in the body: its
+                // data pointer is read again for every element, through the
+                // handle, while the length is the one at the start.
+                let growable = seq.ty.is_growable();
+                let hdr = if growable { Some(sv.clone().m()) } else { None };
+                let (data, len) = self.ptr_len(&seq.ty, sv);
+                let et = seq.ty.elem().unwrap();
+                let ell = self.llty(&et);
+                let ctr = self.alloca_ll("i64", "idx");
+                self.emit(format!("store i64 0, ptr {ctr}"));
+                let (head, bodyl, step, end) = (
+                    self.new_label("each.cond"),
+                    self.new_label("each.body"),
+                    self.new_label("each.step"),
+                    self.new_label("each.end"),
+                );
+                self.start(&head);
+                let i = self.val(format!("load i64, ptr {ctr}"));
+                let c = self.val(format!("icmp ult i64 {i}, {len}"));
+                self.cond_br(&c, &bodyl, &end);
+                self.start(&bodyl);
+                let data = match &hdr {
+                    Some(h) => {
+                        // The body ran since the handle was last read.
+                        self.check_header(seq, &Val::M(h.clone()));
+                        if self.m.checked {
+                            // A checked build: the element must still be
+                            // there (the loop's length is the start's).
+                            let now = self.header_field(&seq.ty, h, 1);
+                            let ok = self.val(format!("icmp ult i64 {i}, {now}"));
+                            let (good, bad) = (self.new_label("each.ok"), self.new_label("each.gone"));
+                            self.cond_br(&ok, &good, &bad);
+                            self.start(&bad);
+                            let loc = self.m.loc(seq.span);
+                            self.panic_call(format!("call void @kl_panic_bounds(i64 {i}, i64 {now}, i64 0, ptr {loc})"));
+                            self.start(&good);
+                        }
+                        self.header_field(&seq.ty, h, 0)
+                    }
+                    None => data,
+                };
+                let p = self.val(format!("getelementptr inbounds {ell}, ptr {data}, i64 {i}"));
+                if !matches!(seq.ty, Type::Array(..)) {
+                    self.check_ty(&p, &et, seq.span);
+                }
+                let v = self.load(&et, p);
+                let slot = self.slots[*id].clone();
+                self.declare_var(*id);
+                self.store(&et, v, &slot);
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
+                self.block(body);
+                self.loops.pop();
+                self.start(&step);
+                let i = self.val(format!("load i64, ptr {ctr}"));
+                let n = self.val(format!("add i64 {i}, 1"));
+                self.emit(format!("store i64 {n}, ptr {ctr}"));
+                self.br(&head);
+                self.start(&end);
+                Val::None
+            }
+            _ => unreachable!("for_loop of a `for`"),
+        }
+    }
+
+    fn expr_inner(&mut self, e: &'a hir::Expr) -> Val {
         if e.ty == Type::Never
             && !matches!(
                 e.kind,
@@ -1742,126 +2060,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     None => Val::None,
                 }
             }
-            H::ForRange(id, lo, hi, inclusive, body) => {
-                let t = lo.ty.clone();
-                let ll = self.llty(&t);
-                let a = self.expr(lo).s();
-                let b = self.expr(hi).s();
-                let slot = self.slots[*id].clone();
-                self.emit(format!("store {ll} {a}, ptr {slot}"));
-                let (head, bodyl, step, end) = (
-                    self.new_label("for.cond"),
-                    self.new_label("for.body"),
-                    self.new_label("for.step"),
-                    self.new_label("for.end"),
-                );
-                let signed = t.int().is_some_and(IntTy::signed);
-                if *inclusive {
-                    // `a..=b`: nothing if a > b; else the body, then stop
-                    // after `i == b`, so that b may be the type's largest
-                    // value (`i + 1` would wrap).
-                    let le = if signed { "sle" } else { "ule" };
-                    let c = self.val(format!("icmp {le} {ll} {a}, {b}"));
-                    self.cond_br(&c, &bodyl, &end);
-                } else {
-                    self.start(&head);
-                    let i = self.val(format!("load {ll}, ptr {slot}"));
-                    let lt = if signed { "slt" } else { "ult" };
-                    let c = self.val(format!("icmp {lt} {ll} {i}, {b}"));
-                    self.cond_br(&c, &bodyl, &end);
-                }
-                self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
-                self.block(body);
-                self.loops.pop();
-                self.start(&step);
-                // The loop variable is immutable in the body, so it is also
-                // the counter. `i < hi` held, so `i + 1` can't overflow.
-                let i = self.val(format!("load {ll}, ptr {slot}"));
-                if *inclusive {
-                    let last = self.val(format!("icmp eq {ll} {i}, {b}"));
-                    let next = self.new_label("for.next");
-                    self.cond_br(&last, &end, &next);
-                    self.start(&next);
-                    let n = self.val(format!("add {ll} {i}, 1"));
-                    self.emit(format!("store {ll} {n}, ptr {slot}"));
-                    self.br(&bodyl);
-                } else {
-                    let n = self.val(format!("add {ll} {i}, 1"));
-                    self.emit(format!("store {ll} {n}, ptr {slot}"));
-                    self.br(&head);
-                }
-                self.start(&end);
-                Val::None
+            H::ForRange(..) | H::ForEach(..) if !self.scopes.is_empty() => {
+                // With -g, the loop variable lives in a lexical block of
+                // the loop's own.
+                let depth = self.scopes.len();
+                self.push_scope(e.span);
+                self.set_loc(e.span);
+                let v = self.for_loop(e);
+                self.scopes.truncate(depth);
+                v
             }
-            H::ForEach(id, seq, body) => {
-                let mut sv = self.expr(seq);
-                if let (Type::Array(..), Val::M(src)) = (&seq.ty, &sv) {
-                    // `for x in a` iterates over a copy of the array, so the
-                    // body may change `a` without affecting the loop.
-                    let tmp = self.alloca(&seq.ty, "seq");
-                    self.copy(&seq.ty, &tmp, &src.clone());
-                    sv = Val::M(tmp);
-                }
-                // A [dyn]T or String may grow (and move) in the body: its
-                // data pointer is read again for every element, through the
-                // handle, while the length is the one at the start.
-                let growable = seq.ty.is_growable();
-                let hdr = if growable { Some(sv.clone().m()) } else { None };
-                let (data, len) = self.ptr_len(&seq.ty, sv);
-                let et = seq.ty.elem().unwrap();
-                let ell = self.llty(&et);
-                let ctr = self.alloca_ll("i64", "idx");
-                self.emit(format!("store i64 0, ptr {ctr}"));
-                let (head, bodyl, step, end) = (
-                    self.new_label("each.cond"),
-                    self.new_label("each.body"),
-                    self.new_label("each.step"),
-                    self.new_label("each.end"),
-                );
-                self.start(&head);
-                let i = self.val(format!("load i64, ptr {ctr}"));
-                let c = self.val(format!("icmp ult i64 {i}, {len}"));
-                self.cond_br(&c, &bodyl, &end);
-                self.start(&bodyl);
-                let data = match &hdr {
-                    Some(h) => {
-                        // The body ran since the handle was last read.
-                        self.check_header(seq, &Val::M(h.clone()));
-                        if self.m.checked {
-                            // A checked build: the element must still be
-                            // there (the loop's length is the start's).
-                            let now = self.header_field(&seq.ty, h, 1);
-                            let ok = self.val(format!("icmp ult i64 {i}, {now}"));
-                            let (good, bad) = (self.new_label("each.ok"), self.new_label("each.gone"));
-                            self.cond_br(&ok, &good, &bad);
-                            self.start(&bad);
-                            let loc = self.m.loc(seq.span);
-                            self.panic_call(format!("call void @kl_panic_bounds(i64 {i}, i64 {now}, i64 0, ptr {loc})"));
-                            self.start(&good);
-                        }
-                        self.header_field(&seq.ty, h, 0)
-                    }
-                    None => data,
-                };
-                let p = self.val(format!("getelementptr inbounds {ell}, ptr {data}, i64 {i}"));
-                if !matches!(seq.ty, Type::Array(..)) {
-                    self.check_ty(&p, &et, seq.span);
-                }
-                let v = self.load(&et, p);
-                let slot = self.slots[*id].clone();
-                self.store(&et, v, &slot);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
-                self.block(body);
-                self.loops.pop();
-                self.start(&step);
-                let i = self.val(format!("load i64, ptr {ctr}"));
-                let n = self.val(format!("add i64 {i}, 1"));
-                self.emit(format!("store i64 {n}, ptr {ctr}"));
-                self.br(&head);
-                self.start(&end);
-                Val::None
-            }
+            H::ForRange(..) | H::ForEach(..) => self.for_loop(e),
             H::Block(b) => {
                 // `{ xs }` (also `unsafe { xs }`) is a value: when its tail
                 // is a place, the code would otherwise hand on that place's
@@ -2826,6 +3035,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.cond_br(&cond.unwrap(), &body, &next);
             }
             self.start(&body);
+            // With -g, the arm's bindings live in a lexical block of its own.
+            let depth = self.scopes.len();
+            self.push_scope(arm.body.span);
             for p in &arm.pats {
                 self.bind(p, &v, &scrut.ty);
             }
@@ -2839,6 +3051,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
             }
             let bv = self.expr(&arm.body);
+            self.scopes.truncate(depth);
             if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
                 self.store(ty, bv, s);
             }
@@ -2903,6 +3116,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         match p {
             hir::Pat::Bind(id) => {
                 let slot = self.slots[*id].clone();
+                self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
             }
             hir::Pat::Variant(vi, binds) if binds.iter().any(Option::is_some) => {
@@ -2920,6 +3134,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     let by_address = matches!(ft, Type::Ptr(..)) && !matches!(self.m.prog.enums[*id].variants[*vi].fields[i], Type::Ptr(..));
                     let fv = if by_address { Val::S(fp) } else { self.load(&ft, fp) };
                     let slot = self.slots[*local].clone();
+                    self.declare_var(*local);
                     self.store(&ft, fv, &slot);
                 }
             }

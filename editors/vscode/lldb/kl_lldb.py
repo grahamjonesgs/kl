@@ -1,0 +1,192 @@
+"""lldb formatters for Kl programs built with `klc build -g`.
+
+    (lldb) command script import /path/to/kl_lldb.py
+
+The VS Code extension loads this for every Kl debug session. It shows
+- `str` and `String` as their text (`"hello"`), not a C string that runs
+  past the end;
+- slices (`[]T`, `[]const T`, `box []T`, `[]raw T`) and `[dyn]T` with
+  their elements as children (`[0]`, `[1]`, ...), and a `len=N` summary;
+- a tagged union as its active variant: `Rect(6, 7)`, with that variant's
+  values as children;
+- `u8` and `i8` as numbers, not characters.
+
+klc's debug information (src/debuginfo.rs) describes `str` and slices as
+structs `{ ptr, len }`, `[dyn]T` and String as `{ ptr, len, cap }`, and a
+tagged union as `{ tag, payload }` with a union member per variant.
+"""
+
+import lldb
+
+CATEGORY = "kl"
+# At most this many elements are shown, and this many bytes of text.
+MAX_ELEMS = 1000
+MAX_TEXT = 4096
+
+
+def _int(v, name):
+    c = v.GetChildMemberWithName(name)
+    return c.GetValueAsSigned(0) if c.IsValid() else 0
+
+
+def _quote(data):
+    out = []
+    for b in data:
+        if b == 0x22:
+            out.append('\\"')
+        elif b == 0x5C:
+            out.append("\\\\")
+        elif b == 0x0A:
+            out.append("\\n")
+        elif b == 0x09:
+            out.append("\\t")
+        elif 0x20 <= b < 0x7F:
+            out.append(chr(b))
+        else:
+            out.append("\\x%02x" % b)
+    return '"' + "".join(out) + '"'
+
+
+def text_summary(valobj, internal_dict, options=None):
+    """`str` and String: the bytes ptr[0..len] as a string."""
+    v = valobj.GetNonSyntheticValue()
+    n = _int(v, "len")
+    if n == 0:
+        return '""'
+    if n < 0:
+        return "<bad length %d>" % n
+    ptr = v.GetChildMemberWithName("ptr").GetValueAsUnsigned(0)
+    if ptr == 0:
+        return "<null, len=%d>" % n
+    err = lldb.SBError()
+    data = v.GetProcess().ReadMemory(ptr, min(n, MAX_TEXT), err)
+    if not err.Success():
+        return "<unreadable, len=%d>" % n
+    s = _quote(bytearray(data))
+    return s + ("..." if n > MAX_TEXT else "")
+
+
+def seq_summary(valobj, internal_dict, options=None):
+    v = valobj.GetNonSyntheticValue()
+    cap = v.GetChildMemberWithName("cap")
+    if cap.IsValid():
+        return "len=%d cap=%d" % (_int(v, "len"), cap.GetValueAsSigned(0))
+    return "len=%d" % _int(v, "len")
+
+
+class SeqSynth:
+    """A slice or `[dyn]T`: its elements ptr[0..len]."""
+
+    def __init__(self, valobj, internal_dict):
+        self.valobj = valobj
+        self.update()
+
+    def update(self):
+        self.n = 0
+        self.ptr = None
+        ptr = self.valobj.GetChildMemberWithName("ptr")
+        if not ptr.IsValid():
+            return False
+        self.ptr = ptr
+        self.elem = ptr.GetType().GetPointeeType()
+        self.size = self.elem.GetByteSize()
+        n = _int(self.valobj, "len")
+        self.n = max(0, min(n, MAX_ELEMS)) if ptr.GetValueAsUnsigned(0) else 0
+        return False
+
+    def num_children(self):
+        return self.n
+
+    def has_children(self):
+        return True
+
+    def get_child_index(self, name):
+        try:
+            return int(name.lstrip("[").rstrip("]"))
+        except ValueError:
+            return -1
+
+    def get_child_at_index(self, i):
+        if i < 0 or i >= self.n:
+            return None
+        addr = self.ptr.GetValueAsUnsigned(0) + i * self.size
+        return self.valobj.CreateValueFromAddress("[%d]" % i, addr, self.elem)
+
+
+def is_tagged(sbtype, internal_dict):
+    """A Kl tagged union: a struct of a `tag` enumeration and a `payload`
+    union."""
+    t = sbtype.GetCanonicalType()
+    if t.GetTypeClass() != lldb.eTypeClassStruct or t.GetNumberOfFields() != 2:
+        return False
+    tag, payload = t.GetFieldAtIndex(0), t.GetFieldAtIndex(1)
+    return (
+        tag.GetName() == "tag"
+        and payload.GetName() == "payload"
+        and tag.GetType().GetCanonicalType().GetTypeClass() == lldb.eTypeClassEnumeration
+        and payload.GetType().GetCanonicalType().GetTypeClass() == lldb.eTypeClassUnion
+    )
+
+
+def _active(v):
+    """The variant's name and its values' struct (None if it has none)."""
+    v = v.GetNonSyntheticValue()
+    name = v.GetChildMemberWithName("tag").GetValue()
+    payload = v.GetChildMemberWithName("payload")
+    fields = payload.GetChildMemberWithName(name) if name else None
+    return name, (fields if fields is not None and fields.IsValid() else None)
+
+
+def tagged_summary(valobj, internal_dict, options=None):
+    name, fields = _active(valobj)
+    if name is None:
+        return "<bad tag>"
+    if fields is None:
+        return name
+    parts = []
+    for i in range(fields.GetNumChildren()):
+        c = fields.GetChildAtIndex(i)
+        parts.append(c.GetSummary() or c.GetValue() or "{...}")
+    return "%s(%s)" % (name, ", ".join(parts))
+
+
+class TaggedSynth:
+    """A tagged union: the active variant's values."""
+
+    def __init__(self, valobj, internal_dict):
+        self.valobj = valobj
+        self.update()
+
+    def update(self):
+        _, self.fields = _active(self.valobj)
+        return False
+
+    def num_children(self):
+        return self.fields.GetNumChildren() if self.fields else 0
+
+    def has_children(self):
+        return self.num_children() > 0
+
+    def get_child_index(self, name):
+        return self.fields.GetIndexOfChildWithName(name) if self.fields else -1
+
+    def get_child_at_index(self, i):
+        return self.fields.GetChildAtIndex(i) if self.fields else None
+
+
+def __lldb_init_module(debugger, internal_dict):
+    m = __name__
+    cmds = [
+        'type summary add -w %s -F %s.text_summary -x "^(str|String)$"' % (CATEGORY, m),
+        'type summary add -e -w %s -F %s.seq_summary -x "^(box )?\\[\\](const |raw )?.+$"' % (CATEGORY, m),
+        'type summary add -e -w %s -F %s.seq_summary -x "^\\[dyn\\].+$"' % (CATEGORY, m),
+        'type synthetic add -w %s -l %s.SeqSynth -x "^(box )?\\[\\](const |raw )?.+$"' % (CATEGORY, m),
+        'type synthetic add -w %s -l %s.SeqSynth -x "^\\[dyn\\].+$"' % (CATEGORY, m),
+        "type summary add -e -w %s -F %s.tagged_summary --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
+        "type synthetic add -w %s -l %s.TaggedSynth --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
+        "type format add -p -r -w %s -f decimal i8" % CATEGORY,
+        "type format add -p -r -w %s -f unsigned u8" % CATEGORY,
+        "type category enable %s" % CATEGORY,
+    ]
+    for c in cmds:
+        debugger.HandleCommand(c)

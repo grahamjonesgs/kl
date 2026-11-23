@@ -6,6 +6,7 @@
 mod ast;
 mod borrow;
 mod check;
+mod debuginfo;
 mod device;
 mod diag;
 mod driver;
@@ -27,8 +28,8 @@ use driver::BuildOptions;
 use target::{Mmio, Target};
 
 const USAGE: &str = "\
-usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
-       klc run FILE.kl [--mmio linux|mock] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
+usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
+       klc run FILE.kl [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
 
   build      compile FILE.kl to an executable (default name: FILE)
@@ -48,7 +49,9 @@ usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-
              mock (an in-memory register file with a log; the default for
              x86_64-linux)
   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
-  -O<n>      clang optimisation level (default: -O2)
+  -g         debug information (DWARF) for lldb or gdb; the default
+             optimisation level becomes -O0
+  -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
   --leak-check  count heap allocations and frees; report what is left at exit
   --checked  a checked build: panic on use after free, double free, freeing
              what isn't a heap block's start, views of a [dyn] array or
@@ -102,7 +105,8 @@ fn klc_main() -> ExitCode {
     let mut output = None;
     let mut target = None;
     let mut emit_ll = false;
-    let mut opt = 2;
+    let mut opt = None;
+    let mut debug = false;
     let mut leak_check = false;
     let mut checked = false;
     let mut mmio = None;
@@ -126,7 +130,8 @@ fn klc_main() -> ExitCode {
             "--emit-ll" => emit_ll = true,
             "--leak-check" => leak_check = true,
             "--checked" => checked = true,
-            "-O0" | "-O1" | "-O2" | "-O3" => opt = a.as_bytes()[2] - b'0',
+            "-g" => debug = true,
+            "-O0" | "-O1" | "-O2" | "-O3" => opt = Some(a.as_bytes()[2] - b'0'),
             s if s.starts_with('-') && s != "-" => return usage_error(&format!("unknown option `{s}`")),
             s => {
                 if input.is_some() {
@@ -139,13 +144,14 @@ fn klc_main() -> ExitCode {
     let Some(input) = input else {
         return usage_error("no input file");
     };
+    let opt = opt.unwrap_or(if debug { 0 } else { 2 });
 
     if run {
         let host = target::host();
         if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
             return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(input, host, opt, leak_check, checked, mmio);
+        return run_program(input, host, opt, leak_check, checked, mmio, debug);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
@@ -153,7 +159,7 @@ fn klc_main() -> ExitCode {
         return usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
     }
     let output = output.unwrap_or_else(|| input.with_extension(if emit_ll { "ll" } else { "" }));
-    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked };
+    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug };
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
@@ -171,7 +177,7 @@ fn with_newline(mut s: String) -> String {
 }
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
-fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, checked: bool, mmio: Option<Mmio>) -> ExitCode {
+fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, checked: bool, mmio: Option<Mmio>, debug: bool) -> ExitCode {
     // In a private directory of its own (see driver::TempDir), removed after.
     let dir = match driver::TempDir::new() {
         Ok(d) => d,
@@ -181,7 +187,7 @@ fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, checke
         }
     };
     let exe = dir.0.join("prog");
-    let opts = BuildOptions { input, output: exe.clone(), target, mmio, emit_ll: false, opt, leak_check, checked };
+    let opts = BuildOptions { input, output: exe.clone(), target, mmio, emit_ll: false, opt, leak_check, checked, debug };
     if let Err(msg) = driver::build(&opts) {
         eprint!("{}", with_newline(msg));
         return ExitCode::from(1);

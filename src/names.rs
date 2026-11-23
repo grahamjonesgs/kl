@@ -48,7 +48,7 @@ pub enum ConstState {
     /// Being evaluated: meeting it again is a cycle.
     Busy,
     /// Its checked and folded value (an Error type after an error).
-    Done(crate::hir::Global),
+    Done(Box<crate::hir::Global>),
 }
 
 pub struct Globals {

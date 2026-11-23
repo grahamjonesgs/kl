@@ -1,0 +1,297 @@
+//! Debug information (`klc build -g`):
+//! - the IR of every program verifies with `-g` (klausscpu-llvm's `opt`),
+//!   on every target;
+//! - `llvm-dwarfdump --verify` accepts what `-g` builds (also run on every
+//!   x86 program's `-g` build by the suite's run tests: `dwarf_ok`);
+//! - lldb (klausscpu-llvm's) debugs tests/debug/locals.kl: a breakpoint by
+//!   file:line, stepping by line, and the locals of several types, built
+//!   for this PC and, on the klausscc emulator's gdbserver, bare metal.
+//!
+//! The tools come from klausscpu-llvm's build/bin (KLAUSSCPU_LLVM_BIN); the
+//! tests are skipped (with a note) when it isn't there.
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use super::{KLC, klausscc, output_within, parse_expect, show, sibling};
+
+/// klausscpu-llvm's build/bin.
+pub fn llvm_bin() -> PathBuf {
+    std::env::var_os("KLAUSSCPU_LLVM_BIN").map_or_else(|| sibling("klausscpu-llvm/build/bin"), PathBuf::from)
+}
+
+/// opt, llvm-dwarfdump and lldb are all there.
+pub fn available() -> bool {
+    let b = llvm_bin();
+    ["opt", "llvm-dwarfdump", "lldb"].iter().all(|t| b.join(t).exists())
+}
+
+/// The IR of each program built with `-g` for `target` verifies.
+pub fn ir_verifies(files: &[PathBuf], target: &str, out_dir: &Path) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let mut built = 0;
+    for f in files {
+        let exp = parse_expect(&std::fs::read_to_string(f).unwrap());
+        let ll = out_dir.join(format!("{}.{target}.g.ll", f.file_stem().unwrap().to_string_lossy()));
+        let mut args = vec!["build", f.to_str().unwrap(), "-g", "--target", target, "--emit-ll", "-o", ll.to_str().unwrap()];
+        args.extend(exp.flags.iter().map(String::as_str));
+        let b = Command::new(KLC).args(&args).output().expect("can't run klc");
+        if !b.status.success() {
+            continue; // not for this target (an `interrupt` under Linux, say)
+        }
+        built += 1;
+        let o = Command::new(llvm_bin().join("opt")).args(["-passes=verify", "-disable-output"]).arg(&ll).output().map_err(|e| format!("can't run opt: {e}"))?;
+        if !o.status.success() {
+            problems.push(format!("{}: the -g IR doesn't verify:\n{}", f.display(), show(&o.stderr)));
+        }
+    }
+    if built == 0 {
+        problems.push(format!("no program built for {target}"));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// `llvm-dwarfdump --verify` of a file. GNU ld merges a debug string into
+/// the tail of a longer one (`x` into `max`), which the verifier reports
+/// as an invalid offset into .debug_str (C built with `clang -g` gets the
+/// same); with `linked_by_ld` those reports are allowed.
+pub fn dwarf_ok(file: &Path, linked_by_ld: bool) -> Result<(), String> {
+    let o = Command::new(llvm_bin().join("llvm-dwarfdump")).arg("--verify").arg(file).output().map_err(|e| format!("can't run llvm-dwarfdump: {e}"))?;
+    let out = show(&o.stdout) + &show(&o.stderr);
+    if o.status.success() {
+        return Ok(());
+    }
+    let tail_merge = |l: &str| l.contains("is neither zero nor immediately following a null character") || l.contains("invalid string offset");
+    let other: Vec<&str> = out.lines().filter(|l| l.starts_with("error:") && !tail_merge(l) && !l.contains("Aggregated error counts")).collect();
+    if linked_by_ld && other.is_empty() {
+        return Ok(());
+    }
+    Err(format!("llvm-dwarfdump --verify {}:\n{out}", file.display()))
+}
+
+/// The DWARF of tests/debug/locals.kl's `-g` builds verifies: the object
+/// klc's IR makes and the executables, at -O0 and -O2, for x86_64 and
+/// bare metal (linked by ld.lld, so strictly).
+pub fn dwarf_verifies(out_dir: &Path, baremetal: bool) -> Result<(), String> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/locals.kl");
+    let mut problems = Vec::new();
+    for opt in ["-O0", "-O2"] {
+        let exe = out_dir.join(format!("locals{opt}.g"));
+        let ll = out_dir.join(format!("locals{opt}.g.ll"));
+        let obj = out_dir.join(format!("locals{opt}.g.o"));
+        let b = Command::new(KLC).args(["build", src.to_str().unwrap(), "-g", opt, "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+        if !b.status.success() {
+            return Err(format!("build failed:\n{}", show(&b.stderr)));
+        }
+        let b = Command::new(KLC).args(["build", src.to_str().unwrap(), "-g", "--target", "x86_64-linux", "--emit-ll", "-o"]).arg(&ll).output().unwrap();
+        if !b.status.success() {
+            return Err(format!("build failed:\n{}", show(&b.stderr)));
+        }
+        let clang = std::env::var_os("KLC_CLANG").unwrap_or_else(|| "clang".into());
+        let c = Command::new(clang).arg(opt).arg("-c").arg(&ll).arg("-o").arg(&obj).output().map_err(|e| format!("can't run clang: {e}"))?;
+        if !c.status.success() {
+            return Err(format!("clang -c failed:\n{}", show(&c.stderr)));
+        }
+        for (f, ld) in [(&obj, false), (&exe, true)] {
+            if let Err(e) = dwarf_ok(f, ld) {
+                problems.push(e);
+            }
+        }
+        if baremetal {
+            let elf = out_dir.join(format!("locals{opt}.g.elf"));
+            let b = Command::new(KLC).args(["build", src.to_str().unwrap(), "-g", opt, "--target", "klausscpu-none", "-o"]).arg(&elf).output().unwrap();
+            if !b.status.success() {
+                return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
+            }
+            if let Err(e) = dwarf_ok(&elf, false) {
+                problems.push(e);
+            }
+        }
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// The line of tests/debug/locals.kl ending with `// MARK`.
+fn line_of(src: &str, mark: &str) -> usize {
+    src.lines().position(|l| l.ends_with(&format!("// {mark}"))).unwrap_or_else(|| panic!("locals.kl has no `// {mark}` line")) + 1
+}
+
+/// lldb's commands after the program has started (stopped at the first
+/// breakpoint), and the texts its output must contain, in order.
+fn session(src: &str) -> (Vec<String>, Vec<String>) {
+    let (stop, func, step) = (line_of(src, "stop"), line_of(src, "fn"), line_of(src, "step"));
+    let cmds = [
+        "frame variable p c flag nums view shape s list name",
+        "frame variable --raw view shape s",
+        "step",
+        "next",
+        "next",
+        "next",
+        "frame variable xs total x",
+        "next",
+        "next",
+        "frame variable total x",
+        "finish",
+        "next",
+        "frame variable total",
+    ];
+    let expect = [
+        "stop reason = breakpoint 1.1".to_string(),
+        format!("locals.kl:{stop}"),
+        "(Point) p = {".into(),
+        "x = 3".into(),
+        "y = -4".into(),
+        "(Color) c = Green".into(),
+        "(bool) flag = true".into(),
+        "(i64[4]) nums = ([0] = 10, [1] = 20, [2] = 30, [3] = 40)".into(),
+        "([]const i64) view = len=2 {".into(),
+        "[0] = 20".into(),
+        "[1] = 30".into(),
+        "(Shape) shape = Rect(6, 7)".into(),
+        "(String) s = \"hi 3\"".into(),
+        "([dyn]i64) list = len=3 cap=4 {".into(),
+        "[2] = 3".into(),
+        "(str) name = \"kl\"".into(),
+        // Without the formatters: the structs klc describes.
+        "([]const i64) view = {".into(),
+        "len = 2".into(),
+        "tag = Rect".into(),
+        "Rect = {".into(),
+        "_0 = 6".into(),
+        "_1 = 7".into(),
+        "(String) s = {".into(),
+        "len = 4".into(),
+        "cap = ".into(),
+        // Into `sum`, then by line to the loop's body.
+        "stop reason = step in".into(),
+        "kl.sum(".into(),
+        format!("at locals.kl:{func}"),
+        format!("locals.kl:{}", func + 1),
+        format!("locals.kl:{}", func + 2),
+        format!("locals.kl:{step}"),
+        "([]const i64) xs = len=2".into(),
+        "(i64) total = 0".into(),
+        "(i64) x = 20".into(),
+        // Once round the loop.
+        format!("locals.kl:{}", func + 2),
+        format!("locals.kl:{step}"),
+        "(i64) total = 20".into(),
+        "(i64) x = 30".into(),
+        "stop reason = step out".into(),
+        "(i64) total = 50".into(),
+    ];
+    (cmds.iter().map(|s| s.to_string()).collect(), expect.to_vec())
+}
+
+/// Each expected text, in order, in the output.
+fn in_order(out: &str, expect: &[String]) -> Result<(), String> {
+    let mut rest = out;
+    for e in expect {
+        match rest.find(e.as_str()) {
+            Some(i) => rest = &rest[i + e.len()..],
+            None => return Err(format!("lldb's output lacks `{e}` (after the earlier ones):\n{out}")),
+        }
+    }
+    Ok(())
+}
+
+fn formatters() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("editors/vscode/lldb/kl_lldb.py")
+}
+
+fn lldb(script: &[String], out_dir: &Path, name: &str) -> Result<String, String> {
+    let file = out_dir.join(format!("{name}.lldb"));
+    std::fs::write(&file, script.join("\n") + "\n").unwrap();
+    let mut cmd = Command::new(llvm_bin().join("lldb"));
+    cmd.arg("-b").arg("-s").arg(&file);
+    let o = output_within(&mut cmd, std::time::Duration::from_secs(120))?;
+    Ok(show(&o.stdout) + &show(&o.stderr))
+}
+
+/// lldb debugs the x86_64 `-g` build of tests/debug/locals.kl.
+pub fn lldb_pc(out_dir: &Path) -> Result<(), String> {
+    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/locals.kl");
+    let src = std::fs::read_to_string(&src_path).unwrap();
+    let exe = out_dir.join("locals.lldb-pc");
+    let b = Command::new(KLC).args(["build", src_path.to_str().unwrap(), "-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let (cmds, expect) = session(&src);
+    let mut script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file locals.kl --line {}", line_of(&src, "stop")),
+        "run".into(),
+    ];
+    script.extend(cmds);
+    script.push("continue".into());
+    let out = lldb(&script, out_dir, "pc")?;
+    in_order(&out, &expect)?;
+    in_order(&out, &["exited with status = 0".to_string()])
+}
+
+/// The emulator's gdbserver: lldb debugs the bare-metal `-g` build.
+pub fn lldb_emulator(out_dir: &Path) -> Result<(), String> {
+    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/locals.kl");
+    let src = std::fs::read_to_string(&src_path).unwrap();
+    let elf = out_dir.join("locals.lldb-emu.elf");
+    let b = Command::new(KLC).args(["build", src_path.to_str().unwrap(), "-g", "--target", "klausscpu-none", "-o"]).arg(&elf).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
+    }
+    // A free port (another test may take it before klausscc does: rare).
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| format!("no free port: {e}"))?.port();
+    let mut server = Command::new(klausscc())
+        .arg("--input")
+        .arg(&elf)
+        .arg("--gdbserver")
+        .arg(port.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("can't run klausscc: {e}"))?;
+    // Wait for "klausscc gdbserver: waiting for a debugger on ..." (on
+    // stderr; the UART output is on stdout).
+    let stdout = server.stdout.take().unwrap();
+    let uart = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut BufReader::new(stdout), &mut v);
+        show(&v)
+    });
+    let stderr = server.stderr.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut all = String::new();
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.contains("waiting for a debugger") {
+                let _ = tx.send(());
+            }
+            all.push_str(&line);
+            all.push('\n');
+        }
+        all
+    });
+    let result = (|| {
+        rx.recv_timeout(std::time::Duration::from_secs(30)).map_err(|_| "klausscc's gdbserver didn't start".to_string())?;
+        let (cmds, expect) = session(&src);
+        let mut script = vec![
+            format!("command script import {}", formatters().display()),
+            format!("target create {}", elf.display()),
+            format!("gdb-remote {port}"),
+            format!("breakpoint set --file locals.kl --line {}", line_of(&src, "stop")),
+            "continue".into(),
+        ];
+        script.extend(cmds);
+        script.push("kill".into());
+        let out = lldb(&script, out_dir, "emulator")?;
+        in_order(&out, &expect)
+    })();
+    let _ = server.kill();
+    let _ = server.wait();
+    let log = reader.join().unwrap_or_default();
+    let uart = uart.join().unwrap_or_default();
+    result.map_err(|e| format!("{e}\n--- klausscc:\n{log}--- UART:\n{uart}"))
+}

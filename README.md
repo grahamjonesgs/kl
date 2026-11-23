@@ -76,7 +76,9 @@ target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/bo
 Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 `klausscpu-linux`), `-o OUT` (default: the input's name without `.kl`, or
 `.ll` with `--emit-ll`), `--emit-ll` (write IR instead of an executable),
-`-O0`..`-O3` (clang's level, default `-O2`), `--leak-check` and
+`-O0`..`-O3` (clang's level, default `-O2`, or `-O0` with `-g`), `-g`
+(debug information: DWARF for lldb and gdb; see "Debug information"
+below), `--leak-check` and
 `--checked` (see Memory below), `--mmio linux|mock` (how a hosted program reaches device
 registers; see Hardware below). `klc run` builds for the machine klc runs
 on (x86_64 on the PC, the board's Linux on the board) and exits with the
@@ -1330,6 +1332,44 @@ ssh root@board 'cd /data && tar xzf kl-native.tar.gz && sh kl-native/check.sh'
 
 Self-hosting (klc written in Kl) is not started.
 
+## Debug information
+
+`klc build -g` (also `klc run -g`) puts DWARF debug information in the
+program, for every target: a subprogram per function, a line and column
+for each statement and expression (so lldb steps by line), the locals and
+parameters (each block, `match` arm and `for` loop is a lexical block, so
+a shadowed name shows the right variable), the top-level variables, and
+the types. With `-g` the default optimisation level is `-O0`; `-g -O2`
+works too (variables are then "not available" where their values aren't
+live). Without `-g` the IR is exactly what it was (tests/ir.sums).
+
+How Kl's types look to the debugger (src/debuginfo.rs; the debugger reads
+them as C types): integers, `bool` and pointers by their Kl names
+(`i64`, `*Point`, `box Node`); `str`, slices and `box []T` as structs
+`{ ptr, len }`; `[dyn]T` and String as `{ ptr, len, cap }`; structs and
+arrays as themselves; a C-like enum as an enumeration (lldb prints
+`Green`); a tagged union as `{ tag, payload }`, the tag an enumeration of
+the variants and the payload a union of one struct per variant (`_0`,
+`_1`, ...). editors/vscode/lldb/kl_lldb.py adds lldb formatters: text for
+`str` and String, elements for slices and `[dyn]T`, the active variant of
+a tagged union (`Rect(6, 7)`), numbers for `u8`/`i8`:
+
+```
+$ klc build -g prog.kl --target x86_64-linux
+$ lldb prog
+(lldb) command script import editors/vscode/lldb/kl_lldb.py
+(lldb) b prog.kl:12
+(lldb) r
+(lldb) frame variable
+```
+
+Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
+that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
+debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
+1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
+lldb-server on the board; see the guide's chapter 13 and klausscpu-runtime's
+DEBUGGING.md.
+
 ## Diagnostics
 
 Errors show `file:line:col`, the source line and a caret, and compilation
@@ -1362,6 +1402,7 @@ src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
 src/types.rs    Kl's types
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
+src/debuginfo.rs  the DWARF metadata of `-g` builds
 src/target.rs   triples, data layouts, how registers are reached, the host
 src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
@@ -1425,6 +1466,18 @@ checked access path on freed memory (x86_64 and the emulator). And
 tests/hw and examples for each target: the IR without `--checked` must
 not change (after an intended change of the code generator,
 `KL_BLESS_IR=1 cargo test -- ir.sums` rewrites the file).
+
+Debug information (tests/debug/mod.rs; `cargo test -- debug`, with
+klausscpu-llvm's build/bin or `KLAUSSCPU_LLVM_BIN`): every program also
+runs as a `-g` build at -O0 and -O2 on x86_64, behaving the same, and
+`llvm-dwarfdump --verify` accepts it (GNU ld's merging of a debug string
+into the tail of a longer one, which the verifier reports for C as well,
+is allowed); every program's `-g` IR verifies (`opt`) for all three
+targets; and lldb debugs tests/debug/locals.kl, built for the PC and, on
+klausscc's gdbserver, bare metal: a breakpoint by file:line, stepping
+into a function and by line, and the locals (a struct, an array, a slice,
+a String, a str, a `[dyn]`, a C-like enum and a tagged union, with and
+without the formatters).
 
 `tests/board.sh [DIR]` builds the run tests for the board (at -O2 and -O0)
 into `DIR` (default `target/kl-board`) with a manifest of the expected

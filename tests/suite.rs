@@ -63,6 +63,7 @@
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
+mod debug;
 mod guide;
 
 use std::path::{Path, PathBuf};
@@ -184,25 +185,48 @@ fn show(o: &[u8]) -> String {
     String::from_utf8_lossy(o).into_owned()
 }
 
-/// Build and run one program at one optimisation level; `checked` adds
-/// `--checked`, under which every program must behave exactly as without
-/// it (on stderr, only the leak report it implies may be new).
-fn run_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Result<(), String> {
+/// How a run test builds its program.
+#[derive(Clone, Copy, PartialEq)]
+enum Build {
+    Plain,
+    /// `--checked`, under which every program must behave exactly as
+    /// without it (on stderr, only the leak report it implies may be new).
+    Checked,
+    /// `-g`: the same behaviour, and DWARF that llvm-dwarfdump accepts.
+    Debug,
+}
+
+/// Build and run one program at one optimisation level.
+fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), String> {
+    let checked = build == Build::Checked;
     let src = std::fs::read_to_string(path).unwrap();
     let exp = parse_expect(&src);
     let stem = path.file_stem().unwrap().to_string_lossy();
-    let chk = if checked { "-checked" } else { "" };
+    let chk = match build {
+        Build::Plain => "",
+        Build::Checked => "-checked",
+        Build::Debug => "-g",
+    };
     let exe = out_dir.join(format!("{stem}{opt}{chk}"));
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "x86_64-linux", opt, "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
     if checked {
         args.push("--checked");
     }
+    if build == Build::Debug {
+        args.push("-g");
+    }
     let b = klc(&args);
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
     let mut problems = Vec::new();
+    if build == Build::Debug
+        && debug::available()
+        && let Err(e) = debug::dwarf_ok(&exe, true)
+    {
+        problems.push(e);
+    }
     let warnings = show(&b.stderr);
     for w in &exp.warnings {
         if !warnings.contains(w.as_str()) {
@@ -842,7 +866,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let programs = [("run", root.join("run")), ("hw", root.join("hw")), ("examples", root.join("../examples")), ("", guide_out)];
+    let programs = [("run", root.join("run")), ("hw", root.join("hw")), ("examples", root.join("../examples")), ("", guide_out.clone())];
     for (dir, path) in programs {
         for p in kl_files(&path, &filter) {
             let name = if dir.is_empty() { p.file_name().unwrap().to_string_lossy().into_owned() } else { format!("{dir}/{}", p.file_name().unwrap().to_string_lossy()) };
@@ -860,11 +884,11 @@ fn main() {
             std::fs::create_dir_all(&bm_dir).unwrap();
             for opt in ["-O0", "-O2"] {
                 if on("x86") {
-                    // Every program also as a checked build (klc --checked).
-                    for checked in [false, true] {
+                    // Every program also as a checked build (klc --checked)
+                    // and with debug information (-g).
+                    for (build, what) in [(Build::Plain, ""), (Build::Checked, " checked"), (Build::Debug, " -g")] {
                         let (p, d) = (p.clone(), out_dir.clone());
-                        let what = if checked { " checked" } else { "" };
-                        jobs.push((format!("{name} {opt}{what}"), Box::new(move || run_test(&p, &d, opt, checked))));
+                        jobs.push((format!("{name} {opt}{what}"), Box::new(move || run_test(&p, &d, opt, build))));
                     }
                 }
                 if on("baremetal") && baremetal {
@@ -891,6 +915,30 @@ fn main() {
         }
         if baremetal {
             jobs.push(("checked/paths.kl -O2 bare metal: every checked access path".into(), Box::new(move || checked_paths("-O2", true))));
+        }
+    }
+    let debug_tools = debug::available();
+    if debug_tools && filter.as_ref().is_none_or(|f| "debug".contains(f.as_str())) {
+        // Debug information (-g): the IR verifies, the DWARF too, and lldb
+        // debugs a program on the PC and on the emulator.
+        let mut all = Vec::new();
+        for dir in [root.join("run"), root.join("hw"), root.join("../examples"), root.join("debug"), guide_out.clone()] {
+            all.extend(kl_files(&dir, &None));
+        }
+        let all = std::sync::Arc::new(all);
+        for target in ["x86_64-linux", "klausscpu-linux", "klausscpu-none"] {
+            let (files, d) = (all.clone(), out_dir.join("debug-ir"));
+            std::fs::create_dir_all(&d).unwrap();
+            jobs.push((format!("debug: every program's -g IR verifies ({target})"), Box::new(move || debug::ir_verifies(&files, target, &d))));
+        }
+        let d = out_dir.join("debug");
+        std::fs::create_dir_all(&d).unwrap();
+        let d2 = d.clone();
+        jobs.push(("debug: llvm-dwarfdump --verify (-O0, -O2)".into(), Box::new(move || debug::dwarf_verifies(&d2, baremetal))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb on the PC (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_pc(&d2))));
+        if baremetal {
+            jobs.push(("debug: lldb on the emulator's gdbserver (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_emulator(&d))));
         }
     }
     if filter.as_ref().is_none_or(|f| "ir.sums".contains(f.as_str())) {
@@ -952,6 +1000,9 @@ fn main() {
     }
     if !baremetal {
         println!("note: bare-metal runs skipped (no klausscc or bare-metal toolchain, or KL_SKIP_BAREMETAL set)");
+    }
+    if !debug_tools {
+        println!("note: debug-information tests skipped (no opt, llvm-dwarfdump and lldb in klausscpu-llvm's build/bin or KLAUSSCPU_LLVM_BIN)");
     }
     println!("note: the guide has {} tested programs and {} untested fragments", guide.files.len(), guide.fragments);
     println!("\n{} passed, {} failed", results.len() - failed, failed);
