@@ -22,6 +22,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("fmt", include_str!("../lib/fmt.kl")),
     ("text", include_str!("../lib/text.kl")),
     ("random", include_str!("../lib/random.kl")),
+    ("c", include_str!("../lib/c.kl")),
 ];
 
 /// The built-in libraries' names.
@@ -64,6 +65,10 @@ pub struct BuildOptions {
     pub checked: bool,
     /// Debug information (`-g`): DWARF for lldb and gdb.
     pub debug: bool,
+    /// C files to compile and link with the program (milestone F).
+    pub c_files: Vec<PathBuf>,
+    /// Libraries to link (`-l NAME`).
+    pub libs: Vec<String>,
 }
 
 /// The result of compiling to IR: the IR, and the rendered warnings.
@@ -245,6 +250,11 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         }
         return std::fs::write(&opts.output, ll).map_err(|e| format!("klc: can't write {}: {e}", opts.output.display()));
     }
+    for c in &opts.c_files {
+        if !c.is_file() {
+            return Err(format!("klc: can't find the C file {}", c.display()));
+        }
+    }
     // Check the toolchain before writing anything.
     let clang = if opts.target == Target::KlausscpuNone { None } else { Some(clang_for(opts.target)?) };
     let tmp = TempDir::new().map_err(|e| format!("klc: can't create a temporary directory: {e}"))?;
@@ -257,6 +267,19 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
     }
 
     let clang = clang.unwrap();
+    // The program's C files, each compiled on its own (the runtime's -D
+    // options below aren't theirs), at the program's level, with -g too.
+    let mut objects = Vec::new();
+    for (k, c) in opts.c_files.iter().enumerate() {
+        let o = tmp.0.join(c_object(k, c));
+        let mut cmd = Command::new(&clang);
+        cmd.arg(format!("-O{}", opts.opt)).arg("-c").arg(c).arg("-o").arg(&o);
+        if opts.debug {
+            cmd.arg("-g");
+        }
+        run_clang(&mut cmd, &clang)?;
+        objects.push(o);
+    }
     let mut cmd = Command::new(&clang);
     cmd.arg(format!("-O{}", opts.opt))
         // Some host clangs warn about their GCC installation; not ours to fix.
@@ -264,6 +287,7 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         .arg("-Wno-gcc-install-dir-libstdcxx")
         .arg(&ll_path)
         .arg(&rt_path)
+        .args(&objects)
         .arg("-o")
         .arg(&opts.output);
     if opts.leak_check || opts.checked {
@@ -281,6 +305,22 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
         // board's images (the board's clang links static ones too).
         cmd.arg("-static");
     }
+    for l in &opts.libs {
+        cmd.arg(format!("-l{l}"));
+    }
+    run_clang(&mut cmd, &clang)
+}
+
+/// A C file's object in the temporary directory: numbered, so that two
+/// files of one name (in two directories) don't meet.
+fn c_object(k: usize, c: &Path) -> String {
+    let stem = c.file_stem().map_or_else(|| "c".into(), |s| s.to_string_lossy().into_owned());
+    format!("c{k}-{stem}.o")
+}
+
+/// Run a hosted build's clang; an error names it (and, on the board, says
+/// where the board's clang is).
+fn run_clang(cmd: &mut Command, clang: &Path) -> Result<(), String> {
     let status = cmd.status().map_err(|e| {
         let hint = match (e.kind() == std::io::ErrorKind::NotFound && on_board(), std::env::var_os("KLC_CLANG").is_some()) {
             (true, true) => " (KLC_CLANG names it; klc on the board runs the board's clang, /opt/llvm/bin/clang)",
@@ -353,6 +393,21 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
         cmd.arg(rt.join("src").join(f));
     }
     run(&mut cmd)?;
+    // The program's C files, with picolibc's headers, at the program's
+    // level (the commands run in `dir`: their paths made absolute).
+    let mut objects = Vec::new();
+    for (k, c) in opts.c_files.iter().enumerate() {
+        let o = c_object(k, c);
+        let mut cmd = Command::new(&clang);
+        cflags(&mut cmd);
+        cmd.arg("-isystem").arg(picolibc.join("include")).args(["-D__IEEE_LITTLE_ENDIAN", "-D_LDBL_EQ_DBL"]);
+        cmd.current_dir(dir).arg(format!("-O{}", opts.opt)).arg("-c").arg(absolute(c.clone())).arg("-o").arg(&o);
+        if opts.debug {
+            cmd.arg("-g");
+        }
+        run(&mut cmd)?;
+        objects.push(o);
+    }
     // The program.
     let mut cmd = Command::new(&clang);
     cflags(&mut cmd);
@@ -365,6 +420,14 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     for f in glue {
         cmd.arg(Path::new(f).with_extension("o"));
     }
-    cmd.arg("klrt.o").arg("prog.o").arg(picolibc.join("lib/libc.a"));
+    cmd.arg("klrt.o").arg("prog.o").args(&objects);
+    // `-l NAME` from picolibc's libraries (libm.a, ...), before its libc.
+    if !opts.libs.is_empty() {
+        cmd.arg("-L").arg(picolibc.join("lib"));
+        for l in &opts.libs {
+            cmd.arg(format!("-l{l}"));
+        }
+    }
+    cmd.arg(picolibc.join("lib/libc.a"));
     run(&mut cmd)
 }

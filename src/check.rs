@@ -54,6 +54,7 @@ impl<'a> FnChecker<'a> {
             in_global: false,
             unsafe_depth: 0,
             unsafe_used: 0,
+            in_extern: false,
             bind_view: None,
             guard_floor: None,
             poisoned: false,
@@ -435,6 +436,9 @@ struct FnChecker<'a> {
     unsafe_depth: usize,
     /// How many uses of raw pointers needed `unsafe` so far.
     unsafe_used: usize,
+    /// Declaring an `extern fn`'s parameters, which are only names (no
+    /// code uses them, so a module's name may be one).
+    in_extern: bool,
     /// Checking a `match` whose owner values are bound as views (of this
     /// kind): the value matched isn't owned here.
     bind_view: Option<View>,
@@ -732,6 +736,11 @@ fn auto_deref(b: hir::Expr) -> hir::Expr {
         }
         _ => b,
     }
+}
+
+/// Can a value of type `t` be sliced (`x[a..b]`)?
+fn sliceable(t: &Type) -> bool {
+    matches!(t, Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String | Type::Error | Type::Never)
 }
 
 /// What `print` and `append` to a String accept. C-like enums print the
@@ -1263,7 +1272,7 @@ impl FnChecker<'_> {
 
     fn declare(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let ty = if self.check_size(&ty, span) { ty } else { Type::Error };
-        if let Some((_, at)) = self.g.mods.used(self.g.mods.at(span.lo), name) {
+        if let Some((_, at)) = self.g.mods.used(self.g.mods.at(span.lo), name).filter(|_| !self.in_extern) {
             self.diags.push(
                 Diag::error(span, format!("`{name}` is the name of a module this file uses, so it can't name a local variable"))
                     .note(Some(at), format!("`use {name};` brings it in here"))
@@ -1293,6 +1302,7 @@ impl FnChecker<'_> {
         self.scopes.push(HashMap::new());
         let mark = crate::ide::mark();
         let mut params = Vec::new();
+        self.in_extern = matches!(f.abi, ast::FnAbi::Extern(_));
         for (p, ty) in f.params.iter().zip(sig.params.clone()) {
             if self.scopes[0].contains_key(&p.name.name) {
                 self.error(p.name.span, format!("parameter `{}` is declared twice", p.name.name));
@@ -1304,6 +1314,12 @@ impl FnChecker<'_> {
         }
         crate::ide::rescope(mark, f.body.span, "param");
         crate::ide::use_(f.name.span, crate::ide::Def::Func(id));
+        if matches!(f.abi, ast::FnAbi::Extern(_)) {
+            // A C function: its parameters are names only.
+            self.scopes.pop();
+            let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi };
+        }
         self.fn_name = Some(f.name.name.clone());
         self.func_id = Some(id);
         let ret = self.ret.clone();
@@ -1334,6 +1350,7 @@ impl FnChecker<'_> {
             body,
             span: f.name.span,
             end: block_end(&f.body),
+            abi: f.abi,
         }
     }
 
@@ -1347,7 +1364,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body) }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
@@ -2316,6 +2333,21 @@ impl FnChecker<'_> {
         false
     }
 
+    /// A call of the C function `name` (declared at `decl`) needs an
+    /// `unsafe` block; reports it outside one.
+    fn extern_needs_unsafe(&mut self, name: &str, span: Span, decl: Span) {
+        if self.unsafe_depth > 0 {
+            self.unsafe_used += 1;
+            return;
+        }
+        self.diags.push(
+            Diag::error(span, format!("calling the C function `{name}` needs an `unsafe` block"))
+                .note(Some(decl), "it is declared `extern fn` here")
+                .note(None, "the compiler can't check what C code does with the pointers and memory it is given; write the call inside `unsafe { ... }`, where that is up to you")
+                .help(format!("`unsafe {{ {name}(...) }}`")),
+        );
+    }
+
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
         if !x.ty.is_int() && !x.ty.is_flexible() {
             let msg = format!("{what} must be an integer, found {}", self.show(&x.ty));
@@ -2402,6 +2434,16 @@ impl FnChecker<'_> {
                     if let Some(&id) = self.g.func_ids.get(k) {
                         // A top-level function as a value.
                         let sig = &self.g.funcs[id];
+                        if sig.is_extern() {
+                            crate::ide::use_(span, crate::ide::Def::Func(id));
+                            self.diags.push(
+                                Diag::error(span, format!("`{n}` is a C function (`extern fn`): it can only be called, not used as a function value"))
+                                    .note(Some(sig.span), "it is declared here")
+                                    .note(None, "a Kl function value is called with Kl's calling convention, which C functions don't follow")
+                                    .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
+                            );
+                            return err_expr(span);
+                        }
                         let ty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
                         if self.opts.linux_mmio {
                             self.g.linux_calls.borrow_mut().push((self.func_id, id, span));
@@ -2622,6 +2664,31 @@ impl FnChecker<'_> {
                 if self.shared_root(&b).is_some() {
                     self.shared_no_view(&b, base.span, "slice");
                 }
+                if let Type::Ptr(e, View::Raw) = &b.ty {
+                    // Through a raw pointer: in `unsafe` only.
+                    let what = if sliceable(e) { "slice through a raw pointer" } else { "slice a raw pointer" };
+                    if !self.raw_needs_unsafe(base.span, what) {
+                        self.slice_bound(lo);
+                        self.slice_bound(hi);
+                        return err_expr(span);
+                    }
+                    if !sliceable(e) {
+                        // `p[a..b]`: the elements from p's a-th to before
+                        // its b-th, as a raw slice (C's pointer and length).
+                        let t = (**e).clone();
+                        if hi.is_none() {
+                            self.diags.push(
+                                Diag::error(span, "slicing a raw pointer needs an end: `p[a..b]` or `p[..n]`")
+                                    .note(None, "a pointer doesn't know how many elements follow it"),
+                            );
+                            self.slice_bound(lo);
+                            return err_expr(span);
+                        }
+                        let lo = self.slice_bound(lo);
+                        let hi = self.slice_bound(hi);
+                        return mk(H::Slice(Box::new(b), lo, hi, *inclusive), Type::Slice(Box::new(t), View::Raw));
+                    }
+                }
                 let b = auto_deref(b);
                 let lo = self.slice_bound(lo);
                 let hi = self.slice_bound(hi);
@@ -2766,7 +2833,7 @@ impl FnChecker<'_> {
                 if self.unsafe_used == used && depth == 0 {
                     self.diags.push(
                         Diag::warning(span, "this `unsafe` block does nothing that needs it")
-                            .note(None, "`unsafe` is for following raw pointers, converting them to views or owners, and freeing them; remove it"),
+                            .note(None, "`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it"),
                     );
                 }
                 if depth > 0 {
@@ -3368,6 +3435,11 @@ impl FnChecker<'_> {
             let kind = if v.ty.is_growable() { H::Slice(Box::new(v), None, None, false) } else { H::Retype(Box::new(v)) };
             return hir::Expr { kind, ty: target, span };
         }
+        // Between raw pointers of any two types (C's `void *`): safe to
+        // make, like any raw pointer; following it needs `unsafe`.
+        if matches!((&v.ty, &target), (Type::Ptr(_, View::Raw), Type::Ptr(_, View::Raw))) {
+            return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
+        }
         if v.ty.is_raw() && raw_from(&target).as_ref() == Some(&v.ty) && !target.is_growable() {
             if !self.raw_needs_unsafe(span, &format!("convert a raw pointer to a {}", self.show(&target))) {
                 return err_expr(span);
@@ -3388,7 +3460,7 @@ impl FnChecker<'_> {
             );
             let d = Diag::error(span, msg);
             let d = if raw_from(&v.ty).is_some() || v.ty.is_raw() || target.is_raw() {
-                d.note(None, "`as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one")
+                d.note(None, "`as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)")
             } else {
                 d
             };
@@ -3538,6 +3610,9 @@ impl FnChecker<'_> {
         let ret = sig.ret.clone();
         let decl = sig.span;
         let names = sig.param_names.clone();
+        if sig.is_extern() {
+            self.extern_needs_unsafe(name, name_span, decl);
+        }
         match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
             Some(vals) => {
                 if self.opts.linux_mmio {

@@ -151,9 +151,28 @@ pub struct FnDecl {
     pub name: Ident,
     /// `pub`: other modules may use it.
     pub public: bool,
+    /// `extern fn` (a C function, declared without a body) or `export fn`
+    /// (a Kl function C can call by its plain name), milestone F.
+    pub abi: FnAbi,
     pub params: Vec<Param>,
     pub ret: Option<TypeExpr>,
+    /// An `extern fn`'s is empty (at its `;`).
     pub body: Block,
+}
+
+/// How a function meets C (milestone F).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FnAbi {
+    /// An ordinary Kl function.
+    Kl,
+    /// `extern fn name(...) -> R;`: a C function, called with C's
+    /// calling convention under its plain symbol `name`. The span is the
+    /// word `extern`.
+    Extern(Span),
+    /// `export fn name(...) { ... }`: a Kl function that C can call as
+    /// `name` (klc adds a wrapper with C's calling convention). The span is
+    /// the word `export`.
+    Export(Span),
 }
 
 #[derive(Clone, Debug)]

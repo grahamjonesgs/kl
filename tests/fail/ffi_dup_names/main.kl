@@ -1,0 +1,18 @@
+// C interop: a C name is one function in the whole program. The same C
+// function may be declared in two modules, with the same types (pointers
+// of any kind to one type are one C type).
+use other;
+
+extern fn strlen(s: *raw u8) -> u64;
+extern fn abs(x: i64) -> i64;
+export fn tick(n: i64) -> i64 { n + 1 }
+extern fn helper(x: i64);
+
+fn main() {}
+
+// error: other.kl:6:15: error: the C function `abs` is declared twice with different types
+// error: main.kl:7:11: note: `abs` declares it as fn(i64) -> i64
+// error: = note: here it is fn(i32) -> i32
+// error: other.kl:8:15: error: the C function `tick` is exported twice
+// error: main.kl:8:11: note: `tick` is `tick` too
+// error: other.kl:9:15: error: the C function `helper` is both declared `extern` and exported

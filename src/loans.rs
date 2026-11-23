@@ -446,6 +446,9 @@ impl<'a> Loans<'a> {
             if let Some(u) = self.next_use(st, b, i, l) {
                 d = d.note(Some(u), "and used here, after the call");
             }
+            if name.starts_with("the C function") {
+                d = d.note(None, "C can call back into Kl, through any `export fn`, while it runs");
+            }
             errs.push((d.note(
                 None,
                 format!("a function can free or grow what a top-level variable owns (it can use `{gname}` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call"),

@@ -847,7 +847,13 @@ fn describe(a: &Analysis, def: &Def) -> String {
         }
         Def::Func(id) => {
             let Some(f) = ix.funcs.get(*id) else { return String::new() };
-            with_doc(md_code(&signature(a, f)), &doc_comment(a, f.span))
+            let sym = crate::names::c_symbol(&f.name);
+            let what = match f.abi {
+                crate::ast::FnAbi::Kl => String::new(),
+                crate::ast::FnAbi::Extern(_) => format!("\n\nC function `{sym}`: calls need `unsafe`"),
+                crate::ast::FnAbi::Export(_) => format!("\n\nC calls it as `{sym}`"),
+            };
+            with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
             let st = &ix.structs[*id];
@@ -960,7 +966,12 @@ fn variant_text(a: &Analysis, v: &crate::types::VariantDef) -> String {
 fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
     let ps: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, t))).collect();
     let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", show(a, &f.ret)) };
-    format!("fn {}({}){ret}", f.name, ps.join(", "))
+    let abi = match f.abi {
+        crate::ast::FnAbi::Kl => "",
+        crate::ast::FnAbi::Extern(_) => "extern ",
+        crate::ast::FnAbi::Export(_) => "export ",
+    };
+    format!("{abi}fn {}({}){ret}", f.name, ps.join(", "))
 }
 
 /// Where a definition is declared.

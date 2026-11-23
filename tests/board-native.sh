@@ -7,14 +7,16 @@
 #   klc                        the compiler, built for KlaussCPU
 #   klc-baremetal-kit.tar.gz   the bare-metal kit (if it could be made)
 #   NAME.kl                    test programs from tests/run and tests/hw
+#   NAME-FILE.c                the C files of those that call C (F)
 #   MANIFEST                   NAME EXPECTED-EXIT [klc flags...] per program
 #   NAME.out, NAME.stderr      the expected stdout, stderr substrings
 #   check.sh                   compiles each program with the board's klc
 #                              (which runs /opt/llvm's clang), runs it and
-#                              compares; then klc's own checks: `klc run`,
-#                              --emit-ll, a compile error, the x86_64 and
-#                              bare-metal errors, and a bare-metal build
-#                              with the kit
+#                              compares; then klc's own checks: `klc run`
+#                              (also with a C file), --emit-ll, a compile
+#                              error, the x86_64 and bare-metal errors, and
+#                              bare-metal builds with the kit (also with a
+#                              C file and -l m)
 #
 # It doesn't touch the board. Then, from the PC:
 #   scp target/kl-native.tar.gz root@board:/data/
@@ -45,14 +47,22 @@ REV=$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo unknown)
 cd "$ROOT/tests"
 for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/string_builder.kl run/dyn_sort.kl run/match_review.kl run/heap.kl \
-	run/oob_panic.kl run/every_print.kl hw/wait_change_board.kl; do
+	run/oob_panic.kl run/every_print.kl hw/wait_change_board.kl \
+	run/ffi_abi/main.kl run/ffi_memory/main.kl run/ffi_layout/main.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
+	*/main.kl) name=$(basename "$(dirname "$src")") ;;
 	*) name=$(basename "$src" .kl) ;;
 	esac
 	cp "$src" "$OUT/$name.kl"
 	exit_status=$(sed -n 's|^[[:space:]]*// exit:[[:space:]]*||p' "$src" | tail -n 1)
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
+	# C files (`// c: FILE.c`), copied as NAME-FILE.c, built with the
+	# board's clang by the board's klc (milestone F).
+	for c in $(sed -n 's|^[[:space:]]*// c:[[:space:]]*||p' "$src"); do
+		cp "$(dirname "$src")/$c" "$OUT/$name-$c"
+		flags="$flags $name-$c"
+	done
 	sed -n 's|^[[:space:]]*// out: \{0,1\}||p' "$src" > "$OUT/$name.out"
 	# Panic messages name the file as klc was given it: NAME.kl here.
 	sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" | sed 's/[[:space:]]*$//' |
@@ -139,6 +149,10 @@ if [ $# -eq 0 ]; then
 	# klc run: builds for this machine (klausscpu-linux) and runs.
 	out=$("$KLC" run hello.kl < /dev/null 2>&1)
 	[ "$out" = "$(cat hello.out)" ] && ok "klc run" || bad "klc run" "got: $out"
+	# klc run with a C file (milestone F).
+	"$KLC" run ffi_layout.kl ffi_layout-layout.c < /dev/null > "$T/run-c.out" 2>&1
+	cmp -s "$T/run-c.out" ffi_layout.out && ok "klc run with a C file" ||
+		{ bad "klc run with a C file" "output differs"; sed 's/^/  /' "$T/run-c.out"; }
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
 		ok "klc --emit-ll" || bad "klc --emit-ll" "no klausscpu triple in the IR"
@@ -165,6 +179,14 @@ if [ $# -eq 0 ]; then
 		else
 			bad "klc bare-metal build (with the kit)" "no ELF"
 			sed 's/^/  /' "$T/bm.err"
+		fi
+		# With a C file, compiled against the kit's picolibc (milestone F).
+		if KLC_KLAUSSCPU_RUNTIME=$T/klc-baremetal-kit "$KLC" build ffi_memory.kl ffi_memory-memory.c -l m --target klausscpu-none -o "$T/c.elf" > "$T/bmc.err" 2>&1 &&
+			[ "$(dd if="$T/c.elf" bs=1 skip=1 count=3 2> /dev/null)" = ELF ]; then
+			ok "klc bare-metal build with a C file (with the kit)"
+		else
+			bad "klc bare-metal build with a C file (with the kit)" "no ELF"
+			sed 's/^/  /' "$T/bmc.err"
 		fi
 	else
 		echo "skip  klc bare-metal build (no klc-baremetal-kit.tar.gz)"

@@ -1,0 +1,37 @@
+// C interop: an `extern fn`'s view parameters and result follow the rules
+// of a Kl call, so the code around an `unsafe` call of C keeps its
+// guarantees (what C itself does with the pointers is up to `unsafe`).
+use c;
+
+extern fn fill(dst: *i64, src: *const i64);
+extern fn first_char(s: *const u8) -> *const u8;
+extern fn tick();
+export fn on_tick() {
+    append(&LOG, 1);
+}
+
+var LOG: [dyn]i64 = [];
+
+fn main() {
+    var x: i64 = 1;
+    // Two views of one place, one writable: as for a Kl function.
+    unsafe { fill(&x, &x); }
+
+    // The result views what its view argument views (the one-input rule).
+    let s = c.string("hi");
+    let f = unsafe { first_char(c.ptr(s)) };
+    free(s);
+    print(*f, "\n");
+
+    // C may call back into Kl (`export fn on_tick`), which may change a
+    // global owner: a view of one can't be held across a call of C.
+    let first = &LOG[0];
+    unsafe { tick(); }
+    print(*first, "\n");
+}
+
+// error: ffi_borrows.kl:18:14: error: this call gets two views of `x`, and may write through one of them
+// error: ffi_borrows.kl:23:10: error: cannot free `s` while a read-only view of `s[..]` is in use
+// error: ffi_borrows.kl:24:11: note: and used here, later
+// error: ffi_borrows.kl:29:14: error: a view of `LOG`, a top-level variable that owns memory, is in use across this call to the C function `tick`
+// error: = note: C can call back into Kl, through any `export fn`, while it runs

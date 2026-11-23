@@ -1,0 +1,9 @@
+// The other module: strlen is the same C function (fine), the others clash.
+
+// A `*const u8` and a `*raw u8` are both C's `const char *`.
+extern fn strlen(s: *const u8) -> u64;
+// Not the same as main.kl's.
+pub extern fn abs(x: i32) -> i32;
+// C names aren't qualified by the module.
+pub export fn tick(n: i64) -> i64 { n }
+pub export fn helper(x: i64) {}

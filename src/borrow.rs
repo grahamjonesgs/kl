@@ -61,7 +61,9 @@ use crate::types::{owns, Type, View};
 
 pub fn check(prog: &Program, diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
-    for f in &prog.funcs {
+    // A C function (`extern fn`) has no body to check; calls of it are
+    // checked as calls of a Kl function with its signature.
+    for f in prog.funcs.iter().filter(|f| !f.is_extern()) {
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
@@ -191,7 +193,8 @@ pub enum Ev {
     /// (checked against the other live loans when the flag is set; a
     /// built-in's write checks them itself).
     Activate(Var, Span, bool),
-    /// A call of a Kl function (by name).
+    /// A call of a Kl function (by name), or of a C function ("the C
+    /// function `f`"), which may call back into Kl.
     Call(Span, String),
     /// A call's view arguments, each with whether its parameter is
     /// writable: two that view the same place, one of them writably, are
@@ -677,7 +680,9 @@ impl<'a> Builder<'a> {
             H::Slice(b, lo, hi, _) => {
                 let p = match &b.ty {
                     Type::Array(..) => Some(self.place_or_temp(b).with(Proj::Index)),
-                    Type::Slice(_, View::Raw) => {
+                    // A raw slice, or a raw pointer sliced (`p[a..n]`):
+                    // untracked.
+                    Type::Slice(_, View::Raw) | Type::Ptr(_, View::Raw) => {
                         self.expr(b, Mode::Value);
                         None
                     }
@@ -842,7 +847,11 @@ impl<'a> Builder<'a> {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 let sources = crate::types::view_sources(&params, &e.ty, &self.prog.defs()).unwrap_or_default();
-                return self.call(&params, &e.ty, args, &fd.name, e.span, &sources);
+                // A C function is checked as a Kl call of its signature:
+                // C may call back into Kl (an `export fn`), so it reaches
+                // what any Kl function can (loans.rs `across_call`).
+                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { fd.name.clone() };
+                return self.call(&params, &e.ty, args, &name, e.span, &sources);
             }
             H::CallIndirect(fv, args) => {
                 self.expr(fv, Mode::Value);

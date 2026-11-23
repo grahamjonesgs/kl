@@ -1,0 +1,17 @@
+// Checked builds and C: Kl's `free` takes only what Kl allocated; memory
+// from C's malloc goes back with C's free. A checked build catches it.
+extern fn c_block() -> *raw i64;
+
+fn main() {
+    unsafe {
+        let p = c_block() as box i64;
+        print("freeing\n");
+        free(p);
+    }
+}
+
+// c: block.c
+// flags: --checked
+// out: freeing
+// exit: 101
+// stderr: main.kl:9:9: free of memory that was not allocated

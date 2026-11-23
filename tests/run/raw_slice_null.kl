@@ -1,0 +1,15 @@
+// Slicing a null raw pointer panics unless the slice is empty: nothing
+// says where its elements would be.
+fn main() {
+    let p: *raw i64 = null;
+    unsafe {
+        let e = p[3..3];
+        print(e.len, "\n");
+        let s = p[0..2];
+        print(s.len, "\n");
+    }
+}
+
+// out: 0
+// exit: 101
+// stderr: raw_slice_null.kl:8:17: null pointer dereference

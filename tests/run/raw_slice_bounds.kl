@@ -1,0 +1,17 @@
+// A raw pointer's slice checks only that its start isn't past its end.
+fn main() {
+    var a = [1, 2, 3, 4];
+    let p = &a[0] as *raw i64;
+    var lo: i64 = 3;
+    unsafe {
+        let s = p[1..lo];
+        print(s.len, " ", s[0], " ", s[1], "\n");
+        lo = 0;
+        let t = p[2..lo];
+        print(t.len, "\n");
+    }
+}
+
+// out: 2 2 3
+// exit: 101
+// stderr: raw_slice_bounds.kl:10:17: slice index starts at 2 but ends at 0

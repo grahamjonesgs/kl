@@ -1,0 +1,21 @@
+// Checked builds and C: a pointer C kept into Kl's heap, used after Kl
+// freed the block, panics like any use after free.
+extern fn c_keep(p: *raw i64);
+extern fn c_kept() -> *raw i64;
+
+fn main() {
+    let b = alloc(i64);
+    unsafe {
+        c_keep(b as *raw i64);
+        free(b);
+        let p = c_kept();
+        print("read\n");
+        print(*p, "\n");
+    }
+}
+
+// c: keep.c
+// flags: --checked
+// out: read
+// exit: 101
+// stderr: main.kl:13:15: use after free

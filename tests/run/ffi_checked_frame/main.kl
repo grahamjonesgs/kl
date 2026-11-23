@@ -1,0 +1,18 @@
+// Checked builds and C: a pointer into a C function's frame after it
+// returned is in a dead stack frame, which a checked build catches as for
+// a Kl function.
+extern fn c_dangling(v: i64) -> *raw i64;
+
+fn main() {
+    unsafe {
+        let p = c_dangling(5);
+        print("got it\n");
+        print(*p, "\n");
+    }
+}
+
+// c: frame.c
+// flags: --checked
+// out: got it
+// exit: 101
+// stderr: main.kl:10:15: use of a dead stack frame

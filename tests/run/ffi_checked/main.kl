@@ -1,0 +1,45 @@
+// Checked builds and C: memory klc didn't allocate (C's heap, C's data,
+// C's strings) is foreign, and accesses to it aren't checked; a pointer C
+// hands back into Kl's own heap is checked as always.
+use c;
+
+extern fn c_counts() -> *raw i64;
+extern fn c_block(n: i64) -> *raw i64;
+extern fn c_release(p: *raw i64);
+extern fn c_name() -> *raw u8;
+extern fn c_keep(p: *raw i64);
+extern fn c_kept() -> *raw i64;
+
+fn main() {
+    unsafe {
+        let counts = c_counts();
+        let cs = counts[..3];
+        cs[1] = 20;
+        print(*counts, " ", cs[1], " ", cs[2], "\n");
+        let b = c_block(4);
+        let bs = b[..4];
+        var sum: i64 = 0;
+        for x in bs {
+            sum += x;
+        }
+        *b = 7;
+        print(sum, " ", bs[0], "\n");
+        c_release(b);
+        print(c.str(c_name() as *const u8), "\n");
+        // Kl's heap through C: checked, and alive.
+        var mine = alloc([]i64, 2);
+        mine[1] = 42;
+        c_keep(&mine[0] as *raw i64);
+        let back = c_kept()[..2];
+        print(back[1], "\n");
+        free(mine);
+    }
+}
+
+// c: foreign.c
+// flags: --checked
+// out: 1 20 3
+// out: 406 7
+// out: foreign
+// out: 42
+// stderr: leak check: 0 allocations outstanding

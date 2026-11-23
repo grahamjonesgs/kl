@@ -5,7 +5,8 @@
 # target/kl-board), at -O2 (NAME) and -O0 (NAME-O0): every tests/run/*.kl,
 # and the hardware tests tests/hw/*.kl (as hw-NAME) and demos
 # examples/*.kl (as ex-NAME) whose `// targets:` line includes linux (the
-# default); a directory DIR/main.kl there is the program DIR, of modules. The hardware programs use /dev/klausscpu-mmio, so check.sh must
+# default); a directory DIR/main.kl there is the program DIR, of modules
+# (and of the C files its `// c:` lines name). The hardware programs use /dev/klausscpu-mmio, so check.sh must
 # run as root. A program with a `// board: manual` line needs someone at
 # the board (examples/switch_watch.kl): it is built (at -O2) but not in the
 # MANIFEST, and listed in MANUAL to run by hand. Each other one comes with:
@@ -72,6 +73,10 @@ for src in run/*.kl run/*/main.kl hw/*.kl hw/*/main.kl ../examples/*.kl ../examp
 	esac
 	exit_status=$(sed -n 's|^[[:space:]]*// exit:[[:space:]]*||p' "$src" | tail -n 1)
 	flags=$(sed -n 's|^[[:space:]]*// flags:||p' "$src" | tr '\n' ' ')
+	# The C files it is linked with (`// c: FILE.c`, next to it).
+	for c in $(sed -n 's|^[[:space:]]*// c:[[:space:]]*||p' "$src"); do
+		flags="$flags $(dirname "$src")/$c"
+	done
 	if grep -q '^[[:space:]]*// board:[[:space:]]*manual' "$src"; then
 		# shellcheck disable=SC2086 # the flags are split on purpose
 		"$KLC" build "$src" --target "$TARGET" -O2 -o "$OUT/$name" $flags $CHECKED

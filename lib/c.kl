@@ -1,0 +1,61 @@
+// lib/c.kl: C strings (`use c;`), for calling C (`extern fn`).
+//
+// A Kl str is a pointer and a length, and isn't NUL-terminated; a C string
+// is a pointer to bytes ending at the first NUL. `c.string` makes an owned
+// copy with the NUL that C wants, `c.ptr` the pointer to give C, and
+// `c.str` a view of a string C gives back. `c.malloc` and `c.free` are C's
+// heap, for memory C gives or takes.
+//
+//     use c;
+//     extern fn puts(s: *const u8) -> i32;
+//
+//     let s = c.string("hello");
+//     defer free(s);
+//     unsafe { puts(c.ptr(s)); }
+//
+// It works on every target: strlen comes from the C library (glibc or
+// musl under Linux, picolibc on bare metal).
+
+extern fn strlen(s: *const u8) -> u64;
+
+/// C's malloc: `n` bytes of C's heap, or null. Memory from C goes back to C
+/// (`c.free`), never to Kl's `free`, which takes only what `alloc` made.
+pub extern fn malloc(n: u64) -> *raw u8;
+
+/// C's free: gives back memory from C's heap (`c.malloc`, or a C function
+/// that says its result is to be freed). Called `c.free`: plain `free` is
+/// Kl's own.
+pub extern fn free(p: *raw u8);
+
+/// An owned copy of `s` with a NUL byte after it: a C string for as long as
+/// the copy lives (`free` it when done). A NUL inside `s` ends the string
+/// there as C sees it.
+pub fn string(s: str) -> box []u8 {
+    var b = alloc([]u8, s.len + 1);
+    for i in 0..s.len {
+        b[i] = s[i];
+    }
+    b
+}
+
+/// The pointer to give a C function's `const char *` parameter: the first
+/// byte of `b`, a C string from `c.string` (or any bytes ending in a NUL).
+pub fn ptr(b: []const u8) -> *const u8 {
+    if b.len == 0 || b[b.len - 1] != 0 {
+        panic("c.ptr: the bytes don't end in a NUL (make a C string with c.string)");
+    }
+    &b[0]
+}
+
+/// The C string at `p`, up to its NUL (left out), as a str: a view of C's
+/// memory, valid while C keeps it there (copy it into a String to keep
+/// it). `p` mustn't be null.
+pub fn str(p: *const u8) -> str {
+    if p == null {
+        panic("c.str: a null pointer");
+    }
+    unsafe {
+        let n = strlen(p) as i64;
+        (p as *raw u8)[..n] as str
+    }
+}

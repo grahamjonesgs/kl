@@ -1,0 +1,55 @@
+// C interop: what can't cross to C, each with what to use instead.
+struct Named { name: str }
+struct Holder { xs: [dyn]i64 }
+struct Empty {}
+enum Shape { Circle(i64), Square(i64) }
+enum Color: u8 { Red, Green }
+
+extern fn takes_str(s: str);
+extern fn takes_slice(xs: []i64);
+extern fn takes_const_slice(xs: []const u8);
+extern fn takes_string(s: String);
+extern fn takes_dyn(xs: [dyn]i64);
+extern fn takes_box(b: box i64);
+extern fn takes_box_slice(b: box []i64);
+extern fn takes_tagged(s: Shape);
+extern fn takes_fn(f: fn(i64) -> i64);
+extern fn takes_array(a: [4]i32);
+extern fn takes_named(n: *const Named);
+extern fn takes_holder(h: Holder);
+extern fn takes_empty(e: Empty);
+extern fn returns_str() -> str;
+extern fn returns_array() -> [2]i64;
+// These are fine.
+extern fn fine(a: i8, b: u64, c: bool, d: Color, e: *const u8, f: *raw Named, g: *[4]i32) -> *raw Holder;
+export fn exported_slice(xs: []i64) -> i64 { xs.len }
+export fn exported_string() -> String { [] }
+
+fn main() {}
+
+// error: ffi_types.kl:8:24: error: the extern fn `takes_str` can't pass str (parameter `s`) to or from C: a str has no C type
+// error: for a C string use `*const u8`: `let cs = c.string(s);` makes a NUL-terminated copy and `c.ptr(cs)` its pointer (`use c;`)
+// error: ffi_types.kl:9:27: error: the extern fn `takes_slice` can't pass []i64 (parameter `xs`) to or from C: a slice ([]i64) has no C type
+// error: pass a pointer to the first element and the length (`p: *const i64, n: u64`, called with `&xs[0], xs.len as u64`)
+// error: ffi_types.kl:10:33: error: the extern fn `takes_const_slice` can't pass []const u8
+// error: ffi_types.kl:11:27: error: the extern fn `takes_string` can't pass String (parameter `s`) to or from C: a String can't cross to C
+// error: ffi_types.kl:12:25: error: the extern fn `takes_dyn` can't pass [dyn]i64 (parameter `xs`) to or from C: an owner ([dyn]i64) can't cross to C
+// error: ffi_types.kl:13:24: error: the extern fn `takes_box` can't pass box i64 (parameter `b`) to or from C: a box (box i64) can't cross to C
+// error: pass a view of what it holds (`*T`, which a box lends), or a raw pointer (`b as *raw T`)
+// error: ffi_types.kl:14:30: error: the extern fn `takes_box_slice` can't pass box []i64 (parameter `b`) to or from C: a box (box []i64) can't cross to C
+// error: ffi_types.kl:15:27: error: the extern fn `takes_tagged` can't pass Shape (parameter `s`) to or from C: the enum Shape holds values (a tagged union), which has no C layout
+// error: use a C-like enum (variants without values), or a struct
+// error: ffi_types.kl:16:23: error: the extern fn `takes_fn` can't pass fn(i64) -> i64 (parameter `f`) to or from C: a Kl function value (fn(i64) -> i64) can't cross to C
+// error: C can call a Kl function declared `export fn` by its name
+// error: ffi_types.kl:17:26: error: the extern fn `takes_array` can't pass [4]i32 (parameter `a`) to or from C: C passes no array ([4]i32) by value
+// error: pass a pointer: `*[4]i32` to the whole array, or `*i32` to its first element
+// error: ffi_types.kl:18:26: error: the extern fn `takes_named` can't pass *const Named (parameter `n`) to or from C: C would read what it points to, and struct `Named` has no C layout: its field `name` is str
+// error: or pass a raw pointer (`*raw Named`), which C sees as an opaque pointer
+// error: ffi_types.kl:19:27: error: the extern fn `takes_holder` can't pass Holder (parameter `h`) to or from C: struct `Holder` has no C layout: its field `xs` is [dyn]i64
+// error: ffi_types.kl:20:26: error: the extern fn `takes_empty` can't pass Empty (parameter `e`) to or from C: struct `Empty` has size 0, which no C struct has
+// error: ffi_types.kl:21:28: error: the extern fn `returns_str` can't return str across C: a str has no C type
+// error: for a C string use `*raw u8` (C's `char *`): `c.str(p as *const u8)` views one C gives
+// error: ffi_types.kl:22:30: error: the extern fn `returns_array` can't return [2]i64 across C: C returns no array ([2]i64) by value
+// error: ffi_types.kl:25:30: error: the export fn `exported_slice` can't pass []i64 (parameter `xs`) to or from C
+// error: ffi_types.kl:26:32: error: the export fn `exported_string` can't return String across C
+// error: 17 errors found

@@ -1,0 +1,96 @@
+// C interop: memory C owns, reached through raw pointers (`p[a..b]` makes
+// a raw slice of n elements from a pointer), and C strings with `use c;`.
+use c;
+
+extern fn c_table() -> *raw i64;
+extern fn c_alloc(n: i64) -> *raw i64;
+extern fn c_sum(p: *const i64, n: i64) -> i64;
+extern fn c_free(p: *raw u8);
+extern fn c_greeting() -> *raw u8;
+extern fn c_upper(text: *const u8, out: *u8, cap: i64);
+extern fn c_strlen(s: *const u8) -> i64;
+extern fn c_null() -> *raw u8;
+// The C library's own.
+extern fn strlen(s: *const u8) -> u64;
+extern fn memset(p: *raw u8, v: i32, n: u64) -> *raw u8;
+extern fn strdup(s: *const u8) -> *raw u8;
+
+fn main() {
+    unsafe {
+        // C's static array, four elements of it.
+        let t = c_table()[..4];
+        var sum: i64 = 0;
+        for x in t {
+            sum += x;
+        }
+        print("table ", t.len, " ", sum, " ", t[3], "\n");
+        // An inclusive end, and a part.
+        let mid = c_table()[1..=2];
+        print("mid ", mid[0], " ", mid[1], "\n");
+
+        // C's heap: Kl writes, C reads.
+        let n: i64 = 5;
+        let p = c_alloc(n);
+        let xs = p[0..n];
+        for i in 0..n {
+            xs[i] = i * i;
+        }
+        print("c_sum ", c_sum(p as *const i64, n), "\n");
+        memset(p as *raw u8, 0, 8);
+        print("after memset ", xs[0], " ", xs[1], "\n");
+        c_free(p as *raw u8);
+
+        // An empty slice of a null pointer is fine.
+        let none = c_null()[0..0];
+        print("empty ", none.len, "\n");
+    }
+
+    // C strings: C's, viewed as a str; Kl's, copied with a NUL for C.
+    let g = c.str(unsafe { c_greeting() as *const u8 });
+    print(g, " (", g.len, ")\n");
+    let name = c.string("kl and c");
+    defer free(name);
+    print("strlen ", unsafe { strlen(c.ptr(name)) }, " c_strlen ", unsafe { c_strlen(c.ptr(name)) }, "\n");
+    var buf = [0 as u8; 32];
+    unsafe { c_upper(c.ptr(name), &buf[0], 32); }
+    print(c.str(&buf[0]), "\n");
+    // A NUL inside ends the string as C sees it.
+    let cut = c.string("ab\0cd");
+    defer free(cut);
+    print("cut ", cut.len, " ", c.str(&cut[0]), "\n");
+    // Copied into a String to keep.
+    var kept: String = [];
+    defer free(kept);
+    append(&kept, c.str(&buf[0]), "!");
+    print(kept, "\n");
+
+    // Memory C allocates goes back to C: `c.free` is C's free.
+    unsafe {
+        let d = strdup(c.ptr(name));
+        let dv = d[..8];
+        dv[0] = 'K';
+        print(c.str(d as *const u8), "\n");
+        c.free(d);
+        let m = c.malloc(3);
+        let ms = m[..3];
+        ms[0] = 'o';
+        ms[1] = 'k';
+        ms[2] = 0;
+        print(c.str(m as *const u8), "\n");
+        c.free(m);
+    }
+}
+
+// c: memory.c
+// out: table 4 100 40
+// out: mid 20 30
+// out: c_sum 30
+// out: after memset 0 1
+// out: empty 0
+// out: hello from C (12)
+// out: strlen 8 c_strlen 8
+// out: KL AND C
+// out: cut 6 ab
+// out: KL AND C!
+// out: Kl and c
+// out: ok

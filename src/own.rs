@@ -10,7 +10,8 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::types::Type;
 
 pub fn check(prog: &Program, diags: &mut Diags) {
-    for f in &prog.funcs {
+    // A C function (`extern fn`) has no body to check.
+    for f in prog.funcs.iter().filter(|f| !f.is_extern()) {
         StaticStrs::new(prog, f).run(diags);
     }
 }

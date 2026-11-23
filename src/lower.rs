@@ -61,6 +61,36 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
+/// The C symbol of an `extern fn` or `export fn` (names.rs `c_symbol`).
+fn c_symbol(name: &str) -> &str {
+    crate::names::c_symbol(name)
+}
+
+/// The LLVM type of a struct passed in registers: the part's type, or a
+/// literal struct of the two.
+fn direct_ty(parts: &[(String, u64)]) -> String {
+    match parts {
+        [(t, _)] => t.clone(),
+        _ => format!("{{ {} }}", parts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(", ")),
+    }
+}
+
+/// Load a struct's parts (`direct_ty`) from memory at `tmp` (at least 16
+/// bytes, 8-aligned) into one value.
+fn load_direct(g: &mut Gen, parts: &[(String, u64)], tmp: &str) -> String {
+    if let [(t, _)] = parts {
+        return g.val(format!("load {t}, ptr {tmp}"));
+    }
+    let ty = direct_ty(parts);
+    let mut v = "poison".to_string();
+    for (j, (t, off)) in parts.iter().enumerate() {
+        let at = g.val(format!("getelementptr i8, ptr {tmp}, i64 {off}"));
+        let x = g.val(format!("load {t}, ptr {at}"));
+        v = g.val(format!("insertvalue {ty} {v}, {t} {x}, {j}"));
+    }
+    v
+}
+
 /// Lower a checked program to IR. With `debug` (the directory the
 /// compilation runs in), the IR carries debug information (`klc -g`);
 /// without it, it is exactly what it was before debug information existed.
@@ -91,6 +121,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         clone_fns: HashMap::new(),
         clone_todo: Vec::new(),
         helpers: String::new(),
+        target,
     };
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
@@ -107,7 +138,23 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     }
     let baremetal = target == Target::KlausscpuNone;
     let mut funcs = String::new();
+    // C functions (`extern fn`), each declared once, and the C wrappers of
+    // `export fn`s (milestone F).
+    let mut declared: Vec<String> = Vec::new();
+    let mut exports = String::new();
     for (id, f) in prog.funcs.iter().enumerate() {
+        if f.is_extern() {
+            let sym = c_symbol(&f.name);
+            if !declared.iter().any(|d| d == sym) {
+                declared.push(sym.to_string());
+                let (ret, params) = m.c_decl_parts(f);
+                let _ = writeln!(funcs, "declare {ret} @{sym}({}) #0\n", params.join(", "));
+            }
+            continue;
+        }
+        if matches!(f.abi, crate::ast::FnAbi::Export(_)) {
+            exports.push_str(&m.export_wrapper(f));
+        }
         let handler = prog.handlers.iter().find(|h| h.func == id);
         let mut fl = FnLower::new(&mut m, f);
         if let Some(h) = handler {
@@ -154,6 +201,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(out, "@llvm.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"\n", used.len(), used.join(", "));
     }
     out.push_str(&funcs);
+    out.push_str(&exports);
     out.push_str(&m.helpers);
     if checked {
         out.push_str(CHECK_FN);
@@ -392,6 +440,8 @@ struct Module<'a> {
     helpers: String,
     /// Debug information (`-g`).
     di: Option<Di>,
+    /// For C's calling convention (milestone F).
+    target: Target,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -435,6 +485,142 @@ impl Gen {
 }
 
 impl Module<'_> {
+    /// How the target's C compiler passes a C function's parameters and
+    /// result (cabi.rs).
+    fn c_sig(&self, f: &Func) -> crate::cabi::Sig {
+        let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
+        crate::cabi::classify(self.target, &params, &f.ret, &self.prog.defs())
+    }
+
+    /// The result and the parameters (types and attributes) of a C
+    /// function's declaration or definition, as clang writes them.
+    fn c_decl_parts(&self, f: &Func) -> (String, Vec<String>) {
+        use crate::cabi::{Pass, Ret};
+        let sig = self.c_sig(f);
+        let mut params = Vec::new();
+        let ret = match &sig.ret {
+            Ret::Void => "void".to_string(),
+            Ret::Scalar(ll, attr) => if attr.is_empty() { ll.clone() } else { format!("{attr} {ll}") },
+            Ret::Direct(parts) => direct_ty(parts),
+            Ret::Sret => {
+                let (_, align) = crate::types::size_align(&f.ret, &self.prog.defs());
+                params.push(format!("ptr sret({}) align {align}", self.llty(&f.ret)));
+                "void".to_string()
+            }
+        };
+        for (k, pass) in sig.params.iter().enumerate() {
+            match pass {
+                Pass::Scalar(ll, attr) => params.push(if attr.is_empty() { ll.clone() } else { format!("{ll} {attr}") }),
+                Pass::Direct(parts) => params.extend(parts.iter().map(|(t, _)| t.clone())),
+                Pass::Indirect(Some(align)) => params.push(format!("ptr byval({}) align {align}", self.llty(&f.locals[f.params[k]].ty))),
+                Pass::Indirect(None) => params.push("ptr".to_string()),
+            }
+        }
+        (ret, params)
+    }
+
+    /// The C function that an `export fn` is to C: `@NAME`, with C's
+    /// calling convention, calling the Kl function (`@kl.NAME`, which Kl
+    /// code calls directly).
+    fn export_wrapper(&mut self, f: &Func) -> String {
+        use crate::cabi::{Pass, Ret};
+        let sig = self.c_sig(f);
+        let (ret_ll, decl) = self.c_decl_parts(f);
+        let sym = c_symbol(&f.name);
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let mut header: Vec<String> = Vec::new();
+        let mut kl_args: Vec<String> = Vec::new();
+        let mut d = decl.into_iter();
+        // The Kl function's hidden result pointer.
+        let kl_ret = if f.ret.is_aggregate() {
+            match &sig.ret {
+                Ret::Sret => {
+                    header.push(format!("{} %sret", d.next().unwrap()));
+                    Some("%sret".to_string())
+                }
+                _ => Some(g.val("alloca [2 x i64], align 8")),
+            }
+        } else {
+            None
+        };
+        for (k, pass) in sig.params.iter().enumerate() {
+            let ty = &f.locals[f.params[k]].ty;
+            match pass {
+                Pass::Scalar(..) => {
+                    let n = format!("%p{k}");
+                    header.push(format!("{} {n}", d.next().unwrap()));
+                    kl_args.push(format!("{} {n}", self.llty(ty)));
+                }
+                Pass::Direct(parts) => {
+                    // The parts into memory: the Kl function takes the
+                    // struct by address (its own copy).
+                    let tmp = g.val("alloca [2 x i64], align 8");
+                    for (j, (pt, off)) in parts.iter().enumerate() {
+                        let n = format!("%p{k}.{j}");
+                        header.push(format!("{} {n}", d.next().unwrap()));
+                        let at = g.val(format!("getelementptr i8, ptr {tmp}, i64 {off}"));
+                        g.emit(format!("store {pt} {n}, ptr {at}"));
+                    }
+                    kl_args.push(format!("ptr {tmp}"));
+                }
+                Pass::Indirect(_) => {
+                    // The callee's own copy (x86_64 byval), or one the
+                    // caller made for it (KlaussCPU).
+                    let n = format!("%p{k}");
+                    header.push(format!("{} {n}", d.next().unwrap()));
+                    kl_args.push(format!("ptr {n}"));
+                }
+            }
+        }
+        let callee = format!("@{}", func_symbol(&f.name));
+        let mut ops: Vec<String> = Vec::new();
+        if let Some(r) = &kl_ret {
+            ops.push(format!("ptr {r}"));
+        }
+        ops.extend(kl_args);
+        let ops = ops.join(", ");
+        match (&sig.ret, &kl_ret) {
+            (Ret::Void, _) => {
+                g.emit(format!("call void {callee}({ops})"));
+                g.emit("ret void");
+            }
+            (Ret::Scalar(ll, _), _) => {
+                let r = g.val(format!("call {ll} {callee}({ops})"));
+                g.emit(format!("ret {ll} {r}"));
+            }
+            (Ret::Sret, _) => {
+                g.emit(format!("call void {callee}({ops})"));
+                g.emit("ret void");
+            }
+            (Ret::Direct(parts), Some(tmp)) => {
+                g.emit(format!("call void {callee}({ops})"));
+                let tmp = tmp.clone();
+                let v = load_direct(&mut g, parts, &tmp);
+                g.emit(format!("ret {ret_ll} {v}"));
+            }
+            (Ret::Direct(_), None) => unreachable!("a struct result is an aggregate"),
+        }
+        let body = g.body;
+        let dbg = match self.di.as_mut() {
+            None => None,
+            Some(di) => {
+                // An artificial subprogram, so that the Kl function keeps
+                // its lines when it is inlined here (as `main`).
+                let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
+                let sp = di.subprogram(self.prog, self.src, f.span.lo, sym, sym, &params, &f.ret, false, true);
+                let (_, line, col) = self.src.locate(f.span.lo);
+                Some((sp, di.loc(line, col, sp)))
+            }
+        };
+        let mut out = String::new();
+        let (sp, body) = match dbg {
+            None => (String::new(), body),
+            Some((sp, loc)) => (format!(" !dbg !{sp}"), body.lines().map(|l| format!("{l}, !dbg !{loc}\n")).collect()),
+        };
+        let _ = write!(out, "define {ret_ll} @{sym}({}) #0{sp} {{\nentry:\n{body}}}\n\n", header.join(", "));
+        out
+    }
+
     fn llty(&self, t: &Type) -> String {
         match t {
             Type::Int(i) => format!("i{}", i.bits()),
@@ -1966,6 +2152,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 };
                 Val::S(self.cast(v, &from, &e.ty))
             }
+            H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
             H::Call(id, args) => {
                 let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
                 self.call(false, &name, args, &e.ty, e.span)
@@ -2891,6 +3078,82 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
     }
 
+    /// A call of the C function `id` (`extern fn`) with C's calling
+    /// convention (cabi.rs): the arguments are evaluated in order, as for
+    /// a Kl call, then each is passed as the target's C compiler would.
+    fn c_call(&mut self, id: usize, args: &'a [hir::Expr], ret: &Type) -> Val {
+        use crate::cabi::{Pass, Ret};
+        let f: &Func = &self.m.prog.funcs[id];
+        let sig = self.m.c_sig(f);
+        let (ret_ll, decl) = self.m.c_decl_parts(f);
+        let mut d = decl.into_iter();
+        let mut ops = Vec::new();
+        let result = match &sig.ret {
+            Ret::Sret => {
+                let r = self.alloca(ret, "ret");
+                ops.push(format!("{} {r}", d.next().unwrap()));
+                Some(r)
+            }
+            _ => None,
+        };
+        for (a, pass) in args.iter().zip(&sig.params) {
+            let v = self.expr(a);
+            match pass {
+                Pass::Scalar(..) => {
+                    let v = v.s();
+                    ops.push(format!("{} {v}", d.next().unwrap()));
+                }
+                Pass::Direct(parts) => {
+                    // The struct's bytes, read back as the parts.
+                    let tmp = self.alloca_ll("[2 x i64]", "carg");
+                    self.store(&a.ty, v, &tmp);
+                    for (t, off) in parts {
+                        let at = self.val(format!("getelementptr i8, ptr {tmp}, i64 {off}"));
+                        let x = self.val(format!("load {t}, ptr {at}"));
+                        ops.push(format!("{} {x}", d.next().unwrap()));
+                    }
+                }
+                Pass::Indirect(_) => {
+                    // A copy: C may change it (KlaussCPU), or copies it
+                    // again (x86_64's byval).
+                    let tmp = self.alloca(&a.ty, "carg");
+                    self.store(&a.ty, v, &tmp);
+                    ops.push(format!("{} {tmp}", d.next().unwrap()));
+                }
+            }
+        }
+        if self.terminated {
+            return Val::None; // an argument never completed
+        }
+        let sym = c_symbol(&f.name);
+        let ops = ops.join(", ");
+        match &sig.ret {
+            Ret::Void => {
+                self.emit(format!("call void @{sym}({ops})"));
+                Val::None
+            }
+            Ret::Sret => {
+                self.emit(format!("call void @{sym}({ops})"));
+                Val::M(result.unwrap())
+            }
+            Ret::Scalar(..) => Val::S(self.val(format!("call {ret_ll} @{sym}({ops})"))),
+            Ret::Direct(parts) => {
+                let r = self.val(format!("call {ret_ll} @{sym}({ops})"));
+                let tmp = self.alloca_ll("[2 x i64]", "cret");
+                if let [(t, _)] = &parts[..] {
+                    self.emit(format!("store {t} {r}, ptr {tmp}"));
+                } else {
+                    for (j, (t, off)) in parts.iter().enumerate() {
+                        let x = self.val(format!("extractvalue {ret_ll} {r}, {j}"));
+                        let at = self.val(format!("getelementptr i8, ptr {tmp}, i64 {off}"));
+                        self.emit(format!("store {t} {x}, ptr {at}"));
+                    }
+                }
+                Val::M(tmp)
+            }
+        }
+    }
+
     /// The tag value of variant `vi` of enum `id`, as an operand.
     fn tag_const(&self, id: usize, vi: usize) -> String {
         let e = &self.m.prog.enums[id];
@@ -3198,6 +3461,45 @@ impl<'a, 'm> FnLower<'a, 'm> {
     }
 
     /// A slice bound as i64, or `default` when it is absent.
+    /// `p[a..b]` of a raw pointer (milestone F): the raw slice of the
+    /// elements from p's a-th to before its b-th. Nothing says how many
+    /// elements there are, so only 0 <= a <= b is checked, and that p isn't
+    /// null unless the slice is empty.
+    fn slice_ptr(&mut self, base: &'a hir::Expr, et: &Type, lo: Option<&'a hir::Expr>, hi: &'a hir::Expr, inclusive: bool, e: &'a hir::Expr) -> Val {
+        let p = self.expr(base).s();
+        let a = self.bound(lo, "0");
+        let j = self.bound(Some(hi), "");
+        let b = if inclusive { self.val(format!("add i64 {j}, 1")) } else { j.clone() };
+        let c1 = self.val(format!("icmp ule i64 {a}, {b}"));
+        let c2 = self.val(format!("icmp sge i64 {b}, 0"));
+        let ok = self.val(format!("and i1 {c1}, {c2}"));
+        let (good, bad) = (self.new_label("slice.ok"), self.new_label("slice.bad"));
+        self.cond_br(&ok, &good, &bad);
+        self.start(&bad);
+        let loc = self.m.loc(e.span);
+        let signed = |x: Option<&'a hir::Expr>| x.is_some_and(|x| x.ty.int().is_some_and(IntTy::signed)) as i32;
+        let flags = signed(lo) | signed(Some(hi)) << 1 | (inclusive as i32) << 2;
+        self.panic_call(format!("call void @kl_panic_slice(i64 {a}, i64 {j}, i64 {}, i64 {flags}, ptr {loc})", i64::MAX));
+        self.start(&good);
+        let n = self.val(format!("sub i64 {b}, {a}"));
+        let isnull = self.val(format!("icmp eq ptr {p}, null"));
+        let some = self.val(format!("icmp ne i64 {n}, 0"));
+        let null = self.val(format!("and i1 {isnull}, {some}"));
+        let (ok, bad) = (self.new_label("ptr.ok"), self.new_label("ptr.null"));
+        self.cond_br(&null, &bad, &ok);
+        self.start(&bad);
+        self.panic_call(format!("call void @kl_panic_null(ptr {loc})"));
+        self.start(&ok);
+        let ell = self.llty(et);
+        let d = self.val(format!("getelementptr {ell}, ptr {p}, i64 {a}"));
+        let tmp = self.alloca(&e.ty, "sl");
+        let pp = self.val(format!("getelementptr inbounds {{ ptr, i64 }}, ptr {tmp}, i32 0, i32 0"));
+        self.emit(format!("store ptr {d}, ptr {pp}"));
+        let lp = self.val(format!("getelementptr inbounds {{ ptr, i64 }}, ptr {tmp}, i32 0, i32 1"));
+        self.emit(format!("store i64 {n}, ptr {lp}"));
+        Val::M(tmp)
+    }
+
     fn bound(&mut self, x: Option<&'a hir::Expr>, default: &str) -> String {
         match x {
             Some(x) => {
@@ -3209,6 +3511,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
     }
 
     fn slice(&mut self, base: &'a hir::Expr, lo: Option<&'a hir::Expr>, hi: Option<&'a hir::Expr>, inclusive: bool, e: &'a hir::Expr) -> Val {
+        if let Type::Ptr(et, _) = &base.ty {
+            return self.slice_ptr(base, et, lo, hi.expect("checked: a raw pointer's slice has an end"), inclusive, e);
+        }
         let bv = self.expr(base);
         // Base first: the header is read before bounds that run code (the
         // borrow checker holds the base while they do).

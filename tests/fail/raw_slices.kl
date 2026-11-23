@@ -1,0 +1,23 @@
+// Slicing through a raw pointer, and slicing a raw pointer (`p[a..b]`),
+// need `unsafe`; a raw pointer's slice needs an end.
+fn main() {
+    var a = [1, 2, 3];
+    let whole = &a as *raw [3]i64;
+    let first = &a[0] as *raw i64;
+    let s = whole[..];
+    let t = first[..2];
+    unsafe {
+        let u = first[1..];
+        let v = whole[1..];
+        print(u.len, v.len, "\n");
+    }
+    // A raw pointer of one type to another is safe to make.
+    let bytes = first as *raw u8;
+    let back = bytes as *raw i64;
+    print(s.len, t.len, back == first, "\n");
+}
+
+// error: raw_slices.kl:7:13: error: can't slice through a raw pointer outside an `unsafe` block
+// error: raw_slices.kl:8:13: error: can't slice a raw pointer outside an `unsafe` block
+// error: raw_slices.kl:10:17: error: slicing a raw pointer needs an end: `p[a..b]` or `p[..n]`
+// error: a pointer doesn't know how many elements follow it

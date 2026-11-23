@@ -136,6 +136,12 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == kw) && matches!(self.peek_at(1), Tok::Ident(_))
     }
 
+    /// `extern fn` or `export fn` (contextual words: `extern` and `export`
+    /// stay ordinary names elsewhere).
+    fn at_abi_fn(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "extern" || k == "export") && matches!(self.peek_at(1), Tok::Fn)
+    }
+
     fn module(&mut self) -> Module {
         let mut items = Vec::new();
         let mut broken = Vec::new();
@@ -154,7 +160,7 @@ impl Parser<'_> {
                 let at = self.bump().span;
                 let what = match self.peek() {
                     Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => None,
-                    _ if self.at_shared() => None,
+                    _ if self.at_shared() || self.at_abi_fn() => None,
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
@@ -169,13 +175,17 @@ impl Parser<'_> {
                 }
             }
             // The item's name, if the parse gets that far.
-            let at = if self.at_shared() { 2 } else { 1 };
+            let at = if self.at_shared() || self.at_abi_fn() { 2 } else { 1 };
             let name = match self.peek_at(at) {
                 Tok::Ident(n) => Some(n.clone()),
                 _ => None,
             };
             let r = match self.peek() {
                 Tok::Fn => self.fn_decl().map(|mut f| {
+                    f.public = public;
+                    Item::Fn(f)
+                }),
+                _ if self.at_abi_fn() => self.fn_decl().map(|mut f| {
                     f.public = public;
                     Item::Fn(f)
                 }),
@@ -231,7 +241,7 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == "pub")
             && match self.peek_at(1) {
                 Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => true,
-                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use"),
+                Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export"),
                 _ => false,
             }
     }
@@ -289,6 +299,7 @@ impl Parser<'_> {
                         || self.at_contextual_item("use")
                         || self.at_contextual_item("interrupt")
                         || self.at_shared()
+                        || self.at_abi_fn()
                         || self.at_every()) =>
                 {
                     return;
@@ -363,7 +374,14 @@ impl Parser<'_> {
         Ok(EveryDecl { period, unit, body, span })
     }
 
+    /// `fn NAME(...) -> R { ... }`, `extern fn NAME(...) -> R;` or
+    /// `export fn NAME(...) -> R { ... }`.
     fn fn_decl(&mut self) -> PResult<FnDecl> {
+        let abi = match self.peek() {
+            Tok::Ident(k) if k == "extern" => FnAbi::Extern(self.bump().span),
+            Tok::Ident(k) if k == "export" => FnAbi::Export(self.bump().span),
+            _ => FnAbi::Kl,
+        };
         self.expect(&Tok::Fn, "`fn`")?;
         let name = self.ident("a function name")?;
         self.expect(&Tok::LParen, "`(`")?;
@@ -379,8 +397,31 @@ impl Parser<'_> {
         }
         self.expect(&Tok::RParen, "`)` or `,`")?;
         let ret = if self.eat(&Tok::Arrow) { Some(self.type_expr()?) } else { None };
-        let body = self.block()?;
-        Ok(FnDecl { name, public: false, params, ret, body })
+        let body = match abi {
+            FnAbi::Extern(at) => {
+                if self.at(&Tok::LBrace) {
+                    self.diags.push(
+                        crate::diag::Diag::error(self.span(), format!("an `extern fn` has no body: `{}` is a C function, defined in C", name.name))
+                            .note(Some(at), "`extern` declares a function written in C (in a C file or library klc links)")
+                            .help("end the declaration with `;`, or remove `extern` to write the function in Kl (`export fn` lets C call it)"),
+                    );
+                    self.block()?;
+                } else {
+                    self.expect(&Tok::Semi, "`;` (an `extern fn` is declared without a body)")?;
+                }
+                let at = self.prev_span();
+                Block { stmts: Vec::new(), tail: None, span: at }
+            }
+            _ if self.at(&Tok::Semi) => {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "expected `{` and the function's body")
+                        .help(format!("a function written in C is declared `extern fn {}(...);`", name.name)),
+                );
+                return Err(());
+            }
+            _ => self.block()?,
+        };
+        Ok(FnDecl { name, public: false, abi, params, ret, body })
     }
 
     fn struct_decl(&mut self) -> PResult<StructDecl> {

@@ -406,6 +406,15 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
                     mods.list[m].imports.entry(a.name.clone()).or_insert((key, a.span));
                     continue;
                 }
+                if crate::names::BUILTIN_FUNCS.contains(&a.name.as_str()) {
+                    // A module's C function may have a built-in's name
+                    // (`c.free`), but only qualified: here `free` is Kl's.
+                    diags.push(
+                        Diag::error(a.span, format!("`{}` is a built-in function, so `{key}` can't be brought in unqualified", a.name))
+                            .help(format!("write `{key}` where you call it, and leave `{}` out of the list", a.name)),
+                    );
+                    continue;
+                }
                 if let Some((prev, at)) = mods.list[m].imports.get(&a.name) {
                     let what = if *prev == key { format!("`{}` is brought in twice", a.name) } else { format!("`{}` is brought in from two modules (`{prev}` and `{key}`)", a.name) };
                     diags.push(Diag::error(a.span, what).note(Some(*at), "it is brought in here first"));

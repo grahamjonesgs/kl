@@ -22,6 +22,8 @@
 //!                    the UART output, which must then start with the
 //!                    expected stdout)
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
+//!   // c: FILE.c     a C file (next to the program) compiled and linked
+//!                    with it (`klc build prog.kl FILE.c`); C interop, F
 //!   // warning: TEXT a substring of klc's warnings when building
 //!   // mmio: LINE    one line of the x86 mock's access log; with any, the
 //!                    log must match exactly
@@ -95,6 +97,7 @@ struct Expect {
     uart_in: Vec<u8>,
     max_instructions: Option<String>,
     targets: Option<Vec<String>>,
+    c_files: Vec<String>,
 }
 
 /// The bytes of a `// uart:` or `// uart-in:` line: `\xNN`, `\b`, `\r`,
@@ -166,6 +169,8 @@ fn parse_expect(src: &str) -> Expect {
             e.exit = rest.trim().parse().expect("bad `// exit:` line");
         } else if let Some(rest) = line.strip_prefix("// stderr:") {
             e.stderr.push(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// c:") {
+            e.c_files.push(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("// flags:") {
             e.flags.extend(rest.split_whitespace().map(String::from));
         } else if let Some(rest) = line.strip_prefix("// error:") {
@@ -173,6 +178,12 @@ fn parse_expect(src: &str) -> Expect {
         }
     }
     e
+}
+
+/// The `// c:` files of the program at `path`, as paths for klc.
+fn c_args(path: &Path, exp: &Expect) -> Vec<String> {
+    let dir = path.parent().unwrap();
+    exp.c_files.iter().map(|c| dir.join(c).to_string_lossy().into_owned()).collect()
 }
 
 /// The programs in `dir`: its .kl files, and the main.kl of each
@@ -277,6 +288,8 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     let exe = out_dir.join(format!("{stem}{opt}{chk}"));
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "x86_64-linux", opt, "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
+    let cs = c_args(path, &exp);
+    args.extend(cs.iter().map(String::as_str));
     if checked {
         args.push("--checked");
     }
@@ -372,6 +385,8 @@ fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String>
     let exp = parse_expect(&std::fs::read_to_string(path).unwrap());
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-linux", "-o", exe.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
+    let cs = c_args(path, &exp);
+    args.extend(cs.iter().map(String::as_str));
     if checked {
         args.push("--checked");
     }
@@ -406,6 +421,8 @@ fn baremetal_test(path: &Path, out_dir: &Path, opt: &str, checked: bool) -> Resu
     let elf = out_dir.join(format!("{stem}{opt}{chk}.elf"));
     let mut args = vec!["build", path.to_str().unwrap(), "--target", "klausscpu-none", opt, "-o", elf.to_str().unwrap()];
     args.extend(exp.flags.iter().map(String::as_str));
+    let cs = c_args(path, &exp);
+    args.extend(cs.iter().map(String::as_str));
     if checked {
         args.push("--checked");
     }
@@ -668,7 +685,7 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&fake).unwrap();
     let log = dir.join("clang.args");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && : > \"$2\"; shift; done\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && : > \"$2\"; shift; done\n",
         log.display()
     );
     std::fs::write(fake.join("clang"), script).unwrap();
@@ -683,6 +700,19 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
     if !o.status.success() || !dir.join("hello").exists() || !klrt.contains("/klc-") || args.contains(repo) || !args.lines().any(|a| a == "-static") {
         return Err(format!("`klc build hello.kl` with clang from PATH: status {:?}, clang's arguments:\n{args}{}", o.status.code(), show(&o.stderr)));
     }
+    // A C file and a library (milestone F): the board's clang compiles the
+    // file (`-c`, to an object in klc's directory) and links it, and -lm.
+    std::fs::write(dir.join("helper.c"), "int helper(void) { return 1; }\n").unwrap();
+    let _ = std::fs::remove_file(&log);
+    let mut c = Command::new(KLC);
+    c.current_dir(&dir).env("KLC_HOST", "klausscpu-linux").env_remove("KLC_CLANG").env("PATH", &path).args(["build", "hello.kl", "helper.c", "-l", "m"]);
+    let o = c.output().unwrap();
+    let args = std::fs::read_to_string(&log).unwrap_or_default();
+    let lines: Vec<&str> = args.lines().collect();
+    let obj = lines.iter().position(|a| *a == "helper.c").and_then(|i| lines.get(i + 2)).copied().unwrap_or("");
+    if !o.status.success() || !lines.contains(&"-c") || !obj.contains("/klc-") || !obj.ends_with("helper.o") || lines.iter().filter(|a| **a == obj).count() != 2 || !lines.contains(&"-lm") {
+        return Err(format!("`klc build hello.kl helper.c -l m` with clang from PATH: status {:?}, clang's arguments:\n{args}{}", o.status.code(), show(&o.stderr)));
+    }
     // Bare metal with a kit laid out as tools/build-board-klc.sh makes it,
     // named relative to the current directory, and clang from PATH.
     let rt = sibling("klausscpu-runtime");
@@ -691,7 +721,7 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
         let kit = dir.join("kit");
         std::fs::create_dir_all(kit.join("src")).unwrap();
         std::fs::create_dir_all(kit.join("picolibc-install/lib")).unwrap();
-        for f in ["klausscpu.ld", "mmio.h", "src/crt0.c", "src/uart_stubs.c", "src/syscalls.c", "src/stdio_handles.c", "picolibc-install/lib/libc.a"] {
+        for f in ["klausscpu.ld", "mmio.h", "src/crt0.c", "src/uart_stubs.c", "src/syscalls.c", "src/stdio_handles.c", "picolibc-install/lib/libc.a", "picolibc-install/lib/libm.a"] {
             std::fs::copy(rt.join(f), kit.join(f)).unwrap();
         }
         let st = Command::new("cp").arg("-r").arg(rt.join("picolibc-install/include")).arg(kit.join("picolibc-install/")).status().unwrap();
@@ -712,6 +742,25 @@ fn board_host_in(dir: &Path) -> Result<(), String> {
         let r = Command::new(klausscc()).arg("-i").arg(dir.join("hello.elf")).arg("--emulate").output().unwrap();
         if !show(&r.stdout).contains("--- Captured UART output ---\nhi") {
             return Err(format!("the kit-built ELF didn't print `hi`:\n{}", show(&r.stdout)));
+        }
+        // With a C file (compiled with the kit's picolibc headers) and -lm.
+        std::fs::write(dir.join("calls_c.kl"), "extern fn helper() -> i32;\nfn main() { unsafe { print(\"c says \", helper(), \"\\n\"); } }\n").unwrap();
+        std::fs::write(dir.join("helper2.c"), "#include <string.h>\nint helper(void) { return (int)strlen(\"four\"); }\n").unwrap();
+        let mut c = Command::new(KLC);
+        c.current_dir(&dir)
+            .env("KLC_HOST", "klausscpu-linux")
+            .env_remove("KLC_CLANG")
+            .env_remove("KLAUSSCPU_LLVM_BIN")
+            .env("KLC_KLAUSSCPU_RUNTIME", "kit")
+            .env("PATH", &path)
+            .args(["build", "calls_c.kl", "helper2.c", "-l", "m", "--target", "klausscpu-none", "-o", "calls_c.elf"]);
+        let o = c.output().unwrap();
+        if !o.status.success() {
+            return Err(format!("a bare-metal build with the kit and a C file failed:\n{}", show(&o.stderr)));
+        }
+        let r = Command::new(klausscc()).arg("-i").arg(dir.join("calls_c.elf")).arg("--emulate").output().unwrap();
+        if !show(&r.stdout).contains("--- Captured UART output ---\nc says 4") {
+            return Err(format!("the kit-built ELF with a C file didn't print `c says 4`:\n{}", show(&r.stdout)));
         }
     }
     // With the cross wrapper standing in for the board's clang.
@@ -848,6 +897,53 @@ fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
         }
     }
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// `klc build|run prog.kl FILE.c... -l NAME` (milestone F): the C files
+/// are compiled and linked, `-l` links a library (both spellings), and
+/// the mistakes are reported: a missing C file, one that doesn't compile,
+/// an unknown library, `-l` without a name, two Kl files. `--emit-ll`
+/// leaves C files out.
+fn c_files_cli() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/c-cli");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let w = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    w("main.kl", "extern fn twice(x: i64) -> i64;\nextern fn labs(x: i64) -> i64;\nfn main() -> i32 { unsafe { print(twice(21), \" \", labs(-5), \"\\n\"); } 3 }\n");
+    w("twice.c", "#include <stdint.h>\nint64_t twice(int64_t x) { return 2 * x; }\n");
+    w("bad.c", "int broken( { return 0; }\n");
+    w("other.kl", "fn main() {}\n");
+    let klc = |args: &[&str]| Command::new(KLC).current_dir(&dir).args(args).output().expect("can't run klc");
+    let expect = |o: &Output, code: i32, text: &str, what: &str| -> Result<(), String> {
+        let all = show(&o.stdout) + &show(&o.stderr);
+        if o.status.code() != Some(code) || !all.contains(text) {
+            return Err(format!("{what}: expected status {code} and `{text}`, got {:?}:\n{all}", o.status.code()));
+        }
+        Ok(())
+    };
+    // `klc run` with a C file and libraries in both spellings, in any order.
+    let o = klc(&["run", "main.kl", "-l", "c", "twice.c", "-lc"]);
+    expect(&o, 3, "42 5\n", "klc run main.kl twice.c -l c -lc")?;
+    let o = klc(&["build", "main.kl", "twice.c", "--target", "x86_64-linux", "-o", "prog"]);
+    if !o.status.success() || !dir.join("prog").exists() {
+        return Err(format!("klc build main.kl twice.c failed:\n{}", show(&o.stderr)));
+    }
+    let o = klc(&["build", "main.kl", "--target", "x86_64-linux", "-o", "prog"]);
+    expect(&o, 1, "twice", "a C function without its C file (the linker's error)")?;
+    let o = klc(&["build", "main.kl", "missing.c", "--target", "x86_64-linux", "-o", "prog"]);
+    expect(&o, 1, "klc: can't find the C file missing.c", "a missing C file")?;
+    let o = klc(&["build", "main.kl", "twice.c", "bad.c", "--target", "x86_64-linux", "-o", "prog"]);
+    expect(&o, 1, "bad.c:1:", "a C file that doesn't compile (clang's message)")?;
+    let o = klc(&["build", "main.kl", "twice.c", "-l", "kl_no_such_library", "--target", "x86_64-linux", "-o", "prog"]);
+    expect(&o, 1, "kl_no_such_library", "an unknown library")?;
+    let o = klc(&["build", "main.kl", "twice.c", "-l"]);
+    expect(&o, 2, "-l needs a library name", "-l without a name")?;
+    let o = klc(&["build", "main.kl", "other.kl"]);
+    expect(&o, 2, "more than one Kl file", "two Kl files")?;
+    // The IR doesn't need the C files: they aren't compiled (nor looked for).
+    let o = klc(&["build", "main.kl", "missing.c", "-l", "m", "--emit-ll", "-o", "-"]);
+    expect(&o, 0, "declare i64 @twice(i64)", "--emit-ll with a C file")?;
+    Ok(())
 }
 
 /// The 64-bit FNV-1a hash of `b` (stable, unlike std's hashers).
@@ -1027,6 +1123,7 @@ fn main() {
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
+        jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {
             jobs.push(("lib/board.kl is current".into(), Box::new(board_kl_current)));

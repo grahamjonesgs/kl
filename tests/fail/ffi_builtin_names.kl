@@ -1,0 +1,15 @@
+// C's `free` is `c.free`: in the program's file an `extern fn` can't take
+// a built-in's name, and `use c.{free}` can't bring it in unqualified.
+use c.{free, malloc};
+
+extern fn free(p: *raw u8);
+
+fn main() {
+    let p = unsafe { malloc(8) };
+    unsafe { c.free(p); }
+}
+
+// error: ffi_builtin_names.kl:3:8: error: `free` is a built-in function, so `c.free` can't be brought in unqualified
+// error: write `c.free` where you call it, and leave `free` out of the list
+// error: ffi_builtin_names.kl:5:11: error: `free` is a built-in function and can't be redefined
+// error: C's `free` is `c.free` (`use c;`)

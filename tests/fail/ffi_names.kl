@@ -1,0 +1,17 @@
+// C interop: C names are global, and klc's runtime has its own.
+extern fn strlen(s: *const u8) -> u64;
+extern fn strlen(s: *const u8) -> u64;
+extern fn kl_print_str(p: *const u8, n: i64);
+extern fn memcmp(a: *const u8, b: *const u8, n: u64) -> i32;
+export fn kl_alloc() -> i64 { 0 }
+export fn kl_irq_body_3() {}
+export fn main() {}
+
+// error: ffi_names.kl:3:11: error: function `strlen` is defined twice
+// error: ffi_names.kl:4:11: error: `kl_print_str` is a C name klc's runtime uses, so it can't be an `extern fn`
+// error: ffi_names.kl:5:11: error: `memcmp` is a C name klc's runtime uses
+// error: compare with `==`: it compares strings, slices, arrays and structs by content
+// error: ffi_names.kl:6:11: error: `kl_alloc` is a C name klc's runtime uses, so it can't be an `export fn`
+// error: ffi_names.kl:7:11: error: `kl_irq_body_3` is a C name klc's runtime uses
+// error: ffi_names.kl:8:11: error: `main` can't be an `export fn`
+// error: write `fn main` without `export`

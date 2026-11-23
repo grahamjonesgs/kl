@@ -10,7 +10,8 @@
 #                                libraries (lib/*.kl) are compiled into it.
 #   klc-baremetal-kit.tar.gz     what `--target klausscpu-none` needs from
 #                                klausscpu-runtime (klausscpu.ld, mmio.h, the
-#                                start-up code in src/ and picolibc-install);
+#                                start-up code in src/ and picolibc-install's
+#                                headers, libc.a and libm.a);
 #                                unpack it on the board and point
 #                                KLC_KLAUSSCPU_RUNTIME at it. Optional.
 #
@@ -58,7 +59,8 @@ if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
 		cp "$RT/src/$f" "$K/src/"
 	done
 	cp -r "$RT/picolibc-install/include" "$K/picolibc-install/"
-	cp "$RT/picolibc-install/lib/libc.a" "$K/picolibc-install/lib/"
+	# libc, and libm for `-l m` (klc links -l NAME from this directory).
+	cp "$RT/picolibc-install/lib/libc.a" "$RT/picolibc-install/lib/libm.a" "$K/picolibc-install/lib/"
 	chmod -R go-w "$K"
 	# Owned by root in the archive: unpacked as root on the board, it
 	# mustn't belong to whichever board user has the PC user's uid.

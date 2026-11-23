@@ -1,0 +1,29 @@
+// C interop: calling a C function needs `unsafe`; a C function is no
+// function value; `extern` declares, `export` defines; C names are
+// global and klc's own are taken.
+extern fn strlen(s: *const u8) -> u64;
+extern fn abs(x: i32) -> i32;
+extern fn with_body(x: i64) -> i64 { x }
+export fn main_helper() {}
+
+fn takes(f: fn(i32) -> i32) -> i32 { f(1) }
+
+fn main() {
+    let s = "hi\0";
+    print(strlen(&s[0]), "\n");
+    let n = abs(-3);
+    let f = abs;
+    print(takes(abs), n, "\n");
+    unsafe {
+        print(abs(-4), "\n");
+    }
+}
+
+// error: ffi_calls.kl:6:36: error: an `extern fn` has no body: `with_body` is a C function, defined in C
+// error: end the declaration with `;`, or remove `extern` to write the function in Kl (`export fn` lets C call it)
+// error: ffi_calls.kl:13:11: error: calling the C function `strlen` needs an `unsafe` block
+// error: the compiler can't check what C code does with the pointers and memory it is given
+// error: ffi_calls.kl:14:13: error: calling the C function `abs` needs an `unsafe` block
+// error: ffi_calls.kl:15:13: error: `abs` is a C function (`extern fn`): it can only be called, not used as a function value
+// error: wrap it in a Kl function that calls `abs`, and use that
+// error: ffi_calls.kl:16:17: error: `abs` is a C function (`extern fn`)

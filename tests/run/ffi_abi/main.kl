@@ -1,0 +1,161 @@
+// C interop (milestone F): every kind of value crossing between Kl and C,
+// both ways, on every target. abi.c is compiled by the target's clang, so
+// each crossing follows the C ABI exactly as clang does: narrow integers
+// extended, structs of each size in registers or memory, registers running
+// out (x86_64 then puts a whole struct on the stack), sret results.
+use c;
+
+struct S1 { a: u8 }
+struct S2 { a: u8, b: i8 }
+struct S3 { a: u8, b: u8, c: u8 }
+struct S4 { a: i16, b: u16 }
+struct S5 { a: [5]u8 }
+struct S6 { a: i16, b: i16, c: i16 }
+struct S7 { a: [7]u8 }
+struct S8 { a: i32, b: i32 }
+struct S9 { a: [9]u8 }
+struct S12 { a: i32, b: i32, c: i32 }
+struct S16 { a: i64, b: i64 }
+struct S24 { a: i64, b: i64, c: i64 }
+struct Pad { a: i64, b: u8 }
+struct Flags { on: bool, level: u8, delta: i16 }
+struct Inner { x: i16, y: i16 }
+struct Nested { inner: Inner, z: i32, tag: [3]u8 }
+struct Ptrs { p: *raw u8, n: i64 }
+struct Odd12 { a: i32, b: u16, c: [6]u8 }
+
+extern fn widen_i8(x: i8) -> i64;
+extern fn widen_u8(x: u8) -> i64;
+extern fn widen_i16(x: i16) -> i64;
+extern fn widen_u16(x: u16) -> i64;
+extern fn widen_i32(x: i32) -> i64;
+extern fn widen_u32(x: u32) -> i64;
+extern fn widen_bool(b: bool) -> i64;
+extern fn neg_i8(x: i8) -> i8;
+extern fn inc_u8(x: u8) -> u8;
+extern fn neg_i16(x: i16) -> i16;
+extern fn inc_u16(x: u16) -> u16;
+extern fn inc_u32(x: u32) -> u32;
+extern fn not_b(b: bool) -> bool;
+extern fn sum8(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) -> i64;
+extern fn s1(s: S1) -> S1;
+extern fn s2(s: S2) -> S2;
+extern fn s3(s: S3) -> S3;
+extern fn s4(s: S4) -> S4;
+extern fn s5(s: S5) -> S5;
+extern fn s6(s: S6) -> S6;
+extern fn s7(s: S7) -> S7;
+extern fn s8(s: S8) -> S8;
+extern fn s9(s: S9) -> S9;
+extern fn s12(s: S12) -> S12;
+extern fn s16(s: S16) -> S16;
+extern fn s24(s: S24) -> S24;
+extern fn pad(s: Pad) -> Pad;
+extern fn flags(s: Flags) -> Flags;
+extern fn nested(s: Nested) -> Nested;
+extern fn odd12(s: Odd12) -> Odd12;
+extern fn ptrs(s: Ptrs) -> i64;
+extern fn late16(a: i64, b: i64, c: i64, d: i64, e: i64, s: S16, f: i64) -> i64;
+extern fn late8(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, s: S8, t: S12) -> i64;
+extern fn sret_late(a: i64, b: i64, c: i64, d: i64, s: S16, k: u8) -> S24;
+extern fn mix(a: i8, b: S3, c: u16, d: S9, e: bool, f: S24) -> S12;
+extern fn call_kl() -> *raw u8;
+
+// What C calls.
+export fn kl_widen(a: i8, b: u8, x: i16, d: u16, e: i32, f: u32, g: bool) -> i64 {
+    a as i64 + b as i64 + x as i64 + d as i64 + e as i64 + f as i64 + g as i64
+}
+export fn kl_neg8(x: i8) -> i8 { -x }
+export fn kl_u16(x: u16) -> u16 { x - 1 }
+export fn kl_u32(x: u32) -> u32 { x / 2 }
+export fn kl_not(b: bool) -> bool { !b }
+export fn kl_s3(s: S3) -> S3 { S3 { a: s.c, b: s.b, c: s.a } }
+export fn kl_s8(s: S8) -> S8 { S8 { a: s.a * 10, b: s.b * 10 } }
+export fn kl_s12(s: S12) -> S12 { S12 { a: s.c, b: s.a, c: s.b } }
+export fn kl_s16(s: S16) -> S16 { S16 { a: s.a + 1, b: s.b - 1 } }
+export fn kl_s24(s: S24, k: i64) -> S24 { S24 { a: s.a * k, b: s.b * k, c: s.c * k } }
+export fn kl_pad(s: Pad) -> Pad { Pad { a: -s.a, b: s.b + 1 } }
+export fn kl_nested(s: Nested) -> Nested {
+    var n = s;
+    n.inner.y = n.inner.x * 100;
+    n.tag[0] = 'A';
+    n
+}
+export fn kl_late16(a: i64, b: i64, x: i64, d: i64, e: i64, s: S16, f: i64) -> i64 {
+    a + b + x + d + e + s.a * 1000 + s.b * 100000 + f * 10000000
+}
+export fn kl_sret_late(a: i64, b: i64, x: i64, d: i64, s: S16, k: u8) -> S24 {
+    S24 { a: a + b + x + d, b: s.a + s.b, c: k as i64 }
+}
+var voided: i64 = 0;
+export fn kl_void() { voided += 1; }
+
+fn main() {
+    unsafe {
+        print(widen_i8(-100), " ", widen_u8(200), " ", widen_i16(-30000), " ", widen_u16(60000), "\n");
+        print(widen_i32(-2000000000), " ", widen_u32(4000000000), " ", widen_bool(true), widen_bool(false), "\n");
+        print(neg_i8(-127), " ", inc_u8(255), " ", neg_i16(-32767), " ", inc_u16(65534), " ", inc_u32(4294967294), " ", not_b(false), "\n");
+        print(sum8(1, 2, 3, 4, 5, 6, 7, 8), "\n");
+        let a = s1(S1 { a: 41 });
+        let b = s2(S2 { a: 1, b: -1 });
+        let s = s3(S3 { a: 1, b: 2, c: 3 });
+        let d = s4(S4 { a: -32768, b: 65534 });
+        print(a.a, " ", b.a, " ", b.b, " ", s.a, s.b, s.c, " ", d.a, " ", d.b, "\n");
+        let e = s5(S5 { a: [1, 2, 3, 4, 5] });
+        let f = s6(S6 { a: 1, b: -2, c: 3 });
+        let g = s7(S7 { a: [0, 1, 2, 3, 4, 5, 6] });
+        print(e.a[0], e.a[4], " ", f.a, f.b, f.c, " ", g.a[0], " ", g.a[6], "\n");
+        let h = s8(S8 { a: 1, b: -2 });
+        let i = s9(S9 { a: [10; 9] });
+        let j = s12(S12 { a: 1, b: 2, c: 3 });
+        print(h.a, " ", h.b, " ", i.a[0], " ", i.a[8], " ", j.a, " ", j.b, " ", j.c, "\n");
+        let k = s16(S16 { a: 3000000000, b: -7 });
+        let l = s24(S24 { a: 1, b: 2, c: 3 });
+        let m = pad(Pad { a: 1, b: 0xF0 });
+        print(k.a, " ", k.b, " ", l.a, " ", l.b, " ", l.c, " ", m.a, " ", m.b, "\n");
+        let n = flags(Flags { on: true, level: 9, delta: -4 });
+        let o = nested(Nested { inner: Inner { x: 5, y: 6 }, z: 7, tag: ['x', 'y', 'q'] });
+        let q = odd12(Odd12 { a: 12, b: 65535, c: [1, 2, 3, 4, 5, 6] });
+        print(n.on, " ", n.level, " ", n.delta, " ", o.inner.x, " ", o.inner.y, " ", o.z, " ", o.tag[2] == 'z', " ", q.a, " ", q.b, " ", q.c[0], " ", q.c[5], "\n");
+        let text = "abc";
+        print(ptrs(Ptrs { p: &text[0] as *raw u8, n: 3 }), "\n");
+        print(late16(1, 2, 3, 4, 5, S16 { a: 6, b: 7 }, 8), "\n");
+        print(late8(1, 2, 3, 4, 5, 6, S8 { a: 7, b: 8 }, S12 { a: 9, b: 0, c: 10 }), "\n");
+        let r = sret_late(1, 2, 3, 4, S16 { a: 5, b: 6 }, 200);
+        print(r.a, " ", r.b, " ", r.c, "\n");
+        let x = mix(-3, S3 { a: 0, b: 0, c: 4 }, 1000, S9 { a: [9; 9] }, true, S24 { a: 0, b: 0, c: 41 });
+        print(x.a, " ", x.b, " ", x.c, "\n");
+        print(c.str(call_kl() as *const u8));
+    }
+    print("voided ", voided, "\n");
+}
+
+// c: abi.c
+// out: -100 200 -30000 60000
+// out: -2000000000 4000000000 10
+// out: 127 0 32767 65535 4294967295 true
+// out: 204
+// out: 42 2 -2 246 32767 65535
+// out: 210 -12-3 10 16
+// out: -2 1 10 18 101 202 303
+// out: 9000000000 -35 4 5 0 16 15
+// out: false 10 8 11 6 6 true -12 0 1 99
+// out: 294
+// out: 80706015
+// out: 1098721
+// out: 10 11 200
+// out: 1 1009 42
+// out: kl_widen 3999992246 
+// out: kl_neg8 -7 -128 
+// out: kl_u16 65534 kl_u32 2147483647 
+// out: kl_not 0 1 
+// out: kl_s3 3 2 1 
+// out: kl_s8 -10 20 
+// out: kl_s12 3 1 2 
+// out: kl_s16 40000000001 -3 
+// out: kl_s24 10 20 30 
+// out: kl_pad -7 16 
+// out: kl_nested 3 300 5 65 99 
+// out: kl_late16 80706015 
+// out: kl_sret_late 10 11 200 
+// out: voided 1

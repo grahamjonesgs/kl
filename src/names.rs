@@ -25,6 +25,21 @@ pub struct FnSig {
     pub param_names: Vec<String>,
     pub ret: Type,
     pub span: Span,
+    /// `extern fn` or `export fn` (milestone F).
+    pub abi: ast::FnAbi,
+}
+
+impl FnSig {
+    /// An `extern fn`: a C function.
+    pub fn is_extern(&self) -> bool {
+        matches!(self.abi, ast::FnAbi::Extern(_))
+    }
+}
+
+/// The C symbol of an `extern fn` or `export fn` keyed `key`: its own name
+/// (`c.strlen` is `strlen`), unmangled.
+pub fn c_symbol(key: &str) -> &str {
+    bare(key)
 }
 
 /// A top-level variable (K5). Its type is the one written, or else its
@@ -435,8 +450,15 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     for item in &module.items {
         if let Item::Fn(f) = item {
             let n = &f.name.name;
-            if BUILTIN_FUNCS.contains(&bare(n)) {
-                diags.error(f.name.span, format!("`{}` is a built-in function and can't be redefined", bare(n)));
+            // A module's C function may have a built-in's name (`c.free`,
+            // C's free): it is called only qualified, so `free` stays Kl's.
+            let c_in_module = matches!(f.abi, ast::FnAbi::Extern(_)) && n.contains('.');
+            if BUILTIN_FUNCS.contains(&bare(n)) && !c_in_module {
+                let d = Diag::error(f.name.span, format!("`{}` is a built-in function and can't be redefined", bare(n)));
+                diags.push(match f.abi {
+                    ast::FnAbi::Extern(_) => d.note(None, "a module's `extern fn` may have a built-in's name, since it is called qualified").help(format!("C's `{0}` is `c.{0}` (`use c;`)", bare(n))),
+                    _ => d,
+                });
                 g.broken.push(n.clone());
                 continue;
             }
@@ -445,7 +467,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 continue;
             }
             g.func_ids.insert(n.clone(), g.funcs.len());
-            g.funcs.push(FnSig { params: Vec::new(), param_names: f.params.iter().map(|p| p.name.name.clone()).collect(), ret: Type::Error, span: f.name.span });
+            g.funcs.push(FnSig { params: Vec::new(), param_names: f.params.iter().map(|p| p.name.name.clone()).collect(), ret: Type::Error, span: f.name.span, abi: f.abi });
         }
     }
     globals_names(&mut g, module, diags);
@@ -606,10 +628,14 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
                 g.one_input(&params, &ret, rt.span, &format!("`{}`", f.name.name), Some(&names), true, diags);
             }
+            if f.abi != ast::FnAbi::Kl {
+                c_signature(&g, f, &params, &ret, diags);
+            }
             g.funcs[id].params = params;
             g.funcs[id].ret = ret;
         }
     }
+    c_names(&g, module, diags);
 
     // 4b. The written types of top-level `var`s. A `let`'s type is known
     //     when it is evaluated (check.rs).
@@ -641,6 +667,94 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     g
+}
+
+/// An `extern fn` or `export fn` (milestone F): each parameter and the
+/// result must be a type C has (cabi.rs `problem`).
+fn c_signature(g: &Globals, f: &ast::FnDecl, params: &[Type], ret: &Type, diags: &mut Diags) {
+    let word = if matches!(f.abi, ast::FnAbi::Extern(_)) { "extern" } else { "export" };
+    let name = bare(&f.name.name);
+    for (p, t) in f.params.iter().zip(params) {
+        if let Some((why, help)) = crate::cabi::problem(t, crate::cabi::Pos::Param, &g.defs()) {
+            let msg = format!("the {word} fn `{name}` can't pass {} (parameter `{}`) to or from C: {why}", g.show(t), p.name.name);
+            diags.push(Diag::error(p.ty.span, msg).help(help));
+        }
+    }
+    if let Some((why, help)) = crate::cabi::problem(ret, crate::cabi::Pos::Result, &g.defs()) {
+        let at = f.ret.as_ref().map_or(f.name.span, |r| r.span);
+        diags.push(Diag::error(at, format!("the {word} fn `{name}` can't return {} across C: {why}", g.show(ret))).help(help));
+    }
+}
+
+/// The C symbols of `extern fn`s and `export fn`s (milestone F): one name
+/// each in the whole program, none of klc's own, and no `main`.
+fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
+    // (C name, key, the declaration, its span)
+    let mut seen: Vec<(&str, &str, &ast::FnDecl)> = Vec::new();
+    for item in &module.items {
+        let Item::Fn(f) = item else { continue };
+        if f.abi == ast::FnAbi::Kl {
+            continue;
+        }
+        let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
+        if g.funcs[id].span != f.name.span {
+            continue;
+        }
+        let sym = c_symbol(&f.name.name);
+        let export = matches!(f.abi, ast::FnAbi::Export(_));
+        if sym == "main" && export {
+            diags.push(
+                Diag::error(f.name.span, "`main` can't be an `export fn`")
+                    .note(None, "klc makes the program's C `main`, which runs Kl's `fn main`")
+                    .help("write `fn main` without `export`"),
+            );
+            continue;
+        }
+        if crate::cabi::reserved(sym) {
+            let kind = if export { "export" } else { "extern" };
+            let mut d = Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses, so it can't be an `{kind} fn`"));
+            if sym == "memcmp" {
+                d = d.help("compare with `==`: it compares strings, slices, arrays and structs by content");
+            } else {
+                d = d.help("rename the function");
+            }
+            diags.push(d);
+            continue;
+        }
+        if let Some((_, pkey, prev)) = seen.iter().find(|(s, _, _)| *s == sym) {
+            let pexport = matches!(prev.abi, ast::FnAbi::Export(_));
+            let pid = g.func_ids[*pkey];
+            if export || pexport {
+                let what = if export && pexport { "exported twice" } else { "both declared `extern` and exported" };
+                diags.push(
+                    Diag::error(f.name.span, format!("the C function `{sym}` is {what}"))
+                        .note(Some(prev.name.span), format!("`{pkey}` is `{sym}` too"))
+                        .note(None, "C names are global: one program can define each only once")
+                        .help("rename one of them"),
+                );
+            } else {
+                let (a, b) = (&g.funcs[pid], &g.funcs[id]);
+                let same = a.params.len() == b.params.len()
+                    && a.params.iter().zip(&b.params).all(|(x, y)| crate::cabi::same_c_type(x, y))
+                    && crate::cabi::same_c_type(&a.ret, &b.ret);
+                if !same {
+                    diags.push(
+                        Diag::error(f.name.span, format!("the C function `{sym}` is declared twice with different types"))
+                            .note(Some(prev.name.span), format!("`{pkey}` declares it as {}", show_sig(g, a)))
+                            .note(None, format!("here it is {}", show_sig(g, b)))
+                            .help("declare it with the same parameter and result types (pointers of any kind to the same type are the same in C)"),
+                    );
+                }
+            }
+            continue;
+        }
+        seen.push((sym, &f.name.name, f));
+    }
+}
+
+/// `fn(A, B) -> R`, for messages.
+fn show_sig(g: &Globals, s: &FnSig) -> String {
+    g.show(&Type::Fn(s.params.clone(), Box::new(s.ret.clone()))).to_string()
 }
 
 /// Register the top-level variables: one namespace with functions, and no

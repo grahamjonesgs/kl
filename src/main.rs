@@ -5,6 +5,7 @@
 
 mod ast;
 mod borrow;
+mod cabi;
 mod check;
 mod debuginfo;
 mod device;
@@ -32,8 +33,8 @@ use driver::BuildOptions;
 use target::{Mmio, Target};
 
 const USAGE: &str = "\
-usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
-       klc run FILE.kl [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
+usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
+       klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
@@ -46,6 +47,10 @@ usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-
   lsp        serve the Language Server Protocol on stdin and stdout, for
              editors: diagnostics, hover, go to definition, references,
              completion and the outline (editors/vscode uses it)
+  FILE.c     C files to compile (with the target's clang and C library) and
+             link with the program: its `extern fn`s can call them, and they
+             can call its `export fn`s
+  -l NAME    link the library NAME (libNAME), as the C compiler's -l
   -o OUT     output file; with --emit-ll, `-` writes the IR to stdout
   --target   x86_64-linux, klausscpu-linux (the board's Linux, the default)
              or klausscpu-none (bare metal: an ELF for klausscc or the board).
@@ -57,6 +62,7 @@ usage: klc build FILE.kl [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-
              mock (an in-memory register file with a log; the default for
              x86_64-linux)
   --emit-ll  write LLVM IR (default name: FILE.ll) instead of an executable
+             (C files and libraries are then not used)
   -g         debug information (DWARF) for lldb or gdb; the default
              optimisation level becomes -O0
   -O<n>      clang optimisation level (default: -O2, or -O0 with -g)
@@ -121,6 +127,8 @@ fn klc_main() -> ExitCode {
     let mut leak_check = false;
     let mut checked = false;
     let mut mmio = None;
+    let mut c_files = Vec::new();
+    let mut libs = Vec::new();
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -138,15 +146,21 @@ fn klc_main() -> ExitCode {
                 Some((m, None)) => return usage_error(&format!("unknown --mmio `{m}` (linux or mock)")),
                 None => return usage_error("--mmio needs linux or mock"),
             },
+            "-l" => match it.next() {
+                Some(l) if !l.is_empty() && !l.starts_with('-') => libs.push(l.clone()),
+                _ => return usage_error("-l needs a library name (`-l m` links libm)"),
+            },
+            s if s.starts_with("-l") && s.len() > 2 => libs.push(s[2..].to_string()),
             "--emit-ll" => emit_ll = true,
             "--leak-check" => leak_check = true,
             "--checked" => checked = true,
             "-g" => debug = true,
             "-O0" | "-O1" | "-O2" | "-O3" => opt = Some(a.as_bytes()[2] - b'0'),
             s if s.starts_with('-') && s != "-" => return usage_error(&format!("unknown option `{s}`")),
+            s if s.ends_with(".c") => c_files.push(PathBuf::from(s)),
             s => {
                 if input.is_some() {
-                    return usage_error("more than one input file");
+                    return usage_error("more than one Kl file (a program's modules are found through `use`; C files end in `.c`)");
                 }
                 input = Some(PathBuf::from(s));
             }
@@ -162,7 +176,7 @@ fn klc_main() -> ExitCode {
         if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
             return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(input, host, opt, leak_check, checked, mmio, debug);
+        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs });
     }
 
     let target = target.unwrap_or(target::DEFAULT);
@@ -170,7 +184,7 @@ fn klc_main() -> ExitCode {
         return usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
     }
     let output = output.unwrap_or_else(|| input.with_extension(if emit_ll { "ll" } else { "" }));
-    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug };
+    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs };
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
@@ -188,7 +202,7 @@ fn with_newline(mut s: String) -> String {
 }
 
 /// `klc run`: build into a temporary file, run it, pass its status on.
-fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, checked: bool, mmio: Option<Mmio>, debug: bool) -> ExitCode {
+fn run_program(mut opts: BuildOptions) -> ExitCode {
     // In a private directory of its own (see driver::TempDir), removed after.
     let dir = match driver::TempDir::new() {
         Ok(d) => d,
@@ -198,7 +212,7 @@ fn run_program(input: PathBuf, target: Target, opt: u8, leak_check: bool, checke
         }
     };
     let exe = dir.0.join("prog");
-    let opts = BuildOptions { input, output: exe.clone(), target, mmio, emit_ll: false, opt, leak_check, checked, debug };
+    opts.output = exe.clone();
     if let Err(msg) = driver::build(&opts) {
         eprint!("{}", with_newline(msg));
         return ExitCode::from(1);

@@ -55,6 +55,8 @@ pub struct Sig {
     pub params: Vec<(String, Type)>,
     pub ret: Type,
     pub span: Span,
+    /// `extern fn` (a C function) or `export fn` (C calls it), milestone F.
+    pub abi: crate::ast::FnAbi,
 }
 
 /// A top-level variable, for hovers.
@@ -171,7 +173,7 @@ pub fn top_level(g: &Globals) {
             .iter()
             .map(|f| {
                 let name = g.func_ids.iter().find(|(_, id)| g.funcs[**id].span == f.span).map_or(String::new(), |(n, _)| n.clone());
-                Sig { name, params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(), ret: f.ret.clone(), span: f.span }
+                Sig { name, params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(), ret: f.ret.clone(), span: f.span, abi: f.abi }
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo { name: x.name.clone(), ty: x.ty.clone(), mutable: x.mutable, shared: x.shared, span: x.span }).collect();

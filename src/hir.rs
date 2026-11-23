@@ -111,6 +111,17 @@ pub struct Func {
     /// for debug info.
     pub span: Span,
     pub end: Span,
+    /// `extern fn` (a C function: no body, not lowered, only declared) or
+    /// `export fn` (lowered as usual, plus a C wrapper), milestone F.
+    pub abi: crate::ast::FnAbi,
+}
+
+impl Func {
+    /// A C function (`extern fn`): its body is empty and isn't checked or
+    /// lowered.
+    pub fn is_extern(&self) -> bool {
+        matches!(self.abi, crate::ast::FnAbi::Extern(_))
+    }
 }
 
 pub struct Local {

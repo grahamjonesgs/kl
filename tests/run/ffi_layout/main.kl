@@ -1,0 +1,54 @@
+// C interop: a Kl struct has C's layout (the same fields in the same
+// order, naturally aligned, as clang lays out the C struct in layout.c).
+// C measures Kl's sizes and field offsets on Kl's own values and compares
+// them with sizeof and offsetof, then reads and writes the fields.
+use c;
+
+enum Level: u8 { Low, Mid, High }
+
+struct Mixed { a: u8, b: i64, c: i16, d: bool, e: u32, f: u8 }
+struct Point { x: i32, y: i32 }
+struct Shape { corners: [3]Point, level: Level, name: *raw u8, tags: [3]u16, next: *raw Point }
+struct Tiny { on: bool, v: u8 }
+
+extern fn check_mixed(v: *const Mixed, a: *const u8, b: *const i64, cc: *const i16, d: *const bool, e: *const u32, f: *const u8) -> *raw u8;
+extern fn check_shape(v: *const Shape, corners: *const [3]Point, level: *const Level, name: *raw u8, tags: *const [3]u16, next: *raw Point) -> *raw u8;
+extern fn check_tiny(v: *const Tiny) -> *raw u8;
+extern fn fill_mixed(m: *Mixed);
+extern fn fill_shape(s: *Shape);
+
+fn main() {
+    let ms = [Mixed { a: 1, b: -2, c: 3, d: true, e: 4000000000, f: 255 }, Mixed { a: 0, b: 0, c: 0, d: false, e: 0, f: 0 }];
+    let m = &ms[0];
+    print(c.str(unsafe { check_mixed(m, &m.a, &m.b, &m.c, &m.d, &m.e, &m.f) as *const u8 }));
+
+    let p = Point { x: 7, y: 8 };
+    let name = c.string("tri");
+    defer free(name);
+    let corner = Point { x: 0, y: 0 };
+    let shapes = [
+        Shape { corners: [corner, corner, Point { x: 1, y: 99 }], level: Level.High, name: &name[0] as *raw u8, tags: [1, 2, 3], next: &p as *raw Point },
+        Shape { corners: [corner; 3], level: Level.Low, name: null, tags: [0; 3], next: null },
+    ];
+    let s = &shapes[0];
+    let sname = &s.name as *raw *raw u8 as *raw u8;
+    let snext = &s.next as *raw *raw Point as *raw Point;
+    print(c.str(unsafe { check_shape(s, &s.corners, &s.level, sname, &s.tags, snext) as *const u8 }));
+
+    let tiny = [Tiny { on: false, v: 1 }, Tiny { on: true, v: 2 }];
+    print(c.str(unsafe { check_tiny(&tiny[0]) as *const u8 }));
+
+    var back = Mixed { a: 0, b: 0, c: 0, d: false, e: 0, f: 0 };
+    unsafe { fill_mixed(&back); }
+    print("from C ", back.a, " ", back.b, " ", back.c, " ", back.d, " ", back.e, " ", back.f, "\n");
+    var sh = Shape { corners: [corner; 3], level: Level.Low, name: null, tags: [0; 3], next: null };
+    unsafe { fill_shape(&sh); }
+    print("from C ", sh.corners[1].x, " ", sh.level == Level.Mid, " ", sh.tags[0], "\n");
+}
+
+// c: layout.c
+// out: Mixed 1 -2 3 1 4000000000 255
+// out: Shape 99 1 tri 3 7
+// out: Tiny 0 1 2
+// out: from C 200 -1234567890123 -300 true 4000000000 9
+// out: from C -5 true 65535
