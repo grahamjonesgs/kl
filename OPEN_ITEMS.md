@@ -289,7 +289,11 @@ the merge.
     after the access", CPU_ARCHITECTURE §15. Stores now post through the
     store queue, so it is one instruction later than in October. The new
     value is always in memory at the halt. Making it precise is a pipeline
-    change, Graham's call (the CPU session puts it to him).
+    change, Graham's call; he asked for it. The CPU session's precise
+    watchpoints (klaussCPU dbgwprec 50876c3, debug_50876c3.bit) were tested
+    the same day: write, read, and `next` across a watched store all stop
+    where the emulator does. The board's lldb transcripts are identical to
+    the emulator's.
   - Reading MMIO through the debugger is off by design in klausscc (some
     reads have side effects); `process plugin packet monitor mmio on`
     allows it. The guide's debugging chapter should say so.
