@@ -195,6 +195,16 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     Some(prog)
 }
 
+/// The hidden locals of check/option.rs (milestone O), and what messages
+/// call them instead.
+const HIDDEN_O: [(&str, &str); 5] = [
+    ("value$", "the value taken out of the `Option` or `Result`"),
+    ("error$", "the error `?` returns"),
+    ("let-else$", "the value the let-else matches"),
+    ("timeout$", "the `wait change`'s timeout flag"),
+    ("wait$", "the `wait change`'s new value"),
+];
+
 /// A method call's temporary receiver is the hidden local `self$T.f$`
 /// (milestone R); the messages that name a local name it so, quoted
 /// (`` `self$T.f$` ``, or a path `` `self$T.f$.items[..]` ``). Say what it
@@ -225,10 +235,25 @@ fn hidden_names(diags: &mut Diags) {
             }
         }
         out.push_str(rest);
+        // The hidden locals of Option and Result (milestone O,
+        // check/option.rs), alone or as the start of a path.
+        for (name, what) in HIDDEN_O {
+            let quoted = format!("`{name}`");
+            while let Some(i) = out.find(&quoted) {
+                out.replace_range(i..i + quoted.len(), what);
+            }
+            let start = format!("`{name}");
+            while let Some(i) = out.find(&start) {
+                let Some(q) = out[i + 1..].find('`') else { break };
+                let path = out[i + start.len()..i + 1 + q].trim_start_matches('.').to_string();
+                out.replace_range(i..i + 2 + q, &format!("`{path}` of {what}"));
+            }
+        }
         out
     }
+    let hidden = |t: &str| t.contains("`self$") || HIDDEN_O.iter().any(|(n, _)| t.contains(&format!("`{n}")));
     for d in &mut diags.list {
-        if !d.msg.contains("`self$") && !d.notes.iter().any(|(_, n)| n.contains("`self$")) && !d.helps.iter().any(|h| h.contains("`self$")) {
+        if !hidden(&d.msg) && !d.notes.iter().any(|(_, n)| hidden(n)) && !d.helps.iter().any(|h| hidden(h)) {
             continue;
         }
         d.msg = fix(&d.msg);
@@ -649,15 +674,16 @@ fn view_of(t: &Type, v: View) -> Type {
     }
 }
 
-/// Is `x` an empty value that owns nothing (`null`, `[]`, or a repeat or
-/// array of them), so it may be repeated?
-fn empty_value(x: &hir::Expr) -> bool {
+/// Is `x` an empty value that owns nothing (`null`, `[]`, a variant whose
+/// values own nothing, or a repeat or array of them), so it may be
+/// repeated?
+fn empty_value(x: &hir::Expr, d: &crate::types::Defs) -> bool {
     match &x.kind {
         H::Null | H::EmptyGrowable => true,
-        // `None`, or a variant holding only empty values.
-        H::Variant(_, _, xs) => xs.iter().all(empty_value),
-        H::ArrayRepeat(e, _) => empty_value(e),
-        H::ArrayLit(xs) => xs.iter().all(empty_value),
+        // `None`, `Ok(0)`: a variant whose values own nothing (milestone O).
+        H::Variant(_, _, xs) => xs.iter().all(|v| !crate::types::owns(&v.ty, d) || empty_value(v, d)),
+        H::ArrayRepeat(e, _) => empty_value(e, d),
+        H::ArrayLit(xs) => xs.iter().all(|v| empty_value(v, d)),
         _ => false,
     }
 }
@@ -731,8 +757,6 @@ fn literal_like(e: &ast::Expr) -> bool {
 
 /// Does `e` take its type from its context alone (milestone O): `None`,
 /// `Ok(x)`, `Err(e)`, `Some` of one of those, or a block ending in one?
-/// Then the other branch of an `if` or `match`, or the other operand of
-/// `==`, is checked first, to give it the type.
 fn needs_context(e: &ast::Expr) -> bool {
     match &e.kind {
         A::Name(n) => n == "None",
@@ -743,6 +767,22 @@ fn needs_context(e: &ast::Expr) -> bool {
         },
         A::Block(b) | A::Unsafe(b) => b.tail.as_deref().is_some_and(needs_context),
         _ => false,
+    }
+}
+
+/// How much `e` wants its type from the other branch of an `if` or
+/// `match`, the other side of `==` or the other elements of an array,
+/// which are checked first when they want it less: 0, it has a type of its
+/// own; 1, it has one only when nothing says otherwise (literals, `[1, 2]`,
+/// `Some(1)`: an `Option<i64>`, unless the other side is an `Option<u8>`);
+/// 2, it has none (`None`, `Ok(x)`, `Err(e)`: `needs_context`).
+fn context_rank(e: &ast::Expr) -> u8 {
+    let some_literal = |e: &ast::Expr| matches!(&e.kind, A::Call(f, args) if matches!(&f.kind, A::Name(n) if n == "Some") && args.len() == 1 && untyped_literal(&args[0]));
+    match &e.kind {
+        _ if needs_context(e) => 2,
+        _ if untyped_literal(e) || some_literal(e) => 1,
+        A::Block(b) | A::Unsafe(b) if b.stmts.is_empty() => b.tail.as_deref().map_or(0, context_rank),
+        _ => 0,
     }
 }
 
@@ -2642,7 +2682,8 @@ impl FnChecker<'_> {
                 let mut elem_ty = want_elem.clone();
                 // Without an expected type, the first element that isn't
                 // just literals sets the type: `[1, x]` with x: u8 is [2]u8.
-                if let (None, Some(k)) = (&elem_ty, elems.iter().position(|el| !literal_like(el) && !needs_context(el))) {
+                let first = elems.iter().position(|el| context_rank(el) == 0).or_else(|| elems.iter().position(|el| context_rank(el) == 1 && !literal_like(el)));
+                if let (None, Some(k)) = (&elem_ty, first) {
                     let x = self.expr(&elems[k], None);
                     if !x.ty.is_flexible() {
                         elem_ty = Some(x.ty.clone());
@@ -2729,10 +2770,10 @@ impl FnChecker<'_> {
                 if !self.g.no_view_in(&t, span, "an array's elements", self.diags) {
                     return err_expr(span);
                 }
-                if crate::types::owns(&t, &self.g.defs()) && !empty_value(&x) {
+                if crate::types::owns(&t, &self.g.defs()) && !empty_value(&x, &self.g.defs()) {
                     let ts = self.show(&t);
                     self.diags.push(
-                        Diag::error(v.span, format!("`[x; n]` can't repeat a {ts}: it owns memory, and copies would own it too"))
+                        Diag::error(v.span, format!("`[x; n]` can't repeat {}: it owns memory, and copies would own it too", crate::names::a_type(&ts)))
                             .note(None, "repeat the empty value (`null` or `[]`) and fill the elements in, or write each one"),
                     );
                     return err_expr(span);
@@ -2852,12 +2893,10 @@ impl FnChecker<'_> {
                 let c = self.expr_as(cond, &Type::Bool);
                 // `if c { null } else { p }` with no expected type: the else
                 // branch types the literal, as `p == null` does.
-                let untyped = |e: &ast::Expr| literal_like(e) || needs_context(e);
-                let then_literal = then.stmts.is_empty() && then.tail.as_deref().is_some_and(untyped);
-                let else_typed = els.as_deref().filter(|x| match &x.kind {
-                    A::Block(b) => !b.tail.as_deref().is_some_and(untyped),
-                    _ => !needs_context(x),
-                });
+                // (Also `if c { None } else { Some(1) }`: milestone O.)
+                let then_rank = if then.stmts.is_empty() { then.tail.as_deref().map_or(0, context_rank) } else { 0 };
+                let then_literal = then_rank > 0;
+                let else_typed = els.as_deref().filter(|x| context_rank(x) < then_rank);
                 if let (None, true, Some(x)) = (expected, then_literal, else_typed) {
                     let else_span = x.span;
                     let x = self.expr(x, None);
@@ -3475,8 +3514,7 @@ impl FnChecker<'_> {
         let mk = |kind| hir::Expr { kind, ty: Type::Bool, span };
         // A side that is only literals (`[1, 2]`, `0`) takes the other
         // side's type, so the other side is checked first.
-        let untyped = |e: &ast::Expr| untyped_literal(e) || needs_context(e);
-        let (a, b) = if untyped(l) && !untyped(r) {
+        let (a, b) = if context_rank(l) > context_rank(r) {
             let b = self.expr(r, None);
             let a = self.expr(l, cmp_hint(&b.ty).as_ref());
             (a, b)
@@ -4411,7 +4449,7 @@ impl FnChecker<'_> {
         // so `match x { 0 => 1, _ => y }` with y: u8 is u8.
         let mut order: Vec<usize> = (0..arms.len()).collect();
         if expected.is_none() {
-            order.sort_by_key(|&k| literal_like(&arms[k].body) || needs_context(&arms[k].body));
+            order.sort_by_key(|&k| context_rank(&arms[k].body));
         }
         let mut want: Option<Type> = expected.cloned();
         let mut ty: Option<Type> = None;
@@ -4514,7 +4552,7 @@ impl FnChecker<'_> {
                 if self.bind_view.is_some() && crate::types::owns(&ty, &self.g.defs()) {
                     let t = self.show(&ty);
                     self.diags.push(
-                        Diag::error(id.span, format!("`{}` can't be bound to the whole value here: a {t} owns memory, and the value is reached through a view, an index or a global", id.name))
+                        Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
                             .note(None, "match its variants instead: their owner values are bound as views of them"),
                     );
                 }
@@ -4549,7 +4587,15 @@ impl FnChecker<'_> {
             ast::PatKind::Variant { enum_name, variant, fields } => {
                 let key = self.g.key(&enum_name.name, enum_name.span);
                 let Some(&eid) = self.g.enum_ids.get(key.as_ref()) else {
-                    if !self.g.broken.iter().any(|b| b == key.as_ref()) {
+                    if let Some(b) = crate::types::Builtin::from_name(&enum_name.name) {
+                        // `Option.Some(x)`: as for the expression, the
+                        // variants are written bare (milestone O).
+                        let vs = if b == crate::types::Builtin::Option { "`Some(x)` and `None`" } else { "`Ok(x)` and `Err(e)`" };
+                        self.diags.push(
+                            Diag::error(p.span, format!("`{}` is a built-in type, and its variants are written bare", enum_name.name))
+                                .help(format!("write {vs}, without `{}.`", enum_name.name)),
+                        );
+                    } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                         self.error(enum_name.span, format!("unknown enum `{}`", enum_name.name));
                     }
                     self.bind_all_as_error(fields);

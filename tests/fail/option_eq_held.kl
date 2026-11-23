@@ -1,0 +1,18 @@
+// `==` holds its left operand, an `Option` of a view, while the right one
+// runs: a call there can't grow what it views (milestone O's review).
+fn grow(v: *[dyn]i64) -> Option<*const i64> {
+    for i in 0..100 {
+        append(v, i);
+    }
+    None
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    let o: Option<*const i64> = Some(&v[0]);
+    print(o == grow(&v), "\n");
+    free(v);
+}
+
+// error: option_eq_held.kl:14:16: error: cannot lend a writable view of `v` to this call while a read-only view of `v[..]` is in use

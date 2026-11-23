@@ -147,6 +147,9 @@ pub struct Globals {
     /// (caller, callee, where): check.rs `linux_library_uses`.
     pub linux_lib: RefCell<Vec<(FuncId, usize, Span)>>,
     pub linux_calls: RefCell<Vec<(Option<FuncId>, FuncId, Span)>>,
+    /// `Option`/`Result` types written before the fields were resolved,
+    /// for the owner-and-view check (`mixed_later`).
+    pub pending_mixed: RefCell<Vec<(Builtin, Vec<Type>, Span)>>,
 }
 
 impl Globals {
@@ -331,15 +334,11 @@ impl Globals {
     /// value type; a `Result` can't hold both an owner and a view (it
     /// would be both: moved, and live only where views may).
     pub fn generic(&self, b: Builtin, args: Vec<Type>, span: Span, diags: &mut Diags) -> Type {
-        let defs = self.defs();
-        let owner = args.iter().find(|t| crate::types::owns(t, &defs));
-        let viewer = args.iter().find(|t| crate::types::view_like(t, &defs));
-        if let (Some(o), Some(v)) = (owner, viewer) {
-            diags.push(
-                Diag::error(span, format!("a `{}` can't hold both an owner ({}) and a view ({})", b.name(), self.show(o), self.show(v)))
-                    .note(None, "an `Option` or `Result` holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both")
-                    .help("make the error an owner too (a String, an enum of codes), or return an index instead of the view"),
-            );
+        // Whether an argument owns memory needs its fields: before the
+        // structs and enums are resolved, the check waits (`mixed_later`).
+        if !self.layouts_ready {
+            self.pending_mixed.borrow_mut().push((b, args.clone(), span));
+        } else if self.mixed(b, &args, span, diags) {
             return Type::Error;
         }
         if let Some(t) = args.iter().find(|t| matches!(t, Type::Unit | Type::Never)) {
@@ -347,6 +346,30 @@ impl Globals {
             return Type::Error;
         }
         Type::Tagged(self.enums.intern(b, args, &self.structs))
+    }
+
+    /// Report a `b<args>` (written at `span`) that holds both an owner and
+    /// a view.
+    fn mixed(&self, b: Builtin, args: &[Type], span: Span, diags: &mut Diags) -> bool {
+        let defs = self.defs();
+        let owner = args.iter().find(|t| crate::types::owns(t, &defs));
+        let viewer = args.iter().find(|t| crate::types::view_like(t, &defs));
+        let (Some(o), Some(v)) = (owner, viewer) else { return false };
+        diags.push(
+            Diag::error(span, format!("a `{}` can't hold both an owner ({}) and a view ({})", b.name(), self.show(o), self.show(v)))
+                .note(None, "an `Option` or `Result` holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both")
+                .help("make the error an owner too (a String, an enum of codes), or return an index instead of the view"),
+        );
+        true
+    }
+
+    /// The `Option`s and `Result`s written before the structs' and enums'
+    /// fields were known, checked now that they are.
+    fn mixed_later(&self, diags: &mut Diags) {
+        let pending = std::mem::take(&mut *self.pending_mixed.borrow_mut());
+        for (b, args, span) in pending {
+            self.mixed(b, &args, span, diags);
+        }
     }
 
     /// The name of a struct or enum (its key).
@@ -597,6 +620,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         mods: module.mods.clone(),
         linux_lib: RefCell::new(Vec::new()),
         linux_calls: RefCell::new(Vec::new()),
+        pending_mixed: RefCell::new(Vec::new()),
     };
 
     // 1. Struct and enum names, so field types and signatures can refer to
@@ -843,6 +867,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     }
 
     g.layouts_ready = true;
+    g.mixed_later(diags);
 
     // 4. Function signatures (of the functions step 1b registered).
     for item in &module.items {

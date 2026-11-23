@@ -1,0 +1,42 @@
+// From the review of milestone O: `Some` of a literal takes its type from
+// the other side of `==`, the other branch of an `if` or `match`, or the
+// other elements of an array; `>=` and `>>=` right after type arguments;
+// `[Ok(0); n]` repeats (`Ok(0)` owns nothing, though the Result may).
+
+fn main() {
+    let o: Option<u8> = Some(1);
+    print(Some(1) == o, " ", o == Some(1), "\n");
+    let b = if o.is_some() { Some(2) } else { o };
+    let c = match 3 { 1 => Some(2), _ => o };
+    let a = [Some(250), o];
+    print(b.unwrap() + 1, " ", c.unwrap(), " ", a[0].unwrap() + 10, "\n");
+    let p: Option<Option<i64>>= None;
+    let q: Option<i64>= Some(-5);
+    print(p.is_none(), " ", q.unwrap(), "\n");
+    var r: [3]Result<i64, String> = [Ok(0); 3];
+    var s: String = [];
+    append(&s, "err");
+    r[1] = Err(s);
+    for x in 0..3 {
+        match take(&r[x]) {
+            Ok(n) => print("ok ", n, "\n"),
+            Err(e) => {
+                print(e, "\n");
+                free(e);
+            }
+        }
+    }
+    // Without a context `Some(1)` is still an `Option<i64>`.
+    let big = Some(1);
+    print(big.unwrap() + 4_000_000_000, "\n");
+}
+
+// out: true true
+// out: 3 1 4
+// out: true -5
+// out: ok 0
+// out: err
+// out: ok 0
+// out: 4000000001
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

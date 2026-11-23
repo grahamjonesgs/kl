@@ -399,7 +399,7 @@ fn methods(s: &mut Session) -> Result<(), String> {
 /// after `o.`; no instantiation is offered as a name; `?` errors show.
 fn option(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "use text;\n\nfn half(n: i64) -> Option<i64> {\n    if n % 2 == 0 { Some(n / 2) } else { None }\n}\n\nfn main() {\n    let o = half(4);\n    let r = text.parse_int(\"7\");\n    let q = Some(r);\n    if let Some(h) = o { print(h); }\n    print(o.unwrap(), q.is_some());\n}\n";
+    let text = "use text;\n\nfn half(n: i64) -> Option<i64> {\n    if n % 2 == 0 { Some(n / 2) } else { None }\n}\n\nfn main() {\n    let o = half(4);\n    let r = text.parse_int(\"7\");\n    let q = Some(r);\n    if let Some(h) = o { print(h); }\n    let Some(k) = o else { return; };\n    print(o.unwrap(), q.is_some(), k);\n}\n";
     let uri = format!("file://{}", dir.join("option.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -417,6 +417,11 @@ fn option(s: &mut Session) -> Result<(), String> {
     has("hover on a built-in method", &h, &["unwrap(self: Self) -> T"])?;
     let h = s.request(94, "textDocument/hover", &at(&uri, pos(text, "Some(h)", 0, 0)))?;
     has("hover on a variant in a pattern", &h, &["Some(i64)", "variant of `Option<i64>`"])?;
+    lacks("hover on a variant in a pattern", &h, &["= 1"])?;
+    let h = s.request(98, "textDocument/hover", &at(&uri, pos(text, "print(h)", 0, 6)))?;
+    has("hover on an `if let` binding", &h, &["h: i64", "bound by `if let`"])?;
+    let h = s.request(99, "textDocument/hover", &at(&uri, pos(text, "q.is_some(), k", 0, 13)))?;
+    has("hover on a let-else name", &h, &["let k: i64", "bound by `let ... else`"])?;
     let typing = text.replace("    print(o.unwrap()", "    o.\n    print(o.unwrap()");
     change(s, &uri, 2, &typing);
     let c = s.request(95, "textDocument/completion", &at(&uri, pos(&typing, "    o.\n", 0, 6)))?;
@@ -425,7 +430,7 @@ fn option(s: &mut Session) -> Result<(), String> {
     let c = s.request(96, "textDocument/completion", &at(&uri, pos(text, "print(o.unwrap", 0, 0)))?;
     has("completion of names with Option", &c, &[r#""label":"Some""#, r#""label":"None""#, r#""label":"Ok""#, r#""label":"Err""#, r#""label":"Option""#, r#""label":"Result""#])?;
     lacks("completion of names with Option", &c, &[r#""label":"Option<i64>""#])?;
-    let bad = text.replace("print(o.unwrap(), q.is_some());", "let x = o?;");
+    let bad = text.replace("print(o.unwrap(), q.is_some(), k);", "let x = o?;");
     change(s, &uri, 3, &bad);
     let d = s.latest_diagnostics(&uri)?;
     has("diagnostics of a bad `?`", &d, &["returns early from `main`, which doesn't return an `Option` or a `Result`"])?;

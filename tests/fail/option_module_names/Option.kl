@@ -1,0 +1,4 @@
+// A module named like a built-in type (milestone O).
+pub fn f() -> i64 {
+    2
+}

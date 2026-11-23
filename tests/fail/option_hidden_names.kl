@@ -1,0 +1,13 @@
+// The hidden local `unwrap` takes the value into (milestone O) is named
+// for what it is in messages, never `value$`.
+struct S { name: str }
+
+fn main() {
+    var s: String = [];
+    append(&s, "dyn");
+    let o: Option<str> = Some(s);
+    let c = S { name: o.unwrap() };
+}
+
+// error: option_hidden_names.kl:9:23: error: can't store this str in the field `S.name`: it views the str an Option<str> holds (through the value taken out of the `Option` or `Result`)
+// no-error: value$

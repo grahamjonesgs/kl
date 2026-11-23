@@ -969,18 +969,27 @@ impl Parser<'_> {
         }
     }
 
-    /// Is the next token a `>` closing type arguments (or `>>`, two)?
+    /// Is the next token a `>` closing type arguments (or the start of
+    /// `>>`, `>=`, `>>=`)?
     fn at_close_angle(&self) -> bool {
-        matches!(self.peek(), Tok::Gt | Tok::Shr)
+        matches!(self.peek(), Tok::Gt | Tok::Shr | Tok::Ge | Tok::ShrEq)
     }
 
     /// The `>` closing type arguments: `>>` closes two (`Option<Option<T>>`),
     /// so it is split, and the second `>` stays for the outer type.
     fn close_angle(&mut self) -> PResult<Span> {
-        if self.at(&Tok::Shr) {
+        // `>>`, `>=` and `>>=` start with this `>`: the rest stays
+        // (`Option<i64>= None`, `Option<Option<i64>>= None`).
+        let rest = match self.peek() {
+            Tok::Shr => Some(Tok::Gt),
+            Tok::Ge => Some(Tok::Eq),
+            Tok::ShrEq => Some(Tok::Ge),
+            _ => None,
+        };
+        if let Some(rest) = rest {
             let t = &mut self.toks[self.pos];
             let first = Span { lo: t.span.lo, hi: t.span.lo + 1 };
-            t.tok = Tok::Gt;
+            t.tok = rest;
             t.span.lo += 1;
             return Ok(first);
         }

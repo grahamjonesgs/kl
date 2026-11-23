@@ -163,6 +163,17 @@ pub fn rescope(mark: usize, scope: Span, kind: &'static str) {
     });
 }
 
+/// The locals declared since `mark` are of this kind (a let-else's names).
+pub fn rekind(mark: usize, kind: &'static str) {
+    with(|ix| ix.locals.iter_mut().skip(mark).for_each(|l| l.kind = kind));
+}
+
+/// Forget the locals declared since `mark` (a let-else's inner bindings,
+/// which the program sees only through the `let` after them).
+pub fn forget(mark: usize) {
+    with(|ix| ix.locals.truncate(mark));
+}
+
 /// The enums again once every body is checked: the instantiations of
 /// `Option` and `Result` the bodies made (milestone O) are added to the
 /// table then.

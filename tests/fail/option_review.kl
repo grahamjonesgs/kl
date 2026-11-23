@@ -1,0 +1,31 @@
+// From the review of milestone O: a let-else binding one name twice; a
+// `Result` of an owner and a view whose struct is declared after its use
+// (the check waits for the fields); `Option.Some(x)` in a pattern; `[x; n]`
+// of `Some` of an owner (the article: "an Option<String>").
+enum E { A, B(String, String) }
+
+struct W { f: fn(Result<A, str>) -> i64 }
+struct A { s: String }
+
+fn mk() -> E {
+    E.A
+}
+
+fn main() {
+    let E.B(z, z) = mk() else { return; };
+    print(z, "\n");
+    let o: Option<i64> = None;
+    match o {
+        Option.Some(x) => {}
+        _ => {}
+    }
+    var s: String = [];
+    let a: [3]Option<String> = [Some(s); 3];
+}
+
+// error: option_review.kl:7:18: error: a `Result` can't hold both an owner (A) and a view (str)
+// error: option_review.kl:15:16: error: `z` is bound twice in this pattern
+// error: option_review.kl:19:9: error: `Option` is a built-in type, and its variants are written bare
+// error: option_review.kl:23:33: error: `[x; n]` can't repeat an Option<String>: it owns memory, and copies would own it too
+// error: help: write `Some(x)` and `None`, without `Option.`
+// no-error: unknown name `z`

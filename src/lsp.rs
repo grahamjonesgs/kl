@@ -851,6 +851,10 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 "param" => (format!("{}: {ty}", l.name), "parameter"),
                 "for" => (format!("{}: {ty}", l.name), "loop variable"),
                 "match" => (format!("{}: {ty}", l.name), "bound by a `match` arm"),
+                "if let" => (format!("{}: {ty}", l.name), "bound by `if let`"),
+                "while let" => (format!("{}: {ty}", l.name), "bound by `while let`"),
+                "let-else" => (format!("let {}: {ty}", l.name), "bound by `let ... else`"),
+                "var-else" => (format!("var {}: {ty}", l.name), "bound by `var ... else`"),
                 k => (format!("{k} {}: {ty}", l.name), "local variable"),
             };
             format!("{}\n\n{what}", md_code(&code))
@@ -898,9 +902,12 @@ fn describe(a: &Analysis, def: &Def) -> String {
             with_doc(md_code(&format!("enum {}: {} {{\n{}\n}}", e.name, e.tag.name(), vs.join("\n"))), &doc)
         }
         // `Some(x)` in a pattern: a built-in enum's variant (milestone O).
+        // (Its tag is an implementation detail: not shown.)
         Def::Variant(id, i) if ix.enums[*id].generic.is_some() => {
             let e = &ix.enums[*id];
-            format!("{}\n\nvariant of `{}`", md_code(&variant_text(a, &e.variants[*i])), e.name)
+            let v = &e.variants[*i];
+            let text = if v.fields.is_empty() { v.name.clone() } else { format!("{}({})", v.name, v.fields.iter().map(|t| show(a, t)).collect::<Vec<_>>().join(", ")) };
+            format!("{}\n\nvariant of `{}`", md_code(&text), e.name)
         }
         Def::Variant(id, i) => {
             let e = &ix.enums[*id];

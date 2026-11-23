@@ -200,9 +200,9 @@ impl FnChecker<'_> {
         let (bind_view, matchable) = self.scrutinee(&s, x.span);
         // `if let Some(v) = o { None } else { Some(1) }`: the else branch
         // gives the type.
-        let then_untyped = then.stmts.is_empty() && then.tail.as_deref().is_some_and(|t| literal_like(t) || needs_context(t));
+        let then_rank = if then.stmts.is_empty() { then.tail.as_deref().map_or(0, context_rank) } else { 0 };
         let early_else = match els {
-            Some(e) if expected.is_none() && then_untyped && !needs_context(e) => Some(self.expr(e, None)),
+            Some(e) if expected.is_none() && context_rank(e) < then_rank => Some(self.expr(e, None)),
             _ => None,
         };
         self.scopes.push(HashMap::new());
@@ -213,7 +213,7 @@ impl FnChecker<'_> {
             _ => expected.cloned(),
         };
         let mut t = self.block(then, want.as_ref());
-        crate::ide::rescope(mark, pat.span.to(then.span), "match");
+        crate::ide::rescope(mark, pat.span.to(then.span), "if let");
         self.scopes.pop();
         if let Some(w) = expected
             && lendable(&t.ty, w)
@@ -276,7 +276,7 @@ impl FnChecker<'_> {
         let mark = crate::ide::mark();
         let p = self.refutable_pattern(pat, &s.ty, matchable, bind_view, "while let");
         let b = self.unit_block(body);
-        crate::ide::rescope(mark, pat.span.to(body.span), "match");
+        crate::ide::rescope(mark, pat.span.to(body.span), "while let");
         self.scopes.pop();
         self.loops.pop();
         let bty = b.ty.clone();
@@ -314,6 +314,20 @@ impl FnChecker<'_> {
             ast::PatKind::Variant { fields, .. } | ast::PatKind::Builtin { fields, .. } => fields.iter().flatten().flatten().cloned().collect(),
             _ => Vec::new(),
         };
+        // A name bound twice (each name gets a `let` of its own below, so
+        // the second would hide the first): `match`'s error.
+        for (k, n) in names.iter().enumerate() {
+            if names[..k].iter().any(|m| m.name == n.name) {
+                self.error(n.span, format!("`{}` is bound twice in this pattern", n.name));
+                // The names still exist after it (no second message).
+                for (j, m) in names.iter().enumerate() {
+                    if !names[..j].iter().any(|x| x.name == m.name) {
+                        self.declare(&m.name, Type::Error, mutable, m.span);
+                    }
+                }
+                return (hir::Stmt::Expr(err_expr(span)), false);
+            }
+        }
         // No names: `match init { PATTERN => {}, _ => els }`.
         if names.is_empty() {
             self.scopes.push(HashMap::new());
@@ -354,6 +368,7 @@ impl FnChecker<'_> {
             };
             self.scopes.push(HashMap::new());
             let before = self.diags.list.len();
+            let inner_mark = crate::ide::mark();
             // Report a bad pattern once (for the first name).
             let p = self.refutable_pattern(&only, &scrut.ty, matchable, bind_view, "let-else");
             if k > 0 {
@@ -361,6 +376,7 @@ impl FnChecker<'_> {
             }
             let inner = self.lookup(&name.name);
             self.scopes.pop();
+            crate::ide::forget(inner_mark);
             let ty = inner.map_or(Type::Error, |id| self.locals[id].ty.clone());
             let value = match inner {
                 Some(id) => hir::Expr { kind: H::Local(id), ty: ty.clone(), span: name.span },
@@ -374,7 +390,9 @@ impl FnChecker<'_> {
             });
             let arms = vec![hir::Arm { pats: vec![p], guard: None, body: value }, hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: other }];
             let m = hir::Expr { kind: H::Match(Box::new(scrut.clone()), arms), ty: ty.clone(), span };
+            let outer_mark = crate::ide::mark();
             let id = self.declare(&name.name, ty, mutable, name.span);
+            crate::ide::rekind(outer_mark, if mutable { "var-else" } else { "let-else" });
             stmts.push(hir::Stmt::Let(id, m));
         }
         let first = stmts.remove(0);

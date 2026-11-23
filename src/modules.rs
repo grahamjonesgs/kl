@@ -476,7 +476,20 @@ fn module_clashes(mods: &Modules, m: usize, uses: &[ast::Use], diags: &mut Diags
     let mut seen: Vec<&str> = Vec::new();
     for u in uses {
         let n = &u.name.name;
-        if seen.contains(&n.as_str()) || !matches!(mods.used(m, n), Some((Some(_), _))) {
+        if seen.contains(&n.as_str()) {
+            continue;
+        }
+        // `Option`, `Result` and their variants (milestone O) name built-in
+        // things: `Ok.x` or `Option.x` couldn't also be a module's item.
+        if let Some(what) = reserved_module(n) {
+            seen.push(n);
+            diags.push(
+                Diag::error(u.name.span, format!("a module can't be named `{n}`: {what}"))
+                    .help(format!("rename the file `{n}.kl`")),
+            );
+            continue;
+        }
+        if !matches!(mods.used(m, n), Some((Some(_), _))) {
             continue;
         }
         seen.push(n);
@@ -502,6 +515,17 @@ fn module_clashes(mods: &Modules, m: usize, uses: &[ast::Use], diags: &mut Diags
                     .note(None, format!("devices are visible in every module, so `{n}.x` would mean both a register and a module's item")),
             );
         }
+    }
+}
+
+/// Why `n` can't name a module, if it can't: a built-in type, or a variant
+/// written bare (milestone O).
+fn reserved_module(n: &str) -> Option<&'static str> {
+    match n {
+        "Option" | "Result" => Some("it is a built-in type"),
+        "Some" | "None" => Some("it is a variant of the built-in `Option`"),
+        "Ok" | "Err" => Some("it is a variant of the built-in `Result`"),
+        _ => None,
     }
 }
 

@@ -1,0 +1,17 @@
+// A function value with an `Option` of a view as its parameter: its view
+// result borrows what the argument's Option views (milestone O's review:
+// a mutant counting only plain views survived).
+fn pick(a: Option<*i64>) -> *i64 {
+    a.unwrap()
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    append(&v, 5);
+    let fv: fn(Option<*i64>) -> *i64 = pick;
+    let p = fv(Some(&v[0]));
+    free(v);
+    print(*p, "\n");
+}
+
+// error: option_fn_value_view.kl:13:10: error: cannot free `v` while a view of `v[..]` is in use

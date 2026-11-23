@@ -71,7 +71,7 @@ every 250 ms {
 
 fn main() {
     seed ^= Timer.clock_ms;
-    var best: i64 = -1;
+    var best: Option<i64> = None;
     for round in 1..ROUNDS + 1 {
         let o = play();
         Board.leds = 0;
@@ -81,16 +81,15 @@ fn main() {
             Outcome.Reaction(ms) => {
                 Seg7.all = (round as u32) << 28 | display.bcd(ms as u32);
                 print(ms, " ms\n");
-                if best < 0 || ms < best { best = ms; }
+                if best.is_none() || ms < best.unwrap() { best = Some(ms); }
             }
             Outcome.TooSoon => print("too soon\n"),
             Outcome.TooSlow => print("too slow\n"),
         }
     }
-    if best < 0 {
-        print("best: none\n");
-    } else {
-        print("best: ", best, " ms\n");
+    match best {
+        Some(ms) => print("best: ", ms, " ms\n"),
+        None => print("best: none\n"),
     }
     Seg7.blank.trigger();
     Rgb.led1 = 0;

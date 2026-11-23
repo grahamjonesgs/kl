@@ -1,0 +1,12 @@
+// `Option`, `Result`, `Some`, `None`, `Ok` and `Err` can't name a module:
+// `Ok.f()` or `Option.f()` would also mean a built-in (milestone O).
+use Ok;
+use Option;
+
+fn main() {
+    print(Ok.f(), "\n");
+}
+
+// error: main.kl:3:5: error: a module can't be named `Ok`: it is a variant of the built-in `Result`
+// error: main.kl:4:5: error: a module can't be named `Option`: it is a built-in type
+// error: help: rename the file `Ok.kl`
