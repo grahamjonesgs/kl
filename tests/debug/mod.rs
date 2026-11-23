@@ -295,3 +295,55 @@ pub fn lldb_emulator(out_dir: &Path) -> Result<(), String> {
     let uart = uart.join().unwrap_or_default();
     result.map_err(|e| format!("{e}\n--- klausscc:\n{log}--- UART:\n{uart}"))
 }
+
+/// lldb on the x86_64 `-g` build of tests/debug/modules: a module's
+/// function is `geo.norm1` (a breakpoint by that name, and in `bt`), and
+/// its types `geo.Point` and `geo.Shape`, which the formatters show as
+/// they show the program's own.
+pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/modules/main.kl");
+    let exe = out_dir.join("modules.lldb-pc");
+    let b = Command::new(KLC).args(["build", src.to_str().unwrap(), "-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "breakpoint set --name geo.norm1".into(),
+        "breakpoint set --file geo.kl --line 8".into(),
+        "run".into(),
+        "continue".into(),
+        "bt".into(),
+        "frame variable".into(),
+        "frame variable *p".into(),
+        "up".into(),
+        "frame variable p s ps".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "`geo.norm1(",
+        "at geo.kl:6",
+        "stop reason = breakpoint 2.1",
+        "`geo.norm1(p=",
+        "s=Rect(6, 7), ps=len=2) at geo.kl:",
+        "`kl.main at main.kl:11",
+        "(*const geo.Point) p = 0x",
+        "(geo.Shape) s = Rect(6, 7)",
+        "([]const geo.Point) ps = len=2 {",
+        "[0] = (x = 3, y = -4)",
+        "[1] = (x = 1, y = 2)",
+        "(i64) a = 7",
+        "(geo.Point) *p = (x = 3, y = -4)",
+        "(geo.Point) p = (x = 3, y = -4)",
+        "(geo.Shape) s = Rect(6, 7)",
+        "(geo.Point[2]) ps = {",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "modules")?;
+    in_order(&out, &expect)
+}

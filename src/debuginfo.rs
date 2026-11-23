@@ -113,10 +113,13 @@ impl Di {
         let st = self.node(&format!("!DISubroutineType(types: !{{{}}})", types.join(", ")));
         let sp_flags = if local { "DISPFlagLocalToUnit | DISPFlagDefinition" } else { "DISPFlagDefinition" };
         let flags = if artificial { "DIFlagPrototyped | DIFlagArtificial" } else { "DIFlagPrototyped" };
+        // A module's function (`display.text`) has no linkage name, so that
+        // debuggers show it by its name rather than by its symbol
+        // (`kl.display::text`).
+        let linkage = if name.contains('.') { String::new() } else { format!("linkageName: {}, ", mstr(linkage)) };
         self.node(&format!(
-            "distinct !DISubprogram(name: {}, linkageName: {}, scope: !{file}, file: !{file}, line: {line}, type: !{st}, scopeLine: {line}, flags: {flags}, spFlags: {sp_flags}, unit: !{})",
+            "distinct !DISubprogram(name: {}, {linkage}scope: !{file}, file: !{file}, line: {line}, type: !{st}, scopeLine: {line}, flags: {flags}, spFlags: {sp_flags}, unit: !{})",
             mstr(name),
-            mstr(linkage),
             self.cu
         ))
     }

@@ -962,6 +962,8 @@ fn main() {
         jobs.push(("debug: llvm-dwarfdump --verify (-O0, -O2)".into(), Box::new(move || debug::dwarf_verifies(&d2, baremetal))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on the PC (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_pc(&d2))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb on a program of modules (tests/debug/modules)".into(), Box::new(move || debug::lldb_modules(&d2))));
         if baremetal {
             jobs.push(("debug: lldb on the emulator's gdbserver (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_emulator(&d))));
         }

@@ -1,0 +1,20 @@
+pub struct Point { x: i64, y: i64 }
+
+pub enum Shape { Rect(i64, i64), Dot }
+
+/// |x| + |y|, plus the shape's size and the points' count.
+pub fn norm1(p: *const Point, s: Shape, ps: []const Point) -> i64 {
+    let a = abs(p.x) + abs(p.y);
+    a + size(s) + ps.len // stop
+}
+
+fn abs(v: i64) -> i64 {
+    if v < 0 { -v } else { v }
+}
+
+fn size(s: Shape) -> i64 {
+    match s {
+        Shape.Rect(w, h) => w * h,
+        Shape.Dot => 0,
+    }
+}

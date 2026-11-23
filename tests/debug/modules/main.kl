@@ -1,0 +1,15 @@
+// lldb on a program of two modules (tests/debug/mod.rs `lldb_modules`):
+// a module's function shows as `geo.norm1` in a backtrace, and its types
+// as `geo.Point` and `geo.Shape`, with the formatters (kl_lldb.py) for a
+// tagged union and a slice of a module's structs.
+use geo;
+
+fn main() {
+    let p = geo.Point { x: 3, y: -4 };
+    let s = geo.Shape.Rect(6, 7);
+    let ps = [p, geo.Point { x: 1, y: 2 }];
+    let n = geo.norm1(&p, s, ps[..]);
+    print(n, "\n");
+}
+
+// out: 51
