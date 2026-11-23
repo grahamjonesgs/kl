@@ -714,6 +714,10 @@ fn main() {
 0 allocations outstanding
 ```
 
+(Here -1 stands for "no node". Chapter 9's `Option<i64>` says it in the
+type: `prev: Option<i64>`, `None` at the ends, and `while let Some(k) = i`
+for the walk.)
+
 When indexes won't do, **raw pointers** are the escape hatch: `*raw T` and
 `[]raw T` are pointers the compiler doesn't track, so they may be stored
 anywhere. `x as *raw T` makes one from any view or owner of a `T` (and `xs
@@ -758,7 +762,7 @@ fn main() {
 ```
 
 An `unsafe` block that needs none of this gets a warning. Calling C is
-`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 10).
+`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 11).
 
 ### `unsafe fn`
 
@@ -797,7 +801,7 @@ error: calling the unsafe fn `peek` needs an `unsafe` block
 ```
 
 `pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
-`c.str` is one (chapter 10).
+`c.str` is one (chapter 11).
 
 ## What is left to run time
 
@@ -906,7 +910,7 @@ Left to run time: leaks (`--leak-check`), null and bounds (every build),
 and `unsafe` code (`--checked`, which catches its use after free, double
 free, stale views and dead frames, except a pointer into a returned frame
 once a later call's frame has covered that memory again). Interrupt
-handlers can't use the heap at all, for a reason chapter 13 explains.
+handlers can't use the heap at all, for a reason chapter 14 explains.
 
 ## Exercises
 

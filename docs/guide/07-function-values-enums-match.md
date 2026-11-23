@@ -325,6 +325,10 @@ fn main() {
 error: `North` here is a new name that matches every value, not the variant; write `Dir.North`
 ```
 
+Two tagged unions are built in: `Option<T>` (`Some(x)` or `None`) and
+`Result<T, E>` (`Ok(x)` or `Err(e)`), for a value that may be missing and an
+operation that may fail. Chapter 9 is about them.
+
 ## Exercises
 
 1. Make a `[4]fn(i64) -> i64` table indexed by a `Dir`'s value. Use

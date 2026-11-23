@@ -3,7 +3,7 @@
 Everything not yet done in Kl: the language, its libraries, its tooling, and
 checks still to run. The plan and the history of what is done are in
 KL_LANGUAGE_PLAN.md; the user's view of the current limits is the guide's
-chapter 15, "Known limitations". Update this file as items start and finish.
+chapter 16, "Known limitations". Update this file as items start and finish.
 
 Status words: **chosen** (agreed, not started), **in progress**, **done**
 (with the commit), **open** (not chosen yet), **won't do**.
@@ -19,7 +19,7 @@ needs from the ones before:
 |---|---|---|---|
 | F | C interop: `extern fn`, `export fn`, C strings, C files in the build | – | **done** 2026-11-23 (d8b4db6, 7eaede8, 633f0ae, 5716d5d, 6853dc8; review fixes 99bd9cf and F6; plan §12); merged d02e97a. Board: Linux 274/274 normal and checked, the board's klc 24/24, /usr/bin/klc updated |
 | R | Methods: `impl` blocks, `p.len()` | – | **done** 2026-11-23 (e85e03e, 0822455, c56960d, 6f60a18, 1b4a5db, 1448344, 3977926; review fixes R8 714a829, R9; plan §13); merged f98de77. Board: Linux 294/294 normal and checked, the board's klc 26/26, /usr/bin/klc updated |
-| O | `Option` and `Result`, the `?` operator | R (their methods) | chosen |
+| O | `Option` and `Result`, the `?` operator | R (their methods) | **done** 2026-11-23 (a3f2dea, e944bff, 5887e99, 78443b4, O5; plan §14); not yet reviewed, merged or run on the board |
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | chosen |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | chosen |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | chosen |
@@ -57,7 +57,7 @@ needs Kl code or a compiler change.
 - Not in F: varargs (`printf`), callbacks with C calling conventions beyond
   plain `fn` values, C unions, bitfields.
 
-**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 10):
+**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §12, the guide's chapter 11):
 F1 d8b4db6 and 7eaede8 (the language, the C ABI of x86_64 and KlaussCPU, C files and
 `-l`, lib/c.kl with `c.string`, `c.ptr`, `c.str`, `c.malloc`, `c.free`,
 raw pointer slices `p[a..b]` and casts, the checked-build rule), F2
@@ -132,6 +132,23 @@ Why: the guide twice works around their absence (`-1` for "none yet", and
   `uart.try_getc` returns `Option<u8>`; `wait change ... within T ms`
   without `else` could give an `Option` (to decide in O).
 
+**Done** (2026-11-23, KL_LANGUAGE_PLAN.md §14, the guide's new chapter 9):
+O1 a3f2dea (the language: the types, the bare variants typed by their
+context, `?`, `if let`, `while let`, let-else, the methods, an `Option` of
+a view as a view in the borrow checker, C refusing them, the language
+server), O2 e944bff (the libraries: `text.parse_int` gives `Result<i64,
+text.ParseError>`, `find`/`find_char` `Option<i64>`, the split
+`Option<str>`, `uart.try_getc` `Option<u8>`; their users; six IR sums
+re-blessed), O3 5887e99 (tests on every target, lldb and the language
+server; fixes they found: `clone` of an `Option` of a view, a str through
+a function value's `Option<str>` parameter, the server's enum table, a
+`None` global, `wait change`'s `else` in a let-else), O4 78443b4 (editors),
+O5 (docs: the new chapter 9, chapters 10 to 17 renumbered). **Decided**
+(Graham, in the brief): `wait change ... within T ms` without `else`
+gives an `Option`. `cargo test` 3027/3027 (release). Still to do: an
+independent review, the board run (tests/board.sh and
+tests/board-native.sh include the new programs), the merge.
+
 ### S: the `os` module (Linux targets)
 
 Why: under Linux a Kl program has no arguments, no exit status, no stdin
@@ -194,7 +211,7 @@ and no files, only `print`.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
   glob imports, private fields; separate compilation (today every module is
   compiled every time).
-- **Ownership rules that are coarse** (chapter 15): one array's elements are
+- **Ownership rules that are coarse** (chapter 16): one array's elements are
   one place, a view of a global owner can't be held across a call, `for`
   can't bind owning elements, a returned view borrows all of its argument.
   Storing views needs lifetimes, which Kl chose not to have.

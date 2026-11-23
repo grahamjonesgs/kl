@@ -1,4 +1,4 @@
-# 15. Reference
+# 16. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -40,7 +40,7 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
-extern fn labs(x: i64) -> i64;               // a C function (chapter 10)
+extern fn labs(x: i64) -> i64;               // a C function (chapter 11)
 export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
@@ -104,6 +104,10 @@ n=2 3 0 0 true 200
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
   `extern` and `export` before `fn`, and `impl` before a type's name.
+- **`Some`, `None`, `Ok`, `Err`**: the variants of `Option` and `Result`,
+  written bare; they can name no function, type, global, local or
+  parameter (a variant, field or method may take them: those are written
+  qualified). `Option` and `Result` are built-in types.
 - **`self` and `Self`**: `self` is a method's receiver, `Self` the type of
   the `impl` block it is in; neither can name anything else (a variable,
   parameter, function, type, field, variant or method).
@@ -127,8 +131,10 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 10) |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 11) |
 | `fn(A, B) -> R` | function value; `null` allowed |
+| `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
+| `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `uN` (registers only) | an N-bit register or field value |
 
@@ -146,7 +152,8 @@ owner lends a view where one is expected (`box T` as `*T`, `[dyn]T` as
 live only in parameters, locals and temporaries (a str stored elsewhere must
 be static); while one is in use, what it views can't be grown, freed, moved
 or written by anything else. A function returns a view only when exactly
-one parameter is a view. Chapter 6.
+one parameter is a view. Chapter 6. An `Option` or `Result` holding an
+owner is an owner, and one holding a view is a view (chapter 9).
 
 ## Operators
 
@@ -168,7 +175,8 @@ From the tightest to the loosest. Binary operators associate to the left.
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
 side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `[a..=b]`,
-`f(x)`, `x.method(...)`, `.len`, `.cap`, `.trigger()`. `as` also makes raw pointers: `p as
+`f(x)`, `x.method(...)`, `.len`, `.cap`, `.trigger()`, `x?` (an `Option`'s
+or `Result`'s value; on `None` or `Err` the function returns it). `as` also makes raw pointers: `p as
 *raw T` from a view or owner, `p as *raw U` from another raw pointer, and
 back to a view or owner in `unsafe`.
 
@@ -180,9 +188,16 @@ if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
 ['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
 break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
+if let pattern = e { } [else ...]          ['l:] while let pattern = e { }
+let|var pattern = e else { diverging };    (binds the pattern's names after it)
 defer stmt;                 { block }                  critical { block }       unsafe { block }
-wait until cond;            wait change REG [from OLD] [within T ms|s else { ... }]
+wait until cond;            wait change REG [from OLD] [within T ms|s [else { ... }]]   (no `else`: an Option)
 ```
+
+Patterns: `_`, a name, an integer or character literal (`-1`, `'a'`),
+`true`/`false`, `Enum.Variant`, `Enum.Variant(a, _, c)`, `m.Enum.Variant`,
+and `Some(x)`, `None`, `Ok(v)`, `Err(e)`; alternatives with `|` (binding
+no names). A variant's values bind names or `_`: patterns don't nest.
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
@@ -229,7 +244,8 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   can't be viewed (it would move the owner into the temporary).
 - No two functions of one type may have one name; a method can't have one of
   its struct's fields' names, nor a function one of its enum's variants'.
-- No methods on built-in types (`str`, slices, `[dyn]T`, String, integers),
+- No methods of your own on built-in types (`str`, slices, `[dyn]T`,
+  String, integers, `Option`, `Result`; the last two have built-in ones),
   no `impl` of another module's type, no traits or generics.
 - What `x.y` means, in order: a used module's item (`m.y`); a field or
   method of local `x`'s value; a variant or function of enum `x`; a function
@@ -239,10 +255,32 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
 - A method nothing calls (or refers to) isn't compiled into the program; it
   is still checked.
 
+## Option and Result
+
+Chapter 9.
+
+```text
+Option<T>: Some(x) | None              Result<T, E>: Ok(x) | Err(e)
+Some(5)                                an Option<i64> (the value gives the type)
+None   Ok(x)   Err(e)                  typed by the context: a declared type, a parameter, the result,
+                                       a field, the other branch of an `if`/`match`, the other side of `==`
+o.is_some()  o.is_none()               r.is_ok()  r.is_err()              (self: read the tag)
+o.unwrap()   o.expect("msg")   o.unwrap_or(d)   r.unwrap_err()      (self: Self: take the value; d evaluated only for None/Err)
+e?                                     the value; returns None, or Err(e) unchanged, from the function
+```
+
+- `unwrap` panics with "called `unwrap` on `None`" (or "... on an `Err`
+  value"), `expect` with its message, at the call.
+- `?` needs a function returning an `Option` (for an `Option`) or a
+  `Result` with the same error type (for a `Result`): no conversion.
+- Each instantiation is its own type; `==` compares them when their values
+  compare. They can't cross to C, can't be printed yet, and a top-level
+  variable may start as `None` but not `Some(x)`.
+
 ## Modules
 
 One file is one module, named after the file; the program's file is the
-root. Chapter 9.
+root. Chapter 10.
 
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error)
@@ -261,8 +299,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 11), `uart` (chapter
-  12), `fmt`, `text` and `random` (chapter 9), `c` (chapter 10).
+- The built-in libraries: `board`, `display` (chapter 12), `uart` (chapter
+  13), `fmt`, `text` and `random` (chapter 10), `c` (chapter 11).
 
 ## Built-in functions
 
@@ -282,7 +320,7 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 
 ## C interop
 
-Chapter 10.
+Chapter 11.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
@@ -331,7 +369,7 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 11
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 12
 and `lib/board.kl`.
 
 ## klc
@@ -340,18 +378,18 @@ and `lib/board.kl`.
 klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|mock] [--emit-ll] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 16)
+klc lsp                                        (a language server on stdin/stdout; chapter 17)
 ```
 
 | Option | |
 |---|---|
-| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 10) |
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 11) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 16) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 17) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
@@ -405,6 +443,10 @@ program that returns from `main` exits with `main`'s `i32`, or 0.
 | `null pointer dereference` | `*p` or `p.field` with `p == null` |
 | `call of a null function value` | calling a `null` function value |
 | `out of memory` | `alloc` or `[dyn]`/String growth failed |
+| ``called `unwrap` on `None` `` | `o.unwrap()` on `None` (chapter 9) |
+| ``called `unwrap` on an `Err` value`` | `r.unwrap()` on an `Err` |
+| ``called `unwrap_err` on an `Ok` value`` | `r.unwrap_err()` on an `Ok` |
+| the message given | `o.expect(message)` on `None` or an `Err` |
 | `alloc with a negative length` | `alloc([]T, n)` with `n < 0` |
 | `use after free` | (`--checked`) an access to freed memory |
 | `use after free: the [dyn] array grew and moved its elements` | (`--checked`) a slice, element pointer or handle copy from before an `append` that grew the array |
@@ -530,6 +572,17 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `a device register has no address to point to ..., so the method `T.f` (`var self`) can't change it` | read the register into a `var`, call, write it back |
 | `` `self` is a method's receiver, and this function has none `` | an associated function has no `self`: give it a receiver or a parameter |
 | `` `self` can't name a variable `` / `` `Self` can't name a field `` | the two names are reserved: pick another |
+| ``can't tell which `Option` type `None` is here`` | give the variable a type (`let x: Option<i64> = None;`), or use it where the type is known |
+| ``mismatched types: expected T, found `None`, a variant of `Option` `` | `None` (or `Ok`, `Err`) where an `Option` (or `Result`) isn't expected |
+| `` `?` returns early from `f`, which doesn't return an `Option` or a `Result` `` | handle it here (`match`, `if let`, let-else), or make `f` return one |
+| ``` `?` can't return this error: it is E1, but `f` returns Result<T, E2> ``` | no conversion: `match` the error and return an `Err` of `f`'s type |
+| `` `?` takes the value out of T, which owns memory and is reached through a view `` | `take(&...)?`, or `match` it to look at the value |
+| `the `else` block of a let-else must not finish` | end it with `return`, `break`, `continue` or `panic(...)` |
+| `this pattern matches every value, so `if let` has nothing to test` | use `let`, or a variant's pattern |
+| `` `Option<i64>` has no method `map` `` | no closures, so no `map`: use `match` or `if let` |
+| `the field `S.o` can't be an Option<*const T>: it holds a view` | an `Option` of a view is a view: store an index or an owner |
+| `a `Result` can't hold both an owner (...) and a view (...)` | make the error an owner too, or return an index |
+| `` `None` can't name a variable `` | `Some`, `None`, `Ok` and `Err` are the built-in variants: pick another name |
 
 ## Known limitations
 
@@ -538,8 +591,14 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **No generics** (growable arrays and `String` are built in) and **no
-  closures**: functions are plain values with no captured state.
+- **No generics** (growable arrays, `String`, `Option` and `Result` are
+  built in) and **no closures**: functions are plain values with no
+  captured state. So `Option` and `Result` have no `map` or `and_then`.
+- **`Option` and `Result`** (chapter 9): `?` converts no error type into
+  another; they can't cross to C or be printed yet; a global may start as
+  `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a
+  view); `unwrap_or` evaluates its default only when needed; a str taken out
+  of an `Option<str>` counts as not static, even when it is.
 - **Methods** (chapter 8): no traits or interfaces, no methods on built-in
   types (`str`, slices, `[dyn]T`, String, integers), no `impl` of another
   module's type, no `var self: Self` (copy the value into a `var`). A
@@ -556,8 +615,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   and strings. A struct constant's field (`[CONF.size]u8`) can't be one
   there, since those lengths are worked out before struct layouts; elsewhere
   it can.
-- **Nested patterns** in `match` aren't supported; bind the value and match it
-  in the arm.
+- **Nested patterns** in `match`, `if let`, `while let` and let-else aren't
+  supported (`Some(Some(x))`, `Err(Fault.Low)`); bind the value and match
+  it in the arm.
 - **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
 - **Views can't be stored** (no lifetime annotations): a pointer, slice or
   non-static str can't be a field, an element or a global, and a function

@@ -1,4 +1,4 @@
-# 10. Calling C
+# 11. Calling C
 
 Kl programs can call C, and C can call Kl. That opens the C library (glibc
 on the PC, musl on the board's Linux, picolibc on bare metal) and any C
@@ -235,7 +235,9 @@ C can call a Kl function declared `export fn` by its name
 ```
 
 The others: `String` (pass a C string), `box T` (pass a view of what it
-holds, `*T`), tagged unions (use a C-like enum or a struct), arrays by
+holds, `*T`), tagged unions (use a C-like enum or a struct), `Option` and
+`Result` (pass a value and a flag, or a raw pointer that is null for
+`None`; return an error code and the value through a pointer), arrays by
 value (pass a pointer), and structs that hold any of these.
 
 ## Pointers, and memory C owns
@@ -349,7 +351,7 @@ call is still checked as for a Kl call:
 
 - C can call back into Kl, so a call of C counts as a call of every
   `export fn` for the rules of interrupt and `every` handlers (chapter
-  13): a handler that calls C can't reach an export that uses the heap,
+  14): a handler that calls C can't reach an export that uses the heap,
   and a top-level variable an export uses must be `shared` if a handler
   uses it too.
 - An `extern fn` whose result is a writable view (`*T`) must take its view
@@ -387,7 +389,7 @@ checked.
 The same program and C files build for all of them; `--emit-ll` writes the
 IR alone and doesn't compile the C files. In VS Code, the setting
 `kl.buildArgs` (`["helpers.c", "-l", "m"]`) adds the C files and libraries
-to every build (chapter 16). With `-g`, lldb steps from Kl into C and back
+to every build (chapter 17). With `-g`, lldb steps from Kl into C and back
 and shows both in a backtrace; an `export fn` shows as its Kl function and
 the C function klc made for it.
 

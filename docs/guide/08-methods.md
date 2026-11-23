@@ -372,7 +372,8 @@ fn main() {
 `p.ax()` here would be an error naming `ax` as private to `geo`. The
 `impl` block must be in the type's own module, so all of a type's methods
 are in one place: methods can't be added to another module's types, nor
-to the built-in ones (`str`, slices, `[dyn]T`, String, the integers).
+to the built-in ones (`str`, slices, `[dyn]T`, String, the integers,
+`Option` and `Result`, which have methods of their own: chapter 9).
 
 Two of klc's libraries have methods: `random`'s generator
 (`rng.next()`, `rng.below(n)`, `rng.range(lo, hi)`) and `text`'s split
@@ -395,7 +396,7 @@ A dot has several meanings, and klc tries them in this order:
 3. `x` names an enum: its variant `y`, or its function `y`.
 4. `x` names a struct: its function `y`.
 5. `x` names a device: its register `y` (`Dev.reg.field` and
-   `Dev.reg.trigger()` as in chapter 11).
+   `Dev.reg.trigger()` as in chapter 12).
 6. `x` is a top-level variable: a field or method of its value.
 7. Anything else (`f().y`, `xs[i].y`, `(*p).y`): a field or method of the
    value.

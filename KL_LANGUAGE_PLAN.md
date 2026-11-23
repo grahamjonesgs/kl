@@ -40,7 +40,7 @@ and loop control"): `==`/`!=` on strings, arrays, slices, `[dyn]`, structs
 and tagged unions (memcmp where the layout allows, generated functions
 otherwise); constant array lengths; top-level constants built from other
 constants in any order, cycles reported; `break VALUE`, `..=` and labelled
-loops. The user guide (chapters 2, 3, 5, 6, 7, 13, 14) and the editors'
+loops. The user guide (chapters 2, 3, 5, 6, 7, 14, 15) and the editors'
 grammars follow. `cargo test` 751/751 (debug and release; x86_64 at -O0
 and -O2, klausscpu-linux builds, bare metal on klausscc). Reviewed by an
 independent Opus agent: no blocker or major findings; six minor and two
@@ -90,7 +90,7 @@ normal and checked; bare metal 8/8 normal and checked.
 Then (2026-11-23, Graham's brief: edit, compile and debug Kl in VS Code)
 **milestone T, tooling** (§10): debug information (`klc build -g`, T1),
 a language server (`klc lsp`, T2), the VS Code extension (T3) and the
-guide's chapter 16 (T4). `cargo test` 2188/2188, debug and release (1759
+guide's chapter 17 (T4). `cargo test` 2188/2188, debug and release (1759
 before: each x86 program now also runs as a `-g` build at -O0 and -O2,
 plus the debug-information and language-server tests). The extension is
 tested on gjs against a stub of the vscode API, and since used in VS Code
@@ -99,7 +99,7 @@ on the board's Linux (a breakpoint, variables).
 
 Then (2026-11-23, Graham's brief: a module system, then libraries as
 modules) **milestone M, modules** (§11; README "Modules (M)", the guide's
-chapter 9): one file is one module; `use NAME;` finds NAME.kl next to the
+chapter 10): one file is one module; `use NAME;` finds NAME.kl next to the
 file, else klc's library; `pub` items, `module.name` everywhere a name or
 type goes, `use module.{a, b}`; devices stay global; `fn main` and the
 handlers only in the program's file; cycles, clashes and private access are
@@ -115,7 +115,7 @@ SEG_RAW registers (not this work).
 
 Then (2026-11-23, the first of the six milestones chosen in OPEN_ITEMS.md)
 **milestone F, C interop** (§12; README "C interop (F)", the guide's new
-chapter 10): `extern fn` declares a C function, called only in `unsafe`;
+chapter 11): `extern fn` declares a C function, called only in `unsafe`;
 `export fn` gives a Kl function a C name C can call; integers, `bool`,
 C-like enums, pointers and structs of those cross, with C's layout and each
 target's C calling convention (matched to clang's, and tested both ways on
@@ -153,7 +153,27 @@ program is unchanged. Commits R1–R7 (e85e03e, 0822455, c56960d, 6f60a18,
 1b4a5db, 1448344, 3977926), then an independent review's fixes, R8 714a829 and R9 (docs). `cargo test` 2824/2824, debug and release (2649 before R),
 and editors/vscode-test 71/71. Not yet run on the board.
 
-Open items (chosen milestones O, S, P, Z, and everything else not
+Then (2026-11-23, the third of the chosen milestones) **milestone O,
+`Option` and `Result`** (§14; README "Option and Result (O)", the guide's
+new chapter 9): built-in generic enums `Option<T>` and `Result<T, E>`,
+their variants written bare and typed by the context; `?` returning early
+(no error conversion; `defer`s run); `if let`, `while let` and let-else
+with any enum's variant; `is_some`, `is_none`, `is_ok`, `is_err`,
+`unwrap`, `expect`, `unwrap_or`, `unwrap_err`; `==`; `wait change ...
+within T ms` without `else` gives an `Option`; a `None` global. Each
+instantiation is a tagged union in the enum table and every form is
+lowered as a `match`, `loop` or `return`, so the ownership and borrow
+checks apply unchanged; an `Option` of an owner is an owner, one of a view
+a second-class view carrying its loans. The libraries replaced their
+sentinels: `text.parse_int` gives `Result<i64, text.ParseError>`,
+`find`/`find_char` `Option<i64>`, the split `Option<str>`, `uart.try_getc`
+`Option<u8>`. lldb shows `Some(3)`; the language server, editors and
+guide follow. Commits O1–O5 (a3f2dea, e944bff, 5887e99, 78443b4, O5).
+`cargo test` 3027/3027, debug and release (2824 before O), and
+editors/vscode-test; the IR of every program not using `text` or `uart`
+unchanged. Not yet run on the board.
+
+Open items (chosen milestones S, P, Z, and everything else not
 done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -914,8 +934,8 @@ lldb-server on the board's Linux. Four steps, each a commit:
   lldb-dap (driven over DAP with the configurations the extension makes:
   a line breakpoint in the .kl file, the locals through the formatters,
   `next`).
-- **T4, docs**: the guide's chapter 16 (editing, building and debugging
-  in VS Code; Vim), chapters 1 and 15, the README, editors/*/README.md.
+- **T4, docs**: the guide's chapter 17 (editing, building and debugging
+  in VS Code; Vim), chapters 1 and 16, the README, editors/*/README.md.
 
 Not done or not tried: the extension in VS Code itself (Graham: install,
 reload, try the three debug targets); debugging on the board's Linux
@@ -998,10 +1018,10 @@ What was built:
   document, else at the `use` with relatedInformation; a file without
   `fn main` checked as a module. The VS Code extension reads `= help:`
   lines; `pub` highlighted in VS Code and vim.
-- **M5, docs** (d0bf4e4): the guide's new chapter 9 (modules and
+- **M5, docs** (d0bf4e4): the guide's new chapter 10 (modules and
   libraries; the later chapters renumbered 9 to 14, the guide's tests and
   tools/build-guide-html.py cope; a `kl module=NAME` block is a module of
-  the next program), chapter 15 (reference), 16 (the language server),
+  the next program), chapter 16 (reference), 17 (the language server),
   the README.
 
 Then the libraries as modules (Graham's part 2):
@@ -1144,10 +1164,10 @@ What was built:
   export fn C calls, `bt` through C, `step` into C); klc lsp hover shows
   `extern fn`/`export fn` with the C name (tests/lsp); `extern`/`export`
   highlighted in VS Code and Vim; the extension's `kl.buildArgs` (0.2.6).
-- **F3, docs** (5716d5d): the guide's chapter 10 "Calling C" (later chapters
+- **F3, docs** (5716d5d): the guide's chapter 11 "Calling C" (later chapters
   renumbered 10 to 15, every reference updated; a ```` ```c file=NAME.c ````
   block is a C file of the next program, tests/guide/mod.rs), chapters 1,
-  6, 9, 15 (reference: syntax, the C interop section, options, errors,
+  6, 10, 16 (reference: syntax, the C interop section, options, errors,
   limitations), 15; the README; this section; OPEN_ITEMS.md.
 
 Decisions the brief left open, and why:
@@ -1274,7 +1294,7 @@ in `unsafe` code; 12. `contexts` adds the export edges after building the
 facts and before every use of `calls`/`crit_calls`; 13. `RUNTIME_LIBC`
 must cover klrt.c's undefined symbols (the suite test fails otherwise).
 
-Known limitations (the guide's chapters 10 and 15): no varargs, unions,
+Known limitations (the guide's chapters 11 and 16): no varargs, unions,
 bitfields, C globals or `noreturn`; C calls Kl only by an export's name;
 a program always has Kl's `main`; `export fn` must be called on the
 program's thread, while it runs; C code is never checked.
@@ -1364,7 +1384,7 @@ What was built:
   new methods are at the ends of the library files, so that the line
   numbers in their panics' messages don't move.
 - **R5, docs** (1b4a5db): the guide's chapter 8 "Methods" (later chapters
-  renumbered 9 to 16, every reference updated), chapters 9, 15 and 16,
+  renumbered 9 to 16, every reference updated), chapters 10, 16 and 17,
   the README.
 - **R6** (1448344): this section, OPEN_ITEMS.md, tests/board-native.sh
   (the two single-file method programs).
@@ -1585,9 +1605,243 @@ Invariants for a reviewer to attack:
 9. Every diagnostic that names a hidden local has it rewritten
    (`hidden_names` runs after the ownership and borrow checks).
 
-Known limitations (the guide's chapters 8 and 15): no traits, generics or
+Known limitations (the guide's chapters 8 and 16): no traits, generics or
 operator overloading; no methods on built-in types; no `impl` of another
 module's type; no `var self: Self`; a method on a temporary that owns
 memory leaks it; a method no code refers to isn't in the program (so a
 debugger can't stop in it); a view of a global owner can't be a receiver
 across the call, even for a method that doesn't touch the global.
+
+## 14. Milestone O: Option and Result
+
+The brief (OPEN_ITEMS.md §1 O, Graham 2026-11-23; his decisions are not
+to be changed): built-in generic enums `Option<T>` (`Some(x)`, `None`)
+and `Result<T, E>` (`Ok(x)`, `Err(e)`) with the variants written bare;
+`None`, `Ok(x)` and `Err(e)` typed by their context, an error with a help
+without one; `?` returning early (the same error type, no conversion;
+`defer` runs); let-else, `if let` and `while let` with any single-level
+enum pattern; built-in methods following R's receiver rules (`unwrap` and
+`expect` panic with the location, saying when it was an `Err`); `==`; an
+Option of an owner is an owner, of a view a view (second-class, the
+one-input rule); they can't cross to C; the libraries replaced, keeping no
+second API (`text.parse_int` gives `Result<i64, text.ParseError>`,
+`uart.try_getc` `Option<u8>`, and sentinel functions converted where it
+reads better); `wait change ... within T ms` without `else` gives an
+`Option` (decided: yes); lldb, the language server, the editors, tests on
+every target, the docs. Not in O: user generics, `map`/`and_then`, error
+conversion, `Option` in C signatures, printing (P).
+
+What was built:
+
+- **O1, the language** (a3f2dea):
+  - Types (types.rs): `EnumDef::generic` marks an instantiation
+    (`Builtin::Option`/`Result` and its arguments). The enum table is
+    `Enums`, a segmented vector of `OnceCell`s: `Enums::intern(b, args)`
+    adds `Option<Point>` through a shared reference (the checker holds
+    `&Globals` while it checks bodies, and `let x = Some(p)` may need a
+    new instantiation), and an element never moves, so references into
+    the table stay valid; no `unsafe` code. Each instantiation is an
+    ordinary tagged union: tag u8, variants `None` (0), `Some(T)` (1),
+    `Ok(T)` (0), `Err(E)` (1), so zeroed memory (`alloc`, `take`) is
+    `None`. Its name is `Option<i64>` (arguments as messages show them,
+    `Result<i64, text.ParseError>`), unique per instantiation.
+  - Syntax (parser.rs): `Name<A, B>` in types (`>>` split; after `as`,
+    only `Option`/`Result` take `<`, so `x as i8 < 0` compares); `e?`
+    (`ExprKind::Try`); `if let P = e`, `while let P = e`, `let|var P = e
+    else { ... };` (`Stmt::LetElse`); bare patterns `Some(x)`, `None`,
+    `Ok(v)`, `Err(e)` (`PatKind::Builtin`); a let-else whose `else` went to
+    a `wait change ... within` is an error asking for parentheses.
+  - Names (names.rs): `resolve_type` of `Generic` interns it (arity,
+    other names with arguments, `Option` without arguments are errors);
+    `Globals::generic` refuses a `Result` holding an owner and a view;
+    `Option`/`Result` are built-in type names; `Some`, `None`, `Ok`, `Err`
+    can name no function, type, global (`reserved_names`) or local
+    (check.rs `declare`), but may name a variant, field or method (written
+    qualified). The storage rule (`no_view_in`) and the one-input rule
+    (`one_input`, types.rs `view_sources`) use `view_like` and
+    `view_targets`: an `Option`/`Result` holding a view is a view whose
+    targets are its views' targets.
+  - The checker (src/check/option.rs, a child module of check.rs): the
+    bare variants (`bare_variant`), their patterns (`builtin_pattern`),
+    `if let` (`if_let`), `while let` (`while_let`), let-else (`let_else`),
+    `?` (`try_expr`), the methods (`builtin_method`, `builtin_field`), and
+    `wait_option`. Everything becomes existing typed-tree forms (below).
+  - The borrow graph (borrow.rs) and loans.rs: see "Ownership".
+  - Lowering: only the IR type name, quoted when it must be
+    (`%"enum.Option<i64>"`, lower.rs `enum_ty_name`).
+  - C (cabi.rs): an `Option`/`Result` can't cross, with a help for each.
+  - The language server: completion of the variants, of `Option` and
+    `Result`, and of the methods after `o.`; hover documents them and shows
+    `Option<i64>`; instantiations are never offered as names.
+- **O2, the libraries** (e944bff): see "The libraries".
+- **O3, tests and the fixes they found** (5887e99): below.
+- **O4, editors** (78443b4): VS Code 0.2.8 and Vim colour `Option`,
+  `Result`, `Some`, `None`, `Ok`, `Err`, `if let`, `while let`, `?`; the
+  guide's HTML highlighter.
+- **O5, docs**: the guide's new chapter 9 "Option and Result" (chapters 9
+  to 16 renumbered 10 to 17, every reference updated), chapters 7, 8, 10,
+  11, 14, 15 (the worked project's `best` is an `Option`), 16 (reference:
+  types, syntax, patterns, a section of its own, panics, errors,
+  limitations), 17; the README; this section; OPEN_ITEMS.md.
+
+### How each form is lowered
+
+| Source | Typed tree (check/option.rs) |
+|---|---|
+| `Some(x)`, `None`, `Ok(x)`, `Err(e)` | `Variant(id, vi, [x])` of the instantiation |
+| `e?` | `match e { Some(v) => v, None => return None }`; `Ok(v) => v, Err(x) => return Err(x)` (the function's own `Err`) |
+| `if let P = e { A } else { B }` | `match e { P => A, _ => B }` (no `else`: `_ => {}`) |
+| `'l: while let P = e { A }` | `'l: loop { match e { P => A, _ => break } }` |
+| `let P = e else { B };` with one name `x` (or none) | `let x = match e { P(x') => x', _ => B };` (`match e { P => {}, _ => B }`) |
+| ... with several names | the same per name, on `e` itself when it is a place read again unchanged (a local, global, fields, `*p`, constant or variable indexes), else on a hidden local holding it; the later `_` arms panic (never taken) |
+| `o.is_some()` (and `is_none`, `is_ok`, `is_err`) | `match o { Some(_) => true, _ => false }` |
+| `o.unwrap()`, `expect(m)`, `unwrap_err()` | `match o { Some(v) => v, _ => panic(...) }`, the panic at the method's name |
+| `o.unwrap_or(d)` | `match o { Some(v) => v, _ => d }` (d evaluated only for `None`) |
+| `wait change R within T ms` | `{ var to = false; let v = wait change R within T ms else { to = true; ZERO }; if to { None } else { Some(v) } }` |
+
+A pointer receiver (`p.unwrap()`, `p: *Option<T>`) is `*p`; a raw one
+needs `unsafe`. The hidden locals (`value$`, `error$`, `let-else$`,
+`timeout$`, `wait$`) have a `$`, so they get no debug variable.
+
+### Ownership
+
+- **An `Option` or `Result` holding an owner is an owner**: types.rs
+  `owns` already follows a tagged union's variants, so it moves, and a
+  `match` on a place the function owns moves the payload out (a partial
+  move: `o.Some.0`), on a place through a view, an index or a global
+  binds a view of it (chapter 6's rule). `unwrap` and the other
+  value-taking methods are such a `match`; on a place that isn't movable
+  with an owning payload they are an error (they would have to move out
+  of a view) rather than give a view, and `?` likewise. `take(&o)` leaves
+  `None`. `empty_value` lets `[None; n]` repeat (any variant holding only
+  empty values).
+- **An `Option` or `Result` holding a view is a view** (`view_like`): it
+  is second-class (`no_view_in`: no field, variant value, global, array or
+  slice element, box or pointer target; `&o` is refused in check.rs, so
+  `take`, `swap` and pointers to one can't exist; `clone(o)` is refused as
+  for a view). In borrow.rs a local of such a type is a view variable:
+  - a `Variant` with a view-like type makes a temporary holding the loans
+    of all its view-typed values (`Copy` of their variables);
+  - `match` on a view-like value takes its variable (`view(s)`: a local's
+    value is copied into a temporary, as for any view) and binds each view
+    (or view-like) name with those loans (`Copy`), and reads the place
+    for the other names; a view-like value is a local or a temporary
+    (it can be nowhere else), and owns nothing, so nothing moves;
+  - calls: a view-like parameter is a view argument (two-phase,
+    `Activate`, `Args`, writable when it holds a writable view:
+    `view_writes`), and a view-like result is a view made through the one
+    source argument (`view_sources` counts view-like parameters);
+  - `Ev::Param` of a view-like parameter is a loan of what it views
+    (`Root::Param`, its target from `view_targets`); returns are checked by
+    loans.rs `returned` as for views;
+  - `==`, `read_expr` and returns treat them as views.
+- **No `Result` is both**: one holding an owner and a view is refused
+  where its type is written (`Globals::generic`); `try_expr`'s hint skips
+  such a type. So a view-like type never owns, and an owning one never
+  carries loans.
+- **Static strs** (own.rs): a str bound out of an `Option`/`Result` is
+  never static (the `Option` is a local value, not storage), and a `Variant`
+  of one isn't a store; a function value's `Option<str>` parameter counts
+  as a view parameter for its str result.
+
+### The libraries (Graham: replace, no second API)
+
+- lib/text.kl: `pub enum ParseError { Empty, Bad, TooBig }` (C-like, so
+  `print` shows it; the brief's form: the index `Bad` used to carry is
+  gone) replaces `Parsed`; `parse_int` returns `Result<i64, ParseError>`;
+  `find` and `find_char` return `Option<i64>` (they returned -1);
+  `next` and `next_word` (and the `Split` methods) return `Option<str>`,
+  `None` once nothing is left (they returned ""), so `while let Some(f) =
+  parts.next(s)` walks the fields; the private `digit` gives an `Option`.
+  `contains` is `find(...).is_some()`.
+- lib/uart.kl: `try_getc` returns `Option<u8>`; the enum `Rx` is gone.
+- Not changed: `random` (as asked), `fmt`, `display`, `c`, `board` have no
+  sentinel results (`c.str_in` and `c.malloc` return pointers, null being
+  C's own convention).
+- Their users: tests/run/text_helpers, command_dispatch, library_methods,
+  uart_poll, tests/fail/uart_linux, the guide's chapters 10 and 13, the
+  README. tests/ir.sums: the six programs using `text` or `uart` changed
+  (all of a library's functions are lowered, so `use uart;` alone changes
+  the IR); each was checked: the uart ones differ only in `try_getc`'s type
+  and tags and lib/uart.kl's line numbers.
+
+Decisions the brief left open, and why:
+
+- **Instantiations are tagged unions in the enum table**, not new `Type`
+  variants: `match`, coverage, `==`, layout, moves, debug information and
+  the lldb formatter all work unchanged; the cost is the shared-reference
+  table (`Enums`).
+- **Desugaring, not new typed-tree nodes**: every form is a `match`,
+  `loop`, `return` or `panic`, so the ownership and borrow checks and the
+  two evaluation-order tables at the top of borrow.rs need no new row: a
+  `?` is a `match` with a `return` arm, and its `defer`s run as for any
+  `return`.
+- **Inference**: only from the expected type the checker already passes
+  down, plus `Some(x)` from x. "The other arm" works by checking the arm
+  that gives a type first: `match` already ordered literal arms last, and
+  `needs_context` (bare `None`, `Ok(...)`, `Err(...)`, `Some` of one, a
+  block ending in one) joins them; `if`, `==` and array literals likewise.
+- **`Option.Some(x)`** is not supported (an error saying the variants are
+  written bare): one spelling.
+- **Value-taking methods move the payload**, not the whole `Option`: they
+  are a `match`, so after `o.unwrap()` the tag can still be read
+  (`o.is_some()`), while the value can't (`o.Some.0` is moved). Rust would
+  refuse the first; the payload is what owns memory, so this is safe.
+- **`unwrap_or`'s default is lazy** (evaluated only on `None`/`Err`): Kl
+  has no destructors, so an eager default owner would leak; it doubles as
+  Rust's `unwrap_or_else`.
+- **`expect` panics with its message alone**, also on an `Err`: the panic
+  takes one str, and building "msg: Err" would need the heap (not allowed
+  in handlers). P will print the error.
+- **ParseError is C-like** (`{ Empty, Bad, TooBig }`, as the brief wrote
+  it), so it prints by name; the index of a bad byte is no longer given.
+- **A `None` global**: a variant without values became a constant (its tag
+  and a zeroed payload), so `var cache: Option<String> = None;` works. A
+  variant holding values still isn't one.
+- **A str out of an `Option<str>` is never static**: tracking staticness
+  through Options would need per-value analysis; the cost is a false
+  positive when storing one that is (copy it into a String, or keep the
+  literal).
+
+Invariants for a reviewer to attack:
+
+1. Every value whose type is `view_like` and that the borrow graph sees
+   has a variable with the loans of every view it may hold: a `Variant`
+   (its view arguments), a `match` binding (the scrutinee's), a call's
+   result (the source argument's, through a new loan), a parameter (its
+   own loan), a block, `if`, `match` or `loop` value (collected), a local
+   (assignments `Copy`). Only a value that views nothing gets no loans
+   (`None`, an `Ok` of an integer, a `Some` of a str literal).
+2. A view-like value can't be stored, pointed to, cloned, or reached
+   through a place other than a local (so `match` on one needs no place
+   projections, and no write can replace one behind the checker's back).
+3. `view_like` and `owns` are never both true (`Globals::generic`).
+4. A `match` that takes an owner out of a place reached through a view, an
+   index or a global binds a view of it, and the methods and `?` that
+   must move refuse such places when the payload owns memory.
+5. `Enums::intern` gives one id per (builtin, arguments); ids of the
+   program's enums never change (instantiations come after them), so the
+   IR of a program without `Option`/`Result` is unchanged (tests/ir.sums).
+6. The hidden locals of the desugaring are declared with `declare_hidden`
+   (no scope entry: no program text can name them) or, for let-else's
+   inner bindings, in a scope popped before the outer names are declared.
+7. `?` returns a `Variant` of the function's own result type, built from
+   the matched value's error (the same type, checked), so the early
+   return passes the one-input rule exactly as the error would.
+8. A let-else that matches a place several times does so only for places
+   whose reading runs no code (`pure_place`); anything else is moved into
+   a hidden local first, or refused when it can't move.
+9. The language server's enum table is refreshed after the bodies are
+   checked (ide.rs `enums`), since bodies add instantiations.
+
+Known limitations (the guide's chapters 9 and 16): no user generics; no
+`map`, `and_then`, `ok_or` (closures); nested patterns; no error
+conversion; not across C; not printable (P); a global can start only as
+a variant without values; an `Option` of a view can't be stored, nor a
+str out of one; `Option<*T>` doesn't convert to `Option<*const T>` (only
+the outermost `*`/`[]` converts, as for other types); `Result<(), E>`
+can't be written (Kl has no `()` type syntax), so a function that only
+fails returns `Option<E>` or `Result<bool, E>`; a method's or `?`'s
+temporary that owns memory and isn't moved out (`f().is_some()`) leaks
+it, as for R's methods; examples/reaction.kl still uses -1 for "no best
+time" (its IR is kept; the guide's chapter 15 shows the `Option`).

@@ -69,7 +69,7 @@ klc build hello.kl --emit-ll -o -                    # print the LLVM IR
 ```
 
 C files after the program are compiled and linked with it (`klc build
-main.kl helpers.c -l m`; chapter 10). Other options are `-O0` to `-O3`
+main.kl helpers.c -l m`; chapter 11). Other options are `-O0` to `-O3`
 (clang's optimisation level; the default is `-O2`), `--leak-check` and
 `--checked`, which chapter 6 explains:
 `--checked` makes a slower build that panics on memory mistakes, such as
@@ -93,7 +93,7 @@ the hardware examples in this guide runnable by `cargo test`.
 
 Programs for the other two targets are cross-compiled on the PC. The ELF for
 bare metal is for the klausscc emulator or for loading onto the board
-(chapter 12).
+(chapter 13).
 
 ## Running on the board
 
@@ -110,7 +110,7 @@ the board.
 
 Programs that touch the hardware (`use board;`) must run **as root**. The
 registers are reached through the kernel driver `/dev/klausscpu-mmio`, which
-only root can open. Chapter 11 explains what the driver lets a program do.
+only root can open. Chapter 12 explains what the driver lets a program do.
 
 ## klc on the board itself
 
@@ -138,7 +138,7 @@ syntax files. The extension shows klc's errors as you type, the type of what
 is under the mouse (and a register's access mode and width), goes to
 definitions, completes names and fields, builds and runs programs on the PC,
 the emulator and the board, and debugs them with lldb; install it with
-`editors/install-vscode.sh`. Vim colours the code. Chapter 16 covers both,
+`editors/install-vscode.sh`. Vim colours the code. Chapter 17 covers both,
 and `klc build -g`, which puts debug information in a program.
 
 ## What an error looks like

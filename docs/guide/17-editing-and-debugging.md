@@ -1,4 +1,4 @@
-# 16. Editing, building and debugging in VS Code
+# 17. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -44,7 +44,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
-| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 10) |
+| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 11) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
@@ -80,14 +80,15 @@ one target and wrong for another.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
   functions, methods (from a call `p.len()` or `Point.new(...)`), structs
   and fields, enums and variants, locals, constants,
-  devices, registers and register fields. A module's items (chapter 9) open
+  devices, registers and register fields. A module's items (chapter 10) open
   in the module's file, and the registers of `use board;` in a read-only
   copy of klc's built-in `lib/board.kl`.
 - **Completion** offers the names in scope (locals, functions, types,
-  devices), the built-in functions, types and keywords. After a `.` it
+  devices), the built-in functions, types (`Option`, `Result` too), the
+  variants `Some`, `None`, `Ok`, `Err`, and keywords. After a `.` it
   offers what can follow: a struct's fields and the methods its value can
-  call (through pointers too; another module's private ones left out), `len`
-  and `cap`, an enum's variants and functions (`Mode.`), a type's
+  call (through pointers too; another module's private ones left out), an
+  `Option`'s or `Result`'s methods, `len` and `cap`, an enum's variants and functions (`Mode.`), a type's
   associated functions (`Point.`, `shapes.Rect.`), a device's registers (`Board.`),
   a register's fields (`Board.switches.`) and a module's `pub` items with
   their signatures and doc comments (`shapes.`), even while the line
@@ -190,7 +191,9 @@ enum shows its variant's name; a tagged union is `{ tag, payload }`, with a
 member of the payload union for each variant. The extension loads lldb
 formatters (`editors/vscode/lldb/kl_lldb.py`) that show `str` and String as
 text, slices and `[dyn]` arrays with their elements, a tagged union as its
-active variant, and `u8` as a number. In the Debug Console you can type lldb
+active variant (so `Option` and `Result` values show as `Some(3)`,
+`None`, `Ok(42)`, `Err(Bad)`, under their types' names, `Option<i64>`), and
+`u8` as a number. In the Debug Console you can type lldb
 commands (`frame variable`, `memory read`, `watchpoint set variable x`);
 expressions use C syntax (`p p.x + 1`), and calling functions from them
 doesn't work on KlaussCPU.

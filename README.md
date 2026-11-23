@@ -894,7 +894,7 @@ examples/irq_register_stress.kl (below).
 at the top level are global variables, visible in every function (a local
 of the same name hides one). The type may be left out, as for locals. The
 value must be a constant, worked out by the compiler: literals, `null`,
-`[]`, C-like enum variants, function names, top-level `let` constants (in
+`[]`, enum variants without values (C-like ones, `None`), function names, top-level `let` constants (in
 any order; below), integer arithmetic, compares and casts of them (with
 the same wrapping rules as at run time; division by zero is an error), and
 arrays and structs of them. A `let` can't be changed or pointed to. A top-level variable can't have the name of a
@@ -1077,7 +1077,7 @@ fn main() {
 }
 ```
 
-`wait change REG [from OLD] [within T ms|s else { ... }]` is an
+`wait change REG [from OLD] [within T ms|s [else { ... }]]` is an
 expression:
 - **REG** is `Dev.reg` or `Dev.reg.field`. The wait compares only those
   bits: a field's (one switch), or the register's width.
@@ -1090,9 +1090,10 @@ expression:
   look and the wait is then missed, which `from` avoids (keep the last
   value you saw, as above).
 - **`within T ms`** (or `s`): T is any integer expression, so the time
-  left can be computed. 0 checks once; a negative T counts as 0. With a
-  timeout an `else` block is required: it runs when the time passes
-  without a change.
+  left can be computed. 0 checks once; a negative T counts as 0. An `else`
+  block after it runs when the time passes without a change; without one
+  (milestone O) the wait gives an `Option`: `Some(new value)`, or `None` on
+  a timeout.
 - **The value** is the register's or field's new value, or the `else`
   block's value. The `else` block has the same type (`else { sw }`), or
   never completes (`break`, `return`), or gives nothing: then the whole
@@ -1396,7 +1397,7 @@ run-time matter (`--leak-check`), as do null and bounds.
 
 One file is one module, named after the file (`shapes.kl` is `shapes`);
 the program's file, the one given to klc, is the root. The guide's chapter
-9 is the manual.
+10 is the manual.
 
 ```
 // shapes.kl                                  // main.kl
@@ -1463,11 +1464,11 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   are treated exactly as the program's own.
 - Tests: tests/run/{modules, modules_checked, modules_every}/ (a directory
   with a main.kl is one program), tests/fail/modules_*, tests/debug/modules
-  (lldb), tests/lsp/mods, and the guide's chapter 9.
+  (lldb), tests/lsp/mods, and the guide's chapter 10.
 
 ### C interop (F)
 
-Kl calls C and C calls Kl. The guide's chapter 10 is the manual.
+Kl calls C and C calls Kl. The guide's chapter 11 is the manual.
 
 ```
 // main.kl                                   // helpers.c
@@ -1587,7 +1588,7 @@ fn main() {                                  // klc run main.kl helpers.c
   ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
   tests/fail/ffi_*, raw_slices, unsafe_fn, unsafe_main; tests/debug/ffi;
   the language server's session; `c_files_cli`, `board_host` and
-  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 10. A test's `// c: FILE.c` lines name its C files.
+  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 11. A test's `// c: FILE.c` lines name its C files.
 
 ### Methods (R)
 
@@ -1668,9 +1669,87 @@ impl Point {
   methods_decl, methods_calls, methods_borrows, methods_private/;
   tests/debug/methods (lldb); tests/lsp/methods; the guide's chapter 8.
 
+### Option and Result (O)
+
+`Option<T>` and `Result<T, E>` are built-in generic enums, with their
+variants written bare. The guide's chapter 9 is the manual.
+
+```
+use text;
+
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn sum(line: str) -> Result<i64, text.ParseError> {
+    var words = text.split(' ');
+    var total = 0;
+    while let Some(w) = words.next_word(line) {
+        total += text.parse_int(w)?;          // an Err returns at once
+    }
+    Ok(total)
+}
+
+fn main() {
+    let Some(h) = half(8) else { return; };
+    if let Ok(n) = sum("1 2 0x10") { print(h + n, "\n"); }
+    print(half(3).unwrap_or(-1), " ", sum("1 x").is_err(), "\n");
+}
+```
+
+- **Types**: `Option<T>` is `Some(T)` or `None`, `Result<T, E>` is `Ok(T)`
+  or `Err(E)`; T and E any value type. Each instantiation is a tagged union
+  of its own (tag u8; `None` and `Ok` are tag 0, so zeroed memory is
+  `None`), with `match`, exhaustiveness and `==` as for any tagged union.
+  No generics of one's own.
+- **Variants written bare**, typed by the context: `Some(x)` alone is an
+  `Option` of x's type; `None`, `Ok(x)` and `Err(e)` take the type of a
+  declared variable, a parameter, the result, a field, the other branch of
+  an `if`/`match` or the other side of `==`; without one, an error with a
+  help. `Some`, `None`, `Ok`, `Err` name no function, type, global or local.
+- **`if let P = e { } else { }`**, **`while let P = e { }`** and **`let P =
+  e else { ... };`** (the `else` block must diverge; with `var` the names
+  are variables), with `match`'s patterns (`Some(x)`, `Err(e)`,
+  `Shape.Rect(w, h)`, ...); patterns don't nest.
+- **`e?`**: the value in `Some`/`Ok`; on `None` the function returns `None`,
+  on `Err(e)` it returns `Err(e)` (the same error type: no conversion). Its
+  deferred statements run. Only in a function returning an `Option` (for an
+  `Option`) or a `Result` (for a `Result`); not in a `defer` or a guard.
+- **Methods**: `is_some`, `is_none`, `is_ok`, `is_err` (`self`); `unwrap`,
+  `expect(msg)`, `unwrap_or(default)`, `unwrap_err` (`self: Self`).
+  `unwrap` panics with "called `unwrap` on `None`" (or "on an `Err`
+  value") at the call; `unwrap_or`'s default is evaluated only when needed.
+- **Ownership**: an `Option` or `Result` holding an owner is an owner (it
+  moves; `match`, `?`, `unwrap` and let-else move the owner out of it;
+  `take(&o)` leaves `None`; `[None; n]` repeats); one holding a view is a
+  view (second-class: no field, element, global, box or pointer; the
+  one-input rule counts it; what comes out of it carries its loans). Not
+  both in one `Result`. `clone` of one holding a view is an error, as for a
+  view; a str taken out of an `Option<str>` isn't static.
+- **Also**: `wait change REG within T ms` without `else` gives an
+  `Option`; a top-level variable may start as `None` (any variant without
+  values is a constant); they can't cross to C; `print` doesn't show them
+  yet. lib/text.kl's `parse_int` returns `Result<i64, ParseError>`, `find`,
+  `find_char` `Option<i64>`, the split's `next`/`next_word` `Option<str>`;
+  lib/uart.kl's `try_getc` `Option<u8>`.
+- **In the compiled program**: the IR names an instantiation
+  `%"enum.Option<i64>"`, the debug information `Option<i64>`, and lldb (the
+  tagged-union formatter of kl_lldb.py) shows `Some(3)`, `None`,
+  `Ok(42)`, `Err(Bad)`. Everything is lowered as the existing forms
+  (`match`, `loop`, `return`), so a program without them has the same IR.
+- **The language server**: hover shows `Option<i64>` and the built-ins'
+  documentation; completion offers `Some`, `None`, `Ok`, `Err`, `Option`,
+  `Result`, and the methods after `o.`.
+- Tests: tests/run/option, result, option_views, option_owners,
+  let_patterns, option_modules/, option_unwrap_none, option_expect,
+  result_unwrap_err, result_unwrap_ok; tests/hw/wait_option;
+  tests/fail/option_*, ffi_option; tests/debug/option (lldb); tests/lsp
+  (`option`); the guide's chapter 9.
+
 ### Not yet
 
-See the plan for: floats, user-defined generics (not planned) and
+See the plan for: floats, user-defined generics (not planned; `Option`
+and `Result` are built in) and
 capturing closures (§8). Interrupts under Linux are limited to `every` (§5
 of the plan).
 
@@ -1781,7 +1860,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 16 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 17 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## The language server (`klc lsp`)
@@ -1998,7 +2077,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 16 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 17 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over

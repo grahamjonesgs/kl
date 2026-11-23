@@ -1,0 +1,390 @@
+# 9. Option and Result
+
+A value that may be missing, and an operation that may fail, are so common
+that Kl has two enums for them built in:
+
+- `Option<T>` is `Some(x)`, a `T`, or `None`;
+- `Result<T, E>` is `Ok(x)`, a `T`, or `Err(e)`, an `E` saying what went
+  wrong.
+
+They are tagged unions like chapter 7's, with `match`, exhaustiveness and
+`==`, but generic: `Option<i64>`, `Option<String>` and `Option<*const
+Point>` are three types. They are the only generic types besides the
+built-in containers; Kl has no generics of its own. Their variants are
+written bare, as in Rust: `Some(3)`, not `Option.Some(3)`.
+
+## `Option`: a value or none
+
+```kl
+/// The index of the first `want` in `xs`, if it is there.
+fn find(xs: []const i64, want: i64) -> Option<i64> {
+    for i in 0..xs.len {
+        if xs[i] == want {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn main() {
+    let xs = [3, 5, 7];
+    match find(xs[..], 5) {
+        Some(i) => print("5 is at ", i, "\n"),
+        None => print("no 5\n"),
+    }
+    let missing = find(xs[..], 4);
+    print(missing.is_none(), " ", missing == None, " ", find(xs[..], 7) == Some(2), "\n");
+}
+```
+```text output
+5 is at 1
+true true true
+```
+
+Where C would return -1 (and hope the caller checks), `find` says in its
+type that there may be no answer, and the caller can't use the index
+without deciding what `None` means: `match` must cover both.
+
+### Where the type comes from
+
+`Some(5)` is an `Option<i64>`: the value gives the type. `None` gives
+nothing, so it takes its type from where it is used: a variable's declared
+type, a parameter, the function's result (`return None`, or the body's
+value), a struct's field, the other branch of an `if` or `match`, the other
+side of `==`. `Ok(x)` and `Err(e)` need the context too, since each gives
+only one of a `Result`'s two types.
+
+```kl
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn main() {
+    let a: Option<i64> = None;                  // the declared type
+    let b = if a.is_some() { None } else { Some(9) };   // the other branch
+    print(half(10) == Some(5), " ", b == Some(9), "\n");
+}
+```
+```text output
+true true
+```
+
+Without a context it is an error:
+
+```kl fail
+fn main() {
+    let nothing = None;
+}
+```
+```text error
+error: can't tell which `Option` type `None` is here
+help: give the variable a type: `let x: Option<i64> = None;`
+```
+
+### The methods
+
+| Method | Gives |
+|---|---|
+| `o.is_some()`, `o.is_none()` | bool |
+| `o.unwrap()` | the value in `Some`; panics on `None` |
+| `o.expect("message")` | the value in `Some`; panics with the message on `None` |
+| `o.unwrap_or(default)` | the value in `Some`, else `default` (evaluated only then) |
+
+`is_some` and `is_none` take the receiver as `self` (they only look); the
+other three as `self: Self` (chapter 8): they take the value, which for an
+owner is a move (below). A panic says where:
+
+```kl exit=101
+fn main() {
+    let names = ["ada", "alan"];
+    let o: Option<str> = if names.len > 2 { Some(names[2]) } else { None };
+    print(o.unwrap_or("nobody"), "\n");
+    print(o.unwrap(), "\n");
+}
+```
+```text output
+nobody
+```
+```text stderr
+called `unwrap` on `None`
+```
+
+`unwrap_or`'s default is evaluated only when it is needed: Kl has no
+destructors, so a default String made and then dropped would leak. It works
+as Rust's `unwrap_or_else` does, without the closure.
+
+## `if let`, `while let` and `let ... else`
+
+A `match` with one interesting arm is shorter as `if let`:
+
+```kl
+fn half(n: i64) -> Option<i64> {
+    if n % 2 == 0 { Some(n / 2) } else { None }
+}
+
+fn main() {
+    if let Some(h) = half(12) {
+        print("half is ", h, "\n");
+    }
+    // An `else`, and `else if let`.
+    for n in [7, 6] {
+        if let Some(h) = half(n) {
+            print(n, " -> ", h, "\n");
+        } else if let Some(h) = half(n + 1) {
+            print(n, " + 1 -> ", h, "\n");
+        } else {
+            print("odd\n");
+        }
+    }
+    // Loop while the pattern matches.
+    var n = 40;
+    print("halves:");
+    while let Some(h) = half(n) {
+        print(" ", h);
+        n = h;
+    }
+    print("\n");
+}
+```
+```text output
+half is 6
+7 + 1 -> 4
+6 -> 3
+halves: 20 10 5
+```
+
+`let PATTERN = value else { ... };` binds the pattern's names for the rest
+of the block, and runs the `else` block when the value doesn't match. The
+`else` block must not finish (it ends with `return`, `break`, `continue` or
+`panic`), since the names would have no value after it. It keeps the
+normal path unindented:
+
+```kl
+use text;
+
+fn sum(line: str) -> i64 {
+    var words = text.split(' ');
+    var total = 0;
+    while let Some(w) = words.next_word(line) {
+        let Ok(n) = text.parse_int(w) else {
+            print("skipping ", w, "\n");
+            continue;
+        };
+        total += n;
+    }
+    total
+}
+
+fn main() {
+    print(sum("1 2 x 0x10"), "\n");
+}
+```
+```text output
+skipping x
+19
+```
+
+With `var` (`var Some(n) = ... else { ... };`) the names are variables.
+
+The patterns are `match`'s: `Some(x)`, `None`, `Ok(v)`, `Err(e)`, and any
+enum's variants, so `if let Shape.Circle(r) = s` and `let Shape.Rect(w, h) =
+s else { return 0; };` work too. A pattern that matches every value (`_`, a
+name) is an error there: use `let`. Patterns don't nest yet: `Some(Some(x))`
+or `Err(Fault.Low)` is an error; bind the value and `match` it inside.
+
+## `Result` and `?`
+
+`Result<T, E>` is for an operation that either gives a `T` or fails with an
+`E`. The error type is anything: a C-like enum (which `print` shows by
+name), a tagged union with details, a str, a String. `text.parse_int`
+(chapter 10) returns a `Result<i64, text.ParseError>`.
+
+`e?` takes the value out of an `Ok`, or returns the `Err` from the function
+at once. It needs a function returning a `Result` with the same error type
+(Kl converts no error into another), and on an `Option`, a function
+returning an `Option` (`None` returns `None`). The function's deferred
+statements run on the way out, as for any `return`:
+
+```kl
+enum Fault { Low, High }
+
+fn check(n: i64) -> Result<i64, Fault> {
+    if n < 0 { return Err(Fault.Low); }
+    if n > 100 { return Err(Fault.High); }
+    Ok(n)
+}
+
+fn sum3(a: i64, b: i64, c: i64) -> Result<i64, Fault> {
+    defer print("(sum3 done) ");
+    let x = check(a)?;
+    let y = check(b)?;
+    Ok(x + y + check(c)?)
+}
+
+fn main() {
+    for t in [[1, 2, 3], [1, -2, 3], [1, 2, 300]] {
+        match sum3(t[0], t[1], t[2]) {
+            Ok(v) => print("ok ", v, "\n"),
+            Err(e) => print("failed: ", e, "\n"),
+        }
+    }
+    print(check(5).is_ok(), " ", check(-1).unwrap_or(0), " ", check(500) == Err(Fault.High), "\n");
+}
+```
+```text output
+(sum3 done) ok 6
+(sum3 done) failed: Low
+(sum3 done) failed: High
+true 0 true
+```
+
+`Result`'s methods are `is_ok`, `is_err`, `unwrap` (panics on an `Err`,
+saying so), `unwrap_err` (the error; panics on an `Ok`), `expect` and
+`unwrap_or`. When the error types differ, `?` is an error that says so;
+`match` the error and return one of the function's type:
+
+```kl fail
+use text;
+
+fn read(s: str) -> Result<i64, str> {
+    let n = text.parse_int(s)?;
+    Ok(n)
+}
+
+fn main() {}
+```
+```text error
+error: `?` can't return this error: it is text.ParseError, but `read` returns Result<i64, str>, whose error is str
+note: `?` returns the error as it is: Kl doesn't convert one error type to another
+```
+
+```kl
+use text;
+
+fn read(s: str) -> Result<i64, str> {
+    let n = match text.parse_int(s) {
+        Ok(n) => n,
+        Err(_) => return Err("not a number"),
+    };
+    Ok(n * 2)
+}
+
+fn main() {
+    print(read("21").unwrap(), " ", read("x").unwrap_err(), "\n");
+}
+```
+```text output
+42 not a number
+```
+
+## What they own, and what they view
+
+Chapter 6's rules carry over, decided by what the `Option` or `Result`
+holds:
+
+- **An `Option` of an owner is an owner.** `Option<String>` moves as a
+  String does. `match`, `if let`, let-else, `?` and `unwrap` move the owner
+  out of it (out of a local the function owns: through a view, an index or
+  a global they bind a view of it instead, or are an error). `take(&o)`
+  moves it out and leaves `None` behind, and `None` repeats (`[None; 8]`).
+- **An `Option` of a view is a view.** `Option<*const T>` or `Option<str>`
+  lives only in parameters, locals and temporaries: no field, element or
+  global may be one, and nothing may point to one. A function returns one
+  under the one-input rule, and what comes out of it views what the view
+  in it did, so the borrow checker follows it through `match`, `?` and
+  `unwrap`.
+- A `Result` can't hold an owner and a view at once (it would be both).
+
+```kl
+/// A view of the largest element (it views what `xs` views).
+fn largest(xs: []i64) -> Option<*i64> {
+    if xs.len == 0 { return None; }
+    var k = 0;
+    for i in 1..xs.len {
+        if xs[i] > xs[k] { k = i; }
+    }
+    Some(&xs[k])
+}
+
+fn label(n: i64) -> Option<String> {
+    if n < 0 { return None; }
+    var s: String = [];
+    append(&s, "item ", n);
+    Some(s)
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 4, 9, 2);
+    if let Some(p) = largest(xs[..]) {
+        *p = 0;                         // writes through the view
+    }
+    print(xs[1], "\n");
+    free(xs);
+
+    var o = label(3);
+    if let Some(s) = take(&o) {         // `o` is `None` now
+        print(s, " ", o.is_none(), "\n");
+        free(s);
+    }
+}
+```
+```text output
+0
+item 3 true
+```
+
+The view in an `Option` keeps what it views from changing, as a view
+does:
+
+```kl fail
+fn first(xs: []const i64) -> Option<*const i64> {
+    if xs.len == 0 { return None; }
+    Some(&xs[0])
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    let f = first(xs[..]);
+    append(&xs, 2);
+    print(*f.unwrap(), "\n");
+    free(xs);
+}
+```
+```text error
+error: cannot append to `xs` while a read-only view of `xs[..]` is in use
+```
+
+Kl frees nothing by itself, and `?` is a `return`: an owner a function holds
+in a local when `?` returns early must be freed on that path too. A `defer
+free(x)` does it when `x` isn't returned; when it is, `match` the failing
+call and free before returning, as in tests/run/result.kl's `joined`.
+
+## Waiting with a timeout
+
+`wait change REG within T ms` without an `else` block gives an `Option`:
+`Some(new value)`, or `None` when the time passes without a change
+(chapter 14). In a let-else, put the wait in parentheses, since an `else`
+right after it is the wait's own:
+
+```kl fragment
+let Some(v) = (wait change Board.switches within 500 ms) else {
+    print("no change\n");
+    return;
+};
+```
+
+## Not yet
+
+- Kl has no generics of its own, so no `Option`-like types of your own.
+- No `map`, `and_then` or `ok_or`: they take functions, which need closures.
+  `match` and `if let` do it.
+- Patterns don't nest (`Some(Some(x))`, `Err(Fault.Low)`).
+- `?` converts no error type into another.
+- `print` doesn't show an `Option` or `Result` yet; `match` it (or use a
+  debugger: chapter 17's lldb shows `Some(3)`).
+- They can't cross to C (chapter 11): pass a value and a flag, or an error
+  code.
+- A top-level variable may start as `None` (or another variant without a
+  value), not as `Some(x)`; it may not hold an `Option` of a view.

@@ -1,4 +1,4 @@
-# 14. A worked project: a reaction-time game
+# 15. A worked project: a reaction-time game
 
 This chapter builds one program in four steps: a game that lights the LEDs
 after a random delay and times how fast you flip a switch. It uses most of
@@ -113,7 +113,7 @@ Things to notice:
 - The RGB value is a whole 12-bit `Rgb.led1` write of `0xRGB`, four bits per
   channel, which is simpler than three field writes (three read-modify-writes).
 - The display wants a nibble per decimal digit, so `display.bcd` converts:
-  1234 becomes `0x1234`. `use display;` (chapter 11) brings in the display
+  1234 becomes `0x1234`. `use display;` (chapter 12) brings in the display
   module; its items are written `display.name`.
 
 ## Step 3: rounds, a random delay, cheating
@@ -174,7 +174,7 @@ fn play() -> Outcome {
 
 fn main() {
     seed ^= Timer.clock_ms;
-    var best: i64 = -1;
+    var best: Option<i64> = None;
     for round in 1..ROUNDS + 1 {
         let o = play();
         Board.leds = 0;
@@ -184,16 +184,15 @@ fn main() {
             Outcome.Reaction(ms) => {
                 Seg7.all = (round as u32) << 28 | display.bcd(ms as u32);
                 print(ms, " ms\n");
-                if best < 0 || ms < best { best = ms; }
+                if best.is_none() || ms < best.unwrap() { best = Some(ms); }
             }
             Outcome.TooSoon => print("too soon\n"),
             Outcome.TooSlow => print("too slow\n"),
         }
     }
-    if best < 0 {
-        print("best: none\n");
-    } else {
-        print("best: ", best, " ms\n");
+    match best {
+        Some(ms) => print("best: ", ms, " ms\n"),
+        None => print("best: none\n"),
     }
     Seg7.blank.trigger();
     Rgb.led1 = 0;
@@ -256,8 +255,9 @@ What this step adds, and why:
   up after rounds 1 and 2, so the message shows twice.)
 - **The display**: `(round as u32) << 28 | display.bcd(ms as u32)` puts the round
   number in the top digit and the time in the four low digits.
-- **`print` and `match`** on the outcome; `best` tracks the lowest reaction.
-  A `-1` stands for "none yet", since Kl has no option type.
+- **`print` and `match`** on the outcome; `best` tracks the lowest reaction,
+  an `Option` (chapter 9): `None` until a round has a time. (The finished
+  examples/reaction.kl, from before Kl had `Option`, uses -1 for that.)
 
 `for round in 1..ROUNDS + 1` is an `i64` loop (both bounds are `i64`), so
 `round as u32` converts it for the display.
@@ -265,7 +265,7 @@ What this step adds, and why:
 ## Step 4: a heartbeat with `every`
 
 A game that waits silently looks dead. Add a flashing RGB LED 2, driven by
-an `every` handler (chapter 13), which works the same under Linux and bare metal:
+an `every` handler (chapter 14), which works the same under Linux and bare metal:
 
 ```kl fragment
 /// RGB LED 2 flashes blue while the game runs. Only the handler uses `beat`,

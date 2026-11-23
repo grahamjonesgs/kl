@@ -1,4 +1,4 @@
-# 9. Modules and libraries
+# 10. Modules and libraries
 
 A program can be split into files. Each file is a **module**, named after
 the file: `shapes.kl` is module `shapes`. The program's own file (the one
@@ -222,13 +222,13 @@ klc's libraries:
 
 | Library | What it has | |
 |---|---|---|
-| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 11 |
-| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 11 |
-| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 12 |
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 12 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 12 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 13 |
 | `fmt` | numbers padded to a width: hex, binary, decimal | below |
 | `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
-| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 10 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 11 |
 
 ### `fmt`: numbers padded to a width
 
@@ -356,7 +356,7 @@ either is an error, while the generator works everywhere. On a CPU
 without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
 `hardware` panics.
 
-`klc lsp` (chapter 16) completes a module's items after `shapes.` with their
+`klc lsp` (chapter 17) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
 definition opens the module's file.
 
@@ -364,7 +364,7 @@ definition opens the module's file.
 
 The program's own items keep their names. A module's are its name, a dot
 and the item's name: an error message says `shapes.Rect`, a panic in a
-module gives the module's file and line, and a debugger (chapter 16) shows a
+module gives the module's file and line, and a debugger (chapter 17) shows a
 module's function as `shapes.area` in a backtrace and its types as
 `shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
 have an `area`, and so can the program.

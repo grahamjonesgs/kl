@@ -1,4 +1,4 @@
-# 13. Interrupts and time
+# 14. Interrupts and time
 
 Many hardware programs have two threads of control: the main program, and
 something that happens on its own, such as a timer tick. Kl has a few tools
@@ -167,7 +167,7 @@ note: `note` is called from the `every` handler
 
 ## wait until on shared variables sleeps
 
-In chapter 11, `wait until` polled a register. When the condition reads only
+In chapter 12, `wait until` polled a register. When the condition reads only
 `shared` variables and locals (no registers, calls or pointers), only a
 handler can make it true, so the wait doesn't poll. It tests the condition with
 interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's
@@ -284,7 +284,7 @@ finally 8
 (The `mock=` script plays the part of someone flipping switches: after so many
 reads, the register reads a new value. On the board you flip the real ones.)
 
-`wait change REG [from OLD] [within T ms|s else { ... }]` is an expression:
+`wait change REG [from OLD] [within T ms|s [else { ... }]]` is an expression:
 
 - **REG** is `Dev.reg` or `Dev.reg.field`. Only those bits are compared.
 - **`from OLD`** is the value to differ from. Without it, the register is read
@@ -293,19 +293,53 @@ reads, the register reads a new value. On the board you flip the real ones.)
   last value you saw, as above.
 - **`within T ms`** (or `s`) gives a timeout. `T` is any integer expression, so
   you can compute the time left. 0 checks once; a negative `T` counts as 0.
-  With a timeout the `else` block is required: it runs when the time passes
-  without a change.
+  An `else` block after it runs when the time passes without a change.
 - **The value** is the register's (or field's) new value, or the `else` block's.
   The `else` block has the same type (`else { sw }`), or never completes
   (`break`, `return`), or gives nothing, in which case the whole expression
   gives nothing and is a statement. Without `within` it is always the new
-  value.
+  value. With `within` and no `else`, it is an `Option` (chapter 9):
+  `Some(new value)`, or `None` when the time is up.
 - The register must be readable and not `consuming`, since each sample is a
   read.
 
-Why a timeout branch instead of an `Option`? Kl has no generic option type.
-The two outcomes are two ways to go on, so the timeout is a branch, as in
-Rust's `let ... else`.
+The `Option` form suits a loop that ends on a timeout, or a caller that
+decides what a timeout means; the `else` form, a timeout that has an obvious
+value or a way out:
+
+```kl hw mock="0xf0040008=0x1,0xf0040008@2=0x3,0xf0040008@4=0x7"
+use board;
+
+/// The switches' next value, if they change from `old` within `limit` ms.
+fn next_change(old: u16, limit: i64) -> Option<u16> {
+    wait change Board.switches from old within limit ms
+}
+
+fn main() {
+    var sw = Board.switches;
+    var n = 0;
+    while let Some(now) = next_change(sw, 30) {
+        print("now ", now, "\n");
+        sw = now;
+        n += 1;
+    }
+    print(n, " changes, then 30 ms of quiet\n");
+    let Some(v) = (wait change Board.switches from sw within 10 ms) else {
+        print("no change\n");
+        return;
+    };
+    print("unreachable ", v, "\n");
+}
+```
+```text output
+now 3
+now 7
+2 changes, then 30 ms of quiet
+no change
+```
+
+(In a let-else the wait is in parentheses: an `else` right after it would
+be the wait's own.)
 
 ### Under Linux and on bare metal
 
