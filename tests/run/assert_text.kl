@@ -7,7 +7,7 @@ fn main() {
     assert(x > 3 // big enough
         && /* and small */ x < 9);
     assert(s == "a  b"
-           || x == 0);
+        || x == 0);
 }
 
 // exit: 101

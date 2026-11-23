@@ -28,7 +28,6 @@ fn main() {
     v.set(5);
     print(v.get(), "\n");
     free(bx);
-
 }
 
 // out: 7

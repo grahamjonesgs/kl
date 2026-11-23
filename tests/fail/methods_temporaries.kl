@@ -24,7 +24,7 @@ impl Speed {
 }
 
 device Dev at 0xF009_0000 {
-    reg ctl: RW u16 @ 0x00 linux { speed: bits 1..0 as Speed }
+    reg ctl : RW u16 @ 0x00 linux { speed: bits 1..0 as Speed }
 }
 
 fn main() {

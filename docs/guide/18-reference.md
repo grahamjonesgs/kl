@@ -25,7 +25,7 @@ let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
 device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 13)
-    reg ctl: RW u8 @ 0x00 linux { on: bit 0 }
+    reg ctl : RW u8 @ 0x00 linux { on: bit 0 }
 }
 
 every 50 ms { ticks += 1; }                  // periodic work

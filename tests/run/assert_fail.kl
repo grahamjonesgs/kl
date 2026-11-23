@@ -4,7 +4,7 @@ fn main() {
     let x = 5;
     assert(x > 3);
     assert(x > 3 &&
-           x < 4);
+        x < 4);
 }
 
 // exit: 101

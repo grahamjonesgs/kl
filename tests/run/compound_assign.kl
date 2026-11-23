@@ -8,15 +8,15 @@ fn idx(i: i64) -> i64 {
 
 fn main() {
     var x: i64 = 10;
-    x += 5;  print(x, " ");
-    x -= 3;  print(x, " ");
-    x *= 4;  print(x, " ");
-    x /= 5;  print(x, " ");
-    x %= 5;  print(x, " ");
+    x += 5; print(x, " ");
+    x -= 3; print(x, " ");
+    x *= 4; print(x, " ");
+    x /= 5; print(x, " ");
+    x %= 5; print(x, " ");
     x <<= 4; print(x, " ");
     x >>= 2; print(x, " ");
-    x |= 3;  print(x, " ");
-    x &= 6;  print(x, " ");
+    x |= 3; print(x, " ");
+    x &= 6; print(x, " ");
     x ^= 15; print(x, "\n");
 
     var a = Acc { n: 0, bits: 0, hist: [0; 4] };
