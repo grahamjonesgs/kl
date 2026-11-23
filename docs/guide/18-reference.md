@@ -423,7 +423,10 @@ a process of its own (`--target klausscpu-none`: a klausscc emulator run of
 its own), for this machine or bare metal only. It prints `ok    NAME` or
 `FAIL  NAME (FILE:LINE:COL: MESSAGE)` per test (a module's tests are
 `module.NAME`), then `N passed, M failed`, and exits with 0 only if every
-test it ran passed. `--filter TEXT` runs the tests whose name contains
+test it ran passed (a `--filter` matching none is a failure). A test
+passes only if it reaches its end: one that exits first (`os.exit`, any
+status) fails, and with `--leak-check` or `--checked` so does one that
+leaks. `--filter TEXT` runs the tests whose name contains
 TEXT (`--exact`: is TEXT), `--timeout` sets each test's limit in seconds
 (default 10), and the arguments after `--` are each test's. FILE.kl needs
 no `main`; one it has isn't run.

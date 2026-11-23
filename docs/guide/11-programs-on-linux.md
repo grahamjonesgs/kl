@@ -272,8 +272,28 @@ fn main() -> Result<(), BadLine> {
 error: BadLine { line: 2, why: "empty" }
 ```
 
-An `os.Error`'s message says what went wrong but not with what, so a
-program with several files to read can do better by saying which itself.
+`print` and `format` show an `os.Error` as its message too, as do
+`expect` and `unwrap` when they panic on one (`reading the config: No such
+file or directory`); inside another value it is `os.Error("No such file
+or directory")`, so it can be told from a string:
+
+```kl
+use os;
+
+fn main() {
+    let e = os.open("/no/such/file").unwrap_err();
+    print(e, "\n");
+    print(Some(e), " ", e.kind(), "\n");
+}
+```
+```text output
+No such file or directory
+Some(os.Error("No such file or directory")) NotFound
+```
+
+Its message says what
+went wrong but not with what, so a program with several files to read can
+do better by saying which itself.
 
 ## Files
 

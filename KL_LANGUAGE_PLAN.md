@@ -2383,9 +2383,10 @@ Invariants for a reviewer to attack:
 4. One printing function per (kind, type without `const`), generated only
    if referenced; recursion through box and `[dyn]` is a call, not
    unrolling.
-5. `assert_eq` evaluates left then right exactly once, before comparing,
-   never moves an owner out of a place, and compares exactly as `==` does
-   (`equality`'s `H::Binary` or `H::Equal`).
+5. `assert_eq` evaluates left then right exactly once, before comparing
+   (a reread left is held when the right runs code), never moves an owner
+   out of a place, and compares exactly as `==` does (`equality`'s
+   `H::Binary` or `H::Equal`).
 6. A `PrintTo::Panic` is `!`: borrow.rs ends the path after it, lowering
    ends it with `kl_panic_end` (noreturn) and `unreachable`; the head
    `panic at LOC: ` comes before any value.
@@ -2393,10 +2394,16 @@ Invariants for a reviewer to attack:
    called or named as a value, and its body is checked like any function's,
    including the handler rules (the tests are roots of the main program).
 8. The test program's entry runs exactly the test `kl_test_index` names
-   among the non-library tests, or exits with 2; `klc test` exits 0 only
-   if every test it ran passed.
+   among the non-library tests, or exits with 2; `kl_test_passed` is
+   called only after that test returned; `klc test` counts a test as
+   passed only with that line, exit status 0, no panic and (with
+   `--leak-check`/`--checked`) no leak, and exits 0 only if every test it
+   ran passed and the filter matched one.
 9. A `Result` test's wrapper matches on the test's own result type
    (variant 0 `Ok`, 1 `Err`) and panics at the test's name on `Err`.
+10. Printing functions are told apart by `print_key`: two types share one
+   only if they differ in `const` alone (never `raw` against a view or
+   box, and function types exactly).
 
 Tests: tests/run/print_values (every kind of value, all targets, checked,
 leak-checked), print_format, print_eprint, print_handler, assert_pass,
@@ -2411,6 +2418,75 @@ the PC, bare metal), `library_tests` (`klc test` on lib/text, fmt, random,
 display, plain and checked), `tests_not_lowered`; tests/lsp `testing`; the
 guide's chapter 12 (`kl test=` blocks); editors/vscode-test (Run tests,
 the lenses, one test run for real); tests/board-native.sh.
+
+**Review (2026-11-23)**: an independent Opus agent attacked P. Fixed in P7
+(a9af68a; and P8, docs), each with a regression test:
+- **Blocker B1**: the printing functions were keyed by
+  `Type::erase_const`, which makes `Raw` (and `Own`) `Mut`: a `[]raw T`
+  and a `[]T`, or a `*raw T` and a `*T`/`box T`, shared one function, and
+  whichever was printed first decided. Safe code could print a raw
+  pointer's freed target, or read 100M elements through a raw slice's
+  length. Now `print_key` maps only `Const` to `Mut`, keeps `Raw` apart,
+  and keeps a function type exactly as written (so `fn(*raw i64)` and
+  `fn(*const i64)` print their own text) (run/print_raw_keys, both orders,
+  addresses from a C helper).
+- **Major M1**: `assert_eq(counter, tick())` read `counter` again after
+  `tick()` ran, and passed. A reread left side is now held when the right
+  side runs code: a value that owns nothing in a hidden local, an owning
+  place as `&place` (so a right side that changes it is a borrow error)
+  (run/assert_eq_order, fail/assert_eq_held).
+- **Major M2**: a test that called `os.exit(0)` before its assertions
+  passed, and on bare metal any test that halted passed. **Decided by
+  Claude (the coordinator), for Graham to review**: a test passes only if
+  it reaches its end: after it returns, the entry calls the runtime's
+  `kl_test_passed`, which writes `\x01klc test: passed` (stderr; the UART
+  on bare metal); `klc test` requires it and hides it, and a test that
+  ends without it fails with "the test exited before finishing (status
+  N)" or "(the program halted)" (klctest/exits.kl, bmexit/). The runtime's
+  panic head starts with `\x01` in the test program, so a test that prints
+  "panic at ..." isn't taken for a panic (klctest/select.kl, its NIT n2).
+- **Major M3**: `--leak-check` and `--checked` never failed a leaking
+  test. **Decided by the coordinator, for Graham to review**: with either,
+  a test whose leak report says something is outstanding (or a file open)
+  fails, with that line as its message (klctest/checked.kl `leaks`).
+- m1: `format` with `?` among its values leaked the partly built String:
+  `format` (and a panic's values) now evaluates every value first, as
+  `append` does (run/format_early_return).
+- m2: `assert_eq` with a `!` side was dropped: its sides now run in order
+  (run/assert_eq_never).
+- m3: an `os.Error` printed as `Error { errno: 2 }`. **Decided by the
+  coordinator, for Graham to review**: it prints as its message at the top
+  of a `print`, in `format`, in `expect`/`unwrap` panics, in main's error
+  and in a test's "returned Err(...)"; inside another value as
+  `os.Error("No such file or directory")` (the runtime's `kl_put_errno`,
+  hosted only) (run/print_os_error, klctest/exits.kl `opens`).
+- m4: `klc test lib/random.kl` in klc's checkout failed on `use board;`'s
+  ambiguity: a file next to the program's that is byte for byte klc's
+  library of that name, when the program's file is itself one of klc's
+  libraries, is the built-in library (modules.rs); `library_tests` also
+  runs each library in place.
+- m5: a test's background child outlived `klc test`, and a timed-out
+  test's output was lost: each test runs in a process group of its own,
+  killed when the test ends or times out; the pipes are read in chunks, so
+  what came before a kill is kept (klctest/background.kl).
+- m6, test gaps that mutants survived: checked reads in the sequence
+  function (now checked before its `[`), the top-level pointer-to-String
+  function and a string inside a value (run/checked_print_seq,
+  checked_print_top_string, checked_print_nested_str); `assert_eq` of plain
+  strs quoted (run/assert_eq_str); a test as a root of the handler rules
+  (fail/test_roots); `unwrap` through a view with an owning error
+  (run/unwrap_through_view); bare-metal selection by index
+  (klctest/select.kl on both targets).
+- NITs: `assert(c)` shows the condition exactly, without comments, a line
+  break and its indentation as one space, string literals untouched
+  (run/assert_text); a panic's values are evaluated before its head, so
+  what an `expect` message's call prints comes first
+  (run/expect_message_first); `kl_test_index` takes at most nine digits; a
+  `--filter` that matches nothing exits with 1 ("no test matches"); `klc
+  test` ends quietly when its output pipe closes (SIGPIPE's default).
+- tests/ir.sums: the seven programs using `unwrap`/`expect`/`unwrap_err`
+  on a `Result` changed again (a panic's values evaluated before its
+  head); P's own programs were added.
 
 Known limitations (the guide's chapters 12 and 18): no format strings,
 widths or bases in `print` (`fmt` has them); a function value prints its

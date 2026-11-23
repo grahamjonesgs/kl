@@ -237,6 +237,24 @@ every other earlier program's is unchanged. Still to do: an independent
 review, the board run (tests/board.sh and the new kl-native.tar.gz's
 check.sh), the merge.
 
+**Review** (2026-11-23, plan §16 "Review"): an independent Opus agent
+found a blocker (raw and view types shared a printing function: safe code
+could print freed memory), three majors (`assert_eq` read its left side
+after the right; a test that exited early, or any bare-metal test that
+halted, passed; leaks never failed a test) and minors; fixed in P7 (a9af68a) with
+regression tests (docs P8). Decided by Claude (the coordinator's calls),
+for Graham to review:
+- A test passes only if it reaches its end: the test program writes a
+  marker line after it returns, which `klc test` requires (an early
+  `os.exit(0)` fails: "the test exited before finishing").
+- With `--leak-check` or `--checked`, a test that leaks fails, with the
+  leak report's line as its message.
+- An `os.Error` prints as its message (top of a `print`, `format`,
+  `expect`/`unwrap` panics, main's error, a test's `Err`), and inside
+  another value as `os.Error("No such file or directory")`.
+- A `--filter` that matches no test exits with 1; `klc test`'s tests run
+  in process groups that are killed when each ends.
+
 Decided by Claude, for Graham to review (the reasons are in plan §16,
 "Decisions the brief left open"):
 - A type prints without its module (`Point { ... }`, not `geo.Point`).

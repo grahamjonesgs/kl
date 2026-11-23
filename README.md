@@ -1873,7 +1873,9 @@ test fn circles_differ() {
   written bare (`Some(3)`, `None`, `Ok(())`, `Err(NotFound)`), C-like enums
   by name as before (`Red`), `()`, a view or box as what it points to (or
   `null`), a raw pointer as its address (`0x1f00`, a raw slice `0x1f00
-  (len 3)`), a function value as its type (`<fn(i64) -> i64>`, or `null`).
+  (len 3)`), a function value as its type (`<fn(i64) -> i64>`, or `null`),
+  an `os.Error` as its message (inside a value `os.Error("No such file or
+  directory")`).
   Strings at the top of a `print` are written as they are; inside a value
   quoted, with `\"`, `\\`, `\n`, `\t`, `\r` and `\xNN` for other control
   bytes (UTF-8 passes through).
@@ -1905,11 +1907,14 @@ test fn circles_differ() {
   NAME` or `FAIL  NAME (FILE:LINE:COL: MESSAGE)` per test, a long
   message's other lines and the test's output under it, then `N passed, M
   failed`; the exit status is 0 only if all passed. A test fails on a
-  panic, an `Err`, a non-zero exit or its time limit. Options: `--filter
-  TEXT` (`--exact`), `--timeout SECONDS` (default 10), `--checked`, `-O`,
-  `-g`, C files, `-- ARGS` (each test's arguments). The target is this
-  machine's (x86_64-linux on the PC, the board's Linux on the board) or
-  bare metal.
+  panic, an `Err`, its time limit, or ending the program before its end
+  (`os.exit`, any status: the test program writes a line when a test
+  returns, which `klc test` requires and hides); with `--leak-check` or
+  `--checked` also on a leak. A test's process group is stopped when it
+  ends. Options: `--filter TEXT` (`--exact`; matching no test is a
+  failure), `--timeout SECONDS` (default 10), `--checked`, `-O`, `-g`, C
+  files, `-- ARGS` (each test's arguments). The target is this machine's
+  (x86_64-linux on the PC, the board's Linux on the board) or bare metal.
 - **VS Code** 0.3.0: "Kl: Run tests", a "Run test" code lens above each
   `test fn`, failures in the Problems view (`$kl-test`).
 - Tests: tests/run/print_*, assert_*, unwrap_err_*, checked_print_freed,

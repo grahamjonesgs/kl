@@ -431,6 +431,7 @@ Ada [-2, 7]
 | a pointer, view or box (chapter 6) | what it points to, or `null` |
 | a raw pointer (chapter 6) | its address, `0x7ffc5d10`; a raw slice `0x7ffc5d10 (len 3)` |
 | a function value (chapter 7) | its type, `<fn(i64) -> i64>`, or `null` |
+| an `os.Error` (chapter 11) | its message, `No such file or directory`; inside a value `os.Error("No such file or directory")` |
 
 Values inside values follow the same rules, to any depth; a list of boxes
 (chapter 6) prints each box's target. Printing allocates nothing, so a

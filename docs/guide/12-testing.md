@@ -136,8 +136,9 @@ ok    a_square_is_a_rect
 ```
 
 A test passes when it returns (with `Ok(())`, for one that returns a
-`Result`), and fails when it panics, returns an `Err`, exits with a status
-other than 0 (`os.exit(3)`), or runs out of time. The file needs no `main`:
+`Result`), and fails when it panics, returns an `Err`, ends the program
+before it gets to its end (`os.exit`, even `os.exit(0)`: `the test exited
+before finishing`), or runs out of time. The file needs no `main`:
 a file of functions and their tests is enough. If it has one, `klc test`
 checks it but doesn't run it.
 
@@ -193,7 +194,8 @@ FAIL  a_space_after_the_comma (parse.kl:22:5: assertion failed: left == right)
 parts first, and the test passes.
 
 `klc test` exits with status 0 only if every test it ran passed, so a
-script or a build can use it as a check.
+script or a build can use it as a check. A `--filter` that matches no test
+is a failure too (`no test matches`), so that a misspelt name can't pass.
 
 ### Options
 
@@ -201,8 +203,9 @@ script or a build can use it as a check.
 |---|---|
 | `--filter TEXT` | run only the tests whose name contains TEXT (with `--exact`, the test named TEXT) |
 | `--timeout SECONDS` | each test's limit (default 10): a test still running then is stopped and fails (`timed out after 10 s`) |
-| `--checked` | a checked build (chapter 6): a test that uses freed memory fails with what it did |
-| `-O0` ... `-O3`, `-g`, `--leak-check`, `--mmio`, C files, `-l` | as for `klc build` |
+| `--checked` | a checked build (chapter 6): a test that uses freed memory fails with what it did, and one that leaks fails with the leak report's line |
+| `--leak-check` | a test that leaves heap blocks (or files) behind fails: `leak check: 1 allocations outstanding (...)` |
+| `-O0` ... `-O3`, `-g`, `--mmio`, C files, `-l` | as for `klc build` |
 | `--target klausscpu-none` | bare metal: each test runs on the klausscc emulator |
 | `-- ARGS...` | the arguments each test's process gets (`os.args()`) |
 
@@ -210,7 +213,8 @@ Each test runs in a process of its own (on bare metal, a run of the
 emulator of its own), so a test that panics, exits or loops doesn't stop
 the others, and every test starts from the program's initial state: the
 top-level variables have their initial values, and nothing another test
-allocated is there. Its standard input is empty, and what it prints is
+allocated is there. Anything a test starts in the background is stopped
+with it. Its standard input is empty, and what it prints is
 kept and shown only if it fails.
 
 ### Tests that return a Result
