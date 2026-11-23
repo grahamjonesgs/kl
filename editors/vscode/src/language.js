@@ -226,7 +226,9 @@ class KlLanguageClient {
     this.opened.clear();
     if (this.conn) this.conn.close('the server exited');
     this.conn = null;
-    this.diagnostics.clear();
+    // At window reload or deactivation VS Code may have disposed the
+    // collection already (it owns it through the subscriptions).
+    try { this.diagnostics.clear(); } catch (e) { /* disposed */ }
     if (wasStopping) {
       this.log('server stopped');
       return;
@@ -269,7 +271,7 @@ class KlLanguageClient {
       this.opened.clear();
       if (this.conn) this.conn.close('the server was stopped');
       this.conn = null;
-      this.diagnostics.clear();
+      try { this.diagnostics.clear(); } catch (e) { /* disposed */ }
       this.log('server stopped');
     }
   }
