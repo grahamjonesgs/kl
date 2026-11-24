@@ -207,6 +207,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         helpers: String::new(),
         target,
         decls: Vec::new(),
+        ll: crate::types::LlLayouts::new(&prog.defs()),
     };
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
@@ -219,7 +220,16 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             Some(di) => format!(", !dbg !{}", di.global_var(prog, src, gl.span.lo, &gl.name, &format!("kl.g.{}", gl.name), &gl.ty)),
             None => String::new(),
         };
-        let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{dbg}", gl.name);
+        // Milestone H: `#[link_section]`, and the alignment of an
+        // `#[repr(align(N))]` type or `#[align(N)]`.
+        let section = gl.section.as_ref().map_or(String::new(), |s| format!(", section \"{s}\""));
+        let al = {
+            let d = prog.defs();
+            let (_, a) = crate::types::size_align(&gl.ty, &d);
+            let want = a.max(gl.align.unwrap_or(1));
+            if want > m.ll.align(&gl.ty, &d) || gl.align.is_some() { format!(", align {want}") } else { String::new() }
+        };
+        let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{section}{al}{dbg}", gl.name);
     }
     let baremetal = target == Target::KlausscpuNone;
     let keep = lowered(prog, test);
@@ -231,6 +241,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     for (id, f) in prog.funcs.iter().enumerate() {
         if !keep[id] {
             continue;
+        }
+        if f.is_intrinsic() {
+            continue; // each call is lowered in place (milestone H)
         }
         if f.is_extern() {
             let sym = c_symbol(&f.name);
@@ -270,13 +283,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     let _ = writeln!(out, "source_filename = \"{}\"", escape_name(src.main_path()));
     let _ = writeln!(out, "target datalayout = \"{}\"", target.datalayout());
     let _ = writeln!(out, "target triple = \"{}\"\n", target.triple());
-    for s in prog.structs.iter() {
-        let fields: Vec<String> = s.fields.iter().map(|(_, t)| m.llty(t)).collect();
-        let _ = writeln!(out, "{} = type {{ {} }}", struct_ty_name(s), fields.join(", "));
+    for (id, s) in prog.structs.iter().enumerate() {
+        let _ = writeln!(out, "{} = type {}", struct_ty_name(s), m.struct_body(id));
     }
-    for e in prog.enums.iter().filter(|e| e.tagged) {
+    for (id, e) in prog.enums.iter().enumerate().filter(|(_, e)| e.tagged) {
         let (size, align) = e.payload_layout(&prog.defs());
-        let _ = writeln!(out, "{} = type {{ i{}, [{} x i{}] }}", enum_ty_name(&e.name), e.tag.bits(), size / align, align * 8);
+        if m.ll.enums[id] {
+            // Explicit (milestone H): the tag, padding to the payload, the
+            // payload's bytes, the tail.
+            let (_, (off, total)) = m.enum_explicit_layout(id);
+            let tag = e.tag.bits() as u128 / 8;
+            let _ = writeln!(out, "{} = type <{{ i{}, [{} x i8], [{} x i8], [{} x i8] }}>", enum_ty_name(&e.name), e.tag.bits(), off - tag, size, total - off - size);
+        } else {
+            let _ = writeln!(out, "{} = type {{ i{}, [{} x i{}] }}", enum_ty_name(&e.name), e.tag.bits(), size / align, align * 8);
+        }
     }
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
     // Milestone S: main gives the `os` library argc and argv.
@@ -654,6 +674,8 @@ struct Module<'a> {
     /// Runtime functions declared only when used (milestone S's
     /// `os.eprint`), so that the IR of other programs doesn't change.
     decls: Vec<&'static str>,
+    /// How each struct and tagged union is written (milestone H).
+    ll: crate::types::LlLayouts,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -837,6 +859,89 @@ impl Module<'_> {
         out
     }
 
+    /// The body of struct `id`'s LLVM type: `{ T1, T2 }` as always, `<{
+    /// T1, T2 }>` for a packed one, and for an explicit one (milestone H,
+    /// types.rs `LlLayouts`) `<{ T1, [k x i8], T2, ... }>` with every
+    /// padding byte written.
+    fn struct_body(&self, id: usize) -> String {
+        let s = &self.prog.structs[id];
+        let fields: Vec<String> = s.fields.iter().map(|(_, t)| self.llty(t)).collect();
+        if s.packed {
+            return format!("<{{ {} }}>", fields.join(", "));
+        }
+        if self.ll.structs[id].is_none() {
+            return format!("{{ {} }}", fields.join(", "));
+        }
+        let d = self.prog.defs();
+        let offsets = crate::types::field_offsets(s, &d);
+        let (elems, _) = crate::types::explicit_elems(s.fields.iter().map(|(_, t)| t), &offsets, crate::types::struct_layout(s, &d).0, &d);
+        format!("<{{ {} }}>", self.explicit_parts(&elems, &fields))
+    }
+
+    /// The element list of an explicit record: each gap as `[k x i8]`, each
+    /// field its type.
+    fn explicit_parts(&self, elems: &[Option<u128>], fields: &[String]) -> String {
+        let mut f = fields.iter();
+        let parts: Vec<String> = elems.iter().map(|e| match e {
+            Some(k) => format!("[{k} x i8]"),
+            None => f.next().cloned().unwrap_or_default(),
+        }).collect();
+        parts.join(", ")
+    }
+
+    /// The LLVM element index of field `i` of struct `sid` (`i` itself
+    /// unless the struct is explicit, milestone H).
+    fn field_idx(&self, sid: usize, i: usize) -> usize {
+        self.ll.structs[sid].as_ref().map_or(i, |m| m[i])
+    }
+
+    /// The field index in a struct type `t` (`Type::Struct`).
+    fn field_idx_of(&self, t: &Type, i: usize) -> usize {
+        match t {
+            Type::Struct(sid) => self.field_idx(*sid, i),
+            _ => i,
+        }
+    }
+
+    /// The element index of a tagged union's payload: 1, or 2 in an
+    /// explicit one (after the padding, milestone H).
+    fn payload_idx(&self, eid: usize) -> u32 {
+        if self.ll.enums[eid] { 2 } else { 1 }
+    }
+
+    /// An explicit tagged union's elements: (unused, (payload offset,
+    /// size)).
+    fn enum_explicit_layout(&self, eid: usize) -> ((), (u128, u128)) {
+        let d = self.prog.defs();
+        let e = &self.prog.enums[eid];
+        let tag = e.tag.bits() as u128 / 8;
+        let (_, palign) = e.payload_layout(&d);
+        let off = tag.div_ceil(palign) * palign;
+        let (size, _) = crate::types::size_align(&e.ty(eid), &d);
+        ((), (off, size))
+    }
+
+    /// The element index of value `i` in a variant's payload of these
+    /// values (`payload_ty_of`).
+    fn payload_field_idx(&self, fields: &[Type], i: usize) -> usize {
+        let d = self.prog.defs();
+        if !crate::types::payload_explicit(fields, &d) {
+            return i;
+        }
+        let offsets = crate::types::record_offsets(fields.iter(), &d);
+        let (size, _) = crate::types::record_layout(fields.iter(), &d);
+        crate::types::explicit_elems(fields.iter(), &offsets, size, &d).1[i]
+    }
+
+    /// `, align N` for an alloca or global of type `t` whose alignment
+    /// LLVM wouldn't give it (an `#[repr(align(N))]` type, milestone H),
+    /// else nothing.
+    fn align_suffix(&self, t: &Type) -> String {
+        let d = self.prog.defs();
+        let (_, a) = crate::types::size_align(t, &d);
+        if a > self.ll.align(t, &d) { format!(", align {a}") } else { String::new() }
+    }
+
     fn llty(&self, t: &Type) -> String {
         match t {
             Type::Int(i) => format!("i{}", i.bits()),
@@ -863,6 +968,8 @@ impl Module<'_> {
             H::Null => "null".into(),
             H::EmptyGrowable => "zeroinitializer".into(),
             H::FuncRef(id) => format!("@{}", func_symbol(&self.prog.funcs[*id].name)),
+            // An address as a raw pointer (milestone H).
+            H::Cast(x) => format!("inttoptr (i64 {} to ptr)", self.const_val(x)),
             H::Str(bytes) => {
                 let data = self.bytes(bytes);
                 format!("{{ ptr {data}, i64 {} }}", bytes.len())
@@ -876,6 +983,17 @@ impl Module<'_> {
                     return "zeroinitializer".into();
                 }
                 let (size, align) = en.payload_layout(&self.prog.defs());
+                if self.ll.enums[*id] {
+                    let (_, (off, total)) = self.enum_explicit_layout(*id);
+                    let tb = en.tag.bits() as u128 / 8;
+                    return format!(
+                        "<{{ i{} {}, [{} x i8] zeroinitializer, [{size} x i8] zeroinitializer, [{} x i8] zeroinitializer }}>",
+                        en.tag.bits(),
+                        const_int(en.tag.bits(), tag),
+                        off - tb,
+                        total - off - size
+                    );
+                }
                 format!("{{ i{} {}, [{} x i{}] zeroinitializer }}", en.tag.bits(), const_int(en.tag.bits(), tag), size / align, align * 8)
             }
             H::Variant(id, vi, _) => {
@@ -899,6 +1017,23 @@ impl Module<'_> {
                 let mut fs: Vec<&(usize, hir::Expr)> = fields.iter().collect();
                 fs.sort_by_key(|(i, _)| *i);
                 let parts: Vec<String> = fs.iter().map(|(_, x)| format!("{} {}", self.llty(&x.ty), self.const_val(x))).collect();
+                let Type::Struct(sid) = e.ty else { return format!("{{ {} }}", parts.join(", ")) };
+                // Milestone H: a packed struct's constant is packed too, and
+                // an explicit one's has its padding written (zeroes).
+                if self.prog.structs[sid].packed {
+                    return format!("<{{ {} }}>", parts.join(", "));
+                }
+                if self.ll.structs[sid].is_some() {
+                    let d = self.prog.defs();
+                    let def = &self.prog.structs[sid];
+                    let offsets = crate::types::field_offsets(def, &d);
+                    let (elems, _) = crate::types::explicit_elems(def.fields.iter().map(|(_, t)| t), &offsets, crate::types::struct_layout(def, &d).0, &d);
+                    let zeros: Vec<String> = elems.iter().filter_map(|e| e.map(|k| format!("[{k} x i8] zeroinitializer"))).collect();
+                    let mut z = zeros.into_iter();
+                    let mut p = parts.into_iter();
+                    let all: Vec<String> = elems.iter().map(|e| if e.is_some() { z.next().unwrap() } else { p.next().unwrap() }).collect();
+                    return format!("<{{ {} }}>", all.join(", "));
+                }
                 format!("{{ {} }}", parts.join(", "))
             }
             _ => unreachable!("global initial values are folded constants"),
@@ -995,6 +1130,23 @@ impl Module<'_> {
         }
     }
 
+    /// The field pointers `ps` of a field of type `ft` of struct `sid` in a
+    /// generated function: unchanged, or for a field of a packed struct
+    /// that may be misaligned, aligned copies of the fields (milestone H).
+    fn aligned_copies<const N: usize>(&mut self, g: &mut Gen, sid: usize, ft: &Type, ps: [String; N]) -> [String; N] {
+        let d = self.prog.defs();
+        let (size, align) = crate::types::size_align(ft, &d);
+        if !self.prog.structs[sid].packed || align <= 1 {
+            return ps;
+        }
+        let ll = self.llty(ft);
+        ps.map(|p| {
+            let t = g.val(format!("alloca {ll}"));
+            g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {t}, ptr {p}, i64 {size}, i1 false)"));
+            t
+        })
+    }
+
     /// Generate the comparison function `name` of `kind`.
     fn eq_helper(&mut self, kind: EqKind, name: &str) {
         if let EqKind::Ord(e) = &kind {
@@ -1012,9 +1164,26 @@ impl Module<'_> {
                 // Field by field, in order, stopping at the first that differs.
                 let st = self.llty(t);
                 let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                // A packed struct's fields may be misaligned (milestone H):
+                // each is compared through aligned copies, made first.
+                // (Other structs keep the code they always had.)
+                let packed = self.prog.structs[*id].packed;
+                let mut at = Vec::new();
+                for (i, ft) in fields.iter().enumerate().filter(|_| packed) {
+                    let fi = self.field_idx_of(t, i);
+                    let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {fi}"));
+                    let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {fi}"));
+                    at.push(self.aligned_copies(&mut g, *id, ft, [pa, pb]));
+                }
                 for (i, ft) in fields.iter().enumerate() {
-                    let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {i}"));
-                    let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {i}"));
+                    let [pa, pb] = if packed {
+                        at[i].clone()
+                    } else {
+                        let fi = self.field_idx_of(t, i);
+                        let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {fi}"));
+                        let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {fi}"));
+                        [pa, pb]
+                    };
                     let c = self.gen_cmp(&mut g, ft, &pa, &pb, "%loc");
                     let next = g.label("field");
                     g.emit(format!("br i1 {c}, label %{next}, label %no"));
@@ -1034,8 +1203,9 @@ impl Module<'_> {
                 let same = g.val(format!("icmp eq i{bits} {ta}, {tb}"));
                 g.emit(format!("br i1 {same}, label %tag.same, label %no"));
                 g.start("tag.same");
-                let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i32 0, i32 1"));
-                let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i32 0, i32 1"));
+                let pi = self.payload_idx(*id);
+                let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i32 0, i32 {pi}"));
+                let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i32 0, i32 {pi}"));
                 let variants: Vec<(u64, Vec<Type>)> =
                     self.prog.enums[*id].variants.iter().map(|v| (v.value as i64 as u64, v.fields.clone())).filter(|(_, f)| !f.is_empty()).collect();
                 let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
@@ -1044,8 +1214,9 @@ impl Module<'_> {
                     g.start(&format!("variant.{k}"));
                     let vty = self.payload_ty_of(fields);
                     for (i, ft) in fields.iter().enumerate() {
-                        let fa = g.val(format!("getelementptr inbounds {vty}, ptr {pa}, i32 0, i32 {i}"));
-                        let fb = g.val(format!("getelementptr inbounds {vty}, ptr {pb}, i32 0, i32 {i}"));
+                        let fi = self.payload_field_idx(fields, i);
+                        let fa = g.val(format!("getelementptr inbounds {vty}, ptr {pa}, i32 0, i32 {fi}"));
+                        let fb = g.val(format!("getelementptr inbounds {vty}, ptr {pb}, i32 0, i32 {fi}"));
                         let c = self.gen_cmp(&mut g, ft, &fa, &fb, "%loc");
                         let next = g.label("value");
                         g.emit(format!("br i1 {c}, label %{next}, label %no"));
@@ -1273,7 +1444,8 @@ impl Module<'_> {
                 let st = self.llty(t);
                 let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
                 for (i, ft) in fields.iter().enumerate().filter(|(_, ft)| owns(ft)) {
-                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %p, i32 0, i32 {i}"));
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %p, i32 0, i32 {fi}"));
                     let f = self.clone_fn(ft);
                     g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
                 }
@@ -1284,7 +1456,8 @@ impl Module<'_> {
                 let bits = self.prog.enums[*id].tag.bits();
                 let tp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 0"));
                 let tag = g.val(format!("load i{bits}, ptr {tp}"));
-                let pp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 1"));
+                let pi = self.payload_idx(*id);
+                let pp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 {pi}"));
                 let variants: Vec<(u64, Vec<Type>)> =
                     self.prog.enums[*id].variants.iter().map(|v| (v.value as i64 as u64, v.fields.clone())).filter(|(_, f)| f.iter().any(owns)).collect();
                 let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
@@ -1293,7 +1466,8 @@ impl Module<'_> {
                     g.start(&format!("variant.{k}"));
                     let vty = self.payload_ty_of(fields);
                     for (i, ft) in fields.iter().enumerate().filter(|(_, ft)| owns(ft)) {
-                        let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {i}"));
+                        let fi = self.payload_field_idx(fields, i);
+                        let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
                         let f = self.clone_fn(ft);
                         g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
                     }
@@ -1311,6 +1485,13 @@ impl Module<'_> {
     fn payload_ty_of(&self, fields: &[Type]) -> String {
         // `Ok(())` (milestone S): `()` takes no room.
         let fs: Vec<String> = fields.iter().map(|t| if *t == Type::Unit { "{}".to_string() } else { self.llty(t) }).collect();
+        let d = self.prog.defs();
+        if crate::types::payload_explicit(fields, &d) {
+            let offsets = crate::types::record_offsets(fields.iter(), &d);
+            let (size, _) = crate::types::record_layout(fields.iter(), &d);
+            let (elems, _) = crate::types::explicit_elems(fields.iter(), &offsets, size, &d);
+            return format!("<{{ {} }}>", self.explicit_parts(&elems, &fs));
+        }
         format!("{{ {} }}", fs.join(", "))
     }
 
@@ -1488,6 +1669,13 @@ struct FnLower<'a, 'm> {
     terminated: bool,
     /// Address of each local.
     slots: Vec<String>,
+    /// Addresses (values) that may be misaligned: fields in packed structs
+    /// and their parts (milestone H). Their loads and stores say `align 1`
+    /// and an aggregate read from one is copied to an aligned temporary.
+    under: std::collections::HashSet<String>,
+    /// Set while the base of a field or element access is evaluated: an
+    /// aggregate base keeps its address (`expr`, milestone H).
+    keep_addr: bool,
     /// The hidden result pointer when the function returns an aggregate.
     ret_ptr: Option<String>,
     loops: Vec<LoopLabels>,
@@ -1519,6 +1707,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             tmp: 0,
             terminated: false,
             slots: Vec::new(),
+            under: std::collections::HashSet::new(),
+            keep_addr: false,
             ret_ptr: None,
             loops: Vec::new(),
             defer_scopes: Vec::new(),
@@ -1655,7 +1845,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     fn alloca(&mut self, ty: &Type, hint: &str) -> String {
         let llty = self.m.llty(ty);
-        self.alloca_ll(&llty, hint)
+        // An `#[repr(align(N))]` type's alignment (milestone H).
+        let al = self.m.align_suffix(ty);
+        self.alloca_ll(&format!("{llty}{al}"), hint)
     }
 
     fn alloca_ll(&mut self, llty: &str, hint: &str) -> String {
@@ -1667,6 +1859,26 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     fn llty(&self, t: &Type) -> String {
         self.m.llty(t)
+    }
+
+    /// The address of field `i` of the struct (or tuple) of type `t` at
+    /// `base`. Milestone H: the index is the LLVM element's (explicit
+    /// layouts), and a field that may be misaligned (in a packed struct,
+    /// or inside one) is remembered (`under`), so that its loads and stores
+    /// say `align 1`.
+    fn field_ptr(&mut self, t: &Type, base: &str, i: usize) -> String {
+        let st = self.llty(t);
+        let fi = self.m.field_idx_of(t, i);
+        let p = self.val(format!("getelementptr inbounds {st}, ptr {base}, i32 0, i32 {fi}"));
+        if let Type::Struct(sid) = t {
+            let packed = self.m.prog.structs[*sid].packed;
+            let ft = &self.m.prog.structs[*sid].fields[i].1;
+            let (_, fa) = crate::types::size_align(ft, &self.m.prog.defs());
+            if fa > 1 && (packed || self.under.contains(base)) {
+                self.under.insert(p.clone());
+            }
+        }
+        p
     }
 
     /// Copy an aggregate of type `t` from `src` to `dst`.
@@ -1729,7 +1941,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             Val::S(s) => {
                 let ll = self.llty(t);
                 let vol = if volatile { "volatile " } else { "" };
-                self.emit(format!("store {vol}{ll} {s}, ptr {dst}"));
+                let al = self.align_of_addr(dst);
+                self.emit(format!("store {vol}{ll} {s}, ptr {dst}{al}"));
             }
             Val::M(src) => self.copy_v(t, dst, &src, volatile),
         }
@@ -1747,6 +1960,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
             return Val::None; // `()` (milestone S) is nothing in memory
         }
         match (t.is_aggregate(), volatile) {
+            // Milestone H: a misaligned aggregate (in a packed struct) is
+            // read through an aligned copy.
+            (true, false) if self.under.contains(&addr) => {
+                let tmp = self.alloca(t, "unal");
+                self.copy(t, &tmp, &addr);
+                Val::M(tmp)
+            }
             (true, false) => Val::M(addr),
             (true, true) => {
                 let tmp = self.alloca(t, "sh");
@@ -1756,7 +1976,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             (false, v) => {
                 let ll = self.llty(t);
                 let vol = if v { "volatile " } else { "" };
-                Val::S(self.val(format!("load {vol}{ll}, ptr {addr}")))
+                let al = self.align_of_addr(&addr);
+                Val::S(self.val(format!("load {vol}{ll}, ptr {addr}{al}")))
             }
         }
     }
@@ -2107,10 +2328,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 let ll = self.llty(&place.ty);
                 let vol = if self.shared_place(place) { "volatile " } else { "" };
-                let cur = self.val(format!("load {vol}{ll}, ptr {addr}"));
+                let al = self.align_of_addr(&addr);
+                let cur = self.val(format!("load {vol}{ll}, ptr {addr}{al}"));
                 // A division by zero is reported at the statement.
                 let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, place.span);
-                self.emit(format!("store {vol}{ll} {r}, ptr {addr}"));
+                self.emit(format!("store {vol}{ll} {r}, ptr {addr}{al}"));
             }
             Stmt::Defer(inner) => self.defer_scopes.last_mut().unwrap().push(inner),
             Stmt::Expr(e) => {
@@ -2132,8 +2354,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Global(id) => format!("@kl.g.{}", self.m.prog.globals[*id].name),
             H::Field(base, i) => {
                 let b = self.base_addr(base);
-                let st = self.llty(&base.ty);
-                self.val(format!("getelementptr inbounds {st}, ptr {b}, i32 0, i32 {i}"))
+                self.field_ptr(&base.ty, &b, *i)
             }
             H::Index(base, idx) => self.elem_addr(base, idx, e.span),
             H::Deref(p) => {
@@ -2183,12 +2404,35 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// a shared variable's own storage (its value would be a copy), else
     /// the operand's value, which for a variable is its storage.
     fn base_addr(&mut self, base: &'a hir::Expr) -> String {
-        if self.shared_place(base) { self.place(base) } else { self.expr(base).m() }
+        if self.shared_place(base) {
+            self.place(base)
+        } else {
+            // A field or element of it is reached through this address: an
+            // aggregate that may be misaligned isn't copied (`keep_addr`).
+            self.keep_addr = true;
+            let a = self.expr(base).m();
+            self.keep_addr = false;
+            a
+        }
+    }
+
+    /// `, align 1` for a load or store at an address that may be
+    /// misaligned (`under`, milestone H), else nothing.
+    fn align_of_addr(&self, addr: &str) -> &'static str {
+        if self.under.contains(addr) { ", align 1" } else { "" }
     }
 
     /// Address of `base[idx]`, after the bounds check.
     fn elem_addr(&mut self, base: &'a hir::Expr, idx: &'a hir::Expr, span: Span) -> String {
-        let bv = if self.shared_place(base) && matches!(base.ty, Type::Array(..)) { Val::M(self.place(base)) } else { self.expr(base) };
+        let bv = if self.shared_place(base) && matches!(base.ty, Type::Array(..)) {
+            Val::M(self.place(base))
+        } else {
+            self.keep_addr = matches!(base.ty, Type::Array(..));
+            let v = self.expr(base);
+            self.keep_addr = false;
+            v
+        };
+        let base_under = matches!(&bv, Val::M(a) if self.under.contains(a)) && matches!(base.ty, Type::Array(..));
         // Base first: a slice's, str's, [dyn]'s or String's header is read
         // before an index that runs code (which may give the base a new
         // value); the borrow checker holds the base meanwhile. (A pure
@@ -2210,6 +2454,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
         self.start(&good);
         let et = self.llty(&base.ty.elem().unwrap());
         let p = self.val(format!("getelementptr inbounds {et}, ptr {data}, i64 {i}"));
+        // An element of a misaligned array (in a packed struct, milestone
+        // H) may be misaligned too.
+        if base_under && crate::types::size_align(&base.ty.elem().unwrap(), &self.m.prog.defs()).1 > 1 {
+            self.under.insert(p.clone());
+        }
         // An array's own storage is a variable's, or was checked when the
         // pointer to it was followed; a view's elements are checked here.
         if !matches!(base.ty, Type::Array(..)) {
@@ -2222,13 +2471,19 @@ impl<'a, 'm> FnLower<'a, 'm> {
     // ---- expressions ---------------------------------------------------
 
     fn expr(&mut self, e: &'a hir::Expr) -> Val {
+        // The base of a field or element access (`keep_addr`): an
+        // aggregate field or element is its address, never a copy, even
+        // where it may be misaligned (milestone H). The same instructions
+        // as `expr_inner` makes for one, without the copy.
+        let keep = std::mem::take(&mut self.keep_addr);
+        let direct = keep && matches!(e.kind, H::Field(..) | H::Index(..)) && e.ty.is_aggregate() && !self.shared_place(e);
         if self.scopes.is_empty() {
-            return self.expr_inner(e);
+            return if direct { Val::M(self.place(e)) } else { self.expr_inner(e) };
         }
         // With -g: the expression's instructions are at its start.
         let saved = self.dbg.clone();
         self.set_loc(e.span);
-        let v = self.expr_inner(e);
+        let v = if direct { Val::M(self.place(e)) } else { self.expr_inner(e) };
         self.dbg = saved;
         v
     }
@@ -2466,10 +2721,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::StructLit(fields) => {
                 let tmp = self.alloca(&e.ty, "lit");
-                let st = self.llty(&e.ty);
                 for (i, fe) in fields {
                     let v = self.expr(fe);
-                    let fp = self.val(format!("getelementptr inbounds {st}, ptr {tmp}, i32 0, i32 {i}"));
+                    let fp = self.field_ptr(&e.ty, &tmp, *i);
                     self.store(&fe.ty, v, &fp);
                 }
                 Val::M(tmp)
@@ -2496,6 +2750,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 })
             }
             H::Binary(op, l, r) => self.binary(*op, l, r, e),
+            // An address and a raw pointer (milestone H).
+            H::Cast(x) if matches!(x.ty, Type::Ptr(..)) => {
+                let v = self.expr(x).s();
+                Val::S(self.val(format!("ptrtoint ptr {v} to i64")))
+            }
+            H::Cast(x) if matches!(e.ty, Type::Ptr(..)) => {
+                let v = self.expr(x).s();
+                Val::S(self.val(format!("inttoptr i64 {v} to ptr")))
+            }
             H::Cast(x) => {
                 let v = self.expr(x).s();
                 let from = match &x.ty {
@@ -2552,8 +2815,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Field(base, i) => {
                 let b = self.base_addr(base);
-                let st = self.llty(&base.ty);
-                let p = self.val(format!("getelementptr inbounds {st}, ptr {b}, i32 0, i32 {i}"));
+                let p = self.field_ptr(&base.ty, &b, *i);
                 let vol = self.shared_place(e);
                 self.load_v(&e.ty, p, vol)
             }
@@ -3536,14 +3798,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         let tmp = self.alloca(ty, "variant");
         let ell = self.llty(ty);
-        let payload = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 1"));
+        let pi = self.m.payload_idx(id);
+        let payload = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 {pi}"));
         let vty = self.payload_ty(id, vi);
+        let ftys = self.m.prog.enums[id].variants[vi].fields.clone();
         for (i, x) in vals.iter().enumerate() {
             let v = self.expr(x);
             if x.ty == Type::Unit {
                 continue; // `Ok(())`: nothing to store (milestone S)
             }
-            let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
+            let fi = self.m.payload_field_idx(&ftys, i);
+            let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {fi}"));
             self.store(&x.ty, v, &fp);
         }
         let bits = self.m.prog.enums[id].tag.bits();
@@ -3945,28 +4210,29 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 let ell = self.llty(t);
                 let a = v.clone().m();
-                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 1"));
+                let pi = self.m.payload_idx(id);
+                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 {pi}"));
                 let vty = self.payload_ty(id, *vi);
                 let ftys = self.m.prog.enums[id].variants[*vi].fields.clone();
                 for (i, q) in ps.iter().enumerate() {
                     if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
                         continue;
                     }
-                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
+                    let fi = self.m.payload_field_idx(&ftys, i);
+                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {fi}"));
                     let fv = self.load(&ftys[i], fp);
                     self.pat_branch(q, &fv, &ftys[i], fail, span);
                 }
             }
             hir::Pat::Struct(ps) => {
                 let Type::Struct(sid) = t else { unreachable!("a struct pattern on a struct") };
-                let st = self.llty(t);
                 let a = v.clone().m();
                 let ftys: Vec<Type> = self.m.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
                 for (i, q) in ps.iter().enumerate() {
                     if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
                         continue;
                     }
-                    let fp = self.val(format!("getelementptr inbounds {st}, ptr {a}, i32 0, i32 {i}"));
+                    let fp = self.field_ptr(t, &a, i);
                     let fv = self.load(&ftys[i], fp);
                     self.pat_branch(q, &fv, &ftys[i], fail, span);
                 }
@@ -3989,18 +4255,29 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy the values bound inside the value `v` of type `t` (a variant's
     /// values, a struct's or tuple's fields, at any depth).
     fn bind_parts(&mut self, p: &hir::Pat, v: &Val, t: &Type) {
-        let (base, vty, ftys, ps) = match (p, t) {
+        // The pointer to part `i`: a variant's value in its payload, or a
+        // struct's or tuple's field (`field_ptr`, milestone H).
+        let (base, vty, ftys, ps, is_struct) = match (p, t) {
             (hir::Pat::Variant(vi, ps), Type::Tagged(id)) if ps.iter().any(|q| !q.binds().is_empty()) => {
                 let ell = self.llty(t);
                 let a = v.clone().m();
-                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 1"));
-                (payload, self.payload_ty(*id, *vi), self.m.prog.enums[*id].variants[*vi].fields.clone(), ps)
+                let pi = self.m.payload_idx(*id);
+                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 {pi}"));
+                (payload, self.payload_ty(*id, *vi), self.m.prog.enums[*id].variants[*vi].fields.clone(), ps, false)
             }
             (hir::Pat::Struct(ps), Type::Struct(sid)) if ps.iter().any(|q| !q.binds().is_empty()) => {
                 let fs = self.m.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
-                (v.clone().m(), self.llty(t), fs, ps)
+                (v.clone().m(), self.llty(t), fs, ps, true)
             }
             _ => return,
+        };
+        let part = |me: &mut Self, i: usize| {
+            if is_struct {
+                me.field_ptr(t, &base, i)
+            } else {
+                let fi = me.m.payload_field_idx(&ftys, i);
+                me.val(format!("getelementptr inbounds {vty}, ptr {base}, i32 0, i32 {fi}"))
+            }
         };
         for (i, q) in ps.iter().enumerate() {
             match q {
@@ -4008,7 +4285,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     if self.f.locals[*local].ty == Type::Unit {
                         continue; // `Ok(x)` of a `()` (milestone S)
                     }
-                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {base}, i32 0, i32 {i}"));
+                    let fp = part(self, i);
                     let ft = self.f.locals[*local].ty.clone();
                     // A value bound as a pointer to it (an aggregate holding
                     // owners, matched through a view): its address.
@@ -4020,7 +4297,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 _ if q.binds().is_empty() => {}
                 _ => {
-                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {base}, i32 0, i32 {i}"));
+                    let fp = part(self, i);
                     let fv = self.load(&ftys[i], fp);
                     self.bind_parts(q, &fv, &ftys[i]);
                 }

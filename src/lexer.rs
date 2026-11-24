@@ -62,6 +62,8 @@ pub enum Tok {
     FatArrow,
     /// `@`, before a register's offset in a `device` block.
     At,
+    /// `#`, of an attribute `#[repr(packed)]` (milestone H).
+    Hash,
     /// `?` (milestone O).
     Question,
     Eq,
@@ -156,6 +158,7 @@ impl Tok {
             Tok::Arrow => "->",
             Tok::FatArrow => "=>",
             Tok::At => "@",
+            Tok::Hash => "#",
             Tok::Question => "?",
             Tok::Eq => "=",
             Tok::EqEq => "==",
@@ -371,6 +374,7 @@ impl Lexer<'_> {
             [Some(b'|'), ..] => (Tok::Pipe, 1),
             [Some(b'^'), ..] => (Tok::Caret, 1),
             [Some(b'@'), ..] => (Tok::At, 1),
+            [Some(b'#'), ..] => (Tok::Hash, 1),
             [Some(b'?'), ..] => (Tok::Question, 1),
             [Some(b'!'), ..] => (Tok::Bang, 1),
             _ => {

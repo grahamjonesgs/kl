@@ -1,0 +1,98 @@
+// Milestone H: packed and aligned structs have C's layout. C gives its
+// sizeof, _Alignof and offsetof of the same structs (repr.c) for Kl's
+// size_of, align_of and offset_of to match, reads Kl's values through C's
+// types, and fills Kl's packed structs.
+
+#[repr(C, packed)]
+struct Hdr {
+    kind: u8,
+    len: u32,
+    flags: u16,
+    ok: bool,
+}
+
+struct Inner {
+    a: u16,
+    b: u32,
+}
+
+#[repr(packed)]
+struct Outer {
+    tag: u8,
+    inner: Inner,
+    arr: [3]u32,
+}
+
+#[repr(align(32))]
+struct Line {
+    x: u64,
+}
+
+struct Holder {
+    c: u8,
+    line: Line,
+    d: u8,
+}
+
+#[repr(C, align(16))]
+struct Desc {
+    addr: u32,
+    len: u16,
+    flags: u8,
+}
+
+struct Pair {
+    x: u8,
+    h: Hdr,
+    y: u16,
+}
+
+extern fn c_layout(which: i64, what: i64) -> u64;
+extern fn c_read_hdr(h: *const Hdr) -> u64;
+extern fn c_read_outer(o: *const Outer) -> u64;
+extern fn c_read_holder(h: *const Holder) -> u64;
+extern fn c_fill_hdr(h: *Hdr);
+extern fn c_fill_pair(p: *Pair);
+
+var bad = 0;
+
+fn same(name: str, which: i64, kl: [6]u64, n: i64) {
+    for k in 0..n {
+        let c = unsafe { c_layout(which, k) };
+        if c != kl[k] {
+            let what = if k == 0 { "size" } else if k == 1 { "align" } else { "offset" };
+            print(name, " ", what, " ", k, ": Kl ", kl[k], ", C ", c, "\n");
+            bad += 1;
+        }
+    }
+}
+
+fn main() {
+    same("Hdr", 0, [size_of(Hdr), align_of(Hdr), offset_of(Hdr, kind), offset_of(Hdr, len), offset_of(Hdr, flags), offset_of(Hdr, ok)], 6);
+    same("Outer", 1, [size_of(Outer), align_of(Outer), offset_of(Outer, tag), offset_of(Outer, inner), offset_of(Outer, arr), 0], 5);
+    same("Line", 2, [size_of(Line), align_of(Line), offset_of(Line, x), 0, 0, 0], 3);
+    same("Holder", 3, [size_of(Holder), align_of(Holder), offset_of(Holder, c), offset_of(Holder, line), offset_of(Holder, d), 0], 5);
+    same("Desc", 4, [size_of(Desc), align_of(Desc), offset_of(Desc, addr), offset_of(Desc, len), offset_of(Desc, flags), 0], 5);
+    same("Pair", 5, [size_of(Pair), align_of(Pair), offset_of(Pair, x), offset_of(Pair, h), offset_of(Pair, y), 0], 5);
+    print("layouts: ", bad, " differ\n");
+
+    // An odd address for the packed ones: the second element of an array
+    // of Pair puts its Hdr's u32 at an address that is 3 mod 4.
+    let hs = [Hdr { kind: 1, len: 1000, flags: 20, ok: true }, Hdr { kind: 2, len: 2000, flags: 30, ok: false }];
+    print("C reads Hdr ", unsafe { c_read_hdr(&hs[1]) }, "\n");
+    let o = Outer { tag: 3, inner: Inner { a: 4, b: 5 }, arr: [6, 7, 8] };
+    print("C reads Outer ", unsafe { c_read_outer(&o) }, "\n");
+    let hd = Holder { c: 1, line: Line { x: 10 }, d: 100 };
+    print("C reads Holder ", unsafe { c_read_holder(&hd) }, "\n");
+    var ps = [Pair { x: 0, h: Hdr { kind: 0, len: 0, flags: 0, ok: false }, y: 0 }; 2];
+    unsafe { c_fill_pair(&ps[1]); }
+    unsafe { c_fill_hdr(&ps[1].h); }
+    print("from C ", ps[1].x, " ", ps[1].h.kind, " ", ps[1].h.len, " ", ps[1].h.flags, " ", ps[1].h.ok, " ", ps[1].y, "\n");
+}
+
+// c: repr.c
+// out: layouts: 0 differ
+// out: C reads Hdr 2032
+// out: C reads Outer 33
+// out: C reads Holder 1111
+// out: from C 1 9 2712847316 21862 true 4660

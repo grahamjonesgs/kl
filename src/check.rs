@@ -101,7 +101,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
                 let sig = &g.globals[id];
-                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span }
+                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None }
             }));
             continue;
         }
@@ -835,7 +835,8 @@ enum RegPath {
 /// other operand of a binary operator: in `1 + x` the `1` takes `x`'s type.
 fn literal_like(e: &ast::Expr) -> bool {
     match &e.kind {
-        A::Int(_) | A::Null => true,
+        // `size_of(T)` and friends (milestone H) are integer constants.
+        A::Int(_) | A::Null | A::Layout(..) => true,
         A::Unary(_, x) => literal_like(x),
         A::Binary(op, l, r) => match op {
             BinOp::Shl | BinOp::Shr => literal_like(l),
@@ -1043,6 +1044,8 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             match ty {
                 Type::Int(t) => mk(H::Int(norm(v, t))),
                 Type::Bool => mk(H::Bool(v != 0)),
+                // An address as a raw pointer (milestone H).
+                Type::Ptr(_, View::Raw) => mk(H::Cast(Box::new(x))),
                 _ => Err((span, String::new())),
             }
         }
@@ -1450,6 +1453,7 @@ impl Globals {
                 }
                 Err((span, format!("`.{}` reads a struct's field or a register", f.name)))
             }
+            A::Layout(op, ..) => Err((span, format!("`{}` needs the layouts, which are being worked out", op.name()))),
             A::StructLit { .. } => Err((span, "a struct isn't one".into())),
             A::Call(..) => Err((span, "a call isn't one".into())),
             _ => Err((span, "this isn't one".into())),
@@ -1743,8 +1747,8 @@ impl FnChecker<'_> {
         }
         crate::ide::rescope(mark, f.body.span, "param");
         crate::ide::use_(f.name.span, crate::ide::Def::Func(id));
-        if matches!(f.abi, ast::FnAbi::Extern(_)) {
-            // A C function: its parameters are names only.
+        if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Intrinsic) {
+            // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
             return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi };
@@ -1866,7 +1870,57 @@ impl FnChecker<'_> {
                     .note(None, "`shared` variables are integers, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
             );
         }
-        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span }
+        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align }
+    }
+
+    /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone
+    /// H): the layout klc gives T on every target (the same as C's for a
+    /// struct that crosses to C), as an integer constant that takes the
+    /// expected integer type, as a literal does (else i64).
+    fn layout(&mut self, op: ast::LayoutOp, te: &ast::TypeExpr, field: Option<&ast::Ident>, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let t = self.resolve_type(te);
+        if t.contains_error() {
+            return err_expr(span);
+        }
+        if t == Type::Never {
+            self.error(te.span, format!("`!` has no values, so no `{}`", op.name()));
+            return err_expr(span);
+        }
+        let d = self.g.defs();
+        let (size, align) = crate::types::size_align(&t, &d);
+        if size > crate::types::MAX_SIZE {
+            self.error(te.span, format!("{} is too large ({size} bytes; the limit is 1 TiB)", self.show(&t)));
+            return err_expr(span);
+        }
+        let v = match op {
+            ast::LayoutOp::SizeOf => size,
+            ast::LayoutOp::AlignOf => align,
+            ast::LayoutOp::OffsetOf => {
+                let f = field.expect("the parser requires a field");
+                let Type::Struct(sid) = t else {
+                    self.diags.push(
+                        Diag::error(te.span, format!("`offset_of` takes a struct or a tuple, not {}", self.show(&t)))
+                            .note(None, "`offset_of(T, field)` gives the field's offset in bytes from the start of a T"),
+                    );
+                    return err_expr(span);
+                };
+                let def = &self.g.structs[sid];
+                let Some(k) = def.fields.iter().position(|(n, _)| *n == f.name) else {
+                    let names: Vec<&str> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
+                    let what = if def.tuple { format!("the tuple {} has no element {}", def.name, f.name) } else { format!("struct `{}` has no field `{}`", def.name, f.name) };
+                    let d = Diag::error(f.span, what);
+                    let d = if def.tuple { d } else { d.note(None, format!("its fields are: {}", names.join(", "))).did_you_mean(&f.name, f.span, names.iter().copied()) };
+                    self.diags.push(d);
+                    return err_expr(span);
+                };
+                if !def.tuple {
+                    crate::ide::use_(f.span, crate::ide::Def::Field(sid, k));
+                }
+                crate::types::field_offsets(def, &d)[k]
+            }
+        };
+        let it = expected.and_then(|t| t.int()).unwrap_or(IntTy::I64);
+        self.int_literal(v as i128, it, span)
     }
 
     /// Can a value of type `found` be used where `want` is expected? The
@@ -2864,6 +2918,7 @@ impl FnChecker<'_> {
                 };
                 self.int_literal(v, t, span)
             }
+            A::Layout(op, te, field) => self.layout(*op, te, field.as_ref(), expected, span),
             A::Char(c) => mk(H::Int(*c as u64), Type::Int(IntTy::U8)),
             A::Bool(b) => mk(H::Bool(*b), Type::Bool),
             A::Str(s) => mk(H::Str(s.clone()), Type::Str),
@@ -3160,6 +3215,9 @@ impl FnChecker<'_> {
                 if self.shared_root(&b).is_some() {
                     self.shared_no_view(&b, base.span, "slice");
                 }
+                if self.misaligned(&b).is_some() {
+                    self.misaligned_no_view(&b, base.span, "slice");
+                }
                 if let Type::Ptr(e, View::Raw) = &b.ty {
                     // Through a raw pointer: in `unsafe` only.
                     let what = if sliceable(e) { "slice through a raw pointer" } else { "slice a raw pointer" };
@@ -3454,6 +3512,10 @@ impl FnChecker<'_> {
                         self.shared_no_view(&p, x.span, "point to");
                         err_expr(span)
                     }
+                    (_, _) if self.misaligned(&p).is_some() => {
+                        self.misaligned_no_view(&p, x.span, "point to");
+                        err_expr(span)
+                    }
                     // A view a tuple holds (milestone Q): the tuple's loans
                     // follow the variable; a pointer could store another.
                     (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
@@ -3542,6 +3604,7 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (Type::Slice(e, _), Some(_)) if !self.check_size(&e.clone(), te.span) => err_expr(span),
+                    (Type::Slice(e, _), Some(_)) if !self.heap_align(&e.clone(), te.span) => err_expr(span),
                     (Type::Slice(e, _), Some(_)) => {
                         let e = e.clone();
                         mk(H::Alloc(n), Type::Slice(e, View::Own))
@@ -3556,6 +3619,7 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (_, None) if !self.check_size(&t, te.span) => err_expr(span),
+                    (_, None) if !self.heap_align(&t, te.span) => err_expr(span),
                     (_, None) if !self.g.no_view_in(&t, te.span, "what a `box` holds", self.diags) => err_expr(span),
                     (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Own)),
                 }
@@ -4003,6 +4067,8 @@ impl FnChecker<'_> {
         // u64 above i64's range): `300 as u8` is 44, `-1 as u64` is all ones.
         let v = if let Some(n) = literal_value(x) {
             let t = match target.int() {
+                // An address (milestone H): `0xF000_0000 as *raw u64`.
+                None if target.is_raw() && n >= 0 => IntTy::U64,
                 Some(t) if n >= t.range().0 && n <= t.range().1 => t,
                 _ if n > i64::MAX as i128 => IntTy::U64,
                 _ => IntTy::I64,
@@ -4033,6 +4099,25 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
             return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
+        }
+        // Milestone H: a pointer's address, and a raw pointer from one, as
+        // Rust's `p as usize` and `a as *const T` (Kl's addresses are u64):
+        // safe both ways; following the raw pointer needs `unsafe`.
+        match (&v.ty, &target) {
+            (Type::Ptr(_, View::Mut | View::Const | View::Raw), Type::Int(IntTy::U64)) | (Type::Int(IntTy::U64), Type::Ptr(_, View::Raw)) => {
+                return hir::Expr { kind: H::Cast(Box::new(v)), ty: target, span };
+            }
+            (Type::Ptr(..), Type::Int(_)) | (Type::Int(_), Type::Ptr(..)) => {
+                let d = Diag::error(span, format!("cannot cast {} to {}", self.show(&v.ty), self.show(&target)));
+                let d = match (&v.ty, &target) {
+                    (Type::Ptr(_, View::Own), _) => d.note(None, "a box's address: make a raw pointer first (`b as *raw T as u64`)"),
+                    (_, Type::Ptr(_, View::Raw)) | (Type::Ptr(..), _) => d.note(None, "an address is a u64: `p as u64`, and `a as *raw T` (from a u64)"),
+                    _ => d.note(None, "an address converts only to a raw pointer, `a as *raw T`: a view must point at something Kl knows"),
+                };
+                self.diags.push(d);
+                return err_expr(span);
+            }
+            _ => {}
         }
         // Bytes as a str (milestone S): both are views of bytes, and a str
         // needn't be UTF-8. The str views what the slice views.
@@ -4572,6 +4657,10 @@ impl FnChecker<'_> {
             _ => {
                 if self.shared_root(&r).is_some() {
                     self.shared_no_view(&r, rspan, "call a method of");
+                    return (None, err_expr(rspan));
+                }
+                if self.misaligned(&r).is_some() {
+                    self.misaligned_no_view(&r, rspan, "call a method of");
                     return (None, err_expr(rspan));
                 }
                 let place = matches!(r.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
@@ -5569,6 +5658,62 @@ impl FnChecker<'_> {
             H::Index(b, _) | H::Field(b, _) if matches!(b.ty, Type::Array(..) | Type::Struct(_)) => self.shared_root(b),
             _ => None,
         }
+    }
+
+    /// A place that may be misaligned (milestone H): a field of a packed
+    /// struct whose type is more than 1-aligned, or a part of one; the
+    /// packed struct's name and the field's. A pointer or slice to it
+    /// would break its type's alignment, which KlaussCPU's 16- and 32-bit
+    /// stores and LR/SC require (a misaligned one traps): refused, as in
+    /// Rust (E0793).
+    fn misaligned(&self, p: &hir::Expr) -> Option<(String, String)> {
+        let d = self.g.defs();
+        let align = |t: &Type| crate::types::size_align(t, &d).1;
+        match &p.kind {
+            H::Field(b, i) => {
+                let Type::Struct(sid) = &b.ty else { return None };
+                let def = &self.g.structs[*sid];
+                let (fname, ft) = def.fields.get(*i)?;
+                if align(ft) <= 1 {
+                    return None;
+                }
+                if def.packed {
+                    return Some((def.name.clone(), fname.clone()));
+                }
+                self.misaligned(b)
+            }
+            H::Index(b, _) if matches!(b.ty, Type::Array(..)) && align(&p.ty) > 1 => self.misaligned(b),
+            _ => None,
+        }
+    }
+
+    /// Report a pointer or slice into a field of a packed struct.
+    fn misaligned_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
+        let (sname, fname) = self.misaligned(p).unwrap();
+        let t = self.show(&p.ty).to_string();
+        let (_, a) = crate::types::size_align(&p.ty, &self.g.defs());
+        self.diags.push(
+            Diag::error(span, format!("can't {what} this {t}: it is in the field `{fname}` of the packed struct `{sname}`, which may be misaligned"))
+                .note(None, format!("a pointer or slice to a {t} must be {a}-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address"))
+                .help(format!("copy it into a local first (`let v = x.{fname};`), and write it back with an assignment")),
+        );
+    }
+
+    /// Can the heap hold a `t` (milestone H)? The C libraries' malloc gives
+    /// 8-byte alignment on every target (picolibc on bare metal; 16 under
+    /// Linux), so an `#[repr(align(N))]` type above 8 isn't allocated:
+    /// reported.
+    fn heap_align(&mut self, t: &Type, span: Span) -> bool {
+        let (_, a) = crate::types::size_align(t, &self.g.defs());
+        if a <= 8 {
+            return true;
+        }
+        self.diags.push(
+            Diag::error(span, format!("{} is {a}-aligned, and the heap gives only 8-byte alignment", self.show(t)))
+                .note(None, "`alloc`, `box` and `[dyn]` take types aligned to 8 bytes at most")
+                .help("use a top-level variable or a local (they get the alignment), or a `#[repr(align(8))]` type"),
+        );
+        false
     }
 
     /// Report a pointer or slice into a `shared` variable.

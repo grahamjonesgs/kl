@@ -153,9 +153,11 @@ fn items() {
 }
 
 #[test]
-fn no_attributes() {
-    // Kl has no attributes: `#` doesn't lex, so the file is refused.
-    assert!(matches!(format("#[test]\nfn main() {}\n", "t.kl"), Err(Error::Syntax(_))));
+fn attributes_are_kept() {
+    // Milestone H: attributes parse (the checker judges them), so the
+    // formatter formats around them; a `#` alone is still refused.
+    kept("#[test]\nfn main() {}\n");
+    assert!(matches!(format("# fn main() {}\n", "t.kl"), Err(Error::Syntax(_))));
 }
 
 #[test]
@@ -562,4 +564,18 @@ fn quick_syntax() {
     is("fn main() {\n    let v='a:{ break 'a 1; };\n}\n", "fn main() {\n    let v = 'a: { break 'a 1; };\n}\n");
     is("fn main() {\n    for i in ( 0..n ).rev( ).step_by( 2 ) {}\n}\n", "fn main() {\n    for i in (0..n).rev().step_by(2) {}\n}\n");
     kept("fn main() {\n    match o {\n        Some((1, \"a\") | (2, _)) => {}\n        Err(E.A | E.B) => {}\n        Point { x: 0, .. } => {}\n        _ => {}\n    }\n    for (k, v) in pairs {}\n    let t = (1,);\n}\n");
+}
+
+#[test]
+fn hardware_syntax() {
+    // Milestone H: attributes, layout queries, address casts.
+    is(
+        "# [ repr ( C , packed ) ]\nstruct H { a: u8 }\n#[align( 32 )]\n#[link_section=\".dma\"]\nvar B: [ 4 ]u8 = [0; 4];\n",
+        "#[repr(C, packed)]\nstruct H { a: u8 }\n#[align(32)]\n#[link_section = \".dma\"]\nvar B: [4]u8 = [0; 4];\n",
+    );
+    is(
+        "fn main() {\n    let n = size_of( H ) + align_of(( u8 , u32 )) + offset_of( H , a );\n    let a = &x as u64;\n}\n",
+        "fn main() {\n    let n = size_of(H) + align_of((u8, u32)) + offset_of(H, a);\n    let a = &x as u64;\n}\n",
+    );
+    kept("#[repr(align(16))]\npub struct D {\n    a: u32,\n}\n\n#[intrinsic]\npub fn cycle() -> u64;\n");
 }

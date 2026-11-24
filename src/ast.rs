@@ -69,6 +69,33 @@ pub struct GlobalDecl {
     pub shared: Option<Span>,
     pub ty: Option<TypeExpr>,
     pub init: Expr,
+    /// `#[link_section = ".name"]`, `#[align(N)]` (milestone H).
+    pub attrs: Vec<Attr>,
+}
+
+/// An attribute before an item, `#[name]`, `#[name(args)]` or `#[name =
+/// "text"]` (milestone H, Rust's syntax): `#[repr(C, packed)]`,
+/// `#[repr(align(16))]` on a struct, `#[link_section = ".dma"]` and
+/// `#[align(32)]` on a top-level variable, `#[intrinsic]` on a function of
+/// klc's own libraries.
+#[derive(Clone, Debug)]
+pub struct Attr {
+    pub name: Ident,
+    /// The arguments in parentheses (None without them).
+    pub args: Option<Vec<AttrArg>>,
+    /// The string after `=`, and its span.
+    pub value: Option<(Vec<u8>, Span)>,
+    /// From `#` to `]`.
+    pub span: Span,
+}
+
+/// An attribute's argument: a word (`C`, `packed`), an integer, or a word
+/// with arguments (`align(16)`).
+#[derive(Clone, Debug)]
+pub enum AttrArg {
+    Word(Ident),
+    Int(u128, Span),
+    Call(Ident, Vec<AttrArg>, Span),
 }
 
 /// `interrupt Dev.source { body }`.
@@ -173,6 +200,8 @@ pub struct FnDecl {
     /// the word `test`. Checked in every build, lowered only in the test
     /// program.
     pub test: Option<Span>,
+    /// `#[intrinsic]` (milestone H; klc's own libraries only).
+    pub attrs: Vec<Attr>,
 }
 
 /// What makes a function of an `impl T { ... }` block one (milestone R).
@@ -220,6 +249,9 @@ pub enum FnAbi {
     /// `name` (klc adds a wrapper with C's calling convention). The span is
     /// the word `export`.
     Export(Span),
+    /// `#[intrinsic] fn name(...) -> R;` (milestone H, klc's libraries
+    /// only): no body; klc makes each call's code (lib/cpu.kl).
+    Intrinsic,
 }
 
 #[derive(Clone, Debug)]
@@ -234,6 +266,8 @@ pub struct StructDecl {
     /// `pub`: other modules may use it (and all its fields).
     pub public: bool,
     pub fields: Vec<FieldDecl>,
+    /// `#[repr(...)]` (milestone H).
+    pub attrs: Vec<Attr>,
 }
 
 /// `enum Name: T { A, B = 3, C(T1, T2) }`.
@@ -399,6 +433,33 @@ pub enum UnOp {
     Not,
 }
 
+/// What `ExprKind::Layout` asks of a type (milestone H).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutOp {
+    SizeOf,
+    AlignOf,
+    OffsetOf,
+}
+
+impl LayoutOp {
+    pub fn name(self) -> &'static str {
+        match self {
+            LayoutOp::SizeOf => "size_of",
+            LayoutOp::AlignOf => "align_of",
+            LayoutOp::OffsetOf => "offset_of",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<LayoutOp> {
+        match n {
+            "size_of" => Some(LayoutOp::SizeOf),
+            "align_of" => Some(LayoutOp::AlignOf),
+            "offset_of" => Some(LayoutOp::OffsetOf),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -420,6 +481,10 @@ pub enum ExprKind {
     Deref(Box<Expr>),
     /// `alloc(T)` or `alloc([]T, n)`: the first argument is a type.
     Alloc(TypeExpr, Option<Box<Expr>>),
+    /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone H):
+    /// a compile-time integer, like a literal. The field is a name, or a
+    /// tuple's index.
+    Layout(LayoutOp, TypeExpr, Option<Ident>),
     /// `Name { field: e, ... }`.
     StructLit { name: Ident, fields: Vec<(Ident, Expr)> },
     /// `[a, b, c]`.

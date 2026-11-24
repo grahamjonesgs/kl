@@ -472,6 +472,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 match f.abi {
                     ast::FnAbi::Extern(_) => badges.push("C function"),
                     ast::FnAbi::Export(_) => badges.push("exported to C"),
+                    ast::FnAbi::Intrinsic => badges.push("intrinsic"),
                     ast::FnAbi::Kl => {}
                 }
                 if f.unsafe_.is_some() {
@@ -986,7 +987,7 @@ impl Set {
         match f.abi {
             ast::FnAbi::Extern(_) => words.push("extern"),
             ast::FnAbi::Export(_) => words.push("export"),
-            ast::FnAbi::Kl => {}
+            ast::FnAbi::Kl | ast::FnAbi::Intrinsic => {}
         }
         words.push("fn");
         let mut head = kw_pieces(f.public, &words);

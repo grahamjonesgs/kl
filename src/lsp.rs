@@ -974,6 +974,7 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let sym = crate::names::c_symbol(&f.name);
             let what = match f.abi {
                 crate::ast::FnAbi::Kl => String::new(),
+                crate::ast::FnAbi::Intrinsic => "\n\nan intrinsic: klc makes each call's code".to_string(),
                 crate::ast::FnAbi::Extern(_) => format!("\n\nC function `{sym}`: calls need `unsafe`"),
                 crate::ast::FnAbi::Export(_) => format!("\n\nC calls it as `{sym}`"),
             };
@@ -1117,7 +1118,7 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
     }
     let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", show(a, &f.ret)) };
     let abi = match f.abi {
-        crate::ast::FnAbi::Kl => "",
+        crate::ast::FnAbi::Kl | crate::ast::FnAbi::Intrinsic => "",
         crate::ast::FnAbi::Extern(_) => "extern ",
         crate::ast::FnAbi::Export(_) => "export ",
     };

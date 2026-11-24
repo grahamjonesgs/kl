@@ -17,7 +17,9 @@ use crate::hir::FuncId;
 use crate::types::{Builtin, Defs, EnumDef, EnumId, Enums, IntTy, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 /// Names the language reserves for built-in functions.
-pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
+pub const BUILTIN_FUNCS: &[&str] = &[
+    "print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of",
+];
 
 pub struct FnSig {
     /// Its key: `f`, `module.f`, or for a method `Type::f`,
@@ -88,6 +90,8 @@ pub struct GlobalSig {
     /// `const_global`): a `let` is evaluated when something first needs
     /// its value, which may be an array length in a type.
     pub decl: ast::GlobalDecl,
+    /// `#[link_section]` and `#[align]` (milestone H).
+    pub attrs: crate::attrs::GlobalAttrs,
 }
 
 /// How far the evaluation of a top-level `let` constant has got.
@@ -414,6 +418,16 @@ impl Globals {
             TypeExprKind::Dyn(elem) => {
                 let e = self.resolve_type(elem, diags);
                 self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
+                // The heap's alignment (milestone H; check.rs `heap_align`).
+                if self.layouts_ready {
+                    let (_, a) = crate::types::size_align(&e, &self.defs());
+                    if a > 8 {
+                        diags.push(
+                            Diag::error(elem.span, format!("{} is {a}-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment", self.show(&e)))
+                                .help("use a fixed array (`[N]T`) in a top-level variable or a local"),
+                        );
+                    }
+                }
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
@@ -860,7 +874,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match item {
             Item::Struct(s) => {
                 g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false });
+                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: false, align: None });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
@@ -907,6 +921,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if let Some(&prev) = g.func_ids.get(n) {
                 diags.push(twice(module, f.name.span, g.funcs[prev].span, n, format!("function `{n}` is defined twice"), "first defined here"));
                 continue;
+            }
+            let library = g.mods.list[g.mods.at(f.name.span.lo)].builtin;
+            let intrinsic = crate::attrs::fn_attrs(&f.attrs, library, diags);
+            if intrinsic && (f.abi != ast::FnAbi::Intrinsic || f.test.is_some() || !f.body.stmts.is_empty() || f.body.tail.is_some()) {
+                diags.error(f.name.span, "an `#[intrinsic]` fn is an ordinary `fn` (perhaps `unsafe`) declared without a body");
             }
             g.func_ids.insert(n.clone(), g.funcs.len());
             g.funcs.push(FnSig {
@@ -967,6 +986,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             fields.push((f.name.name.clone(), ty));
         }
         g.structs[id].fields = fields;
+        let repr = crate::attrs::struct_repr(&s.attrs, diags);
+        g.structs[id].packed = repr.packed;
+        g.structs[id].align = repr.align;
     }
 
     // 2b. Enums: the values each variant holds (step 1c skipped the
@@ -1079,6 +1101,24 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
 
+    // 3b. A packed struct holds plain data only, nothing aligned beyond
+    //     its fields' own types; and a [dyn] array in a field holds
+    //     nothing aligned beyond the heap's 8 bytes (milestone H).
+    for (id, s) in struct_decls.iter().enumerate() {
+        if g.structs[id].packed {
+            packed_fields(&g, id, s, diags);
+        }
+        for (k, (_, t)) in g.structs[id].fields.iter().enumerate() {
+            if let Some(e) = dyn_overaligned(t, &g.defs()) {
+                let span = s.fields.get(k).map_or(s.name.span, |f| f.ty.span);
+                diags.push(
+                    Diag::error(span, format!("{} is over 8-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment", g.show(&e)))
+                        .help("use a fixed array (`[N]T`)"),
+                );
+            }
+        }
+    }
+
     g.layouts_ready = true;
     g.mixed_later(diags);
 
@@ -1109,7 +1149,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
                 g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
             }
-            if f.abi != ast::FnAbi::Kl {
+            if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Export(_)) {
                 c_signature(&g, f, &params, &ret, diags);
             }
             if let Some(at) = f.test {
@@ -1152,6 +1192,61 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     g
+}
+
+/// The element type of a `[dyn]` in `t` (outside pointers) aligned beyond
+/// the heap's 8 bytes (milestone H).
+fn dyn_overaligned(t: &Type, d: &Defs) -> Option<Type> {
+    match t {
+        Type::Dyn(e) if crate::types::size_align(e, d).1 > 8 => Some((**e).clone()),
+        Type::Array(e, _) => dyn_overaligned(e, d),
+        _ => None,
+    }
+}
+
+/// The fields of the packed struct `id` (milestone H): plain data only
+/// (integers, bools, C-like enums, raw pointers, function values, and
+/// arrays, structs and tuples of those), as a C struct shared with a
+/// device or a file holds, and no `#[repr(align(N))]` type inside (as in
+/// Rust). The generated code reads and writes such a field byte-wise
+/// where it may be misaligned; views of one are refused (check.rs).
+fn packed_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Diags) {
+    fn plain(t: &Type, g: &Globals, seen: &mut Vec<usize>) -> Result<(), String> {
+        match t {
+            Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Fn(..) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
+            Type::Array(e, _) => plain(e, g, seen),
+            Type::Struct(sid) => {
+                if seen.contains(sid) {
+                    return Ok(());
+                }
+                let def = &g.structs[*sid];
+                if def.align.is_some() {
+                    return Err(format!("`{}` is `#[repr(align(N))]`, and a packed struct can't hold an aligned type", def.name));
+                }
+                seen.push(*sid);
+                for (n, f) in &def.fields {
+                    plain(f, g, seen).map_err(|why| format!("its field `{n}` is {}: {why}", g.show(f)))?;
+                }
+                seen.pop();
+                Ok(())
+            }
+            Type::Tagged(_) => Err("an enum whose variants hold values (a tagged union, `Option`, `Result`) isn't plain data".into()),
+            Type::Ptr(_, View::Own) | Type::Slice(_, View::Own) | Type::Dyn(_) | Type::String => Err("an owner of heap memory can't be packed".into()),
+            Type::Str | Type::Slice(..) => Err("a str or slice can't be packed".into()),
+            Type::Ptr(..) => Err("a view can't be packed".into()),
+            Type::Unit | Type::Never => Err("it has no value".into()),
+        }
+    }
+    let def = &g.structs[id];
+    for (k, (n, t)) in def.fields.iter().enumerate() {
+        if let Err(why) = plain(t, g, &mut vec![id]) {
+            let span = s.fields.get(k).map_or(s.name.span, |f| f.ty.span);
+            diags.push(
+                Diag::error(span, format!("the packed struct `{}` can't hold the field `{n}` of type {}: {why}", def.name, g.show(t)))
+                    .note(None, "a `#[repr(packed)]` struct holds plain data: integers, bools, C-like enums, raw pointers, function values, and arrays and structs of those"),
+            );
+        }
+    }
 }
 
 /// What `main` may return: nothing, an i32 (the exit status), or (milestone
@@ -1379,8 +1474,9 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     .fix("remove `shared`", vec![(at, String::new())]),
             );
         }
+        let attrs = crate::attrs::global_attrs(&v.attrs, diags);
         g.global_ids.insert(n.clone(), g.globals.len());
-        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone() });
+        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone(), attrs });
         g.consts.borrow_mut().push(ConstState::Todo);
     }
 }
@@ -1538,11 +1634,11 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         g.broken.push(key);
         return;
     }
-    if f.abi != ast::FnAbi::Kl {
+    if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Export(_)) {
         let (word, at) = match f.abi {
             ast::FnAbi::Extern(at) => ("extern", at),
             ast::FnAbi::Export(at) => ("export", at),
-            ast::FnAbi::Kl => unreachable!(),
+            ast::FnAbi::Kl | ast::FnAbi::Intrinsic => unreachable!(),
         };
         diags.push(
             Diag::error(at, format!("an `{word} fn` can't be a method: C names its functions by plain names"))

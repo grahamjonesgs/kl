@@ -63,7 +63,7 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    for f in prog.funcs.iter().filter(|f| !f.is_extern()) {
+    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);

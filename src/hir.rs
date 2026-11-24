@@ -77,6 +77,10 @@ pub struct Global {
     pub init: Expr,
     /// Where it is declared (its name), for debug info.
     pub span: Span,
+    /// `#[link_section = "..."]` (milestone H): the ELF section it goes in.
+    pub section: Option<String>,
+    /// `#[align(N)]` (milestone H): at least N-aligned.
+    pub align: Option<u128>,
 }
 
 pub struct Handler {
@@ -169,6 +173,17 @@ impl Func {
     /// lowered.
     pub fn is_extern(&self) -> bool {
         matches!(self.abi, crate::ast::FnAbi::Extern(_))
+    }
+
+    /// An `#[intrinsic]` (milestone H): no body; each call is lowered by
+    /// klc (lower/intrinsics.rs).
+    pub fn is_intrinsic(&self) -> bool {
+        matches!(self.abi, crate::ast::FnAbi::Intrinsic)
+    }
+
+    /// No body to check or lower: an `extern fn` or an intrinsic.
+    pub fn bodiless(&self) -> bool {
+        self.is_extern() || self.is_intrinsic()
     }
 }
 

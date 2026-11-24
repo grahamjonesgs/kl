@@ -249,6 +249,13 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("a tuple ({}) can't cross to C: Kl's tuples have no C layout", show(t)),
             "declare a struct with the same fields (C sees a struct), or pass the values one by one",
         ),
+        // Milestone H: a packed or `#[repr(align(N))]` struct has C's
+        // layout in memory, but C's calling conventions treat such structs
+        // specially, which klc doesn't follow: pass a pointer.
+        Type::Struct(_) if pos != Pos::Memory && crate::types::has_repr(t, d) => no(
+            format!("{} is (or holds) a `#[repr(packed)]` or `#[repr(align(N))]` struct, which klc passes to C only through a pointer", show(t)),
+            &format!("pass a pointer (`*{0}` or `*const {0}`): C sees the same layout", show(t)),
+        ),
         Type::Struct(id) => {
             if seen.contains(id) {
                 return None;

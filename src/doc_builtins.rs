@@ -34,6 +34,11 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "The owners (`box T`, `box []T`, `[dyn]T` and `String`) are made by `alloc`, `[]` and `append`, and given back by `free`; `take`, `swap` and `clone` move and copy them. The guide's chapter 6.",
     ),
     (
+        "layout",
+        "Memory layout",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
+    ),
+    (
         "option",
         "Option",
         "`Option<T>` is a value that may be absent: `Some(x)` or `None`. The variants are written bare, and the type comes from where they are used. An `Option` of an owner is an owner, one of a view a view. The guide's chapter 9.",
@@ -503,6 +508,38 @@ fn main() {
     assert_eq(1 as Color, Color.Green);
 }
 ```",
+    },
+    // ---- layout (milestone H) --------------------------------------------
+    Builtin {
+        group: "layout",
+        id: "fn.size_of",
+        names: &["size_of"],
+        sig: "fn size_of(T) -> integer",
+        doc: "The size of a `T` in bytes, padding included (the distance between two elements of a `[N]T`). The argument is a type, as `alloc`'s is; the result is an integer constant of the type the context wants, as a literal is (else i64).
+
+```kl
+#[repr(packed)]
+struct Header { kind: u8, len: u32 }
+
+fn main() {
+    let buf: [size_of(Header)]u8 = [0; size_of(Header)];
+    print(size_of(Header), \" \", size_of((u8, u32)), \" \", buf.len, \"\\n\");
+}
+```",
+    },
+    Builtin {
+        group: "layout",
+        id: "fn.align_of",
+        names: &["align_of"],
+        sig: "fn align_of(T) -> integer",
+        doc: "The alignment of a `T` in bytes: a `T`'s address is a multiple of it. 1 for a packed struct; at least N for an `#[repr(align(N))]` one.",
+    },
+    Builtin {
+        group: "layout",
+        id: "fn.offset_of",
+        names: &["offset_of"],
+        sig: "fn offset_of(T, field) -> integer",
+        doc: "The offset in bytes of a struct's field (or a tuple's element, `offset_of((u8, u32), 1)`) from the start of the struct.",
     },
 ];
 

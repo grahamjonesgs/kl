@@ -11,7 +11,7 @@ use crate::types::Type;
 
 pub fn check(prog: &Program, diags: &mut Diags) {
     // A C function (`extern fn`) has no body to check.
-    for f in prog.funcs.iter().filter(|f| !f.is_extern()) {
+    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
         StaticStrs::new(prog, f).run(diags);
     }
 }
