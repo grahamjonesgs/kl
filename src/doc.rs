@@ -1,0 +1,1300 @@
+//! `klc doc` (milestone G): reference pages from doc comments, and `klc
+//! test --doc`, which compiles and runs their examples.
+//!
+//! - `klc doc FILE.kl [-o DIR] [--private]` documents a program or module
+//!   and every module it uses (klc's libraries included): an index page,
+//!   a page per module, a page of the built-ins and a page of each
+//!   module's source, in DIR (default `kldoc`).
+//! - `klc doc --lib [-o DIR] [--private]` documents klc's built-in
+//!   libraries and the built-ins.
+//! - `--fragment OUT.html` writes one HTML fragment instead (the guide's
+//!   appendix: tools/build-guide-html.py), with links within it and, with
+//!   `--source-url URL`, source links to URL + PATH + `#LLINE`.
+//!
+//! What is documented: a module's `pub` items (all with `--private`, but
+//! never `test fn`s or handlers): functions, structs with their fields,
+//! enums with their variants, constants (`let`) and variables (`var`), and
+//! a type's methods and associated functions under it. Devices are
+//! global, so always documented, as tables of registers (lib/board.kl's
+//! page is the board's register map).
+//!
+//! Doc comments: the `///` lines just above an item (a field, a variant, a
+//! register, a device), and a module's introduction, the `//!` lines at the
+//! top of its file (before its first item). They are Markdown
+//! (markdown.rs). The program is parsed and its modules found (modules.rs),
+//! but not type-checked: signatures are shown as written.
+//!
+//! Doc tests: a fenced code block with no language or `kl` is a Kl example.
+//! `klc test --doc FILE.kl` (or `--lib`) builds each and runs it: it passes
+//! if it exits with status 0 (so `assert_eq` in an example checks it). An
+//! example with `fn main` is a whole program; any other is the body of a
+//! `fn main` (the `use` lines at its top stay outside it), and a module's
+//! example gets `use MODULE;` if it doesn't say it. ```` ```kl no_run ````
+//! is built but not run, ```` ```kl fragment ```` (or `ignore`) neither;
+//! ```` ```text ```` and other languages are not Kl.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use crate::ast::{self, Item as AstItem, TypeExpr, TypeExprKind, ViewKw};
+use crate::diag::{Diags, Source, Span};
+use crate::doc_builtins;
+use crate::markdown;
+use crate::modules::{Files, Modules};
+
+/// A doc comment: its Markdown, and the source line (1-based) of each of
+/// its lines.
+#[derive(Clone, Debug, Default)]
+pub struct Doc {
+    pub text: String,
+    pub lines: Vec<usize>,
+}
+
+impl Doc {
+    fn push(&mut self, line: &str, at: usize) {
+        if !self.lines.is_empty() {
+            self.text.push('\n');
+        }
+        self.text.push_str(line);
+        self.lines.push(at);
+    }
+}
+
+/// Where a link goes: a module's page (by index in `Set::pages`) or the
+/// built-ins page, and an anchor there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub page: Option<usize>,
+    pub anchor: String,
+}
+
+/// A piece of a signature: its text, its colour class (markdown::tokens's
+/// classes, "" for none) and where it links.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub text: String,
+    pub class: &'static str,
+    pub link: Option<Link>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Const,
+    Var,
+    Struct,
+    Enum,
+    Fn,
+    Method,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Const => "constant",
+            Kind::Var => "variable",
+            Kind::Struct => "struct",
+            Kind::Enum => "enum",
+            Kind::Fn => "function",
+            Kind::Method => "method",
+        }
+    }
+}
+
+/// A field, a variant.
+#[derive(Clone, Debug)]
+pub struct Member {
+    pub name: String,
+    pub id: String,
+    pub sig: Vec<Piece>,
+    pub doc: Doc,
+    pub line: usize,
+}
+
+/// A documented item.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub kind: Kind,
+    pub name: String,
+    /// Its name for doc tests and the search: `text.trim`,
+    /// `text.Split.next`.
+    pub full: String,
+    pub id: String,
+    pub sig: Vec<Piece>,
+    pub doc: Doc,
+    pub line: usize,
+    pub public: bool,
+    /// Fields or variants.
+    pub members: Vec<Member>,
+    /// A type's methods and associated functions.
+    pub methods: Vec<Item>,
+    /// `unsafe`, `C function`, `exported to C`, `associated function`.
+    pub badges: Vec<&'static str>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RegField {
+    pub name: String,
+    /// `3` or `7..4`.
+    pub bits: String,
+    pub ty: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Reg {
+    pub name: String,
+    pub id: String,
+    pub offset: u128,
+    /// As declared: `RW u12`, `W u16, R u32`, `W`.
+    pub modes: String,
+    pub attrs: Vec<String>,
+    pub fields: Vec<RegField>,
+    /// The comment ending its line (lib/board.kl: the map's name).
+    pub note: Option<String>,
+    pub doc: Doc,
+}
+
+#[derive(Clone, Debug)]
+pub struct Irq {
+    pub name: String,
+    pub id: String,
+    pub source: u128,
+    /// `Blit.status = 2`.
+    pub ack: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Device {
+    pub name: String,
+    pub id: String,
+    pub base: u128,
+    pub doc: Doc,
+    pub line: usize,
+    pub regs: Vec<Reg>,
+    pub irqs: Vec<Irq>,
+    /// Its `// not generated: ...` lines (lib/board.kl).
+    pub skipped: Vec<String>,
+}
+
+/// One module's page.
+#[derive(Clone, Debug)]
+pub struct Page {
+    /// Its index in `Modules::list`.
+    pub m: usize,
+    pub name: String,
+    /// The page's file, `text.html`, and its source page's.
+    pub file: String,
+    pub src_file: String,
+    /// Its path as klc shows it: `lib/text.kl`, `shapes.kl`.
+    pub path: String,
+    pub builtin: bool,
+    /// The program's file (it has `fn main`).
+    pub program: bool,
+    pub intro: Doc,
+    pub items: Vec<Item>,
+    pub devices: Vec<Device>,
+    /// How many items were left out for not being `pub`.
+    pub hidden: usize,
+    pub text: String,
+}
+
+/// Everything documented.
+pub struct Set {
+    pub pages: Vec<Page>,
+    /// `--lib`: klc's libraries.
+    pub lib: bool,
+    pub private: bool,
+    /// What each name (an item's, a type's member's `TYPE::name`) links to.
+    targets: HashMap<String, Link>,
+    mods: Modules,
+}
+
+const PRIMITIVES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String"];
+
+fn builtin_link(name: &str) -> Option<Link> {
+    doc_builtins::find(name).map(|b| Link { page: None, anchor: b.id.to_string() })
+}
+
+/// Lines of a file, without line ends.
+fn lines_of(text: &str) -> Vec<&str> {
+    text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect()
+}
+
+/// A doc comment line's text, if `l` is one (`///`, not `////`).
+fn doc_line(l: &str) -> Option<&str> {
+    let t = l.trim_start();
+    let d = t.strip_prefix("///")?;
+    if d.starts_with('/') {
+        return None;
+    }
+    Some(d.strip_prefix(' ').unwrap_or(d))
+}
+
+/// The `///` lines just above line `line` (1-based).
+fn doc_above(lines: &[&str], line: usize) -> Doc {
+    let mut k = line.saturating_sub(1);
+    while k > 0 && doc_line(lines[k - 1]).is_some() {
+        k -= 1;
+    }
+    let mut d = Doc::default();
+    for (j, l) in lines.iter().enumerate().take(line.saturating_sub(1)).skip(k) {
+        d.push(doc_line(l).unwrap_or(""), j + 1);
+    }
+    d
+}
+
+/// A module's introduction: the `//!` lines of the comments at its top.
+fn intro_of(lines: &[&str]) -> Doc {
+    let mut d = Doc::default();
+    let mut gap = false;
+    for (j, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        if let Some(r) = t.strip_prefix("//!") {
+            if gap && !d.lines.is_empty() {
+                d.push("", j + 1);
+            }
+            gap = false;
+            d.push(r.strip_prefix(' ').unwrap_or(r), j + 1);
+        } else if t.starts_with("//") || t.is_empty() {
+            gap = gap || !t.is_empty();
+        } else {
+            break;
+        }
+    }
+    d
+}
+
+/// Text of a span.
+fn span_text(src: &Source, sp: Span) -> &str {
+    let f = src.file(sp.lo);
+    let lo = (sp.lo as usize).saturating_sub(f.base).min(f.text.len());
+    let hi = (sp.hi as usize).saturating_sub(f.base).clamp(lo, f.text.len());
+    f.text.get(lo..hi).unwrap_or("")
+}
+
+fn line_of(src: &Source, sp: Span) -> usize {
+    src.locate(sp.lo).1
+}
+
+/// `name` made safe for a file name.
+fn file_safe(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    if s.is_empty() { "module".into() } else { s }
+}
+
+pub struct Options {
+    pub input: Option<PathBuf>,
+    pub lib: bool,
+    pub private: bool,
+}
+
+/// The text of the libraries' program: one that uses each.
+fn lib_root() -> String {
+    crate::driver::LIBRARY_NAMES.iter().map(|n| format!("use {n};\n")).collect()
+}
+
+/// Load and document. On a syntax error or a module that can't be found,
+/// the rendered diagnostics.
+pub fn collect(opts: &Options) -> Result<Set, String> {
+    let (path, text) = if opts.lib {
+        ("<klc's libraries>".to_string(), lib_root())
+    } else {
+        let input = opts.input.as_ref().ok_or("no input file")?;
+        let text = match crate::driver::read_file(input) {
+            Some(Ok(t)) => t,
+            Some(Err(e)) => return Err(format!("klc: can't read {}: {e}", input.display())),
+            None => return Err(format!("klc: can't read {}: no such file", input.display())),
+        };
+        (input.display().to_string(), text)
+    };
+    let none = |_: &Path| None;
+    let files = if opts.lib {
+        Files { library: &crate::driver::library, read: &none, context: &[] }
+    } else {
+        Files { library: &crate::driver::library, read: &crate::driver::read_file, context: &[] }
+    };
+    let mut src = Source::new(path, text);
+    let mut diags = Diags::default();
+    let module = crate::modules::load(&files, &mut src, &mut diags);
+    if diags.has_errors() {
+        return Err(diags.render_all(&src));
+    }
+    Ok(build(module, &src, opts))
+}
+
+/// The pages of a loaded program.
+fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
+    let mods = module.mods.clone();
+    let has_main = module.items.iter().any(|i| matches!(i, AstItem::Fn(f) if f.name.name == "main" && f.method.is_none()));
+    let first = if opts.lib { 1 } else { 0 };
+    let mut pages: Vec<Page> = Vec::new();
+    let mut used_files: Vec<String> = vec!["index".into(), "builtins".into()];
+    for (m, info) in mods.list.iter().enumerate().skip(first) {
+        let mut base = file_safe(&info.name);
+        while used_files.contains(&base) {
+            base.push_str("-module");
+        }
+        used_files.push(base.clone());
+        let ftext = src.files.get(m).map_or(String::new(), |f| f.text.clone());
+        pages.push(Page {
+            m,
+            name: info.name.clone(),
+            file: format!("{base}.html"),
+            src_file: format!("{base}.kl.html"),
+            path: info.path.clone(),
+            builtin: info.builtin,
+            program: m == 0 && has_main,
+            intro: intro_of(&lines_of(&ftext)),
+            items: Vec::new(),
+            devices: Vec::new(),
+            hidden: 0,
+            text: ftext,
+        });
+    }
+    if opts.lib {
+        pages.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    let page_of = |m: usize| pages.iter().position(|p| p.m == m);
+
+    // First the names, so that signatures can link to any page.
+    let mut targets: HashMap<String, Link> = HashMap::new();
+    let shown = |public: bool| public || opts.private;
+    for it in &module.items {
+        let m = mods.at(item_span(it).lo);
+        let Some(p) = page_of(m) else { continue };
+        let link = |a: String| Some(Link { page: Some(p), anchor: a });
+        match it {
+            AstItem::Struct(s) if shown(s.public) => {
+                let n = bare(&s.name.name);
+                targets.insert(s.name.name.clone(), link(format!("struct.{n}")).unwrap());
+                for f in &s.fields {
+                    targets.insert(format!("{}::{}", s.name.name, f.name.name), link(format!("field.{n}.{}", f.name.name)).unwrap());
+                }
+            }
+            AstItem::Enum(e) if shown(e.public) => {
+                let n = bare(&e.name.name);
+                targets.insert(e.name.name.clone(), link(format!("enum.{n}")).unwrap());
+                for v in &e.variants {
+                    targets.insert(format!("{}::{}", e.name.name, v.name.name), link(format!("variant.{n}.{}", v.name.name)).unwrap());
+                }
+            }
+            AstItem::Fn(f) if f.test.is_none() && f.method.is_none() && shown(f.public) => {
+                targets.insert(f.name.name.clone(), link(format!("fn.{}", bare(&f.name.name))).unwrap());
+            }
+            AstItem::Global(g) if shown(g.public) => {
+                let k = if g.mutable { "var" } else { "const" };
+                targets.insert(g.name.name.clone(), link(format!("{k}.{}", bare(&g.name.name))).unwrap());
+            }
+            AstItem::Device(d) => {
+                targets.insert(d.name.name.clone(), link(format!("device.{}", d.name.name)).unwrap());
+                for r in &d.regs {
+                    targets.insert(format!("{}::{}", d.name.name, r.name.name), link(format!("reg.{}.{}", d.name.name, r.name.name)).unwrap());
+                }
+            }
+            _ => {}
+        }
+    }
+    // Methods, under their types (only those of documented types).
+    for it in &module.items {
+        if let AstItem::Fn(f) = it
+            && let Some(md) = &f.method
+            && f.test.is_none()
+            && shown(f.public)
+            && let Some((ty, name)) = f.name.name.rsplit_once("::")
+            && let Some(tl) = targets.get(ty).cloned()
+        {
+            targets.insert(f.name.name.clone(), Link { page: tl.page, anchor: format!("method.{}.{name}", md.ty.name) });
+        }
+    }
+
+    let mut set = Set { pages, lib: opts.lib, private: opts.private, targets, mods };
+    // Then the items.
+    let mut methods: Vec<(String, Item)> = Vec::new();
+    for it in &module.items {
+        let m = set.mods.at(item_span(it).lo);
+        let Some(p) = set.pages.iter().position(|pg| pg.m == m) else { continue };
+        let lines_owned = set.pages[p].text.clone();
+        let lines = lines_of(&lines_owned);
+        let modname = set.pages[p].name.clone();
+        let program = set.pages[p].program;
+        let full = |n: &str| if program { n.to_string() } else { format!("{modname}.{n}") };
+        match it {
+            AstItem::Fn(f) if f.test.is_some() => {}
+            AstItem::Fn(f) if f.method.is_some() => {
+                if !shown(f.public) || !set.targets.contains_key(&f.name.name) {
+                    if !f.public {
+                        set.pages[p].hidden += 1;
+                    }
+                    continue;
+                }
+                let (ty, name) = f.name.name.rsplit_once("::").unwrap();
+                let tyname = &f.method.as_ref().unwrap().ty.name;
+                let line = line_of(src, f.name.span);
+                let mut badges = Vec::new();
+                if f.method.as_ref().unwrap().recv.is_none() {
+                    badges.push("associated function");
+                }
+                if f.unsafe_.is_some() {
+                    badges.push("unsafe");
+                }
+                let item = Item {
+                    kind: Kind::Method,
+                    name: name.to_string(),
+                    full: full(&format!("{tyname}.{name}")),
+                    id: format!("method.{tyname}.{name}"),
+                    sig: set.fn_sig(src, f, name, Some(ty)),
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: f.public,
+                    members: Vec::new(),
+                    methods: Vec::new(),
+                    badges,
+                };
+                methods.push((ty.to_string(), item));
+            }
+            AstItem::Fn(f) => {
+                if !shown(f.public) {
+                    set.pages[p].hidden += 1;
+                    continue;
+                }
+                let name = bare(&f.name.name).to_string();
+                let line = line_of(src, f.name.span);
+                let mut badges = Vec::new();
+                match f.abi {
+                    ast::FnAbi::Extern(_) => badges.push("C function"),
+                    ast::FnAbi::Export(_) => badges.push("exported to C"),
+                    ast::FnAbi::Kl => {}
+                }
+                if f.unsafe_.is_some() {
+                    badges.push("unsafe");
+                }
+                let item = Item {
+                    kind: Kind::Fn,
+                    full: full(&name),
+                    id: format!("fn.{name}"),
+                    sig: set.fn_sig(src, f, &name, None),
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: f.public,
+                    members: Vec::new(),
+                    methods: Vec::new(),
+                    badges,
+                    name,
+                };
+                set.pages[p].items.push(item);
+            }
+            AstItem::Struct(s) => {
+                if !shown(s.public) {
+                    set.pages[p].hidden += 1;
+                    continue;
+                }
+                let name = bare(&s.name.name).to_string();
+                let line = line_of(src, s.name.span);
+                let mut sig = kw_pieces(s.public, &["struct"]);
+                sig.push(piece(&name, "dev", None));
+                let mut members = Vec::new();
+                if s.fields.is_empty() {
+                    sig.push(piece(" {}", "", None));
+                } else {
+                    sig.push(piece(" {\n", "", None));
+                }
+                for f in &s.fields {
+                    let mut ms = vec![piece(&f.name.name, "", None), piece(": ", "", None)];
+                    set.ty_pieces(src, &f.ty, None, &mut ms);
+                    sig.push(piece("    ", "", None));
+                    sig.extend(ms.iter().cloned());
+                    sig.push(piece(",\n", "", None));
+                    let fl = line_of(src, f.name.span);
+                    members.push(Member { name: f.name.name.clone(), id: format!("field.{name}.{}", f.name.name), sig: ms, doc: doc_above(&lines, fl), line: fl });
+                }
+                if !s.fields.is_empty() {
+                    sig.push(piece("}", "", None));
+                }
+                let item = Item {
+                    kind: Kind::Struct,
+                    full: full(&name),
+                    id: format!("struct.{name}"),
+                    sig,
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: s.public,
+                    members,
+                    methods: Vec::new(),
+                    badges: Vec::new(),
+                    name,
+                };
+                set.pages[p].items.push(item);
+            }
+            AstItem::Enum(e) => {
+                if !shown(e.public) {
+                    set.pages[p].hidden += 1;
+                    continue;
+                }
+                let name = bare(&e.name.name).to_string();
+                let line = line_of(src, e.name.span);
+                let mut sig = kw_pieces(e.public, &["enum"]);
+                sig.push(piece(&name, "dev", None));
+                if let Some(t) = &e.tag {
+                    sig.push(piece(": ", "", None));
+                    set.ty_pieces(src, t, None, &mut sig);
+                }
+                sig.push(piece(if e.variants.is_empty() { " {}" } else { " {\n" }, "", None));
+                let mut members = Vec::new();
+                for v in &e.variants {
+                    let mut ms = vec![piece(&v.name.name, "const", None)];
+                    if let Some(fs) = &v.fields {
+                        ms.push(piece("(", "", None));
+                        for (k, t) in fs.iter().enumerate() {
+                            if k > 0 {
+                                ms.push(piece(", ", "", None));
+                            }
+                            set.ty_pieces(src, t, None, &mut ms);
+                        }
+                        ms.push(piece(")", "", None));
+                    }
+                    if let Some((_, sp)) = &v.value {
+                        ms.push(piece(" = ", "", None));
+                        ms.push(piece(span_text(src, *sp), "num", None));
+                    }
+                    sig.push(piece("    ", "", None));
+                    sig.extend(ms.iter().cloned());
+                    sig.push(piece(",\n", "", None));
+                    let vl = line_of(src, v.name.span);
+                    members.push(Member { name: v.name.name.clone(), id: format!("variant.{name}.{}", v.name.name), sig: ms, doc: doc_above(&lines, vl), line: vl });
+                }
+                if !e.variants.is_empty() {
+                    sig.push(piece("}", "", None));
+                }
+                let item = Item {
+                    kind: Kind::Enum,
+                    full: full(&name),
+                    id: format!("enum.{name}"),
+                    sig,
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: e.public,
+                    members,
+                    methods: Vec::new(),
+                    badges: Vec::new(),
+                    name,
+                };
+                set.pages[p].items.push(item);
+            }
+            AstItem::Global(g) => {
+                if !shown(g.public) {
+                    set.pages[p].hidden += 1;
+                    continue;
+                }
+                let name = bare(&g.name.name).to_string();
+                let line = line_of(src, g.name.span);
+                let words: &[&str] = match (g.mutable, g.shared.is_some()) {
+                    (false, _) => &["let"],
+                    (true, false) => &["var"],
+                    (true, true) => &["shared", "var"],
+                };
+                let mut sig = kw_pieces(g.public, words);
+                sig.push(piece(&name, "", None));
+                if let Some(t) = &g.ty {
+                    sig.push(piece(": ", "", None));
+                    set.ty_pieces(src, t, None, &mut sig);
+                }
+                sig.push(piece(" = ", "", None));
+                let init: String = span_text(src, g.init.span).split_whitespace().collect::<Vec<_>>().join(" ");
+                let init = if init.chars().count() > 64 { init.chars().take(60).collect::<String>() + " ..." } else { init };
+                for (class, t) in markdown::tokens(&init) {
+                    sig.push(piece(t, class, None));
+                }
+                sig.push(piece(";", "", None));
+                let item = Item {
+                    kind: if g.mutable { Kind::Var } else { Kind::Const },
+                    full: full(&name),
+                    id: format!("{}.{name}", if g.mutable { "var" } else { "const" }),
+                    sig,
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: g.public,
+                    members: Vec::new(),
+                    methods: Vec::new(),
+                    badges: Vec::new(),
+                    name,
+                };
+                set.pages[p].items.push(item);
+            }
+            AstItem::Device(d) => {
+                let dev = device_doc(src, d, &lines);
+                set.pages[p].devices.push(dev);
+            }
+            AstItem::Interrupt(_) | AstItem::Every(_) => {}
+        }
+    }
+    // Each method under its type.
+    for (ty, item) in methods {
+        let Some(l) = set.targets.get(&ty).cloned() else { continue };
+        let Some(p) = l.page else { continue };
+        if let Some(t) = set.pages[p].items.iter_mut().find(|i| i.id == l.anchor) {
+            t.methods.push(item);
+        }
+    }
+    set
+}
+
+/// A name's last part (`text.Split` gives `Split`).
+fn bare(key: &str) -> &str {
+    key.rsplit_once('.').map_or(key, |(_, n)| n)
+}
+
+fn piece(text: &str, class: &'static str, link: Option<Link>) -> Piece {
+    Piece { text: text.to_string(), class, link }
+}
+
+/// `pub ` and the keywords, each followed by a space.
+fn kw_pieces(public: bool, words: &[&str]) -> Vec<Piece> {
+    let mut out = Vec::new();
+    if public {
+        out.push(piece("pub", "kw", None));
+        out.push(piece(" ", "", None));
+    }
+    for w in words {
+        out.push(piece(w, "kw", None));
+        out.push(piece(" ", "", None));
+    }
+    out
+}
+
+fn item_span(it: &AstItem) -> Span {
+    match it {
+        AstItem::Fn(f) => f.name.span,
+        AstItem::Struct(s) => s.name.span,
+        AstItem::Enum(e) => e.name.span,
+        AstItem::Device(d) => d.name.span,
+        AstItem::Global(g) => g.name.span,
+        AstItem::Interrupt(d) => d.span,
+        AstItem::Every(e) => e.span,
+    }
+}
+
+/// A device's tables.
+fn device_doc(src: &Source, d: &ast::DeviceDecl, lines: &[&str]) -> Device {
+    let line = line_of(src, d.name.span);
+    let mut regs = Vec::new();
+    for r in &d.regs {
+        let rl = line_of(src, r.name.span);
+        let modes: Vec<String> = r
+            .modes
+            .iter()
+            .map(|(m, t, _)| {
+                let w = match m {
+                    ast::Mode::R => "R",
+                    ast::Mode::W => "W",
+                    ast::Mode::RW => "RW",
+                };
+                match t {
+                    Some(t) => format!("{w} {}", span_text(src, t.span)),
+                    None => w.to_string(),
+                }
+            })
+            .collect();
+        let fields = r
+            .fields
+            .iter()
+            .map(|f| RegField {
+                name: f.name.name.clone(),
+                bits: if f.single { f.lo.to_string() } else { format!("{}..{}", f.hi, f.lo) },
+                ty: f.ty.as_ref().map(|t| span_text(src, t.span).to_string()),
+            })
+            .collect();
+        let note = lines.get(rl - 1).and_then(|l| l.rfind("//").map(|k| l[k + 2..].trim().to_string())).filter(|n| !n.is_empty() && !n.starts_with('/'));
+        regs.push(Reg {
+            name: r.name.name.clone(),
+            id: format!("reg.{}.{}", d.name.name, r.name.name),
+            offset: r.offset.0,
+            modes: modes.join(", "),
+            attrs: r.attrs.iter().map(|a| a.name.clone()).collect(),
+            fields,
+            note,
+            doc: doc_above(lines, rl),
+        });
+    }
+    let irqs = d
+        .irqs
+        .iter()
+        .map(|q| Irq {
+            name: q.name.name.clone(),
+            id: format!("irq.{}.{}", d.name.name, q.name.name),
+            source: q.source.0,
+            ack: q.ack.as_ref().map(|(dv, rg, (_, sp))| format!("{}.{} = {}", dv.name, rg.name, span_text(src, *sp))),
+        })
+        .collect();
+    // The `// not generated:` lines in its body.
+    let mut skipped = Vec::new();
+    for l in lines.iter().skip(line) {
+        let t = l.trim();
+        if t == "}" || t.starts_with("device ") {
+            break;
+        }
+        if let Some(s) = t.strip_prefix("// not generated:") {
+            skipped.push(s.trim().to_string());
+        }
+    }
+    Device { name: d.name.name.clone(), id: format!("device.{}", d.name.name), base: d.base.0, doc: doc_above(lines, line), line, regs, irqs, skipped }
+}
+
+impl Set {
+    /// What a code span in module `m`'s doc comments names: an item, a
+    /// type's member, a module's item, a built-in.
+    pub fn resolve(&self, m: Option<usize>, text: &str) -> Option<Link> {
+        let t = text.trim().strip_suffix("()").unwrap_or(text.trim());
+        if t.is_empty() || !t.split('.').all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+            return builtin_link(t);
+        }
+        let parts: Vec<&str> = t.split('.').collect();
+        if let Some(m) = m {
+            let pos = self.mods.list.get(m).map_or(0, |i| i.base);
+            // The whole of it, then a type and a member.
+            if let Some(l) = self.lookup(&self.mods.key(t, pos)) {
+                return Some(l);
+            }
+            if parts.len() >= 2 {
+                let (ty, mem) = t.rsplit_once('.').unwrap();
+                let tk = self.mods.key(ty, pos).into_owned();
+                if let Some(l) = self.targets.get(&format!("{tk}::{mem}")) {
+                    return Some(l.clone());
+                }
+            }
+        }
+        // Another module's item (`text.trim`, `text.Split.next`).
+        if let Some(l) = self.lookup(t) {
+            return Some(l);
+        }
+        if let Some((ty, mem)) = t.rsplit_once('.')
+            && let Some(l) = self.targets.get(&format!("{ty}::{mem}"))
+        {
+            return Some(l.clone());
+        }
+        builtin_link(t)
+    }
+
+    fn lookup(&self, key: &str) -> Option<Link> {
+        self.targets.get(key).cloned()
+    }
+
+    /// A type as pieces, its names linked. `self_ty`: the key `Self`
+    /// stands for.
+    fn ty_pieces(&self, src: &Source, t: &TypeExpr, self_ty: Option<&str>, out: &mut Vec<Piece>) {
+        match &t.kind {
+            TypeExprKind::Name(n) => {
+                let written = span_text(src, t.span);
+                let shown = if written.is_empty() { n.as_str() } else { written };
+                if n == "Self" {
+                    let link = self_ty.and_then(|k| self.lookup(k));
+                    out.push(piece(shown, "kw", link));
+                } else if PRIMITIVES.contains(&n.as_str()) || is_reg_int(n) {
+                    out.push(piece(shown, "type", builtin_link(n).or_else(|| builtin_link("u64").filter(|_| is_reg_int(n)))));
+                } else {
+                    let key = self.mods.key(n, t.span.lo).into_owned();
+                    out.push(piece(shown, "dev", self.lookup(&key)));
+                }
+            }
+            TypeExprKind::Array(len, el) => {
+                out.push(piece("[", "", None));
+                for (class, x) in markdown::tokens(span_text(src, len.span)) {
+                    out.push(piece(x, class, None));
+                }
+                out.push(piece("]", "", None));
+                self.ty_pieces(src, el, self_ty, out);
+            }
+            TypeExprKind::Slice(el, kw) => {
+                out.push(piece("[]", "", builtin_link("[]T")));
+                view_kw(*kw, out);
+                self.ty_pieces(src, el, self_ty, out);
+            }
+            TypeExprKind::Ptr(el, kw) => {
+                out.push(piece("*", "", builtin_link("*T")));
+                view_kw(*kw, out);
+                self.ty_pieces(src, el, self_ty, out);
+            }
+            TypeExprKind::Box(el) => {
+                out.push(piece("box", "kw", builtin_link("box")));
+                out.push(piece(" ", "", None));
+                self.ty_pieces(src, el, self_ty, out);
+            }
+            TypeExprKind::Dyn(el) => {
+                out.push(piece("[", "", None));
+                out.push(piece("dyn", "type", builtin_link("dyn")));
+                out.push(piece("]", "", None));
+                self.ty_pieces(src, el, self_ty, out);
+            }
+            TypeExprKind::Fn(ps, r) => {
+                out.push(piece("fn", "kw", builtin_link("fn(A) -> R")));
+                out.push(piece("(", "", None));
+                for (k, p) in ps.iter().enumerate() {
+                    if k > 0 {
+                        out.push(piece(", ", "", None));
+                    }
+                    self.ty_pieces(src, p, self_ty, out);
+                }
+                out.push(piece(")", "", None));
+                if let Some(r) = r {
+                    out.push(piece(" -> ", "", None));
+                    self.ty_pieces(src, r, self_ty, out);
+                }
+            }
+            TypeExprKind::Generic(id, args) => {
+                out.push(piece(&id.name, "type", builtin_link(&id.name)));
+                out.push(piece("<", "", None));
+                for (k, a) in args.iter().enumerate() {
+                    if k > 0 {
+                        out.push(piece(", ", "", None));
+                    }
+                    self.ty_pieces(src, a, self_ty, out);
+                }
+                out.push(piece(">", "", None));
+            }
+            TypeExprKind::Unit => out.push(piece("()", "", builtin_link("()"))),
+            TypeExprKind::Never => out.push(piece("!", "", builtin_link("!"))),
+        }
+    }
+
+    /// A function's signature. `self_ty`: a method's type's key.
+    fn fn_sig(&self, src: &Source, f: &ast::FnDecl, name: &str, self_ty: Option<&str>) -> Vec<Piece> {
+        let mut words: Vec<&str> = Vec::new();
+        if f.unsafe_.is_some() {
+            words.push("unsafe");
+        }
+        match f.abi {
+            ast::FnAbi::Extern(_) => words.push("extern"),
+            ast::FnAbi::Export(_) => words.push("export"),
+            ast::FnAbi::Kl => {}
+        }
+        words.push("fn");
+        let mut head = kw_pieces(f.public, &words);
+        head.push(piece(name, "fn", None));
+        let recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
+        let mut params: Vec<Vec<Piece>> = Vec::new();
+        for (k, p) in f.params.iter().enumerate() {
+            let mut ps = Vec::new();
+            if k == 0
+                && let Some(r) = recv
+            {
+                match r {
+                    ast::Recv::Ref => ps.push(piece("self", "kw", None)),
+                    ast::Recv::Mut => {
+                        ps.push(piece("var", "kw", None));
+                        ps.push(piece(" ", "", None));
+                        ps.push(piece("self", "kw", None));
+                    }
+                    ast::Recv::Value => {
+                        ps.push(piece("self", "kw", None));
+                        ps.push(piece(": ", "", None));
+                        ps.push(piece("Self", "kw", self_ty.and_then(|t| self.lookup(t))));
+                    }
+                }
+            } else {
+                ps.push(piece(&p.name.name, "", None));
+                ps.push(piece(": ", "", None));
+                self.ty_pieces(src, &p.ty, self_ty, &mut ps);
+            }
+            params.push(ps);
+        }
+        let mut ret = Vec::new();
+        if let Some(r) = &f.ret {
+            ret.push(piece(" -> ", "", None));
+            self.ty_pieces(src, r, self_ty, &mut ret);
+        }
+        let len = |v: &[Piece]| v.iter().map(|p| p.text.chars().count()).sum::<usize>();
+        let total = len(&head) + 2 + params.iter().map(|p| len(p) + 2).sum::<usize>() + len(&ret);
+        let mut out = head;
+        if total > 80 && params.len() > 1 {
+            // One parameter to a line.
+            out.push(piece("(\n", "", None));
+            for p in params {
+                out.push(piece("    ", "", None));
+                out.extend(p);
+                out.push(piece(",\n", "", None));
+            }
+            out.push(piece(")", "", None));
+        } else {
+            out.push(piece("(", "", None));
+            for (k, p) in params.into_iter().enumerate() {
+                if k > 0 {
+                    out.push(piece(", ", "", None));
+                }
+                out.extend(p);
+            }
+            out.push(piece(")", "", None));
+        }
+        out.extend(ret);
+        out
+    }
+}
+
+fn view_kw(kw: ViewKw, out: &mut Vec<Piece>) {
+    match kw {
+        ViewKw::Plain => {}
+        ViewKw::Const => {
+            out.push(piece("const", "kw", None));
+            out.push(piece(" ", "", None));
+        }
+        ViewKw::Raw => {
+            out.push(piece("raw", "kw", builtin_link("raw")));
+            out.push(piece(" ", "", None));
+        }
+    }
+}
+
+/// A register width, `u1`..`u64` (not an integer type of the language).
+fn is_reg_int(n: &str) -> bool {
+    let b = n.as_bytes();
+    b.len() >= 2 && b[0] == b'u' && n[1..].bytes().all(|c| c.is_ascii_digit()) && !PRIMITIVES.contains(&n)
+}
+
+// ---- the command --------------------------------------------------------------
+
+const DOC_USAGE: &str = "\
+usage: klc doc FILE.kl [-o DIR] [--private]
+       klc doc --lib [-o DIR] [--private]
+       klc doc (FILE.kl | --lib) --fragment OUT.html [--source-url URL] [--private]
+
+  Writes reference pages from doc comments: an index, a page per module
+  (FILE.kl's and each module it uses, klc's libraries included), the
+  built-ins, and each module's source. `///` comments document the item
+  below them, `//!` comments at the top of a file its module; both are
+  Markdown.
+
+  --lib         document klc's built-in libraries (lib/*.kl) and the built-ins
+  -o DIR        the directory for the pages (default: kldoc); klc doc
+                writes its files there and leaves others alone
+  --private     include items that aren't `pub`
+  --fragment F  write one HTML fragment to F (`-`: standard output) for
+                embedding in a page (the guide's appendix), not a site
+  --source-url URL  with --fragment, link each item to URL + PATH + #LLINE
+
+  `klc test --doc FILE.kl` (or `klc test --doc --lib`) compiles and runs the
+  doc comments' Kl examples.
+";
+
+pub fn main(args: &[String]) -> ExitCode {
+    let mut opts = Options { input: None, lib: false, private: false };
+    let mut out_dir: Option<PathBuf> = None;
+    let mut fragment: Option<String> = None;
+    let mut source_url: Option<String> = None;
+    let mut it = args.iter();
+    let usage = |m: &str| {
+        eprintln!("klc doc: {m}\n{DOC_USAGE}");
+        ExitCode::from(2)
+    };
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-h" | "--help" => {
+                print!("{DOC_USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            "--lib" => opts.lib = true,
+            "--private" => opts.private = true,
+            "-o" => match it.next() {
+                Some(d) => out_dir = Some(PathBuf::from(d)),
+                None => return usage("-o needs a directory"),
+            },
+            "--fragment" => match it.next() {
+                Some(f) => fragment = Some(f.clone()),
+                None => return usage("--fragment needs a file name (`-`: standard output)"),
+            },
+            "--source-url" => match it.next() {
+                Some(u) => source_url = Some(u.clone()),
+                None => return usage("--source-url needs a URL"),
+            },
+            s if s.starts_with('-') => return usage(&format!("unknown option `{s}`")),
+            s => {
+                if opts.input.is_some() {
+                    return usage("more than one Kl file (a program's modules are found through `use`)");
+                }
+                opts.input = Some(PathBuf::from(s));
+            }
+        }
+    }
+    if opts.lib == opts.input.is_some() {
+        return usage(if opts.lib { "--lib documents klc's libraries: give no file with it" } else { "no input file (or --lib)" });
+    }
+    if fragment.is_some() && out_dir.is_some() {
+        return usage("--fragment writes one file: give no -o with it");
+    }
+    if source_url.is_some() && fragment.is_none() {
+        return usage("--source-url goes with --fragment (a site has source pages of its own)");
+    }
+    let set = match collect(&opts) {
+        Ok(s) => s,
+        Err(msg) => {
+            eprint!("{msg}");
+            if !msg.ends_with('\n') {
+                eprintln!();
+            }
+            return ExitCode::from(1);
+        }
+    };
+    if let Some(f) = fragment {
+        let html = crate::doc_html::fragment(&set, source_url.as_deref());
+        if f == "-" {
+            print!("{html}");
+            return ExitCode::SUCCESS;
+        }
+        if let Err(e) = std::fs::write(&f, html) {
+            eprintln!("klc doc: can't write {f}: {e}");
+            return ExitCode::from(1);
+        }
+        return ExitCode::SUCCESS;
+    }
+    let dir = out_dir.unwrap_or_else(|| PathBuf::from("kldoc"));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("klc doc: can't create {}: {e}", dir.display());
+        return ExitCode::from(1);
+    }
+    let files = crate::doc_html::site(&set);
+    for (name, html) in &files {
+        let p = dir.join(name);
+        if let Err(e) = std::fs::write(&p, html) {
+            eprintln!("klc doc: can't write {}: {e}", p.display());
+            return ExitCode::from(1);
+        }
+    }
+    let items: usize = set.pages.iter().map(|p| p.items.len() + p.items.iter().map(|i| i.methods.len()).sum::<usize>() + p.devices.len()).sum();
+    println!("klc doc: wrote {} ({} modules, {} items, {} files); open {}", dir.display(), set.pages.len(), items, files.len(), dir.join("index.html").display());
+    ExitCode::SUCCESS
+}
+
+// ---- doc tests ----------------------------------------------------------------
+
+/// One Kl example of a doc comment.
+#[derive(Clone, Debug)]
+pub struct DocTest {
+    /// `text.Split.next (lib/text.kl:148)`.
+    pub name: String,
+    pub program: String,
+    /// Build only (`no_run`).
+    pub run: bool,
+}
+
+/// Every doc comment of a page, with its owner's name.
+fn page_docs(p: &Page) -> Vec<(String, &Doc)> {
+    let mut out = vec![(p.name.clone(), &p.intro)];
+    for it in &p.items {
+        out.push((it.full.clone(), &it.doc));
+        for m in &it.members {
+            out.push((format!("{}.{}", it.full, m.name), &m.doc));
+        }
+        for m in &it.methods {
+            out.push((m.full.clone(), &m.doc));
+        }
+    }
+    for d in &p.devices {
+        out.push((d.name.clone(), &d.doc));
+        for r in &d.regs {
+            out.push((format!("{}.{}", d.name, r.name), &r.doc));
+        }
+    }
+    out
+}
+
+/// The program an example is: itself if it has `fn main`, else its body
+/// in one (its `use` lines, and `use MODULE;`, before).
+pub fn example_program(code: &str, module: Option<&str>) -> String {
+    let has_main = code.lines().any(|l| {
+        let t = l.trim_start();
+        let t = t.strip_prefix("pub ").unwrap_or(t);
+        t.strip_prefix("fn").is_some_and(|r| r.trim_start().starts_with("main") && r.trim_start()[4..].trim_start().starts_with('('))
+    });
+    if has_main {
+        return code.to_string();
+    }
+    let lines: Vec<&str> = code.lines().collect();
+    let mut k = 0;
+    while k < lines.len() {
+        let t = lines[k].trim();
+        if t.is_empty() || t.starts_with("//") || t.starts_with("use ") {
+            k += 1;
+        } else {
+            break;
+        }
+    }
+    let mut out = String::new();
+    if let Some(m) = module {
+        let uses = lines[..k].iter().any(|l| {
+            let t = l.trim().strip_prefix("use ").unwrap_or("");
+            t.strip_prefix(m).is_some_and(|r| r.starts_with(';') || r.starts_with('.'))
+        });
+        if !uses {
+            out.push_str(&format!("use {m};\n"));
+        }
+    }
+    for l in &lines[..k] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.push_str("fn main() {\n");
+    for l in &lines[k..] {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.push_str("}\n");
+    out
+}
+
+/// The doc tests of the pages `chosen` picks, and of the built-ins if
+/// `builtins`.
+pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> Vec<DocTest> {
+    let mut out = Vec::new();
+    for p in set.pages.iter().filter(|p| chosen(p)) {
+        let module = if p.program { None } else { Some(p.name.as_str()) };
+        for (owner, doc) in page_docs(p) {
+            for b in markdown::code_blocks(&doc.text) {
+                if !b.is_kl() || b.has("fragment") || b.has("ignore") {
+                    continue;
+                }
+                let fence = b.line.checked_sub(1).and_then(|l| doc.lines.get(l)).copied().unwrap_or(0);
+                out.push(DocTest { name: format!("{owner} ({}:{fence})", p.path), program: example_program(&b.text, module), run: !b.has("no_run") });
+            }
+        }
+    }
+    if builtins {
+        for b in doc_builtins::BUILTINS {
+            for (k, c) in markdown::code_blocks(b.doc).into_iter().enumerate() {
+                if !c.is_kl() || c.has("fragment") || c.has("ignore") {
+                    continue;
+                }
+                out.push(DocTest { name: format!("built-in {} (example {})", b.id, k + 1), program: example_program(&c.text, None), run: !c.has("no_run") });
+            }
+        }
+    }
+    out
+}
+
+pub struct TestOptions {
+    pub input: Option<PathBuf>,
+    pub lib: bool,
+    pub filter: Option<String>,
+    pub exact: bool,
+    pub timeout: f64,
+    pub leak_check: bool,
+    pub checked: bool,
+    pub mmio: Option<crate::target::Mmio>,
+}
+
+/// `klc test --doc`: build each example (and run it, unless `no_run`);
+/// `ok` or `FAIL` per example and a summary, as `klc test` prints.
+pub fn test_main(opts: TestOptions) -> ExitCode {
+    let set = match collect(&Options { input: opts.input.clone(), lib: opts.lib, private: true }) {
+        Ok(s) => s,
+        Err(msg) => {
+            eprint!("{msg}");
+            if !msg.ends_with('\n') {
+                eprintln!();
+            }
+            return ExitCode::from(1);
+        }
+    };
+    let dir = match crate::driver::TempDir::new() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("klc: can't create a temporary directory: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    // The examples of the file given and its own modules (not klc's
+    // libraries'), or of the libraries and the built-ins.
+    let tests = doc_tests(&set, &|p: &Page| opts.lib || !p.builtin, opts.lib);
+    // An example is a program next to the file, so that its `use` finds the
+    // file's modules; klc's own library files (`klc test --doc
+    // lib/text.kl` in klc's checkout) and the libraries are used as klc's
+    // built-in libraries, from a directory of their own.
+    let own_library = opts.input.as_ref().is_some_and(|i| {
+        let stem = i.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        matches!((crate::driver::read_file(i), crate::driver::library(&stem)), (Some(Ok(a)), Some(b)) if a == b)
+    });
+    let home = match &opts.input {
+        Some(i) if !own_library => i.parent().map(Path::to_path_buf).unwrap_or_default(),
+        _ => dir.0.clone(),
+    };
+    let wanted = |t: &DocTest| opts.filter.as_ref().is_none_or(|f| if opts.exact { t.name == *f } else { t.name.contains(f.as_str()) });
+    let chosen: Vec<&DocTest> = tests.iter().filter(|t| wanted(t)).collect();
+    let what = opts.input.as_ref().map_or("klc's libraries".to_string(), |i| i.display().to_string());
+    if tests.is_empty() {
+        println!("no doc tests: the doc comments of {what} have no Kl examples");
+        return ExitCode::SUCCESS;
+    }
+    if chosen.is_empty() {
+        let how = if opts.exact { "is" } else { "contains" };
+        println!("no doc test matches: no example's name {how} `{}` (of {})", opts.filter.as_deref().unwrap_or(""), tests.len());
+        println!("0 passed, 0 failed");
+        return ExitCode::from(1);
+    }
+    let host = crate::target::host();
+    let (mut passed, mut failed) = (0, 0);
+    for (k, t) in chosen.iter().enumerate() {
+        let exe = dir.0.join(format!("doc{k}"));
+        let build = crate::driver::BuildOptions {
+            input: home.join(format!("doctest_{k}.kl")),
+            output: exe.clone(),
+            target: host,
+            mmio: opts.mmio,
+            emit_ll: false,
+            opt: 0,
+            leak_check: opts.leak_check,
+            checked: opts.checked,
+            debug: false,
+            c_files: Vec::new(),
+            libs: Vec::new(),
+            test: false,
+            text: Some(t.program.clone()),
+        };
+        let result = match crate::driver::build_program(&build) {
+            Err(msg) => Err(("does not compile".to_string(), msg)),
+            Ok(_) if !t.run => Ok(" (built, not run)"),
+            Ok(_) => match crate::testrun::run_limited(&mut Command::new(&exe), opts.timeout) {
+                Err(e) => Err((e, String::new())),
+                Ok((o, e, status)) => {
+                    let (o, e) = (String::from_utf8_lossy(&o).into_owned(), String::from_utf8_lossy(&e).into_owned());
+                    let leak = e.lines().find(|l| l.starts_with("leak check: ") && !l.contains(": 0 allocations outstanding")).filter(|_| opts.leak_check || opts.checked);
+                    match status {
+                        None => Err((format!("timed out after {} s", opts.timeout), o + &e)),
+                        Some(s) if !s.success() => {
+                            let why = match e.lines().find(|l| l.contains("panic at ")) {
+                                Some(p) => p.trim_start_matches('\u{1}').to_string(),
+                                None => match s.code() {
+                                    Some(c) => format!("exit status {c}"),
+                                    None => format!("killed ({s})"),
+                                },
+                            };
+                            Err((why, o + &e))
+                        }
+                        Some(_) if leak.is_some() => Err((leak.unwrap().to_string(), o + &e)),
+                        Some(_) => Ok(""),
+                    }
+                }
+            },
+        };
+        match result {
+            Ok(note) => {
+                passed += 1;
+                println!("ok    {}{note}", t.name);
+            }
+            Err((why, output)) => {
+                failed += 1;
+                println!("FAIL  {} ({why})", t.name);
+                if !output.trim().is_empty() {
+                    for l in output.lines() {
+                        println!("      {l}");
+                    }
+                }
+                println!("      --- the example as compiled");
+                for (n, l) in t.program.lines().enumerate() {
+                    println!("      {:3} {l}", n + 1);
+                }
+            }
+        }
+    }
+    println!("{passed} passed, {failed} failed");
+    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
+#[cfg(test)]
+#[path = "doc_tests.rs"]
+mod tests;

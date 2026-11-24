@@ -1,0 +1,118 @@
+//! Shapes and points, a module of the sample program.
+//!
+//! - a bullet list item with `code`
+//! - another, with *emphasis* and **strong** text
+//!
+//! 1. an ordered item
+//! 2. and a second
+//!
+//! A link: [Kl](https://example.com/kl), and an autolink
+//! <https://example.com/>. A `javascript:` link is only text:
+//! [bad](javascript:alert(1)).
+
+use text;
+
+/// A point on the grid.
+pub struct Point {
+    /// Across, from the left.
+    x: i64,
+    /// Down, from the top.
+    y: i64,
+}
+
+/// A shape: its size in the variant.
+pub enum Shape {
+    /// A circle of this radius.
+    Circle(i64),
+    /// A square with sides this long.
+    Square(i64),
+    Dot,
+}
+
+/// A C-like enum with a tag type.
+pub enum Color: u8 {
+    Red = 1,
+    Green = 2,
+}
+
+/// The circle's area is about 3 r^2: `PI_ISH` is 3.
+pub let PI_ISH: i64 = 3;
+
+/// A counter the module keeps.
+pub var made: i64 = 0;
+
+/// Escaping: `a < b && c > d`, & and < in text, "quotes" and
+/// <script>alert("x")</script> stay text. Backticks inside code:
+/// ``a`b`` and `` `x` ``. An unclosed `backtick stays.
+///
+/// ```kl fragment
+/// let s = "<b>&amp;</b>";   // not compiled: a fragment
+/// ```
+///
+/// ```text
+/// <not kl>
+/// ```
+pub fn area(s: Shape) -> i64 {
+    match s {
+        Shape.Circle(r) => PI_ISH * r * r,
+        Shape.Square(a) => a * a,
+        Shape.Dot => 0,
+    }
+}
+
+/// Nested generics in a signature, and a long one that wraps:
+/// `Option<Option<T>>`.
+pub fn pick(first: Option<Option<i64>>, second: Result<Option<Point>, text.ParseError>, fallback: i64) -> Option<Option<i64>> {
+    match second {
+        Ok(_) => first,
+        Err(_) => Some(Some(fallback)),
+    }
+}
+
+/// An example that is the body of a `fn main`, with `use shapes;` added:
+///
+/// ```kl
+/// let p = shapes.Point.new(3, 4);
+/// assert_eq(p.sum(), 7);
+/// ```
+///
+/// One built but not run:
+///
+/// ```kl no_run
+/// use os;
+/// os.exit(3);
+/// ```
+pub fn origin() -> Point {
+    Point { x: 0, y: 0 }
+}
+
+impl Point {
+    /// A point at (`x`, `y`).
+    pub fn new(x: i64, y: i64) -> Self {
+        Point { x: x, y: y }
+    }
+
+    /// `x + y`.
+    pub fn sum(self) -> i64 {
+        self.x + self.y
+    }
+
+    /// Moves it by `d` across.
+    pub fn shift(var self, d: i64) {
+        self.x += d;
+    }
+
+    /// Not pub.
+    fn secret(self) -> i64 {
+        0
+    }
+}
+
+fn private_helper() {}
+
+/// A device of the program's own.
+device Gadget at 0xF009_0000 {
+    /// The control register.
+    reg ctl : RW u8 @ 0x00 linux { on: bit 0, mode: bits 3..1 } // CTL
+    reg data : R u32 @ 0x08;
+}

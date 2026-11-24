@@ -1,0 +1,36 @@
+//! A sample program for `klc doc`'s tests: it uses a module of its own,
+//! `shapes`, and klc's library `text`.
+//!
+//! Its doc comments try what doc comments can hold.
+
+use shapes;
+use text;
+
+/// The program's own constant: how many shapes it makes.
+pub let COUNT: i64 = 3;
+
+/// Adds the areas of `shapes` (a slice of `shapes.Shape`).
+///
+/// ```kl
+/// fn main() {
+///     print("a whole program, run as it is\n");
+/// }
+/// ```
+pub fn total(all: []const shapes.Shape) -> i64 {
+    var sum: i64 = 0;
+    for s in all {
+        sum += shapes.area(s);
+    }
+    sum
+}
+
+/// Not `pub`: shown with `--private` only.
+fn helper() -> i64 {
+    1
+}
+
+fn main() {
+    let p = shapes.Point.new(1, 2);
+    let all = [shapes.Shape.Square(2), shapes.Shape.Circle(1), shapes.Shape.Dot];
+    print(total(all[..]), " ", p.sum(), " ", text.trim(" x "), " ", helper(), " ", COUNT, "\n");
+}

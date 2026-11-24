@@ -10,6 +10,9 @@ mod check;
 mod debuginfo;
 mod device;
 mod diag;
+mod doc;
+mod doc_builtins;
+mod doc_html;
 mod driver;
 mod fmt;
 mod gen_board;
@@ -17,6 +20,7 @@ mod hir;
 mod ide;
 mod json;
 mod lsp;
+mod markdown;
 mod modules;
 mod lexer;
 mod loans;
@@ -38,7 +42,9 @@ const USAGE: &str = "\
 usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
+       klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
        klc fmt [--check | --diff] PATH...      (or klc fmt --stdin)
+       klc doc (FILE.kl | --lib) [-o DIR] [--private]   (`klc doc --help` says more)
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
@@ -54,6 +60,13 @@ usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--
              --filter TEXT runs the tests whose name contains TEXT (with
              --exact, the test named TEXT); --timeout SECONDS limits each test (default 10); the ARGS after
              `--` are each test's arguments
+  test --doc build and run the Kl examples in the doc comments of FILE.kl
+             and its modules (--lib: of klc's libraries and built-ins),
+             each a program of its own for this machine; prints `ok` or
+             `FAIL` per example and a summary
+  doc        write reference pages (HTML) from the doc comments of FILE.kl
+             and the modules it uses (--lib: klc's libraries), to DIR
+             (default kldoc); --private includes items that aren't pub
   fmt        format Kl files in place (a directory: its .kl files) in Kl's
              one style; --check lists the files that would change and
              --diff shows how, both changing nothing (exit status 1 if
@@ -132,6 +145,9 @@ fn klc_main() -> ExitCode {
     if cmd == "fmt" {
         return fmt::main(&args[1..]);
     }
+    if cmd == "doc" {
+        return doc::main(&args[1..]);
+    }
     let (run, test) = match cmd.as_str() {
         "build" => (false, false),
         "run" => (true, false),
@@ -140,6 +156,9 @@ fn klc_main() -> ExitCode {
     };
     let mut filter = None;
     let mut exact = false;
+    // `klc test --doc` (milestone G): the doc comments' examples.
+    let mut doc_tests = false;
+    let mut lib = false;
     let mut timeout = None;
 
     let mut input = None;
@@ -167,6 +186,8 @@ fn klc_main() -> ExitCode {
                 None => return usage_error("--filter needs the text a test's name contains"),
             },
             "--exact" if test => exact = true,
+            "--doc" if test => doc_tests = true,
+            "--lib" if test => lib = true,
             "--timeout" if test => match it.next().map(|t| t.parse::<f64>()) {
                 Some(Ok(t)) if t > 0.0 && t.is_finite() => timeout = Some(t),
                 _ => return usage_error("--timeout needs a number of seconds (`--timeout 30`)"),
@@ -205,6 +226,21 @@ fn klc_main() -> ExitCode {
             }
         }
     }
+    if lib && !doc_tests {
+        return usage_error("--lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries");
+    }
+    if doc_tests {
+        if lib == input.is_some() {
+            return usage_error(if lib { "`klc test --doc --lib` takes no file" } else { "no input file (or --lib)" });
+        }
+        if target.is_some_and(|t| t != target::host()) || !c_files.is_empty() || !libs.is_empty() || debug || !prog_args.is_empty() || opt.is_some() {
+            return usage_error("`klc test --doc` builds each example for this machine; it takes no --target, C files, -l, -g, -O or arguments");
+        }
+        if exact && filter.is_none() {
+            return usage_error("--exact goes with --filter NAME: it runs the example named NAME");
+        }
+        return doc::test_main(doc::TestOptions { input, lib, filter, exact, timeout: timeout.unwrap_or(testrun::DEFAULT_TIMEOUT), leak_check, checked, mmio });
+    }
     let Some(input) = input else {
         return usage_error("no input file");
     };
@@ -229,7 +265,7 @@ fn klc_main() -> ExitCode {
         if !prog_args.is_empty() && target == Target::KlausscpuNone {
             return usage_error("a bare-metal test has no arguments (the `--` ARGS are for Linux)");
         }
-        let build = BuildOptions { input, output: PathBuf::new(), target, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: true };
+        let build = BuildOptions { input, output: PathBuf::new(), target, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: true, text: None };
         if exact && filter.is_none() {
             return usage_error("--exact goes with --filter NAME: it runs the test named NAME");
         }
@@ -241,7 +277,7 @@ fn klc_main() -> ExitCode {
         if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
             return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: false }, &prog_args);
+        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: false, text: None }, &prog_args);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
@@ -249,7 +285,7 @@ fn klc_main() -> ExitCode {
         return usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
     }
     let output = output.unwrap_or_else(|| input.with_extension(if emit_ll { "ll" } else { "" }));
-    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs, test: false };
+    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs, test: false, text: None };
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {

@@ -169,7 +169,7 @@ fn drain(mut r: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, std::thread
 /// everything the test started (a background child) when the test ends or
 /// its time runs out (milestone P's review, m5). What it printed until
 /// then, and its status (None after the time limit).
-fn run_limited(cmd: &mut Command, limit: f64) -> Result<(Vec<u8>, Vec<u8>, Option<std::process::ExitStatus>), String> {
+pub(crate) fn run_limited(cmd: &mut Command, limit: f64) -> Result<(Vec<u8>, Vec<u8>, Option<std::process::ExitStatus>), String> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     let mut child = cmd.spawn().map_err(|e| format!("can't run {}: {e}", cmd.get_program().to_string_lossy()))?;
     let pid = child.id() as i32;

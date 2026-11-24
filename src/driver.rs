@@ -73,6 +73,10 @@ pub struct BuildOptions {
     /// The test program of `klc test` (milestone P): the `test fn`s are
     /// built, and run by the index the runtime is given; no `main` needed.
     pub test: bool,
+    /// The program's text, when it isn't `input`'s on the disk (`klc test
+    /// --doc`'s examples, milestone G); `input` still names it, and its
+    /// directory is where its modules are found.
+    pub text: Option<String>,
 }
 
 /// The result of compiling to IR: the IR, and the rendered warnings.
@@ -98,8 +102,11 @@ pub struct TestInfo {
 /// Compile a Kl file to LLVM IR text. On errors, returns the rendered
 /// diagnostics (warnings included).
 /// With `debug`, the IR has debug information (`-g`).
-pub fn compile_to_ll(input: &Path, target: Target, mmio: Mmio, checked: bool, debug: bool, test: bool) -> Result<Compiled, String> {
-    let text = std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?;
+pub fn compile_to_ll(input: &Path, text: Option<&str>, target: Target, mmio: Mmio, checked: bool, debug: bool, test: bool) -> Result<Compiled, String> {
+    let text = match text {
+        Some(t) => t.to_string(),
+        None => std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?,
+    };
     // The debugger finds the source as this directory and the path given.
     let dir = if debug { Some(std::env::current_dir().map_or_else(|_| ".".to_string(), |d| d.display().to_string())) } else { None };
     compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), test, &Files { library: &library, read: &read_file, context: &[] })
@@ -287,7 +294,7 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
 /// (`opts.test`) without tests isn't built.
 pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     let mmio = opts.mmio.unwrap_or(opts.target.default_mmio());
-    let Compiled { ll, warnings, tests } = compile_to_ll(&opts.input, opts.target, mmio, opts.checked, opts.debug, opts.test)?;
+    let Compiled { ll, warnings, tests } = compile_to_ll(&opts.input, opts.text.as_deref(), opts.target, mmio, opts.checked, opts.debug, opts.test)?;
     eprint!("{warnings}");
     if opts.test && tests.is_empty() {
         return Ok(tests);
