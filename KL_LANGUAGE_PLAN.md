@@ -4394,5 +4394,8 @@ unchanged (hw's own cpu_mock re-recorded, as on hw); of N's, float_basics
 (M1), float_exact (its hash), and the programs calling `fmt.fixed` or
 `display.float` (float_methods, float_text, float_text_many,
 examples/sensor_maths) change, the new programs are added;
-target/kl-native.tar.gz rebuilt from the clean tree. Not yet merged; the
-board ran N before the review (above), not the fixes.
+target/kl-native.tar.gz rebuilt from the clean tree. Merged 65d4712
+(2026-11-24). Board, with the fixes: Linux 498/498 normal and checked, the
+board's klc 81/81, /usr/bin/klc updated; bare metal 10/11 normal and
+checked, examples/sensor_maths included (reaction waited for switch 0,
+which was up: it needs a person).
