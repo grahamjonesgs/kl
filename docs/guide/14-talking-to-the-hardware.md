@@ -585,8 +585,16 @@ views or tagged unions).
 65536), and its size a multiple of N. Every variable of the type, a local or
 a top-level one or an element of an array, is then N-aligned: a DMA
 descriptor, a cache line of its own. `#[align(N)]` aligns one top-level
-variable, and `#[link_section = ".name"]` puts it in an ELF section of that
-name (for a linker script, or a debugger):
+variable, and `#[unsafe(link_section = ".name")]` puts it in an ELF section
+of that name (for a linker script, or a debugger). As in Rust 2024, the
+section is an unsafe attribute, written inside `unsafe(...)`: the section
+decides what the linker and the loader do with the variable, which Kl's
+checks can't see. Even so, klc refuses the sections the toolchain gives a
+meaning to (`.init_array`, `.fini_array`, `.ctors`, `.init`, `.text`,
+`.tdata`, `.got`, `.plt`, `.eh_frame`, `.dynamic`, `.interp`, `.debug`
+and others, with any suffix): the C runtime would call a word in
+`.init_array` as a function before `main`. A variable in a zero-filled
+section (`.bss`, `.sbss`, `.bss.name`) must start as zero.
 
 ```kl hw targets=x86,linux,baremetal
 #[repr(align(32))]
@@ -596,7 +604,7 @@ struct Desc {
     flags: u16,
 }
 
-#[link_section = ".kl_dma"]
+#[unsafe(link_section = ".kl_dma")]
 #[align(512)]
 var SECTOR: [512]u8 = [0; 512];
 

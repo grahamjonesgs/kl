@@ -3,7 +3,7 @@
 // written byte-wise where needed: KlaussCPU traps on a misaligned 16- or
 // 32-bit store); #[repr(align(N))] structs, and the explicit layouts of
 // what holds one (a struct, a tuple, an Option, an array); #[align(N)] and
-// #[link_section] on top-level variables; addresses (`p as u64`).
+// #[unsafe(link_section)] on top-level variables; addresses (`p as u64`).
 
 #[repr(C, packed)]
 struct Hdr {
@@ -43,7 +43,7 @@ enum Slot {
 
 let HDR_BYTES = size_of(Hdr);
 
-#[link_section = ".kl_dma"]
+#[unsafe(link_section = ".kl_dma")]
 #[align(64)]
 var BUF: [256]u8 = [0; 256];
 

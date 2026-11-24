@@ -511,7 +511,7 @@ fn quick(s: &mut Session) -> Result<(), String> {
 /// comment above its `#[intrinsic]`); attributes don't upset the analysis.
 fn hardware(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "use cpu;\n\n#[repr(C, packed)]\nstruct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n#[repr(align(32))]\nstruct Line {\n    x: u64,\n}\n\nshared var hits: u32 = 0;\n\n#[align(64)]\nvar BUF: [8]Line = [Line { x: 0 }; 8];\n\nfn main() {\n    let h = Hdr { kind: 1, len: 2 };\n    hits.fetch_add(1);\n    print(size_of(Hdr), h.len, cpu.cycle(), BUF[0].x);\n}\n";
+    let text = "use cpu;\n\n#[repr(C, packed)]\nstruct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n#[repr(align(32))]\nstruct Line {\n    x: u64,\n}\n\nshared var hits: u32 = 0;\n\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\nvar BUF: [8]Line = [Line { x: 0 }; 8];\n\nfn main() {\n    let h = Hdr { kind: 1, len: 2 };\n    hits.fetch_add(1);\n    print(size_of(Hdr), h.len, cpu.cycle(), BUF[0].x);\n}\n";
     let uri = format!("file://{}", dir.join("hardware.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -526,6 +526,9 @@ fn hardware(s: &mut Session) -> Result<(), String> {
     has("hover on an atomic operation", &h, &["fetch_add(v: T) -> T"])?;
     let h = s.request(524, "textDocument/hover", &at(&uri, pos(text, "cycle()", 0, 2)))?;
     has("hover on an intrinsic", &h, &["fn cpu.cycle() -> u64", "core-cycle counter", "an intrinsic"])?;
+    // A variable's attributes (the review's T1), the section's unsafe.
+    let h = s.request(525, "textDocument/hover", &at(&uri, pos(text, "BUF[0]", 0, 1)))?;
+    has("hover on an aligned variable", &h, &[r#"#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\nvar BUF: [8]Line"#])?;
     Ok(())
 }
 

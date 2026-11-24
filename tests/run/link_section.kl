@@ -1,0 +1,31 @@
+// Milestone H review (MAJOR 1): `#[unsafe(link_section = "...")]` puts a
+// variable in a section of its own, or in a zero-filled one (`.bss`) when
+// it starts as zero; next to `#[align(N)]`.
+
+#[unsafe(link_section = ".kl_dma")]
+#[align(32)]
+var DMA: [8]u32 = [1, 2, 3, 4, 5, 6, 7, 8];
+
+#[unsafe(link_section = ".bss.kl_zero")]
+var ZERO: [4]u64 = [0; 4];
+
+#[unsafe(link_section = ".bss")]
+var COUNT: u32 = 0;
+
+struct P { a: u16, b: bool }
+
+#[unsafe(link_section = ".bss.kl_p")]
+var PS: [2]P = [P { a: 0, b: false }, P { a: 0, b: false }];
+
+fn main() {
+    DMA[7] += 10;
+    ZERO[2] = 9;
+    COUNT += 3;
+    PS[1].a = 4;
+    PS[1].b = true;
+    print(DMA[0], " ", DMA[7], " ", ZERO[0], " ", ZERO[2], " ", COUNT, " ", PS[0].a, " ", PS[1].a, " ", PS[1].b, "\n");
+    print((&DMA[0] as u64) % 32, "\n");
+}
+
+// out: 1 18 0 9 3 0 4 true
+// out: 0

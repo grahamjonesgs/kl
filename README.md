@@ -2032,7 +2032,7 @@ struct Header { kind: u8, len: u32 }         // 5 bytes; h.len is misaligned
 #[repr(align(32))]                           // a cache line of its own
 struct Desc { addr: u32, len: u16, flags: u16 }
 
-#[link_section = ".kl_dma"]
+#[unsafe(link_section = ".kl_dma")]          // an unsafe attribute, as Rust 2024's
 #[align(512)]                                // an SD sector's buffer
 var SECTOR: [512]u8 = [0; 512];
 
@@ -2058,8 +2058,9 @@ fn main() {
   constants and array lengths; not in a struct's own field types).
   Attributes in Rust's syntax (a `#` token, ast::Attr, src/attrs.rs):
   `#[repr(C)]` (every struct has it), `#[repr(packed)]`,
-  `#[repr(align(N))]` on structs, `#[align(N)]` and `#[link_section =
-  ".x"]` on top-level variables. A packed struct is an LLVM packed struct;
+  `#[repr(align(N))]` on structs, `#[align(N)]` and `#[unsafe(link_section
+  = ".x")]` on top-level variables (not in the toolchain's sections:
+  `.init_array`, `.text`, `.tdata`...; in `.bss` only when zero). A packed struct is an LLVM packed struct;
   one LLVM can't express (aligned, or holding an aligned type) is written
   with its padding explicit (types.rs `LlLayouts`; every struct and payload
   GEP takes the mapped index; allocas and globals get the alignment). A
@@ -2503,7 +2504,7 @@ src/own.rs      the static-str rule (D)
 src/borrow.rs   the ownership checker's control flow graph, and moves (D)
 src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
 src/types.rs    Kl's types, their layouts (and LLVM's: packed and explicit structs, H)
-src/attrs.rs    attributes: #[repr(...)], #[align(N)], #[link_section], #[intrinsic] (H)
+src/attrs.rs    attributes: #[repr(...)], #[align(N)], #[unsafe(link_section)], #[intrinsic] (H)
 src/cabi.rs     C interop: the types that cross to C, the targets' C calling conventions
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text (lower/print.rs printing, P; lower/float.rs f64's methods, N)

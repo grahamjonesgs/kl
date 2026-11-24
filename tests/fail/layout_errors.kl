@@ -24,7 +24,7 @@ struct Typo { a: u8 }
 #[repr(packed)]
 struct Twice { a: u8 }
 
-#[link_section = "has space"]
+#[unsafe(link_section = "has space")]
 var A: u8 = 0;
 
 #[align(12)]
@@ -69,7 +69,7 @@ fn main() {
 // error: layout_errors.kl:20:3: error: unknown attribute `reprr` on a struct
 // error: help: did you mean `repr`?
 // error: layout_errors.kl:24:1: error: a struct takes one `#[repr(...)]`
-// error: layout_errors.kl:27:18: error: a section's name must be printable ASCII without spaces, quotes, backslashes or commas
+// error: layout_errors.kl:27:25: error: a section's name must be printable ASCII without spaces, quotes, backslashes or commas
 // error: layout_errors.kl:30:9: error: `align(12)`: an alignment must be a power of two from 1 to 65536
 // error: layout_errors.kl:33:1: error: `#[repr(...)]` goes on a struct, not on a variable
 // error: layout_errors.kl:36:1: error: `#[link_section]` doesn't go on a function
