@@ -2933,6 +2933,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("store {ll} zeroinitializer, ptr {a}"));
                 v
             }
+            H::Atomic(op, p, args) => self.atomic(*op, p, args, &e.ty, e.span),
             H::Swap(a, b) => {
                 let pa = self.expr(a).s();
                 let pb = self.expr(b).s();
@@ -3428,6 +3429,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::Clone(x)
             | H::Free(x) => vec![x],
             H::Swap(a, b) => vec![a, b],
+            H::Atomic(_, p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
@@ -3815,6 +3817,74 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let tp = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 0"));
         self.emit(format!("store i{bits} {tag}, ptr {tp}"));
         Val::M(tmp)
+    }
+
+    /// An atomic operation (milestone H): LLVM's atomic instructions,
+    /// sequentially consistent and volatile, on the integer `p` points to.
+    /// x86_64 has them; klausscpu-llvm makes an atomic load or store a
+    /// plain one (an in-order core) and every read-modify-write and
+    /// compare-and-swap a call of `__sync_*`: musl's under Linux (LR/SC),
+    /// klausscpu-runtime's src/atomic.c on bare metal (interrupts off in
+    /// supervisor mode), which klc links when the IR has one.
+    fn atomic(&mut self, op: hir::AtomicOp, p: &'a hir::Expr, args: &'a [hir::Expr], ty: &Type, span: Span) -> Val {
+        use hir::AtomicOp as O;
+        let Type::Ptr(t, _) = &p.ty else { unreachable!("an atomic operation takes a pointer") };
+        let Type::Int(it) = **t else { unreachable!("an atomic operation on an integer") };
+        let ptr = self.expr(p).s();
+        // Through a pointer the program gave (not a `shared` variable's own
+        // address): null-checked, and checked in a checked build.
+        if !matches!(p.kind, H::AddrOf(_)) {
+            self.null_check(&ptr, span);
+            self.check_ty(&ptr, t, span);
+        }
+        let vals: Vec<String> = args.iter().map(|a| self.expr(a).s()).collect();
+        if self.terminated {
+            return Val::None;
+        }
+        let ll = format!("i{}", it.bits());
+        let al = it.bits() / 8;
+        let rmw = |name: &str| name.to_string();
+        let kind = match op {
+            O::Load => return Val::S(self.val(format!("load atomic volatile {ll}, ptr {ptr} seq_cst, align {al}"))),
+            O::Store => {
+                self.emit(format!("store atomic volatile {ll} {}, ptr {ptr} seq_cst, align {al}", vals[0]));
+                return Val::None;
+            }
+            O::CompareExchange => {
+                let r = self.val(format!("cmpxchg volatile ptr {ptr}, {ll} {}, {ll} {} seq_cst seq_cst, align {al}", vals[0], vals[1]));
+                let old = self.val(format!("extractvalue {{ {ll}, i1 }} {r}, 0"));
+                let ok = self.val(format!("extractvalue {{ {ll}, i1 }} {r}, 1"));
+                // `Ok(old)` if it stored, else `Err(old)`: both hold the
+                // old value as their one value.
+                let Type::Tagged(eid) = ty else { unreachable!("compare_exchange gives a Result") };
+                let eid = *eid;
+                let vi = |n: &str| self.m.prog.enums[eid].variants.iter().position(|v| v.name == n).unwrap();
+                let (vok, verr) = (vi("Ok"), vi("Err"));
+                let tmp = self.alloca(ty, "cas");
+                let ell = self.llty(ty);
+                let pi = self.m.payload_idx(eid);
+                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 {pi}"));
+                let vty = self.payload_ty(eid, vok);
+                let fi = self.m.payload_field_idx(&self.m.prog.enums[eid].variants[vok].fields.clone(), 0);
+                let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {fi}"));
+                self.emit(format!("store {ll} {old}, ptr {fp}"));
+                let bits = self.m.prog.enums[eid].tag.bits();
+                let (tok, terr) = (self.tag_const(eid, vok), self.tag_const(eid, verr));
+                let tag = self.val(format!("select i1 {ok}, i{bits} {tok}, i{bits} {terr}"));
+                let tp = self.val(format!("getelementptr inbounds {ell}, ptr {tmp}, i32 0, i32 0"));
+                self.emit(format!("store i{bits} {tag}, ptr {tp}"));
+                return Val::M(tmp);
+            }
+            O::Swap => rmw("xchg"),
+            O::FetchAdd => rmw("add"),
+            O::FetchSub => rmw("sub"),
+            O::FetchAnd => rmw("and"),
+            O::FetchOr => rmw("or"),
+            O::FetchXor => rmw("xor"),
+            O::FetchMax => rmw(if it.signed() { "max" } else { "umax" }),
+            O::FetchMin => rmw(if it.signed() { "min" } else { "umin" }),
+        };
+        Val::S(self.val(format!("atomicrmw volatile {kind} ptr {ptr}, {ll} {} seq_cst, align {al}", vals[0])))
     }
 
     /// The LLVM type of variant `vi`'s values in the payload area.

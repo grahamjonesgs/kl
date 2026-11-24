@@ -1,0 +1,54 @@
+// Milestone H: atomic operations under contention from a handler, on
+// every target (the `every` handler is a timer interrupt on bare metal, a
+// SIGALRM handler under Linux). The main program and the handler both add
+// to `count` with `fetch_add`, and both increment `cas` with a
+// compare-exchange loop; nothing is lost: each ends as the main program's
+// additions plus the handler's runs. `ticks` is written by the handler
+// only, so it needs no atomics. `bits`: the handler flips its top bit, the
+// main program its low bits, with `fetch_xor`.
+shared var count: u64 = 0;
+shared var cas: u32 = 0;
+shared var ticks: u32 = 0;
+shared var bits: u64 = 0;
+
+every 1 ms {
+    count.fetch_add(1);
+    loop {
+        let v = cas.load();
+        if cas.compare_exchange(v, v + 1).is_ok() {
+            break;
+        }
+    }
+    bits.fetch_xor(1 << 63);
+    ticks += 1;
+}
+
+fn main() {
+    var mine: u64 = 0;
+    var tries: u64 = 0;
+    while ticks.load() < 40 {
+        count.fetch_add(1);
+        loop {
+            let v = cas.load();
+            tries += 1;
+            match cas.compare_exchange(v, v + 1) {
+                Ok(_) => break,
+                Err(_) => {}
+            }
+        }
+        bits.fetch_xor(1);
+        mine += 1;
+    }
+    // The handler is still running: stop counting its runs from now on.
+    let (c, k, t) = critical { (count.load(), cas.load(), ticks.load()) };
+    print("count adds up: ", c == mine + t as u64, "\n");
+    print("cas adds up: ", k as u64 == mine + t as u64, "\n");
+    print("tries >= adds: ", tries >= mine, "\n");
+    let b = critical { (bits.load(), ticks.load()) };
+    print("bits: ", b.0 & 1 == mine & 1, " ", (b.0 >> 63) == (b.1 & 1) as u64, "\n");
+}
+
+// out: count adds up: true
+// out: cas adds up: true
+// out: tries >= adds: true
+// out: bits: true true

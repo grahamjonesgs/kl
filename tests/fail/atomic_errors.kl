@@ -1,0 +1,35 @@
+// Milestone H: atomic operations need a `shared` integer or a pointer to
+// an integer; mistakes in their use.
+shared var COUNT: u32 = 0;
+shared var ON: bool = false;
+var PLAIN: u32 = 0;
+
+fn main() {
+    var local: u64 = 0;
+    local.fetch_add(1);
+    PLAIN.store(3);
+    COUNT.fetch_add();
+    COUNT.compare_exchange(1);
+    let x: u8 = 3;
+    COUNT.fetch_add(x);
+    let p: *const u64 = &local;
+    p.store(1);
+    let r = &local as *raw u64;
+    r.fetch_add(1);
+    var b = alloc(u64);
+    defer free(b);
+    b.fetch_add(1);
+    ON.load();
+    let ok = p.load() + unsafe { r.load() };
+}
+
+// error: atomic_errors.kl:9:5: error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `local` is a local variable
+// error: atomic_errors.kl:10:5: error: `store` is an atomic operation: it works on a `shared` variable, or through a pointer, and `PLAIN` isn't `shared`
+// error: atomic_errors.kl:11:5: error: `fetch_add` takes one value, but 0 were given
+// error: atomic_errors.kl:12:5: error: `compare_exchange` takes two values, the current one and the new one, but 1 was given
+// error: atomic_errors.kl:14:21: error: mismatched types: expected u32, found u8
+// error: atomic_errors.kl:16:5: error: `store` writes, and this is a read-only pointer (*const u64)
+// error: atomic_errors.kl:18:5: error: can't call the atomic `fetch_add` through a raw pointer outside an `unsafe` block
+// error: atomic_errors.kl:21:5: error: an atomic operation takes a pointer, not a box (box u64)
+// error: atomic_errors.kl:22:8: error: `load` is an atomic operation on an integer, and this is bool
+// no-error: atomic_errors.kl:23

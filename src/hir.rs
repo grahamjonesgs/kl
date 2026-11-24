@@ -222,6 +222,72 @@ pub struct Expr {
     pub span: Span,
 }
 
+/// An atomic operation (milestone H): Rust's names on its atomic integers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtomicOp {
+    Load,
+    Store,
+    Swap,
+    CompareExchange,
+    FetchAdd,
+    FetchSub,
+    FetchAnd,
+    FetchOr,
+    FetchXor,
+    FetchMax,
+    FetchMin,
+}
+
+impl AtomicOp {
+    pub const ALL: [AtomicOp; 11] = [
+        AtomicOp::Load,
+        AtomicOp::Store,
+        AtomicOp::Swap,
+        AtomicOp::CompareExchange,
+        AtomicOp::FetchAdd,
+        AtomicOp::FetchSub,
+        AtomicOp::FetchAnd,
+        AtomicOp::FetchOr,
+        AtomicOp::FetchXor,
+        AtomicOp::FetchMax,
+        AtomicOp::FetchMin,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AtomicOp::Load => "load",
+            AtomicOp::Store => "store",
+            AtomicOp::Swap => "swap",
+            AtomicOp::CompareExchange => "compare_exchange",
+            AtomicOp::FetchAdd => "fetch_add",
+            AtomicOp::FetchSub => "fetch_sub",
+            AtomicOp::FetchAnd => "fetch_and",
+            AtomicOp::FetchOr => "fetch_or",
+            AtomicOp::FetchXor => "fetch_xor",
+            AtomicOp::FetchMax => "fetch_max",
+            AtomicOp::FetchMin => "fetch_min",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<AtomicOp> {
+        AtomicOp::ALL.into_iter().find(|o| o.name() == n)
+    }
+
+    /// The number of values it takes.
+    pub fn arity(self) -> usize {
+        match self {
+            AtomicOp::Load => 0,
+            AtomicOp::CompareExchange => 2,
+            _ => 1,
+        }
+    }
+
+    /// Does it write the integer?
+    pub fn writes(self) -> bool {
+        self != AtomicOp::Load
+    }
+}
+
 #[derive(Clone)]
 pub enum ExprKind {
     /// An integer literal or char, as the bit pattern for `ty`
@@ -259,6 +325,11 @@ pub enum ExprKind {
     Take(Box<Expr>),
     /// `swap(a, b)`: exchange the values two pointers point to.
     Swap(Box<Expr>, Box<Expr>),
+    /// An atomic operation (milestone H) on the integer the pointer (the
+    /// first operand) points to: `&G` for a `shared` variable `G` (or an
+    /// element of a shared array), or the pointer a method was called on
+    /// (`p.fetch_add(1)`); then the operation's values. SeqCst only.
+    Atomic(AtomicOp, Box<Expr>, Vec<Expr>),
     /// `clone(x)`: a deep copy of an owner (each owner in it copied too).
     Clone(Box<Expr>),
     /// The operand's value as another type with the same representation:

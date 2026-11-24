@@ -39,6 +39,11 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
     ),
     (
+        "atomics",
+        "Atomic operations",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer variable (or an element of a shared array) or through a pointer to an integer: Rust's names, sequentially consistent (Kl has no weaker orderings). On KlaussCPU each is a call of `__sync_*`: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 16.",
+    ),
+    (
         "option",
         "Option",
         "`Option<T>` is a value that may be absent: `Some(x)` or `None`. The variants are written bare, and the type comes from where they are used. An `Option` of an owner is an owner, one of a view a view. The guide's chapter 9.",
@@ -540,6 +545,27 @@ fn main() {
         names: &["offset_of"],
         sig: "fn offset_of(T, field) -> integer",
         doc: "The offset in bytes of a struct's field (or a tuple's element, `offset_of((u8, u32), 1)`) from the start of the struct.",
+    },
+    // ---- atomics (milestone H) -------------------------------------------
+    Builtin {
+        group: "atomics",
+        id: "fn.atomics",
+        names: &["load", "store", "swap", "compare_exchange", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_max", "fetch_min"],
+        sig: "x.load() -> T\nx.store(v: T)\nx.swap(v: T) -> T\nx.compare_exchange(current: T, new: T) -> Result<T, T>\nx.fetch_add(v: T) -> T   (also fetch_sub, fetch_and, fetch_or, fetch_xor, fetch_max, fetch_min)",
+        doc: "Atomic operations on the integer `x`: a `shared var` (or an element of a shared array), or what a pointer `x` points to (`*T`; a `*raw T` in `unsafe`; only `load` through a `*const T`). Each `fetch_` operation stores the result of the operation on the old value and `v`, and gives the old value; `swap` stores `v` and gives the old value; `compare_exchange` stores `new` only if the value is `current`, giving `Ok(previous)` if it did and `Err(actual)` if it didn't. All are sequentially consistent.
+
+```kl
+shared var hits: u32 = 0;
+
+fn main() {
+    hits.fetch_add(1);
+    let was = hits.swap(10);
+    match hits.compare_exchange(10, 11) {
+        Ok(old) => print(\"was \", was, \", then \", old, \"\\n\"),
+        Err(now) => print(\"someone else: \", now, \"\\n\"),
+    }
+}
+```",
     },
 ];
 

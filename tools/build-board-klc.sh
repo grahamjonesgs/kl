@@ -54,8 +54,9 @@ if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
 	trap 'rm -rf "$W"' EXIT
 	K=$W/klc-baremetal-kit
 	mkdir -p "$K/src" "$K/picolibc-install/lib"
-	cp "$RT/klausscpu.ld" "$RT/mmio.h" "$K/"
-	for f in crt0.c uart_stubs.c syscalls.c stdio_handles.c; do
+	cp "$RT/klausscpu.ld" "$RT/mmio.h" "$RT/exc.h" "$K/"
+	# atomic.c: the __sync_* functions of atomic operations (milestone H).
+	for f in crt0.c uart_stubs.c syscalls.c stdio_handles.c atomic.c; do
 		cp "$RT/src/$f" "$K/src/"
 	done
 	cp -r "$RT/picolibc-install/include" "$K/picolibc-install/"

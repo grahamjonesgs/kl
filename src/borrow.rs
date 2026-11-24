@@ -1070,6 +1070,20 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Use(v, e.span));
                 None
             }
+            // An atomic operation (milestone H): its values, then a read or
+            // a write through the pointer, as `take` writes through one.
+            H::Atomic(op, p, args) => {
+                let v = self.arg_view(p);
+                for a in args {
+                    self.expr(a, Mode::Value);
+                }
+                self.emit(Ev::Activate(v, e.span, false));
+                if op.writes() {
+                    self.write(Place::View(v, Vec::new()), e.span, WriteKind::Swap);
+                }
+                self.emit(Ev::Use(v, e.span));
+                None
+            }
             H::Swap(a, b) => {
                 let va = self.arg_view(a);
                 let vb = self.arg_view(b);

@@ -946,6 +946,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Clone(x)
         | H::Free(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
+        H::Atomic(_, p, args) => never(p) || args.iter().any(never),
         H::Alloc(n) => n.as_deref().is_some_and(never),
         H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
         H::Append(p, args) => never(p) || args.iter().any(never),
@@ -4216,6 +4217,23 @@ impl FnChecker<'_> {
             && !self.names_device(base)
         {
             let b = self.expr(base, None);
+            // An atomic operation on an integer (milestone H): a `shared`
+            // variable's, or one a pointer points to.
+            if let Some(op) = hir::AtomicOp::from_name(&name.name)
+                && (b.ty.is_int() || matches!(&b.ty, Type::Ptr(t, _) if t.is_int()))
+            {
+                return self.atomic(op, b, base.span, name, args, span);
+            }
+            if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Bool | Type::Enum(_)) {
+                self.diags.push(
+                    Diag::error(name.span, format!("`{}` is an atomic operation on an integer, and this is {}", name.name, self.show(&b.ty)))
+                        .note(None, "a `shared` bool or C-like enum is read and written whole, each access volatile: use an integer for a read-modify-write (`shared var on: u8`)"),
+                );
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
             // A method of `Option` or `Result` (milestone O).
             if self.builtin_receiver(&b.ty).is_some() {
                 return self.builtin_method(b, base.span, name, args, span);
@@ -5519,6 +5537,10 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(a);
             go(b);
         }
+        H::Atomic(_, p, args) => {
+            go(p);
+            args.iter().for_each(go);
+        }
         H::Alloc(Some(n)) => go(n),
         H::Append(p, args) => {
             go(p);
@@ -5632,6 +5654,8 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::StructLit(fs) => fs.iter().all(|(_, x)| go(x)),
         H::Str(_) => true,
         H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
+        // `X.load()` of a `shared` variable (milestone H).
+        H::Atomic(hir::AtomicOp::Load, p, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
         _ => false,
     }
 }
@@ -5697,6 +5721,87 @@ impl FnChecker<'_> {
                 .note(None, format!("a pointer or slice to a {t} must be {a}-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address"))
                 .help(format!("copy it into a local first (`let v = x.{fname};`), and write it back with an assignment")),
         );
+    }
+
+    /// `x.op(values)`, an atomic operation (milestone H) on the integer
+    /// `b` (a `shared` variable, or an element of a shared array) or on
+    /// the one the pointer `b` points to (`*T`, or `*raw T` in `unsafe`;
+    /// only `load` through a `*const T`). Rust's names and results:
+    /// `compare_exchange(current, new)` gives `Ok(previous)` when it
+    /// stored, `Err(actual)` when it didn't. SeqCst only.
+    fn atomic(&mut self, op: hir::AtomicOp, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
+        crate::ide::use_(name.span, crate::ide::Def::Builtin(op.name()));
+        let fail = |me: &mut Self| {
+            for a in args {
+                me.expr(a, None);
+            }
+            err_expr(span)
+        };
+        let (ptr, t) = match &b.ty {
+            Type::Ptr(t, view) => {
+                let t = (**t).clone();
+                match view {
+                    View::Raw if !self.raw_needs_unsafe(bspan, &format!("call the atomic `{}` through a raw pointer", op.name())) => return fail(self),
+                    View::Const if op.writes() => {
+                        self.diags.push(
+                            Diag::error(bspan, format!("`{}` writes, and this is a read-only pointer ({})", op.name(), self.show(&b.ty)))
+                                .note(None, "only `load` reads through a `*const T`"),
+                        );
+                        return fail(self);
+                    }
+                    View::Own => {
+                        self.diags.push(
+                            Diag::error(bspan, format!("an atomic operation takes a pointer, not a box ({})", self.show(&b.ty)))
+                                .help("call it on a `shared` variable, or through a raw pointer to the memory (`b as *raw T`, in `unsafe`)"),
+                        );
+                        return fail(self);
+                    }
+                    _ => {}
+                }
+                (b, t)
+            }
+            _ => {
+                if self.shared_root(&b).is_none() {
+                    let what = match &b.kind {
+                        H::Local(id) => format!("`{}` is a local variable", self.locals[*id].name),
+                        H::Global(id) => format!("`{}` isn't `shared`", self.g.globals[*id].name),
+                        _ => "this isn't a `shared` variable".into(),
+                    };
+                    self.diags.push(
+                        Diag::error(bspan, format!("`{}` is an atomic operation: it works on a `shared` variable, or through a pointer, and {what}", op.name()))
+                            .note(None, "atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to")
+                            .help(format!("declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses")),
+                    );
+                    return fail(self);
+                }
+                let t = b.ty.clone();
+                let ptr = hir::Expr { kind: H::AddrOf(Box::new(b)), ty: Type::Ptr(Box::new(t.clone()), View::Mut), span: bspan };
+                (ptr, t)
+            }
+        };
+        if !t.is_int() {
+            return fail(self);
+        }
+        if args.len() != op.arity() {
+            let want = match op.arity() {
+                0 => "no values".to_string(),
+                1 => "one value".to_string(),
+                _ => "two values, the current one and the new one".to_string(),
+            };
+            let n = args.len();
+            self.error(span, format!("`{}` takes {want}, but {n} {} given", op.name(), if n == 1 { "was" } else { "were" }));
+            return fail(self);
+        }
+        let vals: Vec<hir::Expr> = args.iter().map(|a| self.expr_as(a, &t)).collect();
+        if vals.iter().any(|v| v.ty.contains_error()) {
+            return err_expr(span);
+        }
+        let ty = match op {
+            hir::AtomicOp::Store => Type::Unit,
+            hir::AtomicOp::CompareExchange => self.g.generic(crate::types::Builtin::Result, vec![t.clone(), t.clone()], span, self.diags),
+            _ => t,
+        };
+        hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals), ty, span }
     }
 
     /// Can the heap hold a `t` (milestone H)? The C libraries' malloc gives
@@ -6342,6 +6447,10 @@ impl Facts<'_> {
             H::Swap(a, b) => {
                 self.expr(a);
                 self.expr(b);
+            }
+            H::Atomic(_, p, args) => {
+                self.expr(p);
+                args.iter().for_each(|a| self.expr(a));
             }
             H::Clone(x) => {
                 self.heap.push(("`clone`", e.span));

@@ -444,8 +444,21 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     if opts.checked {
         cmd.arg("-DKL_CHECKED");
     }
-    let glue = ["crt0.c", "uart_stubs.c", "syscalls.c", "stdio_handles.c"];
-    for f in glue {
+    let mut glue = vec!["crt0.c", "uart_stubs.c", "syscalls.c", "stdio_handles.c"];
+    // Atomic read-modify-writes (milestone H) are calls of `__sync_*`, which
+    // klausscpu-runtime's src/atomic.c provides (interrupts off around the
+    // plain operation, in supervisor mode).
+    let ir = std::fs::read_to_string(dir.join(ll)).unwrap_or_default();
+    if ir.contains("atomicrmw ") || ir.contains("cmpxchg ") {
+        if !rt.join("src/atomic.c").exists() || !rt.join("exc.h").exists() {
+            return Err(format!(
+                "klc: the program uses atomic operations, and {} lacks src/atomic.c or exc.h (an older bare-metal kit: make a new one with tools/build-board-klc.sh)",
+                rt.display()
+            ));
+        }
+        glue.push("atomic.c");
+    }
+    for f in &glue {
         cmd.arg(rt.join("src").join(f));
     }
     run(&mut cmd)?;
@@ -473,7 +486,7 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     cmd.current_dir(dir).arg("-T").arg(rt.join("klausscpu.ld")).arg("--gc-sections").arg("-o").arg(
         if opts.output.is_absolute() { opts.output.clone() } else { std::env::current_dir().map_err(|e| format!("klc: {e}"))?.join(&opts.output) },
     );
-    for f in glue {
+    for f in &glue {
         cmd.arg(Path::new(f).with_extension("o"));
     }
     cmd.arg("klrt.o").arg("prog.o").args(&objects);
