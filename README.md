@@ -2069,19 +2069,22 @@ fn main() {
   read through an aligned copy where it is an aggregate); a pointer or
   slice to one is refused, as Rust's E0793 (KlaussCPU traps on misaligned
   16- and 32-bit stores). Packed structs hold plain data; the heap refuses
-  types aligned beyond 8; packed and aligned structs cross to C through
+  types aligned beyond 8 (until milestone Q2, which also added
+  `packed(N)`); packed and aligned structs cross to C through
   pointers (their layouts checked against clang's on every target). `p as
   u64` and `a as *raw T`. DWARF gives packed fields their offsets.
 - **Atomics**: `x.load()`, `store`, `swap`, `compare_exchange(c, n) ->
   Result<T, T>`, `fetch_add`/`sub`/`and`/`or`/`xor`/`max`/`min` on a
   `shared` integer (or element of a shared array) or through a `*T` /
-  `*raw T` (in `unsafe`) to an integer. SeqCst only. LLVM's atomics:
+  `*raw T` (in `unsafe`) to an integer. SeqCst only (milestone Q2 added
+  Rust's orderings and bools). LLVM's atomics:
   x86's instructions; on KlaussCPU plain loads and stores, and `__sync_*`
   calls for the rest (musl's LR/SC loops under Linux, klausscpu-runtime's
   atomic.c with interrupts off on bare metal, which klc links when used).
 - **Intrinsics** (`use cpu;`, lib/cpu.kl, `#[intrinsic]`): `mfsr(Sr.X)`,
   `mtsr` (unsafe), `cycle`, `wait`, `delay`, `fence`, the cache's whole
-  and range operations, `dcbz` (unsafe). Inline asm in the IR on KlaussCPU,
+  and range operations, `dcbz` (unsafe); milestone Q2 added the TLB's
+  instructions and `syscall`. Inline asm in the IR on KlaussCPU,
   a runtime function for the cache controller, the mock's functions on the
   PC. Supervisor-only ones are compile errors for klausscpu-linux; the
   register must be a constant.
@@ -2162,8 +2165,8 @@ fn main() {
 
 ### Quick wins 2 (Q2)
 
-Milestone Q2 (the plan's §24; the guide's chapters 3, 7 and 18), built in
-parts. Patterns:
+Milestone Q2 (the plan's §24; the guide's chapters 3, 7, 13, 14, 16 and
+18), built in parts. Patterns:
 
 ```
 enum Msg { Say(String), Move(i64, i64), Quit }
@@ -2256,6 +2259,62 @@ fn main() {
   range_value_shadow; tests/lsp (`range_values`); tests/debug
   (`lldb_range`, kl_lldb.py's summary `0..10`); tests/doc (a range in a
   signature); klc fmt's `range_values_q2`.
+
+Hardware (what milestone H left; the guide's chapters 13, 14, 16 and 18):
+
+```
+use cpu;
+use atomic.{Ordering};
+
+#[repr(packed(4))]                          // C's #pragma pack(4)
+struct Record { kind: u8, count: u32, stamp: u64 }   // 16 bytes, 4-aligned
+
+#[repr(align(64))]
+struct Line { x: u64 }
+
+shared var ready: bool = false;             // atomics on bool
+shared var hits: u32 = 0;
+
+fn main() {
+    let lines = alloc([]Line, 8);           // the heap gives 64-alignment
+    defer free(lines);
+    hits.fetch_add(1, Ordering.Relaxed);    // Rust's orderings
+    ready.store(true, Ordering.Release);
+    let r = unsafe { cpu.syscall(172, 0, 0, 0, 0, 0, 0) };   // getpid (Linux)
+    unsafe { cpu.tlbinv(); }                // the TLB's (bare metal)
+}
+```
+
+- **The TLB instructions and SYSCALL** (lib/cpu.kl): `cpu.tlbwi()`,
+  `tlbr()`, `tlbp()`, `tlbinv()`, `unsafe`, bare metal only (the mock
+  models a 32-entry TLB); `cpu.syscall(n, a0, ..., a5) -> i64`, `unsafe`, a
+  real system call under the board's Linux (klausscpu's ABI, the raw
+  result: a negative errno on failure, Kl's stdout flushed first), on the
+  PC the mock's `read`/`write`/`getpid`/`gettid` as the PC's own and ENOSYS
+  for the rest, refused on bare metal (no kernel).
+- **`#[repr(packed(N))]`**: each field and the struct at most N-aligned,
+  as Rust's and C's `#pragma pack(N)` (checked against clang); only a
+  field aligned beyond N may be misaligned (accessed byte-wise, no views
+  of it). DWARF and hover show it.
+- **The heap for over-aligned types**: `alloc`, `[dyn]` growth and `clone`
+  of a type aligned beyond 8 use the C library's `posix_memalign` on every
+  target (klrt.c `kl_alloc_aligned`, `kl_dyn_reserve_aligned`), leak-
+  and checked-build-tracked as any block.
+- **Orderings and atomic bools**: lib/atomic.kl's `Ordering { Relaxed,
+  Release, Acquire, AcqRel, SeqCst }` as an atomic operation's optional
+  last value (a constant; `compare_exchange` takes two), Rust's invalid
+  combinations refused in its lint's words, `atomic.fence` and
+  `atomic.compiler_fence`; without one, SeqCst with the IR as before.
+  `shared var` bools and `*bool` have Rust's `AtomicBool` operations
+  (`fetch_nand` too, kept 0/1), integers gain `fetch_nand`. On KlaussCPU
+  the orderings only restrain the compiler (one in-order core; a
+  read-modify-write is the same `__sync_*` call whatever the ordering).
+- Earlier programs keep their IR (tests/ir.sums). Tests: tests/run/
+  cpu_syscall, packed_n, ffi_packed_n (with pack.c), heap_aligned,
+  atomic_orderings, atomic_bool; tests/hw/cpu_tlb, atomic_bool_irq;
+  tests/fail/cpu_tlb_linux, cpu_syscall_baremetal, packed_n_errors,
+  atomic_order_errors; tests/lsp (`hardware_q2`, `atomics_q2`);
+  tests/debug (`lldb_packed`); tests/doc (the `atomic` and `cpu` pages).
 
 ### Not yet
 

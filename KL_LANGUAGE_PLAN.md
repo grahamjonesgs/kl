@@ -4803,7 +4803,218 @@ range, no `len()` of a `RangeInclusive` of 2^64 values (a panic).
     keeps the space when an integer not after a `.` is followed by `.`
     and an integer (`t.0.1` stays tight).
 
-Items 5–14 follow in later parts; their bullets go here.
+- **Q2-5, the TLB instructions and SYSCALL** (2853a1f; item 5):
+  - lib/cpu.kl: `unsafe fn tlbwi()`, `tlbr()`, `tlbp()`, `tlbinv()` and
+    `unsafe fn syscall(n, a0, a1, a2, a3, a4, a5) -> i64`, `#[intrinsic]`
+    as H's, with doc comments (tested examples) and the table.
+  - Checking (check.rs `intrinsic_ok`): the TLB ones are refused under
+    klausscpu-linux as H's privileged intrinsics ("the TLB instructions are
+    privileged: under Linux the TLB is the kernel's"); `syscall` is allowed
+    in user mode and refused on bare metal ("asks the kernel for a system
+    call, and a bare-metal program has no kernel").
+  - Lowering (lower.rs `intrinsic`): on KlaussCPU the TLB instructions are
+    inline asm (`tlbwi`, side-effecting, memory clobbered); on the PC a
+    call of the mock's `kl_cpu_tlb(op)`. `syscall` is a call of klrt.c's
+    `kl_cpu_syscall` on both targets that have it: under Linux it writes
+    Kl's buffered stdout out, then runs SYSCALL with musl's register
+    binding (n in r12, arguments r0–r5, result r12; checked in the
+    disassembly); on the PC (the mock) `read` 63, `write` 64, `getpid` 172
+    and `gettid` 178 become the PC's own calls, every other number gives
+    -38 (ENOSYS), each logged (`syscall write @0x40 -> 0x6`).
+  - The mock's TLB (klrt.c): 32 entries of {TLB_HI, TLB_LO} with the bits
+    klausscc keeps; TLBWI/TLBR at TLB_INDEX[4:0]; TLBP a valid entry of
+    TLB_HI's VPN, global or of TLB_HI's ASID (hit: the index; miss: P set,
+    the index kept); TLBINV clears every V; each logged.
+  - `syscall` joins cabi.rs's RUNTIME_LIBC (an `export fn syscall` would
+    take the C library's place).
+- **Q2-6, `#[repr(packed(N))]`** (2a38e1b; item 6):
+  - attrs.rs: `packed(N)` with N a power of two from 1 to 65536
+    (`align_arg`, with a note for packed); `attrs::Repr::packed` and
+    `StructDef::packed` are `Option<u128>` (Some(1) for `packed`); with
+    `align(N)` the same error as `packed` (Rust's E0587).
+  - Layout (types.rs `struct_layout`, `field_offsets`): each field at a
+    multiple of min(its alignment, N), the struct's alignment min(its
+    largest field's, N), its size a multiple of that (Rust's, C's `#pragma
+    pack(N)`). A `packed(N)` struct with N > 1 is an explicit LLVM layout
+    (`struct_explicit`: a packed LLVM struct with its padding written);
+    `packed(1)` keeps H's `<{ ... }>`.
+  - Misaligned fields: only a field aligned beyond N (check.rs
+    `misaligned`, lower.rs `field_ptr`, `aligned_copies`): its loads and
+    stores say `align 1`, a pointer or slice to it is refused (E0793);
+    a pointer to any other field is fine.
+  - DWARF members at most N-aligned (debuginfo.rs); hover shows
+    `#[repr(packed(N))]`; klc fmt keeps it.
+- **Q2-7, the heap for types aligned beyond 8** (29c2fcd; item 7):
+  - klrt.c: `heap_get(bytes, align)` is malloc for 8 or less, else the C
+    library's `posix_memalign` (glibc's, musl's, picolibc's); its blocks
+    go back with `free` as any other, so `free`, the leak count and the
+    checked allocator's table are unchanged. `kl_alloc_aligned(n, size,
+    align, loc)` (zeroed) and `kl_dyn_reserve_aligned(d, extra, size,
+    align, loc)`, whose growth takes a new aligned block, copies and frees
+    the old (realloc keeps only malloc's alignment); a checked build never
+    reallocs anyway (the old block stays, poisoned).
+  - Lowering: `alloc(T)`, `alloc([]T, n)` (lower.rs `alloc`), `append` to
+    a `[dyn]T` and `clone`'s copies of boxes, slices and `[dyn]`s
+    (`heap_alloc`) call the aligned functions only for a type aligned
+    beyond 8 (declared then), so every other program's IR is unchanged.
+  - H's refusals are gone: check.rs `heap_align`, names.rs
+    `dyn_overaligned`/`heap_overaligned`/`dyn_align_error` and
+    `Globals::dyn_align_reported`; tests/fail/dyn_overaligned became
+    tests/run/heap_aligned.
+  - `posix_memalign` joins cabi.rs's RUNTIME_LIBC.
+- **Q2-8, orderings and atomics on bool** (9e0784f; item 8):
+  - lib/atomic.kl (`use atomic;`, `use atomic.{Ordering};`): `pub enum
+    Ordering { Relaxed, Release, Acquire, AcqRel, SeqCst }` (Rust's order),
+    `#[intrinsic] fn fence(order)` and `compiler_fence(order)`, with doc
+    comments and a tested example.
+  - hir.rs: `AtomicOrder` (LLVM's names: monotonic, release, acquire,
+    acq_rel, seq_cst), `AtomicOrders` (the ordering, and a
+    `compare_exchange`'s on failure), `H::Atomic` gains them (`SEQ_CST`
+    when the program gives none); `AtomicOp::FetchNand`, `on_bool`.
+  - Checking (check.rs `atomic`, `atomic_orders`, `ordering_const`): an
+    operation takes its values, then optionally its ordering (one; a
+    `compare_exchange` both or neither); each a constant variant of
+    `atomic.Ordering` (checked with that type expected); Rust's
+    `invalid_atomic_ordering` rules in its words (a load not `Release` or
+    `AcqRel`, a store not `Acquire` or `AcqRel`, a failure ordering not
+    `Release` or `AcqRel`); `atomic.fence`/`compiler_fence` in
+    `intrinsic_ok` (a constant, not `Relaxed`). On a bool (a `shared var`,
+    an element of a shared array, `*bool`): `load`, `store`, `swap`,
+    `compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor`,
+    `fetch_nand`; the arithmetic is an error naming those.
+  - Lowering (lower.rs `atomic`): the ordering in each instruction
+    (`seq_cst` as before when none was given, so the IR of every earlier
+    program is byte-identical); a bool as an `i8` 0 or 1 (`zext` before,
+    `icmp ne 0` after); a bool's `fetch_nand` as Rust's AtomicBool does it,
+    `xor 1` when the value is true and `xchg 1` when false (LLVM's byte
+    `nand` would store 0xFE or 0xFF); `fetch_nand` on an integer is LLVM's
+    `nand`. The fences: `fence ORDER`, and `fence syncscope("singlethread")
+    ORDER` for `compiler_fence`.
+  - Tools: doc_builtins.rs's atomics entry and group (bool, `fetch_nand`,
+    the orderings), signature help for the atomic operations with and
+    without an ordering (lsp_sig.rs), the guide's chapters 10, 16 and 18.
+- **Q2-9** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §3's intrinsics, atomics and layout).
+
+Decisions for items 5–8 (**decided by Claude, for Graham to review**;
+the coordinator's are marked so), and why:
+
+- **Intrinsics named after the ISA, the TLB ones `unsafe` and bare metal
+  only** (coordinator's decision). All four are `unsafe`, TLBR and TLBP
+  too, though they only change TLB_HI/LO/INDEX: one rule for the TLB's
+  instructions, and they overwrite registers a TLB-miss handler relies
+  on. On the PC the mock models the TLB (32 entries, klausscc's
+  semantics), so `tlbp` and `tlbr` give real answers there and
+  tests/hw/cpu_tlb prints the same on the mock and klausscc.
+- **`syscall(n, a0, a1, a2, a3, a4, a5) -> i64`, all six arguments
+  always**: Kl has no variadic or optional arguments (Rust's
+  `libc::syscall` is variadic; the `syscalls` crate has `syscall0` to
+  `syscall6`); one function, as the instruction takes all six registers,
+  pass 0 for the rest. The **raw result** (a negative errno), as the
+  instruction (and the kernel ABI) gives it, not libc's -1 and `errno`.
+  `unsafe`: the kernel follows the pointers.
+- **`syscall` writes Kl's buffered stdout out first**, so a `write(1, ...)`
+  lands after what `print` wrote before it: output in order costs one
+  `fflush`, and the mock and the board then print alike.
+- **No `syscall` on bare metal**: SYSCALL raises an exception, Kl's
+  runtime installs no vector (the CPU parks), and Kl can't write an
+  exception handler; a program that installs its own vector from C can
+  raise it from C. A compile error is the safest; it can be lifted later
+  without breaking anything.
+- **On the PC the mock translates four calls**: `read`, `write`, `getpid`
+  and `gettid`, whose generic numbers (the board's table) differ from
+  x86-64's; every other number gives -38 (ENOSYS), what Linux gives for
+  an unknown one, so nothing unlisted reaches the PC's kernel; each call
+  is logged as a register access is. Passing numbers straight through
+  would run a different call on the PC; refusing would make such a program
+  untestable there.
+- **`packed(N)` as Rust and C** (coordinator's decision); N up to 65536,
+  H's largest alignment (Rust allows 2^29). A `packed(N)` struct holds
+  plain data only, as `packed` (one rule; generated code that assumes
+  alignment, `append`, slices' headers, tags, isn't reached through one),
+  and no `align(N)` type, as Rust's E0588. A possibly misaligned field is
+  accessed `align 1` (byte-wise), as H's, not `align N`: one mechanism,
+  always correct, at some cost for N > 1.
+- **The heap's alignment by `posix_memalign`** rather than over-allocating
+  inside klrt.c: all three C libraries have it, `free` takes its blocks,
+  so the free path, the leak count and the checked table needed no
+  change; the aligned functions are new symbols called only for
+  over-aligned types, so every other program's IR is byte-identical.
+  `String` needs nothing (its bytes are 1-aligned).
+- **Orderings in lib/atomic.kl** (coordinator's spelling and rules):
+  optional last arguments, constants, Rust's invalid combinations refused
+  in the words of rustc's `invalid_atomic_ordering` lint (Kl refuses at
+  compile time what Rust panics on at run time). A `compare_exchange`
+  takes both orderings or neither; a failure ordering stronger than the
+  success one is allowed (Rust 1.64). `use atomic.{Ordering};` works (the
+  checker expects the type, so `Ordering.X` resolves). `fence` and
+  `compiler_fence` are cheap and added; a `Relaxed` fence is an error
+  ("memory fences cannot have `Relaxed` ordering"); `cpu.fence()` stays.
+- **Atomic bools as Rust's AtomicBool**: `load`, `store`, `swap`,
+  `compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_nand`;
+  an `i8` holding 0 or 1, read back as `!= 0`; `fetch_nand` by a branch on
+  the value (as Rust does). `fetch_nand` was added to the integers too
+  (Rust has it; LLVM's `nand`). Not added: `fetch_not` (Rust 1.81;
+  `fetch_xor(true)` is the same), `fetch_update` (needs closures).
+- **The orderings change little on KlaussCPU, and the guide says so**:
+  one in-order core, `shared` accesses volatile, every read-modify-write
+  the same `__sync_*` call whatever its ordering (klausscpu-llvm, checked
+  with llc), fences only a compiler barrier (MEMBARRIER); an ordering
+  only lets the compiler move other memory accesses across a load or
+  store.
+
+Invariants for a reviewer to attack (items 5–8):
+
+12. Every recorded IR hash is unchanged: without an ordering an atomic
+    operation is `seq_cst` (and `seq_cst seq_cst` for `cmpxchg`) in the
+    same text; `kl_alloc`/`kl_dyn_reserve` are still what a type aligned
+    to 8 or less gets; `packed` (1) keeps `<{ ... }>`; the new intrinsics'
+    declarations appear only when used.
+13. A bool's atomic operation never stores anything but 0 or 1: stores,
+    swaps and `compare_exchange`'s new value are `zext i1`; `and`, `or`,
+    `xor` of 0/1 stay 0/1; `fetch_nand` is `xor 1` or `xchg 1`.
+14. A load never carries `release`/`acq_rel`, a store never
+    `acquire`/`acq_rel`, a `cmpxchg` failure never `release`/`acq_rel`; a
+    fence is never `monotonic` (LLVM rejects each).
+15. A field of a `packed(N)` struct is at a multiple of min(its alignment,
+    N); the struct's alignment is min(its largest field's, N); a field
+    aligned beyond N is the only one that may be misaligned, and is in
+    `under` (accessed `align 1`), refused as a view, copied in `==`.
+16. Every block from `posix_memalign` is given back by `free` (or kept,
+    poisoned, in a checked build); a `[dyn]` of an over-aligned type never
+    goes through `realloc`.
+17. SYSCALL is never emitted for bare metal, and the mock never passes a
+    number it didn't translate to the PC's kernel.
+
+Tests (items 5–8): tests/run/cpu_syscall (x86 and the board's Linux),
+packed_n, ffi_packed_n (with pack.c: `#pragma pack(2/4/8/16)`, nested,
+read and filled by C at odd addresses), heap_aligned (32- and
+4096-aligned: alloc, slices, `[dyn]` growth, clones in tuples, `Option`,
+variants; leak-checked), atomic_orderings (each operation with each valid
+ordering, both `compare_exchange` orderings, the fences), atomic_bool (the
+truth tables, the bytes in memory); tests/hw/cpu_tlb (the mock and
+klausscc), atomic_bool_irq (bare metal: a bool flipped and a `Relaxed`
+counter against a timer interrupt every 2003 cycles, an `Acquire` swap of
+a flag the handler sets with `Release`); tests/fail/cpu_tlb_linux,
+cpu_syscall_baremetal, packed_n_errors, atomic_order_errors, and
+layout_errors/atomic_errors updated (what is now allowed); tests/lsp
+`hardware_q2` and `atomics_q2`; tests/debug `lldb_packed`; tests/doc (the
+`cpu` page's new functions, the `atomic` page); fmt_tests
+`hardware_syntax`; lib/cpu.kl's and lib/atomic.kl's doc tests; the guide's
+new examples (chapters 14 and 16). Each on x86 (-O0, -O2, -g, checked),
+built for klausscpu-linux (normal and checked), and run bare metal on
+klausscc where its targets say.
+
+Known limitations (items 5–8): the TLB instructions are illegal on a
+bitstream without the TLB (the CPU stops), and no test turns translation
+on; `syscall` has no shorter forms, isn't on bare metal, and the mock
+knows four calls; a misaligned `packed(N)` field is accessed byte-wise even
+where N-wide accesses would do; an ordering must be a constant; no
+`fetch_not`; no atomics on f64 or C-like enums; the bare-metal board kit
+(tests/board-baremetal.sh) takes only examples, so the bare-metal TLB and
+atomic-bool tests run on klausscc, not the board.
+
+Items 9–14 follow in later parts; their bullets go here.
 
 Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
@@ -4814,4 +5025,9 @@ new run programs added. Q2-3 and Q2-4 (item 4, range values) built:
 `cargo test` 4584/4584 and 85 unit tests, debug and release;
 editors/vscode-test 108/108 (extension 0.5.5: the grammars and
 kl_lldb.py); tests/ir.sums: every recorded hash unchanged, the 6 lines of
-the two new run programs (range_values, range_len_panic) added.
+the two new run programs (range_values, range_len_panic) added. Q2-5 to
+Q2-9 (items 5–8, the hardware items) built: `cargo test` 4702/4702 and 85
+unit tests, debug and release; editors unchanged (no new keywords; the
+extension not bumped), so no vscode-test run; tests/ir.sums: every
+recorded hash unchanged, 20 lines of the new run and hw programs
+added.
