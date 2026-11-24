@@ -1,0 +1,18 @@
+// Milestone N's review: a program may declare a C library function an f64
+// method calls (`sin`, `pow`, ...) as its own `extern fn` with C's type:
+// the method and the `extern fn` are one C function, declared once.
+extern fn sin(x: f64) -> f64;
+extern fn pow(x: f64, y: f64) -> f64;
+extern fn atan2(y: f64, x: f64) -> f64;
+
+shared var X: f64 = 0.5;
+
+fn main() {
+    let a = X;
+    let s = unsafe { sin(a) };
+    let p = unsafe { pow(a, 3.0) };
+    let t = unsafe { atan2(a, 2.0) };
+    print(s == a.sin(), " ", p == a.powf(3.0), " ", t == a.atan2(2.0), " ", p, "\n");
+}
+
+// out: true true true 0.125

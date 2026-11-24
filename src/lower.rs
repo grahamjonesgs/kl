@@ -340,6 +340,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     if prog.os {
         m.decls.push("declare void @kl_os_init(i64, ptr) #0");
     }
+    // A libm function an f64 method calls that the program declares as an
+    // `extern fn` too (with the same type, check/float.rs) is declared
+    // once, as the `extern fn` (milestone N's review).
+    m.decls.retain(|d| !declared.iter().any(|s| crate::cabi::F64_LIBM.contains(&s.as_str()) && d.starts_with(&format!("declare double @{s}("))));
     if !m.decls.is_empty() {
         let _ = writeln!(out, "{}\n", m.decls.join("\n"));
     }

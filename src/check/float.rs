@@ -164,6 +164,25 @@ impl FnChecker<'_> {
             check_all(self);
             return err_expr(span);
         }
+        // A method calling the C library's function (`sin`, ...) calls the
+        // program's own `extern fn` of that name, if it declares one
+        // (milestone N's review): it must have C's type, f64s to an f64.
+        if let Some(lib) = op.libm() {
+            let arity = params.len() + 1;
+            let ext = self.g.funcs.iter().find(|f| matches!(f.abi, ast::FnAbi::Extern(_)) && crate::names::c_symbol(&f.key) == lib);
+            if let Some(f) = ext.filter(|f| f.params.len() != arity || f.params.iter().any(|p| *p != Type::F64) || f.ret != Type::F64) {
+                let want = (0..arity).map(|i| ["x", "y"][i]).map(|p| format!("{p}: f64")).collect::<Vec<_>>().join(", ");
+                let have = self.g.show(&Type::Fn(f.params.clone(), Box::new(f.ret.clone()))).to_string();
+                self.diags.push(
+                    Diag::error(name.span, format!("`.{}()` calls the C library's `{lib}`, which this program declares with another type", name.name))
+                        .note(Some(f.span), format!("`{}` is declared here as {have}", f.key))
+                        .note(None, "C names are global: the method and the `extern fn` are the same C function")
+                        .help(format!("declare it as the C library's: `extern fn {lib}({want}) -> f64;`")),
+                );
+                check_all(self);
+                return err_expr(span);
+            }
+        }
         // The receiver's value: through a pointer, what it points to.
         let recv = match &r.ty {
             Type::Ptr(_, View::Raw) if !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") => {

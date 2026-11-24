@@ -223,6 +223,9 @@ ad813fe5adc0cd69 klausscpu-none tests/run/float_every.kl
 5b1516b99429d44d x86_64-linux tests/run/float_exact.kl
 f532c89ebe869f93 klausscpu-linux tests/run/float_exact.kl
 c77352a9461f3d69 klausscpu-none tests/run/float_exact.kl
+b8431581e0549dee x86_64-linux tests/run/float_extern_libm.kl
+fdaf7628dffde104 klausscpu-linux tests/run/float_extern_libm.kl
+05c7c1829a908114 klausscpu-none tests/run/float_extern_libm.kl
 e08fc4bf88a20cc5 x86_64-linux tests/run/float_methods.kl
 3b864ece378c5047 klausscpu-linux tests/run/float_methods.kl
 cefb0e0734958cf1 klausscpu-none tests/run/float_methods.kl
