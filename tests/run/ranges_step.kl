@@ -1,0 +1,116 @@
+// Ranges with a step and in reverse (milestone Q): `(lo..hi).rev()`,
+// `.step_by(k)`, chains of them and `..=`, near the integer types' limits
+// too, with `continue`, `break` and labels.
+fn show(label: str, xs: []const i64) {
+    print(label, ":");
+    for x in xs {
+        print(" ", x);
+    }
+    print("\n");
+}
+
+fn main() {
+    var v: [dyn]i64 = [];
+    for i in (0..10).step_by(3) {
+        append(&v, i);
+    }
+    show("step 3", v[..]);
+    v = [];
+    for i in (0..=10).step_by(5) {
+        append(&v, i);
+    }
+    show("incl step 5", v[..]);
+    v = [];
+    for i in (0..5).rev() {
+        append(&v, i);
+    }
+    show("rev", v[..]);
+    v = [];
+    for i in (0..=10).rev().step_by(3) {
+        append(&v, i);
+    }
+    show("rev step 3", v[..]);
+    v = [];
+    for i in (0..10).step_by(3).rev() {
+        append(&v, i);
+    }
+    show("step 3 rev", v[..]);
+    v = [];
+    for i in (0..100).step_by(2).step_by(5).rev().rev() {
+        append(&v, i);
+    }
+    show("chain", v[..]);
+    v = [];
+    for i in (5..5).rev() {
+        append(&v, i);
+    }
+    for i in (6..=5).step_by(1) {
+        append(&v, i);
+    }
+    show("empty", v[..]);
+    // Near the limits: nothing passes the ends.
+    let lo: u8 = 250;
+    var n = 0;
+    for i in (lo..=255).step_by(2) {
+        print(i, " ");
+        n += 1;
+    }
+    for i in (lo..=255).rev().step_by(4) {
+        print(i, " ");
+        n += 1;
+    }
+    print(n, "\n");
+    let m: i8 = -128;
+    for i in (m..=127).step_by(100) {
+        print(i, " ");
+    }
+    for i in (m..-125).rev() {
+        print(i, " ");
+    }
+    print("\n");
+    let top: u64 = 18446744073709551615;
+    for i in (top - 4..=top).step_by(3) {
+        print(i, " ");
+    }
+    let big: i64 = 9223372036854775807;
+    for i in (big - 1..=big).rev() {
+        print(i, " ");
+    }
+    print("\n");
+    // continue, break, labels and a step from a variable of another type.
+    let k: u8 = 4;
+    'outer: for i in (1..100).step_by(k) {
+        if i % 3 == 0 {
+            continue;
+        }
+        for j in (0..i).rev() {
+            if j == 2 {
+                continue 'outer;
+            }
+            if i > 20 {
+                break 'outer;
+            }
+        }
+        print("never ");
+    }
+    for i in (0..20).step_by(k).rev() {
+        if i < 10 {
+            break;
+        }
+        print(i, " ");
+    }
+    print("\n");
+    free(v);
+}
+
+// out: step 3: 0 3 6 9
+// out: incl step 5: 0 5 10
+// out: rev: 4 3 2 1 0
+// out: rev step 3: 10 7 4 1
+// out: step 3 rev: 9 6 3 0
+// out: chain: 0 10 20 30 40 50 60 70 80 90
+// out: empty:
+// out: 250 252 254 255 251 5
+// out: -128 -28 72 -126 -127 -128 
+// out: 18446744073709551611 18446744073709551614 9223372036854775807 9223372036854775806 
+// out: never 16 12 

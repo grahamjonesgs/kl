@@ -719,8 +719,10 @@ impl fmt::Display for TypeDisplay<'_> {
             Type::Slice(t, View::Const) => write!(f, "[]const {}", sub(t)),
             Type::Slice(t, View::Own) => write!(f, "box []{}", sub(t)),
             Type::Slice(t, View::Raw) => write!(f, "[]raw {}", sub(t)),
-            Type::Struct(id) => write!(f, "{}", self.defs.structs[*id].name),
-            Type::Enum(id) | Type::Tagged(id) => write!(f, "{}", self.defs.enums[*id].name),
+            // (`get`: the language server may show a type from a table it
+            // hasn't refreshed yet.)
+            Type::Struct(id) => write!(f, "{}", self.defs.structs.get(*id).map_or("{struct}", |d| d.name.as_str())),
+            Type::Enum(id) | Type::Tagged(id) => write!(f, "{}", self.defs.enums.get(*id).map_or("{enum}", |d| d.name.as_str())),
             Type::Fn(ps, r) => {
                 write!(f, "fn(")?;
                 for (i, p) in ps.iter().enumerate() {

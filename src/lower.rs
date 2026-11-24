@@ -3768,7 +3768,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.val(format!("icmp eq i{bits} {tag}, {c}"))
             }
             hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
-            hir::Pat::Struct(_) | hir::Pat::Str(_) => unreachable!("nested patterns are lowered by match_nested"),
+            hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) => unreachable!("nested patterns are lowered by match_nested"),
         }
     }
 
@@ -3877,6 +3877,19 @@ impl<'a, 'm> FnLower<'a, 'm> {
         };
         match p {
             hir::Pat::Wild | hir::Pat::Bind(_) => {}
+            // Each alternative in turn; the first that matches goes on.
+            hir::Pat::Or(alts) => {
+                let ok = self.new_label("pat.or");
+                for (j, q) in alts.iter().enumerate() {
+                    let next = if j + 1 == alts.len() { fail.to_string() } else { self.new_label("pat.alt") };
+                    self.pat_branch(q, v, t, &next, span);
+                    self.br(&ok);
+                    if j + 1 < alts.len() {
+                        self.start(&next);
+                    }
+                }
+                self.start(&ok);
+            }
             hir::Pat::Int(c) => {
                 let bits = t.int().unwrap().bits();
                 let x = v.clone().s();

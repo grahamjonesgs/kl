@@ -1,0 +1,76 @@
+// Owners bound deep inside a value (milestone Q) move or borrow exactly as
+// the explicit accesses would: out of a local, each binding moves its part
+// (a partial move); through a view, an index or a global, each owner is
+// bound as a view of what it holds.
+struct Entry { key: String, value: Option<box i64> }
+
+fn entry(k: str, v: i64) -> Entry {
+    var key: String = [];
+    append(&key, k);
+    var b = alloc(i64);
+    *b = v;
+    Entry { key: key, value: Some(b) }
+}
+
+fn show(e: *const Entry) {
+    match *e {
+        Entry { key, value: Some(v) } => print(key, "=", *v, " "),
+        Entry { key, value: None } => print(key, "=none "),
+    }
+}
+
+fn main() {
+    // Out of a local: the bindings move, each its part.
+    let e = entry("a", 1);
+    show(&e);
+    match e {
+        Entry { key, value: Some(v) } => {
+            print(key.len, " ", *v, "\n");
+            free(key);
+            free(v);
+        }
+        Entry { key, value: None } => free(key),
+    }
+    // Nested in a tuple, with a guard reading the owner bindings.
+    let pair = (entry("bb", 2), 7);
+    match pair {
+        (Entry { key, value: Some(v) }, n) if key.len == 2 && n == 7 => {
+            print("guarded ", key, " ", *v + n, "\n");
+            free(key);
+            free(v);
+        }
+        (Entry { key, value }, _) => {
+            free(key);
+            if let Some(v) = value {
+                free(v);
+            }
+        }
+    }
+    // Through a view: views of the owners, nothing moves.
+    var list: [dyn]Entry = [];
+    append(&list, entry("x", 10), entry("y", 20));
+    for i in 0..list.len {
+        if let Entry { key, value: Some(v) } = list[i] {
+            *v += 1;
+            print(key, ":", *v, " ");
+        }
+    }
+    print("\n");
+    show(&list[1]);
+    print("\n");
+    for i in 0..list.len {
+        let e = take(&list[i]);
+        free(e.key);
+        if let Some(v) = e.value {
+            free(v);
+        }
+    }
+    free(list);
+}
+
+// out: a=1 1 1
+// out: guarded bb 9
+// out: x:11 y:21 
+// out: y=21 
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding (9 allocated, 9 freed)

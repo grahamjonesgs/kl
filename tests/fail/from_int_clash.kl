@@ -1,0 +1,21 @@
+// A C-like enum has a built-in `from_int` (milestone Q): a method of that
+// name is an error. A labelled block's value and its `break`s' agree.
+enum Mode { Off, On }
+
+impl Mode {
+    fn from_int(n: i64) -> Mode {
+        Mode.Off
+    }
+}
+
+fn main() {
+    let v = 'b: {
+        if true {
+            break 'b 1;
+        }
+        "one"
+    };
+}
+
+// error: from_int_clash.kl:6:8: error: `Mode` is a C-like enum, so it has a built-in function `from_int` (an integer to an `Option<Mode>`), and it can't have a method of that name
+// error: from_int_clash.kl:16:9: error: mismatched types: the block gives str, but a `break 'b` gives i64

@@ -1,0 +1,41 @@
+// `<`, `<=`, `>`, `>=` on strings (milestone Q): bytewise, then by length
+// (a prefix comes first); a str and a String with each other; and on
+// slices and arrays of integers, element by element (signed or unsigned
+// as their type).
+fn sorted(words: []const str) -> bool {
+    for i in 1..words.len {
+        if words[i - 1] > words[i] {
+            return false;
+        }
+    }
+    true
+}
+
+fn main() {
+    var s: String = [];
+    append(&s, "apple");
+    print("apple" < "banana", " ", s <= "apple", " ", s < "app", " ", "app" < s, " ", "" < "a", " ", "b" > "abc", " ", "B" < "a", "\n");
+    print(sorted(["ant", "bee", "beetle", "cat"][..]), " ", sorted(["b", "a"][..]), "\n");
+    let hi = "\xff";
+    print(hi > "z", " ", s >= s, " ", s > s, "\n");
+    let a = [1, 2, 3];
+    let b = [1, 2, 4];
+    print(a < b, " ", a[..2] < b[..], " ", a >= b, " ", b[1..] > a[..], "\n");
+    let x: [2]i8 = [-1, 0];
+    let y: [2]i8 = [1, 0];
+    let u: [2]u8 = [255, 0];
+    let w: [2]u8 = [1, 0];
+    print(x < y, " ", u < w, "\n");
+    var d: [dyn]i64 = [];
+    append(&d, 5, 6);
+    print(d[..] < [5, 7][..], " ", d > [5][..], "\n");
+    free(d);
+    free(s);
+}
+
+// out: true true false true true true true
+// out: true false
+// out: true true false
+// out: true true false true
+// out: true false
+// out: true true

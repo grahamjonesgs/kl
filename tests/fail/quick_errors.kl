@@ -1,0 +1,43 @@
+// Milestone Q's other errors: conversions, ranges with adapters, labelled
+// blocks and orderings.
+enum Color { Red, Green }
+
+enum Shape { Circle(i64), Dot }
+
+fn main() {
+    let a = 1 as Shape;
+    let b = Shape.from_int(1);
+    let c = Color.from_int();
+    let d = Color.from_int("1");
+    let e = true as Color;
+    let r = (0..10);
+    for i in (0..10).step_by(true) {}
+    for i in (0..10).rev(1) {}
+    'blk: {
+        continue 'blk;
+    };
+    'b2: {
+        break;
+    };
+    let v: i64 = 'b3: {
+        break 'b3 "s";
+    };
+    let f = "a" < 1;
+    let g = [true] <= [false];
+    let h = [1, 2][..] > "ab";
+}
+
+// error: quick_errors.kl:8:13: error: cannot cast i64 to Shape: an integer converts only to a C-like enum, and `Shape`'s variants hold values
+// error: quick_errors.kl:9:19: error: `Shape` has no `from_int`: only a C-like enum has one, and `Shape`'s variants hold values
+// error: quick_errors.kl:10:13: error: `Color.from_int` takes 1 argument (an integer) but 0 were given
+// error: quick_errors.kl:11:28: error: `Color.from_int` takes an integer, not a str
+// error: quick_errors.kl:12:13: error: cannot cast bool to Color (`as` converts integers, bools and C-like enums to integers, and integers to bools and C-like enums)
+// error: quick_errors.kl:13:13: error: a range is only a `for` loop's sequence here: Kl has no range values
+// error: quick_errors.kl:14:30: error: a step must be an integer, found bool
+// error: quick_errors.kl:15:22: error: a range in a `for` loop takes `.rev()` and `.step_by(k)`, not `.rev(...)` as written
+// error: quick_errors.kl:17:18: error: `continue 'blk` names a labelled block, not a loop
+// error: quick_errors.kl:20:9: error: `break` outside of a loop
+// error: quick_errors.kl:22:18: error: mismatched types: expected i64, found str
+// error: quick_errors.kl:25:13: error: mismatched types for `<`: str and i64
+// error: quick_errors.kl:26:13: error: operator `<=` can't be applied to [1]bool
+// error: quick_errors.kl:27:13: error: mismatched types for `>`: []i64 and str

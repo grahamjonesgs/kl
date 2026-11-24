@@ -1,0 +1,39 @@
+// Integers to C-like enums and to bools (milestone Q): `n as E` checks the
+// value (tests/run/as_enum_panic.kl), `E.from_int(n)` gives an Option,
+// `n as bool` is `n != 0`.
+enum Color: u8 { Red, Green = 5, Blue }
+
+enum Level: i8 { Low = -2, Mid = 0, High = 100 }
+
+enum Big { Small = 1, Huge = 1000000000000 }
+
+fn main() {
+    let five: i64 = 5;
+    print(five as Color, " ", 6 as Color, " ", 0 as Color, "\n");
+    let b: u8 = 6;
+    print(Color.from_int(b), " ", Color.from_int(1), " ", Color.from_int(261), " ", Color.from_int(-5), "\n");
+    let m: i16 = -2;
+    print(m as Level, " ", Level.from_int(100), " ", Level.from_int(-1), " ", Level.from_int(254), "\n");
+    let k: u8 = 1;
+    print(k as Big, " ", Big.from_int(1000000000000), " ", Big.from_int(k), "\n");
+    // Round trips.
+    for c in [Color.Red, Color.Green, Color.Blue] {
+        assert_eq(c as u8 as Color, c);
+        assert_eq(Color.from_int(c as i32), Some(c));
+    }
+    match Color.from_int(five) {
+        Some(Color.Green) => print("green\n"),
+        Some(_) => print("other\n"),
+        None => print("none\n"),
+    }
+    let x: i64 = -3;
+    let z: u16 = 0;
+    print(x as bool, " ", z as bool, " ", 1 as bool, " ", (256 as u8) as bool, "\n");
+}
+
+// out: Green Blue Red
+// out: Some(Blue) None None None
+// out: Low Some(High) None None
+// out: Small Some(Huge) Some(Small)
+// out: green
+// out: true false true false

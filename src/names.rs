@@ -643,6 +643,11 @@ impl Globals {
         }
         let d = if t.is_view() {
             Diag::error(span, format!("{what} can't be a view ({})", self.show(t))).note(None, VIEW_STORAGE_NOTE)
+        } else if crate::types::is_tuple(t, &self.defs()) {
+            // A tuple holding a view (milestone Q).
+            Diag::error(span, format!("{what} can't be the tuple {}: it holds a view, so it is a view itself", self.show(t)))
+                .note(None, VIEW_STORAGE_NOTE)
+                .help("store a struct instead (its str fields hold static strings), or indexes instead of the views")
         } else {
             // An `Option` or `Result` holding a view (milestone O).
             Diag::error(span, format!("{what} can't be {}: it holds a view, so it is a view itself", a_type(&self.show(t).to_string())))

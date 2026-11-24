@@ -376,6 +376,8 @@ pub enum Pat {
     Struct(Vec<Pat>),
     /// A string literal (milestone Q): a str or String with these bytes.
     Str(Vec<u8>),
+    /// Alternatives inside a pattern (milestone Q), binding no names.
+    Or(Vec<Pat>),
 }
 
 impl Pat {
@@ -384,6 +386,7 @@ impl Pat {
         match self {
             Pat::Wild | Pat::Bind(_) => true,
             Pat::Struct(ps) => ps.iter().all(Pat::irrefutable),
+            Pat::Or(ps) => ps.iter().any(Pat::irrefutable),
             _ => false,
         }
     }
@@ -398,7 +401,7 @@ impl Pat {
     fn each_bind(&self, f: &mut dyn FnMut(LocalId)) {
         match self {
             Pat::Bind(id) => f(*id),
-            Pat::Variant(_, ps) | Pat::Struct(ps) => ps.iter().for_each(|p| p.each_bind(f)),
+            Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().for_each(|p| p.each_bind(f)),
             Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) => {}
         }
     }
@@ -408,7 +411,7 @@ impl Pat {
     pub fn flat(&self) -> bool {
         match self {
             Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(_))),
-            Pat::Struct(_) | Pat::Str(_) => false,
+            Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) => false,
             _ => true,
         }
     }

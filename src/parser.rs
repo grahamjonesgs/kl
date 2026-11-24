@@ -1267,7 +1267,7 @@ impl Parser<'_> {
                 // `let PATTERN = e else { ... };`
                 let start = self.span();
                 let mutable = self.bump().tok == Tok::Var;
-                let pat = self.pattern()?;
+                let pat = self.or_pattern()?;
                 let ty = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
                 self.expect(&Tok::Eq, "`=` and the value to match")?;
                 let init = self.expr()?;
@@ -1787,7 +1787,7 @@ impl Parser<'_> {
                 self.bump();
                 // `while let PATTERN = e { ... }`.
                 if self.eat(&Tok::Let) {
-                    let p = self.pattern()?;
+                    let p = self.or_pattern()?;
                     self.expect(&Tok::Eq, "`=` and the value to match")?;
                     let x = self.cond_expr()?;
                     let body = self.block()?;
@@ -1841,7 +1841,7 @@ impl Parser<'_> {
         let start = self.expect(&Tok::If, "`if`")?;
         // `if let PATTERN = e { ... }`.
         let pat = if self.eat(&Tok::Let) {
-            let p = self.pattern()?;
+            let p = self.or_pattern()?;
             self.expect(&Tok::Eq, "`=` and the value to match")?;
             Some(p)
         } else {
@@ -2019,14 +2019,14 @@ impl Parser<'_> {
             // `(a, b)`, `(a,)` (milestone Q); `(p)` is p.
             Tok::LParen => {
                 self.bump();
-                let mut ps = vec![self.pattern()?];
+                let mut ps = vec![self.or_pattern()?];
                 let mut comma = false;
                 while self.eat(&Tok::Comma) {
                     comma = true;
                     if self.at(&Tok::RParen) {
                         break;
                     }
-                    ps.push(self.pattern()?);
+                    ps.push(self.or_pattern()?);
                 }
                 let end = self.expect(&Tok::RParen, "`)` or `,`")?;
                 if !comma {
@@ -2044,6 +2044,24 @@ impl Parser<'_> {
         Ok(Pattern { kind, span: start.to(self.prev_span()) })
     }
 
+    /// A pattern with `|` alternatives (milestone Q: inside another
+    /// pattern, `Err(E.A | E.B)`, and in `if let`, `while let` and `let`):
+    /// one `PatKind::Or`, or the pattern itself. A `match` arm's
+    /// alternatives at the top are the arm's own (`Arm::pats`).
+    fn or_pattern(&mut self) -> PResult<Pattern> {
+        let first = self.pattern()?;
+        if !self.at(&Tok::Pipe) {
+            return Ok(first);
+        }
+        let start = first.span;
+        let mut alts = vec![first];
+        while self.eat(&Tok::Pipe) {
+            alts.push(self.pattern()?);
+        }
+        let span = start.to(self.prev_span());
+        Ok(Pattern { kind: PatKind::Or(alts), span })
+    }
+
     /// A struct pattern's fields after its name: `{ a, b: p, .. }`.
     fn struct_pattern(&mut self, name: Ident) -> PResult<PatKind> {
         self.expect(&Tok::LBrace, "`{`")?;
@@ -2056,7 +2074,7 @@ impl Parser<'_> {
             }
             let f = self.ident("a field name")?;
             let p = if self.eat(&Tok::Colon) {
-                self.pattern()?
+                self.or_pattern()?
             } else {
                 Pattern { kind: PatKind::Bind(f.clone()), span: f.span }
             };
@@ -2076,7 +2094,7 @@ impl Parser<'_> {
         }
         let mut fs = Vec::new();
         while !self.at(&Tok::RParen) {
-            fs.push(self.pattern()?);
+            fs.push(self.or_pattern()?);
             if !self.eat(&Tok::Comma) {
                 break;
             }
@@ -2104,7 +2122,7 @@ fn range_chain(e: Expr) -> ForIter {
                     cur = base;
                 }
                 ExprKind::Field(base, m) if m.name == "step_by" && args.len() == 1 => {
-                    ops.push(RangeOp::StepBy(Box::new(args[0].clone()), m.span.to(cur.span)));
+                    ops.push(RangeOp::StepBy(Box::new(args[0].clone()), Span { lo: m.span.lo, hi: cur.span.hi }));
                     cur = base;
                 }
                 _ => return ForIter::Each(Box::new(e)),

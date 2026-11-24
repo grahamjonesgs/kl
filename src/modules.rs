@@ -714,7 +714,7 @@ impl Rewriter<'_> {
                 fields.iter().flatten().for_each(|q| self.pat(q));
             }
             PatKind::Builtin { fields, .. } => fields.iter().flatten().for_each(|q| self.pat(q)),
-            PatKind::Tuple(ps) => ps.iter().for_each(|q| self.pat(q)),
+            PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter().for_each(|q| self.pat(q)),
             PatKind::Struct { name, fields, .. } => {
                 let (n, sp) = (name.name.clone(), name.span);
                 self.path(&n, sp, "struct");

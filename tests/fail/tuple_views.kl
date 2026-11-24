@@ -1,0 +1,27 @@
+// Tuples holding views (milestone Q) are views: the one-input rule, no
+// pointer to their views, no freeing what a pattern binds as a view, and
+// a str a tuple holds is never static (tuple_static.kl).
+fn two(a: str, b: str) -> (str, str) {
+    (a, b)
+}
+
+fn main() {
+    var s: String = [];
+    append(&s, "abc");
+    var t = (s[..1], 2);
+    let p = &t.0;
+    let q = &t;
+    let n = (s, 1);
+    match n {
+        (owned, _) => free(owned),
+    }
+    let m = &n;
+    match *m {
+        (name, _) => free(name),
+    }
+}
+
+// error: tuple_views.kl:4:27: error: `two` returns a view ((str, str)), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views
+// error: tuple_views.kl:12:14: error: can't take a pointer to this str: it is part of a tuple that holds views, which is a view itself
+// error: tuple_views.kl:13:14: error: can't take a pointer to (str, i64): it holds a view, so it is a view itself
+// error: tuple_views.kl:20:27: error: cannot free `name`: it is a str, a view of memory that something else owns

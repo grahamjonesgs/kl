@@ -1,0 +1,69 @@
+// Tuples and nested patterns (milestone Q) under the ownership checks.
+struct Node { name: String, next: Option<box Node> }
+
+fn halves(s: str) -> (str, str) {
+    (s[..1], s[1..])
+}
+
+fn named() -> (String, i64) {
+    var s: String = [];
+    append(&s, "n");
+    (s, 1)
+}
+
+fn main() {
+    // A tuple of views keeps what it views borrowed.
+    var text: String = [];
+    append(&text, "hello");
+    let (a, b) = halves(text);
+    append(&text, "!");
+    print(a, b);
+    let t = halves(text);
+    free(text);
+    print(t.1);
+    // A tuple holding an owner moves, and so do its parts.
+    let p = named();
+    let q = p;
+    print(p.1);
+    let r = named();
+    let s = r.0;
+    print(r);
+    free(s);
+    free(q.0);
+    // Nested bindings move out of a local; then the whole is gone.
+    let n = Node { name: named().0, next: None };
+    match n {
+        Node { name, next: Some(_) } => free(name),
+        Node { name, next: None } => free(name),
+    }
+    print(n.name);
+    // Through a view, a nested owner is a view: no moves out.
+    let m = Node { name: named().0, next: None };
+    let v = &m;
+    match *v {
+        Node { name, .. } => {
+            let keep = name;
+            free(m.name);
+            print(keep);
+        }
+    }
+}
+
+fn store_it(x: str) -> (str, i64) {
+    let local: String = [];
+    let r = (local[..], 1);
+    free(local);
+    r
+}
+
+// error: tuple_ownership.kl:19:5: error: cannot append to `text` while a read-only view of `text[..]` is in use
+// error: tuple_ownership.kl:20:11: note: and used here, later
+// error: tuple_ownership.kl:22:10: error: cannot free `text` while a read-only view of `text[..]` is in use
+// error: tuple_ownership.kl:23:11: note: and used here, later
+// error: tuple_ownership.kl:27:11: error: `p.1` is used here, but `p` was moved
+// error: tuple_ownership.kl:30:11: error: `r` is used here, but `r.0` was moved out of it
+// error: tuple_ownership.kl:39:11: error: `n.name` is used here after it was moved
+// error: tuple_ownership.kl:35:11: note: `n.name` is moved here
+// error: tuple_ownership.kl:46:18: error: cannot free `m.name` while a read-only view of `m.name[..]` is in use
+// error: tuple_ownership.kl:55:10: error: cannot free `local` while a read-only view of `local[..]` is in use
+// error: tuple_ownership.kl:56:5: error: `store_it` returns a view of `local`, a local variable, which is gone when `store_it` returns

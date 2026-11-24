@@ -1,0 +1,54 @@
+// Patterns of milestone Q that are wrong.
+struct Point { x: i64, y: i64 }
+
+enum E { A(Point), B }
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    let t = (1, true);
+    let o: Option<(i64, str)> = None;
+    match t {
+        (a, b, c) => {}
+        _ => {}
+    }
+    match p {
+        Point { x } => {}
+        Point { z: 1, .. } => {}
+        Point { x: 1, x: 2, .. } => {}
+        Quad { x, .. } => {}
+    }
+    match o {
+        Some((n, n)) => {}
+        Some((1, "a") | (2, s)) => {}
+        Some(("a", _)) => {}
+        _ => {}
+    }
+    match 5 {
+        "five" => {}
+        (1, 2) => {}
+        Point { .. } => {}
+        _ => {}
+    }
+    if let (x, y) = t {}
+    let Some(v) = o;
+    let E.A(Point { x: px, .. }) = E.B;
+    let (one, two) = (1, 2, 3);
+    for (i, j) in [1, 2] {}
+}
+
+// error: pattern_errors.kl:11:9: error: mismatched types: the value is (i64, bool), a tuple of 2, but this pattern has 3
+// error: pattern_errors.kl:15:9: error: this pattern doesn't name the field `y` of `Point`
+// error: pattern_errors.kl:16:17: error: struct `Point` has no field `z`
+// error: pattern_errors.kl:17:23: error: field `x` is named twice in this pattern
+// error: pattern_errors.kl:18:9: error: unknown struct `Quad`
+// error: pattern_errors.kl:21:18: error: `n` is bound twice in this pattern
+// error: pattern_errors.kl:22:29: error: a pattern with `|` alternatives can't bind names; use `_`
+// error: pattern_errors.kl:23:15: error: mismatched types: the value is i64, but this pattern is a string
+// error: pattern_errors.kl:27:9: error: mismatched types: the value is i64, but this pattern is a string
+// error: pattern_errors.kl:28:9: error: mismatched types: the value is i64, but this pattern is a tuple of 2
+// error: pattern_errors.kl:29:9: error: mismatched types: the value is i64, but this pattern is a `Point`
+// error: pattern_errors.kl:32:12: error: this pattern matches every value, so `if let` has nothing to test
+// error: pattern_errors.kl:33:9: error: this pattern doesn't match every value (`None` isn't matched), so a `let` without `else` can't use it
+// error: pattern_errors.kl:34:9: error: this pattern doesn't match every value (`E.B` isn't matched), so a `let` without `else` can't use it
+// error: pattern_errors.kl:35:9: error: mismatched types: the value is (i64, i64, i64), a tuple of 3, but this pattern has 2
+// error: pattern_errors.kl:36:9: error: mismatched types: the value is i64, but this pattern is a tuple of 2

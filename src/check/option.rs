@@ -725,6 +725,7 @@ fn only_name(p: &ast::Pattern, name: &ast::Ident) -> ast::Pattern {
         K::Variant { enum_name, variant, fields } => K::Variant { enum_name: enum_name.clone(), variant: variant.clone(), fields: fields.as_ref().map(sub) },
         K::Builtin { variant, fields } => K::Builtin { variant: variant.clone(), fields: fields.as_ref().map(sub) },
         K::Tuple(ps) => K::Tuple(sub(ps)),
+        K::Or(ps) => K::Or(sub(ps)),
         K::Struct { name: n, fields, rest } => K::Struct { name: n.clone(), fields: fields.iter().map(|(f, q)| (f.clone(), only_name(q, name))).collect(), rest: *rest },
         k => k.clone(),
     };

@@ -38,6 +38,8 @@ enum Ctor {
 enum P {
     Wild,
     C(Ctor, Vec<P>),
+    /// Alternatives (expanded into rows where they head one).
+    Or(Vec<P>),
 }
 
 impl P {
@@ -49,6 +51,7 @@ impl P {
             hir::Pat::Str(b) => P::C(Ctor::Str(b.clone()), Vec::new()),
             hir::Pat::Variant(vi, ps) => P::C(Ctor::Variant(*vi), ps.iter().map(P::of).collect()),
             hir::Pat::Struct(ps) => P::C(Ctor::Single, ps.iter().map(P::of).collect()),
+            hir::Pat::Or(ps) => P::Or(ps.iter().map(P::of).collect()),
         }
     }
 
@@ -58,6 +61,7 @@ impl P {
             P::Wild => true,
             P::C(Ctor::Single, ps) => ps.iter().all(P::total),
             P::C(..) => false,
+            P::Or(ps) => ps.iter().any(P::total),
         }
     }
 }
@@ -102,11 +106,27 @@ impl FnChecker<'_> {
         }
     }
 
+    /// The rows with alternatives at their head made one row each.
+    fn expand(rows: &[Row]) -> Vec<Row> {
+        let mut out = Vec::new();
+        for r in rows {
+            match r.first() {
+                Some(P::Or(alts)) => {
+                    let more: Vec<Row> = alts.iter().map(|a| std::iter::once(a.clone()).chain(r[1..].iter().cloned()).collect()).collect();
+                    out.extend(Self::expand(&more));
+                }
+                _ => out.push(r.clone()),
+            }
+        }
+        out
+    }
+
     /// The rows whose first pattern can be `c` (with `n` values), with that
     /// pattern replaced by its values' patterns.
     fn specialize(rows: &[Row], c: &Ctor, n: usize) -> Vec<Row> {
+        let rows = Self::expand(rows);
         let mut out = Vec::new();
-        for r in rows {
+        for r in &rows {
             match &r[0] {
                 P::Wild => {
                     let mut v = vec![P::Wild; n];
@@ -119,7 +139,7 @@ impl FnChecker<'_> {
                     v.extend(r[1..].iter().cloned());
                     out.push(v);
                 }
-                P::C(..) => {}
+                P::C(..) | P::Or(_) => {}
             }
         }
         out
@@ -127,7 +147,7 @@ impl FnChecker<'_> {
 
     /// The rows whose first pattern is `_`, without it.
     fn default_rows(rows: &[Row]) -> Vec<Row> {
-        rows.iter().filter(|r| matches!(r[0], P::Wild)).map(|r| r[1..].to_vec()).collect()
+        Self::expand(rows).iter().filter(|r| matches!(r[0], P::Wild)).map(|r| r[1..].to_vec()).collect()
     }
 
     /// Is the row `q` (of values of types `tys`) useful against `rows`: is
@@ -136,8 +156,14 @@ impl FnChecker<'_> {
         if q.is_empty() {
             return rows.is_empty();
         }
+        let rows = &Self::expand(rows);
         let t = &tys[0];
         match &q[0] {
+            P::Or(alts) => alts.iter().any(|a| {
+                let mut q2 = vec![a.clone()];
+                q2.extend(q[1..].iter().cloned());
+                self.useful(rows, &q2, tys)
+            }),
             P::C(c, ps) => {
                 let n = self.ctor_tys(t, c).len().max(ps.len());
                 let mut ts = self.ctor_tys(t, c);
@@ -171,6 +197,7 @@ impl FnChecker<'_> {
         if tys.is_empty() {
             return rows.is_empty().then(Vec::new);
         }
+        let rows = &Self::expand(rows);
         let t = &tys[0];
         let heads: Vec<&Ctor> = rows.iter().filter_map(|r| if let P::C(c, _) = &r[0] { Some(c) } else { None }).collect();
         let all = self.ctors(t).filter(|a| !a.is_empty());
@@ -203,7 +230,12 @@ impl FnChecker<'_> {
 
     /// A witness pattern as Kl writes it.
     fn shown(&self, p: &P, t: &Type) -> String {
-        let P::C(c, ps) = p else { return "_".into() };
+        let P::C(c, ps) = p else {
+            return match p {
+                P::Or(alts) => alts.iter().map(|a| self.shown(a, t)).collect::<Vec<_>>().join(" | "),
+                _ => "_".into(),
+            };
+        };
         let parts = |me: &Self| -> Vec<String> {
             let ts = me.ctor_tys(t, c);
             ps.iter().zip(ts.iter().chain(std::iter::repeat(&Type::Error))).map(|(p, t)| me.shown(p, t)).collect()
@@ -282,7 +314,7 @@ impl FnChecker<'_> {
         let flat = wits.iter().all(|w| matches!(w, P::C(_, ps) if ps.iter().all(|p| matches!(p, P::Wild))));
         match sty {
             Type::Enum(e) | Type::Tagged(e) if flat => {
-                let missing: Vec<String> = wits.iter().map(|w| format!("`{}`", self.shown(&P::C(match w { P::C(c, _) => c.clone(), P::Wild => unreachable!() }, Vec::new()), &Type::Enum(*e)))).collect();
+                let missing: Vec<String> = wits.iter().map(|w| format!("`{}`", self.shown(&P::C(match w { P::C(c, _) => c.clone(), _ => unreachable!("a witness is a constructor here") }, Vec::new()), &Type::Enum(*e)))).collect();
                 let msg = format!("non-exhaustive match: missing variant{} {}", if missing.len() == 1 { "" } else { "s" }, missing.join(", "));
                 self.diags.push(Diag::error(span, msg).note(None, "add an arm for each, or a `_` arm"));
             }

@@ -1210,6 +1210,29 @@ fn in_view_tuple(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     }
 }
 
+/// The method of a `for` loop's sequence `(a..b).m(...)...` that isn't
+/// `rev()` or `step_by(k)` (milestone Q; the parser took the others).
+fn bad_range_method(e: &ast::Expr) -> Option<&ast::Ident> {
+    let mut cur = e;
+    let mut bad = None;
+    loop {
+        match &cur.kind {
+            A::Range(..) => return bad,
+            A::Call(f, args) => match &f.kind {
+                A::Field(base, m) => {
+                    let ok = (m.name == "rev" && args.is_empty()) || (m.name == "step_by" && args.len() == 1);
+                    if !ok {
+                        bad = Some(m);
+                    }
+                    cur = base;
+                }
+                _ => return None,
+            },
+            _ => return None,
+        }
+    }
+}
+
 /// A sequence of integers: what `<` compares besides integers (milestone
 /// Q).
 fn ordered_seq(t: &Type) -> bool {
@@ -3980,6 +4003,14 @@ impl FnChecker<'_> {
                 let eid = *eid;
                 return self.int_to_enum(v, eid, None, span);
             }
+            (Type::Int(_), Type::Tagged(eid)) => {
+                let name = self.g.enums[*eid].name.clone();
+                self.diags.push(
+                    Diag::error(span, format!("cannot cast {} to {name}: an integer converts only to a C-like enum, and `{name}`'s variants hold values", self.show(&v.ty)))
+                        .help("build the variant you mean (`E.V(...)`), or match the integer"),
+                );
+                return err_expr(span);
+            }
             _ => {}
         }
         let ok = match (&v.ty, &target) {
@@ -4028,7 +4059,18 @@ impl FnChecker<'_> {
                 return self.assoc_call(Owner::Enum(eid), variant, args, span);
             }
             // `E.from_int(n)` of a C-like enum (milestone Q).
-            if variant.name == convert::FROM_INT && !self.g.enums[eid].tagged && !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) {
+            if variant.name == convert::FROM_INT && !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) {
+                if self.g.enums[eid].tagged {
+                    let name = self.g.enums[eid].name.clone();
+                    self.diags.push(
+                        Diag::error(variant.span, format!("`{name}` has no `from_int`: only a C-like enum has one, and `{name}`'s variants hold values"))
+                            .help("build the variant you mean (`E.V(...)`), or match the integer"),
+                    );
+                    for a in args {
+                        self.expr(a, None);
+                    }
+                    return err_expr(span);
+                }
                 return self.from_int_call(eid, variant, args, span);
             }
             return self.variant(eid, variant, Some(args), span);
@@ -5044,6 +5086,11 @@ impl FnChecker<'_> {
                 }
             }
             ast::PatKind::Struct { name, fields, rest } => self.struct_pattern(name, fields, *rest, ty, skip, multi, p.span, seen),
+            // Alternatives inside (milestone Q): none may bind a name.
+            ast::PatKind::Or(alts) => {
+                let ps: Vec<hir::Pat> = alts.iter().map(|a| self.sub_pattern(a, ty, skip, true, top, seen)).collect();
+                if skip { hir::Pat::Wild } else { hir::Pat::Or(ps) }
+            }
             ast::PatKind::Variant { enum_name, variant, fields } => {
                 let key = self.g.key(&enum_name.name, enum_name.span);
                 let Some(&eid) = self.g.enum_ids.get(key.as_ref()) else {
@@ -5250,6 +5297,14 @@ impl FnChecker<'_> {
                 mk(H::ForRange(id, Box::new(a), Box::new(b), *inclusive, blk))
             }
             ForIter::Each(seq) => {
+                // `(a..b).m()` with another method (milestone Q).
+                if let Some(m) = bad_range_method(seq) {
+                    self.diags.push(
+                        Diag::error(m.span, format!("a range in a `for` loop takes `.rev()` and `.step_by(k)`, not `.{}(...)` as written", m.name))
+                            .help("`for i in (a..b).rev()`, `for i in (a..b).step_by(2)`, or a chain of them"),
+                    );
+                    return err_expr(span);
+                }
                 let s = self.expr(seq, None);
                 if s.ty.is_raw() {
                     self.raw_needs_unsafe(seq.span, "loop over a raw slice");

@@ -1485,7 +1485,7 @@ fn tuple_root<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<&'e hir::E
 fn has_str(p: &Pat) -> bool {
     match p {
         Pat::Str(_) => true,
-        Pat::Variant(_, ps) | Pat::Struct(ps) => ps.iter().any(has_str),
+        Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().any(has_str),
         _ => false,
     }
 }

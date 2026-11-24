@@ -538,6 +538,9 @@ pub enum PatKind {
     Struct { name: Ident, fields: Vec<(Ident, Pattern)>, rest: bool },
     /// A string literal (milestone Q), matching a str or String by content.
     Str(Vec<u8>),
+    /// `p1 | p2` inside a pattern, or in `if let`, `while let` and `let`
+    /// (milestone Q); it can't bind names.
+    Or(Vec<Pattern>),
 }
 
 impl Pattern {
@@ -563,6 +566,12 @@ impl Pattern {
             }
             PatKind::Struct { fields, .. } => {
                 for (_, p) in fields {
+                    p.collect_names(out);
+                }
+            }
+            // (Alternatives can't bind names: the first's, reported.)
+            PatKind::Or(ps) => {
+                if let Some(p) = ps.first() {
                     p.collect_names(out);
                 }
             }

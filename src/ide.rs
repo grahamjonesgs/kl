@@ -176,11 +176,14 @@ pub fn forget(mark: usize) {
     with(|ix| ix.locals.truncate(mark));
 }
 
-/// The enums again once every body is checked: the instantiations of
-/// `Option` and `Result` the bodies made (milestone O) are added to the
-/// table then.
+/// The enums and structs again once every body is checked: the
+/// instantiations of `Option` and `Result` (milestone O) and the tuple
+/// types (milestone Q) the bodies made are added to the tables then.
 pub fn enums(g: &Globals) {
-    with(|ix| ix.enums = g.enums.clone());
+    with(|ix| {
+        ix.enums = g.enums.clone();
+        ix.structs = g.structs.clone();
+    });
 }
 
 /// The top level, once the checker has the top-level variables' types.
