@@ -23,7 +23,7 @@ needs from the ones before:
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, fd14e42; review fixes S7 2ccbfdc, S8 62c64e4, S9; plan §15); merged 5600ba1. Board: Linux 366/366 normal and checked, the board's klc 39/39, /usr/bin/klc updated |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | **done** 2026-11-23 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, 1336552; review fixes P7 a9af68a, P8 fd4a62e, P9 b644d3f; plan §16); merged b644d3f. Board: Linux 416/416 normal and checked, the board's klc 48/48, /usr/bin/klc updated |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | **done** 2026-11-24 (850f78a, b00fab5, 778830b, Z-reformat 9ed2e22, a79373b, 9010846; plan §17); merged 0b72832. Board: Linux 416/416 normal and checked, the board's klc 52/52 (with `fmt`), /usr/bin/klc updated |
-| L | Tooling after Z: language-server rename, signature help, quick fixes | T, Z | **done** 2026-11-24 on branch lsp-tools (91985bb, f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, c2b26e7; review fixes L7 d132cab, L8 b6bf96c, L9 a483282, L10 be80d1b, L11; plan §18); not yet run on the board or merged |
+| L | Tooling after Z: language-server rename, signature help, quick fixes | T, Z | **done** 2026-11-24 on branch lsp-tools (91985bb, f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, c2b26e7; review fixes L7 d132cab, L8 b6bf96c, L9 a483282, L10 be80d1b, L11 f4fdc71; plan §18); merged f4fdc71. Board: Linux 416/416 normal and checked, the board's klc 52/52, /usr/bin/klc updated |
 | – | Then `klc doc` | L | chosen |
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
