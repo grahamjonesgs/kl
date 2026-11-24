@@ -820,6 +820,8 @@ width (nothing is cut). Pure code, on every target; it allocates nothing.
 | `fmt.udec(s, n: u64, width)` | `fmt.print_udec(n, width)` | all of u64's range |
 | `fmt.hex_fill`, `bin_fill`, `dec_fill` (`..., fill: u8`) | `fmt.print_hex_fill`, `print_bin_fill`, `print_dec_fill` | another padding character (printable ASCII); a decimal's zeros go after the sign: `-00042` |
 | `fmt.fixed(s, x: f64, places: u64, width)` | `fmt.print_fixed(x, places, width)` | Rust's `{:.N}`, exactly rounded (a tie to even): `fmt.fixed(&s, 3.14159, 2, 0)` is `3.14` |
+| `fmt.sci(s, x: f64, width)` | `fmt.print_sci(x, width)` | Rust's `{:e}`, the shortest digits (Q2): `fmt.sci(&s, 1234.5, 0)` is `1.2345e3` |
+| `fmt.sci_fixed(s, x: f64, places: u64, width)` | `fmt.print_sci_fixed(x, places, width)` | Rust's `{:.Ne}`, exactly rounded (a tie to even): `fmt.sci_fixed(&s, 1234.5, 2, 0)` is `1.23e3` |
 
 examples/switch_watch.kl and tests/hw/switch_watch.kl print the switches
 with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
@@ -2168,8 +2170,8 @@ fn main() {
 
 ### Quick wins 2 (Q2)
 
-Milestone Q2 (the plan's §24; the guide's chapters 3, 7, 13, 14, 16 and
-18), built in parts. Patterns:
+Milestone Q2 (the plan's §24; the guide's chapters 2, 3, 7, 10, 13, 14,
+16 and 18), built in parts. Patterns:
 
 ```
 enum Msg { Say(String), Move(i64, i64), Quit }
@@ -2318,6 +2320,55 @@ fn main() {
   tests/fail/cpu_tlb_linux, cpu_syscall_baremetal, packed_n_errors,
   atomic_order_errors; tests/lsp (`hardware_q2`, `atomics_q2`);
   tests/debug (`lldb_packed`); tests/doc (the `atomic` and `cpu` pages).
+
+`every` and floating point (what Q and N left; the guide's chapters 2,
+10, 16 and 18):
+
+```
+use fmt;
+
+shared var fast: u32 = 0;
+shared var slow: u32 = 0;
+
+every 7 ms { fast += 1; }                   // under Linux, a signal only
+every 11 ms { slow += 1; }                  // when one of them is due
+
+fn main() {
+    wait until slow == 3;
+    fmt.print_sci(1234.5, 0);               // 1.2345e3   Rust's {:e}
+    fmt.print_sci_fixed(1234.5, 2, 9);      //    1.23e3  Rust's {:9.2e}
+    print(f64.FRAC_PI_2, " ", f64.MANTISSA_DIGITS, "\n");   // all of std::f64::consts; a u32
+}
+```
+
+- **Several `every` under Linux: a one-shot timer.** The runtime keeps each
+  handler's next deadline on CLOCK_MONOTONIC and arms a POSIX timer
+  (`timer_create`, `timer_settime` with `TIMER_ABSTIME`, still SIGALRM)
+  for the earliest, so the program is woken only when a handler is due
+  (`every 7 ms` and `every 11 ms`: 663 signals in 3 s, not 3003). Each due
+  handler runs once a wake-up, by deadline, those due together in
+  declaration order; deadlines advance by their period (no drift), and a
+  run missed by a whole period is lost, as with one `every` and on bare
+  metal. klc's gcd warning is gone. One `every` keeps its periodic
+  `setitimer`, and bare metal its gcd tick (its timer has only a period
+  register whose write restarts the count): their IR is unchanged.
+- **Scientific notation** (lib/fmt.kl): `fmt.sci(&s, x, width)` and
+  `fmt.print_sci(x, width)` are Rust's `{:e}` (the shortest digits:
+  `1e3`, `1.5e-7`, `0e0`), `fmt.sci_fixed(&s, x, places, width)` and
+  `fmt.print_sci_fixed(x, places, width)` its `{:.Ne}` (rounded from the
+  exact value, a tie to even: `{:.0e}` of 2.5 is `2e0`); klrt.c's
+  integer-only `kl_f64_sci` on every target, checked against rustc on 4000
+  random values.
+- **All of Rust's f64 constants**: `std::f64::consts` (`f64.FRAC_PI_4`,
+  `f64.LOG2_E`, ...) and f64's associated ones, bit for bit Rust's, the
+  integer ones (`f64.MANTISSA_DIGITS`, `f64.DIGITS`, `f64.RADIX`: u32;
+  `f64.MAX_EXP`, `f64.MIN_EXP`, `f64.MAX_10_EXP`, `f64.MIN_10_EXP`: i32)
+  with Rust's types; hover and completion show each one's type and value.
+- Only programs with several `every` change their IR (under Linux:
+  tests/run/every_several and every_fast_tick). Tests: tests/run/
+  every_fast_tick (no warning), float_sci, float_sci_places, float_consts;
+  tests/fail/float_const_errors; tests/debug (`lldb_every`); tests/lsp
+  (`floats`); lib/fmt.kl's doc tests.
 
 ### Not yet
 

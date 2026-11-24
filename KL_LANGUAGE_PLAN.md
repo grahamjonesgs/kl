@@ -3601,7 +3601,9 @@ on 2026-11-24**), and why:
   is counted in ticks, so a late or lost tick delays all alike. Messages
   name each of several by its period; each body's symbol is
   `kl_every_body.K` (`kl_irq_body_0.K`). Bare metal had the same
-  one-per-program rule; it gets the same dispatcher.
+  one-per-program rule; it gets the same dispatcher. (Milestone Q2
+  replaced the gcd tick under Linux by a one-shot timer for the next due
+  handler, dispatched by the runtime: §24, Q2-10.)
 - **The extension**: a tie of mtimes goes to release; a newer binary that
   is deleted causes no restart (its old stamp is kept) until something
   else changes.
@@ -5014,7 +5016,175 @@ where N-wide accesses would do; an ordering must be a constant; no
 (tests/board-baremetal.sh) takes only examples, so the bare-metal TLB and
 atomic-bool tests run on klausscc, not the board.
 
-Items 9–14 follow in later parts; their bullets go here.
+- **Q2-10, `every` under Linux: a one-shot timer for the next due
+  handler** (c5c6db5; item 9):
+  - Runtime (klrt.c `kl_every_start_several(n, ms, bodies, next)`,
+    `every_dispatch`, `every_arm`, `mono_ns`): a POSIX timer
+    (`timer_create(CLOCK_MONOTONIC)`, `SIGEV_SIGNAL` with SIGALRM, so
+    `critical`, `wait until`, the handler rules and `os.sleep_ms`'s
+    deadline loop are unchanged), armed one-shot with `TIMER_ABSTIME` for
+    the earliest deadline. The SIGALRM handler reads CLOCK_MONOTONIC once,
+    runs each due handler once (in deadline order, those due together in
+    declaration order), sets its next deadline to the last plus its period
+    (the first multiple after now when a whole period was missed), and
+    re-arms; a deadline already past fires again at once. `every_stop`
+    disarms it at exit. Deadlines are i64 nanoseconds.
+  - Lowering (lower.rs `every_dispatcher`, `start_handlers`): hosted,
+    several `every` give three tables, `@kl.every.ms` (the periods),
+    `@kl.every.bodies` (the bodies `kl_every_body.K`, in declaration order)
+    and `@kl.every.next` (room for the deadlines), and main calls
+    `kl_every_start_several`; no dispatcher in the IR, so no tick counters
+    and no artificial subprogram (the bodies, called through pointers, are
+    never inlined, so a breakpoint in one is hit at -O2 in its own frame,
+    under the runtime's `every_dispatch`). One `every` keeps
+    `kl_every_start` (setitimer), bare metal Q's gcd tick and dispatcher:
+    their IR is byte-identical.
+  - check.rs: the gcd warning (`every_tick_cost`) is gone. cabi.rs:
+    `timer_create` and `timer_settime` join RUNTIME_LIBC.
+  - Measured on x86 (tests/run/every_fast_tick's handlers, 7 ms and 11
+    ms, for 3003 ms): 663 SIGALRMs (strace), exactly 3003/7 = 429 and
+    3003/11 = 273 runs (429 + 273 less the 39 coincidences); 3003 signals
+    before. The same counts with 48 busy processes on the 24 CPUs.
+- **Q2-11, scientific notation** (4a1efb1; item 10's `{:e}`):
+  - klrt.c `kl_f64_sci(s, x, places, width)`, integer-only on N's exact
+    decimal: `places < 0` takes N's shortest digits (`dec_shortest`, as
+    `print`), otherwise the exact decimal rounded once at `places + 1`
+    significant digits (`dec_round`: to nearest, a tie to even, as
+    `kl_f64_fixed`; a carry to 10 moves the exponent); one digit, the
+    point and the rest, `e` and the exponent (`fmt_i64`: no `+`, no
+    leading zeros); zero is `0e0` (`-0e0`, `0.000e0`); NaN and the
+    infinities as `print`; right-aligned in `width` with spaces, into a
+    String or to stdout, as `kl_f64_fixed`. About 3.5 KiB of stack, no
+    allocation (handlers may use it); about 3500 instructions on
+    KlaussCPU (tools/float_cost.kl, on klausscc).
+  - lib/fmt.kl: `fmt.sci(&s, x, width)`, `fmt.print_sci(x, width)` (Rust's
+    `{:e}`), `fmt.sci_fixed(&s, x, places, width)`,
+    `fmt.print_sci_fixed(x, places, width)` (`{:.Ne}`; a panic above 65535
+    places, as `fixed`), with doc tests and a `klc test` test. As f64
+    functions of a library they are lowered only when used, so programs
+    using `fmt` keep their IR.
+  - Checked against rustc 1.99: every case of the brief, and 4000 random
+    f64s (random bits, short decimals, ties at the last place) with random
+    places 0..25, `{:e}`, `{:.Ne}` and `{:15e}`: identical
+    (~/.cache/kl-quick2-tmp/q2d/rs, gen.py).
+- **Q2-12, f64's constants** (c48c9e9; item 10's constants):
+  - check/float.rs: `F64_CONSTS` has all 19 of Rust's
+    `std::f64::consts` and f64's 7 float associated constants (26),
+    their values Rust's own (klc is Rust), so bit for bit Rust's;
+    `F64_INT_CONSTS` the 7 integer ones with Rust's types (`MANTISSA_DIGITS`,
+    `DIGITS`, `RADIX` u32; `MAX_EXP`, `MIN_EXP`, `MAX_10_EXP`, `MIN_10_EXP`
+    i32), each an `H::Int` of that type. `f64.TAU()` is "a constant, not a
+    function", with a quick fix removing the `()`.
+  - Tools: doc_builtins.rs has one entry per constant (`f64.PI: f64 =
+    3.141592653589793`, `f64.DIGITS: u32 = 15`, Rust's description), so
+    hover shows the one constant; completion after `f64.` lists them all
+    (the integer ones with their type as detail); klc doc's built-ins page
+    lists them in the f64 group, with doc tests.
+- **Q2-13** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's floating point, §3's interrupt handlers under Linux).
+
+Decisions for items 9 and 10 (**decided by Claude, for Graham to
+review**; the coordinator's are marked so), and why:
+
+- **A POSIX timer with absolute deadlines** (`timer_settime(...,
+  TIMER_ABSTIME, ...)` on CLOCK_MONOTONIC) rather than `setitimer`
+  re-armed with "deadline - now": no window between reading the clock and
+  arming, and the deadlines live on the clock the timer counts. It
+  signals the same SIGALRM, so nothing else in the runtime changed. Both
+  C libraries have it (glibc 2.34+ in libc; the board's musl: checked in
+  its libc.a), and the board's kernels are built with
+  CONFIG_POSIX_TIMERS=y (which `setitimer` needs too). If `timer_create`
+  fails the program says so and exits with 1.
+- **The dispatcher in the runtime**, not in klc's IR: the clock, the
+  deadline arithmetic and the timer are the runtime's business, and the
+  IR is only tables. A side effect: the bodies, called through pointers,
+  are never inlined, so Q's artificial debug subprogram isn't needed
+  under Linux (bare metal keeps it).
+- **Missed runs are lost, not made up** (the brief's first option): a
+  handler whose deadline passed a period or more ago runs once and moves
+  to the first multiple of its period after now. Catching up would run a
+  burst of back-to-back handlers after a stall (a debugger stop, a loaded
+  machine), repeating hardware actions and starving `main`, without
+  bound if a handler is slower than its period. It is also what one
+  `every` (an overrun SIGALRM is pending only once) and bare metal (a
+  latched interrupt) do, so all three behave alike.
+- **No drift**: each next deadline is the last plus the period, never
+  "now plus the period", so a late run doesn't move the later ones and the
+  handlers stay in step (the coordinator's requirement).
+- **Order: by deadline, ties in declaration order**. Handlers due at the
+  same time run in declaration order (the coordinator's, as before); a
+  late wake-up that finds handlers due at different times runs them in
+  the order of their deadlines, as a timely one would have, and as bare
+  metal's tick counting does after a late tick. (Declaration order there
+  would let a delay reorder them: tests/run/every_several's `ABAAB...`
+  would become `AAB...`.)
+- **One `every` stays periodic** (`setitimer`): Linux's interval timer
+  re-arms from its own expiry, not from when the signal was handled, so
+  it is already drift-free, one signal per period; its IR stays
+  byte-identical.
+- **The warning removed**: under Linux a signal comes only when a handler
+  is due, so the gcd no longer matters there; on bare metal a tick is an
+  interrupt and a few instructions, and it never warned there.
+- **Bare metal unchanged**: the timer has only TIMER_PERIOD, a period whose
+  write resets the counter (MMIO_MAP.md), no compare register and no
+  one-shot mode, so arming it for each next deadline would drift by the
+  cycles between the interrupt and the write, every time. The gcd tick
+  stays (an interrupt and a few instructions per tick).
+- **Names `fmt.sci` and `fmt.sci_fixed`** (with `print_` forms, as `fixed`):
+  `exp` would read as eˣ (`x.exp()` is f64's method), and "sci", for
+  scientific notation, is the form's usual name; `sci_fixed` is `sci` with a
+  fixed number of places, as `fixed` is. Two functions rather than one with
+  a sentinel `places` (a u64 in `fixed`): no hidden special value.
+- **No `{:E}`** (upper case): rare (C's `%E`), and it would add four more
+  functions; nor a `+` flag or another alignment (as `fixed` has none).
+- **The constants are Rust's stable ones**: all of `std::f64::consts` and
+  of f64's associated constants in Rust 1.99; the unstable ones
+  (`more_float_constants`: PHI, EGAMMA, SQRT_3, FRAC_1_SQRT_3,
+  FRAC_1_SQRT_PI, FRAC_1_SQRT_2PI) wait for Rust. The integer ones have
+  Rust's types, u32 and i32, so `let n: i64 = f64.DIGITS;` is an error as
+  in Rust (`as i64`). One reference entry per constant, so hover shows its
+  type and value.
+
+Invariants for a reviewer to attack (items 9 and 10):
+
+18. Every handler's deadline is always start + k × period for some k ≥ 1
+    (each change adds a positive multiple of the period); a handler never
+    runs before its deadline (the clock, monotonic, is read before the
+    comparison); in one wake-up each runs at most once (its new deadline is
+    after `now`).
+19. After `kl_every_start_several` and after every dispatch the timer is
+    armed for the minimum of the deadlines; at exit it is disarmed before
+    SIGALRM is blocked; nothing else arms it.
+20. Only programs with several `every` change their IR, and only for the
+    two Linux targets; no program changes for the constants or for `fmt`
+    unless it uses the new names.
+21. `kl_f64_sci` pads by exactly the length it then writes (sign, one
+    digit, the point and `frac` digits when `frac > 0`, `e`, the
+    exponent's digits), for every value, special or not.
+22. `{:.Ne}` rounds the exact decimal of the f64 (at most 767 significant
+    digits, below DEC_MAX, so `trunc` is 0) once, at N + 1 digits, a tie to
+    even; `{:e}` prints exactly `print`'s digits.
+
+Tests (items 9 and 10): tests/run/every_fast_tick (no warning; a sleep
+with the signals coming), every_several (its comment), tests/debug
+`lldb_every` (the body's own frame under `every_dispatch`); tests/run/
+float_sci (the brief's cases and more, every target; each line rustc's
+output), float_sci_places (the 65535-places panic), float_consts (each
+constant printed, in scientific notation and as its bits, against Rust's;
+the integer ones' types; constants in a top-level `let`); tests/fail/
+float_const_errors; lib/fmt.kl's doc tests and `scientific` test; the
+language server's `floats` test (hover on a constant and an integer one,
+completion with types), the unit test `quick_fix_f64_constant_called`;
+the guide's chapter 2 example.
+
+Known limitations (items 9 and 10): under Linux several `every` need POSIX
+timers in the kernel (the board's have them); on bare metal they still
+tick at the gcd of their periods; a run missed by a period or more is
+lost on every target. No `{:E}`, no `+` flag or left alignment in `fmt`;
+f64's constants aren't patterns (Kl's `const`s aren't either); Rust's
+unstable constants are left out.
+
+Items 11–14 follow in later parts; their bullets go here.
 
 Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
@@ -5030,4 +5200,12 @@ Q2-9 (items 5–8, the hardware items) built: `cargo test` 4702/4702 and 85
 unit tests, debug and release; editors unchanged (no new keywords; the
 extension not bumped), so no vscode-test run; tests/ir.sums: every
 recorded hash unchanged, 20 lines of the new run and hw programs
-added.
+added. Q2-10 to Q2-13 (items 9 and 10: `every` under Linux, `{:e}` and
+the f64 constants) built: `cargo test` 4744/4744 and 86 unit tests, debug
+and release; editors unchanged (no new keywords or types; the extension
+not bumped), so no vscode-test run; tests/ir.sums: deliberately changed,
+the two Linux lines of each program with several `every`
+(tests/run/every_several, and every_fast_tick, whose program also
+changed; its klausscpu-none line went, the program now using `os`); 9
+lines of the new run programs added; every other recorded hash
+unchanged.
