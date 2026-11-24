@@ -306,6 +306,11 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("a tuple ({}) can't cross to C: Kl's tuples have no C layout", show(t)),
             "declare a struct with the same fields (C sees a struct), or pass the values one by one",
         ),
+        // A range (milestone Q2).
+        Type::Struct(id) if d.structs[*id].generic.is_some() => no(
+            format!("a range ({}) can't cross to C: Kl's ranges have no C type", show(t)),
+            "pass its two ends (`r.start`, `r.end`) one by one, or declare a struct of them",
+        ),
         // Milestone H: a packed or `#[repr(align(N))]` struct has C's
         // layout in memory, but C's calling conventions treat such structs
         // specially, which klc doesn't follow: pass a pointer.

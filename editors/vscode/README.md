@@ -31,6 +31,10 @@ no npm, no build step.
   highlighted; completion after `x.` on an f64 lists its methods, after
   `f64.` its constants; the debugger shows an f64 as Kl prints it inside a
   value (`2.0`, `1e300`).
+- **Ranges** (0.5.5): the range types `Range` and `RangeInclusive` are
+  highlighted as the built-in types are; completion after `r.` on a range
+  lists its fields and methods; the debugger shows a range as Kl prints
+  it (`0..10`, `0..=255`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

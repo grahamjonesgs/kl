@@ -12,6 +12,8 @@ The VS Code extension loads this for every Kl debug session. It shows
   show as `Some(3)`, `None`, `Ok("hi")`, `Err(Bad)` (each instantiation is
   its own type, named as written: `Option<i64>`, `Result<i64, text.ParseError>`);
 - a tuple as `(1, "a")` (its elements are `_0`, `_1`, ...: `t._0`);
+- a range (`Range<i64>`, `RangeInclusive<u8>`) as Kl prints it, `0..10`,
+  `0..=255` (milestone Q2; its fields `start` and `end` are its children);
 - `u8` and `i8` as numbers, not characters;
 - `f64` as Kl prints it inside a value (Rust's `{:?}`): the shortest text
   that reads back, `2.0`, `0.1`, `1e300`, `NaN`, `inf` (milestone N).
@@ -195,6 +197,18 @@ def tuple_summary(valobj, internal_dict, options=None):
     return "(%s)" % ", ".join(parts)
 
 
+def range_summary(valobj, internal_dict, options=None):
+    """A range (milestone Q2), `Range<T>` or `RangeInclusive<T>`: a struct
+    of its `start` and `end`, shown as Kl prints it, `0..10`, `0..=10`."""
+    v = valobj.GetNonSyntheticValue()
+    sep = "..=" if v.GetTypeName().startswith("RangeInclusive<") else ".."
+    ends = []
+    for n in ("start", "end"):
+        c = v.GetChildMemberWithName(n)
+        ends.append((c.GetValue() or "?") if c.IsValid() else "?")
+    return ends[0] + sep + ends[1]
+
+
 class TaggedSynth:
     """A tagged union: the active variant's values."""
 
@@ -230,6 +244,7 @@ def __lldb_init_module(debugger, internal_dict):
         "type summary add -e -w %s -F %s.tagged_summary --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         "type synthetic add -w %s -l %s.TaggedSynth --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         'type summary add -e -w %s -F %s.tuple_summary -x "^\\(.+\\)$"' % (CATEGORY, m),
+        'type summary add -e -w %s -F %s.range_summary -x "^Range(Inclusive)?<[iu](8|16|32|64)>$"' % (CATEGORY, m),
         "type summary add -v -w %s -F %s.f64_summary f64" % (CATEGORY, m),
         "type format add -p -r -w %s -f decimal i8" % CATEGORY,
         "type format add -p -r -w %s -f unsigned u8" % CATEGORY,

@@ -24,6 +24,7 @@ mod coverage;
 mod float;
 pub use float::F64_CONSTS;
 mod option;
+mod range_values;
 mod ranges;
 mod tuples;
 
@@ -81,6 +82,7 @@ impl<'a> FnChecker<'a> {
             func_id: None,
             block_spans: Vec::new(),
             pending_stmts: Vec::new(),
+            range_adapters: (Vec::new(), Vec::new()),
             cov_steps: std::cell::Cell::new(0),
         }
     }
@@ -332,8 +334,9 @@ fn hidden_names(diags: &mut Diags) {
 /// types, ...): (is a struct, id).
 fn named_types(t: &Type, g: &Globals, out: &mut Vec<(bool, usize)>) {
     match t {
-        // A tuple names what its elements name (milestone Q).
-        Type::Struct(id) if g.structs[*id].tuple => {
+        // A tuple names what its elements name (milestone Q), a range
+        // nothing (milestone Q2).
+        Type::Struct(id) if g.structs[*id].tuple || g.structs[*id].generic.is_some() => {
             for (_, f) in &g.structs[*id].fields {
                 named_types(f, g, out);
             }
@@ -666,6 +669,11 @@ struct FnChecker<'a> {
     /// Statements a statement adds after itself in its block (a let-else
     /// with several names binds each with a `let` of its own).
     pending_stmts: Vec<hir::Stmt>,
+    /// The `.rev()` and `.step_by(k)` calls (their spans) that may be the
+    /// adapters of the `for` loop whose sequence is being checked, and
+    /// those taken so far, innermost first (milestone Q2,
+    /// check/range_values.rs).
+    range_adapters: (Vec<Span>, Vec<ast::RangeOp>),
     /// Steps taken by the coverage check of one pattern or `match`
     /// (check/coverage.rs), which gives up past `COVERAGE_LIMIT`.
     cov_steps: std::cell::Cell<u64>,
@@ -1387,29 +1395,6 @@ fn in_view_tuple(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     match &p.kind {
         H::Field(b, _) if crate::types::is_tuple(&b.ty, d) => crate::types::view_like(&b.ty, d) || in_view_tuple(b, d),
         _ => false,
-    }
-}
-
-/// The method of a `for` loop's sequence `(a..b).m(...)...` that isn't
-/// `rev()` or `step_by(k)` (milestone Q; the parser took the others).
-fn bad_range_method(e: &ast::Expr) -> Option<&ast::Ident> {
-    let mut cur = e;
-    let mut bad = None;
-    loop {
-        match &cur.kind {
-            A::Range(..) => return bad,
-            A::Call(f, args) => match &f.kind {
-                A::Field(base, m) => {
-                    let ok = (m.name == "rev" && args.is_empty()) || (m.name == "step_by" && args.len() == 1);
-                    if !ok {
-                        bad = Some(m);
-                    }
-                    cur = base;
-                }
-                _ => return None,
-            },
-            _ => return None,
-        }
     }
 }
 
@@ -3581,15 +3566,7 @@ impl FnChecker<'_> {
             }
             A::LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
             A::Tuple(xs) => self.tuple_lit(xs, expected, span),
-            A::Range(lo, hi, _) => {
-                self.expr(lo, None);
-                self.expr(hi, None);
-                self.diags.push(
-                    Diag::error(span, "a range is only a `for` loop's sequence here: Kl has no range values")
-                        .help("loop over it: `for i in (a..b).rev() { ... }`, `for i in (a..b).step_by(2) { ... }`"),
-                );
-                err_expr(span)
-            }
+            A::Range(lo, hi, inclusive) => self.range_lit(lo, hi, *inclusive, expected, span),
             A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
             A::WaitChange(w) => self.wait_change(w, span),
             A::Unsafe(b) => {
@@ -4461,6 +4438,10 @@ impl FnChecker<'_> {
             if self.builtin_receiver(&b.ty).is_some() {
                 return self.builtin_method(b, base.span, name, args, span);
             }
+            // A method of `Range` or `RangeInclusive` (milestone Q2).
+            if self.range_receiver(&b.ty).is_some() {
+                return self.range_method(b, base.span, name, args, span);
+            }
             // A method of f64 (milestone N).
             if b.ty == Type::F64 || matches!(&b.ty, Type::Ptr(t, _) if **t == Type::F64) {
                 return self.float_method(b, base.span, name, args, span);
@@ -4566,6 +4547,12 @@ impl FnChecker<'_> {
             return self.builtin_field(&b, field, span);
         }
         let b = auto_deref(b);
+        // A range's fields and methods (milestone Q2).
+        if self.range_receiver(&b.ty).is_some()
+            && let Some(x) = self.range_field(b.clone(), field, call, span)
+        {
+            return x;
+        }
         match &b.ty {
             Type::Struct(id) => {
                 let def = &self.g.structs[*id];
@@ -5819,22 +5806,7 @@ impl FnChecker<'_> {
         };
         match iter {
             ForIter::Range(lo, hi, inclusive, ops) => {
-                let (a, b) = if literal_like(lo) && !literal_like(hi) {
-                    let b = self.expr(hi, None);
-                    let a = self.operand_like(lo, &b, None);
-                    (a, b)
-                } else {
-                    let a = self.expr(lo, None);
-                    let b = self.operand_like(hi, &a, None);
-                    (a, b)
-                };
-                self.require_int(&a, lo.span, "a range bound");
-                self.require_int(&b, hi.span, "a range bound");
-                if a.ty.is_int() && b.ty.is_int() && a.ty != b.ty {
-                    let msg = format!("range bounds have different types: {} and {}", self.show(&a.ty), self.show(&b.ty));
-                    self.error(lo.span.to(hi.span), msg);
-                }
-                let ty = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
+                let (a, b, ty) = self.range_bounds(lo, hi, None);
                 // `(lo..hi).rev().step_by(k)` (milestone Q).
                 if !ops.is_empty() || var.is_none() {
                     let ty = if ty.is_int() { ty } else { Type::Error };
@@ -5853,15 +5825,16 @@ impl FnChecker<'_> {
                 mk(H::ForRange(id, Box::new(a), Box::new(b), *inclusive, blk))
             }
             ForIter::Each(seq) => {
-                // `(a..b).m()` with another method (milestone Q).
-                if let Some(m) = bad_range_method(seq) {
-                    self.diags.push(
-                        Diag::error(m.span, format!("a range in a `for` loop takes `.rev()` and `.step_by(k)`, not `.{}(...)` as written", m.name))
-                            .help("`for i in (a..b).rev()`, `for i in (a..b).step_by(2)`, or a chain of them"),
-                    );
-                    return err_expr(span);
-                }
+                // A range value (milestone Q2): `for i in r`, `for i in
+                // r.rev().step_by(2)`: `range_method` takes these `.rev()`
+                // and `.step_by(k)` calls on a range as the loop's
+                // adapters (on anything else they are its own methods).
+                let saved = std::mem::replace(&mut self.range_adapters, (range_values::adapter_calls(seq), Vec::new()));
                 let s = self.expr(seq, None);
+                let (_, ops) = std::mem::replace(&mut self.range_adapters, saved);
+                if self.range_receiver(&s.ty).is_some() && !matches!(s.ty, Type::Ptr(..)) {
+                    return self.range_value_loop(label, pat, s, ops, body, span);
+                }
                 if s.ty.is_raw() {
                     self.raw_needs_unsafe(seq.span, "loop over a raw slice");
                 }

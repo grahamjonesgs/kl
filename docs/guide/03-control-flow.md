@@ -278,7 +278,8 @@ bytes: 104 105 33
 
 - `a..b` runs from `a` up to, but not including, `b`; `a..=b` includes `b`.
   Either is empty when `a` is past `b`. The bounds are evaluated once. In
-  parentheses a range takes a step and goes backwards (below).
+  parentheses a range takes a step and goes backwards (below), and a range
+  is also a value of its own (below that).
 - The loop variable has the bounds' type. With literals that is `i64`, but if
   one bound is a `u8`, the variable is a `u8`.
 - `for x in xs` gives `x` a **copy** of each element. A loop over an array runs
@@ -353,8 +354,59 @@ fn main() {
 - The loop works out its first value, stride and count once, when it
   starts; `continue` goes to the next value, and labels work as for any
   loop.
-- A range is only ever a `for` loop's sequence: Kl has no range values, so
-  `let r = (0..10);` is an error.
+- `.rev()` and `.step_by(k)` are a `for` loop's only: they make no value
+  of their own (below).
+
+### Ranges as values
+
+A range is also a value: `2..6` has the type `Range<i64>` and `0..=n` (n a
+`u8`) `RangeInclusive<u8>`, the ends' type chosen as for a loop's variable.
+It can be kept in a variable, a field or an array, passed and returned, and
+`for` runs over it as over a range written in place, `.rev()` and
+`.step_by(k)` included:
+
+```kl
+fn upto(n: u8) -> RangeInclusive<u8> {
+    0..=n
+}
+
+fn main() {
+    let r = 2..6;
+    print(r, " ", r.start, " ", r.end, " ", r.len(), "\n");
+    print(r.contains(5), " ", r.contains(6), " ", (5..5).is_empty(), "\n");
+    for i in r { print(i, " "); }
+    print("| ");
+    for i in upto(8).step_by(2).rev() { print(i, " "); }
+    print("\n");
+    let q = upto(9);
+    print(q, " ", q.start(), " ", q.end(), " ", q.len(), " ", r == (2..6), "\n");
+}
+```
+```text output
+2..6 2 6 4
+true false true
+2 3 4 5 | 8 6 4 2 0 
+0..=9 0 9 10 true
+```
+
+- A `Range`'s ends are its fields `start` and `end`, which a `var` can
+  change; a `RangeInclusive`'s are read by its methods `start()` and
+  `end()`. Both have `contains(x)`, `is_empty()` and `len()`, the number of
+  values as a `u64` whatever the ends' type (`(i8.MIN..=i8.MAX).len()` is
+  256). Those are Rust's names. `0..=u64.MAX` has 2^64 values, one more
+  than a `u64` holds: its `len()` panics.
+- A range is plain data, copied as an integer is: `for i in r` leaves `r`
+  as it was. (A Rust range is an iterator that the loop uses up; Kl has no
+  iterator values, so there is nothing to use up.)
+- `.rev()` and `.step_by(k)` make no value: `let s = r.rev();` is an error,
+  and the loop is written where the range is used, `for i in r.rev()`. Nor
+  are there other adapters: those that take a function (`map`, `filter`,
+  `fold`) need closures, which Kl doesn't have, and those that make an
+  iterator (`zip`, `enumerate`, `take`) need iterator values. A loop does
+  their work.
+- `..` binds more loosely than every other operator, as in Rust: `r == 2..6`
+  is `(r == 2)..6`, so the comparison above needs parentheses.
+- Both ends are needed: there is no `a..`, `..b` or `..` value.
 
 Arrays and indexing are in chapter 5.
 

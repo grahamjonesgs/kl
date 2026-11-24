@@ -71,6 +71,12 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
         "unwrap_err" => vec![one("unwrap_err(", &[], ") -> E", None)],
         "expect" => vec![one("expect(", &["message: str"], ") -> T", None)],
         "unwrap_or" => vec![one("unwrap_or(", &["default: T"], ") -> T", None)],
+        // A range's methods (milestone Q2).
+        "Range.contains" => vec![one("contains(", &["x: T"], ") -> bool", None)],
+        "Range.is_empty" => vec![one("is_empty(", &[], ") -> bool", None)],
+        "Range.len" => vec![one("len(", &[], ") -> u64", None)],
+        "RangeInclusive.start" => vec![one("start(", &[], ") -> T", None)],
+        "RangeInclusive.end" => vec![one("end(", &[], ") -> T", None)],
         _ => Vec::new(),
     }
 }

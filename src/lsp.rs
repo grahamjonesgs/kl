@@ -1002,6 +1002,13 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let code = md_code(&format!("{repr}struct {} {{\n{}\n}}", st.name, fields.join("\n")));
             with_doc(format!("{code}\n\nsize {size}, align {align}"), &doc)
         }
+        // A range's `start` or `end` (milestone Q2).
+        Def::Field(id, i) if ix.structs[*id].generic.is_some() => {
+            let st = &ix.structs[*id];
+            let (n, t) = &st.fields[*i];
+            let what = if *i == 0 { "its first value" } else { "the value it stops before" };
+            format!("{}\n\nfield of the built-in `{}`: {what}", md_code(&format!("{n}: {}", show(a, t))), st.name)
+        }
         // A tuple's element (milestone Q).
         Def::Field(id, i) if ix.structs[*id].tuple => {
             let st = &ix.structs[*id];
@@ -1357,6 +1364,20 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
         let list = if *b == crate::types::Builtin::Option { OPTION_METHODS } else { RESULT_METHODS };
         return list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), &builtin_doc(m))).collect();
     }
+    // A range's fields and methods (milestone Q2), or through a pointer.
+    if let Some((k, it)) = crate::types::range_of(inner, &a.index.defs()) {
+        let mut out = Vec::new();
+        if k == crate::types::BuiltinStruct::Range {
+            for f in ["start", "end"] {
+                out.push(item(f, kind::CI_FIELD, it.name().into(), &builtin_doc("Range.start")));
+            }
+        }
+        for m in k.methods() {
+            let d = crate::types::BuiltinStruct::doc_name(m);
+            out.push(item(m, kind::CI_METHOD, crate::doc_builtins::lsp(d).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(d)));
+        }
+        return out;
+    }
     // f64's methods (milestone N), on an f64 or through a pointer to one.
     if *inner == Type::F64 {
         return crate::hir::FloatOp::ALL
@@ -1445,7 +1466,7 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         let Some(l) = label(&f.name).filter(|l| !l.is_empty()) else { continue };
         out.push(item(&l, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span)));
     }
-    for (i, st) in ix.structs.iter().enumerate().filter(|(_, st)| !st.tuple) {
+    for (i, st) in ix.structs.iter().enumerate().filter(|(_, st)| !st.tuple && st.generic.is_none()) {
         let Some(l) = label(&st.name) else { continue };
         out.push(item(&l, kind::CI_STRUCT, "struct".into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }

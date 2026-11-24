@@ -93,7 +93,14 @@ fn enum_ty_name(name: &str) -> String {
 /// The LLVM type of a struct: `%struct.NAME`, or for a tuple (milestone
 /// Q) `%"tuple.(i64, str)"`.
 fn struct_ty_name(s: &crate::types::StructDef) -> String {
-    if s.tuple { format!("%\"tuple.{}\"", escape_name(&s.name)) } else { format!("%struct.{}", s.name) }
+    if s.tuple {
+        format!("%\"tuple.{}\"", escape_name(&s.name))
+    } else if s.generic.is_some() {
+        // `Range<i64>` (milestone Q2).
+        format!("%\"struct.{}\"", escape_name(&s.name))
+    } else {
+        format!("%struct.{}", s.name)
+    }
 }
 
 /// The LLVM type of a struct passed in registers: the part's type, or a

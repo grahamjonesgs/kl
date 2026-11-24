@@ -1,0 +1,6 @@
+// Ranges (milestone Q2) don't chain, as in Rust.
+fn main() {
+    let r = 1..2..3;
+}
+
+// error: range_value_chain.kl:3:17: error: ranges can't be chained (`a..b..c`); use parentheses

@@ -521,9 +521,9 @@ pub enum ExprKind {
     LabeledBlock(Ident, Block),
     /// `(a, b)` or `(a,)`: a tuple (milestone Q).
     Tuple(Vec<Expr>),
-    /// `(lo..hi)` or `(lo..=hi)` (the flag): a range in parentheses, only
-    /// valid as a `for` loop's sequence (milestone Q), where `for` takes it
-    /// apart; anywhere else it is an error.
+    /// `lo..hi` or `lo..=hi` (the flag): a range, a `for` loop's sequence
+    /// (milestone Q, where `for` takes it apart) or (milestone Q2) a value
+    /// of type `Range<T>` or `RangeInclusive<T>`.
     Range(Box<Expr>, Box<Expr>, bool),
     /// `critical { ... }`: the block runs with interrupts (Linux: the timer
     /// signal) off, and the previous state comes back on every way out.

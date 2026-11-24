@@ -119,7 +119,9 @@ n=2 3 0 0 true 200
   written bare; they can name no function, type, global, local, parameter
   or module (a variant, field or method may take them: those are written
   qualified). `Option` and `Result` are built-in types, and name no type,
-  global or module of yours either.
+  global or module of yours either. `Range` and `RangeInclusive` name the
+  range types, unless the program declares a type of that name (as Rust's
+  aren't in its prelude); `a..b` is a `Range` all the same.
 - **`self` and `Self`**: `self` is a method's receiver, `Self` the type of
   the `impl` block it is in; neither can name anything else (a variable,
   parameter, function, type, field, variant or method).
@@ -151,6 +153,7 @@ n=2 3 0 0 true 200
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
+| `Range<T>`, `RangeInclusive<T>` | a range of integers (T an integer type): `a..b`, `a..=b`; plain data, copied; a `Range`'s fields `start` and `end`, a `RangeInclusive`'s methods `start()` and `end()`; printed `0..10`; not across C (chapter 3) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
 | `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
@@ -201,6 +204,7 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
+| `..` `..=` | a range value, `a..b` (`Range<T>`) or `a..=b` (`RangeInclusive<T>`), both ends needed; not chainable (chapter 3) |
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
 side is evaluated first. Postfix: `.field`, `.0` (a tuple's element), `[i]`, `[a..b]`, `[a..=b]`,
@@ -216,6 +220,7 @@ let x [: T] = e;            var x [: T] = e;           place = e;   place op= e;
 if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
 ['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
 ['l:] for i in (a..b).rev().step_by(k) { }             ['l:] for (a, b) in pairs { }   (any pattern matching every element)
+['l:] for i in r { }        ['l:] for i in r.rev().step_by(k) { }                  (r a range value)
 'l: { ... break 'l e; ... }                            (a labelled block: `break 'l e` leaves it with e)
 break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
@@ -370,7 +375,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
 | `E.from_int(n)` | of a C-like enum E: the variant whose value is the integer n, as `Some(v)`, or `None` (`n as E` panics instead) |
-| `(a..b).rev()`, `(a..b).step_by(k)` | in a `for` loop only: the range backwards, or every k-th value (k above 0, else a panic); they chain |
+| `(a..b).rev()`, `(a..b).step_by(k)`, `r.rev()` | in a `for` loop only (they make no value): the range backwards, or every k-th value (k above 0, else a panic); they chain |
+| `r.contains(x)`, `r.is_empty()`, `r.len()` | of a range value: is x in it, has it no values, how many it has (a `u64`; a `RangeInclusive` of all 2^64 values of a 64-bit type panics); `r.start()`, `r.end()` of a `RangeInclusive` (a `Range`'s are fields) |
 | `Dev.reg.trigger()` | writes a trigger register |
 | `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 14) |
 | `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`) | atomic operations on a `shared` integer or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent (chapter 16) |
@@ -854,9 +860,16 @@ error: mismatched types: expected [3]i64, found [2]i64
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
-- **Ranges are only `for`'s**: `(a..b).rev()`, `.step_by(k)` and their
-  chains work in a `for` loop, but there are no range values (`let r =
-  0..10;`) and no other adapters (`filter`, `zip`, `enumerate`).
+- **Ranges** (chapter 3) are values, but `.rev()` and `.step_by(k)` and
+  their chains are a `for` loop's only (Kl has no iterator values: `let s
+  = r.rev();` is an error), and there are no other adapters: none that
+  take a function (`map`, `filter`, `fold`, `any`, `all`: no closures),
+  none that make an iterator (`zip`, `enumerate`, `chain`, `take`, `skip`),
+  and no `sum`, `count`, `min`, `max` or `nth` (`len()`, the ends and a
+  loop do their work). Ranges are of integers only, both ends written:
+  no `a..`, `..b` or `..` values, no struct patterns of a range (`Range {
+  start, end }`); a `RangeInclusive` of all 2^64 values has no `len()` (it
+  panics).
 - **Array lengths in structs and enums are computed from integers**:
   literals, `let` constants, C-like enum variants, `.len` of constant arrays
   and strings. A struct constant's field (`[CONF.size]u8`) can't be one

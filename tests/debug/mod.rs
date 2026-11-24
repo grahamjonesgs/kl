@@ -544,6 +544,44 @@ pub fn lldb_patterns(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on range values (milestone Q2): tests/debug/range/main.kl; a range
+/// is a struct named as written (`Range<i64>`), its fields `start` and
+/// `end`, shown by kl_lldb.py's summary as Kl prints it.
+pub fn lldb_range(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/range");
+    let exe = out_dir.join("range.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable r q s o".into(),
+        "frame variable r.end q.start".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(Range<i64>) r = 0..10",
+        "(RangeInclusive<u8>) q = 1..=255",
+        "(Span) s = {",
+        "at = 3..4",
+        "(Option<RangeInclusive<i64>>) o = Some(-5..=5)",
+        "(i64) r.end = 10",
+        "(u8) q.start = 1",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "range")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on f64 (milestone N): tests/debug/float/main.kl; f64 is a typedef
 /// of `double`, and kl_lldb.py's summary writes it as Kl does inside a
 /// value (`2.0`, `1e300`).

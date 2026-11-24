@@ -582,9 +582,23 @@ fn pattern_syntax_q2() {
 }
 
 #[test]
+fn range_values_q2() {
+    // Milestone Q2: range values, `..` and `..=` tight, as rustfmt writes
+    // them; their types written as `Option<T>` is.
+    is(
+        "fn f(r : Range< i64 >) -> RangeInclusive <u8>{\n    0 ..= 9\n}\nfn main() {\n    let r = 0 .. 10;\n    let q=( a+1 )..=( b-1 );\n    let s: [2]Range<u8> = [ 1..2 , 3 .. 4 ];\n    for i in r .rev( ).step_by( 2 ) {}\n    print(r.contains( 3 ), q.len());\n}\n",
+        "fn f(r: Range<i64>) -> RangeInclusive<u8> {\n    0..=9\n}\nfn main() {\n    let r = 0..10;\n    let q = (a + 1)..=(b - 1);\n    let s: [2]Range<u8> = [1..2, 3..4];\n    for i in r.rev().step_by(2) {}\n    print(r.contains(3), q.len());\n}\n",
+    );
+    kept("struct S {\n    at: Range<u64>,\n}\n\nlet R: Range<i64> = -5..5;\n\nfn main() {\n    var r = S { at: 0..n * 2 };\n    r.at.end = 3;\n    let big = i64.MIN..=i64.MAX;\n    let e = r.at == (0..3);\n}\n");
+}
+
+#[test]
 fn float_literals() {
     // Milestone N: a float literal is one token, written as it was.
     is("fn main() {\n    let x=1.5e-3*2.0 ;\n    let y = - 0.5;\n    let t = p.0.1;\n}\n", "fn main() {\n    let x = 1.5e-3 * 2.0;\n    let y = -0.5;\n    let t = p.0.1;\n}\n");
+    // A tuple field of an integer literal keeps its space: `0.0` would be
+    // a float (found by fuzz_mutations).
+    is("fn main() {\n    let x = f(0  .0, t.0.1);\n}\n", "fn main() {\n    let x = f(0 .0, t.0.1);\n}\n");
     kept("fn main() {\n    let a = 1_000.25E+10;\n    let b = 2.5.round() + f64.PI + 1e5;\n    for i in 0..2 {}\n}\n");
 }
 

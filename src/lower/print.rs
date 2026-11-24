@@ -343,6 +343,19 @@ impl Module<'_> {
                 }
                 self.put_lit(&mut g, if fields.len() == 1 { ",)" } else { ")" });
             }
+            // A range (milestone Q2), as Rust's `Debug`: `0..10`, `0..=10`.
+            PrintKind::Val(t @ Type::Struct(id)) if self.prog.structs[*id].generic.is_some() => {
+                let st = self.llty(t);
+                let (b, ft) = self.prog.structs[*id].generic.clone().unwrap();
+                for i in 0..2 {
+                    if i == 1 {
+                        self.put_lit(&mut g, if b.inclusive() { "..=" } else { ".." });
+                    }
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {fi}"));
+                    self.gen_put(&mut g, &ft, &fp);
+                }
+            }
             PrintKind::Val(t @ Type::Struct(id)) => {
                 let st = self.llty(t);
                 let def = &self.prog.structs[*id];

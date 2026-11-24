@@ -453,6 +453,10 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
         Def::Field(id, _) if ix.structs.get(*id).is_some_and(|st| st.tuple) => {
             return Err(format!("`.{name}` is an element of a tuple, named by its position: it can't be renamed"));
         }
+        // A range's `start` or `end` (milestone Q2).
+        Def::Field(id, _) if ix.structs.get(*id).is_some_and(|st| st.generic.is_some()) => {
+            return Err(format!("`{name}` is a field of the built-in `{}`: it can't be renamed", ix.structs[*id].name));
+        }
         Def::Variant(id, _) if ix.enums[*id].generic.is_some() => {
             return Err(format!("`{name}` is a variant of the built-in `{}`: it can't be renamed", if name == "Some" || name == "None" { "Option" } else { "Result" }));
         }

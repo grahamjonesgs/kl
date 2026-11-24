@@ -6,12 +6,12 @@
 //! several errors.
 //!
 //! Precedence, loosest first (as in Rust):
-//!   `||`, `&&`, comparisons (not chainable), `|`, `^`, `&`, `<< >>`,
-//!   `+ -`, `* / %`, `as`, unary `- !`, postfix (call, field, index).
-//! Ranges `a..b` only appear in `for` headers and inside `[ ]` for slicing.
+//!   `..` `..=` (not chainable), `||`, `&&`, comparisons (not chainable),
+//!   `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, `as`, unary `- !`, postfix
+//!   (call, field, index). Inside `[ ]`, `a..b` is a slice's bounds.
 
 use crate::ast::*;
-use crate::diag::{Diags, Span};
+use crate::diag::{Diag, Diags, Span};
 use crate::lexer::{Tok, Token};
 
 type PResult<T> = Result<T, ()>;
@@ -1489,7 +1489,47 @@ impl Parser<'_> {
     // ---- expressions ---------------------------------------------------
 
     pub fn expr(&mut self) -> PResult<Expr> {
+        self.nested(|p| p.range_expr())
+    }
+
+    /// An expression that may not be a range at its top: an index or a
+    /// slice's bound (`a[i..j]` is a slice, not an index by a range).
+    fn expr_no_range(&mut self) -> PResult<Expr> {
         self.nested(|p| p.binary(0))
+    }
+
+    /// `a..b` or `a..=b` (milestone Q2: a range value, as in Rust the
+    /// loosest operator but assignment), or an expression without one.
+    fn range_expr(&mut self) -> PResult<Expr> {
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            let op = if self.at(&Tok::DotDot) { ".." } else { "..=" };
+            self.diags.push(
+                Diag::error(self.span(), format!("a range value needs its start: Kl has no `{op}b` or `..` values (Rust's `RangeTo` and `RangeFull`)"))
+                    .help("write both ends, `0..b`"),
+            );
+            return Err(());
+        }
+        let lo = self.binary(0)?;
+        if !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            return Ok(lo);
+        }
+        let inclusive = self.bump().tok == Tok::DotDotEq;
+        if matches!(self.peek(), Tok::Semi | Tok::RParen | Tok::RBracket | Tok::RBrace | Tok::Comma | Tok::Eof) || (self.no_struct && self.at(&Tok::LBrace)) {
+            let msg = if inclusive {
+                "an inclusive range needs its end (`a..=b`)".to_string()
+            } else {
+                "a range value needs its end: Kl has no `a..` values (Rust's `RangeFrom`)".to_string()
+            };
+            self.diags.push(Diag::error(self.prev_span(), msg).help("write both ends, `a..b`"));
+            return Err(());
+        }
+        let hi = self.binary(0)?;
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            self.diags.error(self.span(), "ranges can't be chained (`a..b..c`); use parentheses");
+            return Err(());
+        }
+        let span = lo.span.to(hi.span);
+        Ok(Expr { kind: ExprKind::Range(Box::new(lo), Box::new(hi), inclusive), span })
     }
 
     /// An expression in the head of `if`/`while`/`for`.
@@ -1610,7 +1650,7 @@ impl Parser<'_> {
     /// After `base[`: an index `base[i]` or a slice `base[lo..hi]` or
     /// `base[lo..=hi]`.
     fn index_or_slice(&mut self, base: Expr) -> PResult<Expr> {
-        let lo = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) { None } else { Some(Box::new(self.expr()?)) };
+        let lo = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) { None } else { Some(Box::new(self.expr_no_range()?)) };
         if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
             let inclusive = self.bump().tok == Tok::DotDotEq;
             let hi = if self.at(&Tok::RBracket) {
@@ -1620,7 +1660,7 @@ impl Parser<'_> {
                 }
                 None
             } else {
-                Some(Box::new(self.expr()?))
+                Some(Box::new(self.expr_no_range()?))
             };
             let end = self.expect(&Tok::RBracket, "`]`")?;
             let span = base.span.to(end);
@@ -1733,14 +1773,9 @@ impl Parser<'_> {
             }
             Tok::LParen => {
                 self.bump();
+                // (`(lo..hi)`, a range, is parsed as any expression is,
+                // milestone Q2.)
                 let mut e = self.with_no_struct(false, |p| p.expr())?;
-                // `(lo..hi)`, `(lo..=hi)`: a range, for `for` (milestone Q).
-                if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
-                    let inclusive = self.bump().tok == Tok::DotDotEq;
-                    let hi = self.with_no_struct(false, |p| p.expr())?;
-                    let end = self.expect(&Tok::RParen, "`)` after the range")?;
-                    return Ok(Expr { kind: ExprKind::Range(Box::new(e), Box::new(hi), inclusive), span: span.to(end) });
-                }
                 // `(a, b)`, `(a,)`: a tuple (milestone Q).
                 if self.at(&Tok::Comma) {
                     let mut elems = vec![e];
@@ -1974,14 +2009,10 @@ impl Parser<'_> {
                 // A name, or (milestone Q) a pattern: `for (a, b) in pairs`.
                 let var = self.pattern()?;
                 self.expect(&Tok::In, "`in`")?;
+                // `lo..hi` is a range expression (milestone Q2), taken
+                // apart here as before.
                 let first = self.cond_expr()?;
-                let iter = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
-                    let inclusive = self.bump().tok == Tok::DotDotEq;
-                    let hi = self.cond_expr()?;
-                    ForIter::Range(Box::new(first), Box::new(hi), inclusive, Vec::new())
-                } else {
-                    range_chain(first)
-                };
+                let iter = range_chain(first);
                 let body = self.block()?;
                 ExprKind::For(label, var, iter, body)
             }
@@ -2348,9 +2379,10 @@ impl Parser<'_> {
     }
 }
 
-/// A `for` loop's sequence that isn't `lo..hi`: a range in parentheses with
+/// A `for` loop's sequence: a range `lo..hi`, or in parentheses with
 /// adapters, `(lo..hi).rev().step_by(k)` (milestone Q), or anything else
-/// (an array, slice or str, or an error the checker reports).
+/// (an array, slice, str or range value, or an error the checker
+/// reports).
 fn range_chain(e: Expr) -> ForIter {
     let mut ops = Vec::new();
     let mut cur = &e;

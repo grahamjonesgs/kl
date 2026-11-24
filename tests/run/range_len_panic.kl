@@ -1,0 +1,17 @@
+// A `RangeInclusive` of every value of a 64-bit type has 2^64 values, one
+// more than `len()`'s u64 holds: it panics, in every build (milestone Q2),
+// where Rust's count would overflow.
+fn whole(lo: i64) -> RangeInclusive<i64> {
+    lo..=i64.MAX
+}
+
+fn main() {
+    print((0..=u64.MAX - 1).len(), " ", whole(i64.MIN + 1).len(), "\n");
+    let r = whole(i64.MIN);
+    print(r.len(), "\n");
+}
+
+// out: 18446744073709551615 18446744073709551615
+// exit: 101
+// stderr: panic at
+// stderr: range_len_panic.kl:11:13: the length of -9223372036854775808..=9223372036854775807 doesn't fit in a u64 (`len()`)

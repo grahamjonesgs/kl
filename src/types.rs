@@ -677,6 +677,73 @@ pub struct StructDef {
     pub packed: bool,
     /// `#[repr(align(N))]` (milestone H): at least N-aligned.
     pub align: Option<u128>,
+    /// An instantiation of a built-in generic struct, `Range<T>` or
+    /// `RangeInclusive<T>` (milestone Q2), with its type argument; None
+    /// for a struct the program declares and for a tuple.
+    pub generic: Option<(BuiltinStruct, Type)>,
+}
+
+/// The built-in generic structs (milestone Q2): the range types, made by
+/// `a..b` and `a..=b`. Each instantiation is an ordinary struct in the
+/// struct table (`Structs::range`), fields `start` and `end` of the
+/// integer type T, as `Option<T>` is an ordinary enum in the enum table:
+/// layout, copies, `==` and debug information are a struct's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuiltinStruct {
+    /// `Range<T>` (`a..b`): `start` included, `end` excluded.
+    Range,
+    /// `RangeInclusive<T>` (`a..=b`): both included; its ends are read
+    /// by the methods `start()` and `end()`, as in Rust.
+    RangeInclusive,
+}
+
+impl BuiltinStruct {
+    pub fn name(self) -> &'static str {
+        match self {
+            BuiltinStruct::Range => "Range",
+            BuiltinStruct::RangeInclusive => "RangeInclusive",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<BuiltinStruct> {
+        match n {
+            "Range" => Some(BuiltinStruct::Range),
+            "RangeInclusive" => Some(BuiltinStruct::RangeInclusive),
+            _ => None,
+        }
+    }
+
+    pub fn inclusive(self) -> bool {
+        self == BuiltinStruct::RangeInclusive
+    }
+
+    /// Its built-in methods, for messages and completion (a `Range`'s
+    /// ends are its fields; a `RangeInclusive`'s are read by methods).
+    pub fn methods(self) -> &'static [&'static str] {
+        match self {
+            BuiltinStruct::Range => &["contains", "is_empty", "len"],
+            BuiltinStruct::RangeInclusive => &["start", "end", "contains", "is_empty", "len"],
+        }
+    }
+
+    /// The name doc_builtins.rs knows the range method `m` by.
+    pub fn doc_name(m: &str) -> &'static str {
+        match m {
+            "start" => "RangeInclusive.start",
+            "end" => "RangeInclusive.end",
+            "contains" => "Range.contains",
+            "is_empty" => "Range.is_empty",
+            _ => "Range.len",
+        }
+    }
+}
+
+/// The range type `t` is (milestone Q2): its kind and integer type.
+pub fn range_of(t: &Type, d: &Defs) -> Option<(BuiltinStruct, IntTy)> {
+    match t {
+        Type::Struct(id) => d.structs.get(*id).and_then(|s| s.generic.as_ref()).and_then(|(b, a)| Some((*b, a.int()?))),
+        _ => None,
+    }
 }
 
 /// Is `t` a tuple type (milestone Q)?
@@ -897,11 +964,12 @@ impl std::ops::IndexMut<EnumId> for Enums {
 pub struct Structs {
     seg: Seg<StructDef>,
     tuples: RefCell<HashMap<Vec<Type>, StructId>>,
+    generic: RefCell<HashMap<(BuiltinStruct, Type), StructId>>,
 }
 
 impl Default for Structs {
     fn default() -> Self {
-        Structs { seg: Seg::default(), tuples: RefCell::new(HashMap::new()) }
+        Structs { seg: Seg::default(), tuples: RefCell::new(HashMap::new()), generic: RefCell::new(HashMap::new()) }
     }
 }
 
@@ -912,6 +980,7 @@ impl Clone for Structs {
             s.push(d.clone());
         }
         *s.tuples.borrow_mut() = self.tuples.borrow().clone();
+        *s.generic.borrow_mut() = self.generic.borrow().clone();
         s
     }
 }
@@ -950,8 +1019,21 @@ impl Structs {
         let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
-        let id = self.push(StructDef { name, fields, tuple: true, packed: false, align: None });
+        let id = self.push(StructDef { name, fields, tuple: true, packed: false, align: None, generic: None });
         self.tuples.borrow_mut().insert(elems, id);
+        id
+    }
+
+    /// The range type `b<t>` (milestone Q2; `t` an integer type): the
+    /// same id each time. Its name is as messages show it, `Range<i64>`.
+    pub fn range(&self, b: BuiltinStruct, t: Type) -> StructId {
+        if let Some(&id) = self.generic.borrow().get(&(b, t.clone())) {
+            return id;
+        }
+        let name = format!("{}<{}>", b.name(), t.int().map_or("{error}", IntTy::name));
+        let fields = vec![("start".to_string(), t.clone()), ("end".to_string(), t.clone())];
+        let id = self.push(StructDef { name, fields, tuple: false, packed: false, align: None, generic: Some((b, t.clone())) });
+        self.generic.borrow_mut().insert((b, t), id);
         id
     }
 }

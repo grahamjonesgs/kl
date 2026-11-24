@@ -368,6 +368,12 @@ impl Globals {
                             self.enums[id].ty(id)
                         }
                         None if self.broken.iter().any(|b| b == k) => Type::Error,
+                        // The built-in range types (milestone Q2), unless
+                        // the program has a type of that name.
+                        None if crate::types::BuiltinStruct::from_name(n).is_some() => {
+                            diags.push(Diag::error(te.span, format!("`{n}` needs its type argument: `{n}<T>`, T an integer type")).help(format!("for example `{n}<i64>`")));
+                            Type::Error
+                        }
                         None if n == "Self" => {
                             diags.push(
                                 Diag::error(te.span, "`Self` names the type of an `impl` block, and this isn't in one")
@@ -483,11 +489,39 @@ impl Globals {
             TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
                 let ts: Vec<Type> = args.iter().map(|a| self.resolve_type(a, diags)).collect();
+                // `Range<T>`, `RangeInclusive<T>` (milestone Q2), unless the
+                // program has a type of that name.
+                if let Some(b) = crate::types::BuiltinStruct::from_name(&name.name)
+                    && !self.struct_ids.contains_key(self.key(&name.name, name.span).as_ref())
+                    && !self.enum_ids.contains_key(self.key(&name.name, name.span).as_ref())
+                {
+                    crate::ide::use_(name.span, crate::ide::Def::Builtin(b.name()));
+                    if ts.len() != 1 {
+                        diags.push(Diag::error(te.span, format!("`{}` takes one type argument, `{}<T>`, but {} {} given", b.name(), b.name(), ts.len(), if ts.len() == 1 { "was" } else { "were" })));
+                        return Type::Error;
+                    }
+                    return match &ts[0] {
+                        Type::Int(_) => Type::Struct(self.structs.range(b, ts[0].clone())),
+                        Type::Error => Type::Error,
+                        t => {
+                            diags.push(
+                                Diag::error(args[0].span, format!("a `{}`'s ends are integers, not {}", b.name(), self.show(t)))
+                                    .note(None, "Kl's ranges are of integers only (i8 to u64), as `for` and `contains` count through them"),
+                            );
+                            Type::Error
+                        }
+                    };
+                }
                 let Some(b) = Builtin::from_name(&name.name) else {
                     let n = &name.name;
                     let known = is_builtin_type(n) || self.struct_ids.contains_key(self.key(n, name.span).as_ref()) || self.enum_ids.contains_key(self.key(n, name.span).as_ref());
                     let msg = if known { format!("`{n}` takes no type arguments") } else { format!("unknown type `{n}`") };
-                    diags.push(Diag::error(te.span, msg).note(None, "only the built-in `Option<T>` and `Result<T, E>` take type arguments: Kl has no generics of its own"));
+                    let mut d = Diag::error(te.span, msg).note(None, "only the built-in `Option<T>`, `Result<T, E>`, `Range<T>` and `RangeInclusive<T>` take type arguments: Kl has no generics of its own");
+                    // A program's own `Range` (milestone Q2).
+                    if known && crate::types::BuiltinStruct::from_name(n).is_some() {
+                        d = d.note(None, format!("this program's own type `{n}` takes the name of the built-in `{n}<T>`: rename it to write both"));
+                    }
+                    diags.push(d);
                     return Type::Error;
                 };
                 if ts.len() != b.arity() {
@@ -898,7 +932,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match item {
             Item::Struct(s) => {
                 g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: false, align: None });
+                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: false, align: None, generic: None });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }

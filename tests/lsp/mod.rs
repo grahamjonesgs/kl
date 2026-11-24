@@ -325,6 +325,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     hardware(s)?;
     floats(s)?;
     patterns_q2(s)?;
+    range_values(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -563,6 +564,44 @@ fn patterns_q2(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 2, &typing);
     let c = s.request(547, "textDocument/completion", &at(&uri, pos(&typing, "    o.", 0, 6)))?;
     has("completion after a match with Q2's patterns", &c, &[r#""label":"unwrap""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2: range values. Hover on a range local (`Range<i64>`), its
+/// type written out, a field and a method; completion after `r.` (a
+/// `Range`'s fields and methods, a `RangeInclusive`'s methods only);
+/// signature help for `contains`; no rename of a built-in field.
+fn range_values(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "fn span(n: u8) -> RangeInclusive<u8> {\n    0..=n\n}\n\nfn main() {\n    let r = 0..10;\n    let q = span(9);\n    print(r.start, r.contains(3), q.end(), q.len());\n    for i in r.rev() {\n        print(i);\n    }\n}\n";
+    let uri = format!("file://{}", dir.join("range_values.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with range values", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(550, "textDocument/hover", &at(&uri, pos(text, "let r", 0, 4)))?;
+    has("hover on a range local", &h, &["Range<i64>"])?;
+    let h = s.request(551, "textDocument/hover", &at(&uri, pos(text, "RangeInclusive<u8>", 0, 2)))?;
+    has("hover on a range type", &h, &["RangeInclusive<T>", "both included"])?;
+    let h = s.request(552, "textDocument/hover", &at(&uri, pos(text, "r.start", 0, 3)))?;
+    has("hover on a range's field", &h, &["start: i64", "field of the built-in `Range<i64>`"])?;
+    let h = s.request(553, "textDocument/hover", &at(&uri, pos(text, "contains", 0, 1)))?;
+    has("hover on a range's method", &h, &["fn contains(self, x: T) -> bool"])?;
+    let h = s.request(554, "textDocument/hover", &at(&uri, pos(text, "q.len", 0, 3)))?;
+    has("hover on a range's len", &h, &["fn len(self) -> u64", "2^64"])?;
+    let h = s.request(555, "textDocument/hover", &at(&uri, pos(text, "print(i)", 0, 6)))?;
+    has("hover on the loop variable over a range value", &h, &["i: i64"])?;
+    let sh = result(s.request(556, "textDocument/signatureHelp", &at(&uri, pos(text, "contains(3)", 0, 9))))?;
+    has("signature help for contains", &sig_label(&sh), &["contains(x: T) -> bool [x: T]"])?;
+    let r = s.request(557, "textDocument/prepareRename", &at(&uri, pos(text, "r.start", 0, 3)))?;
+    has("no rename of a range's field", &r, &["is a field of the built-in `Range<i64>`"])?;
+    let typing = text.replace("    for i in", "    r.\n    q.\n    for i in");
+    change(s, &uri, 2, &typing);
+    let c = s.request(558, "textDocument/completion", &at(&uri, pos(&typing, "    r.\n", 0, 6)))?;
+    has("completion of a Range's members", &c, &[r#""label":"start""#, r#""label":"end""#, r#""label":"contains""#, r#""label":"is_empty""#, r#""label":"len""#])?;
+    let c = s.request(559, "textDocument/completion", &at(&uri, pos(&typing, "    q.\n", 0, 6)))?;
+    has("completion of a RangeInclusive's methods", &c, &[r#""label":"start""#, r#""label":"end""#, r#""label":"contains""#, r#""kind":2"#])?;
+    lacks("completion of a RangeInclusive's methods", &c, &[r#""kind":5"#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

@@ -59,7 +59,11 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "f64",
         "`f64` is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU, which has no FPU (compiler-rt's routines: an add or multiply costs about a hundred instructions). Its methods are Rust's. Those IEEE defines exactly (arithmetic, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `abs`, `min`, `max`, `powi`, the conversions) give the same bits on every target; the C library's (`sin`, `exp`, `ln`, `pow`, ...) may differ in the last bit between glibc, musl and picolibc, and between -O0 and -O2 (LLVM computes a call on constants with the PC's libm). The guide's chapter 2.",
     ),
-    ("loops", "Ranges in loops", "A `for` loop runs over a range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself). In parentheses, the range takes adapters in any order and number. A range is a `for` loop's sequence only: Kl has no range values. The guide's chapter 3."),
+    (
+        "loops",
+        "Ranges",
+        "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the adapters `.rev()` and `.step_by(k)` in any order and number; the adapters make no value of their own (Kl has no iterator values). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
+    ),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
 ];
 
@@ -400,8 +404,8 @@ assert_eq(s[1..=2], \"el\");
         group: "loops",
         id: "method.range.rev",
         names: &["rev", "range.rev"],
-        sig: "for i in (lo..hi).rev() { ... }",
-        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0.
+        sig: "for i in (lo..hi).rev() { ... }\nfor i in r.rev() { ... }",
+        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0. Only as a `for` loop's sequence, on a range in parentheses or a range value (`r.rev()`): it makes no value of its own.
 
 ```kl
 var sum = 0;
@@ -415,8 +419,8 @@ assert_eq(sum, 4321);
         group: "loops",
         id: "method.range.step_by",
         names: &["step_by", "range.step_by"],
-        sig: "for i in (lo..hi).step_by(k) { ... }",
-        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value.
+        sig: "for i in (lo..hi).step_by(k) { ... }\nfor i in r.step_by(k) { ... }",
+        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value. Only as a `for` loop's sequence, as `.rev()`.
 
 ```kl
 var n = 0;
@@ -424,6 +428,90 @@ for i in (0..10).step_by(3) {
     n += i;
 }
 assert_eq(n, 18);
+```",
+    },
+    // ---- range values (milestone Q2) --------------------------------------
+    Builtin {
+        group: "loops",
+        id: "type.Range",
+        names: &["Range", "Range<T>"],
+        sig: "struct Range<T> { start: T, end: T }",
+        doc: "The values of `a..b`: from `start` up to before `end`, T an integer type (the ends' type: a literal takes the other end's, else i64). Its fields `start` and `end` are read and written as a struct's. Plain data: copied, never moved, so `for i in r` leaves `r` as it was. `==` compares both ends; `print` writes `0..10`. Not across C.
+
+```kl
+var r = 2..5;
+assert_eq(r.len(), 3);
+r.end = 10;
+assert(r.contains(9));
+assert_eq(format(r), \"2..10\");
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "type.RangeInclusive",
+        names: &["RangeInclusive", "RangeInclusive<T>"],
+        sig: "RangeInclusive<T>",
+        doc: "The values of `a..=b`: from its start up to its end, both included, so `0..=u8.MAX` holds every u8. As in Rust its ends are read by the methods `start()` and `end()` (it has no public fields). Plain data, compared with `==` and printed as `0..=10`, as a `Range` is.
+
+```kl
+let r = 1..=3;
+assert_eq(r.end(), 3);
+assert_eq(r.len(), 3);
+assert_eq(format(r), \"1..=3\");
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "field.Range.start",
+        names: &["Range.start", "Range.end"],
+        sig: "r.start: T\nr.end: T",
+        doc: "A `Range`'s first value and the value it stops before: fields, readable, and assignable in a `var`.",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.RangeInclusive.start",
+        names: &["RangeInclusive.start"],
+        sig: "fn start(self) -> T",
+        doc: "A `RangeInclusive`'s first value.",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.RangeInclusive.end",
+        names: &["RangeInclusive.end"],
+        sig: "fn end(self) -> T",
+        doc: "A `RangeInclusive`'s last value.",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.Range.contains",
+        names: &["Range.contains", "RangeInclusive.contains"],
+        sig: "fn contains(self, x: T) -> bool",
+        doc: "Is `x` in the range: `start <= x && x < end` (`x <= end` for `..=`)?
+
+```kl
+let digits = 0..=9;
+assert(digits.contains(9));
+assert(!(0..9).contains(9));
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.Range.is_empty",
+        names: &["Range.is_empty", "RangeInclusive.is_empty"],
+        sig: "fn is_empty(self) -> bool",
+        doc: "Has the range no values: `start >= end` (`start > end` for `..=`)?",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.Range.len",
+        names: &["Range.len", "RangeInclusive.len"],
+        sig: "fn len(self) -> u64",
+        doc: "How many values the range has, as a u64 whatever T is (0 when empty), worked out without overflow even for `i64.MIN..i64.MAX`. A `RangeInclusive` of every value of a 64-bit type (`0..=u64.MAX`) has 2^64, one more than a u64 holds: its `len()` panics, in every build.
+
+```kl
+assert_eq((-3..3).len(), 6);
+assert_eq((5..=5).len(), 1);
+assert_eq((i8.MIN..=i8.MAX).len(), 256);
 ```",
     },
     // ---- types -----------------------------------------------------------

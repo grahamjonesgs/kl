@@ -51,7 +51,7 @@ syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_
 " `#[unsafe(link_section = ".x")]`: an unsafe attribute, as Rust 2024's
 syn keyword klAttrUnsafe  unsafe contained
 syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttrUnsafe
-syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\)\>"
+syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\|Range\|RangeInclusive\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations

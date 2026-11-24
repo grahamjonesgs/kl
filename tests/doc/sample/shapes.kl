@@ -128,3 +128,8 @@ pub let SUM: i64 = 1 // one
 pub fn corner(s: Shape) -> (Point, i64) {
     (Point { x: 0, y: 0 }, area(s))
 }
+
+/// The rows a shape spans, as a range value (milestone Q2).
+pub fn rows(s: Shape) -> Range<i64> {
+    0..area(s)
+}
