@@ -1,5 +1,5 @@
-// `every`: the period's range and unit, only one per program, and a
-// `wait until` that could never end because interrupts are off.
+// `every`: the period's range and unit (several are fine: milestone Q),
+// and a `wait until` that could never end because interrupts are off.
 shared var t: u32 = 0;
 
 every 0 ms {}
@@ -20,7 +20,7 @@ fn f() -> bool { true }
 
 // error: every_errors.kl:5:7: error: an `every` period must be 1 ms to 42949 ms
 // error: every_errors.kl:6:7: error: an `every` period must be 1 ms to 42949 ms
-// error: every_errors.kl:6:1: error: a program can have only one `every`
+// no-error: only one `every`
 // error: every_errors.kl:7:9: error: expected a unit, `ms` or `s` (`every 100 ms { ... }`), found identifier `us`
-// error: every_errors.kl:9:5: error: this `wait until` can never end: it waits for a `shared` variable, but interrupts are off in the `every` handler
+// error: every_errors.kl:9:5: error: this `wait until` can never end: it waits for a `shared` variable, but interrupts are off in the `every 10 ms` handler
 // error: every_errors.kl:14:9: error: this `wait until` can never end: it waits for a `shared` variable, but interrupts are off inside `critical`

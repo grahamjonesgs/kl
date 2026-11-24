@@ -97,12 +97,23 @@ pub enum HandlerKind {
 }
 
 impl Program {
-    /// The `every` handler's period in milliseconds, if the program has one.
+    /// The timer's period in milliseconds for the `every` handlers, if the
+    /// program has any: the one handler's period, or (milestone Q) the
+    /// greatest common divisor of their periods, the tick from which a
+    /// dispatcher runs each when it is due (lower.rs `every_dispatcher`).
     pub fn every_ms(&self) -> Option<u64> {
-        self.handlers.iter().find_map(|h| match h.kind {
-            HandlerKind::Every(ms) => Some(ms),
-            HandlerKind::Interrupt(_) => None,
-        })
+        self.every_periods().into_iter().reduce(gcd)
+    }
+
+    /// The `every` handlers' periods in milliseconds, in declaration order.
+    pub fn every_periods(&self) -> Vec<u64> {
+        self.handlers
+            .iter()
+            .filter_map(|h| match h.kind {
+                HandlerKind::Every(ms) => Some(ms),
+                HandlerKind::Interrupt(_) => None,
+            })
+            .collect()
     }
 }
 
@@ -401,4 +412,9 @@ impl Pat {
             _ => true,
         }
     }
+}
+
+/// The greatest common divisor.
+pub fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
 }

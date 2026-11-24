@@ -247,7 +247,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let handler = prog.handlers.iter().find(|h| h.func == id);
         let mut fl = FnLower::new(&mut m, f);
         if let Some(h) = handler {
-            fl.handler = Some((handler_body_name(h, baremetal), h.ack));
+            fl.handler = Some((handler_body_name(prog, h, baremetal), h.ack));
         }
         fl.function();
         funcs.push_str(&fl.finish());
@@ -292,15 +292,23 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     out.push_str(&m.globals);
     out.push('\n');
     if baremetal && !prog.handlers.is_empty() {
+        // (Several `every` handlers share source 0, milestone Q.)
+        let mut sources: Vec<u32> = Vec::new();
         for h in &prog.handlers {
-            out.push_str(&trampoline(h.source));
-            let _ = writeln!(out, "declare void @kl_irq_entry_{}()", h.source);
+            if !sources.contains(&h.source) {
+                sources.push(h.source);
+            }
+        }
+        for &s in &sources {
+            out.push_str(&trampoline(s));
+            let _ = writeln!(out, "declare void @kl_irq_entry_{s}()");
         }
         // The bodies are called only from the module asm.
-        let used: Vec<String> = prog.handlers.iter().map(|h| format!("ptr @kl_irq_body_{}", h.source)).collect();
+        let used: Vec<String> = sources.iter().map(|s| format!("ptr @kl_irq_body_{s}")).collect();
         let _ = writeln!(out, "@llvm.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"\n", used.len(), used.join(", "));
     }
     out.push_str(&funcs);
+    out.push_str(&every_dispatcher(prog, baremetal));
     out.push_str(&exports);
     out.push_str(&m.helpers);
     if checked {
@@ -479,8 +487,49 @@ const EPRINT_DECLS: [&str; 4] = [
 
 /// The function a handler's body becomes: called from the trampoline
 /// `kl_irq_entry_N` on bare metal, by the runtime's signal handler hosted.
-fn handler_body_name(h: &hir::Handler, baremetal: bool) -> String {
-    if baremetal { format!("kl_irq_body_{}", h.source) } else { "kl_every_body".to_string() }
+fn handler_body_name(prog: &Program, h: &hir::Handler, baremetal: bool) -> String {
+    let base = if baremetal { format!("kl_irq_body_{}", h.source) } else { "kl_every_body".to_string() };
+    // Several `every` handlers (milestone Q): each body is `BASE.K` (K from
+    // 1, in declaration order), and BASE is the dispatcher that runs them.
+    let everies: Vec<usize> = prog.handlers.iter().filter(|x| matches!(x.kind, hir::HandlerKind::Every(_))).map(|x| x.func).collect();
+    match everies.iter().position(|&f| f == h.func) {
+        Some(k) if everies.len() > 1 => format!("{base}.{}", k + 1),
+        _ => base,
+    }
+}
+
+/// With several `every` handlers (milestone Q), the function the timer
+/// runs (`@kl_every_body` hosted, `@kl_irq_body_0` on bare metal), every
+/// `hir::Program::every_ms` (the gcd of the periods): a counter per handler
+/// counts its ticks, and each handler whose period is up runs, one after
+/// another in declaration order. It runs with the timer's signal blocked
+/// (hosted) or interrupts off (bare metal), so no handler interrupts
+/// another. Empty with one handler or none.
+fn every_dispatcher(prog: &Program, baremetal: bool) -> String {
+    let periods = prog.every_periods();
+    if periods.len() < 2 {
+        return String::new();
+    }
+    let tick = prog.every_ms().unwrap_or(1).max(1);
+    let base = if baremetal { "kl_irq_body_0" } else { "kl_every_body" };
+    let mut out = String::new();
+    for k in 1..=periods.len() {
+        let _ = writeln!(out, "@kl.every.ticks.{k} = internal global i64 0");
+    }
+    let _ = writeln!(out, "\ndefine void @{base}() #0 {{\nentry:");
+    for (i, ms) in periods.iter().enumerate() {
+        let k = i + 1;
+        let _ = writeln!(out, "  %c{k} = load i64, ptr @kl.every.ticks.{k}");
+        let _ = writeln!(out, "  %n{k} = add i64 %c{k}, 1");
+        let _ = writeln!(out, "  %due{k} = icmp eq i64 %n{k}, {}", ms / tick);
+        let _ = writeln!(out, "  %s{k} = select i1 %due{k}, i64 0, i64 %n{k}");
+        let _ = writeln!(out, "  store i64 %s{k}, ptr @kl.every.ticks.{k}");
+        let _ = writeln!(out, "  br i1 %due{k}, label %run{k}, label %next{k}");
+        let _ = writeln!(out, "run{k}:\n  call void @{base}.{k}()\n  br label %next{k}");
+        let _ = writeln!(out, "next{k}:");
+    }
+    let _ = writeln!(out, "  ret void\n}}\n");
+    out
 }
 
 /// The entry of interrupt source `n` (module asm): INT_VECn points here.
@@ -535,8 +584,14 @@ fn start_handlers(prog: &Program, baremetal: bool) -> String {
         // Writing TIMER_PERIOD restarts the count.
         let _ = writeln!(out, "  store volatile i64 {}, {}, align 8", ms * CYCLES_PER_MS, mmio(TIMER_PERIOD));
     }
+    let mut done: Vec<u32> = Vec::new();
     for h in &prog.handlers {
         let n = h.source;
+        // (Several `every` handlers share source 0, milestone Q.)
+        if done.contains(&n) {
+            continue;
+        }
+        done.push(n);
         let _ = writeln!(out, "  %vec{n} = ptrtoint ptr @kl_irq_entry_{n} to i64");
         let _ = writeln!(out, "  store volatile i64 %vec{n}, {}, align 8", mmio(INT_VEC0 + 8 * n as u64));
     }

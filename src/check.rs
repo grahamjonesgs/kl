@@ -145,15 +145,16 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             ast::Item::Every(e) => {
                 let ms = every_period(e, diags);
-                (&e.body, e.span, "the `every` handler".to_string(), hir::HandlerKind::Every(ms), 0, None)
+                // With several (milestone Q), each is named by its period.
+                let several = module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count() > 1;
+                let what = if several { format!("the `every {} {}` handler", e.period.0, e.unit.name) } else { "the `every` handler".to_string() };
+                (&e.body, e.span, what, hir::HandlerKind::Every(ms), 0, None)
             }
             _ => continue,
         };
-        if let Some((prev, at, _)) = handlers.iter().find(|(h, _, _)| h.source == source) {
+        // Several `every` handlers share the timer (milestone Q).
+        if let Some((prev, at, _)) = handlers.iter().find(|(h, _, _)| h.source == source && !(matches!(h.kind, hir::HandlerKind::Every(_)) && matches!(kind, hir::HandlerKind::Every(_)))) {
             let d = match (&prev.kind, &kind) {
-                (hir::HandlerKind::Every(_), hir::HandlerKind::Every(_)) => {
-                    Diag::error(span, "a program can have only one `every`").note(Some(*at), "the first `every` is here")
-                }
                 (hir::HandlerKind::Every(_), _) | (_, hir::HandlerKind::Every(_)) => {
                     Diag::error(span, "`every` and an interrupt handler for source 0 can't both be used: `every` runs from the timer interrupt (source 0)")
                         .note(Some(*at), "the other one is here")
@@ -164,9 +165,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         }
         let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
         c.handler = Some(what.clone());
+        let everies = module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count();
         let name = match &kind {
             hir::HandlerKind::Interrupt(n) => format!("irq.{n}"),
-            hir::HandlerKind::Every(_) => "every".to_string(),
+            hir::HandlerKind::Every(_) if everies == 1 => "every".to_string(),
+            // Several (milestone Q): `every.1`, `every.2`, ... in order.
+            hir::HandlerKind::Every(_) => format!("every.{}", handlers.iter().filter(|(h, _, _)| matches!(h.kind, hir::HandlerKind::Every(_))).count() + 1),
         };
         let f = c.handler_body(body, &name, span);
         let id = g.funcs.len() + handlers.len();
