@@ -101,7 +101,7 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
         let r = (decl.lo as usize).saturating_sub(df.base).min(df.text.len());
         let ls = df.text[..r].rfind('\n').map_or(0, |i| i + 1);
         let start = ls + (df.text[ls..r].len() - df.text[ls..r].trim_start().len());
-        let words_ok = df.text[start..r].split_whitespace().all(|w| matches!(w, "fn" | "struct" | "enum" | "let" | "var" | "shared" | "unsafe" | "test"));
+        let words_ok = df.text[start..r].split_whitespace().all(|w| matches!(w, "fn" | "struct" | "enum" | "let" | "var" | "shared" | "unsafe" | "extern" | "export" | "test"));
         if words_ok && !a.module.mods.list.get(dk).is_some_and(|md| md.builtin) {
             let at = (df.base + start) as u32;
             let name = df.text.get(r..(decl.hi as usize).saturating_sub(df.base)).unwrap_or("it");

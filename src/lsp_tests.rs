@@ -326,6 +326,7 @@ fn rename_sample() -> Vec<PathBuf> {
         "tests/lsp/sample.kl",
         "tests/lsp/methods/main.kl",
         "tests/lsp/mods/main.kl",
+        "tests/lsp/rename/main.kl",
         "examples/reaction.kl",
         "examples/display_demo.kl",
         "examples/irq_blink.kl",
@@ -699,6 +700,11 @@ fn quick_fix_module_items() {
     let prog = "use shapes;\n\nfn main() {\n    print(shapes.half(4));\n}\n";
     let out = quick_fix(&[(FIX_MAIN, prog), (m, shapes)], FIX_MAIN, "is private to module `shapes`", "make `half` `pub`", Target::X86_64Linux);
     assert!(out[1].1.contains("\npub fn half(n: i64)"), "{}", out[1].1);
+    // `pub` before an `extern fn`.
+    let cmod = "/// C's absolute value.\nextern fn labs(x: i64) -> i64;\n";
+    let prog = "use shapes;\n\nfn main() {\n    print(unsafe { shapes.labs(-2) });\n}\n";
+    let out = quick_fix(&[(FIX_MAIN, prog), (m, cmod)], FIX_MAIN, "is private to module `shapes`", "make `labs` `pub`", Target::X86_64Linux);
+    assert!(out[1].1.contains("\npub extern fn labs("), "{}", out[1].1);
     // A fix offered on a module's document, in the program's context.
     let broken = "pub fn twice(n: i64) -> i64 {\n    let k = 2;\n    k = 3;\n    k * n\n}\n";
     let prog = "use shapes;\n\nfn main() {\n    print(shapes.twice(2));\n}\n";
