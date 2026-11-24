@@ -28,6 +28,8 @@ syn match klNumber "\<0[xX][0-9A-Fa-f_]\+\>"
 syn match klNumber "\<0[bB][01_]\+\>"
 syn match klNumber "\<0[oO][0-7_]\+\>"
 syn match klNumber "\<[0-9][0-9_]*\>"
+" f64 literals (milestone N): 1.5, 1e-3, 2.5E10.
+syn match klNumber "\.\@<!\<[0-9][0-9_]*\(\.[0-9][0-9_]*\([eE][+-]\=_*[0-9][0-9_]*\)\=\|[eE][+-]\=_*[0-9][0-9_]*\)\>"
 
 " Keywords
 syn keyword klConditional if else match
@@ -47,7 +49,7 @@ syn keyword klBuiltin     print eprint alloc free append panic take swap clone f
 syn keyword klBuiltin     size_of align_of offset_of
 syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_\(add\|sub\|and\|or\|xor\|max\|min\)\)\ze\s*("
 syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber
-syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\|Option\|Result\)\>"
+syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations

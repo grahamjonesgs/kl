@@ -1893,6 +1893,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on f64 (tests/debug/float)".into(), Box::new(move || debug::lldb_float(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on several `every` at -O2 (tests/debug/every)".into(), Box::new(move || debug::lldb_every(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb across C and Kl (tests/debug/ffi)".into(), Box::new(move || debug::lldb_ffi(&d2))));

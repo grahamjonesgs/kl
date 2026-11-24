@@ -521,6 +521,42 @@ pub fn lldb_tuple(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on f64 (milestone N): tests/debug/float/main.kl; f64 is a typedef
+/// of `double`, and kl_lldb.py's summary writes it as Kl does inside a
+/// value (`2.0`, `1e300`).
+pub fn lldb_float(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/float");
+    let exe = out_dir.join("float.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable x r xs o".into(),
+        "expression x * 2".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(f64) x = 1.5",
+        "(Reading) r = (volts = -0.25, count = 3)",
+        "(f64[3]) xs = ([0] = 0.5, [1] = 2.0, [2] = 1e300)",
+        "(Option<f64>) o = Some(6.25)",
+        "(f64) $0 = 3.0",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "float")?;
+    in_order(&out, &expect)
+}
+
 /// lldb across C and Kl (milestone F): tests/debug/ffi/main.kl calls C,
 /// which calls back an `export fn`. A breakpoint by file:line in it,
 /// `bt` through the C wrapper and the C function to Kl's main, the C
