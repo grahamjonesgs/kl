@@ -349,6 +349,74 @@ impl FnChecker<'_> {
         Some(w)
     }
 
+    /// The alternatives nested in pattern `ap` (checked as `hp`, of type
+    /// `t`), each as its path in `P::of(hp)` (the index of a value, or of
+    /// an alternative, at each step) and its alternatives' spans.
+    fn nested_ors(&self, ap: &ast::Pattern, hp: &hir::Pat, t: &Type, path: &mut Vec<usize>, out: &mut Vec<(Vec<usize>, Vec<Span>)>) {
+        // The parts inside: (index, pattern, checked pattern, type).
+        let mut kids: Vec<(usize, &ast::Pattern, &hir::Pat, Type)> = Vec::new();
+        match (&ap.kind, hp) {
+            (ast::PatKind::Or(aps), hir::Pat::Or(hps)) if aps.len() == hps.len() => {
+                out.push((path.clone(), aps.iter().map(|a| a.span).collect()));
+                kids.extend(aps.iter().zip(hps).enumerate().map(|(k, (a, h))| (k, a, h, t.clone())));
+            }
+            (ast::PatKind::Tuple(aps), hir::Pat::Struct(hps)) if aps.len() == hps.len() => {
+                let ts = self.ctor_tys(t, &Ctor::Single);
+                kids.extend(aps.iter().zip(hps).enumerate().map(|(k, (a, h))| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error))));
+            }
+            (ast::PatKind::Struct { fields, .. }, hir::Pat::Struct(hps)) => {
+                let Type::Struct(id) = t else { return };
+                let def = &self.g.structs[*id];
+                for (f, a) in fields {
+                    if let Some(k) = def.fields.iter().position(|(n, _)| *n == f.name).filter(|&k| k < hps.len()) {
+                        kids.push((k, a, &hps[k], def.fields[k].1.clone()));
+                    }
+                }
+            }
+            (ast::PatKind::Variant { fields: Some(aps), .. } | ast::PatKind::Builtin { fields: Some(aps), .. }, hir::Pat::Variant(vi, hps)) if aps.len() == hps.len() => {
+                let ts = self.ctor_tys(t, &Ctor::Variant(*vi));
+                kids.extend(aps.iter().zip(hps).enumerate().map(|(k, (a, h))| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error))));
+            }
+            _ => {}
+        }
+        for (k, a, h, t) in kids {
+            path.push(k);
+            self.nested_ors(a, h, &t, path, out);
+            path.pop();
+        }
+    }
+
+    /// The pattern at `path` in `p` (see `nested_ors`).
+    fn at<'p>(p: &'p P, path: &[usize]) -> Option<&'p P> {
+        match (path.split_first(), p) {
+            (None, _) => Some(p),
+            (Some((&k, rest)), P::C(_, ps) | P::Or(ps)) => Self::at(ps.get(k)?, rest),
+            _ => None,
+        }
+    }
+
+    /// `p` with the pattern at `path` replaced by `new`, and each
+    /// alternative on the way there by its branch on the path: alone (the
+    /// values that reach the pattern at `path`), or with the alternatives
+    /// before it when `before` (the values tried before it).
+    fn focused(p: &P, path: &[usize], new: P, before: bool) -> P {
+        let Some((&k, rest)) = path.split_first() else { return new };
+        match p {
+            P::C(c, ps) => {
+                let mut ps = ps.clone();
+                ps[k] = Self::focused(&ps[k], rest, new, before);
+                P::C(c.clone(), ps)
+            }
+            P::Or(ps) if before => {
+                let mut alts = ps[..k].to_vec();
+                alts.push(Self::focused(&ps[k], rest, new, before));
+                P::Or(alts)
+            }
+            P::Or(ps) => Self::focused(&ps[k], rest, new, before),
+            P::Wild => P::Wild,
+        }
+    }
+
     /// A witness pattern as Kl writes it.
     fn shown(&self, p: &P, t: &Type) -> String {
         let P::C(c, ps) = p else {
@@ -415,6 +483,28 @@ impl FnChecker<'_> {
                         }
                     };
                     self.error(p.span, format!("this pattern is never reached: {why}"));
+                } else {
+                    // Each alternative inside, against the rows above and
+                    // the alternatives before it (`Some(true | true)`).
+                    let mut ors = Vec::new();
+                    self.nested_ors(p, hp, sty, &mut Vec::new(), &mut ors);
+                    for (path, spans) in ors {
+                        let Some(P::Or(alts)) = Self::at(&q[0], &path) else { continue };
+                        let alts = alts.clone();
+                        for (j, (alt, aspan)) in alts.iter().zip(spans).enumerate() {
+                            let qj = vec![Self::focused(&q[0], &path, alt.clone(), false)];
+                            let mut above = above.clone();
+                            above.push(vec![Self::focused(&q[0], &path, P::Or(alts[..j].to_vec()), true)]);
+                            let useful = self.useful(&above, &qj, &tys);
+                            if self.cov_gave_up() {
+                                return self.too_complex(span, "match");
+                            }
+                            if !useful {
+                                let why = if j == 0 { "the patterns above match" } else { "the alternatives before it (with the patterns above) match" };
+                                self.error(aspan, format!("this pattern is never reached: {why} every value it does"));
+                            }
+                        }
+                    }
                 }
                 mine.push(q);
             }

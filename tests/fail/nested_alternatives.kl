@@ -1,0 +1,46 @@
+// An alternative inside a pattern that is never reached is reported, as
+// one at the top is (milestone Q's review): by the arms above, or by the
+// alternatives before it. Alternatives are tried in order, so a later one
+// never makes an earlier one unreachable.
+enum E { A, B, C }
+
+fn main() {
+    let o: Option<bool> = Some(true);
+    match o {
+        Some(true | true) => {}
+        Some(_ | false) => {}
+        None => {}
+    }
+    match o {
+        Some(true) => {}
+        Some(true | false) => {}
+        None => {}
+    }
+    match (o, E.A) {
+        (Some((true | false) | true), E.A | E.B) => {}
+        (_, E.C | E.A | E.C) => {}
+        _ => {}
+    }
+    // All reached: no error.
+    match (o, E.B) {
+        (Some(true | false), E.A) => {}
+        (Some(false) | None, E.B | E.C) => {}
+        (Some(true), E.B | E.C) => {}
+        (None, E.A) => {}
+    }
+}
+
+// error: nested_alternatives.kl:10:21: error: this pattern is never reached: the alternatives before it (with the patterns above) match every value it does
+// error: nested_alternatives.kl:11:18: error: this pattern is never reached: the alternatives before it (with the patterns above) match every value it does
+// error: nested_alternatives.kl:16:14: error: this pattern is never reached: the patterns above match every value it does
+// error: nested_alternatives.kl:20:32: error: this pattern is never reached
+// error: nested_alternatives.kl:21:25: error: this pattern is never reached
+// no-error: nested_alternatives.kl:20:16
+// no-error: nested_alternatives.kl:20:23
+// no-error: nested_alternatives.kl:21:13
+// no-error: nested_alternatives.kl:21:19
+// no-error: nested_alternatives.kl:25
+// no-error: nested_alternatives.kl:26
+// no-error: nested_alternatives.kl:27
+// no-error: nested_alternatives.kl:28
+// no-error: nested_alternatives.kl:29
