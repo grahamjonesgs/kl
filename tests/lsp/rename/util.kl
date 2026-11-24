@@ -1,0 +1,34 @@
+// tests/lsp/mod.rs `rename`: a module two programs use (main.kl and
+// other.kl).
+
+/// A level gauge.
+pub struct Gauge {
+    level: i64,
+}
+
+pub enum Dial { Low, High }
+
+/// The largest level.
+pub let MAX: i64 = 10;
+
+impl Gauge {
+    /// A gauge at `level`.
+    pub fn at(level: i64) -> Gauge {
+        Gauge { level: level }
+    }
+
+    /// The level, at most MAX.
+    pub fn read(self) -> i64 {
+        if self.level > MAX { MAX } else { self.level }
+    }
+}
+
+/// Twice `n`.
+pub fn helper(n: i64) -> i64 {
+    2 * n
+}
+
+/// Four times `n`.
+pub fn quad(n: i64) -> i64 {
+    helper(helper(n))
+}

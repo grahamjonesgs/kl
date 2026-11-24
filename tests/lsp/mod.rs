@@ -1,7 +1,7 @@
 //! `klc lsp`: a scripted session over its stdin and stdout, as an editor
 //! would drive it: initialize, open documents, change them, and ask for
-//! diagnostics, hovers, definitions, references, completion, symbols and
-//! formatting.
+//! diagnostics, hovers, definitions, references, completion, symbols,
+//! formatting, rename, signature help and quick fixes.
 //! The program asked about is tests/lsp/sample.kl.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -9,6 +9,12 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::KLC;
+
+/// klc's JSON value, to read the answers of milestone L's requests.
+#[allow(dead_code, unused_imports)]
+#[path = "../../src/json.rs"]
+mod json;
+use json::Json;
 
 struct Session {
     child: Child,
@@ -173,7 +179,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     let uri = format!("file://{}", path.display());
 
     let init = s.request(1, "initialize", r#"{"processId":null,"capabilities":{},"initializationOptions":{"target":"x86_64-linux"}}"#)?;
-    has("initialize", &init, &[r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
+    has("initialize", &init, &[r#""renameProvider":{"prepareProvider":true}"#, r#""signatureHelpProvider":{"triggerCharacters":["(",","]"#, r#""codeActionProvider":{"codeActionKinds":["quickfix"]}"#, r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
     s.notify("initialized", "{}");
     open(s, &uri, &text);
     let d = s.diagnostics(&uri)?;
@@ -312,6 +318,9 @@ fn script(s: &mut Session) -> Result<(), String> {
     os_module(s)?;
     testing(s)?;
     formatting(s)?;
+    rename(s)?;
+    signature_help(s)?;
+    quick_fixes(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -735,5 +744,301 @@ fn modules(s: &mut Session) -> Result<(), String> {
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     let d = s.latest_diagnostics(&luri)?;
     has("a module checked alone", &d, &["unknown name `Board`"])?;
+    Ok(())
+}
+
+// ---- milestone L ------------------------------------------------------------------
+
+/// The result of a response, parsed (an error's message as Err).
+fn result(resp: Result<String, String>) -> Result<Json, String> {
+    let resp = resp?;
+    let j = Json::parse(&resp).map_err(|e| format!("a response that isn't JSON ({e}): {resp}"))?;
+    if !j.get("error").is_null() {
+        return Err(j.get("error").get("message").str().unwrap_or("").to_string());
+    }
+    Ok(j.get("result").clone())
+}
+
+fn rename_at(uri: &str, p: (usize, usize), new: &str) -> String {
+    format!(r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{},"character":{}}},"newName":{}}}"#, q(uri), p.0, p.1, q(new))
+}
+
+/// Apply the edits of a WorkspaceEdit for `uri` to `text`.
+fn apply_edits(edit: &Json, uri: &str, text: &str) -> String {
+    let list = edit.get("changes").get(uri).arr().to_vec();
+    let starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    // (UTF-16 positions are bytes here: the files are ASCII.)
+    let off = |p: &Json| starts[p.get("line").num().unwrap() as usize] + p.get("character").num().unwrap() as usize;
+    let mut es: Vec<(usize, usize, String)> = list.iter().map(|e| (off(e.get("range").get("start")), off(e.get("range").get("end")), e.get("newText").str().unwrap().to_string())).collect();
+    es.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = text.to_string();
+    for (lo, hi, t) in es {
+        out.replace_range(lo..hi, &t);
+    }
+    out
+}
+
+/// A rename that must be refused with a message containing each of
+/// `wants`.
+fn refused(s: &mut Session, id: u32, what: &str, uri: &str, p: (usize, usize), new: &str, wants: &[&str]) -> Result<(), String> {
+    match result(s.request(id, "textDocument/rename", &rename_at(uri, p, new))) {
+        Ok(r) => Err(format!("{what}: renamed, not refused: {r}")),
+        Err(msg) => has(what, &msg, wants),
+    }
+}
+
+/// Rename (milestone L, tests/lsp/rename): prepareRename's range and
+/// placeholder; locals, labels, fields, variants, methods, types,
+/// functions and constants renamed in every file of the program (a
+/// module's item also in the other program using the module, a file
+/// that isn't open, and in `use m.{x}` lists), from the program's
+/// document and from the module's; and every refusal.
+fn rename(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/rename");
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    let (main, util, other) = (read("main.kl"), read("util.kl"), read("other.kl"));
+    let uri = |f: &str| format!("file://{}", dir.join(f).display());
+    let (muri, uuri, ouri) = (uri("main.kl"), uri("util.kl"), uri("other.kl"));
+    open(s, &muri, &main);
+    let d = s.latest_diagnostics(&muri)?;
+    has("diagnostics of the rename program", &d, &[r#""diagnostics":[]"#])?;
+
+    // prepareRename: the name's range and text; null off a name; an error
+    // on a name that can't be renamed.
+    let p = result(s.request(200, "textDocument/prepareRename", &at(&muri, pos(&main, "sum += helper", 0, 9))))?;
+    let (hl, hc) = pos(&main, "sum += helper", 0, 7);
+    has("prepareRename", &p.to_string(), &[r#""placeholder":"helper""#, &format!(r#""start":{{"line":{hl},"character":{hc}}}"#), &format!(r#""end":{{"line":{hl},"character":{}}}"#, hc + 6)])?;
+    let p = result(s.request(201, "textDocument/prepareRename", &at(&muri, pos(&main, "for i in", 0, 1))))?;
+    if !p.is_null() {
+        return Err(format!("prepareRename on a keyword: {p}"));
+    }
+    match result(s.request(202, "textDocument/prepareRename", &at(&muri, pos(&main, "print(count", 0, 1)))) {
+        Err(m) => has("prepareRename on a built-in", &m, &["`print` is built into Kl"])?,
+        Ok(r) => return Err(format!("prepareRename on a built-in: {r}")),
+    }
+
+    // A local: its declaration and uses, nothing else.
+    let e = result(s.request(203, "textDocument/rename", &rename_at(&muri, pos(&main, "count = total", 0, 1), "n")))?;
+    let got = apply_edits(&e, &muri, &main);
+    has("rename of a local", &got, &["let n = total(&g, 1);", "print(n, \" \""])?;
+    if e.get("changes").get(&uuri).arr().len() + e.get("changes").get(&ouri).arr().len() > 0 {
+        return Err(format!("a local's rename changed other files: {e}"));
+    }
+    // A label.
+    let e = result(s.request(204, "textDocument/rename", &rename_at(&muri, pos(&main, "break 'outer", 0, 8), "rows")))?;
+    let got = apply_edits(&e, &muri, &main);
+    has("rename of a label", &got, &["'rows: for i in", "break 'rows;"])?;
+    let e = result(s.request(205, "textDocument/rename", &rename_at(&muri, pos(&main, "'outer: for", 0, 1), "'top")))?;
+    has("rename of a label from its loop", &apply_edits(&e, &muri, &main), &["'top: for i in", "break 'top;"])?;
+
+    // A module's function brought in with `use util.{helper}`: the list,
+    // the calls, the module, and the other program (not open).
+    let e = result(s.request(206, "textDocument/rename", &rename_at(&muri, pos(&main, "sum += helper", 0, 9), "double")))?;
+    has("rename of a module's function: the program", &apply_edits(&e, &muri, &main), &["use util.{double};", "sum += double(j);"])?;
+    has("rename of a module's function: the module", &apply_edits(&e, &uuri, &util), &["pub fn double(n: i64)", "double(double(n))"])?;
+    has("rename of a module's function: the other program", &apply_edits(&e, &ouri, &other), &["util.Gauge.at(util.double(1))"])?;
+    // A struct with methods: `impl`, types, literals, `Self` kept.
+    let e = result(s.request(207, "textDocument/rename", &rename_at(&muri, pos(&main, "util.Gauge.at", 0, 6), "Meter")))?;
+    has("rename of a struct: the module", &apply_edits(&e, &uuri, &util), &["pub struct Meter {", "impl Meter {", "-> Meter {", "Meter { level: level }"])?;
+    has("rename of a struct: the programs", &apply_edits(&e, &muri, &main), &["g: *const util.Meter", "util.Meter.at(4)"])?;
+    has("rename of a struct: the other program", &apply_edits(&e, &ouri, &other), &["util.Meter.at("])?;
+    // A method, a field, a variant, a constant, a function.
+    let e = result(s.request(208, "textDocument/rename", &rename_at(&muri, pos(&main, "g.read()", 0, 3), "level_now")))?;
+    has("rename of a method", &apply_edits(&e, &uuri, &util), &["pub fn level_now(self)"])?;
+    has("rename of a method: calls", &apply_edits(&e, &ouri, &other), &["print(g.level_now(),"])?;
+    let e = result(s.request(209, "textDocument/rename", &rename_at(&muri, pos(&main, "Dial.High", 0, 6), "Top")))?;
+    has("rename of a variant", &apply_edits(&e, &uuri, &util), &["pub enum Dial { Low, Top }"])?;
+    has("rename of a variant: uses", &apply_edits(&e, &muri, &main), &["util.Dial.Top;"])?;
+    let e = result(s.request(210, "textDocument/rename", &rename_at(&muri, pos(&main, "LIMIT {", 0, 1), "ROWS")))?;
+    has("rename of a constant", &apply_edits(&e, &muri, &main), &["let ROWS: i64 = 3;", "0..ROWS {"])?;
+    let e = result(s.request(211, "textDocument/rename", &rename_at(&muri, pos(&main, "fn total", 0, 4), "sum_up")))?;
+    has("rename of a function", &apply_edits(&e, &muri, &main), &["fn sum_up(g:", "let count = sum_up(&g, 1);"])?;
+
+    // From the module's document, with no program open: the programs
+    // next to it that use it are found on disk.
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&muri)));
+    open(s, &uuri, &util);
+    let e = result(s.request(212, "textDocument/rename", &rename_at(&uuri, pos(&util, "level: i64", 0, 1), "height")))?;
+    has("rename of a field from the module", &apply_edits(&e, &uuri, &util), &["    height: i64,", "Gauge { height: level }", "self.height > MAX"])?;
+    let e = result(s.request(213, "textDocument/rename", &rename_at(&uuri, pos(&util, "pub fn quad", 0, 7), "times4")))?;
+    has("rename from the module: the programs on disk", &apply_edits(&e, &muri, &main), &["util.times4(1)"])?;
+    let e = result(s.request(214, "textDocument/rename", &rename_at(&uuri, pos(&util, "MAX {", 0, 0), "TOP")))?;
+    has("rename of a module's constant", &apply_edits(&e, &uuri, &util), &["pub let TOP: i64 = 10;", "self.level > TOP { TOP }"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uuri)));
+    open(s, &muri, &main);
+
+    // Refusals: what isn't the program's, and clashes.
+    let at_ = |pat: &str, d: usize| pos(&main, pat, 0, d);
+    refused(s, 220, "a built-in", &muri, at_("print(count", 1), "show", &["`print` is built into Kl"])?;
+    refused(s, 221, "an extern fn", &muri, at_("abs(-2)", 1), "absolute", &["`abs` is an `extern fn`", "C function's symbol"])?;
+    refused(s, 222, "main", &muri, at_("fn main", 4), "start", &["`main` is where the program starts"])?;
+    refused(s, 223, "a module", &muri, at_("util.quad", 1), "tools", &["`util` is a module", "renaming a module isn't supported"])?;
+    refused(s, 224, "not a name", &muri, at_("count = total", 1), "2x", &["`2x` isn't a name"])?;
+    refused(s, 225, "a keyword", &muri, at_("count = total", 1), "while", &["`while` is a keyword or a built-in name"])?;
+    refused(s, 226, "a built-in name", &muri, at_("count = total", 1), "String", &["`String` is a keyword or a built-in name"])?;
+    refused(s, 227, "a local hiding a local", &muri, at_("count = total", 1), "g", &["at main.kl:28:9", "`g` would hide the local variable `g` declared at main.kl:26:9"])?;
+    refused(s, 228, "a local hiding a function", &muri, at_("count = total", 1), "total", &["`total` already names the function `total`"])?;
+    refused(s, 229, "a parameter captured", &muri, at_("extra: i64", 1), "sum", &["`sum` is already the local variable `sum`"])?;
+    refused(s, 230, "a function clashing with a constant", &muri, at_("fn total", 4), "LIMIT", &["the program's file already has a constant `LIMIT`"])?;
+    refused(s, 231, "a constant hidden by a local", &muri, at_("LIMIT {", 1), "sum", &["the local variable `sum`", "would hide it"])?;
+    refused(s, 232, "a label around a label", &muri, at_("'outer: for", 1), "cols", &["the loop at main.kl:12:9 inside or around it is labelled `'cols`"])?;
+    refused(s, 237, "a label inside a label", &muri, at_("continue 'cols", 11), "outer", &["is labelled `'outer`"])?;
+    refused(s, 233, "a field clash", &muri, at_("g.read()", 3), "level", &["`util.Gauge` already has a field `level`"])?;
+    refused(s, 234, "a variant clash", &muri, at_("Dial.High", 6), "Low", &["enum `util.Dial` already has a variant `Low`"])?;
+    refused(s, 235, "a module item clash", &muri, at_("util.quad", 6), "helper", &["module `util` already has a function `helper`"])?;
+    refused(s, 236, "an item brought in", &muri, at_("fn total", 4), "helper", &["already brings in `util.helper` as `helper`"])?;
+
+    // A program of one file: the refusals that need their own code.
+    let one = "use board;\nuse text;\n\ndevice Lamp at 0xF0090000 {\n    reg level : RW u32 @ 0x0;\n}\n\nstruct P { x: i64 }\n\nimpl P {\n    fn get(self) -> i64 {\n        self.x\n    }\n\n    fn make() -> Self {\n        Self { x: 1 }\n    }\n}\n\nexport fn kl_tick(n: i64) -> i64 {\n    n\n}\n\nfn main() {\n    let o = Some(1);\n    let p = P.make();\n    Board.leds = 1;\n    Lamp.level = 2;\n    print(o, p.get(), text.parse_int(\"1\"), kl_tick(1));\n}\n";
+    let ouri2 = format!("file://{}", dir.join("one.kl").display());
+    open(s, &ouri2, one);
+    let at1 = |pat: &str, d: usize| pos(one, pat, 0, d);
+    refused(s, 240, "a built-in variant", &ouri2, at1("Some(1)", 1), "Just", &["`Some` is a variant of the built-in `Option`"])?;
+    refused(s, 241, "klc's library", &ouri2, at1("parse_int", 1), "parse", &["`parse_int` is part of klc's library (lib/text.kl)"])?;
+    refused(s, 242, "a register", &ouri2, at1("leds", 1), "lights", &["is a device or register of klc's library (lib/board.kl"])?;
+    refused(s, 243, "a device", &ouri2, at1("Board.leds", 1), "Card", &["is a device or register of klc's library"])?;
+    refused(s, 238, "the program's own device", &ouri2, at1("Lamp.level = 2", 1), "Light", &["renaming devices and registers isn't supported"])?;
+    refused(s, 244, "self", &ouri2, at1("self.x", 1), "me", &["`self` is a method's receiver"])?;
+    refused(s, 245, "Self", &ouri2, at1("Self { x", 1), "Me", &["`Self` names the type of its `impl` block"])?;
+    refused(s, 246, "an export fn", &ouri2, at1("kl_tick(1)", 1), "tick", &["`kl_tick` is an `export fn`", "C calls it by this name"])?;
+    refused(s, 247, "a method clashing with a field", &ouri2, at1("fn get", 4), "x", &["`P` already has a field `x`"])?;
+    refused(s, 248, "a method clashing with a method", &ouri2, at1("fn get", 4), "make", &["`P` already has a function `make`"])?;
+    // `Self` is kept when the type is renamed.
+    let e = result(s.request(249, "textDocument/rename", &rename_at(&ouri2, at1("struct P", 7), "Q")))?;
+    has("rename of a type keeps Self", &apply_edits(&e, &ouri2, one), &["struct Q {", "impl Q {", "-> Self {", "Self { x: 1 }", "let p = Q.make();"])?;
+    // A syntax error anywhere: refused.
+    change(s, &ouri2, 2, &one.replace("    Board.leds = 1;\n", "    Board.leds = ;\n"));
+    refused(s, 250, "a program with a syntax error", &ouri2, at1("let o", 4), "opt", &["has a syntax error", "fix it first"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&ouri2)));
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&muri)));
+    Ok(())
+}
+
+fn sig_label(r: &Json) -> String {
+    let sigs = r.get("signatures").arr();
+    let i = r.get("activeSignature").num().unwrap_or(0.0) as usize;
+    let s = &sigs[i.min(sigs.len().saturating_sub(1))];
+    let label = s.get("label").str().unwrap_or("").to_string();
+    let a = r.get("activeParameter").num().unwrap_or(0.0) as usize;
+    let active = s.get("parameters").arr().get(a).map_or(String::new(), |p| {
+        let l = p.get("label").arr();
+        let (lo, hi) = (l[0].num().unwrap() as usize, l[1].num().unwrap() as usize);
+        label.chars().skip(lo).take(hi - lo).collect()
+    });
+    format!("{label} [{active}] {}", s.get("documentation").get("value").str().unwrap_or(""))
+}
+
+/// Signature help (milestone L): functions, methods (the receiver not a
+/// parameter), associated functions, extern fns, function values, enum
+/// variants, the built-ins, nested calls, on text that doesn't parse, and
+/// nothing outside a call's parentheses or in a string.
+fn signature_help(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "extern fn labs(x: i64) -> i64;\n\nenum Shape { Dot, Circle(i64), Rect(i64, i64) }\n\nstruct P { x: i64 }\n\nimpl P {\n    /// A point at `x`.\n    fn at(x: i64) -> P {\n        P { x: x }\n    }\n\n    /// Moves it by `d` and `e`.\n    fn shift(var self, d: i64, e: i64) {\n        self.x += d + e;\n    }\n}\n\n/// Adds three numbers.\nfn add3(a: i64, b: i64, c: i64) -> i64 {\n    a + b + c\n}\n\nfn main() {\n    let f: fn(i64, i64, i64) -> i64 = add3;\n    var p = P.at(1);\n    p.shift(1, 2);\n    P.shift(&p, 3, 4);\n    let s = Shape.Rect(1, 2);\n    let n = add3(1, f(1, 2, 3), unsafe { labs(-1) });\n    assert_eq(n, 9);\n    print(\"(a, b\", s, n);\n    var xs: [dyn]i64 = [];\n    append(&xs, 1, 2);\n    let b = alloc([]i64, 4);\n    free(b);\n    free(xs);\n}\n";
+    let uri = format!("file://{}", dir.join("sig.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of the signature program", &d, &[r#""diagnostics":[]"#])?;
+    let mut id = 300;
+    let mut ask = |s: &mut Session, t: &str, pat: &str, delta: usize| -> Result<Json, String> {
+        id += 1;
+        result(s.request(id, "textDocument/signatureHelp", &at(&uri, pos(t, pat, 0, delta))))
+    };
+    let cases: &[(&str, usize, &[&str])] = &[
+        ("add3(1, f(", 5, &["fn add3(a: i64, b: i64, c: i64) -> i64 [a: i64] Adds three numbers."]),
+        ("add3(1, f(", 8, &["fn add3(a: i64, b: i64, c: i64) -> i64 [b: i64]"]),
+        ("f(1, 2, 3)", 5, &["f: fn(i64, i64, i64) -> i64 [i64]"]),
+        ("labs(-1)", 5, &["extern fn labs(x: i64) -> i64 [x: i64]", "C function `labs`: calls need `unsafe`"]),
+        ("labs(-1) }", 10, &["fn add3(a: i64, b: i64, c: i64) -> i64 [c: i64]"]),
+        ("p.shift(1, 2)", 11, &["fn P.shift(var self, d: i64, e: i64) [e: i64] Moves it by `d` and `e`."]),
+        ("P.shift(&p, 3", 13, &["fn P.shift(self: *P, d: i64, e: i64) [d: i64]"]),
+        ("P.at(1)", 5, &["fn P.at(x: i64) -> P [x: i64] A point at `x`."]),
+        ("Shape.Rect(1, 2)", 14, &["Shape.Rect(i64, i64) -> Shape [i64]"]),
+        ("assert_eq(n, 9)", 13, &["assert_eq(left: T, right: T) [right: T]"]),
+        ("print(\"(a, b\", s, n)", 18, &["print(values...) [values...]"]),
+        ("append(&xs, 1, 2)", 15, &["append(xs: *[dyn]T | *String, values...) [values...]"]),
+        ("alloc([]i64, 4)", 13, &["alloc([]T, n: i64) -> box []T [n: i64]"]),
+        ("free(b)", 5, &["free(x: box T | box []T | [dyn]T | String) [x:"]),
+    ];
+    for (pat, delta, wants) in cases {
+        let r = ask(s, text, pat, *delta)?;
+        has(&format!("signature help at `{pat}` + {delta}"), &sig_label(&r), wants)?;
+    }
+    // Nothing: in a string's parentheses, outside a call, on a declaration.
+    for (pat, delta) in [("print(\"(a, b\"", 10), ("let s = Shape", 4), ("fn add3(a", 8)] {
+        let r = ask(s, text, pat, delta)?;
+        if !r.is_null() {
+            return Err(format!("signature help at `{pat}` + {delta}: {r}"));
+        }
+    }
+    // While typing: the line doesn't parse.
+    let typing = text.replace("    assert_eq(n, 9);\n", "    let m = add3(n, \n    P.shift(&p, add3(1, 2, \n");
+    change(s, &uri, 2, &typing);
+    let r = ask(s, &typing, "add3(n, \n", 8)?;
+    has("signature help on a line being typed", &sig_label(&r), &["fn add3(a: i64, b: i64, c: i64) -> i64 [b: i64]"])?;
+    let r = ask(s, &typing, "add3(1, 2, \n", 11)?;
+    has("signature help in a nested call being typed", &sig_label(&r), &["fn add3(a: i64, b: i64, c: i64) -> i64 [c: i64]"])?;
+    let typing = text.replace("    assert_eq(n, 9);\n", "    p.shift(\n");
+    change(s, &uri, 3, &typing);
+    let r = ask(s, &typing, "p.shift(\n", 8)?;
+    has("signature help of a method being typed", &sig_label(&r), &["fn P.shift(var self, d: i64, e: i64) [d: i64]"])?;
+    // In parentheses that group, or an array, in the arguments: the call's.
+    let typing = text.replace("    assert_eq(n, 9);\n", "    let m = add3(1, (2 + \n    print([1, \n");
+    change(s, &uri, 4, &typing);
+    let r = ask(s, &typing, "(2 + \n", 5)?;
+    has("signature help in grouping parentheses", &sig_label(&r), &["fn add3(a: i64, b: i64, c: i64) -> i64 [b: i64]"])?;
+    let r = ask(s, &typing, "print([1, \n", 10)?;
+    has("signature help in an array argument", &sig_label(&r), &["print(values...) [values...]"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Quick fixes over the protocol (milestone L; each fix is applied and
+/// checked again in src/lsp_tests.rs): a code action of kind quickfix
+/// with its diagnostic and edit, for a document and for a module's
+/// document; none outside the diagnostic's range.
+fn quick_fixes(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "fn main() {\n    let total = 1;\n    total = 2;\n    print(totl);\n}\n";
+    let uri = format!("file://{}", dir.join("fixes.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics with fixes", &d, &["cannot assign to `total`", "unknown name `totl`", "did you mean `total`?"])?;
+    let range = |l0: usize, c0: usize, l1: usize, c1: usize| format!(r#"{{"start":{{"line":{l0},"character":{c0}}},"end":{{"line":{l1},"character":{c1}}}}}"#);
+    let ca = |r: String| format!(r#"{{"textDocument":{{"uri":{}}},"range":{r},"context":{{"diagnostics":[]}}}}"#, q(&uri));
+    let a = result(s.request(400, "textDocument/codeAction", &ca(range(2, 4, 2, 9))))?;
+    has("the fix of `let`", &a.to_string(), &[r#""title":"declare `total` with `var`""#, r#""kind":"quickfix""#, r#""newText":"var""#, &range(1, 4, 1, 7), "cannot assign to `total`"])?;
+    lacks("the fix of `let`", &a.to_string(), &["change `totl`"])?;
+    let a = result(s.request(401, "textDocument/codeAction", &ca(range(3, 10, 3, 10))))?;
+    has("the fix of a misspelling", &a.to_string(), &[r#""title":"change `totl` to `total`""#, r#""newText":"total""#, &range(3, 10, 3, 14)])?;
+    let a = result(s.request(402, "textDocument/codeAction", &ca(range(0, 0, 0, 2))))?;
+    if !a.arr().is_empty() {
+        return Err(format!("code actions where there is no problem: {a}"));
+    }
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    // A module's document: the fix of a problem in it, with its program open.
+    let mdir = dir.join("mods");
+    let main = std::fs::read_to_string(mdir.join("main.kl")).unwrap();
+    let shapes = std::fs::read_to_string(mdir.join("shapes.kl")).unwrap();
+    let (muri, suri) = (format!("file://{}", mdir.join("main.kl").display()), format!("file://{}", mdir.join("shapes.kl").display()));
+    open(s, &muri, &main);
+    let broken = shapes.replace("    mul(r.w, r.h)\n", "    let k = 1;\n    k = 2;\n    mul(r.w, r.h) * k\n");
+    open(s, &suri, &broken);
+    let d = s.latest_diagnostics(&suri)?;
+    has("a problem in a module's document", &d, &["cannot assign to `k`"])?;
+    let (kl, _) = pos(&broken, "    k = 2;", 0, 0);
+    let a = result(s.request(403, "textDocument/codeAction", &format!(r#"{{"textDocument":{{"uri":{}}},"range":{},"context":{{"diagnostics":[]}}}}"#, q(&suri), range(kl, 4, kl, 5))))?;
+    has("a fix in a module's document", &a.to_string(), &[r#""title":"declare `k` with `var`""#, &suri])?;
+    // A private item of a module that isn't open: `pub` added in its file.
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&suri)));
+    let private = main.replace("    let a = shapes.area(&r);\n", "    let a = shapes.mul(2, 3);\n");
+    change(s, &muri, 2, &private);
+    let d = s.latest_diagnostics(&muri)?;
+    has("a private item", &d, &["is private to module `shapes`"])?;
+    let (pl, pc) = pos(&private, "mul(2", 0, 0);
+    let a = result(s.request(404, "textDocument/codeAction", &format!(r#"{{"textDocument":{{"uri":{}}},"range":{},"context":{{"diagnostics":[]}}}}"#, q(&muri), range(pl, pc, pl, pc + 3))))?;
+    let (ml, _) = pos(&shapes, "fn mul", 0, 0);
+    has("`pub` in a module that isn't open", &a.to_string(), &[r#""title":"make `mul` `pub`""#, &suri, r#""newText":"pub ""#, &range(ml, 0, ml, 0)])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&muri)));
     Ok(())
 }

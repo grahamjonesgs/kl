@@ -1,0 +1,314 @@
+//! Signature help (milestone L): `textDocument/signatureHelp`.
+//!
+//! The call around the cursor is found in the document's tokens, so it
+//! works on text that doesn't parse yet: going back from the cursor, the
+//! first call's `(` not closed before it (a `{` or `;` first means the
+//! cursor isn't in a call's arguments; grouping parentheses and an array
+//! are inside one of them), and the commas at its level before the
+//! cursor give the active parameter. The callee is the
+//! name (or expression) just before the `(`: what the checker recorded
+//! there, in the document's analysis or, when that item didn't parse, in
+//! a probe whose call is closed after its `(` (the rest of the line, or of
+//! the item, left out). Functions, methods (the receiver not a parameter
+//! when called on a value), associated functions, `extern fn`s, enum
+//! variants, values of function type, and the built-ins (with their fixed
+//! shapes; `print`, `format` and `os.eprint` take any values, shown as
+//! `values...`, which stays the active parameter).
+
+use super::*;
+use crate::lexer::{self, Tok, Token};
+
+/// One signature: its label, each parameter's place in it (UTF-16
+/// offsets), its documentation, and from which parameter on the rest
+/// repeat (`values...`).
+struct SigInfo {
+    label: String,
+    params: Vec<(usize, usize)>,
+    doc: String,
+    variadic: Option<usize>,
+}
+
+/// Build a signature: `head` (`fn f(`), the parameters, `tail` (`) -> T`).
+fn build(head: &str, params: &[String], tail: &str, doc: String, variadic: Option<usize>) -> SigInfo {
+    let mut label = head.to_string();
+    let mut spans = Vec::new();
+    for (i, p) in params.iter().enumerate() {
+        if i > 0 {
+            label.push_str(", ");
+        }
+        let lo = label.encode_utf16().count();
+        label.push_str(p);
+        spans.push((lo, label.encode_utf16().count()));
+    }
+    label.push_str(tail);
+    SigInfo { label, params: spans, doc, variadic }
+}
+
+/// The built-ins' shapes.
+fn builtin_sigs(name: &str) -> Vec<SigInfo> {
+    let doc = builtin_doc(name).to_string();
+    let one = |head: &str, ps: &[&str], tail: &str, variadic: Option<usize>| build(head, &ps.iter().map(|p| p.to_string()).collect::<Vec<_>>(), tail, doc.clone(), variadic);
+    match name {
+        "print" => vec![one("print(", &["values..."], ")", Some(0))],
+        "format" => vec![one("format(", &["values..."], ") -> String", Some(0))],
+        "eprint" => vec![one("os.eprint(", &["values..."], ")", Some(0))],
+        "assert" => vec![one("assert(", &["condition: bool"], ")", None), one("assert(", &["condition: bool", "message: str"], ")", None)],
+        "assert_eq" => vec![one("assert_eq(", &["left: T", "right: T"], ")", None)],
+        "assert_ne" => vec![one("assert_ne(", &["left: T", "right: T"], ")", None)],
+        "alloc" => vec![one("alloc(", &["T"], ") -> box T", None), one("alloc(", &["[]T", "n: i64"], ") -> box []T", None)],
+        "free" => vec![one("free(", &["x: box T | box []T | [dyn]T | String"], ")", None)],
+        "append" => vec![one("append(", &["xs: *[dyn]T | *String", "values..."], ")", Some(1))],
+        "panic" => vec![one("panic(", &["message: str"], ") -> !", None)],
+        "take" => vec![one("take(", &["p: *T"], ") -> T", None)],
+        "swap" => vec![one("swap(", &["a: *T", "b: *T"], ")", None)],
+        "clone" => vec![one("clone(", &["x: T"], ") -> T", None)],
+        "trigger" => vec![one("trigger(", &[], ")", None)],
+        "Some" => vec![one("Some(", &["value: T"], ") -> Option<T>", None)],
+        "Ok" => vec![one("Ok(", &["value: T"], ") -> Result<T, E>", None)],
+        "Err" => vec![one("Err(", &["error: E"], ") -> Result<T, E>", None)],
+        "is_some" | "is_none" | "is_ok" | "is_err" => vec![one(&format!("{name}("), &[], ") -> bool", None)],
+        "unwrap" => vec![one("unwrap(", &[], ") -> T", None)],
+        "unwrap_err" => vec![one("unwrap_err(", &[], ") -> E", None)],
+        "expect" => vec![one("expect(", &["message: str"], ") -> T", None)],
+        "unwrap_or" => vec![one("unwrap_or(", &["default: T"], ") -> T", None)],
+        _ => Vec::new(),
+    }
+}
+
+/// A function's signature; `on_value`: called as `x.f(...)`, so its
+/// receiver isn't a parameter.
+fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
+    let recv = f.method.as_ref().and_then(|m| m.recv);
+    let abi = match f.abi {
+        ast::FnAbi::Kl => "",
+        ast::FnAbi::Extern(_) => "extern ",
+        ast::FnAbi::Export(_) => "export ",
+    };
+    let uns = if f.unsafe_ { "unsafe " } else { "" };
+    let mut head = format!("{uns}{abi}fn {}(", f.name);
+    let mut params: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, t))).collect();
+    if let Some(r) = recv
+        && on_value
+        && !params.is_empty()
+    {
+        params.remove(0);
+        head.push_str(r.written());
+        if !params.is_empty() {
+            head.push_str(", ");
+        }
+    }
+    let tail = if matches!(f.ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, &f.ret)) };
+    let mut doc = doc_comment(a, f.span);
+    if let ast::FnAbi::Extern(_) = f.abi {
+        let note = format!("C function `{}`: calls need `unsafe`", crate::names::c_symbol(&f.name));
+        doc = if doc.is_empty() { note } else { format!("{doc}\n\n{note}") };
+    }
+    build(&head, &params, &tail, doc, None)
+}
+
+/// A value of function type `fn(A, B) -> R`, called by `name`.
+fn fn_type_sig(a: &Analysis, name: &str, t: &Type) -> Option<SigInfo> {
+    let Type::Fn(ps, ret) = t else { return None };
+    let params: Vec<String> = ps.iter().map(|t| show(a, t)).collect();
+    let tail = if matches!(**ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, ret)) };
+    let head = if name.is_empty() { "fn(".to_string() } else { format!("{name}: fn(") };
+    Some(build(&head, &params, &tail, String::new(), None))
+}
+
+/// The tokens of the text (comments left out), without the end.
+fn tokens(text: &str) -> Vec<Token> {
+    let mut d = crate::diag::Diags::default();
+    let mut t = lexer::lex(text, 0, &mut d);
+    t.pop();
+    t
+}
+
+/// The call around `off`: the index of its `(` in `toks`, the number of
+/// commas at its level before `off` (in the argument the cursor's
+/// grouping parentheses or array are), and the closers of the brackets
+/// around the call that its statement leaves open (`)` or `]`, innermost
+/// first).
+fn call_at(toks: &[Token], off: usize) -> Option<(usize, usize, Vec<&'static str>)> {
+    let before = toks.iter().take_while(|t| t.span.hi as usize <= off).count();
+    let mut depth = 0i64;
+    let mut commas = 0;
+    let mut open = None;
+    for i in (0..before).rev() {
+        match toks[i].tok {
+            Tok::RParen | Tok::RBracket | Tok::RBrace => depth += 1,
+            Tok::LParen | Tok::LBracket | Tok::LBrace if depth > 0 => depth -= 1,
+            Tok::LParen if is_call(toks, i) => {
+                open = Some(i);
+                break;
+            }
+            // In parentheses that group, or an array, inside a call's
+            // arguments: that argument of the call outside.
+            Tok::LParen | Tok::LBracket => commas = 0,
+            Tok::LBrace => return None,
+            Tok::Semi if depth == 0 => return None,
+            Tok::Comma if depth == 0 => commas += 1,
+            _ => {}
+        }
+    }
+    let open = open?;
+    // The brackets around it, up to its statement's start.
+    let mut closers = Vec::new();
+    let mut depth = 0i64;
+    for i in (0..open).rev() {
+        match toks[i].tok {
+            Tok::RParen | Tok::RBracket | Tok::RBrace => depth += 1,
+            Tok::LParen | Tok::LBracket | Tok::LBrace if depth > 0 => depth -= 1,
+            Tok::LParen => closers.push(")"),
+            Tok::LBracket => closers.push("]"),
+            Tok::LBrace => break,
+            Tok::Semi if depth == 0 => break,
+            _ => {}
+        }
+    }
+    Some((open, commas, closers))
+}
+
+/// Is the `(` at `i` a call's: after a name (not a declaration's, `fn
+/// f(`), or after `)` or `]` (a function value's)?
+fn is_call(toks: &[Token], i: usize) -> bool {
+    match i.checked_sub(1).map(|j| &toks[j].tok) {
+        Some(Tok::Ident(_)) => !(i >= 2 && matches!(toks[i - 2].tok, Tok::Fn)),
+        Some(Tok::RParen | Tok::RBracket) => true,
+        _ => false,
+    }
+}
+
+/// Probes of the text with the call at `open` closed, so that its item
+/// parses: the rest of the line left out, or the rest of the item.
+fn probes(text: &str, toks: &[Token], open: usize, off: usize, closers: &[&str]) -> Vec<String> {
+    let at = toks[open].span.hi as usize;
+    let close = format!("){};", closers.concat());
+    let eol = text[off..].find('\n').map_or(text.len(), |i| off + i);
+    let mut out = vec![format!("{}{close}{}", &text[..at], &text[eol..])];
+    // The braces open at the cursor, closed; then the next item.
+    let mut braces = 0usize;
+    for t in toks.iter().take_while(|t| (t.span.hi as usize) <= at) {
+        match t.tok {
+            Tok::LBrace => braces += 1,
+            Tok::RBrace => braces = braces.saturating_sub(1),
+            _ => {}
+        }
+    }
+    const STARTS: &[&str] = &["fn ", "pub ", "struct ", "enum ", "impl ", "use ", "extern ", "export ", "unsafe ", "test ", "device ", "let ", "var ", "shared ", "interrupt ", "every ", "///"];
+    let mut next = text.len();
+    let mut i = eol;
+    while i < text.len() {
+        let line_end = text[i + 1..].find('\n').map_or(text.len(), |j| i + 1 + j);
+        let line = &text[(i + 1).min(text.len())..line_end];
+        if STARTS.iter().any(|s| line.starts_with(s)) {
+            next = i + 1;
+            break;
+        }
+        i = line_end;
+    }
+    out.push(format!("{}{close}{}\n{}", &text[..at], "}".repeat(braces), &text[next.min(text.len())..]));
+    out
+}
+
+/// What the callee ending at `end` is, in analysis `a`: a definition
+/// recorded there, else the type of the expression there.
+fn callee_def(a: &Analysis, end: usize) -> Option<(Span, Def)> {
+    a.index
+        .uses
+        .iter()
+        .filter(|(sp, d)| sp.hi as usize == end && a.in_main(sp.lo) && !matches!(d, Def::Struct(_) | Def::Enum(_) | Def::Device(_)))
+        .min_by_key(|(sp, _)| sp.hi - sp.lo)
+        .cloned()
+}
+
+/// The signatures of the callee ending at `end` (its tokens before the
+/// `(` are `toks[..open]`), in analysis `a`.
+fn sigs_in(a: &Analysis, toks: &[Token], open: usize, end: usize) -> Option<Vec<SigInfo>> {
+    let text = a.text();
+    if let Some((sp, def)) = callee_def(a, end) {
+        let name = text.get(sp.lo as usize..sp.hi as usize).unwrap_or("");
+        return Some(match def {
+            Def::Func(id) => {
+                let f = a.index.funcs.get(id)?;
+                // `x.f(...)` on a value, unless `x` is a type (`T.f(...)`).
+                let on_value = open >= 3 && matches!(toks[open - 2].tok, Tok::Dot) && {
+                    let base_end = toks[open - 3].span.hi as usize;
+                    let is_type = matches!(&toks[open - 3].tok, Tok::Ident(n) if n == "Self")
+                        || a.index.uses.iter().any(|(s, d)| s.hi as usize == base_end && matches!(d, Def::Struct(_) | Def::Enum(_)));
+                    !is_type
+                };
+                vec![func_sig(a, f, on_value && f.method.as_ref().is_some_and(|m| m.recv.is_some()))]
+            }
+            Def::Builtin(b) => builtin_sigs(b),
+            Def::Variant(eid, i) => {
+                let e = a.index.enums.get(eid)?;
+                let v = e.variants.get(i)?;
+                let ps: Vec<String> = v.fields.iter().map(|t| show(a, t)).collect();
+                let doc = a.index.enum_spans.get(eid).map_or(String::new(), |sp| doc_comment(a, *sp));
+                vec![build(&format!("{}.{}(", e.name, v.name), &ps, &format!(") -> {}", e.name), doc, None)]
+            }
+            Def::Local(decl) => vec![fn_type_sig(a, name, &a.index.local(decl)?.ty)?],
+            Def::Global(id) => vec![fn_type_sig(a, name, a.index.globals.get(id)?.ty.as_ref()?)?],
+            _ => return None,
+        });
+    }
+    // A built-in that records no use (`alloc(...)`), by its name.
+    if let Some(Tok::Ident(n)) = open.checked_sub(1).map(|i| &toks[i].tok)
+        && crate::names::BUILTIN_FUNCS.contains(&n.as_str())
+        && !(open >= 2 && matches!(toks[open - 2].tok, Tok::Dot))
+    {
+        return Some(builtin_sigs(n));
+    }
+    // An expression of function type (`fs[0](...)`).
+    let t = a.index.exprs.iter().filter(|(sp, t)| sp.hi as usize == end && matches!(t, Type::Fn(..))).max_by_key(|(sp, _)| sp.hi - sp.lo).map(|(_, t)| t.clone())?;
+    Some(vec![fn_type_sig(a, "", &t)?])
+}
+
+pub(super) fn signature_help(a: &Analysis, uri: &str, off: usize, target: &Target) -> Json {
+    let text = a.text();
+    let off = off.min(text.len());
+    let toks = tokens(text);
+    // Not inside a string, a character or a comment.
+    if toks.iter().any(|t| (t.span.lo as usize) < off && off < t.span.hi as usize && matches!(t.tok, Tok::Str(_) | Tok::Char(_))) {
+        return Json::Null;
+    }
+    let prev = toks.iter().take_while(|t| t.span.hi as usize <= off).last().map_or(0, |t| t.span.hi as usize);
+    if text.get(prev..off).is_some_and(|gap| gap.contains("//") || gap.contains("/*")) {
+        return Json::Null;
+    }
+    let Some((open, commas, closers)) = call_at(&toks, off) else { return Json::Null };
+    // The callee: what ends just before the `(` (`is_call`).
+    let end = toks[open - 1].span.hi as usize;
+    let mut sigs = sigs_in(a, &toks, open, end);
+    if sigs.is_none() {
+        for probe in probes(text, &toks, open, off, &closers) {
+            let p = analyze(uri, &probe, *target, &a.open, &probe_context(a), a.program.clone());
+            let ptoks = tokens(p.text());
+            let Some(popen) = ptoks.iter().position(|t| t.span.lo == toks[open].span.lo && t.tok == Tok::LParen) else { continue };
+            sigs = sigs_in(&p, &ptoks, popen, end);
+            if sigs.is_some() {
+                break;
+            }
+        }
+    }
+    let Some(sigs) = sigs.filter(|s| !s.is_empty()) else { return Json::Null };
+    // The signature: the first with enough parameters.
+    let active_sig = sigs.iter().position(|s| s.variadic.is_some() || s.params.len() > commas).unwrap_or(sigs.len() - 1);
+    let s = &sigs[active_sig];
+    let active = match s.variadic {
+        Some(_) => commas.min(s.params.len().saturating_sub(1)),
+        None => commas,
+    };
+    let list = sigs
+        .iter()
+        .map(|s| {
+            let params = s.params.iter().map(|&(lo, hi)| obj(vec![("label", Json::Arr(vec![n(lo as f64), n(hi as f64)]))])).collect();
+            let mut f = vec![("label", Json::Str(s.label.clone())), ("parameters", Json::Arr(params))];
+            if !s.doc.is_empty() {
+                f.push(("documentation", obj(vec![("kind", Json::Str("markdown".into())), ("value", Json::Str(s.doc.clone()))])));
+            }
+            obj(f)
+        })
+        .collect();
+    obj(vec![("signatures", Json::Arr(list)), ("activeSignature", n(active_sig as f64)), ("activeParameter", n(active as f64))])
+}

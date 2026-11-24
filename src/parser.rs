@@ -62,7 +62,7 @@ pub const MAX_NESTING: u32 = 512;
 /// `parse`, and each token's role (fmt.rs).
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
-    let mut p = Parser { toks: tokens, pos: 0, diags, no_struct: false, in_cast: false, roles, depth: 0, too_deep: false };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, roles, depth: 0, too_deep: false };
     let m = p.module();
     (m, p.roles)
 }
@@ -70,6 +70,8 @@ pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<R
 struct Parser<'a> {
     toks: Vec<Token>,
     pos: usize,
+    /// Each `impl T` header's type (ast::Module::impls).
+    impls: Vec<Ident>,
     diags: &'a mut Diags,
     /// Set while parsing the head of `if`, `while` and `for`, where `x {`
     /// starts the body rather than a struct literal (Rust's rule).
@@ -349,7 +351,7 @@ impl Parser<'_> {
                 }
             }
         }
-        Module { items, uses, broken, mods: Default::default() }
+        Module { items, uses, broken, mods: Default::default(), impls: std::mem::take(&mut self.impls) }
     }
 
     /// `pub` before an item.
@@ -517,7 +519,9 @@ impl Parser<'_> {
             } else {
                 "C calls an `export fn`, so `unsafe` would say nothing to C; write an `unsafe fn` that the export calls"
             };
-            self.diags.push(crate::diag::Diag::error(at, "`unsafe` can't go with `extern` or `export`").note(None, why).help("leave out `unsafe`"));
+            self.diags.push(
+                crate::diag::Diag::error(at, "`unsafe` can't go with `extern` or `export`").note(None, why).help("leave out `unsafe`").fix("remove `unsafe`", vec![(at, String::new())]),
+            );
         }
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();
@@ -661,6 +665,7 @@ impl Parser<'_> {
             self.sync_item();
             return;
         };
+        self.impls.push(ty.clone());
         if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
             self.bump();
             let t = self.bump();

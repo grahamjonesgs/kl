@@ -19,7 +19,8 @@ vim-plug: `Plug '~/Documents/src/kl/editors/vim'`. Neovim: use
 
 Vim itself only highlights. With an LSP client, `klc lsp` (stdio) gives
 diagnostics, hover, go to definition, references, completion, document
-symbols and formatting (`klc fmt`: `vim.lsp.buf.format()` in Neovim,
+symbols, rename, signature help, quick fixes (code actions) and formatting
+(`klc fmt`: `vim.lsp.buf.format()` in Neovim,
 `:LspDocumentFormat` in vim-lsp). Without one, `:w | !klc fmt %` then `:e`
 formats the file; don't filter the buffer with `:%!klc fmt --stdin`, which
 writes nothing on a syntax error. The target (`x86_64-linux`, `klausscpu-linux` or `klausscpu-none`)

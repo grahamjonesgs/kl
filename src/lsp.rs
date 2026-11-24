@@ -18,7 +18,13 @@
 //! - document symbols: the outline of the file's items;
 //! - formatting (milestone Z): `klc fmt` of the whole document, or of the
 //!   lines of a range, as the edits that change only the lines that change;
-//!   none for a document with syntax errors (its diagnostics say why).
+//!   none for a document with syntax errors (its diagnostics say why);
+//! - milestone L: rename and prepareRename (lsp_rename.rs: every file of
+//!   the program, refused with a message when it can't be done safely),
+//!   signature help (lsp_sig.rs, also on text that doesn't parse) and quick
+//!   fixes (lsp_fix.rs: code actions from the diagnostics' fixes). A
+//!   refusal or a panic in these is an error response with a message, not
+//!   the server's end.
 //!
 //! A program's modules (`use NAME;`) are read from the open documents
 //! first, then from the disk, so a change to a module is seen by the
@@ -50,6 +56,16 @@ use crate::ide::{Def, Index};
 use crate::json::{n, obj, s, Json};
 use crate::target::Target;
 use crate::types::{Type, TypeDisplay, View};
+
+#[path = "lsp_fix.rs"]
+mod fix;
+#[path = "lsp_rename.rs"]
+mod rename;
+#[path = "lsp_sig.rs"]
+mod sig;
+#[cfg(test)]
+#[path = "lsp_tests.rs"]
+mod tests;
 
 pub fn main() -> ExitCode {
     let (tx, rx) = mpsc::channel::<Option<Json>>();
@@ -220,6 +236,17 @@ fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((canonical(a), canonical(b)), (Some(x), Some(y)) if x == y)
 }
 
+/// Does the text declare a `fn main` (not a method), as parsed? (A program,
+/// not a module; a comment or string saying `fn main` doesn't count.)
+fn has_main(text: &str) -> bool {
+    if !text.contains("main") {
+        return false;
+    }
+    let mut d = crate::diag::Diags::default();
+    let toks = crate::lexer::lex(text, 0, &mut d);
+    crate::parser::parse(toks, &mut d).items.iter().any(|i| matches!(i, Item::Fn(f) if f.name.name == "main" && f.method.is_none()))
+}
+
 /// Analyse a document's text. `context`: the names of the other modules
 /// of the open program this document is a module of (`program`), loaded
 /// for their devices.
@@ -313,6 +340,9 @@ pub struct Server {
     docs: HashMap<String, Doc>,
     target: Target,
     shutdown: bool,
+    /// The client takes a WorkspaceEdit's `documentChanges` (with each
+    /// open document's version): rename answers so (milestone L).
+    doc_changes: bool,
 }
 
 /// LSP's SymbolKind and CompletionItemKind numbers used here.
@@ -437,7 +467,7 @@ fn md_code(code: &str) -> String {
 
 impl Server {
     pub fn new(out: Box<dyn Write>) -> Server {
-        Server { out, docs: HashMap::new(), target: Target::X86_64Linux, shutdown: false }
+        Server { out, docs: HashMap::new(), target: Target::X86_64Linux, shutdown: false, doc_changes: false }
     }
 
     fn send(&mut self, msg: Json) {
@@ -486,9 +516,30 @@ impl Server {
         if method.is_empty() {
             return None; // a response to a request of ours (none are sent)
         }
+        // Milestone L: a request that can be refused with a message, or
+        // fails with one (an internal error, not the server's end).
+        type Tool = fn(&mut Server, &Json) -> Result<Json, String>;
+        let tool: Option<Tool> = match method {
+            "textDocument/prepareRename" => Some(Server::prepare_rename),
+            "textDocument/rename" => Some(Server::rename),
+            "textDocument/signatureHelp" => Some(|sv: &mut Server, p: &Json| Ok(sv.at(p, sig::signature_help))),
+            "textDocument/codeAction" => Some(|sv: &mut Server, p: &Json| Ok(sv.code_actions(p))),
+            _ => None,
+        };
+        if let Some(f) = tool {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, p)))
+                .unwrap_or_else(|_| Err(format!("klc lsp failed on `{method}` (an internal error); please report it")));
+            match r {
+                Ok(r) => self.reply(id, r),
+                // RequestFailed: the client shows the message.
+                Err(msg) => self.error(id, -32803, &msg),
+            }
+            return None;
+        }
         let result = match method {
             "initialize" => {
                 self.set_target(p.get("initializationOptions").get("target"));
+                self.doc_changes = matches!(p.get("capabilities").get("workspace").get("workspaceEdit").get("documentChanges"), Json::Bool(true));
                 Some(self.capabilities())
             }
             "shutdown" => {
@@ -525,6 +576,9 @@ impl Server {
             ("documentSymbolProvider", Json::Bool(true)),
             ("documentFormattingProvider", Json::Bool(true)),
             ("documentRangeFormattingProvider", Json::Bool(true)),
+            ("renameProvider", obj(vec![("prepareProvider", Json::Bool(true))])),
+            ("signatureHelpProvider", obj(vec![("triggerCharacters", Json::Arr(vec![s("("), s(",")])), ("retriggerCharacters", Json::Arr(vec![s(")")]))])),
+            ("codeActionProvider", obj(vec![("codeActionKinds", Json::Arr(vec![s("quickfix")]))])),
         ]);
         obj(vec![("capabilities", caps), ("serverInfo", obj(vec![("name", s("klc")), ("version", s(env!("CARGO_PKG_VERSION")))]))])
     }
@@ -660,11 +714,11 @@ impl Server {
     /// document `uri` as a module, if it has no `fn main` itself: the
     /// program's URI and its other modules' names.
     fn program_of(&mut self, uri: &str) -> (Vec<String>, Option<String>) {
-        if self.docs[uri].text.contains("fn main") {
+        if self.docs.get(uri).is_none_or(|d| has_main(&d.text)) {
             return (Vec::new(), None);
         }
         let me = PathBuf::from(uri_to_path(uri));
-        let mut candidates: Vec<String> = self.docs.iter().filter(|(u, d)| *u != uri && d.text.contains("fn main")).map(|(u, _)| u.clone()).collect();
+        let mut candidates: Vec<String> = self.docs.iter().filter(|(u, d)| *u != uri && has_main(&d.text)).map(|(u, _)| u.clone()).collect();
         candidates.sort();
         for p in candidates {
             // A program's analysis never looks for a program (it has
@@ -1132,46 +1186,48 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
 /// it; one in another module at the `use` that brings the module in, with
 /// the place in relatedInformation.
 fn diagnostics(a: &Analysis) -> Vec<(String, String, Json)> {
-    let mut out = Vec::new();
     let mut sorted: Vec<&crate::diag::Diag> = a.diags.iter().collect();
     sorted.sort_by_key(|d| d.span.lo);
-    for d in sorted {
-        let mut msg = d.msg.clone();
-        let mut related = Vec::new();
-        for (sp, note) in &d.notes {
-            match sp {
-                Some(sp) => related.push(obj(vec![("location", location(a, *sp)), ("message", s(note.clone()))])),
-                None => msg.push_str(&format!("\n= note: {note}")),
-            }
+    sorted.into_iter().map(|d| diagnostic(a, d)).collect()
+}
+
+/// One diagnostic: the URI of the document it is shown on, a key of
+/// where, and the Diagnostic (`diagnostics`).
+fn diagnostic(a: &Analysis, d: &crate::diag::Diag) -> (String, String, Json) {
+    let mut msg = d.msg.clone();
+    let mut related = Vec::new();
+    for (sp, note) in &d.notes {
+        match sp {
+            Some(sp) => related.push(obj(vec![("location", location(a, *sp)), ("message", s(note.clone()))])),
+            None => msg.push_str(&format!("\n= note: {note}")),
         }
-        for h in &d.helps {
-            msg.push_str(&format!("\n= help: {h}"));
-        }
-        let file = file_uri(a, d.span.lo);
-        let shown_there = a.in_main(d.span.lo) || a.open.iter().any(|o| o.uri == file);
-        let (on, span) = if shown_there {
-            (file, d.span)
-        } else {
-            // Each problem of a module that isn't open, at the `use` that
-            // brings it in: the message says where it is.
-            related.insert(0, obj(vec![("location", location(a, d.span)), ("message", s("the problem is here"))]));
-            let (f, line, col) = a.src.locate(d.span.lo);
-            msg = format!("{}:{line}:{col}: {msg}", f.path.rsplit('/').next().unwrap_or(&f.path));
-            let m = a.module.mods.at(d.span.lo);
-            let via = a.module.mods.list.get(m).and_then(|m| m.via).unwrap_or_default();
-            (a.uri.clone(), via)
-        };
-        let r = range(a, span);
-        let severity = if d.warning { 2 } else { 1 };
-        // Where, how bad and what: two problems at one place are two.
-        let key = format!("{r} {severity} {msg}");
-        let mut fields = vec![("range", r), ("severity", n(severity)), ("source", s("klc")), ("message", s(msg))];
-        if !related.is_empty() {
-            fields.push(("relatedInformation", Json::Arr(related)));
-        }
-        out.push((on, key, obj(fields)));
     }
-    out
+    for h in &d.helps {
+        msg.push_str(&format!("\n= help: {h}"));
+    }
+    let file = file_uri(a, d.span.lo);
+    let shown_there = a.in_main(d.span.lo) || a.open.iter().any(|o| o.uri == file);
+    let (on, span) = if shown_there {
+        (file, d.span)
+    } else {
+        // Each problem of a module that isn't open, at the `use` that
+        // brings it in: the message says where it is.
+        related.insert(0, obj(vec![("location", location(a, d.span)), ("message", s("the problem is here"))]));
+        let (f, line, col) = a.src.locate(d.span.lo);
+        msg = format!("{}:{line}:{col}: {msg}", f.path.rsplit('/').next().unwrap_or(&f.path));
+        let m = a.module.mods.at(d.span.lo);
+        let via = a.module.mods.list.get(m).and_then(|m| m.via).unwrap_or_default();
+        (a.uri.clone(), via)
+    };
+    let r = range(a, span);
+    let severity = if d.warning { 2 } else { 1 };
+    // Where, how bad and what: two problems at one place are two.
+    let key = format!("{r} {severity} {msg}");
+    let mut fields = vec![("range", r), ("severity", n(severity)), ("source", s("klc")), ("message", s(msg))];
+    if !related.is_empty() {
+        fields.push(("relatedInformation", Json::Arr(related)));
+    }
+    (on, key, obj(fields))
 }
 
 // ---- document symbols ------------------------------------------------------

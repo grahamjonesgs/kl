@@ -33,7 +33,8 @@ below): owners (`box T`, `box []T`, `[dyn]T`, String) move, views (`*T`,
 after move or free, double frees, dangling views and views invalidated by
 growth, with `unsafe` and raw pointers as the escape hatch. And the
 tooling: debug information (`klc build -g`, "Debug information" below), a
-language server (`klc lsp`) and a VS Code extension that edits, builds,
+language server (`klc lsp`; with rename, signature help and quick fixes
+since milestone **L**) and a VS Code extension that edits, builds,
 runs and debugs Kl programs ("Editor support"). And milestone **M**,
 modules ("Modules" below): one file is one module, `pub` items,
 `module.name` and `use module.{a, b}`, with klc's libraries as modules.
@@ -2163,7 +2164,49 @@ src/ide.rs recording what the checker resolves. It gives:
 - formatting (Z): `textDocument/formatting` and `rangeFormatting` give
   the edits `klc fmt` makes, one per changed run of lines (a range: the
   runs touching its lines, if those alone keep the document's tokens);
-  none for a document with syntax errors.
+  none for a document with syntax errors;
+- rename (L, src/lsp_rename.rs): `textDocument/prepareRename` (the name's
+  range and text, null off a name, an error saying why a name can't be
+  renamed) and `textDocument/rename`, a WorkspaceEdit (`changes` by URI)
+  over every file of the program, files that aren't open included, and
+  for a module's item over every program and module that loads the
+  module's file, directly or through other modules (every file with `fn
+  main` in its directory and every open document analysed, an open one
+  from its editor; at most 400 files). With the client's
+  `documentChanges`, the answer is those, each open document with its
+  version. Locals and parameters, functions and methods,
+  structs, enums, fields, variants, top-level variables and constants, and
+  labels; what is renamed is what the checker resolved, plus `impl T` and
+  `use m.{x}` lists; strings and comments never. Refused with a message:
+  built-ins, `Option`/`Result` and their variants, klc's libraries,
+  devices and registers, `self`, `Self`, `main`, `extern fn` and `export
+  fn` (the name is the C symbol), modules, a program with a syntax error,
+  a new name that isn't an identifier or is a keyword or built-in name,
+  and clashes (an item of the module, a field or method of the type, a
+  variant, a label around or inside, a local or item visible where the
+  name is declared or used), and a name that also appears where the
+  checker didn't look (after an error), named with that error. Then the
+  program with the edits is checked again: no new error, and every name
+  (an unknown one too) must refer to what it did;
+- signature help (L, src/lsp_sig.rs): inside a call's parentheses
+  (triggered by `(` and `,`), the signature, the active parameter and the
+  `///` doc comment; the call is found in the tokens and the callee in the
+  analysis, or in a probe with the call closed when the line doesn't
+  parse. Functions, methods (the receiver not a parameter on `x.f(`),
+  associated and extern fns, function values, variants, the built-ins
+  (`print`, `format`, `os.eprint` as `values...`);
+- quick fixes (L, src/lsp_fix.rs): `textDocument/codeAction`, kind
+  `quickfix`, for the diagnostics in the range: the fixes the checker
+  attaches (diag.rs `Fix`: `unsafe { }` around a call, `let` to `var`,
+  `Option.` left out, `shared` added or removed, an unneeded `unsafe` or
+  `export` removed, "did you mean", `m.x` for a module's item) and two the
+  server makes (`use m;` for a module that exists, `pub` on another
+  module's item), on a module's document too, never in klc's libraries.
+  "Did you mean" suggests only names that fit the place (a value, a
+  constant in a constant, a module or type before `.`, a visible method).
+
+A refusal, or a failure inside one of the last three, is an error
+response with a message; the server goes on.
 
 Modules (`use NAME;`) are read from the open documents first, then the
 disk, and every document is analysed again when any changes. A problem in
@@ -2181,7 +2224,14 @@ Positions are UTF-16, as LSP's default. The target decides some checks
 only): `initializationOptions: {"target": "klausscpu-linux"}`, or
 `workspace/didChangeConfiguration` with `{"settings": {"kl": {"target":
 ...}}}`; the default is x86_64-linux. tests/lsp/mod.rs drives a scripted
-session over the protocol in `cargo test`.
+session over the protocol in `cargo test`. src/lsp_tests.rs tests rename,
+signature help and quick fixes in process: every renamable name of a
+sample of programs renamed to a fresh one compiles to the same IR
+(`KL_RENAME_ALL=1`: every program of tests/run, tests/hw and examples),
+each quick fix applied and checked again, and the four requests fuzzed at
+every position of every file of tests/run (`KL_FUZZ_STEP=N` asks at every
+Nth; 1 in a release build, 5 in a debug one) and on broken text
+(`KL_FUZZ_BROKEN=N` rounds).
 
 ## Diagnostics
 
@@ -2222,6 +2272,7 @@ src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
 src/debuginfo.rs  the DWARF metadata of `-g` builds
 src/lsp.rs      klc lsp: the language server
+src/lsp_rename.rs, src/lsp_sig.rs, src/lsp_fix.rs  its rename, signature help and quick fixes (L)
 src/ide.rs      what the checker tells the language server (uses, types, scopes)
 src/json.rs     JSON for the language server
 src/target.rs   triples, data layouts, how registers are reached, the host
@@ -2363,7 +2414,8 @@ on the board").
 [editors/](editors/README.md): a VS Code extension (editors/vscode, plain
 JavaScript, no build step) and Vim syntax files. The extension runs
 `klc lsp` (above) for errors as you type, hovers, definitions, references,
-completion, the outline and formatting (Format Document, Format
+completion, the outline, rename (F2), signature help, quick fixes (the
+light bulb) and formatting (Format Document, Format
 Selection, format on save: `klc fmt`); has a status-bar target picker, Kl: Build /
 Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),

@@ -1,0 +1,30 @@
+// tests/lsp/mod.rs `rename`: a program of modules (util.kl).
+use util;
+use util.{helper};
+
+extern fn abs(x: i64) -> i64;
+
+let LIMIT: i64 = 3;
+
+fn total(g: *const util.Gauge, extra: i64) -> i64 {
+    var sum = g.read();
+    'outer: for i in 0..LIMIT {
+        'cols: for j in 0..i {
+            if j > extra {
+                break 'outer;
+            }
+            if j == 0 {
+                continue 'cols;
+            }
+            sum += helper(j);
+        }
+    }
+    sum
+}
+
+fn main() {
+    let g = util.Gauge.at(4);
+    let d = util.Dial.High;
+    let count = total(&g, 1);
+    print(count, " ", d, " ", util.quad(1), " ", unsafe { abs(-2) }, "\n");
+}

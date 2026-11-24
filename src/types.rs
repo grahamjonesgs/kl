@@ -483,6 +483,11 @@ impl Enums {
         self.len.get()
     }
 
+    /// Enum `i`, if there is one.
+    pub fn get(&self, i: usize) -> Option<&EnumDef> {
+        (i < self.len()).then(|| &self[i])
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &EnumDef> {
         (0..self.len()).map(move |i| &self[i])
     }

@@ -227,6 +227,29 @@ guide fence is formatted. Commits Z1–Z5 (850f78a, b00fab5, 778830b,
 debug and release (3740 before Z); editors/vscode-test 85/85. Not yet
 run on the board.
 
+Then (2026-11-24, the first of the tooling milestones Graham chose after
+Z) **milestone L, rename, signature help and quick fixes** (§18; README
+"The language server", the guide's chapter 19): F2 renames locals,
+parameters, functions, methods, types, fields, variants, globals,
+constants and labels in every file of the program (a module's item in
+every program next to the module that uses it, files not open included),
+refusing with a message what isn't the program's (built-ins, `Option` and
+`Result`, klc's libraries, devices), `self`, `Self`, `main`, C names,
+modules, programs that don't parse, bad names and clashes, and checking
+the program again with the edits (no new error, every name meaning what it
+did); signature help in calls, also on lines that don't parse; quick fixes
+from the checker's diagnostics (12 kinds, among them `unsafe { }` around a
+call, `let` to `var`, `use m;`, `pub` in a module, and "did you mean",
+now in the checker's messages). VS Code 0.5.1. Commits L1–L6 (91985bb,
+f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, c2b26e7); then an independent
+review's fixes, L7–L11 (d132cab, b6bf96c, a483282, be80d1b, L11): a
+module's users reached through other modules, a safety net for names in
+code the checker skipped, quick fixes and "did you mean" that stay right.
+`cargo test` 3743/3743 and 61 unit tests, debug and release (3743 and 31
+before: the language server's session is one job of the suite);
+editors/vscode-test 94/94 (85 before). The IR of every program unchanged.
+Not yet run on the board.
+
 Then (2026-11-24, tooling after Z) **milestone G, `klc doc`** (§19;
 README "Reference pages (`klc doc`, G)", the guide's chapter 10 and
 appendix D): reference pages from `///` and `//!` doc comments (Markdown)
@@ -1004,7 +1027,8 @@ lldb-server on the board's Linux. Four steps, each a commit:
 Not done or not tried: the extension in VS Code itself (Graham: install,
 reload, try the three debug targets); debugging on the board's Linux
 (needs lldb-server on the board) and over JTAG (a DEBUG_EN bitstream); no
-rename, formatting or signature help in the server; Vim keeps
+rename, formatting or signature help in the server (since added: formatting
+in milestone Z, §17; rename, signature help and quick fixes in L, §18); Vim keeps
 highlighting only (LSP client configurations documented, untested).
 
 ## 11. Milestone M: modules
@@ -2807,6 +2831,309 @@ onwards, each with a regression test (the coordinator's decisions,
 - After the fixes (Z7 5178b17, Z8 docs): `cargo test` 3743/3743 plus 31
   unit tests, debug and release; editors/vscode-test 85/85; tests/ir.sums
   unchanged; target/kl-native.tar.gz rebuilt.
+
+## 18. Milestone L: rename, signature help and quick fixes
+
+The brief (OPEN_ITEMS.md §1, Graham 2026-11-23: after Z, tooling by the
+same route; this milestone first, then `klc doc`): the language server's
+`textDocument/rename` and `prepareRename`, `signatureHelp` and
+`codeAction` (quickfix), across the whole program; VS Code's F2, signature
+help and light bulb; scripted tests, a property test of rename over the
+repository's programs, fuzzing at every position; the docs.
+
+What was built:
+
+- **L1, fixes in the diagnostics** (91985bb): diag.rs `Fix` (a title and
+  text edits, never rendered) and `Diag::fix`; `did_you_mean` and
+  `suggest` (an optimal-string-alignment distance: at most 1 for names of
+  3 or 4 characters, 2 up to 8, else 3, and only a difference of case for
+  1 or 2; ties to the first of the sorted candidates). The checker
+  attaches fixes where the edit is exact: `unsafe { }` around a call of an
+  `extern fn` or `unsafe fn` (the call's span), `let` to `var` for a
+  written local (the `let` word found before the name), `Option.`/`Result.`
+  left out of a value or pattern, `shared` added to a global a handler
+  shares (before its `var`) or removed from `shared let`, an unneeded
+  `unsafe` block's word, `unsafe` before `extern`/`export`, `export` before
+  `fn main`, `m.x` for a module's item written bare; and "did you mean"
+  with its fix on unknown names (locals, the module's functions and
+  globals, those brought in, built-ins, modules used), types, structs,
+  enums (patterns), fields (access and literals), methods, a type's
+  functions, variants, registers, and a module's items (`m.x` or `x` as
+  the span holds). names.rs `Globals::text_before`, `text_after`,
+  `word_before` and `names_seen`; check.rs `value_names`.
+- **L2, the server** (f800885):
+  - src/lsp_rename.rs. `target_at`: a label (from the syntax tree:
+    `labels` walks every expression, a loop's label and each `break` and
+    `continue` naming it), else `def_at`'s definition and the identifier
+    under the cursor within the use's span; `self`, `Self` and a module's
+    name refused there. `renamable`: built-ins, built-in variants,
+    devices, registers and their fields, what klc's libraries declare,
+    `extern fn`/`export fn`, `main`. `occurrences`: every recorded use and
+    declaration of the definition, `def_span`, `impl T` (for a type), the
+    `use m.{x}` entries (`ModInfo::imports`) of a module's item; in each
+    span the last identifier equal to the old name (`m.x`: the `x`; a span
+    holding `Self` has none and is left). `clash`: the explicit checks,
+    each naming the other definition and where. `verify`: the program
+    analysed again with the edits (module texts through the open
+    documents), positions mapped through the edits (`Mapper`); no more
+    errors (else the first new one is named), and the sets of (span,
+    definition) of uses and declarations equal (else the first name whose
+    meaning changes is named, with both meanings). The request: a fresh
+    analysis of the document; for a module's item, the programs using the
+    module's file (`programs_using`: open documents with `fn main` whose
+    analysis loads it, and up to 400 `.kl` files with `fn main` and `use
+    NAME` in its directory), each mapped to the same definition by its
+    declaration (`same_def`), the edits united; syntax errors in any file
+    of any of them refuse; then `verify` for each; the WorkspaceEdit's
+    `changes` by URI (an open document's URI, else the canonical path's).
+  - src/lsp_sig.rs. `call_at`: the innermost call's `(` open before the
+    cursor in the tokens (`is_call`: after a name, not `fn NAME(`, or
+    after `)` or `]`; an open `{` or `;` at that level first: none;
+    grouping parentheses and arrays open on the way are an argument), the
+    commas at its level, and the brackets its statement leaves open.
+    The callee ends at the token before the `(` (not after `fn`): the
+    smallest recorded use ending there (a function, built-in, variant,
+    local or global of function type), else a built-in by name (`alloc`
+    records none), else an expression of function type ending there. When
+    the analysis has none (the item didn't parse), `probes`: the text up
+    to the `(` with `)`, the closers and `;`, then the rest after the
+    cursor's line; or then `}` for each open brace and the text from the
+    next line starting an item. `func_sig`: `x.f(` on a value (the base
+    isn't a type) shows the receiver as written but not as a parameter;
+    `T.f(` shows it as `self: *T`. Variadic built-ins keep the last
+    parameter active.
+  - src/lsp_fix.rs. For each diagnostic (of the document's analysis and
+    of its program's) shown on the document and meeting the range: its
+    fixes, plus `use m;` (an unknown name before a `.`, or a type of a
+    module not used, when `m` is one of klc's libraries or `m.kl` is next
+    to the file; after the file's last `use`, else above its first item
+    and its doc comment) and `pub` (a private item's declaration, at its
+    line's first word when the words before its name are only `fn`,
+    `struct`, `enum`, `let`, `var`, `shared`, `unsafe`, `extern`,
+    `export`, `test`). A
+    deletion of a word takes the blanks after it. A fix that would edit
+    klc's library is dropped; duplicates (from two analyses) are one.
+  - lsp.rs: capabilities (`renameProvider` with `prepareProvider`,
+    `signatureHelpProvider` with `(` and `,`, `codeActionProvider` with
+    `quickfix`); the four requests under `catch_unwind`, a refusal or a
+    panic an error response (RequestFailed, -32803) with the message.
+- **L3, tests/lsp** (6dc283a): `rename` (tests/lsp/rename: a module and
+  two programs using it), `signature_help`, `quick_fixes`; the test reads
+  answers with src/json.rs.
+- **L4, VS Code 0.5.0** (07a4371): language.js registers a
+  RenameProvider (prepareRename; the edits; klc's refusal thrown, so VS
+  Code shows it; the edits dropped when the document changed meanwhile),
+  a SignatureHelpProvider (`(`, `,`; retrigger `)`) and a
+  CodeActionsProvider (QuickFix), and declares the client capabilities.
+- **L5** (b538109): signature help in grouping parentheses and arrays of
+  a call's arguments; the refusal of a device says whether it is the
+  library's. **L5b** (9dd1fe4): `pub` before an `extern fn`; the rename
+  sample includes tests/lsp/rename.
+- **L6**: the docs (the guide's chapter 19, README, editors' READMEs,
+  this section, OPEN_ITEMS).
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **`extern fn` and `export fn` are refused**, not renamed with a
+  warning: the name is the C symbol, so a rename that compiles would call
+  another C function or break C's calls; the message says to rename it in
+  C and here by hand.
+- **Devices, registers and their fields are refused, the program's own
+  `device` declarations too**: the brief asked to refuse lib/board.kl's;
+  handlers (`interrupt Dev.source`) and `ack` name devices in places the
+  checker doesn't record, and a device is the hardware's name.
+- **A program with a syntax error is refused** (any file of it): an item
+  that doesn't parse isn't checked, so its uses would be missed. Type
+  errors don't refuse: the last check makes sure there is no new error and
+  no changed meaning.
+- **The clash rule is strict**: a local can't be renamed to a name that is
+  already a local, parameter, function, global, type, built-in function,
+  device or used module visible where it is declared or used, even when
+  nothing would change meaning (`let b = 2; let a = 1; print(a)` with `a`
+  to `b`); an item can't take a name a local has where the item is used
+  unqualified (types included, though a local can't hide a type in a type
+  position); a method can't take a field's or variant's name, nor a field
+  or variant a function's of its type.
+- **The last check is semantic**: the program is analysed again with the
+  edits; a name that was unknown and would now resolve (a capture of an
+  error) refuses too.
+- **Where a module's item is renamed**: the program of the document, and
+  every program that uses the module's file: the open documents with `fn
+  main`, and the files with `fn main` in the module's directory that `use`
+  it (at most 400 scanned). Programs elsewhere are not searched (a module
+  is found next to the file that uses it, so they would be in that
+  directory or open). Changed after the review (below, MAJOR 1): every
+  program and module there that loads the file, directly or not.
+- **Labels** take a new name with or without the quote; a label of a loop
+  around or inside one of the same name refuses. Renaming to the same name
+  gives an empty edit.
+- **prepareRename** returns null off a name (VS Code then says the
+  extension's "there is no name here to rename"), and an error with the
+  reason on a name that can't be renamed.
+- **"Did you mean" was added to the checker** (the brief: "when the checker
+  suggests", and it didn't): a help line on the messages above. The
+  distance limits keep one- and two-letter names (`z` for `d`) out.
+- **The quick fixes chosen** (12 kinds, each tested applied): the table in
+  the guide's chapter 19. Not done, as not mechanical or not precise:
+  `&`/`.0` (no message says exactly what to write: a `let` would need a
+  `var` too, and Kl has no tuples), `var self` for a method changing a
+  read-only receiver (it would change its callers), `()` after a method
+  named without a call (the arguments are unknown), the type arguments of
+  `Option` (unknown), a test fn's `unsafe` (its body would then need
+  `unsafe` blocks).
+- **An unneeded `unsafe` block loses only its word**: `{ ... }` stays a
+  block, so the code's meaning and scopes don't change.
+- **Code actions come from the server's diagnostics**, not the client's
+  `context.diagnostics` (the server knows the fixes; the client's list is
+  only matched for VS Code's display). A problem in a module that isn't
+  open is shown at the `use` line; its fix is offered there and edits the
+  module's file.
+- **Signature help**: a method called on a value shows its receiver as
+  written in the label (`fn Point.shift(var self, d: i64)`) but not as a
+  parameter; a variant's fields are unnamed, so its parameters are types;
+  built-ins are generic (`T`).
+
+Invariants for a reviewer to attack:
+
+1. A rename changes only identifier tokens equal to the old name (and a
+   label's name after its quote); never a string, character or comment.
+2. A rename returned is never one that makes the program have more errors
+   or changes what any name refers to (`verify`), in any program it was
+   made for; the renamed program compiles to the same IR with the new
+   name read as the old (src/lsp_tests.rs `rename_keeps_the_program`).
+3. No edit (rename or quick fix) touches klc's libraries.
+4. Every refusal is an error response with a message saying why; no
+   request of milestone L ends the server (catch_unwind; the fuzzers).
+5. Signature help needs no parse: it never fails on broken text, and is
+   null outside a call's parentheses, in a string or comment, and on a
+   declaration's parameters.
+6. Each quick fix, applied, removes its diagnostic and adds none in the
+   tested cases; a fix is offered only for a diagnostic whose range meets
+   the request's.
+7. Compilation is unchanged: fixes are never rendered; the "did you mean"
+   lines are the only change in klc's output; every program's IR is
+   unchanged (tests/ir.sums).
+8. (After the review.) No identifier equal to the old or the new name is
+   left, in any file of any program renamed in, outside the edits and the
+   spans the checker recorded or syntax holds (`unchecked_names`); and
+   every program or module of the module's directory that loads it is
+   renamed in, or the rename is refused.
+
+Tests: src/lsp_tests.rs (in process, with a server writing to memory):
+`rename_keeps_the_program` (every renamable name of 20 programs, 644
+names, renamed to a fresh name of the same length, so no column moves:
+the edit applied, the program built to IR, equal to the old IR with the
+fresh name read as the old; `KL_RENAME_ALL=1` takes every program of
+tests/run, tests/hw and examples: 5202 names in 241 programs, all equal),
+ten `quick_fix_*` tests (each fix found by its title, applied, the
+program checked again: no diagnostics left), `fuzz_every_position`
+(prepareRename, signatureHelp and codeAction at every character of every
+file of tests/run, rename at every 4th identifier; in a debug build every
+5th character and 16th identifier; `KL_FUZZ_STEP`: about 890 000
+requests in a release build), `fuzz_broken_text` (600 rounds of a file
+cut, or with characters deleted or inserted, the requests at the 160
+characters around the change). tests/lsp `rename`, `signature_help`,
+`quick_fixes`; editors/vscode-test (prepareRename, rename, a refusal,
+signature help, a quick fix through the providers).
+
+Known limitations (the guide's chapter 19): modules (files) aren't renamed;
+devices and registers aren't; `///` comments that mention a renamed name
+keep the old one; a module's item isn't renamed in programs outside the
+module's directory that aren't open.
+
+Counts after L6: `cargo test` 3743/3743 and 44 unit tests, debug and
+release; editors/vscode-test 93/93; tests/ir.sums unchanged;
+`KL_RENAME_ALL=1`: 5202 names in 241 programs renamed, each to the same
+IR; the fuzzers: 892 425 requests at every position of the 213 files of
+tests/run, and 1 302 930 in 5000 rounds of broken text
+(`KL_FUZZ_BROKEN=5000`), with no panic or internal error;
+target/kl-native.tar.gz rebuilt (the board's klc has the new server).
+
+**Review (2026-11-24)**: an independent Opus agent attacked L. No
+blocker; rename held in programs without errors. Fixed in L7 onwards, each
+with a regression test; the coordinator's decisions are marked
+(**decided by Claude, for Graham to review**):
+- **MAJOR 1** (L9 a483282): a module's item wasn't renamed in a program
+  that reaches the module through another module (`programs_using`'s
+  textual `use NAME` prefilter skipped it, and the module was then checked
+  alone). *Decided*: every file with `fn main` in the module's directory
+  (and every open document) is analysed, kept when its program loads the
+  module's file; a module there that uses it but that no program reaches
+  is analysed as a module and renamed too; a file that mentions the module
+  but can't be analysed (not UTF-8, klc failed on it) or doesn't parse
+  refuses, named (lsp_tests `rename_reaches_every_user_of_a_module`).
+- **MAJOR 2** (L9): uses in code the checker skipped because of an error
+  (an `impl` of a misspelled type, a function defined twice, a `var` in a
+  constant's value) weren't renamed. *Decided*: a textual safety net
+  (`unchecked_names`): after the edits, every identifier equal to the old
+  or the new name in each program's files must be an edit or inside a
+  recorded span (any use or declaration, or syntax: `use` declarations,
+  `impl T` headers, devices, handlers' headers, `wait ... within` units),
+  else refused: "`gx` at main.kl:4:25 isn't checked because of an error
+  at main.kl:3:6 (unknown type `Pointt`): ... fix that first". An
+  unknown name (an error at exactly that name) is left to `verify`, which
+  refuses capturing it (`rename_refuses_names_in_unchecked_code`,
+  `rename_never_captures_an_unknown_name`).
+- m3 (L9): the scan read an open document from the disk; it now reads
+  every open document from its editor.
+- m4 (L8): `unsafe { mk() }.show();` doesn't parse: the fix puts the
+  wrapped call in parentheses when a postfix (`.`, `[`, `?`) follows, at
+  a statement's start or not (`(unsafe { mk() }).show()`).
+- m5 (L8): `shared` is offered only for a type that can be shared.
+- m6 (L8): *decided* (of the two options): no `pub` fix for an item that
+  shows a type of its module that isn't `pub`, rather than making those
+  types `pub` in the same fix.
+- m7 (L8): no `use m;` where `m` names a local, parameter, item or device
+  of the file; inserted just after the last `use`'s `;`, or at the first
+  token when a comment ends on the first item's line, never inside a
+  comment.
+- m8 (L7): "did you mean" filtered by kind and place: values where a value
+  is needed (no built-in function, module, `extern` or `unsafe` fn),
+  modules, types and devices also before `.`, only constants in a
+  constant's value, functions and built-ins (and local function values)
+  for an unknown function, methods visible from the calling module; of
+  equally close names a swap of neighbours first (`i46`: `i64`).
+- m9 (L7): "did you mean" was quadratic (3000 unknown names: 7.4 s). The
+  items' names are made once per module and kind (`Globals::item_names`);
+  candidates whose length or letters (a bag distance, a lower bound)
+  differ by more than the limit are skipped; the distance is computed in a
+  band with an early exit. 0.26 s (`did_you_mean_is_linear`, bound 20 s).
+- m10 (L9): `verify` wasn't exercised. Tests: a capture of an unknown name
+  refused (kills "verify returns Ok" and "the meaning check disabled"); a
+  longer name on lines with several edits; r01 and r02; a two-letter
+  typo with no suggestion (kills the short-name limit's mutant); the
+  property test's `rename_to_other_names` (names three characters longer:
+  the same IR but for numbers, and renaming back gives the original text;
+  names other definitions have: refused or compiled and renamed back).
+  `same_def`'s check of the definition's kind is an equivalent mutant: no
+  two definitions of any program of tests/run, tests/fail, examples or
+  lib share a declaration span (`declarations_are_unique`); the check
+  stays as a guard. Renaming back may be refused by the strict clash rule
+  where the program itself shadows (a parameter `t` and a local `t`), or
+  for a kept word (`raw`); the test accepts those refusals only.
+- m11 (L9): prepareRename and rename on a `use m.{x}` entry.
+- m12 (L9, L10 be80d1b): *decided*: with the client's `documentChanges`,
+  rename answers them with each open document's version; VS Code 0.5.1
+  applies nothing if any open document the edit touches changed.
+- NIT 13: rename in a document that isn't open says so (it panicked,
+  caught). NIT 14: more than 400 `.kl` files in the module's directory
+  refuses, with a message (it was a silent cap). NIT 15: programs are
+  documents that parse with a `fn main` (`has_main`), not text containing
+  it. NIT 16: every `impl T` header is recorded in the syntax tree
+  (`ast::Module::impls`), an empty block's too, and renamed with `T`.
+- Also: `let _` isn't renamable (the property test over every program
+  found it).
+
+After the review's fixes (L7–L11): `cargo test` 3743/3743 and 61 unit
+tests, debug and release; editors/vscode-test 94/94; tests/ir.sums
+unchanged; `KL_RENAME_ALL=1`: 5192 names in 241 programs renamed to the
+same IR, 5207 to names three characters longer (the same IR but for
+numbers, and back to the original text), and to names the program already
+has 684 renamed (compiled, and back) and 4436 refused; the fuzzers as
+before (892 425 requests at every position of tests/run; 154 384 on
+broken text), no panic or internal error; target/kl-native.tar.gz
+rebuilt.
 
 ## 19. Milestone G: `klc doc`
 

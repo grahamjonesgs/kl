@@ -1583,8 +1583,40 @@ impl FnChecker<'_> {
         id
     }
 
+    /// The keyword `word` just before position `pos` (white space between),
+    /// if it is there as a word: quick fixes (milestone L).
+    fn word_before(&self, pos: u32, word: &str) -> Option<Span> {
+        self.g.word_before(pos, word)
+    }
+
     fn lookup(&self, name: &str) -> Option<LocalId> {
         self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+    }
+
+    /// The names of values code at `at` sees, sorted: its locals, the
+    /// top-level variables and functions of its module (and those brought
+    /// in), the built-in functions and the modules it uses. For "did you
+    /// mean" (milestone L).
+    /// `before_dot`: the name is followed by `.` (it may be a module, a type
+    /// or a device); else a value is needed (no built-in function, module,
+    /// `extern` or `unsafe` fn). In a constant's value, only constants.
+    fn value_names(&self, at: Span, before_dot: bool) -> (Vec<String>, std::rc::Rc<Vec<String>>) {
+        let m = self.g.mods.at(at.lo);
+        let mut local: Vec<String> = Vec::new();
+        if !self.in_global {
+            local.extend(self.scopes.iter().flat_map(|s| s.keys().cloned()));
+        }
+        if before_dot {
+            if let Some(md) = self.g.mods.list.get(m) {
+                local.extend(md.uses.iter().map(|(n, _, _)| n.clone()));
+            }
+            local.extend(self.g.item_names(m, "types").iter().cloned());
+            local.extend(self.g.devices.iter().map(|d| d.name.clone()));
+        }
+        local.retain(|n| !n.contains('.'));
+        local.sort();
+        local.dedup();
+        (local, self.g.item_names(m, if self.in_global { "consts" } else { "values" }))
     }
 
     // ---- functions, blocks, statements --------------------------------
@@ -2575,7 +2607,14 @@ impl FnChecker<'_> {
                     (RootKind::Loop, _) => format!("`{name}` is a loop variable, which can't be changed; copy it into a `var`"),
                     (RootKind::Pattern, _) => format!("`{name}` is bound by a pattern, which can't be changed; copy it into a `var`"),
                 };
-                self.diags.push(Diag::error(span, msg).note(Some(*decl), note));
+                let mut d = Diag::error(span, msg).note(Some(*decl), note);
+                // A local `let`: the quick fix makes it a `var` (milestone L).
+                if matches!(kind, RootKind::Let)
+                    && let Some(at) = self.word_before(decl.lo, "let")
+                {
+                    d = d.fix(format!("declare `{name}` with `var`"), vec![(at, "var".to_string())]);
+                }
+                self.diags.push(d);
             }
             ReadOnly::Str => self.error(span, format!("cannot {what} an element of a `str` (strings are read-only)")),
             ReadOnly::Temp { what: kind } => {
@@ -2653,7 +2692,7 @@ impl FnChecker<'_> {
 
     /// A call of the C function (`c`) or `unsafe fn` `name` (declared at
     /// `decl`) needs an `unsafe` block; reports it outside one.
-    fn extern_needs_unsafe(&mut self, name: &str, span: Span, decl: Span, c: bool) {
+    fn extern_needs_unsafe(&mut self, name: &str, span: Span, decl: Span, c: bool, call: Span) {
         if self.unsafe_depth > 0 {
             self.unsafe_used += 1;
             return;
@@ -2667,7 +2706,14 @@ impl FnChecker<'_> {
                 .note(Some(decl), "it is declared `unsafe fn` here")
                 .note(None, "an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it")
         };
-        self.diags.push(d.help(format!("`unsafe {{ {name}(...) }}`")));
+        // The quick fix wraps the call (milestone L); in parentheses when a
+        // postfix follows (`(unsafe { mk() }).show()`): at a statement's
+        // start, `unsafe { mk() }.show()` would be a block, then `.show()`.
+        let after = self.g.text_after(call.hi).trim_start();
+        let postfix = (after.starts_with('.') && !after.starts_with("..")) || after.starts_with('[') || after.starts_with('?');
+        let (open, close) = if postfix { ("(unsafe { ", " })") } else { ("unsafe { ", " }") };
+        let fix = vec![(Span { lo: call.lo, hi: call.lo }, open.to_string()), (Span { lo: call.hi, hi: call.hi }, close.to_string())];
+        self.diags.push(d.help(format!("`unsafe {{ {name}(...) }}`")).fix("wrap the call in `unsafe { }`", fix));
     }
 
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
@@ -2816,11 +2862,27 @@ impl FnChecker<'_> {
                         self.diags.push(Diag::error(span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
                     } else if crate::types::Builtin::from_name(n).is_some() {
                         let vs = if n == "Option" { "`Some(x)` and `None`" } else { "`Ok(x)` and `Err(e)`" };
-                        self.diags.push(Diag::error(span, format!("`{n}` is a type, not a value")).help(format!("its variants are written bare: {vs}")));
+                        let mut d = Diag::error(span, format!("`{n}` is a type, not a value")).help(format!("its variants are written bare: {vs}"));
+                        // `Option.Some(x)`: the quick fix leaves out `Option.` (milestone L).
+                        let after = self.g.text_after(span.hi);
+                        if let Some(dot) = after.find(|c: char| !c.is_whitespace()).filter(|&i| after[i..].starts_with('.'))
+                        {
+                            let rest = after[dot + 1..].trim_start();
+                            let skip = after.len() - rest.len();
+                            let variant: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                            if crate::names::builtin_variant(&variant).is_some_and(|b| b.name() == n) {
+                                d = d.fix(format!("write `{variant}` without `{n}.`"), vec![(Span { lo: span.lo, hi: span.hi + skip as u32 }, String::new())]);
+                            }
+                        }
+                        self.diags.push(d);
                     } else if let Some(d) = self.module_note(n, span, "name") {
                         self.diags.push(d);
                     } else if !self.g.broken.iter().any(|b| b == k) {
-                        self.error(span, format!("unknown name `{n}`"));
+                        let after = self.g.text_after(span.hi).trim_start();
+                        let before_dot = after.starts_with('.') && !after.starts_with("..");
+                        let (local, items) = self.value_names(span, before_dot);
+                        let cands = local.iter().chain(items.iter()).map(String::as_str);
+                        self.diags.push(Diag::error(span, format!("unknown name `{n}`")).did_you_mean(n, span, cands));
                     }
                     err_expr(span)
                 }
@@ -3164,7 +3226,8 @@ impl FnChecker<'_> {
                 if self.unsafe_used == used && depth == 0 {
                     self.diags.push(
                         Diag::warning(span, "this `unsafe` block does nothing that needs it")
-                            .note(None, "`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it"),
+                            .note(None, "`unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it")
+                            .fix("remove `unsafe`", vec![(Span { lo: span.lo, hi: b.span.lo }, String::new())]),
                     );
                 }
                 if depth > 0 {
@@ -3552,7 +3615,8 @@ impl FnChecker<'_> {
             } else if name.name == "Self" {
                 self.diags.push(Diag::error(name.span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
-                self.error(name.span, format!("unknown struct `{}`", name.name));
+                let names = self.g.names_seen(name.span, self.g.struct_ids.keys());
+                self.diags.push(Diag::error(name.span, format!("unknown struct `{}`", name.name)).did_you_mean(&name.name, name.span, names.iter().map(String::as_str)));
             }
             for (_, v) in fields {
                 self.expr(v, None);
@@ -3577,7 +3641,8 @@ impl FnChecker<'_> {
                 }
                 None => {
                     let msg = format!("struct `{}` has no field `{}`", def.name, f.name);
-                    self.error(f.span, msg);
+                    let d = Diag::error(f.span, msg).did_you_mean(&f.name, f.span, def.fields.iter().map(|(n, _)| n.as_str()));
+                    self.diags.push(d);
                     self.expr(v, None);
                 }
             }
@@ -3991,7 +4056,9 @@ impl FnChecker<'_> {
                         } else {
                             (format!("struct `{}` has no field `{}`", def.name, field.name), format!("its fields are: {}", names.join(", ")))
                         };
-                        self.diags.push(Diag::error(field.span, msg).note(None, note));
+                        let seen = self.visible_method_names(Owner::Struct(*id), true, field.span);
+                        let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
+                        self.diags.push(Diag::error(field.span, msg).note(None, note).did_you_mean(&field.name, field.span, cands));
                         err_expr(span)
                     }
                 }
@@ -4004,7 +4071,8 @@ impl FnChecker<'_> {
                 if !methods.is_empty() {
                     d = d.note(None, format!("its methods are: {}", methods.join(", ")));
                 }
-                self.diags.push(d);
+                let seen = self.visible_method_names(Owner::Enum(id), true, field.span);
+                self.diags.push(d.did_you_mean(&field.name, field.span, seen.iter().map(String::as_str)));
                 err_expr(span)
             }
             Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String if field.name == "len" => {
@@ -4032,6 +4100,22 @@ impl FnChecker<'_> {
 
     /// The names of the methods of `o` (with a receiver, when `recv`; else
     /// its associated functions), for messages.
+    /// The methods (`recv`) or associated functions of `o` that code at
+    /// `at` may call (a private one only in its own module), for "did you
+    /// mean".
+    fn visible_method_names(&self, o: Owner, recv: bool, at: Span) -> Vec<String> {
+        let here = self.g.mods.at(at.lo);
+        self.method_names(o, recv)
+            .into_iter()
+            .filter(|n| {
+                self.g.methods.get(&(o, n.clone())).is_some_and(|&id| {
+                    let f = &self.g.funcs[id];
+                    f.method.as_ref().is_some_and(|m| m.public) || self.g.mods.at(f.span.lo) == here
+                })
+            })
+            .collect()
+    }
+
     fn method_names(&self, o: Owner, recv: bool) -> Vec<String> {
         let mut v: Vec<(u32, String)> = self
             .g
@@ -4101,7 +4185,8 @@ impl FnChecker<'_> {
             } else {
                 d = d.note(None, format!("its functions are: {}", fns.join(", ")));
             }
-            self.diags.push(d);
+            let seen: Vec<String> = self.visible_method_names(o, false, name.span).into_iter().chain(self.visible_method_names(o, true, name.span)).collect();
+            self.diags.push(d.did_you_mean(&name.name, name.span, seen.iter().map(String::as_str)));
             return err_expr(span);
         };
         crate::ide::use_(name.span, crate::ide::Def::Func(fid));
@@ -4147,7 +4232,7 @@ impl FnChecker<'_> {
         let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
         let shown = crate::names::shown(&sig.key);
         if sig.unsafe_ {
-            self.extern_needs_unsafe(&shown, name.span, decl, false);
+            self.extern_needs_unsafe(&shown, name.span, decl, false, span);
         }
         match self.args(&params, args, &format!("`{shown}`"), Some(decl), span, Some((&shown, &names))) {
             Some(vals) => {
@@ -4190,7 +4275,7 @@ impl FnChecker<'_> {
             return err_expr(span);
         };
         if unsafe_ {
-            self.extern_needs_unsafe(&shown, name.span, decl, false);
+            self.extern_needs_unsafe(&shown, name.span, decl, false, span);
         }
         let (temp, recv) = self.receiver(r, rspan, kind, &params[0], &shown);
         let what = format!("the method `{shown}`");
@@ -4475,7 +4560,13 @@ impl FnChecker<'_> {
             } else if let Some(d) = self.module_note(name, name_span, "function") {
                 self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
-                self.error(name_span, format!("unknown function `{name}`"));
+                // Functions, the built-ins, and locals that are function values.
+                let items = self.g.item_names(self.g.mods.at(name_span.lo), "callables");
+                let mut local: Vec<&str> = self.scopes.iter().flat_map(|s| s.iter()).filter(|(_, id)| matches!(self.locals[**id].ty, Type::Fn(..))).map(|(n, _)| n.as_str()).collect();
+                local.sort();
+                let cands = local.into_iter().chain(items.iter().map(String::as_str)).chain(crate::names::BUILTIN_FUNCS.iter().copied());
+                let d = Diag::error(name_span, format!("unknown function `{name}`")).did_you_mean(name, name_span, cands);
+                self.diags.push(d);
             } else if self.unsafe_depth > 0 {
                 // A function that failed to parse (perhaps an `extern fn`):
                 // the `unsafe` around its call isn't reported as useless.
@@ -4500,7 +4591,7 @@ impl FnChecker<'_> {
         let decl = sig.span;
         let names = sig.param_names.clone();
         if sig.is_extern() || sig.unsafe_ {
-            self.extern_needs_unsafe(name, name_span, decl, sig.is_extern());
+            self.extern_needs_unsafe(name, name_span, decl, sig.is_extern(), span);
         }
         match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
             Some(vals) => {
@@ -4540,7 +4631,9 @@ impl FnChecker<'_> {
         if !fns.is_empty() {
             note = format!("{note}; its functions are: {}", fns.join(", "));
         }
-        self.diags.push(Diag::error(name.span, msg).note(None, note));
+        let seen: Vec<String> = self.visible_method_names(Owner::Enum(eid), false, name.span).into_iter().chain(self.visible_method_names(Owner::Enum(eid), true, name.span)).collect();
+        let cands = names.iter().copied().chain(seen.iter().map(String::as_str));
+        self.diags.push(Diag::error(name.span, msg).note(None, note).did_you_mean(&name.name, name.span, cands));
         None
     }
 
@@ -4773,12 +4866,15 @@ impl FnChecker<'_> {
                         // `Option.Some(x)`: as for the expression, the
                         // variants are written bare (milestone O).
                         let vs = if b == crate::types::Builtin::Option { "`Some(x)` and `None`" } else { "`Ok(x)` and `Err(e)`" };
-                        self.diags.push(
-                            Diag::error(p.span, format!("`{}` is a built-in type, and its variants are written bare", enum_name.name))
-                                .help(format!("write {vs}, without `{}.`", enum_name.name)),
-                        );
+                        let mut d = Diag::error(p.span, format!("`{}` is a built-in type, and its variants are written bare", enum_name.name))
+                            .help(format!("write {vs}, without `{}.`", enum_name.name));
+                        if crate::names::builtin_variant(&variant.name) == Some(b) {
+                            d = d.fix(format!("write `{}` without `{}.`", variant.name, enum_name.name), vec![(Span { lo: enum_name.span.lo, hi: variant.span.lo }, String::new())]);
+                        }
+                        self.diags.push(d);
                     } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
-                        self.error(enum_name.span, format!("unknown enum `{}`", enum_name.name));
+                        let names = self.g.names_seen(enum_name.span, self.g.enum_ids.keys());
+                        self.diags.push(Diag::error(enum_name.span, format!("unknown enum `{}`", enum_name.name)).did_you_mean(&enum_name.name, enum_name.span, names.iter().map(String::as_str)));
                     }
                     self.bind_all_as_error(fields);
                     return hir::Pat::Wild;
@@ -5235,7 +5331,7 @@ impl FnChecker<'_> {
         let names: Vec<_> = dev.regs.iter().map(|&r| self.g.regs[r].name.as_str()).collect();
         let msg = format!("device `{}` has no register `{}`", dev.name, name.name);
         let note = format!("its registers are: {}", names.join(", "));
-        self.diags.push(Diag::error(name.span, msg).note(None, note));
+        self.diags.push(Diag::error(name.span, msg).note(None, note).did_you_mean(&name.name, name.span, names.iter().copied()));
         None
     }
 
@@ -6047,11 +6143,17 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
             if let Some((at, other, how)) = clash {
                 let name = g.mods.written(&gl.name, at.lo);
                 let decl = gl.name.split_once('.').map_or(gl.name.as_str(), |(_, n)| n);
-                diags.push(
-                    Diag::error(at, format!("`{name}` is used by {what} and {how} by the main program, so it must be `shared`"))
-                        .note(Some(other), format!("the main program's {}", if how == "written" { "write" } else { "use" }))
-                        .note(Some(g.globals[k].span), format!("declare it `shared var {decl}`, so that every access reads or writes memory")),
-                );
+                let mut d = Diag::error(at, format!("`{name}` is used by {what} and {how} by the main program, so it must be `shared`"))
+                    .note(Some(other), format!("the main program's {}", if how == "written" { "write" } else { "use" }))
+                    .note(Some(g.globals[k].span), format!("declare it `shared var {decl}`, so that every access reads or writes memory"));
+                // The quick fix adds `shared` (milestone L), if the type
+                // can be shared.
+                if g.globals[k].ty.as_ref().is_some_and(shareable)
+                    && let Some(v) = g.word_before(g.globals[k].span.lo, "var")
+                {
+                    d = d.fix(format!("declare `{decl}` `shared var`"), vec![(Span { lo: v.lo, hi: v.lo }, "shared ".to_string())]);
+                }
+                diags.push(d);
             }
         }
     }

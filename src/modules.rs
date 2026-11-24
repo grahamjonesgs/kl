@@ -407,6 +407,7 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
             mods.keys.insert(key.clone());
             out.broken.push(key);
         }
+        out.impls.extend(pm.impls);
         uses_of.push(pm.uses);
     }
     // `use m.{a, b}`, and module names that clash.
@@ -587,6 +588,11 @@ fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broke
                     d = d.note(None, format!("module `{mname}` ({}) has no `pub` items", mods.list[dep].path));
                 } else if pubs.len() <= 12 {
                     d = d.note(None, format!("its `pub` items are: {}", pubs.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")));
+                }
+                // The span is the name alone, or `m.x` (milestone L).
+                if let Some(sugg) = crate::diag::suggest(x, pubs.iter().copied()) {
+                    let text = if (span.hi - span.lo) as usize == x.len() { sugg.clone() } else { format!("{mname}.{sugg}") };
+                    d = d.help(format!("did you mean `{mname}.{sugg}`?")).fix(format!("change `{x}` to `{sugg}`"), vec![(span, text)]);
                 }
             }
             diags.push(d);
