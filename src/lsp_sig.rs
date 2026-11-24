@@ -2,9 +2,10 @@
 //!
 //! The call around the cursor is found in the document's tokens, so it
 //! works on text that doesn't parse yet: going back from the cursor, the
-//! first `(` not closed before it (a `[`, `{` or `;` not closed first
-//! means the cursor isn't in a call's arguments), and the commas at its
-//! level before the cursor give the active parameter. The callee is the
+//! first call's `(` not closed before it (a `{` or `;` first means the
+//! cursor isn't in a call's arguments; grouping parentheses and an array
+//! are inside one of them), and the commas at its level before the
+//! cursor give the active parameter. The callee is the
 //! name (or expression) just before the `(`: what the checker recorded
 //! there, in the document's analysis or, when that item didn't parse, in
 //! a probe whose call is closed after its `(` (the rest of the line, or of
@@ -123,7 +124,8 @@ fn tokens(text: &str) -> Vec<Token> {
 }
 
 /// The call around `off`: the index of its `(` in `toks`, the number of
-/// commas at its level before `off`, and the closers of the brackets
+/// commas at its level before `off` (in the argument the cursor's
+/// grouping parentheses or array are), and the closers of the brackets
 /// around the call that its statement leaves open (`)` or `]`, innermost
 /// first).
 fn call_at(toks: &[Token], off: usize) -> Option<(usize, usize, Vec<&'static str>)> {
@@ -135,11 +137,14 @@ fn call_at(toks: &[Token], off: usize) -> Option<(usize, usize, Vec<&'static str
         match toks[i].tok {
             Tok::RParen | Tok::RBracket | Tok::RBrace => depth += 1,
             Tok::LParen | Tok::LBracket | Tok::LBrace if depth > 0 => depth -= 1,
-            Tok::LParen => {
+            Tok::LParen if is_call(toks, i) => {
                 open = Some(i);
                 break;
             }
-            Tok::LBracket | Tok::LBrace => return None,
+            // In parentheses that group, or an array, inside a call's
+            // arguments: that argument of the call outside.
+            Tok::LParen | Tok::LBracket => commas = 0,
+            Tok::LBrace => return None,
             Tok::Semi if depth == 0 => return None,
             Tok::Comma if depth == 0 => commas += 1,
             _ => {}
@@ -161,6 +166,16 @@ fn call_at(toks: &[Token], off: usize) -> Option<(usize, usize, Vec<&'static str
         }
     }
     Some((open, commas, closers))
+}
+
+/// Is the `(` at `i` a call's: after a name (not a declaration's, `fn
+/// f(`), or after `)` or `]` (a function value's)?
+fn is_call(toks: &[Token], i: usize) -> bool {
+    match i.checked_sub(1).map(|j| &toks[j].tok) {
+        Some(Tok::Ident(_)) => !(i >= 2 && matches!(toks[i - 2].tok, Tok::Fn)),
+        Some(Tok::RParen | Tok::RBracket) => true,
+        _ => false,
+    }
 }
 
 /// Probes of the text with the call at `open` closed, so that its item
@@ -262,15 +277,8 @@ pub(super) fn signature_help(a: &Analysis, uri: &str, off: usize, target: &Targe
         return Json::Null;
     }
     let Some((open, commas, closers)) = call_at(&toks, off) else { return Json::Null };
-    // The callee: what ends just before the `(`, not a declaration
-    // (`fn f(`) or a keyword's parentheses (`if (`).
-    let Some(prev_tok) = open.checked_sub(1).map(|i| &toks[i]) else { return Json::Null };
-    match &prev_tok.tok {
-        Tok::Ident(_) if open >= 2 && matches!(toks[open - 2].tok, Tok::Fn) => return Json::Null,
-        Tok::Ident(_) | Tok::RParen | Tok::RBracket | Tok::Gt => {}
-        _ => return Json::Null,
-    }
-    let end = prev_tok.span.hi as usize;
+    // The callee: what ends just before the `(` (`is_call`).
+    let end = toks[open - 1].span.hi as usize;
     let mut sigs = sigs_in(a, &toks, open, end);
     if sigs.is_none() {
         for probe in probes(text, &toks, open, off, &closers) {

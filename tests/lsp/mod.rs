@@ -889,14 +889,15 @@ fn rename(s: &mut Session) -> Result<(), String> {
     refused(s, 236, "an item brought in", &muri, at_("fn total", 4), "helper", &["already brings in `util.helper` as `helper`"])?;
 
     // A program of one file: the refusals that need their own code.
-    let one = "use board;\nuse text;\n\nstruct P { x: i64 }\n\nimpl P {\n    fn get(self) -> i64 {\n        self.x\n    }\n\n    fn make() -> Self {\n        Self { x: 1 }\n    }\n}\n\nexport fn kl_tick(n: i64) -> i64 {\n    n\n}\n\nfn main() {\n    let o = Some(1);\n    let p = P.make();\n    Board.leds = 1;\n    print(o, p.get(), text.parse_int(\"1\"), kl_tick(1));\n}\n";
+    let one = "use board;\nuse text;\n\ndevice Lamp at 0xF0090000 {\n    reg level : RW u32 @ 0x0;\n}\n\nstruct P { x: i64 }\n\nimpl P {\n    fn get(self) -> i64 {\n        self.x\n    }\n\n    fn make() -> Self {\n        Self { x: 1 }\n    }\n}\n\nexport fn kl_tick(n: i64) -> i64 {\n    n\n}\n\nfn main() {\n    let o = Some(1);\n    let p = P.make();\n    Board.leds = 1;\n    Lamp.level = 2;\n    print(o, p.get(), text.parse_int(\"1\"), kl_tick(1));\n}\n";
     let ouri2 = format!("file://{}", dir.join("one.kl").display());
     open(s, &ouri2, one);
     let at1 = |pat: &str, d: usize| pos(one, pat, 0, d);
     refused(s, 240, "a built-in variant", &ouri2, at1("Some(1)", 1), "Just", &["`Some` is a variant of the built-in `Option`"])?;
     refused(s, 241, "klc's library", &ouri2, at1("parse_int", 1), "parse", &["`parse_int` is part of klc's library (lib/text.kl)"])?;
-    refused(s, 242, "a register", &ouri2, at1("leds", 1), "lights", &["is a device or register"])?;
-    refused(s, 243, "a device", &ouri2, at1("Board.leds", 1), "Card", &["is a device or register"])?;
+    refused(s, 242, "a register", &ouri2, at1("leds", 1), "lights", &["is a device or register of klc's library (lib/board.kl"])?;
+    refused(s, 243, "a device", &ouri2, at1("Board.leds", 1), "Card", &["is a device or register of klc's library"])?;
+    refused(s, 238, "the program's own device", &ouri2, at1("Lamp.level = 2", 1), "Light", &["renaming devices and registers isn't supported"])?;
     refused(s, 244, "self", &ouri2, at1("self.x", 1), "me", &["`self` is a method's receiver"])?;
     refused(s, 245, "Self", &ouri2, at1("Self { x", 1), "Me", &["`Self` names the type of its `impl` block"])?;
     refused(s, 246, "an export fn", &ouri2, at1("kl_tick(1)", 1), "tick", &["`kl_tick` is an `export fn`", "C calls it by this name"])?;
@@ -981,6 +982,13 @@ fn signature_help(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 3, &typing);
     let r = ask(s, &typing, "p.shift(\n", 8)?;
     has("signature help of a method being typed", &sig_label(&r), &["fn P.shift(var self, d: i64, e: i64) [d: i64]"])?;
+    // In parentheses that group, or an array, in the arguments: the call's.
+    let typing = text.replace("    assert_eq(n, 9);\n", "    let m = add3(1, (2 + \n    print([1, \n");
+    change(s, &uri, 4, &typing);
+    let r = ask(s, &typing, "(2 + \n", 5)?;
+    has("signature help in grouping parentheses", &sig_label(&r), &["fn add3(a: i64, b: i64, c: i64) -> i64 [b: i64]"])?;
+    let r = ask(s, &typing, "print([1, \n", 10)?;
+    has("signature help in an array argument", &sig_label(&r), &["print(values...) [values...]"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

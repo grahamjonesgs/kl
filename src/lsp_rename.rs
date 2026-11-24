@@ -420,9 +420,12 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
             return Err(format!("`{name}` is a variant of the built-in `{}`: it can't be renamed", if name == "Some" || name == "None" { "Option" } else { "Result" }));
         }
         Def::Device(_) | Def::Reg(_) | Def::RegField(..) => {
-            return Err(format!(
-                "`{name}` is a device or register: its name is the hardware's (lib/board.kl is generated from MMIO_MAP.md), and renaming devices and registers isn't supported"
-            ));
+            let in_lib = def_span(a, def).is_some_and(|sp| a.module.mods.list.get(a.module.mods.at(sp.lo)).is_some_and(|m| m.builtin));
+            return Err(if in_lib {
+                format!("`{name}` is a device or register of klc's library (lib/board.kl, generated from the board's MMIO_MAP.md): it can't be renamed")
+            } else {
+                format!("`{name}` is a device or register: renaming devices and registers isn't supported (handlers and `ack`s name them where klc doesn't keep track)")
+            });
         }
         _ => {}
     }
