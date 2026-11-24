@@ -479,7 +479,7 @@ makes them plain registers again:
 |---|---|
 | time | every access takes 100 cycles of mock time (1 µs on the board); each read of `Timer.clock_ms` gives its value, then adds 1 and is a millisecond of mock time |
 | `Timer.count`, `Timer.period`, `Timer.pending` | the count runs with mock time from the last `period` write; when it passes the period it starts again from 0 and sets `pending.timer`, which stays set (the mock runs no handlers) |
-| `Uart.tx_data`, `Uart.status.tx_busy` | a byte written goes to standard output (on bare metal everything goes to the UART), and the transmitter is busy for 336 cycles; a byte written while it is busy is lost, and logged as `drop` |
+| `Uart.tx_data`, `Uart.status.tx_busy` | a byte written goes to standard output (on bare metal everything goes to the UART), and the transmitter is busy for 334 cycles; a byte written while it is busy is lost, and logged as `drop` |
 | `Uart.rx_data`, `Uart.status.rx_empty`, `rx_full` | what `KL_MMIO_MOCK`'s `uart=4b6c` typed (two hex digits a byte), one byte a read; `rx_empty` once none is left, `rx_full` while 16 or more wait |
 | `Cache.status`, `Cache.info`, ... | no cache walk ever runs; the geometry is the board's |
 | `use cpu;` (below) | a file of system registers, `Sr.CYCLE` the mock time; `wait` runs the time to the timer's next expiry, `delay` by its cycles |
@@ -646,6 +646,11 @@ it (one walk at a time, a range covering its partial first line):
 | `cpu.dcbz(a)` | zero the 32-byte line holding a | yes | yes | yes |
 
 The register is a constant (`cpu.Sr.EVEC`): it is part of the instruction.
+A safe call can still stop the CPU: `cpu.mfsr` of a register the bitstream
+lacks (an MPU or TLB register on a build without them) is an illegal
+instruction, and `cpu.wait()` with no interrupt unmasked and vectored
+sleeps for good (the PC's mock stops the program there). `cpu.delay(n)`
+counts only n's low 32 bits.
 Under Linux the program runs in user mode, and an intrinsic that needs
 supervisor mode is a compile error:
 

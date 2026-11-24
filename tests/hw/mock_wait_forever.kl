@@ -1,0 +1,16 @@
+// Milestone H review (M4): `cpu.wait()` when nothing can interrupt (the
+// timer's INT_MASK bit and INT_VEC0 are 0, and no `every` runs) sleeps for
+// good on the board (klausscc: WaitForever); the mock stops the program
+// with a message instead of returning.
+use cpu;
+use board;
+
+fn main() {
+    Timer.period = 1000;
+    cpu.wait();
+    print("woke\n");
+}
+
+// targets: x86
+// exit: 102
+// stderr: kl mmio mock: cpu.wait() with no interrupt to wake the CPU

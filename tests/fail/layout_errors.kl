@@ -76,7 +76,7 @@ fn main() {
 // error: layout_errors.kl:39:1: error: `#[intrinsic]` is for klc's own libraries
 // error: layout_errors.kl:42:1: error: an attribute must come before a struct, a top-level variable or a function
 // error: layout_errors.kl:45:20: error: an array length in a struct or enum must be a constant integer expression, and `size_of` needs the layouts, which are being worked out
-// error: layout_errors.kl:47:22: error: Line is over 8-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment
+// error: layout_errors.kl:47:22: error: Line is 32-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment
 // error: layout_errors.kl:50:21: error: unknown type `Nope`
 // error: layout_errors.kl:51:29: error: struct `Line` has no field `z`
 // error: layout_errors.kl:52:23: error: `offset_of` takes a struct or a tuple, not u32
