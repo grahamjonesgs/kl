@@ -416,6 +416,18 @@ Decided by Claude, approved by Graham on 2026-11-24 (plan §18 says why):
   `documentChanges` with versions, and VS Code drops the whole edit if an
   open document changed.
 
+## 1b. Chosen next (Graham, 2026-11-24)
+
+Graham, after the review of what is left: "lets do 1 and then 2 now while we
+wait for the board. And then 3 as this is just software". Same route as F–G
+(an Opus build, an independent Opus review, fixes, the board, the merge).
+
+| # | Milestone | Status |
+|---|---|---|
+| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | chosen |
+| H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | chosen |
+| N | Floating point `f64` (software float on KlaussCPU) | chosen |
+
 ## 2. Open: the language
 
 - **Floating point** (`f64`): software float through compiler-rt on
