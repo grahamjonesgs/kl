@@ -544,10 +544,28 @@ pub(super) struct Edit {
     pub lo: usize,
     pub hi: usize,
     pub text: String,
+    /// A shorthand field of a struct pattern written out (`P { a }` to
+    /// `P { aa: a }` or `P { a: q }`): the length of the field's name at
+    /// the start of `text`, before `: ` and the binding.
+    pub label: Option<usize>,
 }
 
-/// The edits replacing each of `spans` (in `a`'s files) by `new`.
-fn edits_of(a: &Analysis, spans: &[Span], new: &str) -> Result<Vec<Edit>, String> {
+/// The shorthand fields of struct patterns (`P { a }`): one span is both
+/// the field's use and the binding's declaration.
+fn shorthands(a: &Analysis) -> Vec<Span> {
+    let fields: Vec<Span> = a.index.uses.iter().chain(&a.decls).filter(|(_, d)| matches!(d, Def::Field(..))).map(|(sp, _)| *sp).collect();
+    let mut out: Vec<Span> = a.index.uses.iter().chain(&a.decls).filter(|(sp, d)| matches!(d, Def::Local(_)) && fields.contains(sp)).map(|(sp, _)| *sp).collect();
+    out.sort_by_key(|s| (s.lo, s.hi));
+    out.dedup();
+    out
+}
+
+/// The edits replacing each of `spans` (in `a`'s files) by `new`; `old`
+/// the name they hold. A shorthand field (`P { a }`) is written out, as
+/// rust-analyzer does: renaming the field gives `P { new: a }`, renaming
+/// the binding `P { a: new }`.
+fn edits_of(a: &Analysis, def: Option<&Def>, spans: &[Span], old: &str, new: &str) -> Result<Vec<Edit>, String> {
+    let short = if def.is_some() { shorthands(a) } else { Vec::new() };
     let mut out = Vec::new();
     for sp in spans {
         let k = a.module.mods.at(sp.lo);
@@ -555,7 +573,12 @@ fn edits_of(a: &Analysis, spans: &[Span], new: &str) -> Result<Vec<Edit>, String
         let Some(path) = file_path(a, k) else {
             return Err(format!("klc would have to change its library ({}) to rename this", f.path));
         };
-        out.push(Edit { path, lo: sp.lo as usize - f.base, hi: sp.hi as usize - f.base, text: new.to_string() });
+        let (text, label) = match def {
+            Some(Def::Field(..)) if short.contains(sp) => (format!("{new}: {old}"), Some(new.len())),
+            Some(Def::Local(_)) if short.contains(sp) => (format!("{old}: {new}"), Some(old.len())),
+            _ => (new.to_string(), None),
+        };
+        out.push(Edit { path, lo: sp.lo as usize - f.base, hi: sp.hi as usize - f.base, text, label });
     }
     Ok(out)
 }
@@ -992,13 +1015,31 @@ pub(super) fn verify(a: &Analysis, edits: &[Edit], target: Target_, rename: &str
         let msg = d.map_or(String::new(), |d| format!(": {} at {}", d.msg, place(&b, d.span.lo)));
         return Err(format!("{rename} would make an error{msg}"));
     }
-    // The same meaning.
+    // The same meaning. A shorthand field written out (`P { a }` to
+    // `P { aa: a }`): its field is now the name before the colon, its
+    // binding the one after.
+    let labels: Vec<(Span, u32)> = mine
+        .iter()
+        .filter_map(|e| {
+            let k = paths.iter().position(|p| p.as_ref() == Some(&e.path))?;
+            let base = a.src.files[k].base;
+            Some((Span { lo: (base + e.lo) as u32, hi: (base + e.hi) as u32 }, e.label? as u32))
+        })
+        .collect();
+    let map_span = |sp: Span, field: bool| {
+        let m = mapper.span(sp);
+        match labels.iter().find(|(s, _)| *s == sp) {
+            Some(&(_, n)) if field => Span { lo: m.lo, hi: m.lo + n },
+            Some(&(_, n)) => Span { lo: m.lo + n + 2, hi: m.hi },
+            None => m,
+        }
+    };
     let map_def = |d: &Def| match d {
-        Def::Local(sp) => Def::Local(mapper.span(*sp)),
+        Def::Local(sp) => Def::Local(map_span(*sp, false)),
         d => d.clone(),
     };
     let key = |sp: &Span, d: &Def| (sp.lo, sp.hi, format!("{d:?}"));
-    let mut old: Vec<(u32, u32, String)> = a.index.uses.iter().chain(&a.decls).map(|(sp, d)| key(&mapper.span(*sp), &map_def(d))).collect();
+    let mut old: Vec<(u32, u32, String)> = a.index.uses.iter().chain(&a.decls).map(|(sp, d)| key(&map_span(*sp, matches!(d, Def::Field(..))), &map_def(d))).collect();
     let mut new: Vec<(u32, u32, String)> = b.index.uses.iter().chain(&b.decls).map(|(sp, d)| key(sp, d)).collect();
     old.sort();
     old.dedup();
@@ -1013,7 +1054,7 @@ pub(super) fn verify(a: &Analysis, edits: &[Edit], target: Target_, rename: &str
             x.index.uses.iter().chain(&x.decls).find(|(sp, _)| sp.lo == lo && sp.hi == hi).map(|(_, d)| d.clone())
         };
         let before = |lo: u32, hi: u32| -> Option<Def> {
-            a.index.uses.iter().chain(&a.decls).find(|(sp, _)| mapper.span(*sp) == Span { lo, hi }).map(|(_, d)| d.clone())
+            a.index.uses.iter().chain(&a.decls).find(|(sp, d)| map_span(*sp, matches!(d, Def::Field(..))) == Span { lo, hi }).map(|(_, d)| d.clone())
         };
         if let Some((lo, hi, _)) = new.iter().find(|e| !old.contains(e)) {
             let name = text_at(&b, *lo, *hi);
@@ -1223,7 +1264,12 @@ impl Server {
                     occ
                 }
             };
-            for e in edits_of(a, &spans, &new)? {
+            let def = match &t.what {
+                What::Def(def) if std::ptr::eq(a, &doc) => Some(def.clone()),
+                What::Def(def) => same_def(&doc, def, a),
+                What::Label { .. } => None,
+            };
+            for e in edits_of(a, def.as_ref(), &spans, &t.name, &new)? {
                 if !all.contains(&e) {
                     all.push(e);
                 }

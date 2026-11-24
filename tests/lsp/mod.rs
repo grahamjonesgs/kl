@@ -500,6 +500,33 @@ fn quick(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 3, text);
     let r = s.request(508, "textDocument/prepareRename", &at(&uri, pos(text, "t.0", 0, 2)))?;
     has("no rename of a tuple's element (a number, not a name)", &r, &[r#""result":null"#])?;
+    shorthand_rename(s)
+}
+
+/// Rename with shorthand struct patterns (milestone Q's review): `P { a }`
+/// is the field `a` and a binding `a` at once, so renaming either writes
+/// it out, as rust-analyzer does: the field to `P { aa: a }`, the binding
+/// to `P { a: q }`.
+fn shorthand_rename(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "struct P { a: i64, b: i64 }\n\nfn main() {\n    let p = P { a: 1, b: 2 };\n    let P { a, b: x } = p;\n    match p {\n        P { a, .. } if a > 0 => print(a),\n        _ => {}\n    }\n    print(a, x);\n}\n";
+    let uri = format!("file://{}", dir.join("shorthand.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with shorthand patterns", &d, &[r#""diagnostics":[]"#])?;
+    // The field, from its declaration: both shorthands written out.
+    let e = result(s.request(509, "textDocument/rename", &rename_at(&uri, pos(text, "struct P { a", 0, 11), "aa")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a field with shorthand patterns", &got, &["struct P { aa: i64", "P { aa: 1, b: 2 }", "let P { aa: a, b: x } = p;", "P { aa: a, .. } if a > 0 => print(a),", "print(a, x);"])?;
+    // The `let`'s binding, from a use: only its shorthand.
+    let e = result(s.request(510, "textDocument/rename", &rename_at(&uri, pos(text, "print(a, x)", 0, 6), "q")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a binding in a shorthand", &got, &["let P { a: q, b: x } = p;", "P { a, .. } if a > 0 => print(a),", "print(q, x);", "struct P { a: i64"])?;
+    // The arm's binding, from the guard.
+    let e = result(s.request(511, "textDocument/rename", &rename_at(&uri, pos(text, "if a > 0", 0, 3), "w")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of an arm's binding in a shorthand", &got, &["P { a: w, .. } if w > 0 => print(w),", "let P { a, b: x } = p;", "print(a, x);"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
 
