@@ -1,0 +1,15 @@
+// A tuple's element is named by a plain decimal number (milestone Q's
+// review): `t.0x1`, `t.01`, `t.1_0` and `t.0b1` (which the lexer reads as
+// numbers) are refused; `t.10` and `t.1.0` are fine.
+fn main() {
+    let t = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+    let u = (1, (2, 3));
+    print(t.0x1, t.01, t.1_0, t.0b1, "\n");
+    print(t.0, t.10, u.1.0, "\n");
+}
+
+// error: tuple_index_syntax.kl:7:13: error: a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix
+// error: tuple_index_syntax.kl:7:20: error: a tuple's element is named
+// error: tuple_index_syntax.kl:7:26: error: a tuple's element is named
+// error: tuple_index_syntax.kl:7:33: error: a tuple's element is named
+// no-error: tuple_index_syntax.kl:8

@@ -1448,7 +1448,17 @@ impl Parser<'_> {
                     self.bump();
                     // `t.0`: a tuple's element (milestone Q).
                     let field = match self.peek().clone() {
-                        Tok::Int(n) => Ident { name: n.to_string(), span: self.bump().span },
+                        Tok::Int(n) => {
+                            let span = self.bump().span;
+                            let name = n.to_string();
+                            // Only plain decimal, as written: not `t.01`,
+                            // `t.0x1` or `t.1_0` (the lexer took them as 1,
+                            // 1 and 10).
+                            if (span.hi - span.lo) as usize != name.len() {
+                                self.diags.error(span, "a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix");
+                            }
+                            Ident { name, span }
+                        }
                         _ => self.ident("a field name")?,
                     };
                     let span = e.span.to(field.span);
