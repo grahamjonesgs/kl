@@ -255,9 +255,11 @@ README "Reference pages (`klc doc`, G)", the guide's chapter 10 and
 appendix D): reference pages from `///` and `//!` doc comments (Markdown)
 for a program and its modules, klc's libraries (`--lib`, with the
 built-ins and lib/board.kl's register map), self-contained, with a search
-box; `klc test --doc` runs the doc comments' examples. Commits G1–G6.
-`cargo test` 3758/3758 and 43 unit tests, debug and release (3743 and 31
-before G); editors/vscode-test 85/85; tests/ir.sums unchanged;
+box; `klc test --doc` runs the doc comments' examples. Commits G1–G6,
+then an independent review's fixes (G7–G9), the merge of L (G10) and one
+table of built-ins for klc doc and the language server (G11). `cargo
+test` 3759/3759 and 80 unit tests, debug and release (3743 and 61 on main
+with L); editors/vscode-test 94/94; tests/ir.sums unchanged;
 target/kl-native.tar.gz rebuilt. On branch `klcdoc`, not yet merged or
 run on the board.
 
@@ -3367,3 +3369,8 @@ review**):
   85/85; tests/ir.sums unchanged; target/kl-native.tar.gz rebuilt. The
   review's mutants M1, M5, M6b, M13, M15, M18 and M19, and two of the
   nits', are killed (each tried on a copy).
+- After merging L (G10 b0c4d23) and sharing the built-ins' table (G11):
+  `cargo test` 3759/3759 and 80 unit tests, debug and release;
+  editors/vscode-test 94/94; tests/ir.sums unchanged;
+  target/kl-native.tar.gz rebuilt (not run on the board). **G12**: these
+  counts.
