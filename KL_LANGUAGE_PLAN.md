@@ -232,8 +232,11 @@ README "Reference pages (`klc doc`, G)", the guide's chapter 10 and
 appendix D): reference pages from `///` and `//!` doc comments (Markdown)
 for a program and its modules, klc's libraries (`--lib`, with the
 built-ins and lib/board.kl's register map), self-contained, with a search
-box; `klc test --doc` runs the doc comments' examples. On branch
-`klcdoc`, not yet merged or run on the board.
+box; `klc test --doc` runs the doc comments' examples. Commits G1–G6.
+`cargo test` 3758/3758 and 43 unit tests, debug and release (3743 and 31
+before G); editors/vscode-test 85/85; tests/ir.sums unchanged;
+target/kl-native.tar.gz rebuilt. On branch `klcdoc`, not yet merged or
+run on the board.
 
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
@@ -2877,8 +2880,11 @@ What was built:
 - **G3** (0fe2ba6): tests/doc/mod.rs and tests/doc/sample; the suite's
   `klc doc` jobs.
 - **G4** (1e12603): tools/build-guide-html.py's appendix D.
-- **G5**: the docs (the guide's chapters 10 and 18, its README, README,
-  this section, OPEN_ITEMS), tests/board-native.sh's `klc doc` checks.
+- **G5** (a97862e): the docs (the guide's chapters 10 and 18, its README,
+  README, this section, OPEN_ITEMS), tests/board-native.sh's `klc doc`
+  checks. **G6**: the counts: `cargo test` 3758/3758 and 43 unit tests,
+  debug and release; editors/vscode-test 85/85; target/kl-native.tar.gz
+  rebuilt (not run on the board).
 
 Decisions the brief left open (**decided by Claude, for Graham to
 review**), and why:
