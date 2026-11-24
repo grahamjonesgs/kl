@@ -610,7 +610,10 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     (true, false) => &["var"],
                     (true, true) => &["shared", "var"],
                 };
-                let mut sig = kw_pieces(g.public, words);
+                // Milestone H (review): `#[align(N)]` and the section, as
+                // written, as a struct's attributes are.
+                let mut sig: Vec<Piece> = g.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
+                sig.extend(kw_pieces(g.public, words));
                 sig.push(piece(&name, "", None));
                 if let Some(t) = &g.ty {
                     sig.push(piece(": ", "", None));

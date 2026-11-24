@@ -967,7 +967,9 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 (false, true) => "var",
                 (false, false) => "let",
             };
-            with_doc(format!("{}\n\ntop-level variable", md_code(&format!("{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
+            // Milestone H (review): its attributes, as written.
+            let attrs: String = g.attrs.iter().map(|x| format!("{x}\n")).collect();
+            with_doc(format!("{}\n\ntop-level variable", md_code(&format!("{attrs}{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
         }
         Def::Func(id) => {
             let Some(f) = ix.funcs.get(*id) else { return String::new() };
