@@ -214,6 +214,9 @@ a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
 252ef50656c573cb x86_64-linux tests/run/float_basics.kl
 0d055b4eb9836255 klausscpu-linux tests/run/float_basics.kl
 eb655ccd3d78e8fb klausscpu-none tests/run/float_basics.kl
+fa46e5aba13018c8 x86_64-linux tests/run/float_every.kl
+59e8f12406b3fc6a klausscpu-linux tests/run/float_every.kl
+ad813fe5adc0cd69 klausscpu-none tests/run/float_every.kl
 5b1516b99429d44d x86_64-linux tests/run/float_exact.kl
 f532c89ebe869f93 klausscpu-linux tests/run/float_exact.kl
 c77352a9461f3d69 klausscpu-none tests/run/float_exact.kl

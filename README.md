@@ -59,7 +59,10 @@ and `offset_of`, `#[repr(packed)]` and `#[repr(align(N))]` structs,
 `#[align(N)]` and `#[link_section]` on variables; atomic operations on
 `shared` integers and through pointers; the CPU's own instructions as
 intrinsics (`use cpu;`); and a mock whose UART, timer and cache behave
-as the board's.
+as the board's. And milestone **N**, floating point ("Floating point
+(N)" below): `f64`, software floating point on KlaussCPU, with Rust's
+literals, operators, `as`, methods and constants, printed and parsed
+exactly on every target.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -146,7 +149,8 @@ any directory.
 ### Core (K1)
 
 **Types.**
-- Integers `i8 i16 i32 i64 u8 u16 u32 u64`, and `bool`.
+- Integers `i8 i16 i32 i64 u8 u16 u32 u64`, and `bool` (and since milestone
+  N `f64`: "Floating point (N)" below).
 - `str`: a read-only byte slice (pointer + length). Literals live in rodata.
 - `[N]T`: a fixed array, a value. N is a constant expression (`[16]u8`,
   `[SIZE * 2]u8`; below).
@@ -730,8 +734,9 @@ klausscpu-runtime's baremetal/Makefile links its programs: it compiles
 that checkout's `src/crt0.c`, `src/uart_stubs.c`, `src/syscalls.c` and
 `src/stdio_handles.c` (and Kl's runtime) for each build, and links them
 with picolibc's `libc.a` and `klausscpu.ld`. Nothing in the checkout is
-changed, and no compiler-rt builtins are needed (KlaussCPU divides in
-hardware and Kl has no floating point yet).
+changed. compiler-rt's builtins are linked too (since milestone N: f64 is
+soft float), the archive klausscpu-runtime's build-builtins.sh installs in
+the toolchain, or the bare-metal kit's copy.
 - `print` writes to the UART (a `\n` goes out as CR LF). Since K5 the
   runtime sends each byte itself, testing TX_BUSY and storing the byte
   with interrupts off, so a handler that prints can't make a byte of the
@@ -762,6 +767,7 @@ registers (`Seg7.all` and the rest), `display.bcd` gives decimal digits.
 | `display.text(s: str) -> u64` | `s` left-aligned, blank-padded; a `.` lights the previous digit's point (`"12.34"` takes 4 digits); past 8 digits dropped |
 | `display.dec(n: i64) -> u64` | `n` right-aligned, `-` for negatives; all `-` if it needs more than 8 digits |
 | `display.fixed(n: i64, places: u64) -> u64` | like `display.dec` with the point `places` digits from the right, zero-padded (`display.fixed(-5, 2)` shows `-0.05`) |
+| `display.float(x: f64, places: u64) -> u64` | `x` rounded to `places` decimals (half away from zero), as `display.fixed` shows it; all `-` for NaN, the infinities and what doesn't fit |
 | `display.hex(n: u64, digits: u64) -> u64` | the low `digits` (1 to 8) hex digits, with `b` and `d` in lower case |
 | `display.glyph(c: u8) -> u8` | the segments of an ASCII character (the table is in lib/display.kl; unknown characters give `-`) |
 | `display.put(segs, i, glyph)`, `display.digit(segs, i)` | replace or read digit `i` (0 the rightmost) |
@@ -813,6 +819,7 @@ width (nothing is cut). Pure code, on every target; it allocates nothing.
 | `fmt.dec(s, n: i64, width)` | `fmt.print_dec(n, width)` | right-aligned: `fmt.dec(&s, -42, 6)` is `   -42` |
 | `fmt.udec(s, n: u64, width)` | `fmt.print_udec(n, width)` | all of u64's range |
 | `fmt.hex_fill`, `bin_fill`, `dec_fill` (`..., fill: u8`) | `fmt.print_hex_fill`, `print_bin_fill`, `print_dec_fill` | another padding character (printable ASCII); a decimal's zeros go after the sign: `-00042` |
+| `fmt.fixed(s, x: f64, places: u64, width)` | `fmt.print_fixed(x, places, width)` | Rust's `{:.N}`, exactly rounded (a tie to even): `fmt.fixed(&s, 3.14159, 2, 0)` is `3.14` |
 
 examples/switch_watch.kl and tests/hw/switch_watch.kl print the switches
 with `fmt.print_bin(sw as u64, 16)`; tests/run/fmt_numbers.kl tests the rest.
@@ -826,8 +833,9 @@ again at each step.
 
 | Item | Gives |
 |---|---|
-| `pub enum ParseError { Empty, Bad, TooBig }` | why `parse_int` couldn't read a number: no digits; a byte that isn't one; outside i64's range |
+| `pub enum ParseError { Empty, Bad, TooBig }` | why `parse_int` couldn't read a number: no digits; a byte that isn't one; outside i64's range (`parse_float`: `Empty` or `Bad`) |
 | `text.parse_int(s: str) -> Result<i64, ParseError>` | decimal (`42`, `-7`, `+7`) or hex after `0x`/`0X` (`-0x10`), nothing else (no spaces, no `_`) |
+| `text.parse_float(s: str) -> Result<f64, ParseError>` | Rust's `parse::<f64>()`: `2.5`, `-1e-3`, `.5`, `inf`, `NaN`; the nearest f64 |
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
 | `text.find_char(s, c: u8) -> Option<i64>`, `text.find(s, p) -> Option<i64>` | the first index, or `None` |
@@ -2085,9 +2093,71 @@ fn main() {
   packed_views, atomic_errors, cpu_linux, cpu_errors; examples/atomic_ticks;
   klc fmt's `hardware_syntax`; tests/lsp (`hardware`); tests/doc.
 
+### Floating point (N)
+
+Milestone N (the plan's §22; the guide's chapter 2): `f64` only (Graham,
+2026-11-24), IEEE 754 double precision, software floating point on
+KlaussCPU.
+
+```
+use fmt;
+use text;
+
+fn main() {
+    let volts = 2048.0 * 3.3 / 4095.0;           // literals: 1.5, 2.0, 1e-3
+    let t = 1.0 / (1.0 / 298.15 + (volts / 1.65).ln() / 3950.0) - 273.15;
+    print(volts, " ", [0.5, 1e-7], "\n");     // 1.6504029304029304 [0.5, 1e-7]
+    fmt.print_fixed(t, 2, 0);                  // Rust's {:.2}
+    let x = text.parse_float("2.5e-3").unwrap(); // Rust's parse::<f64>()
+    let n = (x * 1e6) as i64;                    // toward zero, saturating
+    let angle = 1.0.atan2(2.0).to_degrees() + f64.PI.sin() + u8.MAX as f64;
+}
+```
+
+- **The type**: literals with a `.` and a digit or an exponent (an integer
+  literal is never an f64), `+ - * / %` (fmod), unary `-`, compound
+  assignment, IEEE comparisons (`==` on structs and arrays field by
+  field), `as` between integers and f64 (Rust's: to nearest; toward zero,
+  saturating, NaN to 0, through `llvm.fpto[su]i.sat`), constants folded
+  with Rust's arithmetic, `shared` f64 globals. Refused with a message:
+  float patterns, `match` on f64, `as bool`, bitwise operators, atomics,
+  `f32`.
+- **Methods**: Rust's (`abs sqrt floor ceil round trunc fract min max clamp
+  powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum
+  copysign to_degrees to_radians is_nan is_finite is_infinite
+  is_sign_negative is_sign_positive to_bits`) and `f64.from_bits`, as
+  `hir::ExprKind::FloatOp` (src/check/float.rs, src/lower/float.rs);
+  `f64.PI`, `f64.INFINITY`, `f64.NAN`, `f64.MAX`, ...; `u8.MAX`, `i64.MIN`.
+  The exactly rounded ones give the same bits everywhere (LLVM's
+  intrinsics; `min`, `max`, `clamp`, `signum` and `powi` written out); the
+  rest call libm (glibc, musl, picolibc), which may differ in the last bit.
+- **Text**: `print` as Rust's `{}` at the top and `{:?}` inside values
+  (`1`, `0.1`, `NaN`, `[1.0, 1e-7]`), `fmt.fixed` as `{:.N}`,
+  `text.parse_float` as `parse::<f64>()`: runtime/klrt.c's integer-only
+  decimal conversion (Go's strconv method), the same text on every target,
+  checked against Rust's on 1.4 million values; `display.float` for the
+  7-segment display.
+- **C**: f64 is `double`, alone and in structs (x86-64's SSE eightbytes in
+  src/cabi.rs). DWARF: a typedef `f64` of `double`; kl_lldb.py shows it as
+  Kl prints it.
+- **The toolchain**: on KlaussCPU each operation is a call of compiler-rt's
+  soft-float routines (`__adddf3`, ...): bare metal links the builtins
+  archive (the kit's, else the toolchain's), Linux gets it from clang; libm
+  is musl's or picolibc's (hosted builds add `-lm`). About 60 instructions
+  an add, 115 a divide, 870 a `sqrt`, 1600 a `sin` on the emulator
+  (tools/float_cost.kl). The routines keep no state, so handlers may use
+  f64.
+- The IR of every earlier program is unchanged (tests/ir.sums): libraries'
+  f64 functions and f64 generic types are emitted only when used.
+- Tests: tests/run/float_basics, float_exact (bit-exact against Rust),
+  float_methods, float_text and float_text_many (printing and parsing
+  against Rust), float_every, ffi_float; tests/fail/float_errors,
+  float_syntax; examples/sensor_maths; tests/debug/float; klc fmt's
+  `float_literals`; tests/lsp (`floats`).
+
 ### Not yet
 
-See the plan for: floats, user-defined generics (not planned; `Option`
+See the plan for: user-defined generics (not planned; `Option`
 and `Result` are built in) and
 capturing closures (§8). Interrupts under Linux are limited to `every`
 (any number of them; §5 of the plan).
@@ -2425,7 +2495,7 @@ src/check.rs    type checking and local name resolution: ast -> hir; the constan
 src/check/      the checker's parts: option.rs (Option, Result, let-else; O), assert.rs (P),
                 coverage.rs (exhaustiveness by usefulness), convert.rs (`as` to enums and
                 bool), ranges.rs (`for` patterns, stepped ranges), tuples.rs (tuples,
-                labelled blocks; Q)
+                labelled blocks; Q), float.rs (f64's methods and constants; N)
 src/own.rs      the static-str rule (D)
 src/borrow.rs   the ownership checker's control flow graph, and moves (D)
 src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
@@ -2433,7 +2503,7 @@ src/types.rs    Kl's types, their layouts (and LLVM's: packed and explicit struc
 src/attrs.rs    attributes: #[repr(...)], #[align(N)], #[link_section], #[intrinsic] (H)
 src/cabi.rs     C interop: the types that cross to C, the targets' C calling conventions
 src/hir.rs      the typed tree
-src/lower.rs    hir -> LLVM IR text
+src/lower.rs    hir -> LLVM IR text (lower/print.rs printing, P; lower/float.rs f64's methods, N)
 src/debuginfo.rs  the DWARF metadata of `-g` builds
 src/lsp.rs      klc lsp: the language server
 src/lsp_rename.rs, src/lsp_sig.rs, src/lsp_fix.rs  its rename, signature help and quick fixes (L)
@@ -2447,7 +2517,8 @@ src/doc_builtins.rs  the built-ins' descriptions
 src/markdown.rs doc comments' Markdown, and Kl's colouring in HTML
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
-                backends (the mock's devices, H), the cache operations (H)
+                backends (the mock's devices, H), the cache operations (H), f64
+                as text: printing, fixed places, parsing (N)
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
 lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random, c, os,
                 cpu: the CPU's intrinsics, H)

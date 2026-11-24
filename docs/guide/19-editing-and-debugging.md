@@ -311,7 +311,9 @@ link (a code lens) runs that test alone (`klc test FILE --filter NAME
 `klc build -g` (any target) puts DWARF in the program: every instruction's
 line and column, a lexical block for each block, `match` arm and `for`
 loop (so a name declared twice shows the right variable), the locals,
-parameters and top-level variables, and the types. With `-g` klc compiles at
+parameters and top-level variables, and the types (an `f64` is C's
+`double`, which kl_lldb.py shows as Kl prints it inside a value: `2.0`,
+`1e300`). With `-g` klc compiles at
 `-O0` unless you give another level; at `-O2` stepping jumps around and some
 variables show as "not available", as in C.
 

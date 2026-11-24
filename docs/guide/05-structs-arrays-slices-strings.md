@@ -421,6 +421,7 @@ Ada [-2, 7]
 | Value | Prints as |
 |---|---|
 | integers, bools | `42`, `-7`, `true` |
+| `f64` (chapter 2) | at the top the shortest text that reads back, without exponent: `1`, `0.1`, `-0`, `1000000000000000000000`; inside a value with a `.0` and an exponent below 1e-4 and from 1e16: `1.0`, `1e-7`; `NaN`, `inf`, `-inf` |
 | `str`, `String` | as they are at the top of a `print`; inside a value quoted, with `\"`, `\\`, `\n`, `\t`, `\r` and `\xNN` for other control bytes |
 | a struct | `Point { x: 1, y: 2 }`, `Empty {}`: its name without its module |
 | arrays, slices, `[dyn]` arrays (chapter 6) | `[1, 2, 3]`, `[]` |

@@ -4,7 +4,7 @@
 // `text.parse_float`, on 20000 values from a generator: every kind of f64
 // (huge, tiny, subnormal, NaN, the infinities) and "nice" decimals. The
 // hashes (FNV-1a of the texts) are what Rust's own formatting gives for the
-// same values (the generator in Rust is in milestone N's notes, plan §22).
+// same values (tools/float_expect.rs computes them with Rust).
 use fmt;
 use text;
 

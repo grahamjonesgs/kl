@@ -17,8 +17,8 @@ fn main() {
 200 1000000 255 10 15 48879
 ```
 
-The integer types are `i8 i16 i32 i64 u8 u16 u32 u64`. There is no `usize`
-and no floating point. A literal may contain `_` anywhere after the first
+The integer types are `i8 i16 i32 i64 u8 u16 u32 u64`. There is no `usize`;
+the one floating-point type, `f64`, is below. A literal may contain `_` anywhere after the first
 digit, and takes the type its context expects (here `u8`, `u16`); where
 nothing says, it is an `i64`. A literal that doesn't fit its type is an
 error:
@@ -177,6 +177,144 @@ before
 panic at
 attempt to divide by zero
 ```
+
+## Floating point: f64
+
+`f64` is Kl's one floating-point type: IEEE 754 double precision, C's
+`double`. A float literal has a `.` with a digit after it, or an exponent:
+`1.5`, `2.0`, `1e-3`, `2.5E10`, `1_000.25`. An integer literal never
+becomes an f64, so write `2.0`, not `2`:
+
+```kl
+fn main() {
+    let volts = 1023.0 * 3.3 / 4095.0;
+    let half: f64 = 1.0 / 2.0;
+    print(volts, " ", half, " ", 0.1 + 0.2, " ", 1e21, " ", 2.5e-7, "\n");
+    print([1.0, 0.5], " ", Some(-0.0), "\n");
+}
+```
+```text output
+0.8243956043956043 0.5 0.30000000000000004 1000000000000000000000 0.00000025
+[1.0, 0.5] Some(-0.0)
+```
+
+`print` writes the shortest text that reads back as the same f64 (Rust's
+`{}`): never an exponent, and no `.0` on a whole number. Inside another
+value it is written as Rust's `{:?}` writes it: with a `.0`, and with an
+exponent below 1e-4 and from 1e16 (`1e-7`, `1.5e16`). NaN prints as `NaN`,
+the infinities as `inf` and `-inf`. For a fixed number of places, `use fmt;`:
+`fmt.fixed(&s, x, 2, 0)` appends `3.14` (Rust's `{:.2}`), and
+`fmt.print_fixed(x, 2, 8)` prints it right-aligned in 8 characters. To read
+one, `text.parse_float(s)` gives a `Result<f64, text.ParseError>`, as
+Rust's `s.parse::<f64>()`.
+
+```kl fail
+fn main() {
+    let x = 2.5;
+    let y = x * 2;
+}
+```
+```text error
+error: expected f64, found an integer literal
+```
+
+`+ - * /` and `%` work as IEEE 754 says (`%` is C's `fmod`), and so do the
+comparisons: NaN equals nothing, not even itself, every ordered comparison
+with it is false, and `0.0 == -0.0`. `==` on structs, tuples and arrays
+compares f64 fields that way too. Division by zero isn't a panic: it is an
+infinity, or NaN for `0.0 / 0.0`. f64 has no `&`, `|`, `^`, shifts or `!`,
+and `match` doesn't take float literals (compare in a guard instead).
+
+`as` converts between integers and f64. To an f64, it rounds to the
+nearest (`9007199254740993 as f64` is 9007199254740992: f64 has 53 bits of
+mantissa). From an f64 it is Rust's: toward zero, saturating at the
+integer type's limits, and NaN gives 0. `x as bool` isn't allowed: compare,
+`x != 0.0`.
+
+```kl
+fn main() {
+    let nan = 0.0 / 0.0;
+    print(nan == nan, " ", nan != nan, " ", 1.0 / 0.0, " ", -7.5 % 2.0, "\n");
+    print(2.9 as i64, " ", -2.9 as i64, " ", 300.0 as u8, " ", -1.0 as u8, " ", nan as i32, "\n");
+    print(7 as f64 / 2.0, " ", u64.MAX as f64, "\n");
+}
+```
+```text output
+false true inf -1.5
+2 -2 255 0 0
+3.5 18446744073709552000
+```
+
+### Methods and constants
+
+f64's methods are Rust's: `abs`, `sqrt`, `floor`, `ceil`, `round` (a half
+away from zero), `trunc`, `fract`, `min`, `max`, `clamp`, `powi` (an integer
+power), `powf`, `exp`, `ln`, `log10`, `log2`, `sin`, `cos`, `tan`, `asin`,
+`acos`, `atan`, `atan2`, `hypot`, `signum`, `copysign`, `to_degrees`,
+`to_radians`, `is_nan`, `is_finite`, `is_infinite`, `is_sign_negative`,
+`is_sign_positive` and `to_bits` (its IEEE bits, a `u64`). The constants are
+written after the type as Rust writes them after `::`: `f64.PI`, `f64.TAU`,
+`f64.E`, `f64.SQRT_2`, `f64.LN_2`, `f64.LN_10`, `f64.INFINITY`,
+`f64.NEG_INFINITY`, `f64.NAN`, `f64.MAX`, `f64.MIN`, `f64.MIN_POSITIVE`,
+`f64.EPSILON`, and `f64.from_bits(bits)` makes an f64 from its bits. Each
+integer type has its limits the same way, `u8.MAX` and `i64.MIN`.
+
+```kl
+fn main() {
+    let x = 2.0;
+    print(x.sqrt(), " ", (-2.5).round(), " ", 2.7.floor(), " ", 1.0.min(f64.NAN), "\n");
+    print(3.0.hypot(4.0), " ", 1.0.atan2(1.0).to_degrees(), " ", 1.5.powi(2), "\n");
+    print(f64.PI, " ", 1.0.to_bits(), " ", u8.MAX, " ", f64.NAN.is_nan(), "\n");
+}
+```
+```text output
+1.4142135623730951 -3 2 1
+5 45 2.25
+3.141592653589793 4607182418800017408 255 true
+```
+
+Those IEEE 754 defines exactly (the arithmetic, `sqrt`, `floor`, `ceil`,
+`round`, `trunc`, `fract`, `abs`, `min`, `max`, `clamp`, `powi`, `signum`,
+`copysign` and the conversions) give the same bits on the PC, under the
+board's Linux and on bare metal. `sin`, `exp`, `ln`, `powf` and the other
+transcendental ones call the C library (glibc on the PC, musl under the
+board's Linux, picolibc on bare metal), which may differ in the last bit:
+print them to a few places (`fmt.print_fixed`) or compare with a tolerance
+when that matters. A NaN that arithmetic made may also have different bits
+(`to_bits`) on the PC and on KlaussCPU, as in Rust.
+
+### What it costs on KlaussCPU
+
+KlaussCPU has no FPU, so every f64 operation is a call of a software
+routine: compiler-rt's for the arithmetic, comparisons and conversions, the
+C library's for the methods. They are pure (no global state, no `errno`),
+so `every` and `interrupt` handlers may use f64 freely. Measured on the
+klausscc emulator (instructions, at -O2; the board takes several cycles
+per instruction, so time them there with `cpu.cycle()`):
+
+| operation | instructions |
+|---|---|
+| `a + b`, `a - b` | about 60 |
+| `a * b` | about 70 |
+| `a / b` | about 115 |
+| `a < b` | about 15 |
+| `n as f64` | about 15 |
+| `x as u64` | about 60 |
+| `x.sqrt()` | about 870 |
+| `x.sin()` | about 1600 |
+| `format(x)` (shortest digits) | about 3500 |
+| `fmt.fixed(&s, x, 2, 0)` | about 750 |
+| `text.parse_float("3.14159")` | about 1100 |
+
+(An integer add is one instruction; appending an integer to a String
+about 700.)
+
+So a sensor reading turned into volts and degrees with a few multiplies, a
+`ln` and an `atan2` takes a few thousand instructions, tens of
+microseconds: fine at hundreds of readings a second, but not in a loop that
+must react within a microsecond. Integers (fixed point, millivolts) stay
+the cheaper choice where they are enough. tools/float_cost.kl measures
+these on the board itself.
 
 ## let and var
 

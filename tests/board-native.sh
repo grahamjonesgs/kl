@@ -19,8 +19,9 @@
 #                              standard input), --emit-ll, a compile
 #                              error, the x86_64 and bare-metal errors,
 #                              bare-metal builds with the kit (also with a
-#                              C file and -l m, and with atomic operations,
-#                              milestone H), `klc test` (milestone
+#                              C file and -l m, with atomic operations,
+#                              milestone H, and with f64, milestone N),
+#                              `klc test` (milestone
 #                              P) on klctest/ and libtest/text.kl, and
 #                              `klc fmt` (milestone Z): --check of the
 #                              programs here (formatted) and of fmt/messy.kl
@@ -356,6 +357,15 @@ if [ "$all" -eq 0 ]; then
 		else
 			bad "klc bare-metal build with atomics (with the kit)" "no ELF"
 			sed 's/^/  /' "$T/bma.err"
+		fi
+		# f64 links the kit's compiler-rt builtins (milestone N), at -O0
+		# so that every operation is a call.
+		if KLC_KLAUSSCPU_RUNTIME=$T/klc-baremetal-kit "$KLC" build float_basics.kl -O0 --target klausscpu-none -o "$T/f.elf" > "$T/bmf.err" 2>&1 &&
+			[ "$(dd if="$T/f.elf" bs=1 skip=1 count=3 2> /dev/null)" = ELF ]; then
+			ok "klc bare-metal build with f64 (with the kit)"
+		else
+			bad "klc bare-metal build with f64 (with the kit)" "no ELF"
+			sed 's/^/  /' "$T/bmf.err"
 		fi
 	else
 		echo "skip  klc bare-metal build (no klc-baremetal-kit.tar.gz)"

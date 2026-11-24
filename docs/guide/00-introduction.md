@@ -98,7 +98,8 @@ top of `tests/guide/mod.rs`.
   your PATH, read `klc` as `target/debug/klc` or `target/release/klc`.
 - "The board" means the KlaussCPU on the Nexys A7 running Linux.
 - Integers are 64-bit unless a type says otherwise, and arithmetic wraps. The
-  language has no floating point yet.
+  one floating-point type is `f64` (chapter 2), software floating point on
+  KlaussCPU.
 - Examples print with `print`, which takes any number of values and adds no
   separators and no newline.
 

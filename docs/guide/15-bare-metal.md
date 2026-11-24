@@ -35,6 +35,11 @@ hello from bare metal
 --- end UART ---
 ```
 
+KlaussCPU has no FPU: an `f64` program (chapter 2) calls compiler-rt's
+soft-float routines, which klc links from the KlaussCPU toolchain
+(klausscpu-runtime's `build-builtins.sh` builds them), and picolibc's libm
+for `sin` and friends.
+
 Add `--board-io-log FILE` to log every write to the LEDs, 7-segment display
 and RGB LEDs, and `--switches 0x00a5` to set the switches. The tests for
 this guide use both. `--max-instructions N` stops a runaway program (the
