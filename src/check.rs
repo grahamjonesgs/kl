@@ -1936,7 +1936,7 @@ impl FnChecker<'_> {
         if sig.shared && !shareable(&ty) && !ty.contains_error() {
             self.diags.push(
                 Diag::error(v.name.span, format!("a `shared` variable can't have type {}", self.show(&ty)))
-                    .note(None, "`shared` variables are integers, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
+                    .note(None, "`shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
             );
         }
         hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align }
@@ -2987,12 +2987,12 @@ impl FnChecker<'_> {
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::F64) => {
                 let v = literal_value(e).unwrap();
                 let lit = format!("{v}.0");
-                self.diags.push(
-                    Diag::error(span, "expected f64, found an integer literal")
-                        .note(None, "an integer literal is never an f64: a float literal has a `.` or an exponent")
-                        .help(format!("write `{lit}`"))
-                        .fix(format!("write `{lit}`"), vec![(span, lit.clone())]),
-                );
+                let d = Diag::error(span, "expected f64, found an integer literal")
+                    .note(None, "an integer literal is never an f64: a float literal has a `.` or an exponent");
+                // A literal the lexer refused (`1i64`: its value is the
+                // lexer's guess) gets no fix (milestone N's review).
+                let bad = self.diags.list.iter().any(|d| !d.warning && d.span.lo >= span.lo && d.span.hi <= span.hi);
+                self.diags.push(if bad { d } else { d.help(format!("write `{lit}`")).fix(format!("write `{lit}`"), vec![(span, lit.clone())]) });
                 err_expr(span)
             }
             A::Float(bits) => mk(H::Float(*bits), Type::F64),
