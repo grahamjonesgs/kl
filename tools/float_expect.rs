@@ -1,15 +1,20 @@
 // The expected output of milestone N's tests that compare with Rust: the
 // `// out:` lines of tests/run/float_exact.kl, float_text.kl and
 // float_text_many.kl, computed with Rust's own f64 arithmetic and
-// formatting (the Kl programs compute the same hashes).
+// formatting (the Kl programs compute the same hashes); and the whole of
+// tests/run/float_fold.kl (milestone N's review), constants klc folds,
+// with their hashes:
 //
 //     rustc -O tools/float_expect.rs -o float_expect
 //     ./float_expect exact | text 200 | text 20000
+//     ./float_expect fold > tests/run/float_fold.kl && klc fmt tests/run/float_fold.kl
 //
 // The values of float_exact.kl are its VALS, INTS and UINTS.
 
 fn canon(x: f64) -> u64 { if x.is_nan() { 0x7FF8000000000000 } else { x.to_bits() } }
-fn mix(h: u64, v: u64) -> u64 { (h ^ v).wrapping_mul(0x100000001b3) }
+/// FNV-1a over v's eight bytes (word-wise, two differences in the same bit,
+/// such as two sign bits, would cancel).
+fn mix(h: u64, v: u64) -> u64 { (0..8).fold(h, |h, k| (h ^ ((v >> (8 * k)) & 0xff)).wrapping_mul(0x100000001b3)) }
 const H0: u64 = 0xcbf29ce484222325;
 fn kmin(a: f64, b: f64) -> f64 { if a.is_nan() { return b } if b.is_nan() { return a } if a < b { a } else if b < a { b } else { f64::from_bits(a.to_bits() | b.to_bits()) } }
 fn kmax(a: f64, b: f64) -> f64 { if a.is_nan() { return b } if b.is_nan() { return a } if a > b { a } else if b > a { b } else { f64::from_bits(a.to_bits() & b.to_bits()) } }
@@ -53,11 +58,105 @@ fn text(n: i64) {
     for l in [format!("{n} values"), format!("display {hd}"), format!("debug {hg}"), format!("fixed {hf}"), "round trips 0 failed".to_string()] { println!("// out: {l}"); }
 }
 
+/// A Kl literal of x (a constant expression).
+fn kl_lit(x: f64) -> String {
+    if x.is_nan() { return "f64.NAN".into(); }
+    if x.is_infinite() { return if x > 0.0 { "f64.INFINITY".into() } else { "-f64.INFINITY".into() }; }
+    let r = format!("{x:?}");
+    if r.contains('e') && !r.split('e').next().unwrap().contains('.') { r } else if r.contains('.') { r } else { format!("{r}.0") }
+}
+
+/// tests/run/float_fold.kl: f64 constants klc folds (check.rs fold_const,
+/// fold_f64, f64_to_int) through named constants, against Rust's run-time
+/// operations: the arithmetic (a NaN result is f64.NAN's bits), the
+/// comparisons, negation (a sign flip, -0.0 for 0.0), `as` to every
+/// integer type (saturating) and to f64 from every integer type (u64
+/// above 2^63 too).
+fn fold() {
+    let vals: Vec<f64> = vec![0.0, -0.0, 5e-324, -5e-324, f64::MIN_POSITIVE, 1e-310, 1.0, -1.0, 0.5, 1.5, -2.5, 3.0, 0.1, 1.0 / 3.0, 1e300, -1e300, f64::MAX,
+        f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 9007199254740992.0, 4503599627370495.5, 9223372036854775808.0, 18446744073709551616.0, -9223372036854775808.0,
+        9223372036854774784.0, 18446744073709549568.0, 255.9, -128.9, 2147483647.9, 4294967295.5, 1e19, -1e19, 7.0, -7.5];
+    let n = vals.len();
+    let ints = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+    let ivals: Vec<i128> = vec![0, 1, -1, 127, -128, 255, 32767, -32768, 65535, (1 << 31) - 1, -(1 << 31), (1 << 32) - 1, (1 << 53) + 1, (1 << 53) + 3, -((1 << 53) + 1),
+        (1 << 63) - 1, -(1 << 63), (1 << 62) + 513, (1 << 64) - 1, (1 << 63) + 1025, (1 << 63) + 1024, (1 << 64) - 1025, (1 << 64) - 1024];
+    let range = |t: &str| -> (i128, i128) { let b: u32 = t[1..].parse().unwrap(); if t.starts_with('i') { (-(1i128 << (b - 1)), (1i128 << (b - 1)) - 1) } else { (0, (1i128 << b) - 1) } };
+    let mut p = String::new();
+    p += "// Milestone N's review (N5): f64 constants klc folds (check.rs fold_const,\n";
+    p += "// fold_f64, f64_to_int) give Rust's values: arithmetic (a NaN result is\n";
+    p += "// f64.NAN's bits, whatever NaN the compiler's machine makes), the six\n";
+    p += "// comparisons, `-` (a sign flip: -V0 is -0.0), `as` to each integer type\n";
+    p += "// (toward zero, saturating, NaN to 0) and to f64 from each (u64 above\n";
+    p += "// 2^63 too), all through named constants. Each line hashes one table\n";
+    p += "// (FNV-1a of the bits); written by `tools/float_expect.rs fold`, which\n";
+    p += "// computes the hashes with Rust's run-time operations.\n";
+    for (i, &x) in vals.iter().enumerate() { p += &format!("let V{i}: f64 = {};\n", kl_lit(x)); }
+    let mut consts: Vec<(String, &str, i128)> = Vec::new();
+    for t in ints { let (lo, hi) = range(t); for &v in &ivals { if lo <= v && v <= hi { consts.push((format!("{}_{}{}", t.to_uppercase(), v.unsigned_abs(), if v < 0 { "N" } else { "" }), t, v)); } } }
+    for (name, t, v) in &consts { p += &format!("let {name}: {t} = {v};\n"); }
+    let ops: [(&str, &str, fn(f64, f64) -> f64); 5] = [("ADD", "+", |a, b| a + b), ("SUB", "-", |a, b| a - b), ("MUL", "*", |a, b| a * b), ("DIV", "/", |a, b| a / b), ("REM", "%", |a, b| a % b)];
+    let cmps: [(&str, &str, fn(f64, f64) -> bool); 6] = [("EQ", "==", |a, b| a == b), ("NE", "!=", |a, b| a != b), ("LT", "<", |a, b| a < b), ("LE", "<=", |a, b| a <= b), ("GT", ">", |a, b| a > b), ("GE", ">=", |a, b| a >= b)];
+    let mut out: Vec<(String, u64)> = Vec::new();
+    let mut main = String::new();
+    for (name, op, f) in &ops {
+        let es: Vec<String> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| format!("V{i} {op} V{j}")).collect();
+        p += &format!("let {name}: [{}]f64 = [{}];\n", es.len(), es.join(", "));
+        let mut h = H0; for i in 0..n { for j in 0..n { h = mix(h, canon(f(vals[i], vals[j]))); } }
+        out.push((name.to_lowercase(), h));
+        main += &format!("    print(\"{}\", \" \", hf({name}[..]), \"\\n\");\n", name.to_lowercase());
+    }
+    for (name, op, f) in &cmps {
+        let es: Vec<String> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| format!("V{i} {op} V{j}")).collect();
+        p += &format!("let {name}: [{}]bool = [{}];\n", es.len(), es.join(", "));
+        let mut h = H0; for i in 0..n { for j in 0..n { h = mix(h, f(vals[i], vals[j]) as u64); } }
+        out.push((name.to_lowercase(), h));
+        main += &format!("    print(\"{}\", \" \", hb({name}[..]), \"\\n\");\n", name.to_lowercase());
+    }
+    {
+        let es: Vec<String> = (0..n).map(|i| format!("-V{i}")).collect();
+        p += &format!("let NEG: [{n}]f64 = [{}];\n", es.join(", "));
+        let mut h = H0; for i in 0..n { h = mix(h, (-vals[i]).to_bits()); }
+        out.push(("neg".into(), h));
+        main += "    print(\"neg \", hf(NEG[..]), \"\\n\");\n";
+    }
+    let cast: [fn(f64) -> u64; 8] = [|x| x as i8 as u64, |x| x as i16 as u64, |x| x as i32 as u64, |x| x as i64 as u64, |x| x as u8 as u64, |x| x as u16 as u64, |x| x as u32 as u64, |x| x as u64];
+    for (t, f) in ints.iter().zip(cast) {
+        let wide = if t.starts_with('i') { "i64" } else { "u64" };
+        let es: Vec<String> = (0..n).map(|i| format!("V{i} as {t} as {wide}")).collect();
+        let name = format!("AS_{}", t.to_uppercase());
+        p += &format!("let {name}: [{n}]{wide} = [{}];\n", es.join(", "));
+        let mut h = H0; for i in 0..n { h = mix(h, f(vals[i])); }
+        out.push((format!("as {t}"), h));
+        main += &format!("    print(\"as {t} \", h{wide}({name}[..]), \"\\n\");\n");
+    }
+    {
+        let mut es: Vec<String> = consts.iter().map(|(name, _, _)| format!("{name} as f64")).collect();
+        let mut h = H0;
+        for (_, t, v) in &consts {
+            let x = match *t { "i8" => *v as i8 as f64, "i16" => *v as i16 as f64, "i32" => *v as i32 as f64, "i64" => *v as i64 as f64, "u8" => *v as u8 as f64, "u16" => *v as u16 as f64, "u32" => *v as u32 as f64, _ => *v as u64 as f64 };
+            h = mix(h, x.to_bits());
+        }
+        for &v in &ivals { if v >= 1 << 63 { es.push(format!("({v} as u64) as f64")); h = mix(h, (v as u64 as f64).to_bits()); } }
+        p += &format!("let TO_F64: [{}]f64 = [{}];\n", es.len(), es.join(", "));
+        out.push(("to f64".into(), h));
+        main += "    print(\"to f64 \", hf(TO_F64[..]), \"\\n\");\n";
+    }
+    p += "let H0: u64 = 0xcbf29ce484222325;\n\n/// FNV-1a over v's eight bytes (a difference in one bit of two values\n/// doesn't cancel).\nfn mix(h: u64, v: u64) -> u64 {\n    var x = h;\n    var s: u64 = 0;\n    while s < 64 {\n        x = (x ^ ((v >> s) & 0xFF)) * 0x100000001b3;\n        s += 8;\n    }\n    x\n}\n\n";
+    p += "/// The raw bits: a folded NaN must be f64.NAN's.\nfn hf(a: []const f64) -> u64 {\n    var h = H0;\n    for x in a {\n        h = mix(h, x.to_bits());\n    }\n    h\n}\n\n";
+    p += "fn hb(a: []const bool) -> u64 {\n    var h = H0;\n    for x in a {\n        h = mix(h, if x { 1 } else { 0 });\n    }\n    h\n}\n\n";
+    p += "fn hi64(a: []const i64) -> u64 {\n    var h = H0;\n    for x in a {\n        h = mix(h, x as u64);\n    }\n    h\n}\n\n";
+    p += "fn hu64(a: []const u64) -> u64 {\n    var h = H0;\n    for x in a {\n        h = mix(h, x);\n    }\n    h\n}\n\n";
+    p += &format!("fn main() {{\n{main}}}\n\n");
+    for (name, h) in &out { p += &format!("// out: {name} {h}\n"); }
+    print!("{p}");
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a.get(1).map(String::as_str) {
         Some("exact") => exact(),
         Some("text") => text(a[2].parse().unwrap()),
-        _ => eprintln!("usage: float_expect exact | text N"),
+        Some("fold") => fold(),
+        _ => eprintln!("usage: float_expect exact | text N | fold"),
     }
 }
