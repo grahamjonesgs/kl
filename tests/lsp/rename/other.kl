@@ -1,0 +1,8 @@
+// tests/lsp/mod.rs `rename`: another program using util.kl (never open
+// in the test: a rename in the module changes it on disk's terms).
+use util;
+
+fn main() {
+    let g = util.Gauge.at(util.helper(1));
+    print(g.read(), "\n");
+}
