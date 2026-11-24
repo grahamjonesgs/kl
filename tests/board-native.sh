@@ -104,6 +104,17 @@ mkdir -p "$OUT/klctest/modules" "$OUT/libtest"
 cp klctest/modules/main.kl klctest/modules/shapes.kl "$OUT/klctest/modules/"
 cp klctest/failing.kl "$OUT/klctest/"
 cp ../lib/text.kl "$OUT/libtest/"
+# What `klc test` and `klc test --doc` print for it: its `test fn`s and its
+# doc examples, counted here (a count written into check.sh went stale when
+# milestone N added a test).
+tests=$(grep -c '^test fn ' ../lib/text.kl || true)
+examples=$(grep -cE '^[[:space:]]*//[/!][[:space:]]*```kl[[:space:]]*$' ../lib/text.kl || true)
+if [ "${tests:-0}" -eq 0 ] || [ "${examples:-0}" -eq 0 ]; then
+	echo "board-native: no tests or doc examples found in lib/text.kl" >&2
+	exit 1
+fi
+echo "$tests passed, 0 failed" > "$OUT/libtest/tests.expected"
+echo "$examples passed, 0 failed" > "$OUT/libtest/doc.expected"
 printf '%s\n' 'ok    doubles' 'ok    parses' 'ok    shapes.area_of_a_square' 'ok    shapes.area_of_nothing' '4 passed, 0 failed' > "$OUT/klctest/modules.expected"
 cat > "$OUT/klctest/failing.expected" <<'EXPECTED'
 ok    passes
@@ -284,7 +295,7 @@ if [ "$all" -eq 0 ]; then
 		{ bad "klc test: failing tests" "status $st"; echo "$out" | sed 's/^/  /'; }
 	out=$(cd libtest && "$KLC" test text.kl < /dev/null 2>&1)
 	st=$?
-	[ $st = 0 ] && echo "$out" | grep -q '^5 passed, 0 failed$' && ok "klc test text.kl (the library's tests)" ||
+	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/tests.expected)" && ok "klc test text.kl (the library's tests)" ||
 		{ bad "klc test text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# klc fmt (milestone Z): the programs here are formatted; messy.kl
 	# isn't; --stdin formats it, and its result again gives the same;
@@ -313,7 +324,7 @@ if [ "$all" -eq 0 ]; then
 		grep -q 'id="L1"' "$T/textdoc/text.kl.html" && ok "klc doc (a module)" || { bad "klc doc (a module)" "pages missing"; sed 's/^/  /' "$T/doc.out"; }
 	out=$("$KLC" test --doc libtest/text.kl < /dev/null 2>&1)
 	st=$?
-	[ $st = 0 ] && echo "$out" | grep -q '^2 passed, 0 failed$' && ok "klc test --doc text.kl (its examples)" ||
+	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/doc.expected)" && ok "klc test --doc text.kl (its examples)" ||
 		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
