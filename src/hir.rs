@@ -33,6 +33,10 @@ pub struct Program {
     /// The `test fn`s of the program and its modules (milestone P), in
     /// declaration order (the program's file first).
     pub tests: Vec<Test>,
+    /// Per function: one of klc's libraries' that takes or returns an f64
+    /// (milestone N), lowered only when the program reaches it, so that
+    /// the IR of a program using no f64 stays what it was before f64.
+    pub lazy: Vec<bool>,
 }
 
 /// A `test fn` (milestone P).
@@ -288,11 +292,198 @@ impl AtomicOp {
     }
 }
 
+/// A method of f64 (milestone N), or the associated `f64.from_bits`:
+/// Rust's names and meanings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatOp {
+    Abs,
+    Sqrt,
+    Floor,
+    Ceil,
+    Round,
+    Trunc,
+    Fract,
+    Min,
+    Max,
+    Clamp,
+    Powi,
+    Powf,
+    Exp,
+    Ln,
+    Log10,
+    Log2,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Atan2,
+    Hypot,
+    IsNan,
+    IsFinite,
+    IsInfinite,
+    IsSignNegative,
+    IsSignPositive,
+    Signum,
+    Copysign,
+    ToDegrees,
+    ToRadians,
+    ToBits,
+    FromBits,
+}
+
+/// What a float operation takes besides the receiver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatArgs {
+    None,
+    /// One more f64 (`min`, `atan2`, ...).
+    F64,
+    /// Two more f64s (`clamp`).
+    F64F64,
+    /// An i32 (`powi`).
+    I32,
+}
+
+impl FloatOp {
+    /// Every method, in the order the docs list them (`FromBits` last:
+    /// it is no method).
+    pub const ALL: [FloatOp; 35] = [
+        FloatOp::Abs,
+        FloatOp::Sqrt,
+        FloatOp::Floor,
+        FloatOp::Ceil,
+        FloatOp::Round,
+        FloatOp::Trunc,
+        FloatOp::Fract,
+        FloatOp::Min,
+        FloatOp::Max,
+        FloatOp::Clamp,
+        FloatOp::Powi,
+        FloatOp::Powf,
+        FloatOp::Exp,
+        FloatOp::Ln,
+        FloatOp::Log10,
+        FloatOp::Log2,
+        FloatOp::Sin,
+        FloatOp::Cos,
+        FloatOp::Tan,
+        FloatOp::Asin,
+        FloatOp::Acos,
+        FloatOp::Atan,
+        FloatOp::Atan2,
+        FloatOp::Hypot,
+        FloatOp::IsNan,
+        FloatOp::IsFinite,
+        FloatOp::IsInfinite,
+        FloatOp::IsSignNegative,
+        FloatOp::IsSignPositive,
+        FloatOp::Signum,
+        FloatOp::Copysign,
+        FloatOp::ToDegrees,
+        FloatOp::ToRadians,
+        FloatOp::ToBits,
+        FloatOp::FromBits,
+    ];
+
+    /// The name as written after the `.`.
+    pub fn name(self) -> &'static str {
+        self.doc_name().trim_start_matches("f64.")
+    }
+
+    /// The name klc doc and the language server know it by.
+    pub fn doc_name(self) -> &'static str {
+        match self {
+            FloatOp::Abs => "f64.abs",
+            FloatOp::Sqrt => "f64.sqrt",
+            FloatOp::Floor => "f64.floor",
+            FloatOp::Ceil => "f64.ceil",
+            FloatOp::Round => "f64.round",
+            FloatOp::Trunc => "f64.trunc",
+            FloatOp::Fract => "f64.fract",
+            FloatOp::Min => "f64.min",
+            FloatOp::Max => "f64.max",
+            FloatOp::Clamp => "f64.clamp",
+            FloatOp::Powi => "f64.powi",
+            FloatOp::Powf => "f64.powf",
+            FloatOp::Exp => "f64.exp",
+            FloatOp::Ln => "f64.ln",
+            FloatOp::Log10 => "f64.log10",
+            FloatOp::Log2 => "f64.log2",
+            FloatOp::Sin => "f64.sin",
+            FloatOp::Cos => "f64.cos",
+            FloatOp::Tan => "f64.tan",
+            FloatOp::Asin => "f64.asin",
+            FloatOp::Acos => "f64.acos",
+            FloatOp::Atan => "f64.atan",
+            FloatOp::Atan2 => "f64.atan2",
+            FloatOp::Hypot => "f64.hypot",
+            FloatOp::IsNan => "f64.is_nan",
+            FloatOp::IsFinite => "f64.is_finite",
+            FloatOp::IsInfinite => "f64.is_infinite",
+            FloatOp::IsSignNegative => "f64.is_sign_negative",
+            FloatOp::IsSignPositive => "f64.is_sign_positive",
+            FloatOp::Signum => "f64.signum",
+            FloatOp::Copysign => "f64.copysign",
+            FloatOp::ToDegrees => "f64.to_degrees",
+            FloatOp::ToRadians => "f64.to_radians",
+            FloatOp::ToBits => "f64.to_bits",
+            FloatOp::FromBits => "f64.from_bits",
+        }
+    }
+
+    /// The method of this name (not `from_bits`, which is no method).
+    pub fn method(n: &str) -> Option<FloatOp> {
+        FloatOp::ALL.into_iter().find(|o| *o != FloatOp::FromBits && o.name() == n)
+    }
+
+    pub fn args(self) -> FloatArgs {
+        match self {
+            FloatOp::Min | FloatOp::Max | FloatOp::Powf | FloatOp::Atan2 | FloatOp::Hypot | FloatOp::Copysign => FloatArgs::F64,
+            FloatOp::Clamp => FloatArgs::F64F64,
+            FloatOp::Powi => FloatArgs::I32,
+            _ => FloatArgs::None,
+        }
+    }
+
+    /// The result's type.
+    pub fn result(self) -> crate::types::Type {
+        use crate::types::{IntTy, Type};
+        match self {
+            FloatOp::IsNan | FloatOp::IsFinite | FloatOp::IsInfinite | FloatOp::IsSignNegative | FloatOp::IsSignPositive => Type::Bool,
+            FloatOp::ToBits => Type::Int(IntTy::U64),
+            _ => Type::F64,
+        }
+    }
+
+    /// The C library's function (libm) it is, if it is one.
+    pub fn libm(self) -> Option<&'static str> {
+        Some(match self {
+            FloatOp::Powf => "pow",
+            FloatOp::Exp => "exp",
+            FloatOp::Ln => "log",
+            FloatOp::Log10 => "log10",
+            FloatOp::Log2 => "log2",
+            FloatOp::Sin => "sin",
+            FloatOp::Cos => "cos",
+            FloatOp::Tan => "tan",
+            FloatOp::Asin => "asin",
+            FloatOp::Acos => "acos",
+            FloatOp::Atan => "atan",
+            FloatOp::Atan2 => "atan2",
+            FloatOp::Hypot => "hypot",
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone)]
 pub enum ExprKind {
     /// An integer literal or char, as the bit pattern for `ty`
     /// (negative values are two's complement in 64 bits).
     Int(u64),
+    /// An f64 literal (milestone N), as its bits.
+    Float(u64),
     Bool(bool),
     Str(Vec<u8>),
     Local(LocalId),
@@ -414,6 +605,10 @@ pub enum ExprKind {
     /// content. The operands' types are the same, or both sequences of
     /// the same element type (check.rs `seq_elem`).
     Equal(bool, Box<Expr>, Box<Expr>),
+    /// An f64 method (milestone N) on its values, the receiver first; or
+    /// `f64.from_bits(bits)`. A pure function of them; `clamp` panics when
+    /// its bounds are out of order or NaN.
+    FloatOp(FloatOp, Vec<Expr>),
     /// `a < b` (`<=`, `>`, `>=`) on two sequences of one integer element
     /// type (milestone Q): str, String, slices, arrays and `[dyn]` arrays,
     /// in lexicographic order (element by element, then the length; bytes

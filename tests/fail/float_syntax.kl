@@ -1,0 +1,15 @@
+// Milestone N: float literals that can't be: too large, with a suffix, or
+// as a pattern.
+fn main() {
+    let big = 1e400;
+    let typed = 2.0f64;
+    let x = 0.5;
+    match 3 {
+        1.5 => {}
+        _ => {}
+    }
+}
+
+// error: float_syntax.kl:4:15: error: float literal is too large for f64 (its largest is about 1.8e308; `f64.INFINITY` is infinity)
+// error: float_syntax.kl:5:20: error: unexpected characters after a float literal (Kl has no literal suffixes: `2.0` is an f64)
+// error: float_syntax.kl:8:9: error: a float literal can't be a pattern

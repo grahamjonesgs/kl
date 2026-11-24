@@ -1,0 +1,133 @@
+// C interop with f64 (milestone N): f64 is C's double, alone and in structs
+// of every shape, both ways, on every target. float.c is compiled by the
+// target's clang: on x86_64 an eightbyte that is one double goes in an
+// `xmm` register (and registers running out put a struct on the stack);
+// on KlaussCPU a double is its bits in a general register.
+struct D1 {
+    x: f64,
+}
+
+struct D2 {
+    x: f64,
+    y: f64,
+}
+
+struct DI {
+    x: f64,
+    n: i64,
+}
+
+struct ID {
+    a: i32,
+    x: f64,
+}
+
+struct DS {
+    x: f64,
+    k: i32,
+}
+
+struct D3 {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+struct Arr {
+    v: [2]f64,
+}
+
+struct Mixed {
+    tag: u8,
+    v: f64,
+    w: u16,
+}
+
+#[repr(packed)]
+struct Packed {
+    tag: u8,
+    v: f64,
+}
+
+extern fn twice(x: f64) -> f64;
+extern fn sum10(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f64) -> f64;
+extern fn mixed_args(a: i64, b: f64, c: i32, d: f64, e: u8) -> f64;
+extern fn d1(s: D1) -> D1;
+extern fn d2(s: D2) -> D2;
+extern fn di(s: DI) -> DI;
+extern fn id_(s: ID) -> ID;
+extern fn ds(s: DS) -> DS;
+extern fn d3(s: D3) -> D3;
+extern fn arr(s: Arr) -> Arr;
+extern fn mixed(s: Mixed) -> Mixed;
+extern fn late_d2(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, s: D2, k: i64) -> f64;
+extern fn ptr_sum(p: *const f64, n: i64) -> f64;
+extern fn scale(p: *f64, n: i64, k: f64);
+extern fn d3_sum(s: *const D3) -> f64;
+extern fn packed_get(p: *const Packed) -> f64;
+extern fn packed_set(p: *Packed, v: f64);
+extern fn c_layout() -> i64;
+extern fn call_kl() -> f64;
+
+// What C calls.
+export fn kl_half(x: f64) -> f64 {
+    x / 2.0
+}
+
+export fn kl_d2(s: D2) -> D2 {
+    D2 { x: s.y, y: s.x }
+}
+
+export fn kl_di(s: DI, k: f64) -> DI {
+    DI { x: s.x * k, n: s.n + 1 }
+}
+
+export fn kl_d3(s: D3) -> D3 {
+    D3 { x: s.z, y: s.y, z: s.x }
+}
+
+export fn kl_sum9(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64) -> f64 {
+    a + b + c + d + e + f + g + h + i
+}
+
+export fn kl_id(a: i64, s: ID) -> ID {
+    ID { a: s.a + a as i32, x: s.x * 2.0 }
+}
+
+fn main() {
+    unsafe {
+        print(twice(1.25), " ", sum10(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0), " ", mixed_args(1, 2.5, 3, 4.5, 5), "\n");
+        let a = d1(D1 { x: 0.5 });
+        let b = d2(D2 { x: 1.5, y: -2.0 });
+        let c = di(DI { x: 2.5, n: 3 });
+        let d = id_(ID { a: 7, x: 10.5 });
+        let e = ds(DS { x: 9.0, k: 4 });
+        print(a.x, " ", b.x, " ", b.y, " ", c.x, " ", c.n, " ", d.a, " ", d.x, " ", e.x, " ", e.k, "\n");
+        let f = d3(D3 { x: 1.0, y: 2.0, z: 3.0 });
+        let g = arr(Arr { v: [0.25, 0.5] });
+        let h = mixed(Mixed { tag: 1, v: 3.75, w: 300 });
+        print(f, " ", g.v[0], " ", h.tag, " ", h.v, " ", h.w, "\n");
+        print(late_d2(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, D2 { x: 2.0, y: 3.0 }, 4), "\n");
+        var xs = [1.5, 2.5, 3.0];
+        scale(&xs[0], 3, 2.0);
+        let t = D3 { x: 0.5, y: 0.25, z: 0.125 };
+        print(ptr_sum(&xs[0], 3), " ", xs, " ", d3_sum(&t), "\n");
+        var p = Packed { tag: 1, v: 6.5 };
+        let got = packed_get(&p);
+        packed_set(&p, -1.25);
+        print(got, " ", p.tag, " ", p.v, "\n");
+        let kl = (size_of(Mixed) * 1000000 + offset_of(Mixed, v) * 10000 + offset_of(Mixed, w) * 100 + size_of(Packed)) as i64;
+        print(kl == c_layout(), " ", size_of(f64), " ", align_of(f64), " ", size_of(Mixed), " ", size_of(Packed), "\n");
+        print(call_kl(), "\n");
+    }
+}
+
+// c: float.c
+// out: 2.5 385 54826
+// out: 1.5 -2 1.5 7.5 4 14 3.5 2.25 -4
+// out: D3 { x: 3.0, y: 1.0, z: 2.0 } 0.75 2 -3.75 600
+// out: 43208
+// out: 14 [3.0, 5.0, 6.0] 0.875
+// out: 6.5 7 -1.25
+// out: true 8 8 24 9
+// out: 200451342174

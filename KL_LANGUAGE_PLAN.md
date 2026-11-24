@@ -295,6 +295,27 @@ board's. Commits H1–H6 (add8d28, 5b32898, e84d440, af94b84, fc0f385, H6).
 programs added). On branch `hw`, not yet reviewed, merged or run on the
 board.
 
+Then (2026-11-24, the third of the milestones Graham chose after G)
+**milestone N, floating point** (§22; README "Floating point (N)"; the
+guide's chapter 2 and chapters 10, 13–16, 18 and 19): `f64` only (Graham:
+no `f32`), software floating point on KlaussCPU through compiler-rt's
+routines and the C library's libm. Rust's literals, operators with IEEE
+semantics, `as` (saturating), methods (`sqrt`, `sin`, `atan2`, ...) and
+constants (`f64.PI`, `u8.MAX`); printing as Rust's `{}` and `{:?}`,
+`fmt.fixed` as `{:.N}` and `text.parse_float` as `parse::<f64>()`, by klc's
+own integer-only code in the runtime, the same text on every target
+(checked against Rust); f64 as C's `double`; DWARF and lldb; safe in
+handlers; the cost measured (about 60 instructions an add, 1600 a `sin`).
+Commits N1–N5 (f75a1ed, d018120, 388b972, e182fb6, ea28d65), then the
+review's fixes (§22: M1, N1–N5 and nits, c5dfbae..56c58e9, 0e50715,
+89b7844).
+`cargo test` 4483/4483 and 83 unit tests, debug and release (with hw's
+review); editors/vscode-test 108/108; target/kl-native.tar.gz rebuilt.
+The IR of every program before N unchanged (tests/ir.sums; N's own
+programs' as §22 says). On branch `float` (from `hw`, its
+review fixes merged), reviewed, not yet merged; the board ran N before
+the review (472/472).
+
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -384,7 +405,7 @@ fn main() {
 - **Integers:** `i8 i16 i32 i64 u8 u16 u32 u64`. Literals take `_`, `0x`
   and `0b`.
 - **Other scalars:** `bool`, and `f64`, which is soft float on KlaussCPU via
-  compiler-rt (later).
+  compiler-rt (done in milestone N, §22).
 - **Strings:** `str` is a read-only byte slice (UTF-8 by convention, not
   enforced). Literals live in rodata.
 - **Arrays and slices:** `[N]T` is a fixed array, a value type. `[]T` is a
@@ -4053,3 +4074,325 @@ found nothing):
 - tests/ir.sums (6916aa0): every recorded hash unchanged but
   tests/hw/cpu_mock's two, whose program changed (M1, M4); 32 lines added
   for the 16 new programs.
+
+## 22. Milestone N: floating point
+
+The brief (OPEN_ITEMS.md §1b and §2, "Floating point ... Wanted for sensor
+maths"; Graham, 2026-11-24): **one float type, `f64` only, no `f32`**,
+software floating point on KlaussCPU, which has no FPU. Rust's spelling
+wherever there is one: literals, operators with IEEE semantics, `as` with
+Rust's semantics on every target, Rust's methods and constants, printing
+as Rust prints, `{:.N}`, `parse::<f64>()`; f64 across C, in layouts, DWARF
+and lldb; safe in handlers; the cost measured.
+
+What was built:
+
+- **N1, the language** (f75a1ed):
+  - `Type::F64` (types.rs: 8 bytes, 8-aligned; `has_f64`), the type name
+    `f64` (names.rs; `f32`, `float` and `double` get "Kl's one
+    floating-point type is `f64`" with a quick fix).
+  - Literals (lexer.rs `float_end`, `float`): decimal digits and `_`,
+    then `.` and a digit, and/or `e`/`E`, a sign, digits; parsed by Rust's
+    own correctly rounded parser into `Tok::Float(bits)`. Not after a lone
+    `.` (`t.0.1` stays two tuple fields), not `1.` (a method call or `..`
+    may follow); a suffix (`2.0f64`) and an infinite literal (`1e400`) are
+    errors. `ast::ExprKind::Float`, `hir::ExprKind::Float` (bits); `-1.5`
+    is folded as `-1` is.
+  - The checker: an integer literal where an f64 is expected is an error
+    ("expected f64, found an integer literal", help and fix `2.0`), as in
+    Rust; `+ - * / %`, unary `-`, the compound assignments and the six
+    comparisons on f64; `==` a scalar comparison (so on structs, tuples,
+    arrays and enums' payloads too, field by field: lower.rs `gen_cmp`
+    never memcmps an f64); `as` between every integer type and f64;
+    `f64 as bool`, `bool`/enum `as f64`, `&`, `|`, `^`, shifts, `!` and
+    `<` on f64 arrays refused; `match` on an f64 refused (not matchable),
+    and a float literal pattern is a parse error (the arm fails to parse,
+    so nothing cascades); f64 is `shareable` (a `shared var`), plain data
+    for packed structs, and has no atomics (a note says so). Constants
+    (check.rs `fold_const`, `fold_f64`, `f64_to_int`): f64 arithmetic,
+    comparisons and both conversions folded with Rust's own operations; a
+    NaN result folds to `f64.NAN` (the host's NaN sign would leak in).
+  - Lowering: `double`; `fadd` ... `frem`, `fneg`, `fcmp` (`oeq`, `une`,
+    `olt`, ...), `sitofp`/`uitofp`, `llvm.fpto[su]i.sat.iN.f64`
+    (declared when used, `Module::need_decl_owned`); constants in LLVM's
+    exact hex form. No fast-math flags anywhere.
+  - Methods and associated items (check/float.rs, lower/float.rs,
+    `hir::FloatOp`): `x.m(args)` on an f64 or through a pointer to one is
+    `H::FloatOp(op, [receiver, args])`, a pure function of its values, so
+    the ownership and borrow checks see values only (every walker that
+    lists `H::Call`'s arguments lists these). `abs sqrt floor ceil round
+    trunc copysign` are LLVM's intrinsics; `fract` is `x - trunc(x)`;
+    `min`, `max`, `clamp`, `signum`, `is_*`, `to_bits`, `from_bits`,
+    `to_degrees`, `to_radians` are written out in IR; `powi` calls
+    `@kl.f64.powi`, generated once, compiler-rt's `__powidf2` algorithm;
+    the rest call libm by name. `f64.NAME` (13 constants: Rust's and
+    `std::f64::consts`' most used) and `f64.from_bits(b)`, and `MIN`/`MAX`
+    of the integer types, when the name isn't a local, global or function.
+  - Printing (lower/print.rs, runtime/klrt.c): an f64 at the top of
+    `print`/`os.eprint` goes to stdout's or stderr's constant sink with
+    `kl_put_f64(sink, bits, 0)`; inside other values (and quoted panic
+    values) with `1`. The runtime's text code is integers only: a decimal
+    of up to 800 digits multiplied and divided by powers of two (Go's
+    strconv `decimal`), exact for every f64; shortest digits by Go's
+    `roundShortest` with Rust's tie rule (up); `{:?}` by the digits'
+    exponent (decimal for -3 <= dp <= 16, as Rust's 1e-4 and 1e16);
+    `kl_f64_fixed` (Rust's `{:.N}`: round half to even on the exact
+    value, the sign kept) and `kl_f64_parse` (Rust's grammar; Go's
+    `floatBits` with the decimal's truncation flag deciding ties). No
+    allocation, so handlers may print; about 3.5 KiB of stack (kl_put_f64;
+    2.5 before the review's measurement).
+  - C (cabi.rs): f64 is `double`; on x86-64 an eightbyte that is one
+    double is class SSE (`double` in the IR, an `xmm` register), eight of
+    them for arguments, and a struct that doesn't fit the registers left
+    goes on the stack; on KlaussCPU the softened double is a general
+    register, structs as before.
+  - DWARF: `f64` a typedef of the base type `double` (DW_ATE_float, 64).
+  - The build: bare metal links compiler-rt's builtins archive (the kit's
+    `lib/libclang_rt.builtins.a`, else `clang
+    --target=klausscpu-unknown-elf -print-libgcc-file-name`; an error
+    naming build-builtins.sh when the IR has `double` and neither is
+    there); hosted builds add `-lm` when the IR has `double` (glibc's libm
+    is its own library; musl's is in libc). klausscpu-linux gets the
+    builtins from its clang already.
+- **N2, the libraries** (d018120): `text.parse_float(s) ->
+  Result<f64, text.ParseError>`, `fmt.fixed(&s, x, places, width)` and
+  `fmt.print_fixed`, `display.float(x, places)`, through
+  `extern fn kl_f64_parse`/`kl_f64_fixed` (klc's libraries, and a
+  library's own file under `klc test`, may declare `kl_f64_` runtime
+  functions: names.rs, modules.rs `own_library`).
+- **N3** (388b972): tests/run/ffi_float, examples/sensor_maths,
+  tools/float_cost.kl, board-native.sh's new programs, compiler-rt's
+  builtins in the bare-metal kit, tests/ir.sums.
+- **N4, the tools** (e182fb6): the language server (completion of f64's
+  methods after `x.`, of `f64.` and `u8.`'s items; hover from klc doc's
+  table, which gains an f64 group), klc fmt's unit test, the VS Code
+  (0.5.4) and Vim grammars, kl_lldb.py's f64 summary, tests/debug/float.
+- **N5**: the docs (the guide's chapter 2 "Floating point: f64" with its
+  cost table, chapters 10, 13–16, 18 and 19; the README; this section;
+  OPEN_ITEMS), tests/run/float_every, tools/float_expect.rs.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **Constants are `f64.PI`, `f64.INFINITY`, ...** (Rust's `f64::PI` with
+  Kl's `.` for paths; Kl had no `u8.MAX`-like constants, so the integer
+  types gained `MIN` and `MAX` the same way). `std::f64::consts` is
+  flattened into `f64.` (`f64.PI`, not `f64.consts.PI`): Kl has no nested
+  namespaces. Only the most used constants (PI, TAU, E, SQRT_2, LN_2,
+  LN_10 and the seven limits); more are a line each in check/float.rs.
+- **An integer literal never becomes an f64**, as in Rust: Kl types an
+  integer literal by its context, but only among the integer types, and
+  `2` for an f64 is more often a mistake than not (`x / 2` with x an
+  integer meant to be f64). The error has a quick fix.
+- **No literal suffixes** (`2.0f64`, `1f64`): Kl's integers have none,
+  and with one float type there is nothing to choose. **No `1.`**: it
+  would make `1.max(2)` and `0..n` ambiguous to the lexer.
+- **`match` on f64 is refused** (not only float literal patterns): Rust
+  allows a match with only bindings, but such a match says nothing a
+  `let` doesn't; patterns inside structs and tuples may bind f64 fields.
+- **`min` and `max` are deterministic on ±0**: of two equal values `min`
+  gives the one with the sign bit if either has it, `max` the other (IEEE
+  754-2019's minimum/maximumNumber), a NaN gives the other value (Rust's
+  documented behaviour; Rust leaves ±0 open, and LLVM's `minnum` differs
+  between targets). `clamp` panics with a constant message (Rust's names
+  the values).
+- **`powi` is compiler-rt's algorithm on every target**, generated in the
+  module (`@kl.f64.powi`), not `llvm.powi`, which LLVM expands differently
+  for constant exponents on each target's LLVM version.
+- **A few methods beyond the brief**: `asin`, `acos`, `atan` (tilt from an
+  accelerometer needs them), `is_infinite`, `is_sign_negative`,
+  `is_sign_positive`, `copysign`, `to_degrees`, `to_radians`: Rust's,
+  each a line.
+- **Printing**: `print` at the top is Rust's `{}` (`1`, `1e21` in full),
+  inside values its `{:?}` (`1.0`, `1e-7`), matching P's rule that the top
+  prints as Display and the inside as Debug (strings quoted). The fixed
+  form is `fmt.fixed` (fmt's existing shape: append to a String or
+  `print_`, with a width), not a new format syntax. Its rounding is
+  Rust's: half to even on the exact binary value.
+- **Parsing is `text.parse_float`** beside `text.parse_int`, with the same
+  `text.ParseError` (`Empty` for "", `Bad` otherwise; an f64 too large is
+  infinity, as Rust's, never `TooBig`).
+- **The text code is klc's own, in klrt.c** (integers only), not the C
+  library's printf/strtod, which differ (glibc, musl, picolibc's
+  configuration) and would pull in large parts of the C library on bare
+  metal. Go's decimal method rather than Ryu: a fraction of the code and
+  tables, exact by construction; slower (thousands of instructions a
+  number) but fine for printing sensor values. Checked against Rust on
+  790 000 values of every kind, 12 000 strings at and around halfway
+  points and 600 000 values prone to ties (and Rust's tie rule found by
+  float_text_many: Go rounds a shortest tie to even, Rust up).
+- **Libraries' f64 functions are lowered only when reached**
+  (`Program::lazy`: a function of klc's libraries whose signature names
+  f64), and an f64 `Option`/`Result`/tuple type only when the IR uses it,
+  so that every earlier program's IR is byte-identical. The new library
+  code is after each library's earlier code, so the line numbers in their
+  panic locations stay as they were.
+- **compiler-rt's builtins on bare metal**: klc links the archive the
+  toolchain installs (klausscpu-runtime's build-builtins.sh, a build
+  artifact of klausscpu-llvm) rather than compiling compiler-rt's sources
+  per build as the runtime's Makefile does; the kit carries a copy for
+  the board. A missing archive is an error only for a program using f64.
+- **The cost is measured on the emulator** (instructions; the emulator
+  counts two cycles each and isn't cycle-accurate): tools/float_cost.kl
+  prints cycles per operation with `cpu.cycle()`, for the board.
+
+What the toolchain gives, checked (klausscpu-llvm and klausscpu-runtime
+unchanged):
+
+- klausscpu-llvm softens `double` to an i64 in a general register (its
+  ABI.md "Scalars"; clang's IR for `double` parameters is `double` on
+  every target), every operation a libcall: `__adddf3`, `__muldf3`,
+  `__divdf3`, `__ltdf2`..., `__fixdfdi`, `__floatdidf`, `fmod` for
+  `frem`, `sqrt`/`floor`/`round`... for the intrinsics. The saturating
+  conversions expand to compares and selects around `__fix*`.
+- compiler-rt's builtins exist for both triples in klausscpu-llvm's
+  build/lib/clang/23/lib (`klausscpu-unknown-linux-musl`, linked by its
+  clang driver; `klausscpu-unknown-unknown-elf`, which klc links). They
+  are pure: the only data is atomic.o's `locks` (never pulled in) and
+  `fp_mode`'s constant rounding mode.
+- libm: glibc's (x86_64, `-lm`), musl's (in libc.a), picolibc's (in its
+  libc.a, built `__IEEE_LIBM`: no errno; its objects have no writable data
+  but lgamma's `signgam`). So the soft-float routines and libm are
+  reentrant: an `every` or `interrupt` handler may use f64 while the main
+  program does (tests/run/float_every.kl, on the emulator with the timer
+  interrupt and on the PC with SIGALRM). KlaussCPU's interrupt entry saves
+  the general registers, which is all soft float uses.
+- The board's own clang (/opt/llvm) and its builtins aren't checked here
+  (the board isn't touched): board-native.sh builds the f64 programs with
+  it, and the bare-metal kit now carries compiler-rt's archive.
+
+The cost (klausscc's emulator, -O2, instructions per operation):
+
+| operation | instructions |
+|---|---|
+| `a + b` | 62 |
+| `a * b` | 67 |
+| `a / b` | 115 |
+| `a < b` | 16 |
+| `n as f64` (an i64) | 15 |
+| `x as u64` | about 60 |
+| `x.sqrt()` (picolibc's, bit by bit) | 865 |
+| `x.sin()` | 1600 |
+| `format(x)` (shortest) | about 3500 |
+| `fmt.fixed(&s, x, 2, 0)` | about 740 |
+| `text.parse_float("3.14159")` | about 1070 |
+
+Invariants for a reviewer to attack:
+
+1. The IR of every program not using f64 is byte-identical (tests/ir.sums:
+   every recorded hash unchanged; the new programs added).
+2. Every target gives the same bits for the operations IEEE 754 defines
+   exactly, Rust's: arithmetic, comparisons, `sqrt`, `floor`, `ceil`,
+   `round`, `trunc`, `fract`, `abs`, `min`, `max`, `clamp`, `signum`,
+   `copysign`, `powi`, `to_degrees`, `to_radians`, both `as` directions
+   (tests/run/float_exact: hashes from tools/float_expect.rs, on the PC at
+   -O0 and -O2 and bare metal; the board's Linux runs it too). NaN's bits
+   are the exception, as in Rust.
+3. `print`, `format`, `append`, `fmt.fixed` and `text.parse_float` give
+   Rust's text and values on every target, and `parse_float(format(x))`
+   is x for every x (float_text, float_text_many).
+4. No f64 operation is UB in LLVM: no `fptosi`/`fptoui` (only the
+   saturating intrinsics), no fast-math flags.
+5. An f64 crosses to C exactly as clang passes a `double` (ffi_float on
+   every target).
+6. The runtime's f64 text code allocates nothing, reads no global state,
+   and uses no floating point.
+7. A library function that names f64 is lowered only when reached; f64
+   generic types only when the IR names them.
+
+Tests: tests/run/float_basics, float_exact, float_methods, float_text,
+float_text_many (x86 only), float_every, ffi_float (with float.c);
+tests/fail/float_errors, float_syntax; examples/sensor_maths; the
+libraries' tests (`klc test lib/text.kl`, fmt, display); src/fmt_tests.rs
+`float_literals`; tests/lsp `floats`; tests/debug/float (lldb); the
+guide's new examples. Each runs on x86 (-O0, -O2, -g, checked), is built
+for klausscpu-linux (normal and checked), and runs bare metal on klausscc
+where its targets say.
+
+Known limitations (the guide's chapter 18): no f32; the transcendental
+functions may differ in the last bit between the C libraries (and between
+-O0 and -O2 on one target: LLVM folds a call on constants with the host's
+libm); NaN's bits
+from arithmetic differ between the PC and KlaussCPU; no `{:e}`; no
+`match` on floats, no f64 atomics or registers; every operation is a
+software routine on KlaussCPU.
+
+**The review's fixes** (2026-11-24; a main review and two sub-reviews,
+~/.cache/kl-float-review: findings-main.md, A/findings.md, B/findings.md;
+each finding reproduced before fixing):
+
+- **MAJOR, M1 c5dfbae**: `==` on an array, slice or `[dyn]` holding an
+  f64 at any depth (directly, in a struct's field or an enum's payload,
+  in nested arrays) was true for the very same memory even with a NaN
+  inside: the sequence helper's "same pointer" shortcut. The shortcut is
+  gone for such element types (`types::compares_f64`, a deep test; a
+  pointer's target doesn't count) and kept for the rest, whose IR is
+  unchanged. tests/run/float_eq_self (arrays, slices, `[dyn]`, structs
+  with array fields, nested, Option, an enum's payload; every target).
+  tests/ir.sums: float_basics changes (its `[2]f64` comparison).
+- **N1 1ad5ba0**: `extern fn sin(x: f64) -> f64;` with `x.sin()` gave
+  invalid IR (two `declare`s). The method's declaration is dropped when the
+  program declares the libm function itself; a method whose function the
+  program declares with another type (`extern fn log(msg: *const u8)`
+  with `x.ln()`) is an error at the call, with a note at the declaration
+  and C's type as help. tests/run/float_extern_libm,
+  tests/fail/float_extern_libm.
+- **N2 ec47707**: `export fn fmod` / `floor` / `sqrt` / `__adddf3` ...
+  replaced klc's own f64 operations. cabi.rs `F64_LIBM` (the methods'
+  libm functions, `fmod`, the intrinsics' libcalls, and what LLVM's
+  optimiser calls instead: `exp2`, `ldexp`, `exp10`, `sincos`) and
+  `f64_runtime` (also compiler-rt's double routines: every `__` name with
+  `df`) are refused as `export fn`s. tests/fail/float_export_libm;
+  tests/suite.rs `runtime_symbols_reserved` also requires the undefined
+  symbols of f64 programs' objects (x86 and klausscpu-none, -O0 and -O2)
+  to be refused.
+- **N3 c607273**: `display.float` rounded x * 10^places, a second
+  rounding (0.15 to one place showed 0.2, fmt.fixed 0.1), and lost the
+  sign of a negative value rounding to zero. Its digits now come from
+  klrt.c's `kl_f64_scaled`, kl_f64_fixed's exact rounding (to nearest, a
+  tie to even) as an integer; "-0.0" is shown. tests/run/float_display
+  (4912 comparisons with fmt.fixed's text, places 0..7, every target);
+  display's unit test (2.5 to 0 places is now 2, as fmt.fixed).
+- **N4 694f44b**: an `extern fn` named like a well-known variadic C
+  function (cabi.rs `C_VARIADIC`: the printf and scanf families, syslog,
+  open, openat, fcntl, ioctl, the execl family, ...) is an error: Kl has
+  no varargs, and on x86-64 a call through a fixed parameter list passes
+  f64s wrong. tests/fail/ffi_variadic.
+- **N5 c864a96**: tests for the eleven mutants that survived the
+  review's mutation run, each checked to fail with its mutant and pass
+  without: tests/run/float_fold (constants folded through named
+  constants, written by `tools/float_expect.rs fold`: NaN
+  canonicalisation, `as i8`/`as u32` saturation, u64 -> f64 above 2^63,
+  `<=`, `-x`), float_edges (clamp(-0.0, 0.0, 1.0), 1e23's shortest
+  digits, a halfway parse decided past 800 digits), float_clamp_nan. The
+  hashes are byte-wise FNV-1a now (word-wise, two sign-bit differences
+  cancelled, which hid two mutants at first); float_exact's too.
+  89b7844 made float_fold smaller (binary operators on 13 values, 28 KB:
+  at 159 KB it slowed the language server's every-position unit test
+  from one minute to seventeen).
+- Nits: 232d65e (`fmt.fixed`/`print_fixed` panic above 65535 places, as
+  Rust; tests/run/float_fixed_places), b0d2c30 (docs: -O0 vs -O2 for
+  libm results; kl_put_f64's ~3.5 KiB of stack), b44139e (the `shared`
+  note lists f64; no `164.0` fix for `1i64`: tests/fail/
+  float_bad_literal_fix), 56c58e9 (completion after `2.0.`). The parse
+  exponent cap stays (Kl's answer is the right one).
+- **0e50715** (the board run of ea28d65: every f64 program passed on the
+  board's Linux, 472/472 normal and checked, and with the board's klc,
+  but one stale check): board-native.sh's check.sh expected `klc test
+  text.kl` to print "5 passed", and N added a test. The counts of
+  text.kl's tests and doc examples are now taken from the file when the
+  tarball is built.
+- hw's review fixes are merged (16b2b04, 0cce27a, cdb569f); 26a002d
+  recorded tests/hw/cpu_mock's new IR between two of hw's commits (hw's
+  6916aa0 records the same).
+
+Status: built on branch `float` (N1–N5), from `hw`, reviewed, and the
+review's findings fixed (above). `cargo test` 4483/4483 and 83 unit tests, debug and release (4294 before
+the review's fixes and the merge of hw's);
+editors/vscode-test 108/108; tests/ir.sums: every hash recorded before N
+unchanged (hw's own cpu_mock re-recorded, as on hw); of N's, float_basics
+(M1), float_exact (its hash), and the programs calling `fmt.fixed` or
+`display.float` (float_methods, float_text, float_text_many,
+examples/sensor_maths) change, the new programs are added;
+target/kl-native.tar.gz rebuilt from the clean tree. Not yet merged; the
+board ran N before the review (above), not the fixes.

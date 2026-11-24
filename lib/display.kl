@@ -217,6 +217,39 @@ pub fn bcd(n: u32) -> u32 {
     out
 }
 
+// ---- f64 (milestone N) -------------------------------------------------------
+
+/// `x` rounded to `places` decimals as `fmt.fixed` rounds it (to nearest
+/// from its exact value, a tie to the even digit: 0.15, being
+/// 0.1499999... in binary, is "0.1") and shown as `fixed` shows it, the
+/// sign kept ("-0.0" for -0.04): `display.float(-3.14159, 2)` is
+/// "   -3.14". DASHES if it doesn't fit (`places` above 7 never does),
+/// and for NaN and the infinities.
+pub fn float(x: f64, places: u64) -> u64 {
+    if !x.is_finite() || places > 7 {
+        return DASHES;
+    }
+    // The digits fmt.fixed writes (milestone N's review: x * 10^places
+    // rounded again would differ, 0.15 to one place "0.2").
+    let m = unsafe { kl_f64_scaled(x, places) };
+    if m >= 100000000 {
+        return DASHES;
+    }
+    if !x.is_sign_negative() {
+        return fixed(m as i64, places);
+    }
+    if m != 0 {
+        return fixed(0 - m as i64, places);
+    }
+    // A negative value that rounds to zero keeps its sign, as in fmt.fixed.
+    if places + 1 > 7 {
+        return DASHES;
+    }
+    put(fixed(0, places), places + 1, SEG_G)
+}
+
+extern fn kl_f64_scaled(x: f64, places: u64) -> u64;
+
 // ---- tests (`klc test lib/display.kl`; milestone P) ------------------------
 
 test fn bcd_digits() {
@@ -230,4 +263,23 @@ test fn put_and_digit() {
     assert_eq(digit(segs, 2), glyph('8'));
     assert_eq(digit(segs, 0), 0);
     assert_ne(glyph('1'), glyph('7'));
+}
+
+test fn floats() {
+    assert_eq(float(-3.14159, 2), fixed(-314, 2));
+    assert_eq(float(2.5, 0), dec(2));
+    assert_eq(float(3.5, 0), dec(4));
+    assert_eq(float(0.05, 1), fixed(1, 1));
+    assert_eq(float(0.15, 1), fixed(1, 1));
+    assert_eq(float(3533.35, 1), fixed(35333, 1));
+    assert_eq(float(-0.04, 1), text("    -0.0") >> 8);
+    assert_eq(float(-0.0, 0), text("      -0"));
+    assert_eq(float(-0.0, 7), DASHES);
+    assert_eq(float(9999999.5, 0), dec(10000000));
+    assert_eq(float(99999999.4, 0), dec(99999999));
+    assert_eq(float(99999999.5, 0), DASHES);
+    assert_eq(float(-999999.94, 1), fixed(-9999999, 1));
+    assert_eq(float(-999999.96, 1), DASHES);
+    assert_eq(float(123456789.0, 0), DASHES);
+    assert_eq(float(f64.NAN, 1), DASHES);
 }

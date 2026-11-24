@@ -755,7 +755,7 @@ const KW: &[&str] = &[
     "self", "Self", "test",
 ];
 const CONSTS: &[&str] = &["true", "false", "null", "Some", "None", "Ok", "Err"];
-const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn", "Option", "Result"];
+const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result"];
 const BUILTINS: &[&str] = &["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
 const ATTRS: &[&str] = &["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit", "bits", "ms", "s"];
 

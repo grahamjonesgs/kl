@@ -377,7 +377,7 @@ const KEYWORDS: &[&str] = &[
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
     "test",
 ];
-const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "Option", "Result"];
+const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
 
 /// The methods of `Option<T>` and `Result<T, E>` (milestone O).
 const OPTION_METHODS: &[&str] = &["is_some", "is_none", "unwrap", "expect", "unwrap_or"];
@@ -1357,6 +1357,14 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
         let list = if *b == crate::types::Builtin::Option { OPTION_METHODS } else { RESULT_METHODS };
         return list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), &builtin_doc(m))).collect();
     }
+    // f64's methods (milestone N), on an f64 or through a pointer to one.
+    if *inner == Type::F64 {
+        return crate::hir::FloatOp::ALL
+            .iter()
+            .filter(|o| **o != crate::hir::FloatOp::FromBits)
+            .map(|o| item(o.name(), kind::CI_METHOD, crate::doc_builtins::lsp(o.doc_name()).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(o.doc_name())))
+            .collect();
+    }
     if let Some(o) = crate::names::owner_of(t) {
         out.extend(type_functions(a, o, true, pos).into_iter().map(|mut j| {
             if let Json::Obj(fs) = &mut j {
@@ -1630,6 +1638,17 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         }
     }
     if let Some(root) = chain.first().filter(|r| !r.is_empty() && !local_named(r)) {
+        // `f64.` and `u8.` (milestone N): the associated items.
+        if chain.len() == 1 && !ix.globals.iter().any(|g| g.name == *root) {
+            if *root == "f64" {
+                let mut out: Vec<Json> = crate::check::F64_CONSTS.iter().map(|(d, _)| item(&d[4..], kind::CI_CONSTANT, "f64".into(), &builtin_doc(d))).collect();
+                out.push(item("from_bits", kind::CI_FUNCTION, "f64.from_bits(bits: u64) -> f64".into(), &builtin_doc("f64.from_bits")));
+                return out;
+            }
+            if crate::types::IntTy::from_name(root).is_some() {
+                return ["MIN", "MAX"].iter().map(|n| item(n, kind::CI_CONSTANT, root.to_string(), &builtin_doc(&format!("int.{n}")))).collect();
+            }
+        }
         if let Some(d) = ix.devices.iter().find(|d| d.name == *root) {
             if chain.len() == 1 {
                 return d.regs.iter().map(|&r| item(&ix.regs[r].name, kind::CI_PROPERTY, reg_modes(&ix.regs[r]), "")).collect();
@@ -1679,6 +1698,12 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     let ty = p.index.exprs.iter().filter(|(sp, t)| sp.hi as usize == dot && !t.is_flexible()).max_by_key(|(sp, _)| sp.hi - sp.lo).map(|(_, t)| t.clone());
     if let Some(t) = ty {
         return members(&p, &t, dot as u32);
+    }
+    // A float literal (`2.0.`, milestone N's review): f64's methods, also
+    // when an incomplete line before it keeps the probe from typing it.
+    let recv = text[cstart..dot].replace('_', "");
+    if recv.starts_with(|c: char| c.is_ascii_digit()) && !recv.starts_with("0x") && recv.contains(['.', 'e', 'E']) && recv.parse::<f64>().is_ok() {
+        return members(a, &Type::F64, dot as u32);
     }
     // Else by names: a local (or top-level variable) and its fields.
     let mut ty = match chain.first() {

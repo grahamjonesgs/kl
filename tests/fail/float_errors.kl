@@ -1,0 +1,50 @@
+// Milestone N: mistakes with f64, each reported once.
+shared var LEVEL: f64 = 0.0;
+
+fn main() {
+    var x = 1.5;
+    let y: f64 = 2.0;
+    let a: f64 = 1;
+    let b = x + 1;
+    let c = x & y;
+    let d = x << 1;
+    let e = !x;
+    let f = x as bool;
+    let g = true as f64;
+    let h: f32 = 1.0;
+    let i: i64 = 2.5;
+    LEVEL.fetch_add(1.0);
+    let j = x.sqrt;
+    let k = x.sqroot();
+    let l = x.powi(2.0);
+    let m = x.min();
+    let n = f64.PIE;
+    let o = u8.LARGEST;
+    let p = f64.sqrt(2.0);
+    let q = [1.0, 2.0] < [3.0, 4.0];
+    x %= 2;
+    match x {
+        _ => {}
+    }
+}
+
+// error: float_errors.kl:7:18: error: expected f64, found an integer literal
+// error: float_errors.kl:8:17: error: expected f64, found an integer literal
+// error: float_errors.kl:9:13: error: operator `&` can't be applied to f64
+// error: float_errors.kl:10:13: error: the left operand of `<<` must be an integer, found f64
+// error: float_errors.kl:11:13: error: cannot apply `!` to a value of type f64
+// error: float_errors.kl:12:13: error: cannot cast f64 to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+// error: float_errors.kl:13:13: error: cannot cast bool to f64 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+// error: float_errors.kl:14:12: error: unknown type `f32`: Kl's one floating-point type is `f64`
+// error: float_errors.kl:15:18: error: mismatched types: expected i64, found f64
+// error: float_errors.kl:16:11: error: f64 has no method `fetch_add`
+// error: float_errors.kl:17:15: error: `sqrt` is a method of f64, so it must be called: `.sqrt()`
+// error: float_errors.kl:18:15: error: f64 has no method `sqroot`
+// error: float_errors.kl:19:20: error: mismatched types: expected i32, found f64
+// error: float_errors.kl:20:13: error: `min` takes one argument, an f64, but 0 were given
+// error: float_errors.kl:21:17: error: f64 has no associated constant `PIE`
+// error: float_errors.kl:22:16: error: u8 has no associated item `LARGEST`
+// error: float_errors.kl:23:17: error: `sqrt` is a method of f64: call it on a value, `x.sqrt(...)`
+// error: float_errors.kl:24:13: error: operator `<` can't be applied to [2]f64
+// error: float_errors.kl:25:10: error: expected f64, found an integer literal
+// error: float_errors.kl:26:11: error: can't match on a value of type f64 (match works on integers, bools, enums, structs, tuples and strings)

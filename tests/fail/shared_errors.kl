@@ -20,7 +20,7 @@ fn main() {
 
 // error: shared_errors.kl:6:1: error: `shared let never` would never change, so it needs no `shared`
 // error: shared_errors.kl:7:12: error: a `shared` variable can't have type P
-// error: note: `shared` variables are integers, bools, C-like enums, or fixed arrays of them
+// error: note: `shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them
 // error: shared_errors.kl:8:12: error: a `shared` variable can't have type str
 // error: shared_errors.kl:13:14: error: can't point to the `shared` variable `ok`
 // error: shared_errors.kl:14:14: error: can't point to the `shared` variable `buf`

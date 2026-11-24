@@ -1,0 +1,21 @@
+// Milestone N's review: an f64 method calling the C library's function
+// (`x.sin()` calls libm's `sin`) and the program's own `extern fn` of that
+// name are the same C function, so the `extern fn` must have C's type.
+extern fn sin(x: i64) -> i64;
+extern fn pow(x: f64) -> f64;
+extern fn log(msg: *const u8);
+extern fn tan(x: f64) -> f64;
+fn main() {
+    let x = 0.5;
+    print(x.sin(), " ", x.powf(2.0), " ", x.tan(), " ", x.cos(), "\n");
+    print(x.ln(), "\n");
+}
+
+// error: float_extern_libm.kl:10:13: error: `.sin()` calls the C library's `sin`, which this program declares with another type
+// error: `sin` is declared here as fn(i64) -> i64
+// error: help: declare it as the C library's: `extern fn sin(x: f64) -> f64;`
+// error: float_extern_libm.kl:10:27: error: `.powf()` calls the C library's `pow`
+// error: `extern fn pow(x: f64, y: f64) -> f64;`
+// error: float_extern_libm.kl:11:13: error: `.ln()` calls the C library's `log`
+// no-error: `.tan()`
+// no-error: `.cos()`

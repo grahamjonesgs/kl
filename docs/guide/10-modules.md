@@ -223,10 +223,10 @@ klc's libraries:
 | Library | What it has | |
 |---|---|---|
 | `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 14 |
-| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`; `display.bcd(n)` for the hex registers | chapter 14 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 14 |
 | `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 15 |
-| `fmt` | numbers padded to a width: hex, binary, decimal | below |
-| `text` | str helpers: `text.parse_int`, `trim`, `starts_with`, `find`, splitting | below |
+| `fmt` | numbers padded to a width: hex, binary, decimal; an f64 to N places (`fmt.fixed`) | below |
+| `text` | str helpers: `text.parse_int`, `text.parse_float`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
 | `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 11 |
 | `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 13 |
@@ -273,8 +273,27 @@ fn main() {
 | `fmt.bin(&s, n, width)`, `fmt.bin_fill(...)` | `fmt.print_bin(n, width)`, `fmt.print_bin_fill(...)` | `n: u64`, zeros by default |
 | `fmt.dec(&s, n, width)`, `fmt.dec_fill(...)` | `fmt.print_dec(n, width)`, `fmt.print_dec_fill(...)` | `n: i64`, spaces by default; zeros go after the sign |
 | `fmt.udec(&s, n, width)` | `fmt.print_udec(n, width)` | `n: u64`, spaces |
+| `fmt.fixed(&s, x, places, width)` | `fmt.print_fixed(x, places, width)` | `x: f64` with `places` digits after the point, as Rust's `{:.N}` (exactly rounded, a tie to even: `0.125` is `0.12`), spaces |
 
 `fill` is a printable ASCII character (`' '`, `'0'`, `'.'`...).
+
+```kl
+use fmt;
+
+fn main() {
+    var s: String = [];
+    fmt.fixed(&s, 3.14159, 2, 0);
+    fmt.fixed(&s, -0.5, 3, 8);
+    print(s, "\n");
+    fmt.print_fixed(2.0 / 3.0, 4, 0);
+    print("\n");
+    free(s);
+}
+```
+```text output
+3.14  -0.500
+0.6667
+```
 
 ### `text`: working with str
 
@@ -312,6 +331,7 @@ true 6
 | Function | Gives |
 |---|---|
 | `text.parse_int(s) -> Result<i64, text.ParseError>` | `Ok(n)` for `42`, `-7`, `+7`, `0x1F`, `-0x10`; else `Err` of `ParseError.Empty` (no digits), `Bad` (a byte that isn't a digit; spaces too: trim first) or `TooBig` (outside i64) |
+| `text.parse_float(s) -> Result<f64, text.ParseError>` | as Rust's `parse::<f64>()`: `2.5`, `-1e-3`, `.5`, `2.`, `inf`, `NaN`; the nearest f64 (what `print` writes reads back exactly); `Empty` for `""`, else `Bad` (spaces too) |
 | `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
 | `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
 | `text.find_char(s, c)`, `text.find(s, p) -> Option<i64>` | the index of the first, or `None` |

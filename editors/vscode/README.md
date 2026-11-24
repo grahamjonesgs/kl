@@ -27,6 +27,10 @@ no npm, no build step.
   (Ctrl+.) offers the checker's mechanical fixes: `unsafe { }` around a
   call, `let` to `var`, a misspelled name, `use m;`, `pub` in a module, and
   more (the guide's chapter 19).
+- **f64** (0.5.4): `f64` and float literals (`1.5`, `2.5e-3`) are
+  highlighted; completion after `x.` on an f64 lists its methods, after
+  `f64.` its constants; the debugger shows an f64 as Kl prints it inside a
+  value (`2.0`, `1e300`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the
@@ -144,7 +148,7 @@ extension builds the program with `klc build -g` (so at -O0) and turns the
 configuration into an `lldb-dap` one; build errors go to the Kl output, the
 Problems view and a notification, and the debug start is abandoned. It
 always passes `debugAdapterExecutable` (the lldb-dap above) and loads
-`lldb/kl_lldb.py` (lldb formatters for Kl's strings, slices and unions)
+`lldb/kl_lldb.py` (lldb formatters for Kl's strings, slices, unions and f64)
 with `command script import`.
 
 - **This PC** (`x86_64-linux`): lldb-dap launches the program

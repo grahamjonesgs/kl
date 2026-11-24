@@ -12,12 +12,16 @@ The VS Code extension loads this for every Kl debug session. It shows
   show as `Some(3)`, `None`, `Ok("hi")`, `Err(Bad)` (each instantiation is
   its own type, named as written: `Option<i64>`, `Result<i64, text.ParseError>`);
 - a tuple as `(1, "a")` (its elements are `_0`, `_1`, ...: `t._0`);
-- `u8` and `i8` as numbers, not characters.
+- `u8` and `i8` as numbers, not characters;
+- `f64` as Kl prints it inside a value (Rust's `{:?}`): the shortest text
+  that reads back, `2.0`, `0.1`, `1e300`, `NaN`, `inf` (milestone N).
 
 klc's debug information (src/debuginfo.rs) describes `str` and slices as
 structs `{ ptr, len }`, `[dyn]T` and String as `{ ptr, len, cap }`, and a
 tagged union as `{ tag, payload }` with a union member per variant.
 """
+
+import struct
 
 import lldb
 
@@ -48,6 +52,28 @@ def _quote(data):
         else:
             out.append("\\x%02x" % b)
     return '"' + "".join(out) + '"'
+
+
+def f64_text(x):
+    """An f64 as Rust's `{:?}` (and Kl inside a value) writes it. Python's
+    repr is the same shortest round-trip text with the same thresholds for
+    the exponent (below 1e-4, from 1e16), but writes it `1e+16`, `1e-05`."""
+    if x != x:
+        return "NaN"
+    r = repr(x)
+    if "e" in r:
+        mant, exp = r.split("e")
+        return mant + "e" + str(int(exp))
+    return r
+
+
+def f64_summary(valobj, internal_dict, options=None):
+    """`f64`: from its eight bytes."""
+    err = lldb.SBError()
+    bits = valobj.GetData().GetUnsignedInt64(err, 0)
+    if err.Fail():
+        return None
+    return f64_text(struct.unpack("<d", struct.pack("<Q", bits))[0])
 
 
 def text_summary(valobj, internal_dict, options=None):
@@ -204,6 +230,7 @@ def __lldb_init_module(debugger, internal_dict):
         "type summary add -e -w %s -F %s.tagged_summary --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         "type synthetic add -w %s -l %s.TaggedSynth --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         'type summary add -e -w %s -F %s.tuple_summary -x "^\\(.+\\)$"' % (CATEGORY, m),
+        "type summary add -v -w %s -F %s.f64_summary f64" % (CATEGORY, m),
         "type format add -p -r -w %s -f decimal i8" % CATEGORY,
         "type format add -p -r -w %s -f unsigned u8" % CATEGORY,
         "type category enable %s" % CATEGORY,

@@ -1,0 +1,67 @@
+// Milestone N: f64's methods and associated constants. The exactly
+// rounded ones print as they are; the C library's (`sin`, `exp`, ...) may
+// differ in the last bit between glibc, musl and picolibc, so they print
+// to a few places (`fmt.print_fixed`), well away from a tie.
+use fmt;
+
+fn show(name: str, x: f64) {
+    print(name, " ");
+    fmt.print_fixed(x, 6, 0);
+    print("\n");
+}
+
+fn main() {
+    let x = 2.0;
+    print(x.sqrt(), " ", (-2.5).floor(), " ", (-2.5).ceil(), " ", (-2.5).round(), " ", 2.5.round(), " ", (-0.4).round(), "\n");
+    print((-2.7).trunc(), " ", (-2.75).fract(), " ", (-3.5).abs(), " ", (-0.0).signum(), " ", 3.0.copysign(-0.0), "\n");
+    print(1.0.min(f64.NAN), " ", f64.NAN.max(3.0), " ", 0.0.min(-0.0), " ", (-0.0).max(0.0), " ", 5.5.clamp(0.0, 3.0), " ", (-1.0).clamp(0.0, 3.0), "\n");
+    print(1.5.powi(-3), " ", 10.0.powi(15), " ", 2.0.powi(-1075), " ", f64.NAN.powi(0), "\n");
+    print(f64.NAN.is_nan(), " ", f64.INFINITY.is_finite(), " ", (-f64.INFINITY).is_infinite(), " ", (-0.0).is_sign_negative(), " ", 0.0.is_sign_positive(), "\n");
+    print(1.0.to_bits(), " ", f64.from_bits(0x4000000000000000), " ", 180.0.to_radians() == f64.PI, " ", f64.PI.to_degrees(), "\n");
+    print(f64.MAX, "\n", f64.MIN_POSITIVE, "\n", f64.EPSILON, " ", f64.MIN == -f64.MAX, " ", f64.NEG_INFINITY, "\n");
+    print(f64.PI, " ", f64.TAU, " ", f64.E, " ", f64.SQRT_2, " ", f64.LN_2, " ", f64.LN_10, "\n");
+    print(u8.MAX, " ", i8.MIN, " ", u64.MAX, " ", i64.MIN, " ", i32.MAX, "\n");
+    // Through a pointer, as Rust's auto-deref.
+    var v = 9.0;
+    let p = &v;
+    print(p.sqrt(), "\n");
+    show("pow", 2.0.powf(0.5));
+    show("exp", 1.0.exp());
+    show("ln", 10.0.ln());
+    show("log10", 2.0.log10());
+    show("log2", 10.0.log2());
+    show("sin", 0.5.sin());
+    show("cos", 0.5.cos());
+    show("tan", 0.5.tan());
+    show("asin", 0.5.asin());
+    show("acos", 0.5.acos());
+    show("atan", 0.5.atan());
+    show("atan2", (-1.0).atan2(-1.0).to_degrees());
+    show("hypot", 3.0.hypot(4.0));
+}
+
+// out: 1.4142135623730951 -3 -2 -3 3 -0
+// out: -2 -0.75 3.5 -1 -3
+// out: 1 3 -0 0 3 0
+// out: 0.2962962962962963 1000000000000000 0 1
+// out: true false true true true
+// out: 4607182418800017408 2 true 180
+// out: 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+// out: 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000022250738585072014
+// out: 0.0000000000000002220446049250313 true -inf
+// out: 3.141592653589793 6.283185307179586 2.718281828459045 1.4142135623730951 0.6931471805599453 2.302585092994046
+// out: 255 -128 18446744073709551615 -9223372036854775808 2147483647
+// out: 3
+// out: pow 1.414214
+// out: exp 2.718282
+// out: ln 2.302585
+// out: log10 0.301030
+// out: log2 3.321928
+// out: sin 0.479426
+// out: cos 0.877583
+// out: tan 0.546302
+// out: asin 0.523599
+// out: acos 1.047198
+// out: atan 0.463648
+// out: atan2 -135.000000
+// out: hypot 5.000000

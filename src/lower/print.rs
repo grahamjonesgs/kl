@@ -46,6 +46,10 @@ pub(super) const PUT_DECLS: [&str; 6] = [
     "declare void @kl_put_hex(ptr, i64) #0",
 ];
 
+/// `kl_put_f64(sink, bits, inside)` (milestone N): an f64 as Rust's `{}`
+/// prints it, or with `inside` as its `{:?}` (inside another value).
+pub(super) const PUT_F64_DECL: &str = "declare void @kl_put_f64(ptr, i64, i64) #0";
+
 /// The start and end of a panic that prints values (`H::Print` to
 /// `PrintTo::Panic`).
 pub(super) const PANIC_DECLS: [&str; 2] = ["declare void @kl_panic_begin(ptr) #0", "declare void @kl_panic_end() #1"];
@@ -115,6 +119,14 @@ impl Module<'_> {
         self.need_put();
         if !self.decls.contains(&ERRNO_DECL) {
             self.decls.push(ERRNO_DECL);
+        }
+    }
+
+    /// Declare `kl_put_f64` (milestone N) and the sink functions.
+    pub(super) fn need_put_f64(&mut self) {
+        self.need_put();
+        if !self.decls.contains(&PUT_F64_DECL) {
+            self.decls.push(PUT_F64_DECL);
         }
     }
 
@@ -192,6 +204,11 @@ impl Module<'_> {
                 let x = g.val(format!("load i1, ptr {pv}"));
                 let x = g.val(format!("zext i1 {x} to i64"));
                 g.emit(format!("call void @kl_put_bool(ptr %k, i64 {x})"));
+            }
+            Type::F64 => {
+                self.need_put_f64();
+                let x = g.val(format!("load i64, ptr {pv}"));
+                g.emit(format!("call void @kl_put_f64(ptr %k, i64 {x}, i64 1)"));
             }
             Type::Enum(id) => {
                 let bits = self.prog.enums[*id].tag.bits();
@@ -584,6 +601,11 @@ impl<'a> FnLower<'a, '_> {
                 let x = self.val(format!("zext i1 {} to i64", v.s()));
                 self.emit(format!("call void @kl_put_bool(ptr {sink}, i64 {x})"));
             }
+            Type::F64 => {
+                self.m.need_put_f64();
+                let x = self.val(format!("bitcast double {} to i64", v.s()));
+                self.emit(format!("call void @kl_put_f64(ptr {sink}, i64 {x}, i64 {})", quoted as u8));
+            }
             Type::Int(t) => {
                 let x = self.widen_i64(v.s(), &a.ty);
                 let f = if t.signed() { "i64" } else { "u64" };
@@ -623,6 +645,14 @@ impl<'a> FnLower<'a, '_> {
             Type::Bool => {
                 let x = self.val(format!("zext i1 {} to i64", v.s()));
                 self.emit(format!("call void @{pre}_bool(i64 {x})"));
+            }
+            // Milestone N: through a sink (stdout's or stderr's constant
+            // one), so only `kl_put_f64` is new.
+            Type::F64 => {
+                self.m.need_put_f64();
+                let sink = self.sink_of(to);
+                let x = self.val(format!("bitcast double {} to i64", v.s()));
+                self.emit(format!("call void @kl_put_f64(ptr {sink}, i64 {x}, i64 0)"));
             }
             Type::Int(t) => {
                 let x = self.widen_i64(v.s(), &a.ty);

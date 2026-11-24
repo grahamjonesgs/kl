@@ -56,6 +56,10 @@ pub struct ModInfo {
     /// The file on disk (None for a built-in library).
     pub disk: Option<PathBuf>,
     pub builtin: bool,
+    /// The program's file is one of klc's libraries itself (`klc test
+    /// lib/text.kl` in klc's checkout): it may call the runtime's
+    /// functions as the library does (milestone N).
+    pub own_library: bool,
     /// Its text's start in the position space all files share.
     pub base: u32,
     /// The modules it uses: name, module (None if not found) and the
@@ -186,7 +190,8 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
     let root_path = src.files[0].path.clone();
     let tokens = lexer::lex(&src.files[0].text, 0, diags);
     let root = parser::parse(tokens, diags);
-    let info = ModInfo { name: stem(&root_path), path: root_path.clone(), disk: Some(PathBuf::from(&root_path)), builtin: false, base: 0, ..Default::default() };
+    let own_library = (files.library)(&stem(&root_path)).is_some_and(|l| l == src.files[0].text);
+    let info = ModInfo { name: stem(&root_path), path: root_path.clone(), disk: Some(PathBuf::from(&root_path)), builtin: false, own_library, base: 0, ..Default::default() };
     let mut l = Loader { files, src, diags, parsed: vec![root], infos: vec![info], ids: HashMap::new(), stack: Vec::new() };
     l.ids.insert(identity(Path::new(&root_path)), 0);
     l.visit(0);
@@ -763,7 +768,7 @@ impl Rewriter<'_> {
 
     fn expr(&mut self, e: &mut Expr) {
         match &mut e.kind {
-            ExprKind::Int(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Null | ExprKind::Continue(_) | ExprKind::Unit => {}
+            ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Null | ExprKind::Continue(_) | ExprKind::Unit => {}
             ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::Unary(_, x) => self.expr(x),
             ExprKind::Layout(_, t, _) => self.ty(t),
             ExprKind::Alloc(t, n) => {

@@ -1,4 +1,4 @@
-//! Helpers for str (`use text;`): parsing integers, trimming, prefixes and suffixes,
+//! Helpers for str (`use text;`): parsing integers and f64s, trimming, prefixes and suffixes,
 //! finding, and splitting on a character. Pure code: every target, nothing allocated.
 //!
 //! A str is a view, so what these return is a view of the str given (the one-input
@@ -8,7 +8,7 @@
 //! ```
 //! A split keeps only a position, in a `text.Split`, and takes the str again at each step.
 
-/// Why `parse_int` couldn't read a number.
+/// Why `parse_int` or `parse_float` (`Empty` or `Bad`) couldn't read a number.
 pub enum ParseError {
     /// No digits: an empty str, or only a sign or "0x".
     Empty,
@@ -204,6 +204,32 @@ impl Split {
     }
 }
 
+// ---- f64 (milestone N) -------------------------------------------------------
+// (After the rest, so that the lines of what was here before stay where they
+// were: a panic's location is in the IR.)
+
+/// The runtime's exact decimal to f64 (runtime/klrt.c): 0, or 1 for an
+/// empty text, 2 for a bad one; the f64 in `*out`.
+extern fn kl_f64_parse(p: *const u8, n: i64, out: *f64) -> i64;
+
+/// The f64 `s` writes, as Rust's `s.parse::<f64>()` reads it: an optional
+/// sign, then digits with an optional `.` (`2`, `2.5`, `.5`, `2.`) and an
+/// optional exponent (`1e-3`, `2.5E10`), or `inf`, `infinity` or `nan` in
+/// any case. Nothing else may be there, not even spaces (`trim` first);
+/// `_` and hex aren't allowed either. Rounded to the nearest f64 (a tie to
+/// the even one), so what `print` writes reads back exactly; too large is
+/// infinity, too small zero. `Empty` for "", `Bad` for anything else.
+pub fn parse_float(s: str) -> Result<f64, ParseError> {
+    if s.len == 0 {
+        return Err(ParseError.Empty);
+    }
+    var x = 0.0;
+    if unsafe { kl_f64_parse(&s[0], s.len, &x) } != 0 {
+        return Err(ParseError.Bad);
+    }
+    Ok(x)
+}
+
 // ---- tests (`klc test lib/text.kl`; milestone P) ---------------------------
 
 test fn parse_int_decimal_and_hex() {
@@ -256,4 +282,17 @@ test fn splitting() {
     assert_eq(words.next_word(s), Some("two"));
     assert_eq(words.next_word(s), Some("words"));
     assert_eq(words.next_word(s), None);
+}
+
+test fn floats() {
+    assert_eq(parse_float("2.5"), Ok(2.5));
+    assert_eq(parse_float("-1e-3"), Ok(-0.001));
+    assert_eq(parse_float(".5"), Ok(0.5));
+    assert_eq(parse_float("1e400"), Ok(f64.INFINITY));
+    assert(parse_float("NaN").unwrap().is_nan());
+    assert_eq(parse_float(""), Err(ParseError.Empty));
+    assert_eq(parse_float("+"), Err(ParseError.Bad));
+    assert_eq(parse_float(" 1"), Err(ParseError.Bad));
+    assert_eq(parse_float("1_000.0"), Err(ParseError.Bad));
+    assert_eq(parse_float("0.1").unwrap().to_bits(), 0x3FB999999999999A);
 }

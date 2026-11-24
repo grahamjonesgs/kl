@@ -1,0 +1,14 @@
+// Milestone N's review: an integer literal the lexer refused (`1i64`, whose
+// value is only the lexer's guess) where an f64 is expected gets no
+// "write `164.0`" fix; a valid one still does.
+fn main() {
+    let x = 2.0;
+    let z = x + 1i64;
+    let w = x + 3;
+    print(z, w);
+}
+
+// error: float_bad_literal_fix.kl:6:18: error: invalid digit for a base 10 literal
+// error: float_bad_literal_fix.kl:6:17: error: expected f64, found an integer literal
+// error: help: write `3.0`
+// no-error: 164

@@ -1,0 +1,246 @@
+// Milestone N's review (N5): f64 constants klc folds (check.rs fold_const,
+// fold_f64, f64_to_int) give Rust's values: arithmetic (a NaN result is
+// f64.NAN's bits, whatever NaN the compiler's machine makes), the six
+// comparisons, `-` (a sign flip: -V0 is -0.0), `as` to each integer type
+// (toward zero, saturating, NaN to 0) and to f64 from each (u64 above
+// 2^63 too), all through named constants. Each line hashes one table
+// (FNV-1a of the bits); written by `tools/float_expect.rs fold`, which
+// computes the hashes with Rust's run-time operations.
+let V0: f64 = 0.0;
+let V1: f64 = -0.0;
+let V2: f64 = 5e-324;
+let V3: f64 = -5e-324;
+let V4: f64 = 2.2250738585072014e-308;
+let V5: f64 = 1e-310;
+let V6: f64 = 1.0;
+let V7: f64 = -1.0;
+let V8: f64 = 0.5;
+let V9: f64 = 1.5;
+let V10: f64 = -2.5;
+let V11: f64 = 3.0;
+let V12: f64 = 0.1;
+let V13: f64 = 0.3333333333333333;
+let V14: f64 = 1e300;
+let V15: f64 = -1e300;
+let V16: f64 = 1.7976931348623157e308;
+let V17: f64 = f64.INFINITY;
+let V18: f64 = -f64.INFINITY;
+let V19: f64 = f64.NAN;
+let V20: f64 = 9007199254740992.0;
+let V21: f64 = 4503599627370495.5;
+let V22: f64 = 9.223372036854776e18;
+let V23: f64 = 1.8446744073709552e19;
+let V24: f64 = -9.223372036854776e18;
+let V25: f64 = 9.223372036854775e18;
+let V26: f64 = 1.844674407370955e19;
+let V27: f64 = 255.9;
+let V28: f64 = -128.9;
+let V29: f64 = 2147483647.9;
+let V30: f64 = 4294967295.5;
+let V31: f64 = 1e19;
+let V32: f64 = -1e19;
+let V33: f64 = 7.0;
+let V34: f64 = -7.5;
+let A: f64 = 0.0;
+let B: f64 = -0.0;
+let C: f64 = 5e-324;
+let D: f64 = 1.0;
+let E: f64 = -1.0;
+let F: f64 = 0.5;
+let G: f64 = -2.5;
+let H: f64 = 0.1;
+let I: f64 = 1e300;
+let J: f64 = 1.7976931348623157e308;
+let K: f64 = f64.INFINITY;
+let L: f64 = -f64.INFINITY;
+let M: f64 = f64.NAN;
+let I8_0: i8 = 0;
+let I8_1: i8 = 1;
+let I8_1N: i8 = -1;
+let I8_127: i8 = 127;
+let I8_128N: i8 = -128;
+let I16_0: i16 = 0;
+let I16_1: i16 = 1;
+let I16_1N: i16 = -1;
+let I16_127: i16 = 127;
+let I16_128N: i16 = -128;
+let I16_255: i16 = 255;
+let I16_32767: i16 = 32767;
+let I16_32768N: i16 = -32768;
+let I32_0: i32 = 0;
+let I32_1: i32 = 1;
+let I32_1N: i32 = -1;
+let I32_127: i32 = 127;
+let I32_128N: i32 = -128;
+let I32_255: i32 = 255;
+let I32_32767: i32 = 32767;
+let I32_32768N: i32 = -32768;
+let I32_65535: i32 = 65535;
+let I32_2147483647: i32 = 2147483647;
+let I32_2147483648N: i32 = -2147483648;
+let I64_0: i64 = 0;
+let I64_1: i64 = 1;
+let I64_1N: i64 = -1;
+let I64_127: i64 = 127;
+let I64_128N: i64 = -128;
+let I64_255: i64 = 255;
+let I64_32767: i64 = 32767;
+let I64_32768N: i64 = -32768;
+let I64_65535: i64 = 65535;
+let I64_2147483647: i64 = 2147483647;
+let I64_2147483648N: i64 = -2147483648;
+let I64_4294967295: i64 = 4294967295;
+let I64_9007199254740993: i64 = 9007199254740993;
+let I64_9007199254740995: i64 = 9007199254740995;
+let I64_9007199254740993N: i64 = -9007199254740993;
+let I64_9223372036854775807: i64 = 9223372036854775807;
+let I64_9223372036854775808N: i64 = -9223372036854775808;
+let I64_4611686018427388417: i64 = 4611686018427388417;
+let U8_0: u8 = 0;
+let U8_1: u8 = 1;
+let U8_127: u8 = 127;
+let U8_255: u8 = 255;
+let U16_0: u16 = 0;
+let U16_1: u16 = 1;
+let U16_127: u16 = 127;
+let U16_255: u16 = 255;
+let U16_32767: u16 = 32767;
+let U16_65535: u16 = 65535;
+let U32_0: u32 = 0;
+let U32_1: u32 = 1;
+let U32_127: u32 = 127;
+let U32_255: u32 = 255;
+let U32_32767: u32 = 32767;
+let U32_65535: u32 = 65535;
+let U32_2147483647: u32 = 2147483647;
+let U32_4294967295: u32 = 4294967295;
+let U64_0: u64 = 0;
+let U64_1: u64 = 1;
+let U64_127: u64 = 127;
+let U64_255: u64 = 255;
+let U64_32767: u64 = 32767;
+let U64_65535: u64 = 65535;
+let U64_2147483647: u64 = 2147483647;
+let U64_4294967295: u64 = 4294967295;
+let U64_9007199254740993: u64 = 9007199254740993;
+let U64_9007199254740995: u64 = 9007199254740995;
+let U64_9223372036854775807: u64 = 9223372036854775807;
+let U64_4611686018427388417: u64 = 4611686018427388417;
+let U64_18446744073709551615: u64 = 18446744073709551615;
+let U64_9223372036854776833: u64 = 9223372036854776833;
+let U64_9223372036854776832: u64 = 9223372036854776832;
+let U64_18446744073709550591: u64 = 18446744073709550591;
+let U64_18446744073709550592: u64 = 18446744073709550592;
+let ADD: [169]f64 = [A + A, A + B, A + C, A + D, A + E, A + F, A + G, A + H, A + I, A + J, A + K, A + L, A + M, B + A, B + B, B + C, B + D, B + E, B + F, B + G, B + H, B + I, B + J, B + K, B + L, B + M, C + A, C + B, C + C, C + D, C + E, C + F, C + G, C + H, C + I, C + J, C + K, C + L, C + M, D + A, D + B, D + C, D + D, D + E, D + F, D + G, D + H, D + I, D + J, D + K, D + L, D + M, E + A, E + B, E + C, E + D, E + E, E + F, E + G, E + H, E + I, E + J, E + K, E + L, E + M, F + A, F + B, F + C, F + D, F + E, F + F, F + G, F + H, F + I, F + J, F + K, F + L, F + M, G + A, G + B, G + C, G + D, G + E, G + F, G + G, G + H, G + I, G + J, G + K, G + L, G + M, H + A, H + B, H + C, H + D, H + E, H + F, H + G, H + H, H + I, H + J, H + K, H + L, H + M, I + A, I + B, I + C, I + D, I + E, I + F, I + G, I + H, I + I, I + J, I + K, I + L, I + M, J + A, J + B, J + C, J + D, J + E, J + F, J + G, J + H, J + I, J + J, J + K, J + L, J + M, K + A, K + B, K + C, K + D, K + E, K + F, K + G, K + H, K + I, K + J, K + K, K + L, K + M, L + A, L + B, L + C, L + D, L + E, L + F, L + G, L + H, L + I, L + J, L + K, L + L, L + M, M + A, M + B, M + C, M + D, M + E, M + F, M + G, M + H, M + I, M + J, M + K, M + L, M + M];
+let SUB: [169]f64 = [A - A, A - B, A - C, A - D, A - E, A - F, A - G, A - H, A - I, A - J, A - K, A - L, A - M, B - A, B - B, B - C, B - D, B - E, B - F, B - G, B - H, B - I, B - J, B - K, B - L, B - M, C - A, C - B, C - C, C - D, C - E, C - F, C - G, C - H, C - I, C - J, C - K, C - L, C - M, D - A, D - B, D - C, D - D, D - E, D - F, D - G, D - H, D - I, D - J, D - K, D - L, D - M, E - A, E - B, E - C, E - D, E - E, E - F, E - G, E - H, E - I, E - J, E - K, E - L, E - M, F - A, F - B, F - C, F - D, F - E, F - F, F - G, F - H, F - I, F - J, F - K, F - L, F - M, G - A, G - B, G - C, G - D, G - E, G - F, G - G, G - H, G - I, G - J, G - K, G - L, G - M, H - A, H - B, H - C, H - D, H - E, H - F, H - G, H - H, H - I, H - J, H - K, H - L, H - M, I - A, I - B, I - C, I - D, I - E, I - F, I - G, I - H, I - I, I - J, I - K, I - L, I - M, J - A, J - B, J - C, J - D, J - E, J - F, J - G, J - H, J - I, J - J, J - K, J - L, J - M, K - A, K - B, K - C, K - D, K - E, K - F, K - G, K - H, K - I, K - J, K - K, K - L, K - M, L - A, L - B, L - C, L - D, L - E, L - F, L - G, L - H, L - I, L - J, L - K, L - L, L - M, M - A, M - B, M - C, M - D, M - E, M - F, M - G, M - H, M - I, M - J, M - K, M - L, M - M];
+let MUL: [169]f64 = [A * A, A * B, A * C, A * D, A * E, A * F, A * G, A * H, A * I, A * J, A * K, A * L, A * M, B * A, B * B, B * C, B * D, B * E, B * F, B * G, B * H, B * I, B * J, B * K, B * L, B * M, C * A, C * B, C * C, C * D, C * E, C * F, C * G, C * H, C * I, C * J, C * K, C * L, C * M, D * A, D * B, D * C, D * D, D * E, D * F, D * G, D * H, D * I, D * J, D * K, D * L, D * M, E * A, E * B, E * C, E * D, E * E, E * F, E * G, E * H, E * I, E * J, E * K, E * L, E * M, F * A, F * B, F * C, F * D, F * E, F * F, F * G, F * H, F * I, F * J, F * K, F * L, F * M, G * A, G * B, G * C, G * D, G * E, G * F, G * G, G * H, G * I, G * J, G * K, G * L, G * M, H * A, H * B, H * C, H * D, H * E, H * F, H * G, H * H, H * I, H * J, H * K, H * L, H * M, I * A, I * B, I * C, I * D, I * E, I * F, I * G, I * H, I * I, I * J, I * K, I * L, I * M, J * A, J * B, J * C, J * D, J * E, J * F, J * G, J * H, J * I, J * J, J * K, J * L, J * M, K * A, K * B, K * C, K * D, K * E, K * F, K * G, K * H, K * I, K * J, K * K, K * L, K * M, L * A, L * B, L * C, L * D, L * E, L * F, L * G, L * H, L * I, L * J, L * K, L * L, L * M, M * A, M * B, M * C, M * D, M * E, M * F, M * G, M * H, M * I, M * J, M * K, M * L, M * M];
+let DIV: [169]f64 = [A / A, A / B, A / C, A / D, A / E, A / F, A / G, A / H, A / I, A / J, A / K, A / L, A / M, B / A, B / B, B / C, B / D, B / E, B / F, B / G, B / H, B / I, B / J, B / K, B / L, B / M, C / A, C / B, C / C, C / D, C / E, C / F, C / G, C / H, C / I, C / J, C / K, C / L, C / M, D / A, D / B, D / C, D / D, D / E, D / F, D / G, D / H, D / I, D / J, D / K, D / L, D / M, E / A, E / B, E / C, E / D, E / E, E / F, E / G, E / H, E / I, E / J, E / K, E / L, E / M, F / A, F / B, F / C, F / D, F / E, F / F, F / G, F / H, F / I, F / J, F / K, F / L, F / M, G / A, G / B, G / C, G / D, G / E, G / F, G / G, G / H, G / I, G / J, G / K, G / L, G / M, H / A, H / B, H / C, H / D, H / E, H / F, H / G, H / H, H / I, H / J, H / K, H / L, H / M, I / A, I / B, I / C, I / D, I / E, I / F, I / G, I / H, I / I, I / J, I / K, I / L, I / M, J / A, J / B, J / C, J / D, J / E, J / F, J / G, J / H, J / I, J / J, J / K, J / L, J / M, K / A, K / B, K / C, K / D, K / E, K / F, K / G, K / H, K / I, K / J, K / K, K / L, K / M, L / A, L / B, L / C, L / D, L / E, L / F, L / G, L / H, L / I, L / J, L / K, L / L, L / M, M / A, M / B, M / C, M / D, M / E, M / F, M / G, M / H, M / I, M / J, M / K, M / L, M / M];
+let REM: [169]f64 = [A % A, A % B, A % C, A % D, A % E, A % F, A % G, A % H, A % I, A % J, A % K, A % L, A % M, B % A, B % B, B % C, B % D, B % E, B % F, B % G, B % H, B % I, B % J, B % K, B % L, B % M, C % A, C % B, C % C, C % D, C % E, C % F, C % G, C % H, C % I, C % J, C % K, C % L, C % M, D % A, D % B, D % C, D % D, D % E, D % F, D % G, D % H, D % I, D % J, D % K, D % L, D % M, E % A, E % B, E % C, E % D, E % E, E % F, E % G, E % H, E % I, E % J, E % K, E % L, E % M, F % A, F % B, F % C, F % D, F % E, F % F, F % G, F % H, F % I, F % J, F % K, F % L, F % M, G % A, G % B, G % C, G % D, G % E, G % F, G % G, G % H, G % I, G % J, G % K, G % L, G % M, H % A, H % B, H % C, H % D, H % E, H % F, H % G, H % H, H % I, H % J, H % K, H % L, H % M, I % A, I % B, I % C, I % D, I % E, I % F, I % G, I % H, I % I, I % J, I % K, I % L, I % M, J % A, J % B, J % C, J % D, J % E, J % F, J % G, J % H, J % I, J % J, J % K, J % L, J % M, K % A, K % B, K % C, K % D, K % E, K % F, K % G, K % H, K % I, K % J, K % K, K % L, K % M, L % A, L % B, L % C, L % D, L % E, L % F, L % G, L % H, L % I, L % J, L % K, L % L, L % M, M % A, M % B, M % C, M % D, M % E, M % F, M % G, M % H, M % I, M % J, M % K, M % L, M % M];
+let EQ: [169]bool = [A == A, A == B, A == C, A == D, A == E, A == F, A == G, A == H, A == I, A == J, A == K, A == L, A == M, B == A, B == B, B == C, B == D, B == E, B == F, B == G, B == H, B == I, B == J, B == K, B == L, B == M, C == A, C == B, C == C, C == D, C == E, C == F, C == G, C == H, C == I, C == J, C == K, C == L, C == M, D == A, D == B, D == C, D == D, D == E, D == F, D == G, D == H, D == I, D == J, D == K, D == L, D == M, E == A, E == B, E == C, E == D, E == E, E == F, E == G, E == H, E == I, E == J, E == K, E == L, E == M, F == A, F == B, F == C, F == D, F == E, F == F, F == G, F == H, F == I, F == J, F == K, F == L, F == M, G == A, G == B, G == C, G == D, G == E, G == F, G == G, G == H, G == I, G == J, G == K, G == L, G == M, H == A, H == B, H == C, H == D, H == E, H == F, H == G, H == H, H == I, H == J, H == K, H == L, H == M, I == A, I == B, I == C, I == D, I == E, I == F, I == G, I == H, I == I, I == J, I == K, I == L, I == M, J == A, J == B, J == C, J == D, J == E, J == F, J == G, J == H, J == I, J == J, J == K, J == L, J == M, K == A, K == B, K == C, K == D, K == E, K == F, K == G, K == H, K == I, K == J, K == K, K == L, K == M, L == A, L == B, L == C, L == D, L == E, L == F, L == G, L == H, L == I, L == J, L == K, L == L, L == M, M == A, M == B, M == C, M == D, M == E, M == F, M == G, M == H, M == I, M == J, M == K, M == L, M == M];
+let NE: [169]bool = [A != A, A != B, A != C, A != D, A != E, A != F, A != G, A != H, A != I, A != J, A != K, A != L, A != M, B != A, B != B, B != C, B != D, B != E, B != F, B != G, B != H, B != I, B != J, B != K, B != L, B != M, C != A, C != B, C != C, C != D, C != E, C != F, C != G, C != H, C != I, C != J, C != K, C != L, C != M, D != A, D != B, D != C, D != D, D != E, D != F, D != G, D != H, D != I, D != J, D != K, D != L, D != M, E != A, E != B, E != C, E != D, E != E, E != F, E != G, E != H, E != I, E != J, E != K, E != L, E != M, F != A, F != B, F != C, F != D, F != E, F != F, F != G, F != H, F != I, F != J, F != K, F != L, F != M, G != A, G != B, G != C, G != D, G != E, G != F, G != G, G != H, G != I, G != J, G != K, G != L, G != M, H != A, H != B, H != C, H != D, H != E, H != F, H != G, H != H, H != I, H != J, H != K, H != L, H != M, I != A, I != B, I != C, I != D, I != E, I != F, I != G, I != H, I != I, I != J, I != K, I != L, I != M, J != A, J != B, J != C, J != D, J != E, J != F, J != G, J != H, J != I, J != J, J != K, J != L, J != M, K != A, K != B, K != C, K != D, K != E, K != F, K != G, K != H, K != I, K != J, K != K, K != L, K != M, L != A, L != B, L != C, L != D, L != E, L != F, L != G, L != H, L != I, L != J, L != K, L != L, L != M, M != A, M != B, M != C, M != D, M != E, M != F, M != G, M != H, M != I, M != J, M != K, M != L, M != M];
+let LT: [169]bool = [A < A, A < B, A < C, A < D, A < E, A < F, A < G, A < H, A < I, A < J, A < K, A < L, A < M, B < A, B < B, B < C, B < D, B < E, B < F, B < G, B < H, B < I, B < J, B < K, B < L, B < M, C < A, C < B, C < C, C < D, C < E, C < F, C < G, C < H, C < I, C < J, C < K, C < L, C < M, D < A, D < B, D < C, D < D, D < E, D < F, D < G, D < H, D < I, D < J, D < K, D < L, D < M, E < A, E < B, E < C, E < D, E < E, E < F, E < G, E < H, E < I, E < J, E < K, E < L, E < M, F < A, F < B, F < C, F < D, F < E, F < F, F < G, F < H, F < I, F < J, F < K, F < L, F < M, G < A, G < B, G < C, G < D, G < E, G < F, G < G, G < H, G < I, G < J, G < K, G < L, G < M, H < A, H < B, H < C, H < D, H < E, H < F, H < G, H < H, H < I, H < J, H < K, H < L, H < M, I < A, I < B, I < C, I < D, I < E, I < F, I < G, I < H, I < I, I < J, I < K, I < L, I < M, J < A, J < B, J < C, J < D, J < E, J < F, J < G, J < H, J < I, J < J, J < K, J < L, J < M, K < A, K < B, K < C, K < D, K < E, K < F, K < G, K < H, K < I, K < J, K < K, K < L, K < M, L < A, L < B, L < C, L < D, L < E, L < F, L < G, L < H, L < I, L < J, L < K, L < L, L < M, M < A, M < B, M < C, M < D, M < E, M < F, M < G, M < H, M < I, M < J, M < K, M < L, M < M];
+let LE: [169]bool = [A <= A, A <= B, A <= C, A <= D, A <= E, A <= F, A <= G, A <= H, A <= I, A <= J, A <= K, A <= L, A <= M, B <= A, B <= B, B <= C, B <= D, B <= E, B <= F, B <= G, B <= H, B <= I, B <= J, B <= K, B <= L, B <= M, C <= A, C <= B, C <= C, C <= D, C <= E, C <= F, C <= G, C <= H, C <= I, C <= J, C <= K, C <= L, C <= M, D <= A, D <= B, D <= C, D <= D, D <= E, D <= F, D <= G, D <= H, D <= I, D <= J, D <= K, D <= L, D <= M, E <= A, E <= B, E <= C, E <= D, E <= E, E <= F, E <= G, E <= H, E <= I, E <= J, E <= K, E <= L, E <= M, F <= A, F <= B, F <= C, F <= D, F <= E, F <= F, F <= G, F <= H, F <= I, F <= J, F <= K, F <= L, F <= M, G <= A, G <= B, G <= C, G <= D, G <= E, G <= F, G <= G, G <= H, G <= I, G <= J, G <= K, G <= L, G <= M, H <= A, H <= B, H <= C, H <= D, H <= E, H <= F, H <= G, H <= H, H <= I, H <= J, H <= K, H <= L, H <= M, I <= A, I <= B, I <= C, I <= D, I <= E, I <= F, I <= G, I <= H, I <= I, I <= J, I <= K, I <= L, I <= M, J <= A, J <= B, J <= C, J <= D, J <= E, J <= F, J <= G, J <= H, J <= I, J <= J, J <= K, J <= L, J <= M, K <= A, K <= B, K <= C, K <= D, K <= E, K <= F, K <= G, K <= H, K <= I, K <= J, K <= K, K <= L, K <= M, L <= A, L <= B, L <= C, L <= D, L <= E, L <= F, L <= G, L <= H, L <= I, L <= J, L <= K, L <= L, L <= M, M <= A, M <= B, M <= C, M <= D, M <= E, M <= F, M <= G, M <= H, M <= I, M <= J, M <= K, M <= L, M <= M];
+let GT: [169]bool = [A > A, A > B, A > C, A > D, A > E, A > F, A > G, A > H, A > I, A > J, A > K, A > L, A > M, B > A, B > B, B > C, B > D, B > E, B > F, B > G, B > H, B > I, B > J, B > K, B > L, B > M, C > A, C > B, C > C, C > D, C > E, C > F, C > G, C > H, C > I, C > J, C > K, C > L, C > M, D > A, D > B, D > C, D > D, D > E, D > F, D > G, D > H, D > I, D > J, D > K, D > L, D > M, E > A, E > B, E > C, E > D, E > E, E > F, E > G, E > H, E > I, E > J, E > K, E > L, E > M, F > A, F > B, F > C, F > D, F > E, F > F, F > G, F > H, F > I, F > J, F > K, F > L, F > M, G > A, G > B, G > C, G > D, G > E, G > F, G > G, G > H, G > I, G > J, G > K, G > L, G > M, H > A, H > B, H > C, H > D, H > E, H > F, H > G, H > H, H > I, H > J, H > K, H > L, H > M, I > A, I > B, I > C, I > D, I > E, I > F, I > G, I > H, I > I, I > J, I > K, I > L, I > M, J > A, J > B, J > C, J > D, J > E, J > F, J > G, J > H, J > I, J > J, J > K, J > L, J > M, K > A, K > B, K > C, K > D, K > E, K > F, K > G, K > H, K > I, K > J, K > K, K > L, K > M, L > A, L > B, L > C, L > D, L > E, L > F, L > G, L > H, L > I, L > J, L > K, L > L, L > M, M > A, M > B, M > C, M > D, M > E, M > F, M > G, M > H, M > I, M > J, M > K, M > L, M > M];
+let GE: [169]bool = [A >= A, A >= B, A >= C, A >= D, A >= E, A >= F, A >= G, A >= H, A >= I, A >= J, A >= K, A >= L, A >= M, B >= A, B >= B, B >= C, B >= D, B >= E, B >= F, B >= G, B >= H, B >= I, B >= J, B >= K, B >= L, B >= M, C >= A, C >= B, C >= C, C >= D, C >= E, C >= F, C >= G, C >= H, C >= I, C >= J, C >= K, C >= L, C >= M, D >= A, D >= B, D >= C, D >= D, D >= E, D >= F, D >= G, D >= H, D >= I, D >= J, D >= K, D >= L, D >= M, E >= A, E >= B, E >= C, E >= D, E >= E, E >= F, E >= G, E >= H, E >= I, E >= J, E >= K, E >= L, E >= M, F >= A, F >= B, F >= C, F >= D, F >= E, F >= F, F >= G, F >= H, F >= I, F >= J, F >= K, F >= L, F >= M, G >= A, G >= B, G >= C, G >= D, G >= E, G >= F, G >= G, G >= H, G >= I, G >= J, G >= K, G >= L, G >= M, H >= A, H >= B, H >= C, H >= D, H >= E, H >= F, H >= G, H >= H, H >= I, H >= J, H >= K, H >= L, H >= M, I >= A, I >= B, I >= C, I >= D, I >= E, I >= F, I >= G, I >= H, I >= I, I >= J, I >= K, I >= L, I >= M, J >= A, J >= B, J >= C, J >= D, J >= E, J >= F, J >= G, J >= H, J >= I, J >= J, J >= K, J >= L, J >= M, K >= A, K >= B, K >= C, K >= D, K >= E, K >= F, K >= G, K >= H, K >= I, K >= J, K >= K, K >= L, K >= M, L >= A, L >= B, L >= C, L >= D, L >= E, L >= F, L >= G, L >= H, L >= I, L >= J, L >= K, L >= L, L >= M, M >= A, M >= B, M >= C, M >= D, M >= E, M >= F, M >= G, M >= H, M >= I, M >= J, M >= K, M >= L, M >= M];
+let NEG: [35]f64 = [-V0, -V1, -V2, -V3, -V4, -V5, -V6, -V7, -V8, -V9, -V10, -V11, -V12, -V13, -V14, -V15, -V16, -V17, -V18, -V19, -V20, -V21, -V22, -V23, -V24, -V25, -V26, -V27, -V28, -V29, -V30, -V31, -V32, -V33, -V34];
+let AS_I8: [35]i64 = [V0 as i8 as i64, V1 as i8 as i64, V2 as i8 as i64, V3 as i8 as i64, V4 as i8 as i64, V5 as i8 as i64, V6 as i8 as i64, V7 as i8 as i64, V8 as i8 as i64, V9 as i8 as i64, V10 as i8 as i64, V11 as i8 as i64, V12 as i8 as i64, V13 as i8 as i64, V14 as i8 as i64, V15 as i8 as i64, V16 as i8 as i64, V17 as i8 as i64, V18 as i8 as i64, V19 as i8 as i64, V20 as i8 as i64, V21 as i8 as i64, V22 as i8 as i64, V23 as i8 as i64, V24 as i8 as i64, V25 as i8 as i64, V26 as i8 as i64, V27 as i8 as i64, V28 as i8 as i64, V29 as i8 as i64, V30 as i8 as i64, V31 as i8 as i64, V32 as i8 as i64, V33 as i8 as i64, V34 as i8 as i64];
+let AS_I16: [35]i64 = [V0 as i16 as i64, V1 as i16 as i64, V2 as i16 as i64, V3 as i16 as i64, V4 as i16 as i64, V5 as i16 as i64, V6 as i16 as i64, V7 as i16 as i64, V8 as i16 as i64, V9 as i16 as i64, V10 as i16 as i64, V11 as i16 as i64, V12 as i16 as i64, V13 as i16 as i64, V14 as i16 as i64, V15 as i16 as i64, V16 as i16 as i64, V17 as i16 as i64, V18 as i16 as i64, V19 as i16 as i64, V20 as i16 as i64, V21 as i16 as i64, V22 as i16 as i64, V23 as i16 as i64, V24 as i16 as i64, V25 as i16 as i64, V26 as i16 as i64, V27 as i16 as i64, V28 as i16 as i64, V29 as i16 as i64, V30 as i16 as i64, V31 as i16 as i64, V32 as i16 as i64, V33 as i16 as i64, V34 as i16 as i64];
+let AS_I32: [35]i64 = [V0 as i32 as i64, V1 as i32 as i64, V2 as i32 as i64, V3 as i32 as i64, V4 as i32 as i64, V5 as i32 as i64, V6 as i32 as i64, V7 as i32 as i64, V8 as i32 as i64, V9 as i32 as i64, V10 as i32 as i64, V11 as i32 as i64, V12 as i32 as i64, V13 as i32 as i64, V14 as i32 as i64, V15 as i32 as i64, V16 as i32 as i64, V17 as i32 as i64, V18 as i32 as i64, V19 as i32 as i64, V20 as i32 as i64, V21 as i32 as i64, V22 as i32 as i64, V23 as i32 as i64, V24 as i32 as i64, V25 as i32 as i64, V26 as i32 as i64, V27 as i32 as i64, V28 as i32 as i64, V29 as i32 as i64, V30 as i32 as i64, V31 as i32 as i64, V32 as i32 as i64, V33 as i32 as i64, V34 as i32 as i64];
+let AS_I64: [35]i64 = [V0 as i64 as i64, V1 as i64 as i64, V2 as i64 as i64, V3 as i64 as i64, V4 as i64 as i64, V5 as i64 as i64, V6 as i64 as i64, V7 as i64 as i64, V8 as i64 as i64, V9 as i64 as i64, V10 as i64 as i64, V11 as i64 as i64, V12 as i64 as i64, V13 as i64 as i64, V14 as i64 as i64, V15 as i64 as i64, V16 as i64 as i64, V17 as i64 as i64, V18 as i64 as i64, V19 as i64 as i64, V20 as i64 as i64, V21 as i64 as i64, V22 as i64 as i64, V23 as i64 as i64, V24 as i64 as i64, V25 as i64 as i64, V26 as i64 as i64, V27 as i64 as i64, V28 as i64 as i64, V29 as i64 as i64, V30 as i64 as i64, V31 as i64 as i64, V32 as i64 as i64, V33 as i64 as i64, V34 as i64 as i64];
+let AS_U8: [35]u64 = [V0 as u8 as u64, V1 as u8 as u64, V2 as u8 as u64, V3 as u8 as u64, V4 as u8 as u64, V5 as u8 as u64, V6 as u8 as u64, V7 as u8 as u64, V8 as u8 as u64, V9 as u8 as u64, V10 as u8 as u64, V11 as u8 as u64, V12 as u8 as u64, V13 as u8 as u64, V14 as u8 as u64, V15 as u8 as u64, V16 as u8 as u64, V17 as u8 as u64, V18 as u8 as u64, V19 as u8 as u64, V20 as u8 as u64, V21 as u8 as u64, V22 as u8 as u64, V23 as u8 as u64, V24 as u8 as u64, V25 as u8 as u64, V26 as u8 as u64, V27 as u8 as u64, V28 as u8 as u64, V29 as u8 as u64, V30 as u8 as u64, V31 as u8 as u64, V32 as u8 as u64, V33 as u8 as u64, V34 as u8 as u64];
+let AS_U16: [35]u64 = [V0 as u16 as u64, V1 as u16 as u64, V2 as u16 as u64, V3 as u16 as u64, V4 as u16 as u64, V5 as u16 as u64, V6 as u16 as u64, V7 as u16 as u64, V8 as u16 as u64, V9 as u16 as u64, V10 as u16 as u64, V11 as u16 as u64, V12 as u16 as u64, V13 as u16 as u64, V14 as u16 as u64, V15 as u16 as u64, V16 as u16 as u64, V17 as u16 as u64, V18 as u16 as u64, V19 as u16 as u64, V20 as u16 as u64, V21 as u16 as u64, V22 as u16 as u64, V23 as u16 as u64, V24 as u16 as u64, V25 as u16 as u64, V26 as u16 as u64, V27 as u16 as u64, V28 as u16 as u64, V29 as u16 as u64, V30 as u16 as u64, V31 as u16 as u64, V32 as u16 as u64, V33 as u16 as u64, V34 as u16 as u64];
+let AS_U32: [35]u64 = [V0 as u32 as u64, V1 as u32 as u64, V2 as u32 as u64, V3 as u32 as u64, V4 as u32 as u64, V5 as u32 as u64, V6 as u32 as u64, V7 as u32 as u64, V8 as u32 as u64, V9 as u32 as u64, V10 as u32 as u64, V11 as u32 as u64, V12 as u32 as u64, V13 as u32 as u64, V14 as u32 as u64, V15 as u32 as u64, V16 as u32 as u64, V17 as u32 as u64, V18 as u32 as u64, V19 as u32 as u64, V20 as u32 as u64, V21 as u32 as u64, V22 as u32 as u64, V23 as u32 as u64, V24 as u32 as u64, V25 as u32 as u64, V26 as u32 as u64, V27 as u32 as u64, V28 as u32 as u64, V29 as u32 as u64, V30 as u32 as u64, V31 as u32 as u64, V32 as u32 as u64, V33 as u32 as u64, V34 as u32 as u64];
+let AS_U64: [35]u64 = [V0 as u64 as u64, V1 as u64 as u64, V2 as u64 as u64, V3 as u64 as u64, V4 as u64 as u64, V5 as u64 as u64, V6 as u64 as u64, V7 as u64 as u64, V8 as u64 as u64, V9 as u64 as u64, V10 as u64 as u64, V11 as u64 as u64, V12 as u64 as u64, V13 as u64 as u64, V14 as u64 as u64, V15 as u64 as u64, V16 as u64 as u64, V17 as u64 as u64, V18 as u64 as u64, V19 as u64 as u64, V20 as u64 as u64, V21 as u64 as u64, V22 as u64 as u64, V23 as u64 as u64, V24 as u64 as u64, V25 as u64 as u64, V26 as u64 as u64, V27 as u64 as u64, V28 as u64 as u64, V29 as u64 as u64, V30 as u64 as u64, V31 as u64 as u64, V32 as u64 as u64, V33 as u64 as u64, V34 as u64 as u64];
+let TO_F64: [82]f64 = [I8_0 as f64, I8_1 as f64, I8_1N as f64, I8_127 as f64, I8_128N as f64, I16_0 as f64, I16_1 as f64, I16_1N as f64, I16_127 as f64, I16_128N as f64, I16_255 as f64, I16_32767 as f64, I16_32768N as f64, I32_0 as f64, I32_1 as f64, I32_1N as f64, I32_127 as f64, I32_128N as f64, I32_255 as f64, I32_32767 as f64, I32_32768N as f64, I32_65535 as f64, I32_2147483647 as f64, I32_2147483648N as f64, I64_0 as f64, I64_1 as f64, I64_1N as f64, I64_127 as f64, I64_128N as f64, I64_255 as f64, I64_32767 as f64, I64_32768N as f64, I64_65535 as f64, I64_2147483647 as f64, I64_2147483648N as f64, I64_4294967295 as f64, I64_9007199254740993 as f64, I64_9007199254740995 as f64, I64_9007199254740993N as f64, I64_9223372036854775807 as f64, I64_9223372036854775808N as f64, I64_4611686018427388417 as f64, U8_0 as f64, U8_1 as f64, U8_127 as f64, U8_255 as f64, U16_0 as f64, U16_1 as f64, U16_127 as f64, U16_255 as f64, U16_32767 as f64, U16_65535 as f64, U32_0 as f64, U32_1 as f64, U32_127 as f64, U32_255 as f64, U32_32767 as f64, U32_65535 as f64, U32_2147483647 as f64, U32_4294967295 as f64, U64_0 as f64, U64_1 as f64, U64_127 as f64, U64_255 as f64, U64_32767 as f64, U64_65535 as f64, U64_2147483647 as f64, U64_4294967295 as f64, U64_9007199254740993 as f64, U64_9007199254740995 as f64, U64_9223372036854775807 as f64, U64_4611686018427388417 as f64, U64_18446744073709551615 as f64, U64_9223372036854776833 as f64, U64_9223372036854776832 as f64, U64_18446744073709550591 as f64, U64_18446744073709550592 as f64, (18446744073709551615 as u64) as f64, (9223372036854776833 as u64) as f64, (9223372036854776832 as u64) as f64, (18446744073709550591 as u64) as f64, (18446744073709550592 as u64) as f64];
+let H0: u64 = 0xcbf29ce484222325;
+
+/// FNV-1a over v's eight bytes (a difference in one bit of two values
+/// doesn't cancel).
+fn mix(h: u64, v: u64) -> u64 {
+    var x = h;
+    var s: u64 = 0;
+    while s < 64 {
+        x = (x ^ ((v >> s) & 0xFF)) * 0x100000001b3;
+        s += 8;
+    }
+    x
+}
+
+/// The raw bits: a folded NaN must be f64.NAN's.
+fn hf(a: []const f64) -> u64 {
+    var h = H0;
+    for x in a {
+        h = mix(h, x.to_bits());
+    }
+    h
+}
+
+fn hb(a: []const bool) -> u64 {
+    var h = H0;
+    for x in a {
+        h = mix(h, if x { 1 } else { 0 });
+    }
+    h
+}
+
+fn hi64(a: []const i64) -> u64 {
+    var h = H0;
+    for x in a {
+        h = mix(h, x as u64);
+    }
+    h
+}
+
+fn hu64(a: []const u64) -> u64 {
+    var h = H0;
+    for x in a {
+        h = mix(h, x);
+    }
+    h
+}
+
+fn main() {
+    print("add", " ", hf(ADD[..]), "\n");
+    print("sub", " ", hf(SUB[..]), "\n");
+    print("mul", " ", hf(MUL[..]), "\n");
+    print("div", " ", hf(DIV[..]), "\n");
+    print("rem", " ", hf(REM[..]), "\n");
+    print("eq", " ", hb(EQ[..]), "\n");
+    print("ne", " ", hb(NE[..]), "\n");
+    print("lt", " ", hb(LT[..]), "\n");
+    print("le", " ", hb(LE[..]), "\n");
+    print("gt", " ", hb(GT[..]), "\n");
+    print("ge", " ", hb(GE[..]), "\n");
+    print("neg ", hf(NEG[..]), "\n");
+    print("as i8 ", hi64(AS_I8[..]), "\n");
+    print("as i16 ", hi64(AS_I16[..]), "\n");
+    print("as i32 ", hi64(AS_I32[..]), "\n");
+    print("as i64 ", hi64(AS_I64[..]), "\n");
+    print("as u8 ", hu64(AS_U8[..]), "\n");
+    print("as u16 ", hu64(AS_U16[..]), "\n");
+    print("as u32 ", hu64(AS_U32[..]), "\n");
+    print("as u64 ", hu64(AS_U64[..]), "\n");
+    print("to f64 ", hf(TO_F64[..]), "\n");
+}
+
+// out: add 18153787623146639293
+// out: sub 13307247552253799792
+// out: mul 2099330515784255849
+// out: div 14151059738203200970
+// out: rem 8819464229135564901
+// out: eq 239813762846587333
+// out: ne 2924764532249507364
+// out: lt 13593501331443806212
+// out: le 17404128891061936964
+// out: gt 12753729103559129924
+// out: ge 6622143631354399684
+// out: neg 9129023766463709556
+// out: as i8 15049257539686798486
+// out: as i16 14456757609899704406
+// out: as i32 6064043402143620678
+// out: as i64 14039470339570786389
+// out: as u8 4484531085665313502
+// out: as u16 16627775083946946930
+// out: as u32 11299006152027707766
+// out: as u64 1668534315817232264
+// out: to f64 11353953082649691591

@@ -70,6 +70,7 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
+mod float;
 mod print;
 use print::PrintKind;
 
@@ -150,9 +151,11 @@ fn func_symbol(name: &str) -> String {
 /// `::`) that they refer to, directly or through other methods, or that
 /// a top-level variable's value does. A library's methods a program
 /// doesn't use cost nothing, and the IR of a program that uses no
-/// methods is what it was before methods existed.
+/// methods is what it was before methods existed. The same for klc's
+/// libraries' functions that take or return an f64 (milestone N,
+/// `Program::lazy`): only when reached.
 fn lowered(prog: &Program, test: bool) -> Vec<bool> {
-    let mut keep: Vec<bool> = prog.funcs.iter().map(|f| !f.name.contains("::")).collect();
+    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !prog.lazy.get(i).copied().unwrap_or(false)).collect();
     // The tests (milestone P) only in the test program (`klc test`).
     for t in &prog.tests {
         keep[t.func] = test && !t.library;
@@ -208,6 +211,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         target,
         decls: Vec::new(),
         ll: crate::types::LlLayouts::new(&prog.defs()),
+        powi_done: false,
     };
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
@@ -283,19 +287,52 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     let _ = writeln!(out, "source_filename = \"{}\"", escape_name(src.main_path()));
     let _ = writeln!(out, "target datalayout = \"{}\"", target.datalayout());
     let _ = writeln!(out, "target triple = \"{}\"\n", target.triple());
+    // The type definitions: (name, definition, made for f64 only).
+    let mut types: Vec<(String, String, bool)> = Vec::new();
+    let d = prog.defs();
     for (id, s) in prog.structs.iter().enumerate() {
-        let _ = writeln!(out, "{} = type {}", struct_ty_name(s), m.struct_body(id));
+        let name = struct_ty_name(s);
+        let lazy = s.tuple && crate::types::has_f64(&Type::Struct(id), &d);
+        types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
     for (id, e) in prog.enums.iter().enumerate().filter(|(_, e)| e.tagged) {
-        let (size, align) = e.payload_layout(&prog.defs());
+        let (size, align) = e.payload_layout(&d);
+        let name = enum_ty_name(&e.name);
+        let lazy = crate::types::has_f64(&Type::Tagged(id), &d);
         if m.ll.enums[id] {
             // Explicit (milestone H): the tag, padding to the payload, the
             // payload's bytes, the tail.
             let (_, (off, total)) = m.enum_explicit_layout(id);
             let tag = e.tag.bits() as u128 / 8;
-            let _ = writeln!(out, "{} = type <{{ i{}, [{} x i8], [{} x i8], [{} x i8] }}>", enum_ty_name(&e.name), e.tag.bits(), off - tag, size, total - off - size);
+            types.push((name.clone(), format!("{name} = type <{{ i{}, [{} x i8], [{} x i8], [{} x i8] }}>", e.tag.bits(), off - tag, size, total - off - size), lazy));
         } else {
-            let _ = writeln!(out, "{} = type {{ i{}, [{} x i{}] }}", enum_ty_name(&e.name), e.tag.bits(), size / align, align * 8);
+            types.push((name.clone(), format!("{name} = type {{ i{}, [{} x i{}] }}", e.tag.bits(), size / align, align * 8), lazy));
+        }
+    }
+    // Milestone N: a tuple, `Option` or `Result` holding an f64 that only
+    // a library function the program doesn't reach uses (`text.parse_float`'s
+    // `Result<f64, text.ParseError>`) is left out, so that the IR of a
+    // program using no f64 stays what it was.
+    let mut keep: Vec<bool> = types.iter().map(|(_, _, lazy)| !lazy).collect();
+    loop {
+        let mut changed = false;
+        for i in 0..types.len() {
+            if keep[i] {
+                continue;
+            }
+            let used = |t: &str| t.contains(&types[i].0);
+            if used(&funcs) || used(&m.helpers) || used(&m.globals) || types.iter().zip(&keep).any(|((_, def, _), k)| *k && used(def)) {
+                keep[i] = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for ((_, def, _), k) in types.iter().zip(&keep) {
+        if *k {
+            let _ = writeln!(out, "{def}");
         }
     }
     let _ = writeln!(out, "{}", RUNTIME_DECLS);
@@ -303,6 +340,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     if prog.os {
         m.decls.push("declare void @kl_os_init(i64, ptr) #0");
     }
+    // A libm function an f64 method calls that the program declares as an
+    // `extern fn` too (with the same type, check/float.rs) is declared
+    // once, as the `extern fn` (milestone N's review).
+    m.decls.retain(|d| !declared.iter().any(|s| crate::cabi::F64_LIBM.contains(&s.as_str()) && d.starts_with(&format!("declare double @{s}("))));
     if !m.decls.is_empty() {
         let _ = writeln!(out, "{}\n", m.decls.join("\n"));
     }
@@ -685,6 +726,8 @@ struct Module<'a> {
     decls: Vec<&'static str>,
     /// How each struct and tagged union is written (milestone H).
     ll: crate::types::LlLayouts,
+    /// `@kl.f64.powi` is in `helpers` (milestone N).
+    powi_done: bool,
 }
 
 /// A generated comparison function (`a == b` on values that aren't
@@ -728,6 +771,16 @@ impl Gen {
 
     fn start(&mut self, label: &str) {
         let _ = writeln!(self.body, "{label}:");
+    }
+}
+
+impl Module<'_> {
+    /// Declare a function made up at run time of klc (an LLVM intrinsic of
+    /// a type, milestone N), once.
+    fn need_decl_owned(&mut self, d: String) {
+        if !self.decls.iter().any(|x| *x == d) {
+            self.decls.push(Box::leak(d.into_boxed_str()));
+        }
     }
 }
 
@@ -954,6 +1007,7 @@ impl Module<'_> {
     fn llty(&self, t: &Type) -> String {
         match t {
             Type::Int(i) => format!("i{}", i.bits()),
+            Type::F64 => "double".into(),
             Type::Bool => "i1".into(),
             Type::Str | Type::Slice(..) => "{ ptr, i64 }".into(),
             Type::Dyn(_) | Type::String => DYN_TY.into(),
@@ -972,6 +1026,7 @@ impl Module<'_> {
     fn const_val(&mut self, e: &hir::Expr) -> String {
         match &e.kind {
             H::Int(v) => const_int(e.ty.int().map_or(64, IntTy::bits), *v),
+            H::Float(b) => const_f64(*b),
             H::Bool(b) => b.to_string(),
             H::Null if e.ty.is_aggregate() => "zeroinitializer".into(),
             H::Null => "null".into(),
@@ -1105,6 +1160,13 @@ impl Module<'_> {
                 let a = g.val(format!("load {ll}, ptr {pa}"));
                 let b = g.val(format!("load {ll}, ptr {pb}"));
                 g.val(format!("icmp eq {ll} {a}, {b}"))
+            }
+            // IEEE (milestone N): a struct holding a NaN isn't equal to
+            // itself, and 0.0 equals -0.0, so never memcmp.
+            Type::F64 => {
+                let a = g.val(format!("load double, ptr {pa}"));
+                let b = g.val(format!("load double, ptr {pb}"));
+                g.val(format!("fcmp oeq double {a}, {b}"))
             }
             _ if self.memcmp_size(t).is_some() => {
                 let size = self.memcmp_size(t).unwrap();
@@ -1244,11 +1306,18 @@ impl Module<'_> {
                 g.emit(format!("br i1 {same}, label %len.same, label %no"));
                 g.start("len.same");
                 // Empty (the pointers may be null, which memcmp mustn't
-                // get), or the very same elements.
+                // get), or the very same elements. Not for elements
+                // holding an f64 (milestone N's review): a NaN isn't equal
+                // to itself, so `a == a` compares them.
                 let empty = g.val("icmp eq i64 %na, 0");
-                let alias = g.val("icmp eq ptr %a, %b");
-                let trivial = g.val(format!("or i1 {empty}, {alias}"));
-                g.emit(format!("br i1 {trivial}, label %yes, label %elems"));
+                let d = self.prog.defs();
+                if crate::types::compares_f64(e, &d) {
+                    g.emit(format!("br i1 {empty}, label %yes, label %elems"));
+                } else {
+                    let alias = g.val("icmp eq ptr %a, %b");
+                    let trivial = g.val(format!("or i1 {empty}, {alias}"));
+                    g.emit(format!("br i1 {trivial}, label %yes, label %elems"));
+                }
                 g.start("elems");
                 if self.checked {
                     // Both sequences are read whole (they have the same
@@ -1566,6 +1635,11 @@ impl Module<'_> {
 /// An integer constant of `bits` bits whose bit pattern (in 64 bits) is
 /// `v`, printed sign-extended from its width, which LLVM accepts for every
 /// type (`i8 -1`, not `i8 255`).
+/// An f64 constant in LLVM's exact form, its bits in hex (milestone N).
+fn const_f64(bits: u64) -> String {
+    format!("0x{bits:016X}")
+}
+
 fn const_int(bits: u32, v: u64) -> String {
     let shift = 64 - bits;
     (((v << shift) as i64) >> shift).to_string()
@@ -1610,7 +1684,7 @@ fn replace_name(s: &str, from: &str, to: &str) -> String {
 /// assignments)? Then an operand evaluated before it needn't be copied.
 fn pure(e: &hir::Expr) -> bool {
     match &e.kind {
-        H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(_) | H::EmptyGrowable => true,
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(_) | H::EmptyGrowable => true,
         H::Field(x, _) | H::Len(x) | H::Cap(x) | H::Unary(_, x) | H::Cast(x) | H::Retype(x) => pure(x),
         H::Index(a, b) | H::Binary(_, a, b) => pure(a) && pure(b),
         H::ArrayLit(xs) => xs.iter().all(pure),
@@ -2691,6 +2765,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         match &e.kind {
             H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
+            H::Float(b) => Val::S(const_f64(*b)),
             H::Bool(b) => Val::S(b.to_string()),
             H::Str(bytes) => Val::M(self.m.str_value(bytes)),
             H::Local(_) if e.ty == Type::Never => Val::None,
@@ -2753,12 +2828,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let v = self.expr(x).s();
                 let ll = self.llty(&e.ty);
                 Val::S(match (op, &e.ty) {
+                    // `-x` flips the sign bit (`-0.0`, `-NaN`), as Rust.
+                    (UnOp::Neg, Type::F64) => self.val(format!("fneg double {v}")),
                     (UnOp::Neg, _) => self.val(format!("sub {ll} 0, {v}")),
                     (UnOp::Not, Type::Bool) => self.val(format!("xor i1 {v}, true")),
                     (UnOp::Not, _) => self.val(format!("xor {ll} {v}, -1")),
                 })
             }
             H::Binary(op, l, r) => self.binary(*op, l, r, e),
+            H::FloatOp(op, args) => self.float_op(*op, args, e.span),
             // An address and a raw pointer (milestone H).
             H::Cast(x) if matches!(x.ty, Type::Ptr(..)) => {
                 let v = self.expr(x).s();
@@ -3549,7 +3627,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
-            H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().collect(),
+            H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
             H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
@@ -3654,6 +3732,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         let a = self.expr(l).s();
         let b = self.expr(r).s();
+        if op.is_comparison() && l.ty == Type::F64 {
+            // IEEE: ordered comparisons are false with a NaN; `!=` is true.
+            let pred = match op {
+                BinOp::Eq => "oeq",
+                BinOp::Ne => "une",
+                BinOp::Lt => "olt",
+                BinOp::Le => "ole",
+                BinOp::Gt => "ogt",
+                _ => "oge",
+            };
+            return Val::S(self.val(format!("fcmp {pred} double {a}, {b}")));
+        }
         if op.is_comparison() {
             let signed = l.ty.int().is_some_and(IntTy::signed);
             let pred = match (op, signed) {
@@ -3678,6 +3768,20 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// `a op b` for arithmetic, bitwise and shift operators on type `t`
     /// (`bt` is the type of `b`, which differs from `t` only for shifts).
     fn arith(&mut self, op: BinOp, t: &Type, a: String, b: String, bt: &Type, span: Span) -> String {
+        if *t == Type::F64 {
+            // IEEE arithmetic, no division check (`1.0 / 0.0` is infinity);
+            // `%` is `frem`, C's fmod, as Rust's. No fast-math flags: every
+            // target rounds each operation the same way.
+            let i = match op {
+                BinOp::Add => "fadd",
+                BinOp::Sub => "fsub",
+                BinOp::Mul => "fmul",
+                BinOp::Div => "fdiv",
+                BinOp::Rem => "frem",
+                _ => unreachable!("not an f64 operator: {op:?}"),
+            };
+            return self.val(format!("{i} double {a}, {b}"));
+        }
         let ll = self.llty(t);
         let signed = t.int().is_some_and(IntTy::signed);
         let simple = match op {
@@ -3749,8 +3853,27 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
     }
 
-    /// `v as to`, from an integer or bool.
+    /// `v as to`, from an integer or bool; between integers and f64
+    /// (milestone N).
     fn cast(&mut self, v: String, from: &Type, to: &Type) -> String {
+        match (from, to) {
+            (Type::F64, Type::F64) => return v,
+            // Rounding to nearest (sitofp/uitofp are IEEE conversions).
+            (Type::Int(i), Type::F64) => {
+                let c = if i.signed() { "sitofp" } else { "uitofp" };
+                return self.val(format!("{c} i{} {v} to double", i.bits()));
+            }
+            // Rust's `as`: toward zero, saturating, NaN to 0. Plain
+            // fptosi is poison out of range; the saturating intrinsics are
+            // defined everywhere.
+            (Type::F64, Type::Int(i)) => {
+                let s = if i.signed() { "fptosi" } else { "fptoui" };
+                let name = format!("@llvm.{s}.sat.i{}.f64", i.bits());
+                self.m.need_decl_owned(format!("declare i{} {name}(double)", i.bits()));
+                return self.val(format!("call i{} {name}(double {v})", i.bits()));
+            }
+            _ => {}
+        }
         let (fb, signed) = match from {
             Type::Int(i) => (i.bits(), i.signed()),
             _ => (1, false), // bool

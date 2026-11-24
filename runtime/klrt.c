@@ -1211,6 +1211,577 @@ void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
 #endif
 
 /*
+ * ---- f64 as text (milestone N) ------------------------------------------------
+ *
+ * Printing (kl_put_f64: Rust's `{}` and `{:?}`), fixed places (kl_f64_fixed:
+ * Rust's `{:.N}`, lib/fmt.kl) and parsing (kl_f64_parse: Rust's
+ * `parse::<f64>()`, lib/text.kl), exact on every target and independent of
+ * the C library's printf and strtod, with integers only (no floating point
+ * here: on KlaussCPU every f64 operation would be a soft-float call).
+ *
+ * The method is a decimal of up to DEC_MAX digits, multiplied and divided by
+ * powers of two digit by digit (Go's strconv "decimal", the slow path of its
+ * atof and of its ftoa before Ryu). An f64 is mant * 2^exp exactly, at most
+ * 767 significant digits, so its decimal is exact; parsing keeps the first
+ * DEC_MAX digits and a flag for any non-zero digit dropped, which decides a
+ * tie the way the full number would. Shortest printing (roundShortest) finds
+ * the fewest digits that lie strictly (or, for an even mantissa, inclusively)
+ * between the halfway points to the neighbouring f64s, and of those the
+ * closest, a tie up: what Rust (Grisu with Dragon4's fallback) prints. Nothing is
+ * allocated, so handlers may print (about 3.5 KiB of stack for kl_put_f64:
+ * its three decimals and dec_lshift's buffer; under 2 KiB for kl_f64_fixed,
+ * kl_f64_scaled and kl_f64_parse).
+ */
+#define DEC_MAX 800
+
+struct kl_dec {
+	int nd;    /* digits used */
+	int dp;    /* the decimal point: value = 0.d[0]d[1]... * 10^dp */
+	int trunc; /* non-zero digits were dropped after d[nd-1] */
+	uint8_t d[DEC_MAX]; /* digits 0..9, most significant first */
+};
+
+static void dec_trim(struct kl_dec *a)
+{
+	while (a->nd > 0 && a->d[a->nd - 1] == 0)
+		a->nd--;
+	if (a->nd == 0)
+		a->dp = 0;
+}
+
+static void dec_assign(struct kl_dec *a, uint64_t v)
+{
+	uint8_t b[24];
+	int n = 0;
+	while (v) {
+		b[n++] = (uint8_t)(v % 10);
+		v /= 10;
+	}
+	a->nd = 0;
+	a->trunc = 0;
+	while (n > 0)
+		a->d[a->nd++] = b[--n];
+	a->dp = a->nd;
+	dec_trim(a);
+}
+
+/* Shift right by k bits (divide by 2^k), k <= 56. */
+static void dec_rshift(struct kl_dec *a, int k)
+{
+	int r = 0, w = 0;
+	uint64_t n = 0;
+	for (; (n >> k) == 0; r++) {
+		if (r >= a->nd) {
+			if (n == 0) {
+				a->nd = 0;
+				return;
+			}
+			while ((n >> k) == 0) {
+				n *= 10;
+				r++;
+			}
+			break;
+		}
+		n = n * 10 + a->d[r];
+	}
+	a->dp -= r - 1;
+	uint64_t mask = ((uint64_t)1 << k) - 1;
+	for (; r < a->nd; r++) {
+		uint64_t c = a->d[r];
+		a->d[w++] = (uint8_t)(n >> k);
+		n &= mask;
+		n = n * 10 + c;
+	}
+	while (n > 0) {
+		uint64_t dig = n >> k;
+		n &= mask;
+		if (w < DEC_MAX)
+			a->d[w++] = (uint8_t)dig;
+		else if (dig > 0)
+			a->trunc = 1;
+		n *= 10;
+	}
+	a->nd = w;
+	dec_trim(a);
+}
+
+/* Shift left by k bits (multiply by 2^k), k <= 56: from the last digit. */
+static void dec_lshift(struct kl_dec *a, int k)
+{
+	uint8_t t[DEC_MAX + 24];
+	int w = (int)sizeof t;
+	uint64_t carry = 0;
+	for (int r = a->nd - 1; r >= 0; r--) {
+		uint64_t n = ((uint64_t)a->d[r] << k) + carry;
+		t[--w] = (uint8_t)(n % 10);
+		carry = n / 10;
+	}
+	while (carry) {
+		t[--w] = (uint8_t)(carry % 10);
+		carry /= 10;
+	}
+	int len = (int)sizeof t - w;
+	a->dp += len - a->nd;
+	if (len > DEC_MAX) {
+		for (int i = DEC_MAX; i < len; i++)
+			if (t[w + i])
+				a->trunc = 1;
+		len = DEC_MAX;
+	}
+	memcpy(a->d, t + w, (size_t)len);
+	a->nd = len;
+	dec_trim(a);
+}
+
+/* Multiply by 2^k (k may be negative). */
+static void dec_shift(struct kl_dec *a, int k)
+{
+	if (a->nd == 0)
+		return;
+	for (; k > 56; k -= 56)
+		dec_lshift(a, 56);
+	for (; k < -56; k += 56)
+		dec_rshift(a, 56);
+	if (k > 0)
+		dec_lshift(a, k);
+	else if (k < 0)
+		dec_rshift(a, -k);
+}
+
+/* Is rounding to nd digits up? To nearest; a tie to even, unless digits
+ * were dropped (then it is above the tie). */
+static int dec_round_up_at(const struct kl_dec *a, int nd)
+{
+	if (nd < 0 || nd >= a->nd)
+		return 0;
+	if (a->d[nd] == 5 && nd + 1 == a->nd) {
+		if (a->trunc)
+			return 1;
+		return nd > 0 && (a->d[nd - 1] & 1);
+	}
+	return a->d[nd] >= 5;
+}
+
+static void dec_round_down(struct kl_dec *a, int nd)
+{
+	if (nd < 0 || nd >= a->nd)
+		return;
+	a->nd = nd;
+	dec_trim(a);
+}
+
+static void dec_round_up(struct kl_dec *a, int nd)
+{
+	if (nd < 0 || nd >= a->nd)
+		return;
+	for (int i = nd - 1; i >= 0; i--) {
+		if (a->d[i] < 9) {
+			a->d[i]++;
+			a->nd = i + 1;
+			return;
+		}
+	}
+	/* All nines: 10^dp. */
+	a->d[0] = 1;
+	a->nd = 1;
+	a->dp++;
+}
+
+static void dec_round(struct kl_dec *a, int nd)
+{
+	if (dec_round_up_at(a, nd))
+		dec_round_up(a, nd);
+	else
+		dec_round_down(a, nd);
+}
+
+/* An f64's parts: mantissa with the implicit bit, and the exponent of its
+ * leading bit (Go's convention: the value is mant * 2^(exp - 52)). */
+static void f64_parts(uint64_t bits, uint64_t *mant, int *exp)
+{
+	int e = (int)(bits >> 52 & 0x7ff);
+	*mant = bits & 0xfffffffffffffULL;
+	if (e == 0) {
+		*exp = -1022;
+	} else {
+		*mant |= (uint64_t)1 << 52;
+		*exp = e - 1023;
+	}
+}
+
+/* The shortest digits of the finite, non-zero f64 mant * 2^(exp - 52) that
+ * parse back to it (Go's roundShortest). */
+static void dec_shortest(struct kl_dec *d, uint64_t mant, int exp)
+{
+	dec_assign(d, mant);
+	dec_shift(d, exp - 52);
+	const int minexp = -1022;
+	/* Already shortest: the next shorter number is further away than the
+	 * neighbours' halfway points. */
+	if (exp > minexp && 332 * (d->dp - d->nd) >= 100 * (exp - 52))
+		return;
+	struct kl_dec upper, lower;
+	dec_assign(&upper, mant * 2 + 1);
+	dec_shift(&upper, exp - 52 - 1);
+	uint64_t mantlo;
+	int explo;
+	if (mant > (uint64_t)1 << 52 || exp == minexp) {
+		mantlo = mant - 1;
+		explo = exp;
+	} else {
+		mantlo = mant * 2 - 1;
+		explo = exp - 1;
+	}
+	dec_assign(&lower, mantlo * 2 + 1);
+	dec_shift(&lower, explo - 52 - 1);
+	/* A halfway point parses to this f64 only if its mantissa is even. */
+	int inclusive = (mant & 1) == 0;
+	int upperdelta = 0;
+	for (int ui = 0;; ui++) {
+		int mi = ui - upper.dp + d->dp;
+		if (mi >= d->nd)
+			break;
+		int li = ui - upper.dp + lower.dp;
+		int l = li >= 0 && li < lower.nd ? lower.d[li] : 0;
+		int m = mi >= 0 ? d->d[mi] : 0;
+		int u = ui < upper.nd ? upper.d[ui] : 0;
+		int okdown = l != m || (inclusive && li + 1 == lower.nd);
+		if (upperdelta == 0 && m + 1 < u)
+			upperdelta = 2;
+		else if (upperdelta == 0 && m != u)
+			upperdelta = 1;
+		else if (upperdelta == 1 && (m != 9 || u != 0))
+			upperdelta = 2;
+		int okup = upperdelta > 0 && (inclusive || upperdelta > 1 || ui + 1 < upper.nd);
+		if (okdown && okup) {
+			/* The nearer; a tie (exactly 5 after) up, as Rust's
+			 * Grisu and Dragon4 do (Go's rounds it to even). */
+			if (mi + 1 < d->nd && d->d[mi + 1] >= 5)
+				dec_round_up(d, mi + 1);
+			else
+				dec_round_down(d, mi + 1);
+			return;
+		}
+		if (okdown) {
+			dec_round_down(d, mi + 1);
+			return;
+		}
+		if (okup) {
+			dec_round_up(d, mi + 1);
+			return;
+		}
+	}
+}
+
+/* The digits d[from..to), zeros past nd. */
+static void sink_digits(const struct kl_sink *k, const struct kl_dec *d, int from, int to)
+{
+	char b[32];
+	int n = 0;
+	for (int i = from; i < to; i++) {
+		b[n++] = (char)('0' + (i >= 0 && i < d->nd ? d->d[i] : 0));
+		if (n == (int)sizeof b) {
+			sink_put(k, b, n);
+			n = 0;
+		}
+	}
+	sink_put(k, b, n);
+}
+
+/* A decimal written out without an exponent, with at least `frac` digits
+ * after the point (none, and no point, for 0). */
+static void sink_decimal(const struct kl_sink *k, const struct kl_dec *d, int frac)
+{
+	if (d->dp <= 0) {
+		sink_put(k, "0", 1);
+	} else {
+		sink_digits(k, d, 0, d->dp);
+	}
+	int after = d->nd - d->dp; /* digits after the point */
+	if (after < frac)
+		after = frac;
+	if (after > 0) {
+		sink_put(k, ".", 1);
+		sink_digits(k, d, d->dp, d->dp + after);
+	}
+}
+
+/* NaN and the infinities, as Rust writes them; 0 for a finite f64. */
+static int put_special(const struct kl_sink *k, uint64_t bits)
+{
+	if ((bits >> 52 & 0x7ff) != 0x7ff)
+		return 0;
+	if (bits & 0xfffffffffffffULL)
+		sink_put(k, "NaN", 3); /* never a sign, as in Rust */
+	else if (bits >> 63)
+		sink_put(k, "-inf", 4);
+	else
+		sink_put(k, "inf", 3);
+	return 1;
+}
+
+/* An f64 as Rust's `{}` prints it (`debug` 0): the shortest digits that
+ * parse back to it, never an exponent (1, 0.1, 1e21 as 22 digits, -0); or
+ * as its `{:?}` (`debug` 1, inside another value): with a fraction (1.0,
+ * -0.0), and as d.ddde-N from below 1e-4 and from 1e16 (1e-7, 1.5e16). */
+void kl_put_f64(const struct kl_sink *k, uint64_t bits, int64_t debug)
+{
+	if (put_special(k, bits))
+		return;
+	if (bits >> 63)
+		sink_put(k, "-", 1);
+	uint64_t mant;
+	int exp;
+	f64_parts(bits, &mant, &exp);
+	if (mant == 0) {
+		if (debug)
+			sink_put(k, "0.0", 3);
+		else
+			sink_put(k, "0", 1);
+		return;
+	}
+	struct kl_dec d;
+	dec_shortest(&d, mant, exp);
+	if (!debug || (d.dp >= -3 && d.dp <= 16)) {
+		sink_decimal(k, &d, debug ? 1 : 0);
+		return;
+	}
+	sink_digits(k, &d, 0, 1);
+	if (d.nd > 1) {
+		sink_put(k, ".", 1);
+		sink_digits(k, &d, 1, d.nd);
+	}
+	char b[16];
+	sink_put(k, "e", 1);
+	sink_put(k, b, fmt_i64(b, (int64_t)d.dp - 1));
+}
+
+/* `bits` with `places` digits after the point, rounded to nearest (a tie,
+ * exact in binary, to even), as Rust's `{:.N}`: right-aligned in `width`
+ * characters with spaces; appended to the String `s`, or printed (stdout)
+ * when s is null (lib/fmt.kl's `fixed`, `print_fixed`). */
+void kl_f64_fixed(struct kl_dyn *s, double x, uint64_t places, int64_t width)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	static const struct kl_loc where = {"lib/fmt.kl", 10, 0, 0};
+	struct kl_sink k = {1, s, &where};
+	if (places > 65535) /* lib/fmt.kl panics first, as Rust */
+		places = 65535;
+	struct kl_dec d;
+	uint64_t mant;
+	int exp;
+	int special = (bits >> 52 & 0x7ff) == 0x7ff;
+	f64_parts(bits, &mant, &exp);
+	d.nd = 0;
+	d.dp = 0;
+	d.trunc = 0;
+	if (!special && mant != 0) {
+		dec_assign(&d, mant);
+		dec_shift(&d, exp - 52);
+		dec_round(&d, d.dp + (int)places);
+	}
+	/* The text's length, for the padding. */
+	int64_t len;
+	if (special)
+		len = (bits & 0xfffffffffffffULL) ? 3 : 3 + (int64_t)(bits >> 63);
+	else
+		len = (int64_t)(bits >> 63) + (d.dp > 0 ? d.dp : 1) + (places ? 1 + (int64_t)places : 0);
+	for (int64_t i = len; i < width; i++)
+		sink_put(&k, " ", 1);
+	if (put_special(&k, bits))
+		return;
+	if (bits >> 63)
+		sink_put(&k, "-", 1);
+	if (d.dp > 0)
+		sink_digits(&k, &d, 0, d.dp);
+	else
+		sink_put(&k, "0", 1);
+	if (places) {
+		sink_put(&k, ".", 1);
+		sink_digits(&k, &d, d.dp, d.dp + (int)places);
+	}
+}
+
+/* |x| rounded to `places` decimals as kl_f64_fixed rounds it (to nearest
+ * from its exact value, a tie to even), times 10^places: the digits
+ * kl_f64_fixed writes, as an integer. UINT64_MAX for NaN, the infinities
+ * and anything of more than 18 digits (lib/display.kl's `float`, which
+ * takes the sign from x: "-0.0" as kl_f64_fixed writes it). */
+uint64_t kl_f64_scaled(double x, uint64_t places)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	if ((bits >> 52 & 0x7ff) == 0x7ff || places > 18)
+		return UINT64_MAX;
+	uint64_t mant;
+	int exp;
+	f64_parts(bits, &mant, &exp);
+	if (mant == 0)
+		return 0;
+	struct kl_dec d;
+	dec_assign(&d, mant);
+	dec_shift(&d, exp - 52);
+	dec_round(&d, d.dp + (int)places);
+	int n = d.dp + (int)places; /* the digits before the point and `places` after it */
+	if (n > 18)
+		return UINT64_MAX;
+	uint64_t v = 0;
+	for (int i = 0; i < n; i++)
+		v = v * 10 + (i < d.nd ? d.d[i] : 0);
+	return v;
+}
+
+/* Case-insensitive: do the n bytes at p spell `word` (lower case)? */
+static int same_word(const uint8_t *p, int64_t n, const char *word)
+{
+	int64_t i = 0;
+	for (; i < n && word[i]; i++)
+		if ((p[i] | 0x20) != (uint8_t)word[i])
+			return 0;
+	return i == n && !word[i];
+}
+
+/* Parse the n bytes at p as Rust's `parse::<f64>()` does: an optional sign,
+ * then `inf`, `infinity` or `nan` (any case), or digits with an optional
+ * `.` (digits on at least one side) and an optional exponent (`e` or `E`,
+ * an optional sign, digits). Nothing else: no spaces, `_` or hex. Rounded
+ * to nearest, a tie to even; too large is infinity, too small zero. The
+ * bits in *out; 0, or 1 for an empty text, 2 for anything else invalid. */
+int64_t kl_f64_parse(const uint8_t *p, int64_t n, uint64_t *out)
+{
+	if (n == 0)
+		return 1;
+	int64_t i = 0;
+	uint64_t sign = 0;
+	if (p[0] == '+' || p[0] == '-') {
+		sign = p[0] == '-' ? (uint64_t)1 << 63 : 0;
+		i = 1;
+	}
+	if (same_word(p + i, n - i, "inf") || same_word(p + i, n - i, "infinity")) {
+		*out = sign | 0x7ff0000000000000ULL;
+		return 0;
+	}
+	if (same_word(p + i, n - i, "nan")) {
+		*out = sign | 0x7ff8000000000000ULL;
+		return 0;
+	}
+	struct kl_dec d;
+	d.nd = 0;
+	d.dp = 0;
+	d.trunc = 0;
+	int digits = 0, point = 0;
+	for (; i < n; i++) {
+		uint8_t c = p[i];
+		if (c == '.') {
+			if (point)
+				return 2;
+			point = 1;
+			continue;
+		}
+		if (c < '0' || c > '9')
+			break;
+		digits = 1;
+		if (c == '0' && d.nd == 0) {
+			/* A leading zero: after the point, it moves the point. */
+			if (point)
+				d.dp--;
+			continue;
+		}
+		if (d.nd < DEC_MAX)
+			d.d[d.nd++] = (uint8_t)(c - '0');
+		else if (c != '0')
+			d.trunc = 1;
+		if (!point)
+			d.dp++;
+	}
+	if (!digits)
+		return 2;
+	/* d.dp counts the integer digits after leading zeros (dropped ones
+	 * too), less a leading zero after the point. */
+	if (i < n) {
+		if (p[i] != 'e' && p[i] != 'E')
+			return 2;
+		i++;
+		int neg = 0;
+		if (i < n && (p[i] == '+' || p[i] == '-')) {
+			neg = p[i] == '-';
+			i++;
+		}
+		if (i == n)
+			return 2;
+		int64_t e = 0;
+		for (; i < n; i++) {
+			if (p[i] < '0' || p[i] > '9')
+				return 2;
+			if (e < 100000)
+				e = e * 10 + (p[i] - '0');
+		}
+		if (d.nd > 0)
+			d.dp += (int)(neg ? -e : e);
+	}
+	dec_trim(&d);
+	uint64_t bits = sign;
+	if (d.nd == 0) {
+		*out = bits;
+		return 0;
+	}
+	if (d.dp > 310) {
+		*out = bits | 0x7ff0000000000000ULL;
+		return 0;
+	}
+	if (d.dp < -330) {
+		*out = bits;
+		return 0;
+	}
+	/* Go's decimal.floatBits: scale into [0.5, 1) by powers of two. */
+	static const uint8_t powtab[9] = {1, 3, 6, 9, 13, 16, 19, 23, 26};
+	int exp = 0;
+	while (d.dp > 0) {
+		int s = d.dp >= 9 ? 27 : powtab[d.dp];
+		dec_shift(&d, -s);
+		exp += s;
+	}
+	while (d.dp < 0 || (d.dp == 0 && d.d[0] < 5)) {
+		int s = -d.dp >= 9 ? 27 : powtab[-d.dp];
+		dec_shift(&d, s);
+		exp -= s;
+	}
+	exp--; /* [0.5, 1) as [1, 2) */
+	if (exp < -1022) {
+		int s = -1022 - exp;
+		dec_shift(&d, -s);
+		exp += s;
+	}
+	if (exp > 1023) {
+		*out = bits | 0x7ff0000000000000ULL;
+		return 0;
+	}
+	dec_shift(&d, 53);
+	/* The rounded integer: at most 2^53, so d.dp <= 16. */
+	uint64_t mant = 0;
+	int j = 0;
+	for (; j < d.dp && j < d.nd; j++)
+		mant = mant * 10 + d.d[j];
+	for (; j < d.dp; j++)
+		mant *= 10;
+	if (dec_round_up_at(&d, d.dp))
+		mant++;
+	if (mant == (uint64_t)2 << 52) {
+		mant >>= 1;
+		exp++;
+		if (exp > 1023) {
+			*out = bits | 0x7ff0000000000000ULL;
+			return 0;
+		}
+	}
+	if ((mant & ((uint64_t)1 << 52)) == 0)
+		exp = -1023; /* subnormal */
+	*out = bits | (mant & 0xfffffffffffffULL) | (uint64_t)(exp + 1023) << 52;
+	return 0;
+}
+
+/*
  * ---- the test program of `klc test` (milestone P) ---------------------------
  *
  * Its entry runs one test, by index: under Linux from the environment

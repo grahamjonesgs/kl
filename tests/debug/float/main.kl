@@ -1,0 +1,17 @@
+// lldb on f64 (tests/debug/mod.rs `lldb_float`, milestone N): a typedef
+// `f64` of the base type `double`, shown as a number, in a struct, an
+// array and an Option too.
+struct Reading {
+    volts: f64,
+    count: u32,
+}
+
+fn main() {
+    let x = 1.5;
+    let r = Reading { volts: -0.25, count: 3 };
+    let xs = [0.5, 2.0, 1e300];
+    let o = Some(6.25);
+    print(x, " ", r.volts, " ", xs[1], " ", o.is_some(), "\n"); // stop
+}
+
+// out: 1.5 -0.25 2 true

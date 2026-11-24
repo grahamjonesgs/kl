@@ -567,6 +567,13 @@ fn quick_syntax() {
 }
 
 #[test]
+fn float_literals() {
+    // Milestone N: a float literal is one token, written as it was.
+    is("fn main() {\n    let x=1.5e-3*2.0 ;\n    let y = - 0.5;\n    let t = p.0.1;\n}\n", "fn main() {\n    let x = 1.5e-3 * 2.0;\n    let y = -0.5;\n    let t = p.0.1;\n}\n");
+    kept("fn main() {\n    let a = 1_000.25E+10;\n    let b = 2.5.round() + f64.PI + 1e5;\n    for i in 0..2 {}\n}\n");
+}
+
+#[test]
 fn hardware_syntax() {
     // Milestone H: attributes, layout queries, address casts.
     is(

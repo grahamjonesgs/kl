@@ -217,7 +217,12 @@ error: `append` can't be used in an interrupt or `every` handler, or in code it 
 note: `note` is called from the `every` handler
 ```
 
-- **Shared or private**: as above.
+- **Shared or private**: as above. A `shared var` may be an `f64` too (read
+  and written whole, volatile), but has no atomic operations.
+- **f64 is fine**: its arithmetic, methods and printing keep no state (no
+  `errno`, no rounding mode: KlaussCPU's soft float is in the general
+  registers, which the handler's entry saves), so a handler may compute
+  with f64 while the main program does (tests/run/float_every.kl).
 - **No waiting where nothing can run**: a `wait until` on a shared variable in
   a handler, or inside `critical`, or in a program with no handler at all, could
   never end.

@@ -1,0 +1,23 @@
+// Milestone N's review: a well-known variadic C function can't be an
+// `extern fn` (Kl has no varargs, and a call through a fixed parameter
+// list passes f64s wrong on x86-64); a fixed-arity one of the same family
+// can.
+use c;
+extern fn printf(f: *const u8, x: f64) -> i32;
+extern fn sscanf(s: *const u8, f: *const u8, p: *raw f64) -> i32;
+extern fn open(path: *const u8, flags: i32) -> i32;
+extern fn puts(s: *const u8) -> i32;
+fn main() {
+    unsafe {
+        printf(c.ptr("x=%f\n\0"), 1.5);
+        puts(c.ptr("hi\0"));
+    }
+}
+
+// error: ffi_variadic.kl:6:11: error: `printf` is a variadic C function (`...`), which an `extern fn` can't declare
+// error: Kl has no varargs: a call through a fixed parameter list doesn't pass the arguments as C passes `...` (on x86-64, f64 arguments arrive wrong)
+// error: help: print with Kl's own `print`
+// error: ffi_variadic.kl:7:11: error: `sscanf` is a variadic C function
+// error: help: read with Kl's own `text.parse_int`
+// error: ffi_variadic.kl:8:11: error: `open` is a variadic C function
+// no-error: `puts`

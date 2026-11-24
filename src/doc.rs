@@ -212,7 +212,7 @@ pub struct Set {
     mods: Modules,
 }
 
-const PRIMITIVES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String"];
+const PRIMITIVES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String"];
 
 fn builtin_link(name: &str) -> Option<Link> {
     doc_builtins::find(name).map(|b| Link { page: None, anchor: b.id.to_string() })

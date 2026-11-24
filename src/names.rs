@@ -337,6 +337,16 @@ impl Globals {
                 let k = key.as_ref();
                 match n.as_str() {
                     "bool" => Type::Bool,
+                    "f64" => Type::F64,
+                    // Milestone N: one float type (Graham, 2026-11-24).
+                    "f32" | "float" | "double" if !self.struct_ids.contains_key(k) && !self.enum_ids.contains_key(k) => {
+                        diags.push(
+                            Diag::error(te.span, format!("unknown type `{n}`: Kl's one floating-point type is `f64`"))
+                                .note(None, "f64 is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU")
+                                .fix("use `f64`", vec![(te.span, "f64".into())]),
+                        );
+                        Type::Error
+                    }
                     "str" => Type::Str,
                     "String" => Type::String,
                     "Option" | "Result" => {
@@ -370,7 +380,7 @@ impl Globals {
                                 Some(d) => diags.push(d),
                                 None => {
                                     let mut names = self.names_seen(te.span, self.struct_ids.keys().chain(self.enum_ids.keys()));
-                                    names.extend(["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "Option", "Result"].map(String::from));
+                                    names.extend(["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"].map(String::from));
                                     diags.push(Diag::error(te.span, format!("unknown type `{n}`")).did_you_mean(n, te.span, names.iter().map(String::as_str)));
                                 }
                             }
@@ -758,7 +768,7 @@ fn bare(key: &str) -> &str {
 }
 
 fn is_builtin_type(n: &str) -> bool {
-    IntTy::from_name(n).is_some() || matches!(n, "bool" | "str" | "String") || Builtin::from_name(n).is_some()
+    IntTy::from_name(n).is_some() || matches!(n, "bool" | "f64" | "str" | "String") || Builtin::from_name(n).is_some()
 }
 
 /// `Some`, `None`, `Ok` or `Err`, the built-in enums' variants, which are
@@ -1268,7 +1278,7 @@ fn dyn_align_error(g: &Globals, e: &Type, span: Span, diags: &mut Diags) {
 fn packed_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Diags) {
     fn plain(t: &Type, g: &Globals, seen: &mut Vec<usize>) -> Result<(), String> {
         match t {
-            Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Fn(..) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
+            Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Fn(..) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
             Type::Array(e, _) => plain(e, g, seen),
             Type::Struct(sid) => {
                 if seen.contains(sid) {
@@ -1432,9 +1442,39 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
+        if !export && crate::cabi::C_VARIADIC.contains(&sym) {
+            let help = if sym.contains("printf") || sym == "syslog" {
+                "print with Kl's own `print` (and `fmt.fixed` for places), or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
+            } else if sym.contains("scanf") {
+                "read with Kl's own `text.parse_int` and `text.parse_float`, or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
+            } else {
+                "call it from a C function with a fixed parameter list (in a C file given to klc), and declare that as the `extern fn`"
+            };
+            diags.push(
+                Diag::error(f.name.span, format!("`{sym}` is a variadic C function (`...`), which an `extern fn` can't declare"))
+                    .note(None, "Kl has no varargs: a call through a fixed parameter list doesn't pass the arguments as C passes `...` (on x86-64, f64 arguments arrive wrong)")
+                    .help(help),
+            );
+            continue;
+        }
+        if export && crate::cabi::f64_runtime(sym) {
+            let lib = if crate::cabi::F64_LIBM.contains(&sym) { "the C library's (libm's)" } else { "compiler-rt's soft-float" };
+            diags.push(
+                Diag::error(f.name.span, format!("`{sym}` is {lib} function klc's f64 code calls, so an `export fn` can't take its name"))
+                    .note(None, format!("the program would define `{sym}` in its place, and klc's f64 operations (its methods, `%`, or every operation on KlaussCPU's soft float) would call this function"))
+                    .help("rename the function"),
+            );
+            continue;
+        }
         // klc's `os` library calls the runtime's `kl_os_` functions, which
-        // klc's own IR never declares (milestone S).
-        let os_runtime = !export && sym.starts_with("kl_os_") && g.os_module() == Some(g.mods.at(f.name.span.lo));
+        // klc's own IR never declares (milestone S); its `text` and `fmt`
+        // libraries the `kl_f64_` ones (milestone N).
+        let os_runtime = !export
+            && ((sym.starts_with("kl_os_") && g.os_module() == Some(g.mods.at(f.name.span.lo)))
+                || (sym.starts_with("kl_f64_") && {
+                    let m = &g.mods.list[g.mods.at(f.name.span.lo)];
+                    m.builtin || m.own_library
+                }));
         if crate::cabi::reserved(sym) && !os_runtime {
             let kind = if export { "export" } else { "extern" };
             let mut d = Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses, so it can't be an `{kind} fn`"));

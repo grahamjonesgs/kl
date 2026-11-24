@@ -19,8 +19,9 @@
 #                              standard input), --emit-ll, a compile
 #                              error, the x86_64 and bare-metal errors,
 #                              bare-metal builds with the kit (also with a
-#                              C file and -l m, and with atomic operations,
-#                              milestone H), `klc test` (milestone
+#                              C file and -l m, with atomic operations,
+#                              milestone H, and with f64, milestone N),
+#                              `klc test` (milestone
 #                              P) on klctest/ and libtest/text.kl, and
 #                              `klc fmt` (milestone Z): --check of the
 #                              programs here (formatted) and of fmt/messy.kl
@@ -69,7 +70,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/match_catchall.kl run/as_enum_range.kl run/every_fast_tick.kl \
 	run/layout.kl run/ffi_repr/main.kl run/atomic_every.kl run/cpu_user.kl \
 	run/link_section.kl run/dyn_align8.kl run/atomic_minmax.kl run/packed_agg.kl \
-	run/ffi_atomic/main.kl run/address_expr.kl; do
+	run/ffi_atomic/main.kl run/address_expr.kl \
+	run/float_basics.kl run/float_methods.kl run/float_text.kl run/ffi_float/main.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -104,6 +106,17 @@ mkdir -p "$OUT/klctest/modules" "$OUT/libtest"
 cp klctest/modules/main.kl klctest/modules/shapes.kl "$OUT/klctest/modules/"
 cp klctest/failing.kl "$OUT/klctest/"
 cp ../lib/text.kl "$OUT/libtest/"
+# What `klc test` and `klc test --doc` print for it: its `test fn`s and its
+# doc examples, counted here (a count written into check.sh went stale when
+# milestone N added a test).
+tests=$(grep -c '^test fn ' ../lib/text.kl || true)
+examples=$(grep -cE '^[[:space:]]*//[/!][[:space:]]*```kl[[:space:]]*$' ../lib/text.kl || true)
+if [ "${tests:-0}" -eq 0 ] || [ "${examples:-0}" -eq 0 ]; then
+	echo "board-native: no tests or doc examples found in lib/text.kl" >&2
+	exit 1
+fi
+echo "$tests passed, 0 failed" > "$OUT/libtest/tests.expected"
+echo "$examples passed, 0 failed" > "$OUT/libtest/doc.expected"
 printf '%s\n' 'ok    doubles' 'ok    parses' 'ok    shapes.area_of_a_square' 'ok    shapes.area_of_nothing' '4 passed, 0 failed' > "$OUT/klctest/modules.expected"
 cat > "$OUT/klctest/failing.expected" <<'EXPECTED'
 ok    passes
@@ -284,7 +297,7 @@ if [ "$all" -eq 0 ]; then
 		{ bad "klc test: failing tests" "status $st"; echo "$out" | sed 's/^/  /'; }
 	out=$(cd libtest && "$KLC" test text.kl < /dev/null 2>&1)
 	st=$?
-	[ $st = 0 ] && echo "$out" | grep -q '^5 passed, 0 failed$' && ok "klc test text.kl (the library's tests)" ||
+	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/tests.expected)" && ok "klc test text.kl (the library's tests)" ||
 		{ bad "klc test text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# klc fmt (milestone Z): the programs here are formatted; messy.kl
 	# isn't; --stdin formats it, and its result again gives the same;
@@ -313,7 +326,7 @@ if [ "$all" -eq 0 ]; then
 		grep -q 'id="L1"' "$T/textdoc/text.kl.html" && ok "klc doc (a module)" || { bad "klc doc (a module)" "pages missing"; sed 's/^/  /' "$T/doc.out"; }
 	out=$("$KLC" test --doc libtest/text.kl < /dev/null 2>&1)
 	st=$?
-	[ $st = 0 ] && echo "$out" | grep -q '^2 passed, 0 failed$' && ok "klc test --doc text.kl (its examples)" ||
+	[ $st = 0 ] && echo "$out" | grep -qxF "$(cat libtest/doc.expected)" && ok "klc test --doc text.kl (its examples)" ||
 		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
@@ -357,6 +370,15 @@ if [ "$all" -eq 0 ]; then
 		else
 			bad "klc bare-metal build with atomics (with the kit)" "no ELF"
 			sed 's/^/  /' "$T/bma.err"
+		fi
+		# f64 links the kit's compiler-rt builtins (milestone N), at -O0
+		# so that every operation is a call.
+		if KLC_KLAUSSCPU_RUNTIME=$T/klc-baremetal-kit "$KLC" build float_basics.kl -O0 --target klausscpu-none -o "$T/f.elf" > "$T/bmf.err" 2>&1 &&
+			[ "$(dd if="$T/f.elf" bs=1 skip=1 count=3 2> /dev/null)" = ELF ]; then
+			ok "klc bare-metal build with f64 (with the kit)"
+		else
+			bad "klc bare-metal build with f64 (with the kit)" "no ELF"
+			sed 's/^/  /' "$T/bmf.err"
 		fi
 	else
 		echo "skip  klc bare-metal build (no klc-baremetal-kit.tar.gz)"

@@ -317,7 +317,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     let tmp = TempDir::new().map_err(|e| format!("klc: can't create a temporary directory: {e}"))?;
     let ll_path = tmp.0.join("prog.ll");
     let rt_path = tmp.0.join("klrt.c");
-    std::fs::write(&ll_path, ll).map_err(|e| format!("klc: {e}"))?;
+    std::fs::write(&ll_path, &ll).map_err(|e| format!("klc: {e}"))?;
     std::fs::write(&rt_path, KLRT_C).map_err(|e| format!("klc: {e}"))?;
     if opts.target == Target::KlausscpuNone {
         return build_baremetal(opts, &tmp.0, &ll_path, &rt_path).map(|()| tests);
@@ -365,6 +365,11 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     for l in &opts.libs {
         cmd.arg(format!("-l{l}"));
     }
+    // Milestone N: f64's methods call the C library's libm (sin, pow, ...),
+    // a library of its own under glibc (musl's is in libc).
+    if ll.contains("double") && !opts.libs.iter().any(|l| l == "m") {
+        cmd.arg("-lm");
+    }
     run_clang(&mut cmd, &clang).map(|()| tests)
 }
 
@@ -404,7 +409,7 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 /// Why klc on the board can't build bare metal without help.
 const BOARD_BAREMETAL: &str = "klc: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board
   copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h, exc.h,
-  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c and picolibc-install) and set KLC_KLAUSSCPU_RUNTIME to its directory";
+  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c, picolibc-install and lib/libclang_rt.builtins.a) and set KLC_KLAUSSCPU_RUNTIME to its directory";
 
 /// A bare-metal ELF, linked as klausscpu-runtime's baremetal/Makefile links
 /// its programs: crt0 (which halts with main's result in r12), the UART
@@ -506,5 +511,35 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
         }
     }
     cmd.arg(picolibc.join("lib/libc.a"));
+    // Milestone N: KlaussCPU has no FPU, so f64 arithmetic is calls of
+    // compiler-rt's soft-float routines (__adddf3, __muldf3, ...), which
+    // picolibc's libm uses too: after libc.a. The kit's copy, else the
+    // toolchain's (klausscpu-runtime's build-builtins.sh installs it).
+    match baremetal_builtins(&rt, &clang) {
+        Some(a) => {
+            cmd.arg(a);
+        }
+        None if ir.contains("double") => {
+            return Err(format!(
+                "klc: the program uses f64, which needs compiler-rt's soft-float routines for KlaussCPU (libclang_rt.builtins.a), and neither {} nor `{} --target=klausscpu-unknown-elf -print-libgcc-file-name` has them: build them with klausscpu-runtime's build-builtins.sh",
+                rt.join("lib/libclang_rt.builtins.a").display(),
+                clang.display()
+            ));
+        }
+        None => {}
+    }
     run(&mut cmd)
+}
+
+/// compiler-rt's builtins for bare-metal KlaussCPU (milestone N): the
+/// bare-metal kit's `lib/libclang_rt.builtins.a` (tools/build-board-klc.sh),
+/// else where the toolchain's clang looks for them, if there.
+fn baremetal_builtins(rt: &Path, clang: &Path) -> Option<PathBuf> {
+    let kit = rt.join("lib/libclang_rt.builtins.a");
+    if kit.is_file() {
+        return Some(kit);
+    }
+    let out = Command::new(clang).args(["--target=klausscpu-unknown-elf", "-rtlib=compiler-rt", "-print-libgcc-file-name"]).output().ok()?;
+    let p = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    p.is_file().then_some(p)
 }

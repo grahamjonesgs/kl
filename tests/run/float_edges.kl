@@ -1,0 +1,38 @@
+// Milestone N's review (N5): cases the earlier tests left open, each one
+// that a changed klc (a surviving mutant) got wrong while they passed.
+use text;
+
+shared var Z: f64 = 0.0;
+
+fn bits(s: str) -> u64 {
+    match text.parse_float(s) {
+        Ok(x) => x.to_bits(),
+        Err(_) => 0,
+    }
+}
+
+fn main() {
+    let z = Z;
+    // `clamp` is Rust's `if x < min { min }` and `if x > max { max }`: x
+    // equal to a bound stays x, so -0.0 clamped to [0.0, 1.0] is -0.0.
+    print((-z).clamp(z, 1.0).is_sign_negative(), " ", z.clamp(-z, 1.0).is_sign_negative(), " ", (-z).clamp(-1.0, z).is_sign_negative(), "\n");
+    // Shortest digits: for an even mantissa the halfway points to the
+    // neighbours count, so the f64 nearest 10^23 (which is halfway) prints
+    // as 1e23, as Rust's.
+    print(1e23, " ", [1e23], " ", -1e23, "\n");
+    // A halfway point (2^53 + 1) decided by a digit past the 800 digits
+    // the runtime keeps: just above it rounds up; exactly it, to even.
+    var s: String = [];
+    append(&s, "9007199254740993.");
+    for _ in 0..820 {
+        append(&s, "0");
+    }
+    print(bits(s), " ");
+    append(&s, "1");
+    print(bits(s), " ", bits("9007199254740993"), "\n");
+    free(s);
+}
+
+// out: true false true
+// out: 100000000000000000000000 [1e23] -100000000000000000000000
+// out: 4845873199050653696 4845873199050653697 4845873199050653696

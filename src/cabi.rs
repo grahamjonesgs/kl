@@ -20,18 +20,22 @@
 //!   sign-extends both, as RV64 does). Pointers and 64-bit integers as
 //!   they are.
 //! - **x86_64 (System V)**: a struct of up to 16 bytes goes in one or two
-//!   integer registers (Kl has no floating point, so every eightbyte is of
-//!   class INTEGER): as one or two arguments `i8`..`i64` holding its bytes,
-//!   and comes back as `iN` or `{ i64, iN }`. If the registers left (six,
-//!   less one for an sret pointer) can't hold all of it, the whole struct
-//!   goes on the stack (`byval`), as clang decides; a larger struct always
-//!   does, and is returned through an `sret` pointer.
+//!   registers, one per eightbyte: an eightbyte that is one f64 (milestone
+//!   N; Kl has no other floating-point type) is of class SSE, an `xmm`
+//!   register, written `double`; any other of class INTEGER, an integer
+//!   register, as `i8`..`i64` holding its bytes. It comes back as `iN`,
+//!   `double`, or a pair such as `{ double, i64 }`. If the registers left
+//!   (six integer ones, less one for an sret pointer; eight `xmm`) can't
+//!   hold all of it, the whole struct goes on the stack (`byval`), as clang
+//!   decides; a larger struct always does, and is returned through an
+//!   `sret` pointer. An f64 by itself is a `double` in an `xmm` register.
 //! - **KlaussCPU** (clang/lib/CodeGen/Targets/KlaussCPU.cpp, the same for
 //!   Linux and bare metal): a struct of up to 8 bytes is one `iN` (N its
 //!   size in bits), up to 16 bytes `[2 x i64]`, in registers or stack
 //!   slots whatever is left; a larger one is passed as a pointer to a copy
 //!   the caller makes (the callee may change it) and returned through an
-//!   `sret` pointer.
+//!   `sret` pointer. An f64 is a `double` in a register (KlaussCPU has no
+//!   FPU: the bits, in a general register, ABI.md "Scalars").
 
 use crate::target::Target;
 use crate::types::{size_align, Defs, Type, TypeDisplay, View};
@@ -75,6 +79,7 @@ pub struct Sig {
 pub fn scalar_ll(t: &Type, d: &Defs) -> String {
     match t {
         Type::Int(i) => format!("i{}", i.bits()),
+        Type::F64 => "double".into(),
         Type::Bool => "i1".into(),
         Type::Enum(id) => format!("i{}", d.enums[*id].tag.bits()),
         _ => "ptr".into(),
@@ -98,13 +103,16 @@ fn ext(target: Target, t: &Type, d: &Defs) -> &'static str {
     }
 }
 
-/// The bytes of an aggregate of `size` bytes (at most 16) in registers.
-fn direct_parts(target: Target, size: u64, align: u64) -> Vec<(String, u64)> {
+/// The bytes of an aggregate of `size` bytes (at most 16) in registers;
+/// `sse` says which of its eightbytes are one f64 each (x86_64's class
+/// SSE, a `double`).
+fn direct_parts(target: Target, size: u64, align: u64, sse: [bool; 2]) -> Vec<(String, u64)> {
     match target {
         Target::X86_64Linux => {
-            let mut v = vec![(format!("i{}", size.min(8) * 8), 0)];
+            let part = |k: usize, bytes: u64| if sse[k] { "double".to_string() } else { format!("i{}", bytes * 8) };
+            let mut v = vec![(part(0, size.min(8)), 0)];
             if size > 8 {
-                v.push((format!("i{}", (size - 8) * 8), 8));
+                v.push((part(1, size - 8), 8));
             }
             v
         }
@@ -117,19 +125,62 @@ fn direct_parts(target: Target, size: u64, align: u64) -> Vec<(String, u64)> {
     }
 }
 
+/// The scalars a value of type `t` at `offset` is made of, at their
+/// offsets, and whether each is an f64 (the fields of structs, the
+/// elements of arrays).
+fn leaves(t: &Type, offset: u128, d: &Defs, out: &mut Vec<(u128, bool)>) {
+    match t {
+        Type::Struct(id) => {
+            let def = &d.structs[*id];
+            for ((_, f), off) in def.fields.iter().zip(crate::types::field_offsets(def, d)) {
+                leaves(f, offset + off, d, out);
+            }
+        }
+        Type::Array(e, n) => {
+            let size = size_align(e, d).0;
+            for i in 0..*n as u128 {
+                leaves(e, offset + i * size, d, out);
+            }
+        }
+        t => out.push((offset, *t == Type::F64)),
+    }
+}
+
+/// x86_64: which eightbytes of a struct of at most 16 bytes are of class
+/// SSE (every scalar in it an f64: then it is exactly one, 8-aligned).
+fn sse_eightbytes(t: &Type, d: &Defs) -> [bool; 2] {
+    let mut ls = Vec::new();
+    leaves(t, 0, d, &mut ls);
+    let class = |k: u128| {
+        let mut any = false;
+        for &(off, f) in &ls {
+            if off / 8 == k {
+                if !f {
+                    return false;
+                }
+                any = true;
+            }
+        }
+        any
+    };
+    [class(0), class(1)]
+}
+
 /// Classify a signature whose types `problem` accepted.
 pub fn classify(target: Target, params: &[Type], ret: &Type, d: &Defs) -> Sig {
     let x86 = target == Target::X86_64Linux;
+    let sse = |t: &Type| if x86 { sse_eightbytes(t, d) } else { [false; 2] };
     let ret = match ret {
         Type::Unit | Type::Never => Ret::Void,
         Type::Struct(_) => {
             let (size, align) = size_align(ret, d);
-            if size <= 16 { Ret::Direct(direct_parts(target, size as u64, align as u64)) } else { Ret::Sret }
+            if size <= 16 { Ret::Direct(direct_parts(target, size as u64, align as u64, sse(ret))) } else { Ret::Sret }
         }
         t => Ret::Scalar(scalar_ll(t, d), ext(target, t, d)),
     };
-    // x86_64: the integer registers left for arguments.
+    // x86_64: the integer and SSE (`xmm`) registers left for arguments.
     let mut free: u64 = if ret == Ret::Sret { 5 } else { 6 };
+    let mut free_sse: u64 = 8;
     let mut out = Vec::new();
     for p in params {
         out.push(match p {
@@ -139,17 +190,23 @@ pub fn classify(target: Target, params: &[Type], ret: &Type, d: &Defs) -> Sig {
                 if size > 16 {
                     Pass::Indirect(if x86 { Some(align.max(8)) } else { None })
                 } else {
-                    let parts = direct_parts(target, size, align);
-                    let need = parts.len() as u64;
-                    if x86 && need > free {
+                    let parts = direct_parts(target, size, align, sse(p));
+                    let need_sse = parts.iter().filter(|(t, _)| t == "double").count() as u64;
+                    let need = parts.len() as u64 - need_sse;
+                    if x86 && (need > free || need_sse > free_sse) {
                         // Not all of it fits in the registers left: all of
                         // it goes on the stack.
                         Pass::Indirect(Some(align.max(8)))
                     } else {
                         free = free.saturating_sub(need);
+                        free_sse = free_sse.saturating_sub(need_sse);
                         Pass::Direct(parts)
                     }
                 }
+            }
+            Type::F64 => {
+                free_sse = free_sse.saturating_sub(1);
+                Pass::Scalar(scalar_ll(p, d), ext(target, p, d))
             }
             t => {
                 free = free.saturating_sub(1);
@@ -180,7 +237,7 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
     let show = |t: &Type| TypeDisplay { ty: t, defs: *d }.to_string();
     let no = |why: String, help: &str| Some((why, help.to_string()));
     match t {
-        Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Error | Type::Never => None,
+        Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Error | Type::Never => None,
         Type::Unit if pos == Pos::Result => None,
         Type::Unit => no("() has no C type".into(), "leave it out"),
         // A raw pointer is opaque to C: whatever it points to.
@@ -308,6 +365,40 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
     "stderr", "stdout", "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",
+];
+
+/// The C library's (libm's) functions klc's f64 code calls (milestone N's
+/// review): the methods' (`hir::FloatOp::libm`), the ones LLVM calls for
+/// `%` (`fmod`) and for its intrinsics on a target without the
+/// instruction (`floor`, `sqrt`, ... on KlaussCPU and x86-64's baseline),
+/// and the ones its optimiser may call instead (`exp2` for
+/// `2.0.powf(x)`, `ldexp`, `exp10`, `sincos`). An `export fn` of one
+/// would take the C library's place for klc's f64 operations. (Declaring
+/// one as an `extern fn` is fine; a method's function must then have C's
+/// type, check/float.rs.)
+pub const F64_LIBM: &[&str] = &[
+    "acos", "asin", "atan", "atan2", "ceil", "copysign", "cos", "exp", "exp10", "exp2", "fabs", "floor", "fmod", "hypot", "ldexp",
+    "log", "log10", "log2", "pow", "round", "sin", "sincos", "sqrt", "tan", "trunc",
+];
+
+/// Is `name` one that klc's f64 code calls (milestone N's review): a
+/// libm function of `F64_LIBM`, or one of compiler-rt's double routines,
+/// which soft float on KlaussCPU calls for every operation (`__adddf3`,
+/// `__ltdf2`, `__unorddf2`, `__fixdfdi`, `__floatundidf`, `__powidf2`,
+/// ...: every `__` name with `df` in it)?
+pub fn f64_runtime(name: &str) -> bool {
+    F64_LIBM.contains(&name) || (name.starts_with("__") && name.contains("df"))
+}
+
+/// Well-known variadic C functions (`...` in C's declaration; milestone
+/// N's review). Kl has no varargs: a Kl `extern fn` with a fixed parameter
+/// list doesn't call one as C calls it (on x86-64 the caller must say in
+/// %al how many vector registers carry arguments, so f64s arrive wrong),
+/// so declaring one is an error.
+pub const C_VARIADIC: &[&str] = &[
+    "printf", "fprintf", "dprintf", "sprintf", "snprintf", "asprintf", "scanf", "fscanf", "sscanf", "wprintf", "fwprintf", "swprintf",
+    "wscanf", "fwscanf", "swscanf", "syslog", "open", "openat", "fcntl", "ioctl", "execl", "execle", "execlp", "prctl", "ptrace",
+    "mq_open", "sem_open", "ulimit",
 ];
 
 /// Do two Kl types mean the same C type, as far as calling it goes (a C

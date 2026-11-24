@@ -1,0 +1,80 @@
+// Sensor maths with f64 (milestone N): raw 12-bit readings of a
+// thermistor divider and of an accelerometer, turned into volts, degrees
+// Celsius and a tilt angle, with their mean and spread; the last
+// temperature is shown on the 7-segment display (`display.float`) when the
+// bitstream has Seg7.raw. KlaussCPU has no FPU: each operation is a
+// software routine (an add or a multiply about 60 instructions, a `ln` or
+// `atan2` a few thousand), still well under a millisecond for all of this.
+// Runs everywhere: bare metal, the board's Linux (as root, for the
+// display) and the PC (the mock).
+use board;
+use display;
+use fmt;
+
+/// The ADC's readings (0..4095 for 0..3.3 V), as if sampled.
+shared var THERM: [6]u16 = [2048, 2100, 1987, 2301, 1640, 2222];
+/// An accelerometer's x, y and z (counts of 1/1024 g).
+shared var ACCEL: [3]i32 = [-300, 512, 860];
+
+/// The thermistor: 10 kΩ at 25 °C, B = 3950, under a 10 kΩ resistor.
+let R0: f64 = 10000.0;
+let T0: f64 = 298.15;
+let BETA: f64 = 3950.0;
+
+fn volts(raw: u16) -> f64 {
+    raw as f64 * 3.3 / 4095.0
+}
+
+/// Celsius from the divider's voltage (the B-parameter equation).
+fn celsius(v: f64) -> f64 {
+    let r = R0 * v / (3.3 - v);
+    1.0 / (1.0 / T0 + (r / R0).ln() / BETA) - 273.15
+}
+
+fn main() {
+    var sum = 0.0;
+    var sum_sq = 0.0;
+    var last = 0.0;
+    for i in 0..THERM.len {
+        let v = volts(THERM[i]);
+        let t = celsius(v);
+        print("reading ", THERM[i], ": ");
+        fmt.print_fixed(v, 3, 0);
+        print(" V, ");
+        fmt.print_fixed(t, 2, 6);
+        print(" C\n");
+        sum += t;
+        sum_sq += t * t;
+        last = t;
+    }
+    let n = THERM.len as f64;
+    let mean = sum / n;
+    let sd = (sum_sq / n - mean * mean).sqrt();
+    print("mean ");
+    fmt.print_fixed(mean, 2, 0);
+    print(" C, spread ");
+    fmt.print_fixed(sd, 2, 0);
+    print(" C\n");
+    let (x, y, z) = (ACCEL[0] as f64 / 1024.0, ACCEL[1] as f64 / 1024.0, ACCEL[2] as f64 / 1024.0);
+    let pitch = x.atan2(y.hypot(z)).to_degrees();
+    let roll = y.atan2(z).to_degrees();
+    print("pitch ");
+    fmt.print_fixed(pitch, 1, 0);
+    print(" deg, roll ");
+    fmt.print_fixed(roll, 1, 0);
+    print(" deg, |a| ");
+    fmt.print_fixed((x * x + y * y + z * z).sqrt(), 3, 0);
+    print(" g\n");
+    if Timer.cpu_features.seg_raw {
+        Seg7.raw = display.float(last, 2);
+    }
+}
+
+// out: reading 2048: 1.650 V,  24.99 C
+// out: reading 2100: 1.692 V,  23.85 C
+// out: reading 1987: 1.601 V,  26.34 C
+// out: reading 2301: 1.854 V,  19.50 C
+// out: reading 1640: 1.322 V,  34.36 C
+// out: reading 2222: 1.791 V,  21.20 C
+// out: mean 25.04 C, spread 4.75 C
+// out: pitch -16.7 deg, roll 30.8 deg, |a| 1.020 g

@@ -1,0 +1,56 @@
+// Milestone N: f64 in a handler. The `every` handler (a timer interrupt on
+// bare metal, SIGALRM under Linux) computes with f64 while the main
+// program does the same computations again and again and compares the
+// bits, and the text `format` makes, with the first results: an interrupt
+// in the middle of a soft-float routine, a libm function or the runtime's
+// printing changes nothing (they keep no state; KlaussCPU's soft float is
+// in the general registers, which the interrupt entry saves).
+shared var ticks: u32 = 0;
+shared var acc: f64 = 0.0;
+shared var bad: u32 = 0;
+
+fn work(i: u64) -> f64 {
+    let x = i as f64 * 0.37 + 1.0;
+    (x.sqrt() * x.sin() + x / 3.0).hypot(x.ln()) * 1e-3 + x.powi(3)
+}
+
+every 1 ms {
+    let v = work(ticks as u64 % 16);
+    if v.to_bits() != work(ticks as u64 % 16).to_bits() {
+        bad += 1;
+    }
+    acc = acc + v;
+    ticks += 1;
+}
+
+fn main() {
+    var first: [16]u64 = [0; 16];
+    for i in 0..16 {
+        first[i] = work(i as u64).to_bits();
+    }
+    let text = format(work(7));
+    var rounds = 0;
+    var mismatches = 0;
+    while ticks < 30 {
+        for i in 0..16 {
+            if work(i as u64).to_bits() != first[i] {
+                mismatches += 1;
+            }
+        }
+        let t = format(work(7));
+        if t != text {
+            mismatches += 1;
+        }
+        free(t);
+        rounds += 1;
+    }
+    let (k, a) = critical { (ticks, acc) };
+    print("mismatches ", mismatches, ", in the handler ", bad, "\n");
+    print("rounds > 0: ", rounds > 0, ", acc > 0: ", a > 0.0, ", ticks >= 30: ", k >= 30, "\n");
+    print("text ", text.len > 10, "\n");
+    free(text);
+}
+
+// out: mismatches 0, in the handler 0
+// out: rounds > 0: true, acc > 0: true, ticks >= 30: true
+// out: text true

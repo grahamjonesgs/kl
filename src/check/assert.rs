@@ -27,7 +27,7 @@ use super::*;
 /// or a literal.
 fn reread(e: &hir::Expr) -> bool {
     match &e.kind {
-        H::Int(_) | H::Bool(_) | H::Str(_) | H::Null => true,
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null => true,
         H::Local(_) | H::Global(_) => true,
         H::Field(b, _) | H::Deref(b) => reread(b),
         H::Index(b, i) => reread(b) && matches!(i.kind, H::Int(_) | H::Local(_)),
@@ -203,7 +203,7 @@ impl FnChecker<'_> {
     /// One side of `assert_eq`: a statement that holds it, if one is
     /// needed, and the expression that reads it.
     fn hold(&mut self, e: hir::Expr, name: &str, always: bool) -> (Option<hir::Stmt>, hir::Expr) {
-        let literal = matches!(e.kind, H::Int(_) | H::Bool(_) | H::Str(_) | H::Null);
+        let literal = matches!(e.kind, H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null);
         if literal || (reread(&e) && !always) {
             return (None, e);
         }

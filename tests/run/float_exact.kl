@@ -1,0 +1,189 @@
+// Milestone N: every target computes f64's exactly defined operations
+// bit for bit as Rust does: arithmetic, comparisons, the exact methods
+// and `as` both ways, on edge cases (+-0, subnormals, the infinities,
+// NaN, the integer types' limits, 2^53 + 1), read through `shared`
+// variables so that nothing is computed at compile time. Each line is a
+// hash (FNV-1a) of the results, NaN as one value, which
+// tools/float_expect.rs computes with Rust's own f64 operations.
+shared var VALS: [30]u64 = [0x0000000000000000, 0x8000000000000000, 0x0000000000000001, 0x8000000000000001, 0x000FFFFFFFFFFFFF, 0x0010000000000000, 0x8010000000000000, 0x3FF0000000000000, 0xBFF0000000000000, 0x3FE0000000000000, 0x3FF8000000000000, 0x4004000000000000, 0xC004000000000000, 0x4008000000000000, 0x3FB999999999999A, 0x3FD5555555555555, 0x4330000000000000, 0x4340000000000000, 0x4340000000000001, 0x432FFFFFFFFFFFFF, 0x7E37E43C8800759C, 0xFE37E43C8800759C, 0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x7FF0000000000000, 0xFFF0000000000000, 0x7FF8000000000000, 0x40FE240C9FBE76C9, 0xBFE6666666666666, 0x000012688B70E62B];
+shared var INTS: [12]i64 = [0, 1, -1, -9223372036854775808, 9223372036854775807, 9007199254740993, 9007199254740995, -9007199254740993, 4611686018427388416, 4611686018427388417, 2147483647, -2147483648];
+shared var UINTS: [6]u64 = [18446744073709551615, 9223372036854776832, 9223372036854776833, 18446744073709550591, 18446744073709550592, 9007199254740993];
+let N: i64 = 30;
+let H0: u64 = 0xcbf29ce484222325;
+
+fn canon(x: f64) -> u64 {
+    if x.is_nan() { 0x7FF8000000000000 } else { x.to_bits() }
+}
+
+/// FNV-1a over v's eight bytes (word-wise, two differences in the same
+/// bit, such as two sign bits, would cancel; milestone N's review).
+fn mix(h: u64, v: u64) -> u64 {
+    var x = h;
+    var s: u64 = 0;
+    while s < 64 {
+        x = (x ^ ((v >> s) & 0xFF)) * 0x100000001b3;
+        s += 8;
+    }
+    x
+}
+
+fn val(i: i64) -> f64 {
+    f64.from_bits(VALS[i])
+}
+
+fn hash2(f: fn(f64, f64) -> f64) -> u64 {
+    var h = H0;
+    for i in 0..N {
+        for j in 0..N {
+            h = mix(h, canon(f(val(i), val(j))));
+        }
+    }
+    h
+}
+
+fn cmp2(f: fn(f64, f64) -> bool) -> u64 {
+    var h = H0;
+    for i in 0..N {
+        for j in 0..N {
+            h = mix(h, f(val(i), val(j)) as u64);
+        }
+    }
+    h
+}
+
+fn hash1(f: fn(f64) -> f64) -> u64 {
+    var h = H0;
+    for i in 0..N {
+        h = mix(h, canon(f(val(i))));
+    }
+    h
+}
+
+fn pred1(f: fn(f64) -> bool) -> u64 {
+    var h = H0;
+    for i in 0..N {
+        h = mix(h, f(val(i)) as u64);
+    }
+    h
+}
+
+fn cast1(f: fn(f64) -> u64) -> u64 {
+    var h = H0;
+    for i in 0..N {
+        h = mix(h, f(val(i)));
+    }
+    h
+}
+
+fn add(a: f64, b: f64) -> f64 { a + b }
+fn sub(a: f64, b: f64) -> f64 { a - b }
+fn mul(a: f64, b: f64) -> f64 { a * b }
+fn div(a: f64, b: f64) -> f64 { a / b }
+fn rem(a: f64, b: f64) -> f64 { a % b }
+fn min(a: f64, b: f64) -> f64 { a.min(b) }
+fn max(a: f64, b: f64) -> f64 { a.max(b) }
+fn copysign(a: f64, b: f64) -> f64 { a.copysign(b) }
+fn eq(a: f64, b: f64) -> bool { a == b }
+fn ne(a: f64, b: f64) -> bool { a != b }
+fn lt(a: f64, b: f64) -> bool { a < b }
+fn le(a: f64, b: f64) -> bool { a <= b }
+fn gt(a: f64, b: f64) -> bool { a > b }
+fn ge(a: f64, b: f64) -> bool { a >= b }
+fn neg(a: f64) -> f64 { -a }
+fn sqrt(a: f64) -> f64 { a.sqrt() }
+fn floor(a: f64) -> f64 { a.floor() }
+fn ceil(a: f64) -> f64 { a.ceil() }
+fn round(a: f64) -> f64 { a.round() }
+fn trunc(a: f64) -> f64 { a.trunc() }
+fn fract(a: f64) -> f64 { a.fract() }
+fn abs(a: f64) -> f64 { a.abs() }
+fn signum(a: f64) -> f64 { a.signum() }
+fn clamp(a: f64) -> f64 { a.clamp(-1.5, 2.5) }
+fn to_degrees(a: f64) -> f64 { a.to_degrees() }
+fn to_radians(a: f64) -> f64 { a.to_radians() }
+fn is_nan(a: f64) -> bool { a.is_nan() }
+fn is_finite(a: f64) -> bool { a.is_finite() }
+fn is_infinite(a: f64) -> bool { a.is_infinite() }
+fn is_sign_negative(a: f64) -> bool { a.is_sign_negative() }
+fn as_i8(a: f64) -> u64 { a as i8 as u64 }
+fn as_i16(a: f64) -> u64 { a as i16 as u64 }
+fn as_i32(a: f64) -> u64 { a as i32 as u64 }
+fn as_i64(a: f64) -> u64 { a as i64 as u64 }
+fn as_u8(a: f64) -> u64 { a as u8 as u64 }
+fn as_u16(a: f64) -> u64 { a as u16 as u64 }
+fn as_u32(a: f64) -> u64 { a as u32 as u64 }
+fn as_u64(a: f64) -> u64 { a as u64 }
+
+fn main() {
+    print("add ", hash2(add), "\nsub ", hash2(sub), "\nmul ", hash2(mul), "\ndiv ", hash2(div), "\n");
+    print("rem ", hash2(rem), "\nmin ", hash2(min), "\nmax ", hash2(max), "\ncopysign ", hash2(copysign), "\n");
+    print("eq ", cmp2(eq), "\nne ", cmp2(ne), "\nlt ", cmp2(lt), "\nle ", cmp2(le), "\ngt ", cmp2(gt), "\nge ", cmp2(ge), "\n");
+    print("neg ", hash1(neg), "\nsqrt ", hash1(sqrt), "\nfloor ", hash1(floor), "\nceil ", hash1(ceil), "\n");
+    print("round ", hash1(round), "\ntrunc ", hash1(trunc), "\nfract ", hash1(fract), "\nabs ", hash1(abs), "\n");
+    print("signum ", hash1(signum), "\nclamp ", hash1(clamp), "\nto_degrees ", hash1(to_degrees), "\nto_radians ", hash1(to_radians), "\n");
+    print("is_nan ", pred1(is_nan), "\nis_finite ", pred1(is_finite), "\nis_infinite ", pred1(is_infinite), "\nis_sign_negative ", pred1(is_sign_negative), "\n");
+    let ks: [9]i32 = [-3, -1, 0, 1, 2, 3, 7, 64, -1075];
+    var h = H0;
+    for i in 0..N {
+        for k in ks {
+            h = mix(h, canon(val(i).powi(k)));
+        }
+    }
+    print("powi ", h, "\n");
+    print("as i8 ", cast1(as_i8), "\nas i16 ", cast1(as_i16), "\nas i32 ", cast1(as_i32), "\nas i64 ", cast1(as_i64), "\n");
+    print("as u8 ", cast1(as_u8), "\nas u16 ", cast1(as_u16), "\nas u32 ", cast1(as_u32), "\nas u64 ", cast1(as_u64), "\n");
+    var t = H0;
+    for i in 0..INTS.len {
+        let v = INTS[i];
+        t = mix(t, canon(v as f64));
+        t = mix(t, canon(v as i32 as f64));
+        t = mix(t, canon(v as u8 as f64));
+    }
+    for i in 0..UINTS.len {
+        let v = UINTS[i];
+        t = mix(t, canon(v as f64));
+        t = mix(t, canon(v as u32 as f64));
+    }
+    print("to f64 ", t, "\n");
+}
+
+// out: add 13305320934825553428
+// out: sub 15744973334106156128
+// out: mul 1977466331034438307
+// out: div 18390808776995967794
+// out: rem 8341679945239936357
+// out: min 14537244503048911373
+// out: max 1397479525424373265
+// out: copysign 4967101368653094025
+// out: eq 1970088673365844708
+// out: ne 3561887018147469028
+// out: lt 16413220579921471844
+// out: le 13643243977327737893
+// out: gt 5432887318931381764
+// out: ge 15683866883981563973
+// out: neg 7929560698000389641
+// out: sqrt 12185765253849076626
+// out: floor 2749111415576136855
+// out: ceil 17541886192364083822
+// out: round 8169225726581181771
+// out: trunc 7082736195888752798
+// out: fract 6195469424965816178
+// out: abs 11947780490431692809
+// out: signum 10396691841590339005
+// out: clamp 75120493250457543
+// out: to_degrees 13692763981067844612
+// out: to_radians 12744932187326610728
+// out: is_nan 16329508857941165412
+// out: is_finite 17540987195055394852
+// out: is_infinite 4438617251940067269
+// out: is_sign_negative 6117345735210091972
+// out: powi 13528818474780273237
+// out: as i8 6562942362155306818
+// out: as i16 14462191419872887643
+// out: as i32 7404235589034416094
+// out: as i64 17728864158045966985
+// out: as u8 14458693852522981060
+// out: as u16 7179017372934740436
+// out: as u32 197866201867441655
+// out: as u64 8944048009623568148
+// out: to f64 13108819730484019088

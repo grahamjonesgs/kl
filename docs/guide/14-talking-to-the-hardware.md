@@ -142,6 +142,7 @@ true
 | `display.text(s)` | `s` left-aligned; characters past the eighth digit are dropped |
 | `display.dec(n)` | `n` right-aligned, `-` before a negative; all `-` if it doesn't fit |
 | `display.fixed(n, places)` | the same with the point `places` digits from the right, zero-padded |
+| `display.float(x, places)` | an `f64` rounded to `places` decimals as `fmt.fixed` rounds it, shown as `fixed` shows it (`display.float(-3.14159, 2)` is `   -3.14`); all `-` for NaN, the infinities and what doesn't fit |
 | `display.hex(n, digits)` | the low `digits` (1 to 8) hex digits |
 | `display.glyph(c)` | the segments of one ASCII character (anything unknown is `-`) |
 | `display.put(segs, i, g)`, `display.digit(segs, i)` | replace or read digit `i`, 0 the rightmost |
@@ -524,7 +525,8 @@ fn main() {
 
 A struct has C's layout (chapter 13): each field at the next offset its
 type's alignment allows, the struct's size a multiple of its largest
-alignment. (A struct's own field types can't use `size_of`: layouts are worked
+alignment. An `f64` is 8 bytes, 8-aligned, as C's `double` (a packed
+struct may hold one at any offset). (A struct's own field types can't use `size_of`: layouts are worked
 out after the field types.) Like `alloc`, the three names are built in: a
 function of the program can't be called `size_of`, `align_of` or
 `offset_of` (one written before they existed must be renamed), though a

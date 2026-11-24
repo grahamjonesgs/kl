@@ -426,7 +426,7 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 |---|---|---|
 | Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108. **Reviewed** (an Opus review of the language and one of the dispatcher, 2026-11-24): one MAJOR (klc panicked on a `match` on a struct, tuple or string with only `_` and names) and six MINOR findings plus nits, all fixed (e947ffd, ff7e91f, bc187b9, 5f2a93c, 8d6da81, 6f5bab5, c04392b, 4505c32, 7b8433f, 91c853a, 50b2438; plan §20 "The review's fixes"): `cargo test` 4017/4017 and 81 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums only added to, but for the 20 programs using `os` (sleep_ms now sleeps to a deadline); target/kl-native.tar.gz rebuilt. Merged 081a9fa. Board: Linux 448/448 normal and checked, the board's klc 65/65, /usr/bin/klc updated |
 | H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | **done** 2026-11-24 on branch `hw` (H1 add8d28, H2 5b32898, H3 e84d440, H4 af94b84, H5 fc0f385, H6 the docs; plan §21). Reviewed 2026-11-24 (~/.cache/kl-hw-review), every finding fixed on `hw` (ef62d78..; plan §21 "The review's fixes": `#[unsafe(link_section)]` with the toolchain's sections refused, over-aligned `[dyn]` elements refused on every path, the mock's timer/UART/WAIT closer to klausscc, atomic.c with C files, wrapping cache ranges). `cargo test` 4283/4283 and 82 unit tests, debug and release (4175 before the fixes, 4017 and 81 before H); editors/vscode-test 108/108; tests/ir.sums: every recorded hash unchanged but cpu_mock's two (its program changed), 52 lines added; target/kl-native.tar.gz rebuilt from the clean tree. Merged b7b47b3. Board: Linux 470/470 normal and checked, the board's klc 76/76, bare metal 9/10 (reaction needs a person), /usr/bin/klc updated. Graham (2026-11-24): intrinsics only, no inline assembly |
-| N | Floating point `f64` (software float on KlaussCPU) | chosen. Graham (2026-11-24): `f64` only, no `f32` |
+| N | Floating point `f64` (software float on KlaussCPU) | **done** 2026-11-24 on branch `float`, from `hw` (N1 f75a1ed, N2 d018120, N3 388b972, N4 e182fb6, N5 ea28d65; plan §22). Run on the board before the review: 472/472 on its Linux, normal and checked, and with the board's klc (one stale check.sh count, fixed in 0e50715). Reviewed 2026-11-24 (three reviews); the fixes: M1 c5dfbae (`==` on f64 sequences with a NaN, MAJOR), N1 1ad5ba0 (extern fn of a libm name), N2 ec47707 (export fn of the f64 runtime's names), N3 c607273 (display.float rounds as fmt.fixed), N4 694f44b (variadic C functions refused), N5 c864a96 + 89b7844 (tests killing the eleven surviving mutants), nits 232d65e, b0d2c30, b44139e, 56c58e9; hw's review merged (cdb569f). `cargo test` 4483/4483 and 83 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums: every hash recorded before N unchanged, N's own changed where §22 says; target/kl-native.tar.gz rebuilt. Not yet merged; the fixes not yet run on the board. Graham (2026-11-24): `f64` only, no `f32` |
 
 Q's decisions the brief left open (**decided by Claude, for Graham to
 review**; plan §20 has the reasons): `(a,)` allowed; tuples are anonymous
@@ -469,10 +469,29 @@ runtime function following the kernel's cacheflush.c; the mock's time,
 timer, UART (TX to stdout, `uart=HEX` RX FIFO) and cache models, with a
 register `KL_MMIO_MOCK` names staying plain.
 
+N's decisions the brief left open (**decided by Claude, for Graham to
+review**; plan §22 has the reasons): constants as `f64.PI`,
+`f64.INFINITY`, ... (`std::f64::consts` flattened into `f64.`), and the
+integer types' `u8.MAX`, `i64.MIN` alike; an integer literal is never an
+f64 (an error with a fix, as Rust); no literal suffixes, no `1.`; `match`
+on an f64 refused altogether (float literal patterns a parse error);
+`min`/`max` deterministic on ±0 (the signed zero for `min`); `powi` as
+compiler-rt's algorithm on every target; `asin`, `acos`, `atan`,
+`is_infinite`, `is_sign_*`, `copysign`, `to_degrees`, `to_radians` added;
+`print` Rust's `{}` at the top and `{:?}` inside values; `fmt.fixed` /
+`fmt.print_fixed` for `{:.N}`; `text.parse_float` with `text.ParseError`;
+klc's own integer-only text code in klrt.c (Go's decimal method, Rust's tie
+rule) rather than the C library's printf/strtod; libraries' f64 functions
+and f64 generic types emitted only when used (every earlier IR unchanged);
+bare metal links the toolchain's compiler-rt archive (the kit carries a
+copy); the cost measured on the emulator, tools/float_cost.kl for the board.
+
 ## 2. Open: the language
 
-- **Floating point** (`f64`): software float through compiler-rt on
-  KlaussCPU, which has no FPU. Wanted for sensor maths.
+- **Floating point** (`f64`): **done** in milestone N (§1b): software
+  float through compiler-rt on KlaussCPU. Left: `f32` (Graham: not
+  wanted), `{:e}` formatting, more of `std::f64::consts`, a faster shortest
+  printer (Ryu) if printing floats turns out to matter.
 - **User-defined generics and traits**: the largest missing feature. O
   covers the commonest need with built-in generic types.
 - **Capturing closures**: an open question since the plan (§8): who frees

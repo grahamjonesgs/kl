@@ -153,6 +153,7 @@ it.
 | Kl | C | |
 |---|---|---|
 | `i8` .. `i64`, `u8` .. `u64` | `int8_t` .. `int64_t`, `uint8_t` .. `uint64_t` | |
+| `f64` | `double` | 8 bytes; on the PC in an `xmm` register, on KlaussCPU (no FPU) its bits in a general register |
 | `bool` | `bool` (`_Bool`) | one byte, 0 or 1 |
 | a C-like enum (`enum E: u8 { ... }`) | its tag's integer type | `i64` without `: T` |
 | `*T`, `*const T` | `T *`, `const T *` | T must cross too |

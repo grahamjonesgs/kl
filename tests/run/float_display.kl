@@ -1,0 +1,79 @@
+// Milestone N's review (N3): `display.float(x, places)` shows the digits
+// `fmt.fixed` writes (rounded to nearest from x's exact value, a tie to
+// even, the sign kept), never x * 10^places rounded again. Checked on
+// values near ties (k.dd5 / 10^n), random ones of every size and small
+// negatives that round to zero, at 0..7 places, against fmt.fixed's text
+// placed on the display as `display.fixed` places digits.
+use display;
+use fmt;
+
+shared var SEED: u64 = 0x2545F4914F6CDD1D;
+
+var state: u64 = 0;
+
+fn next() -> u64 {
+    // xorshift64
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    state
+}
+
+/// fmt.fixed's text right-aligned on the display (a '.' lights the point
+/// of the digit before it); DASHES if it takes more than eight digits.
+fn expected(x: f64, places: u64) -> u64 {
+    var s: String = [];
+    fmt.fixed(&s, x, places, 0);
+    var digits: u64 = 0;
+    for c in s {
+        if c != '.' {
+            digits += 1;
+        }
+    }
+    let r = if digits > 8 { display.DASHES } else { display.text(s) >> ((8 - digits) * 8) };
+    free(s);
+    r
+}
+
+var checked: u64 = 0;
+var differ: u64 = 0;
+
+fn check(x: f64) {
+    for p in 0..8 {
+        let places = p as u64;
+        checked += 1;
+        if display.float(x, places) != expected(x, places) {
+            differ += 1;
+            if differ <= 5 {
+                print("differs: ", x, " to ", places, " places\n");
+            }
+        }
+    }
+}
+
+fn main() {
+    state = SEED;
+    let tens: [9]f64 = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0];
+    for _ in 0..150 {
+        // Near a tie: (10 k + 5) / 10^n, k up to 10^7.
+        let k = (next() % 10000000) as f64;
+        let n = (next() % 9) as i64;
+        let tie = (10.0 * k + 5.0) / tens[n];
+        check(tie);
+        check(-tie);
+        // Random digits at a random scale.
+        let r = (next() % 1000000000) as f64 / tens[(next() % 9) as i64];
+        check(if next() % 2 == 0 { r } else { -r });
+        // Small negative values, some rounding to -0.
+        check(-((next() % 1000) as f64) / tens[(next() % 9) as i64]);
+    }
+    for x in [0.15, 3533.35, -0.04, -0.0, 0.0, 2.5, 0.05, 1e-300, -1e-300, 99999999.5, 9999999.5, 0.125, 2.675, -999999.96] {
+        check(x);
+    }
+    print("checked ", checked, ", ", differ, " differ\n");
+    // A few shown as text, to see the digits.
+    print(display.float(0.15, 1) == display.fixed(1, 1), " ", display.float(3533.35, 1) == display.fixed(35333, 1), " ", display.float(2.5, 0) == display.dec(2), "\n");
+}
+
+// out: checked 4912, 0 differ
+// out: true true true

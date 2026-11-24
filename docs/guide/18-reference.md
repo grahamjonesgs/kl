@@ -98,8 +98,11 @@ n=2 3 0 0 true 200
   below it and `//! ...` at a file's top its module (Markdown; `klc doc`,
   chapter 10), and to the compiler they are ordinary comments.
 - **Names**: letters, digits and `_`, not starting with a digit.
-- **Integer literals**: `42`, `1_000`, `0xFF`, `0b1010`, `0o17`. Type from context,
-  else `i64`.
+- **Integer literals**: `42`, `1_000`, `0xFF`, `0b1010`, `0o17`. Type from context
+  (an integer type: never `f64`), else `i64`.
+- **Float literals**: `1.5`, `2.0`, `1e-3`, `2.5E10`, `1_000.25`: a `.` with
+  a digit after it, or an exponent, or both; always `f64`. No suffixes, no
+  `1.` (a method or range may follow); `t.0.1` is two tuple fields.
 - **Characters**: `'A'` is a `u8`. **Strings**: `"text"`, which may span lines.
   Escapes `\n \t \r \0 \\ \' \" \xNN`.
 - **Labels**: `'outer`, a quote and a name with no closing quote (`'a'` is a
@@ -130,7 +133,8 @@ n=2 3 0 0 true 200
 
 | Type | Meaning |
 |---|---|
-| `i8 i16 i32 i64 u8 u16 u32 u64` | integers; arithmetic wraps |
+| `i8 i16 i32 i64 u8 u16 u32 u64` | integers; arithmetic wraps; `u8.MAX`, `i64.MIN` their limits |
+| `f64` | IEEE 754 double precision (C's `double`); software floating point on KlaussCPU; Rust's methods and constants (`x.sqrt()`, `f64.PI`), chapter 2 |
 | `bool` | `true`, `false` |
 | `str` | read-only byte slice; literals |
 | `[N]T` | fixed array, a value (N is a constant expression: literals, `let` constants, arithmetic) |
@@ -175,6 +179,10 @@ an owner is an owner, and one holding a view is a view (chapters 2 and 9).
 zero-extending), a `bool` or a C-like enum to an integer, an integer to a
 `bool` (`n != 0`), and an integer to a C-like enum: `n as E` panics when no
 variant has the value n, and `E.from_int(n)` gives an `Option<E>` instead.
+Between integers and `f64`: to f64 rounding to the nearest, from f64
+toward zero, saturating at the integer type's limits, NaN to 0 (Rust's).
+Not `f64` to `bool`, nor `bool` or an enum to `f64` (go through an
+integer).
 
 ## Operators
 
@@ -182,15 +190,15 @@ From the tightest to the loosest. Binary operators associate to the left.
 
 | Operators | |
 |---|---|
-| `-` `!` `&` `*` (unary) | negate (signed only), not, address of, dereference |
-| `as` | conversion between integer types, bool and C-like enum to integer, integer to bool and to C-like enum (checked) |
+| `-` `!` `&` `*` (unary) | negate (signed integers and f64), not, address of, dereference |
+| `as` | conversion between integer types, between integers and f64, bool and C-like enum to integer, integer to bool and to C-like enum (checked) |
 | `*` `/` `%` | |
 | `+` `-` | |
 | `<<` `>>` | arithmetic shift for signed, logical for unsigned |
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address); the others on integers, and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 
@@ -360,6 +368,7 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `Dev.reg.trigger()` | writes a trigger register |
 | `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 14) |
 | `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`) | atomic operations on a `shared` integer or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent (chapter 16) |
+| `x.sqrt()`, `x.sin()`, ... `f64.from_bits(b)` | f64's methods, Rust's: `abs sqrt floor ceil round trunc fract min max clamp powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum copysign to_degrees to_radians is_nan is_finite is_infinite is_sign_negative is_sign_positive to_bits` (chapter 2) |
 
 ## C interop
 
@@ -371,8 +380,8 @@ export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl ca
 klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
 ```
 
-- **What crosses**: integers (`int8_t` .. `uint64_t`), `bool` (C's `bool`),
-  C-like enums (their tag type), `*T`, `*const T` (T must cross), `*raw T`
+- **What crosses**: integers (`int8_t` .. `uint64_t`), `f64` (C's
+  `double`), `bool` (C's `bool`), C-like enums (their tag type), `*T`, `*const T` (T must cross), `*raw T`
   (any T: opaque to C), and structs of those (arrays inside). Not: `str`,
   slices, `[dyn]T`, String, `box`, tagged unions, function values, arrays
   by value, structs of size 0.
@@ -691,7 +700,7 @@ error: `if` without `else` can't produce a value (found i64)
 error: unknown function `nope`
 error: comparison operators cannot be chained (`<` after `<`); use parentheses
 error: unknown name `Dir`
-error: cannot cast str to bool (`as` converts integers, bools and C-like enums to integers, and integers to bools and C-like enums)
+error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 error: mismatched types: expected [3]i64, found [2]i64
 ```
 
@@ -724,6 +733,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `slicing a raw pointer needs an end` | `p[..n]`: a pointer doesn't know its length |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
+| `expected f64, found an integer literal` | write it as a float: `2.0`, not `2` |
+| `cannot cast f64 to bool` | compare instead: `x != 0.0` |
+| `a float literal can't be a pattern` | compare in a match guard (`x if x == 1.5 =>`) or with `if` |
 | `non-exhaustive match ...` | add the missing arms, or `_` |
 | `this pattern is never reached` | a pattern after a catch-all, or a repeated one |
 | `` `North` here is a new name that matches every value `` | write `Dir.North` |
@@ -784,7 +796,15 @@ error: mismatched types: expected [3]i64, found [2]i64
 
 ## Known limitations
 
-- **No floating point.**
+- **f64** (chapter 2) is the one floating-point type: no `f32`. The C
+  library's functions (`sin`, `exp`, `ln`, `powf`, ...) may differ in the
+  last bit between the PC, the board's Linux and bare metal (and between
+  `-O0` and `-O2` on one target: LLVM computes a call on constants with
+  the PC's C library), and so may a NaN's bits from arithmetic. No `match` on floats, no atomics on them, no
+  float register types. Printing is Rust's `{}` (top), `{:?}` (inside
+  values) and `{:.N}` (`fmt.fixed`); no exponent form of your choosing
+  (`{:e}`). On KlaussCPU every operation is a software routine (tens to
+  thousands of instructions).
 - **Hardware** (milestone H): atomic operations are sequentially consistent
   only (no `Ordering`), on integers only (not `bool`), and atomic only
   against this core (not DMA); `packed(N)` other than 1 isn't supported, nor
@@ -805,7 +825,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   view); `unwrap_or` evaluates its default only when needed; a str taken out
   of an `Option<str>` counts as not static, even when it is.
 - **Methods** (chapter 8): no traits or interfaces, no methods on built-in
-  types (`str`, slices, `[dyn]T`, String, integers), no `impl` of another
+  types (`str`, slices, `[dyn]T`, String, integers; f64 has Rust's own), no `impl` of another
   module's type, no `var self: Self` (copy the value into a `var`). A
   method called on a temporary that owns memory (`make_stack().len()`)
   leaks it, as passing such a temporary to any function does. A method
@@ -869,7 +889,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **`()`** is never stored or passed: no field, element, pointer target,
   parameter or global has that type.
 - **C interop** has no varargs (`printf`: call it from a C function with
-  fixed arguments), no C unions or bitfields, no C globals, `()` doesn't
+  fixed arguments; an `extern fn` of a well-known variadic function such
+  as `printf`, `scanf`, `open` or `ioctl` is an error), no C unions or bitfields, no C globals, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
   Kl function values. A program always has Kl's `main`. C code is never
