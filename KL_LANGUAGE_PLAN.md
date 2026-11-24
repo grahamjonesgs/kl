@@ -5797,5 +5797,79 @@ own.rs, borrow.rs and loans.rs (the rules laxer for owners are keyed on
 byte-identical with m1's cast rule; `Option`'s layout never depends on
 `T` in a way check/option.rs relies on.
 
-Status: designed (U0) and revised after its review, not built. Next: the
-build on branch `generics` (U1, then the merge point, then U2–U7).
+### 23.17 The build
+
+What was built:
+
+- **U1, declarations** (the U1 commit):
+  - ast.rs: `GenericParam`, `generics` on `FnDecl`, `StructDecl`,
+    `EnumDecl`, `MethodDecl::generics`/`args` (the `impl`'s), `ImplHeader`
+    (`Module::impls`, read by lsp_rename.rs), `ExprKind::TypeArgs`.
+  - parser.rs: every form of §23.2: parameter lists after `fn`, `struct`,
+    `enum` and `impl` (`at_impl` takes `impl<`), the generic `impl`
+    header (no `Self` substitution; the receiver's type `*const
+    Stack<T>`), `.<...>` (`type_args`), `m.Name<A>` in types, the cast rule
+    (D30, `plain_builtin_type`), and the errors: `where`
+    (`no_where`, skipped to the body), Rust's `::<` (with the fix to
+    `.<`, read as `.<`), `<>`, default type arguments, const generics,
+    `let X<T>`, type arguments on a struct literal or in a pattern,
+    `impl<T> Wrap<[]T>`. fmt.rs needed nothing: the new `<`/`>` are
+    `Role::AngleOpen`/`AngleClose`; fmt_tests.rs `user_generics`
+    round-trips every form.
+  - types.rs: `Type::Param`, `ParamDef`/`ParamOf`, `Bound`/`Bounds` (with
+    the implications), `Defs::params`; templates and instances
+    (`StructDef`/`EnumDef::params`/`inst`; `struct_instance`,
+    `enum_instance`, interned per argument list, the template itself for
+    its own parameters, a recursive one through `Seg::reserve` and a
+    `reserved` map for its name); `subst` (re-interning instances, tuples,
+    `Option`s and `Result`s), `has_param`, `generic_parts`; `type_name`
+    in both forms (`TypeDisplay` is its `Form::Shown`, byte-identical for
+    every non-generic type); `owns` of a parameter (§23.4's answer; the
+    other answers are the default arms already).
+  - names.rs: `Globals::params`, `Scope` and `resolve_in` (a parameter's
+    name, `Self` of a generic `impl`), `user_generic` (arity, "takes no
+    type arguments", the storable rule `type_arg_ok` for written
+    arguments, alignment checked once the layouts are known), a template
+    without its arguments refused as `Option` is; `collect`: parameters in
+    step 1 (`declare_params`; bounds on a struct's or enum's refused with
+    a fix that removes them, unknown bounds with "did you mean"), the
+    templates' fields in their scope, instances made before the fields
+    were known filled after step 2b (`Structs::deferred`,
+    `fill_instances`), step 3 over templates and instances (an instance
+    is cut silently, its template reported), signatures in their scope
+    with `FnSig::generics`/`impl_generics`; `impl_generics` (the header
+    written for all of the type, D13, registered once per block);
+    `template_of`; `param_names` (built-in types, `Self`, bounds, items
+    the module sees, duplicates, a method's against its `impl`'s);
+    the eight bound names reserved for items and modules (D24); the
+    refusals of §23.7 (`generic_fn_refusals`, `main`, `#[repr]`).
+  - hir.rs: `Call(FuncId, Vec<Type>, Vec<Expr>)`, `FuncRef(FuncId,
+    Vec<Type>)` (empty type arguments everywhere; lower.rs asserts so),
+    `Program::params`.
+  - Until U3, each generic item reports "`max` is generic: generic code is
+    checked from U3 on" at its name, and every use of one from other code
+    (a call, a function value, a struct literal, a variant, an instance
+    type) "generic code is checked from U3 on": nothing generic reaches
+    lowering before U4.
+  - Tests: tests/fail/generics_syntax, generics_decl; fmt_tests.rs
+    `user_generics`; tests/fail/option_types no longer expects "Kl has no
+    generics of its own".
+
+Decisions taken while building (decided by Claude, for Graham to review):
+
+- **D31. The expansive-cycle test runs on the generic types' fields in
+  names.rs, before any instance gets its fields** (`type_expansion`),
+  rather than only after the bodies (§23.6 placed `expansion` in
+  check/generic.rs, run after every body is checked). An instance's
+  fields are made by substituting its template's when it is first named,
+  so `struct N<T> { next: box N<[2]T> }` with any instance would make
+  instances without end before a later test could run. The growing field
+  is reported (at its type) and cut. The calls' edges join the same kind
+  of graph in U3.
+- **D32. The storable rule for a written type argument is checked in
+  names.rs** (`Globals::type_arg_ok`), where the type is resolved; U3's
+  check/generic.rs calls the same function for inferred arguments, so one
+  function decides it (§23.10 named it check/generic.rs `type_arg_ok`).
+
+Status: U1 built on branch `generics`. Next: the merge point (main with
+Q2 merged in), then U2–U7.

@@ -240,6 +240,8 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
         Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Error | Type::Never => None,
         Type::Unit if pos == Pos::Result => None,
         Type::Unit => no("() has no C type".into(), "leave it out"),
+        // (A generic function can't be an `extern` or `export fn`.)
+        Type::Param(_) => no("a type parameter has no C type".into(), "write a function for each type"),
         // A raw pointer is opaque to C: whatever it points to.
         Type::Ptr(_, View::Raw) => None,
         Type::Ptr(e, View::Mut | View::Const) => problem_in(e, Pos::Memory, d, seen)

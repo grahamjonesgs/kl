@@ -37,6 +37,8 @@ pub struct Program {
     /// (milestone N), lowered only when the program reaches it, so that
     /// the IR of a program using no f64 stays what it was before f64.
     pub lazy: Vec<bool>,
+    /// The type parameters of the generic items (milestone U).
+    pub params: Vec<crate::types::ParamDef>,
 }
 
 /// A `test fn` (milestone P).
@@ -150,7 +152,7 @@ pub struct RegWait {
 
 impl Program {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
     }
 }
 
@@ -545,10 +547,12 @@ pub enum ExprKind {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     /// `e as T` where `T` is `ty`.
     Cast(Box<Expr>),
-    /// A direct call of a top-level function.
-    Call(FuncId, Vec<Expr>),
-    /// A top-level function as a value (`ty` is its `Type::Fn`).
-    FuncRef(FuncId),
+    /// A direct call of a top-level function, with its type arguments
+    /// (milestone U; empty for a non-generic function).
+    Call(FuncId, Vec<Type>, Vec<Expr>),
+    /// A top-level function as a value (`ty` is its `Type::Fn`), with its
+    /// type arguments (milestone U).
+    FuncRef(FuncId, Vec<Type>),
     /// A call of a function value: the callee is evaluated first, then the
     /// arguments; a null callee panics.
     CallIndirect(Box<Expr>, Vec<Expr>),

@@ -1,0 +1,126 @@
+// Milestone U: generic declarations and what they may not be.
+
+struct Bounded<T: Ord> {
+    x: T,
+}
+
+enum Opt<T: Copy + Clone> {
+    No,
+    Yes(T),
+}
+
+fn unknown<T: Ordd>(x: T) {}
+
+fn twice<T, T>(x: T) {}
+
+struct Point {
+    x: i64,
+}
+
+fn clash<Point>(p: Point) {}
+
+fn builtin<i64>(x: i64) {}
+
+fn named_like_bound<Display>(x: Display) {}
+
+struct Display {
+    x: i64,
+}
+
+fn Clone() {}
+
+let Copy = 1;
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<i64> {
+    fn a(self) {}
+}
+
+impl<A, B> Stack<A> {
+    fn b(self) {}
+}
+
+impl Stack {
+    fn c(self) {}
+}
+
+impl<T> Point<T> {
+    fn d(self) {}
+}
+
+impl<T> Stack<T> {
+    fn e<T>(self, x: T) {}
+}
+
+#[repr(C, packed)]
+struct Packed<T> {
+    x: T,
+}
+
+extern fn c_generic<T>(x: T);
+
+export fn exported<T>(x: T) {}
+
+test fn tested<T>() {}
+
+struct Grows<T> {
+    next: box Grows<[2]T>,
+}
+
+enum Deeper<T> {
+    End,
+    More(box Deeper<Option<T>>),
+}
+
+struct Itself<T> {
+    me: Itself<T>,
+}
+
+struct Holds {
+    s: Stack<i64>,
+}
+
+struct Wrong {
+    a: Stack,
+    b: Stack<i64, i64>,
+    c: Point<i64>,
+    d: Stack<str>,
+    e: Stack<()>,
+}
+
+fn main<T>() {}
+
+// error: generics_decl.kl:3:16: error: a struct's type parameters take no bounds: put them on the `impl` or function that needs them
+// error: generics_decl.kl:7:10: error: an enum's type parameters take no bounds
+// error: generics_decl.kl:12:15: error: unknown bound `Ordd`
+// error: did you mean `Ord`?
+// error: generics_decl.kl:14:13: error: the type parameter `T` is declared twice
+// error: generics_decl.kl:20:10: error: `Point` can't name a type parameter: the struct `Point` has that name
+// error: generics_decl.kl:22:12: error: `i64` can't name a type parameter: it is a built-in type
+// error: generics_decl.kl:24:21: error: `Display` can't name a type parameter: it is the name of a bound (a trait from milestone W on)
+// error: generics_decl.kl:26:8: error: `Display` can't name a struct: it is the name of a bound (a trait from milestone W on)
+// error: generics_decl.kl:30:4: error: `Clone` can't name a function: it is the name of a bound
+// error: generics_decl.kl:32:5: error: `Copy` can't name a variable: it is the name of a bound
+// error: generics_decl.kl:38:9: error: an `impl` of a generic type is written for all of it: `impl<T> Stack<T>`
+// error: generics_decl.kl:42:12: error: an `impl` of a generic type is written for all of it
+// error: generics_decl.kl:46:6: error: an `impl` of a generic type is written for all of it
+// error: generics_decl.kl:50:9: error: `Point` isn't generic, so its `impl` takes no type parameters
+// error: generics_decl.kl:55:10: error: the type parameter `T` is the `impl`'s already
+// error: generics_decl.kl:58:1: error: a generic struct can't take `#[repr(...)]`: the layout of `Packed` depends on its type arguments
+// error: generics_decl.kl:63:21: error: an `extern fn` can't be generic: C has no type parameters
+// error: generics_decl.kl:65:20: error: an `export fn` can't be generic: C calls one function by one name
+// error: export a wrapper per type, `export fn exported_i64(...) { exported.<i64>(...) }`
+// error: generics_decl.kl:67:16: error: a `test fn` can't be generic
+// error: generics_decl.kl:70:11: error: `Grows` holds a `Grows<[2]T>`, which gives `T` a bigger type on a path that comes back to `Grows`
+// error: generics_decl.kl:75:10: error: `Deeper` holds a `Deeper<Option<T>>`
+// error: generics_decl.kl:78:8: error: struct `Itself` contains itself, so its size would be infinite
+// error: generics_decl.kl:83:8: error: generic code is checked from U3 on
+// error: generics_decl.kl:87:8: error: `Stack` needs its type argument: `Stack<T>`
+// error: generics_decl.kl:88:8: error: `Stack` takes 1 type argument, `Stack<T>`, but 2 were given
+// error: generics_decl.kl:89:8: error: `Point` takes no type arguments
+// error: generics_decl.kl:90:14: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: generics_decl.kl:91:14: error: `()` holds nothing, so it can't be a type argument
+// error: generics_decl.kl:94:4: error: `main` can't be generic

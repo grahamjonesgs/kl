@@ -1,0 +1,51 @@
+// Milestone U: the syntax of generics, and what it isn't.
+
+fn least<T: Ord>(a: T, b: T) -> T where T: Copy {
+    a
+}
+
+fn noclose<T(x: T) {}
+
+fn nothing<>() {}
+
+fn dflt<T = i64>(x: T) {}
+
+fn width<const N: i64>() {}
+
+let ZERO<T> = 0;
+
+struct Wrap<T> where T: Ord {
+    x: T,
+}
+
+impl<T> Wrap<[]T> {}
+
+fn main() {
+    let a = id::<i64>(1);
+    let b = id.<>(1);
+    let c = Wrap.<i64> { x: 1 };
+    let d = match e {
+        Tree.<i64>.Leaf => 0,
+        _ => 1,
+    };
+    let s = "abc";
+    let r: []raw u8 = "abd" as []raw u8;
+    let lt = unsafe { s as []raw u8 < r };
+    let n = 300 as i8 < 0;
+}
+
+// error: generics_syntax.kl:3:35: error: Kl has no `where` clauses: it writes bounds in the parameter list, `fn f<T: Ord>`
+// error: generics_syntax.kl:7:13: error: expected `>` or `,` after the type parameters, found `(`
+// error: generics_syntax.kl:9:11: error: `<>` declares no type parameters
+// error: generics_syntax.kl:11:11: error: Kl has no default type arguments: `T` is given at each use, or inferred
+// error: generics_syntax.kl:13:10: error: Kl has no const generics: a type parameter stands for a type, not a value
+// error: generics_syntax.kl:15:9: error: a top-level variable can't be generic: `ZERO` has one type
+// error: generics_syntax.kl:17:16: error: Kl has no `where` clauses
+// error: generics_syntax.kl:21:14: error: an `impl` of a generic type names it with its own parameters: `impl<T> Stack<T>`
+// error: generics_syntax.kl:24:15: error: Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`
+// error: generics_syntax.kl:25:17: error: expected a type (`f.<i64>(...)` gives `f` its type arguments), found `>`
+// error: generics_syntax.kl:26:13: error: a struct literal takes no type arguments: its type comes from its fields' values, or from the type expected
+// error: generics_syntax.kl:28:13: error: a pattern takes no type arguments: its type is the matched value's
+// no-error: generics_syntax.kl:31
+// no-error: generics_syntax.kl:32
+// no-error: generics_syntax.kl:33

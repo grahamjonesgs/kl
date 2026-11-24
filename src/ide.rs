@@ -95,11 +95,13 @@ pub struct Index {
     pub regs: Vec<RegDef>,
     pub funcs: Vec<Sig>,
     pub globals: Vec<GlobalInfo>,
+    /// The type parameters (milestone U).
+    pub params: Vec<crate::types::ParamDef>,
 }
 
 impl Index {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
     }
 
     /// The local declared at `decl`.
@@ -197,6 +199,7 @@ pub fn top_level(g: &Globals) {
         ix.enum_spans = g.enum_spans.clone();
         ix.devices = g.devices.clone();
         ix.device_spans = g.device_spans.clone();
+        ix.params = g.params.clone();
         ix.regs = g.regs.clone();
         ix.funcs = g
             .funcs

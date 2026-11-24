@@ -55,6 +55,21 @@ fn comparisons_and_type_arguments() {
     is("fn f() -> Result<(),str>{Ok(())}\n", "fn f() -> Result<(), str> { Ok(()) }\n");
 }
 
+/// Milestone U: every form of plan §23.2.
+#[test]
+fn user_generics() {
+    kept("fn sort<T: Ord + Copy>(xs: []T) {}\nfn pair<A, B>(a: A, b: B) -> (A, B) { (a, b) }\nstruct Pair<A, B> { a: A, b: B }\nstruct Idx<T> { i: i64 }\n");
+    kept("enum Either<L, R> { Left(L), Right(R) }\nenum Slot<T>: u8 { Empty, Full(T) }\nimpl<T> Stack<T> {}\nimpl<T: Ord> Stack<T> {}\n");
+    kept("impl<A, B> Pair<A, B> {\n    fn map_a<C>(self: Self, f: fn(A) -> C) -> Pair<C, B> { Pair { a: f(self.a), b: self.b } }\n}\n");
+    kept("fn main() { let a = max.<i64>(1, 2); let f = max.<i64>; let b = util.max.<i64>(a, 1); var s = Stack.<i64>.new(); let t = Tree.<i64>.Leaf; let u = s.map_a.<String>(f); }\n");
+    kept("fn f(s: m.Stack<geo.Point>, p: *raw Stack<i64>) -> Option<Stack<Option<i64>>> { let n = x as i8 < 0; let q = r as *raw Stack<i64>; None }\n");
+    is(
+        "fn max < T : PartialOrd+Copy , U > ( a : T ) -> T { a }\nimpl < T : Ord > Stack < T > { fn f ( self ) { } }\n",
+        "fn max<T: PartialOrd + Copy, U>(a: T) -> T { a }\nimpl<T: Ord> Stack<T> { fn f(self) {} }\n",
+    );
+    is("enum Slot < T > : u8 { Empty , Full ( T ) }\nfn main() { max . < i64 > ( 1 , 2 ) ; Stack . < u8 > . new ( ) ; }\n", "enum Slot<T>: u8 { Empty, Full(T) }\nfn main() { max.<i64>(1, 2); Stack.<u8>.new(); }\n");
+}
+
 #[test]
 fn unary_and_binary() {
     is(

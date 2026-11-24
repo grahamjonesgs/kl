@@ -181,7 +181,7 @@ fn lowered(prog: &Program, test: bool) -> Vec<bool> {
 
 /// The function `e` calls or refers to, if any.
 fn called(e: &hir::Expr, out: &mut Vec<usize>) {
-    if let H::Call(f, _) | H::FuncRef(f) = &e.kind {
+    if let H::Call(f, _, _) | H::FuncRef(f, _) = &e.kind {
         out.push(*f);
     }
 }
@@ -1006,6 +1006,7 @@ impl Module<'_> {
 
     fn llty(&self, t: &Type) -> String {
         match t {
+            Type::Param(_) => unreachable!("a type parameter reached lowering"),
             Type::Int(i) => format!("i{}", i.bits()),
             Type::F64 => "double".into(),
             Type::Bool => "i1".into(),
@@ -1031,7 +1032,7 @@ impl Module<'_> {
             H::Null if e.ty.is_aggregate() => "zeroinitializer".into(),
             H::Null => "null".into(),
             H::EmptyGrowable => "zeroinitializer".into(),
-            H::FuncRef(id) => format!("@{}", func_symbol(&self.prog.funcs[*id].name)),
+            H::FuncRef(id, _) => format!("@{}", func_symbol(&self.prog.funcs[*id].name)),
             // An address as a raw pointer (milestone H).
             H::Cast(x) => format!("inttoptr (i64 {} to ptr)", self.const_val(x)),
             H::Str(bytes) => {
@@ -1684,7 +1685,7 @@ fn replace_name(s: &str, from: &str, to: &str) -> String {
 /// assignments)? Then an operand evaluated before it needn't be copied.
 fn pure(e: &hir::Expr) -> bool {
     match &e.kind {
-        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(_) | H::EmptyGrowable => true,
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(..) | H::EmptyGrowable => true,
         H::Field(x, _) | H::Len(x) | H::Cap(x) | H::Unary(_, x) | H::Cast(x) | H::Retype(x) => pure(x),
         H::Index(a, b) | H::Binary(_, a, b) => pure(a) && pure(b),
         H::ArrayLit(xs) => xs.iter().all(pure),
@@ -2575,7 +2576,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// S), rather than an expression whose operand diverges?
     fn never_returns(&self, e: &hir::Expr) -> bool {
         match &e.kind {
-            H::Call(id, _) => self.m.prog.funcs[*id].ret == Type::Never,
+            H::Call(id, _, _) => self.m.prog.funcs[*id].ret == Type::Never,
             H::CallIndirect(f, _) => matches!(&f.ty, Type::Fn(_, r) if **r == Type::Never),
             _ => false,
         }
@@ -2715,7 +2716,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // A call of a `-> !` function (milestone S): made, then
             // nothing after it runs.
             match &e.kind {
-                H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => {
+                H::Call(id, _, args) if self.m.prog.funcs[*id].is_extern() => {
                     self.c_call(*id, args, &e.ty);
                     // C's word that it never returns isn't checked: one
                     // that does stops here, not in whatever follows.
@@ -2727,7 +2728,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     }
                     Val::None
                 }
-                H::Call(id, args) => {
+                H::Call(id, _, args) => {
                     let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
                     self.call(false, &name, args, &e.ty, e.span)
                 }
@@ -2854,13 +2855,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 };
                 Val::S(self.cast(v, &from, &e.ty))
             }
-            H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
-            H::Call(id, args) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
-            H::Call(id, args) => {
+            H::Call(id, _, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
+            H::Call(id, _, args) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
+            H::Call(id, targs, args) => {
+                // Monomorphization leaves no type arguments (milestone U).
+                assert!(targs.is_empty(), "a generic call reached lowering");
                 let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
                 self.call(false, &name, args, &e.ty, e.span)
             }
-            H::FuncRef(id) => Val::S(format!("@{}", func_symbol(&self.m.prog.funcs[*id].name))),
+            H::FuncRef(id, targs) => {
+                assert!(targs.is_empty(), "a generic function value reached lowering");
+                Val::S(format!("@{}", func_symbol(&self.m.prog.funcs[*id].name)))
+            }
             H::CallIndirect(f, args) => {
                 let fp = self.expr(f).s();
                 self.call(true, &fp, args, &e.ty, e.span)
@@ -3627,7 +3633,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
-            H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
+            H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
             H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),

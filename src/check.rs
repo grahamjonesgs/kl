@@ -123,12 +123,27 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     crate::ide::top_level(&g);
     private_in_public(&g, diags);
+    // Until U3, generic items are resolved but not checked (milestone U).
+    for (id, at) in g.struct_spans.iter().enumerate() {
+        if !g.structs[id].params.is_empty() {
+            diags.error(*at, format!("`{}` is generic: {}", g.structs[id].name, crate::names::U1_GENERIC));
+        }
+    }
+    for (id, at) in g.enum_spans.iter().enumerate() {
+        if !g.enums[id].params.is_empty() {
+            diags.error(*at, format!("`{}` is generic: {}", g.enums[id].name, crate::names::U1_GENERIC));
+        }
+    }
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
             // Skip duplicates and built-in names that `names` rejected.
             let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
             if g.funcs[id].span != f.name.span {
+                continue;
+            }
+            if !g.funcs[id].generics.is_empty() {
+                diags.error(f.name.span, format!("`{}` is generic: {}", crate::names::shown(&f.name.name), crate::names::U1_GENERIC));
                 continue;
             }
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
@@ -237,12 +252,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         .map(|id| {
             id < g.funcs.len() && g.mods.list[g.mods.at(g.funcs[id].span.lo)].builtin && {
                 let f = &funcs[id];
-                let d = crate::types::Defs { structs: &g.structs, enums: &g.enums };
+                let d = g.defs();
                 f.params.iter().any(|&l| crate::types::has_f64(&f.locals[l].ty, &d)) || crate::types::has_f64(&f.ret, &d)
             }
         })
         .collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, params: g.params };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -968,7 +983,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => never(l) || never(r),
-        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
+        H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -1052,7 +1067,7 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
         _ => None,
     };
     match e.kind {
-        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) => Ok(e),
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) => Ok(e),
         H::Variant(id, vi, vals) => {
             // A tagged union's variant without values is its tag and a
             // zeroed payload: `None` (milestone O), `Shape.Empty`.
@@ -1266,7 +1281,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
             let Type::Struct(sid) = ety else { unreachable!("os.Error is a struct") };
             let mid = g.methods[&(Owner::Struct(sid), "message".to_string())];
             let recv = ex(H::AddrOf(Box::new(ex(H::Local(e), ety.clone()))), Type::Ptr(Box::new(ety.clone()), View::Const));
-            ex(H::Call(mid, vec![recv]), Type::Str)
+            ex(H::Call(mid, Vec::new(), vec![recv]), Type::Str)
         }
         _ => ex(H::Local(e), ety.clone()),
     };
@@ -1281,7 +1296,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()) },
         hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e)])], guard: None, body: err_body },
     ];
-    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new()), rty)), arms), i32t.clone());
+    let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new()), rty)), arms), i32t.clone());
     hir::Func {
         name: "main$".into(),
         params: Vec::new(),
@@ -1321,7 +1336,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit) },
         hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e)])], guard: None, body: fail },
     ];
-    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new()), rty)), arms), Type::Unit);
+    let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new()), rty)), arms), Type::Unit);
     hir::Func {
         name: format!("test${}", test.name),
         params: Vec::new(),
@@ -2267,7 +2282,7 @@ impl FnChecker<'_> {
                 Some((n, _)) => (format!("the field `{n}` is a read-only {kind}"), Vec::new(), None),
                 None => (format!("this {kind} is read-only"), Vec::new(), None),
             },
-            H::Call(f, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
+            H::Call(f, _, _) => (format!("`{}` returns a read-only {kind}", self.g.func_name(*f)), Vec::new(), None),
             _ => (format!("this {kind} is read-only"), Vec::new(), None),
         }
     }
@@ -3021,7 +3036,7 @@ impl FnChecker<'_> {
             match &x.kind {
                 H::Local(id) => crate::ide::use_(e.span, Def::Local(self.locals[*id].span)),
                 H::Global(id) => crate::ide::use_(e.span, Def::Global(*id)),
-                H::FuncRef(id) => crate::ide::use_(e.span, Def::Func(*id)),
+                H::FuncRef(id, _) => crate::ide::use_(e.span, Def::Func(*id)),
                 _ => {}
             }
         }
@@ -3032,6 +3047,12 @@ impl FnChecker<'_> {
         let span = e.span;
         let mk = |kind, ty| hir::Expr { kind, ty, span };
         match &e.kind {
+            // Explicit type arguments (milestone U): only generic items
+            // take them.
+            A::TypeArgs(..) => {
+                self.diags.error(span, crate::names::U1_GENERIC);
+                err_expr(span)
+            }
             // Where the type is unknown after an error, a literal adds no
             // second message (an i64 range error, say).
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::Error) => err_expr(span),
@@ -3153,11 +3174,15 @@ impl FnChecker<'_> {
                             );
                             return err_expr(span);
                         }
+                        if !sig.generics.is_empty() {
+                            self.error(span, crate::names::U1_GENERIC);
+                            return err_expr(span);
+                        }
                         let ty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
                         if self.opts.linux_mmio {
                             self.g.linux_calls.borrow_mut().push((self.func_id, id, span));
                         }
-                        return mk(H::FuncRef(id), ty);
+                        return mk(H::FuncRef(id, Vec::new()), ty);
                     }
                     if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) || (k == "os.eprint" && self.g.os_module().is_some()) {
                         self.error(span, format!("`{n}` is a built-in function; it can only be called, not used as a value"));
@@ -3981,6 +4006,13 @@ impl FnChecker<'_> {
             }
             return err_expr(span);
         };
+        if !self.g.structs[id].params.is_empty() {
+            self.error(span, crate::names::U1_GENERIC);
+            for (_, v) in fields {
+                self.expr(v, None);
+            }
+            return err_expr(span);
+        }
         let def = &self.g.structs[id];
         crate::ide::use_(name.span, crate::ide::Def::Struct(id));
         let mut seen = vec![false; def.fields.len()];
@@ -4686,6 +4718,10 @@ impl FnChecker<'_> {
             self.diags.push(d.did_you_mean(&name.name, name.span, seen.iter().map(String::as_str)));
             return err_expr(span);
         };
+        if !self.g.funcs[fid].generics.is_empty() {
+            self.error(span, crate::names::U1_GENERIC);
+            return err_expr(span);
+        }
         crate::ide::use_(name.span, crate::ide::Def::Func(fid));
         if !self.method_visible(fid, name.span) {
             return err_expr(span);
@@ -4705,7 +4741,7 @@ impl FnChecker<'_> {
         if self.opts.linux_mmio {
             self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
         }
-        hir::Expr { kind: H::FuncRef(fid), ty, span }
+        hir::Expr { kind: H::FuncRef(fid, Vec::new()), ty, span }
     }
 
     /// `T.f(args)`: function `f` of the struct or enum `o`, called with
@@ -4719,6 +4755,13 @@ impl FnChecker<'_> {
             return err_expr(span);
         };
         crate::ide::use_(name.span, crate::ide::Def::Func(fid));
+        if !self.g.funcs[fid].generics.is_empty() {
+            self.error(span, crate::names::U1_GENERIC);
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
         if !self.method_visible(fid, name.span) {
             for a in args {
                 self.expr(a, None);
@@ -4736,7 +4779,7 @@ impl FnChecker<'_> {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
                 }
-                hir::Expr { kind: H::Call(fid, vals), ty: ret, span }
+                hir::Expr { kind: H::Call(fid, Vec::new(), vals), ty: ret, span }
             }
             None => err_expr(span),
         }
@@ -4748,6 +4791,13 @@ impl FnChecker<'_> {
     /// self`, `T.f(r, args)` for `self: Self` (on a view `r`, `r` and `*r`).
     fn method_call(&mut self, r: hir::Expr, rspan: Span, fid: usize, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
         crate::ide::use_(name.span, crate::ide::Def::Func(fid));
+        if !self.g.funcs[fid].generics.is_empty() {
+            self.error(span, crate::names::U1_GENERIC);
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
         let sig = &self.g.funcs[fid];
         let m = sig.method.clone().unwrap();
         let (params, ret, decl, names) = (sig.params.clone(), sig.ret.clone(), sig.span, sig.param_names.clone());
@@ -4783,7 +4833,7 @@ impl FnChecker<'_> {
         }
         let mut vals = vec![recv];
         vals.extend(rest);
-        let call = hir::Expr { kind: H::Call(fid, vals), ty: ret.clone(), span };
+        let call = hir::Expr { kind: H::Call(fid, Vec::new(), vals), ty: ret.clone(), span };
         match temp {
             // A temporary receiver lives in a hidden local for the call:
             // `{ let tmp = r; T.f(&tmp, args) }`.
@@ -5079,9 +5129,13 @@ impl FnChecker<'_> {
             return err_expr(span);
         };
         let sig = &self.g.funcs[id];
-        if sig.test {
-            let decl = sig.span;
-            self.diags.push(test_called(name, span, decl));
+        if sig.test || !sig.generics.is_empty() {
+            if sig.test {
+                let decl = sig.span;
+                self.diags.push(test_called(name, span, decl));
+            } else {
+                self.error(span, crate::names::U1_GENERIC);
+            }
             for a in args {
                 self.expr(a, None);
             }
@@ -5100,7 +5154,7 @@ impl FnChecker<'_> {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
                 }
-                hir::Expr { kind: H::Call(id, vals), ty: ret, span }
+                hir::Expr { kind: H::Call(id, Vec::new(), vals), ty: ret, span }
             }
             None => err_expr(span),
         }
@@ -5141,6 +5195,13 @@ impl FnChecker<'_> {
 
     /// `Enum.Variant` (args None) or `Enum.Variant(args)`.
     fn variant(&mut self, eid: usize, name: &ast::Ident, args: Option<&[ast::Expr]>, span: Span) -> hir::Expr {
+        if !self.g.enums[eid].params.is_empty() {
+            self.error(span, crate::names::U1_GENERIC);
+            for a in args.unwrap_or(&[]) {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
         let Some(vi) = self.find_variant(eid, name) else {
             for a in args.unwrap_or(&[]) {
                 self.expr(a, None);
@@ -5736,7 +5797,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
+        H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);
@@ -6564,7 +6625,7 @@ fn global_root(p: &hir::Expr) -> Option<usize> {
 /// The functions named as values in a constant.
 fn func_refs(e: &hir::Expr, out: &mut Vec<usize>) {
     match &e.kind {
-        H::FuncRef(f) => out.push(*f),
+        H::FuncRef(f, _) => out.push(*f),
         H::ArrayLit(xs) => xs.iter().for_each(|x| func_refs(x, out)),
         H::ArrayRepeat(x, _) => func_refs(x, out),
         H::StructLit(fs) => fs.iter().for_each(|(_, x)| func_refs(x, out)),
@@ -6640,11 +6701,11 @@ impl Facts<'_> {
                     self.call(f);
                 }
             }
-            H::Call(f, args) => {
+            H::Call(f, _, args) => {
                 self.call(*f);
                 args.iter().for_each(|a| self.expr(a));
             }
-            H::FuncRef(f) => self.call(*f),
+            H::FuncRef(f, _) => self.call(*f),
             H::WaitShared(x) => {
                 self.waits.push(e.span);
                 self.expr(x);

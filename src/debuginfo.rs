@@ -194,6 +194,7 @@ impl Di {
         let id = self.reserve();
         self.types.insert(key, id);
         match t {
+            Type::Param(_) => unreachable!("a type parameter in debug information"),
             Type::Int(i) => {
                 // A typedef, named as in Kl: debuggers show a base type by
                 // its C name (`long`).

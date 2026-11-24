@@ -506,7 +506,7 @@ library without `main`). Open design choices: decided by Claude, marked
 
 | # | Milestone | Status |
 |---|---|---|
-| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | **in progress**: the design written (U0, plan §23), reviewed (2 blocker, 6 major, 12 minor, 8 nit findings) and revised (plan §23.16); the build next, on branch `generics`, merging main after Q2 before U2 |
+| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | **in progress**: the design written (U0, plan §23), reviewed (2 blocker, 6 major, 12 minor, 8 nit findings) and revised (plan §23.16); the build on branch `generics`: **U1** (declarations: the syntax, `klc fmt`, types, templates and instances, names, the refusals; plan §23.17) built; next the merge of main after Q2, then U2–U7 |
 | W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones (the same names and the same types having them, plan §23.13), ordering on structs and enums (Rust's `derive`; equality on them stays automatic, as Kl's `==` has always been, so U's programs keep working), a `Drop`-like deep drop | chosen, after U |
 | Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; C interop extras (varargs, C unions and bitfields, `extern let`, a Kl library without `main`); plan §24 | chosen; on branch `quick2`, alongside U |
 
@@ -538,7 +538,10 @@ server and klc doc show templates only; `size_of(T)`'s range and the
 1 TiB size the only errors at an instance; `==` on a raw slice nested by
 value needs `unsafe` (an existing hole closed); `as T<` parsed as type
 arguments unless `T` is a built-in type without parameters; a new guide
-chapter 10, renumbered last, after Q2.
+chapter 10, renumbered last, after Q2. Taken while building (plan §23.17):
+the expansive-cycle test runs on the generic types' fields before any
+instance gets its fields (D31); the storable rule for type arguments is
+one function in names.rs, for written and inferred ones (D32).
 
 ## 2. Open: the language
 

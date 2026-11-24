@@ -194,6 +194,7 @@ impl Module<'_> {
         match t {
             Type::Unit => self.put_lit(g, "()"),
             Type::Never | Type::Error => {}
+            Type::Param(_) => unreachable!("a type parameter is printed"),
             Type::Int(i) => {
                 let x = g.val(format!("load i{}, ptr {pv}", i.bits()));
                 let x = if i.bits() < 64 { g.val(format!("{} i{} {x} to i64", if i.signed() { "sext" } else { "zext" }, i.bits())) } else { x };

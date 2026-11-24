@@ -449,7 +449,7 @@ impl FnChecker<'_> {
                 };
                 let defs = self.g.defs();
                 let mixed = args.iter().any(|a| crate::types::owns(a, &defs)) && args.iter().any(|a| crate::types::view_like(a, &defs));
-                (!mixed && t != &Type::Unit).then(|| Type::Tagged(self.g.enums.intern(b, args, &self.g.structs)))
+                (!mixed && t != &Type::Unit).then(|| Type::Tagged(self.g.enums.intern(b, args, &self.g.structs, &self.g.params)))
             }
             _ => None,
         };
