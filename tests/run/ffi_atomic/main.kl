@@ -1,0 +1,16 @@
+// Milestone H review (F1): a C file using atomic operations links with a
+// Kl program that has none, on every target (on bare metal klc links
+// klausscpu-runtime's atomic.c with the program's C files).
+extern fn bump() -> u32;
+extern fn take_flag() -> u32;
+
+fn main() {
+    unsafe {
+        let a = bump();
+        let b = bump();
+        print(a, " ", b, " ", take_flag(), " ", take_flag(), "\n");
+    }
+}
+
+// c: counter.c
+// out: 1 2 1 0
