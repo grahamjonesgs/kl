@@ -180,6 +180,8 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "shapes", &shapes, "<a href=\"builtins.html#type.Option\"><span class=\"tok-type\">Option</span></a>&lt;<a href=\"builtins.html#type.Option\"><span class=\"tok-type\">Option</span></a>&lt;");
     expect(&mut p, "shapes", &shapes, "<a href=\"text.html#enum.ParseError\"><span class=\"tok-dev\">text.ParseError</span></a>");
     expect(&mut p, "shapes", &shapes, "<span class=\"tok-kw\">var</span> <span class=\"tok-kw\">self</span>");
+    // A tuple in a signature (milestone Q), its types linked.
+    expect(&mut p, "shapes", &shapes, "-&gt; (<a href=\"#struct.Point\"><span class=\"tok-dev\">Point</span></a>, <a href=\"builtins.html#type.int\"><span class=\"tok-type\">i64</span></a>)");
     expect(&mut p, "shapes", &shapes, "<a href=\"#struct.Point\"><span class=\"tok-kw\">Self</span></a>");
     expect(&mut p, "shapes", &shapes, "<span class=\"badge\">associated function</span>");
     // The source links and the source page's lines.

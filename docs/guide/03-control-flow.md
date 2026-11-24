@@ -188,10 +188,47 @@ fn main() {
 00 inner-end inner-end outer-end 10 inner-end inner-end outer-end 20 inner-end inner-end outer-end 
 ```
 
+A block can have a label too: `'name: { ... }`. Then `break 'name value`
+leaves the block with that value, and the block's last expression gives it
+otherwise, as in Rust. Deferred statements inside run when it is left, as
+for loops. Without a label, `break` and `continue` go to the loop around
+the block, never to the block:
+
+```kl
+fn first_negative(xs: []const i64) -> i64 {
+    'found: {
+        for i in 0..xs.len {
+            if xs[i] < 0 {
+                break 'found i;
+            }
+        }
+        -1
+    }
+}
+
+fn main() {
+    print(first_negative([3, -1, 4][..]), " ", first_negative([2, 7][..]), "\n");
+    for i in 0..3 {
+        'check: {
+            defer print("; ");
+            if i == 1 {
+                break 'check;
+            }
+            print("i is ", i);
+        }
+    }
+    print("\n");
+}
+```
+```text output
+1 -1
+i is 0; ; i is 2; 
+```
+
 A label is `'` and a name with no closing quote: `'a'` is a character, `'a`
-a label. A label must belong to a loop around the `break` or `continue`;
-anything else is an error, and so is a label that an enclosing loop already
-uses:
+a label. A label must belong to a loop or block around the `break` or
+`continue` (`continue` only to a loop); anything else is an error, and so is
+a label that an enclosing loop already uses:
 
 ```kl fail
 fn main() {
@@ -240,8 +277,8 @@ bytes: 104 105 33
 ```
 
 - `a..b` runs from `a` up to, but not including, `b`; `a..=b` includes `b`.
-  Either is empty when `a` is past `b`. There is no step; use `while` for
-  that. The bounds are evaluated once.
+  Either is empty when `a` is past `b`. The bounds are evaluated once. In
+  parentheses a range takes a step and goes backwards (below).
 - The loop variable has the bounds' type. With literals that is `i64`, but if
   one bound is a `u8`, the variable is a `u8`.
 - `for x in xs` gives `x` a **copy** of each element. A loop over an array runs
@@ -279,6 +316,45 @@ u8: 250 251 252 253 254 255
 `a..=b` stops after `b` without computing `b + 1`, so `b` may be the type's
 largest value (here 255 for a `u8`): the loop doesn't overflow and start
 again.
+
+### Steps and reverse
+
+In parentheses, a range takes `.rev()`, which runs it backwards, and
+`.step_by(k)`, which takes every k-th value from its first, as in Rust. They
+chain, in any order and number: `(0..n).rev().step_by(3)` starts at `n - 1`
+and steps down by 3, while `(0..n).step_by(3).rev()` gives the values of
+`(0..n).step_by(3)` backwards.
+
+```kl
+fn main() {
+    for i in (0..10).step_by(3) { print(i, " "); }
+    print("| ");
+    for i in (0..5).rev() { print(i, " "); }
+    print("| ");
+    for i in (0..=10).rev().step_by(4) { print(i, " "); }
+    print("| ");
+    for i in (0..10).step_by(4).rev() { print(i, " "); }
+    print("\n");
+    let top: u8 = 250;
+    for i in (top..=255).step_by(2) { print(i, " "); }
+    print("\n");
+}
+```
+```text output
+0 3 6 9 | 4 3 2 1 0 | 10 6 2 | 8 4 0 
+250 252 254 
+```
+
+- The step is any integer type; a step of 0 (or below) panics when the loop
+  starts, in every build.
+- No value passes the range's ends, so stepping near a type's limits is
+  safe: `(250..=255).step_by(2)` on a `u8` stops after 254, where
+  `254 + 2` would wrap to 0.
+- The loop works out its first value, stride and count once, when it
+  starts; `continue` goes to the next value, and labels work as for any
+  loop.
+- A range is only ever a `for` loop's sequence: Kl has no range values, so
+  `let r = (0..10);` is an error.
 
 Arrays and indexing are in chapter 5.
 

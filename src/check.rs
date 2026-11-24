@@ -313,6 +313,12 @@ fn hidden_names(diags: &mut Diags) {
 /// types, ...): (is a struct, id).
 fn named_types(t: &Type, g: &Globals, out: &mut Vec<(bool, usize)>) {
     match t {
+        // A tuple names what its elements name (milestone Q).
+        Type::Struct(id) if g.structs[*id].tuple => {
+            for (_, f) in &g.structs[*id].fields {
+                named_types(f, g, out);
+            }
+        }
         Type::Struct(id) => out.push((true, *id)),
         // `Option<T>` names what T names (milestone O).
         Type::Tagged(id) if g.enums[*id].generic.is_some() => {

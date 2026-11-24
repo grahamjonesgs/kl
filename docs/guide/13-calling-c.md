@@ -238,8 +238,9 @@ C can call a Kl function declared `export fn` by its name
 The others: `String` (pass a C string), `box T` (pass a view of what it
 holds, `*T`), tagged unions (use a C-like enum or a struct), `Option` and
 `Result` (pass a value and a flag, or a raw pointer that is null for
-`None`; return an error code and the value through a pointer), arrays by
-value (pass a pointer), and structs that hold any of these.
+`None`; return an error code and the value through a pointer), tuples
+(declare a struct with the same fields, or pass the values one by one),
+arrays by value (pass a pointer), and structs that hold any of these.
 
 ## Pointers, and memory C owns
 

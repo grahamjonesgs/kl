@@ -676,6 +676,80 @@ on one reached through a view (`match *e`) it binds views of them. Chapter
 a view (its `box Expr` values are bound as `*const Expr`), and `release(e:
 box Expr)` takes the tree and frees it, moving each operand out.
 
+The same holds at any depth of a nested pattern (chapter 7): each name
+inside moves or borrows exactly what the explicit access to that part
+would. Out of a local, `match pair { (Entry { key, .. }, n) => ... }` moves
+`pair.0.key` alone (a partial move: `pair.1` is still usable); through a
+view, `key` is a `str` view of the String, and nothing moves. A guard may
+read such bindings but not move them.
+
+## Tuples
+
+A tuple (chapter 2) is an owner when it holds one, and moves; its elements
+move out one by one, as a struct's fields do. One holding a view is a view
+itself, as an `Option` of a view is (chapter 9): it lives only in locals,
+parameters and temporaries, it carries the loans of what it holds, and a
+function returns one under the one-input rule. A tuple can't hold both an
+owner and a view.
+
+```kl flags="--leak-check"
+fn halves(s: str) -> (str, str) {
+    let mid = s.len / 2;
+    (s[..mid], s[mid..])
+}
+
+fn labelled(n: i64) -> (String, i64) {
+    var s: String = [];
+    append(&s, "item ", n);
+    (s, n)
+}
+
+fn main() {
+    var text: String = [];
+    append(&text, "kl rocks");
+    let (a, b) = halves(text);      // two views of text's bytes
+    print("[", a, "|", b, "]\n");
+    append(&text, "!");             // fine: a and b are no longer used
+    let t = labelled(3);
+    let u = t;                      // t moves into u
+    let (name, n) = u;              // u's String moves into name
+    print(name, " ", n, "\n");
+    free(name);
+    free(text);
+}
+```
+```text output
+[kl r|ocks]
+item 3 3
+```
+```text stderr
+leak check: 0 allocations outstanding
+```
+
+While a tuple of views is in use, what it views is borrowed, as for any
+view:
+
+```kl fail
+fn halves(s: str) -> (str, str) {
+    (s[..1], s[1..])
+}
+
+fn main() {
+    var text: String = [];
+    append(&text, "hello");
+    let t = halves(text);
+    free(text);
+    print(t.1);
+}
+```
+```text error
+error: cannot free `text` while a read-only view of `text[..]` is in use
+```
+
+A `str` a tuple holds is never static, even a literal's: it can't be stored
+in a struct's field or a global. And `&t.0` of a tuple holding views is an
+error, as `&` of a view is.
+
 ## Linked structures: indexes, then `unsafe`
 
 A list or tree whose nodes own their children is a `box` per child, as

@@ -263,6 +263,20 @@ with L); editors/vscode-test 94/94; tests/ir.sums unchanged;
 target/kl-native.tar.gz rebuilt. On branch `klcdoc`, not yet merged or
 run on the board.
 
+Then (2026-11-24, the first of the milestones Graham chose after G)
+**milestone Q, quick wins** (§20; README "Quick wins (Q)"; the guide's
+chapters 2, 3, 5, 6, 7, 16 and 19): tuples (`(A, B)`, `t.0`, `let (a, b)`,
+anonymous structs in the struct table; an owner if they hold one, a view if
+they hold one, never both); nested patterns at any depth (struct, tuple,
+string and `|` patterns too) in every form that takes a pattern, with
+exhaustiveness and unreachable arms by usefulness; `n as E` (checked),
+`E.from_int(n)`, `n as bool`; `(a..b).rev().step_by(k)` in `for`;
+labelled blocks with `break` values; `<` on strings and integer
+sequences; several `every` handlers on one timer; VS Code 0.5.3 noticing
+debug klc builds; the debugger's MMIO note. Commits Q1–Q6. `cargo test` 3960/3960 and 81 unit tests, debug and release (3759 and 80 before Q); editors/vscode-test 108/108 (94 before); target/kl-native.tar.gz rebuilt. The IR
+of every earlier program unchanged (tests/ir.sums: new programs added). On
+branch `quick`, not yet reviewed, merged or run on the board.
+
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -3374,3 +3388,246 @@ on 2026-11-24**):
   editors/vscode-test 94/94; tests/ir.sums unchanged;
   target/kl-native.tar.gz rebuilt (not run on the board). **G12**: these
   counts.
+
+## 20. Milestone Q: quick wins
+
+The brief (OPEN_ITEMS.md §1b, Graham 2026-11-24; his decisions are not to
+be changed): tuples (`(A, B)`, `(a, b)`, `t.0`, `let (x, y) = f();`, tuple
+patterns, functions returning them; a tuple holding an owner is an owner,
+one holding a view a view, both refused; `==`, printing `(1, "a")`, not
+across C, DWARF and lldb, the language server, the formatter); nested
+patterns at any depth everywhere patterns go, with exhaustiveness and
+unreachable arms by a proper algorithm, and bindings deep inside an owner
+moving or borrowing as the explicit accesses would; `n as E` checked in
+every build and `E.from_int(n) -> Option<E>`; `n as bool`; ranges with
+`.step_by(k)` and `.rev()` in `for`, correct near the limits; labels on
+blocks with `break` values and defers; `<` and friends on strings (and
+integer slices and arrays); several `every` handlers under Linux (and on
+bare metal); the VS Code extension using the newer of the release and
+debug klc (Graham's decision); the debugging chapter's note on reading
+device registers. Rust's spelling wherever there is one.
+
+What was built:
+
+- **Q1** (cc50550): the VS Code extension 0.5.3 (an agent's work, checked
+  and committed here). util.js `klcChoice(setting)` gives `{path, watch}`:
+  with the default `kl.klcPath`, no klc on PATH and kl-install.json naming
+  `<checkout>/target/{release,debug}/klc`, the executable one of the two
+  with the newer mtime (a tie: release), both watched; otherwise today's
+  one file. `klcPath` is its path, so tasks and debugging agree with the
+  language server. language.js `watchKlc` polls the list with the old
+  debounce; `restart` chooses again, so a switch between the builds
+  swaps the binary. Tests: harness unit tests (the choice, fake file
+  system) and end to end (a debug-only build restarts onto debug, a newer
+  release back).
+- **Q2** (f7e6223), the language:
+  - Tuples (types.rs `Structs`, `is_tuple`; names.rs `tuple`;
+    check/tuples.rs): `TypeExprKind::Tuple`, `ExprKind::Tuple`, `t.0`
+    (the parser takes a number after `.`). A tuple type is an anonymous
+    struct interned in the struct table, `StructDef::tuple`, its fields
+    named `0`, `1`... and its name as messages show it, `(i64, str)` or
+    `(i64,)`. The struct table became `Structs`, a segmented table like
+    `Enums` (the segmented vector is now `Seg<T>`, shared), since bodies
+    intern tuples through `&Globals`. `view_targets` and `view_writes`
+    see through tuples; `Globals::tuple` refuses an owner with a view
+    (`mixed`, deferred until the layouts are known as for `Result`).
+    Lowering: `%"tuple.(i64, str)"`; printing `(1, "a")`, `(1,)`
+    (lower/print.rs); DWARF members `_0`, `_1`; kl_lldb.py's
+    `tuple_summary`; cabi.rs refuses them.
+  - Nested patterns (ast `PatKind` with sub-patterns, `Tuple`, `Struct`,
+    `Str`, `Unit`; hir `Pat::Variant(vi, Vec<Pat>)`, `Struct`, `Str`;
+    check.rs `sub_pattern`, `struct_pattern`, `variant_pattern`): any
+    depth; `match` on structs, tuples and strings too. Exhaustiveness and
+    unreachable arms: check/coverage.rs (below). `let PATTERN = e;` and
+    let-else share check/option.rs `let_else` (`els` is optional; without
+    it the pattern must match every value, `irrefutable_let`); `for
+    PATTERN in` (check/ranges.rs `for_pattern_body`: the element in a
+    hidden `for$` and a `let` of the pattern before the body). The
+    borrow graph's `bind` and `binds_at` walk the pattern with the place's
+    projections (`Field(k)`, `Payload(vi, k)`); own.rs `str_binds` keeps a
+    str bound through a tuple or `Option`/`Result` non-static. Lowering:
+    a match whose patterns are all flat (names and `_` under a variant)
+    keeps the old chain of compares; otherwise `match_nested`, an arm at a
+    time, each alternative a chain of tests and branches (`pat_branch`),
+    the bindings by `bind_parts`.
+  - check/convert.rs: `n as bool` is `n != 0`; `n as E` and
+    `E.from_int(n)` are a `match` on the integer with an arm per variant
+    value its type can hold, the other arm a panic (`PrintTo::Panic` of
+    the value and ` is no variant of E (`as E`)`) or `None`.
+  - check/ranges.rs: `ForIter::Range` carries `RangeOp`s (the parser
+    takes `(lo..hi)` with `.rev()` / `.step_by(k)` apart, `range_chain`);
+    with any, the loop is a `loop` over (first value, stride, count) in
+    u64 (the module's comment has the shape).
+  - Labelled blocks (`ExprKind::LabeledBlock`; check/tuples.rs
+    `labeled_block`): a `loop` (`LoopCtx::kind` "block") whose body ends
+    in `break` with the block's value.
+  - Orderings (`H::Order`; check.rs `order_seqs`; lower.rs `order`,
+    `ord_helper` `@kl.ord.N`).
+- **Q3** (1e10741): several `every` handlers (below).
+- **Q4** (edf0bcd): nested `|` alternatives (`PatKind::Or`, `Pat::Or`), the
+  tests and the fixes they found.
+- **Q5**: the docs (the guide's chapters 2, 3, 5, 6, 7, 9, 16, 18 and 19,
+  README, this section, OPEN_ITEMS), `klc doc`'s tuple signature test and
+  a private type inside a tuple in a pub signature. **Q6**: the counts.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **`(a,)` is allowed**, as in Rust: a one-element tuple, type `(T,)`,
+  pattern `(p,)`, printed `(7,)`; `(a)` is only parentheses. Refusing it
+  would leave the comma-less form ambiguous with grouping anyway.
+- **Tuples are anonymous structs in the struct table**, not a new `Type`
+  variant: layout, field access, moves and partial moves (`Proj::Field`),
+  `==`, `clone`, debug information and the language server's member
+  completion work unchanged, as O's instantiations do in the enum table.
+  The program's structs keep their ids (tuples come after), so the IR of
+  every earlier program is unchanged.
+- **A tuple can't hold `()`** (as a field can't); `((), 1)` is an error.
+- **A tuple holding a view is a view** (the brief), and like an `Option` of
+  one: never stored, a str out of it never static (even a literal's), and
+  a function with no view parameter can't return one holding a str. `&` of
+  such a tuple, or of a view inside one, is refused (a pointer could
+  store another view behind the checker's back); `&t.1` of an integer
+  inside one is fine. Assigning a view to an element (`t.0 = s`) adds the
+  new value's loans to the tuple's and keeps the old ones until the whole
+  tuple is assigned (conservative).
+- **Only the outermost `*`/`[]` converts to `const`**: `(*T, i64)` isn't a
+  `(*const T, i64)`, as `Option<*T>` isn't an `Option<*const T>`.
+- **The DWARF members are `_0`, `_1`**, as a variant's values already
+  were, so `frame variable t._1` works (`t.0` doesn't parse in lldb).
+- **Patterns added**: struct patterns (`P { a, b: p, .. }`), tuple
+  patterns, string literal patterns (a str or String by content, as `==`
+  compares), `()` and `|` alternatives inside (binding no names, as at the
+  top). Not added: range patterns (Kl has none; the brief asked for them
+  only if it had), `x @ p`, and `..` in tuple or variant patterns (only in
+  struct patterns, where it is common).
+- **Exhaustiveness by usefulness** (Maranget 2007, check/coverage.rs):
+  bools, enums, structs, tuples and `()` have a finite list of
+  constructors; **integers and strings are infinite domains**: their
+  literals never cover the type, so only `_` or a name does, even for a
+  `u8` with all 256 values listed (as before Q, and simpler than
+  splitting integer ranges, which Kl's patterns can't write). Pointers
+  and other types are matched only by `_` or a name. The missing message
+  keeps the old texts for flat cases (`missing variants ...`, `` `false`
+  not covered ``, `add a `_` arm`) and otherwise shows one witness per
+  constructor at the top (`` `(false, Some(_))` not covered ``, at most
+  three listed); the unreachable-arm reasons likewise.
+- **`let PATTERN = e;` without `else`** must be irrefutable (checked by
+  usefulness, with a value it misses in the message); `let _ = e;` stays a
+  plain `let` of a local named `_`, as before, so no IR changes.
+- **Bindings deep inside** follow `match`'s existing rule at every depth:
+  out of a place the function owns, an owner binding moves its part (a
+  partial move); through a view, an index or a global, it is a view of it
+  (`str` for a String, `*T` for a box, a pointer to an aggregate holding
+  owners). Only binding a *whole* owning value through a view stays an
+  error (at the top). "As the explicit field accesses would" holds for
+  moves; through a view an explicit `(*p).0` of an owner would be an
+  error, where the pattern binds a view — the rule chapter 6 already had
+  for variant values.
+- **A nested `match` on zeroed memory** whose inner tag is no variant's
+  panics ("no arm of the match matches the value"), never reaches
+  `unreachable` (the flat lowering's tag panic covers only the top).
+- **`as E` panics in every build** (the brief), with `N is no variant of E
+  (`as E`)` at the cast. **The non-panicking form is `E.from_int(n)`** —
+  Rust has no standard name (`TryFrom`), and `from_int` says what it takes;
+  it is built in for every C-like enum, takes any integer type, and a
+  method of that name on a C-like enum is an error (one meaning), as is
+  `from_int` on a tagged enum and `n as Tagged`.
+- **Ranges**: adapters only in `for` (Kl has no range values: `let r =
+  (0..10);` is an error naming the form that works); any chain of `rev`
+  and `step_by`, with Rust's meaning (`(0..10).step_by(3).rev()` is 9 6 3
+  0); the step may be any integer type, and a step `<= 0` panics when the
+  loop starts (Rust's `usize` can't be negative; Kl's types can). The
+  loop never computes a value past the range's ends (count-based), so
+  `(250..=255).step_by(2)` on a u8 stops at 254 and `(m..=127)` near i8's
+  limits works. A plain `(a..b)` with no adapter is the old `ForRange`.
+- **Labelled blocks**: an unlabelled `break` or `continue` inside goes to
+  the enclosing loop (Rust's rule); `continue 'block` is an error; the
+  block's value is its tail's or a `break`'s, typed as `loop`'s are (a
+  literal retyped from a later value).
+- **Orderings**: lexicographic, the first differing element deciding, then
+  the length; bytes unsigned (memcmp, as Rust and C); other element types
+  by their signedness; slices, arrays and `[dyn]` of one integer type with
+  each other (arrays of one length), str with String. No order on structs,
+  tuples, enums or bools (Rust derives them; Kl has no `derive`).
+- **Several `every`**: one timer at the gcd of the periods, a generated
+  dispatcher (`every_dispatcher`) counting each handler's ticks and
+  running the due ones in declaration order, from the one signal handler
+  or interrupt, so none interrupts another and the runtime is unchanged
+  (the alternative, a POSIX timer per handler, would need nesting rules
+  between signals and changes to the runtime and bare metal). Each period
+  is counted in ticks, so a late or lost tick delays all alike. Messages
+  name each of several by its period; each body's symbol is
+  `kl_every_body.K` (`kl_irq_body_0.K`). Bare metal had the same
+  one-per-program rule; it gets the same dispatcher.
+- **The extension**: a tie of mtimes goes to release; a newer binary that
+  is deleted causes no restart (its old stamp is kept) until something
+  else changes.
+
+Invariants for a reviewer to attack:
+
+1. The IR of every program not using Q's features is byte-identical
+   (tests/ir.sums: only new programs were added): flat patterns keep the
+   old lowering, one `every` keeps its code, the program's structs keep
+   their ids and names.
+2. `owns(tuple)` iff an element owns; `view_like(tuple)` iff an element is
+   view-like; never both (`Globals::tuple`, also for tuples written before
+   the layouts are known).
+3. Every view-like tuple value the borrow graph sees has a variable with
+   the loans of the views it holds: a literal (`StructLit` with `is_view`:
+   a `Copy` of its elements' variables), an element read from one
+   (`tuple_root`: a copy of the root's variable, also for a temporary
+   root), a `match` binding (`sv`), a call's result (the one-input rule,
+   `view_sources` sees through tuples), an element assignment (the union).
+4. A view-like tuple is never stored (`no_view_in`), never pointed to, nor
+   a view inside one (`in_view_tuple`); so no write can replace one
+   behind the checker's back.
+5. own.rs: a str reached through a tuple or a generic enum, by `t.0` or a
+   pattern, is never static; a tuple literal or element assignment isn't
+   a store.
+6. A binding's projections in the borrow graph (`binds_at`) are exactly
+   the lowering's path to it (`bind_parts`): `Field(k)` of a struct or
+   tuple, `Payload(vi, k)` of a variant; a by-address binding is a
+   pointer local for a non-pointer part.
+7. A nested pattern reads a part only after what holds it matched (one
+   branch per test), so no inactive variant's payload is read; a string
+   pattern reads a String's bytes, and the graph's read of the place is
+   then deep.
+8. Coverage: arms with a guard never cover; a pattern that failed to check
+   became `_`, and coverage isn't reported on top of its error;
+   alternatives expand into rows.
+9. A stepped range computes the next value only when another remains; `m
+   * s` (in `rev`) is at most the range's width, and a stride that wraps
+   leaves the count at 0.
+10. A labelled block is a `loop` whose body ends in `break 0`; no
+    unlabelled `break`/`continue` targets it (`loop_target`), so the
+    lowering's break depths count it as the loop it is.
+11. `@kl.ord.N` reads min(na, nb) elements of each (checked builds check
+    both ranges first), memcmp only for u8 and a non-zero length.
+12. The dispatcher exists only with two or more `every`; source 0's
+    trampoline, vector and `@llvm.used` entry are emitted once.
+
+Tests: tests/run/tuples, tuple_owners, nested_patterns, nested_owners,
+as_enum, as_enum_panic, ranges_step, step_by_zero, labeled_blocks,
+string_order, every_several (every target, checked, leak-checked where
+they allocate); tests/fail/tuple_errors, tuple_ownership, tuple_views,
+tuple_static, tuple_loans, pattern_errors, exhaustiveness, quick_errors,
+from_int_clash, nested_guard, every_errors (several now fine),
+modules_private_type (a private type inside a tuple); tests/debug
+`lldb_tuple`; tests/lsp `quick`; tests/doc (a tuple in a signature);
+src/fmt_tests.rs `quick_syntax`; the guide's new examples; the extension's
+harness. Old fail tests whose errors became programs were changed to
+errors that remain.
+
+Known limitations (the guide's chapter 18): no range patterns, `@`
+bindings or `..` outside struct patterns; integers and strings need a
+catch-all; tuples not across C, no `()` in one, a view-holding tuple not
+stored and its str never static; ranges only in `for`, only `rev` and
+`step_by`; no order on structs, tuples or enums.
+
+Status: built on branch `quick` (Q1–Q6). `cargo test` 3960/3960 and 81
+unit tests, debug and release (3759 and 80 before); editors/vscode-test
+108/108 (94 before: 47 + 13 unit, 48 end to end); tests/ir.sums: every
+recorded hash unchanged, the new programs added; target/kl-native.tar.gz
+rebuilt (with Q's programs in its check.sh). Not yet reviewed, merged or
+run on the board.

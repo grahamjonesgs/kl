@@ -40,9 +40,9 @@ read with interrupts off: 5
 ```
 
 `every N ms { ... }` (or `N s`) at the top level runs its body about every N
-milliseconds, from the program's start until it ends. There can be one per
-program, and N is from 1 to 42949 ms. The first run comes within N ms of
-the start.
+milliseconds, from the program's start until it ends. N is from 1 to 42949
+ms. The first run comes within N ms of the start. A program may have
+several (below).
 
 - On **bare metal** it is the timer interrupt: before `main`, the start-up
   code sets the timer's period, installs the handler and unmasks the source.
@@ -52,6 +52,54 @@ the start.
 
 Either way, the body preempts `main` at any point, so **`main` and the body
 must be careful with shared data**. The language gives you the pieces.
+
+### Several `every` handlers
+
+A program may have any number of `every` handlers, with different periods.
+They share the one timer (the board has one; Linux gives a process one
+`SIGALRM` timer): it ticks at the greatest common divisor of the periods,
+and on each tick a dispatcher the compiler writes counts every handler's
+ticks and runs each handler whose period is up. So with `every 10 ms` and
+`every 15 ms`, the timer ticks every 5 ms:
+
+```kl targets=x86,linux,baremetal
+shared var log: [8]u8 = [0; 8];
+shared var n: i64 = 0;
+
+fn note(c: u8) {
+    if n < 8 {
+        log[n] = c;
+        n += 1;
+    }
+}
+
+every 10 ms { note('A'); }
+
+every 15 ms { note('B'); }
+
+fn main() {
+    wait until n == 8;
+    let seen = critical { log };
+    print(seen[..] as str, "\n");
+}
+```
+```text output
+ABAABABA
+```
+
+- **Order**: when several are due on one tick (at 30 ms above, both), they
+  run one after the other, in the order they are declared in the file.
+- **No handler interrupts another**: the dispatcher runs them all from one
+  tick, with interrupts off on bare metal and `SIGALRM` blocked under
+  Linux. So two handlers may share a variable without `critical`; only the
+  main program needs `shared` and `critical` against them, as with one.
+- **Time**: a tick's handlers run back to back, so they should take less
+  than the tick, or the next tick is late (bare metal) or lost (Linux,
+  where a signal that is already pending isn't counted twice). Each
+  handler's period is counted in ticks, so a late or lost tick delays every
+  handler by the same amount; none drifts against the others.
+- A slow tick (the gcd of 7 ms and 10 ms is 1 ms) costs a few
+  instructions per handler every tick, even when none is due.
 
 ## shared and critical
 

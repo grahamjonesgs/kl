@@ -9,3 +9,4 @@ pub var level: Level = Level.Low;
 fn hidden() -> i64 { 42 }
 /// A private function as a value is fine: its type is `fn() -> i64`.
 pub fn getf() -> fn() -> i64 { hidden }
+pub fn pair() -> (i64, Secret) { (1, Secret { pin: 1 }) }
