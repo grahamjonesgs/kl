@@ -4576,6 +4576,75 @@ review**), and why:
   top, in `|` alternatives) is "`..` can't be a pattern here".
 - **"an u8"** in messages became "a u8" (names.rs `a_type`).
 
+Range values (item 4; the coordinator's decisions are marked so):
+
+- **Built-in generic types `Range<T>` and `RangeInclusive<T>`**, T an
+  integer type (coordinator's decision), each instantiation a struct in
+  the struct table as `Option<T>` is an enum in the enum table, so that
+  after milestone U they could become library types with no change to
+  their layout or names (in types, messages, hover and DWARF).
+- **Plain data, copied, not moved** (coordinator's decision): a Rust
+  `Range` is an iterator, deliberately not `Copy`, because a loop uses it
+  up (`for i in r` moves r, and `r.next()` changes it). Kl has no
+  iterator values: a range is only its two ends, and `for` makes its own
+  counter from them, so there is nothing to use up, and copying it is as
+  cheap and as safe as copying two integers. `for i in r` leaves r usable
+  and unchanged, and a change to r in the loop's body doesn't change the
+  loop (the range is read once, when the loop starts, as `a..b` is).
+- **No half-open values** (`a..`, `..b`, `..`: Rust's RangeFrom, RangeTo,
+  RangeFull): each would be a further type, `for` over `a..` an unbounded
+  loop with its own overflow rule, and their main use, slicing, already
+  has its own syntax (`a[i..]`). Each is a clear error naming Rust's type.
+- **Literal typing as elsewhere** (coordinator's decision): the ends'
+  types are a `for` loop's (`0..n` takes n's type, `0..10` is i64), and a
+  literal also takes an expected range's T (`let r: Range<u8> = 0..10;`).
+- **Rust's fields and methods** (coordinator's decision): a `Range`'s
+  public fields `start` and `end` (readable, assignable on a `var`); a
+  `RangeInclusive`'s methods `start()` and `end()` and no fields (the
+  field form is an error with a quick fix adding `()`; `r.start()` on a
+  `Range`, one removing it). `contains(x)` takes x by value, of type T
+  (Rust takes `&U`; Kl has no generic bounds), a literal typed as T.
+- **`len()` on every T, as a u64** (coordinator's decision), worked out
+  in u64 two's complement so `i64.MIN..i64.MAX` (2^64 - 1 values) is
+  right; a `RangeInclusive` of all 2^64 values of a 64-bit type panics in
+  every build with "the length of 0..=18446744073709551615 doesn't fit in
+  a u64 (`len()`)" (Rust's count would overflow). No other range has more
+  than u64.MAX values.
+- **`.rev()` and `.step_by(k)` stay `for`'s** (coordinator's decision):
+  `let s = r.rev();` is an error naming `for i in r.rev()`. In a `for`
+  loop they apply to any range value (a variable, a field, an element, a
+  call's result), with Q's semantics; the calls are recognised by their
+  shape and the receiver's type, so a struct's own method `rev` called
+  in a loop's head still is that method.
+- **No further adapters** (the brief allowed those that fit without
+  closures or iterator values; decided: none). `count()` is `len()`;
+  `min()`/`max()` would be `Some(start)`/`Some(end - 1)`, which the fields
+  give directly; `nth(n)` is `start + n`; `sum()` needs a decision about
+  overflow (Rust panics in debug builds only, Kl's arithmetic wraps) that
+  a loop makes explicit; `last()` is the end. Each is cheap but adds a
+  name with no new power, and after milestone W (traits) they belong to an
+  iterator library, not to built-ins. Those that need closures (`map`,
+  `filter`, `fold`, `any`, `all`, `for_each`, `find`) or iterator values
+  (`zip`, `enumerate`, `chain`, `take`, `skip`, `cycle`, `peekable`) are
+  left out; `enumerate`/`zip` in `for` are a loop's business, not a range
+  value's. Each gets a message saying which kind it is, and `sum`, `count`,
+  `min`, `max`, `nth` a help with the form that works.
+- **A program's own `Range` or `RangeInclusive`** (a struct or enum of
+  that name) takes the name, as Rust's ranges aren't in its prelude
+  (tests/run/recursion.kl declares `struct Range`); `a..b` is the built-in
+  type all the same, shown as `Range<i64>`. Not reserved as `Option` is.
+- **`..` is Rust's loosest operator** but assignment, and not
+  associative: `r == 0..10` is `(r == 0)..10` (an error), so a comparison
+  needs `r == (0..10)`, as in Rust.
+- **Through a pointer** a range's methods and `Range`'s fields work (as an
+  `Option`'s methods do); `for i in p` over a pointer doesn't (write
+  `*p`), as Rust's `for` over `&Range` doesn't.
+- **Not across C** (coordinator's decision), refused as a tuple is: a
+  range has no C type. Not in struct patterns (`Range { start, end }`):
+  `match` binds a whole range or compares it with `==`.
+- **Printing as Rust's `Debug`** (coordinator's decision): `0..10`,
+  `0..=10`, inside values too (`Some(1..2)`); `==`/`!=` compare both ends.
+
 Invariants for a reviewer to attack:
 
 1. The IR of every program not using Q2's patterns is byte-identical
@@ -4602,6 +4671,29 @@ Invariants for a reviewer to attack:
    `nested_ors` maps a tuple's or variant's patterns with `..` to their
    values the same way.
 
+Range values (Q2-3):
+
+7. The IR of every program without range values is byte-identical: the
+   range types are interned only when a range value or type is met, after
+   the program's structs; `for i in a..b` and `(a..b).rev()` still become
+   Q's `ForIter::Range` (the parser's `range_chain` takes the new
+   `ExprKind::Range` apart into the same AST); `a[i..j]` parses its bounds
+   without ranges.
+8. A range value is evaluated once wherever both ends are read: `for`
+   (`range$`), `contains`, `is_empty` and `len` (the receiver in a hidden
+   local before the argument).
+9. `len()` never overflows silently: the width `end - start` in u64 is
+   exact for every T (two's complement, |width| < 2^64), the `+ 1` of
+   `..=` is reached only when the width isn't u64.MAX, and only a 64-bit
+   T can have that width.
+10. A `RangeInclusive`'s fields are unreachable by name (field access,
+    assignment and `&r.start` all go through `field_access`, which refuses
+    them), so `start()`/`end()` are its only readers.
+11. `.rev()` and `.step_by(k)` never make a value: `range_method` refuses
+    them unless the call is one of the current `for` loop's
+    `adapter_calls` (the outermost chain of its sequence; saved and
+    restored around nested loops), and then the loop takes them.
+
 Checked against brute force (~/.cache/kl-quick2-tmp/oracle, gen.py and
 wit.py): 4800 random matches on i8, u8 and (u8, bool) with literals,
 ranges of every form, alternatives and `_`: every arm's and alternative's
@@ -4622,21 +4714,104 @@ declaration; completion after); tests/debug `lldb_patterns` (x and the
 names inside as locals); src/fmt_tests.rs `pattern_syntax_q2`; the
 guide's new examples (chapters 3 and 7).
 
+Range values' tests: tests/run/range_values (values of several types near
+the limits, fields, methods, copies, globals, structs, arrays, `Option`,
+tuples, pointers, `for` with adapters over variables, fields, elements and
+calls evaluated once, a struct's own `rev`, `format`/`assert_eq`; every
+target, checked), range_len_panic; tests/fail/range_value_errors,
+range_value_syntax, range_value_open, range_value_chain,
+range_value_shadow (a program's own `Range`), quick_errors (its
+range error is now `(0..10).rev()` as a value) and option_types (the
+note); tests/lsp `range_values` (hover, completion, signature help, no
+rename); tests/debug `lldb_range`; tests/doc (a range in a signature);
+src/fmt_tests.rs `range_values_q2`; doc_builtins.rs's doc tests; the
+guide's chapter 3 example.
+
 Known limitations (the guide's chapter 18): range bounds are literals and
 `T.MIN`/`T.MAX` only (Kl's `const`s can't be patterns); no ranges of f64
 or strings; strings infinite for exhaustiveness; the overlap warning only
 at the top of a match; no names in `|` alternatives; through a writable
 view, `x @ p` with names in p binds read-only views; a plain name still
-can't bind a whole owner through a view at the top (`x @ _` can).
+can't bind a whole owner through a view at the top (`x @ _` can). Range
+values: `.rev()`/`.step_by(k)` only in `for`, no other adapters, no
+half-open values, integers only, not across C, no struct patterns of a
+range, no `len()` of a `RangeInclusive` of 2^64 values (a panic).
 
 - **Q2-2** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
   §2's patterns).
+- **Q2-3, range values** (item 4: the language, its tools, tests and the
+  guide's chapters 3 and 18):
+  - Types (types.rs `BuiltinStruct`, `StructDef::generic`,
+    `Structs::range`, `range_of`): `Range<T>` and `RangeInclusive<T>`, T
+    an integer type, built in as `Option` is: each instantiation an
+    ordinary struct in the struct table, interned when first met (also
+    while bodies are checked), named as written (`Range<i64>`), with the
+    fields `start` and `end`. So layout, copies (it owns nothing and holds
+    no view: plain data), `==`, `clone`, DWARF (a structure type of that
+    name) and the language server's tables are a struct's. names.rs
+    resolves `Range<T>`/`RangeInclusive<T>` when the program has no type of
+    that name (one argument, an integer type), and records the name's use
+    for hover (`Def::Builtin("Range")`). LLVM names them
+    `%"struct.Range<i64>"` (lower.rs `struct_ty_name`).
+  - Syntax (parser.rs `range_expr`, `expr_no_range`): `a..b` and `a..=b`
+    are expressions anywhere, Rust's loosest operator but assignment
+    (`ExprKind::Range`, which Q had only in parentheses); not chainable;
+    `..b`, `..`, `a..` are errors naming Rust's RangeTo, RangeFull and
+    RangeFrom. An index's or slice's bounds (`a[i..j]`) are parsed without
+    ranges, so slices are unchanged. A `for` loop's head is parsed as an
+    expression and `range_chain` takes a range (with adapters, in
+    parentheses) apart as before, so `for i in a..b` and `(a..b).rev()`
+    give Q's `ForIter::Range`, unchanged.
+  - Checking (check/range_values.rs): `range_lit` is a `StructLit` of the
+    ends, typed by `range_bounds` (Q's typing of a `for` loop's bounds,
+    now shared: a literal takes the other end's type, else the expected
+    range's T, else i64). `range_field`: a `Range`'s `start`/`end` are
+    ordinary fields; a `RangeInclusive`'s are refused with a fix to
+    `.start()`. `range_method` (from check.rs `call`, as `Option`'s
+    methods are): `start()`/`end()` of a `RangeInclusive` are its fields;
+    `contains(x)`, `is_empty()` and `len()` are HIR over the receiver in a
+    hidden local (evaluated once, then x): `start <= x && x < end`
+    (`<=`), `start >= end` (`>`), and `if start < end { end as u64 -
+    start as u64 } else { 0 }` (`+ 1` for `..=`, after a panic when the
+    width is u64.MAX, only for 64-bit T). `.rev()`/`.step_by(k)` on a
+    range anywhere but a `for` loop's head, and any other method, are
+    errors with notes for the adapters that need closures or iterator
+    values and help for `sum`, `count`, `min`, `max`, `nth`.
+  - `for` (check.rs `for_loop`, `ForIter::Each`): `adapter_calls` lists
+    the `.rev()` and `.step_by(k)` calls at the top of the sequence
+    (`FnChecker::range_adapters`), and the sequence is checked as any
+    expression; `range_method` takes each of those calls on a range as an
+    adapter (noted in order, giving the range itself), while on anything
+    else they are its own methods (a struct's `rev`, an enum's or a
+    module's function). If the sequence is a range value,
+    `range_value_loop` stores it in a hidden local and makes the loop
+    `for` makes of a literal range on its ends (`ForRange` for a name
+    without adapters, else Q's `stepped_range`).
+  - Printing (lower/print.rs): `start..end` / `start..=end`, Rust's
+    `Debug`, at the top and inside values. kl_lldb.py `range_summary`
+    (`0..10`); cabi.rs refuses a range across C as a tuple is.
+  - Tools: completion after `r.` (a `Range`'s fields and methods, a
+    `RangeInclusive`'s methods), hover on the type, a field, a method;
+    signature help (lsp_sig.rs); no rename of a built-in field;
+    doc_builtins.rs's "Ranges" group (the two types, the fields, each
+    method, with doc tests); the grammars highlight `Range` and
+    `RangeInclusive` as built-in types (VS Code extension 0.5.5).
+  - A klc fmt bug the new files exposed (fmt_tests.rs `fuzz_mutations`
+    draws its mutants from the repository's files, so new files change
+    them): `0 .0`, a tuple field of an integer literal, was joined into
+    the float `0.0` (an internal error, nothing written). fmt.rs `space`
+    keeps the space when an integer not after a `.` is followed by `.`
+    and an integer (`t.0.1` stays tight).
 
-(Items 4–14 follow in later parts; their bullets go here.)
+Items 5–14 follow in later parts; their bullets go here.
 
 Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
 before Q2); editors unchanged (`@`, `..` and `..=` were already
 operators in both grammars), so no vscode-test run or extension bump;
 tests/ir.sums: every recorded hash unchanged, the 12 lines of the four
-new run programs added.
+new run programs added. Q2-3 and Q2-4 (item 4, range values) built:
+`cargo test` 4584/4584 and 85 unit tests, debug and release;
+editors/vscode-test 108/108 (extension 0.5.5: the grammars and
+kl_lldb.py); tests/ir.sums: every recorded hash unchanged, the 6 lines of
+the two new run programs (range_values, range_len_panic) added.

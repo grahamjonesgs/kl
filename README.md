@@ -2000,6 +2000,7 @@ fn main() {
   is `n != 0`.
 - **Ranges** in `for`: `(a..b).rev()`, `.step_by(k)` and chains (k <= 0
   panics); no value passes the range's ends, even at a type's limits.
+  (Milestone Q2 made ranges values too.)
 - **Labelled blocks** `'l: { ... break 'l v; ... }`; deferred statements
   run as for loops; an unlabelled `break` never leaves a block.
 - **`<`, `<=`, `>`, `>=`** on str/String (bytewise, then length) and on
@@ -2210,6 +2211,51 @@ fn main() {
   range_overlap; tests/fail/range_pattern_errors, range_exhaustiveness,
   at_pattern_errors, rest_pattern_errors; tests/lsp (`patterns_q2`);
   tests/debug (`lldb_patterns`); klc fmt's `pattern_syntax_q2`.
+
+Range values:
+
+```
+struct Window { rows: Range<u8>, cols: RangeInclusive<i16> }
+
+fn upto(n: u8) -> RangeInclusive<u8> {
+    0..=n                                       // a RangeInclusive<u8>
+}
+
+fn main() {
+    var r = 2..6;                               // a Range<i64>
+    r.end = 8;                                  // a Range's fields
+    let w = Window { rows: 1..4, cols: -2..=2 };
+    print(r, " ", r.len(), " ", r.contains(7), " ", w, "\n");   // 2..8 6 true Window { ... }
+    for i in upto(9).rev().step_by(3) { }       // 9 6 3 0, as on `(0..=9)`
+    for i in r { }                              // r is copied, still usable
+    let q = upto(5);
+    print(q.start(), q.end(), q.is_empty());    // a RangeInclusive's methods
+}
+```
+
+- **`a..b` and `a..=b` are values** of the built-in generic types
+  `Range<T>` and `RangeInclusive<T>` (T an integer type, the ends' type
+  chosen as a `for` loop's: `0..n` takes n's, `0..10` is i64). Each
+  instantiation is a struct in the struct table (types.rs
+  `Structs::range`, `StructDef::generic`), as `Option<T>` is an enum in
+  the enum table, so layout, copies, `==`, printing (`0..10`, as Rust's
+  `Debug`), DWARF and the language server treat it as a struct. Plain data:
+  `for i in r` leaves r usable. Rust's names: a `Range`'s fields `start`
+  and `end`, a `RangeInclusive`'s methods `start()` and `end()`;
+  `contains(x)`, `is_empty()`, `len()` (a u64 for every T; 2^64 values
+  panic). `for` over a range value, with `.rev()` and `.step_by(k)` chains,
+  is the loop over the same literal range (check/range_values.rs).
+- **No iterator values**: `.rev()` and `.step_by(k)` stay `for`'s (`let s
+  = r.rev();` is an error naming the form that works), and no other
+  adapters (closures or iterator values; `sum`, `count`, `min`, `max`,
+  `nth` left out: each is `len()`, an end, or a loop). No `a..`, `..b` or
+  `..` values. Not across C.
+- Programs without range values keep their IR. Tests: tests/run/
+  range_values, range_len_panic; tests/fail/range_value_errors,
+  range_value_syntax, range_value_open, range_value_chain,
+  range_value_shadow; tests/lsp (`range_values`); tests/debug
+  (`lldb_range`, kl_lldb.py's summary `0..10`); tests/doc (a range in a
+  signature); klc fmt's `range_values_q2`.
 
 ### Not yet
 
