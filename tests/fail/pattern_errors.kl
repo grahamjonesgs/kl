@@ -52,3 +52,4 @@ fn main() {
 // error: pattern_errors.kl:34:9: error: this pattern doesn't match every value (`E.B` isn't matched), so a `let` without `else` can't use it
 // error: pattern_errors.kl:35:9: error: mismatched types: the value is (i64, i64, i64), a tuple of 3, but this pattern has 2
 // error: pattern_errors.kl:36:9: error: mismatched types: the value is i64, but this pattern is a tuple of 2
+// error: note: a pattern can fail only where it tests something

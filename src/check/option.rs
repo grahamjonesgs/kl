@@ -185,7 +185,7 @@ impl FnChecker<'_> {
             let help = if what == "let-else" { "write a plain `let`" } else { "use `let` to bind the value, or a `match`" };
             self.diags.push(
                 Diag::error(p.span, format!("this pattern matches every value, so `{what}` has nothing to test"))
-                    .note(None, "the pattern is a variant (`Some(x)`, `None`, `Ok(v)`, `Err(e)`, `E.V(...)`), or a literal")
+                    .note(None, "a pattern can fail only where it tests something: a variant (`Some(x)`, `None`, `Ok(v)`, `Err(e)`, `E.V(...)`) or a literal, at any depth; names, `_`, and tuples and structs of them match every value")
                     .help(help),
             );
         }
