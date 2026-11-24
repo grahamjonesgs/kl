@@ -7,6 +7,7 @@ mod ast;
 mod attrs;
 mod borrow;
 mod cabi;
+mod cheader;
 mod check;
 mod debuginfo;
 mod device;
@@ -40,7 +41,7 @@ use driver::BuildOptions;
 use target::{Mmio, Target};
 
 const USAGE: &str = "\
-usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked]
+usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--mmio linux|mock] [--emit-ll] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--lib]
        klc run FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [-- ARGS...]
        klc test FILE.kl [FILE.c...] [-l NAME...] [--target TARGET] [--mmio linux|mock] [-g] [-O0|-O1|-O2|-O3] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
        klc test --doc (FILE.kl | --lib) [--mmio linux|mock] [--leak-check] [--checked] [--filter TEXT [--exact]] [--timeout SECONDS]
@@ -49,7 +50,10 @@ usage: klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target TARGET] [--
        klc gen-board MMIO_MAP.md OVERRIDES     (writes board.kl to stdout)
        klc lsp                                 (a language server on stdin/stdout)
 
-  build      compile FILE.kl to an executable (default name: FILE)
+  build      compile FILE.kl to an executable (default name: FILE); with
+             --lib, to a static library for a C program (default name:
+             libFILE.a, and the C header FILE.h of its `export fn`s beside
+             it): no `main`, the runtime set up when the C program starts
   run        build for the machine klc runs on (x86_64-linux on the PC,
              klausscpu-linux on the board) and run the program, with the
              ARGS after `--` as its arguments; exits with its status
@@ -188,7 +192,7 @@ fn klc_main() -> ExitCode {
             },
             "--exact" if test => exact = true,
             "--doc" if test => doc_tests = true,
-            "--lib" if test => lib = true,
+            "--lib" => lib = true,
             "--timeout" if test => match it.next().map(|t| t.parse::<f64>()) {
                 Some(Ok(t)) if t > 0.0 && t.is_finite() => timeout = Some(t),
                 _ => return usage_error("--timeout needs a number of seconds (`--timeout 30`)"),
@@ -227,7 +231,10 @@ fn klc_main() -> ExitCode {
             }
         }
     }
-    if lib && !doc_tests {
+    if lib && run {
+        return usage_error("`run` runs a program; a library for C (--lib) has no `main` to run: build it with `klc build --lib` and link it into a C program");
+    }
+    if lib && test && !doc_tests {
         return usage_error("--lib goes with --doc: `klc test --doc --lib` runs the examples of klc's libraries");
     }
     if doc_tests {
@@ -266,7 +273,7 @@ fn klc_main() -> ExitCode {
         if !prog_args.is_empty() && target == Target::KlausscpuNone {
             return usage_error("a bare-metal test has no arguments (the `--` ARGS are for Linux)");
         }
-        let build = BuildOptions { input, output: PathBuf::new(), target, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: true, text: None };
+        let build = BuildOptions { input, output: PathBuf::new(), target, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: true, text: None, lib: false };
         if exact && filter.is_none() {
             return usage_error("--exact goes with --filter NAME: it runs the test named NAME");
         }
@@ -278,15 +285,19 @@ fn klc_main() -> ExitCode {
         if target.is_some_and(|t| t != host) || emit_ll || output.is_some() {
             return usage_error(&format!("`run` builds for {} (this machine) only and takes no -o, --target or --emit-ll", host.name()));
         }
-        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: false, text: None }, &prog_args);
+        return run_program(BuildOptions { input, output: PathBuf::new(), target: host, mmio, emit_ll: false, opt, leak_check, checked, debug, c_files, libs, test: false, text: None, lib: false }, &prog_args);
     }
 
     let target = target.unwrap_or(target::DEFAULT);
     if mmio.is_some() && target == Target::KlausscpuNone {
         return usage_error("--mmio is for hosted targets; bare metal accesses registers directly");
     }
-    let output = output.unwrap_or_else(|| input.with_extension(if emit_ll { "ll" } else { "" }));
-    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs, test: false, text: None };
+    let output = output.unwrap_or_else(|| match (lib, emit_ll) {
+        // A library for C (milestone Q2): libNAME.a beside FILE.kl.
+        (true, false) => input.with_file_name(format!("lib{}.a", input.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned()))),
+        _ => input.with_extension(if emit_ll { "ll" } else { "" }),
+    });
+    let opts = BuildOptions { input, output, target, mmio, emit_ll, opt, leak_check, checked, debug, c_files, libs, test: false, text: None, lib };
     match driver::build(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {

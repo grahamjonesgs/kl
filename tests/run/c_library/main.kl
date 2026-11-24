@@ -1,0 +1,79 @@
+// A Kl library for a C program (milestone Q2): `klc build --lib` makes a
+// static archive of this file, its module and Kl's runtime, with no
+// `main`; app.c, a C program, includes its header kl.h and calls its
+// `export fn`s (the module's too). The runtime is set up before C's main
+// (a constructor): Kl's top-level variables keep their values between
+// calls, the heap works (leak-checked in a checked build), `print` and
+// C's printf share stdout, and `os.args()` is empty (C's main has argv).
+use c;
+use os;
+use shapes;
+
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+var total: i64 = 0;
+var log: [dyn]i64 = [];
+
+/// Adds `n` to the running total and remembers it.
+export fn add(n: i64) -> i64 {
+    total += n;
+    append(&log, n);
+    total
+}
+
+/// How many numbers were added, and frees what remembered them.
+export fn finish() -> i64 {
+    let n = log.len;
+    free(take(&log));
+    n
+}
+
+export fn swap_pair(p: Pair) -> Pair {
+    Pair { a: p.b, b: p.a }
+}
+
+export fn fill(out: *Pair, k: i64) {
+    out.a = k;
+    out.b = k * k;
+}
+
+/// The length of a C string, and a greeting printed from Kl.
+export fn greet(name: *const u8, polite: bool) -> u64 {
+    let s = unsafe { c.str(name) };
+    var msg = format(if polite { "dear " } else { "hey " }, s);
+    print("Kl: ", msg, "\n");
+    let n = msg.len as u64;
+    free(msg);
+    n
+}
+
+export fn mean(xs: *const f64, n: i32) -> f64 {
+    var sum = 0.0;
+    unsafe {
+        for x in (xs as *raw f64)[..n as i64] {
+            sum += x;
+        }
+    }
+    sum / n as f64
+}
+
+export fn arg_count() -> i64 {
+    os.args().len as i64
+}
+
+// c-main: app.c
+// targets: x86 linux
+// out: add 5 12
+// out: swapped 2 1
+// out: filled 7 49
+// out: C: before
+// out: Kl: dear C
+// out: C: after 6
+// out: mean 2.5
+// out: square 36 shape 3
+// out: rec 42 grid 6210
+// out: args 0
+// out: finished 2

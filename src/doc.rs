@@ -1448,6 +1448,7 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
     for (k, t) in chosen.iter().enumerate() {
         let exe = dir.0.join(format!("doc{k}"));
         let build = crate::driver::BuildOptions {
+            lib: false,
             input: home.join(format!("doctest_{k}.kl")),
             output: exe.clone(),
             target: host,

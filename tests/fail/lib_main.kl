@@ -1,0 +1,12 @@
+// A library for C (`klc build --lib`, milestone Q2) has no `main`, and no
+// handlers.
+
+export fn twice(x: i64) -> i64 {
+    x * 2
+}
+
+fn main() {}
+
+// flags: --lib
+// error: lib_main.kl:8:4: error: a library for C (`klc build --lib`) has no `main`: the C program that links it has its own
+// error: help: rename it, and export what C should call (`export fn`), or build the file as a program (without `--lib`)

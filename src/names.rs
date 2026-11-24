@@ -1216,9 +1216,18 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     c_globals(&g, module, diags);
 
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).
+    //    A library for C (milestone Q2) has none: the C program has its own.
+    if let (true, Some(&id)) = (opts.c_library, g.func_ids.get("main")) {
+        diags.push(
+            Diag::error(g.funcs[id].span, "a library for C (`klc build --lib`) has no `main`: the C program that links it has its own")
+                .note(None, "C calls the library's `export fn`s; Kl's runtime is set up when the C program starts")
+                .help("rename it, and export what C should call (`export fn`), or build the file as a program (without `--lib`)"),
+        );
+        return g;
+    }
     match g.func_ids.get("main") {
         // After a syntax error `main` may just have failed to parse.
-        None if diags.has_errors() || opts.library || opts.test => {}
+        None if diags.has_errors() || opts.library || opts.test || opts.c_library => {}
         None => diags.error(Span::new(0, 0), "the program has no `main` function"),
         Some(&id) => {
             let sig = &g.funcs[id];

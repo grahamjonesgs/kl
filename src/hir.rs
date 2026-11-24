@@ -24,6 +24,9 @@ pub struct Program {
     pub main: FuncId,
     /// Top-level variables (K5).
     pub globals: Vec<Global>,
+    /// `klc build --lib` (milestone Q2): a library for a C program, with no
+    /// `main`; a constructor initialises the runtime instead.
+    pub c_library: bool,
     /// Interrupt handlers and the `every` handler; each body is a function
     /// in `funcs` (with no parameters, returning nothing).
     pub handlers: Vec<Handler>,

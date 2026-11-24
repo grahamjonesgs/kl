@@ -25,6 +25,13 @@
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   // c: FILE.c     a C file (next to the program) compiled and linked
 //!                    with it (`klc build prog.kl FILE.c`); C interop, F
+//!   // c-main: FILE.c  the program is a library for C (milestone Q2):
+//!                    built with `klc build --lib` (its `// c:` files go in
+//!                    the archive), then FILE.c, a C program with `main`
+//!                    that includes the library's header (`kl.h`), is linked with
+//!                    it by the target's clang (with -lm), and that runs
+//!                    (x86) or is built (klausscpu-linux); the IR recorded
+//!                    in tests/ir.sums is the library's
 //!   // warning: TEXT a substring of klc's warnings when building
 //!   // mmio: LINE    one line of the x86 mock's access log; with any, the
 //!                    log must match exactly
@@ -146,6 +153,8 @@ struct Expect {
     max_instructions: Option<String>,
     targets: Option<Vec<String>>,
     c_files: Vec<String>,
+    /// `// c-main:` (milestone Q2): the C program a library is linked into.
+    c_main: Option<String>,
     /// `// args:` (milestone S).
     args: Vec<String>,
     /// `// env:` K=V pairs.
@@ -259,6 +268,8 @@ fn parse_expect(src: &str) -> Expect {
             e.exit = rest.trim().parse().expect("bad `// exit:` line");
         } else if let Some(rest) = line.strip_prefix("// stderr:") {
             e.stderr.push(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// c-main:") {
+            e.c_main = Some(rest.trim().to_string());
         } else if let Some(rest) = value(line, "// c:") {
             e.c_files.push(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("// flags:") {
@@ -483,7 +494,18 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     if build == Build::Debug {
         args.push("-g");
     }
-    let b = klc(&args);
+    let lib_build;
+    let b = match &exp.c_main {
+        // A library for C (milestone Q2): the archive, then the C program.
+        Some(main_c) => {
+            lib_build = link_c_main(path, main_c, &args, &exe, &host_clang(), "x86_64-linux", build == Build::Debug)?;
+            &lib_build
+        }
+        None => {
+            lib_build = klc(&args);
+            &lib_build
+        }
+    };
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
@@ -625,8 +647,59 @@ fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String>
     if checked {
         args.push("--checked");
     }
-    let b = klc(&args);
+    let b = match &exp.c_main {
+        Some(main_c) => link_c_main(path, main_c, &args, &exe, &klausscpu_clang(), "klausscpu-linux", false)?,
+        None => klc(&args),
+    };
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
+}
+
+/// The C compiler for x86_64-linux: KLC_CLANG, else `clang`.
+fn host_clang() -> PathBuf {
+    std::env::var_os("KLC_CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from)
+}
+
+/// klausscpu-runtime's clang wrapper for the board's Linux.
+fn klausscpu_clang() -> PathBuf {
+    std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(|| sibling("klausscpu-runtime/linux/rustc/klausscpu-clang"), PathBuf::from)
+}
+
+/// A `// c-main:` test (milestone Q2): `klc build --lib` with the build's
+/// `args` (`-o` replaced by the archive `EXE.a`), then the C program
+/// `main_c` (next to the test) compiled and linked with it by `clang`
+/// into `exe`, the archive's directory on the include path for its header.
+/// Gives the output of the step that failed, or of the link.
+#[allow(clippy::too_many_arguments)]
+fn link_c_main(path: &Path, main_c: &str, args: &[&str], exe: &Path, clang: &Path, target: &str, debug: bool) -> Result<Output, String> {
+    // A directory of its own, so that the header is always `kl.h`.
+    let lib_dir = exe.with_file_name(format!("{}.lib", exe.file_name().unwrap().to_string_lossy()));
+    std::fs::create_dir_all(&lib_dir).map_err(|e| format!("{}: {e}", lib_dir.display()))?;
+    let lib = lib_dir.join("libkl.a");
+    let mut a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    if let Some(i) = a.iter().position(|x| x == "-o") {
+        a[i + 1] = lib.to_string_lossy().into_owned();
+    }
+    a.push("--lib".into());
+    let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+    let b = klc(&refs);
+    if !b.status.success() {
+        return Ok(b);
+    }
+    let dir = path.parent().unwrap();
+    let mut cmd = Command::new(clang);
+    cmd.arg("-Wall").arg("-Werror").arg("-I").arg(lib.parent().unwrap()).arg(dir.join(main_c)).arg(&lib).arg("-lm").arg("-o").arg(exe);
+    if debug {
+        cmd.arg("-g");
+    }
+    if target == "klausscpu-linux" {
+        cmd.arg("-static");
+    }
+    let o = cmd.output().map_err(|e| format!("can't run {}: {e}", clang.display()))?;
+    if !o.status.success() {
+        return Err(format!("linking {main_c} with the library failed:\n{}", show(&o.stderr)));
+    }
+    // klc's warnings are the build's.
+    Ok(Output { status: o.status, stdout: Vec::new(), stderr: b.stderr })
 }
 
 fn klausscc() -> PathBuf {
@@ -1306,7 +1379,12 @@ fn ir_unchanged() -> Result<(), String> {
     let mut lines = vec!["# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)".to_string()];
     let mut problems = Vec::new();
     for f in &files {
-        let flags: Vec<String> = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap()).flags.into_iter().filter(|x| x != "--leak-check").collect();
+        let e = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap());
+        let mut flags: Vec<String> = e.flags.into_iter().filter(|x| x != "--leak-check").collect();
+        // A library for C (milestone Q2): its IR.
+        if e.c_main.is_some() {
+            flags.push("--lib".into());
+        }
         if flags.iter().any(|x| x == "--checked") {
             continue; // only ordinary builds are recorded
         }

@@ -104,6 +104,10 @@ e44167ef88f0f886 klausscpu-linux tests/run/bytes_str.kl
 5a0ca97b9fe25253 x86_64-linux tests/run/bytes_str_loans.kl
 a3e718ea730e7525 klausscpu-linux tests/run/bytes_str_loans.kl
 4c1dc5c8e820c02b klausscpu-none tests/run/bytes_str_loans.kl
+df03056b8ac04e0e x86_64-linux tests/run/c_library/main.kl
+83f0dfdfc4ec0262 klausscpu-linux tests/run/c_library/main.kl
+71814e1871ed5489 x86_64-linux tests/run/c_library_panic/main.kl
+c71d833f4c46d21b klausscpu-linux tests/run/c_library_panic/main.kl
 a69d5fc70d554096 x86_64-linux tests/run/callback_table.kl
 1aa5f9020941e95c klausscpu-linux tests/run/callback_table.kl
 debeee62b71775d4 klausscpu-none tests/run/callback_table.kl

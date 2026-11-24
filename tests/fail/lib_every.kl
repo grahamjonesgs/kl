@@ -1,0 +1,16 @@
+// A library for C (`klc build --lib`, milestone Q2) has no handlers: Kl's
+// `main` starts them, and the C program owns the timer and signals.
+
+shared var ticks: i64 = 0;
+
+export fn twice(x: i64) -> i64 {
+    x * 2
+}
+
+every 10 ms {
+    ticks += 1;
+}
+
+// flags: --lib
+// error: lib_every.kl:10:1: error: a library for C (`klc build --lib`) can't have an `every` handler
+// error: handlers are started by a Kl program's `main`; in a library the C program owns the process's timer, signals and interrupts

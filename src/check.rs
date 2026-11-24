@@ -48,6 +48,10 @@ pub struct CheckOptions {
     /// `klc test` (milestone P): the program is built to run its `test fn`s,
     /// so it needs no `main`.
     pub test: bool,
+    /// `klc build --lib` (milestone Q2): a library a C program links, with
+    /// no `main` (an error if it has one), no handlers, its `export fn`s
+    /// its entry points.
+    pub c_library: bool,
 }
 
 /// The longest `every` period, in milliseconds: TIMER_PERIOD is a 32-bit
@@ -143,6 +147,23 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             funcs.push((id, c.func(f, id)));
         }
     }
+    // A library for C (milestone Q2) has no handlers: Kl's `main` starts
+    // them, and the C program owns the process's timer, signals and
+    // interrupts.
+    if opts.c_library {
+        for item in &module.items {
+            let (span, what) = match item {
+                ast::Item::Every(e) => (e.span, "an `every` handler"),
+                ast::Item::Interrupt(d) => (d.span, "an interrupt handler"),
+                _ => continue,
+            };
+            diags.push(
+                Diag::error(span, format!("a library for C (`klc build --lib`) can't have {what}"))
+                    .note(None, "handlers are started by a Kl program's `main`; in a library the C program owns the process's timer, signals and interrupts")
+                    .help("build it as a program (with `fn main`), or have the C program call an `export fn` when it is time"),
+            );
+        }
+    }
     // Handlers: each body becomes a function after the named ones.
     let mut handlers: Vec<(hir::Handler, Span, String)> = Vec::new();
     for item in &module.items {
@@ -206,7 +227,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // `main` does. A module checked on its own (the language server) may
     // have neither.
     let test_ids: Vec<usize> = (0..g.funcs.len()).filter(|&f| g.funcs[f].test).collect();
-    let roots: Vec<usize> = g.main.into_iter().chain(test_ids.iter().copied()).collect();
+    let mut roots: Vec<usize> = g.main.into_iter().chain(test_ids.iter().copied()).collect();
+    // A library for C (milestone Q2): C calls its `export fn`s.
+    if opts.c_library {
+        roots.extend((0..g.funcs.len()).filter(|&f| matches!(g.funcs[f].abi, ast::FnAbi::Export(_))));
+    }
     if !roots.is_empty() {
         contexts(&funcs, &globals, &g, &roots, &handlers, diags);
     }
@@ -247,7 +272,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);

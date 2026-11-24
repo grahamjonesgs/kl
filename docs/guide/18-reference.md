@@ -393,6 +393,7 @@ extern fn name(a: T, ...) [-> R];      with `...` written last: a C variadic fun
 extern var NAME: T;                    a C global variable (`extern let`: Kl only reads it); every use needs `unsafe`
 export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl calls it as usual)
 klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
+klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.a and lib.h (no `main`)
 ```
 
 - **What crosses**: integers (`int8_t` .. `uint64_t`), `f64` (C's
@@ -437,6 +438,13 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
   top-level value or array length from it); no attributes; not `errno` (C's
   is thread-local) nor a C function's or the runtime's name; one C global
   may be declared in several modules with the same type.
+- **A library for C** (`klc build --lib FILE.kl [FILE.c...] [-o libNAME.a]`):
+  a static archive of the program's code, its C files and Kl's runtime,
+  and a C header (`NAME.h`: the `export fn`s' prototypes and the structs
+  they use). No `fn main`, `every` or `interrupt` (errors); a constructor
+  sets the runtime up before C's `main`; `os.args()` is empty; a panic
+  exits the C program (101); one Kl library per C program; not for bare
+  metal, `klc run` or `klc test`.
 - **Library `c`**: `c.string(s) -> box []u8` (a NUL-terminated copy),
   `c.ptr(b) -> *const u8`, `unsafe fn c.str(p) -> str` (through `strlen`),
   `c.str_in(b) -> str` (bounded by `b`), `c.malloc(n)`, `c.free(p)` (C's
@@ -555,6 +563,7 @@ klc lsp                                        (a language server on stdin/stdou
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
+| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 13) |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
 Linux on the board) into a private temporary directory, runs the program
@@ -788,6 +797,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `printf` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so `` | add `, ...` after its named parameters |
 | `a str can't be passed through `...` to the C function `printf`` | integers, f64 and pointers go through `...`: the help says what to pass (`c.ptr` of a `c.string` for `%s`) |
 | `the integer literal N doesn't fit in C's `int`` | an untyped literal through `...` is an `i32`: `N as i64` for `%ld` |
+| `a library for C (`klc build --lib`) has no `main`` | the C program has its own: rename it, and `export fn` what C calls |
 | `using the C global `x` needs an `unsafe` block` | `unsafe { ... x ... }`: C may change it at any time |
 | `the C global `x` can't hold a view (*const u8)` | declare it a raw pointer, `*raw u8` |
 | `slicing a raw pointer needs an end` | `p[..n]`: a pointer doesn't know its length |
@@ -966,8 +976,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   unions or bitfields, no thread-local C variables, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
-  Kl function values. A program always has Kl's `main`. C code is never
-  checked, not even in a checked build.
+  Kl function values. A Kl library for C (`--lib`) isn't for bare metal,
+  has no handlers and sees no `os.args()`, and a C program links one at
+  most. C code is never checked, not even in a checked build.
 
 ## Exercises
 

@@ -400,6 +400,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         out.push_str(CHECK_FN);
     }
 
+    // A library for C (milestone Q2, `klc build --lib`): no C `main`; a
+    // constructor sets the runtime up when the C program starts.
+    if prog.c_library {
+        out.push_str(LIB_INIT);
+        out.push_str("attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
+        if checked {
+            out.push_str("attributes #2 = { noinline nounwind }\n");
+        }
+        if let Some(di) = m.di.take() {
+            out.push_str(&di.finish(src));
+        }
+        return out;
+    }
+
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
     let mut entry = String::from("  call void @kl_rt_init()\n");
@@ -470,6 +484,22 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     }
     out
 }
+
+/// A library's start-up (milestone Q2): `kl.lib.init` runs before the C
+/// program's `main` (LLVM's `@llvm.global_ctors`, an ELF `.init_array`
+/// entry, which glibc and musl run) and does what Kl's `main` does first,
+/// `kl_rt_init`: the checked build's stack bounds, the leak report at exit,
+/// the mock's registers. What `print` buffers is C's `stdout`, flushed by
+/// C's `exit`.
+const LIB_INIT: &str = "define internal void @kl.lib.init() #0 {
+entry:
+  call void @kl_rt_init()
+  ret void
+}
+
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @kl.lib.init, ptr null }]
+
+";
 
 /// The address of a top-level variable: `@kl.g.NAME`, or a C global's
 /// symbol `@NAME` (milestone Q2).

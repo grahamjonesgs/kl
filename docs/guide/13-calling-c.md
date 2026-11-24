@@ -565,6 +565,104 @@ after free, say). Kl's `free` of C's memory panics in a checked build,
 since only `alloc`'s blocks may be freed with it; C's code itself is never
 checked.
 
+## C calling a Kl library: `klc build --lib`
+
+A Kl file without `fn main` can be a library for a C program, as Rust's
+`staticlib`: `klc build --lib stats.kl` writes the static library
+`libstats.a` (the file's code and its modules', Kl's runtime, and any C
+files given) and the C header `stats.h` beside it, with a prototype for
+each `export fn` and the structs they take. The C program includes the
+header and links the library:
+
+```
+klc build --lib stats.kl                    # libstats.a and stats.h
+clang app.c libstats.a -lm -o app           # the board: klausscpu-clang ... -static
+```
+
+```c file=app.c
+#include <stdio.h>
+#include "kl.h"
+
+int main(void)
+{
+	double xs[] = {2, 4, 9};
+	struct Bounds r = stats_range(xs, 3);
+	printf("C: %.1f..%.1f, mean %.2f\n", r.lo, r.hi, mean(xs, 3));
+	printf("C: %ld values seen\n", (long)seen());
+	return 0;
+}
+```
+
+```kl c-main=app.c
+var count: i64 = 0;
+
+struct Bounds {
+    lo: f64,
+    hi: f64,
+}
+
+/// The smallest and the largest of the n values at xs.
+export fn stats_range(xs: *const f64, n: i32) -> Bounds {
+    let v = unsafe { (xs as *raw f64)[..n as i64] };
+    var r = Bounds { lo: f64.INFINITY, hi: f64.NEG_INFINITY };
+    unsafe {
+        for x in v {
+            r.lo = r.lo.min(x);
+            r.hi = r.hi.max(x);
+        }
+    }
+    count += n as i64;
+    r
+}
+
+export fn mean(xs: *const f64, n: i32) -> f64 {
+    var sum = 0.0;
+    unsafe {
+        for x in (xs as *raw f64)[..n as i64] {
+            sum += x;
+        }
+    }
+    print("Kl: summing ", n, " values\n");
+    sum / n as f64
+}
+
+export fn seen() -> i64 {
+    count
+}
+```
+```text output
+Kl: summing 3 values
+C: 2.0..9.0, mean 5.00
+C: 3 values seen
+```
+
+(The guide's tests build this library as `libkl.a` with the header `kl.h`.)
+The header gives the C types of the exports: `int8_t` .. `uint64_t`,
+`bool`, `double`, pointers (`const` for a `*const T`; a pointer to `u8` is
+`char *`), a C-like enum as its tag's integer, and each struct an `export
+fn` uses (a module's `shapes.Square` is `struct shapes_Square`).
+
+The library sets Kl's runtime up itself, before C's `main` runs (a
+constructor), so the C program needs no call to start it: Kl's top-level
+variables keep their values between calls, the heap works, `print` writes
+to C's `stdout` (in order with `printf`), and a `--checked` or
+`--leak-check` library reports when the program exits. A panic ends the C
+program as it ends a Kl program (the message, then exit status 101).
+What a library doesn't have:
+
+- `fn main` (an error: the C program has its own) and `every` or
+  interrupt handlers (an error: the C program owns the timer and signals);
+- the program's arguments: `os.args()` is empty (C's `main` has them);
+- bare metal: `--lib` is for `x86_64-linux` and `klausscpu-linux`, since
+  a bare-metal C program starts in crt0, which runs no constructors and
+  halts when `main` returns;
+- `klc run` and `klc test`: a library doesn't run on its own;
+- two Kl libraries in one C program: each holds Kl's runtime, so their
+  symbols clash. Put both in one library (modules).
+
+`export fn`s must be called on the C program's main thread, one call at a
+time, as when Kl calls C and C calls back.
+
 ## Where it runs
 
 | Target | C compiler and C library |
@@ -588,4 +686,3 @@ the C function klc made for it.
   function that returns the variable's address.
 - C calling Kl through function values: C calls Kl only by an `export
   fn`'s name (C can take its address, as `sort.c` does above).
-- A program without `fn main` as a library for C.
