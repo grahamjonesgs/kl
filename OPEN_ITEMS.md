@@ -501,6 +501,11 @@ Decided by Claude, approved by Graham on 2026-11-24 (plan §18 says why):
     the same day: write, read, and `next` across a watched store all stop
     where the emulator does. The board's lldb transcripts are identical to
     the emulator's.
+  - On 2026-11-24 the CPU session put the debug release in QSPI
+    (debug_release_fd9008b, DEBUG_EN=1, precise watchpoints, release-grade
+    timing). The same three lldb sessions, run on the flash-boot image after
+    `openFPGALoader -r` (no bitstream load), match the emulator line for
+    line. Debugging bare-metal Kl over JTAG now needs no special bitstream.
   - Reading MMIO through the debugger is off by design in klausscc (some
     reads have side effects); `process plugin packet monitor mmio on`
     allows it. The guide's debugging chapter should say so.
