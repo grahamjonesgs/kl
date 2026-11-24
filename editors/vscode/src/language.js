@@ -105,6 +105,40 @@ function toDocumentSymbol(s) {
   return sym;
 }
 
+// A WorkspaceEdit's `changes` (or `documentChanges` of text edits).
+function toWorkspaceEdit(we) {
+  const edit = new vscode.WorkspaceEdit();
+  if (!we) return edit;
+  for (const uri of Object.keys(we.changes || {})) {
+    for (const e of we.changes[uri]) edit.replace(vscode.Uri.parse(uri), toRange(e.range), e.newText);
+  }
+  for (const dc of we.documentChanges || []) {
+    if (!dc.textDocument || !Array.isArray(dc.edits)) continue;
+    for (const e of dc.edits) edit.replace(vscode.Uri.parse(dc.textDocument.uri), toRange(e.range), e.newText);
+  }
+  return edit;
+}
+
+function toSignatureHelp(r) {
+  if (!r || !Array.isArray(r.signatures) || r.signatures.length === 0) return undefined;
+  const help = new vscode.SignatureHelp();
+  help.signatures = r.signatures.map((s) => {
+    const info = new vscode.SignatureInformation(s.label, toDocumentation(s.documentation));
+    info.parameters = (s.parameters || []).map((p) => new vscode.ParameterInformation(p.label, toDocumentation(p.documentation)));
+    if (typeof s.activeParameter === 'number') info.activeParameter = s.activeParameter;
+    return info;
+  });
+  help.activeSignature = typeof r.activeSignature === 'number' ? r.activeSignature : 0;
+  help.activeParameter = typeof r.activeParameter === 'number' ? r.activeParameter : 0;
+  return help;
+}
+
+// vscode's diagnostic as LSP's, for a code action request.
+function fromDiagnostic(d) {
+  const p = (x) => ({ line: x.line, character: x.character });
+  return { range: { start: p(d.range.start), end: p(d.range.end) }, severity: (d.severity || 0) + 1, message: d.message, source: d.source };
+}
+
 function toSymbols(result) {
   if (!Array.isArray(result)) return undefined;
   return result.map((s) => s.location
@@ -194,6 +228,9 @@ class KlLanguageClient {
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
           formatting: { dynamicRegistration: false },
           rangeFormatting: { dynamicRegistration: false },
+          rename: { prepareSupport: true },
+          signatureHelp: { signatureInformation: { documentationFormat: ['markdown', 'plaintext'], parameterInformation: { labelOffsetSupport: true } }, contextSupport: true },
+          codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ['quickfix'] } }, isPreferredSupport: true },
         },
       },
       initializationOptions: { target: this.target() },
@@ -425,6 +462,18 @@ class KlLanguageClient {
     }
   }
 
+  // A request whose refusal (an error with a message: rename) is shown to
+  // the user: vscode shows a provider's thrown error.
+  async sendOrThrow(method, params, token) {
+    if (!this.running || !this.conn) throw new Error('Kl: the language server is not running');
+    try {
+      return await this.conn.request(method, params, token);
+    } catch (e) {
+      this.log(`${method}: ${e.message}`);
+      throw new Error(e.message);
+    }
+  }
+
   // Register the sync listeners and the language features.
   register() {
     const subs = this.context.subscriptions;
@@ -484,7 +533,54 @@ class KlLanguageClient {
       vscode.languages.registerDocumentRangeFormattingEditProvider(sel, {
         provideDocumentRangeFormattingEdits: (doc, range, options, token) =>
           this.format(doc, 'textDocument/rangeFormatting', { range: { start: fromPosition(range.start), end: fromPosition(range.end) } }, options, token),
-      }));
+      }),
+      // Rename (F2), signature help and quick fixes (milestone L). A
+      // rename klc refuses throws its message, which vscode shows.
+      vscode.languages.registerRenameProvider(sel, {
+        prepareRename: async (doc, pos, token) => {
+          const r = await this.sendOrThrow('textDocument/prepareRename', docPos(doc, pos), token);
+          if (!r) throw new Error('Kl: there is no name here to rename');
+          if (r.range) return { range: toRange(r.range), placeholder: r.placeholder };
+          return toRange(r);
+        },
+        provideRenameEdits: async (doc, pos, newName, token) => {
+          const version = doc.version;
+          const params = docPos(doc, pos);
+          params.newName = newName;
+          const r = await this.sendOrThrow('textDocument/rename', params, token);
+          if (doc.version !== version) throw new Error('Kl: the document changed while renaming; try again');
+          return toWorkspaceEdit(r);
+        },
+      }),
+      vscode.languages.registerSignatureHelpProvider(sel, {
+        provideSignatureHelp: async (doc, pos, token, ctx) => {
+          const params = docPos(doc, pos);
+          if (ctx) params.context = { triggerKind: ctx.triggerKind, triggerCharacter: ctx.triggerCharacter, isRetrigger: !!ctx.isRetrigger };
+          return toSignatureHelp(await this.send('textDocument/signatureHelp', params, token));
+        },
+      }, { triggerCharacters: ['(', ','], retriggerCharacters: [')'] }),
+      vscode.languages.registerCodeActionsProvider(sel, {
+        provideCodeActions: async (doc, range, ctx, token) => {
+          const version = doc.version;
+          const diags = (ctx && ctx.diagnostics) || [];
+          const params = {
+            textDocument: { uri: doc.uri.toString() },
+            range: { start: fromPosition(range.start), end: fromPosition(range.end) },
+            context: { diagnostics: diags.map(fromDiagnostic), only: ['quickfix'] },
+          };
+          const r = await this.send('textDocument/codeAction', params, token);
+          if (!Array.isArray(r) || doc.version !== version) return undefined;
+          return r.filter((a) => a && a.edit).map((a) => {
+            const action = new vscode.CodeAction(a.title, vscode.CodeActionKind.QuickFix);
+            action.edit = toWorkspaceEdit(a.edit);
+            // The vscode diagnostics it fixes: those with its message at its range.
+            const same = (d, x) => d.message === x.message && d.range.start.line === x.range.start.line && d.range.start.character === x.range.start.character;
+            action.diagnostics = diags.filter((d) => (a.diagnostics || []).some((x) => same(d, x)));
+            if (r.length === 1) action.isPreferred = true;
+            return action;
+          });
+        },
+      }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }));
   }
 
   async format(doc, method, extra, options, token) {

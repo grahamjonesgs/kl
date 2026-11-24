@@ -49,6 +49,12 @@ const vscode = {
   SymbolInformation: class { constructor(n, k, c, l) { this.name = n; this.kind = k; this.location = l; } },
   CodeLens: class { constructor(r, c) { this.range = r; this.command = c; } },
   TextEdit: class { constructor(r, t) { this.range = r; this.newText = t; } },
+  WorkspaceEdit: class { constructor() { this.list = []; } replace(uri, range, newText) { this.list.push({ uri, range, newText }); } },
+  SignatureHelp: class { constructor() { this.signatures = []; this.activeSignature = 0; this.activeParameter = 0; } },
+  SignatureInformation: class { constructor(label, doc) { this.label = label; this.documentation = doc; this.parameters = []; } },
+  ParameterInformation: class { constructor(label, doc) { this.label = label; this.documentation = doc; } },
+  CodeAction: class { constructor(title, kind) { this.title = title; this.kind = kind; } },
+  CodeActionKind: { QuickFix: 'quickfix' },
   SymbolKind: { Variable: 12 },
   StatusBarAlignment: { Left: 1 },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
@@ -77,6 +83,9 @@ const vscode = {
     registerCodeLensProvider: (sel, p) => { providers.lenses = p; return disposable; },
     registerDocumentFormattingEditProvider: (sel, p) => { providers.format = p; return disposable; },
     registerDocumentRangeFormattingEditProvider: (sel, p) => { providers.formatRange = p; return disposable; },
+    registerRenameProvider: (sel, p) => { providers.rename = p; return disposable; },
+    registerSignatureHelpProvider: (sel, p, meta) => { providers.signature = p; providers.signatureMeta = meta; return disposable; },
+    registerCodeActionsProvider: (sel, p, meta) => { providers.codeActions = p; providers.codeActionsMeta = meta; return disposable; },
   },
   window: {
     activeTextEditor: undefined,
@@ -111,7 +120,7 @@ function posOf(text, pat, delta) { const off = text.indexOf(pat) + delta; const 
 const ext = requireExt('extension.js');
 const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.7' } } };
 ext.activate(context);
-check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider && providers.format && providers.formatRange, Object.keys(providers).join(' '));
+check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider && providers.format && providers.formatRange && providers.rename && providers.signature && providers.codeActions, Object.keys(providers).join(' '));
 check('completion triggers on .', JSON.stringify(providers.trigger) === '["."]');
 
 // The server starts and the open document's diagnostics arrive.
@@ -167,6 +176,43 @@ const stale = await providers.format.provideDocumentFormattingEdits(dfOld, opts,
 check('Format Document: edits for an older version dropped', stale === undefined, JSON.stringify(stale));
 const run2 = imports.gi.GLib.spawn_sync(TMP, [KL + '/target/debug/klc', 'fmt', '--check', fmtPath], null, 0, null);
 check('klc fmt --check lists the file', imports.byteArray.toString(run2[1]), fmtPath + '\n');
+
+// Rename (F2), signature help and quick fixes (milestone L).
+const renPath = TMP + '/ren.kl';
+const renText = 'fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n\nfn main() {\n    let total = add(1, 2);\n    let k = 1;\n    k = 2;\n    print(total, k);\n}\n';
+imports.gi.GLib.file_set_contents(renPath, renText);
+const dr = doc(renPath, renText);
+for (const f of listeners.open) f(dr);
+const pr = await providers.rename.prepareRename(dr, posOf(renText, 'total =', 1), tok);
+check('prepareRename: the name and its range', pr && pr.placeholder === 'total' && pr.range.start.line === 5 && pr.range.start.character === 8 && pr.range.end.character === 13, JSON.stringify(pr));
+const we = await providers.rename.provideRenameEdits(dr, posOf(renText, 'total =', 1), 'sum', tok);
+const renamed = we && applyEdits(renText, we.list.filter((e) => e.uri.toString() === dr.uri.toString()));
+check('rename: every use', renamed && renamed.includes('    let sum = add(1, 2);') && renamed.includes('print(sum, k);') && we.list.length === 2, JSON.stringify(we));
+let refusal = null;
+try {
+  await providers.rename.provideRenameEdits(dr, posOf(renText, 'print(', 1), 'show', tok);
+} catch (e) {
+  refusal = e.message;
+}
+check('rename: a refusal shows why', refusal && refusal.includes('`print` is built into Kl'), String(refusal));
+let noName = null;
+try {
+  await providers.rename.prepareRename(dr, posOf(renText, 'let total', 1), tok);
+} catch (e) {
+  noName = e.message;
+}
+check('prepareRename: not on a name', noName && noName.includes('no name here'), String(noName));
+check('signature help triggers on ( and ,', JSON.stringify(providers.signatureMeta.triggerCharacters) === '["(",","]', JSON.stringify(providers.signatureMeta));
+const sh = await providers.signature.provideSignatureHelp(dr, posOf(renText, 'add(1, 2)', 7), tok, { triggerKind: 2, triggerCharacter: ',', isRetrigger: false });
+const sig0 = sh && sh.signatures[0];
+check('signature help: the function and the active parameter', sig0 && sig0.label === 'fn add(a: i64, b: i64) -> i64' && sh.activeParameter === 1 && JSON.stringify(sig0.parameters.map((p) => p.label)) === '[[7,13],[15,21]]', JSON.stringify(sh));
+await waitFor(() => (collections.kl.get(dr.uri) || []).length > 0, 10000, 'the rename document diagnostics');
+const rd = collections.kl.get(dr.uri);
+check('quick fixes: the light bulb kind', JSON.stringify(providers.codeActionsMeta.providedCodeActionKinds) === '["quickfix"]');
+const acts = await providers.codeActions.provideCodeActions(dr, rd[0].range, { diagnostics: rd }, tok);
+const fixed = acts && acts[0] && applyEdits(renText, acts[0].edit.list);
+check('quick fixes: let to var', acts && acts.length === 1 && acts[0].title === 'declare `k` with `var`' && acts[0].kind === 'quickfix' && acts[0].isPreferred && acts[0].diagnostics.length === 1 && fixed.includes('    var k = 1;'), JSON.stringify(acts));
+for (const f of listeners.close || []) f(dr);
 
 // The target picker tells the server: Uart under Linux is an error.
 const uartPath = TMP + '/uart.kl';
