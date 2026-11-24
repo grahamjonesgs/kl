@@ -19,7 +19,8 @@
 #                              standard input), --emit-ll, a compile
 #                              error, the x86_64 and bare-metal errors,
 #                              bare-metal builds with the kit (also with a
-#                              C file and -l m), `klc test` (milestone
+#                              C file and -l m, and with atomic operations,
+#                              milestone H), `klc test` (milestone
 #                              P) on klctest/ and libtest/text.kl, and
 #                              `klc fmt` (milestone Z): --check of the
 #                              programs here (formatted) and of fmt/messy.kl
@@ -65,7 +66,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/unwrap_err_value.kl run/main_result_struct.kl \
 	run/tuples.kl run/nested_patterns.kl run/as_enum.kl run/ranges_step.kl \
 	run/labeled_blocks.kl run/string_order.kl run/every_several.kl \
-	run/match_catchall.kl run/as_enum_range.kl run/every_fast_tick.kl; do
+	run/match_catchall.kl run/as_enum_range.kl run/every_fast_tick.kl \
+	run/layout.kl run/ffi_repr/main.kl run/atomic_every.kl run/cpu_user.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -345,6 +347,14 @@ if [ "$all" -eq 0 ]; then
 		else
 			bad "klc bare-metal build with a C file (with the kit)" "no ELF"
 			sed 's/^/  /' "$T/bmc.err"
+		fi
+		# Atomic operations link the kit's atomic.c (milestone H).
+		if KLC_KLAUSSCPU_RUNTIME=$T/klc-baremetal-kit "$KLC" build atomic_every.kl --target klausscpu-none -o "$T/a.elf" > "$T/bma.err" 2>&1 &&
+			[ "$(dd if="$T/a.elf" bs=1 skip=1 count=3 2> /dev/null)" = ELF ]; then
+			ok "klc bare-metal build with atomics (with the kit)"
+		else
+			bad "klc bare-metal build with atomics (with the kit)" "no ELF"
+			sed 's/^/  /' "$T/bma.err"
 		fi
 	else
 		echo "skip  klc bare-metal build (no klc-baremetal-kit.tar.gz)"
