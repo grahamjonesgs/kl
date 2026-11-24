@@ -839,8 +839,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   `-O0` and `-O2` on one target: LLVM computes a call on constants with
   the PC's C library), and so may a NaN's bits from arithmetic. No `match` on floats, no atomics on them, no
   float register types. Printing is Rust's `{}` (top), `{:?}` (inside
-  values) and `{:.N}` (`fmt.fixed`); no exponent form of your choosing
-  (`{:e}`). On KlaussCPU every operation is a software routine (tens to
+  values), `{:.N}` (`fmt.fixed`), `{:e}` (`fmt.sci`) and `{:.Ne}`
+  (`fmt.sci_fixed`); no `{:E}` (upper case) and no `+` flag. On KlaussCPU every operation is a software routine (tens to
   thousands of instructions).
 - **Hardware** (milestone H): atomic operations are atomic only against
   this core (not DMA); an ordering is a constant (Rust also takes one chosen

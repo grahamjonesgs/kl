@@ -225,7 +225,7 @@ klc's libraries:
 | `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 14 |
 | `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 14 |
 | `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 15 |
-| `fmt` | numbers padded to a width: hex, binary, decimal; an f64 to N places (`fmt.fixed`) | below |
+| `fmt` | numbers padded to a width: hex, binary, decimal; an f64 to N places (`fmt.fixed`) or in scientific notation (`fmt.sci`) | below |
 | `text` | str helpers: `text.parse_int`, `text.parse_float`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
 | `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 11 |
@@ -276,6 +276,8 @@ fn main() {
 | `fmt.dec(&s, n, width)`, `fmt.dec_fill(...)` | `fmt.print_dec(n, width)`, `fmt.print_dec_fill(...)` | `n: i64`, spaces by default; zeros go after the sign |
 | `fmt.udec(&s, n, width)` | `fmt.print_udec(n, width)` | `n: u64`, spaces |
 | `fmt.fixed(&s, x, places, width)` | `fmt.print_fixed(x, places, width)` | `x: f64` with `places` digits after the point, as Rust's `{:.N}` (exactly rounded, a tie to even: `0.125` is `0.12`), spaces |
+| `fmt.sci(&s, x, width)` | `fmt.print_sci(x, width)` | `x: f64` in scientific notation with the shortest digits that read back, as Rust's `{:e}` (`1e3`, `1.5e-7`), spaces |
+| `fmt.sci_fixed(&s, x, places, width)` | `fmt.print_sci_fixed(x, places, width)` | `x: f64` in scientific notation with `places` digits after the point, as Rust's `{:.Ne}` (exactly rounded, a tie to even: `1234.5` to 2 is `1.23e3`), spaces |
 
 `fill` is a printable ASCII character (`' '`, `'0'`, `'.'`...).
 

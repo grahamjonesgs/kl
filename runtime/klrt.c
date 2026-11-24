@@ -1373,7 +1373,8 @@ void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
  * ---- f64 as text (milestone N) ------------------------------------------------
  *
  * Printing (kl_put_f64: Rust's `{}` and `{:?}`), fixed places (kl_f64_fixed:
- * Rust's `{:.N}`, lib/fmt.kl) and parsing (kl_f64_parse: Rust's
+ * Rust's `{:.N}`, lib/fmt.kl), scientific notation (kl_f64_sci: Rust's
+ * `{:e}` and `{:.Ne}`, milestone Q2) and parsing (kl_f64_parse: Rust's
  * `parse::<f64>()`, lib/text.kl), exact on every target and independent of
  * the C library's printf and strtod, with integers only (no floating point
  * here: on KlaussCPU every f64 operation would be a soft-float call).
@@ -1387,9 +1388,9 @@ void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
  * the fewest digits that lie strictly (or, for an even mantissa, inclusively)
  * between the halfway points to the neighbouring f64s, and of those the
  * closest, a tie up: what Rust (Grisu with Dragon4's fallback) prints. Nothing is
- * allocated, so handlers may print (about 3.5 KiB of stack for kl_put_f64:
- * its three decimals and dec_lshift's buffer; under 2 KiB for kl_f64_fixed,
- * kl_f64_scaled and kl_f64_parse).
+ * allocated, so handlers may print (about 3.5 KiB of stack for kl_put_f64
+ * and kl_f64_sci: three decimals and dec_lshift's buffer; under 2 KiB for
+ * kl_f64_fixed, kl_f64_scaled and kl_f64_parse).
  */
 #define DEC_MAX 800
 
@@ -1760,6 +1761,65 @@ void kl_f64_fixed(struct kl_dyn *s, double x, uint64_t places, int64_t width)
 		sink_put(&k, ".", 1);
 		sink_digits(&k, &d, d.dp, d.dp + (int)places);
 	}
+}
+
+/* `x` in scientific notation, as Rust's `{:e}` (places < 0: the shortest
+ * digits that read back as x, as kl_put_f64 chooses them) and `{:.Ne}`
+ * (places = N: N digits after the point, rounded to nearest from the exact
+ * value, a tie to even, as kl_f64_fixed rounds): one digit before the
+ * point, then `e` and the exponent, which has no `+` and no leading zeros
+ * ("1e3", "1.5e-7", "1.23e3", "0e0", "-0.00e0"); NaN and the infinities as
+ * `print` writes them. Right-aligned in `width` characters with spaces;
+ * appended to the String s, or printed (stdout) when s is null (lib/fmt.kl's
+ * `sci`, `sci_fixed` and their `print_` forms). */
+void kl_f64_sci(struct kl_dyn *s, double x, int64_t places, int64_t width)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	static const struct kl_loc where = {"lib/fmt.kl", 10, 0, 0};
+	struct kl_sink k = {1, s, &where};
+	if (places > 65535) /* lib/fmt.kl panics first, as Rust */
+		places = 65535;
+	struct kl_dec d;
+	uint64_t mant;
+	int exp;
+	int special = (bits >> 52 & 0x7ff) == 0x7ff;
+	f64_parts(bits, &mant, &exp);
+	d.nd = 0;
+	d.dp = 0;
+	d.trunc = 0;
+	if (!special && mant != 0) {
+		if (places < 0) {
+			dec_shortest(&d, mant, exp);
+		} else {
+			dec_assign(&d, mant);
+			dec_shift(&d, exp - 52);
+			dec_round(&d, 1 + (int)places);
+		}
+	}
+	/* The digits after the point, and the exponent (0 for zero). */
+	int frac = places >= 0 ? (int)places : (d.nd > 1 ? d.nd - 1 : 0);
+	char eb[24];
+	int en = fmt_i64(eb, d.nd > 0 ? (int64_t)d.dp - 1 : 0);
+	/* The text's length, for the padding. */
+	int64_t len;
+	if (special)
+		len = (bits & 0xfffffffffffffULL) ? 3 : 3 + (int64_t)(bits >> 63);
+	else
+		len = (int64_t)(bits >> 63) + 1 + (frac ? 1 + (int64_t)frac : 0) + 1 + en;
+	for (int64_t i = len; i < width; i++)
+		sink_put(&k, " ", 1);
+	if (put_special(&k, bits))
+		return;
+	if (bits >> 63)
+		sink_put(&k, "-", 1);
+	sink_digits(&k, &d, 0, 1);
+	if (frac) {
+		sink_put(&k, ".", 1);
+		sink_digits(&k, &d, 1, 1 + frac);
+	}
+	sink_put(&k, "e", 1);
+	sink_put(&k, eb, en);
 }
 
 /* |x| rounded to `places` decimals as kl_f64_fixed rounds it (to nearest
