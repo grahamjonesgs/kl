@@ -510,13 +510,14 @@ Decided by Claude, approved by Graham on 2026-11-24 (plan §18 says why):
     reads have side effects); `process plugin packet monitor mmio on`
     allows it. The guide's debugging chapter should say so.
   Still to try: the same from VS Code (`"board": true`).
-- **The VS Code features added on 2026-11-23** in VS Code itself: the
-  restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
-  `.kl` file icon (0.2.5). Tested on the gjs harness only.
-- **The VS Code features of milestone L** (0.5.0) in VS Code itself: F2
-  across several files (VS Code applies a WorkspaceEdit to files that
-  aren't open), the refusal messages, signature help while typing, the
-  light bulb. Tested on the gjs harness only.
+- **The VS Code features, checked in VS Code itself with Graham on
+  2026-11-24** (extension 0.5.1, a two-file practice program): the
+  extension and `.kl` file icons; format on save and Format Document; the
+  three quick fixes (`let` to `var`, wrap in `unsafe { }`, "did you mean");
+  signature help while typing; hover; F2 rename across two files, and the
+  refusal for an `extern fn`; Run test code lenses and Kl: Run tests with
+  the failure in the Problems view; the language server restarting on a
+  rebuilt klc. All work.
 - **The bare-metal `reaction` on the board** with switch 0 up: it should
   now print "switch 0 is up: flip it down to start" (seen under Linux on
   2026-11-23, not yet bare metal).
