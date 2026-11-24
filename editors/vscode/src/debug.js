@@ -197,7 +197,7 @@ class KlDebug {
       const emu = util.toolPath(cfg.get('klaussccPath'), klc, 'klausscc/target/release/klausscc', 'klausscc');
       if (!emu.found) return this.fail(`cannot find klausscc ("${emu.path}"); set kl.klaussccPath.`);
       const board = !!config.board;
-      // board: the real board over JTAG (tested from lldb, not yet from here), as
+      // board: the real board over JTAG (checked on the board, 2026-11-24), as
       // klausscpu-runtime debug/board-gdbserver.sh: the flash image has the debugger
       // built in (reload it with openFPGALoader -r so the boot loader has the UART);
       // needs a klausscc built with --features board; -s loads the ELF over the UART

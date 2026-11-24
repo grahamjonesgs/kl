@@ -509,7 +509,11 @@ Decided by Claude, approved by Graham on 2026-11-24 (plan §18 says why):
   - Reading MMIO through the debugger is off by design in klausscc (some
     reads have side effects); `process plugin packet monitor mmio on`
     allows it. The guide's debugging chapter should say so.
-  Still to try: the same from VS Code (`"board": true`).
+  - From VS Code with Graham on 2026-11-24 (`"board": true`, the flash
+    image after `openFPGALoader -r`, klausscc built with `--features board`
+    as `kl.klaussccPath`): the breakpoint at line 44, the variables, step over
+    (`total` = 50) and a watchpoint on `counter` (it stops at line 47). All
+    work.
 - **The VS Code features, checked in VS Code itself with Graham on
   2026-11-24** (extension 0.5.1, a two-file practice program): the
   extension and `.kl` file icons; format on save and Format Document; the

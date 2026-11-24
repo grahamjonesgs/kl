@@ -2,7 +2,7 @@
   "name": "kl-language",
   "displayName": "Kl language",
   "description": "Kl (KlaussCPU): highlighting, klc's language server (with rename, signature help and quick fixes) and formatter, build/run/test tasks and lldb-dap debugging on the PC, the emulator and the board",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "icon": "images/icon.png",
   "publisher": "local",
   "license": "UNLICENSED",
@@ -245,7 +245,7 @@
               },
               "board": {
                 "type": "boolean",
-                "description": "klausscpu-none only, UNTESTED: debug core 1 of the real board over JTAG (klausscc --gdbserver --board -s; needs a DEBUG_EN=1 bitstream and a klausscc built with --features board).",
+                "description": "klausscpu-none only: debug core 1 of the real board over JTAG (klausscc --gdbserver --board -s). The board's flash image has the debugger built in; reload it first (openFPGALoader -b nexys_a7_100 -r) so the boot loader has the UART. Needs a klausscc built with --features board (kl.klaussccPath).",
                 "default": false
               },
               "initCommands": {
@@ -297,7 +297,7 @@
             "body": { "type": "kl", "request": "launch", "name": "Kl: debug bare metal on the emulator", "program": "^\"\\${file}\"", "target": "klausscpu-none", "stopOnEntry": false }
           },
           {
-            "label": "Kl: debug bare metal on the board (JTAG, untested)",
+            "label": "Kl: debug bare metal on the board (JTAG)",
             "description": "Build for klausscpu-none with -g, load it on the board halted and serve core 1 over JTAG",
             "body": { "type": "kl", "request": "launch", "name": "Kl: debug bare metal on the board (JTAG)", "program": "^\"\\${file}\"", "target": "klausscpu-none", "board": true, "stopOnEntry": false }
           },

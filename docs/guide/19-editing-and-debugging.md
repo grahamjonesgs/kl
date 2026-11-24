@@ -441,7 +441,9 @@ with `--features board` and Vivado's hardware manager closed
 (klausscpu-runtime's DEBUGGING.md, "The board"). Breakpoints, stepping,
 variables and watchpoints behave exactly as on the emulator: watchpoints
 stop right after the access. The program's output goes to the console UART.
-Tested with lldb from the command line, not yet from VS Code.
+Checked on the board from VS Code and from lldb on 2026-11-24: a
+breakpoint, the variables, step over and a watchpoint (Variables: right-click,
+"Break on Value Change").
 
 ### Without VS Code
 

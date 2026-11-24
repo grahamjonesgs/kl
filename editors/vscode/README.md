@@ -160,8 +160,8 @@ with `command script import`.
   hangs up lldb-server on the board). Needs lldb-server on the board and a
   kernel with ptrace single step (see the runtime's DEBUGGING.md).
 - **Bare metal on the real board over JTAG** (`klausscpu-none` with
-  `"board": true`): tested with lldb from the command line, not yet from
-  VS Code. Like klausscpu-runtime's
+  `"board": true`): checked in VS Code on the board on 2026-11-24 (a
+  breakpoint, variables, step over, a watchpoint). Like klausscpu-runtime's
   `debug/board-gdbserver.sh`: `klausscc --input ELF --gdbserver PORT --board -s`
   loads the program over the UART halted at its entry and serves core 1.
   The board's flash image has the debugger built in. Reload it first
