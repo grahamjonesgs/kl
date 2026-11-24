@@ -1,0 +1,394 @@
+//! `klc doc` and `klc test --doc` (milestone G): the pages of a sample
+//! program (tests/doc/sample) have the items, anchors and links expected;
+//! every link of every page resolves; a doc comment's HTML is text; klc doc
+//! never crashes on the repository's programs; the examples of the sample
+//! and of klc's libraries pass.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use super::KLC;
+
+fn klc(args: &[&str]) -> Output {
+    Command::new(KLC).args(args).output().expect("can't run klc")
+}
+
+fn text(o: &[u8]) -> String {
+    String::from_utf8_lossy(o).into_owned()
+}
+
+fn sample() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doc/sample/main.kl")
+}
+
+/// The `href`s and `id`s of a page, outside its script.
+fn hrefs_ids(html: &str) -> (Vec<String>, Vec<String>) {
+    let html = html.split("<script>").next().unwrap_or(html);
+    let attr = |name: &str| {
+        let mut out = Vec::new();
+        let pat = format!(" {name}=\"");
+        let mut rest = html;
+        while let Some(k) = rest.find(&pat) {
+            let r = &rest[k + pat.len()..];
+            let e = r.find('"').unwrap_or(r.len());
+            out.push(r[..e].replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'"));
+            rest = &r[e..];
+        }
+        out
+    };
+    (attr("href"), attr("id"))
+}
+
+/// Every link of every page in `dir` reaches a file there, and its anchor
+/// an `id` of that file. External links must be http(s).
+pub fn check_links(dir: &Path) -> Result<usize, String> {
+    let mut pages: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
+    for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "html") {
+            let html = std::fs::read_to_string(&p).unwrap();
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            let (h, ids) = hrefs_ids(&html);
+            let mut seen = std::collections::HashSet::new();
+            for id in &ids {
+                if !seen.insert(id) {
+                    return Err(format!("{name}: the id `{id}` appears twice"));
+                }
+            }
+            pages.insert(name, (h, ids));
+        }
+    }
+    let mut problems = Vec::new();
+    let mut n = 0;
+    for (name, (hrefs, _)) in &pages {
+        for h in hrefs {
+            n += 1;
+            if h.starts_with("https://") || h.starts_with("http://") {
+                continue;
+            }
+            let (file, anchor) = h.split_once('#').unwrap_or((h.as_str(), ""));
+            let target = if file.is_empty() { name.as_str() } else { file };
+            match pages.get(target) {
+                None => problems.push(format!("{name}: `{h}`: no file {target}")),
+                Some((_, ids)) if !anchor.is_empty() && !ids.iter().any(|i| i == anchor) => problems.push(format!("{name}: `{h}`: no id `{anchor}` in {target}")),
+                _ => {}
+            }
+        }
+    }
+    if pages.is_empty() {
+        problems.push(format!("no pages in {}", dir.display()));
+    }
+    if problems.is_empty() { Ok(n) } else { Err(problems.join("\n")) }
+}
+
+/// Every `#` link of a fragment reaches an id in it.
+fn check_fragment(html: &str) -> Result<(), String> {
+    let (hrefs, ids) = hrefs_ids(html);
+    let mut problems = Vec::new();
+    for h in &hrefs {
+        if h.starts_with("https://") {
+            continue;
+        }
+        match h.strip_prefix('#') {
+            Some(a) if ids.iter().any(|i| i == a) => {}
+            _ => problems.push(format!("`{h}` doesn't resolve in the fragment")),
+        }
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+fn expect(problems: &mut Vec<String>, what: &str, page: &str, needle: &str) {
+    if !page.contains(needle) {
+        problems.push(format!("{what}: no `{needle}`"));
+    }
+}
+
+fn refuse(problems: &mut Vec<String>, what: &str, page: &str, needle: &str) {
+    if page.contains(needle) {
+        problems.push(format!("{what}: `{needle}` shouldn't be there"));
+    }
+}
+
+/// The sample program's pages: structure, anchors, links, escaping.
+pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
+    let dir = out_dir.join("doc-sample");
+    let _ = std::fs::remove_dir_all(&dir);
+    let s = sample();
+    let o = klc(&["doc", s.to_str().unwrap(), "-o", dir.to_str().unwrap()]);
+    if !o.status.success() {
+        return Err(format!("klc doc failed:\n{}{}", text(&o.stdout), text(&o.stderr)));
+    }
+    let mut p = Vec::new();
+    let out = text(&o.stdout);
+    expect(&mut p, "stdout", &out, "(3 modules, ");
+    for f in ["index.html", "main.html", "shapes.html", "text.html", "builtins.html", "main.kl.html", "shapes.kl.html", "text.kl.html"] {
+        if !dir.join(f).exists() {
+            p.push(format!("no {f}"));
+        }
+    }
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
+    let (index, main, shapes, text_page, src) = (read("index.html"), read("main.html"), read("shapes.html"), read("text.html"), read("shapes.kl.html"));
+    // The index lists the program first, its module, then the library.
+    let (a, b, c) = (index.find("href=\"main.html\""), index.find("href=\"shapes.html\""), index.find("href=\"text.html\""));
+    if !(a.is_some() && a < b && b < c) {
+        p.push("index: the pages aren't listed program, module, library".into());
+    }
+    expect(&mut p, "index", &index, "Shapes and points, a module of the sample program.");
+    // Self-contained: no fetches.
+    for (n, page) in [("index", &index), ("shapes", &shapes), ("source", &src)] {
+        for bad in ["<link", "src=\"http", "url(http", "@import", "fonts.googleapis"] {
+            refuse(&mut p, n, page, bad);
+        }
+        expect(&mut p, n, page, "data:image/png;base64,");
+        expect(&mut p, n, page, "id=\"kldoc-search\"");
+        expect(&mut p, n, page, "prefers-color-scheme: dark");
+    }
+    // The module's items, members and methods, with anchors.
+    for id in [
+        "const.PI_ISH",
+        "var.made",
+        "struct.Point",
+        "field.Point.x",
+        "method.Point.new",
+        "method.Point.sum",
+        "method.Point.shift",
+        "enum.Shape",
+        "variant.Shape.Circle",
+        "enum.Color",
+        "variant.Color.Red",
+        "fn.area",
+        "fn.pick",
+        "fn.origin",
+        "device.Gadget",
+        "reg.Gadget.ctl",
+        "section.functions",
+        "section.devices",
+    ] {
+        expect(&mut p, "shapes", &shapes, &format!("id=\"{id}\""));
+    }
+    // Not pub: left out, and counted.
+    refuse(&mut p, "shapes", &shapes, "secret");
+    refuse(&mut p, "shapes", &shapes, "private_helper");
+    expect(&mut p, "shapes", &shapes, "2 items that aren't <code>pub</code> left out");
+    refuse(&mut p, "main", &main, "id=\"fn.helper\"");
+    expect(&mut p, "main", &main, "id=\"fn.total\"");
+    // Signatures: coloured, the types linked across pages and to the
+    // built-ins, a long one a parameter to a line, generics nested.
+    expect(&mut p, "main", &main, "<a href=\"shapes.html#enum.Shape\"><span class=\"tok-dev\">shapes.Shape</span></a>");
+    expect(&mut p, "shapes", &shapes, "<span class=\"tok-fn\">pick</span>(\n    first: ");
+    expect(&mut p, "shapes", &shapes, "<a href=\"builtins.html#type.Option\"><span class=\"tok-type\">Option</span></a>&lt;<a href=\"builtins.html#type.Option\"><span class=\"tok-type\">Option</span></a>&lt;");
+    expect(&mut p, "shapes", &shapes, "<a href=\"text.html#enum.ParseError\"><span class=\"tok-dev\">text.ParseError</span></a>");
+    expect(&mut p, "shapes", &shapes, "<span class=\"tok-kw\">var</span> <span class=\"tok-kw\">self</span>");
+    expect(&mut p, "shapes", &shapes, "<a href=\"#struct.Point\"><span class=\"tok-kw\">Self</span></a>");
+    expect(&mut p, "shapes", &shapes, "<span class=\"badge\">associated function</span>");
+    // The source links and the source page's lines.
+    expect(&mut p, "shapes", &shapes, "href=\"shapes.kl.html#L");
+    expect(&mut p, "source", &src, "id=\"L1\"");
+    // The doc comments: Markdown, a code span naming an item linked.
+    expect(&mut p, "shapes", &shapes, "<li>a bullet list item with <code>code</code></li>");
+    expect(&mut p, "shapes", &shapes, "<ol>\n<li>an ordered item</li>\n<li>and a second</li>\n</ol>");
+    expect(&mut p, "shapes", &shapes, "<em>emphasis</em> and <strong>strong</strong>");
+    expect(&mut p, "shapes", &shapes, "<a href=\"https://example.com/kl\">Kl</a>");
+    expect(&mut p, "shapes", &shapes, "<a href=\"#const.PI_ISH\"><code>PI_ISH</code></a>");
+    // Escaping: HTML in a doc comment is text; a javascript: link isn't one.
+    refuse(&mut p, "shapes", &shapes, "<script>alert");
+    expect(&mut p, "shapes", &shapes, "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+    expect(&mut p, "shapes", &shapes, "<code>a &lt; b &amp;&amp; c &gt; d</code>");
+    expect(&mut p, "shapes", &shapes, "<code>a`b</code> and <code>`x`</code>. An unclosed `backtick stays.");
+    refuse(&mut p, "shapes", &shapes, "href=\"javascript");
+    // Code blocks: Kl coloured, text plain.
+    expect(&mut p, "shapes", &shapes, "<pre class=\"code kl\"><code><span class=\"tok-kw\">let</span> s = <span class=\"tok-str\">&quot;&lt;b&gt;&amp;amp;&lt;/b&gt;&quot;</span>;");
+    expect(&mut p, "shapes", &shapes, "<pre class=\"code plain\"><code>&lt;not kl&gt;</code></pre>");
+    // The device's table.
+    expect(&mut p, "shapes", &shapes, "<code>Gadget.ctl</code><div class=\"regdoc\"><p>The control register.</p>");
+    expect(&mut p, "shapes", &shapes, "<td><code>0xF009_0008</code></td><td><code>R u32</code></td>");
+    expect(&mut p, "shapes", &shapes, "<code>mode</code> bits&nbsp;3..1");
+    expect(&mut p, "shapes", &shapes, "<td>CTL</td>");
+    // The library's page is documented too.
+    expect(&mut p, "text", &text_page, "id=\"fn.trim\"");
+    if let Err(e) = check_links(&dir) {
+        p.push(e);
+    }
+
+    // --private: the rest, marked.
+    let pdir = out_dir.join("doc-sample-private");
+    let _ = std::fs::remove_dir_all(&pdir);
+    let o = klc(&["doc", "--private", s.to_str().unwrap(), "-o", pdir.to_str().unwrap()]);
+    let shapes = std::fs::read_to_string(pdir.join("shapes.html")).unwrap_or_default();
+    let main = std::fs::read_to_string(pdir.join("main.html")).unwrap_or_default();
+    if !o.status.success() {
+        p.push(format!("--private failed: {}", text(&o.stderr)));
+    }
+    expect(&mut p, "--private shapes", &shapes, "id=\"method.Point.secret\"");
+    expect(&mut p, "--private shapes", &shapes, "id=\"fn.private_helper\"");
+    expect(&mut p, "--private shapes", &shapes, "<span class=\"badge private\">private</span>");
+    expect(&mut p, "--private main", &main, "id=\"fn.helper\"");
+    expect(&mut p, "--private main", &main, "id=\"fn.main\"");
+    refuse(&mut p, "--private shapes", &shapes, "left out");
+    if let Err(e) = check_links(&pdir) {
+        p.push(format!("--private: {e}"));
+    }
+
+    // The fragment: links within it, source links to the URL.
+    let o = klc(&["doc", s.to_str().unwrap(), "--fragment", "-", "--source-url", "https://example.com/kl/"]);
+    let frag = text(&o.stdout);
+    if !o.status.success() {
+        p.push(format!("--fragment failed: {}", text(&o.stderr)));
+    }
+    expect(&mut p, "fragment", &frag, "<div class=\"kldoc\">");
+    expect(&mut p, "fragment", &frag, "id=\"kldoc-shapes-struct.Point\"");
+    expect(&mut p, "fragment", &frag, "href=\"#kldoc-shapes-enum.Shape\"");
+    expect(&mut p, "fragment", &frag, "#L");
+    refuse(&mut p, "fragment", &frag, "<html");
+    refuse(&mut p, "fragment", &frag, "<script");
+    if let Err(e) = check_fragment(&frag) {
+        p.push(format!("fragment: {e}"));
+    }
+
+    // Errors: usage, a missing file, a syntax error, a missing module.
+    for (args, code, msg) in [
+        (vec!["doc"], 2, "no input file"),
+        (vec!["doc", "--lib", "x.kl"], 2, "give no file"),
+        (vec!["doc", "x.kl", "--bogus"], 2, "unknown option `--bogus`"),
+        (vec!["doc", "x.kl", "--source-url", "u"], 2, "--source-url goes with --fragment"),
+        (vec!["doc", "/nonexistent/x.kl"], 1, "can't read"),
+    ] {
+        let o = klc(&args);
+        if o.status.code() != Some(code) || !text(&o.stderr).contains(msg) {
+            p.push(format!("klc {}: wanted status {code} and `{msg}`, got {:?}:\n{}", args.join(" "), o.status.code(), text(&o.stderr)));
+        }
+    }
+    let bad = out_dir.join("doc-bad");
+    let _ = std::fs::remove_dir_all(&bad);
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::write(bad.join("syntax.kl"), "fn main() {\n    let x = ;\n}\n").unwrap();
+    std::fs::write(bad.join("missing.kl"), "use nowhere;\nfn main() {}\n").unwrap();
+    for (f, msg) in [("syntax.kl", "syntax.kl:2:"), ("missing.kl", "no module `nowhere`")] {
+        let o = klc(&["doc", bad.join(f).to_str().unwrap(), "-o", bad.join("out").to_str().unwrap()]);
+        if o.status.code() != Some(1) || !text(&o.stderr).contains(msg) {
+            p.push(format!("klc doc {f}: wanted status 1 and `{msg}`, got {:?}:\n{}", o.status.code(), text(&o.stderr)));
+        }
+    }
+    if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
+}
+
+/// `klc doc --lib`: the libraries' pages, the board's register map, and
+/// the guide's fragment; every link resolves.
+pub fn library_pages(out_dir: &Path) -> Result<(), String> {
+    let dir = out_dir.join("doc-lib");
+    let _ = std::fs::remove_dir_all(&dir);
+    let o = klc(&["doc", "--lib", "-o", dir.to_str().unwrap()]);
+    if !o.status.success() {
+        return Err(format!("klc doc --lib failed:\n{}", text(&o.stderr)));
+    }
+    let mut p = Vec::new();
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
+    let index = read("index.html");
+    for m in ["board", "c", "display", "fmt", "os", "random", "text", "uart"] {
+        expect(&mut p, "index", &index, &format!("href=\"{m}.html\""));
+        let page = read(&format!("{m}.html"));
+        expect(&mut p, m, &page, &format!("<code>use {m};</code>"));
+        // Every library has an introduction.
+        expect(&mut p, m, &page, "<div class=\"doc intro\">");
+    }
+    let board = read("board.html");
+    for d in ["Rgb", "Seg7", "Board", "Uart", "Timer", "Cache", "Trng"] {
+        expect(&mut p, "board", &board, &format!("id=\"device.{d}\""));
+    }
+    expect(&mut p, "board", &board, "<tr id=\"reg.Seg7.raw\">");
+    expect(&mut p, "board", &board, "<td><code>0xF003_0020</code></td><td><code>RW u64</code></td>");
+    expect(&mut p, "board", &board, "<td>SEG_RAW</td>");
+    expect(&mut p, "board", &board, "<code>interrupt Timer.tick</code>");
+    expect(&mut p, "board", &board, "<code>Blit.status = 2</code>");
+    expect(&mut p, "board", &board, "<th>In the map</th>");
+    expect(&mut p, "board", &board, "MMIO_MAP.md&#39;s section &quot;7-Segment Display&quot;");
+    let builtins = read("builtins.html");
+    for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn"] {
+        expect(&mut p, "builtins", &builtins, &format!("id=\"{id}\""));
+    }
+    match check_links(&dir) {
+        Ok(n) if n < 500 => p.push(format!("only {n} links")),
+        Ok(_) => {}
+        Err(e) => p.push(e),
+    }
+    let o = klc(&["doc", "--lib", "--fragment", "-", "--source-url", "https://github.com/grahamjonesgs/kl/blob/main/"]);
+    let frag = text(&o.stdout);
+    expect(&mut p, "fragment", &frag, "href=\"https://github.com/grahamjonesgs/kl/blob/main/lib/text.kl#L");
+    if let Err(e) = check_fragment(&frag) {
+        p.push(format!("the --lib fragment: {e}"));
+    }
+    if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
+}
+
+/// klc doc on every program of the repository: no crash; a program that
+/// compiles is documented, with every link resolving.
+pub fn every_program(out_dir: &Path, files: &[PathBuf]) -> Result<(), String> {
+    let dir = out_dir.join("doc-every");
+    let mut p = Vec::new();
+    for f in files {
+        let _ = std::fs::remove_dir_all(&dir);
+        let o = klc(&["doc", "--private", f.to_str().unwrap(), "-o", dir.to_str().unwrap()]);
+        let err = text(&o.stderr);
+        // A program that mustn't compile (tests/fail, a guide's `kl fail`
+        // fence) may be refused, with its errors.
+        let fail_test = f.components().any(|c| c.as_os_str() == "fail") || std::fs::read_to_string(f).is_ok_and(|t| t.contains("// error:"));
+        match o.status.code() {
+            Some(0) => {
+                if let Err(e) = check_links(&dir) {
+                    p.push(format!("{}: {e}", f.display()));
+                }
+            }
+            Some(1) if fail_test && !err.contains("panicked") => {}
+            c => p.push(format!("{}: klc doc ended with {c:?}:\n{err}", f.display())),
+        }
+    }
+    if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
+}
+
+/// `klc test --doc`: the sample's examples pass, one failing and one that
+/// doesn't compile are reported, and the libraries' examples pass.
+pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
+    let mut p = Vec::new();
+    let s = sample();
+    let o = klc(&["test", "--doc", s.to_str().unwrap()]);
+    let out = text(&o.stdout);
+    if !o.status.success() {
+        p.push(format!("klc test --doc of the sample failed:\n{out}{}", text(&o.stderr)));
+    }
+    for l in ["ok    total (", "main.kl:14)\n", "ok    shapes.origin (", "shapes.kl:74)\n", "shapes.kl:81) (built, not run)\n", "3 passed, 0 failed\n"] {
+        expect(&mut p, "sample", &out, l);
+    }
+    // --filter picks examples by name.
+    let o = klc(&["test", "--doc", s.to_str().unwrap(), "--filter", "origin"]);
+    expect(&mut p, "--filter", &text(&o.stdout), "2 passed, 0 failed");
+
+    let dir = out_dir.join("doc-tests");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("m.kl"),
+        "//! A module with three examples.\n//!\n//! ```kl\n//! assert_eq(m.two(), 2);\n//! ```\n\n/// Two, wrongly checked:\n///\n/// ```kl\n/// assert_eq(m.two(), 3);\n/// ```\n///\n/// One that doesn't compile:\n///\n/// ```kl\n/// let x: bool = m.two();\n/// ```\npub fn two() -> i64 {\n    2\n}\n",
+    )
+    .unwrap();
+    let o = klc(&["test", "--doc", dir.join("m.kl").to_str().unwrap()]);
+    let out = text(&o.stdout);
+    if o.status.code() != Some(1) {
+        p.push(format!("a failing example: status {:?}, wanted 1", o.status.code()));
+    }
+    for l in ["ok    m (", "m.kl:3)", "FAIL  m.two (", "m.kl:9) (panic at ", "assertion failed: left == right", "FAIL  m.two (", "m.kl:15) (does not compile)", "--- the example as compiled", "1 passed, 2 failed"] {
+        expect(&mut p, "a failing example", &out, l);
+    }
+    let o = klc(&["test", "--doc", "--lib"]);
+    let out = text(&o.stdout);
+    if !o.status.success() || !out.contains(" passed, 0 failed") {
+        p.push(format!("klc test --doc --lib:\n{out}{}", text(&o.stderr)));
+    }
+    for (args, msg) in [(vec!["test", "--doc"], "no input file"), (vec!["test", "--lib", "x.kl"], "--lib goes with --doc"), (vec!["test", "--doc", "--lib", "x.kl"], "takes no file")] {
+        let o = klc(&args);
+        if o.status.code() != Some(2) || !text(&o.stderr).contains(msg) {
+            p.push(format!("klc {}: wanted status 2 and `{msg}`, got {:?}: {}", args.join(" "), o.status.code(), text(&o.stderr)));
+        }
+    }
+    if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
+}

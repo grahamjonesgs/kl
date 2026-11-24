@@ -87,6 +87,9 @@
 //!   IR.
 //! - `klc fmt` (milestone Z): its command line, and every .kl file of the
 //!   repository and Kl fence of the guide is formatted already.
+//! - `klc doc` and `klc test --doc` (milestone G, tests/doc/mod.rs): the
+//!   sample program's pages, the libraries' pages and examples, every link
+//!   of every page, and klc doc on every program here (no crash).
 //! - `tests/fail/*.kl` must fail to compile; each `// error: TEXT` line is a
 //!   substring the diagnostics must contain, each `// no-error: TEXT` one a
 //!   substring they mustn't (`// flags:` apply).
@@ -103,13 +106,15 @@
 //!
 //! `cargo test -- NAME` runs only the tests whose file name contains NAME;
 //! the jobs that aren't one file each (the language server, `lsp`; the
-//! debugger, `debug`; `ir.sums`; `klctest`; `klc fmt`; `checked/paths.kl`)
+//! debugger, `debug`; `ir.sums`; `klctest`; `klc fmt`; `klc doc`;
+//! `checked/paths.kl`)
 //! run when NAME is part of that key (`cargo test -- lsp`), and the
 //! remaining few only without a NAME.
 //! KL_SKIP_KLAUSSCPU=1 skips the klausscpu-linux builds, KL_SKIP_BAREMETAL=1
 //! the bare-metal runs.
 
 mod debug;
+mod doc;
 mod guide;
 mod lsp;
 
@@ -1902,6 +1907,23 @@ fn main() {
         let d = out_dir.clone();
         jobs.push(("klc fmt: nesting too deep is an error, not a crash".into(), Box::new(move || deep_nesting(&d))));
         jobs.push(("klc fmt: every .kl file and guide fence is formatted".into(), Box::new(fmt_repository)));
+    }
+    if filter.as_ref().is_none_or(|f| "klc doc".contains(f.as_str())) {
+        // klc doc and klc test --doc (milestone G).
+        let d = out_dir.clone();
+        jobs.push(("klc doc: the sample program's pages (tests/doc/sample)".into(), Box::new(move || doc::sample_pages(&d))));
+        let d = out_dir.clone();
+        jobs.push(("klc doc: klc's libraries, the built-ins and the board's registers".into(), Box::new(move || doc::library_pages(&d))));
+        let d = out_dir.clone();
+        jobs.push(("klc doc: klc test --doc (the sample, failures, the libraries)".into(), Box::new(move || doc::doc_tests(&d))));
+        let mut all = Vec::new();
+        for dir in [root.join("run"), root.join("hw"), root.join("../examples"), root.join("fail"), root.join("klctest"), guide_out.clone()] {
+            all.extend(kl_files(&dir, &None));
+        }
+        for (k, chunk) in all.chunks(all.len().div_ceil(4).max(1)).enumerate() {
+            let (files, d) = (chunk.to_vec(), out_dir.join(format!("doc-every-{k}")));
+            jobs.push((format!("klc doc: every program of tests and examples, part {}", k + 1), Box::new(move || doc::every_program(&d, &files))));
+        }
     }
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));

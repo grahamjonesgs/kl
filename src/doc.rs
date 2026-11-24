@@ -627,6 +627,39 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             AstItem::Interrupt(_) | AstItem::Every(_) => {}
         }
     }
+    // Each anchor once per page (a program with errors may define a name
+    // twice; the second gets `-2`).
+    for (pi, page) in set.pages.iter_mut().enumerate() {
+        let mut seen = std::collections::HashSet::new();
+        let mut once = |id: &mut String| {
+            let mut k = 2;
+            let base = id.clone();
+            while !seen.insert(id.clone()) {
+                *id = format!("{base}-{k}");
+                k += 1;
+            }
+        };
+        for it in &mut page.items {
+            once(&mut it.id);
+            for m in &mut it.members {
+                once(&mut m.id);
+            }
+        }
+        for d in &mut page.devices {
+            once(&mut d.id);
+            for r in &mut d.regs {
+                once(&mut r.id);
+            }
+            for q in &mut d.irqs {
+                once(&mut q.id);
+            }
+        }
+        for (ty, it) in methods.iter_mut() {
+            if set.targets.get(ty.as_str()).and_then(|l| l.page) == Some(pi) {
+                once(&mut it.id);
+            }
+        }
+    }
     // Each method under its type.
     for (ty, item) in methods {
         let Some(l) = set.targets.get(&ty).cloned() else { continue };
@@ -785,8 +818,8 @@ impl Set {
             TypeExprKind::Name(n) => {
                 let written = span_text(src, t.span);
                 let shown = if written.is_empty() { n.as_str() } else { written };
-                if n == "Self" {
-                    let link = self_ty.and_then(|k| self.lookup(k));
+                if n == "Self" || shown == "Self" {
+                    let link = self_ty.and_then(|k| self.lookup(k)).or_else(|| self.lookup(&self.mods.key(n, t.span.lo)));
                     out.push(piece(shown, "kw", link));
                 } else if PRIMITIVES.contains(&n.as_str()) || is_reg_int(n) {
                     out.push(piece(shown, "type", builtin_link(n).or_else(|| builtin_link("u64").filter(|_| is_reg_int(n)))));
