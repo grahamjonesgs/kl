@@ -425,7 +425,7 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 | # | Milestone | Status |
 |---|---|---|
 | Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108. **Reviewed** (an Opus review of the language and one of the dispatcher, 2026-11-24): one MAJOR (klc panicked on a `match` on a struct, tuple or string with only `_` and names) and six MINOR findings plus nits, all fixed (e947ffd, ff7e91f, bc187b9, 5f2a93c, 8d6da81, 6f5bab5, c04392b, 4505c32, 7b8433f, 91c853a, 50b2438; plan §20 "The review's fixes"): `cargo test` 4017/4017 and 81 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums only added to, but for the 20 programs using `os` (sleep_ms now sleeps to a deadline); target/kl-native.tar.gz rebuilt. Merged 081a9fa. Board: Linux 448/448 normal and checked, the board's klc 65/65, /usr/bin/klc updated |
-| H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | **done** 2026-11-24 on branch `hw` (H1 add8d28, H2 5b32898, H3 e84d440, H4 af94b84, H5 fc0f385, H6 the docs; plan §21). `cargo test` 4175/4175 and 82 unit tests, debug and release (4017 and 81 before H); editors/vscode-test 108/108; tests/ir.sums: every recorded hash unchanged, 20 lines added; target/kl-native.tar.gz rebuilt. Not yet reviewed, merged or run on the board. Graham (2026-11-24): intrinsics only, no inline assembly |
+| H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | **done** 2026-11-24 on branch `hw` (H1 add8d28, H2 5b32898, H3 e84d440, H4 af94b84, H5 fc0f385, H6 the docs; plan §21). Reviewed 2026-11-24 (~/.cache/kl-hw-review), every finding fixed on `hw` (ef62d78..; plan §21 "The review's fixes": `#[unsafe(link_section)]` with the toolchain's sections refused, over-aligned `[dyn]` elements refused on every path, the mock's timer/UART/WAIT closer to klausscc, atomic.c with C files, wrapping cache ranges). `cargo test` 4283/4283 and 82 unit tests, debug and release (4175 before the fixes, 4017 and 81 before H); editors/vscode-test 108/108; tests/ir.sums: every recorded hash unchanged but cpu_mock's two (its program changed), 52 lines added; target/kl-native.tar.gz rebuilt from the clean tree. Not yet merged or run on the board. Graham (2026-11-24): intrinsics only, no inline assembly |
 | N | Floating point `f64` (software float on KlaussCPU) | chosen. Graham (2026-11-24): `f64` only, no `f32` |
 
 Q's decisions the brief left open (**decided by Claude, for Graham to
@@ -453,7 +453,7 @@ review**; plan §21 has the reasons): `size_of(T)`, `align_of(T)` and
 `offset_of(T, field)` as built-ins taking a type (as `alloc(T)`), typed as
 a literal; Rust's `#[...]` attributes (`#[repr(C)]` a no-op,
 `#[repr(packed)]`, `#[repr(align(N))]` up to 65536, no `packed(N)`;
-`#[align(N)]` and `#[link_section]` on variables); views of misaligned
+`#[align(N)]` and `#[unsafe(link_section)]` on variables); views of misaligned
 packed fields refused on every target (§8.3 traps); packed structs hold
 plain data only; no fixed-address variables (the runtime's linker script
 gives all of DDR away; `ADDR as *raw T` instead); the heap refuses types
@@ -509,7 +509,7 @@ register `KL_MMIO_MOCK` names staying plain.
   atomicity against DMA (the hardware has none).
 - **Memory layout**: **done** in milestone H (`size_of`, `align_of`,
   `offset_of`, packed and aligned structs, `#[align(N)]`,
-  `#[link_section]`). Left: a variable at a fixed address (needs the
+  `#[unsafe(link_section)]`). Left: a variable at a fixed address (needs the
   runtime's linker script to leave memory free), `packed(N)`, packed or
   aligned structs by value across C, heap allocation aligned beyond 8.
 - **Interrupt handlers under Linux**: only `every` (several since

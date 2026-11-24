@@ -3743,7 +3743,8 @@ What was built:
     `#[name(args)]`, `#[name = "text"]`), checked in src/attrs.rs:
     `#[repr(C)]` (a no-op: every Kl struct has C's layout), `#[repr(packed)]`,
     `#[repr(align(N))]` (N a power of two to 65536) on a struct;
-    `#[align(N)]` and `#[link_section = ".x"]` on a top-level variable;
+    `#[align(N)]` and `#[link_section = ".x"]` on a top-level variable
+    (`#[unsafe(link_section = ".x")]` since the review);
     `#[intrinsic]` on a function of klc's own libraries (FnAbi::Intrinsic).
     Attributes elsewhere, unknown ones (with "did you mean"), repeats,
     `packed` with `align`, and `packed(N)` are errors.
@@ -3821,11 +3822,14 @@ What was built:
   structs, arrays, tuples, tagged unions and `Result`; a packed struct
   through a pointer).
 
-Status: built on branch `hw` (H1–H6). `cargo test` 4175/4175 and 82 unit
-tests, debug and release (4017 and 81 before H); editors/vscode-test
-108/108; tests/ir.sums: every recorded hash unchanged, 20 lines added (the
-new programs); target/kl-native.tar.gz rebuilt. Not yet reviewed, merged
-or run on the board: on the board's Linux, run/atomic_every and
+Status: built on branch `hw` (H1–H6), reviewed, and the review's findings
+fixed (below). `cargo test` 4283/4283 and 82 unit tests, debug and release
+(4175 before the fixes, 4017 and 81 before H); editors/vscode-test
+108/108; tests/ir.sums: every recorded hash unchanged but
+tests/hw/cpu_mock's two (its program changed in the review), 52 lines
+added (H's and the review's new programs); target/kl-native.tar.gz rebuilt
+from the clean tree (with the review's programs in its check.sh). Not yet
+merged or run on the board: on the board's Linux, run/atomic_every and
 run/cpu_user are the first user-mode runs of LR/SC through Kl and of MFSR
 TP/CYCLE/STATUS and DCBZ in user mode, which the emulator can't show.
 
@@ -3834,14 +3838,15 @@ src/emu/mmio.rs is the reference):
 
 | | |
 |---|---|
-| time | each register access 100 cycles of mock time; each CLOCK_MS read gives its value, adds 1 and is a millisecond |
-| timer | TIMER_COUNT counts mock time from the last TIMER_PERIOD write, wraps past the period and sets INT_PENDING bit 0, which stays set (no handlers run on the PC); both ignore writes |
-| UART | a TX_DATA byte to stdout, TX_BUSY for 336 cycles, a byte written while busy dropped (logged `drop`); RX_DATA pops what `KL_MMIO_MOCK`'s `uart=HEX` typed, STATUS rx_empty and rx_full (16) |
+| time | each register access 100 cycles of mock time; CLOCK_MS the mock time's milliseconds once the program has used the UART's registers, before that (as before H) each read gives its value, adds 1 and is a millisecond (review: M2) |
+| timer | TIMER_PERIOD 0xfffff at reset, 32 bits (review: M1); TIMER_COUNT counts mock time from the last TIMER_PERIOD write, wraps past the period and sets INT_PENDING bit 0, which stays set (no handlers run on the PC); both ignore writes |
+| UART | a TX_DATA byte to stdout, TX_BUSY for 334 cycles, a byte written while busy dropped (logged `drop`), TX_DATA reads 0; the runtime's stdout bytes wait for the transmitter and make it busy (review: M2); what `KL_MMIO_MOCK`'s `uart=HEX` typed moves into the 16-byte FIFO a byte every 2000 cycles (review: M3), RX_DATA pops one, STATUS rx_empty and rx_full (16) |
 | cache | CACHE_STATUS 0; CACHE_INFO, ICACHE_INFO, L2_INFO the board's |
-| `use cpu;` | a system-register file, CYCLE the mock time; `wait` runs mock time to the timer's next expiry, `delay` by its cycles, `dcbz` zeroes the PC's 32 bytes |
+| `use cpu;` | a system-register file, CYCLE the mock time; `wait` runs mock time to the timer's next expiry (and stops the program if the timer can't interrupt: review M4), `delay` by its cycles (32 bits of units), `dcbz` zeroes the PC's 32 bytes |
 
 A register `KL_MMIO_MOCK` names (a value or a script) stays a plain
-register, so every earlier test's log is unchanged. tests/suite.rs types
+register, so every earlier test's log is unchanged; naming RX_DATA keeps
+STATUS plain too (review: M7). tests/suite.rs types
 `// uart-in:` into the FIFO, and compares x86's stdout with `// uart:` when
 there is no `// out:`.
 
@@ -3913,7 +3918,11 @@ review**), and why:
   entry breaks the program beyond Kl's checks) and `dcbz` (it zeroes 32
   bytes whatever they hold). Reads, the cycle counter, WAIT, DELAY and the
   cache operations (which write dirty lines back before dropping them, so
-  no CPU write is lost) are safe.
+  no CPU write is lost) are safe: none breaks memory safety. Safe is not
+  "always returns": `mfsr` of a register the bitstream lacks (an MPU or
+  TLB register) is an illegal instruction that stops the CPU, and WAIT
+  with no interrupt able to wake it sleeps for good (lib/cpu.kl and the
+  guide say so).
 - **Under Linux** `mtsr` is refused even for TP (user-writable, but musl's
   thread pointer: a write breaks errno and every thread-local), as are
   WAIT, DELAY (privileged) and the cache controller (MMIO the kernel owns;
@@ -3933,7 +3942,7 @@ review**), and why:
 Invariants for a reviewer to attack:
 
 1. The IR of every program not using H's features is byte-identical
-   (tests/ir.sums: every recorded hash unchanged, 17 lines added).
+   (tests/ir.sums: every recorded hash unchanged, 20 lines added).
 2. For every struct, tuple and tagged union, LLVM's layout of the type klc
    writes is klc's (`size_align`, `field_offsets`, `record_offsets`): the
    same size, and each field at klc's offset through the mapped GEP index.
@@ -3957,8 +3966,9 @@ Invariants for a reviewer to attack:
    in place; the register argument is a constant variant; a user-mode
    target gets only the user-mode ones.
 8. A bare-metal link includes atomic.c exactly when the IR has `atomicrmw`
-   or `cmpxchg`.
-9. A mock register named in KL_MMIO_MOCK behaves as before H.
+   or `cmpxchg`, or the program has C files (since the review: F1).
+9. A mock register named in KL_MMIO_MOCK behaves as before H (and so does
+   STATUS when RX_DATA is named: the review's M7).
 
 Tests: tests/run/layout, layout_explicit, ffi_repr (with repr.c), atomic_every, cpu_user;
 tests/hw/atomic_irq, cpu_mock, cpu_baremetal; tests/fail/layout_errors,
@@ -3972,4 +3982,72 @@ where its targets say.
 Known limitations (the guide's chapter 18): SeqCst only, integers only,
 atomic against this core only (not DMA); no `packed(N)`; packed and aligned
 structs only through pointers across C; no fixed-address variables; the
-heap's alignment 8; no raw LR/SC.
+heap's alignment 8; no raw LR/SC. A source break: `size_of`, `align_of`
+and `offset_of` are built-in functions, so a program's own function of one
+of those names (which built before H) must be renamed (locals and methods
+may keep them).
+
+**The review's fixes** (2026-11-24; four reviews, ~/.cache/kl-hw-review:
+layout, packed fields, atomics and intrinsics, the mock and tools; each
+finding checked before fixing, none found wrong; the packed-fields review
+found nothing):
+
+- **MAJOR 1, ef62d78**: `#[link_section = ".init_array"]` in safe code
+  made the C runtime call an arbitrary word before `main` (`.text`,
+  `.tdata`, `.fini_array`, `.eh_frame` crashed; `.bss` with a non-zero
+  start was a raw clang error). The attribute is now Rust 2024's unsafe
+  one, `#[unsafe(link_section = "...")]` (ast::Attr::unsafe_; plain
+  `link_section` is an error, `unsafe(...)` around another attribute one
+  too); even so the toolchain's sections are refused (attrs.rs
+  RESERVED_SECTIONS: `.init_array*`, `.fini_array*`, `.preinit_array*`,
+  `.ctors*`, `.dtors*`, `.init`, `.fini`, `.text*`, `.tdata*`, `.tbss*`,
+  `.data.rel.ro*`, `.got*`, `.plt*`, `.eh_frame*`, `.gcc_except_table*`,
+  `.dynamic*`, `.dynsym*`, `.dynstr*`, `.hash`, `.gnu.hash*`,
+  `.gnu.version*`, `.rel`, `.rela`, `.interp*`, `.note*`, `.debug*`,
+  `.zdebug*`, `.stab*`, `.comment`, `.symtab`, `.strtab`, `.shstrtab`; the
+  ones beyond the review's list each crashed or failed to link on x86);
+  a variable in `.bss`/`.sbss`/`.lbss` (and `.bss.x`) must start as zero.
+  klc fmt, the VS Code and Vim grammars, klc doc and hover know the
+  spelling. tests/fail/link_section, tests/run/link_section, fmt_tests
+  `hardware_syntax`.
+- **MAJOR 2, 0ed821f**: a `[dyn]` of an over-aligned type escaped the
+  heap-alignment check through an enum variant's values, a tuple field and
+  Option/Result (elements at 16 mod 32). names.rs `dyn_overaligned`
+  recurses through arrays, pointers, slices, boxes, `[dyn]`s, function
+  types, tuples, Option and Result, and runs over enum variants as over
+  struct fields; `append` and `clone`, the only places a `[dyn]`'s elements
+  are allocated, refuse one as a backstop (silent once a type reported it:
+  Globals::dyn_align_reported). tests/fail/dyn_overaligned (every path),
+  tests/run/dyn_align8 (align(8) still accepted everywhere).
+- **Minor**: M7 c8ea85e (a script naming RX_DATA keeps STATUS plain, so
+  pre-H scripts don't hang: tests/hw/mock_old_rx); M1 f3c6e92 (TIMER_PERIOD
+  0xfffff at reset, reads modelled, 32 bits; tests/hw/cpu_mock's pending
+  check now meaningful); M2 and M3 c4423d2 (stdout makes the mock's TX busy
+  and takes its time; CLOCK_MS from mock time once the UART's registers
+  are used, kept as before H until then so that no old log changes; typed
+  bytes arrive one per 2000 cycles into a 16-byte FIFO:
+  tests/hw/mock_uart_timing); M4 567d3f1 (`cpu.wait()` with nothing able to
+  wake the CPU stops the mock, as klausscc's WaitForever:
+  tests/hw/mock_wait_forever); M6 e9a2f4f (a second `uart=` appends:
+  tests/hw/mock_uart_two); F1 2b6a171 (bare-metal C files link atomic.c:
+  tests/run/ffi_atomic); F2 85066a6 (a cache range that wraps is the whole
+  cache: tests/hw/cache_range_wrap); X1 d0cf539 (tests/run/atomic_minmax);
+  X2 88ee3b0 (tests/hw/mock_devices kills the surviving mock mutants but
+  "INT_PENDING/TIMER_COUNT writable", which is equivalent: a modelled
+  register's read never looks at the file); X3 ddbef27
+  (tests/run/packed_agg, failing on bare metal without the aggregate copy).
+- **Nits**: cf4e611 (T1: klc doc and hover show a variable's attributes:
+  tests/doc `names`, tests/lsp `hardware`); 2fff82b (M5: UART byte 334
+  cycles, `delay` 32 bits, TX_DATA reads 0; the other mock/emulator
+  differences documented in klrt.c and the guide); fac4394 (F3:
+  tests/fail/cpu_linux refuses all three missing cache intrinsics and
+  allows `dcbz`); 567d3f1 (F4: lib/cpu.kl and the guide say which safe
+  calls stop the CPU; above, "safe" no longer reads as "returns"); bc86477
+  (T2: `align(2^64)` one error, `#[repr(C, C)]` an error:
+  tests/fail/repr_args); 3f13d75 (D1: chapter 18 on the mock and `uart=`);
+  b940db2 (C1: the reserved names documented); 5e39ee7 (L2: `(0x1000 + 4)
+  as *raw T` takes u64 as a bare literal does, safe as it is:
+  tests/run/address_expr); invariant 1's count (20 lines, not 17).
+- tests/ir.sums (6916aa0): every recorded hash unchanged but
+  tests/hw/cpu_mock's two, whose program changed (M1, M4); 32 lines added
+  for the 16 new programs.
