@@ -17,6 +17,13 @@
 //! - A match is exhaustive when `_` isn't useful against all its rows
 //!   (arms with a guard don't count); else the message shows values not
 //!   covered (witnesses), built by the same recursion.
+//!
+//! Alternatives are expanded into rows only where they head one, and the
+//! constructors (or alternatives) that leave the same sub-problem are
+//! tried once, so `(A | B | C | D, A | B | C | D, ...)` is checked in
+//! linear time. The problem is NP-complete in general all the same: a
+//! check that takes more than `COVERAGE_LIMIT` steps stops with an error
+//! (as rustc's pattern complexity limit does).
 
 use super::*;
 
@@ -34,7 +41,7 @@ enum Ctor {
 
 /// A pattern as the algorithm sees it: `_` (also a name), or a
 /// constructor with a pattern for each of its values.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum P {
     Wild,
     C(Ctor, Vec<P>),
@@ -68,16 +75,54 @@ impl P {
 
 type Row = Vec<P>;
 
+/// The most steps (calls of `useful` and `missing`) the check of one
+/// pattern or `match` may take: far beyond any match written by hand
+/// (each step is a pass over the rows; this many take a few seconds).
+pub(super) const COVERAGE_LIMIT: u64 = 1_000_000;
+
 impl FnChecker<'_> {
-    /// Does the pattern match every value of type `t`?
+    /// Start counting the steps of a new check.
+    fn cov_start(&self) {
+        self.cov_steps.set(0);
+    }
+
+    /// Count a step: true once the check has gone past the limit (its
+    /// answers are then meaningless and every caller unwinds at once).
+    fn cov_tick(&self) -> bool {
+        let n = self.cov_steps.get() + 1;
+        self.cov_steps.set(n);
+        n > COVERAGE_LIMIT
+    }
+
+    fn cov_gave_up(&self) -> bool {
+        self.cov_steps.get() > COVERAGE_LIMIT
+    }
+
+    fn too_complex(&mut self, span: Span, what: &str) {
+        self.diags.push(
+            Diag::error(span, format!("this {what} is too complex to check for the values it misses"))
+                .note(None, format!("Kl gives up after {COVERAGE_LIMIT} steps, as rustc does past its pattern complexity limit"))
+                .help("split it: match on one part, then on the next in an inner `match`"),
+        );
+    }
+
+    /// Does the pattern match every value of type `t`? (False when that
+    /// is too complex to tell: the pattern is then taken as refutable.)
     pub(super) fn covers_all(&self, p: &hir::Pat, t: &Type) -> bool {
-        self.missing(&[vec![P::of(p)]], std::slice::from_ref(t)).is_none()
+        self.cov_start();
+        let m = self.missing(&[vec![P::of(p)]], std::slice::from_ref(t));
+        m.is_none() && !self.cov_gave_up()
     }
 
     /// A `let` without `else` (milestone Q): its pattern must match every
     /// value (else reported, with one it misses).
     pub(super) fn irrefutable_let(&mut self, p: &hir::Pat, t: &Type, span: Span) {
-        let Some(w) = self.missing(&[vec![P::of(p)]], std::slice::from_ref(t)) else { return };
+        self.cov_start();
+        let m = self.missing(&[vec![P::of(p)]], std::slice::from_ref(t));
+        if self.cov_gave_up() {
+            return self.too_complex(span, "pattern");
+        }
+        let Some(w) = m else { return };
         let shown = self.shown(&w[0], t);
         self.diags.push(
             Diag::error(span, format!("this pattern doesn't match every value (`{shown}` isn't matched), so a `let` without `else` can't use it"))
@@ -106,16 +151,32 @@ impl FnChecker<'_> {
         }
     }
 
-    /// The rows with alternatives at their head made one row each.
-    fn expand(rows: &[Row]) -> Vec<Row> {
+    /// The rows with alternatives at their head made one row each (the
+    /// rows themselves when none has).
+    fn expand(rows: &[Row]) -> std::borrow::Cow<'_, [Row]> {
+        if !rows.iter().any(|r| matches!(r.first(), Some(P::Or(_)))) {
+            return std::borrow::Cow::Borrowed(rows);
+        }
         let mut out = Vec::new();
         for r in rows {
             match r.first() {
                 Some(P::Or(alts)) => {
                     let more: Vec<Row> = alts.iter().map(|a| std::iter::once(a.clone()).chain(r[1..].iter().cloned()).collect()).collect();
-                    out.extend(Self::expand(&more));
+                    out.extend(Self::expand(&more).into_owned());
                 }
                 _ => out.push(r.clone()),
+            }
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
+    /// Alternatives with the nested ones flattened, in order.
+    fn alternatives(alts: &[P]) -> Vec<&P> {
+        let mut out = Vec::new();
+        for a in alts {
+            match a {
+                P::Or(more) => out.extend(Self::alternatives(more)),
+                _ => out.push(a),
             }
         }
         out
@@ -126,7 +187,7 @@ impl FnChecker<'_> {
     fn specialize(rows: &[Row], c: &Ctor, n: usize) -> Vec<Row> {
         let rows = Self::expand(rows);
         let mut out = Vec::new();
-        for r in &rows {
+        for r in rows.iter() {
             match &r[0] {
                 P::Wild => {
                     let mut v = vec![P::Wild; n];
@@ -153,65 +214,125 @@ impl FnChecker<'_> {
     /// Is the row `q` (of values of types `tys`) useful against `rows`: is
     /// there a value it matches that none of them does?
     fn useful(&self, rows: &[Row], q: &[P], tys: &[Type]) -> bool {
-        if q.is_empty() {
+        // (Every pattern matches some value: with no rows left, `q` is
+        // useful.)
+        if q.is_empty() || rows.is_empty() {
             return rows.is_empty();
         }
-        let rows = &Self::expand(rows);
+        if self.cov_tick() {
+            return false;
+        }
+        let rows = &*Self::expand(rows);
         let t = &tys[0];
         match &q[0] {
-            P::Or(alts) => alts.iter().any(|a| {
-                let mut q2 = vec![a.clone()];
-                q2.extend(q[1..].iter().cloned());
-                self.useful(rows, &q2, tys)
-            }),
+            P::Or(alts) => {
+                // The sub-problem each alternative leaves (after its
+                // constructor, if it has one); each different one once.
+                let mut tried: Vec<(Vec<Row>, Vec<P>, Vec<Type>)> = Vec::new();
+                for a in Self::alternatives(alts) {
+                    let sub = match a {
+                        P::C(c, ps) => self.specialized(rows, c, ps, q, tys),
+                        _ => {
+                            let mut q2 = vec![P::Wild];
+                            q2.extend(q[1..].iter().cloned());
+                            (rows.to_vec(), q2, tys.to_vec())
+                        }
+                    };
+                    if tried.contains(&sub) {
+                        continue;
+                    }
+                    if self.useful(&sub.0, &sub.1, &sub.2) {
+                        return true;
+                    }
+                    if self.cov_gave_up() {
+                        return false;
+                    }
+                    tried.push(sub);
+                }
+                false
+            }
             P::C(c, ps) => {
-                let n = self.ctor_tys(t, c).len().max(ps.len());
-                let mut ts = self.ctor_tys(t, c);
-                ts.resize(n, Type::Error);
-                ts.extend(tys[1..].iter().cloned());
-                let mut q2 = ps.clone();
-                q2.resize(n, P::Wild);
-                q2.extend(q[1..].iter().cloned());
-                self.useful(&Self::specialize(rows, c, n), &q2, &ts)
+                let (rows, q2, ts) = self.specialized(rows, c, ps, q, tys);
+                self.useful(&rows, &q2, &ts)
             }
             P::Wild => {
                 let heads: Vec<&Ctor> = rows.iter().filter_map(|r| if let P::C(c, _) = &r[0] { Some(c) } else { None }).collect();
                 match self.ctors(t) {
-                    Some(all) if !all.is_empty() && all.iter().all(|c| heads.contains(&c)) => all.iter().any(|c| {
-                        let mut ts = self.ctor_tys(t, c);
-                        let n = ts.len();
-                        ts.extend(tys[1..].iter().cloned());
-                        let mut q2 = vec![P::Wild; n];
-                        q2.extend(q[1..].iter().cloned());
-                        self.useful(&Self::specialize(rows, c, n), &q2, &ts)
-                    }),
+                    Some(all) if !all.is_empty() && all.iter().all(|c| heads.contains(&c)) => {
+                        let mut tried: Vec<(Vec<Row>, Vec<P>, Vec<Type>)> = Vec::new();
+                        for c in &all {
+                            let sub = self.specialized(rows, c, &[], q, tys);
+                            if tried.contains(&sub) {
+                                continue;
+                            }
+                            if self.useful(&sub.0, &sub.1, &sub.2) {
+                                return true;
+                            }
+                            if self.cov_gave_up() {
+                                return false;
+                            }
+                            tried.push(sub);
+                        }
+                        false
+                    }
                     _ => self.useful(&Self::default_rows(rows), &q[1..], &tys[1..]),
                 }
             }
         }
     }
 
+    /// The problem left once the first value is constructor `c` with
+    /// values matching `ps` (missing ones `_`): the rows specialized, the
+    /// row `q` with its head replaced by `ps`, and the types likewise.
+    fn specialized(&self, rows: &[Row], c: &Ctor, ps: &[P], q: &[P], tys: &[Type]) -> (Vec<Row>, Vec<P>, Vec<Type>) {
+        let mut ts = self.ctor_tys(&tys[0], c);
+        let n = ts.len().max(ps.len());
+        ts.resize(n, Type::Error);
+        ts.extend(tys[1..].iter().cloned());
+        let mut q2 = ps.to_vec();
+        q2.resize(n, P::Wild);
+        q2.extend(q[1..].iter().cloned());
+        (Self::specialize(rows, c, n), q2, ts)
+    }
+
     /// Values of types `tys` that no row matches, if there are any: one
     /// witness pattern per type.
     fn missing(&self, rows: &[Row], tys: &[Type]) -> Option<Vec<P>> {
-        if tys.is_empty() {
-            return rows.is_empty().then(Vec::new);
+        if rows.is_empty() {
+            return Some(vec![P::Wild; tys.len()]);
         }
-        let rows = &Self::expand(rows);
+        if tys.is_empty() {
+            return None;
+        }
+        if self.cov_tick() {
+            return None;
+        }
+        let rows = &*Self::expand(rows);
         let t = &tys[0];
         let heads: Vec<&Ctor> = rows.iter().filter_map(|r| if let P::C(c, _) = &r[0] { Some(c) } else { None }).collect();
         let all = self.ctors(t).filter(|a| !a.is_empty());
         if let Some(all) = all.as_ref().filter(|a| a.iter().all(|c| heads.contains(&c))) {
+            // Constructors leaving the same rows (and types) have the same
+            // answer: each is tried once.
+            let mut tried: Vec<(Vec<Row>, Vec<Type>)> = Vec::new();
             for c in all {
                 let mut ts = self.ctor_tys(t, c);
                 let n = ts.len();
                 ts.extend(tys[1..].iter().cloned());
-                if let Some(mut w) = self.missing(&Self::specialize(rows, c, n), &ts) {
+                let sub = (Self::specialize(rows, c, n), ts);
+                if tried.contains(&sub) {
+                    continue;
+                }
+                if let Some(mut w) = self.missing(&sub.0, &sub.1) {
                     let rest = w.split_off(n);
                     let mut out = vec![P::C(c.clone(), w)];
                     out.extend(rest);
                     return Some(out);
                 }
+                if self.cov_gave_up() {
+                    return None;
+                }
+                tried.push(sub);
             }
             return None;
         }
@@ -269,13 +390,18 @@ impl FnChecker<'_> {
     /// as covering their patterns.
     pub(super) fn check_coverage(&mut self, sty: &Type, arms: &[ast::Arm], out: &[hir::Arm], span: Span) {
         let tys = [sty.clone()];
+        self.cov_start();
         let mut rows: Vec<Row> = Vec::new();
         for (a, h) in arms.iter().zip(out) {
             let mut mine: Vec<Row> = Vec::new();
             for (p, hp) in a.pats.iter().zip(&h.pats) {
                 let q = vec![P::of(hp)];
                 let above: Vec<Row> = rows.iter().chain(&mine).cloned().collect();
-                if !self.useful(&above, &q, &tys) {
+                let useful = self.useful(&above, &q, &tys);
+                if self.cov_gave_up() {
+                    return self.too_complex(span, "match");
+                }
+                if !useful {
                     let why = if above.iter().any(|r| r[0].total()) {
                         "an earlier pattern matches every value".to_string()
                     } else {
@@ -297,7 +423,13 @@ impl FnChecker<'_> {
                 rows.extend(mine);
             }
         }
-        let Some(_) = self.missing(&rows, &tys) else { return };
+        let m = self.missing(&rows, &tys);
+        if self.cov_gave_up() {
+            return self.too_complex(span, "match");
+        }
+        if m.is_none() {
+            return;
+        }
         // What isn't covered, per constructor at the top when the type has
         // a list of them.
         let wits: Vec<P> = match self.ctors(sty) {
@@ -311,6 +443,9 @@ impl FnChecker<'_> {
                 .collect(),
             _ => self.missing(&rows, &tys).into_iter().flatten().collect(),
         };
+        if self.cov_gave_up() {
+            return self.too_complex(span, "match");
+        }
         let flat = wits.iter().all(|w| matches!(w, P::C(_, ps) if ps.iter().all(|p| matches!(p, P::Wild))));
         match sty {
             Type::Enum(e) | Type::Tagged(e) if flat => {

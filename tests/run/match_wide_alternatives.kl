@@ -1,0 +1,27 @@
+// Alternatives in many places of one pattern (milestone Q's review): the
+// coverage check tries each different sub-problem once, so this takes
+// linear time, not 4^16 steps (it took minutes).
+enum E { A, B, C, D }
+
+fn f(t: (E, E, E, E, E, E, E, E, E, E, E, E, E, E, E, E)) -> i64 {
+    match t {
+        (E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D, E.A | E.B | E.C | E.D) => 1,
+    }
+}
+
+fn g(t: (E, E, E, E, E, E, E, E, E, E, E, E, E, E, E, E)) -> i64 {
+    match t {
+        (E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B, E.A | E.B) => 1,
+        (E.C | E.D, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => 2,
+        _ => 3,
+    }
+}
+
+fn main() {
+    let t = (E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A, E.A);
+    let u = (E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.B, E.C);
+    let v = (E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D, E.D);
+    print(f(t), f(u), f(v), " ", g(t), g(u), g(v), "\n");
+}
+
+// out: 111 132

@@ -75,6 +75,7 @@ impl<'a> FnChecker<'a> {
             func_id: None,
             block_spans: Vec::new(),
             pending_stmts: Vec::new(),
+            cov_steps: std::cell::Cell::new(0),
         }
     }
 }
@@ -616,6 +617,9 @@ struct FnChecker<'a> {
     /// Statements a statement adds after itself in its block (a let-else
     /// with several names binds each with a `let` of its own).
     pending_stmts: Vec<hir::Stmt>,
+    /// Steps taken by the coverage check of one pattern or `match`
+    /// (check/coverage.rs), which gives up past `COVERAGE_LIMIT`.
+    cov_steps: std::cell::Cell<u64>,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.

@@ -282,6 +282,9 @@ e76effc50f1600c3 klausscpu-linux tests/run/main_result_struct.kl
 b8acfa69b217345e x86_64-linux tests/run/match_review.kl
 917eff04364515c0 klausscpu-linux tests/run/match_review.kl
 6475d548bc0332cc klausscpu-none tests/run/match_review.kl
+30c8948ee9b2ab97 x86_64-linux tests/run/match_wide_alternatives.kl
+9b8de1e0f2fcad81 klausscpu-linux tests/run/match_wide_alternatives.kl
+05139d8f128375b7 klausscpu-none tests/run/match_wide_alternatives.kl
 c7fd2d78c9d1f4a7 x86_64-linux tests/run/methods.kl
 712e306f4f787125 klausscpu-linux tests/run/methods.kl
 3a417e94184bb607 klausscpu-none tests/run/methods.kl
