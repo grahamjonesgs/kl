@@ -2505,6 +2505,15 @@ impl FnChecker<'_> {
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
                     return err_expr(span);
                 }
+                // The heap's alignment (milestone H review, MAJOR 2): a
+                // clone allocates the copies of its [dyn] arrays.
+                if let Some(e) = crate::names::heap_overaligned(&x.ty, self.g, true) {
+                    if !self.g.dyn_align_reported.borrow().contains(&e) {
+                        self.heap_align(&e, args[0].span);
+                        self.g.dyn_align_seen(&e);
+                    }
+                    return err_expr(span);
+                }
                 let t = x.ty.clone();
                 mk(H::Clone(Box::new(x)), t)
             }
@@ -2537,6 +2546,21 @@ impl FnChecker<'_> {
                         None
                     }
                 };
+                // The heap's alignment (milestone H review, MAJOR 2): the
+                // one place a [dyn] array's elements are allocated, so an
+                // over-aligned element type a type missed is caught here
+                // (once reported in a type, not again).
+                let mut misaligned = false;
+                if let Some(Type::Dyn(t)) = &target
+                    && crate::types::size_align(t, &self.g.defs()).1 > 8
+                {
+                    misaligned = true;
+                    if !self.g.dyn_align_reported.borrow().contains(t) {
+                        let t = (**t).clone();
+                        self.heap_align(&t, args[0].span);
+                        self.g.dyn_align_seen(&t);
+                    }
+                }
                 let mut vals = Vec::new();
                 for a in &args[1..] {
                     vals.push(match &target {
@@ -2550,7 +2574,7 @@ impl FnChecker<'_> {
                         None => self.expr(a, None),
                     });
                 }
-                if read_only || (target.is_none() && !p.ty.is_flexible()) {
+                if read_only || misaligned || (target.is_none() && !p.ty.is_flexible()) {
                     return err_expr(span);
                 }
                 mk(H::Append(Box::new(p), vals), Type::Unit)

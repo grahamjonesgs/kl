@@ -1,0 +1,51 @@
+// Milestone H review (MAJOR 2): the heap-alignment check of [dyn] arrays
+// looks inside tuples, Options, Results and enum variants, and still lets
+// through what the heap's 8 bytes align: an `align(8)` struct, a tuple of
+// one, a u64.
+#[repr(align(8))]
+struct Q8 { a: u32 }
+
+struct H { v: Option<[dyn]Q8>, t: (u8, [dyn]Q8) }
+enum E { A([dyn]Q8), B((u8, [dyn]u64)) }
+
+fn total(e: *E) -> u64 {
+    match *e {
+        E.A(v) => {
+            var s: u64 = 0;
+            for q in v { s += q.a as u64; }
+            s
+        }
+        E.B(t) => {
+            var s: u64 = t.0 as u64;
+            for x in t.1 { s += x; }
+            s
+        }
+    }
+}
+
+fn main() {
+    var h = H { v: Some([]), t: (1, []) };
+    append(&h.t.1, Q8 { a: 2 }, Q8 { a: 3 });
+    if let Some(v) = h.v {
+        var w = v;
+        append(&w, Q8 { a: 4 });
+        h.v = Some(w);
+    }
+    var a: [dyn]Q8 = [];
+    append(&a, Q8 { a: 5 }, Q8 { a: 6 });
+    var e = E.A(a);
+    let c = clone(h);
+    var b: [dyn]u64 = [];
+    append(&b, 7, 8);
+    var f = E.B((9, b));
+    print(h.t.1.len, " ", h.t.1[1].a, " ", total(&e), " ", total(&f), " ", c.t.1[0].a, " ", &h.t.1[1] as u64 % 8, "\n");
+    if let Some(v) = h.v { print(v[0].a, "\n"); free(v); }
+    free(h.t.1);
+    if let Some(v) = c.v { free(v); }
+    free(c.t.1);
+    if let E.A(v) = e { free(v); }
+    if let E.B(t) = f { free(t.1); }
+}
+
+// out: 2 3 11 24 2 0
+// out: 4
