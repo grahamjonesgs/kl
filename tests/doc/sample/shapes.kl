@@ -114,5 +114,12 @@ fn private_helper() {}
 device Gadget at 0xF009_0000 {
     /// The control register.
     reg ctl : RW u8 @ 0x00 linux { on: bit 0, mode: bits 3..1 } // CTL
-    reg data : R u32 @ 0x08;
+    reg data : R u32 @ 0x08; // DATA, see https://example.com/a
 }
+
+/// A long string, cut on its page.
+pub let GREETING: str = "hello, this is a long string constant for the doc pages to cut";
+
+/// A value with a comment in it.
+pub let SUM: i64 = 1 // one
+    + 2;

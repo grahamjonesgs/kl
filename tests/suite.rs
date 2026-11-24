@@ -1915,6 +1915,8 @@ fn main() {
         let d = out_dir.clone();
         jobs.push(("klc doc: klc's libraries, the built-ins and the board's registers".into(), Box::new(move || doc::library_pages(&d))));
         let d = out_dir.clone();
+        jobs.push(("klc doc: a program's names stay its own; modules named index and builtins".into(), Box::new(move || doc::names(&d))));
+        let d = out_dir.clone();
         jobs.push(("klc doc: klc test --doc (the sample, failures, the libraries)".into(), Box::new(move || doc::doc_tests(&d))));
         let mut all = Vec::new();
         for dir in [root.join("run"), root.join("hw"), root.join("../examples"), root.join("fail"), root.join("klctest"), guide_out.clone()] {

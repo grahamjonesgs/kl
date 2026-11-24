@@ -61,20 +61,47 @@ pub struct CodeBlock {
     pub line: usize,
 }
 
+/// The words of an info string after the language that klc test --doc
+/// knows (rustdoc's style too: `no_run` alone, `kl,no_run`).
+pub const FLAGS: &[&str] = &["no_run", "ignore", "fragment"];
+
 impl CodeBlock {
-    /// The language: the info string's first word ("" for none).
-    pub fn lang(&self) -> &str {
-        self.info.split_whitespace().next().unwrap_or("")
+    /// The info string's words: split at white space and commas.
+    fn words(&self) -> Vec<&str> {
+        self.info.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect()
     }
 
-    /// Is it Kl code (no language, or `kl`)?
+    /// The language: the info string's first word ("" for none, or when
+    /// the first word is a flag: ```` ```no_run ```` is Kl).
+    pub fn lang(&self) -> &str {
+        match self.words().first() {
+            Some(w) if !FLAGS.contains(w) => self.info.split(|c: char| c.is_whitespace() || c == ',').find(|w| !w.is_empty()).unwrap_or(""),
+            _ => "",
+        }
+    }
+
+    /// Is it Kl code (no language, `kl`, or only flags)?
     pub fn is_kl(&self) -> bool {
         matches!(self.lang(), "" | "kl")
     }
 
-    /// Does its info string have the word `w` after the language?
+    /// Does its info string have the flag `w`?
     pub fn has(&self, w: &str) -> bool {
-        self.info.split_whitespace().skip(1).any(|x| x == w)
+        self.words().contains(&w)
+    }
+
+    /// Why this fence may not be tested as meant: a language that looks
+    /// like a flag (`norun`, `should_panic`, `kl-no_run`), or a Kl fence
+    /// with a word klc test --doc doesn't know.
+    pub fn suspicious(&self) -> Option<String> {
+        let words = self.words();
+        if self.is_kl() {
+            let unknown: Vec<&str> = words.iter().copied().filter(|w| *w != "kl" && !FLAGS.contains(w)).collect();
+            return (!unknown.is_empty()).then(|| format!("unknown word `{}` in the fence's info string `{}`: klc test --doc knows {}", unknown[0], self.info, FLAGS.join(", ")));
+        }
+        let l = self.lang().to_ascii_lowercase();
+        let flaggy = l.starts_with("kl") || ["run", "ignore", "fragment", "panic", "fail", "test"].iter().any(|f| l.contains(f));
+        flaggy.then(|| format!("the fence ```{} isn't Kl, so it isn't tested (write ```kl no_run, ```kl ignore or ```text)", self.info))
     }
 }
 
@@ -226,6 +253,13 @@ fn interrupts(l: &str) -> bool {
 
 /// Parse lines (`base`: the first's line in the document) into blocks.
 fn parse(lines: &[&str], base: usize) -> Vec<Block> {
+    parse_at(lines, base, 0)
+}
+
+/// `parse` at nesting `depth`: from MAX_NESTING on, quotes and lists are
+/// paragraphs' text.
+fn parse_at(lines: &[&str], base: usize, depth: usize) -> Vec<Block> {
+    let deep = depth >= MAX_NESTING;
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -274,7 +308,7 @@ fn parse(lines: &[&str], base: usize) -> Vec<Block> {
             i += 1;
             continue;
         }
-        if l.trim_start().starts_with('>') {
+        if !deep && l.trim_start().starts_with('>') {
             let mut inner = Vec::new();
             let mut j = i;
             while j < lines.len() && !blank(lines[j]) {
@@ -287,12 +321,12 @@ fn parse(lines: &[&str], base: usize) -> Vec<Block> {
                 }
                 j += 1;
             }
-            out.push(Block::Quote(parse(&inner, base + i)));
+            out.push(Block::Quote(parse_at(&inner, base + i, depth + 1)));
             i = j;
             continue;
         }
-        if let Some((kind, start, _, _)) = list_marker(l) {
-            let (block, next) = parse_list(lines, i, kind, start, base);
+        if let Some((kind, start, _, _)) = list_marker(l).filter(|_| !deep) {
+            let (block, next) = parse_list(lines, i, kind, start, base, depth);
             out.push(block);
             i = next;
             continue;
@@ -310,7 +344,7 @@ fn parse(lines: &[&str], base: usize) -> Vec<Block> {
 }
 
 /// A list starting at line `i`; the block and the line after it.
-fn parse_list(lines: &[&str], mut i: usize, kind: char, start: Option<u64>, base: usize) -> (Block, usize) {
+fn parse_list(lines: &[&str], mut i: usize, kind: char, start: Option<u64>, base: usize, depth: usize) -> (Block, usize) {
     let mut items = Vec::new();
     let mut tight = true;
     let ordered = start.is_some();
@@ -353,7 +387,7 @@ fn parse_list(lines: &[&str], mut i: usize, kind: char, start: Option<u64>, base
         while item.len() > 1 && item.last().is_some_and(|x| x.is_empty()) {
             item.pop();
         }
-        items.push(parse(&item, base + item_line));
+        items.push(parse_at(&item, base + item_line, depth + 1));
         i = j;
         if i >= lines.len() {
             break;
@@ -461,22 +495,102 @@ fn run_end(s: &[u8], i: usize, c: u8) -> usize {
     j
 }
 
-/// Where the code span opened by the `n` backticks at `i` closes: the
-/// start of the next run of exactly `n` backticks.
-fn code_close(s: &[u8], from: usize, n: usize) -> Option<usize> {
-    let mut j = from;
-    while j < s.len() {
-        if s[j] == b'`' {
-            let e = run_end(s, j, b'`');
-            if e - j == n {
-                return Some(j);
-            }
-            j = e;
-        } else {
-            j += 1;
+/// How deep blocks (quotes, lists) and inline spans (emphasis, links) may
+/// nest; deeper, the rest is text (the review's m4: 20 000 nested quotes
+/// overflowed the stack).
+pub const MAX_NESTING: usize = 64;
+
+/// Searches for closing delimiters, remembered so that a line of openers
+/// without closers (`*a *a *a ...`) costs linear time, not quadratic.
+#[derive(Default)]
+struct Closers {
+    /// Per backtick run length: the last search's start and result.
+    code: std::collections::HashMap<usize, (usize, Option<usize>)>,
+    /// Per emphasis delimiter (`*`, `**`): a start from which none closes.
+    no_close: [Option<usize>; 2],
+    /// The next `]`, `)` and `>` at or after the last search's start.
+    next: [(usize, Option<usize>); 3],
+}
+
+impl Closers {
+    /// Where the code span opened by a run of `n` backticks ending at
+    /// `from` closes: the start of the next run of exactly `n` backticks.
+    fn code(&mut self, s: &[u8], from: usize, n: usize) -> Option<usize> {
+        if let Some(&(f, r)) = self.code.get(&n)
+            && from >= f
+            && r.is_none_or(|c| c >= from)
+        {
+            return r;
         }
+        let mut j = from;
+        let mut r = None;
+        while j < s.len() {
+            if s[j] == b'`' {
+                let e = run_end(s, j, b'`');
+                if e - j == n {
+                    r = Some(j);
+                    break;
+                }
+                j = e;
+            } else {
+                j += 1;
+            }
+        }
+        self.code.insert(n, (from, r));
+        r
     }
-    None
+
+    /// The next byte `c` (one of `]`, `)`, `>`) at or after `from`.
+    fn next(&mut self, s: &[u8], from: usize, c: u8) -> Option<usize> {
+        let k = match c {
+            b']' => 0,
+            b')' => 1,
+            _ => 2,
+        };
+        let (f, r) = self.next[k];
+        if from >= f && r.is_none_or(|p| p >= from) && (f, r) != (0, None) {
+            return r;
+        }
+        let r = s[from.min(s.len())..].iter().position(|&x| x == c).map(|p| from + p);
+        self.next[k] = (from, r);
+        r
+    }
+
+    /// The start of the next unescaped `delim` in `s[from..]` that isn't
+    /// inside a code span and is preceded by a non-space.
+    fn emphasis(&mut self, s: &str, from: usize, delim: &str) -> Option<usize> {
+        let k = delim.len() - 1;
+        if self.no_close[k].is_some_and(|f| from >= f) {
+            return None;
+        }
+        let b = s.as_bytes();
+        let mut j = from;
+        while j < b.len() {
+            match b[j] {
+                b'\\' => j += 2,
+                b'`' => {
+                    let e = run_end(b, j, b'`');
+                    j = match self.code(b, e, e - j) {
+                        Some(c) => run_end(b, c, b'`'),
+                        None => e,
+                    };
+                }
+                _ if b[j..].starts_with(delim.as_bytes()) => {
+                    let before_ok = j > from && !b[j - 1].is_ascii_whitespace();
+                    let after = b.get(j + delim.len()).copied();
+                    // `*a*b`: a closing `*` isn't followed by a word character.
+                    let after_ok = delim.len() > 1 || after.is_none_or(|a| !a.is_ascii_alphanumeric() && a != b'*');
+                    if before_ok && after_ok {
+                        return Some(j);
+                    }
+                    j += delim.len();
+                }
+                _ => j += 1,
+            }
+        }
+        self.no_close[k] = Some(self.no_close[k].map_or(from, |f| f.min(from)));
+        None
+    }
 }
 
 /// A code span's text: line breaks as spaces, one space stripped from
@@ -490,45 +604,23 @@ fn code_text(raw: &str) -> String {
     }
 }
 
-/// The end of the next unescaped occurrence of `delim` in `s[from..]` that
-/// isn't inside a code span and is preceded by a non-space; its start.
-fn find_close(s: &str, from: usize, delim: &str) -> Option<usize> {
-    let b = s.as_bytes();
-    let mut j = from;
-    while j < b.len() {
-        match b[j] {
-            b'\\' => j += 2,
-            b'`' => {
-                let e = run_end(b, j, b'`');
-                j = match code_close(b, e, e - j) {
-                    Some(c) => run_end(b, c, b'`'),
-                    None => e,
-                };
-            }
-            _ if b[j..].starts_with(delim.as_bytes()) => {
-                let before_ok = j > from && !b[j - 1].is_ascii_whitespace();
-                let after = b.get(j + delim.len()).copied();
-                // `*a*b`: a closing `*` isn't followed by a word character.
-                let after_ok = delim.len() > 1 || after.is_none_or(|a| !a.is_ascii_alphanumeric() && a != b'*');
-                if before_ok && after_ok {
-                    return Some(j);
-                }
-                j += delim.len();
-            }
-            _ => j += 1,
-        }
-    }
-    None
-}
-
 /// Inline Markdown as HTML.
 pub fn inline(s: &str, link: Resolver) -> String {
+    inline_at(s, link, 0, true)
+}
+
+/// Inline Markdown at nesting `depth`; `links`: false inside a link's
+/// text (no link inside a link: code spans aren't linked, `[a](u)` and
+/// `<u>` are text).
+fn inline_at(s: &str, link: Resolver, depth: usize, links: bool) -> String {
     let b = s.as_bytes();
     let mut out = String::new();
     let mut i = 0;
     // The start of the text not yet written (escaped when it is).
     let mut lit = 0;
     let flush = |out: &mut String, from: usize, to: usize| out.push_str(&escape(&s[from..to]));
+    let deep = depth >= MAX_NESTING;
+    let mut cl = Closers::default();
     while i < b.len() {
         match b[i] {
             b'\\' if i + 1 < b.len() && b[i + 1].is_ascii_punctuation() => {
@@ -539,11 +631,11 @@ pub fn inline(s: &str, link: Resolver) -> String {
             }
             b'`' => {
                 let e = run_end(b, i, b'`');
-                match code_close(b, e, e - i) {
+                match cl.code(b, e, e - i) {
                     Some(c) => {
                         flush(&mut out, lit, i);
                         let text = code_text(&s[e..c]);
-                        match link(&text) {
+                        match link(&text).filter(|_| links) {
                             Some(href) => {
                                 let _ = write!(out, "<a href=\"{}\"><code>{}</code></a>", escape(&href), escape(&text));
                             }
@@ -558,43 +650,41 @@ pub fn inline(s: &str, link: Resolver) -> String {
                     None => i = e,
                 }
             }
-            b'*' if s[i..].starts_with("**") && b.get(i + 2).is_some_and(|c| !c.is_ascii_whitespace()) => match find_close(s, i + 2, "**") {
+            b'*' if !deep && s[i..].starts_with("**") && b.get(i + 2).is_some_and(|c| !c.is_ascii_whitespace()) => match cl.emphasis(s, i + 2, "**") {
                 Some(c) => {
                     flush(&mut out, lit, i);
-                    let _ = write!(out, "<strong>{}</strong>", inline(&s[i + 2..c], link));
+                    let _ = write!(out, "<strong>{}</strong>", inline_at(&s[i + 2..c], link, depth + 1, links));
                     i = c + 2;
                     lit = i;
                 }
                 None => i += 2,
             },
-            b'*' if b.get(i + 1).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'`')
-                && (i == 0 || !b[i - 1].is_ascii_alphanumeric()) =>
-            {
-                match find_close(s, i + 1, "*") {
+            b'*' if !deep && b.get(i + 1).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'`') && (i == 0 || !b[i - 1].is_ascii_alphanumeric()) => {
+                match cl.emphasis(s, i + 1, "*") {
                     Some(c) => {
                         flush(&mut out, lit, i);
-                        let _ = write!(out, "<em>{}</em>", inline(&s[i + 1..c], link));
+                        let _ = write!(out, "<em>{}</em>", inline_at(&s[i + 1..c], link, depth + 1, links));
                         i = c + 1;
                         lit = i;
                     }
                     None => i += 1,
                 }
             }
-            b'[' => {
+            b'[' if !deep && links => {
                 // [text](url), the text without brackets of its own.
-                let close = s[i + 1..].find(']').map(|k| i + 1 + k);
-                let target = close.filter(|&c| b.get(c + 1) == Some(&b'(')).and_then(|c| s[c + 2..].find(')').map(|k| (c, c + 2 + k)));
+                let close = cl.next(b, i + 1, b']');
+                let target = close.filter(|&c| b.get(c + 1) == Some(&b'(')).and_then(|c| cl.next(b, c + 2, b')').map(|p| (c, p)));
                 match target {
                     Some((c, p)) if !s[i + 1..c].contains('[') && safe_url(&s[c + 2..p]) => {
                         flush(&mut out, lit, i);
-                        let _ = write!(out, "<a href=\"{}\">{}</a>", escape(&s[c + 2..p]), inline(&s[i + 1..c], link));
+                        let _ = write!(out, "<a href=\"{}\">{}</a>", escape(&s[c + 2..p]), inline_at(&s[i + 1..c], link, depth + 1, false));
                         i = p + 1;
                         lit = i;
                     }
                     _ => i += 1,
                 }
             }
-            b'<' => match s[i + 1..].find('>').map(|k| i + 1 + k) {
+            b'<' if links => match cl.next(b, i + 1, b'>') {
                 Some(c) if safe_url(&s[i + 1..c]) => {
                     flush(&mut out, lit, i);
                     let u = escape(&s[i + 1..c]);

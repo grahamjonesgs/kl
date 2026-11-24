@@ -205,6 +205,23 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "shapes", &shapes, "<td><code>0xF009_0008</code></td><td><code>R u32</code></td>");
     expect(&mut p, "shapes", &shapes, "<code>mode</code> bits&nbsp;3..1");
     expect(&mut p, "shapes", &shapes, "<td>CTL</td>");
+    // A register's note is from its line's first `//` (a URL in it kept).
+    expect(&mut p, "shapes", &shapes, "<td>DATA, see https://example.com/a</td>");
+    // A constant: a long string cut with its quote kept, a comment in the
+    // value not joined into it.
+    expect(&mut p, "shapes", &shapes, "for the doc pages to ...&quot;</span>;</code>");
+    expect(&mut p, "shapes", &shapes, "<span class=\"tok-num\">1</span> ...;");
+    refuse(&mut p, "shapes", &shapes, "// one");
+    // `</script>` in a doc comment (in the search index's summaries too)
+    // ends no script: the page has its one script.
+    for (n, page) in [("shapes", &shapes), ("index", &index)] {
+        if page.matches("<script").count() != 1 || page.matches("</script").count() != 1 {
+            p.push(format!("{n}: a doc comment's <script> became markup ({} <script, {} </script)", page.matches("<script").count(), page.matches("</script").count()));
+        }
+    }
+    // The source page is escaped: `COUNT < 4 && COUNT > 0`.
+    let main_src = read("main.kl.html");
+    expect(&mut p, "main source", &main_src, "</span> &lt; <span class=\"tok-num\">4</span> &amp;&amp; <span class=\"tok-dev\">COUNT</span> &gt; <span class=\"tok-num\">0</span>");
     // The library's page is documented too.
     expect(&mut p, "text", &text_page, "id=\"fn.trim\"");
     if let Err(e) = check_links(&dir) {
@@ -239,7 +256,17 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "fragment", &frag, "<div class=\"kldoc\">");
     expect(&mut p, "fragment", &frag, "id=\"kldoc-shapes-struct.Point\"");
     expect(&mut p, "fragment", &frag, "href=\"#kldoc-shapes-enum.Shape\"");
-    expect(&mut p, "fragment", &frag, "#L");
+    // Source links relative to the program's directory (it was given by an
+    // absolute path), never with that path in them.
+    expect(&mut p, "fragment", &frag, "href=\"https://example.com/kl/shapes.kl#L");
+    expect(&mut p, "fragment", &frag, "href=\"https://example.com/kl/main.kl#L");
+    expect(&mut p, "fragment", &frag, "href=\"https://example.com/kl/lib/text.kl#L");
+    refuse(&mut p, "fragment", &frag, "https://example.com/kl//");
+    // Run from elsewhere, `../` in the path: no source link outside.
+    let o = Command::new(KLC).args(["doc", "../doc/sample/main.kl", "--fragment", "-", "--source-url", "https://example.com/kl/"]).current_dir(s.parent().unwrap().parent().unwrap()).output().unwrap();
+    let rel = text(&o.stdout);
+    expect(&mut p, "fragment from ../", &rel, "href=\"https://example.com/kl/shapes.kl#L");
+    refuse(&mut p, "fragment from ../", &rel, "example.com/kl/..");
     refuse(&mut p, "fragment", &frag, "<html");
     refuse(&mut p, "fragment", &frag, "<script");
     if let Err(e) = check_fragment(&frag) {
@@ -273,6 +300,41 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
 }
 
+/// A program's items don't capture the code spans of its modules' or
+/// klc's libraries' docs (the review's M1: fmt's 14 `width`s linked to a
+/// program's `pub let width`); modules named `index` and `builtins` don't
+/// replace those pages (M13).
+pub fn names(out_dir: &Path) -> Result<(), String> {
+    let mut p = Vec::new();
+    let dir = out_dir.join("doc-names");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
+    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n").unwrap();
+    std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
+    let out = dir.join("out");
+    let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    if !o.status.success() {
+        return Err(format!("klc doc failed: {}", text(&o.stderr)));
+    }
+    let read = |f: &str| std::fs::read_to_string(out.join(f)).unwrap_or_default();
+    let body = |f: &str| read(f).split("<script>").next().unwrap_or("").to_string();
+    for page in ["fmt.html", "index-module.html", "builtins-module.html"] {
+        refuse(&mut p, page, &body(page), "main.html#");
+    }
+    // The program's own docs still link its items.
+    expect(&mut p, "main", &body("main.html"), "id=\"const.width\"");
+    expect(&mut p, "index.html", &read("index.html"), "<p class=\"eyebrow\">klc doc</p>");
+    expect(&mut p, "index.html", &read("index.html"), "href=\"index-module.html\"");
+    expect(&mut p, "builtins.html", &read("builtins.html"), "id=\"fn.print\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"fn.f\"");
+    expect(&mut p, "builtins-module.html", &read("builtins-module.html"), "id=\"fn.g\"");
+    if let Err(e) = check_links(&out) {
+        p.push(e);
+    }
+    if p.is_empty() { Ok(()) } else { Err(p.join("\n")) }
+}
+
 /// `klc doc --lib`: the libraries' pages, the board's register map, and
 /// the guide's fragment; every link resolves.
 pub fn library_pages(out_dir: &Path) -> Result<(), String> {
@@ -302,6 +364,8 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "board", &board, "<code>interrupt Timer.tick</code>");
     expect(&mut p, "board", &board, "<code>Blit.status = 2</code>");
     expect(&mut p, "board", &board, "<th>In the map</th>");
+    // The built-ins without a name are searchable by their syntax.
+    expect(&mut p, "index", &index, "[\"xs[i]\",\"operation\"");
     expect(&mut p, "board", &board, "MMIO_MAP.md&#39;s section &quot;7-Segment Display&quot;");
     let builtins = read("builtins.html");
     for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn"] {
@@ -368,7 +432,7 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("m.kl"),
-        "//! A module with three examples.\n//!\n//! ```kl\n//! assert_eq(m.two(), 2);\n//! ```\n\n/// Two, wrongly checked:\n///\n/// ```kl\n/// assert_eq(m.two(), 3);\n/// ```\n///\n/// One that doesn't compile:\n///\n/// ```kl\n/// let x: bool = m.two();\n/// ```\npub fn two() -> i64 {\n    2\n}\n",
+        "//! A module with three examples.\n//!\n//! ```kl\n//! assert_eq(m.two(), 2);\n//! ```\n//!\n//! ```kl ignore\n//! not Kl at all\n//! ```\n//!\n//! ```ignore\n//! nor this\n//! ```\n//!\n//! ```norun\n//! nor this, with a warning\n//! ```\n\n/// Two, wrongly checked:\n///\n/// ```kl\n/// assert_eq(m.two(), 3);\n/// ```\n///\n/// One that doesn't compile:\n///\n/// ```kl\n/// let x: bool = m.two();\n/// ```\npub fn two() -> i64 {\n    2\n}\n",
     )
     .unwrap();
     let o = klc(&["test", "--doc", dir.join("m.kl").to_str().unwrap()]);
@@ -376,9 +440,20 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     if o.status.code() != Some(1) {
         p.push(format!("a failing example: status {:?}, wanted 1", o.status.code()));
     }
-    for l in ["ok    m (", "m.kl:3)", "FAIL  m.two (", "m.kl:9) (panic at ", "assertion failed: left == right", "FAIL  m.two (", "m.kl:15) (does not compile)", "--- the example as compiled", "1 passed, 2 failed"] {
+    for l in ["ok    m (", "m.kl:3)", "FAIL  m.two (", "m.kl:21) (panic at ", "assertion failed: left == right", "FAIL  m.two (", "m.kl:27) (does not compile)", "--- the example as compiled", "1 passed, 2 failed"] {
         expect(&mut p, "a failing example", &out, l);
     }
+    expect(&mut p, "a failing example's warning", &text(&o.stderr), "m.kl:15: the fence ```norun isn't Kl, so it isn't tested");
+    // A time limit and a leak (with --leak-check) are failures, as in
+    // `klc test`.
+    std::fs::write(dir.join("t.kl"), "/// Never ends:\n///\n/// ```kl\n/// loop {}\n/// ```\n///\n/// Leaks:\n///\n/// ```kl\n/// let b = alloc(i64);\n/// print(*b);\n/// ```\npub fn t() {}\n").unwrap();
+    let o = klc(&["test", "--doc", dir.join("t.kl").to_str().unwrap(), "--timeout", "1", "--leak-check"]);
+    let out = text(&o.stdout);
+    for l in ["FAIL  t.t (", "t.kl:3) (timed out after 1 s)", "t.kl:9) (leak check: ", "0 passed, 2 failed"] {
+        expect(&mut p, "a timeout and a leak", &out, l);
+    }
+    let o = klc(&["test", "--doc", dir.join("t.kl").to_str().unwrap(), "--filter", "t.kl:9"]);
+    expect(&mut p, "a leak without --leak-check", &text(&o.stdout), "1 passed, 0 failed");
     let o = klc(&["test", "--doc", "--lib"]);
     let out = text(&o.stdout);
     if !o.status.success() || !out.contains(" passed, 0 failed") {

@@ -6,8 +6,8 @@ labels of each example (from its fenced block's info string, the same one
 After the chapters come appendices (EXTRAS): the design plan and the VS Code
 extension's README, whose code blocks are shown without test labels; then the
 library reference, which `klc doc --lib --fragment` writes (milestone G).
-The klc used is $KLC if set, else the repository's target/release/klc (built
-first with `cargo build --release`), else target/debug/klc.
+The klc used is $KLC if set, else the repository's target/release/klc, built
+first with `cargo build --release` (a failed build stops the script).
 
 Needs Python-Markdown.  Publish the result as a page, or open it in a browser.
 """
@@ -171,21 +171,32 @@ def klc_path():
     import os
     if os.environ.get("KLC"):
         return os.environ["KLC"]
+    # A klc older than the libraries would document old ones: build it, and
+    # stop if that fails rather than use a stale one.
     try:
         subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
-    except (OSError, subprocess.CalledProcessError) as e:
-        print(f"note: cargo build --release failed ({e}); using an existing klc", file=sys.stderr)
-    for kind in ("release", "debug"):
-        p = ROOT / "target" / kind / "klc"
-        if p.exists():
-            return str(p)
-    sys.exit("build-guide-html.py: no klc (run cargo build --release, or set KLC)")
+    except OSError as e:
+        sys.exit(f"build-guide-html.py: can't run cargo to build klc ({e}); set KLC to a klc to use")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"build-guide-html.py: `cargo build --release` failed (status {e.returncode}); "
+                 "fix the build, or set KLC to a klc to use")
+    p = ROOT / "target" / "release" / "klc"
+    if not p.exists():
+        sys.exit("build-guide-html.py: cargo built no target/release/klc (set KLC to a klc to use)")
+    return str(p)
 
 
 def library_reference(letter):
     """Appendix: klc's libraries and built-ins, from `klc doc --lib`."""
-    frag = subprocess.run([klc_path(), "doc", "--lib", "--fragment", "-", "--source-url", REPO_URL],
-                          capture_output=True, text=True, check=True).stdout
+    klc = klc_path()
+    cmd = [klc, "doc", "--lib", "--fragment", "-", "--source-url", REPO_URL]
+    try:
+        frag = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    except OSError as e:
+        sys.exit(f"build-guide-html.py: can't run {klc} ({e})")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"build-guide-html.py: `{' '.join(cmd)}` failed (status {e.returncode}), "
+                 f"so the library reference can't be made:\n{e.stderr}")
     note = (f'<p class="appendix-note">Appendix {letter}: written by <code>klc doc --lib</code> from the '
             'doc comments of klc\'s libraries (<code>lib/*.kl</code>) and its table of built-ins; '
             'their examples are run by <code>klc test --doc --lib</code>. <code>klc doc</code> '

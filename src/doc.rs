@@ -200,6 +200,9 @@ pub struct Page {
 
 /// Everything documented.
 pub struct Set {
+    /// The program's directory as klc shows paths (`dir/`), or "" (the
+    /// fragment's source links are relative to it).
+    pub base_dir: String,
     pub pages: Vec<Page>,
     /// `--lib`: klc's libraries.
     pub lib: bool,
@@ -407,7 +410,11 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         }
     }
 
-    let mut set = Set { pages, lib: opts.lib, private: opts.private, targets, mods };
+    let base_dir = match &opts.input {
+        Some(i) if !opts.lib => i.parent().map(|d| d.display().to_string()).filter(|d| !d.is_empty()).map_or(String::new(), |d| format!("{d}/")),
+        _ => String::new(),
+    };
+    let mut set = Set { base_dir, pages, lib: opts.lib, private: opts.private, targets, mods };
     // Then the items.
     let mut methods: Vec<(String, Item)> = Vec::new();
     for it in &module.items {
@@ -421,7 +428,9 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         match it {
             AstItem::Fn(f) if f.test.is_some() => {}
             AstItem::Fn(f) if f.method.is_some() => {
-                if !shown(f.public) || !set.targets.contains_key(&f.name.name) {
+                // Its type's targets hold it if it is shown (pub, or
+                // --private) and its type is documented.
+                if !set.targets.contains_key(&f.name.name) {
                     if !f.public {
                         set.pages[p].hidden += 1;
                     }
@@ -599,11 +608,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     set.ty_pieces(src, t, None, &mut sig);
                 }
                 sig.push(piece(" = ", "", None));
-                let init: String = span_text(src, g.init.span).split_whitespace().collect::<Vec<_>>().join(" ");
-                let init = if init.chars().count() > 64 { init.chars().take(60).collect::<String>() + " ..." } else { init };
-                for (class, t) in markdown::tokens(&init) {
-                    sig.push(piece(t, class, None));
-                }
+                sig.extend(init_pieces(span_text(src, g.init.span)));
                 sig.push(piece(";", "", None));
                 let item = Item {
                     kind: if g.mutable { Kind::Var } else { Kind::Const },
@@ -671,6 +676,64 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
     set
 }
 
+/// A constant's initial value as signature pieces: its tokens up to the
+/// first comment (a comment in it isn't joined into the code), white space
+/// as one space, cut at about 60 characters (`...`; a string cut keeps its
+/// closing quote: `"abc..."`).
+fn init_pieces(text: &str) -> Vec<Piece> {
+    let collapse = |t: &str| {
+        let mut o = String::new();
+        for c in t.chars() {
+            if c.is_whitespace() {
+                if !o.ends_with(' ') {
+                    o.push(' ');
+                }
+            } else {
+                o.push(c);
+            }
+        }
+        o
+    };
+    let mut out: Vec<Piece> = Vec::new();
+    let mut len = 0;
+    let mut more = false;
+    for (class, t) in markdown::tokens(text) {
+        if class == "com" {
+            let after = t.as_ptr() as usize - text.as_ptr() as usize + t.len();
+            more = !text[after..].trim().is_empty();
+            break;
+        }
+        let t = if class == "str" { t.to_string() } else { collapse(t) };
+        let n = t.chars().count();
+        if len + n > 60 {
+            let room = 60usize.saturating_sub(len);
+            if class == "str" && room > 1 {
+                let head: String = t.chars().take(room).collect();
+                out.push(piece(&format!("{head}...\""), "str", None));
+            } else {
+                out.push(piece(&format!("{} ...", t.chars().take(room).collect::<String>().trim_end()), class, None));
+            }
+            break;
+        }
+        len += n;
+        out.push(piece(&t, class, None));
+    }
+    // No space before the `;` the signature adds.
+    while let Some(last) = out.last_mut() {
+        let trimmed = last.text.trim_end().to_string();
+        if trimmed.is_empty() {
+            out.pop();
+        } else {
+            last.text = trimmed;
+            break;
+        }
+    }
+    if more {
+        out.push(piece(" ...", "", None));
+    }
+    out
+}
+
 /// A name's last part (`text.Split` gives `Split`).
 fn bare(key: &str) -> &str {
     key.rsplit_once('.').map_or(key, |(_, n)| n)
@@ -736,7 +799,7 @@ fn device_doc(src: &Source, d: &ast::DeviceDecl, lines: &[&str]) -> Device {
                 ty: f.ty.as_ref().map(|t| span_text(src, t.span).to_string()),
             })
             .collect();
-        let note = lines.get(rl - 1).and_then(|l| l.rfind("//").map(|k| l[k + 2..].trim().to_string())).filter(|n| !n.is_empty() && !n.starts_with('/'));
+        let note = lines.get(rl - 1).and_then(|l| l.find("//").map(|k| l[k + 2..].trim().to_string())).filter(|n| !n.is_empty() && !n.starts_with('/'));
         regs.push(Reg {
             name: r.name.name.clone(),
             id: format!("reg.{}.{}", d.name.name, r.name.name),
@@ -778,33 +841,49 @@ impl Set {
     pub fn resolve(&self, m: Option<usize>, text: &str) -> Option<Link> {
         let t = text.trim().strip_suffix("()").unwrap_or(text.trim());
         if t.is_empty() || !t.split('.').all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
-            return builtin_link(t);
+            return builtin_link(t).or_else(|| builtin_link(text.trim()));
         }
-        let parts: Vec<&str> = t.split('.').collect();
+        // A module's docs see its own items, the modules it uses, and klc's
+        // built-ins: not the program's items (the review's M1), nor a
+        // module it doesn't use. The program's docs (module 0) and the
+        // built-ins page (None) see every page.
+        let module = m.filter(|&m| m != 0).and_then(|m| self.mods.list.get(m));
+        let visible = |q: &str| {
+            let Some(info) = module else { return true };
+            let first = q.split('.').next().unwrap_or("");
+            info.name == first || info.uses.iter().any(|(n, _, _)| n == first)
+        };
         if let Some(m) = m {
             let pos = self.mods.list.get(m).map_or(0, |i| i.base);
             // The whole of it, then a type and a member.
-            if let Some(l) = self.lookup(&self.mods.key(t, pos)) {
+            if (!t.contains('.') || visible(t))
+                && let Some(l) = self.lookup(&self.mods.key(t, pos))
+            {
                 return Some(l);
             }
-            if parts.len() >= 2 {
-                let (ty, mem) = t.rsplit_once('.').unwrap();
+            if let Some((ty, mem)) = t.rsplit_once('.')
+                && (!ty.contains('.') || visible(ty))
+            {
                 let tk = self.mods.key(ty, pos).into_owned();
                 if let Some(l) = self.targets.get(&format!("{tk}::{mem}")) {
                     return Some(l.clone());
                 }
             }
         }
-        // Another module's item (`text.trim`, `text.Split.next`).
-        if let Some(l) = self.lookup(t) {
-            return Some(l);
+        if module.is_none() {
+            // Another module's item (`text.trim`, `text.Split.next`), from
+            // the program's docs or the built-ins page.
+            if let Some(l) = self.lookup(t) {
+                return Some(l);
+            }
+            if let Some((ty, mem)) = t.rsplit_once('.')
+                && ty.contains('.')
+                && let Some(l) = self.targets.get(&format!("{ty}::{mem}"))
+            {
+                return Some(l.clone());
+            }
         }
-        if let Some((ty, mem)) = t.rsplit_once('.')
-            && let Some(l) = self.targets.get(&format!("{ty}::{mem}"))
-        {
-            return Some(l.clone());
-        }
-        builtin_link(t)
+        builtin_link(t).or_else(|| builtin_link(text.trim()))
     }
 
     fn lookup(&self, key: &str) -> Option<Link> {
@@ -1127,43 +1206,106 @@ fn page_docs(p: &Page) -> Vec<(String, &Doc)> {
     out
 }
 
-/// The program an example is: itself if it has `fn main`, else its body
-/// in one (its `use` lines, and `use MODULE;`, before).
+/// The program an example is: itself if it has `fn main` (a `fn`, `main`
+/// and `(` as tokens, so not in a comment or a string), else a `fn main`
+/// holding its statements, after its items: those starting at column 0
+/// (`use`, `fn`, `struct`, `enum`, `impl`, `device`, `extern fn`, and `let`
+/// or `var` after `pub` or `shared`), hoisted in their order. A module's
+/// example gets `use MODULE;` first if it doesn't say it.
 pub fn example_program(code: &str, module: Option<&str>) -> String {
-    let has_main = code.lines().any(|l| {
-        let t = l.trim_start();
-        let t = t.strip_prefix("pub ").unwrap_or(t);
-        t.strip_prefix("fn").is_some_and(|r| r.trim_start().starts_with("main") && r.trim_start()[4..].trim_start().starts_with('('))
-    });
+    use crate::lexer::Tok;
+    let mut d = Diags::default();
+    let toks = crate::lexer::lex(code, 0, &mut d);
+    let is = |k: usize, w: &str| matches!(toks.get(k).map(|t| &t.tok), Some(Tok::Ident(n)) if n == w);
+    let has_main = (0..toks.len()).any(|k| matches!(toks[k].tok, Tok::Fn) && is(k + 1, "main") && matches!(toks.get(k + 2).map(|t| &t.tok), Some(Tok::LParen)));
     if has_main {
         return code.to_string();
     }
     let lines: Vec<&str> = code.lines().collect();
+    let line_of = |pos: u32| code[..(pos as usize).min(code.len())].matches('\n').count();
+    let col0 = |pos: u32| pos == 0 || code.as_bytes().get(pos as usize - 1) == Some(&b'\n');
+    let mut hoisted = vec![false; lines.len()];
+    let mut depth = 0i32;
     let mut k = 0;
-    while k < lines.len() {
-        let t = lines[k].trim();
-        if t.is_empty() || t.starts_with("//") || t.starts_with("use ") {
-            k += 1;
-        } else {
-            break;
+    while k < toks.len() {
+        let t = &toks[k];
+        if depth == 0 && col0(t.span.lo) {
+            // An item's words: its prefixes, then what it is.
+            let mut j = k;
+            let (mut global, mut ext) = (false, false);
+            loop {
+                match &toks[j].tok {
+                    Tok::Ident(w) if w == "pub" || w == "shared" => global = true,
+                    Tok::Ident(w) if w == "extern" => ext = true,
+                    Tok::Ident(w) if w == "export" || w == "test" => {}
+                    Tok::Unsafe if matches!(toks.get(j + 1).map(|t| &t.tok), Some(Tok::Fn)) => {}
+                    _ => break,
+                }
+                j += 1;
+            }
+            let item = match &toks[j].tok {
+                Tok::Fn => Some(ext),
+                Tok::Struct | Tok::Enum => Some(false),
+                Tok::Ident(w) if (w == "impl" || w == "device") && j == k => Some(false),
+                Tok::Ident(w) if w == "use" && j == k => Some(true),
+                Tok::Let | Tok::Var if global => Some(true),
+                _ => None,
+            };
+            if let Some(ends_at_semi) = item {
+                // To its `;` (a declaration), or the `}` closing its body.
+                let mut d2 = 0i32;
+                let mut e = j;
+                while e < toks.len() {
+                    match toks[e].tok {
+                        Tok::LParen | Tok::LBracket | Tok::LBrace => d2 += 1,
+                        Tok::RParen | Tok::RBracket => d2 -= 1,
+                        Tok::RBrace => {
+                            d2 -= 1;
+                            if d2 <= 0 && !ends_at_semi {
+                                break;
+                            }
+                        }
+                        Tok::Semi if d2 <= 0 => break,
+                        Tok::Eof => {
+                            e = e.saturating_sub(1);
+                            break;
+                        }
+                        _ => {}
+                    }
+                    e += 1;
+                }
+                let e = e.min(toks.len() - 1).max(k);
+                let (a, b) = (line_of(t.span.lo), line_of(toks[e].span.hi.saturating_sub(1).max(toks[e].span.lo)));
+                for h in hoisted.iter_mut().take((b + 1).min(lines.len())).skip(a) {
+                    *h = true;
+                }
+                k = e + 1;
+                continue;
+            }
         }
+        match t.tok {
+            Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
+            Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
+            _ => {}
+        }
+        k += 1;
     }
     let mut out = String::new();
     if let Some(m) = module {
-        let uses = lines[..k].iter().any(|l| {
+        let uses = lines.iter().zip(&hoisted).any(|(l, h)| {
             let t = l.trim().strip_prefix("use ").unwrap_or("");
-            t.strip_prefix(m).is_some_and(|r| r.starts_with(';') || r.starts_with('.'))
+            *h && t.strip_prefix(m).is_some_and(|r| r.starts_with(';') || r.starts_with('.'))
         });
         if !uses {
             out.push_str(&format!("use {m};\n"));
         }
     }
-    for l in &lines[..k] {
+    for (l, _) in lines.iter().zip(&hoisted).filter(|(_, h)| **h) {
         out.push_str(l);
         out.push('\n');
     }
     out.push_str("fn main() {\n");
-    for l in &lines[k..] {
+    for (l, _) in lines.iter().zip(&hoisted).filter(|(_, h)| !**h) {
         out.push_str(l);
         out.push('\n');
     }
@@ -1172,17 +1314,22 @@ pub fn example_program(code: &str, module: Option<&str>) -> String {
 }
 
 /// The doc tests of the pages `chosen` picks, and of the built-ins if
-/// `builtins`.
-pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> Vec<DocTest> {
+/// `builtins`; and warnings about fences that look meant as Kl examples
+/// but aren't tested (`norun`, `kl norun`).
+pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> (Vec<DocTest>, Vec<String>) {
     let mut out = Vec::new();
+    let mut warnings = Vec::new();
     for p in set.pages.iter().filter(|p| chosen(p)) {
         let module = if p.program { None } else { Some(p.name.as_str()) };
         for (owner, doc) in page_docs(p) {
             for b in markdown::code_blocks(&doc.text) {
+                let fence = b.line.checked_sub(1).and_then(|l| doc.lines.get(l)).copied().unwrap_or(0);
+                if let Some(w) = b.suspicious() {
+                    warnings.push(format!("{}:{fence}: {w}", p.path));
+                }
                 if !b.is_kl() || b.has("fragment") || b.has("ignore") {
                     continue;
                 }
-                let fence = b.line.checked_sub(1).and_then(|l| doc.lines.get(l)).copied().unwrap_or(0);
                 out.push(DocTest { name: format!("{owner} ({}:{fence})", p.path), program: example_program(&b.text, module), run: !b.has("no_run") });
             }
         }
@@ -1190,6 +1337,9 @@ pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> V
     if builtins {
         for b in doc_builtins::BUILTINS {
             for (k, c) in markdown::code_blocks(b.doc).into_iter().enumerate() {
+                if let Some(w) = c.suspicious() {
+                    warnings.push(format!("built-in {}: {w}", b.id));
+                }
                 if !c.is_kl() || c.has("fragment") || c.has("ignore") {
                     continue;
                 }
@@ -1197,7 +1347,7 @@ pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> V
             }
         }
     }
-    out
+    (out, warnings)
 }
 
 pub struct TestOptions {
@@ -1233,7 +1383,10 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
     };
     // The examples of the file given and its own modules (not klc's
     // libraries'), or of the libraries and the built-ins.
-    let tests = doc_tests(&set, &|p: &Page| opts.lib || !p.builtin, opts.lib);
+    let (tests, warnings) = doc_tests(&set, &|p: &Page| opts.lib || !p.builtin, opts.lib);
+    for w in &warnings {
+        eprintln!("warning: {w}");
+    }
     // An example is a program next to the file, so that its `use` finds the
     // file's modules; klc's own library files (`klc test --doc
     // lib/text.kl` in klc's checkout) and the libraries are used as klc's

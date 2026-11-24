@@ -122,7 +122,11 @@ impl R<'_> {
     fn src_href(&self, p: usize, line: usize) -> Option<String> {
         let page = &self.set.pages[p];
         if self.frag {
-            return self.source_url.map(|u| format!("{u}{}#L{line}", page.path));
+            // A library's path is lib/NAME.kl; a program's file, relative to
+            // the program's directory, or none if it is outside it.
+            let rel = if page.builtin { Some(page.path.as_str()) } else { page.path.strip_prefix(self.set.base_dir.as_str()) };
+            let rel = rel.filter(|r| !r.starts_with('/') && !r.split('/').any(|c| c == ".."));
+            return self.source_url.zip(rel).map(|(u, r)| format!("{u}{r}#L{line}"));
         }
         Some(format!("{}#L{line}", page.src_file))
     }
@@ -415,9 +419,9 @@ fn search_index(set: &Set) -> Vec<Entry> {
         }
     }
     for b in BUILTINS {
-        for n in b.names.iter().take(1) {
-            out.push((n.to_string(), builtin_kind(b.id), "built-ins".into(), format!("builtins.html#{}", b.id), markdown::summary(b.doc)));
-        }
+        // Under its first name, or its signature's first line (`xs[i]`).
+        let n = b.names.first().copied().unwrap_or(b.sig.lines().next().unwrap_or(b.id));
+        out.push((n.to_string(), builtin_kind(b.id), "built-ins".into(), format!("builtins.html#{}", b.id), markdown::summary(b.doc)));
     }
     out
 }
@@ -769,6 +773,7 @@ const DOC_CSS: &str = r#"
 .kldoc pre.code { margin: 12px 0; padding: 12px 14px; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; }
 .kldoc pre.code code { background: none; padding: 0; font-size: .86rem; line-height: 1.55; }
 .kldoc .doc > :last-child { margin-bottom: 0; }
+.kldoc .doc code, .kldoc dd code, .kldoc .regdoc code, .kldoc .toc code { padding: .02em .12em; }
 .kldoc .nodoc p { color: var(--muted); font-style: italic; font-size: .9rem; }
 .kldoc .members-head { font: 600 .78rem/1.4 var(--f-display); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 4px; }
 .kldoc dl.members { margin: 0 0 8px; }

@@ -141,11 +141,105 @@ fn summaries() {
 fn examples_as_programs() {
     assert_eq!(example_program("fn main() {\n}\n", Some("m")), "fn main() {\n}\n");
     assert_eq!(example_program("let a = m.f();\n", Some("m")), "use m;\nfn main() {\nlet a = m.f();\n}\n");
-    assert_eq!(example_program("use os;\n\nlet a = 1;\n", Some("m")), "use m;\nuse os;\n\nfn main() {\nlet a = 1;\n}\n");
+    assert_eq!(example_program("use os;\n\nlet a = 1;\n", Some("m")), "use m;\nuse os;\nfn main() {\n\nlet a = 1;\n}\n");
     assert_eq!(example_program("use m.{f};\nf();\n", Some("m")), "use m.{f};\nfn main() {\nf();\n}\n");
     assert_eq!(example_program("print(1);\n", None), "fn main() {\nprint(1);\n}\n");
     // `fn mainly` isn't main.
     assert!(example_program("fn mainly() {}\nmainly();\n", None).contains("fn main() {"));
+}
+
+/// The review's m1 and m2: an example's items are hoisted out of the
+/// `fn main` made for it; `fn main` in a comment or a string isn't one.
+#[test]
+fn examples_with_items() {
+    assert_eq!(example_program("fn helper() -> i64 { 2 }\nassert_eq(helper(), 2);\n", None), "fn helper() -> i64 { 2 }\nfn main() {\nassert_eq(helper(), 2);\n}\n");
+    assert_eq!(
+        example_program("struct P { x: i64 }\nlet p = P { x: 1 };\nassert_eq(p.x, 1);\n", Some("m")),
+        "use m;\nstruct P { x: i64 }\nfn main() {\nlet p = P { x: 1 };\nassert_eq(p.x, 1);\n}\n"
+    );
+    // Several lines; impl, enum, extern fn, pub let; use anywhere at column 0.
+    let got = example_program("use c;\nenum E {\n    A,\n}\nimpl E {\n    fn one(self) -> i64 { 1 }\n}\nextern fn labs(x: i64) -> i64;\npub let K: i64 = 3;\nlet e = E.A;\nif true {\n    print(e.one());\n}\n", None);
+    assert_eq!(got, "use c;\nenum E {\n    A,\n}\nimpl E {\n    fn one(self) -> i64 { 1 }\n}\nextern fn labs(x: i64) -> i64;\npub let K: i64 = 3;\nfn main() {\nlet e = E.A;\nif true {\n    print(e.one());\n}\n}\n");
+    // Plain `let`, `var` and `unsafe { }` at column 0 are statements; an
+    // indented `fn` is in a block.
+    let got = example_program("var s: String = [];\nunsafe { f(); }\n", None);
+    assert_eq!(got, "fn main() {\nvar s: String = [];\nunsafe { f(); }\n}\n");
+    // Not main: in a comment, a string, `fn main_loop`.
+    for code in ["/*\nfn main() is what we wrap in\n*/\nprint(1);\n", "// fn main() {}\nprint(1);\n", "print(\"fn main() {\");\n"] {
+        assert!(example_program(code, None).contains("fn main() {\n"), "{code}");
+        assert_ne!(example_program(code, None), code, "{code}");
+    }
+    let whole = "fn main() {\n    print(1);\n}\n";
+    assert_eq!(example_program(whole, Some("m")), whole);
+    assert_eq!(example_program("pub fn main ( ) {}\n", None), "pub fn main ( ) {}\n");
+}
+
+/// The review's m3: rustdoc's info strings, and warnings.
+#[test]
+fn info_strings() {
+    let b = |info: &str| markdown::CodeBlock { info: info.into(), text: String::new(), line: 0 };
+    for (info, kl, no_run, ignore) in [("no_run", true, true, false), ("kl,no_run", true, true, false), ("kl, ignore", true, false, true), ("ignore", true, false, true), ("fragment", true, false, false), ("text", false, false, false), ("", true, false, false)] {
+        let c = b(info);
+        assert_eq!((c.is_kl(), c.has("no_run"), c.has("ignore")), (kl, no_run, ignore), "{info}");
+    }
+    assert!(b("norun").suspicious().is_some());
+    assert!(b("kl-no_run").suspicious().is_some());
+    assert!(b("should_panic").suspicious().is_some());
+    assert!(b("kl norun").suspicious().is_some());
+    for ok in ["kl", "kl no_run", "no_run", "text", "c", "sh", ""] {
+        assert!(b(ok).suspicious().is_none(), "{ok}");
+    }
+}
+
+/// The review's m4: deep nesting is text past MAX_NESTING (no stack
+/// overflow), and lines of openers without closers take linear time.
+#[test]
+fn deep_and_long_input() {
+    let start = std::time::Instant::now();
+    for doc in [">".repeat(20000) + " x", "- ".repeat(20000) + "x", "*a ".repeat(100_000), "**a ".repeat(100_000), "[a ".repeat(100_000), "<a ".repeat(100_000), "` ``".repeat(50_000), "*a *b* ".repeat(50_000)] {
+        let h = md(&doc);
+        assert!(!h.is_empty());
+    }
+    // Nested emphasis stops at the limit, its markers kept as text.
+    let nested = "*a ".repeat(100) + "b" + &"*".repeat(100);
+    let h = inline(&nested, &|_| None);
+    assert!(h.matches("<em>").count() <= markdown::MAX_NESTING, "{}", h.matches("<em>").count());
+    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+}
+
+/// A link's text has no link in it (no `<a>` inside `<a>`).
+#[test]
+fn no_nested_links() {
+    let h = inline("[see `trim` and <https://a.org/>](https://b.org/)", &|_| Some("x.html#fn.trim".into()));
+    assert_eq!(h, "<a href=\"https://b.org/\">see <code>trim</code> and &lt;https://a.org/&gt;</a>");
+}
+
+/// A constant's value: cut before a comment, a long string keeps its quote.
+#[test]
+fn constant_values() {
+    let t = |s: &str| init_pieces(s).iter().map(|p| p.text.clone()).collect::<String>();
+    assert_eq!(t("1 // one\n    + 2"), "1 ...");
+    assert_eq!(t("1 +\n    2"), "1 + 2");
+    assert_eq!(t("0x40 // trailing"), "0x40");
+    let long = format!("\"{}\"", "x".repeat(100));
+    assert!(t(&long).ends_with("x...\"") && t(&long).chars().count() < 70, "{}", t(&long));
+    assert!(t(&"1 + ".repeat(40)).ends_with(" ..."));
+}
+
+/// `.trigger()` and the other built-ins' names resolve; code spans in a
+/// library's docs don't reach another library it doesn't use.
+#[test]
+fn library_names() {
+    let set = libs();
+    for n in [".trigger()", "trigger", ".len", "os.eprint", "Option.unwrap", "print"] {
+        assert!(set.resolve(None, n).is_some(), "{n}");
+    }
+    let fmt = set.pages.iter().find(|p| p.name == "fmt").unwrap().m;
+    let text = set.pages.iter().find(|p| p.name == "text").unwrap().m;
+    assert!(set.resolve(Some(fmt), "text.trim").is_none(), "fmt doesn't use text");
+    assert!(set.resolve(Some(text), "text.trim").is_some());
+    assert!(set.resolve(Some(text), "Split.next").is_some());
+    assert!(set.resolve(Some(text), "trim").is_some());
 }
 
 /// klc's libraries, documented.
@@ -186,7 +280,8 @@ fn every_library_item_is_documented() {
 #[test]
 fn every_library_example_checks() {
     let set = collect(&Options { input: None, lib: true, private: true }).unwrap();
-    let tests = doc_tests(&set, &|_| true, true);
+    let (tests, warnings) = doc_tests(&set, &|_| true, true);
+    assert!(warnings.is_empty(), "{warnings:?}");
     assert!(tests.len() >= 10, "only {} examples", tests.len());
     let none = |_: &Path| None;
     let files = Files { library: &crate::driver::library, read: &none, context: &[] };

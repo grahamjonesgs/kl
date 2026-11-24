@@ -32,5 +32,6 @@ fn helper() -> i64 {
 fn main() {
     let p = shapes.Point.new(1, 2);
     let all = [shapes.Shape.Square(2), shapes.Shape.Circle(1), shapes.Shape.Dot];
-    print(total(all[..]), " ", p.sum(), " ", text.trim(" x "), " ", helper(), " ", COUNT, "\n");
+    let ok = COUNT < 4 && COUNT > 0;
+    print(total(all[..]), " ", p.sum(), " ", text.trim(" x "), " ", helper(), " ", COUNT, " ", ok, "\n");
 }
