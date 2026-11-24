@@ -1,0 +1,24 @@
+// `E.from_int(n)` and `n as E` when a variant's value doesn't fit n's
+// type (milestone Q's review): that variant can't be the answer, even
+// where its value truncated to n's type is n (300 is 44 in a u8, 255 is
+// -1 in an i8).
+enum E { A = 300, B = 1 }
+
+enum F { M = 255, N = 2 }
+
+fn main() {
+    let x: u8 = 44;
+    let one: u8 = 1;
+    let wide: u16 = 300;
+    print(E.from_int(x), " ", E.from_int(one), " ", E.from_int(wide), " ", wide as E, "\n");
+    let y: i8 = 0 - 1;
+    let two: i8 = 2;
+    print(F.from_int(y), " ", F.from_int(two), " ", two as F, "\n");
+    print(y as F, "\n");
+}
+
+// out: None Some(B) Some(A) A
+// out: None Some(N) N
+// exit: 101
+// stderr: panic at
+// stderr: as_enum_range.kl:17:11: -1 is no variant of F (`as F`)

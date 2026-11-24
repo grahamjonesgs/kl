@@ -14,6 +14,9 @@ a2a6c063e0f23f01 klausscpu-none tests/run/as_enum.kl
 16a3ffe861a07de7 x86_64-linux tests/run/as_enum_panic.kl
 3fb4ef9681cbf771 klausscpu-linux tests/run/as_enum_panic.kl
 ee14e1ded5afa027 klausscpu-none tests/run/as_enum_panic.kl
+4a65d6fd719e1645 x86_64-linux tests/run/as_enum_range.kl
+95dcb800403ce087 klausscpu-linux tests/run/as_enum_range.kl
+3cbe56de52be36b1 klausscpu-none tests/run/as_enum_range.kl
 775bea7985b6ec19 x86_64-linux tests/run/assert_eq_fail.kl
 1806547af3ad9387 klausscpu-linux tests/run/assert_eq_fail.kl
 ecbdbb1260139605 klausscpu-none tests/run/assert_eq_fail.kl
@@ -285,6 +288,9 @@ b8acfa69b217345e x86_64-linux tests/run/match_review.kl
 30c8948ee9b2ab97 x86_64-linux tests/run/match_wide_alternatives.kl
 9b8de1e0f2fcad81 klausscpu-linux tests/run/match_wide_alternatives.kl
 05139d8f128375b7 klausscpu-none tests/run/match_wide_alternatives.kl
+c230e343eaac96c8 x86_64-linux tests/run/match_zeroed_inner.kl
+d8f30b503308b64e klausscpu-linux tests/run/match_zeroed_inner.kl
+e4d20970c2b73042 klausscpu-none tests/run/match_zeroed_inner.kl
 c7fd2d78c9d1f4a7 x86_64-linux tests/run/methods.kl
 712e306f4f787125 klausscpu-linux tests/run/methods.kl
 3a417e94184bb607 klausscpu-none tests/run/methods.kl

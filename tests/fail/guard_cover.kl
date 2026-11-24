@@ -1,0 +1,30 @@
+// A guarded arm never covers its patterns, at any depth (milestone Q): a
+// match whose only cover for some values is a guarded nested arm isn't
+// exhaustive, and an arm after a guarded one with the same pattern is
+// reached.
+struct P { on: bool, n: Option<i64> }
+
+fn main() {
+    let t = (true, Some(1));
+    match t {
+        (true, Some(x)) if x > 0 => {}
+        (true, None) => {}
+        (false, _) => {}
+    }
+    let p = P { on: false, n: None };
+    match p {
+        P { on: true, .. } => {}
+        P { on: false, n: Some(_) | None } if p.on => {}
+    }
+    match t {
+        (true, Some(_)) if t.0 => {}
+        (true, Some(_)) => {}
+        (_, None) | (false, _) => {}
+    }
+}
+
+// error: guard_cover.kl:9:5: error: non-exhaustive match: `(true, Some(_))` not covered
+// error: guard_cover.kl:15:5: error: non-exhaustive match: `P { on: false, .. }` not covered
+// no-error: guard_cover.kl:19
+// no-error: guard_cover.kl:21
+// no-error: never reached

@@ -1,0 +1,24 @@
+// A nested match on zeroed memory whose inner tag is no variant's panics
+// (milestone Q): `alloc` zeroes, and E has no variant 0. The top of the
+// value is a tuple, so the flat lowering's tag check doesn't apply.
+enum E { A = 1, B = 2 }
+
+fn f(t: (E, bool)) -> i64 {
+    match t {
+        (E.A, true) => 1,
+        (E.A, false) => 4,
+        (E.B, _) => 2,
+    }
+}
+
+fn main() {
+    var b = alloc((E, bool));
+    print("start\n");
+    print(f(*b), "\n");
+    free(b);
+}
+
+// out: start
+// exit: 101
+// stderr: panic at
+// stderr: match_zeroed_inner.kl:7:5: no arm of the match matches the value (a variant's tag in zeroed memory)
