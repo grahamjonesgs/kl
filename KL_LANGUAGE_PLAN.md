@@ -3031,3 +3031,8 @@ review**):
   relative to its directory (never an absolute path or `..`); code spans
   in prose have less padding, so "(`use board;`)" reads without gaps.
 
+- After the fixes (G7 9545708, G8 docs, G9 the counts): `cargo test`
+  3759/3759 and 49 unit tests, debug and release; editors/vscode-test
+  85/85; tests/ir.sums unchanged; target/kl-native.tar.gz rebuilt. The
+  review's mutants M1, M5, M6b, M13, M15, M18 and M19, and two of the
+  nits', are killed (each tried on a copy).
