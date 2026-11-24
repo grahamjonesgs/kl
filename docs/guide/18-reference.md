@@ -122,8 +122,9 @@ n=2 3 0 0 true 200
   parameter, function, type, field, variant or method).
   (`as` also follows a field's bits.)
 - **Built-in functions**: `print format alloc free append panic take swap
-  clone assert assert_eq assert_ne`. They can't be redefined or used as
-  values.
+  clone assert assert_eq assert_ne size_of align_of offset_of`. They can't
+  be redefined or used as values (the last three since milestone H: a
+  program's function of one of those names must be renamed).
 
 ## Types
 

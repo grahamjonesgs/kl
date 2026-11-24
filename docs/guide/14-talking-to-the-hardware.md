@@ -525,7 +525,10 @@ fn main() {
 A struct has C's layout (chapter 13): each field at the next offset its
 type's alignment allows, the struct's size a multiple of its largest
 alignment. (A struct's own field types can't use `size_of`: layouts are worked
-out after the field types.)
+out after the field types.) Like `alloc`, the three names are built in: a
+function of the program can't be called `size_of`, `align_of` or
+`offset_of` (one written before they existed must be renamed), though a
+local variable or a method may be.
 
 ### Packed structs
 
