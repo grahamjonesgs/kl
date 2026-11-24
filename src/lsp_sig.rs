@@ -46,7 +46,7 @@ fn build(head: &str, params: &[String], tail: &str, doc: String, variadic: Optio
 
 /// The built-ins' shapes.
 fn builtin_sigs(name: &str) -> Vec<SigInfo> {
-    let doc = builtin_doc(name).to_string();
+    let doc = builtin_doc(name);
     let one = |head: &str, ps: &[&str], tail: &str, variadic: Option<usize>| build(head, &ps.iter().map(|p| p.to_string()).collect::<Vec<_>>(), tail, doc.clone(), variadic);
     match name {
         "print" => vec![one("print(", &["values..."], ")", Some(0))],

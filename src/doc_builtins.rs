@@ -1,6 +1,7 @@
 //! The built-ins' reference (milestone G): what `klc doc` shows on its
-//! built-ins page, and what a doc comment's code span (`print`,
-//! `Option.unwrap`) links to. The descriptions follow the guide's
+//! built-ins page, what a doc comment's code span (`print`,
+//! `Option.unwrap`) links to, and what the language server shows on hover,
+//! in completion and in signature help (`lsp`). The descriptions follow the guide's
 //! reference chapter (docs/guide/18-reference.md); each is Markdown, and
 //! its ```kl blocks are doc tests (`klc test --doc --lib`).
 
@@ -203,7 +204,7 @@ assert_eq(xs[2], 3);
     Builtin {
         group: "memory",
         id: "field.len",
-        names: &["len", ".len"],
+        names: &["len", ".len", "cap", ".cap"],
         sig: "xs.len: i64\nxs.cap: i64",
         doc: "`len` is the number of elements of an array, slice, `[dyn]T` or `box []T`, or of bytes of a str or String. `cap` is how many elements a `[dyn]T` or String holds before it grows.",
     },
@@ -218,7 +219,7 @@ assert_eq(xs[2], 3);
     Builtin {
         group: "option",
         id: "type.Option",
-        names: &["Option", "Some", "None"],
+        names: &["Option"],
         sig: "enum Option<T> { Some(T), None }",
         doc: "A value that may be absent. `if let Some(x) = o { ... }`, `match`, `while let` and `let Some(x) = o else { ... };` take it apart; `o?` gives the value or returns `None` from the function at once.
 
@@ -237,6 +238,14 @@ fn main() {
     assert(first_even([1, 3][..]).is_none());
 }
 ```",
+    },
+    Builtin { group: "option", id: "variant.Option.Some", names: &["Some"], sig: "Some(x: T) -> Option<T>", doc: "An `Option<T>` holding `x`. Its type comes from `x`, or from where it is used." },
+    Builtin {
+        group: "option",
+        id: "variant.Option.None",
+        names: &["None"],
+        sig: "None: Option<T>",
+        doc: "An `Option<T>` holding nothing. Its type comes from where it is used: a declared type, a parameter, a result, the other side of `==`.",
     },
     Builtin { group: "option", id: "method.Option.is_some", names: &["Option.is_some", "is_some"], sig: "fn is_some(self) -> bool", doc: "Is it `Some`?" },
     Builtin { group: "option", id: "method.Option.is_none", names: &["Option.is_none", "is_none"], sig: "fn is_none(self) -> bool", doc: "Is it `None`?" },
@@ -271,7 +280,7 @@ assert_eq(Some(3).unwrap_or(7), 3);
     Builtin {
         group: "result",
         id: "type.Result",
-        names: &["Result", "Ok", "Err"],
+        names: &["Result"],
         sig: "enum Result<T, E> { Ok(T), Err(E) }",
         doc: "A value or an error. `r?` gives the value, or returns the `Err` from the function at once; the function's error type must be the same. `fn main() -> Result<(), E>` prints `error: ` and the error, and exits with status 1, when main returns an `Err`.
 
@@ -288,6 +297,8 @@ fn main() {
 }
 ```",
     },
+    Builtin { group: "result", id: "variant.Result.Ok", names: &["Ok"], sig: "Ok(x: T) -> Result<T, E>", doc: "A `Result<T, E>` holding the value `x`. Its type comes from where it is used." },
+    Builtin { group: "result", id: "variant.Result.Err", names: &["Err"], sig: "Err(e: E) -> Result<T, E>", doc: "A `Result<T, E>` holding the error `e`. Its type comes from where it is used." },
     Builtin { group: "result", id: "method.Result.is_ok", names: &["Result.is_ok", "is_ok"], sig: "fn is_ok(self) -> bool", doc: "Is it `Ok`?" },
     Builtin { group: "result", id: "method.Result.is_err", names: &["Result.is_err", "is_err"], sig: "fn is_err(self) -> bool", doc: "Is it `Err`?" },
     Builtin {
@@ -435,4 +446,22 @@ assert_eq(s[1..=2], \"el\");
 /// The built-in that a code span's text names, if any: its id.
 pub fn find(name: &str) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|b| b.names.contains(&name))
+}
+
+/// The first paragraph of a description.
+pub fn first_paragraph(doc: &str) -> &str {
+    doc.split("\n\n").next().unwrap_or(doc).trim()
+}
+
+/// What the language server shows for the built-in it calls `name`
+/// (`print`, `eprint`, `len`, `Some`, `unwrap`...): its signature and
+/// description. `unwrap`, `expect` and `unwrap_or` are `Option`'s and
+/// `Result`'s: both are described.
+pub fn lsp(name: &str) -> Option<(&'static str, String)> {
+    if matches!(name, "unwrap" | "expect" | "unwrap_or") {
+        let o = find(&format!("Option.{name}"))?;
+        let r = find(&format!("Result.{name}"))?;
+        return Some((o.sig, format!("On an `Option`: {}\n\nOn a `Result`: {}", first_paragraph(o.doc), first_paragraph(r.doc))));
+    }
+    find(name).map(|b| (b.sig, b.doc.to_string()))
 }

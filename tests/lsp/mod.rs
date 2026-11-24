@@ -483,7 +483,7 @@ fn option(s: &mut Session) -> Result<(), String> {
     let h = s.request(97, "textDocument/hover", &at(&uri, pos(text, "q.is_some", 0, 0)))?;
     has("hover on an Option the body made", &h, &["let q: Option<Result<i64, text.ParseError>>"])?;
     let h = s.request(92, "textDocument/hover", &at(&uri, pos(text, "Some(n / 2)", 0, 1)))?;
-    has("hover on Some", &h, &["Some(x): an Option<T> holding x"])?;
+    has("hover on Some", &h, &["Some(x: T) -> Option<T>", "An `Option<T>` holding `x`."])?;
     let h = s.request(93, "textDocument/hover", &at(&uri, pos(text, "o.unwrap", 0, 3)))?;
     has("hover on a built-in method", &h, &["unwrap(self: Self) -> T"])?;
     let h = s.request(94, "textDocument/hover", &at(&uri, pos(text, "Some(h)", 0, 0)))?;
@@ -558,11 +558,11 @@ fn testing(s: &mut Session) -> Result<(), String> {
     let h = s.request(112, "textDocument/hover", &at(&uri, pos(text, "format(", 0, 1)))?;
     has("hover on format", &h, &["format(values...) -> String"])?;
     let h = s.request(113, "textDocument/hover", &at(&uri, pos(text, "assert_eq", 0, 1)))?;
-    has("hover on assert_eq", &h, &["assert_eq(left, right)", "left == right"])?;
+    has("hover on assert_eq", &h, &["fn assert_eq(left: T, right: T)", "left == right"])?;
     let h = s.request(114, "textDocument/hover", &at(&uri, pos(text, "assert_ne", 0, 1)))?;
-    has("hover on assert_ne", &h, &["assert_ne(left, right)"])?;
+    has("hover on assert_ne", &h, &["fn assert_ne(left: T, right: T)"])?;
     let h = s.request(115, "textDocument/hover", &at(&uri, pos(text, "assert(", 0, 1)))?;
-    has("hover on assert", &h, &["assert(condition)"])?;
+    has("hover on assert", &h, &["fn assert(condition: bool)"])?;
     let typing = text.replace("    free(s);", "    ass\n    free(s);");
     change(s, &uri, 2, &typing);
     let c = s.request(116, "textDocument/completion", &at(&uri, pos(&typing, "    ass\n", 0, 7)))?;

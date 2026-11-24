@@ -384,6 +384,7 @@ fn builtin_kind(id: &str) -> &'static str {
         "fn" => "function",
         "method" => "method",
         "type" => "type",
+        "variant" => "variant",
         "field" => "field",
         _ => "operation",
     }

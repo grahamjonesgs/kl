@@ -383,40 +383,21 @@ const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "
 const OPTION_METHODS: &[&str] = &["is_some", "is_none", "unwrap", "expect", "unwrap_or"];
 const RESULT_METHODS: &[&str] = &["is_ok", "is_err", "unwrap", "unwrap_err", "expect", "unwrap_or"];
 
-/// What each built-in is, for hovers and completion.
-fn builtin_doc(name: &str) -> &'static str {
-    match name {
-        "print" => "print(values...): prints any values, without a newline: strings as they are, structs as `Point { x: 1, y: 2 }`, arrays and slices as `[1, 2, 3]`, enums as `Some(3)` or `Shape.Circle(2)` (strings inside them quoted)",
-        "format" => "format(values...) -> String: a new String of the values, as `print` prints them (it allocates: not in handlers; free it)",
-        "assert" => "assert(condition), assert(condition, message): panics with `assertion failed: CONDITION` (as written), or the message, if the condition is false",
-        "assert_eq" => "assert_eq(left, right): panics if they aren't equal (`==`), printing both: `assertion failed: left == right`, `  left: ...`, ` right: ...`",
-        "assert_ne" => "assert_ne(left, right): panics if they are equal (`==`), printing both",
-        "eprint" => "os.eprint(values...): prints as `print` does, to standard error (what `print` buffered is written first, so the two keep their order)",
-        "alloc" => "alloc(T) -> box T, alloc([]T, n) -> box []T: zeroed heap memory",
-        "free" => "free(x): frees a box T, box []T, [dyn]T or String",
-        "append" => "append(&xs, values...): appends to a [dyn]T, or formats any values onto a String as print does",
-        "panic" => "panic(message): stops the program with a message",
-        "take" => "take(p) -> T: the value p points to, leaving the type's zero value there",
-        "swap" => "swap(a, b): exchanges the values two pointers point to",
-        "clone" => "clone(x): a deep copy of an owner",
-        "len" => "len: i64, the number of elements (bytes for str and String)",
-        "cap" => "cap: i64, how many elements fit before the array grows",
-        "trigger" => "trigger(): writes the trigger register (any write acts)",
-        "Option" => "Option<T>: a value that may be absent, `Some(x)` or `None`",
-        "Result" => "Result<T, E>: a value or an error, `Ok(x)` or `Err(e)`",
-        "Some" => "Some(x): an Option<T> holding x",
-        "None" => "None: an Option<T> holding nothing (its type comes from where it is used)",
-        "Ok" => "Ok(x): a Result<T, E> holding the value x (its type comes from where it is used)",
-        "Err" => "Err(e): a Result<T, E> holding the error e (its type comes from where it is used)",
-        "is_some" => "is_some(self) -> bool: is it `Some`?",
-        "is_none" => "is_none(self) -> bool: is it `None`?",
-        "is_ok" => "is_ok(self) -> bool: is it `Ok`?",
-        "is_err" => "is_err(self) -> bool: is it `Err`?",
-        "unwrap" => "unwrap(self: Self) -> T: the value in `Some` or `Ok`; panics on `None` or `Err`",
-        "unwrap_err" => "unwrap_err(self: Self) -> E: the error in `Err`; panics on `Ok`",
-        "expect" => "expect(self: Self, message: str) -> T: the value in `Some` or `Ok`; panics with the message otherwise",
-        "unwrap_or" => "unwrap_or(self: Self, default: T) -> T: the value in `Some` or `Ok`, else `default` (evaluated only then)",
-        _ => "",
+/// What a built-in is, for completion and signature help: its signature
+/// and the first paragraph of its description, from klc doc's table
+/// (src/doc_builtins.rs, milestone G), so the two say the same.
+fn builtin_doc(name: &str) -> String {
+    match crate::doc_builtins::lsp(name) {
+        Some((sig, doc)) => format!("{sig}\n\n{}", crate::doc_builtins::first_paragraph(&doc)),
+        None => String::new(),
+    }
+}
+
+/// A built-in's hover: its signature as Kl, then its whole description.
+fn builtin_hover(name: &str) -> String {
+    match crate::doc_builtins::lsp(name) {
+        Some((sig, doc)) => format!("{}\n\n{doc}", md_code(sig)),
+        None => String::new(),
     }
 }
 
@@ -1085,7 +1066,7 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 reg_modes(rd)
             )
         }
-        Def::Builtin(b) => md_code(builtin_doc(b)),
+        Def::Builtin(b) => builtin_hover(b),
     }
 }
 
@@ -1355,7 +1336,7 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
         && let Some((b, _)) = &a.index.enums[*id].generic
     {
         let list = if *b == crate::types::Builtin::Option { OPTION_METHODS } else { RESULT_METHODS };
-        return list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), builtin_doc(m))).collect();
+        return list.iter().map(|m| item(m, kind::CI_METHOD, "method".into(), &builtin_doc(m))).collect();
     }
     if let Some(o) = crate::names::owner_of(t) {
         out.extend(type_functions(a, o, true, pos).into_iter().map(|mut j| {
@@ -1379,10 +1360,10 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
                 out.push(item(name, kind::CI_FIELD, show(a, ft), ""));
             }
         }
-        Type::Array(..) | Type::Slice(..) | Type::Str => out.push(item("len", kind::CI_PROPERTY, "i64".into(), builtin_doc("len"))),
+        Type::Array(..) | Type::Slice(..) | Type::Str => out.push(item("len", kind::CI_PROPERTY, "i64".into(), &builtin_doc("len"))),
         Type::Dyn(_) | Type::String => {
-            out.push(item("len", kind::CI_PROPERTY, "i64".into(), builtin_doc("len")));
-            out.push(item("cap", kind::CI_PROPERTY, "i64".into(), builtin_doc("cap")));
+            out.push(item("len", kind::CI_PROPERTY, "i64".into(), &builtin_doc("len")));
+            out.push(item("cap", kind::CI_PROPERTY, "i64".into(), &builtin_doc("cap")));
         }
         _ => {}
     }
@@ -1459,13 +1440,13 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         out.push(item(&d.name, kind::CI_MODULE, "device".into(), ""));
     }
     for bname in crate::names::BUILTIN_FUNCS {
-        out.push(item(bname, kind::CI_FUNCTION, "built-in".into(), builtin_doc(bname)));
+        out.push(item(bname, kind::CI_FUNCTION, "built-in".into(), &builtin_doc(bname)));
     }
     for t in TYPES {
-        out.push(item(t, kind::CI_TYPE, "type".into(), builtin_doc(t)));
+        out.push(item(t, kind::CI_TYPE, "type".into(), &builtin_doc(t)));
     }
     for (v, _, _) in crate::types::BUILTIN_VARIANTS {
-        out.push(item(v, kind::CI_ENUM_MEMBER, "built-in".into(), builtin_doc(v)));
+        out.push(item(v, kind::CI_ENUM_MEMBER, "built-in".into(), &builtin_doc(v)));
     }
     for k in KEYWORDS {
         out.push(item(k, kind::CI_KEYWORD, String::new(), ""));
@@ -1531,7 +1512,7 @@ fn pub_items(a: &Analysis, m: usize) -> Vec<Json> {
     let md = &a.module.mods.list[m];
     if md.builtin && md.name == "os" {
         for b in crate::modules::OS_BUILTINS {
-            out.push(item(b, kind::CI_FUNCTION, format!("{b}(values...)"), builtin_doc(b)));
+            out.push(item(b, kind::CI_FUNCTION, format!("{b}(values...)"), &builtin_doc(b)));
         }
     }
     out
@@ -1636,7 +1617,7 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
                 let rd = &ix.regs[r];
                 let mut out: Vec<Json> = rd.fields.iter().map(|f| item(&f.name, kind::CI_FIELD, format!("{} -> {}", field_bits(f), show(a, &f.ty)), "")).collect();
                 if rd.trigger {
-                    out.push(item("trigger", kind::CI_FUNCTION, "trigger()".into(), builtin_doc("trigger")));
+                    out.push(item("trigger", kind::CI_FUNCTION, "trigger()".into(), &builtin_doc("trigger")));
                 }
                 return out;
             }

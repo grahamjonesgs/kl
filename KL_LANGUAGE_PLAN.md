@@ -3254,9 +3254,13 @@ review**), and why:
   don't say it. No hidden lines (rustdoc's `#`): an example shows all it
   needs.
 - **The built-ins' table** is src/doc_builtins.rs (signatures in Kl's
-  syntax, descriptions after the reference chapter). The language
-  server's `builtin_doc` (lsp.rs) is left alone, since milestone L edits
-  that file; one table for both is for after L merges (OPEN_ITEMS).
+  syntax, descriptions after the reference chapter). After L merged (G10),
+  the language server takes its built-ins from it too (G11): a hover shows
+  the signature as Kl and the whole description, completion and signature
+  help the signature and the first paragraph; `unwrap`, `expect` and
+  `unwrap_or` describe both `Option`'s and `Result`'s; `Some`, `None`,
+  `Ok` and `Err` got entries of their own. tests/lsp's hover
+  expectations for `Some` and the assertions follow the new text.
 - **The library comments keep every line of code with a panic site where
   it was** (corrected after the review: display's eight `SEG_` constants
   moved within its first 47 lines, which changes only their debug

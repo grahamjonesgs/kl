@@ -332,3 +332,18 @@ fn hrefs(html: &str) -> Vec<String> {
     }
     out
 }
+
+/// The language server's built-ins all come from klc doc's table (one
+/// table, after milestone L merged): every name it asks for is described.
+#[test]
+fn language_server_builtins_from_the_table() {
+    let mut names: Vec<&str> = crate::names::BUILTIN_FUNCS.to_vec();
+    names.extend(["eprint", "len", "cap", "trigger", "Option", "Result", "Some", "None", "Ok", "Err"]);
+    names.extend(["is_some", "is_none", "is_ok", "is_err", "unwrap", "unwrap_err", "expect", "unwrap_or"]);
+    for n in names {
+        let (sig, doc) = crate::doc_builtins::lsp(n).unwrap_or_else(|| panic!("no description of `{n}`"));
+        assert!(!sig.is_empty() && !doc.trim().is_empty(), "{n}");
+    }
+    let (_, doc) = crate::doc_builtins::lsp("unwrap").unwrap();
+    assert!(doc.contains("On an `Option`") && doc.contains("On a `Result`"), "{doc}");
+}

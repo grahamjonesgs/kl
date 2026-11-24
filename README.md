@@ -2145,8 +2145,9 @@ src/ide.rs recording what the checker resolves. It gives:
 - hover: a local's or top-level variable's type, a function's signature,
   a struct, enum or variant, and for registers the access mode, value
   width, address and attributes from the device declaration (fields with
-  their bits and types); else the type of the expression under the
-  cursor;
+  their bits and types); for a built-in, its signature and description
+  from klc doc's table (src/doc_builtins.rs, milestone G); else the type
+  of the expression under the cursor;
 - go to definition and find references for functions, structs, fields,
   enums, variants, locals, constants, devices, registers and register
   fields (a module's items open in its file; a built-in library's, `use

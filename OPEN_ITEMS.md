@@ -469,9 +469,8 @@ Decided by Claude, for Graham to review (plan §18 says why):
   §19 has the reasons): `//!` for a module's introduction; pages not
   type-checked; `klc test --doc` separate from `klc test`; an unlabelled
   fence is Kl; the guide's section in chapter 10, not 19 (milestone L edits
-  19); the language server's hover text for built-ins (lsp.rs
-  `builtin_doc`) is not yet taken from klc doc's table
-  (src/doc_builtins.rs): one table for both is left for after L merges.
+  19); after L merged (G10), the language server's built-ins come from
+  klc doc's table (src/doc_builtins.rs, G11): one table for both.
   An independent review's fixes (G7 onwards, plan §19 "Review"; decided by
   Claude, for Graham to review): a module's code spans no longer link to
   the program's items (major); examples' items hoisted (a plain `let`/`var`
