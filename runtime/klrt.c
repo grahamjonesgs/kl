@@ -1591,6 +1591,35 @@ void kl_f64_fixed(struct kl_dyn *s, double x, uint64_t places, int64_t width)
 	}
 }
 
+/* |x| rounded to `places` decimals as kl_f64_fixed rounds it (to nearest
+ * from its exact value, a tie to even), times 10^places: the digits
+ * kl_f64_fixed writes, as an integer. UINT64_MAX for NaN, the infinities
+ * and anything of more than 18 digits (lib/display.kl's `float`, which
+ * takes the sign from x: "-0.0" as kl_f64_fixed writes it). */
+uint64_t kl_f64_scaled(double x, uint64_t places)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	if ((bits >> 52 & 0x7ff) == 0x7ff || places > 18)
+		return UINT64_MAX;
+	uint64_t mant;
+	int exp;
+	f64_parts(bits, &mant, &exp);
+	if (mant == 0)
+		return 0;
+	struct kl_dec d;
+	dec_assign(&d, mant);
+	dec_shift(&d, exp - 52);
+	dec_round(&d, d.dp + (int)places);
+	int n = d.dp + (int)places; /* the digits before the point and `places` after it */
+	if (n > 18)
+		return UINT64_MAX;
+	uint64_t v = 0;
+	for (int i = 0; i < n; i++)
+		v = v * 10 + (i < d.nd ? d.d[i] : 0);
+	return v;
+}
+
 /* Case-insensitive: do the n bytes at p spell `word` (lower case)? */
 static int same_word(const uint8_t *p, int64_t n, const char *word)
 {

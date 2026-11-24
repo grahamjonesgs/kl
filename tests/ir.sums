@@ -214,6 +214,9 @@ a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
 02de8ab79aee8510 x86_64-linux tests/run/float_basics.kl
 298ab69de35a4226 klausscpu-linux tests/run/float_basics.kl
 0ce21a5cc516e32a klausscpu-none tests/run/float_basics.kl
+d6b65501780e95d3 x86_64-linux tests/run/float_display.kl
+478f97a85d86aa15 klausscpu-linux tests/run/float_display.kl
+49759e7b681dfe2b klausscpu-none tests/run/float_display.kl
 59664aaef7bf4c75 x86_64-linux tests/run/float_eq_self.kl
 df89a7c9fed53b4f klausscpu-linux tests/run/float_eq_self.kl
 5ca5ed5b917a81f1 klausscpu-none tests/run/float_eq_self.kl
@@ -710,9 +713,9 @@ fb5c3dd5ce3d2610 klausscpu-none examples/rgb_cycle.kl
 fa965ea7956b39e9 x86_64-linux examples/seg7_counter.kl
 20529797ba52e3df klausscpu-linux examples/seg7_counter.kl
 ef9b0a1ff90a0411 klausscpu-none examples/seg7_counter.kl
-1c80251687036f44 x86_64-linux examples/sensor_maths.kl
-b6be84ca04f343ee klausscpu-linux examples/sensor_maths.kl
-6d9c5b84aac9a89e klausscpu-none examples/sensor_maths.kl
+8793a442b3296172 x86_64-linux examples/sensor_maths.kl
+68df9a7edf9f66f4 klausscpu-linux examples/sensor_maths.kl
+cf510e0f27f1fb6a klausscpu-none examples/sensor_maths.kl
 5b66f07db66fc81e x86_64-linux examples/switch_watch.kl
 006b53351330e114 klausscpu-linux examples/switch_watch.kl
 77dba66be85a841f klausscpu-none examples/switch_watch.kl

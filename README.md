@@ -767,7 +767,7 @@ registers (`Seg7.all` and the rest), `display.bcd` gives decimal digits.
 | `display.text(s: str) -> u64` | `s` left-aligned, blank-padded; a `.` lights the previous digit's point (`"12.34"` takes 4 digits); past 8 digits dropped |
 | `display.dec(n: i64) -> u64` | `n` right-aligned, `-` for negatives; all `-` if it needs more than 8 digits |
 | `display.fixed(n: i64, places: u64) -> u64` | like `display.dec` with the point `places` digits from the right, zero-padded (`display.fixed(-5, 2)` shows `-0.05`) |
-| `display.float(x: f64, places: u64) -> u64` | `x` rounded to `places` decimals (half away from zero), as `display.fixed` shows it; all `-` for NaN, the infinities and what doesn't fit |
+| `display.float(x: f64, places: u64) -> u64` | `x` rounded to `places` decimals as `fmt.fixed` rounds it (to nearest from its exact value, a tie to even; the sign kept, `-0.0`), as `display.fixed` shows it; all `-` for NaN, the infinities and what doesn't fit |
 | `display.hex(n: u64, digits: u64) -> u64` | the low `digits` (1 to 8) hex digits, with `b` and `d` in lower case |
 | `display.glyph(c: u8) -> u8` | the segments of an ASCII character (the table is in lib/display.kl; unknown characters give `-`) |
 | `display.put(segs, i, glyph)`, `display.digit(segs, i)` | replace or read digit `i` (0 the rightmost) |
