@@ -24,7 +24,7 @@ needs from the ones before:
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | **done** 2026-11-23 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, 1336552; review fixes P7 a9af68a, P8 fd4a62e, P9 b644d3f; plan §16); merged b644d3f. Board: Linux 416/416 normal and checked, the board's klc 48/48, /usr/bin/klc updated |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | **done** 2026-11-24 (850f78a, b00fab5, 778830b, Z-reformat 9ed2e22, a79373b, 9010846; plan §17); merged 0b72832. Board: Linux 416/416 normal and checked, the board's klc 52/52 (with `fmt`), /usr/bin/klc updated |
 | L | Tooling after Z: language-server rename, signature help, quick fixes | T, Z | **done** 2026-11-24 on branch lsp-tools (91985bb, f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, c2b26e7; review fixes L7 d132cab, L8 b6bf96c, L9 a483282, L10 be80d1b, L11 f4fdc71; plan §18); merged f4fdc71. Board: Linux 416/416 normal and checked, the board's klc 52/52, /usr/bin/klc updated |
-| – | Then `klc doc` | L | chosen |
+| G | Then `klc doc` | L | **done** 2026-11-24 (G1–G12, plan §19); merged 23b51b2. Board: Linux 416/416 normal and checked, the board's klc 55/55, /usr/bin/klc updated |
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
 a design choice, decide it, pick the safest reasonable option, and record it
@@ -464,8 +464,8 @@ Decided by Claude, for Graham to review (plan §18 says why):
 - **`klc doc`**: reference pages from `///` comments, for the libraries
   first. **Done** 2026-11-24 on branch `klcdoc` (milestone G, plan §19;
   G1–G5): `klc doc FILE|--lib`, `klc test --doc`, the libraries' doc
-  comments, the guide's appendix D and chapter 10's section. Not yet merged
-  or run on the board. **Decided by Claude, for Graham to review** (plan
+  comments, the guide's appendix D and chapter 10's section. Merged 23b51b2;
+  board: Linux 416/416 normal and checked, the board's klc 55/55. **Decided by Claude, for Graham to review** (plan
   §19 has the reasons): `//!` for a module's introduction; pages not
   type-checked; `klc test --doc` separate from `klc test`; an unlabelled
   fence is Kl; the guide's section in chapter 10, not 19 (milestone L edits
@@ -518,9 +518,7 @@ Decided by Claude, for Graham to review (plan §18 says why):
 ## 6. Housekeeping
 
 - The symlinks in ~/.cache (klausscc, klausscpu-llvm, klausscpu-runtime,
-  klaussCPU, pointing at ~/Documents/src): a worktree in ~/.cache needs them,
-  since klc finds the toolchain and runtime next to its checkout. Graham
-  agreed to remove them after Z. Z is done, but the tooling milestones that
-  follow (Graham, 2026-11-23) also work in ~/.cache worktrees, so they go
-  when the tooling work is finished. The modules worktree and ~/.cache/klm-tmp
-  were removed on 2026-11-23.
+  klaussCPU) were removed on 2026-11-24, after the tooling milestones, as
+  agreed. A future worktree in ~/.cache needs them again (klc finds the
+  toolchain and runtime next to its checkout): `ln -s ~/Documents/src/NAME
+  ~/.cache/NAME`, or put worktrees next to the checkouts.
