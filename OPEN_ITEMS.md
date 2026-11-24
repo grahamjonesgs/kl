@@ -534,9 +534,11 @@ wait for the board. And then 3 as this is just software". Same route as F–G
   refusal for an `extern fn`; Run test code lenses and Kl: Run tests with
   the failure in the Problems view; the language server restarting on a
   rebuilt klc. All work.
-- **The bare-metal `reaction` on the board** with switch 0 up: it should
-  now print "switch 0 is up: flip it down to start" (seen under Linux on
-  2026-11-23, not yet bare metal).
+- **The bare-metal `reaction` on the board, with Graham, 2026-11-24:**
+  loaded over the UART with switch 0 up, it printed "switch 0 is up: flip
+  it down to start" and waited. Graham played three rounds: too slow, too
+  soon (the message again, since the switch was still up), 385 ms; "best:
+  385 ms", then a clean halt. Done.
 
 ## 6. Housekeeping
 
