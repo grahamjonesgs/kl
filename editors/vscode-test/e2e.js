@@ -188,6 +188,18 @@ check('prepareRename: the name and its range', pr && pr.placeholder === 'total' 
 const we = await providers.rename.provideRenameEdits(dr, posOf(renText, 'total =', 1), 'sum', tok);
 const renamed = we && applyEdits(renText, we.list.filter((e) => e.uri.toString() === dr.uri.toString()));
 check('rename: every use', renamed && renamed.includes('    let sum = add(1, 2);') && renamed.includes('print(sum, k);') && we.list.length === 2, JSON.stringify(we));
+// The edit names each open document's version: one changed meanwhile
+// (here, VS Code's copy is newer than the server's) drops the whole edit.
+const drNewer = Object.assign({}, dr, { version: 7 });
+vscode.workspace.textDocuments.push(drNewer);
+let staleRename = null;
+try {
+  await providers.rename.provideRenameEdits(dr, posOf(renText, 'total =', 1), 'sum', tok);
+} catch (e) {
+  staleRename = e.message;
+}
+vscode.workspace.textDocuments.pop();
+check('rename: an open document changed meanwhile: no edit', staleRename && staleRename.includes('ren.kl changed while renaming'), String(staleRename));
 let refusal = null;
 try {
   await providers.rename.provideRenameEdits(dr, posOf(renText, 'print(', 1), 'show', tok);

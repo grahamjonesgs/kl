@@ -214,7 +214,7 @@ class KlLanguageClient {
       workspaceFolders: (vscode.workspace.workspaceFolders || []).map((f) => ({ uri: f.uri.toString(), name: f.name })),
       capabilities: {
         general: { positionEncodings: ['utf-16'] },
-        workspace: { didChangeConfiguration: { dynamicRegistration: false } },
+        workspace: { didChangeConfiguration: { dynamicRegistration: false }, workspaceEdit: { documentChanges: true } },
         textDocument: {
           synchronization: { didSave: true, willSave: false, dynamicRegistration: false },
           publishDiagnostics: { relatedInformation: true },
@@ -549,6 +549,14 @@ class KlLanguageClient {
           params.newName = newName;
           const r = await this.sendOrThrow('textDocument/rename', params, token);
           if (doc.version !== version) throw new Error('Kl: the document changed while renaming; try again');
+          // Every open document the edit changes must still be the version
+          // klc renamed in, or none of the edit is applied.
+          for (const dc of (r && r.documentChanges) || []) {
+            const v = dc.textDocument && dc.textDocument.version;
+            if (typeof v !== 'number') continue;
+            const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === dc.textDocument.uri);
+            if (open && open.version !== v) throw new Error(`Kl: ${open.uri.toString().replace(/^.*\//, '')} changed while renaming; try again`);
+          }
           return toWorkspaceEdit(r);
         },
       }),
