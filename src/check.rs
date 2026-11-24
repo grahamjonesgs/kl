@@ -2601,15 +2601,6 @@ impl FnChecker<'_> {
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
                     return err_expr(span);
                 }
-                // The heap's alignment (milestone H review, MAJOR 2): a
-                // clone allocates the copies of its [dyn] arrays.
-                if let Some(e) = crate::names::heap_overaligned(&x.ty, self.g, true) {
-                    if !self.g.dyn_align_reported.borrow().contains(&e) {
-                        self.heap_align(&e, args[0].span);
-                        self.g.dyn_align_seen(&e);
-                    }
-                    return err_expr(span);
-                }
                 let t = x.ty.clone();
                 mk(H::Clone(Box::new(x)), t)
             }
@@ -2642,21 +2633,6 @@ impl FnChecker<'_> {
                         None
                     }
                 };
-                // The heap's alignment (milestone H review, MAJOR 2): the
-                // one place a [dyn] array's elements are allocated, so an
-                // over-aligned element type a type missed is caught here
-                // (once reported in a type, not again).
-                let mut misaligned = false;
-                if let Some(Type::Dyn(t)) = &target
-                    && crate::types::size_align(t, &self.g.defs()).1 > 8
-                {
-                    misaligned = true;
-                    if !self.g.dyn_align_reported.borrow().contains(t) {
-                        let t = (**t).clone();
-                        self.heap_align(&t, args[0].span);
-                        self.g.dyn_align_seen(&t);
-                    }
-                }
                 let mut vals = Vec::new();
                 for a in &args[1..] {
                     vals.push(match &target {
@@ -2670,7 +2646,7 @@ impl FnChecker<'_> {
                         None => self.expr(a, None),
                     });
                 }
-                if read_only || misaligned || (target.is_none() && !p.ty.is_flexible()) {
+                if read_only || (target.is_none() && !p.ty.is_flexible()) {
                     return err_expr(span);
                 }
                 mk(H::Append(Box::new(p), vals), Type::Unit)
@@ -3784,7 +3760,6 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (Type::Slice(e, _), Some(_)) if !self.check_size(&e.clone(), te.span) => err_expr(span),
-                    (Type::Slice(e, _), Some(_)) if !self.heap_align(&e.clone(), te.span) => err_expr(span),
                     (Type::Slice(e, _), Some(_)) => {
                         let e = e.clone();
                         mk(H::Alloc(n), Type::Slice(e, View::Own))
@@ -3799,7 +3774,6 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (_, None) if !self.check_size(&t, te.span) => err_expr(span),
-                    (_, None) if !self.heap_align(&t, te.span) => err_expr(span),
                     (_, None) if !self.g.no_view_in(&t, te.span, "what a `box` holds", self.diags) => err_expr(span),
                     (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Own)),
                 }
@@ -6253,23 +6227,6 @@ impl FnChecker<'_> {
             _ => d.note(None, "the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel"),
         };
         self.diags.push(d.help("build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode"));
-        false
-    }
-
-    /// Can the heap hold a `t` (milestone H)? The C libraries' malloc gives
-    /// 8-byte alignment on every target (picolibc on bare metal; 16 under
-    /// Linux), so an `#[repr(align(N))]` type above 8 isn't allocated:
-    /// reported.
-    fn heap_align(&mut self, t: &Type, span: Span) -> bool {
-        let (_, a) = crate::types::size_align(t, &self.g.defs());
-        if a <= 8 {
-            return true;
-        }
-        self.diags.push(
-            Diag::error(span, format!("{} is {a}-aligned, and the heap gives only 8-byte alignment", self.show(t)))
-                .note(None, "`alloc`, `box` and `[dyn]` take types aligned to 8 bytes at most")
-                .help("use a top-level variable or a local (they get the alignment), or a `#[repr(align(8))]` type"),
-        );
         false
     }
 

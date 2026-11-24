@@ -369,7 +369,7 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv",
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
-    "stderr", "stdout", "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "syscall", "write", "__heap_end", "_stack_top",
+    "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "write", "__heap_end", "_stack_top",
 ];
 
 /// The C library's (libm's) functions klc's f64 code calls (milestone N's

@@ -661,8 +661,10 @@ fn main() {
 
 `p as u64` is a pointer's address, and `a as *raw T` a raw pointer from an
 address (following it needs `unsafe`): what a device's address register
-takes. The heap gives 8-byte alignment only, so `alloc` and `[dyn]` refuse
-types aligned beyond that. Kl has no way to put a variable at a fixed
+takes. The heap gives an aligned type its alignment too: `alloc(Desc)`,
+`alloc([]Desc, n)` and a `[dyn]Desc` (as it grows) are 32-aligned, through
+the C library's `posix_memalign` where the type is aligned beyond the 8
+bytes its `malloc` gives. Kl has no way to put a variable at a fixed
 address: on bare metal the program, its heap and its stack share all of
 DDR, so nothing there is free to give away; `0x0700_0000 as *raw T` reaches
 memory at an address you know is free.

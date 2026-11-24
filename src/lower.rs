@@ -554,6 +554,10 @@ const CPU_DELAY_DECL: &str = "declare void @kl_cpu_delay(i64) #0";
 const CPU_DCBZ_DECL: &str = "declare void @kl_cpu_dcbz(i64) #0";
 const CPU_CACHE_DECL: &str = "declare void @kl_cpu_cache(i64, i64, i64) #0";
 const CPU_TLB_DECL: &str = "declare void @kl_cpu_tlb(i64) #0";
+
+// The heap for types aligned beyond 8 (milestone Q2), declared when used.
+const ALLOC_ALIGNED_DECL: &str = "declare ptr @kl_alloc_aligned(i64, i64, i64, ptr) #0";
+const DYN_RESERVE_ALIGNED_DECL: &str = "declare void @kl_dyn_reserve_aligned(ptr, i64, i64, i64, ptr) #0";
 const CPU_SYSCALL_DECL: &str = "declare i64 @kl_cpu_syscall(i64, i64, i64, i64, i64, i64, i64) #0";
 
 /// `os.eprint`'s runtime functions (milestone S), declared when used.
@@ -1445,6 +1449,20 @@ impl Module<'_> {
         name
     }
 
+    /// A call of the heap for `n` elements of type `e`, each `size` bytes
+    /// (zeroed): `kl_alloc`, or for a type aligned beyond 8 (milestone
+    /// Q2) `kl_alloc_aligned`, declared then.
+    fn heap_alloc(&mut self, g: &mut Gen, e: &Type, n: &str, size: &str, loc: &str) -> String {
+        let (_, a) = crate::types::size_align(e, &self.prog.defs());
+        if a <= 8 {
+            return g.val(format!("call ptr @kl_alloc(i64 {n}, i64 {size}, ptr {loc})"));
+        }
+        if !self.decls.contains(&ALLOC_ALIGNED_DECL) {
+            self.decls.push(ALLOC_ALIGNED_DECL);
+        }
+        g.val(format!("call ptr @kl_alloc_aligned(i64 {n}, i64 {size}, i64 {a}, ptr {loc})"))
+    }
+
     /// Generate the copying function `name` for type `t` (`clone_fn`).
     fn clone_helper(&mut self, t: &Type, name: &str) {
         let mut g = Gen { body: String::new(), tmp: 0 };
@@ -1470,7 +1488,7 @@ impl Module<'_> {
                 g.start("copy");
                 let size = size_of(&mut g, &ell);
                 check(&mut g, &src, &size);
-                let q = g.val(format!("call ptr @kl_alloc(i64 1, i64 {size}, ptr %loc)"));
+                let q = self.heap_alloc(&mut g, e, "1", &size, "%loc");
                 g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {q}, ptr {src}, i64 {size}, i1 false)"));
                 if owns(e) {
                     let f = self.clone_fn(e);
@@ -1493,7 +1511,7 @@ impl Module<'_> {
                 let size = size_of(&mut g, &ell);
                 let bytes = g.val(format!("mul i64 {n}, {size}"));
                 check(&mut g, &src, &bytes);
-                let q = g.val(format!("call ptr @kl_alloc(i64 {n}, i64 {size}, ptr %loc)"));
+                let q = self.heap_alloc(&mut g, &e, &n, &size, "%loc");
                 g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {q}, ptr {src}, i64 {bytes}, i1 false)"));
                 g.emit(format!("store ptr {q}, ptr {dp}"));
                 if t.is_growable() {
@@ -3501,7 +3519,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let end = self.val(format!("getelementptr {ell}, ptr null, i64 1"));
         let size = self.val(format!("ptrtoint ptr {end} to i64"));
         let loc = self.m.loc(span);
-        let p = self.val(format!("call ptr @kl_alloc(i64 {count}, i64 {size}, ptr {loc})"));
+        let (_, a) = crate::types::size_align(&elem, &self.m.prog.defs());
+        let p = if a > 8 {
+            // Milestone Q2: a type aligned beyond the C heap's 8 bytes.
+            self.need_decl(ALLOC_ALIGNED_DECL);
+            self.val(format!("call ptr @kl_alloc_aligned(i64 {count}, i64 {size}, i64 {a}, ptr {loc})"))
+        } else {
+            self.val(format!("call ptr @kl_alloc(i64 {count}, i64 {size}, ptr {loc})"))
+        };
         if n.is_none() {
             return Val::S(p);
         }
@@ -3565,7 +3590,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let ell = self.llty(elem);
                 let end = self.val(format!("getelementptr {ell}, ptr null, i64 1"));
                 let size = self.val(format!("ptrtoint ptr {end} to i64"));
-                self.emit(format!("call void @kl_dyn_reserve(ptr {hdr}, i64 {}, i64 {size}, ptr {loc})", vs.len()));
+                let (_, a) = crate::types::size_align(elem, &self.m.prog.defs());
+                if a > 8 {
+                    // Milestone Q2: elements aligned beyond 8.
+                    self.need_decl(DYN_RESERVE_ALIGNED_DECL);
+                    self.emit(format!("call void @kl_dyn_reserve_aligned(ptr {hdr}, i64 {}, i64 {size}, i64 {a}, ptr {loc})", vs.len()));
+                } else {
+                    self.emit(format!("call void @kl_dyn_reserve(ptr {hdr}, i64 {}, i64 {size}, ptr {loc})", vs.len()));
+                }
                 let lp = self.val(format!("getelementptr inbounds {DYN_TY}, ptr {hdr}, i32 0, i32 1"));
                 for v in vs {
                     let data = self.header_field(target, &hdr, 0);

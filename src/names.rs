@@ -143,9 +143,6 @@ pub struct Globals {
     /// type that contains itself): sizes can be computed, and an array
     /// length may use any constant.
     pub layouts_ready: bool,
-    /// The over-aligned element types of `[dyn]`s already reported in a
-    /// type (milestone H review): `append` of one says no more.
-    pub dyn_align_reported: RefCell<Vec<Type>>,
     /// The constants evaluated before that, whose sizes check.rs checks.
     pub early_consts: RefCell<Vec<usize>>,
     /// Where an array length's error was reported (`length_ok` meets a
@@ -319,14 +316,6 @@ impl Globals {
 
     /// Resolve a written type. Unknown names are reported and become
     /// `Type::Error`.
-    /// Note that a `[dyn]` of the over-aligned `e` has been reported.
-    pub fn dyn_align_seen(&self, e: &Type) {
-        let mut r = self.dyn_align_reported.borrow_mut();
-        if !r.contains(e) {
-            r.push(e.clone());
-        }
-    }
-
     pub fn resolve_type(&self, te: &TypeExpr, diags: &mut Diags) -> Type {
         match &te.kind {
             TypeExprKind::Name(n) => {
@@ -445,17 +434,6 @@ impl Globals {
             TypeExprKind::Dyn(elem) => {
                 let e = self.resolve_type(elem, diags);
                 self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
-                // The heap's alignment (milestone H; check.rs `heap_align`).
-                if self.layouts_ready {
-                    let (_, a) = crate::types::size_align(&e, &self.defs());
-                    if a > 8 {
-                        self.dyn_align_seen(&e);
-                        diags.push(
-                            Diag::error(elem.span, format!("{} is {a}-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment", self.show(&e)))
-                                .help("use a fixed array (`[N]T`) in a top-level variable or a local"),
-                        );
-                    }
-                }
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
@@ -880,7 +858,6 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         const_pre: RefCell::new(Vec::new()),
         opts,
         layouts_ready: false,
-        dyn_align_reported: RefCell::new(Vec::new()),
         early_consts: RefCell::new(Vec::new()),
         length_errors: RefCell::new(Vec::new()),
         mods: module.mods.clone(),
@@ -1160,29 +1137,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     }
 
     // 3b. A packed struct holds plain data only, nothing aligned beyond
-    //     its fields' own types; and a [dyn] array in a field holds
-    //     nothing aligned beyond the heap's 8 bytes (milestone H).
+    //     its fields' own types (milestone H). (The heap takes any
+    //     alignment since milestone Q2.)
     for (id, s) in struct_decls.iter().enumerate() {
         if g.structs[id].packed.is_some() {
             packed_fields(&g, id, s, diags);
-        }
-        for (k, (_, t)) in g.structs[id].fields.iter().enumerate() {
-            if let Some(e) = dyn_overaligned(t, &g) {
-                let span = s.fields.get(k).map_or(s.name.span, |f| f.ty.span);
-                dyn_align_error(&g, &e, span, diags);
-            }
-        }
-    }
-    // The same of an enum's variants' values (the review's MAJOR 2: `A([dyn]Q)`).
-    for (id, e) in enum_decls.iter().enumerate() {
-        for v in &e.variants {
-            let Some(vi) = g.enums[id].variants.iter().position(|x| x.name == v.name.name) else { continue };
-            for (k, te) in v.fields.iter().flatten().enumerate() {
-                let Some(t) = g.enums[id].variants[vi].fields.get(k) else { continue };
-                if let Some(el) = dyn_overaligned(t, &g) {
-                    dyn_align_error(&g, &el, te.span, diags);
-                }
-            }
         }
     }
 
@@ -1259,49 +1218,6 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     g
-}
-
-/// The element type of a `[dyn]` in `t` aligned beyond the heap's 8 bytes
-/// (milestone H): through arrays, pointers, slices, boxes and `[dyn]`s,
-/// function types, and the anonymous types (tuples, `Option`, `Result`),
-/// which no declaration of their own checks (the review's MAJOR 2). A
-/// struct or enum of the program is checked at its declaration.
-fn dyn_overaligned(t: &Type, g: &Globals) -> Option<Type> {
-    heap_overaligned(t, g, false)
-}
-
-/// The element type of a `[dyn]` in `t` aligned beyond the heap's 8
-/// bytes; `deep`: also inside the program's structs and enums (for
-/// `clone`, check.rs), else only inside anonymous types.
-pub fn heap_overaligned(t: &Type, g: &Globals, deep: bool) -> Option<Type> {
-    fn walk(t: &Type, g: &Globals, deep: bool, seen: &mut Vec<Type>) -> Option<Type> {
-        if seen.contains(t) {
-            return None;
-        }
-        seen.push(t.clone());
-        match t {
-            Type::Dyn(e) if crate::types::size_align(e, &g.defs()).1 > 8 => Some((**e).clone()),
-            Type::Dyn(e) | Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) => walk(e, g, deep, seen),
-            Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).find_map(|x| walk(x, g, deep, seen)),
-            Type::Struct(id) if deep || g.structs[*id].tuple => g.structs[*id].fields.iter().find_map(|(_, x)| walk(x, g, deep, seen)),
-            Type::Tagged(id) if deep || g.enums[*id].generic.is_some() => {
-                g.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|x| walk(x, g, deep, seen))
-            }
-            _ => None,
-        }
-    }
-    walk(t, g, deep, &mut Vec::new())
-}
-
-/// Report a `[dyn]` of the over-aligned `e` in a field's type, once per
-/// element type (`append` then says nothing more of it: check.rs).
-fn dyn_align_error(g: &Globals, e: &Type, span: Span, diags: &mut Diags) {
-    let (_, a) = crate::types::size_align(e, &g.defs());
-    diags.push(
-        Diag::error(span, format!("{} is {a}-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment", g.show(e)))
-            .help("use a fixed array (`[N]T`)"),
-    );
-    g.dyn_align_seen(e);
 }
 
 /// The fields of the packed struct `id` (milestone H): plain data only

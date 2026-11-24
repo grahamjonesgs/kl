@@ -453,8 +453,8 @@ a as *raw T                    a raw pointer from a u64 address
   (with `packed(N)`, one aligned beyond N) is an error (copy it into a
   local); its fields are read and written byte-wise where they may be
   misaligned.
-- `packed` and `align(N)` don't go together; `alloc`, `box []` and `[dyn]`
-  refuse types aligned beyond 8 (the heap's alignment).
+- `packed` and `align(N)` don't go together; the heap (`alloc`, `[dyn]`,
+  `clone`) gives an aligned type its alignment (`posix_memalign` beyond 8).
 - `size_of` can't be used in a struct's or enum's own field types (their
   layouts are worked out first).
 
@@ -812,7 +812,6 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `can't point to this u32: it is in the field `len` of the packed struct `H`, which may be misaligned` | copy the field into a local, and assign it back |
 | `the packed struct `H` can't hold the field `f` ...` | a packed struct holds plain data, nothing `align(N)` |
 | `a struct can't be both `packed` and `align(N)`` | put the packed struct in an aligned one, or align the variable (`#[align(N)]`) |
-| `T is 32-aligned, and the heap gives only 8-byte alignment` | use a top-level variable or a local |
 | `` `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer `` | declare it `shared var`, or use `+=` on a variable only this code uses |
 | `` `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode `` | build for bare metal; under Linux only STATUS, TP and CYCLE are readable |
 | `` `cpu.mfsr` needs the system register as a constant `` | write `cpu.Sr.NAME`: the register is part of the instruction |
@@ -830,10 +829,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   thousands of instructions).
 - **Hardware** (milestone H): atomic operations are sequentially consistent
   only (no `Ordering`), on integers only (not `bool`), and atomic only
-  against this core (not DMA); no packed or aligned struct by value across C; no variable at a fixed
-  address (use `ADDR as *raw T`); the heap doesn't take types aligned beyond
-  8; LR/SC aren't intrinsics of their own (the atomic operations use them
-  under Linux).
+  against this core (not DMA); no packed or aligned struct by value across
+  C; no variable at a fixed address (use `ADDR as *raw T`); LR/SC aren't
+  intrinsics of their own (the atomic operations use them under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no

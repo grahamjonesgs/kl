@@ -943,8 +943,22 @@ static void stack_init(void)
 }
 #endif
 
-/* n zeroed elements of `size` bytes: alloc(T) and alloc([]T, n). */
-void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
+/* A heap block of `bytes` (> 0) bytes, `align`-aligned (milestone Q2): the
+ * C library's malloc for 8 or less (what every target's gives), else its
+ * posix_memalign (glibc's, musl's and picolibc's), whose blocks free()
+ * takes back as any other. NULL when there's no memory. */
+static void *heap_get(size_t bytes, int64_t align)
+{
+	if (align <= 8)
+		return malloc(bytes);
+	void *p = NULL;
+	if (posix_memalign(&p, (size_t)align, bytes) != 0)
+		return NULL;
+	return p;
+}
+
+/* n zeroed elements of `size` bytes, `align`-aligned. */
+static void *alloc_zeroed(int64_t n, int64_t size, int64_t align, const struct kl_loc *loc)
 {
 	if (n < 0)
 		panic_msg("alloc with a negative length", loc);
@@ -952,7 +966,14 @@ void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 	if (size < 0 || __builtin_mul_overflow(n, size, &bytes))
 		panic_msg("out of memory", loc);
 	/* At least one byte, so every alloc gives a distinct, freeable block. */
-	void *p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
+	void *p;
+	if (align <= 8) {
+		p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
+	} else {
+		p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);
+		if (p)
+			memset(p, 0, bytes > 0 ? (size_t)bytes : 1);
+	}
 	if (!p)
 		panic_msg("out of memory", loc);
 #ifdef KL_CHECKED
@@ -960,6 +981,19 @@ void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 #endif
 	n_allocs++;
 	return p;
+}
+
+/* n zeroed elements of `size` bytes: alloc(T) and alloc([]T, n). */
+void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
+{
+	return alloc_zeroed(n, size, 8, loc);
+}
+
+/* The same for a type aligned beyond 8 (milestone Q2): klc calls this one
+ * only then, so other programs' IR is as before. */
+void *kl_alloc_aligned(int64_t n, int64_t size, int64_t align, const struct kl_loc *loc)
+{
+	return alloc_zeroed(n, size, align, loc);
 }
 
 void kl_free(void *p)
@@ -978,9 +1012,11 @@ struct kl_dyn {
 };
 
 /* Make room for `extra` more elements of `size` bytes, doubling (for a
- * String when `string`, for the checked build's messages). */
+ * String when `string`, for the checked build's messages), the elements
+ * `align`-aligned (beyond 8 for an over-aligned type, milestone Q2: then
+ * a new block and a copy, as realloc keeps only malloc's alignment). */
 static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
-			const struct kl_loc *loc, int string)
+			const struct kl_loc *loc, int string, int64_t align)
 {
 	(void)string;
 #ifdef KL_CHECKED
@@ -1009,7 +1045,7 @@ static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 	/* Never realloc: the old block is kept, poisoned, so that views of
 	 * it are caught. */
 	uint64_t old_bytes = k >= 0 ? blocks[k].end - blocks[k].start : (uint64_t)(d->len * size);
-	char *p = malloc(bytes > 0 ? (size_t)bytes : 1);
+	char *p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);
 	if (!p)
 		panic_msg("out of memory", loc);
 	block_add(p, bytes > 0 ? bytes : 1, loc);
@@ -1019,7 +1055,16 @@ static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 			block_retire(k, string ? BLOCK_MOVED_STRING : BLOCK_MOVED_DYN);
 	}
 #else
-	char *p = realloc(d->data, bytes > 0 ? (size_t)bytes : 1);
+	char *p;
+	if (align <= 8) {
+		p = realloc(d->data, bytes > 0 ? (size_t)bytes : 1);
+	} else {
+		p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);
+		if (p && d->data) {
+			memcpy(p, d->data, (size_t)(d->len * size));
+			free(d->data);
+		}
+	}
 	if (!p)
 		panic_msg("out of memory", loc);
 #endif
@@ -1032,7 +1077,14 @@ static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 void kl_dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 		    const struct kl_loc *loc)
 {
-	dyn_reserve(d, extra, size, loc, 0);
+	dyn_reserve(d, extra, size, loc, 0, 8);
+}
+
+/* The same for elements aligned beyond 8 (milestone Q2). */
+void kl_dyn_reserve_aligned(struct kl_dyn *d, int64_t extra, int64_t size,
+			    int64_t align, const struct kl_loc *loc)
+{
+	dyn_reserve(d, extra, size, loc, 0, align);
 }
 
 /*
@@ -1080,7 +1132,7 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
 	char *old = s->data;
 	int64_t old_len = s->len;
 	/* One more byte for the terminating NUL that snprintf writes. */
-	dyn_reserve(s, total + 1, 1, loc, 1);
+	dyn_reserve(s, total + 1, 1, loc, 1, 1);
 	for (int64_t i = 0; i < count; i++) {
 		const struct kl_part *pt = &parts[i];
 		if (pt->kind != 0) {
@@ -1121,7 +1173,7 @@ static void sink_put(const struct kl_sink *k, const char *p, int64_t n)
 	}
 	if (n <= 0)
 		return;
-	dyn_reserve(k->s, n, 1, k->loc, 1);
+	dyn_reserve(k->s, n, 1, k->loc, 1, 1);
 	memcpy(k->s->data + k->s->len, p, (size_t)n);
 	k->s->len += n;
 }

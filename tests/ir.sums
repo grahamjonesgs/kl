@@ -294,6 +294,9 @@ a8303d90986280be klausscpu-none tests/run/handler_struct.kl
 2775892ae7964b98 x86_64-linux tests/run/heap.kl
 3e0eb8ca103aac32 klausscpu-linux tests/run/heap.kl
 5aedea9e0264b122 klausscpu-none tests/run/heap.kl
+a3eefa84fd93c7fb x86_64-linux tests/run/heap_aligned.kl
+75b0a1646b9a7f9d klausscpu-linux tests/run/heap_aligned.kl
+ecbe0cea107cdf83 klausscpu-none tests/run/heap_aligned.kl
 d44281ab54ab0162 x86_64-linux tests/run/hello.kl
 7fdb4b82b9fad61c klausscpu-linux tests/run/hello.kl
 bbbf031826b83750 klausscpu-none tests/run/hello.kl
