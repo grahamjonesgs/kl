@@ -469,6 +469,8 @@ pub struct Expr {
 #[derive(Clone, Debug)]
 pub enum ExprKind {
     Int(u128),
+    /// A float literal (milestone N): an f64's bits.
+    Float(u64),
     Char(u8),
     Bool(bool),
     Str(Vec<u8>),

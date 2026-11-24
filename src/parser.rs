@@ -1630,6 +1630,10 @@ impl Parser<'_> {
                 self.bump();
                 ExprKind::Int(v)
             }
+            Tok::Float(v) => {
+                self.bump();
+                ExprKind::Float(v)
+            }
             Tok::Char(c) => {
                 self.bump();
                 ExprKind::Char(c)
@@ -1863,6 +1867,7 @@ impl Parser<'_> {
     fn starts_expr(&self) -> bool {
         match self.peek() {
             Tok::Int(_)
+            | Tok::Float(_)
             | Tok::Char(_)
             | Tok::Str(_)
             | Tok::Ident(_)
@@ -2135,6 +2140,23 @@ impl Parser<'_> {
             Tok::Int(v) => {
                 self.bump();
                 PatKind::Int(v as i128)
+            }
+            // A float literal can't be a pattern (milestone N), as Rust is
+            // making it an error: `==` on floats isn't an equivalence (NaN,
+            // -0.0). Reported; the arm counts as one that failed to parse.
+            Tok::Float(_) | Tok::Minus if matches!(self.peek(), Tok::Float(_)) || matches!(self.peek_at(1), Tok::Float(_)) => {
+                let lo = self.span();
+                if self.at(&Tok::Minus) {
+                    self.mark(Role::Unary);
+                    self.bump();
+                }
+                let hi = self.bump().span;
+                self.diags.push(
+                    crate::diag::Diag::error(lo.to(hi), "a float literal can't be a pattern")
+                        .note(None, "f64's `==` isn't an equivalence (NaN isn't equal to itself, and -0.0 equals 0.0), so match doesn't compare floats")
+                        .help("compare in a guard (`x if x == 1.5 =>`) or with `if`"),
+                );
+                return Err(());
             }
             Tok::Minus if matches!(self.peek_at(1), Tok::Int(_)) => {
                 self.mark(Role::Unary);

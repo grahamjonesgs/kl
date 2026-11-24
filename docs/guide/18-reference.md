@@ -687,7 +687,7 @@ error: `if` without `else` can't produce a value (found i64)
 error: unknown function `nope`
 error: comparison operators cannot be chained (`<` after `<`); use parentheses
 error: unknown name `Dir`
-error: cannot cast str to bool (`as` converts integers, bools and C-like enums to integers, and integers to bools and C-like enums)
+error: cannot cast str to bool (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 error: mismatched types: expected [3]i64, found [2]i64
 ```
 

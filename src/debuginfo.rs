@@ -202,6 +202,11 @@ impl Di {
                 self.define(id, &format!("!DIDerivedType(tag: DW_TAG_typedef, name: {}, baseType: !{base})", mstr(i.name())));
             }
             Type::Bool => self.define(id, "!DIBasicType(name: \"bool\", size: 8, encoding: DW_ATE_boolean)"),
+            // Milestone N: C's `double`, named `f64` as the integers are named.
+            Type::F64 => {
+                let base = self.node("!DIBasicType(name: \"double\", size: 64, encoding: DW_ATE_float)");
+                self.define(id, &format!("!DIDerivedType(tag: DW_TAG_typedef, name: \"f64\", baseType: !{base})"));
+            }
             Type::Ptr(inner, _) => {
                 let b = self.ty(prog, inner);
                 let p = self.node(&format!("!DIDerivedType(tag: DW_TAG_pointer_type, baseType: {b}, size: 64)"));

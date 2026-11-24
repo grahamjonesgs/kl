@@ -21,6 +21,8 @@ use crate::types::{IntTy, Type, View, I64};
 mod assert;
 mod convert;
 mod coverage;
+mod float;
+pub use float::F64_CONSTS;
 mod option;
 mod ranges;
 mod tuples;
@@ -231,7 +233,16 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         let library = g.mods.list[g.mods.at(g.funcs[t].span.lo)].builtin;
         tests.push(hir::Test { func: t, run, name: crate::names::shown(&g.funcs[t].key), span: g.funcs[t].span, library });
     }
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests };
+    let lazy = (0..funcs.len())
+        .map(|id| {
+            id < g.funcs.len() && g.mods.list[g.mods.at(g.funcs[id].span.lo)].builtin && {
+                let f = &funcs[id];
+                let d = crate::types::Defs { structs: &g.structs, enums: &g.enums };
+                f.params.iter().any(|&l| crate::types::has_f64(&f.locals[l].ty, &d)) || crate::types::has_f64(&f.ret, &d)
+            }
+        })
+        .collect();
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -957,7 +968,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
         H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => never(l) || never(r),
-        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().any(never),
+        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
         H::StructLit(fields) => fields.iter().any(|(_, x)| never(x)),
@@ -996,7 +1007,8 @@ pub fn printable(t: &Type) -> bool {
 /// access reads or writes whole, and fixed arrays of them.
 fn shareable(t: &Type) -> bool {
     match t {
-        Type::Int(_) | Type::Bool | Type::Enum(_) => true,
+        // An f64 too (milestone N): one 64-bit load or store.
+        Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) => true,
         Type::Array(e, _) => shareable(e),
         _ => false,
     }
@@ -1023,7 +1035,7 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
         _ => None,
     };
     match e.kind {
-        H::Int(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) => Ok(e),
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) => Ok(e),
         H::Variant(id, vi, vals) => {
             // A tagged union's variant without values is its tag and a
             // zeroed payload: `None` (milestone O), `Shape.Empty`.
@@ -1036,7 +1048,19 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
         H::ArrayRepeat(x, n) => mk(H::ArrayRepeat(Box::new(fold_const(*x, g)?), n)),
         H::StructLit(fs) => mk(H::StructLit(fs.into_iter().map(|(i, x)| fold_const(x, g).map(|x| (i, x))).collect::<Result<_, _>>()?)),
         H::Cast(x) => {
+            let from = x.ty.clone();
             let x = fold_const(*x, g)?;
+            // Milestone N: between integers and f64, with `as`'s semantics
+            // (Rust's own: rounding to nearest, saturating, NaN to 0).
+            match (&x.kind, &from, &ty) {
+                (H::Float(b), _, Type::F64) => return mk(H::Float(*b)),
+                (H::Float(b), _, Type::Int(t)) => return mk(H::Int(f64_to_int(f64::from_bits(*b), *t))),
+                (H::Int(v), Type::Int(f), Type::F64) => {
+                    let x = if f.signed() { *v as i64 as f64 } else { *v as f64 };
+                    return mk(H::Float(x.to_bits()));
+                }
+                _ => {}
+            }
             // The operand's pattern is canonical for its type, so a signed
             // value is already sign-extended: `norm` then truncates or
             // extends as `as` does.
@@ -1060,12 +1084,16 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
                 (UnOp::Not, H::Bool(b), _) => mk(H::Bool(!b)),
                 (UnOp::Not, H::Int(v), Type::Int(t)) => mk(H::Int(norm(!v, *t))),
                 (UnOp::Neg, H::Int(v), Type::Int(t)) => mk(H::Int(norm(v.wrapping_neg(), *t))),
+                (UnOp::Neg, H::Float(b), Type::F64) => mk(H::Float(b ^ (1 << 63))),
                 _ => Err((span, String::new())),
             }
         }
         H::Binary(op, l, r) => {
             let lt = l.ty.clone();
             let (l, r) = (fold_const(*l, g)?, fold_const(*r, g)?);
+            if let (H::Float(a), H::Float(b)) = (&l.kind, &r.kind) {
+                return fold_f64(op, f64::from_bits(*a), f64::from_bits(*b)).map(|kind| hir::Expr { kind, ty: ty.clone(), span }).ok_or((span, String::new()));
+            }
             let (Some(a), Some(b)) = (int_of(&l), int_of(&r)) else { return Err((span, String::new())) };
             if let Type::Bool = lt {
                 let v = match op {
@@ -1152,6 +1180,42 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
         }
         _ => Err((span, String::new())),
     }
+}
+
+/// `x as T` for an integer type T (milestone N): Rust's `as`, toward
+/// zero, saturating at T's limits, NaN to 0; the bit pattern for T.
+pub fn f64_to_int(x: f64, t: IntTy) -> u64 {
+    match t {
+        IntTy::I8 => x as i8 as i64 as u64,
+        IntTy::I16 => x as i16 as i64 as u64,
+        IntTy::I32 => x as i32 as i64 as u64,
+        IntTy::I64 => x as i64 as u64,
+        IntTy::U8 => x as u8 as u64,
+        IntTy::U16 => x as u16 as u64,
+        IntTy::U32 => x as u32 as u64,
+        IntTy::U64 => x as u64,
+    }
+}
+
+/// `a op b` on two f64 constants (milestone N): IEEE arithmetic (Rust's,
+/// so `%` is C's fmod), a NaN result as `f64.NAN` whatever the host makes
+/// (x86 gives a NaN with the sign set); None for an operator f64 hasn't.
+fn fold_f64(op: BinOp, a: f64, b: f64) -> Option<H> {
+    let v = match op {
+        BinOp::Add => a + b,
+        BinOp::Sub => a - b,
+        BinOp::Mul => a * b,
+        BinOp::Div => a / b,
+        BinOp::Rem => a % b,
+        BinOp::Eq => return Some(H::Bool(a == b)),
+        BinOp::Ne => return Some(H::Bool(a != b)),
+        BinOp::Lt => return Some(H::Bool(a < b)),
+        BinOp::Le => return Some(H::Bool(a <= b)),
+        BinOp::Gt => return Some(H::Bool(a > b)),
+        BinOp::Ge => return Some(H::Bool(a >= b)),
+        _ => return None,
+    };
+    Some(H::Float(if v.is_nan() { f64::NAN.to_bits() } else { v.to_bits() }))
 }
 
 /// A block's closing brace.
@@ -1418,7 +1482,7 @@ impl Globals {
     fn length_ok(&self, e: &ast::Expr, seen: &mut Vec<usize>) -> Result<(), (Span, String)> {
         let span = e.span;
         match &e.kind {
-            A::Int(_) | A::Char(_) | A::Bool(_) | A::Str(_) => Ok(()),
+            A::Int(_) | A::Float(_) | A::Char(_) | A::Bool(_) | A::Str(_) => Ok(()),
             A::Name(n) => match self.global_ids.get(self.key(n, span).as_ref()) {
                 Some(&k) if self.globals[k].mutable => {
                     Err((span, format!("`{n}` is a `var` (only `let` constants are compile-time values)")))
@@ -2620,8 +2684,9 @@ impl FnChecker<'_> {
                 self.expr_as(value, &pt)
             }
             _ => {
-                if !pt.is_int() {
-                    self.error(span, format!("`{}=` needs an integer, found {}", op.symbol(), self.show(&pt)));
+                // `+=`, `-=`, `*=`, `/=` and `%=` on an f64 too (milestone N).
+                if !pt.is_int() && pt != Type::F64 {
+                    self.error(span, format!("`{}=` needs an integer or f64, found {}", op.symbol(), self.show(&pt)));
                 }
                 self.expr_as(value, &pt)
             }
@@ -2917,6 +2982,25 @@ impl FnChecker<'_> {
             // Where the type is unknown after an error, a literal adds no
             // second message (an i64 range error, say).
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::Error) => err_expr(span),
+            // An integer literal never becomes an f64 (milestone N, as in
+            // Rust): `2.0`, not `2`.
+            A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() && expected == Some(&Type::F64) => {
+                let v = literal_value(e).unwrap();
+                let lit = format!("{v}.0");
+                self.diags.push(
+                    Diag::error(span, "expected f64, found an integer literal")
+                        .note(None, "an integer literal is never an f64: a float literal has a `.` or an exponent")
+                        .help(format!("write `{lit}`"))
+                        .fix(format!("write `{lit}`"), vec![(span, lit.clone())]),
+                );
+                err_expr(span)
+            }
+            A::Float(bits) => mk(H::Float(*bits), Type::F64),
+            A::Unary(UnOp::Neg, x) if matches!(x.kind, A::Float(_)) => {
+                // `-1.5` is a literal too (folded, as `-1` is).
+                let A::Float(bits) = x.kind else { unreachable!() };
+                mk(H::Float(bits ^ (1 << 63)), Type::F64)
+            }
             A::Int(_) | A::Unary(UnOp::Neg, _) if literal_value(e).is_some() => {
                 let v = literal_value(e).unwrap();
                 let t = match expected.and_then(|t| t.int()) {
@@ -3200,6 +3284,10 @@ impl FnChecker<'_> {
                     RegPath::Bad => return err_expr(span),
                     RegPath::Reg(r, f) => return self.reg_read(r, f, span),
                     RegPath::No => {}
+                }
+                // `f64.PI`, `u8.MAX` (milestone N).
+                if let Some(t) = self.number_type(base) {
+                    return self.number_const(&t, field, span);
                 }
                 let b = self.expr(base, None);
                 self.field_access(b, base.span, field, span, false)
@@ -3884,6 +3972,7 @@ impl FnChecker<'_> {
         match (op, &ty) {
             (_, t) if t.is_flexible() => {}
             (UnOp::Neg, Type::Int(t)) if t.signed() => {}
+            (UnOp::Neg, Type::F64) => {}
             (UnOp::Neg, Type::Int(t)) => {
                 self.error(span, format!("cannot negate a value of unsigned type {}", t.name()));
             }
@@ -3919,7 +4008,7 @@ impl FnChecker<'_> {
                 // Both operands have one type. A side made only of literals
                 // takes the other side's type.
                 let cmp = op.is_comparison();
-                let hint = if cmp { None } else { expected.filter(|t| t.is_int() || **t == Type::Bool) };
+                let hint = if cmp { None } else { expected.filter(|t| t.is_int() || **t == Type::Bool || **t == Type::F64) };
                 let (a, b) = if literal_like(l) && !literal_like(r) {
                     let b = self.expr(r, hint);
                     let a = self.operand_like(l, &b, hint);
@@ -3936,23 +4025,25 @@ impl FnChecker<'_> {
                 }
                 let t = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
                 if !self.compatible(&b.ty, &a.ty) && !self.compatible(&a.ty, &b.ty) {
-                    // `as` helps between integers (and from a C-like enum).
-                    let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_));
+                    // `as` helps between integers (and from a C-like enum),
+                    // and between integers and f64.
+                    let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_) | Type::F64);
                     let hint = if castable(&a.ty) && castable(&b.ty) { " (convert one with `as`)" } else { "" };
                     let msg = format!("mismatched types for `{}`: {} and {}{hint}", op.symbol(), self.show(&a.ty), self.show(&b.ty));
                     self.error(span, msg);
                     return err_expr(span);
                 }
                 let ok = match op {
-                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int(),
+                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int() || t == Type::F64,
                     BinOp::And | BinOp::Or | BinOp::Xor => t.is_int() || t == Type::Bool,
-                    _ => t.is_int(),
+                    _ => t.is_int() || t == Type::F64,
                 };
                 if !ok && !t.is_flexible() {
                     let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
                     let d = Diag::error(span, msg);
                     let d = match &t {
                         _ if !t.is_int() && op.is_comparison() => d.note(None, ORDER_NOTE),
+                        Type::F64 => d.note(None, "an f64's bits are `x.to_bits()` (a u64), and `f64.from_bits(b)` makes one"),
                         _ => d,
                     };
                     self.diags.push(d);
@@ -4019,7 +4110,7 @@ impl FnChecker<'_> {
         let seq = seq_elem(&a.ty, &b.ty);
         // Comparing only reads: types that differ only in `const` compare.
         if a.ty.erase_const() != b.ty.erase_const() && seq.is_none() {
-            let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_));
+            let castable = |t: &Type| t.is_int() || matches!(t, Type::Bool | Type::Enum(_) | Type::F64);
             let hint = if castable(&a.ty) && castable(&b.ty) { " (convert one with `as`)" } else { "" };
             let msg = format!("mismatched types for `{}`: {} and {}{hint}", op.symbol(), self.show(&a.ty), self.show(&b.ty));
             let d = Diag::error(span, msg);
@@ -4038,7 +4129,7 @@ impl FnChecker<'_> {
             let tail = hir::Expr { kind: H::Bool(op == BinOp::Eq), ty: Type::Bool, span };
             return mk(H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Bool }));
         }
-        let scalar = a.ty.is_int() || matches!(a.ty, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_));
+        let scalar = a.ty.is_int() || matches!(a.ty, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_) | Type::F64);
         if scalar {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
@@ -4161,16 +4252,24 @@ impl FnChecker<'_> {
             (a, b) if a.is_flexible() || b.is_flexible() => true,
             (Type::Int(_) | Type::Bool | Type::Enum(_), Type::Int(_)) => true,
             (Type::Bool, Type::Bool) => true,
+            // Milestone N: between integers and f64, as Rust's `as`: to
+            // f64 rounding to nearest, from f64 toward zero, saturating at
+            // the integer type's limits, NaN to 0.
+            (Type::Int(_) | Type::F64, Type::F64) | (Type::F64, Type::Int(_)) => true,
             _ => false,
         };
         if !ok {
             let msg = format!(
-                "cannot cast {} to {} (`as` converts integers, bools and C-like enums to integers, and integers to bools and C-like enums)",
+                "cannot cast {} to {} (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)",
                 self.show(&v.ty),
                 self.show(&target)
             );
             let d = Diag::error(span, msg);
-            let d = if raw_from(&v.ty).is_some() || v.ty.is_raw() || target.is_raw() {
+            let d = if v.ty == Type::F64 && target == Type::Bool {
+                d.help("compare it: `x != 0.0`")
+            } else if matches!(v.ty, Type::Bool | Type::Enum(_)) && target == Type::F64 {
+                d.help(format!("convert to an integer first: `x as i64 as f64`"))
+            } else if raw_from(&v.ty).is_some() || v.ty.is_raw() || target.is_raw() {
                 d.note(None, "`as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)")
             } else {
                 d
@@ -4225,6 +4324,12 @@ impl FnChecker<'_> {
         {
             return self.assoc_call(Owner::Struct(sid), name, args, span);
         }
+        // `f64.from_bits(b)` (milestone N).
+        if let A::Field(base, name) = &callee.kind
+            && let Some(t) = self.number_type(base)
+        {
+            return self.number_call(&t, name, args, span);
+        }
         // `x.f(...)`: a method of x's value, or a function value in its
         // field `f` (not a device's register, which the code below reports).
         if let A::Field(base, name) = &callee.kind
@@ -4251,6 +4356,10 @@ impl FnChecker<'_> {
             // A method of `Option` or `Result` (milestone O).
             if self.builtin_receiver(&b.ty).is_some() {
                 return self.builtin_method(b, base.span, name, args, span);
+            }
+            // A method of f64 (milestone N).
+            if b.ty == Type::F64 || matches!(&b.ty, Type::Ptr(t, _) if **t == Type::F64) {
+                return self.float_method(b, base.span, name, args, span);
             }
             if let Some(o) = crate::names::owner_of(&b.ty)
                 && let Some(&fid) = self.g.methods.get(&(o, name.name.clone()))
@@ -4414,6 +4523,11 @@ impl FnChecker<'_> {
             t if call => {
                 let msg = format!("type {} has no method `{}`", self.show(t), field.name);
                 self.diags.push(Diag::error(field.span, msg).note(None, "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none"));
+                err_expr(span)
+            }
+            Type::F64 if hir::FloatOp::method(&field.name).is_some() => {
+                let n = &field.name;
+                self.diags.push(Diag::error(field.span, format!("`{n}` is a method of f64, so it must be called: `.{n}()`")).note(None, "f64's methods aren't function values"));
                 err_expr(span)
             }
             t => {
@@ -5565,7 +5679,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(l);
             go(r);
         }
-        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().for_each(go),
+        H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().for_each(go),
         H::CallIndirect(f, args) => {
             go(f);
             args.iter().for_each(go);
@@ -5654,7 +5768,7 @@ fn most_per_reg(ways: Vec<Vec<(RegId, Span)>>) -> Vec<(RegId, Span)> {
 fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
     let mut go = |x: &hir::Expr| interrupt_only(x, g, shared);
     match &e.kind {
-        H::Int(_) | H::Bool(_) | H::Local(_) => true,
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Local(_) => true,
         H::Variant(_, _, vals) => vals.is_empty(),
         H::Global(id) => {
             *shared |= g.globals[*id].shared;
@@ -5665,7 +5779,7 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         // `==` on values in variables (arrays and structs: no pointers
         // behind them) and literals.
         H::Equal(_, l, r) | H::Order(_, l, r) => !has_view(&l.ty, g) && !has_view(&r.ty, g) && go(l) && go(r),
-        H::ArrayLit(xs) => xs.iter().all(go),
+        H::ArrayLit(xs) | H::FloatOp(_, xs) => xs.iter().all(go),
         H::StructLit(fs) => fs.iter().all(|(_, x)| go(x)),
         H::Str(_) => true,
         H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
@@ -6506,7 +6620,7 @@ impl Facts<'_> {
                 }
                 [lo, hi].into_iter().flatten().for_each(|x| self.expr(x));
             }
-            H::Int(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Continue(_) => {}
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Continue(_) => {}
             H::Break(_, x) => x.iter().for_each(|x| self.expr(x)),
             H::RegRead(_) => {}
             H::Deref(x)
@@ -6539,7 +6653,7 @@ impl Facts<'_> {
                 }
                 xs.iter().for_each(|x| self.expr(x));
             }
-            H::ArrayLit(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
+            H::ArrayLit(xs) | H::Variant(_, _, xs) | H::FloatOp(_, xs) => xs.iter().for_each(|x| self.expr(x)),
             H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => {
                 self.expr(l);
                 self.expr(r);

@@ -89,6 +89,9 @@ pub type EnumId = usize;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Int(IntTy),
+    /// `f64` (milestone N): an IEEE 754 binary64 number, software floating
+    /// point on KlaussCPU (compiler-rt's routines).
+    F64,
     Bool,
     /// A read-only byte slice: pointer + length.
     Str,
@@ -326,6 +329,7 @@ pub const MAX_SIZE: u128 = 1 << 40;
 pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
     match t {
         Type::Int(i) => (i.bits() as u128 / 8, i.bits() as u128 / 8),
+        Type::F64 => (8, 8),
         Type::Bool => (1, 1),
         Type::Ptr(..) | Type::Fn(..) => (8, 8),
         Type::Str | Type::Slice(..) => (16, 8),
@@ -408,6 +412,19 @@ pub fn record_offsets<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> V
         at = (at + size).min(HUGE);
     }
     out
+}
+
+/// Does the type `t` name f64 (milestone N): is it one, or a pointer,
+/// slice, array, function, tuple, `Option` or `Result` of one?
+pub fn has_f64(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::F64 => true,
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => has_f64(e, d),
+        Type::Fn(ps, r) => ps.iter().any(|p| has_f64(p, d)) || has_f64(r, d),
+        Type::Struct(id) => d.structs[*id].tuple && d.structs[*id].fields.iter().any(|(_, f)| has_f64(f, d)),
+        Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| has_f64(a, d))),
+        _ => false,
+    }
 }
 
 /// Does `t`'s layout use `#[repr(packed)]` or `#[repr(align(N))]`
@@ -957,6 +974,7 @@ impl fmt::Display for TypeDisplay<'_> {
         let sub = |ty| TypeDisplay { ty, defs: self.defs };
         match self.ty {
             Type::Int(t) => write!(f, "{}", t.name()),
+            Type::F64 => write!(f, "f64"),
             Type::Bool => write!(f, "bool"),
             Type::Str => write!(f, "str"),
             Type::Array(t, n) => write!(f, "[{n}]{}", sub(t)),

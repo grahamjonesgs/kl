@@ -11,6 +11,9 @@ pub enum Tok {
     /// An integer literal. The value is kept wider than any Kl type so the
     /// checker can report "out of range for u8" instead of a silent wrap.
     Int(u128),
+    /// A float literal (milestone N): `1.5`, `1e-3`, `2.5E10`, with `_`
+    /// separators; the f64's bits (correctly rounded, so the token is Eq).
+    Float(u64),
     /// A character literal such as `'A'`: one byte.
     Char(u8),
     /// A string literal, escapes already processed.
@@ -109,6 +112,7 @@ impl Tok {
         match self {
             Tok::Ident(s) => format!("identifier `{s}`"),
             Tok::Int(_) => "integer literal".into(),
+            Tok::Float(_) => "float literal".into(),
             Tok::Char(_) => "character literal".into(),
             Tok::Str(_) => "string literal".into(),
             Tok::Label(l) => format!("label `'{l}`"),
@@ -190,7 +194,7 @@ impl Tok {
             Tok::CaretEq => "^=",
             Tok::ShlEq => "<<=",
             Tok::ShrEq => ">>=",
-            Tok::Ident(_) | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::Label(_) | Tok::Error | Tok::Eof => "",
+            Tok::Ident(_) | Tok::Int(_) | Tok::Float(_) | Tok::Char(_) | Tok::Str(_) | Tok::Label(_) | Tok::Error | Tok::Eof => "",
         }
     }
 }
@@ -390,9 +394,14 @@ impl Lexer<'_> {
         tok
     }
 
-    /// Integer literal: decimal, `0x`, `0b` or `0o`, with `_` separators.
+    /// Integer literal: decimal, `0x`, `0b` or `0o`, with `_` separators;
+    /// or a float literal (milestone N), decimal with a fraction and/or an
+    /// exponent (`float`).
     fn number(&mut self) -> Tok {
         let start = self.pos;
+        if let Some(end) = self.float_end() {
+            return self.float(start, end);
+        }
         let radix = match (self.peek(0), self.peek(1)) {
             (Some(b'0'), Some(b'x' | b'X')) => 16,
             (Some(b'0'), Some(b'b' | b'B')) => 2,
@@ -438,6 +447,71 @@ impl Lexer<'_> {
             return Tok::Int(0);
         }
         Tok::Int(value)
+    }
+
+    /// Where a float literal starting here ends, if this is one (milestone
+    /// N): decimal digits (and `_`), then `.` and a digit, or `e`/`E` with an
+    /// optional sign and a digit, or both, as Rust writes them (`1.5`, `1e5`,
+    /// `2.5e-3`, `1_000.0`). Not `1.` (a method call or a range may follow),
+    /// and not after a lone `.`: `t.0.1` is a tuple's field of a field.
+    fn float_end(&self) -> Option<usize> {
+        let src = self.src;
+        let start = self.pos;
+        if start >= 1 && src[start - 1] == b'.' && !(start >= 2 && src[start - 2] == b'.') {
+            return None;
+        }
+        if src[start] == b'0' && matches!(src.get(start + 1), Some(b'x' | b'X' | b'b' | b'B' | b'o' | b'O')) {
+            return None;
+        }
+        let digits = |mut i: usize| {
+            while matches!(src.get(i), Some(c) if c.is_ascii_digit() || *c == b'_') {
+                i += 1;
+            }
+            i
+        };
+        let mut i = digits(start);
+        let mut float = false;
+        if src.get(i) == Some(&b'.') && matches!(src.get(i + 1), Some(c) if c.is_ascii_digit()) {
+            i = digits(i + 1);
+            float = true;
+        }
+        if matches!(src.get(i), Some(b'e' | b'E')) {
+            let mut j = i + 1;
+            if matches!(src.get(j), Some(b'+' | b'-')) {
+                j += 1;
+            }
+            // `_` may come before the exponent's digits (as in Rust).
+            while src.get(j) == Some(&b'_') {
+                j += 1;
+            }
+            if matches!(src.get(j), Some(c) if c.is_ascii_digit()) {
+                i = digits(j);
+                float = true;
+            }
+        }
+        float.then_some(i)
+    }
+
+    /// The float literal at `start..end` (`float_end`), correctly rounded
+    /// (Rust's own parsing). Letters or digits right after it are an
+    /// error, as in an integer literal.
+    fn float(&mut self, start: usize, end: usize) -> Tok {
+        self.pos = end;
+        let text: String = self.src[start..end].iter().filter(|&&c| c != b'_').map(|&c| c as char).collect();
+        if matches!(self.peek(0), Some(c) if c.is_ascii_alphanumeric() || c == b'_') {
+            let at = self.pos;
+            while matches!(self.peek(0), Some(c) if c.is_ascii_alphanumeric() || c == b'_') {
+                self.pos += 1;
+            }
+            self.err(at, self.pos, "unexpected characters after a float literal (Kl has no literal suffixes: `2.0` is an f64)");
+            return Tok::Float(0);
+        }
+        let v: f64 = text.parse().unwrap_or(0.0);
+        if v.is_infinite() {
+            self.err(start, end, "float literal is too large for f64 (its largest is about 1.8e308; `f64.INFINITY` is infinity)");
+            return Tok::Float(0);
+        }
+        Tok::Float(v.to_bits())
     }
 
     /// One escape sequence after a backslash, for char and string literals.

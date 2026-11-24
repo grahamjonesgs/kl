@@ -692,7 +692,7 @@ impl<'a> Builder<'a> {
         // evaluate the parts, and a view-typed result of theirs (a str
         // literal, null) views nothing: static.
         let _done: Option<()> = match &e.kind {
-            H::Int(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) | H::IrqDisable | H::RegRead(_) => None,
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) | H::IrqDisable | H::RegRead(_) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
                 let p = self.place(x);
@@ -841,7 +841,7 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: d, srcs });
                 return Some(d);
             }
-            H::ArrayLit(xs) | H::Variant(_, _, xs) => {
+            H::ArrayLit(xs) | H::Variant(_, _, xs) | H::FloatOp(_, xs) => {
                 for x in xs {
                     self.expr(x, Mode::Value);
                 }
