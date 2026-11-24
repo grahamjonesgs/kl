@@ -130,13 +130,15 @@ pub unsafe fn mtsr(sr: Sr, value: u64);
 pub fn cycle() -> u64;
 
 /// WAIT: sleeps until an unmasked interrupt is pending (with interrupts
-/// on, the handler then runs and `wait` returns after it). Bare metal
-/// only. `wait until` on a `shared` variable already sleeps like this.
+/// on, the handler then runs and `wait` returns after it). With no source
+/// able to interrupt (none unmasked with a handler), it never returns: the
+/// CPU sleeps for good (the PC's mock stops the program). Bare metal only.
+/// `wait until` on a `shared` variable already sleeps like this.
 #[intrinsic]
 pub fn wait();
 
-/// DELAYR: spins for `units` × 8192 cycles (about 82 µs each). Bare metal
-/// only.
+/// DELAYR: spins for `units` × 8192 cycles (about 82 µs each); only the
+/// low 32 bits of `units` count (DELAYR reads rs1[31:0]). Bare metal only.
 #[intrinsic]
 pub fn delay(units: u64);
 

@@ -1473,8 +1473,10 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  * - the cache controller: CACHE_STATUS (0xf0050010) reads 0 (no walk is
  *   ever running) and the geometry registers what the board's do.
  * - the CPU's system registers (lib/cpu.kl): a file of them, CYCLE the
- *   mock time; WAIT runs the mock time to the timer's next expiry, DELAY
- *   by its cycles, DCBZ zeroes the 32 bytes (of the PC's memory).
+ *   mock time; WAIT runs the mock time to the timer's next expiry (and
+ *   stops the program when the timer can't interrupt: INT_MASK bit 0 or
+ *   INT_VEC0 is 0, and no `every` runs), DELAY by its cycles, DCBZ zeroes
+ *   the 32 bytes (of the PC's memory).
  *
  * Once an `every` timer runs, an access blocks SIGALRM while it changes
  * the register file and writes the log line (with write(2)), so an access
@@ -2161,12 +2163,29 @@ void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len)
 	kl_irq_restore(on);
 }
 
+/* The value of a register of the file, without making one. */
+static uint64_t mock_peek(uint64_t addr)
+{
+	for (int i = 0; i < mock_n; i++)
+		if (mock_regs[i].addr == addr)
+			return mock_regs[i].value;
+	return 0;
+}
+
+#define MOCK_INT_MASK 0xf00f0000u
+#define MOCK_INT_VEC0 0xf00f0010u
+
 /* WAIT: mock time runs to the timer's next expiry (klausscc's
- * skip_to_timer_expiry), which sets INT_PENDING's timer bit. */
+ * skip_to_timer_expiry), which sets INT_PENDING's timer bit. When nothing
+ * can wake the CPU (the timer's INT_MASK bit or INT_VEC0 is 0, and no
+ * `every` timer runs), the board and klausscc (WaitForever) stop for good:
+ * the mock stops the program. */
 void kl_cpu_wait(void)
 {
 	int64_t on = kl_irq_disable();
 	int e = errno;
+	if (!kl_signals && (!(mock_peek(MOCK_INT_MASK) & 1u) || mock_peek(MOCK_INT_VEC0) == 0))
+		mock_die("kl mmio mock: cpu.wait() with no interrupt to wake the CPU (INT_MASK's timer bit or INT_VEC0 is 0): it would wait forever on the board\n");
 	uint64_t left = mock_timer_period >= mock_timer_count ? mock_timer_period - mock_timer_count + 1 : 1;
 	mock_log("wait ", "cpu", 3, 0, " cycles ", left);
 	mock_advance(left);

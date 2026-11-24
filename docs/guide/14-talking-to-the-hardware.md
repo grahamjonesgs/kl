@@ -644,6 +644,11 @@ it (one walk at a time, a range covering its partial first line):
 | `cpu.dcbz(a)` | zero the 32-byte line holding a | yes | yes | yes |
 
 The register is a constant (`cpu.Sr.EVEC`): it is part of the instruction.
+A safe call can still stop the CPU: `cpu.mfsr` of a register the bitstream
+lacks (an MPU or TLB register on a build without them) is an illegal
+instruction, and `cpu.wait()` with no interrupt unmasked and vectored
+sleeps for good (the PC's mock stops the program there). `cpu.delay(n)`
+counts only n's low 32 bits.
 Under Linux the program runs in user mode, and an intrinsic that needs
 supervisor mode is a compile error:
 
