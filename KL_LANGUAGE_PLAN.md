@@ -5184,7 +5184,224 @@ lost on every target. No `{:E}`, no `+` flag or left alignment in `fmt`;
 f64's constants aren't patterns (Kl's `const`s aren't either); Rust's
 unstable constants are left out.
 
-Items 11–14 follow in later parts; their bullets go here.
+- **Q2-14, calling C variadic functions** (91947be; item 11):
+  - Syntax: the token `...` (lexer.rs `DotDotDot`), last in an `extern fn`'s
+    parameters after at least one named one (parser.rs `variadic_dots`;
+    `ast::FnDecl::variadic`, `names::FnSig::variadic`, `hir::Func::variadic`);
+    on an `export fn` or a Kl function, first, or not last: errors.
+  - Checking (check/varargs.rs, from check.rs `named_call`): the named
+    parameters as before ("takes at least N arguments" when fewer), then
+    each further value checked without an expected type and promoted with
+    an `H::Cast` (bool, i8, i16, u8, u16 to i32); an untyped integer literal
+    checked as an i32 (an error naming `as i64`/`as u64` when it doesn't
+    fit), `null` as a `*raw u8`; every other type refused, with cabi.rs's
+    reason where it has one. borrow.rs `call` takes an argument beyond the
+    parameters as a parameter of its own type, so a view passed through
+    `...` is borrowed (and a `*T` may be written) for the call.
+  - names.rs `c_names`: C_VARIADIC's refusal only without `...` (a quick fix
+    adds `, ...`); two declarations of one C function agree on `...` too
+    (`show_sig` writes `fn(i32, ...) -> i64`).
+  - Lowering (lower.rs `c_call`): `declare RET @f(PARAMS, ...)`; the call
+    names the function type (`call signext i32 (ptr, ...) @printf(...)`,
+    the declaration's types without attributes), the named arguments as
+    before, then each value a scalar of its type with `cabi::vararg_ext`
+    (KlaussCPU: `signext` on every i32/u32; x86_64: none), as clang (checked
+    with x86_64 clang, klausscpu-clang and the bare-metal clang on
+    `printf("%d %f", i, d)` and a mixed `vf(n, ...)`); LLVM sets x86-64's
+    %al for the xmm arguments itself.
+  - Tools: hover and klc doc show `...`; signature help keeps `...` the
+    active parameter after the named ones; klc fmt spaces it as a
+    parameter.
+- **Q2-15, C globals** (996c2de; item 13):
+  - Syntax (parser.rs `extern_global_decl`, `at_extern_global`): `[pub]
+    extern let|var NAME: T;` (`extern` a word only before `fn`, `let`,
+    `var`); no type, or a value, is an error (the value's with a fix
+    removing it). `ast::GlobalDecl::extern_`, `names::GlobalSig::extern_`
+    (and `constant()`: a `let` that isn't extern), `hir::Global::extern_`.
+  - names.rs `c_globals`: the type plain C data (`cabi::problem` at
+    `Pos::Memory`, and no `*T`/`*const T`: "declare it `*raw u8`"); not
+    `errno` (thread-local; the hint names `__errno_location`), not a
+    runtime name, not a C function's symbol; two declarations of one C
+    global in different modules must have one C type. Attributes refused.
+  - check/c_globals.rs: the HIR declaration (an unused `()` value), and
+    `c_global` for every use of the name (check.rs's name lookup, also
+    `m.NAME`): `unsafe` needed (counted as a use of it), an error in a
+    top-level variable's value; `length_ok` refuses it as an array length,
+    the constant evaluator never sees one. An `extern let` is read-only by
+    the existing `let` rules (`&` gives `*const T`). The handler analysis
+    skips C globals (they can't be `shared`; `unsafe` is the promise).
+  - Lowering: `@NAME = external global T, align A`, once per C symbol;
+    `global_addr` gives `@NAME` for loads, stores and `&`. No debug
+    information (clang emits none for an `extern` declaration; lldb finds
+    the variable in C's DWARF: tests/debug `lldb_ffi`).
+  - Tools: hover `extern var counter: i32` and "C global `counter`: every
+    use needs `unsafe`"; rename refused (the name is C's symbol); klc doc
+    (`extern var`, a "C global" badge, no value); the grammars highlight
+    `extern` before `let`/`var` (VS Code extension 0.5.6).
+- **Q2-16, a Kl library for C** (3573c0e; item 14):
+  - `klc build --lib FILE.kl [FILE.c...] [-o OUT]` (main.rs; default
+    `libFILE.a` beside FILE.kl; `--emit-ll` gives its IR): driver.rs
+    `build_library` compiles the IR and runtime/klrt.c (the same `-D`
+    options as a program's, `runtime_defines`) and the C files, and
+    archives them (`archiver`: `KLC_AR`, else LLVM's `llvm-ar`, else `ar`);
+    the header goes beside it (`header_path`: `NAME.h` for `libNAME.a`).
+  - Checking (`CheckOptions::c_library`, `hir::Program::c_library`): no
+    `main` needed, and one is an error; `every` and `interrupt` are errors;
+    the handler and `wait until` analysis (`contexts`) takes the `export
+    fn`s as the entry points.
+  - Lowering: no C `main`; `@kl.lib.init`, which calls `kl_rt_init`, in
+    `@llvm.global_ctors` (an `.init_array` entry glibc and musl run before
+    `main`).
+  - src/cheader.rs: the header (include guard, `<stdbool.h>`,
+    `<stdint.h>`, `extern "C"` for C++), each export's prototype in C's
+    declarator syntax (`const int16_t (*row)[3]`), the structs used, before
+    their first use (a module's `shapes.Square` is `struct shapes_Square`;
+    `__attribute__((packed))`, `#pragma pack(N)`, `aligned(N)`), a pointer
+    to `u8` as `char *`, a raw pointer to what can't cross as `void *`, a
+    C-like enum as its tag's integer (commented), C keywords as names get a
+    `_`.
+  - Bare metal refused (`LIB_BAREMETAL`); `klc run --lib` and `klc test
+    --lib` (without `--doc`) are usage errors.
+  - tests/suite.rs `// c-main: FILE.c` (`link_c_main`): the library built
+    with `--lib` into its own directory (`libkl.a`, `kl.h`), the C program
+    compiled with `-Wall -Werror` and linked by the target's clang (with
+    `-lm`, `-static` for the board), then run (x86) or only built
+    (klausscpu-linux); `ir_unchanged` records the library's IR. The guide's
+    `c-main=NAME.c` blocks (tests/guide/mod.rs). tests/board.sh links them
+    with klausscpu-clang; board-native.sh builds tests/run/c_library with
+    the board's klc and clang.
+- **Q2-17** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's C interop).
+
+Decisions for items 11, 13 and 14 (**decided by Claude, for Graham to
+review**; the coordinator's are marked so), and why:
+
+- **`...` in Rust's place and C's promotions** (coordinator's decision):
+  Rust refuses narrow types through `...`; the brief asked for C's
+  promotions, which make `printf("%d", byte)` work as in C.
+- **An untyped integer literal is an `i32`** (the coordinator's
+  recommendation): C's `int`, what `%d` reads and Rust's literal fallback;
+  one that doesn't fit is an error asking for a type, never a silent `i64`
+  where C reads an `int` (the test's own `-3` read as a `long` showed what
+  that does: right at -O2, garbage at -O0).
+- **`null` is a `*raw u8`** (C's `NULL`, a `void *`): otherwise its type
+  would be unknown. A character literal is a `u8`, so an `int`, as C's
+  `'a'` is.
+- **C-like enums refused** through `...`, with a help `v as i64`: Kl's tags
+  are any integer type (`i64` by default), so a promotion rule would pass
+  an `int` or a `long` depending on the tag; an explicit cast says which.
+- **Structs refused through `...`** (C allows them): `va_arg` of a struct
+  follows ABI rules klc doesn't model; a pointer works everywhere.
+- **A view through `...` is borrowed for the call** as a parameter of its
+  type (a `*T` writable: C may write through it, as `%n` does).
+- **`print` and `printf` need no flush**: Kl's runtime writes `print`
+  through C's `stdout` (one buffer), so their order holds on every target
+  (bare metal: both unbuffered to the UART). Only while `every` handlers
+  run under Linux does Kl write straight to the file; the guide says to
+  `fflush(null)` after a `printf` then, rather than changing the runtime.
+- **`pub extern let/var` allowed**, as `pub extern fn`: a module's C
+  global used qualified (`m.counter`), its C name still bare; several
+  modules may declare one C global with one C type (one `declare`), as
+  with C functions.
+- **Plain data only, `*raw T` for pointers** (coordinator's list): a view
+  can't be stored in a global, and a C pointer may change under Kl; the
+  error suggests `*raw u8` for C's `const char *`.
+- **Every use `unsafe`, `extern let` read-only, LLVM `external global`
+  for both** (coordinator's decision for the first two): an `extern let`
+  may name a C variable C changes, so it isn't `constant` to LLVM, and
+  loads aren't volatile (Rust's extern statics aren't either).
+- **No `shared` C globals, and the handler analysis skips them**: a C
+  global can't be declared `shared` (C defines it; its accesses aren't
+  volatile), and since every use is `unsafe`, keeping it consistent
+  between a handler and `main` is the program's promise.
+- **`errno` refused** with a hint (`__errno_location`), other thread-local
+  C variables left to the documentation (klc can't see C's declaration).
+- **No DWARF for a C global from Kl**, as clang emits none for an `extern`
+  declaration: C's own debug information describes it, and lldb prints it
+  in a Kl frame (tests/debug `lldb_ffi`).
+- **`klc build --lib` makes a static archive** (coordinator's
+  recommendation; Rust's `staticlib`) with the runtime inside, so a C
+  program links one file (and `-lm` when Kl uses f64; the board's
+  `-static`).
+- **The runtime starts in a constructor** (the coordinator's "safest"
+  option): the C program needs no call; glibc and musl run `.init_array`
+  before `main`, and `kl_rt_init` (the checked stack bounds, the leak
+  report's `atexit`, the mock) is all Kl's `main` does before the
+  program, since Kl's top-level variables are constants in the data and
+  the board's MMIO file is opened on first use. `os.args()` is empty
+  (glibc passes argc/argv to constructors but musl doesn't).
+- **No handlers in a library** (`every`, `interrupt`: errors): the C
+  program owns the timer and signals; and **`fn main` is an error**
+  (rather than an ordinary function): `--lib` on a program is a mistake
+  worth catching, and renaming it is easy.
+- **A header is generated** (`NAME.h` beside `libNAME.a`): cheap, since
+  cabi.rs already decides each type's C shape; a pointer to `u8` is
+  `char *` (C's strings), a raw pointer to what can't cross `void *`.
+- **Bare metal refused**: klausscpu-runtime's crt0 runs no constructors
+  and halts when `main` returns (no leak report), and Kl's bare-metal
+  start-up (interrupt vectors) belongs to Kl's `main`.
+- **Panics exit the C program** with 101 after the message, as in a Kl
+  program; one Kl library per C program (each archive holds the runtime).
+
+Invariants for a reviewer to attack (items 11, 13 and 14):
+
+23. The IR of every program without `...`, `extern let/var` or `--lib` is
+    byte-identical (tests/ir.sums: only additions): a non-variadic extern's
+    `declare` and calls are unchanged (`call RET @f(...)`), the globals
+    loop and `@kl.g.` addresses are unchanged for Kl's globals, and `@main`
+    is emitted as before unless `c_library`.
+24. Every value past a variadic call's named parameters has a type
+    check/varargs.rs passed: an integer of 32 or 64 bits, an f64 or a
+    pointer, so `scalar_ll` and `vararg_ext` describe it as clang would
+    (an `i32`/`u32` `signext` on KlaussCPU, nothing on x86_64).
+25. A variadic call's named arguments are lowered by the same
+    `c_decl_parts` entries as a non-variadic call's, and its function type
+    is those entries' types without attributes, then `...`.
+26. A C global reaches the HIR only through `c_global`, which needs
+    `unsafe` and refuses a top-level variable's value; `constant()` is
+    false for it, so `const_global`, `const_deps_first` and `fold_const`
+    never evaluate one, and `length_ok` refuses it.
+27. Each C symbol has at most one `external global` in the IR, and none
+    equals a symbol the IR defines or declares otherwise (`reserved`, and
+    the extern/export fn check in `c_globals`).
+28. A library's IR has no `@main` and no handler tables, and exactly one
+    constructor, which calls `kl_rt_init` before any `export fn` can run
+    (C calls them after `.init_array`).
+29. The runtime in an archive is compiled with the `-D` options a program
+    with the same flags gets (`runtime_defines`, used by both), so a
+    `--checked` library's generated checks and its runtime agree.
+
+Tests (items 11, 13 and 14): tests/run/ffi_varargs (printf with each
+promoted type, snprintf, truncation, va.c's own `va_arg` readers of int,
+unsigned, long, double, pointers and strings, past the registers, a
+double named parameter, writable pointers; all three targets, checked),
+ffi_globals (integers, a `const char *`, f64, an array, structs, bool, a
+`const` C global as `extern let`, `&`, C's writes and Kl's, a module's
+`pub extern var` of the same C global; all three targets), c_library (a C
+program calling a library's exports and its module's: structs by value
+and pointer, a C string, f64 through a pointer, top-level state, the heap
+leak-checked, `os.args()` empty, the header's layouts checked by
+`_Static_assert` for a packed struct, nested arrays, an enum and a
+pointer to an array), c_library_panic; tests/fail/ffi_varargs_errors,
+ffi_varargs_syntax, ffi_variadic (now: declared without `...`),
+ffi_dup_names (`...` on one declaration only), ffi_globals_errors,
+lib_main, lib_every, lib_baremetal; tests/lsp `c_interop_q2`; tests/debug
+`lldb_ffi` (`target variable calls`); tests/doc (a `...` signature and a
+`pub extern var`); src/fmt_tests.rs `c_interop_q2`; src/lsp_tests.rs
+`quick_fix_variadic_dots`; the guide's chapter 13 examples (printf and a
+C variadic function, C globals, a library for C).
+
+Known limitations (items 11, 13 and 14): no structs, enums or strs
+through `...`, and Kl can't define a variadic function; `print` and
+`printf` interleave out of order while `every` handlers run under Linux
+(`fflush`); no thread-local C variables (`errno`), no `shared` C globals,
+their accesses aren't volatile; a library has no handlers or `os.args()`,
+isn't for bare metal, and a C program links one Kl library at most; the
+header gives a C-like enum as its tag's integer (no C `enum` of its
+variants).
+
+Item 12 (C unions and bitfields) follows in the next part; its bullets go
+here. The next invariant number is 30.
 
 Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
@@ -5208,4 +5425,13 @@ the two Linux lines of each program with several `every`
 (tests/run/every_several, and every_fast_tick, whose program also
 changed; its klausscpu-none line went, the program now using `os`); 9
 lines of the new run programs added; every other recorded hash
-unchanged.
+unchanged. Q2-14 to Q2-17 (items 11, 13 and 14: C variadic
+functions, C globals, a Kl library for C) built: `cargo test` 4818/4818
+and 88 unit tests, debug and release; editors/vscode-test 108/108
+(extension 0.5.6: `extern` before `let`/`var` in both grammars);
+tests/ir.sums: every recorded hash unchanged, 10 lines of the new run
+programs added (ffi_varargs and ffi_globals on three targets, the two
+libraries on the two Linux targets). tests/board.sh (x86 variant, its
+check.sh run on the PC: c_library, c_library_panic, ffi_globals and
+ffi_varargs pass) builds the libraries' C programs; the board kits were
+not built by this part.

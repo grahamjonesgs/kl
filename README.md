@@ -108,6 +108,7 @@ target/debug/klc build prog.kl -o prog            # for the board's Linux (the d
 target/debug/klc build prog.kl -o prog.elf --target klausscpu-none   # bare metal
 target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
 target/debug/klc run prog.kl helpers.c -l m       # with C files and a library (F)
+target/debug/klc build --lib lib.kl -o liblib.a  # a static library and lib.h for a C program (Q2)
 target/debug/klc test prog.kl                     # run its `test fn`s, each on its own (P)
 target/debug/klc fmt prog.kl                      # format it in place (Z; --check, --diff, --stdin)
 target/debug/klc doc prog.kl -o docs              # reference pages from doc comments (G; --lib, --private)
@@ -123,7 +124,9 @@ Options: `--target x86_64-linux|klausscpu-linux|klausscpu-none` (default
 below), `--leak-check` and
 `--checked` (see Memory below), `--mmio linux|mock` (how a hosted program reaches device
 registers; see Hardware below), C files (`FILE.c`, compiled and linked
-with the program) and `-l NAME` (link libNAME; see "C interop (F)"). `klc run` builds for the machine klc runs
+with the program) and `-l NAME` (link libNAME; see "C interop (F)"),
+`--lib` (`klc build` only: a static library and C header for a C program,
+from a file without `main`; "Quick wins 2" below). `klc run` builds for the machine klc runs
 on (x86_64 on the PC, the board's Linux on the board) and exits with the
 program's status.
 
@@ -139,6 +142,8 @@ Toolchains (on the PC; klc on the board is below):
   a klausscpu-runtime checkout with `picolibc-install`
   (`../klausscpu-runtime`; `KLC_KLAUSSCPU_RUNTIME` overrides). See
   "Bare metal" below.
+- **`klc build --lib`** (Q2) archives with klausscpu-llvm's `llvm-ar`
+  (`KLC_AR` overrides; else `ar` from `PATH`).
 
 The runtime (`runtime/klrt.c`) and the libraries (`lib/*.kl`) are compiled
 into klc, which builds the runtime with every program, so klc works from
@@ -1627,10 +1632,9 @@ fn main() {                                  // klc run main.kl helpers.c
   `export fn`'s wrapper has an artificial subprogram, so lldb's `bt` shows
   the Kl function, its wrapper, the C caller and Kl's `main`
   (tests/debug/ffi).
-- **Not in F**: varargs (`printf`; since N's review an `extern fn` of a
-  well-known variadic C function is an error, cabi.rs `C_VARIADIC`), C unions, bitfields, C globals,
-  `noreturn`, C calling Kl through function values, a Kl library without
-  `main`.
+- **Not in F**: varargs, C globals and a Kl library without `main`
+  (all added by milestone Q2: "Quick wins 2" below), C unions, bitfields,
+  `noreturn`, C calling Kl through function values.
 - Tests: tests/run/ffi_abi, ffi_abi_fit (structs that just fill the
   registers left), ffi_ext (a dropped signext/zeroext shows), ffi_layout,
   ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
@@ -2369,6 +2373,67 @@ fn main() {
   every_fast_tick (no warning), float_sci, float_sci_places, float_consts;
   tests/fail/float_const_errors; tests/debug (`lldb_every`); tests/lsp
   (`floats`); lib/fmt.kl's doc tests.
+
+C interop extras (what milestone F left; the guide's chapters 13 and 18):
+
+```
+// main.kl                                     // helpers.c
+use c;                                         #include <stdarg.h>
+                                               int counter;
+extern fn printf(fmt: *const u8, ...) -> i32;  const char *name = "C";
+extern fn vsum(n: i32, ...) -> f64;            double vsum(int n, ...) { ... va_arg(ap, double) ... }
+extern var counter: i32;                       // a C global, read and written
+extern let name: *raw u8;                      // one Kl only reads
+
+fn main() {                                    // klc run main.kl helpers.c
+    unsafe {
+        printf(c.ptr("%d %ld %.2f %s\n\0"), 7, 5 as i64, 2.5, name);
+        counter += 1;
+        print(vsum(2, 1.5, 2.0), " ", counter, "\n");
+    }
+}
+```
+
+- **Variadic C functions**: `extern fn printf(fmt: *const u8, ...) -> i32;`
+  (`...` last, after a named parameter, only on an `extern fn`). The values
+  after the named ones get C's default argument promotions (check/varargs.rs):
+  `bool`, `i8`, `i16` to `int` sign-extended, `u8`, `u16` to `int`
+  zero-extended, `i32`/`u32`/`i64`/`u64`/`f64`/pointers as they are, an
+  untyped integer literal an `i32` (an error if it doesn't fit: `n as i64`
+  for `%ld`), `null` a `*raw u8`; structs, tuples, arrays, slices, strs,
+  Strings, `Option`s, enums, function values and `()` are errors saying
+  what to pass. Lowered as clang does (`call i32 (ptr, ...) @printf`,
+  KlaussCPU's `i32 signext`). A well-known variadic function declared
+  without `...` stays an error, with a quick fix adding it; Kl defines no
+  variadic function. `print` and `printf` share C's `stdout`.
+- **C globals**: `[pub] extern var NAME: T;` and `extern let NAME: T;` (Kl
+  only reads it), the C symbol NAME, a plain-data type (integers, `bool`,
+  `f64`, C-like enums, raw pointers, structs and arrays of those); every
+  read, write and `&` is `unsafe`, as a Rust extern static's; never a
+  constant; not `errno` (thread-local). `@NAME = external global T`, no
+  DWARF of its own (lldb shows it from C's). Hover, rename refused (the
+  name is C's), `klc doc`, the grammars (extension 0.5.6).
+- **A Kl library for C**: `klc build --lib FILE.kl [FILE.c...] [-o
+  libNAME.a]` writes a static archive (the program's object, Kl's runtime
+  and the C files' objects; `llvm-ar`, `KLC_AR` overrides) and the C header
+  `NAME.h` beside it (src/cheader.rs: the `export fn`s' prototypes and the
+  structs they use, `char *` for a pointer to `u8`, packed and aligned
+  structs with their attributes). No `fn main` (an error), no `every` or
+  `interrupt`; a constructor (`@llvm.global_ctors`) runs `kl_rt_init`
+  before C's `main`, so the leak report and checked builds work, `print`
+  shares C's `stdout`, a panic exits with 101, and `os.args()` is empty.
+  x86_64-linux and klausscpu-linux; bare metal is refused (crt0 runs no
+  constructors and halts); one Kl library per C program.
+- Earlier programs keep their IR. Tests: tests/run/ffi_varargs (printf,
+  snprintf and va.c's own `va_arg` readers, past the registers, on all
+  three targets), ffi_globals (all three), c_library and c_library_panic
+  (a C program linking the library: tests/suite.rs's `// c-main:`;
+  tests/board.sh links them with the board's clang, board-native.sh builds
+  one with the board's klc); tests/fail/ffi_varargs_errors,
+  ffi_varargs_syntax, ffi_variadic, ffi_dup_names, ffi_globals_errors,
+  lib_main, lib_every, lib_baremetal; tests/lsp (`c_interop_q2`),
+  tests/debug (`lldb_ffi`: a C global), tests/doc, klc fmt's
+  `c_interop_q2`, the guide's chapter 13 (its `c-main=` blocks).
 
 ### Not yet
 
