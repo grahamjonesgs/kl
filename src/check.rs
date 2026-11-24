@@ -1597,17 +1597,26 @@ impl FnChecker<'_> {
     /// top-level variables and functions of its module (and those brought
     /// in), the built-in functions and the modules it uses. For "did you
     /// mean" (milestone L).
-    fn value_names(&self, at: Span) -> Vec<String> {
-        let mut out: Vec<String> = self.scopes.iter().flat_map(|s| s.keys().cloned()).collect();
-        out.extend(self.g.names_seen(at, self.g.global_ids.keys().chain(self.g.func_ids.keys())));
-        out.extend(crate::names::BUILTIN_FUNCS.iter().map(|b| b.to_string()));
-        if let Some(m) = self.g.mods.list.get(self.g.mods.at(at.lo)) {
-            out.extend(m.uses.iter().map(|(n, _, _)| n.clone()));
+    /// `before_dot`: the name is followed by `.` (it may be a module, a type
+    /// or a device); else a value is needed (no built-in function, module,
+    /// `extern` or `unsafe` fn). In a constant's value, only constants.
+    fn value_names(&self, at: Span, before_dot: bool) -> (Vec<String>, std::rc::Rc<Vec<String>>) {
+        let m = self.g.mods.at(at.lo);
+        let mut local: Vec<String> = Vec::new();
+        if !self.in_global {
+            local.extend(self.scopes.iter().flat_map(|s| s.keys().cloned()));
         }
-        out.retain(|n| !n.contains('.') && n != "main");
-        out.sort();
-        out.dedup();
-        out
+        if before_dot {
+            if let Some(md) = self.g.mods.list.get(m) {
+                local.extend(md.uses.iter().map(|(n, _, _)| n.clone()));
+            }
+            local.extend(self.g.item_names(m, "types").iter().cloned());
+            local.extend(self.g.devices.iter().map(|d| d.name.clone()));
+        }
+        local.retain(|n| !n.contains('.'));
+        local.sort();
+        local.dedup();
+        (local, self.g.item_names(m, if self.in_global { "consts" } else { "values" }))
     }
 
     // ---- functions, blocks, statements --------------------------------
@@ -2864,8 +2873,11 @@ impl FnChecker<'_> {
                     } else if let Some(d) = self.module_note(n, span, "name") {
                         self.diags.push(d);
                     } else if !self.g.broken.iter().any(|b| b == k) {
-                        let names = self.value_names(span);
-                        self.diags.push(Diag::error(span, format!("unknown name `{n}`")).did_you_mean(n, span, names.iter().map(String::as_str)));
+                        let after = self.g.text_after(span.hi).trim_start();
+                        let before_dot = after.starts_with('.') && !after.starts_with("..");
+                        let (local, items) = self.value_names(span, before_dot);
+                        let cands = local.iter().chain(items.iter()).map(String::as_str);
+                        self.diags.push(Diag::error(span, format!("unknown name `{n}`")).did_you_mean(n, span, cands));
                     }
                     err_expr(span)
                 }
@@ -4039,7 +4051,8 @@ impl FnChecker<'_> {
                         } else {
                             (format!("struct `{}` has no field `{}`", def.name, field.name), format!("its fields are: {}", names.join(", ")))
                         };
-                        let cands: Vec<&str> = if call { methods.iter().map(String::as_str).collect() } else { names.clone() };
+                        let seen = self.visible_method_names(Owner::Struct(*id), true, field.span);
+                        let cands: Vec<&str> = if call { seen.iter().map(String::as_str).collect() } else { names.clone() };
                         self.diags.push(Diag::error(field.span, msg).note(None, note).did_you_mean(&field.name, field.span, cands));
                         err_expr(span)
                     }
@@ -4053,7 +4066,8 @@ impl FnChecker<'_> {
                 if !methods.is_empty() {
                     d = d.note(None, format!("its methods are: {}", methods.join(", ")));
                 }
-                self.diags.push(d.did_you_mean(&field.name, field.span, methods.iter().map(String::as_str)));
+                let seen = self.visible_method_names(Owner::Enum(id), true, field.span);
+                self.diags.push(d.did_you_mean(&field.name, field.span, seen.iter().map(String::as_str)));
                 err_expr(span)
             }
             Type::Array(..) | Type::Slice(..) | Type::Str | Type::Dyn(_) | Type::String if field.name == "len" => {
@@ -4081,6 +4095,22 @@ impl FnChecker<'_> {
 
     /// The names of the methods of `o` (with a receiver, when `recv`; else
     /// its associated functions), for messages.
+    /// The methods (`recv`) or associated functions of `o` that code at
+    /// `at` may call (a private one only in its own module), for "did you
+    /// mean".
+    fn visible_method_names(&self, o: Owner, recv: bool, at: Span) -> Vec<String> {
+        let here = self.g.mods.at(at.lo);
+        self.method_names(o, recv)
+            .into_iter()
+            .filter(|n| {
+                self.g.methods.get(&(o, n.clone())).is_some_and(|&id| {
+                    let f = &self.g.funcs[id];
+                    f.method.as_ref().is_some_and(|m| m.public) || self.g.mods.at(f.span.lo) == here
+                })
+            })
+            .collect()
+    }
+
     fn method_names(&self, o: Owner, recv: bool) -> Vec<String> {
         let mut v: Vec<(u32, String)> = self
             .g
@@ -4150,7 +4180,8 @@ impl FnChecker<'_> {
             } else {
                 d = d.note(None, format!("its functions are: {}", fns.join(", ")));
             }
-            self.diags.push(d.did_you_mean(&name.name, name.span, fns.iter().map(String::as_str)));
+            let seen: Vec<String> = self.visible_method_names(o, false, name.span).into_iter().chain(self.visible_method_names(o, true, name.span)).collect();
+            self.diags.push(d.did_you_mean(&name.name, name.span, seen.iter().map(String::as_str)));
             return err_expr(span);
         };
         crate::ide::use_(name.span, crate::ide::Def::Func(fid));
@@ -4524,7 +4555,13 @@ impl FnChecker<'_> {
             } else if let Some(d) = self.module_note(name, name_span, "function") {
                 self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
-                self.error(name_span, format!("unknown function `{name}`"));
+                // Functions, the built-ins, and locals that are function values.
+                let items = self.g.item_names(self.g.mods.at(name_span.lo), "callables");
+                let mut local: Vec<&str> = self.scopes.iter().flat_map(|s| s.iter()).filter(|(_, id)| matches!(self.locals[**id].ty, Type::Fn(..))).map(|(n, _)| n.as_str()).collect();
+                local.sort();
+                let cands = local.into_iter().chain(items.iter().map(String::as_str)).chain(crate::names::BUILTIN_FUNCS.iter().copied());
+                let d = Diag::error(name_span, format!("unknown function `{name}`")).did_you_mean(name, name_span, cands);
+                self.diags.push(d);
             } else if self.unsafe_depth > 0 {
                 // A function that failed to parse (perhaps an `extern fn`):
                 // the `unsafe` around its call isn't reported as useless.
@@ -4589,7 +4626,8 @@ impl FnChecker<'_> {
         if !fns.is_empty() {
             note = format!("{note}; its functions are: {}", fns.join(", "));
         }
-        let cands = names.iter().copied().chain(fns.iter().map(String::as_str));
+        let seen: Vec<String> = self.visible_method_names(Owner::Enum(eid), false, name.span).into_iter().chain(self.visible_method_names(Owner::Enum(eid), true, name.span)).collect();
+        let cands = names.iter().copied().chain(seen.iter().map(String::as_str));
         self.diags.push(Diag::error(name.span, msg).note(None, note).did_you_mean(&name.name, name.span, cands));
         None
     }

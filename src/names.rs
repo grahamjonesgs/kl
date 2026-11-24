@@ -158,6 +158,9 @@ pub struct Globals {
     /// `front_end`): `assert(cond)` panics with its condition's text
     /// (milestone P).
     pub texts: Vec<(usize, String)>,
+    /// The names each module's code sees, by kind, for "did you mean"
+    /// (`item_names`): made once per module, not per unknown name.
+    pub names_cache: RefCell<HashMap<(usize, &'static str), std::rc::Rc<Vec<String>>>>,
 }
 
 impl Globals {
@@ -188,6 +191,37 @@ impl Globals {
         }
         let lo = pos as usize - (before.len() - rest.len());
         Some(Span::new(lo, lo + word.len()))
+    }
+
+    /// The names of the items code in module `m` sees, of a kind, sorted
+    /// (milestone L's "did you mean"): "values" (top-level variables and
+    /// the functions that can be values: not `extern`, `unsafe` or `test`),
+    /// "consts" (`let` constants, for a constant's value), "callables"
+    /// (functions but tests), "types" (structs and enums).
+    pub fn item_names(&self, m: usize, kind: &'static str) -> std::rc::Rc<Vec<String>> {
+        if let Some(v) = self.names_cache.borrow().get(&(m, kind)) {
+            return v.clone();
+        }
+        let base = self.mods.list.get(m).map_or(0, |x| x.base);
+        let at = Span { lo: base, hi: base };
+        let globals = |consts: bool| self.global_ids.iter().filter(move |(_, id)| !consts || !self.globals[**id].mutable).map(|(k, _)| k);
+        let funcs = |values: bool| {
+            self.func_ids.iter().filter(move |(_, id)| {
+                let f = &self.funcs[**id];
+                !f.test && (!values || (!f.unsafe_ && !f.is_extern()))
+            })
+        };
+        let v = match kind {
+            "values" => self.names_seen(at, globals(false).chain(funcs(true).map(|(k, _)| k))),
+            "consts" => self.names_seen(at, globals(true)),
+            "callables" => self.names_seen(at, funcs(false).map(|(k, _)| k)),
+            "types" => self.names_seen(at, self.struct_ids.keys().chain(self.enum_ids.keys())),
+            _ => Vec::new(),
+        };
+        let v: Vec<String> = v.into_iter().filter(|n| n != "main").collect();
+        let v = std::rc::Rc::new(v);
+        self.names_cache.borrow_mut().insert((m, kind), v.clone());
+        v
     }
 
     /// The text of `pos`'s file after it (empty if unknown).
@@ -743,6 +777,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         linux_calls: RefCell::new(Vec::new()),
         pending_mixed: RefCell::new(Vec::new()),
         texts: Vec::new(),
+        names_cache: RefCell::new(HashMap::new()),
     };
 
     // 0. klc's `os` library is for Linux (milestone S).

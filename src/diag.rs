@@ -249,52 +249,143 @@ impl Diags {
 /// The candidate closest to a misspelled `name`, if one is close enough:
 /// the edit distance (insertions, deletions, substitutions and swaps of
 /// two neighbours) at most 1 for names of 3 or 4 characters, 2 up to 8,
-/// else 3, and for names of 1 or 2 only a difference of case; ties go to
-/// the first candidate. A candidate equal to `name` is
-/// never suggested, and nothing is for a name starting with `kl__` (the
-/// language server's placeholder while completing).
+/// else 3, and for names of 1 or 2 only a difference of case. Of equally
+/// close candidates, one that differs by a swap of two neighbours (`i46`
+/// for `i64`) comes first, then the first given. A candidate equal to
+/// `name` is never suggested, and nothing is for a name starting with
+/// `kl__` (the language server's placeholder while completing).
+///
+/// Linear in the candidates: one whose length differs by more than the
+/// limit, or whose letters differ by more (a lower bound), is skipped
+/// before the distance is computed, and the distance stops at the limit.
 pub fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<String> {
-    let n = name.chars().count();
-    let limit = if n <= 2 { 0 } else if n <= 4 { 1 } else if n <= 8 { 2 } else { 3 };
-    let mut best: Option<(usize, &str)> = None;
+    if name.starts_with("kl__") {
+        return None;
+    }
+    let a: Vec<char> = name.chars().collect();
+    let limit = match a.len() {
+        0..=2 => 0,
+        3..=4 => 1,
+        5..=8 => 2,
+        _ => 3,
+    };
+    let counts = letters(&a);
+    let mut best: Option<(usize, bool, &str)> = None;
+    let mut b: Vec<char> = Vec::new();
     for c in candidates {
-        if c == name || c.is_empty() || c.starts_with("kl__") || name.starts_with("kl__") {
+        if c == name || c.is_empty() || c.starts_with("kl__") {
+            continue;
+        }
+        b.clear();
+        b.extend(c.chars());
+        if b.len().abs_diff(a.len()) > limit {
             continue;
         }
         // Only the case differs: as close as can be.
-        let d = if c.eq_ignore_ascii_case(name) { 0 } else { distance(name, c) };
-        if d <= limit && best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, c));
+        let d = if c.eq_ignore_ascii_case(name) {
+            0
+        } else if limit == 0 || bag_distance(&counts, &b) > limit {
+            continue;
+        } else {
+            match distance_within(&a, &b, limit) {
+                Some(d) => d,
+                None => continue,
+            }
+        };
+        let swap = is_swap(&a, &b);
+        if best.is_none_or(|(bd, bs, _)| d < bd || (d == bd && swap && !bs)) {
+            best = Some((d, swap, c));
         }
     }
-    best.map(|(_, c)| c.to_string())
+    best.map(|(_, _, c)| c.to_string())
 }
 
-/// Optimal string alignment distance (Damerau-Levenshtein without
-/// repeated edits of a substring), on characters.
-fn distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if a.len().abs_diff(b.len()) > 3 {
-        return usize::MAX;
+/// How often each character occurs (ASCII; others in one bucket).
+fn letters(a: &[char]) -> [i32; 129] {
+    let mut n = [0i32; 129];
+    for &c in a {
+        n[(c as usize).min(128)] += 1;
     }
+    n
+}
+
+/// A lower bound of the edit distance: the larger of how many characters
+/// one has that the other hasn't.
+fn bag_distance(a: &[i32; 129], b: &[char]) -> usize {
+    let mut d = *a;
+    for &c in b {
+        d[(c as usize).min(128)] -= 1;
+    }
+    let (plus, minus) = d.iter().fold((0i32, 0i32), |(p, m), &x| if x > 0 { (p + x, m) } else { (p, m - x) });
+    plus.max(minus) as usize
+}
+
+/// `b` is `a` with two neighbours swapped.
+fn is_swap(a: &[char], b: &[char]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let diff: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+    diff.len() == 2 && diff[1] == diff[0] + 1 && a[diff[0]] == b[diff[1]] && a[diff[1]] == b[diff[0]]
+}
+
+/// The optimal string alignment distance (Damerau-Levenshtein without
+/// repeated edits of a substring) of `a` and `b`, if it is at most
+/// `limit`: only the cells within `limit` of the diagonal are computed,
+/// and it stops when a row has none within the limit.
+fn distance_within(a: &[char], b: &[char], limit: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let big = limit + 1;
     let w = b.len() + 1;
-    let mut d = vec![0usize; (a.len() + 1) * w];
-    for i in 0..=a.len() {
-        d[i * w] = i;
-    }
-    for (j, x) in d.iter_mut().take(w).enumerate() {
+    let mut d = vec![big; (a.len() + 1) * w];
+    for (j, x) in d.iter_mut().take(w.min(big)).enumerate() {
         *x = j;
     }
+    for i in 0..=a.len().min(limit) {
+        d[i * w] = i;
+    }
     for i in 1..=a.len() {
-        for j in 1..=b.len() {
+        let lo = i.saturating_sub(limit).max(1);
+        let hi = (i + limit).min(b.len());
+        let mut row_min = if i <= limit { i } else { big };
+        for j in lo..=hi {
             let cost = usize::from(a[i - 1] != b[j - 1]);
             let mut v = (d[(i - 1) * w + j] + 1).min(d[i * w + j - 1] + 1).min(d[(i - 1) * w + j - 1] + cost);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                 v = v.min(d[(i - 2) * w + j - 2] + 1);
             }
-            d[i * w + j] = v;
+            d[i * w + j] = v.min(big);
+            row_min = row_min.min(d[i * w + j]);
+        }
+        if row_min > limit {
+            return None;
         }
     }
-    d[a.len() * w + b.len()]
+    let r = d[a.len() * w + b.len()];
+    (r <= limit).then_some(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggestions() {
+        assert_eq!(suggest("cuont", ["count", "other"]), Some("count".into()));
+        assert_eq!(suggest("i46", ["i16", "i64", "u64"]), Some("i64".into()), "a swap comes first");
+        assert_eq!(suggest("xz", ["xy"]), None, "two letters: only case");
+        assert_eq!(suggest("XY", ["xy"]), Some("xy".into()));
+        assert_eq!(suggest("z", ["d"]), None);
+        assert_eq!(suggest("abcd", ["abxy"]), None);
+        assert_eq!(suggest("parse_itn", ["parse_int", "parse"]), Some("parse_int".into()));
+        assert_eq!(suggest("abcdefghijk", ["abcdefghijkxyzw"]), None, "four inserted: over the limit of 3");
+        assert_eq!(suggest("abcdefghijk", ["abcdefghijkxyz"]), Some("abcdefghijkxyz".into()));
+        // The band and the early exit agree with the full distance.
+        for (x, y, want) in [("kitten", "sitting", Some(2)), ("ab", "ba", Some(1)), ("abc", "ca", None), ("flaw", "lawn", Some(2))] {
+            let (a, b): (Vec<char>, Vec<char>) = (x.chars().collect(), y.chars().collect());
+            assert_eq!(distance_within(&a, &b, 2), want, "{x} {y}");
+        }
+    }
 }

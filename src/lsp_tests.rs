@@ -734,3 +734,49 @@ fn quick_fix_none_for_library() {
     let actions = h.request("textDocument/codeAction", params).unwrap();
     assert!(actions.arr().iter().all(|a| !a.get("edit").to_string().contains("klc/lib")), "{actions}");
 }
+
+// ---- "did you mean" (the review's r08 and r09) -------------------------------------
+
+/// The rendered diagnostics of a program of `files` (name and text; the
+/// first is the program) for x86_64.
+fn messages_of(files: &[(&str, &str)]) -> String {
+    let texts: Vec<(String, String)> = files.iter().map(|(n, t)| (format!("/kl-dym/{n}"), t.to_string())).collect();
+    let read = |p: &Path| texts.iter().find(|(n, _)| Path::new(n) == p).map(|(_, t)| Ok(t.clone()));
+    let f = crate::modules::Files { library: &driver::library, read: &read, context: &[] };
+    let front = driver::front_end(texts[0].0.clone(), texts[0].1.clone(), Target::X86_64Linux, Target::X86_64Linux.default_mmio(), &f, false);
+    front.diags.render_all(&front.src)
+}
+
+#[test]
+fn did_you_mean_fits_the_place() {
+    let util = "pub struct S { a: i64 }\nimpl S {\n    pub fn new() -> S { S { a: 1 } }\n    fn get(self) -> i64 { self.a }\n    pub fn got(self) -> i64 { self.a }\n}\npub fn h() -> i64 { 3 }\n";
+    // A private method of another module isn't suggested; a public one is.
+    let m = messages_of(&[("main.kl", "use util;\nfn main() {\n    let s = util.S.new();\n    print(s.gett(), s.gott(), \"\\n\");\n}\n"), ("util.kl", util)]);
+    assert!(m.contains("did you mean `got`?") && !m.contains("`get`?"), "{m}");
+    // A module only before a `.`; never a built-in function or a module as a value.
+    let m = messages_of(&[("main.kl", "use util;\nfn main() {\n    let x = utill;\n    let f = prin;\n}\n"), ("util.kl", util)]);
+    assert!(!m.contains("did you mean"), "{m}");
+    let m = messages_of(&[("main.kl", "use util;\nfn main() {\n    print(utill.h());\n}\n"), ("util.kl", util)]);
+    assert!(m.contains("did you mean `util`?"), "{m}");
+    // A constant's value: only constants.
+    let m = messages_of(&[("main.kl", "var counter = 1;\nlet MAXIMUM = 3;\nlet LIMIT = countr + MAXIMUN;\nfn main() {}\n")]);
+    assert!(!m.contains("`counter`?") && m.contains("did you mean `MAXIMUM`?"), "{m}");
+    // An extern or unsafe fn isn't a value; a call may name one.
+    let m = messages_of(&[("main.kl", "extern fn labs(x: i64) -> i64;\nfn main() {\n    let f = lab;\n    let n = unsafe { lbas(1) };\n}\n")]);
+    assert!(m.matches("did you mean `labs`?").count() == 1, "{m}");
+    // A swap comes first; two letters get only a difference of case.
+    let m = messages_of(&[("main.kl", "fn main() {\n    let x: i46 = 3;\n    let xy = 1;\n    print(xz, XY);\n}\n")]);
+    assert!(m.contains("did you mean `i64`?") && m.contains("did you mean `xy`?") && m.matches("did you mean").count() == 2, "{m}");
+}
+
+#[test]
+fn did_you_mean_is_linear() {
+    let n = 3000;
+    let text: String = (0..n).map(|i| format!("fn function_number_{i}(a: i64) -> i64 {{ a + unknown_value_{i} }}\n")).collect::<String>() + "fn main() {}\n";
+    let t0 = std::time::Instant::now();
+    let m = messages_of(&[("main.kl", &text)]);
+    let took = t0.elapsed();
+    assert!(m.matches("unknown name").count() == n, "{}", &m[..m.len().min(500)]);
+    // 7 s in a release build before the fix; about 0.3 s after.
+    assert!(took.as_secs_f64() < 20.0, "{n} unknown names took {took:?}");
+}
