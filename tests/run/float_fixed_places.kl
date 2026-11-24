@@ -1,0 +1,18 @@
+// Milestone N's review: `fmt.fixed` takes up to 65535 places and panics
+// above, as Rust's `{:.N}` ("Formatting argument out of range").
+use fmt;
+
+shared var PLACES: u64 = 65535;
+
+fn main() {
+    var s: String = [];
+    fmt.fixed(&s, 0.5, PLACES, 0);
+    print(s.len, "\n");
+    free(s);
+    fmt.print_fixed(0.5, PLACES + 1, 0);
+}
+
+// out: 65537
+// exit: 101
+// stderr: panic at
+// stderr: fmt.print_fixed: more than 65535 places

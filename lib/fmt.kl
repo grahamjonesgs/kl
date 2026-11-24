@@ -184,7 +184,8 @@ extern fn kl_f64_fixed(s: *raw String, x: f64, places: u64, width: i64);
 /// tie, exact in binary, to the even digit: 0.125 to two places is
 /// "0.12"; 2.675 is "2.67", being 2.67499999... in binary), its sign kept
 /// ("-0.00"); right-aligned, padded with spaces to `width`. NaN and the
-/// infinities as `print` writes them ("NaN", "inf", "-inf").
+/// infinities as `print` writes them ("NaN", "inf", "-inf"). Panics if
+/// `places` is above 65535, as Rust's.
 ///
 /// ```kl
 /// var s: String = [];
@@ -194,6 +195,9 @@ extern fn kl_f64_fixed(s: *raw String, x: f64, places: u64, width: i64);
 /// free(s);
 /// ```
 pub fn fixed(s: *String, x: f64, places: u64, width: i64) {
+    if places > 65535 {
+        panic("fmt.fixed: more than 65535 places");
+    }
     unsafe {
         kl_f64_fixed(s as *raw String, x, places, width);
     }
@@ -202,6 +206,9 @@ pub fn fixed(s: *String, x: f64, places: u64, width: i64) {
 /// Prints `x` with `places` digits after the point, right-aligned, padded
 /// with spaces to `width` (as `fixed`).
 pub fn print_fixed(x: f64, places: u64, width: i64) {
+    if places > 65535 {
+        panic("fmt.print_fixed: more than 65535 places");
+    }
     unsafe {
         kl_f64_fixed(null, x, places, width);
     }

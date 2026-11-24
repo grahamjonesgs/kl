@@ -1554,8 +1554,8 @@ void kl_f64_fixed(struct kl_dyn *s, double x, uint64_t places, int64_t width)
 	memcpy(&bits, &x, sizeof bits);
 	static const struct kl_loc where = {"lib/fmt.kl", 10, 0, 0};
 	struct kl_sink k = {1, s, &where};
-	if (places > 100000)
-		places = 100000;
+	if (places > 65535) /* lib/fmt.kl panics first, as Rust */
+		places = 65535;
 	struct kl_dec d;
 	uint64_t mant;
 	int exp;
