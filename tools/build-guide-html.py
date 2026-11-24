@@ -4,7 +4,10 @@ self-contained web page: a chapter sidebar, Kl syntax colouring, and the test
 labels of each example (from its fenced block's info string, the same one
 `cargo test` reads; see tests/guide/mod.rs).  Default OUT: target/guide.html.
 After the chapters come appendices (EXTRAS): the design plan and the VS Code
-extension's README, whose code blocks are shown without test labels.
+extension's README, whose code blocks are shown without test labels; then the
+library reference, which `klc doc --lib --fragment` writes (milestone G).
+The klc used is $KLC if set, else the repository's target/release/klc (built
+first with `cargo build --release`), else target/debug/klc.
 
 Needs Python-Markdown.  Publish the result as a page, or open it in a browser.
 """
@@ -159,6 +162,38 @@ def chapter_html(idx, path, slugs, pre=None, base="docs/guide", tested=True):
     return title_txt, f'<section class="chapter" id="{pre}" aria-label="{html.escape(title_txt)}">{body}</section>'
 
 
+REPO_URL = "https://github.com/grahamjonesgs/kl/blob/main/"
+
+
+def klc_path():
+    """The klc that writes the library reference: $KLC, else this
+    repository's release build (brought up to date), else its debug build."""
+    import os
+    if os.environ.get("KLC"):
+        return os.environ["KLC"]
+    try:
+        subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=ROOT, check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f"note: cargo build --release failed ({e}); using an existing klc", file=sys.stderr)
+    for kind in ("release", "debug"):
+        p = ROOT / "target" / kind / "klc"
+        if p.exists():
+            return str(p)
+    sys.exit("build-guide-html.py: no klc (run cargo build --release, or set KLC)")
+
+
+def library_reference(letter):
+    """Appendix: klc's libraries and built-ins, from `klc doc --lib`."""
+    frag = subprocess.run([klc_path(), "doc", "--lib", "--fragment", "-", "--source-url", REPO_URL],
+                          capture_output=True, text=True, check=True).stdout
+    note = (f'<p class="appendix-note">Appendix {letter}: written by <code>klc doc --lib</code> from the '
+            'doc comments of klc\'s libraries (<code>lib/*.kl</code>) and its table of built-ins; '
+            'their examples are run by <code>klc test --doc --lib</code>. <code>klc doc</code> '
+            'writes the same as pages with a search box (chapter 19).</p>')
+    return (f'<section class="chapter" id="x{letter}" aria-label="Library reference">'
+            f'<h1>Library reference</h1>{note}{frag}</section>')
+
+
 def main():
     chapters = [chapter_html(i, p, None) for i, p in enumerate(chapter_files())]
     rev = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%h %cs"],
@@ -176,6 +211,7 @@ def main():
         note = (f'<p class="appendix-note">Appendix {letter}: <code>{html.escape(rel)}</code> from the kl '
                 f'repository, as it stands; its code is not tested by <code>cargo test</code>.</p>')
         extras.append((letter, nav_title, sec.replace(">", ">" + note, 1)))
+    extras.append(("D", "Library reference", library_reference("D")))
     nav += '<li class="navsep" aria-hidden="true"></li>' + "".join(
         f'<li><a href="#x{l}"><span class="num">{l}</span><span>{html.escape(t)}</span></a></li>'
         for l, t, _ in extras)

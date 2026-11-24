@@ -784,6 +784,7 @@ const DOC_CSS: &str = r#"
 .kldoc table.regs th { font-family: var(--f-display); font-weight: 600; white-space: nowrap; }
 .kldoc table.regs td:first-child { white-space: nowrap; }
 .kldoc table.regs tr { scroll-margin-top: 64px; }
+.kldoc table.regs code { white-space: nowrap; }
 .kldoc .fld { display: inline-block; white-space: nowrap; margin-right: 6px; }
 .kldoc .regdoc { white-space: normal; font-size: .85rem; color: var(--muted); }
 .kldoc .regdoc p { margin: 2px 0 0; }
