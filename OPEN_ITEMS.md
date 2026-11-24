@@ -424,7 +424,7 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 
 | # | Milestone | Status |
 |---|---|---|
-| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108; target/kl-native.tar.gz rebuilt; not yet reviewed, merged or run on the board |
+| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108. **Reviewed** (an Opus review of the language and one of the dispatcher, 2026-11-24): one MAJOR (klc panicked on a `match` on a struct, tuple or string with only `_` and names) and six MINOR findings plus nits, all fixed (e947ffd, ff7e91f, bc187b9, 5f2a93c, 8d6da81, 6f5bab5, c04392b, 4505c32, 7b8433f, 91c853a, 50b2438; plan §20 "The review's fixes"): `cargo test` 4017/4017 and 81 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums only added to, but for the 20 programs using `os` (sleep_ms now sleeps to a deadline); target/kl-native.tar.gz rebuilt. Not yet merged or run on the board |
 | H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | chosen |
 | N | Floating point `f64` (software float on KlaussCPU) | chosen |
 
@@ -485,7 +485,10 @@ goes to release.
 - **Memory layout**: `sizeof`, alignment, packed structs, placing a buffer
   at an address or in a linker section (DMA buffers, SD sectors).
 - **Interrupt handlers under Linux**: only `every` (several since
-  milestone Q, sharing one timer).
+  milestone Q, sharing one timer). Their timer ticks at the gcd of the
+  periods, a signal per tick even when nothing is due (klc warns when the
+  tick is a quarter or less of the shortest period); the dispatcher could
+  instead arm a one-shot timer for the next due time (Q's review).
 - **The mock** is a register file only: no FIFOs or device behaviour.
 - **SVD import**: generating device descriptions from a device file instead
   of MMIO_MAP.md.

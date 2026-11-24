@@ -273,9 +273,10 @@ exhaustiveness and unreachable arms by usefulness; `n as E` (checked),
 `E.from_int(n)`, `n as bool`; `(a..b).rev().step_by(k)` in `for`;
 labelled blocks with `break` values; `<` on strings and integer
 sequences; several `every` handlers on one timer; VS Code 0.5.3 noticing
-debug klc builds; the debugger's MMIO note. Commits Q1–Q6 (cc50550, f7e6223, 1e10741, edf0bcd, b3916bd, Q6). `cargo test` 3960/3960 and 81 unit tests, debug and release (3759 and 80 before Q); editors/vscode-test 108/108 (94 before); target/kl-native.tar.gz rebuilt. The IR
-of every earlier program unchanged (tests/ir.sums: new programs added). On
-branch `quick`, not yet reviewed, merged or run on the board.
+debug klc builds; the debugger's MMIO note. Commits Q1–Q6 (cc50550, f7e6223, 1e10741, edf0bcd, b3916bd, Q6), reviewed; the review's fixes e947ffd..50b2438 (§20). `cargo test` 4017/4017 and 81 unit tests, debug and release (3759 and 80 before Q); editors/vscode-test 108/108 (94 before); target/kl-native.tar.gz rebuilt. The IR
+of every earlier program unchanged (tests/ir.sums: new programs added) but
+for the programs using `os`, whose `sleep_ms` the review changed. On
+branch `quick`, not yet merged or run on the board.
 
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
@@ -3568,9 +3569,10 @@ review**), and why:
 Invariants for a reviewer to attack:
 
 1. The IR of every program not using Q's features is byte-identical
-   (tests/ir.sums: only new programs were added): flat patterns keep the
-   old lowering, one `every` keeps its code, the program's structs keep
-   their ids and names.
+   (tests/ir.sums: only new programs were added): flat patterns on an
+   integer, bool or enum keep the old lowering, one `every` keeps its
+   code, the program's structs keep their ids and names. (Since the
+   review, programs using `os` changed: `sleep_ms`, below.)
 2. `owns(tuple)` iff an element owns; `view_like(tuple)` iff an element is
    view-like; never both (`Globals::tuple`, also for tuples written before
    the layouts are known).
@@ -3596,7 +3598,9 @@ Invariants for a reviewer to attack:
    then deep.
 8. Coverage: arms with a guard never cover; a pattern that failed to check
    became `_`, and coverage isn't reported on top of its error;
-   alternatives expand into rows.
+   alternatives expand into rows only where they head one, a sub-problem
+   already tried isn't tried again, and a check past `COVERAGE_LIMIT`
+   steps is an error, never a guess.
 9. A stepped range computes the next value only when another remains; `m
    * s` (in `rev`) is at most the range's width, and a stride that wraps
    leaves the count at 0.
@@ -3626,9 +3630,67 @@ catch-all; tuples not across C, no `()` in one, a view-holding tuple not
 stored and its str never static; ranges only in `for`, only `rev` and
 `step_by`; no order on structs, tuples or enums.
 
-Status: built on branch `quick` (Q1–Q6). `cargo test` 3960/3960 and 81
-unit tests, debug and release (3759 and 80 before); editors/vscode-test
-108/108 (94 before: 47 + 13 unit, 48 end to end); tests/ir.sums: every
-recorded hash unchanged, the new programs added; target/kl-native.tar.gz
-rebuilt (with Q's programs in its check.sh). Not yet reviewed, merged or
-run on the board.
+**The review's fixes** (2026-11-24; two independent reviews, the
+language's and the dispatcher's, ~/.cache/kl-quick-review; each finding
+checked before fixing):
+
+- **MAJOR, e947ffd**: klc panicked ("aggregate used as a scalar") on a
+  `match` on a struct, tuple, str or String whose arms were all `_` or a
+  name (guarded or not): `match_expr` took the flat chain, which reads a
+  scalar tag. The flat chain is now only for integer, bool and enum
+  scrutinees. tests/run/match_catchall (seven scrutinee kinds × statement,
+  expression, `match *p`, a temporary); the review's 200-program sweep
+  (shapes.py) has no crash.
+- **ff7e91f**: coverage of `(E.A | E.B | E.C | E.D, ...)` over 16 columns
+  ran for minutes (4^16 constructors tried). `useful` and `missing` try
+  each different sub-problem once (constructors or alternatives that leave
+  the same rows), so that is linear; an empty matrix answers at once. As
+  coverage is NP-complete in general (a match can encode satisfiability),
+  a check past `COVERAGE_LIMIT` (10^6 steps, about a second) is the error
+  "this match is too complex to check" (rustc has a pattern complexity
+  limit too); a let-else pattern too complex is taken as refutable.
+  tests/run/match_wide_alternatives, tests/fail/match_too_complex. The
+  review's oracle (tools/patgen.py there) reports panics and klc giving
+  up now (it dropped them): 4000 programs, no disagreement.
+- **bc187b9** (nit): a redundant alternative inside a pattern
+  (`Some(true | true)`) is reported as a top-level one is, in rustc's
+  order (a later alternative never makes an earlier one unreachable;
+  `(a | b) | c` in parentheses too). tests/fail/nested_alternatives.
+- **5f2a93c**: tests for three mutants that survived: `from_int`/`as E`
+  with a variant value outside the integer's type (as_enum_range), the
+  nested zeroed-tag panic (match_zeroed_inner), a guarded nested arm as
+  the only cover (tests/fail/guard_cover); each fails with its mutant.
+- **8d6da81** (dispatcher): `os.sleep_ms` ran 5% long under a 1 ms tick
+  (each EINTR restarted a relative sleep): it now loops on
+  `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME)` to a deadline (3003
+  ms for 3003, was 3165). Every program using `os` compiles all of it, so
+  the IR of the 20 such programs in tests/run changed (their 40 lines of
+  tests/ir.sums; nothing else). Bare metal has no `sleep_ms`.
+- **6f5bab5** (dispatcher): with -g, the dispatcher of several `every`
+  has an artificial subprogram and each call its handler's location, so
+  a breakpoint in a handler is hit at -O1 and up (the bodies are inlined
+  there). The IR without -g, and one `every`'s with it, are unchanged.
+  tests/debug `lldb_every`.
+- **c04392b** (dispatcher): the guide says what a short tick costs under
+  Linux (a signal per tick, an estimated 15–30 µs on the board, 1.5–3% of
+  the CPU at 1 ms) and that ticks beyond a late one are lost on bare metal
+  too; klc warns under Linux when the tick is a quarter or less of the
+  shortest period. tests/run/every_fast_tick.
+- **50b2438**: the language server renames a field or a binding written
+  as a shorthand struct pattern `P { a }` by writing it out, `P { aa: a }`
+  or `P { a: q }`, as rust-analyzer does (it refused). tests/lsp
+  `shorthand_rename`.
+- Nits: 4505c32 (the stale note on `every` in a module; chapter 18's
+  orderings), 7b8433f (`t.0x1`, `t.01`, `t.1_0` refused as tuple indices:
+  tests/fail/tuple_index_syntax), 91c853a (the let-else note for a
+  pattern that can't fail). `E.A as E` stays refused.
+
+Status: built on branch `quick` (Q1–Q6), reviewed, and the review's
+findings fixed (above). `cargo test` 4017/4017 and 81 unit tests, debug
+and release (3960 before the fixes, 3759 and 80 before Q);
+editors/vscode-test 108/108 (94 before Q: 47 + 13 unit, 48 end to end);
+tests/ir.sums: every recorded hash unchanged but the 40 lines of the 20
+programs using `os` (sleep_ms), the new programs added;
+target/kl-native.tar.gz rebuilt from the clean tree (with Q's programs
+and match_catchall, as_enum_range and every_fast_tick in its check.sh).
+Not yet merged or run on the board.

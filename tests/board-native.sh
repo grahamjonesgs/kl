@@ -64,7 +64,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/print_values.kl run/print_format.kl run/print_handler.kl run/assert_eq_fail.kl \
 	run/unwrap_err_value.kl run/main_result_struct.kl \
 	run/tuples.kl run/nested_patterns.kl run/as_enum.kl run/ranges_step.kl \
-	run/labeled_blocks.kl run/string_order.kl run/every_several.kl; do
+	run/labeled_blocks.kl run/string_order.kl run/every_several.kl \
+	run/match_catchall.kl run/as_enum_range.kl run/every_fast_tick.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;

@@ -218,8 +218,10 @@ or String), `()`, `Enum.Variant`, `Enum.Variant(p, q)`, `m.Enum.Variant`,
 `Some(p)`, `None`, `Ok(p)`, `Err(p)`, a struct `Name { a, b: p, .. }`
 (`..` ignores the fields not named), a tuple `(p, q)`; alternatives with
 `|`, at the top or inside (binding no names). `match` works on integers,
-bools, enums, structs, tuples and strings; exhaustiveness is checked at
-every depth, integers and strings needing a catch-all.
+bools, enums, structs, tuples and strings; exhaustiveness and unreachable
+patterns and alternatives are checked at every depth, integers and strings
+needing a catch-all (a match too complex to check, past a million steps,
+is an error).
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a

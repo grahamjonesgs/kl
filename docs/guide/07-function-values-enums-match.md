@@ -378,6 +378,12 @@ fn main() {
 error: this pattern is never reached: `Dir.North` is already matched above
 ```
 
+So is an alternative inside a pattern that the arms above, or the
+alternatives before it, already match: the second `true` of
+`Some(true | true)`. (Checking this is hard in general: a `match` whose
+check would take more than a million steps is refused as too complex,
+which no match written by hand comes near.)
+
 A bare variant name (`North =>`) would be a new variable that matches
 everything, so the compiler rejects it:
 
