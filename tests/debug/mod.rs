@@ -454,8 +454,10 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
 }
 
 /// lldb on several `every` handlers (milestone Q's review):
-/// tests/debug/every/main.kl at -O2, where the handlers' bodies are inlined
-/// into the dispatcher; a breakpoint in the second is hit.
+/// tests/debug/every/main.kl at -O2; a breakpoint in the second is hit, in
+/// its body (`every.2`, the symbol `kl_every_body.2`), which the runtime's
+/// `every_dispatch` calls (milestone Q2; before, the bodies were inlined
+/// into klc's dispatcher, `kl_every_body`).
 pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/every");
     let exe = out_dir.join("every.lldb-pc");
@@ -476,7 +478,8 @@ pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
     let expect: Vec<String> = [
         "stop reason = breakpoint 1.".to_string(),
         format!("main.kl:{line}"),
-        "kl_every_body".to_string(),
+        format!("every.2 at main.kl:{line}"),
+        "every_dispatch".to_string(),
         "done".to_string(),
         "exited with status = 0".to_string(),
     ]

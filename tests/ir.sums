@@ -172,9 +172,8 @@ b1e4c43601356c98 x86_64-linux tests/run/equality_shared.kl
 1c743533261fa400 x86_64-linux tests/run/every_critical.kl
 1906be9ca2ee3326 klausscpu-linux tests/run/every_critical.kl
 fcb7a51bc8536077 klausscpu-none tests/run/every_critical.kl
-ffe574fef2a1cfbe x86_64-linux tests/run/every_fast_tick.kl
-0988320ee0e9601c klausscpu-linux tests/run/every_fast_tick.kl
-0410b4399bbdce07 klausscpu-none tests/run/every_fast_tick.kl
+512eb30b223a1589 x86_64-linux tests/run/every_fast_tick.kl
+28451748a310d237 klausscpu-linux tests/run/every_fast_tick.kl
 2d8246486b8f1250 x86_64-linux tests/run/every_panic.kl
 86bd4567b53beab2 klausscpu-linux tests/run/every_panic.kl
 2652e12fef17fc37 klausscpu-none tests/run/every_panic.kl
@@ -187,8 +186,8 @@ aad58757f7f441fb klausscpu-none tests/run/every_panic_leak.kl
 0da9e6d18203aa27 x86_64-linux tests/run/every_seconds.kl
 bc5a303d8e8839f5 klausscpu-linux tests/run/every_seconds.kl
 48ded7d25c5ebf66 klausscpu-none tests/run/every_seconds.kl
-a97f482229fb55dd x86_64-linux tests/run/every_several.kl
-8968f3579dc5b8af klausscpu-linux tests/run/every_several.kl
+4001b827f98b7c10 x86_64-linux tests/run/every_several.kl
+76a9272aa399336e klausscpu-linux tests/run/every_several.kl
 85b4db6614c3fc84 klausscpu-none tests/run/every_several.kl
 7729852b8dd3fdac x86_64-linux tests/run/exit_code.kl
 619da8961bdedf4a klausscpu-linux tests/run/exit_code.kl

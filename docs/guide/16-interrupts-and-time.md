@@ -46,7 +46,8 @@ several (below).
 
 - On **bare metal** it is the timer interrupt: before `main`, the start-up
   code sets the timer's period, installs the handler and unmasks the source.
-- Under **Linux** it is `setitimer` with `SIGALRM`, and the body runs in the
+- Under **Linux** it is a timer signal, `SIGALRM` (from `setitimer` for one
+  `every`, from a POSIX timer for several), and the body runs in the
   signal handler. That preempts the main program wherever it is, just like an
   interrupt. The body doesn't nest: `SIGALRM` is blocked while it runs.
 
@@ -56,11 +57,23 @@ must be careful with shared data**. The language gives you the pieces.
 ### Several `every` handlers
 
 A program may have any number of `every` handlers, with different periods.
-They share the one timer (the board has one; Linux gives a process one
-`SIGALRM` timer): it ticks at the greatest common divisor of the periods,
-and on each tick a dispatcher the compiler writes counts every handler's
-ticks and runs each handler whose period is up. So with `every 10 ms` and
-`every 15 ms`, the timer ticks every 5 ms:
+Each runs every period of its own, the first time a period after the
+start, from one dispatcher that shares the one timer among them:
+
+- Under **Linux** the dispatcher (in the runtime) keeps each handler's
+  next deadline on the monotonic clock and sets a one-shot timer for the
+  earliest. When it fires, the handlers that are due run, and the timer
+  is set again for the next deadline. So the program is woken only when a
+  handler is due: with `every 10 ms` and `every 15 ms`, at 10, 15, 20, 30,
+  40, 45 ms...
+- On **bare metal** the board's one timer ticks at the greatest common
+  divisor of the periods, and on each tick a dispatcher the compiler writes
+  counts every handler's ticks and runs each handler whose period is up.
+  With `every 10 ms` and `every 15 ms` the timer ticks every 5 ms. (The
+  timer has only a period, and writing it restarts the count, so setting
+  it for each next deadline would drift by the time each write takes.)
+
+Either way the handlers run at the same times, in the same order:
 
 ```kl targets=x86,linux,baremetal
 shared var log: [8]u8 = [0; 8];
@@ -87,27 +100,33 @@ fn main() {
 ABAABABA
 ```
 
-- **Order**: when several are due on one tick (at 30 ms above, both), they
+- **Order**: when several are due at once (at 30 ms above, both), they
   run one after the other, in the order they are declared in the file.
 - **No handler interrupts another**: the dispatcher runs them all from one
-  tick, with interrupts off on bare metal and `SIGALRM` blocked under
-  Linux. So two handlers may share a variable without `critical`; only the
-  main program needs `shared` and `critical` against them, as with one.
-- **Time**: a tick's handlers run back to back, so they should take less
-  than the tick. Otherwise the next tick is late, and any beyond it are
-  lost: a pending interrupt (bare metal) or signal (Linux) is remembered
-  only once. Each handler's period is counted in ticks, so a late or lost
-  tick delays every handler by the same amount; none drifts against the
-  others.
-- **Cost**: the timer ticks even when no handler is due, so a short tick
-  (the gcd of 7 ms and 10 ms is 1 ms) costs something a thousand times a
-  second. On bare metal that is an interrupt and a few instructions per
-  handler. Under Linux each tick is a signal: a trip into the kernel, a
-  signal frame and a return from it, and a `wait until` wakes to look
-  again. That is an estimated 15 to 30 µs on the board, so 1.5 to 3% of
-  the CPU at 1 ms. The compiler warns under Linux when the tick is a
-  quarter or less of the shortest period; periods with a larger common
-  divisor (10 ms and 15 ms tick every 5 ms) avoid it.
+  timer interrupt or signal, with interrupts off on bare metal and
+  `SIGALRM` blocked under Linux. So two handlers may share a variable
+  without `critical`; only the main program needs `shared` and `critical`
+  against them, as with one.
+- **Time**: handlers due together run back to back, so together they
+  should take less than the time to the next deadline (bare metal: the
+  tick). Otherwise the next run is late, and runs missed beyond it are
+  lost, not made up: a pending interrupt (bare metal) or signal (Linux) is
+  remembered only once, and under Linux a handler whose deadline passed
+  more than a period ago runs once and then keeps to its schedule. Nothing
+  drifts: each deadline is the previous one plus the period, not "now plus
+  the period", so a late run doesn't move the ones after it, and the
+  handlers keep in step with each other. (Under Linux, a late wake-up that
+  finds several handlers due runs them in the order of their deadlines.)
+- **Cost**: under Linux each wake-up is a signal: a trip into the kernel,
+  a signal frame and a return from it, and a `wait until` wakes to look
+  again, an estimated 15 to 30 µs on the board. The program is woken only
+  when a handler is due, so `every 7 ms` and `every 11 ms` cost about 220
+  signals a second (the runs of both, less the times they coincide), as
+  the two would separately. On bare metal the timer ticks even when no
+  handler is due, so a short tick (the gcd of 7 ms and 10 ms is 1 ms)
+  costs an interrupt and a few instructions per handler a thousand times a
+  second; periods with a larger common divisor (10 ms and 15 ms tick every
+  5 ms) tick less often.
 
 ## shared and critical
 

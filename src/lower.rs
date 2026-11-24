@@ -47,7 +47,8 @@
 //!   returns with `iret` (which restores the PC, the flags, INT_MASK and the
 //!   interrupt-enable bit). `main` stores each trampoline's address in
 //!   INT_VECn before the program starts. Hosted, the `every` body is
-//!   `@kl_every_body`, which the runtime runs from SIGALRM.
+//!   `@kl_every_body`, which the runtime runs from SIGALRM; several are
+//!   `@kl_every_body.K`, which the runtime's dispatcher runs (milestone Q2).
 //! - Checked builds (`klc --checked`, `checked`): every access through a
 //!   pointer, slice, `[dyn]`, String or str view calls `@kl.rt.check(addr,
 //!   size, sp, loc)` first, where `sp` is the function's stack pointer
@@ -581,20 +582,34 @@ fn handler_body_name(prog: &Program, h: &hir::Handler, baremetal: bool) -> Strin
     }
 }
 
-/// With several `every` handlers (milestone Q), the function the timer
-/// runs (`@kl_every_body` hosted, `@kl_irq_body_0` on bare metal), every
+/// With several `every` handlers on bare metal (milestone Q), the function
+/// the timer interrupt runs, `@kl_irq_body_0`, every
 /// `hir::Program::every_ms` (the gcd of the periods): a counter per handler
 /// counts its ticks, and each handler whose period is up runs, one after
-/// another in declaration order. It runs with the timer's signal blocked
-/// (hosted) or interrupts off (bare metal), so no handler interrupts
-/// another. Empty with one handler or none.
+/// another in declaration order, with interrupts off, so no handler
+/// interrupts another. Hosted (milestone Q2) the runtime dispatches
+/// instead, from a one-shot timer for the next due handler
+/// (klrt.c `kl_every_start_several`): here, its tables, the periods and
+/// the bodies in declaration order and room for their deadlines. Empty
+/// with one handler or none.
 fn every_dispatcher(prog: &Program, baremetal: bool, di: Option<(&mut Di, &Source)>) -> String {
     let periods = prog.every_periods();
     if periods.len() < 2 {
         return String::new();
     }
+    if !baremetal {
+        let n = periods.len();
+        let ms: Vec<String> = periods.iter().map(|p| format!("i64 {p}")).collect();
+        let bodies: Vec<String> = (1..=n).map(|k| format!("ptr @kl_every_body.{k}")).collect();
+        let mut out = String::new();
+        let _ = writeln!(out, "@kl.every.ms = private unnamed_addr constant [{n} x i64] [{}]", ms.join(", "));
+        let _ = writeln!(out, "@kl.every.bodies = private unnamed_addr constant [{n} x ptr] [{}]", bodies.join(", "));
+        let _ = writeln!(out, "@kl.every.next = internal global [{n} x i64] zeroinitializer");
+        let _ = writeln!(out, "declare void @kl_every_start_several(i64, ptr, ptr, ptr) #0\n");
+        return out;
+    }
     let tick = prog.every_ms().unwrap_or(1).max(1);
-    let base = if baremetal { "kl_irq_body_0" } else { "kl_every_body" };
+    let base = "kl_irq_body_0";
     let mut out = String::new();
     for k in 1..=periods.len() {
         let _ = writeln!(out, "@kl.every.ticks.{k} = internal global i64 0");
@@ -672,7 +687,13 @@ fn start_handlers(prog: &Program, baremetal: bool) -> String {
     let mut out = String::new();
     let mmio = |a: u64| format!("ptr inttoptr (i64 {} to ptr)", const_int(64, a));
     if !baremetal {
-        if let Some(ms) = prog.every_ms() {
+        let periods = prog.every_periods();
+        if periods.len() > 1 {
+            // Several (milestone Q2): the runtime's dispatcher and its
+            // one-shot timer (every_dispatcher's tables).
+            let n = periods.len();
+            let _ = writeln!(out, "  call void @kl_every_start_several(i64 {n}, ptr @kl.every.ms, ptr @kl.every.bodies, ptr @kl.every.next)");
+        } else if let Some(ms) = prog.every_ms() {
             let _ = writeln!(out, "  call void @kl_every_start(i64 {ms}, ptr @kl_every_body)");
         }
         return out;

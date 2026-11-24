@@ -1048,15 +1048,18 @@ can't be given to user space), so on klausscpu-linux and x86_64 an
 every N milliseconds, from the program's start until it ends. N from 1 to
 42949 ms on every target (the bare-metal limit: TIMER_PERIOD is a 32-bit
 count of 100 MHz cycles). The first run comes within N ms of the start.
-Since milestone Q a program may have several: the timer then ticks at the
-gcd of their periods, and a dispatcher runs each when its period is up (one
-after another, in declaration order; none interrupts another).
+Since milestone Q a program may have several: a dispatcher runs each when
+its period is up (one after another, in declaration order; none interrupts
+another), on bare metal from a timer ticking at the gcd of their periods,
+under Linux (since milestone Q2) from a one-shot timer for the next due one.
 - **Bare metal**: the timer interrupt. Before `main` the start-up code sets
   `TIMER_PERIOD` to N × 100 000 cycles, installs `INT_VEC0` and unmasks
   source 0; the body is a handler as above. A program that writes
   `Timer.period` or `Timer.mask` changes it.
-- **Linux** (the board, and x86_64 for tests): `setitimer` with SIGALRM,
-  and the body runs in the signal handler. That preempts the main program
+- **Linux** (the board, and x86_64 for tests): `setitimer` with SIGALRM
+  (several: a POSIX timer, `timer_create` and `timer_settime` with
+  `TIMER_ABSTIME` on CLOCK_MONOTONIC, signalling SIGALRM), and the body
+  runs in the signal handler. That preempts the main program
   wherever it is, like an interrupt; SIGALRM is blocked while the body
   runs, so it doesn't nest, as on bare metal. The timer stops before the
   program exits. The body runs only async-signal-safe code: besides the
@@ -2709,8 +2712,9 @@ the layout allows), and `<` on strings and integer sequences a `@kl.ord.N`
 one. A tuple is the struct `%"tuple.(i64, str)"`. A `match` with nested
 patterns tests each arm's way down with branches (a value inside is read
 only once what holds it matched). With several `every` handlers, each body
-is `kl_every_body.K` (`kl_irq_body_0.K`), and `kl_every_body`
-(`kl_irq_body_0`) is the dispatcher.
+is `kl_every_body.K` (`kl_irq_body_0.K`); on bare metal `kl_irq_body_0` is
+the dispatcher, and under Linux the runtime's `every_dispatch` calls the
+bodies from the table `@kl.every.bodies` (milestone Q2).
 
 ## Tests
 

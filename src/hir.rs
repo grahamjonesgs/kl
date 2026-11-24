@@ -108,7 +108,9 @@ impl Program {
     /// The timer's period in milliseconds for the `every` handlers, if the
     /// program has any: the one handler's period, or (milestone Q) the
     /// greatest common divisor of their periods, the tick from which a
-    /// dispatcher runs each when it is due (lower.rs `every_dispatcher`).
+    /// dispatcher runs each when it is due on bare metal (lower.rs
+    /// `every_dispatcher`; hosted, several are dispatched by the runtime
+    /// from a one-shot timer, milestone Q2).
     pub fn every_ms(&self) -> Option<u64> {
         self.every_periods().into_iter().reduce(gcd)
     }

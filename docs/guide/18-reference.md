@@ -265,7 +265,7 @@ unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its b
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
-interrupt Dev.source { }   (bare metal)   every N ms|s { }
+interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
 ```
 
 ## Methods
@@ -918,7 +918,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   a checked build (`--checked`) checks it when it runs, except a pointer into
   a returned frame whose memory a later call's frame has taken over.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only
-  `every` (any number, sharing one timer: chapter 16).
+  `every` (any number, woken by a one-shot timer for the next one due:
+  chapter 16). On bare metal several `every` share the timer at the gcd of
+  their periods, ticking even when none is due; a run missed by more than
+  a period is lost, not made up, on every target.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there
   works only for `waitable` registers (the switches).
 - **The mock is a model of the devices programs wait on** (chapter 14):

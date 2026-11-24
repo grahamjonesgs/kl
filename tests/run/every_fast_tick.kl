@@ -1,7 +1,12 @@
-// Under Linux, `every` handlers whose shared timer ticks four times or
-// more as often as the most frequent of them runs get a warning (milestone
-// Q's review): each tick is a signal. 7 ms and 11 ms tick every 1 ms. Bare
-// metal, where a tick costs a few instructions, gets none.
+// Several `every` handlers whose periods have a small common divisor: 7 ms
+// and 11 ms, 1 ms. Milestone Q's shared timer ticked at that gcd, a signal
+// every millisecond under Linux even when nothing was due, and klc warned
+// (its review). Since milestone Q2 a one-shot timer wakes the program only
+// when a handler is due (here about 221 times a second, not 1000), so
+// there is no warning: none on any target (bare metal still ticks at the
+// gcd, but a tick there is an interrupt and a few instructions).
+use os;
+
 shared var a: i64 = 0;
 shared var b: i64 = 0;
 
@@ -17,8 +22,15 @@ fn main() {
     wait until b == 3;
     let n = critical { a };
     print("7 ms ran at least 4 times: ", n >= 4, "\n");
+    // A sleep the timer's signals end early sleeps on to its deadline.
+    let t0 = os.now_ms();
+    os.sleep_ms(50);
+    let (x, y) = critical { (a, b) };
+    print("slept 50 ms or more: ", os.now_ms() - t0 >= 50, "\n");
+    print("both ran meanwhile: ", x > n && y > 3, "\n");
 }
 
 // targets: x86 linux
 // out: 7 ms ran at least 4 times: true
-// warning: the `every` handlers share a timer that ticks every 1 ms
+// out: slept 50 ms or more: true
+// out: both ran meanwhile: true

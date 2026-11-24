@@ -186,9 +186,6 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
     }
-    if !opts.baremetal {
-        every_tick_cost(module, diags);
-    }
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
     linux_library_uses(&g, diags);
@@ -527,37 +524,6 @@ fn interrupt_source(g: &Globals, d: &ast::InterruptDecl, opts: CheckOptions, dia
             None
         }
     }
-}
-
-/// Under Linux, several `every` handlers whose timer (at the gcd of their
-/// periods) ticks four times or more as often as the most frequent of
-/// them runs: each tick is a signal, which costs the kernel tens of
-/// microseconds on the board even when no handler is due.
-fn every_tick_cost(module: &ast::Module, diags: &mut Diags) {
-    let periods: Vec<(u64, Span)> = module
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            ast::Item::Every(e) => {
-                let ms = if e.unit.name == "s" { e.period.0.saturating_mul(1000) } else { e.period.0 };
-                (ms > 0 && ms <= EVERY_MAX_MS).then_some((ms as u64, e.period.1.to(e.unit.span)))
-            }
-            _ => None,
-        })
-        .collect();
-    if periods.len() < 2 || periods.len() != module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count() {
-        return;
-    }
-    let tick = periods.iter().map(|p| p.0).reduce(crate::hir::gcd).unwrap_or(1);
-    let &(least, at) = periods.iter().min_by_key(|p| p.0).unwrap();
-    if tick * 4 > least {
-        return;
-    }
-    diags.push(
-        Diag::warning(at, format!("the `every` handlers share a timer that ticks every {tick} ms (the greatest common divisor of their periods), though none runs more often than every {least} ms"))
-            .note(None, "under Linux each tick is a signal, tens of microseconds of the kernel's time on the board even when no handler is due (at 1 ms, a few percent of the CPU)")
-            .help(format!("periods with a larger common divisor tick less often: multiples of {least} ms, say")),
-    );
 }
 
 /// An `every` period in milliseconds (1 after an error, reported).

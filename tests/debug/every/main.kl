@@ -1,7 +1,9 @@
 // lldb on several `every` handlers at -O2 (tests/debug/mod.rs `lldb_every`,
-// milestone Q's review): LLVM inlines the bodies into the dispatcher, which
-// has an artificial subprogram and a location on each call, so a
-// breakpoint in one is hit.
+// milestone Q's review): a breakpoint in one is hit. Under Linux the
+// runtime's dispatcher calls each body through a pointer (milestone Q2),
+// so the body is `kl_every_body.2` itself; on bare metal LLVM inlines the
+// bodies into klc's dispatcher, which has an artificial subprogram and a
+// location on each call.
 shared var a: i64 = 0;
 shared var b: i64 = 0;
 shared var c: i64 = 0;
