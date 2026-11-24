@@ -2189,7 +2189,21 @@ void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len)
 	}
 	if (len == 0)
 		return;
-	uint64_t lines = ((addr + len - 1) >> 5) - (addr >> 5) + 1;
+	/* A range that wraps (a "negative" length), or on bare metal goes past
+	 * the 32-bit address space, is the whole cache: safe (FLUSH and
+	 * INVALIDATE write dirty lines back), where the walk would do nothing
+	 * (the milestone H review). The kernel's cacheflush refuses it. */
+	uint64_t last = addr + len - 1;
+#ifdef KL_BAREMETAL
+	int wraps = last < addr || (last >> 32) != 0;
+#else
+	int wraps = last < addr;
+#endif
+	if (wraps) {
+		cache_op(op == 5 ? CACHE_ICACHE_INV : op == 3 ? CACHE_FLUSH : CACHE_INVALIDATE, 0, 0);
+		return;
+	}
+	uint64_t lines = (last >> 5) - (addr >> 5) + 1;
 	int ranges = (FEATURES_RD() >> 27) & 1u;
 	if (op == 5) {
 		if (ranges && lines < CACHE_RANGE_LINES)
