@@ -582,6 +582,42 @@ pub fn lldb_range(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on `#[repr(packed(N))]` structs (milestone Q2):
+/// tests/debug/packed/main.kl; each field read at its packed offset.
+pub fn lldb_packed(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/packed");
+    let exe = out_dir.join("packed.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable q.tag q.big q.p.a q.p.b q.p.c".into(),
+        "expression -- sizeof(q)".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(u8) q.tag = 7",
+        "(u64) q.big = 1234605616436508552",
+        "(u8) q.p.a = 1",
+        "(u32) q.p.b = 70000",
+        "(u64) q.p.c = 9000000000",
+        "= 28",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "packed")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on f64 (milestone N): tests/debug/float/main.kl; f64 is a typedef
 /// of `double`, and kl_lldb.py's summary writes it as Kl does inside a
 /// value (`2.0`, `1e300`).

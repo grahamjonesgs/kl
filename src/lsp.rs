@@ -994,8 +994,9 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let doc = ix.struct_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
             // Milestone H: its representation, and its size and alignment.
             let repr = match (st.packed, st.align) {
-                (true, _) => "#[repr(packed)]\n".to_string(),
-                (false, Some(n)) => format!("#[repr(align({n}))]\n"),
+                (Some(1), _) => "#[repr(packed)]\n".to_string(),
+                (Some(n), _) => format!("#[repr(packed({n}))]\n"),
+                (None, Some(n)) => format!("#[repr(align({n}))]\n"),
                 _ => String::new(),
             };
             let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());

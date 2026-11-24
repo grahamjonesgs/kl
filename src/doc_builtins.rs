@@ -36,7 +36,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
     ),
     (
         "atomics",

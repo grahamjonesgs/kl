@@ -616,4 +616,6 @@ fn hardware_syntax() {
         "fn main() {\n    let n = size_of(H) + align_of((u8, u32)) + offset_of(H, a);\n    let a = &x as u64;\n}\n",
     );
     kept("#[repr(align(16))]\npub struct D {\n    a: u32,\n}\n\n#[intrinsic]\npub fn cycle() -> u64;\n");
+    // Milestone Q2: `packed(N)`.
+    is("#[ repr ( C, packed ( 4 ) ) ]\nstruct P { a: u8 }\n", "#[repr(C, packed(4))]\nstruct P { a: u8 }\n");
 }

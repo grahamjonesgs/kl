@@ -1,0 +1,101 @@
+// Milestone Q2: `#[repr(packed(N))]` has C's layout, `#pragma pack(N)`
+// (pack.c): each field aligned to the smaller of its own alignment and N,
+// the struct too. C gives sizeof, _Alignof and offsetof for Kl's size_of,
+// align_of and offset_of to match, reads Kl's values through C's types
+// (from an odd place: the second element of an array), and fills one.
+
+#[repr(packed(2))]
+struct P2 {
+    a: u8,
+    b: u32,
+    c: u64,
+    d: u8,
+}
+
+#[repr(C, packed(4))]
+struct P4 {
+    a: u8,
+    b: u16,
+    c: u64,
+    d: [3]u8,
+}
+
+#[repr(packed(8))]
+struct P8 {
+    a: u8,
+    b: u64,
+    c: u16,
+}
+
+#[repr(packed(16))]
+struct P16 {
+    a: u8,
+    b: u32,
+}
+
+struct Inner {
+    x: u16,
+    y: u64,
+}
+
+#[repr(packed(4))]
+struct Nest {
+    t: u8,
+    inner: Inner,
+    p: P2,
+}
+
+// A natural struct holding a packed(2) one.
+struct Holds {
+    z: u8,
+    p: P2,
+    w: u32,
+}
+
+extern fn c_layout(which: i64, what: i64) -> u64;
+extern fn c_read_p2(p: *const P2) -> u64;
+extern fn c_read_p4(p: *const P4) -> u64;
+extern fn c_read_nest(p: *const Nest) -> u64;
+extern fn c_fill_holds(h: *Holds);
+
+var bad = 0;
+
+fn same(name: str, which: i64, kl: [6]u64, n: i64) {
+    for k in 0..n {
+        let c = unsafe { c_layout(which, k) };
+        if c != kl[k] {
+            let what = if k == 0 { "size" } else if k == 1 { "align" } else { "offset" };
+            print(name, " ", what, " ", k, ": Kl ", kl[k], ", C ", c, "\n");
+            bad += 1;
+        }
+    }
+}
+
+fn main() {
+    same("P2", 0, [size_of(P2), align_of(P2), offset_of(P2, a), offset_of(P2, b), offset_of(P2, c), offset_of(P2, d)], 6);
+    same("P4", 1, [size_of(P4), align_of(P4), offset_of(P4, a), offset_of(P4, b), offset_of(P4, c), offset_of(P4, d)], 6);
+    same("P8", 2, [size_of(P8), align_of(P8), offset_of(P8, a), offset_of(P8, b), offset_of(P8, c), 0], 5);
+    same("P16", 3, [size_of(P16), align_of(P16), offset_of(P16, a), offset_of(P16, b), 0, 0], 4);
+    same("Nest", 4, [size_of(Nest), align_of(Nest), offset_of(Nest, t), offset_of(Nest, inner), offset_of(Nest, p), 0], 5);
+    same("Holds", 5, [size_of(Holds), align_of(Holds), offset_of(Holds, z), offset_of(Holds, p), offset_of(Holds, w), 0], 5);
+    print("layouts: ", bad, " differ\n");
+    print("P2 ", size_of(P2), " ", align_of(P2), ", P4 ", size_of(P4), " ", align_of(P4), ", Nest ", size_of(Nest), " ", align_of(Nest), "\n");
+
+    let p2s = [P2 { a: 1, b: 2, c: 3, d: 4 }, P2 { a: 10, b: 20, c: 30, d: 40 }];
+    print("C reads P2 ", unsafe { c_read_p2(&p2s[1]) }, "\n");
+    let p4s = [P4 { a: 1, b: 2, c: 3, d: [4, 5, 6] }, P4 { a: 7, b: 8, c: 9, d: [10, 11, 12] }];
+    print("C reads P4 ", unsafe { c_read_p4(&p4s[1]) }, "\n");
+    let n = Nest { t: 1, inner: Inner { x: 2, y: 3 }, p: P2 { a: 4, b: 5, c: 6, d: 7 } };
+    print("C reads Nest ", unsafe { c_read_nest(&n) }, "\n");
+    var hs = [Holds { z: 0, p: P2 { a: 0, b: 0, c: 0, d: 0 }, w: 0 }; 2];
+    unsafe { c_fill_holds(&hs[1]); }
+    print("from C ", hs[1].z, " ", hs[1].p.a, " ", hs[1].p.b, " ", hs[1].p.c, " ", hs[1].p.d, " ", hs[1].w, "\n");
+}
+
+// c: pack.c
+// out: layouts: 0 differ
+// out: P2 16 2, P4 16 4, Nest 36 4
+// out: C reads P2 100
+// out: C reads P4 57
+// out: C reads Nest 28
+// out: from C 1 2 3000000000 400000000000 5 6

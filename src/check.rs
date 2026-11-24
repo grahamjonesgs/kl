@@ -6079,7 +6079,9 @@ impl FnChecker<'_> {
                 if align(ft) <= 1 {
                     return None;
                 }
-                if def.packed {
+                // In a `packed(N)` struct (milestone Q2) only a field more
+                // than N-aligned.
+                if def.packed.is_some_and(|n| align(ft) > n) {
                     return Some((def.name.clone(), fname.clone()));
                 }
                 self.misaligned(b)

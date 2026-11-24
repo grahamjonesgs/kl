@@ -1,4 +1,5 @@
-//! Attributes (milestone H): `#[repr(packed)]`, `#[repr(align(N))]` and
+//! Attributes (milestone H): `#[repr(packed)]` (and `packed(N)`, milestone
+//! Q2), `#[repr(align(N))]` and
 //! `#[repr(C)]` on a struct; `#[unsafe(link_section = ".name")]` and
 //! `#[align(N)]` on a top-level variable; `#[intrinsic]` on a function of klc's own
 //! libraries (lib/cpu.kl). Rust's syntax and, where Rust has one, its
@@ -16,7 +17,8 @@ pub const MAX_ALIGN: u128 = 1 << 16;
 /// What a struct's `#[repr(...)]` says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Repr {
-    pub packed: bool,
+    /// `packed` (Some(1)) or `packed(N)` (Some(N), milestone Q2).
+    pub packed: Option<u128>,
     pub align: Option<u128>,
 }
 
@@ -117,7 +119,14 @@ fn align_arg(name: &str, args: &[AttrArg], span: Span, diags: &mut Diags) -> Opt
             if !n.is_power_of_two() || *n > MAX_ALIGN {
                 diags.push(
                     Diag::error(*at, format!("`{name}({n})`: an alignment must be a power of two from 1 to {MAX_ALIGN}"))
-                        .note(None, "for example `align(8)`, `align(32)` (a cache line) or `align(512)` (an SD sector)"),
+                        .note(
+                            None,
+                            if name == "packed" {
+                                "for example `packed(2)` or `packed(4)` (C's `#pragma pack(N)`)"
+                            } else {
+                                "for example `align(8)`, `align(32)` (a cache line) or `align(512)` (an SD sector)"
+                            },
+                        ),
                 );
                 return None;
             }
@@ -131,7 +140,8 @@ fn align_arg(name: &str, args: &[AttrArg], span: Span, diags: &mut Diags) -> Opt
 }
 
 /// A struct's attributes: `#[repr(C)]`, `#[repr(packed)]`, `#[repr(C,
-/// packed)]`, `#[repr(align(N))]`, `#[repr(C, align(N))]`.
+/// packed)]`, `#[repr(packed(N))]`, `#[repr(align(N))]`, `#[repr(C,
+/// align(N))]`.
 pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
     let mut r = Repr::default();
     let mut seen_repr: Option<Span> = None;
@@ -169,17 +179,13 @@ pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
                 AttrArg::Word(w) if w.name == "C" => {}
                 AttrArg::Word(w) if w.name == "packed" => {
                     packed_at = Some(w.span);
-                    r.packed = true;
+                    r.packed = Some(1);
                 }
+                // `packed(N)` (milestone Q2): each field aligned to at most
+                // N, the struct too, as Rust's and C's `#pragma pack(N)`.
                 AttrArg::Call(w, inner, span) if w.name == "packed" => {
-                    if !matches!(inner.as_slice(), [AttrArg::Int(1, _)]) {
-                        diags.push(
-                            Diag::error(*span, "only `packed` (alignment 1) is supported, not `packed(N)`")
-                                .help("write `#[repr(packed)]`, and `#[align(N)]` on a variable that must be N-aligned"),
-                        );
-                    }
                     packed_at = Some(w.span);
-                    r.packed = true;
+                    r.packed = Some(align_arg("packed", inner, *span, diags).unwrap_or(1));
                 }
                 AttrArg::Call(w, inner, span) if w.name == "align" => {
                     align_at = Some(w.span);

@@ -608,10 +608,11 @@ fn range_values(s: &mut Session) -> Result<(), String> {
 }
 
 /// Milestone Q2's hardware items: hover on the TLB intrinsics and
-/// `cpu.syscall`, signature help for `syscall`, completion after `cpu.`.
+/// `cpu.syscall`, signature help for `syscall`, completion after `cpu.`;
+/// hover on a `packed(N)` struct.
 fn hardware_q2(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "use cpu;\n\nfn main() {\n    unsafe {\n        cpu.tlbwi();\n        let pid = cpu.syscall(172, 0, 0, 0, 0, 0, 0);\n        print(pid);\n    }\n}\n";
+    let text = "use cpu;\n\n#[repr(packed(4))]\nstruct Wire {\n    tag: u8,\n    big: u64,\n}\n\nfn main() {\n    let w = Wire { tag: 1, big: 2 };\n    print(w.big);\n    unsafe {\n        cpu.tlbwi();\n        let pid = cpu.syscall(172, 0, 0, 0, 0, 0, 0);\n        print(pid);\n    }\n}\n";
     let uri = format!("file://{}", dir.join("hardware_q2.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -620,6 +621,8 @@ fn hardware_q2(s: &mut Session) -> Result<(), String> {
     has("hover on a TLB intrinsic", &h, &["unsafe fn cpu.tlbwi()", "TLB_INDEX", "an intrinsic"])?;
     let h = s.request(561, "textDocument/hover", &at(&uri, pos(text, "syscall", 0, 1)))?;
     has("hover on syscall", &h, &["unsafe fn cpu.syscall(n: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64", "ENOSYS"])?;
+    let h = s.request(564, "textDocument/hover", &at(&uri, pos(text, "Wire {\n", 0, 1)))?;
+    has("hover on a packed(N) struct", &h, &["#[repr(packed(4))]", "struct Wire", "size 12, align 4"])?;
     let sh = result(s.request(562, "textDocument/signatureHelp", &at(&uri, pos(text, "172, 0", 0, 5))))?;
     has("signature help for syscall", &sig_label(&sh), &["[a0: u64]"])?;
     let typing = text.replace("        print(pid);", "        print(pid);\n        cpu.\n");

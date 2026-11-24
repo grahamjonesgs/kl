@@ -937,7 +937,7 @@ impl Module<'_> {
     fn struct_body(&self, id: usize) -> String {
         let s = &self.prog.structs[id];
         let fields: Vec<String> = s.fields.iter().map(|(_, t)| self.llty(t)).collect();
-        if s.packed {
+        if s.packed == Some(1) {
             return format!("<{{ {} }}>", fields.join(", "));
         }
         if self.ll.structs[id].is_none() {
@@ -1093,7 +1093,7 @@ impl Module<'_> {
                 let Type::Struct(sid) = e.ty else { return format!("{{ {} }}", parts.join(", ")) };
                 // Milestone H: a packed struct's constant is packed too, and
                 // an explicit one's has its padding written (zeroes).
-                if self.prog.structs[sid].packed {
+                if self.prog.structs[sid].packed == Some(1) {
                     return format!("<{{ {} }}>", parts.join(", "));
                 }
                 if self.ll.structs[sid].is_some() {
@@ -1216,7 +1216,7 @@ impl Module<'_> {
     fn aligned_copies<const N: usize>(&mut self, g: &mut Gen, sid: usize, ft: &Type, ps: [String; N]) -> [String; N] {
         let d = self.prog.defs();
         let (size, align) = crate::types::size_align(ft, &d);
-        if !self.prog.structs[sid].packed || align <= 1 {
+        if self.prog.structs[sid].packed.is_none_or(|n| align <= n) {
             return ps;
         }
         let ll = self.llty(ft);
@@ -1247,7 +1247,7 @@ impl Module<'_> {
                 // A packed struct's fields may be misaligned (milestone H):
                 // each is compared through aligned copies, made first.
                 // (Other structs keep the code they always had.)
-                let packed = self.prog.structs[*id].packed;
+                let packed = self.prog.structs[*id].packed.is_some();
                 let mut at = Vec::new();
                 for (i, ft) in fields.iter().enumerate().filter(|_| packed) {
                     let fi = self.field_idx_of(t, i);
@@ -1966,7 +1966,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let packed = self.m.prog.structs[*sid].packed;
             let ft = &self.m.prog.structs[*sid].fields[i].1;
             let (_, fa) = crate::types::size_align(ft, &self.m.prog.defs());
-            if fa > 1 && (packed || self.under.contains(base)) {
+            if fa > 1 && (packed.is_some_and(|n| fa > n) || self.under.contains(base)) {
                 self.under.insert(p.clone());
             }
         }

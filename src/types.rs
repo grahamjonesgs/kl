@@ -373,11 +373,23 @@ pub fn record_layout<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> (u
 /// `#[repr(packed)]` its fields one after the other at alignment 1, and
 /// with `#[repr(align(N))]` at least N-aligned, its size a multiple of
 /// that (milestone H, as Rust's and C's `__attribute__((packed))` /
-/// `alignas`).
+/// `alignas`). With `#[repr(packed(N))]` (milestone Q2) each field is
+/// aligned to the smaller of its own alignment and N, and so is the
+/// struct (Rust's, and C's `#pragma pack(N)`).
 pub fn struct_layout(s: &StructDef, d: &Defs) -> (u128, u128) {
-    if s.packed {
+    if s.packed == Some(1) {
         let size = s.fields.iter().map(|(_, t)| size_align(t, d).0).fold(0u128, |a, b| (a + b).min(HUGE));
         return (size, 1);
+    }
+    if let Some(n) = s.packed {
+        let (mut size, mut align) = (0u128, 1u128);
+        for (_, f) in &s.fields {
+            let (fs, fa) = size_align(f, d);
+            let fa = fa.min(n);
+            size = (size.div_ceil(fa) * fa + fs).min(HUGE);
+            align = align.max(fa);
+        }
+        return ((size.div_ceil(align) * align).min(HUGE), align);
     }
     let (size, align) = record_layout(s.fields.iter().map(|(_, t)| t), d);
     let align = align.max(s.align.unwrap_or(1));
@@ -391,9 +403,8 @@ pub fn field_offsets(s: &StructDef, d: &Defs) -> Vec<u128> {
     let mut out = Vec::with_capacity(s.fields.len());
     for (_, t) in &s.fields {
         let (size, align) = size_align(t, d);
-        if !s.packed {
-            at = at.div_ceil(align) * align;
-        }
+        let align = s.packed.map_or(align, |n| align.min(n));
+        at = at.div_ceil(align) * align;
         out.push(at);
         at = (at + size).min(HUGE);
     }
@@ -475,7 +486,7 @@ pub fn has_repr(t: &Type, d: &Defs) -> bool {
                     return false;
                 }
                 let s = &d.structs[*id];
-                if s.packed || s.align.is_some() {
+                if s.packed.is_some() || s.align.is_some() {
                     return true;
                 }
                 seen.push(*id);
@@ -537,7 +548,7 @@ impl LlLayouts {
             return a;
         }
         let s = &d.structs[id];
-        let a = if s.packed || self.structs[id].is_some() {
+        let a = if s.packed.is_some() || self.structs[id].is_some() {
             1
         } else {
             let mut a = 1;
@@ -575,7 +586,7 @@ impl LlLayouts {
 fn ll_align(t: &Type, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<bool>>) -> u128 {
     match t {
         Type::Struct(id) => {
-            if d.structs[*id].packed || struct_explicit(*id, d, ms, me) {
+            if d.structs[*id].packed.is_some() || struct_explicit(*id, d, ms, me) {
                 1
             } else {
                 d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1)
@@ -610,7 +621,12 @@ fn struct_explicit(id: StructId, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut 
         return *b;
     }
     let s = &d.structs[id];
-    let b = !s.packed && (s.align.is_some_and(|a| a > record_layout(s.fields.iter().map(|(_, t)| t), d).1) || fields_mismatch(s.fields.iter().map(|(_, t)| t), d, ms, me));
+    // A `packed(N)` struct (N > 1, milestone Q2) is always explicit: a
+    // packed LLVM struct with its padding written.
+    let b = match s.packed {
+        Some(n) => n > 1,
+        None => s.align.is_some_and(|a| a > record_layout(s.fields.iter().map(|(_, t)| t), d).1) || fields_mismatch(s.fields.iter().map(|(_, t)| t), d, ms, me),
+    };
     if id < ms.len() {
         ms[id] = Some(b);
     }
@@ -673,8 +689,11 @@ pub struct StructDef {
     /// A tuple type (milestone Q), `(i64, str)`: an anonymous struct in the
     /// struct table (`Structs::tuple`) whose fields are named `0`, `1`, ...
     pub tuple: bool,
-    /// `#[repr(packed)]` (milestone H): no padding, alignment 1.
-    pub packed: bool,
+    /// `#[repr(packed)]` (milestone H): Some(1), no padding, alignment 1;
+    /// `#[repr(packed(N))]` (milestone Q2): Some(N), each field and the
+    /// struct aligned to at most N. A field more than N-aligned may be
+    /// misaligned.
+    pub packed: Option<u128>,
     /// `#[repr(align(N))]` (milestone H): at least N-aligned.
     pub align: Option<u128>,
     /// An instantiation of a built-in generic struct, `Range<T>` or
@@ -1019,7 +1038,7 @@ impl Structs {
         let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
-        let id = self.push(StructDef { name, fields, tuple: true, packed: false, align: None, generic: None });
+        let id = self.push(StructDef { name, fields, tuple: true, packed: None, align: None, generic: None });
         self.tuples.borrow_mut().insert(elems, id);
         id
     }
@@ -1032,7 +1051,7 @@ impl Structs {
         }
         let name = format!("{}<{}>", b.name(), t.int().map_or("{error}", IntTy::name));
         let fields = vec![("start".to_string(), t.clone()), ("end".to_string(), t.clone())];
-        let id = self.push(StructDef { name, fields, tuple: false, packed: false, align: None, generic: Some((b, t.clone())) });
+        let id = self.push(StructDef { name, fields, tuple: false, packed: None, align: None, generic: Some((b, t.clone())) });
         self.generic.borrow_mut().insert((b, t), id);
         id
     }

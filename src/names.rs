@@ -932,7 +932,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match item {
             Item::Struct(s) => {
                 g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: false, align: None, generic: None });
+                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: None, align: None, generic: None });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
@@ -1163,7 +1163,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //     its fields' own types; and a [dyn] array in a field holds
     //     nothing aligned beyond the heap's 8 bytes (milestone H).
     for (id, s) in struct_decls.iter().enumerate() {
-        if g.structs[id].packed {
+        if g.structs[id].packed.is_some() {
             packed_fields(&g, id, s, diags);
         }
         for (k, (_, t)) in g.structs[id].fields.iter().enumerate() {

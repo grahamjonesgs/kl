@@ -240,12 +240,13 @@ impl Di {
                 // A tuple's elements (milestone Q) are `_0`, `_1`, ..., as a
                 // variant's values: names lldb can write (`t._0`).
                 let tuple = prog.structs[*sid].tuple;
-                // A packed struct's fields follow each other (milestone H).
+                // A packed struct's fields follow each other (milestone H),
+                // a `packed(N)` one's are at most N-aligned (milestone Q2).
                 let packed = prog.structs[*sid].packed;
                 let mut members = Vec::new();
                 for (n, ft) in &fields {
                     let (s, a) = size_align(ft, &d);
-                    let a = if packed { 1 } else { a };
+                    let a = packed.map_or(a, |n| a.min(n));
                     let n = if tuple { format!("_{n}") } else { n.clone() };
                     members.push((n, self.ty(prog, ft), s, a));
                 }

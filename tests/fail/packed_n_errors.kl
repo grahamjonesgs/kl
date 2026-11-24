@@ -1,0 +1,49 @@
+// Milestone Q2: `packed(N)` takes a power of two from 1 to 65536, not
+// with `align(N)` (Rust's E0587); a pointer or slice to a field aligned
+// beyond N may be misaligned (refused, as for `packed`), one to a field
+// aligned to N or less is fine.
+#[repr(packed(3))]
+struct Odd {
+    a: u8,
+}
+
+#[repr(packed(0))]
+struct Zero {
+    a: u8,
+}
+
+#[repr(packed(131072))]
+struct Huge {
+    a: u8,
+}
+
+#[repr(packed(4), align(8))]
+struct Both {
+    a: u8,
+}
+
+#[repr(packed(4))]
+struct P4 {
+    a: u8,
+    w: u32,
+    big: u64,
+    hs: [2]u16,
+}
+
+fn main() {
+    var p = P4 { a: 1, w: 2, big: 3, hs: [4, 5] };
+    let w = &p.w;
+    let h = &p.hs[1];
+    let s = p.hs[0..2];
+    let b = &p.big;
+}
+
+// error: packed_n_errors.kl:5:15: error: `packed(3)`: an alignment must be a power of two from 1 to 65536
+// error: note: for example `packed(2)` or `packed(4)` (C's `#pragma pack(N)`)
+// error: packed_n_errors.kl:10:15: error: `packed(0)`: an alignment must be a power of two from 1 to 65536
+// error: packed_n_errors.kl:15:15: error: `packed(131072)`: an alignment must be a power of two from 1 to 65536
+// error: packed_n_errors.kl:20:19: error: a struct can't be both `packed` and `align(N)`
+// error: packed_n_errors.kl:38:14: error: can't point to this u64: it is in the field `big` of the packed struct `P4`, which may be misaligned
+// no-error: packed_n_errors.kl:35
+// no-error: packed_n_errors.kl:36
+// no-error: packed_n_errors.kl:37

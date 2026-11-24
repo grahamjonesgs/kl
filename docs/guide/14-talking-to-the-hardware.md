@@ -588,6 +588,38 @@ A packed struct holds plain data only: integers, bools, C-like enums, raw
 pointers, function values, and arrays and structs of those (no owners,
 views or tagged unions).
 
+`#[repr(packed(N))]` (N a power of two) packs less tightly, as C's
+`#pragma pack(N)`: each field is aligned to its own alignment or N,
+whichever is smaller, and the struct to its largest field's alignment or
+N. `packed(1)` is `packed`. A field aligned to N or less is aligned
+wherever the struct is, so a pointer to it is fine; one aligned beyond N
+may be misaligned, and is treated as a packed struct's fields are:
+
+```kl hw targets=x86,linux,baremetal
+#[repr(packed(4))]
+struct Record {
+    kind: u8,
+    count: u32,
+    stamp: u64,
+}
+
+fn bump(n: *u32) {
+    *n += 1;
+}
+
+fn main() {
+    var r = Record { kind: 1, count: 2, stamp: 3 };
+    bump(&r.count);     // 4-aligned: fine
+    r.stamp += 1;       // at offset 8, but only 4-aligned: byte-wise
+    print(size_of(Record), " ", align_of(Record), " ", offset_of(Record, stamp), " ", r, "\n");
+}
+```
+```text output
+16 4 8 Record { kind: 1, count: 3, stamp: 4 }
+```
+
+`&r.stamp` would be refused, as `&h.len` is above.
+
 ### Aligned structs and variables
 
 `#[repr(align(N))]` makes a struct at least N-aligned (N a power of two up to

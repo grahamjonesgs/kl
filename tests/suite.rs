@@ -1938,6 +1938,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on range values (tests/debug/range)".into(), Box::new(move || debug::lldb_range(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on packed(N) structs (tests/debug/packed)".into(), Box::new(move || debug::lldb_packed(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on f64 (tests/debug/float)".into(), Box::new(move || debug::lldb_float(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on several `every` at -O2 (tests/debug/every)".into(), Box::new(move || debug::lldb_every(&d2))));

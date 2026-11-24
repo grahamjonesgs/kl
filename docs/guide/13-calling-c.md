@@ -245,9 +245,10 @@ arrays by value (pass a pointer), and structs that hold any of these.
 
 ### Packed and aligned structs
 
-`#[repr(packed)]` and `#[repr(align(N))]` (chapter 14) give a struct the
-layout of C's `__attribute__((packed))` and `_Alignas(N)`, checked against
-clang's `sizeof`, `_Alignof` and `offsetof` on every target. Such a struct
+`#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` (chapter
+14) give a struct the layout of C's `__attribute__((packed))`, `#pragma
+pack(N)` and `_Alignas(N)`, checked against clang's `sizeof`, `_Alignof`
+and `offsetof` on every target. Such a struct
 crosses through a pointer (C's calling conventions treat packed and
 over-aligned structs by value specially, and klc doesn't follow that):
 

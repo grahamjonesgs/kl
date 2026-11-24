@@ -219,6 +219,9 @@ ba36fff97b911197 klausscpu-none tests/run/ffi_layout/main.kl
 5fc17511728cc124 x86_64-linux tests/run/ffi_memory/main.kl
 bf063b40c0a737aa klausscpu-linux tests/run/ffi_memory/main.kl
 376f07e707b2019e klausscpu-none tests/run/ffi_memory/main.kl
+b253f4cbd1161b33 x86_64-linux tests/run/ffi_packed_n/main.kl
+04ff7afea8f137c9 klausscpu-linux tests/run/ffi_packed_n/main.kl
+36fd61445f92cf3b klausscpu-none tests/run/ffi_packed_n/main.kl
 569b5c1c00e6859d x86_64-linux tests/run/ffi_repr/main.kl
 25ecf43637c93287 klausscpu-linux tests/run/ffi_repr/main.kl
 d95a5f87c43ce0f9 klausscpu-none tests/run/ffi_repr/main.kl
@@ -492,6 +495,9 @@ cb864e04cb6408b4 klausscpu-linux tests/run/os_time.kl
 362c4d88322106fb x86_64-linux tests/run/packed_agg.kl
 5d62b04999c9b795 klausscpu-linux tests/run/packed_agg.kl
 f639fc5de7e473eb klausscpu-none tests/run/packed_agg.kl
+2c51a1a44b0431aa x86_64-linux tests/run/packed_n.kl
+a9480e41851e9580 klausscpu-linux tests/run/packed_n.kl
+ee0ee74e813208e8 klausscpu-none tests/run/packed_n.kl
 d96939f8a80fd80f x86_64-linux tests/run/panic_builtin.kl
 18c7c77a7bea08e9 klausscpu-linux tests/run/panic_builtin.kl
 776d9ae442aaa99f klausscpu-none tests/run/panic_builtin.kl

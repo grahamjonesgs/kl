@@ -1,0 +1,20 @@
+// Milestone Q2: lldb shows a `packed(N)` struct's fields at their offsets
+// (DWARF members at most N-aligned), here with one inside another.
+#[repr(packed(2))]
+struct P2 {
+    a: u8,
+    b: u32,
+    c: u64,
+}
+
+#[repr(packed(4))]
+struct P4 {
+    tag: u8,
+    big: u64,
+    p: P2,
+}
+
+fn main() {
+    let q = P4 { tag: 7, big: 0x1122_3344_5566_7788, p: P2 { a: 1, b: 70000, c: 9_000_000_000 } };
+    print(q.p.b, "\n"); // stop
+}

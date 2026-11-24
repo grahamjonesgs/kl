@@ -423,9 +423,9 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
 - **Checked builds**: memory klc didn't allocate isn't checked (except dead
   stack frames); a pointer into Kl's heap is, wherever it came from; Kl's
   `free` of C's memory panics.
-- **Packed and aligned structs** (`#[repr(packed)]`, `#[repr(align(N))]`)
-  have the layout of C's `__attribute__((packed))` and `_Alignas(N)`, and
-  cross only through pointers.
+- **Packed and aligned structs** (`#[repr(packed)]`, `#[repr(packed(N))]`,
+  `#[repr(align(N))]`) have the layout of C's `__attribute__((packed))`,
+  `#pragma pack(N)` and `_Alignas(N)`, and cross only through pointers.
 
 ## Attributes and layout
 
@@ -434,6 +434,8 @@ Chapter 14.
 ```text
 #[repr(C)]                     on a struct: C's layout (every struct has it already)
 #[repr(packed)]                on a struct: no padding, alignment 1 (also #[repr(C, packed)])
+#[repr(packed(N))]             on a struct: each field, and the struct, at most N-aligned
+                               (N a power of two, 1 to 65536; C's #pragma pack(N))
 #[repr(align(N))]              on a struct: at least N-aligned (N a power of two, 1 to 65536)
 #[align(N)]                    on a top-level variable: at least N-aligned
 #[unsafe(link_section = ".name")]
@@ -447,9 +449,10 @@ a as *raw T                    a raw pointer from a u64 address
 
 - A packed struct holds plain data (integers, bools, C-like enums, raw
   pointers, function values, arrays and structs of those), nothing
-  `align(N)`; a pointer or slice to a field of it that may be misaligned is
-  an error (copy it into a local); its fields are read and written byte-wise
-  where they may be misaligned.
+  `align(N)`; a pointer or slice to a field of it that may be misaligned
+  (with `packed(N)`, one aligned beyond N) is an error (copy it into a
+  local); its fields are read and written byte-wise where they may be
+  misaligned.
 - `packed` and `align(N)` don't go together; `alloc`, `box []` and `[dyn]`
   refuse types aligned beyond 8 (the heap's alignment).
 - `size_of` can't be used in a struct's or enum's own field types (their
@@ -827,8 +830,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   thousands of instructions).
 - **Hardware** (milestone H): atomic operations are sequentially consistent
   only (no `Ordering`), on integers only (not `bool`), and atomic only
-  against this core (not DMA); `packed(N)` other than 1 isn't supported, nor
-  a packed or aligned struct by value across C; no variable at a fixed
+  against this core (not DMA); no packed or aligned struct by value across C; no variable at a fixed
   address (use `ADDR as *raw T`); the heap doesn't take types aligned beyond
   8; LR/SC aren't intrinsics of their own (the atomic operations use them
   under Linux).
