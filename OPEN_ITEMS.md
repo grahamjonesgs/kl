@@ -23,6 +23,8 @@ needs from the ones before:
 | S | The `os` module: arguments, exit status, stdin, files, environment | F, O | **done** 2026-11-23 (a159efa, afe9d1a, fe461bd, 42d2e18, fd14e42; review fixes S7 2ccbfdc, S8 62c64e4, S9; plan §15); merged 5600ba1. Board: Linux 366/366 normal and checked, the board's klc 39/39, /usr/bin/klc updated |
 | P | Printing any value, `format`, `assert`, `assert_eq`, `klc test` | R, O | **done** 2026-11-23 (0e994cd, f3e3094, 4dc4736, 7cb7fa6, 3a4de42, 1336552; review fixes P7 a9af68a, P8 fd4a62e, P9 b644d3f; plan §16); merged b644d3f. Board: Linux 416/416 normal and checked, the board's klc 48/48, /usr/bin/klc updated |
 | Z | `klc fmt`, and formatting in VS Code | all the syntax above | **done** 2026-11-24 (850f78a, b00fab5, 778830b, Z-reformat 9ed2e22, a79373b, 9010846; plan §17); merged 0b72832. Board: Linux 416/416 normal and checked, the board's klc 52/52 (with `fmt`), /usr/bin/klc updated |
+| L | Tooling after Z: language-server rename, signature help, quick fixes | T, Z | **done** 2026-11-24 on branch lsp-tools (91985bb, f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, L6; plan §18); not yet reviewed, run on the board or merged |
+| – | Then `klc doc` | L | chosen |
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
 a design choice, decide it, pick the safest reasonable option, and record it
@@ -346,6 +348,56 @@ Decided by Claude, for Graham to review (plan §17 says why):
   parse error, so `else if` chains of more than about 500 arms, which
   compiled before, are refused.
 
+### L: language server: rename, signature help, quick fixes
+
+The first of the tooling after Z (Graham, 2026-11-23: "language-server
+rename, signature help and quick fixes, then `klc doc`, by the same
+route").
+
+**Done** (2026-11-24, KL_LANGUAGE_PLAN.md §18, the guide's chapter 19):
+L1 91985bb (fixes carried by the diagnostics; "did you mean" in the
+checker), L2 f800885 (src/lsp_rename.rs, src/lsp_sig.rs, src/lsp_fix.rs;
+src/lsp_tests.rs: the rename property test, the quick fixes applied and
+checked again, the fuzzers), L3 6dc283a (tests/lsp), L4 07a4371 (VS Code
+0.5.0: F2, signature help, the light bulb), L5 b538109 (signature help in
+grouped arguments, the devices' refusals), L5b 9dd1fe4, L6 (docs). `cargo
+test` 3743/3743 and 44 unit tests (31 before), debug and release;
+editors/vscode-test 93/93 (85 before); the rename property test over every
+program (`KL_RENAME_ALL=1`): 5202 names in 241 programs, the same IR;
+tests/ir.sums unchanged. Still to do: the independent review, the board
+run (tests/board-native.sh; the board's klc has the server too), the
+merge.
+
+Decided by Claude, for Graham to review (plan §18 says why):
+- `extern fn` and `export fn` are refused, not renamed with a warning (the
+  name is the C symbol);
+- devices, registers and their fields are refused, the program's own
+  `device` declarations too, not only lib/board.kl's;
+- a program with a syntax error in any of its files is refused; type
+  errors aren't (the program is checked again with the edits: no new
+  error, and every name must mean what it did, else refused);
+- clashes are strict: a new name already visible as a local, parameter,
+  item, built-in function, device or used module where the renamed name
+  is declared or used refuses, even when nothing would change meaning; a
+  method can't take a field's or variant's name of its type, nor the
+  reverse;
+- a module's item is renamed in every program that uses its file: open
+  documents with `fn main`, and the files with `fn main` in the module's
+  directory that `use` it; not elsewhere;
+- "did you mean" was added to the checker's messages (a help line, with
+  its quick fix) for unknown names, types, fields, methods, variants,
+  registers and module items; names of one or two letters get only a
+  difference of case;
+- the quick fixes (12 kinds): `unsafe { }` around a call, `let` to `var`,
+  `Option.`/`Result.` left out, `shared` added or removed, an unneeded
+  `unsafe`, `unsafe` before `extern`, `export` before `fn main` removed,
+  "did you mean", `use m;`, `m.x` for a module's item, `pub` in another
+  module's file. Not `&`/`.0`, `var self`, `()`: not mechanical;
+- an unneeded `unsafe` block loses only its word (`{ ... }` stays);
+- signature help shows a method's receiver in the label but not as a
+  parameter when it is called on a value, as `self: *T` when called as
+  `T.f(...)`.
+
 ## 2. Open: the language
 
 - **Floating point** (`f64`): software float through compiler-rt on
@@ -389,8 +441,9 @@ Decided by Claude, for Graham to review (plan §17 says why):
 
 ## 4. Open: tooling
 
-- Language server: **rename**, **signature help**, **quick fixes** (the
-  checker's notes already suggest many fixes).
+- Language server: **rename**, **signature help**, **quick fixes**: done
+  in milestone L (§1 L, plan §18). Left: renaming a module (its file),
+  devices and registers; quick fixes that aren't mechanical.
 - **`klc doc`**: reference pages from `///` comments, for the libraries
   first.
 - **The VS Code extension restarts its server only on a rebuilt release
@@ -423,6 +476,10 @@ Decided by Claude, for Graham to review (plan §17 says why):
 - **The VS Code features added on 2026-11-23** in VS Code itself: the
   restart on a rebuilt klc (0.2.3), the extension icon (0.2.4) and the
   `.kl` file icon (0.2.5). Tested on the gjs harness only.
+- **The VS Code features of milestone L** (0.5.0) in VS Code itself: F2
+  across several files (VS Code applies a WorkspaceEdit to files that
+  aren't open), the refusal messages, signature help while typing, the
+  light bulb. Tested on the gjs harness only.
 - **The bare-metal `reaction` on the board** with switch 0 up: it should
   now print "switch 0 is up: flip it down to start" (seen under Linux on
   2026-11-23, not yet bare metal).

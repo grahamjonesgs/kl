@@ -15,6 +15,13 @@ no npm, no build step.
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
   one layout: the guide's chapter 19). A file with syntax errors isn't
   formatted; edits computed for an older version of the file are dropped.
+- **Rename, signature help and quick fixes** (0.5.0): F2 renames what the
+  name refers to in every file of the program (files not open included);
+  when klc refuses (a built-in, a library's item, a clash), VS Code shows
+  its message. Signature help appears on `(` and `,`. The light bulb
+  (Ctrl+.) offers the checker's mechanical fixes: `unsafe { }` around a
+  call, `let` to `var`, a misspelled name, `use m;`, `pub` in a module, and
+  more (the guide's chapter 19).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

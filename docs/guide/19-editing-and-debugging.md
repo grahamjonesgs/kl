@@ -2,7 +2,7 @@
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
-outline, formatting, build and run commands for the PC, the emulator and the
+outline, rename, signature help, quick fixes, formatting, build and run commands for the PC, the emulator and the
 board, and source-level debugging on all three targets. Three pieces of klc
 do the work underneath, and all work without VS Code:
 
@@ -108,7 +108,67 @@ one target and wrong for another.
   registers, top-level variables and handlers.
 
 The server rechecks the whole program on every change; for a thousand lines
-that takes a few milliseconds. There is no rename or signature help yet.
+that takes a few milliseconds.
+
+## Renaming, signature help and quick fixes
+
+**Rename** (F2, or right-click > Rename Symbol) renames what the name under
+the cursor refers to, everywhere the program uses it: a local or parameter,
+a function or method, a struct, enum, field or variant, a top-level
+variable or constant, a loop's label (`'outer`, with or without the quote).
+It knows what each name means, as go to definition does, so another
+variable that happens to have the same name is left alone, and so are
+strings and comments. A module's item is renamed in the module's file, in
+every file that uses it (`shapes.area`, and the `use shapes.{area}` list),
+and in the other programs next to the module that use it, whether their
+files are open or not; VS Code leaves the files it changed unsaved, to
+look at before saving (Undo puts them back). Renaming a type keeps `Self`,
+which still means it.
+
+When a rename can't be done safely, nothing changes and the message says
+why. Some names can't be renamed at all: Kl's built-ins (`print`, `Some`),
+what klc's libraries declare (`text.parse_int`, `Board.leds`; their files
+aren't yours to change), `self` and `Self`, `main`, a module (it is named
+after its file), and an `extern fn` or `export fn`, whose name is the C
+symbol (rename it in the C code and the declaration by hand). The new name
+must be a name, not a keyword or a built-in one (`while`, `String`), and
+it mustn't clash: another item of the module, field or method of the
+same type, variant of the same enum, or a label of a loop around or inside
+it; or a variable or item already visible where the name is written, which
+would hide it or be hidden. A program with a syntax error can't be renamed
+until it parses, since what doesn't parse can't be searched. As a last
+check, klc checks the program with the change made: it must have no new
+error, and every other name must still mean what it meant.
+
+**Signature help** appears when you type `(` or `,` in a call: the
+function's signature with the parameter you are at in bold and its `///`
+doc comment, also while the line doesn't parse yet. For a method called on
+a value (`p.shift(`) the receiver isn't a parameter; called as
+`Point.shift(&p, ...)` it is the first. It works for functions, methods,
+associated functions, `extern fn`s, function values (`f: fn(i64) -> i64`),
+enum variants that hold values (`Shape.Circle(`) and the built-ins:
+`alloc` has two forms, `assert` with and without a message, and `print`,
+`format` and `os.eprint` take any values, shown as `values...`.
+
+**Quick fixes**: where a problem has a mechanical fix, a light bulb offers
+it (Ctrl+. on the problem), and the fix is a precise edit:
+
+| Problem | Fix |
+|---|---|
+| calling an `extern fn` or `unsafe fn` outside `unsafe` | wrap the call in `unsafe { }` |
+| changing a `let` local (`x = 2`, `append(&xs, ...)`) | declare it with `var` |
+| `Option.Some(x)`, `Result.Ok(v)`, as a value or a pattern | `Some(x)`, `Ok(v)` |
+| a variable a handler and `main` share isn't `shared` | `shared var` |
+| `shared let` (it never changes) | remove `shared` |
+| an `unsafe` block that needs none, `unsafe extern fn`, `export fn main` | remove the word |
+| a misspelled name, type, field, method, variant or module item ("did you mean `count`?") | the name it means |
+| `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours) | add `use text;` |
+| a module's item used without its module (`area` for `shapes.area`) | write `shapes.area` |
+| another module's item that isn't `pub` | add `pub` in that module's file |
+
+Each fix only gets past its own problem: making `x` a `var` can't decide
+whether changing it was right. Fixes are offered on a module's file too,
+and never change klc's libraries.
 
 ## Formatting
 
@@ -384,8 +444,8 @@ lldb prog -o 'platform select remote-linux' -o 'gdb-remote 192.168.68.59:1234' -
 
 Vim keeps syntax highlighting only (`editors/vim`). Any editor with an LSP
 client can use `klc lsp` (stdin and stdout; the target goes in the
-initialization options as `{"target": "klausscpu-linux"}`), formatting
-included: `editors/vim/README.md` has a configuration for Neovim's built-in
+initialization options as `{"target": "klausscpu-linux"}`), formatting,
+rename, signature help and quick fixes included: `editors/vim/README.md` has a configuration for Neovim's built-in
 client and for vim-lsp, untested. Without one, `:w | !klc fmt %` and then
 `:e` formats the file in Vim. (Don't filter the buffer through `klc fmt
 --stdin` with `:%!`: on a syntax error it writes nothing to standard output,
@@ -401,6 +461,9 @@ lldb commands above work in any terminal.
    step out and watch `name` in the Variables view.
 3. Build it with `-g -O2` and debug it again. Which variables are still
    available, and why does the cursor jump?
-4. Write `fn main(){let x=-1;if x<0{print(x*-2,"\n");}}` on one line, run
+4. In a program of two modules, rename a `pub fn` of one from a call in
+   the other. Which files changed? Now try renaming it to the name of a
+   local variable of a function that calls it: what does the message say?
+5. Write `fn main(){let x=-1;if x<0{print(x*-2,"\n");}}` on one line, run
    `klc fmt --diff` on it, then `klc fmt`. Which spaces did it add, and
    which didn't it? Now put a line break after `{` and format again.
