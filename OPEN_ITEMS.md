@@ -486,6 +486,21 @@ and f64 generic types emitted only when used (every earlier IR unchanged);
 bare metal links the toolchain's compiler-rt archive (the kit carries a
 copy); the cost measured on the emulator, tools/float_cost.kl for the board.
 
+## 1c. Chosen next (Graham, 2026-11-24, evening)
+
+Graham, after the list of what could come next: "start on you recomended
+list". That is user generics and then traits, with a second batch of quick
+wins (pure software) alongside. User generics reverse §2 of the plan's
+"Built-in containers only" (2026-11-20). Graham chose **Rust-style bounds**:
+a generic body is checked once, against its parameters' bounds, and
+compiled by monomorphization. Same route as Q–N.
+
+| # | Milestone | Status |
+|---|---|---|
+| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | chosen; the design first, then the build, on branch `generics` |
+| W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones, ordering and equality on structs and enums (Rust's `derive`) | chosen, after U |
+| Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; plan §24 | chosen; on branch `quick2`, alongside U |
+
 ## 2. Open: the language
 
 - **Floating point** (`f64`): **done** in milestone N (§1b): software
@@ -493,7 +508,8 @@ copy); the cost measured on the emulator, tools/float_cost.kl for the board.
   wanted), `{:e}` formatting, more of `std::f64::consts`, a faster shortest
   printer (Ryu) if printing floats turns out to matter.
 - **User-defined generics and traits**: the largest missing feature. O
-  covers the commonest need with built-in generic types.
+  covers the commonest need with built-in generic types. **Chosen**
+  (§1c, milestones U and W).
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.

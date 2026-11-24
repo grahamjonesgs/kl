@@ -366,6 +366,8 @@ Later the same evening, before an unattended night:
   explicitly.
 - **Generics:** "Built-in containers only". Growable arrays and strings
   (perhaps a map) are built in; no user-defined generics.
+  **Reversed 2026-11-24** (OPEN_ITEMS §1c): user generics with Rust-style
+  bounds (milestone U, §23), then traits (milestone W).
 - **GitHub:** "Yes, private repo": grahamjonesgs/kl.
 
 ## 3. The language (target design; the milestones add it in stages)
