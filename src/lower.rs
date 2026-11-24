@@ -3661,8 +3661,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
         };
         // Nested patterns (milestone Q): each arm tests its way down,
         // branching (a value inside is read only once the parts around it
-        // matched).
-        if !arms.iter().flat_map(|a| &a.pats).all(hir::Pat::flat) {
+        // matched). So is every match on a struct, tuple or string, even
+        // one with only `_` and names: the flat chain reads a scalar tag.
+        let scalar = matches!(scrut.ty, Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Tagged(_));
+        if !scalar || !arms.iter().flat_map(|a| &a.pats).all(hir::Pat::flat) {
             return self.match_nested(scrut, arms, ty, span, v, slot);
         }
         let tag = match &scrut.ty {

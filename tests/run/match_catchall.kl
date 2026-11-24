@@ -1,0 +1,195 @@
+// A match on a struct, a tuple or a string whose arms are all `_` or a
+// name, with or without a guard (milestone Q's review: klc crashed on
+// these, taking them for the integer and enum matches of before Q).
+struct P { x: i64, s: str }
+struct Q { s: String, n: i64 }
+
+fn mk(c: str) -> String {
+    var a: String = [];
+    append(&a, c);
+    a
+}
+
+fn pair() -> (i64, i64) {
+    (1, 2)
+}
+
+fn on_str(v: str) -> i64 {
+    match v {
+        _ => 0,
+    }
+}
+
+fn main() {
+    // A struct: statement, expression, through a pointer, a temporary.
+    let p = P { x: 1, s: "a" };
+    match p {
+        q if q.x == 1 => print("struct guard ", q.s, "\n"),
+        _ => print("struct other\n"),
+    }
+    let r = match p {
+        _ if p.x == 2 => 2,
+        q => q.x + 10,
+    };
+    print(r, "\n");
+    let pp = &p;
+    match *pp {
+        q if q.s == "b" => print("no\n"),
+        q => print("deref ", q.x, "\n"),
+    }
+    match (P { x: 5, s: "t" }) {
+        q => print("temp ", q.x, q.s, "\n"),
+    }
+
+    // A tuple.
+    let t = (1, 2);
+    match t {
+        q if q.0 == 1 => print("tuple guard ", q.1, "\n"),
+        _ => print("tuple other\n"),
+    }
+    let r = match t {
+        q if q.1 == 1 => 0,
+        _ => 7,
+    };
+    print(r, "\n");
+    let tp = &t;
+    let r = match *tp {
+        q => q.0 + q.1,
+    };
+    print(r, "\n");
+    match pair() {
+        _ if false => print("no\n"),
+        q => print("temp ", q.0, q.1, "\n"),
+    }
+
+    // A one-element tuple.
+    let one = (7,);
+    match one {
+        q if q.0 == 7 => print("one ", q.0, "\n"),
+        _ => {}
+    }
+    let r = match (8,) {
+        q => q.0,
+    };
+    print(r, "\n");
+    let op = &one;
+    match *op {
+        _ => print("one deref\n"),
+    }
+
+    // A str (a pointer to one is refused: through a field instead).
+    print(on_str("x"), "\n");
+    let s = "hello";
+    match s {
+        v if v.len == 5 => print("str guard ", v, "\n"),
+        _ => print("str other\n"),
+    }
+    let r = match p.s {
+        v => v.len,
+    };
+    print(r, "\n");
+    match "temp" {
+        v => print(v, "\n"),
+    }
+
+    // A String: `_` leaves it in place, a name moves it.
+    let st = mk("abc");
+    match st {
+        _ if false => print("no\n"),
+        _ => print("String wild\n"),
+    }
+    let stp = &st;
+    match *stp {
+        _ if st.len == 3 => print("String deref guard\n"),
+        _ => print("no\n"),
+    }
+    let n = match st {
+        v if v.len == 4 => {
+            free(v);
+            0
+        }
+        v => {
+            let n = v.len;
+            free(v);
+            n
+        }
+    };
+    print(n, "\n");
+    match mk("tmp") {
+        v => {
+            print(v, "\n");
+            free(v);
+        }
+    }
+
+    // A tuple and a struct holding owners.
+    let ot = (mk("o"), 1);
+    match ot {
+        _ if ot.1 == 2 => print("no\n"),
+        _ => print("owner tuple wild\n"),
+    }
+    let otp = &ot;
+    match *otp {
+        _ => print("owner tuple deref\n"),
+    }
+    match ot {
+        q if q.1 == 1 => {
+            print("owner tuple ", q.0, "\n");
+            free(q.0);
+        }
+        q => free(q.0),
+    }
+    let os = Q { s: mk("q"), n: 3 };
+    let r = match os {
+        _ if os.n == 4 => 0,
+        _ => os.n,
+    };
+    print(r, "\n");
+    let osp = &os;
+    match *osp {
+        _ if false => {}
+        _ => print("owner struct deref\n"),
+    }
+    match os {
+        q => {
+            print("owner struct ", q.s, q.n, "\n");
+            free(q.s);
+        }
+    }
+    match (Q { s: mk("w"), n: 9 }) {
+        q if q.n == 9 => {
+            print("temp ", q.s, "\n");
+            free(q.s);
+        }
+        q => free(q.s),
+    }
+}
+
+// out: struct guard a
+// out: 11
+// out: deref 1
+// out: temp 5t
+// out: tuple guard 2
+// out: 7
+// out: 3
+// out: temp 12
+// out: one 7
+// out: 8
+// out: one deref
+// out: 0
+// out: str guard hello
+// out: 1
+// out: temp
+// out: String wild
+// out: String deref guard
+// out: 3
+// out: tmp
+// out: owner tuple wild
+// out: owner tuple deref
+// out: owner tuple o
+// out: 3
+// out: owner struct deref
+// out: owner struct q3
+// out: temp w
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)
