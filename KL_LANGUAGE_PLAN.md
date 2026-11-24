@@ -3710,7 +3710,8 @@ tests/ir.sums: every recorded hash unchanged but the 40 lines of the 20
 programs using `os` (sleep_ms), the new programs added;
 target/kl-native.tar.gz rebuilt from the clean tree (with Q's programs
 and match_catchall, as_enum_range and every_fast_tick in its check.sh).
-Not yet merged or run on the board.
+Merged 081a9fa (2026-11-24). Board: Linux 448/448 normal and checked,
+the board's klc 65/65, /usr/bin/klc updated.
 
 ## 21. Milestone H: hardware
 
