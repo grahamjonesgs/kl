@@ -1697,6 +1697,12 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     if let Some(t) = ty {
         return members(&p, &t, dot as u32);
     }
+    // A float literal (`2.0.`, milestone N's review): f64's methods, also
+    // when an incomplete line before it keeps the probe from typing it.
+    let recv = text[cstart..dot].replace('_', "");
+    if recv.starts_with(|c: char| c.is_ascii_digit()) && !recv.starts_with("0x") && recv.contains(['.', 'e', 'E']) && recv.parse::<f64>().is_ok() {
+        return members(a, &Type::F64, dot as u32);
+    }
     // Else by names: a local (or top-level variable) and its fields.
     let mut ty = match chain.first() {
         Some(root) => match visible_locals(a, dot).iter().find(|l| l.name == *root) {

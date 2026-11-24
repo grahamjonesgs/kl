@@ -546,13 +546,16 @@ fn floats(s: &mut Session) -> Result<(), String> {
     has("hover on an f64 local", &h, &["f64"])?;
     let h = s.request(533, "textDocument/hover", &at(&uri, pos(text, "MAX", 0, 1)))?;
     has("hover on an integer type's constant", &h, &["u8.MAX"])?;
-    let typing = text.replace("print(r, u8.MAX);", "print(r, u8.MAX);\n    x.\n    f64.\n");
+    let typing = text.replace("print(r, u8.MAX);", "print(r, u8.MAX);\n    x.\n    f64.\n    2.0.\n");
     change(s, &uri, 2, &typing);
     let c = s.request(534, "textDocument/completion", &at(&uri, pos(&typing, "x.\n", 0, 2)))?;
     has("completion of f64's methods", &c, &[r#""label":"sqrt""#, r#""label":"atan2""#, r#""label":"to_bits""#])?;
     lacks("completion of f64's methods", &c, &[r#""label":"from_bits""#])?;
     let c = s.request(535, "textDocument/completion", &at(&uri, pos(&typing, "f64.\n", 0, 4)))?;
     has("completion of f64's constants", &c, &[r#""label":"PI""#, r#""label":"NAN""#, r#""label":"from_bits""#])?;
+    // After a float literal (milestone N's review): its methods.
+    let c = s.request(536, "textDocument/completion", &at(&uri, pos(&typing, "2.0.\n", 0, 4)))?;
+    has("completion after a float literal", &c, &[r#""label":"sqrt""#, r#""label":"powi""#])?;
     Ok(())
 }
 
