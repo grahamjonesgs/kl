@@ -1,0 +1,25 @@
+// Milestone Q2: f64's integer constants have Rust's types (u32, i32), and
+// a misspelt constant gets the nearest name; `fmt.sci` takes a width.
+use fmt;
+
+fn main() {
+    let a: i64 = f64.MANTISSA_DIGITS;
+    let b: u32 = f64.MIN_EXP;
+    let c = f64.FRAC_PI_5;
+    let d = f64.LOG_E;
+    let e = f64.DIGITS + 1.0;
+    let f = f64.TAU();
+    var s: String = [];
+    fmt.sci(&s, 1.0);
+    fmt.sci_fixed(&s, 1.0, -2, 0);
+    free(s);
+}
+
+// error: float_const_errors.kl:6:18: error: mismatched types: expected i64, found u32
+// error: float_const_errors.kl:7:18: error: mismatched types: expected u32, found i32
+// error: float_const_errors.kl:8:17: error: f64 has no associated constant `FRAC_PI_5`
+// error: float_const_errors.kl:9:17: error: f64 has no associated constant `LOG_E`
+// error: float_const_errors.kl:10:13: error: mismatched types for `+`: u32 and f64 (convert one with `as`)
+// error: float_const_errors.kl:11:17: error: `f64.TAU` is a constant, not a function: write it without `(...)`
+// error: float_const_errors.kl:13:5: error: `fmt.sci` takes 3 arguments but 2 were given
+// error: float_const_errors.kl:14:28: error: literal -2 is out of range for u64 (0..=18446744073709551615)

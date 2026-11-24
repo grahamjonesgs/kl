@@ -136,7 +136,7 @@ n=2 3 0 0 true 200
 | Type | Meaning |
 |---|---|
 | `i8 i16 i32 i64 u8 u16 u32 u64` | integers; arithmetic wraps; `u8.MAX`, `i64.MIN` their limits |
-| `f64` | IEEE 754 double precision (C's `double`); software floating point on KlaussCPU; Rust's methods and constants (`x.sqrt()`, `f64.PI`), chapter 2 |
+| `f64` | IEEE 754 double precision (C's `double`); software floating point on KlaussCPU; Rust's methods and constants (`x.sqrt()`, `f64.PI`, all of `std::f64::consts`, `f64.EPSILON`, `f64.DIGITS`: a u32), chapter 2 |
 | `bool` | `true`, `false` |
 | `str` | read-only byte slice; literals |
 | `[N]T` | fixed array, a value (N is a constant expression: literals, `let` constants, arithmetic) |

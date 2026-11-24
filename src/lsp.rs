@@ -1664,6 +1664,7 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         if chain.len() == 1 && !ix.globals.iter().any(|g| g.name == *root) {
             if *root == "f64" {
                 let mut out: Vec<Json> = crate::check::F64_CONSTS.iter().map(|(d, _)| item(&d[4..], kind::CI_CONSTANT, "f64".into(), &builtin_doc(d))).collect();
+                out.extend(crate::check::F64_INT_CONSTS.iter().map(|(d, t, _)| item(&d[4..], kind::CI_CONSTANT, t.name().into(), &builtin_doc(d))));
                 out.push(item("from_bits", kind::CI_FUNCTION, "f64.from_bits(bits: u64) -> f64".into(), &builtin_doc("f64.from_bits")));
                 return out;
             }

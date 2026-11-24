@@ -747,6 +747,13 @@ fn quick_fix_let_to_var() {
     assert!(t.contains("var xs: [dyn]i64"), "{t}");
 }
 
+/// An f64 constant called as a function (milestone Q2): the `()` removed.
+#[test]
+fn quick_fix_f64_constant_called() {
+    let t = fix1("fn main() {\n    let t = f64.TAU();\n    print(t);\n}\n", "`f64.TAU` is a constant", "remove the `()`");
+    assert!(t.contains("let t = f64.TAU;"), "{t}");
+}
+
 #[test]
 fn quick_fix_unsafe_call() {
     let t = fix1("extern fn abs(x: i32) -> i32;\n\nfn main() {\n    let n = abs(-3);\n    print(n);\n}\n", "needs an `unsafe` block", "wrap the call in `unsafe { }`");

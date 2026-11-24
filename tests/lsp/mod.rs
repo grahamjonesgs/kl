@@ -664,7 +664,7 @@ fn atomics_q2(s: &mut Session) -> Result<(), String> {
 /// of its methods after `x.` and of its constants after `f64.`.
 fn floats(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "fn main() {\n    let x: f64 = 2.5;\n    let r = x.sqrt() * f64.PI;\n    print(r, u8.MAX);\n}\n";
+    let text = "fn main() {\n    let x: f64 = 2.5;\n    let r = x.sqrt() * f64.PI;\n    print(r, u8.MAX, f64.DIGITS);\n}\n";
     let uri = format!("file://{}", dir.join("floats.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -672,18 +672,22 @@ fn floats(s: &mut Session) -> Result<(), String> {
     let h = s.request(530, "textDocument/hover", &at(&uri, pos(text, "sqrt", 0, 1)))?;
     has("hover on an f64 method", &h, &["fn sqrt(self) -> f64", "correctly rounded"])?;
     let h = s.request(531, "textDocument/hover", &at(&uri, pos(text, "PI", 0, 1)))?;
-    has("hover on an f64 constant", &h, &["f64.PI", "constants"])?;
+    has("hover on an f64 constant", &h, &["f64.PI: f64 = 3.141592653589793", "Archimedes"])?;
+    // An integer one (milestone Q2), of Rust's type.
+    let h = s.request(537, "textDocument/hover", &at(&uri, pos(text, "DIGITS", 0, 1)))?;
+    has("hover on an integer constant of f64", &h, &["f64.DIGITS: u32 = 15", "decimal digits"])?;
     let h = s.request(532, "textDocument/hover", &at(&uri, pos(text, "let r", 0, 4)))?;
     has("hover on an f64 local", &h, &["f64"])?;
     let h = s.request(533, "textDocument/hover", &at(&uri, pos(text, "MAX", 0, 1)))?;
     has("hover on an integer type's constant", &h, &["u8.MAX"])?;
-    let typing = text.replace("print(r, u8.MAX);", "print(r, u8.MAX);\n    x.\n    f64.\n    2.0.\n");
+    let typing = text.replace("print(r, u8.MAX, f64.DIGITS);", "print(r, u8.MAX, f64.DIGITS);\n    x.\n    f64.\n    2.0.\n");
     change(s, &uri, 2, &typing);
     let c = s.request(534, "textDocument/completion", &at(&uri, pos(&typing, "x.\n", 0, 2)))?;
     has("completion of f64's methods", &c, &[r#""label":"sqrt""#, r#""label":"atan2""#, r#""label":"to_bits""#])?;
     lacks("completion of f64's methods", &c, &[r#""label":"from_bits""#])?;
     let c = s.request(535, "textDocument/completion", &at(&uri, pos(&typing, "f64.\n", 0, 4)))?;
     has("completion of f64's constants", &c, &[r#""label":"PI""#, r#""label":"NAN""#, r#""label":"from_bits""#])?;
+    has("completion of f64's constants (milestone Q2)", &c, &[r#""label":"FRAC_PI_4""#, r#""label":"LOG2_E""#, r#""label":"MANTISSA_DIGITS""#, r#""detail":"u32""#, r#""detail":"i32""#])?;
     // After a float literal (milestone N's review): its methods.
     let c = s.request(536, "textDocument/completion", &at(&uri, pos(&typing, "2.0.\n", 0, 4)))?;
     has("completion after a float literal", &c, &[r#""label":"sqrt""#, r#""label":"powi""#])?;

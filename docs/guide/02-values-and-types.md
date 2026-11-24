@@ -278,11 +278,18 @@ power), `powf`, `exp`, `ln`, `log10`, `log2`, `sin`, `cos`, `tan`, `asin`,
 `acos`, `atan`, `atan2`, `hypot`, `signum`, `copysign`, `to_degrees`,
 `to_radians`, `is_nan`, `is_finite`, `is_infinite`, `is_sign_negative`,
 `is_sign_positive` and `to_bits` (its IEEE bits, a `u64`). The constants are
-written after the type as Rust writes them after `::`: `f64.PI`, `f64.TAU`,
-`f64.E`, `f64.SQRT_2`, `f64.LN_2`, `f64.LN_10`, `f64.INFINITY`,
-`f64.NEG_INFINITY`, `f64.NAN`, `f64.MAX`, `f64.MIN`, `f64.MIN_POSITIVE`,
-`f64.EPSILON`, and `f64.from_bits(bits)` makes an f64 from its bits. Each
-integer type has its limits the same way, `u8.MAX` and `i64.MIN`.
+written after the type as Rust writes them after `::`, bit for bit Rust's:
+all of `std::f64::consts` (`f64.PI`, `f64.TAU`, `f64.E`, `f64.SQRT_2`,
+`f64.FRAC_1_SQRT_2`, `f64.FRAC_PI_2` to `f64.FRAC_PI_8`, `f64.FRAC_1_PI`,
+`f64.FRAC_2_PI`, `f64.FRAC_2_SQRT_PI`, `f64.LN_2`, `f64.LN_10`,
+`f64.LOG2_E`, `f64.LOG2_10`, `f64.LOG10_E`, `f64.LOG10_2`), and f64's own:
+`f64.INFINITY`, `f64.NEG_INFINITY`, `f64.NAN`, `f64.MAX`, `f64.MIN`,
+`f64.MIN_POSITIVE`, `f64.EPSILON`, and with Rust's integer types
+`f64.MANTISSA_DIGITS` (53), `f64.DIGITS` (15) and `f64.RADIX` (2), u32s,
+and `f64.MAX_EXP` (1024), `f64.MIN_EXP` (-1021), `f64.MAX_10_EXP` (308)
+and `f64.MIN_10_EXP` (-307), i32s. `f64.from_bits(bits)` makes an f64 from
+its bits. Each integer type has its limits the same way, `u8.MAX` and
+`i64.MIN`.
 
 ```kl
 fn main() {

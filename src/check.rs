@@ -22,7 +22,7 @@ mod assert;
 mod convert;
 mod coverage;
 mod float;
-pub use float::F64_CONSTS;
+pub use float::{F64_CONSTS, F64_INT_CONSTS};
 mod option;
 mod range_values;
 mod ranges;

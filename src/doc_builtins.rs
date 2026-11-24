@@ -571,13 +571,53 @@ assert_eq((i8.MIN..=i8.MAX).len(), 256);
         sig: "f64.from_bits(bits: u64) -> f64",
         doc: "The f64 with these IEEE 754 bits (`f64.from_bits(0x3FF0000000000000)` is `1.0`).",
     },
-    Builtin {
-        group: "float",
-        id: "const.f64",
-        names: &["f64.INFINITY", "f64.NEG_INFINITY", "f64.NAN", "f64.MAX", "f64.MIN", "f64.MIN_POSITIVE", "f64.EPSILON", "f64.PI", "f64.TAU", "f64.E", "f64.SQRT_2", "f64.LN_2", "f64.LN_10"],
-        sig: "f64.INFINITY f64.NEG_INFINITY f64.NAN f64.MAX f64.MIN f64.MIN_POSITIVE f64.EPSILON\nf64.PI f64.TAU f64.E f64.SQRT_2 f64.LN_2 f64.LN_10",
-        doc: "f64's constants, Rust's `f64::MAX` and `std::f64::consts::PI` as `f64.MAX` and `f64.PI`: infinity, NaN, the largest finite value and its negation, the smallest positive normal value, the gap between 1.0 and the next f64 above; π, 2π, e, √2, ln 2 and ln 10.",
-    },
+    Builtin { group: "float", id: "const.f64.INFINITY", names: &["f64.INFINITY"], sig: "f64.INFINITY: f64 = inf", doc: "Infinity (∞), Rust's `f64::INFINITY`: above every finite f64. `1.0 / 0.0` is one." },
+    Builtin { group: "float", id: "const.f64.NEG_INFINITY", names: &["f64.NEG_INFINITY"], sig: "f64.NEG_INFINITY: f64 = -inf", doc: "Negative infinity (−∞), Rust's `f64::NEG_INFINITY`." },
+    Builtin { group: "float", id: "const.f64.NAN", names: &["f64.NAN"], sig: "f64.NAN: f64 = NaN", doc: "Not a Number, Rust's `f64::NAN` (a quiet NaN). It equals nothing, not even itself: test for one with `x.is_nan()`." },
+    Builtin { group: "float", id: "const.f64.MAX", names: &["f64.MAX"], sig: "f64.MAX: f64 = 1.7976931348623157e308", doc: "The largest finite f64, (2 − 2⁻⁵²) × 2¹⁰²³, Rust's `f64::MAX`." },
+    Builtin { group: "float", id: "const.f64.MIN", names: &["f64.MIN"], sig: "f64.MIN: f64 = -1.7976931348623157e308", doc: "The smallest (most negative) finite f64, `-f64.MAX`, Rust's `f64::MIN`." },
+    Builtin { group: "float", id: "const.f64.MIN_POSITIVE", names: &["f64.MIN_POSITIVE"], sig: "f64.MIN_POSITIVE: f64 = 2.2250738585072014e-308", doc: "The smallest positive normal f64, 2⁻¹⁰²², Rust's `f64::MIN_POSITIVE` (the subnormals below it go down to `5e-324`)." },
+    Builtin { group: "float", id: "const.f64.EPSILON", names: &["f64.EPSILON"], sig: "f64.EPSILON: f64 = 2.220446049250313e-16", doc: "The gap between 1.0 and the next f64 above it, 2⁻⁵², Rust's `f64::EPSILON` (machine epsilon)." },
+    Builtin { group: "float", id: "const.f64.E", names: &["f64.E"], sig: "f64.E: f64 = 2.718281828459045", doc: "Euler's number, e, Rust's `std::f64::consts::E`." },
+    Builtin { group: "float", id: "const.f64.FRAC_1_PI", names: &["f64.FRAC_1_PI"], sig: "f64.FRAC_1_PI: f64 = 0.3183098861837907", doc: "1/π, Rust's `std::f64::consts::FRAC_1_PI`." },
+    Builtin { group: "float", id: "const.f64.FRAC_1_SQRT_2", names: &["f64.FRAC_1_SQRT_2"], sig: "f64.FRAC_1_SQRT_2: f64 = 0.7071067811865476", doc: "1/√2, Rust's `std::f64::consts::FRAC_1_SQRT_2`." },
+    Builtin { group: "float", id: "const.f64.FRAC_2_PI", names: &["f64.FRAC_2_PI"], sig: "f64.FRAC_2_PI: f64 = 0.6366197723675814", doc: "2/π, Rust's `std::f64::consts::FRAC_2_PI`." },
+    Builtin { group: "float", id: "const.f64.FRAC_2_SQRT_PI", names: &["f64.FRAC_2_SQRT_PI"], sig: "f64.FRAC_2_SQRT_PI: f64 = 1.1283791670955126", doc: "2/√π, Rust's `std::f64::consts::FRAC_2_SQRT_PI`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_2", names: &["f64.FRAC_PI_2"], sig: "f64.FRAC_PI_2: f64 = 1.5707963267948966", doc: "π/2, Rust's `std::f64::consts::FRAC_PI_2`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_3", names: &["f64.FRAC_PI_3"], sig: "f64.FRAC_PI_3: f64 = 1.0471975511965979", doc: "π/3, Rust's `std::f64::consts::FRAC_PI_3`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_4", names: &["f64.FRAC_PI_4"], sig: "f64.FRAC_PI_4: f64 = 0.7853981633974483", doc: "π/4, Rust's `std::f64::consts::FRAC_PI_4`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_6", names: &["f64.FRAC_PI_6"], sig: "f64.FRAC_PI_6: f64 = 0.5235987755982989", doc: "π/6, Rust's `std::f64::consts::FRAC_PI_6`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_8", names: &["f64.FRAC_PI_8"], sig: "f64.FRAC_PI_8: f64 = 0.39269908169872414", doc: "π/8, Rust's `std::f64::consts::FRAC_PI_8`." },
+    Builtin { group: "float", id: "const.f64.LN_10", names: &["f64.LN_10"], sig: "f64.LN_10: f64 = 2.302585092994046", doc: "ln 10, Rust's `std::f64::consts::LN_10`." },
+    Builtin { group: "float", id: "const.f64.LN_2", names: &["f64.LN_2"], sig: "f64.LN_2: f64 = 0.6931471805599453", doc: "ln 2, Rust's `std::f64::consts::LN_2`." },
+    Builtin { group: "float", id: "const.f64.LOG10_2", names: &["f64.LOG10_2"], sig: "f64.LOG10_2: f64 = 0.3010299956639812", doc: "log₁₀ 2, Rust's `std::f64::consts::LOG10_2`." },
+    Builtin { group: "float", id: "const.f64.LOG10_E", names: &["f64.LOG10_E"], sig: "f64.LOG10_E: f64 = 0.4342944819032518", doc: "log₁₀ e, Rust's `std::f64::consts::LOG10_E`." },
+    Builtin { group: "float", id: "const.f64.LOG2_10", names: &["f64.LOG2_10"], sig: "f64.LOG2_10: f64 = 3.321928094887362", doc: "log₂ 10, Rust's `std::f64::consts::LOG2_10`." },
+    Builtin { group: "float", id: "const.f64.LOG2_E", names: &["f64.LOG2_E"], sig: "f64.LOG2_E: f64 = 1.4426950408889634", doc: "log₂ e, Rust's `std::f64::consts::LOG2_E`." },
+    Builtin { group: "float", id: "const.f64.PI", names: &["f64.PI"], sig: "f64.PI: f64 = 3.141592653589793", doc: "Archimedes' constant, π, Rust's `std::f64::consts::PI`.
+
+```kl
+fn main() {
+    let r = 2.0;
+    print(f64.PI * r * r, \" \", f64.TAU == 2.0 * f64.PI, \" \", f64.FRAC_PI_2.sin(), \"\\n\");
+}
+```" },
+    Builtin { group: "float", id: "const.f64.SQRT_2", names: &["f64.SQRT_2"], sig: "f64.SQRT_2: f64 = 1.4142135623730951", doc: "√2, Rust's `std::f64::consts::SQRT_2`." },
+    Builtin { group: "float", id: "const.f64.TAU", names: &["f64.TAU"], sig: "f64.TAU: f64 = 6.283185307179586", doc: "The full circle constant, τ = 2π, Rust's `std::f64::consts::TAU`." },
+    Builtin { group: "float", id: "const.f64.MANTISSA_DIGITS", names: &["f64.MANTISSA_DIGITS"], sig: "f64.MANTISSA_DIGITS: u32 = 53", doc: "The number of significant binary digits of an f64, the implicit leading bit included, Rust's `f64::MANTISSA_DIGITS`. A `u32`, as in Rust, like the other integer constants of f64.
+
+```kl
+fn main() {
+    let bits: u32 = f64.MANTISSA_DIGITS;
+    print(bits, \" \", f64.DIGITS, \" \", f64.MAX_EXP, \" \", f64.MIN_10_EXP, \"\\n\");
+}
+```" },
+    Builtin { group: "float", id: "const.f64.DIGITS", names: &["f64.DIGITS"], sig: "f64.DIGITS: u32 = 15", doc: "The number of decimal digits an f64 surely holds: a decimal of 15 significant digits reads back unchanged after going through an f64. Rust's `f64::DIGITS`." },
+    Builtin { group: "float", id: "const.f64.RADIX", names: &["f64.RADIX"], sig: "f64.RADIX: u32 = 2", doc: "The radix (base) of an f64's exponent, Rust's `f64::RADIX`." },
+    Builtin { group: "float", id: "const.f64.MAX_EXP", names: &["f64.MAX_EXP"], sig: "f64.MAX_EXP: i32 = 1024", doc: "One more than the largest power of two an f64's exponent reaches: every finite f64 is below 2^1024. Rust's `f64::MAX_EXP`." },
+    Builtin { group: "float", id: "const.f64.MIN_EXP", names: &["f64.MIN_EXP"], sig: "f64.MIN_EXP: i32 = -1021", doc: "One more than the smallest power of two a normal f64's exponent reaches: every normal f64 is at least 0.5 × 2^-1021 in size. Rust's `f64::MIN_EXP`." },
+    Builtin { group: "float", id: "const.f64.MAX_10_EXP", names: &["f64.MAX_10_EXP"], sig: "f64.MAX_10_EXP: i32 = 308", doc: "The largest n such that 10^n is a finite f64, Rust's `f64::MAX_10_EXP`." },
+    Builtin { group: "float", id: "const.f64.MIN_10_EXP", names: &["f64.MIN_10_EXP"], sig: "f64.MIN_10_EXP: i32 = -307", doc: "The smallest n such that 10^n is a normal f64, Rust's `f64::MIN_10_EXP`." },
     Builtin {
         group: "types",
         id: "const.int",
