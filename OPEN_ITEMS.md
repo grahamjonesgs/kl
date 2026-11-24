@@ -506,28 +506,39 @@ library without `main`). Open design choices: decided by Claude, marked
 
 | # | Milestone | Status |
 |---|---|---|
-| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | **in progress**: the design written (U0, plan §23), for an independent review before the build, on branch `generics` |
-| W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones, ordering and equality on structs and enums (Rust's `derive`) | chosen, after U |
+| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | **in progress**: the design written (U0, plan §23), reviewed (2 blocker, 6 major, 12 minor, 8 nit findings) and revised (plan §23.16); the build next, on branch `generics`, merging main after Q2 before U2 |
+| W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones (the same names and the same types having them, plan §23.13), ordering on structs and enums (Rust's `derive`; equality on them stays automatic, as Kl's `==` has always been, so U's programs keep working), a `Drop`-like deep drop | chosen, after U |
 | Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; C interop extras (varargs, C unions and bitfields, `extern let`, a Kl library without `main`); plan §24 | chosen; on branch `quick2`, alongside U |
 
 U's design decisions (plan §23.15 has the reasons; **decided by Claude,
-for Graham to review**): the eight bounds `Copy`, `Clone`, `PartialEq`,
-`Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`, each required for its
-operation on a `T` even where every type has it (no `Default`, `Hash` or
-numeric bounds); explicit type arguments written `f.<i64>(...)` (Rust's
-`::<` with Kl's `.`); no `where` clauses and no bounds on a struct's or
-enum's parameters; type arguments are storable types, never views; a `T`
-without `Copy` moves like an owner and has no fields, methods, `free`,
-`match` or `as`; `Self` in a generic `impl` resolved, not substituted;
-inference from the arguments, then the expected type, then literals;
-monomorphization of the typed tree after the ownership checks, with an
-instance recheck in debug builds; `Option` and `Result` stay built-in;
-polymorphic recursion and expanding types refused at the definition; no
-generic code in klc's libraries in U; an `impl` covers all of a generic
-type; no `#[repr]` on a generic struct; over-aligned type arguments
-refused until Q2's aligned heap; instances named `max<i64>`,
-`Stack<i64>.push`; a new guide chapter 10; a type parameter is a leaf for
-the one-input rule, with the template's view sources everywhere.
+for Graham to review**; those after the review follow the supervisor's
+rulings): the eight bounds `Copy`, `Clone`, `PartialEq`, `Eq`,
+`PartialOrd`, `Ord`, `Debug`, `Display`, each required for its operation
+on a `T`, and which types have each decided by check.rs's own predicates
+(one shared predicate per operation, no hand-written table); the eight
+names reserved now; explicit type arguments written `f.<i64>(...)`; no
+`where` clauses and no bounds on a struct's or enum's parameters (which
+may be unused, `Idx<T>`); type arguments are storable types: never views,
+`()`, `!` or over-aligned types (until Q2's aligned heap); a `T` without
+`Copy` moves like an owner and has no fields, methods, `free`, `match` or
+`as`, and dropping one unmoved is a warning, not an error (leaks stay a
+run-time check; deep drop is W's); `Self` in a generic `impl` resolved,
+not substituted; inference from the arguments, then the expected type,
+then the arguments needing context, `!` giving nothing; monomorphization
+of the typed tree after the ownership checks, in one reachability walk
+with lowering, binding modes explicit in the typed tree (lowering never
+decides from how two types relate), and a differential recheck of every
+instance in debug builds; `Option`, `Result` and Q2's ranges stay
+built-in generics (no `for` over a `Range<T>` of a parameter); the
+expansive-cycle test against polymorphic recursion; no generic code in
+klc's libraries in U; an `impl` covers all of a generic type; no layout
+attributes, bitfields or unions on generic types; instance names from one
+function, without spaces in symbols, never parsed back; the language
+server and klc doc show templates only; `size_of(T)`'s range and the
+1 TiB size the only errors at an instance; `==` on a raw slice nested by
+value needs `unsafe` (an existing hole closed); `as T<` parsed as type
+arguments unless `T` is a built-in type without parameters; a new guide
+chapter 10, renumbered last, after Q2.
 
 ## 2. Open: the language
 
