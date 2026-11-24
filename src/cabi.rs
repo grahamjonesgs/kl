@@ -390,6 +390,17 @@ pub fn f64_runtime(name: &str) -> bool {
     F64_LIBM.contains(&name) || (name.starts_with("__") && name.contains("df"))
 }
 
+/// Well-known variadic C functions (`...` in C's declaration; milestone
+/// N's review). Kl has no varargs: a Kl `extern fn` with a fixed parameter
+/// list doesn't call one as C calls it (on x86-64 the caller must say in
+/// %al how many vector registers carry arguments, so f64s arrive wrong),
+/// so declaring one is an error.
+pub const C_VARIADIC: &[&str] = &[
+    "printf", "fprintf", "dprintf", "sprintf", "snprintf", "asprintf", "scanf", "fscanf", "sscanf", "wprintf", "fwprintf", "swprintf",
+    "wscanf", "fwscanf", "swscanf", "syslog", "open", "openat", "fcntl", "ioctl", "execl", "execle", "execlp", "prctl", "ptrace",
+    "mq_open", "sem_open", "ulimit",
+];
+
 /// Do two Kl types mean the same C type, as far as calling it goes (a C
 /// function declared twice)? Its calls then pass the same values the same
 /// way. A raw pointer is any pointer (C sees an opaque `void *`); other

@@ -1622,7 +1622,8 @@ fn main() {                                  // klc run main.kl helpers.c
   `export fn`'s wrapper has an artificial subprogram, so lldb's `bt` shows
   the Kl function, its wrapper, the C caller and Kl's `main`
   (tests/debug/ffi).
-- **Not in F**: varargs (`printf`), C unions, bitfields, C globals,
+- **Not in F**: varargs (`printf`; since N's review an `extern fn` of a
+  well-known variadic C function is an error, cabi.rs `C_VARIADIC`), C unions, bitfields, C globals,
   `noreturn`, C calling Kl through function values, a Kl library without
   `main`.
 - Tests: tests/run/ffi_abi, ffi_abi_fit (structs that just fill the

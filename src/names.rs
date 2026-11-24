@@ -1387,6 +1387,21 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
+        if !export && crate::cabi::C_VARIADIC.contains(&sym) {
+            let help = if sym.contains("printf") || sym == "syslog" {
+                "print with Kl's own `print` (and `fmt.fixed` for places), or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
+            } else if sym.contains("scanf") {
+                "read with Kl's own `text.parse_int` and `text.parse_float`, or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
+            } else {
+                "call it from a C function with a fixed parameter list (in a C file given to klc), and declare that as the `extern fn`"
+            };
+            diags.push(
+                Diag::error(f.name.span, format!("`{sym}` is a variadic C function (`...`), which an `extern fn` can't declare"))
+                    .note(None, "Kl has no varargs: a call through a fixed parameter list doesn't pass the arguments as C passes `...` (on x86-64, f64 arguments arrive wrong)")
+                    .help(help),
+            );
+            continue;
+        }
         if export && crate::cabi::f64_runtime(sym) {
             let lib = if crate::cabi::F64_LIBM.contains(&sym) { "the C library's (libm's)" } else { "compiler-rt's soft-float" };
             diags.push(

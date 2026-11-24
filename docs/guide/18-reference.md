@@ -880,7 +880,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **`()`** is never stored or passed: no field, element, pointer target,
   parameter or global has that type.
 - **C interop** has no varargs (`printf`: call it from a C function with
-  fixed arguments), no C unions or bitfields, no C globals, `()` doesn't
+  fixed arguments; an `extern fn` of a well-known variadic function such
+  as `printf`, `scanf`, `open` or `ioctl` is an error), no C unions or bitfields, no C globals, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
   Kl function values. A program always has Kl's `main`. C code is never
