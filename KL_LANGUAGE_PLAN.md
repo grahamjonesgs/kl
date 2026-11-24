@@ -2352,7 +2352,7 @@ What was built:
   ```` ```kl test=NAME.kl ```` blocks (tests/guide/mod.rs; the suite's `//
   klc-test:`); README. **P6**: this section, OPEN_ITEMS.
 
-Decisions the brief left open (decided by Claude, for Graham to review),
+Decisions the brief left open (decided by Claude, approved by Graham on 2026-11-24),
 and why:
 
 - **A type's name without its module** (`Point { ... }`, not `geo.Point
@@ -2492,7 +2492,7 @@ the lenses, one test run for real); tests/board-native.sh.
   (run/assert_eq_order, fail/assert_eq_held).
 - **Major M2**: a test that called `os.exit(0)` before its assertions
   passed, and on bare metal any test that halted passed. **Decided by
-  Claude (the coordinator), for Graham to review**: a test passes only if
+  Claude (the coordinator), approved by Graham on 2026-11-24**: a test passes only if
   it reaches its end: after it returns, the entry calls the runtime's
   `kl_test_passed`, which writes `\x01klc test: passed` (stderr; the UART
   on bare metal); `klc test` requires it and hides it, and a test that
@@ -2501,7 +2501,7 @@ the lenses, one test run for real); tests/board-native.sh.
   panic head starts with `\x01` in the test program, so a test that prints
   "panic at ..." isn't taken for a panic (klctest/select.kl, its NIT n2).
 - **Major M3**: `--leak-check` and `--checked` never failed a leaking
-  test. **Decided by the coordinator, for Graham to review**: with either,
+  test. **Decided by the coordinator, approved by Graham on 2026-11-24**: with either,
   a test whose leak report says something is outstanding (or a file open)
   fails, with that line as its message (klctest/checked.kl `leaks`).
 - m1: `format` with `?` among its values leaked the partly built String:
@@ -2510,7 +2510,7 @@ the lenses, one test run for real); tests/board-native.sh.
 - m2: `assert_eq` with a `!` side was dropped: its sides now run in order
   (run/assert_eq_never).
 - m3: an `os.Error` printed as `Error { errno: 2 }`. **Decided by the
-  coordinator, for Graham to review**: it prints as its message at the top
+  coordinator, approved by Graham on 2026-11-24**: it prints as its message at the top
   of a `print`, in `format`, in `expect`/`unwrap` panics, in main's error
   and in a test's "returned Err(...)"; inside another value as
   `os.Error("No such file or directory")` (the runtime's `kl_put_errno`,
@@ -2634,8 +2634,8 @@ What was built:
   editors' READMEs, this section, OPEN_ITEMS) and tests/board-native.sh;
   target/kl-native.tar.gz rebuilt. **Z6**: the counts.
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**), and why:
 
 - **Trailing comments keep their alignment**: a comment ending a line
   after two or more spaces keeps its column (moved with the line's change
@@ -2762,7 +2762,7 @@ aren't checked.
 no blocker, no change of meaning, and no failure of idempotence or token
 identity in about 75 000 fuzzed inputs; the IR matched. Fixed in Z7
 onwards, each with a regression test (the coordinator's decisions,
-**decided by Claude, for Graham to review**):
+**decided by Claude, approved by Graham on 2026-11-24**):
 - **Major 1**: `klc fmt LINK` replaced a symbolic link by a regular file
   and left its target unformatted. The path is now made canonical and the
   temporary file written next to the real target, so the link stays a
@@ -2934,8 +2934,8 @@ What was built:
 - **L6**: the docs (the guide's chapter 19, README, editors' READMEs,
   this section, OPEN_ITEMS).
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**), and why:
 
 - **`extern fn` and `export fn` are refused**, not renamed with a
   warning: the name is the C symbol, so a rename that compiles would call
@@ -3055,7 +3055,7 @@ target/kl-native.tar.gz rebuilt (the board's klc has the new server).
 **Review (2026-11-24)**: an independent Opus agent attacked L. No
 blocker; rename held in programs without errors. Fixed in L7 onwards, each
 with a regression test; the coordinator's decisions are marked
-(**decided by Claude, for Graham to review**):
+(**decided by Claude, approved by Graham on 2026-11-24**):
 - **MAJOR 1** (L9 a483282): a module's item wasn't renamed in a program
   that reaches the module through another module (`programs_using`'s
   textual `use NAME` prefilter skipped it, and the module was then checked
@@ -3215,8 +3215,8 @@ What was built:
   debug and release; editors/vscode-test 85/85; target/kl-native.tar.gz
   rebuilt (not run on the board).
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**), and why:
 
 - **`//!` for a module's introduction**, not "the first `///` block
   before any item": a `///` block just above the first item would be both,
@@ -3314,8 +3314,8 @@ tests/fail, tests/klctest and the guide); tests/board-native.sh.
 injection (every page escaped, the search index too), lib/board.kl's page
 exact against the map (131 registers, no difference), and the IR
 identical across 738 builds. Fixed in G7 onwards, each with a regression
-test (the coordinator's decisions, **decided by Claude, for Graham to
-review**):
+test (the coordinator's decisions, **decided by Claude, approved by Graham
+on 2026-11-24**):
 - **Major M1**: a code span in a module's or library's docs could link to
   the program's items (a program's `pub let width` took fmt's fourteen
   `width`s). `Set::resolve` now gives a module other than the program its

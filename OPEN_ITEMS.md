@@ -28,7 +28,8 @@ needs from the ones before:
 
 Graham (2026-11-23, before an unattended night): if a review finding needs
 a design choice, decide it, pick the safest reasonable option, and record it
-here as "decided by Claude, for Graham to review". Stop only for the board's
+here as "decided by Claude, for Graham to review". (Graham approved all
+of the overnight decisions on 2026-11-24.) Stop only for the board's
 flash, other repositories, or a board failure that can't be explained.
 After Z, go on to tooling: language-server rename, signature help and quick
 fixes, then `klc doc`, by the same route. Stop after those.
@@ -246,7 +247,7 @@ after the right; a test that exited early, or any bare-metal test that
 halted, passed; leaks never failed a test) and minors; fixed in P7 (a9af68a) with
 regression tests (docs P8); `cargo test` 3740/3740 after them, debug
 and release, editors/vscode-test 81/81. Decided by Claude (the coordinator's calls),
-for Graham to review:
+approved by Graham on 2026-11-24:
 - A test passes only if it reaches its end: the test program writes a
   marker line after it returns, which `klc test` requires (an early
   `os.exit(0)` fails: "the test exited before finishing").
@@ -258,7 +259,7 @@ for Graham to review:
 - A `--filter` that matches no test exits with 1; `klc test`'s tests run
   in process groups that are killed when each ends.
 
-Decided by Claude, for Graham to review (the reasons are in plan §16,
+Decided by Claude, approved by Graham on 2026-11-24 (the reasons are in plan §16,
 "Decisions the brief left open"):
 - A type prints without its module (`Point { ... }`, not `geo.Point`).
 - Today's C-like enum format is the name alone (`TooSoon`, not
@@ -322,7 +323,7 @@ test` 3743/3743 plus 31 unit tests, debug and release; editors/vscode-test
 board run (tests/board-native.sh has `klc fmt --check` and a `--stdin`
 round trip), the merge.
 
-Decided by Claude, for Graham to review (plan §17 says why):
+Decided by Claude, approved by Graham on 2026-11-24 (plan §17 says why):
 - trailing comments keep their column when aligned (two or more spaces
   before them), else one space; a register declaration's aligned columns
   likewise, and its colon spaced (`reg data : R u8`);
@@ -374,7 +375,7 @@ program has (4436 refused); tests/ir.sums unchanged; target/kl-native.tar.gz
 rebuilt. Still to do: the board run (tests/board-native.sh; the board's
 klc has the server too), the merge.
 
-Decided by Claude, for Graham to review (plan §18 says why):
+Decided by Claude, approved by Graham on 2026-11-24 (plan §18 says why):
 - `extern fn` and `export fn` are refused, not renamed with a warning (the
   name is the C symbol);
 - devices, registers and their fields are refused, the program's own
@@ -465,14 +466,14 @@ Decided by Claude, for Graham to review (plan §18 says why):
   first. **Done** 2026-11-24 on branch `klcdoc` (milestone G, plan §19;
   G1–G5): `klc doc FILE|--lib`, `klc test --doc`, the libraries' doc
   comments, the guide's appendix D and chapter 10's section. Merged 23b51b2;
-  board: Linux 416/416 normal and checked, the board's klc 55/55. **Decided by Claude, for Graham to review** (plan
+  board: Linux 416/416 normal and checked, the board's klc 55/55. **Decided by Claude, approved by Graham on 2026-11-24** (plan
   §19 has the reasons): `//!` for a module's introduction; pages not
   type-checked; `klc test --doc` separate from `klc test`; an unlabelled
   fence is Kl; the guide's section in chapter 10, not 19 (milestone L edits
   19); after L merged (G10), the language server's built-ins come from
   klc doc's table (src/doc_builtins.rs, G11): one table for both.
   An independent review's fixes (G7 onwards, plan §19 "Review"; decided by
-  Claude, for Graham to review): a module's code spans no longer link to
+  Claude, approved by Graham on 2026-11-24): a module's code spans no longer link to
   the program's items (major); examples' items hoisted (a plain `let`/`var`
   at column 0 stays a statement), `fn main` found as tokens, rustdoc's
   info strings and warnings, nesting capped at 64 and linear closer
