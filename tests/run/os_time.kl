@@ -1,6 +1,6 @@
 // The os module (milestone S): `now_ms` and `sleep_ms`. A sleep lasts its
 // whole time even while an `every` handler's timer interrupts it (the
-// signal ends nanosleep early: it sleeps the rest).
+// signal ends the sleep early: it sleeps again, to the same deadline).
 use os;
 
 shared var ticks: i64 = 0;
