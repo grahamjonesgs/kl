@@ -455,9 +455,13 @@ A fenced block with no language, or `kl`, is a Kl example, and `klc test
 --doc FILE.kl` compiles each example of FILE.kl and its own modules into a
 program and runs it: it passes if it exits with status 0, so an example
 that checks its results with `assert_eq` (as `manhattan`'s does) is a
-test. An example without `fn main` is the body of one: the `use` lines at
-its top stay outside, and a module's example gets `use MODULE;` when it
-doesn't write it. The info string can say more:
+test. An example without `fn main` is the body of one, except its items:
+a line at column 0 that starts a `use`, `fn`, `struct`, `enum`, `impl`,
+`device` or `extern fn`, or a `let` or `var` after `pub` or `shared`,
+starts an item, which goes before the `fn main` with its other lines. (A
+plain `let` or `var` at column 0 is a statement, as in most examples.) A
+module's example gets `use MODULE;` when it doesn't write it. The info
+string can say more:
 
 | Fence | Means |
 |---|---|
@@ -465,6 +469,10 @@ doesn't write it. The info string can say more:
 | ```` ```kl no_run ```` | compiled but not run (it needs the board, input or arguments) |
 | ```` ```kl fragment ```` or ```` ```kl ignore ```` | Kl, coloured, but not compiled |
 | ```` ```text ```` or another language | not Kl: shown as it is |
+
+The words can also be written rustdoc's way: ```` ```no_run ````,
+```` ```kl,no_run ````. `klc test --doc` warns about a fence it won't test
+that looks meant as Kl (```` ```norun ````, ```` ```kl norun ````).
 
 `klc test FILE.kl` runs the `test fn`s only (chapter 12); `--doc` is a
 separate run because every example is a program of its own, built with

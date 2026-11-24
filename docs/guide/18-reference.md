@@ -486,9 +486,13 @@ have a search box. Only the files it writes are replaced in DIR.
 `klc test --doc` builds each Kl example of the doc comments of FILE.kl and
 its own modules (`--lib`: of klc's libraries and the built-ins) as a
 program for this machine and runs it, unless it is `no_run`; it passes if
-it exits with 0. An example without `fn main` is the body of one (its
-leading `use` lines outside, and `use MODULE;` added for a module's).
-` ```kl fragment ` and ` ```text ` blocks aren't compiled. It prints `ok`
+it exits with 0 (and, with `--leak-check` or `--checked`, leaks nothing),
+within `--timeout` seconds. An example without `fn main` (as tokens, not in
+a comment or string) is the body of one; its items at column 0 (`use`,
+`fn`, `struct`, `enum`, `impl`, `device`, `extern fn`, `pub`/`shared`
+`let` or `var`) go before it, and a module's gets `use MODULE;`.
+` ```kl fragment `, ` ```kl ignore ` and ` ```text ` blocks aren't
+compiled; `no_run` and `kl,no_run` work as in rustdoc. It prints `ok`
 or `FAIL` per example and `N passed, M failed`, and exits with 0 only if
 all passed.
 

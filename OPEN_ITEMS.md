@@ -402,6 +402,12 @@ Decided by Claude, for Graham to review (plan §17 says why):
   19); the language server's hover text for built-ins (lsp.rs
   `builtin_doc`) is not yet taken from klc doc's table
   (src/doc_builtins.rs): one table for both is left for after L merges.
+  An independent review's fixes (G7 onwards, plan §19 "Review"; decided by
+  Claude, for Graham to review): a module's code spans no longer link to
+  the program's items (major); examples' items hoisted (a plain `let`/`var`
+  at column 0 stays a statement), `fn main` found as tokens, rustdoc's
+  info strings and warnings, nesting capped at 64 and linear closer
+  searches, the guide's build failing loudly, and the nits.
 - **The VS Code extension restarts its server only on a rebuilt release
   klc**: it watches the `klc` that `kl.klcPath` or `kl-install.json` names
   (target/release/klc), so a debug-only `cargo build` isn't noticed.

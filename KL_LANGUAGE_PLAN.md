@@ -2930,7 +2930,10 @@ review**), and why:
   syntax, descriptions after the reference chapter). The language
   server's `builtin_doc` (lsp.rs) is left alone, since milestone L edits
   that file; one table for both is for after L merges (OPEN_ITEMS).
-- **The library comments keep every line of code where it was**: a
+- **The library comments keep every line of code with a panic site where
+  it was** (corrected after the review: display's eight `SEG_` constants
+  moved within its first 47 lines, which changes only their debug
+  information's lines in `-g` builds; no panic site moved): a
   panic's location (line and column) is in the IR (`.loc` constants) and
   in expected output, so comments were rewritten within their line counts
   (some header lines are now up to 100 columns; display's header lost the
@@ -2973,3 +2976,58 @@ item documented, every library example checks, every library link
 resolves); tests/doc/mod.rs (the sample's pages, the libraries' pages, klc
 test --doc, klc doc on every program of tests/run, tests/hw, examples,
 tests/fail, tests/klctest and the guide); tests/board-native.sh.
+
+**Review (2026-11-24)**: an independent Opus agent attacked G. It found no
+injection (every page escaped, the search index too), lib/board.kl's page
+exact against the map (131 registers, no difference), and the IR
+identical across 738 builds. Fixed in G7 onwards, each with a regression
+test (the coordinator's decisions, **decided by Claude, for Graham to
+review**):
+- **Major M1**: a code span in a module's or library's docs could link to
+  the program's items (a program's `pub let width` took fmt's fourteen
+  `width`s). `Set::resolve` now gives a module other than the program its
+  own items, those it brought in, and qualified names of itself and the
+  modules it uses only; the `TYPE.member` fallback needs a qualified type;
+  the program's docs and the built-ins page see everything, as before.
+  Test: tests/doc `names` (fmt.html and two modules have no link to the
+  program's page), doc_tests `library_names`.
+- m1: **an example's items** (column 0: `use`, `fn`, `struct`, `enum`,
+  `impl`, `device`, `extern fn`, and `let`/`var` after `pub` or `shared`)
+  are hoisted out of the `fn main` made for it. The coordinator's rule
+  named `let` and `var` too; a plain `let`/`var` at column 0 stays a
+  statement, since nearly every example starts with one (the libraries'
+  `var s: String = [];`). doc_tests `examples_with_items`.
+- m2: `fn main` is found as tokens (the lexer), not in a comment or a
+  string.
+- m3: rustdoc's info strings: `no_run`, `ignore` or `fragment` as the
+  first word means Kl with that flag, and words may be separated by commas
+  (`kl,no_run`); `klc test --doc` warns about a fence it won't test that
+  looks meant as Kl (`norun`, `should_panic`, `kl-…`, an unknown word
+  after `kl`). doc_tests `info_strings`; tests/doc (the warning).
+- m4: **nesting**: quotes, lists and inline spans deeper than
+  `MAX_NESTING` = 64 are text (20 000 nested quotes overflowed the stack);
+  the searches for closers (emphasis, code spans, `]`, `)`, `>`) remember
+  what they found, so a line of openers without closers is linear (a 1 MB
+  line of `*a` took over 60 s; now 0.02 s in release). doc_tests
+  `deep_and_long_input`.
+- m5: tests for the surviving mutants: `</script>` in a doc comment (one
+  script per page), the source page's escaping (`COUNT < 4 && ...`),
+  modules named `index` and `builtins` (their pages are
+  `index-module.html` and `builtins-module.html`; the site's index and
+  built-ins keep their names), a doc test's time limit and a leak under
+  `--leak-check` are failures, an `ignore` fence isn't compiled. The
+  non-pub method mutant (M20) was equivalent, the method's type's targets
+  already holding only shown methods: the redundant check is gone and the
+  test stays.
+- m6: tools/build-guide-html.py stops with klc's stderr when klc doc
+  fails, and stops if `cargo build --release` fails (no stale klc; no
+  falling back to target/debug).
+- NITs: a link's text holds no link (code spans and autolinks in it are
+  text); a register's note is from its line's first `//` (a URL in it
+  kept); a constant's value stops before a comment in it (`1 ...`), and a
+  long string cut keeps its quote (`"hello, ..."`); `.trigger()`
+  resolves; the built-ins without a name are in the search index under
+  their syntax (`xs[i]`); the fragment's source links for a program are
+  relative to its directory (never an absolute path or `..`); code spans
+  in prose have less padding, so "(`use board;`)" reads without gaps.
+
