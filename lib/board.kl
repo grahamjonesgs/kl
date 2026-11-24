@@ -1,28 +1,28 @@
-// lib/board.kl: KlaussCPU's devices for Kl programs (`use board;`).
-//
-// GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by
-//     klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
-// Don't edit it; change the overrides (or the map) and regenerate.
-//
-// Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so
-// klausscpu-linux programs may use them; bare-metal programs may use all.
-// `waitable` ones the driver can wait on in the kernel (`wait change`).
-//
-// Sections of the map not generated (not in the overrides):
-//     AMP core 2 mailbox
-//     SD card
-//     QSPI flash
-//     Ethernet (LiteEth)
-//     Crypto: SHA-256
-//     HMAC-SHA-256 wrapper
+//! KlaussCPU's devices for Kl programs (`use board;`): lib/board.kl.
+//!
+//! GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by
+//! `klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl`.
+//! Don't edit it; change the overrides (or the map) and regenerate.
+//!
+//! Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so
+//! klausscpu-linux programs may use them; bare-metal programs may use all.
+//! `waitable` ones the driver can wait on in the kernel (`wait change`).
+//!
+//! Sections of the map not generated (not in the overrides):
+//! - AMP core 2 mailbox
+//! - SD card
+//! - QSPI flash
+//! - Ethernet (LiteEth)
+//! - Crypto: SHA-256
+//! - HMAC-SHA-256 wrapper
 
-// Rgb (MMIO_MAP.md "RGB LED", base 0xF0020000)
+/// Rgb: MMIO_MAP.md's section "RGB LED", base 0xF0020000.
 device Rgb at 0xF002_0000 {
     reg led1 : RW u12 @ 0x00 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 } // RGB1
     reg led2 : RW u12 @ 0x08 linux { r: bits 11..8, g: bits 7..4, b: bits 3..0 } // RGB2
 }
 
-// Seg7 (MMIO_MAP.md "7-Segment Display", base 0xF0030000)
+/// Seg7: MMIO_MAP.md's section "7-Segment Display", base 0xF0030000.
 device Seg7 at 0xF003_0000 {
     reg low : W u16, R u32 @ 0x00 linux;                     // SEG_LOW
     reg high : W u16, R u32 @ 0x08 linux;                    // SEG_HIGH
@@ -32,20 +32,20 @@ device Seg7 at 0xF003_0000 {
     reg mode : R u1 @ 0x28 linux;                            // SEG_MODE
 }
 
-// Board (MMIO_MAP.md "LEDs and switches", base 0xF0040000)
+/// Board: MMIO_MAP.md's section "LEDs and switches", base 0xF0040000.
 device Board at 0xF004_0000 {
     reg leds : RW u16 @ 0x00 linux;                          // LEDS
     reg switches : R u16 @ 0x08 linux waitable { sw0: bit 0, sw1: bit 1, sw2: bit 2, sw3: bit 3, sw4: bit 4, sw5: bit 5, sw6: bit 6, sw7: bit 7, sw8: bit 8, sw9: bit 9, sw10: bit 10, sw11: bit 11, sw12: bit 12, sw13: bit 13, sw14: bit 14, sw15: bit 15 } // SWITCHES
 }
 
-// Uart (MMIO_MAP.md "UART", base 0xF0010000)
+/// Uart: MMIO_MAP.md's section "UART", base 0xF0010000.
 device Uart at 0xF001_0000 {
     reg tx_data : W u8 @ 0x00;                               // TX_DATA
     reg rx_data : R u8 @ 0x08 consuming;                     // RX_DATA
     reg status : R u3 @ 0x10 { tx_busy: bit 0, rx_empty: bit 1, rx_full: bit 2 } // STATUS
 }
 
-// Timer (MMIO_MAP.md "Timers / interrupts", base 0xF00F0000)
+/// Timer: MMIO_MAP.md's section "Timers / interrupts", base 0xF00F0000.
 device Timer at 0xF00F_0000 {
     reg mask : RW u4 @ 0x00 { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 } // INT_MASK
     reg pending : R u4 @ 0x08 { timer: bit 0, blitter: bit 1, eth_sd: bit 2, vga: bit 3 } // INT_PENDING
@@ -65,7 +65,7 @@ device Timer at 0xF00F_0000 {
     interrupt vsync = 3 ack Vga.status = 2;                  // interrupt source 3
 }
 
-// Cache (MMIO_MAP.md "Cache controller", base 0xF0050000)
+/// Cache: MMIO_MAP.md's section "Cache controller", base 0xF0050000.
 device Cache at 0xF005_0000 {
     reg ctrl : W u7 @ 0x00;                                  // CACHE_CTRL
     reg info : R u64 @ 0x08 { ways: bits 7..0, sets: bits 23..8, line_bytes: bits 31..24, total_bytes: bits 63..32 } // CACHE_INFO
@@ -84,7 +84,7 @@ device Cache at 0xF005_0000 {
     reg zero_lines : R u64 @ 0x70;                           // CNT_ZERO_LINES
 }
 
-// Perf (MMIO_MAP.md "Performance counters", base 0xF00D0000)
+/// Perf: MMIO_MAP.md's section "Performance counters", base 0xF00D0000.
 device Perf at 0xF00D_0000 {
     reg ctrl : RW u2 @ 0x00;                                 // PERF_CTRL
     reg cycles : R u64 @ 0x08;                               // PERF_CYCLES
@@ -134,14 +134,14 @@ device Perf at 0xF00D_0000 {
     reg l2_dma_miss : R u48 @ 0x168;                         // PERF_L2_DMA_MISS
 }
 
-// Trng (MMIO_MAP.md "Crypto: TRNG", base 0xF00C0000)
+/// Trng: MMIO_MAP.md's section "Crypto: TRNG", base 0xF00C0000.
 device Trng at 0xF00C_0000 {
     reg ctrl : RW u8 @ 0x00 { enable: bit 0, reseed: bit 1 } // TRNG_CTRL
     reg status : R u8 @ 0x08 { ready: bit 0, health_ok: bit 1 } // TRNG_STATUS
     reg data : R u64 @ 0x10 consuming;                       // TRNG_DATA
 }
 
-// Blit (MMIO_MAP.md "2D DMA blitter", base 0xF00E0000)
+/// Blit: MMIO_MAP.md's section "2D DMA blitter", base 0xF00E0000.
 device Blit at 0xF00E_0000 {
     reg ctrl : W u5 @ 0x00;                                  // BLIT_CTRL
     reg status : RW u2 @ 0x08;                               // BLIT_STATUS
@@ -159,7 +159,7 @@ device Blit at 0xF00E_0000 {
     reg chunk : RW u4 @ 0x68;                                // BLIT_CHUNK
 }
 
-// Aes (MMIO_MAP.md "Crypto: AES-128", base 0xF00A0000)
+/// Aes: MMIO_MAP.md's section "Crypto: AES-128", base 0xF00A0000.
 device Aes at 0xF00A_0000 {
     reg ctrl : W u8 @ 0x00;                                  // AES_CTRL
     reg status : R u8 @ 0x08 { busy: bit 0, done: bit 1 }    // AES_STATUS
@@ -175,7 +175,7 @@ device Aes at 0xF00A_0000 {
     reg cap : R u64 @ 0xF8;                                  // AES_CAP
 }
 
-// Gcm (MMIO_MAP.md "AES-GCM / GHASH", base 0xF00A0080)
+/// Gcm: MMIO_MAP.md's section "AES-GCM / GHASH", base 0xF00A0080.
 device Gcm at 0xF00A_0000 {
     reg ctrl : W u8 @ 0x80;                                  // GCM_CTRL
     reg status : R u8 @ 0x88 { busy: bit 0, done: bit 1 }    // GCM_STATUS
@@ -187,7 +187,7 @@ device Gcm at 0xF00A_0000 {
     reg tag1 : R u64 @ 0xB8;                                 // GCM_TAG1
 }
 
-// Vga (MMIO_MAP.md "VGA output", base 0xF0110000)
+/// Vga: MMIO_MAP.md's section "VGA output", base 0xF0110000.
 device Vga at 0xF011_0000 {
     reg ctrl : RW u6 @ 0x00 { scanout_en: bit 0, double: bit 1, bpp8: bit 2, test_pattern: bit 3, vsync_irq_en: bit 4, palette_view: bit 5 } // VGA_CTRL
     reg fb_base : RW u32 @ 0x08;                             // VGA_FB_BASE

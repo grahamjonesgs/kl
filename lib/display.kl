@@ -1,49 +1,49 @@
-// lib/display.kl: 7-segment patterns for Kl programs (`use display;`).
-//
-// Pure functions that compute a 64-bit pattern for the eight-digit display:
-// one byte per digit, byte 0 the rightmost digit and byte 7 the leftmost.
-// In each byte bits 0..6 are the segments a..g and bit 7 the decimal point,
-// 1 = lit:
-//
-//      aaa
-//     f   b
-//      ggg
-//     e   c
-//      ddd  .dp
-//
-// Nothing here touches a register (and nothing needs `use board;`), so it
-// works on every target. The display takes such a pattern through its
-// SEG_RAW register (`Seg7.raw = display.text("HELLO");`; bitstreams with
-// `Timer.cpu_features.seg_raw`).
-// For the hex registers it has now (Seg7.all, low and high), `bcd` turns a
-// number into binary-coded decimal.
-//
-// A module: write `display.text(...)`, `display.SEG_DP`, or bring names in
-// with `use display.{text, dec};`.
-//
-// The glyphs (glyph; either case unless both are listed):
-//
-//     0-9         the usual digits (O is drawn as 0)
-//     A b C d E F G H I J L P q r S t U y   the usual letters
-//     n o         N and O in lower case: n, o (O upper case is 0)
-//     c h u o     lower-case forms for c, h, u, o; C, H, U, O are upper
-//     K           an approximation: H with a top bar and no upper right
-//     M           an approximation: an upside-down U (a b c e f)
-//     V           drawn as u
-//     Z           drawn as 2
-//     W X         can't be drawn: '-'
-//     ' ' blank   '-' g      '_' d      '=' d g    '"' b f    '\'' b
-//     '[' a d e f            ']' a b c d           '?' a b e g
-//     '.'         the decimal point alone
-//     anything else           '-' (segment g)
+//! 7-segment patterns for the eight-digit display (`use display;`).
+//!
+//! Pure functions that compute a 64-bit pattern: one byte per digit, byte 0 the rightmost digit
+//! and byte 7 the leftmost. In each byte bits 0..6 are the segments a..g and bit 7 the decimal
+//! point, 1 = lit:
+//!
+//!      aaa
+//!     f   b
+//!      ggg
+//!     e   c
+//!      ddd  .dp
+//!
+//! Nothing here touches a register (nor needs `use board;`), so it works on every target. The
+//! display takes a pattern through SEG_RAW (`Seg7.raw = display.text("HELLO");`, on bitstreams
+//! with `Timer.cpu_features.seg_raw`); for the hex registers (`Seg7.all`, `low`, `high`) `bcd`
+//! gives binary-coded decimal. The glyphs (`glyph`; either case unless both are listed):
+//!
+//!     0-9         the usual digits (O is drawn as 0)
+//!     A b C d E F G H I J L P q r S t U y   the usual letters
+//!     n o         N and O in lower case: n, o (O upper case is 0)
+//!     c h u o     lower-case forms for c, h, u, o; C, H, U, O are upper
+//!     K           an approximation: H with a top bar and no upper right
+//!     M           an approximation: an upside-down U (a b c e f)
+//!     V           drawn as u
+//!     Z           drawn as 2
+//!     W X         can't be drawn: '-'
+//!     ' ' blank   '-' g      '_' d      '=' d g    '"' b f    '\'' b
+//!     '[' a d e f            ']' a b c d           '?' a b e g
+//!     '.'         the decimal point alone
+//!     anything else           '-' (segment g)
 
+/// Segment a, the top bar: bit 0 of a digit's byte.
 pub let SEG_A: u8 = 0x01;      // top
+/// Segment b, the upper right: bit 1 of a digit's byte.
 pub let SEG_B: u8 = 0x02;      // upper right
+/// Segment c, the lower right: bit 2 of a digit's byte.
 pub let SEG_C: u8 = 0x04;      // lower right
+/// Segment d, the bottom bar: bit 3 of a digit's byte.
 pub let SEG_D: u8 = 0x08;      // bottom
+/// Segment e, the lower left: bit 4 of a digit's byte.
 pub let SEG_E: u8 = 0x10;      // lower left
+/// Segment f, the upper left: bit 5 of a digit's byte.
 pub let SEG_F: u8 = 0x20;      // upper left
+/// Segment g, the middle bar: bit 6 of a digit's byte.
 pub let SEG_G: u8 = 0x40;      // middle
+/// The decimal point, bit 7 of a digit's byte: `text` lights it for a '.'.
 pub let SEG_DP: u8 = 0x80;     // the decimal point
 
 /// Every digit blank.

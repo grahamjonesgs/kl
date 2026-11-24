@@ -1,30 +1,30 @@
-// lib/os.kl: a Linux program's surroundings (`use os;`): its arguments,
-// environment and exit status, standard input and error, files, and time.
-//
-// For the Linux targets only (x86_64-linux and klausscpu-linux): on bare
-// metal there is no operating system, and `use os;` is an error there
-// (`uart` is the bare-metal I/O).
-//
-// It is Kl over the C library (`extern fn`, milestone F). The runtime
-// (runtime/klrt.c, the `kl_os_` functions) adds only what Kl can't do:
-// keeping main's argc and argv, calling `open` (a C variadic function),
-// leaving through the runtime's exit (what `print` buffered is flushed
-// first), a static message for every errno, and counting open files for
-// `--leak-check`. `os.eprint` is built into klc, as `print` is.
-//
-//     use os;
-//
-//     fn main() -> Result<(), os.Error> {
-//         let args = os.args();
-//         if args.len != 2 {
-//             os.eprint("usage: ", args[0], " FILE\n");
-//             os.exit(2);
-//         }
-//         let text = os.read_file(args[1])?;
-//         defer free(text);
-//         print(text.len, " bytes\n");
-//         Ok(())
-//     }
+//! A Linux program's surroundings (`use os;`): its arguments, environment and exit
+//! status, standard input and error, files, and time.
+//!
+//! For the Linux targets only (x86_64-linux and klausscpu-linux): on bare
+//! metal there is no operating system, and `use os;` is an error there
+//! (`uart` is the bare-metal I/O).
+//!
+//! It is Kl over the C library (`extern fn`). The runtime (runtime/klrt.c, the `kl_os_`
+//! functions) adds only what Kl can't do: keeping main's argc and argv, calling `open` (a C
+//! variadic function), leaving through the runtime's exit (what `print` buffered is flushed
+//! first), a static message for every errno, and counting open files for `--leak-check`.
+//! `os.eprint` is built into klc, as `print` is. A program that prints a file's size:
+//! ```kl no_run
+//! use os;
+//!
+//! fn main() -> Result<(), os.Error> {
+//!     let args = os.args();
+//!     if args.len != 2 {
+//!         os.eprint("usage: ", args[0], " FILE\n");
+//!         os.exit(2);
+//!     }
+//!     let text = os.read_file(args[1])?;
+//!     defer free(text);
+//!     print(text.len, " bytes\n");
+//!     Ok(())
+//! }
+//! ```
 use c;
 
 // ---- the C library and the runtime -----------------------------------------
@@ -302,19 +302,19 @@ pub struct File {
     at: i64,
 }
 
-/// Opens the file at `path` for reading.
+/// Opens the file at `path` for reading; `Err` if it can't (`e.kind()` says why).
 pub fn open(path: str) -> Result<File, Error> {
     open_as(path, 0)
 }
 
 /// Opens the file at `path` for writing, creating it if it isn't there and
-/// emptying it if it is.
+/// emptying it if it is; `Err` if it can't (a missing directory, no permission).
 pub fn create(path: str) -> Result<File, Error> {
     open_as(path, 1)
 }
 
 /// Opens the file at `path` for writing at its end, creating it if it
-/// isn't there.
+/// isn't there; `Err` if it can't.
 pub fn append_to(path: str) -> Result<File, Error> {
     open_as(path, 2)
 }
@@ -439,7 +439,7 @@ impl File {
     }
 }
 
-/// The whole file at `path`, as a String to `free`.
+/// The whole file at `path`, as a String to `free`; `Err` if it can't be opened or read.
 pub fn read_file(path: str) -> Result<String, Error> {
     var f = open(path)?;
     var s: String = [];
@@ -466,7 +466,7 @@ pub fn write_file(path: str, bytes: []const u8) -> Result<(), Error> {
     closed
 }
 
-/// Removes the file at `path`.
+/// Removes the file at `path`; `Err` if it can't (`ErrorKind.NotFound` if it isn't there).
 pub fn remove(path: str) -> Result<(), Error> {
     if has_nul(path) {
         return Err(Error { errno: EINVAL });

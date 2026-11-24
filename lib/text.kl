@@ -1,12 +1,12 @@
-// lib/text.kl: helpers for str (`use text;`): parsing integers, trimming,
-// prefixes and suffixes, finding, and splitting on a character.
-//
-// A str is a view, so what these return is a view of the str given (the
-// one-input rule): it can be used, compared and printed, and copied into a
-// String to keep. A split keeps only a position, in a `text.Split`, and
-// takes the str again at each step. `==` compares strs already.
-//
-// Pure code: it works on every target and allocates nothing.
+//! Helpers for str (`use text;`): parsing integers, trimming, prefixes and suffixes,
+//! finding, and splitting on a character. Pure code: every target, nothing allocated.
+//!
+//! A str is a view, so what these return is a view of the str given (the one-input
+//! rule): use, compare or print it, or copy it into a String to keep. `==` compares strs.
+//! ```kl
+//! assert_eq(text.parse_int(text.trim(" 42\n")), Ok(42));
+//! ```
+//! A split keeps only a position, in a `text.Split`, and takes the str again at each step.
 
 /// Why `parse_int` couldn't read a number.
 pub enum ParseError {
@@ -146,13 +146,13 @@ pub struct Split {
     done: bool,
 }
 
-/// A split on `sep`, at the start: give the str to `next` or `next_word`
-/// each time.
-///
-///     var parts = text.split(',');
-///     while let Some(field) = parts.next(line) {   // text.next(&parts, line)
-///         ...
-///     }
+/// A split on `sep`, at the start: give the str to `next` or `next_word` each time:
+/// ```kl
+/// var parts = text.split(',');
+/// while let Some(field) = parts.next("a,,b") {   // text.next(&parts, "a,,b")
+///     print("[", field, "]");                    // [a][][b]
+/// }
+/// ```
 pub fn split(sep: u8) -> Split {
     Split { at: 0, sep: sep as i64, done: false }
 }

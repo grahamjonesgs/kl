@@ -1,21 +1,21 @@
-// lib/fmt.kl: numbers as text, padded to a width (`use fmt;`): what
-// `print` and `append` can't do.
-//
-// Hex (lower case) and binary, padded with zeros; decimal, padded with
-// spaces; each `_fill` form takes the padding character. The width is the
-// least number of characters (the sign included): a number that needs more
-// takes more, nothing is cut. Each function appends to a String:
-//
-//     fmt.hex(&s, 0xBEEF, 8);          // "0000beef"
-//     fmt.dec(&s, -42, 6);             // "   -42"
-//     fmt.bin_fill(&s, 5, 8, '.');     // ".....101"
-//
-// and each has a `print_` form that writes straight out instead, as
-// `print` does, so a bare-metal program needn't allocate:
-//
-//     fmt.print_bin(Board.switches as u64, 16);    // 0000000010100101
-//
-// Pure code: it works on every target, and allocates nothing of its own.
+//! Numbers as text, padded to a width (`use fmt;`): what `print` and `append` can't do.
+//!
+//! Hex (lower case) and binary, padded with zeros; decimal, padded with spaces; each
+//! `_fill` form takes the padding character. The width is the least number of
+//! characters (the sign included): a number that needs more takes more, nothing is
+//! cut. Each function appends to a String:
+//!
+//! ```kl
+//! var s: String = [];
+//! fmt.hex(&s, 0xBEEF, 8);          // "0000beef"
+//! fmt.dec(&s, -42, 6);             // "   -42"
+//! fmt.bin_fill(&s, 5, 8, '.');     // ".....101"
+//! assert_eq(s, "0000beef   -42.....101");
+//! free(s);
+//! ```
+//! Each has a `print_` form that writes straight out instead, as `print` does, so a
+//! bare-metal program needn't allocate: `fmt.print_bin(Board.switches as u64, 16)`
+//! prints `0000000010100101`. Pure code: it works on every target, allocating nothing.
 
 /// The digits, as text: one is `DIGITS[d..d + 1]`.
 let DIGITS = "0123456789abcdef";

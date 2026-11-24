@@ -341,15 +341,15 @@ fn is_ident(s: &str) -> bool {
 fn emit(devices: &[OvDevice], sections: &[Section]) -> Result<String, String> {
     let mut out = String::new();
     out.push_str(
-        "// lib/board.kl: KlaussCPU's devices for Kl programs (`use board;`).\n\
-         //\n\
-         // GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by\n\
-         //     klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl\n\
-         // Don't edit it; change the overrides (or the map) and regenerate.\n\
-         //\n\
-         // Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so\n\
-         // klausscpu-linux programs may use them; bare-metal programs may use all.\n\
-         // `waitable` ones the driver can wait on in the kernel (`wait change`).\n",
+        "//! KlaussCPU's devices for Kl programs (`use board;`): lib/board.kl.\n\
+         //!\n\
+         //! GENERATED from klaussCPU's MMIO_MAP.md and lib/board.overrides by\n\
+         //! `klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl`.\n\
+         //! Don't edit it; change the overrides (or the map) and regenerate.\n\
+         //!\n\
+         //! Registers marked `linux` are the ones /dev/klausscpu-mmio allows, so\n\
+         //! klausscpu-linux programs may use them; bare-metal programs may use all.\n\
+         //! `waitable` ones the driver can wait on in the kernel (`wait change`).\n",
     );
     let mut errors = Vec::new();
     let mut used_sections = Vec::new();
@@ -376,7 +376,7 @@ fn emit(devices: &[OvDevice], sections: &[Section]) -> Result<String, String> {
         // Registers are 64-bit doublewords: addr[15:0] is the offset in the
         // device's 64 KiB window, which is what the tables give.
         let base = sec.base & !0xFFFF;
-        let _ = writeln!(body, "\n// {} (MMIO_MAP.md \"{}\", base 0x{:X})", dev.name, sec.title, sec.base);
+        let _ = writeln!(body, "\n/// {}: MMIO_MAP.md's section \"{}\", base 0x{:X}.", dev.name, sec.title, sec.base);
         let _ = writeln!(body, "device {} at 0x{:04X}_{:04X} {{", dev.name, base >> 16, base & 0xFFFF);
         for r in &sec.regs {
             let ov = dev.regs.iter().find(|o| o.table == r.name);
@@ -455,9 +455,9 @@ fn emit(devices: &[OvDevice], sections: &[Section]) -> Result<String, String> {
         return Err(format!("klc gen-board:\n  {}", errors.join("\n  ")));
     }
     let others: Vec<&str> = sections.iter().map(|s| s.title.as_str()).filter(|t| !used_sections.iter().any(|u| u == t)).collect();
-    out.push_str("//\n// Sections of the map not generated (not in the overrides):\n");
+    out.push_str("//!\n//! Sections of the map not generated (not in the overrides):\n");
     for t in others {
-        let _ = writeln!(out, "//     {t}");
+        let _ = writeln!(out, "//! - {t}");
     }
     out.push_str(&body);
     Ok(out)

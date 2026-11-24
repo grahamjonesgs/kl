@@ -1,16 +1,16 @@
-// lib/uart.kl: the UART byte by byte, for bare-metal programs (`use uart;`).
-//
-// `print` already writes to the UART on bare metal; this module adds input,
-// single bytes and a line editor for a command shell. Under Linux the UART
-// is the kernel's console and /dev/klausscpu-mmio doesn't allow it, so this
-// module is for `--target klausscpu-none`: in a klausscpu-linux program a
-// call of its functions is an error. (On the PC the mock's registers
-// read 0 unless a test sets them: writes go to its log, and `getc` reads
-// zeros at once.)
-//
-// The transmitter takes one byte at a time and drops a byte written while
-// it is busy, so every write waits for it first. Output may be mixed with
-// `print`'s: both wait for the transmitter.
+//! The UART byte by byte, for bare-metal programs (`use uart;`).
+//!
+//! `print` already writes to the UART on bare metal; this module adds input,
+//! single bytes and a line editor for a command shell. Under Linux the UART
+//! is the kernel's console and /dev/klausscpu-mmio doesn't allow it, so this
+//! module is for `--target klausscpu-none`: in a klausscpu-linux program a
+//! call of its functions is an error. (On the PC the mock's registers
+//! read 0 unless a test sets them: writes go to its log, and `getc` reads
+//! zeros at once.)
+//!
+//! The transmitter takes one byte at a time and drops a byte written while
+//! it is busy, so every write waits for it first. Output may be mixed with
+//! `print`'s: both wait for the transmitter.
 use board;
 
 /// The last line `read_line` read ended with a CR: a LF right after it is

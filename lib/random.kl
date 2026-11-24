@@ -1,18 +1,18 @@
-// lib/random.kl: random numbers (`use random;`).
-//
-// A seeded pseudo-random generator, xorshift64* (Vigna, 2016): fast, 64
-// bits of state, good enough for games, tests and jitter, and the same
-// sequence for the same seed on every target. Not for keys or anything
-// secret. `below` and `range` have no modulo bias.
-//
-//     var rng = random.seed(42);
-//     let die = rng.range(1, 7);    // 1 to 6: random.range(&rng, 1, 7)
-//
-// `hardware` reads the board's true random number generator (the TRNG,
-// MMIO_MAP.md "Crypto: TRNG"). Its registers aren't ones Linux lets a
-// program use (they aren't `linux` in lib/board.kl), so `hardware` and
-// `from_hardware` are for bare metal: under klausscpu-linux a call of
-// either is a compile error. The rest works everywhere.
+//! Random numbers (`use random;`).
+//!
+//! A seeded pseudo-random generator, xorshift64* (Vigna, 2016): fast, 64 bits of state, good
+//! enough for games, tests and jitter, and the same sequence for the same seed on every target.
+//! Not for keys or anything secret. `below` and `range` have no modulo bias.
+//! ```kl
+//! var rng = random.seed(42);
+//! let die = rng.range(1, 7);    // 1 to 6: random.range(&rng, 1, 7)
+//! assert(die >= 1 && die <= 6);
+//! ```
+//! `hardware` reads the board's true random number generator (the TRNG,
+//! MMIO_MAP.md "Crypto: TRNG"). Its registers aren't ones Linux lets a
+//! program use (they aren't `linux` in lib/board.kl), so `hardware` and
+//! `from_hardware` are for bare metal: under klausscpu-linux a call of
+//! either is a compile error. The rest works everywhere.
 use board;
 
 /// A generator's state. Make one with `seed` (or `from_hardware`); the
@@ -50,7 +50,7 @@ pub fn next(r: *Rng) -> u64 {
 }
 
 /// A number from 0 to `n` - 1, each equally likely (`n` must be at least
-/// 1). The numbers of `next` past the largest multiple of `n` are drawn
+/// 1: 0 panics). The numbers of `next` past the largest multiple of `n` are drawn
 /// again, so that no remainder comes up more often than another.
 pub fn below(r: *Rng, n: u64) -> u64 {
     if n == 0 {
@@ -67,7 +67,7 @@ pub fn below(r: *Rng, n: u64) -> u64 {
 }
 
 /// A number from `lo` to `hi` - 1, as `lo..hi` counts (`hi` must be above
-/// `lo`).
+/// `lo`, else it panics).
 pub fn range(r: *Rng, lo: i64, hi: i64) -> i64 {
     if hi <= lo {
         panic("random.range: hi must be above lo (it gives lo to hi - 1)");
