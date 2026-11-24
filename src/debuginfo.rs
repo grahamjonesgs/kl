@@ -232,10 +232,14 @@ impl Di {
             }
             Type::Struct(sid) => {
                 let fields = prog.structs[*sid].fields.clone();
+                // A tuple's elements (milestone Q) are `_0`, `_1`, ..., as a
+                // variant's values: names lldb can write (`t._0`).
+                let tuple = prog.structs[*sid].tuple;
                 let mut members = Vec::new();
                 for (n, ft) in &fields {
                     let (s, a) = size_align(ft, &d);
-                    members.push((n.clone(), self.ty(prog, ft), s, a));
+                    let n = if tuple { format!("_{n}") } else { n.clone() };
+                    members.push((n, self.ty(prog, ft), s, a));
                 }
                 self.record(id, "DW_TAG_structure_type", &name, &members, size, align);
             }

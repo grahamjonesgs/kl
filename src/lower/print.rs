@@ -313,6 +313,17 @@ impl Module<'_> {
             g.emit("%sp = call ptr @llvm.stacksave.p0()");
         }
         match &kind {
+            // A tuple (milestone Q): `(1, "a")`, `(1,)`.
+            PrintKind::Val(t @ Type::Struct(id)) if self.prog.structs[*id].tuple => {
+                let st = self.llty(t);
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (i, ft) in fields.iter().enumerate() {
+                    self.put_lit(&mut g, if i == 0 { "(" } else { ", " });
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {i}"));
+                    self.gen_put(&mut g, ft, &fp);
+                }
+                self.put_lit(&mut g, if fields.len() == 1 { ",)" } else { ")" });
+            }
             PrintKind::Val(t @ Type::Struct(id)) => {
                 let st = self.llty(t);
                 let def = &self.prog.structs[*id];

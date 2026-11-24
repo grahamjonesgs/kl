@@ -991,6 +991,12 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let doc = ix.struct_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
             with_doc(md_code(&format!("struct {} {{\n{}\n}}", st.name, fields.join("\n"))), &doc)
         }
+        // A tuple's element (milestone Q).
+        Def::Field(id, i) if ix.structs[*id].tuple => {
+            let st = &ix.structs[*id];
+            let (n, t) = &st.fields[*i];
+            format!("{}\n\nelement {n} of the tuple `{}`", md_code(&format!(".{n}: {}", show(a, t))), st.name)
+        }
         Def::Field(id, i) => {
             let st = &ix.structs[*id];
             let (n, t) = &st.fields[*i];
@@ -1418,7 +1424,7 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         let Some(l) = label(&f.name).filter(|l| !l.is_empty()) else { continue };
         out.push(item(&l, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span)));
     }
-    for (i, st) in ix.structs.iter().enumerate() {
+    for (i, st) in ix.structs.iter().enumerate().filter(|(_, st)| !st.tuple) {
         let Some(l) = label(&st.name) else { continue };
         out.push(item(&l, kind::CI_STRUCT, "struct".into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }
@@ -1598,6 +1604,10 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         {
             let mut out: Vec<Json> = ix.enums[id].variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
             out.extend(type_functions(a, crate::names::Owner::Enum(id), false, dot as u32));
+            // A C-like enum's `from_int` (milestone Q).
+            if !ix.enums[id].tagged {
+                out.push(item("from_int", kind::CI_FUNCTION, format!("fn from_int(n) -> Option<{}>", ix.enums[id].name), &builtin_doc("from_int")));
+            }
             return out;
         }
         if chain.len() == 2
@@ -1632,6 +1642,10 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
         {
             let mut out: Vec<Json> = ix.enums[id].variants.iter().map(|v| item(&v.name, kind::CI_ENUM_MEMBER, variant_text(a, v), "")).collect();
             out.extend(type_functions(a, crate::names::Owner::Enum(id), false, dot as u32));
+            // A C-like enum's `from_int` (milestone Q).
+            if !ix.enums[id].tagged {
+                out.push(item("from_int", kind::CI_FUNCTION, format!("fn from_int(n) -> Option<{}>", ix.enums[id].name), &builtin_doc("from_int")));
+            }
             return out;
         }
         if chain.len() == 1

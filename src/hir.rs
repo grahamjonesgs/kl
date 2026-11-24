@@ -7,7 +7,7 @@
 use crate::ast::{BinOp, UnOp};
 use crate::device::{RegDef, RegId};
 use crate::diag::Span;
-use crate::types::{Defs, EnumId, Enums, StructDef, Type};
+use crate::types::{Defs, EnumId, Enums, Structs, Type};
 
 pub type LocalId = usize;
 pub type FuncId = usize;
@@ -15,7 +15,7 @@ pub type FuncId = usize;
 pub type GlobalId = usize;
 
 pub struct Program {
-    pub structs: Vec<StructDef>,
+    pub structs: Structs,
     pub enums: Enums,
     pub funcs: Vec<Func>,
     /// Every device register (RegAccess::reg indexes this).
@@ -317,6 +317,11 @@ pub enum ExprKind {
     /// content. The operands' types are the same, or both sequences of
     /// the same element type (check.rs `seq_elem`).
     Equal(bool, Box<Expr>, Box<Expr>),
+    /// `a < b` (`<=`, `>`, `>=`) on two sequences of one integer element
+    /// type (milestone Q): str, String, slices, arrays and `[dyn]` arrays,
+    /// in lexicographic order (element by element, then the length; bytes
+    /// unsigned, as memcmp). Evaluated as `Equal` is.
+    Order(BinOp, Box<Expr>, Box<Expr>),
 }
 
 /// Where `H::Print` writes its values (milestone P).
@@ -343,22 +348,57 @@ pub struct Arm {
     pub body: Expr,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum Pat {
     /// `_`.
     Wild,
-    /// A name bound to the whole value.
+    /// A name bound to the whole value (at its depth).
     Bind(LocalId),
-    /// An integer literal, as the bit pattern for the scrutinee's type.
+    /// An integer literal, as the bit pattern for the value's type.
     Int(u64),
     Bool(bool),
-    /// A variant (by index) with a local or nothing for each of its values.
-    Variant(usize, Vec<Option<LocalId>>),
+    /// A variant (by index) with a pattern for each of its values (since
+    /// milestone Q any pattern; before, a name or `_`).
+    Variant(usize, Vec<Pat>),
+    /// A struct or a tuple (milestone Q): a pattern for each field, in the
+    /// fields' order (`_` for those a struct pattern doesn't name).
+    Struct(Vec<Pat>),
+    /// A string literal (milestone Q): a str or String with these bytes.
+    Str(Vec<u8>),
 }
 
 impl Pat {
-    /// Matches every value.
+    /// Matches every value (at the top: no test is needed).
     pub fn irrefutable(&self) -> bool {
-        matches!(self, Pat::Wild | Pat::Bind(_))
+        match self {
+            Pat::Wild | Pat::Bind(_) => true,
+            Pat::Struct(ps) => ps.iter().all(Pat::irrefutable),
+            _ => false,
+        }
+    }
+
+    /// The names the pattern binds, at any depth, in order.
+    pub fn binds(&self) -> Vec<LocalId> {
+        let mut out = Vec::new();
+        self.each_bind(&mut |id| out.push(id));
+        out
+    }
+
+    fn each_bind(&self, f: &mut dyn FnMut(LocalId)) {
+        match self {
+            Pat::Bind(id) => f(*id),
+            Pat::Variant(_, ps) | Pat::Struct(ps) => ps.iter().for_each(|p| p.each_bind(f)),
+            Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) => {}
+        }
+    }
+
+    /// Only names and `_` below the top (no test inside): the forms of
+    /// before milestone Q.
+    pub fn flat(&self) -> bool {
+        match self {
+            Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(_))),
+            Pat::Struct(_) | Pat::Str(_) => false,
+            _ => true,
+        }
     }
 }

@@ -453,6 +453,42 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on tuples (milestone Q): tests/debug/tuple/main.kl; kl_lldb.py's
+/// tuple formatter shows `(3, 4)`, `(7,)`, `("hi", true)`, and the
+/// elements are `_0`, `_1`.
+pub fn lldb_tuple(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/tuple");
+    let exe = out_dir.join("tuple.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable p n w o".into(),
+        "frame variable p._1".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "((i64, i64)) p = (3, 4)",
+        "((i64,)) n = (7,)",
+        "((str, bool)) w = (\"hi\", true)",
+        "(Option<(i64, i64)>) o = Some((1, 2))",
+        "(i64) p._1 = 4",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "tuple")?;
+    in_order(&out, &expect)
+}
+
 /// lldb across C and Kl (milestone F): tests/debug/ffi/main.kl calls C,
 /// which calls back an `export fn`. A breakpoint by file:line in it,
 /// `bt` through the C wrapper and the C function to Kl's main, the C

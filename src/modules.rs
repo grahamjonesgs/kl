@@ -27,7 +27,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::ast::{self, Block, Expr, ExprKind, ForIter, Item, PatKind, Pattern, Stmt, TypeExpr, TypeExprKind};
+use crate::ast::{self, Block, Expr, ExprKind, ForIter, Item, PatKind, Pattern, RangeOp, Stmt, TypeExpr, TypeExprKind};
 use crate::diag::{Diag, Diags, Source, Span};
 use crate::{lexer, parser};
 
@@ -699,16 +699,28 @@ impl Rewriter<'_> {
                     self.ty(r);
                 }
             }
-            TypeExprKind::Generic(_, args) => args.iter_mut().for_each(|a| self.ty(a)),
+            TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter_mut().for_each(|a| self.ty(a)),
             TypeExprKind::Unit | TypeExprKind::Never => {}
         }
     }
 
-    /// A pattern's enum, if it names one (`m.E.V`).
+    /// The enums and structs a pattern names (`m.E.V`, `m.P { .. }`), at
+    /// any depth (milestone Q).
     fn pat(&mut self, p: &Pattern) {
-        if let PatKind::Variant { enum_name, .. } = &p.kind {
-            let (n, sp) = (enum_name.name.clone(), enum_name.span);
-            self.path(&n, sp, "enum");
+        match &p.kind {
+            PatKind::Variant { enum_name, fields, .. } => {
+                let (n, sp) = (enum_name.name.clone(), enum_name.span);
+                self.path(&n, sp, "enum");
+                fields.iter().flatten().for_each(|q| self.pat(q));
+            }
+            PatKind::Builtin { fields, .. } => fields.iter().flatten().for_each(|q| self.pat(q)),
+            PatKind::Tuple(ps) => ps.iter().for_each(|q| self.pat(q)),
+            PatKind::Struct { name, fields, .. } => {
+                let (n, sp) = (name.name.clone(), name.span);
+                self.path(&n, sp, "struct");
+                fields.iter().for_each(|(_, q)| self.pat(q));
+            }
+            PatKind::Wild | PatKind::Bind(_) | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) => {}
         }
     }
 
@@ -736,10 +748,15 @@ impl Rewriter<'_> {
             Stmt::Defer(s) => self.stmt(s),
             Stmt::WaitUntil(e, _) => self.expr(e),
             Stmt::Expr { expr, .. } => self.expr(expr),
-            Stmt::LetElse { pat, init, els, .. } => {
+            Stmt::LetElse { pat, ty, init, els, .. } => {
                 self.pat(pat);
+                if let Some(t) = ty {
+                    self.ty(t);
+                }
                 self.expr(init);
-                self.block(els);
+                if let Some(els) = els {
+                    self.block(els);
+                }
             }
         }
     }
@@ -759,7 +776,11 @@ impl Rewriter<'_> {
                 self.path(&n, sp, "struct");
                 fields.iter_mut().for_each(|(_, v)| self.expr(v));
             }
-            ExprKind::ArrayLit(xs) => xs.iter_mut().for_each(|x| self.expr(x)),
+            ExprKind::ArrayLit(xs) | ExprKind::Tuple(xs) => xs.iter_mut().for_each(|x| self.expr(x)),
+            ExprKind::Range(lo, hi, _) => {
+                self.expr(lo);
+                self.expr(hi);
+            }
             ExprKind::ArrayRepeat(x, n) | ExprKind::Binary(_, x, n) | ExprKind::Index(x, n) => {
                 self.expr(x);
                 self.expr(n);
@@ -810,12 +831,18 @@ impl Rewriter<'_> {
                 self.expr(c);
                 self.block(b);
             }
-            ExprKind::Loop(_, b) | ExprKind::Block(b) | ExprKind::Critical(b) | ExprKind::Unsafe(b) => self.block(b),
-            ExprKind::For(_, _, it, b) => {
+            ExprKind::Loop(_, b) | ExprKind::Block(b) | ExprKind::Critical(b) | ExprKind::Unsafe(b) | ExprKind::LabeledBlock(_, b) => self.block(b),
+            ExprKind::For(_, p, it, b) => {
+                self.pat(p);
                 match it {
-                    ForIter::Range(lo, hi, _) => {
+                    ForIter::Range(lo, hi, _, ops) => {
                         self.expr(lo);
                         self.expr(hi);
+                        for op in ops {
+                            if let RangeOp::StepBy(k, _) = op {
+                                self.expr(k);
+                            }
+                        }
                     }
                     ForIter::Each(x) => self.expr(x),
                 }

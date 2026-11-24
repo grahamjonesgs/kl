@@ -34,9 +34,9 @@ fn param(Ok: i64) {}
 // error: option_types.kl:15:12: error: `i64` takes no type arguments
 // error: option_types.kl:16:12: error: unknown type `Vec`
 // error: option_types.kl:17:12: error: a `Result` can't hold both an owner (String) and a view (str)
-// error: option_types.kl:18:15: error: expected `else { ... }`: a `let` with a pattern needs an `else` block
+// error: option_types.kl:18:9: error: mismatched types: the value is i64, but this pattern is a variant of `Result`
 // error: option_types.kl:19:13: error: `Option` is a type, not a value
-// error: option_types.kl:20:9: error: `None` can't name a variable: it is a variant of the built-in `Option`, written bare
+// error: option_types.kl:20:9: error: mismatched types: the value is i64, but this pattern is a variant of `Option`
 // error: option_types.kl:23:10: error: `Ok` can't name a variable: it is a variant of the built-in `Result`, written bare
 // error: help: its variants are written bare: `Some(x)` and `None`
 // error: note: only the built-in `Option<T>` and `Result<T, E>` take type arguments: Kl has no generics of its own

@@ -217,7 +217,9 @@ fn label_stmt(s: &ast::Stmt, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
         S::Expr { expr, .. } => label_expr(expr, stack, out),
         S::LetElse { init, els, .. } => {
             label_expr(init, stack, out);
-            label_block(els, stack, out);
+            if let Some(els) = els {
+                label_block(els, stack, out);
+            }
         }
     }
 }
@@ -254,8 +256,8 @@ fn label_expr(e: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
             }
         }
         E::StructLit { fields, .. } => fields.iter().for_each(|(_, v)| sub(v, stack, out)),
-        E::ArrayLit(xs) => xs.iter().for_each(|x| sub(x, stack, out)),
-        E::ArrayRepeat(x, n) | E::Binary(_, x, n) | E::Index(x, n) => {
+        E::ArrayLit(xs) | E::Tuple(xs) => xs.iter().for_each(|x| sub(x, stack, out)),
+        E::ArrayRepeat(x, n) | E::Binary(_, x, n) | E::Index(x, n) | E::Range(x, n, _) => {
             sub(x, stack, out);
             sub(n, stack, out);
         }
@@ -295,15 +297,22 @@ fn label_expr(e: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
         E::For(l, _, it, b) => {
             // The range or array is evaluated outside the loop.
             match it {
-                ast::ForIter::Range(lo, hi, _) => {
+                ast::ForIter::Range(lo, hi, _, ops) => {
                     sub(lo, stack, out);
                     sub(hi, stack, out);
+                    for op in ops {
+                        if let ast::RangeOp::StepBy(k, _) = op {
+                            sub(k, stack, out);
+                        }
+                    }
                 }
                 ast::ForIter::Each(x) => sub(x, stack, out),
             }
             label_loop(l, e.span, stack, out, &mut |st, o| label_block(b, st, o));
         }
         E::Block(b) | E::Critical(b) | E::Unsafe(b) => label_block(b, stack, out),
+        // A labelled block (milestone Q): its label, as a loop's.
+        E::LabeledBlock(l, b) => label_loop(&Some(l.clone()), e.span, stack, out, &mut |st, o| label_block(b, st, o)),
         E::Match(x, arms, _) => {
             sub(x, stack, out);
             for arm in arms {
@@ -439,6 +448,10 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
                 Some(e) => format!("`{b}` is a variant of the built-in `{}`: it can't be renamed", e.name()),
                 None => format!("`{b}` is built into Kl: it can't be renamed"),
             });
+        }
+        // A tuple's element (milestone Q): `.0` is its position.
+        Def::Field(id, _) if ix.structs.get(*id).is_some_and(|st| st.tuple) => {
+            return Err(format!("`.{name}` is an element of a tuple, named by its position: it can't be renamed"));
         }
         Def::Variant(id, _) if ix.enums[*id].generic.is_some() => {
             return Err(format!("`{name}` is a variant of the built-in `{}`: it can't be renamed", if name == "Some" || name == "None" { "Option" } else { "Result" }));
@@ -694,7 +707,8 @@ fn parts(e: &ast::Expr) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
         E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) | E::Field(x, _) => xs.push(x),
         E::Alloc(_, n) => xs.extend(n.as_deref()),
         E::StructLit { fields, .. } => xs.extend(fields.iter().map(|(_, v)| v)),
-        E::ArrayLit(v) => xs.extend(v.iter()),
+        E::ArrayLit(v) | E::Tuple(v) => xs.extend(v.iter()),
+        E::Range(x, y, _) => xs.extend([&**x, &**y]),
         E::ArrayRepeat(x, y) | E::Binary(_, x, y) | E::Index(x, y) => xs.extend([&**x, &**y]),
         E::Call(f, args) => {
             xs.push(f);
@@ -714,10 +728,17 @@ fn parts(e: &ast::Expr) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
             xs.push(c);
             bs.push(b);
         }
-        E::Loop(_, b) | E::Block(b) | E::Critical(b) | E::Unsafe(b) => bs.push(b),
+        E::Loop(_, b) | E::Block(b) | E::Critical(b) | E::Unsafe(b) | E::LabeledBlock(_, b) => bs.push(b),
         E::For(_, _, it, b) => {
             match it {
-                ast::ForIter::Range(lo, hi, _) => xs.extend([&**lo, &**hi]),
+                ast::ForIter::Range(lo, hi, _, ops) => {
+                    xs.extend([&**lo, &**hi]);
+                    for op in ops {
+                        if let ast::RangeOp::StepBy(k, _) = op {
+                            xs.push(k);
+                        }
+                    }
+                }
                 ast::ForIter::Each(x) => xs.push(x),
             }
             bs.push(b);
@@ -757,7 +778,7 @@ fn block_parts(b: &ast::Block) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
             S::Expr { expr, .. } => xs.push(expr),
             S::LetElse { init, els, .. } => {
                 xs.push(init);
-                bs.push(els);
+                bs.extend(els.iter());
             }
         }
     }

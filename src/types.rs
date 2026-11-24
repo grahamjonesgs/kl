@@ -259,6 +259,8 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
             Some((_, args)) => args.iter().flat_map(|a| view_targets(a, d)).collect(),
             None => Vec::new(),
         },
+        // A tuple holding views is a view too (milestone Q).
+        Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().flat_map(|(_, f)| view_targets(f, d)).collect(),
         _ => Vec::new(),
     }
 }
@@ -277,6 +279,7 @@ pub fn view_writes(t: &Type, d: &Defs) -> bool {
     match t {
         Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
         Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| view_writes(a, d))),
+        Type::Struct(id) => d.structs[*id].tuple && d.structs[*id].fields.iter().any(|(_, f)| view_writes(f, d)),
         _ => false,
     }
 }
@@ -365,7 +368,7 @@ pub fn record_layout<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> (u
 /// The type definitions that types refer to by id.
 #[derive(Clone, Copy)]
 pub struct Defs<'a> {
-    pub structs: &'a [StructDef],
+    pub structs: &'a Structs,
     pub enums: &'a Enums,
 }
 
@@ -373,6 +376,14 @@ pub struct Defs<'a> {
 pub struct StructDef {
     pub name: String,
     pub fields: Vec<(String, Type)>,
+    /// A tuple type (milestone Q), `(i64, str)`: an anonymous struct in the
+    /// struct table (`Structs::tuple`) whose fields are named `0`, `1`, ...
+    pub tuple: bool,
+}
+
+/// Is `t` a tuple type (milestone Q)?
+pub fn is_tuple(t: &Type, d: &Defs) -> bool {
+    matches!(t, Type::Struct(id) if d.structs[*id].tuple)
 }
 
 #[derive(Clone, Debug)]
@@ -442,17 +453,63 @@ pub const BUILTIN_VARIANTS: [(&str, Builtin, usize); 4] =
 /// set, so `&EnumDef`s handed out stay valid while more are added, without
 /// `unsafe` code. Segment k holds `SEG0 << k` elements.
 pub struct Enums {
-    segs: [OnceCell<Box<[OnceCell<EnumDef>]>>; SEGS],
-    len: Cell<usize>,
+    seg: Seg<EnumDef>,
     generic: RefCell<HashMap<(Builtin, Vec<Type>), EnumId>>,
+}
+
+/// A segmented vector of `OnceCell`s that grows through a shared
+/// reference: an element never moves once set, so references handed out
+/// stay valid while more are added. Segment k holds `SEG0 << k` elements.
+pub struct Seg<T> {
+    segs: [OnceCell<Box<[OnceCell<T>]>>; SEGS],
+    len: Cell<usize>,
 }
 
 const SEG0: usize = 64;
 const SEGS: usize = 40;
 
+impl<T> Default for Seg<T> {
+    fn default() -> Self {
+        Seg { segs: std::array::from_fn(|_| OnceCell::new()), len: Cell::new(0) }
+    }
+}
+
+impl<T> Seg<T> {
+    pub fn len(&self) -> usize {
+        self.len.get()
+    }
+
+    pub fn get(&self, i: usize) -> Option<&T> {
+        if i >= self.len() {
+            return None;
+        }
+        let (k, off) = seg_of(i);
+        self.segs[k].get().and_then(|s| s[off].get())
+    }
+
+    fn get_mut(&mut self, i: usize) -> Option<&mut T> {
+        if i >= self.len() {
+            return None;
+        }
+        let (k, off) = seg_of(i);
+        self.segs[k].get_mut().and_then(|s| s[off].get_mut())
+    }
+
+    pub fn push(&self, def: T) -> usize {
+        let id = self.len();
+        let (k, off) = seg_of(id);
+        let seg = self.segs[k].get_or_init(|| (0..SEG0 << k).map(|_| OnceCell::new()).collect());
+        if seg[off].set(def).is_err() {
+            unreachable!("element {id} is set twice");
+        }
+        self.len.set(id + 1);
+        id
+    }
+}
+
 impl Default for Enums {
     fn default() -> Self {
-        Enums { segs: std::array::from_fn(|_| OnceCell::new()), len: Cell::new(0), generic: RefCell::new(HashMap::new()) }
+        Enums { seg: Seg::default(), generic: RefCell::new(HashMap::new()) }
     }
 }
 
@@ -462,6 +519,7 @@ impl Clone for Enums {
         for d in self.iter() {
             e.push(d.clone());
         }
+        *e.generic.borrow_mut() = self.generic.borrow().clone();
         e
     }
 }
@@ -480,12 +538,12 @@ fn seg_of(i: usize) -> (usize, usize) {
 
 impl Enums {
     pub fn len(&self) -> usize {
-        self.len.get()
+        self.seg.len()
     }
 
     /// Enum `i`, if there is one.
     pub fn get(&self, i: usize) -> Option<&EnumDef> {
-        (i < self.len()).then(|| &self[i])
+        self.seg.get(i)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &EnumDef> {
@@ -494,20 +552,13 @@ impl Enums {
 
     /// Add an enum; its id.
     pub fn push(&self, def: EnumDef) -> EnumId {
-        let id = self.len();
-        let (k, off) = seg_of(id);
-        let seg = self.segs[k].get_or_init(|| (0..SEG0 << k).map(|_| OnceCell::new()).collect());
-        if seg[off].set(def).is_err() {
-            unreachable!("enum {id} is set twice");
-        }
-        self.len.set(id + 1);
-        id
+        self.seg.push(def)
     }
 
     /// The instantiation `b<args>` (`Option<i64>`): the same id each time.
     /// Its variants hold the arguments as they are (an `Option` of a view
     /// is allowed: the option is then a view itself, check.rs).
-    pub fn intern(&self, b: Builtin, args: Vec<Type>, structs: &[StructDef]) -> EnumId {
+    pub fn intern(&self, b: Builtin, args: Vec<Type>, structs: &Structs) -> EnumId {
         let key = (b, args);
         if let Some(&id) = self.generic.borrow().get(&key) {
             return id;
@@ -529,17 +580,96 @@ impl Enums {
 impl std::ops::Index<EnumId> for Enums {
     type Output = EnumDef;
     fn index(&self, i: EnumId) -> &EnumDef {
-        assert!(i < self.len(), "enum {i} of {}", self.len());
-        let (k, off) = seg_of(i);
-        self.segs[k].get().and_then(|s| s[off].get()).expect("a set enum")
+        let n = self.len();
+        self.seg.get(i).unwrap_or_else(|| panic!("enum {i} of {n}"))
     }
 }
 
 impl std::ops::IndexMut<EnumId> for Enums {
     fn index_mut(&mut self, i: EnumId) -> &mut EnumDef {
-        assert!(i < self.len(), "enum {i} of {}", self.len());
-        let (k, off) = seg_of(i);
-        self.segs[k].get_mut().and_then(|s| s[off].get_mut()).expect("a set enum")
+        let n = self.len();
+        self.seg.get_mut(i).unwrap_or_else(|| panic!("enum {i} of {n}"))
+    }
+}
+
+/// The table of structs: the program's (indexed by `StructId`, in
+/// declaration order), then the tuple types it uses (milestone Q), added
+/// when first met (`tuple`), also while function bodies are checked,
+/// through a shared reference, as `Enums` adds `Option`s.
+pub struct Structs {
+    seg: Seg<StructDef>,
+    tuples: RefCell<HashMap<Vec<Type>, StructId>>,
+}
+
+impl Default for Structs {
+    fn default() -> Self {
+        Structs { seg: Seg::default(), tuples: RefCell::new(HashMap::new()) }
+    }
+}
+
+impl Clone for Structs {
+    fn clone(&self) -> Self {
+        let s = Structs::default();
+        for d in self.iter() {
+            s.push(d.clone());
+        }
+        *s.tuples.borrow_mut() = self.tuples.borrow().clone();
+        s
+    }
+}
+
+impl fmt::Debug for Structs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl Structs {
+    pub fn len(&self) -> usize {
+        self.seg.len()
+    }
+
+    /// Struct `i`, if there is one.
+    pub fn get(&self, i: usize) -> Option<&StructDef> {
+        self.seg.get(i)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &StructDef> {
+        (0..self.len()).map(move |i| &self[i])
+    }
+
+    /// Add a struct; its id.
+    pub fn push(&self, def: StructDef) -> StructId {
+        self.seg.push(def)
+    }
+
+    /// The tuple type of these elements (milestone Q): the same id each
+    /// time. Its name is as messages show it, `(i64, str)`.
+    pub fn tuple(&self, elems: Vec<Type>, enums: &Enums) -> StructId {
+        if let Some(&id) = self.tuples.borrow().get(&elems) {
+            return id;
+        }
+        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums } }.to_string()).collect();
+        let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
+        let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
+        let id = self.push(StructDef { name, fields, tuple: true });
+        self.tuples.borrow_mut().insert(elems, id);
+        id
+    }
+}
+
+impl std::ops::Index<StructId> for Structs {
+    type Output = StructDef;
+    fn index(&self, i: StructId) -> &StructDef {
+        let n = self.len();
+        self.seg.get(i).unwrap_or_else(|| panic!("struct {i} of {n}"))
+    }
+}
+
+impl std::ops::IndexMut<StructId> for Structs {
+    fn index_mut(&mut self, i: StructId) -> &mut StructDef {
+        let n = self.len();
+        self.seg.get_mut(i).unwrap_or_else(|| panic!("struct {i} of {n}"))
     }
 }
 

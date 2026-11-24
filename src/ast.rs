@@ -293,6 +293,8 @@ pub enum TypeExprKind {
     /// `()`, the unit type (milestone S): what a function without `-> T`
     /// returns.
     Unit,
+    /// `(A, B)`, a tuple type (milestone Q); `(A,)` has one element.
+    Tuple(Vec<TypeExpr>),
     /// `!`, a function's result type when it never returns (milestone S:
     /// `os.exit`).
     Never,
@@ -332,7 +334,10 @@ pub enum Stmt {
     /// are bound for the rest of the block (with `var`, as variables); when
     /// it doesn't match, the `else` block runs, which must not end
     /// normally. `span` is from `let` to the `;`.
-    LetElse { pat: Pattern, mutable: bool, init: Expr, els: Block, span: Span },
+    /// Without `else` (milestone Q: `let (a, b) = e;`), the pattern must
+    /// match every value.
+    /// A type may follow the pattern (`let (a, b): (u8, u8) = ...;`).
+    LetElse { pat: Pattern, mutable: bool, ty: Option<TypeExpr>, init: Expr, els: Option<Block>, span: Span },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -437,9 +442,19 @@ pub enum ExprKind {
     While(Option<Ident>, Box<Expr>, Block),
     /// `['label:] loop { }`.
     Loop(Option<Ident>, Block),
-    /// `['label:] for var in iter { }`.
-    For(Option<Ident>, Ident, ForIter, Block),
+    /// `['label:] for pattern in iter { }` (a name, or since milestone Q
+    /// any pattern that matches every element: `for (a, b) in pairs`).
+    For(Option<Ident>, Pattern, ForIter, Block),
     Block(Block),
+    /// `'label: { ... }` (milestone Q): `break 'label value` leaves it with a
+    /// value.
+    LabeledBlock(Ident, Block),
+    /// `(a, b)` or `(a,)`: a tuple (milestone Q).
+    Tuple(Vec<Expr>),
+    /// `(lo..hi)` or `(lo..=hi)` (the flag): a range in parentheses, only
+    /// valid as a `for` loop's sequence (milestone Q), where `for` takes it
+    /// apart; anywhere else it is an error.
+    Range(Box<Expr>, Box<Expr>, bool),
     /// `critical { ... }`: the block runs with interrupts (Linux: the timer
     /// signal) off, and the previous state comes back on every way out.
     Critical(Block),
@@ -505,19 +520,71 @@ pub enum PatKind {
     /// An integer or character literal, maybe negative.
     Int(i128),
     Bool(bool),
-    /// `Enum.Variant` or `Enum.Variant(a, _, c)`: each field is bound to a
-    /// name or ignored with `_` (None). Another module's enum is
-    /// `module.Enum` (one `enum_name`).
-    Variant { enum_name: Ident, variant: Ident, fields: Option<Vec<Option<Ident>>> },
+    /// `Enum.Variant` or `Enum.Variant(p1, p2)`: each value matched by a
+    /// pattern (since milestone Q any pattern; before, a name or `_`).
+    /// Another module's enum is `module.Enum` (one `enum_name`).
+    Variant { enum_name: Ident, variant: Ident, fields: Option<Vec<Pattern>> },
     /// A built-in generic enum's variant, written bare (milestone O):
     /// `Some(x)`, `None`, `Ok(v)`, `Err(e)`. Its enum is the matched value's.
-    Builtin { variant: Ident, fields: Option<Vec<Option<Ident>>> },
+    Builtin { variant: Ident, fields: Option<Vec<Pattern>> },
+    /// `()`: the unit value (milestone S, in `Ok(())`).
+    Unit,
+    /// `(p1, p2)` or `(p,)`: a tuple (milestone Q).
+    Tuple(Vec<Pattern>),
+    /// `Name { a, b: p, .. }` (milestone Q): a struct's fields, each bound
+    /// to its own name (`a`) or matched by a pattern (`b: p`); `..` (the
+    /// flag) ignores the fields not named. `module.Name` for another
+    /// module's struct.
+    Struct { name: Ident, fields: Vec<(Ident, Pattern)>, rest: bool },
+    /// A string literal (milestone Q), matching a str or String by content.
+    Str(Vec<u8>),
+}
+
+impl Pattern {
+    /// The names the pattern binds, in order (at any depth).
+    pub fn names(&self) -> Vec<Ident> {
+        let mut out = Vec::new();
+        self.collect_names(&mut out);
+        out
+    }
+
+    fn collect_names(&self, out: &mut Vec<Ident>) {
+        match &self.kind {
+            PatKind::Bind(id) => out.push(id.clone()),
+            PatKind::Variant { fields, .. } | PatKind::Builtin { fields, .. } => {
+                for p in fields.iter().flatten() {
+                    p.collect_names(out);
+                }
+            }
+            PatKind::Tuple(ps) => {
+                for p in ps {
+                    p.collect_names(out);
+                }
+            }
+            PatKind::Struct { fields, .. } => {
+                for (_, p) in fields {
+                    p.collect_names(out);
+                }
+            }
+            PatKind::Wild | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) => {}
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub enum ForIter {
-    /// `for i in lo..hi`, or `lo..=hi` when the flag is set.
-    Range(Box<Expr>, Box<Expr>, bool),
+    /// `for i in lo..hi`, or `lo..=hi` when the flag is set; with
+    /// adapters (milestone Q), `(lo..hi).rev().step_by(k)`, in order.
+    Range(Box<Expr>, Box<Expr>, bool, Vec<RangeOp>),
     /// `for x in array_or_slice_or_str`.
     Each(Box<Expr>),
+}
+
+/// An adapter of a range in a `for` loop (milestone Q).
+#[derive(Clone, Debug)]
+pub enum RangeOp {
+    /// `.rev()`: the other way round. The span is the word `rev`.
+    Rev(Span),
+    /// `.step_by(k)`: every k-th value (k above 0). The span is the call.
+    StepBy(Box<Expr>, Span),
 }

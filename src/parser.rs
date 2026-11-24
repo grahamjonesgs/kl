@@ -1074,6 +1074,26 @@ impl Parser<'_> {
                 let end = self.bump().span;
                 Ok(TypeExpr { kind: TypeExprKind::Unit, span: start.to(end) })
             }
+            // `(A, B)` or `(A,)`, a tuple (milestone Q); `(A)` is A.
+            Tok::LParen => {
+                self.bump();
+                let mut elems = vec![self.type_expr()?];
+                let mut comma = false;
+                while self.eat(&Tok::Comma) {
+                    comma = true;
+                    if self.at(&Tok::RParen) {
+                        break;
+                    }
+                    elems.push(self.type_expr()?);
+                }
+                let end = self.expect(&Tok::RParen, "`)` or `,`")?;
+                if !comma {
+                    let mut t = elems.pop().unwrap();
+                    t.span = start.to(end);
+                    return Ok(t);
+                }
+                Ok(TypeExpr { kind: TypeExprKind::Tuple(elems), span: start.to(end) })
+            }
             Tok::Bang => {
                 self.bump();
                 Ok(TypeExpr { kind: TypeExprKind::Never, span: start })
@@ -1138,9 +1158,8 @@ impl Parser<'_> {
 
     /// Does the token `k` ahead start a type?
     fn starts_type(&self, k: usize) -> bool {
-        matches!(self.peek_at(k), Tok::Ident(_) | Tok::Star | Tok::LBracket | Tok::Fn | Tok::Box | Tok::Const | Tok::Bang)
-            // `()` (milestone S)
-            || (*self.peek_at(k) == Tok::LParen && *self.peek_at(k + 1) == Tok::RParen)
+        // `()` (milestone S), `(A, B)` (milestone Q)
+        matches!(self.peek_at(k), Tok::Ident(_) | Tok::Star | Tok::LBracket | Tok::Fn | Tok::Box | Tok::Const | Tok::Bang | Tok::LParen)
     }
 
     // ---- blocks and statements ----------------------------------------
@@ -1249,6 +1268,7 @@ impl Parser<'_> {
                 let start = self.span();
                 let mutable = self.bump().tok == Tok::Var;
                 let pat = self.pattern()?;
+                let ty = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
                 self.expect(&Tok::Eq, "`=` and the value to match")?;
                 let init = self.expr()?;
                 // `let Some(v) = wait change R within T ms else { ... };`: the
@@ -1264,17 +1284,16 @@ impl Parser<'_> {
                     );
                     return Err(());
                 }
+                // Without `else` (milestone Q): the pattern must match every
+                // value (`let (a, b) = pair;`), which the checker checks.
                 if !self.at(&Tok::Else) {
-                    self.diags.push(
-                        crate::diag::Diag::error(self.span(), "expected `else { ... }`: a `let` with a pattern needs an `else` block")
-                            .note(None, "`let PATTERN = value else { ... };` runs the `else` block (which must return, break, continue or panic) when the value doesn't match"),
-                    );
-                    return Err(());
+                    let end = self.expect(&Tok::Semi, "`;`, or `else { ... }` (a let-else)")?;
+                    return Ok(StmtOrTail::Stmt(Stmt::LetElse { pat, mutable, ty, init, els: None, span: start.to(end) }));
                 }
                 self.bump();
-                let els = self.block()?;
+                let els = Some(self.block()?);
                 let end = self.expect(&Tok::Semi, "`;` after the `else` block")?;
-                Ok(StmtOrTail::Stmt(Stmt::LetElse { pat, mutable, init, els, span: start.to(end) }))
+                Ok(StmtOrTail::Stmt(Stmt::LetElse { pat, mutable, ty, init, els, span: start.to(end) }))
             }
             Tok::Let | Tok::Var => {
                 let mutable = self.bump().tok == Tok::Var;
@@ -1328,11 +1347,13 @@ impl Parser<'_> {
     }
 
     /// After `let` or `var`: a pattern rather than a name? `Some(x)`,
-    /// `None`, `Ok(v)`, `Err(e)` or `Enum.Variant(...)` (let-else).
+    /// `None`, `Ok(v)`, `Err(e)` or `Enum.Variant(...)` (let-else), or
+    /// (milestone Q) `(a, b)`, `Point { x, y }`, `_` or a literal.
     fn at_let_pattern(&self) -> bool {
         match self.peek_at(1) {
             Tok::Ident(n) if is_builtin_variant(n) => true,
-            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot),
+            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot | Tok::LBrace),
+            Tok::LParen | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::True | Tok::False | Tok::Minus => true,
             _ => false,
         }
     }
@@ -1425,7 +1446,11 @@ impl Parser<'_> {
                 }
                 Tok::Dot => {
                     self.bump();
-                    let field = self.ident("a field name")?;
+                    // `t.0`: a tuple's element (milestone Q).
+                    let field = match self.peek().clone() {
+                        Tok::Int(n) => Ident { name: n.to_string(), span: self.bump().span },
+                        _ => self.ident("a field name")?,
+                    };
                     let span = e.span.to(field.span);
                     e = Expr { kind: ExprKind::Field(Box::new(e), field), span };
                 }
@@ -1543,6 +1568,25 @@ impl Parser<'_> {
             Tok::LParen => {
                 self.bump();
                 let mut e = self.with_no_struct(false, |p| p.expr())?;
+                // `(lo..hi)`, `(lo..=hi)`: a range, for `for` (milestone Q).
+                if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+                    let inclusive = self.bump().tok == Tok::DotDotEq;
+                    let hi = self.with_no_struct(false, |p| p.expr())?;
+                    let end = self.expect(&Tok::RParen, "`)` after the range")?;
+                    return Ok(Expr { kind: ExprKind::Range(Box::new(e), Box::new(hi), inclusive), span: span.to(end) });
+                }
+                // `(a, b)`, `(a,)`: a tuple (milestone Q).
+                if self.at(&Tok::Comma) {
+                    let mut elems = vec![e];
+                    while self.eat(&Tok::Comma) {
+                        if self.at(&Tok::RParen) {
+                            break;
+                        }
+                        elems.push(self.with_no_struct(false, |p| p.expr())?);
+                    }
+                    let end = self.expect(&Tok::RParen, "`)` or `,`")?;
+                    return Ok(Expr { kind: ExprKind::Tuple(elems), span: span.to(end) });
+                }
                 let end = self.expect(&Tok::RParen, "`)`")?;
                 e.span = span.to(end);
                 return Ok(e);
@@ -1726,10 +1770,10 @@ impl Parser<'_> {
             Tok::Label(name) => {
                 let span = self.bump().span;
                 self.expect(&Tok::Colon, "`:` after the label")?;
-                if !matches!(self.peek(), Tok::Loop | Tok::While | Tok::For) {
+                if !matches!(self.peek(), Tok::Loop | Tok::While | Tok::For | Tok::LBrace) {
                     self.diags.push(
-                        crate::diag::Diag::error(span, format!("the label `'{name}` must be on a loop"))
-                            .note(None, "a label goes before `loop`, `while` or `for`: `'outer: for i in 0..n { ... }`"),
+                        crate::diag::Diag::error(span, format!("the label `'{name}` must be on a loop or a block"))
+                            .note(None, "a label goes before `loop`, `while`, `for` or `{`: `'outer: for i in 0..n { ... }`, `'found: { ... break 'found x; ... }`"),
                     );
                     return Err(());
                 }
@@ -1760,19 +1804,21 @@ impl Parser<'_> {
             }
             Tok::For => {
                 self.bump();
-                let var = self.ident("a loop variable name")?;
+                // A name, or (milestone Q) a pattern: `for (a, b) in pairs`.
+                let var = self.pattern()?;
                 self.expect(&Tok::In, "`in`")?;
                 let first = self.cond_expr()?;
                 let iter = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
                     let inclusive = self.bump().tok == Tok::DotDotEq;
                     let hi = self.cond_expr()?;
-                    ForIter::Range(Box::new(first), Box::new(hi), inclusive)
+                    ForIter::Range(Box::new(first), Box::new(hi), inclusive, Vec::new())
                 } else {
-                    ForIter::Each(Box::new(first))
+                    range_chain(first)
                 };
                 let body = self.block()?;
                 ExprKind::For(label, var, iter, body)
             }
+            Tok::LBrace if label.is_some() => ExprKind::LabeledBlock(label.unwrap(), self.block()?),
             Tok::LBrace => ExprKind::Block(self.block()?),
             Tok::Match => return self.match_expr(),
             Tok::Ident(k) if k == "critical" => {
@@ -1918,6 +1964,18 @@ impl Parser<'_> {
                 let fields = self.variant_fields()?;
                 PatKind::Builtin { variant, fields }
             }
+            // `Point { x, y }` (milestone Q).
+            Tok::Ident(_) if *self.peek_at(1) == Tok::LBrace => {
+                let name = self.ident("a struct name")?;
+                self.struct_pattern(name)?
+            }
+            // `module.Point { x, y }`.
+            Tok::Ident(_) if *self.peek_at(1) == Tok::Dot && matches!(self.peek_at(2), Tok::Ident(_)) && *self.peek_at(3) == Tok::LBrace => {
+                let m = self.ident("a module name")?;
+                self.bump();
+                let t = self.ident("a struct name")?;
+                self.struct_pattern(Ident { name: format!("{}.{}", m.name, t.name), span: m.span.to(t.span) })?
+            }
             Tok::Ident(_) if *self.peek_at(1) == Tok::Dot => {
                 let mut enum_name = self.ident("an enum name")?;
                 self.bump();
@@ -1947,64 +2005,112 @@ impl Parser<'_> {
                 self.bump();
                 PatKind::Int(c as i128)
             }
+            Tok::Str(b) => {
+                self.bump();
+                PatKind::Str(b)
+            }
             Tok::True | Tok::False => PatKind::Bool(self.bump().tok == Tok::True),
+            // `()` (milestone S).
+            Tok::LParen if *self.peek_at(1) == Tok::RParen => {
+                self.bump();
+                self.bump();
+                PatKind::Unit
+            }
+            // `(a, b)`, `(a,)` (milestone Q); `(p)` is p.
+            Tok::LParen => {
+                self.bump();
+                let mut ps = vec![self.pattern()?];
+                let mut comma = false;
+                while self.eat(&Tok::Comma) {
+                    comma = true;
+                    if self.at(&Tok::RParen) {
+                        break;
+                    }
+                    ps.push(self.pattern()?);
+                }
+                let end = self.expect(&Tok::RParen, "`)` or `,`")?;
+                if !comma {
+                    let mut p = ps.pop().unwrap();
+                    p.span = start.to(end);
+                    return Ok(p);
+                }
+                PatKind::Tuple(ps)
+            }
             _ => {
-                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, a literal, a name or `_`)");
+                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a name or `_`)");
                 return Err(());
             }
         };
         Ok(Pattern { kind, span: start.to(self.prev_span()) })
     }
 
-    /// A variant pattern's values after its name, `(a, _, c)`, if any.
-    fn variant_fields(&mut self) -> PResult<Option<Vec<Option<Ident>>>> {
+    /// A struct pattern's fields after its name: `{ a, b: p, .. }`.
+    fn struct_pattern(&mut self, name: Ident) -> PResult<PatKind> {
+        self.expect(&Tok::LBrace, "`{`")?;
+        let mut fields = Vec::new();
+        let mut rest = false;
+        while !self.at(&Tok::RBrace) {
+            if self.eat(&Tok::DotDot) {
+                rest = true;
+                break;
+            }
+            let f = self.ident("a field name")?;
+            let p = if self.eat(&Tok::Colon) {
+                self.pattern()?
+            } else {
+                Pattern { kind: PatKind::Bind(f.clone()), span: f.span }
+            };
+            fields.push((f, p));
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(&Tok::RBrace, "`}`, `,` or `..`")?;
+        Ok(PatKind::Struct { name, fields, rest })
+    }
+
+    /// A variant pattern's values after its name, `(a, _, Some(c))`, if any.
+    fn variant_fields(&mut self) -> PResult<Option<Vec<Pattern>>> {
         if !self.eat(&Tok::LParen) {
             return Ok(None);
         }
         let mut fs = Vec::new();
         while !self.at(&Tok::RParen) {
-            let nested = match self.peek() {
-                Tok::Ident(n) => is_builtin_variant(n) || matches!(self.peek_at(1), Tok::Dot | Tok::LParen),
-                Tok::Int(_) | Tok::Char(_) | Tok::True | Tok::False | Tok::Minus => true,
-                _ => false,
-            };
-            if nested {
-                self.diags.push(
-                    crate::diag::Diag::error(self.span(), "a variant's values can only be bound to names or ignored with `_`")
-                        .note(None, "nested patterns aren't supported; bind the value and `match` it in the arm"),
-                );
-                // Skip to after this variant's `)`, so the arm can be
-                // skipped as a whole.
-                let mut depth = 1;
-                while depth > 0 && !self.at(&Tok::Eof) {
-                    match self.bump().tok {
-                        Tok::LParen => depth += 1,
-                        Tok::RParen => depth -= 1,
-                        _ => {}
-                    }
-                }
-                return Err(());
-            }
-            // `Ok(())` (milestone S): the value `()`, kept as the name
-            // `()` (no name can be that), which the checker treats as `_`
-            // after checking that the value is a `()`.
-            if self.at(&Tok::LParen) && *self.peek_at(1) == Tok::RParen {
-                let lo = self.bump().span;
-                let hi = self.bump().span;
-                fs.push(Some(Ident { name: "()".into(), span: lo.to(hi) }));
-                if !self.eat(&Tok::Comma) {
-                    break;
-                }
-                continue;
-            }
-            let f = self.ident("a name, `_` or `()` for the variant's value")?;
-            fs.push(if f.name == "_" { None } else { Some(f) });
+            fs.push(self.pattern()?);
             if !self.eat(&Tok::Comma) {
                 break;
             }
         }
         self.expect(&Tok::RParen, "`)` or `,`")?;
         Ok(Some(fs))
+    }
+}
+
+/// A `for` loop's sequence that isn't `lo..hi`: a range in parentheses with
+/// adapters, `(lo..hi).rev().step_by(k)` (milestone Q), or anything else
+/// (an array, slice or str, or an error the checker reports).
+fn range_chain(e: Expr) -> ForIter {
+    let mut ops = Vec::new();
+    let mut cur = &e;
+    loop {
+        match &cur.kind {
+            ExprKind::Range(lo, hi, inclusive) => {
+                ops.reverse();
+                return ForIter::Range(lo.clone(), hi.clone(), *inclusive, ops);
+            }
+            ExprKind::Call(f, args) => match &f.kind {
+                ExprKind::Field(base, m) if m.name == "rev" && args.is_empty() => {
+                    ops.push(RangeOp::Rev(m.span));
+                    cur = base;
+                }
+                ExprKind::Field(base, m) if m.name == "step_by" && args.len() == 1 => {
+                    ops.push(RangeOp::StepBy(Box::new(args[0].clone()), m.span.to(cur.span)));
+                    cur = base;
+                }
+                _ => return ForIter::Each(Box::new(e)),
+            },
+            _ => return ForIter::Each(Box::new(e)),
+        }
     }
 }
 

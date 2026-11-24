@@ -22,7 +22,7 @@ fn main() {
     let g = Shape.Dot < Shape.Dot;
     let h = Color.Red == Color.Green;
     let i = Shape.Dot as i64;
-    let j = 1 as Color;
+    let j = true as Color;
     let k = Color.Red + 1;
     let l = Color.Red == 0;
     let m = Color.Red < Color.Green;
@@ -53,7 +53,7 @@ fn main() {
 // error: enum_errors.kl:21:26: error: mismatched types: expected i64, found bool
 // error: enum_errors.kl:22:13: error: operator `<` can't be applied to Shape
 // error: enum_errors.kl:24:13: error: cannot cast Shape to i64
-// error: enum_errors.kl:25:13: error: cannot cast i64 to Color
+// error: enum_errors.kl:25:13: error: cannot cast bool to Color
 // error: enum_errors.kl:26:13: error: mismatched types for `+`: Color and i64 (convert one with `as`)
 // error: enum_errors.kl:27:13: error: mismatched types for `==`: Color and i64
 // error: enum_errors.kl:28:13: error: operator `<` can't be applied to Color

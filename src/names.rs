@@ -14,7 +14,7 @@ use crate::check::CheckOptions;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
-use crate::types::{Builtin, Defs, EnumDef, EnumId, Enums, IntTy, StructDef, StructId, Type, TypeDisplay, VariantDef, View};
+use crate::types::{Builtin, Defs, EnumDef, EnumId, Enums, IntTy, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 /// Names the language reserves for built-in functions.
 pub const BUILTIN_FUNCS: &[&str] = &["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
@@ -101,7 +101,7 @@ pub enum ConstState {
 }
 
 pub struct Globals {
-    pub structs: Vec<StructDef>,
+    pub structs: Structs,
     pub struct_ids: HashMap<String, StructId>,
     /// Where each struct is declared (for messages).
     pub struct_spans: Vec<Span>,
@@ -153,7 +153,7 @@ pub struct Globals {
     pub linux_calls: RefCell<Vec<(Option<FuncId>, FuncId, Span)>>,
     /// `Option`/`Result` types written before the fields were resolved,
     /// for the owner-and-view check (`mixed_later`).
-    pub pending_mixed: RefCell<Vec<(Builtin, Vec<Type>, Span)>>,
+    pub pending_mixed: RefCell<Vec<(Option<Builtin>, Vec<Type>, Span)>>,
     /// The source files' texts, with their base positions (driver.rs
     /// `front_end`): `assert(cond)` panics with its condition's text
     /// (milestone P).
@@ -433,6 +433,17 @@ impl Globals {
             // Milestone S. Where they may stand is checked by the type
             // around them (`valueless`) and by the declaration.
             TypeExprKind::Unit => Type::Unit,
+            TypeExprKind::Tuple(elems) => {
+                let ts: Vec<Type> = elems.iter().map(|e| self.resolve_type(e, diags)).collect();
+                let mut ok = true;
+                for (e, t) in elems.iter().zip(&ts) {
+                    ok &= self.valueless(t, e.span, "a tuple's element", diags);
+                }
+                if !ok || ts.iter().any(Type::contains_error) {
+                    return Type::Error;
+                }
+                self.tuple(ts, te.span, diags)
+            }
             TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
                 let ts: Vec<Type> = args.iter().map(|a| self.resolve_type(a, diags)).collect();
@@ -464,8 +475,8 @@ impl Globals {
         // Whether an argument owns memory needs its fields: before the
         // structs and enums are resolved, the check waits (`mixed_later`).
         if !self.layouts_ready {
-            self.pending_mixed.borrow_mut().push((b, args.clone(), span));
-        } else if self.mixed(b, &args, span, diags) {
+            self.pending_mixed.borrow_mut().push((Some(b), args.clone(), span));
+        } else if self.mixed(Some(b), &args, span, diags) {
             return Type::Error;
         }
         // `Result<(), E>` (milestone S); never `!`, which has no value.
@@ -476,13 +487,33 @@ impl Globals {
         Type::Tagged(self.enums.intern(b, args, &self.structs))
     }
 
+    /// The tuple type of `elems` (milestone Q), made once per list of
+    /// element types (`Structs::tuple`). It can't hold both an owner and a
+    /// view, as a `Result` can't.
+    pub fn tuple(&self, elems: Vec<Type>, span: Span, diags: &mut Diags) -> Type {
+        if !self.layouts_ready {
+            self.pending_mixed.borrow_mut().push((None, elems.clone(), span));
+        } else if self.mixed(None, &elems, span, diags) {
+            return Type::Error;
+        }
+        Type::Struct(self.structs.tuple(elems, &self.enums))
+    }
+
     /// Report a `b<args>` (written at `span`) that holds both an owner and
-    /// a view.
-    fn mixed(&self, b: Builtin, args: &[Type], span: Span, diags: &mut Diags) -> bool {
+    /// a view; `b` None: a tuple of `args` (milestone Q).
+    fn mixed(&self, b: Option<Builtin>, args: &[Type], span: Span, diags: &mut Diags) -> bool {
         let defs = self.defs();
         let owner = args.iter().find(|t| crate::types::owns(t, &defs));
         let viewer = args.iter().find(|t| crate::types::view_like(t, &defs));
         let (Some(o), Some(v)) = (owner, viewer) else { return false };
+        let Some(b) = b else {
+            diags.push(
+                Diag::error(span, format!("a tuple can't hold both an owner ({}) and a view ({})", self.show(o), self.show(v)))
+                    .note(None, "a tuple holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both")
+                    .help("make the view an owner (a String instead of a str), or return an index instead of the view"),
+            );
+            return true;
+        };
         diags.push(
             Diag::error(span, format!("a `{}` can't hold both an owner ({}) and a view ({})", b.name(), self.show(o), self.show(v)))
                 .note(None, "an `Option` or `Result` holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both")
@@ -750,7 +781,7 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
 pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> Globals {
     reserved_names(module, diags);
     let mut g = Globals {
-        structs: Vec::new(),
+        structs: Structs::default(),
         struct_ids: HashMap::new(),
         struct_spans: Vec::new(),
         enums: Enums::default(),
@@ -824,7 +855,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match item {
             Item::Struct(s) => {
                 g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { name: n.clone(), fields: Vec::new() });
+                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
@@ -1020,7 +1051,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     }
 
     // A struct or enum can't be larger than any value may be.
-    for id in 0..g.structs.len() {
+    // (Tuples, milestone Q, are checked where they are used, as `Option`s.)
+    for id in 0..g.struct_spans.len() {
         let (size, _) = crate::types::size_align(&Type::Struct(id), &g.defs());
         if size > crate::types::MAX_SIZE {
             let name = g.structs[id].name.clone();
@@ -1410,7 +1442,9 @@ enum Node {
 }
 
 fn all_nodes(g: &Globals) -> Vec<Node> {
-    (0..g.structs.len()).map(Node::Struct).chain((0..g.enums.len()).map(Node::Enum)).collect()
+    // Tuples (milestone Q) aren't nodes of their own: a struct holding
+    // itself through one is found from the struct.
+    (0..g.struct_spans.len()).map(Node::Struct).chain((0..g.enums.len()).map(Node::Enum)).collect()
 }
 
 /// The types a struct's fields or an enum's payloads hold by value.
@@ -1549,6 +1583,18 @@ fn method_clashes(g: &mut Globals, diags: &mut Diags) {
             },
             Owner::Enum(id) => match g.enums[id].variants.iter().position(|v| v.name == m.name) {
                 Some(_) => ("variant", g.enum_spans[id]),
+                // A C-like enum's built-in `from_int` (milestone Q).
+                None if !g.enums[id].tagged && m.name == "from_int" => {
+                    let tn = g.owner_name(m.owner);
+                    out.push((m.owner, m.name.clone()));
+                    found.push((
+                        f.span,
+                        Diag::error(f.span, format!("`{tn}` is a C-like enum, so it has a built-in function `from_int` (an integer to an `Option<{tn}>`), and it can't have a method of that name"))
+                            .note(None, format!("`{tn}.from_int(n)` must mean one thing"))
+                            .help("rename the method"),
+                    ));
+                    continue;
+                }
                 None => continue,
             },
         };

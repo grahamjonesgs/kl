@@ -511,6 +511,21 @@ impl<'a> Builder<'a> {
                     self.emit(Ev::Copy { dst: lv, srcs });
                     return;
                 }
+                // An element of a tuple holding views (milestone Q): the
+                // variable keeps the loans it had (its other elements) and
+                // gets the new value's.
+                if let Some(root) = tuple_root(p, &self.prog.defs())
+                    && let H::Local(id) = root.kind
+                    && let Some(lv) = self.local_var[id]
+                {
+                    let pl = self.place(p);
+                    self.write(pl.clone(), p.span, WriteKind::Assign);
+                    let mut srcs = vec![lv];
+                    srcs.extend(v);
+                    self.emit(Ev::Copy { dst: lv, srcs });
+                    self.emit(Ev::Init(pl));
+                    return;
+                }
                 let pl = self.place(p);
                 self.write(pl.clone(), p.span, WriteKind::Assign);
                 if let Some(v) = v {
@@ -804,6 +819,14 @@ impl<'a> Builder<'a> {
                 self.cur = None;
                 None
             }
+            // A tuple holding views (milestone Q) is a view with the loans
+            // of the views it is made of, as an `Option` of one.
+            H::StructLit(fs) if is_view => {
+                let srcs: Vec<Var> = fs.iter().filter_map(|(_, x)| self.expr(x, Mode::Value)).collect();
+                let d = self.temp();
+                self.emit(Ev::Copy { dst: d, srcs });
+                return Some(d);
+            }
             H::StructLit(fs) => {
                 for (_, x) in fs {
                     self.expr(x, Mode::Value);
@@ -850,7 +873,7 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
-            H::Equal(_, l, r) => {
+            H::Equal(_, l, r) | H::Order(_, l, r) => {
                 // Both sides are read when they are compared, after the
                 // right one runs: the left one is held until then.
                 if self.view_like(&l.ty) {
@@ -1103,6 +1126,15 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: t, srcs: vec![v] });
                 return Some(t);
             }
+            // A view a tuple holds (milestone Q): the tuple's loans (its
+            // value now, as for a variable).
+            if let Some(root) = tuple_root(e, &self.prog.defs()) {
+                let v = self.view(root);
+                let t = self.temp();
+                self.set_base(t, v);
+                self.emit(Ev::Copy { dst: t, srcs: vec![v] });
+                return Some(t);
+            }
             // A str in storage: static.
             let p = self.place(e);
             self.read(p, e.span, true);
@@ -1243,7 +1275,11 @@ impl<'a> Builder<'a> {
             }
         };
         if let Some(p) = &sp {
-            self.read(p.clone(), s.span, false);
+            // The tag and the values the patterns test are the place's own
+            // bytes (a shallow read), but a string pattern (milestone Q)
+            // reads a String's bytes too.
+            let deep = arms.iter().flat_map(|a| &a.pats).any(has_str);
+            self.read(p.clone(), s.span, deep);
         }
         // With a guard, the place is held from the tag's read until the
         // arm taken has bound its values (from the place itself: the code
@@ -1276,16 +1312,7 @@ impl<'a> Builder<'a> {
                 // next arm binds the same values again. So the guard can't
                 // move them, and no view of them may outlive it.
                 let defs = self.prog.defs();
-                let owned: Vec<LocalId> = arm
-                    .pats
-                    .iter()
-                    .flat_map(|p| match p {
-                        Pat::Bind(id) => vec![*id],
-                        Pat::Variant(_, b) => b.iter().flatten().copied().collect(),
-                        _ => Vec::new(),
-                    })
-                    .filter(|&id| owns(&self.f.locals[id].ty, &defs))
-                    .collect();
+                let owned: Vec<LocalId> = arm.pats.iter().flat_map(Pat::binds).filter(|&id| owns(&self.f.locals[id].ty, &defs)).collect();
                 self.guard_locals = owned.clone();
                 self.expr(g, Mode::Value);
                 self.guard_locals.clear();
@@ -1319,97 +1346,147 @@ impl<'a> Builder<'a> {
     /// temporary value). Owner values that move out are added to `moves`
     /// (they move once the guard, if any, has passed).
     fn bind(&mut self, p: &Pat, sp: &Option<Place>, s: &'a hir::Expr, moves: &mut Vec<(Place, &'a hir::Expr, LocalId)>, hold: Option<Var>, sv: Option<Var>) {
-        let defs = self.prog.defs();
-        let init = |b: &mut Self, id: LocalId| b.bind_local(id);
-        // From an `Option` or `Result` holding views (`sv`, milestone O): a
-        // view bound from it (the whole value, or a view it holds) has its
+        // From a value holding views (`sv`: an `Option` or `Result` of
+        // them, milestone O, or a tuple, milestone Q): a view bound from it
+        // (the whole value, or a view it holds, at any depth) has its
         // loans; its other values are copies (it owns nothing).
         if let Some(sv) = sv {
-            let ids: Vec<(LocalId, Option<(usize, usize)>)> = match p {
-                Pat::Bind(id) => vec![(*id, None)],
-                Pat::Variant(vi, binds) => binds.iter().enumerate().filter_map(|(k, b)| b.map(|id| (id, Some((*vi, k))))).collect(),
-                _ => Vec::new(),
-            };
-            for (id, part) in ids {
+            let mut ids = Vec::new();
+            self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
+            for (id, projs, _) in ids {
                 match self.local_var[id] {
                     Some(lv) => self.emit(Ev::Copy { dst: lv, srcs: vec![sv] }),
                     None => {
                         if let Some(pl) = sp {
-                            let pl = match part {
-                                Some((vi, k)) => pl.clone().with(Proj::Payload(vi as u32, k as u32)),
-                                None => pl.clone(),
-                            };
+                            let mut pl = pl.clone();
+                            for pr in projs {
+                                pl.push(pr);
+                            }
                             self.read(pl, self.f.locals[id].span, true);
                         }
-                        init(self, id);
+                        self.bind_local(id);
                     }
                 }
             }
             return;
         }
-        match p {
-            Pat::Bind(id) => {
+        let defs = self.prog.defs();
+        let mut ids = Vec::new();
+        self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
+        for (id, projs, pt) in ids {
+            // The whole value.
+            if projs.is_empty() {
                 if let Some(pl) = sp {
                     if owns(&s.ty, &defs) {
-                        moves.push((pl.clone(), s, *id));
+                        moves.push((pl.clone(), s, id));
                     } else {
                         self.read(pl.clone(), s.span, true);
                     }
                 }
-                init(self, *id);
+                self.bind_local(id);
+                continue;
             }
-            Pat::Variant(vi, binds) => {
-                let Type::Tagged(eid) = s.ty else { return };
-                for (k, b) in binds.iter().enumerate() {
-                    let Some(id) = b else { continue };
-                    let pt = self.prog.enums[eid].variants[*vi].fields[k].clone();
-                    let lt = self.f.locals[*id].ty.clone();
-                    let pp = sp.clone().map(|p| p.with(Proj::Payload(*vi as u32, k as u32)));
-                    let span = self.f.locals[*id].span;
-                    match self.local_var[*id] {
-                        // A view of an owner value (matched through a view).
-                        Some(lv) if lt != pt => {
-                            // Through the match's hold, when it has one.
-                            let pp = match (hold, &pp) {
-                                (Some(g), Some(_)) => Some(Place::View(g, vec![Proj::Payload(*vi as u32, k as u32)])),
-                                _ => pp,
-                            };
-                            let place = match pp {
-                                Some(p) if pt.is_owner() => p.with(Proj::Deref),
-                                Some(p) => p,
-                                None => Place::Untracked,
-                            };
-                            let write = matches!(lt, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
-                            let site = self.site(span, 2);
-                            let defer = self.defer();
-                            if let Place::Untracked = place {
-                                self.emit(Ev::Clear(lv));
-                            } else {
-                                self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer });
-                            }
-                        }
-                        // A str value: static.
-                        Some(lv) => {
-                            if let Some(p) = pp {
-                                self.read(p, span, true);
-                            }
-                            self.emit(Ev::Clear(lv));
-                        }
-                        None => {
-                            if let Some(p) = pp {
-                                if owns(&pt, &defs) {
-                                    moves.push((p, s, *id));
-                                } else {
-                                    self.read(p, span, true);
-                                }
-                            }
-                            init(self, *id);
+            // A part of it (a variant's value, a field, at any depth).
+            let lt = self.f.locals[id].ty.clone();
+            let pp = sp.clone().map(|p| {
+                let mut p = p;
+                for pr in &projs {
+                    p.push(*pr);
+                }
+                p
+            });
+            let span = self.f.locals[id].span;
+            match self.local_var[id] {
+                // A view of an owner value (matched through a view).
+                Some(lv) if lt != pt => {
+                    // Through the match's hold, when it has one.
+                    let pp = match (hold, &pp) {
+                        (Some(g), Some(_)) => Some(Place::View(g, projs.clone())),
+                        _ => pp,
+                    };
+                    let place = match pp {
+                        Some(p) if pt.is_owner() => p.with(Proj::Deref),
+                        Some(p) => p,
+                        None => Place::Untracked,
+                    };
+                    let write = matches!(lt, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
+                    let site = self.site(span, 2);
+                    let defer = self.defer();
+                    if let Place::Untracked = place {
+                        self.emit(Ev::Clear(lv));
+                    } else {
+                        self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer });
+                    }
+                }
+                // A str value: static.
+                Some(lv) => {
+                    if let Some(p) = pp {
+                        self.read(p, span, true);
+                    }
+                    self.emit(Ev::Clear(lv));
+                }
+                None => {
+                    if let Some(p) = pp {
+                        if owns(&pt, &defs) {
+                            moves.push((p, s, id));
+                        } else {
+                            self.read(p, span, true);
                         }
                     }
+                    self.bind_local(id);
+                }
+            }
+        }
+    }
+
+    /// The names pattern `p` (matching a value of type `t`) binds, each with
+    /// the projections from the matched value to its part and that part's
+    /// type, in order.
+    fn binds_at(&self, p: &Pat, t: &Type, projs: &mut Vec<Proj>, out: &mut Vec<(LocalId, Vec<Proj>, Type)>) {
+        match (p, t) {
+            (Pat::Bind(id), _) => out.push((*id, projs.clone(), t.clone())),
+            (Pat::Variant(vi, ps), Type::Tagged(eid)) => {
+                for (k, q) in ps.iter().enumerate() {
+                    let Some(ft) = self.prog.enums[*eid].variants[*vi].fields.get(k) else { continue };
+                    projs.push(Proj::Payload(*vi as u32, k as u32));
+                    self.binds_at(q, ft, projs, out);
+                    projs.pop();
+                }
+            }
+            (Pat::Struct(ps), Type::Struct(sid)) => {
+                for (k, q) in ps.iter().enumerate() {
+                    let Some((_, ft)) = self.prog.structs[*sid].fields.get(k) else { continue };
+                    projs.push(Proj::Field(k as u32));
+                    self.binds_at(q, ft, projs, out);
+                    projs.pop();
                 }
             }
             _ => {}
         }
+    }
+}
+
+/// The value holding views that `e`, an element of a tuple holding views
+/// (at any depth), is part of (milestone Q): a local or a temporary (such
+/// a value can be nowhere else).
+fn tuple_root<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<&'e hir::Expr> {
+    let H::Field(b, _) = &e.kind else { return None };
+    if !crate::types::is_tuple(&b.ty, d) {
+        return None;
+    }
+    match tuple_root(b, d) {
+        Some(r) => Some(r),
+        None if view_like(&b.ty, d) => Some(b),
+        None => None,
+    }
+}
+
+/// Does the pattern test a string (milestone Q)?
+fn has_str(p: &Pat) -> bool {
+    match p {
+        Pat::Str(_) => true,
+        Pat::Variant(_, ps) | Pat::Struct(ps) => ps.iter().any(has_str),
+        _ => false,
     }
 }
 

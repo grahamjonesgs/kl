@@ -951,6 +951,16 @@ impl Set {
                     self.ty_pieces(src, r, self_ty, out);
                 }
             }
+            TypeExprKind::Tuple(elems) => {
+                out.push(piece("(", "", None));
+                for (k, a) in elems.iter().enumerate() {
+                    if k > 0 {
+                        out.push(piece(", ", "", None));
+                    }
+                    self.ty_pieces(src, a, self_ty, out);
+                }
+                out.push(piece(if elems.len() == 1 { ",)" } else { ")" }, "", None));
+            }
             TypeExprKind::Generic(id, args) => {
                 out.push(piece(&id.name, "type", builtin_link(&id.name)));
                 out.push(piece("<", "", None));

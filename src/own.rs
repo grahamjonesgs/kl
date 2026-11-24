@@ -28,6 +28,9 @@ struct StaticStrs<'a> {
     dynamic: Vec<bool>,
     /// Why, for those that may (the first value found that isn't static).
     whys: Vec<Option<String>>,
+    /// Locals a `match` binds to the whole value it matches (milestone Q:
+    /// a str can be matched), with that value: as a `let`.
+    whole: Vec<(usize, &'a hir::Expr)>,
 }
 
 /// Why a str value isn't static, for messages: what it views, and where
@@ -40,33 +43,33 @@ struct Why {
 impl<'a> StaticStrs<'a> {
     fn new(prog: &'a Program, f: &'a Func) -> Self {
         let dynamic = f.locals.iter().map(|l| l.param && l.ty == Type::Str).collect();
-        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()] };
-        // A str bound by a `match` to a String's text (through a view)
-        // views the String.
+        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new() };
+        // A str bound by a `match` (at any depth, milestone Q) is static
+        // only when it was read from storage: a str field of a struct or
+        // of the program's enum. Through an `Option`, `Result` or tuple (a
+        // local value, not storage: the str it holds may be any, a
+        // parameter's or a String's), or a String's text bound as a str
+        // (through a view), it isn't. One bound to the whole value is as a
+        // `let` of it.
         walk_block(
             &f.body,
             &mut |e| {
-                if let H::Match(s, arms) = &e.kind
-                    && let Type::Tagged(eid) = s.ty
-                {
-                    // An `Option` or `Result` holding a str (milestone O)
-                    // is a local value, not storage: the str it holds may
-                    // be any (a parameter's, a String's).
-                    let held = prog.enums[eid].generic.is_some();
+                if let H::Match(s, arms) = &e.kind {
                     for a in arms {
                         for p in &a.pats {
-                            let hir::Pat::Variant(vi, binds) = p else { continue };
-                            for (k, b) in binds.iter().enumerate() {
-                                let Some(id) = b else { continue };
-                                if f.locals[*id].ty != Type::Str {
+                            let mut out = Vec::new();
+                            str_binds(prog, p, &s.ty, None, &mut out);
+                            for (id, why) in out {
+                                if f.locals[id].ty != Type::Str {
                                     continue;
                                 }
-                                if held {
-                                    me.dynamic[*id] = true;
-                                    me.whys[*id] = Some(format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &s.ty, defs: prog.defs() }.to_string())));
-                                } else if prog.enums[eid].variants[*vi].fields[k] != Type::Str {
-                                    me.dynamic[*id] = true;
-                                    me.whys[*id] = Some("a String's bytes".to_string());
+                                match why {
+                                    Some(Some(w)) => {
+                                        me.dynamic[id] = true;
+                                        me.whys[id] = Some(w);
+                                    }
+                                    Some(None) => {}
+                                    None => me.whole.push((id, &**s)),
                                 }
                             }
                         }
@@ -81,7 +84,7 @@ impl<'a> StaticStrs<'a> {
     fn run(mut self, diags: &mut Diags) {
         // The locals given a value that isn't static, until nothing changes.
         loop {
-            let mut sets = Vec::new();
+            let mut sets: Vec<(usize, &hir::Expr)> = self.whole.clone();
             walk_block(&self.f.body, &mut |_| {}, &mut |s| {
                 if let Stmt::Let(id, x) = s {
                     sets.push((*id, x));
@@ -112,9 +115,12 @@ impl<'a> StaticStrs<'a> {
         let mut errs = Vec::new();
         walk_block(&self.f.body, &mut |e| self.stores_in(e, &mut errs), &mut |_| {});
         walk_block(&self.f.body, &mut |_| {}, &mut |s| {
+            // (A tuple's element isn't storage, milestone Q: the tuple is a
+            // local value, and the str it holds is never static.)
             if let Stmt::Assign(p, x) = s
                 && !matches!(p.kind, H::Local(_))
                 && p.ty == Type::Str
+                && !matches!(&p.kind, H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()))
             {
                 errs.push((x, self.place_name(p)));
             }
@@ -141,6 +147,11 @@ impl<'a> StaticStrs<'a> {
             H::StructLit(fs) => {
                 let Type::Struct(id) = e.ty else { return };
                 let def = &defs.structs[id];
+                // A tuple isn't storage either (milestone Q): one holding a
+                // str is a view, kept only in locals.
+                if def.tuple {
+                    return;
+                }
                 for (i, x) in fs {
                     if x.ty == Type::Str {
                         out.push((x, format!("the field `{}.{}`", def.name, def.fields[*i].0)));
@@ -207,6 +218,9 @@ impl<'a> StaticStrs<'a> {
                 _ => None,
             },
             H::Block(b) => b.tail.as_ref().and_then(|t| self.why(t)),
+            // A str a tuple holds (milestone Q): a local value, which may
+            // hold any str.
+            H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) => Some(Why { what: format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }.to_string())), at: None }),
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
             H::Call(f, args) => {
@@ -245,6 +259,53 @@ impl<'a> StaticStrs<'a> {
             [] => None,
             [i] if params[*i] == Type::Str => self.why(&args[*i]),
             _ => Some(Why { what: format!("what `{name}` returns (it may view what an argument views)"), at: None }),
+        }
+    }
+}
+
+/// The str bindings of pattern `p` (matching a value of type `t`): each
+/// local with None if it is the whole value, else Some(None) if it was read
+/// from storage (static) or Some(why) if it isn't static. `through`: the
+/// first `Option`, `Result` or tuple on the way, if any.
+fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out: &mut Vec<(usize, Option<Option<String>>)>) {
+    let shown = |t: &Type| crate::names::a_type(&crate::types::TypeDisplay { ty: t, defs: prog.defs() }.to_string());
+    match (p, t) {
+        (hir::Pat::Bind(id), _) => out.push((*id, None)),
+        (hir::Pat::Variant(vi, ps), Type::Tagged(eid)) => {
+            let def = &prog.enums[*eid];
+            let through = through.or(def.generic.is_some().then_some(t));
+            for (k, q) in ps.iter().enumerate() {
+                let Some(ft) = def.variants[*vi].fields.get(k) else { continue };
+                part(prog, q, ft, through, out, &shown);
+            }
+        }
+        (hir::Pat::Struct(ps), Type::Struct(sid)) => {
+            let def = &prog.structs[*sid];
+            let through = through.or(def.tuple.then_some(t));
+            for (k, q) in ps.iter().enumerate() {
+                let Some((_, ft)) = def.fields.get(k) else { continue };
+                part(prog, q, ft, through, out, &shown);
+            }
+        }
+        _ => {}
+    }
+    // A value at a part: a name there, or a pattern inside it.
+    fn part(prog: &Program, q: &hir::Pat, ft: &Type, through: Option<&Type>, out: &mut Vec<(usize, Option<Option<String>>)>, shown: &dyn Fn(&Type) -> String) {
+        match q {
+            hir::Pat::Bind(id) => {
+                let why = match through {
+                    Some(h) => Some(format!("the str {} holds", shown(h))),
+                    None if *ft != Type::Str => Some("a String's bytes".to_string()),
+                    None => None,
+                };
+                out.push((*id, Some(why)));
+            }
+            _ => {
+                let mut inner = Vec::new();
+                str_binds(prog, q, ft, through, &mut inner);
+                // Nothing inside binds the whole of its value.
+                out.extend(inner.into_iter().filter_map(|(id, w)| w.map(|w| (id, Some(w)))));
+            }
         }
     }
 }
@@ -324,7 +385,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
         H::ArrayLit(xs) | H::Call(_, xs) | H::Variant(_, _, xs) | H::Print(xs, _) => xs.iter().map(E).collect(),
-        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
+        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),
         H::RegWait(w) => {
             let mut v: Vec<Child> = w.old.iter().map(E).collect();

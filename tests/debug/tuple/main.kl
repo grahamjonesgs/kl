@@ -1,0 +1,15 @@
+// lldb on tuples (tests/debug/mod.rs `lldb_tuple`, milestone Q): each shows
+// as `(3, 4)` through kl_lldb.py's tuple formatter, its elements `_0`, `_1`.
+fn pair(a: i64, b: i64) -> (i64, i64) {
+    (a, b)
+}
+
+fn main() {
+    let p = pair(3, 4);
+    let n = (7,);
+    let w: (str, bool) = ("hi", true);
+    let o = Some((1, 2));
+    print(p.0 + n.0, " ", w.0, " ", o.is_some(), "\n"); // stop
+}
+
+// out: 10 hi true
