@@ -304,7 +304,7 @@ pub fn reserved(name: &str) -> bool {
 /// `extern fn` is fine.) tests/suite.rs `runtime_symbols_reserved` checks
 /// the list against klrt.c's objects.
 pub const RUNTIME_LIBC: &[&str] = &[
-    "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "free", "fwrite", "getenv",
+    "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv",
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
     "stderr", "stdout", "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",

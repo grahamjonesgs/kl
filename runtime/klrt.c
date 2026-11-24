@@ -1448,8 +1448,31 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  *     read  Board.switches @0xf0040008 -> 0x0
  * to the file named by KL_MMIO_LOG, or else to stderr after "mmio: ".
  * KL_MMIO_MOCK="ADDR=VALUE,..." sets registers' initial values (the
- * switches, say). So that time passes, each read of CLOCK_MS (0xf00f0040)
- * or TIMER_COUNT (0xf00f0038) returns the register's value and then adds 1.
+ * switches, say), "ADDR@N=VALUE" a value from the register's N+1th read
+ * on, "uart=HEX" bytes typed into the UART (two hex digits each).
+ *
+ * Device behaviour (milestone H), modelled on klausscc's (src/emu/mmio.rs)
+ * for the registers programs wait on; a register KL_MMIO_MOCK names stays
+ * a plain register of the file, as before:
+ * - time: every register access is 100 cycles of mock time (a microsecond
+ *   on the board), and each read of CLOCK_MS (0xf00f0040) returns the
+ *   register's value, adds 1 to it, and is a millisecond of mock time.
+ * - the timer: TIMER_COUNT (0xf00f0038) counts the mock time from the last
+ *   TIMER_PERIOD (0xf00f0030) write; when it passes the period it starts
+ *   from 0 again and sets the timer's bit of INT_PENDING (0xf00f0008),
+ *   which stays set: the mock runs no handlers (bare metal's dispatch
+ *   clears it). INT_PENDING and TIMER_COUNT ignore writes.
+ * - the UART: a TX_DATA write (0xf0010000) goes to standard output, as on
+ *   bare metal everything goes to the UART, and makes the transmitter busy
+ *   (STATUS bit 0) for 336 cycles; a write while it is busy is dropped and
+ *   logged ("drop"). RX_DATA (0xf0010008) pops the typed bytes, 0 when
+ *   none is left; STATUS bit 1 says none is, bit 2 that 16 or more are
+ *   waiting (the FIFO's depth).
+ * - the cache controller: CACHE_STATUS (0xf0050010) reads 0 (no walk is
+ *   ever running) and the geometry registers what the board's do.
+ * - the CPU's system registers (lib/cpu.kl): a file of them, CYCLE the
+ *   mock time; WAIT runs the mock time to the timer's next expiry, DELAY
+ *   by its cycles, DCBZ zeroes the 32 bytes (of the PC's memory).
  *
  * Once an `every` timer runs, an access blocks SIGALRM while it changes
  * the register file and writes the log line (with write(2)), so an access
@@ -1463,7 +1486,51 @@ static struct {
 	uint64_t addr;
 	uint64_t value;
 	uint64_t reads; /* reads so far (wait samples included) */
+	int set;        /* KL_MMIO_MOCK named it: a plain register */
 } mock_regs[MOCK_REGS];
+
+/* Mock time, in cycles (100 MHz): each access is MOCK_ACCESS of them. */
+#define MOCK_ACCESS 100u
+#define MOCK_MS 100000u
+static uint64_t mock_cycles;
+
+/* The timer (TIMER_PERIOD, TIMER_COUNT, INT_PENDING bit 0). */
+#define MOCK_INT_PENDING 0xf00f0008u
+#define MOCK_TIMER_PERIOD 0xf00f0030u
+#define MOCK_TIMER_COUNT 0xf00f0038u
+#define MOCK_CLOCK_MS 0xf00f0040u
+static uint64_t mock_timer_period, mock_timer_count;
+static int mock_timer_pending;
+
+/* The UART. */
+#define MOCK_UART_TX 0xf0010000u
+#define MOCK_UART_RX 0xf0010008u
+#define MOCK_UART_STATUS 0xf0010010u
+#define MOCK_UART_FIFO 16u
+#define MOCK_UART_BYTE_CYCLES 336u /* klausscc UART_CYCLES_PER_STORE */
+static uint8_t *mock_rx;
+static size_t mock_rx_n, mock_rx_at;
+static uint64_t mock_tx_free; /* the mock time the transmitter is free */
+
+/* The cache controller. */
+#define MOCK_CACHE_STATUS 0xf0050010u
+#define MOCK_CACHE_INFO 0xf0050008u
+#define MOCK_ICACHE_INFO 0xf0050018u
+#define MOCK_L2_INFO 0xf0050020u
+
+/* Mock time passes: the timer counts, and sets its pending bit when it
+ * passes its period (klausscc's Cpu::tick). */
+static void mock_advance(uint64_t cycles)
+{
+	mock_cycles += cycles;
+	uint64_t count = mock_timer_count + cycles;
+	if (count > mock_timer_period) {
+		mock_timer_count = 0;
+		mock_timer_pending = 1;
+	} else {
+		mock_timer_count = count;
+	}
+}
 static int mock_n;
 static int mock_fd = 2;
 static const char *mock_prefix = "";
@@ -1498,7 +1565,44 @@ static int mock_index(uint64_t addr)
 	mock_regs[mock_n].addr = addr;
 	mock_regs[mock_n].value = 0;
 	mock_regs[mock_n].reads = 0;
+	mock_regs[mock_n].set = 0;
 	return mock_n++;
+}
+
+/* What a modelled register reads now, or 0 and *plain = 1 for one that is
+ * a plain register (not modelled, or named by KL_MMIO_MOCK). */
+static uint64_t mock_model_read(int i, uint64_t addr, int *plain)
+{
+	*plain = 0;
+	if (mock_regs[i].set) {
+		*plain = 1;
+		return 0;
+	}
+	switch (addr) {
+	case MOCK_TIMER_COUNT:
+		return mock_timer_count;
+	case MOCK_INT_PENDING:
+		return (uint64_t)mock_timer_pending;
+	case MOCK_UART_RX:
+		if (mock_rx_at < mock_rx_n)
+			return mock_rx[mock_rx_at++];
+		return 0;
+	case MOCK_UART_STATUS: {
+		size_t left = mock_rx_n - mock_rx_at;
+		return (uint64_t)(mock_cycles < mock_tx_free) | (uint64_t)(left == 0) << 1 |
+		       (uint64_t)(left >= MOCK_UART_FIFO) << 2;
+	}
+	case MOCK_CACHE_STATUS:
+		return 0;
+	case MOCK_CACHE_INFO:
+		return 0x0001000020040002u; /* 2 ways, 1024 sets, 32 B lines, 64 KiB */
+	case MOCK_ICACHE_INFO:
+		return 0x0001000020080001u;
+	case MOCK_L2_INFO:
+		return 0x0002000040020004u;
+	}
+	*plain = 1;
+	return 0;
 }
 
 static uint64_t *mock_reg(uint64_t addr)
@@ -1506,9 +1610,9 @@ static uint64_t *mock_reg(uint64_t addr)
 	return &mock_regs[mock_index(addr)].value;
 }
 
-/* One read: the script's changes that are due, then the value. So that
- * time passes, CLOCK_MS (0xf00f0040) and TIMER_COUNT (0xf00f0038) then
- * add 1. Called with SIGALRM blocked. */
+/* One read: the script's changes that are due, then the value (a
+ * modelled register's, else the file's). CLOCK_MS then adds 1, and is a
+ * millisecond of mock time. Called with SIGALRM blocked. */
 static uint64_t mock_sample(uint64_t addr)
 {
 	int i = mock_index(addr);
@@ -1518,11 +1622,38 @@ static uint64_t mock_sample(uint64_t addr)
 			mock_regs[i].value = mock_script[k].value;
 			mock_script[k].done = 1;
 		}
-	uint64_t v = mock_regs[i].value;
+	int plain;
+	uint64_t v = mock_model_read(i, addr, &plain);
+	if (plain)
+		v = mock_regs[i].value;
 	mock_regs[i].reads++;
-	if (addr == 0xf00f0040u || addr == 0xf00f0038u)
+	if (addr == MOCK_CLOCK_MS) {
 		mock_regs[i].value += 1;
+		mock_advance(MOCK_MS);
+	}
+	mock_advance(MOCK_ACCESS);
 	return v;
+}
+
+/* Two hex digits a byte: KL_MMIO_MOCK's uart=. */
+static void mock_uart_in(const char *v, size_t n)
+{
+	if (n % 2)
+		mock_die("kl mmio mock: bad KL_MMIO_MOCK uart= (want two hex digits a byte)\n");
+	mock_rx = malloc(n / 2 + 1);
+	if (!mock_rx)
+		mock_die("kl mmio mock: out of memory\n");
+	for (size_t k = 0; k < n; k += 2) {
+		unsigned b = 0;
+		for (int j = 0; j < 2; j++) {
+			char c = v[k + j];
+			unsigned d = c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a' + 10) : c >= 'A' && c <= 'F' ? (unsigned)(c - 'A' + 10) : 16u;
+			if (d > 15)
+				mock_die("kl mmio mock: bad KL_MMIO_MOCK uart= (want two hex digits a byte)\n");
+			b = b * 16 + d;
+		}
+		mock_rx[mock_rx_n++] = (uint8_t)b;
+	}
 }
 
 static void mock_init(void)
@@ -1536,6 +1667,13 @@ static void mock_init(void)
 	const char *init = getenv("KL_MMIO_MOCK");
 	while (init && *init) {
 		char *end;
+		if (strncmp(init, "uart=", 5) == 0) {
+			const char *v = init + 5;
+			size_t n = strcspn(v, ",");
+			mock_uart_in(v, n);
+			init = v[n] == ',' ? v + n + 1 : v + n;
+			continue;
+		}
 		if (strncmp(init, "wait=", 5) == 0) {
 			const char *v = init + 5;
 			size_t n = strcspn(v, ",");
@@ -1561,6 +1699,7 @@ static void mock_init(void)
 		uint64_t value = strtoull(end + 1, &end, 0);
 		if (*end != ',' && *end != 0)
 			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE, ADDR@N=VALUE or wait=enotty, comma-separated)\n");
+		mock_regs[mock_index(addr)].set = 1;
 		if (!scripted) {
 			*mock_reg(addr) = value;
 		} else {
@@ -1625,8 +1764,28 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 	(void)loc;
 	int64_t on = kl_irq_disable();
 	int e = errno;
-	*mock_reg(addr) = value;
+	int i = mock_index(addr);
+	int modelled = !mock_regs[i].set;
 	mock_log("write", name, name_len, addr, " = ", value);
+	if (modelled && (addr == MOCK_INT_PENDING || addr == MOCK_TIMER_COUNT)) {
+		/* read-only: the write is ignored */
+	} else if (modelled && addr == MOCK_TIMER_PERIOD) {
+		mock_regs[i].value = value;
+		mock_timer_period = value & 0xffffffffu;
+		mock_timer_count = 0; /* a new period restarts the count */
+	} else if (modelled && addr == MOCK_UART_TX) {
+		mock_regs[i].value = value;
+		if (mock_cycles < mock_tx_free) {
+			mock_log("drop ", name, name_len, addr, " = ", value);
+		} else {
+			char c = (char)value;
+			out(1, &c, 1);
+			mock_tx_free = mock_cycles + MOCK_UART_BYTE_CYCLES;
+		}
+	} else {
+		mock_regs[i].value = value;
+	}
+	mock_advance(MOCK_ACCESS);
 	errno = e;
 	kl_irq_restore(on);
 }
