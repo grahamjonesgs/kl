@@ -1,0 +1,109 @@
+// `x @ p` bindings (milestone Q2), Rust's rules: x is the whole value p
+// matched. A plain value: anything goes. An owner out of a place the
+// function owns: x takes it (moved), and p may bind only parts that own
+// nothing (copies). Through a view: x is a view of the whole, p's names
+// views of the parts. At any depth, around `|` alternatives, in every form
+// that takes a pattern.
+struct Entry { key: String, n: i64 }
+
+enum Msg { Move(i64, i64), Say(String), Quit }
+
+fn string(s: str) -> String {
+    var k: String = [];
+    append(&k, s);
+    k
+}
+
+fn digit(c: u8) -> i64 {
+    match c {
+        d @ '0'..='9' => (d - '0') as i64,
+        l @ ('a' | 'b' | 'c') => (l - 'a') as i64 + 10,
+        _ => -1,
+    }
+}
+
+// Out of a parameter (owned): the whole moves into `e`; `n` is a copy.
+fn keep_small(e: Entry) -> Option<Entry> {
+    match e {
+        whole @ Entry { n: 0..=9, .. } => Some(whole),
+        big @ Entry { n, .. } => {
+            print("dropping ", n, " ");
+            free(big.key);
+            None
+        }
+    }
+}
+
+// Through a view: views of the whole and of the parts.
+fn describe(m: *const Msg) {
+    match *m {
+        all @ Msg.Say(text) => print("say ", text, " (", *all, ")\n"),
+        mv @ Msg.Move(x @ 0.., y) => print("move ", x, ",", y, " ", *mv, "\n"),
+        other @ _ => print("other ", *other, "\n"),
+    }
+}
+
+fn main() {
+    print(digit('7'), " ", digit('b'), " ", digit('z'), "\n");
+    let small = keep_small(Entry { key: string("a"), n: 3 });
+    let gone = keep_small(Entry { key: string("b"), n: 30 });
+    if let Some(Entry { key, n }) = small {
+        print(key, "=", n, " ", gone.is_none(), "\n");
+        free(key);
+    }
+    var msgs: [dyn]Msg = [];
+    append(&msgs, Msg.Say(string("hi")), Msg.Move(2, -3), Msg.Move(-1, 0), Msg.Quit);
+    for i in 0..msgs.len {
+        describe(&msgs[i]);
+    }
+    // Out of an index: views, nothing moves.
+    if let w @ Msg.Say(s) = msgs[0] {
+        print(s.len, " ", *w, "\n");
+    }
+    // Nested, in a tuple, with a guard reading both.
+    let t = (Some(5), "five");
+    match t {
+        (o @ Some(n @ 1..=9), name) if n > 4 => print(o, " ", n, " ", name, "\n"),
+        _ => print("no\n"),
+    }
+    // let, let-else and while let.
+    let p @ (a, b) = (1, 2);
+    let Some(k @ 3..) = Some(4) else {
+        panic("k");
+    };
+    var count = 0;
+    while let c @ 0..3 = count {
+        count = c + 1;
+    }
+    print(p, " ", a + b, " ", k, " ", count, "\n");
+    // An owner by move with nothing bound inside.
+    let m = Msg.Say(string("bye"));
+    match m {
+        s @ Msg.Say(_) => {
+            print(s, "\n");
+            if let Msg.Say(text) = s {
+                free(text);
+            }
+        }
+        _ => {}
+    }
+    for i in 0..msgs.len {
+        if let Msg.Say(text) = take(&msgs[i]) {
+            free(text);
+        }
+    }
+    free(msgs);
+}
+
+// out: 7 11 -1
+// out: dropping 30 a=3 true
+// out: say hi (Msg.Say("hi"))
+// out: move 2,-3 Msg.Move(2, -3)
+// out: other Msg.Move(-1, 0)
+// out: other Msg.Quit
+// out: 2 Msg.Say("hi")
+// out: Some(5) 5 five
+// out: (1, 2) 3 4 3
+// out: Msg.Say("bye")
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding (5 allocated, 5 freed)

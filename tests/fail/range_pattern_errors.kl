@@ -1,0 +1,47 @@
+// Range patterns (milestone Q2): empty ranges, bounds out of the type's
+// range or of another type, bounds that aren't literals or `T.MIN` and
+// `T.MAX`, ranges on what isn't an integer, `a..=` with no end.
+fn main() {
+    let n: i64 = 5;
+    let b: u8 = 1;
+    match n {
+        5..=1 => {}
+        3..3 => {}
+        ..i64.MIN => {}
+        1..=u8.MAX => {}
+        i64.MAXX..=0 => {}
+        0..=x => {}
+        _ => {}
+    }
+    match b {
+        250..=300 => {}
+        -1..=5 => {}
+        u8.MAX(1) => {}
+        _ => {}
+    }
+    match "s" {
+        "a"..="z" => {}
+        _ => {}
+    }
+    let f = true;
+    match f {
+        false..=true => {}
+    }
+    match n {
+        1..= => {}
+        _ => {}
+    }
+}
+
+// error: range_pattern_errors.kl:8:9: error: lower range bound must be less than or equal to upper: `5..=1` matches no value
+// error: range_pattern_errors.kl:9:9: error: lower range bound must be less than upper: `3..3` matches no value
+// error: range_pattern_errors.kl:10:9: error: lower range bound must be less than upper: `i64.MIN..i64.MIN` matches no value
+// error: range_pattern_errors.kl:11:13: error: mismatched types: the value is i64, but this bound is `u8.MAX`, a u8
+// error: range_pattern_errors.kl:12:13: error: i64 has no associated item `MAXX`
+// error: range_pattern_errors.kl:13:13: error: a range pattern's bounds are integer or character literals, or `T.MIN` and `T.MAX`
+// error: range_pattern_errors.kl:17:15: error: literal 300 is out of range for u8 (0..=255)
+// error: range_pattern_errors.kl:18:9: error: literal -1 is out of range for u8 (0..=255)
+// error: range_pattern_errors.kl:19:12: error: `u8.MAX` is a constant, not a variant: write it without `(...)`
+// error: range_pattern_errors.kl:23:9: error: mismatched types: the value is str, but this pattern is a range of integers
+// error: range_pattern_errors.kl:28:9: error: mismatched types: the value is bool, but this pattern is a range of integers
+// error: range_pattern_errors.kl:31:10: error: inclusive range with no end

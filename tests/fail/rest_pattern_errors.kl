@@ -1,0 +1,28 @@
+// `..` in tuple and variant patterns (milestone Q2): once per pattern; no
+// more patterns besides it than there are values; nowhere else.
+enum E { A(i64, i64), B }
+
+fn main() {
+    let t = (1, 2, 3);
+    let (a, .., b, ..) = t;
+    let (p, q, r, s, ..) = t;
+    match E.B {
+        E.A(.., x, ..) => {}
+        E.A(1, 2, 3, ..) => {}
+        E.B(..) => {}
+        _ => {}
+    }
+    let .. = t;
+    match Some(1) {
+        Some(.. | 1) => {}
+        _ => {}
+    }
+}
+
+// error: rest_pattern_errors.kl:7:20: error: `..` can only be used once per tuple pattern
+// error: rest_pattern_errors.kl:8:9: error: mismatched types: the value is (i64, i64, i64), a tuple of 3, but this pattern has 4 besides `..`
+// error: rest_pattern_errors.kl:10:20: error: `..` can only be used once per variant pattern
+// error: rest_pattern_errors.kl:11:9: error: `E.A` holds 2 values, but the pattern has 3 besides `..`
+// error: rest_pattern_errors.kl:12:9: error: `E.B` holds no values; write it without `()`
+// error: rest_pattern_errors.kl:15:9: error: `..` can't be a pattern here
+// error: rest_pattern_errors.kl:17:14: error: `..` can't be a pattern here

@@ -271,6 +271,11 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
     let shown = |t: &Type| crate::names::a_type(&crate::types::TypeDisplay { ty: t, defs: prog.defs() }.to_string());
     match (p, t) {
         (hir::Pat::Bind(id), _) => out.push((*id, None)),
+        // `x @ q` (milestone Q2): x is the whole value too.
+        (hir::Pat::At(id, q), _) => {
+            out.push((*id, None));
+            str_binds(prog, q, t, through, out);
+        }
         (hir::Pat::Variant(vi, ps), Type::Tagged(eid)) => {
             let def = &prog.enums[*eid];
             let through = through.or(def.generic.is_some().then_some(t));
@@ -299,6 +304,11 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
                     None => None,
                 };
                 out.push((*id, Some(why)));
+            }
+            // `x @ p` (milestone Q2): x as a name here, then p's.
+            hir::Pat::At(id, p) => {
+                part(prog, &hir::Pat::Bind(*id), ft, through, out, shown);
+                part(prog, p, ft, through, out, shown);
             }
             _ => {
                 let mut inner = Vec::new();

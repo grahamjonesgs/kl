@@ -1934,6 +1934,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on `x @ p` bindings (tests/debug/patterns)".into(), Box::new(move || debug::lldb_patterns(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on f64 (tests/debug/float)".into(), Box::new(move || debug::lldb_float(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on several `every` at -O2 (tests/debug/every)".into(), Box::new(move || debug::lldb_every(&d2))));

@@ -1388,8 +1388,9 @@ impl<'a> Builder<'a> {
         let mut ids = Vec::new();
         self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
         for (id, projs, pt) in ids {
-            // The whole value.
-            if projs.is_empty() {
+            // The whole value (bound as a view of it when matched through a
+            // view, by `x @ p`, milestone Q2: as a part below).
+            if projs.is_empty() && self.f.locals[id].ty == pt {
                 if let Some(pl) = sp {
                     if owns(&s.ty, &defs) {
                         moves.push((pl.clone(), s, id));
@@ -1459,6 +1460,11 @@ impl<'a> Builder<'a> {
     fn binds_at(&self, p: &Pat, t: &Type, projs: &mut Vec<Proj>, out: &mut Vec<(LocalId, Vec<Proj>, Type)>) {
         match (p, t) {
             (Pat::Bind(id), _) => out.push((*id, projs.clone(), t.clone())),
+            // `x @ q` (milestone Q2): x at this place, then q's names.
+            (Pat::At(id, q), _) => {
+                out.push((*id, projs.clone(), t.clone()));
+                self.binds_at(q, t, projs, out);
+            }
             (Pat::Variant(vi, ps), Type::Tagged(eid)) => {
                 for (k, q) in ps.iter().enumerate() {
                     let Some(ft) = self.prog.enums[*eid].variants[*vi].fields.get(k) else { continue };
@@ -1500,6 +1506,7 @@ fn has_str(p: &Pat) -> bool {
     match p {
         Pat::Str(_) => true,
         Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().any(has_str),
+        Pat::At(_, q) => has_str(q),
         _ => false,
     }
 }

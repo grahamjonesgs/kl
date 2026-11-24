@@ -1,0 +1,63 @@
+// `..` in tuple and variant patterns (milestone Q2): `(a, ..)`, `(.., z)`,
+// `(a, .., z)`, `Some(..)`, `V(x, .., z)`; it stands for zero or more
+// values, at any depth, in every form that takes a pattern.
+enum Op { Add(i64, i64, i64), Neg(i64), Nop }
+
+struct Owned { name: String, tag: i64 }
+
+fn first_last(t: (i64, str, bool, i64)) -> i64 {
+    let (a, .., z) = t;
+    a + z
+}
+
+fn eval(op: Op) -> i64 {
+    match op {
+        Op.Add(0, ..) => 0,
+        Op.Add(x, .., z) => x + z,
+        Op.Neg(..) => -1,
+        Op.Nop => 99,
+    }
+}
+
+fn main() {
+    let t = (1, "two", true, 4);
+    print(first_last(t), " ");
+    let (.., four) = t;
+    let (one, ..) = t;
+    let (o2, s, ..) = t;
+    let (o3, s3, b3, f3, ..) = t;
+    let (..) = t;
+    print(four, one, o2, s, o3, s3, b3, f3, "\n");
+    print(eval(Op.Add(0, 5, 6)), " ", eval(Op.Add(1, 2, 3)), " ", eval(Op.Neg(7)), "\n");
+    // Nested, with `|` alternatives and ranges inside.
+    let o: Option<(u8, i64, i64)> = Some((3, 10, 20));
+    match o {
+        Some((0..=2, ..)) => print("low\n"),
+        Some((3 | 4, .., 20)) => print("3 or 4 to 20\n"),
+        Some(..) => print("some\n"),
+        None => print("none\n"),
+    }
+    if let Some((_, mid, ..)) = o {
+        print(mid, "\n");
+    }
+    // In `for`, with `@`.
+    for (i, ..) in [(1, 2, 3), (4, 5, 6)] {
+        print(i);
+    }
+    for p @ (a, _) in [(7, true)] {
+        print(" ", p, a, "\n");
+    }
+    // A pair of owners: `..` binds nothing, so nothing moves.
+    let pair = (Owned { name: [], tag: 1 }, 2);
+    let (Owned { tag, .. }, ..) = pair;
+    print(tag, "\n");
+    let (first, ..) = pair;
+    free(first.name);
+}
+
+// out: 5 411two1twotrue4
+// out: 0 4 -1
+// out: 3 or 4 to 20
+// out: 10
+// out: 14 (7, true)7
+// out: 1

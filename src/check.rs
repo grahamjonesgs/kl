@@ -769,6 +769,53 @@ fn coerces(found: &Type, want: &Type) -> bool {
 /// The view an owner value `t` is bound as when it can't move out: a box
 /// or `box []`'s contents, a `[dyn]`'s elements, a String's text, or a
 /// pointer to an aggregate holding owners.
+/// Why a tuple's or variant's patterns with `..` don't fit its values.
+enum RestError {
+    /// A second `..` (its span).
+    Twice(Span),
+    /// More patterns (this many, and whether there is a `..`) than values.
+    Count(usize, bool),
+}
+
+/// The pattern for each of `n` values from a tuple's or variant's
+/// patterns `ps`, `..` among them standing for as many values as the
+/// others leave (None: `_`; milestone Q2). Without `..`, `ps` must have
+/// `n` patterns.
+fn rest_slots(ps: &[ast::Pattern], n: usize) -> Result<Vec<Option<&ast::Pattern>>, RestError> {
+    let rests: Vec<usize> = ps.iter().enumerate().filter(|(_, q)| matches!(q.kind, ast::PatKind::Rest)).map(|(k, _)| k).collect();
+    if let Some(&k) = rests.get(1) {
+        return Err(RestError::Twice(ps[k].span));
+    }
+    let given = ps.len() - rests.len();
+    let Some(&r) = rests.first() else {
+        return if given == n { Ok(ps.iter().map(Some).collect()) } else { Err(RestError::Count(given, false)) };
+    };
+    if given > n {
+        return Err(RestError::Count(given, true));
+    }
+    let mut out: Vec<Option<&ast::Pattern>> = ps[..r].iter().map(Some).collect();
+    out.extend(std::iter::repeat_n(None, n - given));
+    out.extend(ps[r + 1..].iter().map(Some));
+    Ok(out)
+}
+
+/// A range as Kl writes it (`lo..=hi`, `6..=u8.MAX`, `i64.MIN..0`), the
+/// type's limits by name (milestone Q2).
+pub(crate) fn range_text(lo: i128, hi: i128, op: &str, t: crate::types::IntTy) -> String {
+    format!("{}{op}{}", int_text(lo, t), int_text(hi, t))
+}
+
+/// An integer of type `t` as a witness shows it: its type's limits by
+/// name (`u8.MAX`, `i64.MIN`; an unsigned type's 0 as 0).
+pub(crate) fn int_text(v: i128, t: crate::types::IntTy) -> String {
+    let (min, max) = t.range();
+    match v {
+        _ if v == max => format!("{}.MAX", t.name()),
+        _ if v == min && t.signed() => format!("{}.MIN", t.name()),
+        _ => v.to_string(),
+    }
+}
+
 fn view_of(t: &Type, v: View) -> Type {
     match t {
         Type::Ptr(e, View::Own) => Type::Ptr(e.clone(), v),
@@ -5322,43 +5369,48 @@ impl FnChecker<'_> {
         };
         match &p.kind {
             ast::PatKind::Wild => hir::Pat::Wild,
-            ast::PatKind::Bind(id) => {
-                if multi {
-                    self.error(id.span, "a pattern with `|` alternatives can't bind names; use `_`");
+            ast::PatKind::Bind(id) => hir::Pat::Bind(self.bind_name(id, ty, skip, multi, top, seen, false)),
+            // `x @ p` (milestone Q2): x is bound as a name there would be
+            // (a view of the value when matched through a view, even the
+            // whole one); p's names too, but not an owner part as well as
+            // the owner it is part of (moved twice).
+            ast::PatKind::At(id, q) => {
+                // Through a writable view, with names inside: all of them
+                // read-only views (two writable views of one value, as
+                // Rust's `ref mut x @ Some(ref mut y)`, could never both be
+                // used).
+                let saved = self.bind_view;
+                if saved == Some(View::Mut) && !q.names().is_empty() {
+                    self.bind_view = Some(View::Const);
                 }
-                if seen.contains(&id.name) {
-                    self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
-                }
-                seen.push(id.name.clone());
-                if let Some(eid) = ty.enum_id().filter(|_| !skip) {
-                    let e = &self.g.enums[eid];
-                    if e.variants.iter().any(|v| v.name == id.name) {
-                        let msg = format!(
-                            "`{}` here is a new name that matches every value, not the variant; write `{}.{}`",
-                            id.name, e.name, id.name
-                        );
-                        self.error(id.span, msg);
-                    }
-                }
-                let owning = !skip && crate::types::owns(ty, &self.g.defs());
-                let lty = match self.bind_view {
-                    _ if skip => Type::Error,
-                    Some(_) if top && owning => {
+                let x = self.bind_name(id, ty, skip, multi, top, seen, true);
+                let inner = self.sub_pattern(q, ty, skip, multi, top, seen);
+                self.bind_view = saved;
+                if !skip && self.bind_view.is_none() && crate::types::owns(ty, &self.g.defs()) {
+                    let defs = self.g.defs();
+                    let moved: Vec<LocalId> = inner.binds().into_iter().filter(|&l| crate::types::owns(&self.locals[l].ty, &defs)).collect();
+                    for l in moved {
+                        let (y, sp) = (self.locals[l].name.clone(), self.locals[l].span);
                         let t = self.show(ty);
                         self.diags.push(
-                            Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
-                                .note(None, "match its variants instead: their owner values are bound as views of them"),
+                            Diag::error(sp, format!("`{y}` can't be bound here: `{} @` moves the whole value ({}) into `{}`, so a part of it that owns memory can't move into `{y}` too", id.name, crate::names::a_type(&t), id.name))
+                                .note(None, "a part that owns nothing (an integer, a bool, a view) may be bound beside the whole: it is copied")
+                                .help(format!("use `_` here and take the part from `{}` in the arm, or match through a view to bind views of both", id.name)),
                         );
-                        ty.clone()
                     }
-                    // A part that owns memory, matched through a view: a
-                    // view of it.
-                    Some(v) if owning => view_of(ty, v),
-                    _ => ty.clone(),
-                };
-                let local = self.declare(&id.name, lty, false, id.span);
-                self.local_info[local].kind = LocalKind::Pattern;
-                hir::Pat::Bind(local)
+                }
+                hir::Pat::At(x, Box::new(inner))
+            }
+            // A range of integers (milestone Q2).
+            ast::PatKind::Range { lo, hi, inclusive } => self.range_pattern(lo.as_deref(), hi.as_deref(), *inclusive, ty, skip, p.span),
+            ast::PatKind::Rest if skip => hir::Pat::Wild,
+            ast::PatKind::Rest => {
+                self.diags.push(
+                    Diag::error(p.span, "`..` can't be a pattern here")
+                        .note(None, "`..` stands for the values not matched in a tuple or variant pattern, `(a, ..)`, `V(x, .., z)`, and for the fields not named in a struct pattern")
+                        .help("use `_` to match any one value"),
+                );
+                hir::Pat::Wild
             }
             ast::PatKind::Int(v) => match ty {
                 _ if skip => hir::Pat::Wild,
@@ -5408,15 +5460,23 @@ impl FnChecker<'_> {
                         self.patterns_as_error(ps.iter(), multi, seen);
                         hir::Pat::Wild
                     }
-                    Some(ts) if ts.len() == ps.len() => hir::Pat::Struct(ps.iter().zip(&ts).map(|(p, t)| self.sub_pattern(p, t, false, multi, false, seen)).collect()),
-                    Some(ts) => {
-                        let msg = format!("mismatched types: the value is {}, a tuple of {}, but this pattern has {}", self.show(ty), ts.len(), ps.len());
-                        self.error(p.span, msg);
-                        self.patterns_as_error(ps.iter(), multi, seen);
-                        hir::Pat::Wild
-                    }
+                    Some(ts) => match rest_slots(ps, ts.len()) {
+                        Ok(slots) => hir::Pat::Struct(slots.iter().zip(&ts).map(|(q, t)| q.map_or(hir::Pat::Wild, |q| self.sub_pattern(q, t, false, multi, false, seen))).collect()),
+                        Err(RestError::Twice(sp)) => {
+                            self.error(sp, "`..` can only be used once per tuple pattern");
+                            self.patterns_as_error(ps.iter(), multi, seen);
+                            hir::Pat::Wild
+                        }
+                        Err(RestError::Count(given, rest)) => {
+                            let besides = if rest { " besides `..`" } else { "" };
+                            let msg = format!("mismatched types: the value is {}, a tuple of {}, but this pattern has {given}{besides}", self.show(ty), ts.len());
+                            self.error(p.span, msg);
+                            self.patterns_as_error(ps.iter(), multi, seen);
+                            hir::Pat::Wild
+                        }
+                    },
                     None => {
-                        mismatch(self, &format!("a tuple of {}", ps.len()));
+                        mismatch(self, &format!("a tuple of {}", ps.iter().filter(|q| !matches!(q.kind, ast::PatKind::Rest)).count()));
                         self.patterns_as_error(ps.iter(), multi, seen);
                         hir::Pat::Wild
                     }
@@ -5429,6 +5489,21 @@ impl FnChecker<'_> {
                 if skip { hir::Pat::Wild } else { hir::Pat::Or(ps) }
             }
             ast::PatKind::Variant { enum_name, variant, fields } => {
+                // `u8.MAX`, `i64.MIN` (milestone Q2), as in an expression.
+                if let Some(bt) = crate::types::IntTy::from_name(&enum_name.name) {
+                    let Some(v) = self.int_const(bt, variant, fields.is_some()) else {
+                        self.patterns_as_error(fields.iter().flatten(), multi, seen);
+                        return hir::Pat::Wild;
+                    };
+                    return match ty {
+                        _ if skip => hir::Pat::Wild,
+                        Type::Int(t) if *t == bt => hir::Pat::Int(v as i64 as u64),
+                        _ => {
+                            mismatch(self, &format!("`{}.{}`, {}", bt.name(), variant.name, crate::names::a_type(bt.name())));
+                            hir::Pat::Wild
+                        }
+                    };
+                }
                 let key = self.g.key(&enum_name.name, enum_name.span);
                 let Some(&eid) = self.g.enum_ids.get(key.as_ref()) else {
                     if let Some(b) = crate::types::Builtin::from_name(&enum_name.name) {
@@ -5479,6 +5554,133 @@ impl FnChecker<'_> {
                 self.builtin_pattern(variant, fields, ty, p.span, multi, seen)
             }
         }
+    }
+
+    /// `T.MIN` or `T.MAX` of integer type `bt` in a pattern (milestone Q2;
+    /// `call`: written with `(...)`), reported if it is neither.
+    fn int_const(&mut self, bt: crate::types::IntTy, item: &ast::Ident, call: bool) -> Option<i128> {
+        let (lo, hi) = bt.range();
+        let v = match item.name.as_str() {
+            "MIN" => lo,
+            "MAX" => hi,
+            n => {
+                self.diags.push(
+                    Diag::error(item.span, format!("{} has no associated item `{n}`", bt.name()))
+                        .note(None, "an integer type's associated constants are `MIN` and `MAX`")
+                        .did_you_mean(n, item.span, float::INT_CONSTS),
+                );
+                return None;
+            }
+        };
+        crate::ide::use_(item.span, crate::ide::Def::Builtin(if v == lo { "int.MIN" } else { "int.MAX" }));
+        if call {
+            self.error(item.span, format!("`{}.{}` is a constant, not a variant: write it without `(...)`", bt.name(), item.name));
+            return None;
+        }
+        Some(v)
+    }
+
+    /// A range pattern (milestone Q2), `lo..=hi` or `lo..hi` with either
+    /// bound left out, against a value of type `ty`: both ends included,
+    /// as the value's bit patterns.
+    #[allow(clippy::too_many_arguments)]
+    fn range_pattern(&mut self, lo: Option<&ast::Pattern>, hi: Option<&ast::Pattern>, inclusive: bool, ty: &Type, skip: bool, span: Span) -> hir::Pat {
+        if skip {
+            return hir::Pat::Wild;
+        }
+        let Type::Int(t) = ty else {
+            let msg = format!("mismatched types: the value is {}, but this pattern is a range of integers", self.show(ty));
+            self.diags.push(Diag::error(span, msg).note(None, "range patterns match integers (and characters, which are u8)"));
+            return hir::Pat::Wild;
+        };
+        let (min, max) = t.range();
+        let bound = |me: &mut Self, b: Option<&ast::Pattern>, dflt: i128| -> Option<i128> {
+            let Some(b) = b else { return Some(dflt) };
+            match &b.kind {
+                ast::PatKind::Int(v) => {
+                    if *v < min || *v > max {
+                        me.error(b.span, format!("literal {v} is out of range for {} ({min}..={max})", t.name()));
+                        return None;
+                    }
+                    Some(*v)
+                }
+                ast::PatKind::Variant { enum_name, variant, fields } if let Some(bt) = crate::types::IntTy::from_name(&enum_name.name) => {
+                    let v = me.int_const(bt, variant, fields.is_some())?;
+                    if bt != *t {
+                        let msg = format!("mismatched types: the value is {}, but this bound is `{}.{}`, {}", t.name(), bt.name(), variant.name, crate::names::a_type(bt.name()));
+                        me.error(b.span, msg);
+                        return None;
+                    }
+                    Some(v)
+                }
+                _ => {
+                    me.diags.push(
+                        Diag::error(b.span, "a range pattern's bounds are integer or character literals, or `T.MIN` and `T.MAX`")
+                            .help("for example `1..=9`, `'a'..='z'`, `-5..0`, `10..`, `..=i64.MAX`"),
+                    );
+                    None
+                }
+            }
+        };
+        let l = bound(self, lo, min);
+        let h = bound(self, hi, max);
+        let (Some(l), Some(h)) = (l, h) else { return hir::Pat::Wild };
+        let exclusive = hi.is_some() && !inclusive;
+        if exclusive && h <= l {
+            self.diags.push(
+                Diag::error(span, format!("lower range bound must be less than upper: `{}` matches no value", range_text(l, h, "..", *t)))
+                    .note(None, "`a..b` leaves out b"),
+            );
+            return hir::Pat::Wild;
+        }
+        if !exclusive && h < l {
+            self.error(span, format!("lower range bound must be less than or equal to upper: `{}` matches no value", range_text(l, h, "..=", *t)));
+            return hir::Pat::Wild;
+        }
+        let h = if exclusive { h - 1 } else { h };
+        hir::Pat::Range(l as i64 as u64, h as i64 as u64)
+    }
+
+    /// A name bound by a pattern (a plain one, or the `x` of `x @ p`:
+    /// `at`), declared in the current scope with the type it gets there.
+    #[allow(clippy::too_many_arguments)]
+    fn bind_name(&mut self, id: &ast::Ident, ty: &Type, skip: bool, multi: bool, top: bool, seen: &mut Vec<String>, at: bool) -> LocalId {
+        if multi {
+            self.error(id.span, "a pattern with `|` alternatives can't bind names; use `_`");
+        }
+        if seen.contains(&id.name) {
+            self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
+        }
+        seen.push(id.name.clone());
+        if let Some(eid) = ty.enum_id().filter(|_| !skip) {
+            let e = &self.g.enums[eid];
+            if e.variants.iter().any(|v| v.name == id.name) {
+                let msg = format!(
+                    "`{}` here is a new name that matches every value, not the variant; write `{}.{}`",
+                    id.name, e.name, id.name
+                );
+                self.error(id.span, msg);
+            }
+        }
+        let owning = !skip && crate::types::owns(ty, &self.g.defs());
+        let lty = match self.bind_view {
+            _ if skip => Type::Error,
+            Some(_) if top && owning && !at => {
+                let t = self.show(ty);
+                self.diags.push(
+                    Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
+                        .note(None, "match its variants instead: their owner values are bound as views of them"),
+                );
+                ty.clone()
+            }
+            // A part that owns memory, matched through a view: a
+            // view of it.
+            Some(v) if owning => view_of(ty, v),
+            _ => ty.clone(),
+        };
+        let local = self.declare(&id.name, lty, false, id.span);
+        self.local_info[local].kind = LocalKind::Pattern;
+        local
     }
 
     /// The pattern `Name { a, b: p, .. }` against a value of type `ty`.
@@ -5550,6 +5752,23 @@ impl FnChecker<'_> {
         let full = self.variant_shown(eid, vi);
         let ftys = def.variants[vi].fields.clone();
         let n = ftys.len();
+        // With `..` (milestone Q2): the values it stands for are `_`.
+        if let Some(fs) = fields.as_ref().filter(|fs| n > 0 && fs.iter().any(|q| matches!(q.kind, ast::PatKind::Rest))) {
+            return match rest_slots(fs, n) {
+                Ok(slots) => hir::Pat::Variant(vi, slots.iter().zip(&ftys).map(|(q, t)| q.map_or(hir::Pat::Wild, |q| self.sub_pattern(q, t, false, multi, false, seen))).collect()),
+                Err(e) => {
+                    match e {
+                        RestError::Twice(sp) => self.error(sp, "`..` can only be used once per variant pattern"),
+                        RestError::Count(given, _) => {
+                            let msg = format!("`{full}` holds {n} value{}, but the pattern has {given} besides `..`", if n == 1 { "" } else { "s" });
+                            self.error(pspan, msg);
+                        }
+                    }
+                    self.patterns_as_error(fs.iter(), multi, seen);
+                    hir::Pat::Wild
+                }
+            };
+        }
         let given = fields.as_ref().map_or(0, Vec::len);
         match fields {
             None if n > 0 => {

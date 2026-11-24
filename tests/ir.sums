@@ -50,6 +50,9 @@ fe3097058cf12b55 klausscpu-none tests/run/assert_text.kl
 5da35d6283d98bb4 x86_64-linux tests/run/assign_order.kl
 cb76ecd4fb1a3322 klausscpu-linux tests/run/assign_order.kl
 fa7e24f3ac29c816 klausscpu-none tests/run/assign_order.kl
+f07bce744d2d928a x86_64-linux tests/run/at_patterns.kl
+a107625e99ebe91c klausscpu-linux tests/run/at_patterns.kl
+5a6986749b110588 klausscpu-none tests/run/at_patterns.kl
 58cd033b194ad0b2 x86_64-linux tests/run/atomic_every.kl
 2894ecab77649c98 klausscpu-linux tests/run/atomic_every.kl
 98212f36e34c9471 klausscpu-none tests/run/atomic_every.kl
@@ -514,6 +517,12 @@ ff3c21996464b28a klausscpu-none tests/run/random_no_trng.kl
 678cbbf17fc3cc70 x86_64-linux tests/run/random_rng.kl
 d85bc0f9a9d905ea klausscpu-linux tests/run/random_rng.kl
 5753cb0c7f56746f klausscpu-none tests/run/random_rng.kl
+6ab122c7267e4d24 x86_64-linux tests/run/range_overlap.kl
+415971fc78f61b36 klausscpu-linux tests/run/range_overlap.kl
+1cf5fb7c3b72950e klausscpu-none tests/run/range_overlap.kl
+d39d486435426b4f x86_64-linux tests/run/range_patterns.kl
+0ac9110ef0623635 klausscpu-linux tests/run/range_patterns.kl
+6c9d3af5ad734dff klausscpu-none tests/run/range_patterns.kl
 3a661c64318779be x86_64-linux tests/run/ranges_step.kl
 e3bc80edfd791cc0 klausscpu-linux tests/run/ranges_step.kl
 6191a1cfe16b9e94 klausscpu-none tests/run/ranges_step.kl
@@ -529,6 +538,9 @@ d3a770a6fb6f16e7 x86_64-linux tests/run/reborrow.kl
 79d2ea26b9b38bf2 x86_64-linux tests/run/recursion.kl
 dad4e2d5a66afe78 klausscpu-linux tests/run/recursion.kl
 15784fd71ee77c30 klausscpu-none tests/run/recursion.kl
+0bfa0d2786250833 x86_64-linux tests/run/rest_patterns.kl
+25bc030ae112988d klausscpu-linux tests/run/rest_patterns.kl
+a1a8467e8fd802eb klausscpu-none tests/run/rest_patterns.kl
 223785e1b9789eae x86_64-linux tests/run/result.kl
 dcabc69d5ce454dc klausscpu-linux tests/run/result.kl
 1c9c4eff58ae6b84 klausscpu-none tests/run/result.kl

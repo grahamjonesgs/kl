@@ -400,9 +400,9 @@ many
 ```
 
 Arms are separated by commas (optional after a block). `match` is an
-expression whose arms all have one type, like `if` and `else`. A match on an
-integer must end with a `_` or a name that matches anything; the compiler
-insists:
+expression whose arms all have one type, like `if` and `else`. A match must
+cover every value of the integer's type, usually with a `_` or a name that
+matches anything; the compiler insists, and names the values left out:
 
 ```kl fail
 fn main() {
@@ -414,11 +414,43 @@ fn main() {
 }
 ```
 ```text error
-error: non-exhaustive match on i64: add a `_` arm for the other values
+error: non-exhaustive match: `i64.MIN..=0`, `3..=i64.MAX` not covered
 ```
 
-Patterns for integers are literals (including `-1` and `'a'`), `|`
-alternatives, `_`, and names (which bind the value).
+Patterns for integers are literals (including `-1` and `'a'`), ranges, `|`
+alternatives, `_`, and names (which bind the value). A range is written as
+in Rust: `1..=5` (both ends included), `1..5` (5 left out), `10..` (up to
+the type's largest value) and `..=-1` or `..0` (from its smallest); the
+ends are literals, or `i64.MIN`, `u8.MAX` and the like. `name @ pattern`
+binds the value when the pattern matches it. Ranges and literals that
+cover every value of the type need no `_`:
+
+```kl
+fn kind(c: u8) -> str {
+    match c {
+        'a'..='z' | 'A'..='Z' => "letter",
+        d @ '0'..='9' if d != '0' => "digit",
+        '0' => "zero",
+        ..=31 | 127 => "control",
+        128.. => "not ASCII",
+        32..=126 => "other",
+    }
+}
+
+fn main() {
+    for c in "k7 0\n" {
+        print(kind(c), " ");
+    }
+    print("\n");
+}
+```
+```text output
+letter digit other zero control 
+```
+
+(A range that shares its first value with the last of a range above,
+`0..=10` then `10..=20`, gets a warning: the value goes to the first, and
+`0..10` was probably meant.)
 
 ## Code after a diverging statement
 

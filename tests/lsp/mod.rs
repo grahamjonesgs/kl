@@ -324,6 +324,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     quick(s)?;
     hardware(s)?;
     floats(s)?;
+    patterns_q2(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -529,6 +530,40 @@ fn hardware(s: &mut Session) -> Result<(), String> {
     // A variable's attributes (the review's T1), the section's unsafe.
     let h = s.request(525, "textDocument/hover", &at(&uri, pos(text, "BUF[0]", 0, 1)))?;
     has("hover on an aligned variable", &h, &[r#"#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\nvar BUF: [8]Line"#])?;
+    Ok(())
+}
+
+/// Milestone Q2: hover on an `x @ p` binding (a copy, and a view through
+/// a view), on `u8.MAX` as a range's bound; rename of an `@` binding from
+/// a use; completion unaffected inside a pattern's arm.
+fn patterns_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "fn show(p: *const Option<String>) {\n    match *p {\n        w @ Some(_) => print(*w),\n        None => {}\n    }\n}\n\nfn main() {\n    let o: Option<u8> = Some(7);\n    match o {\n        v @ Some(1..=9) => print(v),\n        Some(n @ 10..=u8.MAX) => print(n),\n        _ => {}\n    }\n    let (a, ..) = (1, true, 'c');\n    print(a);\n}\n";
+    let uri = format!("file://{}", dir.join("patterns_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with Q2's patterns", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(540, "textDocument/hover", &at(&uri, pos(text, "print(v)", 0, 6)))?;
+    has("hover on an `@` binding", &h, &["v: Option<u8>", "bound by a `match` arm"])?;
+    let h = s.request(541, "textDocument/hover", &at(&uri, pos(text, "w @", 0, 0)))?;
+    has("hover on an `@` binding through a view", &h, &["w: *const Option<String>"])?;
+    let h = s.request(542, "textDocument/hover", &at(&uri, pos(text, "print(n)", 0, 6)))?;
+    has("hover on an `@` binding inside", &h, &["n: u8"])?;
+    let h = s.request(543, "textDocument/hover", &at(&uri, pos(text, "MAX", 0, 1)))?;
+    has("hover on a range's bound", &h, &["u8.MAX"])?;
+    let h = s.request(544, "textDocument/hover", &at(&uri, pos(text, "print(a)", 0, 6)))?;
+    has("hover on a binding before `..`", &h, &["a: i64"])?;
+    let e = result(s.request(545, "textDocument/rename", &rename_at(&uri, pos(text, "print(v)", 0, 6), "whole")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of an `@` binding", &got, &["whole @ Some(1..=9) => print(whole),", "w @ Some(_) => print(*w),"])?;
+    let e = result(s.request(546, "textDocument/rename", &rename_at(&uri, pos(text, "n @", 0, 0), "m")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of an `@` binding inside, from its declaration", &got, &["Some(m @ 10..=u8.MAX) => print(m),"])?;
+    let typing = text.replace("    print(a);", "    print(a);\n    o.");
+    change(s, &uri, 2, &typing);
+    let c = s.request(547, "textDocument/completion", &at(&uri, pos(&typing, "    o.", 0, 6)))?;
+    has("completion after a match with Q2's patterns", &c, &[r#""label":"unwrap""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
 

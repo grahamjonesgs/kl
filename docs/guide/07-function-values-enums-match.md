@@ -254,17 +254,23 @@ negative -3
 The patterns are:
 
 - `Enum.Variant`, or `Enum.Variant(p1, p2)`, with a pattern for each of the
-  variant's values (all of them);
+  variant's values; `..` among them stands for the values not matched
+  (`Shape.Rect(a, ..)`, `Some(..)`, `V(x, .., z)`), at most once;
 - `Name { a, b: p, .. }`, a struct: each field named is bound to a variable
   of its name (`a`) or matched by a pattern (`b: p`); `..` ignores the
-  fields not named, which must otherwise all be there (`..` is only for
-  structs: a variant's or tuple's values are each matched, if only by `_`);
-- `(p1, p2)`, a tuple (chapter 2), with a pattern for each element;
-- integer and character literals (`-1`, `'a'`), `true` and `false`, and
-  string literals (`"on"`, which match a `str` or `String` with those
-  bytes);
+  fields not named, which must otherwise all be there;
+- `(p1, p2)`, a tuple (chapter 2), with a pattern for each element, or
+  `..` for those not matched: `(a, ..)`, `(.., z)`, `(a, .., z)`;
+- integer and character literals (`-1`, `'a'`, `u8.MAX`), `true` and
+  `false`, and string literals (`"on"`, which match a `str` or `String`
+  with those bytes);
+- ranges of integers or characters, as in Rust: `1..=9`, `'a'..='z'`,
+  `0..10` (10 left out), `100..`, `..=-1` (chapter 3);
 - `_`, or a name, which matches anything (a name binds the value);
-- `p | q`: alternatives, which can't bind names.
+- `name @ p`, which binds the value to `name` when `p` matches it:
+  `n @ 1..=9`, `s @ Some(_)`;
+- `p | q`: alternatives, which can't bind names (`n @ (1 | 2)` binds
+  outside them).
 
 Patterns nest to any depth: `Some(Point { x, y: 0 })`, `Ok(Some(3))`,
 `Err(ParseError.Empty)`, `(a, Some(b))`, `Shape.Rect(Point { x: 0, .. }, _)`,
@@ -318,16 +324,70 @@ global, the binding is a view of it instead (`*const T`, `[]const T` or
 reads through a view, `release` takes the tree apart. A guard can't move a
 binding: if it fails, the next arm binds the value again.
 
+`name @ p` follows the same rules, as in Rust. A plain value is copied
+into `name` and into `p`'s names alike. An owner matched out of a place
+the function owns moves into `name`, so `p` may only bind the parts that
+own nothing (copies): `whole @ Entry { n, .. }` is fine, `s @ Some(text)`
+on an `Option<String>` is an error (the String would move twice), and
+`s @ Some(_)` binds nothing inside. Matched through a view, `name` is a
+view of the whole value and `p`'s names views of its parts (read-only
+views, when `p` binds any: two writable views of one value could never
+both be used):
+
+```kl
+enum Msg { Say(String), Move(i64, i64), Quit }
+
+fn describe(m: *const Msg) {
+    match *m {
+        all @ Msg.Say(text) => print("say ", text, " in ", *all, "\n"),
+        mv @ Msg.Move(0.., _) => print("forward ", *mv, "\n"),
+        Msg.Move(x, y) => print("back ", x, ",", y, "\n"),
+        Msg.Quit => print("quit\n"),
+    }
+}
+
+fn keep(m: Msg) -> Option<Msg> {
+    match m {
+        s @ Msg.Say(_) => Some(s),
+        Msg.Quit => None,
+        moved @ Msg.Move(x, ..) if x < 0 => {
+            print("dropped ", moved, "\n");
+            None
+        }
+        other => Some(other),
+    }
+}
+
+fn main() {
+    var text: String = [];
+    append(&text, "hi");
+    let m = Msg.Say(text);
+    describe(&m);
+    let forward = Msg.Move(3, 4);
+    describe(&forward);
+    if let Some(Msg.Say(t)) = keep(m) {
+        free(t);
+    }
+    let _ = keep(Msg.Move(-1, 0));
+}
+```
+```text output
+say hi in Msg.Say("hi")
+forward Msg.Move(3, 4)
+dropped Msg.Move(-1, 0)
+```
+
 ### Exhaustiveness
 
 Without a `_` or a name arm, a match on an enum must name every variant, a
-match on a bool both values, and a match on an integer or a string always
-needs a catch-all: their values are too many to list, so the compiler
-takes them as infinite (even a `u8`'s 256). Arms with a guard don't count.
-With nested patterns the same holds at every depth, the way Rust checks it
-(by the "usefulness" of each arm): a struct or tuple pattern covers its type
-when its parts do, and the error shows a value no arm matches. The error
-names what is missing:
+match on a bool both values, and a match on an integer every value of its
+type, by literals and ranges (`i64.MIN..=-1`, `0`, `1..` cover an i64; as
+in Rust). A match on a string always needs a catch-all: its values are too
+many to list. Arms with a guard don't count. With nested patterns the same
+holds at every depth, the way Rust checks it (by the "usefulness" of each
+arm): a struct or tuple pattern covers its type when its parts do, and the
+error shows a value no arm matches, integers as ranges (`6..=u8.MAX`).
+The error names what is missing:
 
 ```kl fail
 enum Shape { Circle(i64), Rect(i64, i64), Empty }
@@ -356,7 +416,7 @@ fn main() {
 }
 ```
 ```text error
-error: non-exhaustive match: `(false, Some(_))` not covered
+error: non-exhaustive match: `(false, Some(1..=u8.MAX))` not covered
 ```
 
 A pattern after a catch-all, or one that repeats an earlier one (or that

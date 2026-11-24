@@ -227,15 +227,21 @@ wait until cond;            wait change REG [from OLD] [within T ms|s [else { ..
 ```
 
 Patterns, nesting to any depth: `_`, a name, an integer or character
-literal (`-1`, `'a'`), `true`/`false`, a string literal (`"on"`, for a str
-or String), `()`, `Enum.Variant`, `Enum.Variant(p, q)`, `m.Enum.Variant`,
-`Some(p)`, `None`, `Ok(p)`, `Err(p)`, a struct `Name { a, b: p, .. }`
-(`..` ignores the fields not named), a tuple `(p, q)`; alternatives with
-`|`, at the top or inside (binding no names). `match` works on integers,
-bools, enums, structs, tuples and strings; exhaustiveness and unreachable
-patterns and alternatives are checked at every depth, integers and strings
+literal (`-1`, `'a'`, `u8.MAX`), a range of them (`1..=9`, `'a'..='z'`,
+`0..10`, `10..`, `..=-1`, `..0`), `true`/`false`, a string literal (`"on"`,
+for a str or String), `()`, `Enum.Variant`, `Enum.Variant(p, q)`,
+`m.Enum.Variant`, `Some(p)`, `None`, `Ok(p)`, `Err(p)`, a struct `Name { a,
+b: p, .. }` (`..` ignores the fields not named), a tuple `(p, q)`; `..`
+among a tuple's or variant's patterns for the values not matched (`(a,
+..)`, `V(x, .., z)`, `Some(..)`, once each); `name @ p` (the value bound
+when p matches; out of an owned place, an owner's p binds no owner part);
+alternatives with `|`, at the top or inside (binding no names). `match`
+works on integers, bools, enums, structs, tuples and strings;
+exhaustiveness and unreachable patterns and alternatives are checked at
+every depth, integers by their ranges (literals and ranges covering a
+type need no `_`; what is missing is shown as `6..=u8.MAX`), strings
 needing a catch-all (a match too complex to check, past a million steps,
-is an error).
+is an error). Ranges sharing an end (`0..=10`, `10..=20`) get a warning.
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
@@ -690,7 +696,7 @@ fn main() {
 error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 error: cannot assign to `n`, which is not declared with `var`
 error: literal 256 is out of range for u8 (0..=255)
-error: non-exhaustive match on i64: add a `_` arm for the other values
+error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 error: `add` takes 2 arguments but 1 was given
 error: unknown name `undefined_name`
 error: cannot take the address of a temporary value; store it in a `var` first
@@ -739,6 +745,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `non-exhaustive match ...` | add the missing arms, or `_` |
 | `this pattern is never reached` | a pattern after a catch-all, or a repeated one |
 | `` `North` here is a new name that matches every value `` | write `Dir.North` |
+| `lower range bound must be less than or equal to upper` | the range matches nothing (`5..=1`, or `3..3`, which leaves out 3): swap or widen it |
+| `` `x` can't be bound here: `s @` moves the whole value ... `` | the part would move twice: `_` there, and take it from `s` in the arm |
+| `` `..` can only be used once per tuple pattern `` | one `..` stands for all the values not matched |
+| `multiple patterns overlap on their endpoints` (warning) | `0..=10` then `10..=20`: write `0..10` if the ranges are meant to be apart |
 | `functions can only be declared at the top level` | move it out; pass context as parameters |
 | `X is write-only / read-only` | wrong direction for the register's mode |
 | `N is too wide for the B-bit field` | the constant doesn't fit the field |
@@ -852,10 +862,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   and strings. A struct constant's field (`[CONF.size]u8`) can't be one
   there, since those lengths are worked out before struct layouts; elsewhere
   it can.
-- **Patterns** (chapter 7): no range patterns (`1..=9`), no `x @ p`
-  bindings, no `..` in tuple or variant patterns (only in struct ones), no
-  names inside `|` alternatives. Integers and strings count as infinite for
-  exhaustiveness: listing all 256 values of a `u8` still needs a `_`.
+- **Patterns** (chapter 7): no names inside `|` alternatives (`n @ (1 |
+  2)` binds outside them); range bounds are literals and `T.MIN`/`T.MAX`
+  only (Kl's `const`s can't be patterns); no ranges of f64 or strings.
+  Strings count as infinite for exhaustiveness. Through a writable view,
+  `x @ p` with names in p binds read-only views (Kl has no `ref mut`).
 - **Tuples** (chapter 2) can't cross to C, can't hold `()`, and one holding
   a view is a view: it can't be stored, and a `str` taken out of one counts
   as not static, even a literal's. Like `Option`, a function with no view

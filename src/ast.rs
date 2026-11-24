@@ -611,6 +611,17 @@ pub enum PatKind {
     /// `p1 | p2` inside a pattern, or in `if let`, `while let` and `let`
     /// (milestone Q); it can't bind names.
     Or(Vec<Pattern>),
+    /// A range of integers (milestone Q2): `a..=b`, `a..b`, `a..`, `..=b`,
+    /// `..b`. Each bound is an integer or character literal, maybe
+    /// negative (`PatKind::Int`), or `T.MIN`/`T.MAX` (a `Variant` with no
+    /// values); `inclusive`: `..=`.
+    Range { lo: Option<Box<Pattern>>, hi: Option<Box<Pattern>>, inclusive: bool },
+    /// `name @ p` (milestone Q2): the whole value bound to `name`, if `p`
+    /// matches it.
+    At(Ident, Box<Pattern>),
+    /// `..` among a tuple's or a variant's values (milestone Q2): the
+    /// values not matched by the others (zero or more).
+    Rest,
 }
 
 impl Pattern {
@@ -624,6 +635,10 @@ impl Pattern {
     fn collect_names(&self, out: &mut Vec<Ident>) {
         match &self.kind {
             PatKind::Bind(id) => out.push(id.clone()),
+            PatKind::At(id, p) => {
+                out.push(id.clone());
+                p.collect_names(out);
+            }
             PatKind::Variant { fields, .. } | PatKind::Builtin { fields, .. } => {
                 for p in fields.iter().flatten() {
                     p.collect_names(out);
@@ -645,7 +660,7 @@ impl Pattern {
                     p.collect_names(out);
                 }
             }
-            PatKind::Wild | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) => {}
+            PatKind::Wild | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) | PatKind::Range { .. } | PatKind::Rest => {}
         }
     }
 }

@@ -635,6 +635,14 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     if *b == Colon {
         return usize::from(rb == Role::RegColon);
     }
+    // A range pattern with one bound (milestone Q2): `..=9`, `5..`,
+    // against the bound, apart from the rest (`0 | ..=9`, `5.. =>`).
+    if ra == Role::RangeTo || rb == Role::RangeFrom {
+        return 0;
+    }
+    if ra == Role::RangeFrom || rb == Role::RangeTo || ra == Role::Rest || rb == Role::Rest {
+        return 1;
+    }
     // `Point { x, .. }` (milestone Q): the rest of a struct pattern.
     if *a == Comma && *b == DotDot {
         return 1;

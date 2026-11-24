@@ -4357,7 +4357,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.val(format!("icmp eq i{bits} {tag}, {c}"))
             }
             hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
-            hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) => unreachable!("nested patterns are lowered by match_nested"),
+            hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) | hir::Pat::Range(..) | hir::Pat::At(..) => unreachable!("nested patterns are lowered by match_nested"),
         }
     }
 
@@ -4466,6 +4466,26 @@ impl<'a, 'm> FnLower<'a, 'm> {
         };
         match p {
             hir::Pat::Wild | hir::Pat::Bind(_) => {}
+            // `x @ q` (milestone Q2): q's test.
+            hir::Pat::At(_, q) => self.pat_branch(q, v, t, fail, span),
+            // A range (milestone Q2): a compare at each end that isn't the
+            // type's limit.
+            hir::Pat::Range(lo, hi) => {
+                let it = t.int().unwrap();
+                let bits = it.bits();
+                let (min, max) = it.range();
+                let val = |b: u64| if it.signed() { b as i64 as i128 } else { b as i128 };
+                let (sge, sle) = if it.signed() { ("sge", "sle") } else { ("uge", "ule") };
+                let x = v.clone().s();
+                if val(*lo) != min {
+                    let c = self.val(format!("icmp {sge} i{bits} {x}, {}", const_int(bits, *lo)));
+                    test(self, c);
+                }
+                if val(*hi) != max {
+                    let c = self.val(format!("icmp {sle} i{bits} {x}, {}", const_int(bits, *hi)));
+                    test(self, c);
+                }
+            }
             // Each alternative in turn; the first that matches goes on.
             hir::Pat::Or(alts) => {
                 let ok = self.new_label("pat.or");
@@ -4556,8 +4576,36 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
             }
+            // `x @ q` (milestone Q2): the whole value, as a name, then q's.
+            hir::Pat::At(id, q) => {
+                let addr = if let Val::M(a) = v { Some(a.clone()) } else { None };
+                self.bind_whole(*id, v, sty, addr);
+                self.bind(q, v, sty);
+            }
             _ => self.bind_parts(p, v, sty),
         }
+    }
+
+    /// Bind local `id` to the whole value `v` of type `t`, at `addr` if it
+    /// is in memory (the `x` of `x @ p`, milestone Q2): a copy, or, when
+    /// matched through a view, a view of it (as `bind_parts` binds a part:
+    /// the address of an aggregate; a str of a String, a slice of a
+    /// `[dyn]`, the pointer of a box).
+    fn bind_whole(&mut self, id: hir::LocalId, v: &Val, t: &Type, addr: Option<String>) {
+        let lt = self.f.locals[id].ty.clone();
+        if lt == Type::Unit {
+            return;
+        }
+        let by_address = matches!(lt, Type::Ptr(..)) && !matches!(t, Type::Ptr(..));
+        let fv = match addr {
+            _ if lt == *t => v.clone(),
+            Some(a) if by_address => Val::S(a),
+            Some(a) => self.load(&lt, a),
+            None => v.clone(),
+        };
+        let slot = self.slots[id].clone();
+        self.declare_var(id);
+        self.store(&lt, fv, &slot);
     }
 
     /// Copy the values bound inside the value `v` of type `t` (a variant's
@@ -4589,6 +4637,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         };
         for (i, q) in ps.iter().enumerate() {
             match q {
+                // `x @ p` (milestone Q2): x as a name here, then p's names.
+                hir::Pat::At(local, inner) => {
+                    let fp = part(self, i);
+                    let fv = self.load(&ftys[i], fp.clone());
+                    self.bind_whole(*local, &fv, &ftys[i], Some(fp));
+                    self.bind(inner, &fv, &ftys[i]);
+                }
                 hir::Pat::Bind(local) => {
                     if self.f.locals[*local].ty == Type::Unit {
                         continue; // `Ok(x)` of a `()` (milestone S)

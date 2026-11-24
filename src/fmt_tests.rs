@@ -567,6 +567,21 @@ fn quick_syntax() {
 }
 
 #[test]
+fn pattern_syntax_q2() {
+    // Milestone Q2: range patterns, `x @ p`, `..` in tuple and variant
+    // patterns, spaced as rustfmt spaces them.
+    is(
+        "fn main() {\n    match n {\n        1 ..= 5|'a' ..='z' => {}\n        i64.MIN .. 0 => {}\n        100 .. => {}\n        x@ Some( _ ) => {}\n        y @ ( 1|2 ) => {}\n        _ => {}\n    }\n}\n",
+        "fn main() {\n    match n {\n        1..=5 | 'a'..='z' => {}\n        i64.MIN..0 => {}\n        100.. => {}\n        x @ Some(_) => {}\n        y @ (1 | 2) => {}\n        _ => {}\n    }\n}\n",
+    );
+    is(
+        "fn main() {\n    let ( a ,.. ,z )=t;\n    let (.. , y)=t;\n    match o {\n        Some( .. )=>{}\n        E.V( x , .. )|E.W(.., -1)=>{}\n        0|..= 9|.. -5=>{}\n        n@ 10 ..=u8.MAX=>{}\n    }\n}\n",
+        "fn main() {\n    let (a, .., z) = t;\n    let (.., y) = t;\n    match o {\n        Some(..) => {}\n        E.V(x, ..) | E.W(.., -1) => {}\n        0 | ..=9 | ..-5 => {}\n        n @ 10..=u8.MAX => {}\n    }\n}\n",
+    );
+    kept("fn main() {\n    if let p @ (1, ..) = t {}\n    while let Some(k @ 0..10) = it.next() {}\n    let Some(v @ 1..) = o else { return; };\n    for (i, ..) in pairs {}\n    let (..) = t;\n}\n");
+}
+
+#[test]
 fn float_literals() {
     // Milestone N: a float literal is one token, written as it was.
     is("fn main() {\n    let x=1.5e-3*2.0 ;\n    let y = - 0.5;\n    let t = p.0.1;\n}\n", "fn main() {\n    let x = 1.5e-3 * 2.0;\n    let y = -0.5;\n    let t = p.0.1;\n}\n");

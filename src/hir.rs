@@ -659,6 +659,12 @@ pub enum Pat {
     Str(Vec<u8>),
     /// Alternatives inside a pattern (milestone Q), binding no names.
     Or(Vec<Pat>),
+    /// An integer range (milestone Q2), both ends included, as bit
+    /// patterns for the value's type (`lo <= hi` in its signedness).
+    Range(u64, u64),
+    /// `name @ p` (milestone Q2): the whole value (at its depth) bound, if
+    /// `p` matches.
+    At(LocalId, Box<Pat>),
 }
 
 impl Pat {
@@ -668,6 +674,7 @@ impl Pat {
             Pat::Wild | Pat::Bind(_) => true,
             Pat::Struct(ps) => ps.iter().all(Pat::irrefutable),
             Pat::Or(ps) => ps.iter().any(Pat::irrefutable),
+            Pat::At(_, p) => p.irrefutable(),
             _ => false,
         }
     }
@@ -683,7 +690,11 @@ impl Pat {
         match self {
             Pat::Bind(id) => f(*id),
             Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().for_each(|p| p.each_bind(f)),
-            Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) => {}
+            Pat::At(id, p) => {
+                f(*id);
+                p.each_bind(f);
+            }
+            Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) | Pat::Range(..) => {}
         }
     }
 
@@ -692,7 +703,7 @@ impl Pat {
     pub fn flat(&self) -> bool {
         match self {
             Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(_))),
-            Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) => false,
+            Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) | Pat::Range(..) | Pat::At(..) => false,
             _ => true,
         }
     }

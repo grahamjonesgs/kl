@@ -723,7 +723,8 @@ impl Globals {
 
 /// A type's name with its article: "an Option<str>", "a Result<...>".
 pub fn a_type(t: &str) -> String {
-    let an = t.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']);
+    // (`u8` is said "you eight": a u8.)
+    let an = t.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) && !t.strip_prefix('u').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
     format!("{} {t}", if an { "an" } else { "a" })
 }
 

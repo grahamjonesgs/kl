@@ -48,6 +48,15 @@ pub enum Role {
     Word,
     /// The `:` after a register's name (`reg data : R u8 @ 0x00;`).
     RegColon,
+    /// The `..` or `..=` of a range pattern with no lower bound (`..=9`,
+    /// milestone Q2): written against its bound.
+    RangeTo,
+    /// The `..` of a range pattern with no upper bound (`5..`): written
+    /// against its bound.
+    RangeFrom,
+    /// The `..` of a tuple or variant pattern (`(a, ..)`, milestone Q2):
+    /// spaced as a pattern is.
+    Rest,
     /// Any other token of a register declaration, from `reg` to its end.
     Reg,
 }
@@ -1471,8 +1480,8 @@ impl Parser<'_> {
     fn at_let_pattern(&self) -> bool {
         match self.peek_at(1) {
             Tok::Ident(n) if is_builtin_variant(n) => true,
-            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot | Tok::LBrace),
-            Tok::LParen | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::True | Tok::False | Tok::Minus => true,
+            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot | Tok::LBrace | Tok::At),
+            Tok::LParen | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::True | Tok::False | Tok::Minus | Tok::DotDot | Tok::DotDotEq => true,
             _ => false,
         }
     }
@@ -2108,12 +2117,71 @@ impl Parser<'_> {
         Ok(arm)
     }
 
+    /// A pattern without `|` at its top: one of `pattern_atom`'s, or
+    /// (milestone Q2) a range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the
+    /// `..` of a tuple or variant pattern (`PatKind::Rest`; the checker
+    /// refuses it elsewhere).
     fn pattern(&mut self) -> PResult<Pattern> {
+        let start = self.span();
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            let inclusive = self.peek() == &Tok::DotDotEq;
+            if !inclusive && !self.at_range_bound(1) {
+                self.mark(Role::Rest);
+                self.bump();
+                return Ok(Pattern { kind: PatKind::Rest, span: start });
+            }
+            self.mark(Role::RangeTo);
+            self.bump();
+            let hi = self.pattern_atom()?;
+            let span = start.to(hi.span);
+            return Ok(Pattern { kind: PatKind::Range { lo: None, hi: Some(Box::new(hi)), inclusive }, span });
+        }
+        let lo = self.pattern_atom()?;
+        let bound = matches!(&lo.kind, PatKind::Int(_) | PatKind::Str(_) | PatKind::Bool(_) | PatKind::Variant { fields: None, .. });
+        if !bound || !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            return Ok(lo);
+        }
+        let inclusive = self.peek() == &Tok::DotDotEq;
+        if !self.at_range_bound(1) {
+            let op = self.span();
+            if inclusive {
+                // Reported; checked as `a..`.
+                self.diags.push(
+                    crate::diag::Diag::error(op, "inclusive range with no end")
+                        .help("a range up to the type's largest value is written `a..`")
+                        .fix("write `..`", vec![(op, "..".to_string())]),
+                );
+            }
+            self.mark(Role::RangeFrom);
+            self.bump();
+            let span = start.to(op);
+            return Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: None, inclusive: false }, span });
+        }
+        self.bump();
+        let hi = self.pattern_atom()?;
+        let span = start.to(hi.span);
+        Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: Some(Box::new(hi)), inclusive }, span })
+    }
+
+    /// Does a range pattern's bound start `k` tokens ahead (a literal,
+    /// maybe negative, or `T.MIN`)?
+    fn at_range_bound(&self, k: usize) -> bool {
+        matches!(self.peek_at(k), Tok::Int(_) | Tok::Char(_) | Tok::Minus | Tok::Float(_) | Tok::Ident(_) | Tok::Str(_) | Tok::True | Tok::False)
+    }
+
+    fn pattern_atom(&mut self) -> PResult<Pattern> {
         let start = self.span();
         let kind = match self.peek().clone() {
             Tok::Ident(n) if n == "_" => {
                 self.bump();
                 PatKind::Wild
+            }
+            // `name @ p` (milestone Q2).
+            Tok::Ident(_) if *self.peek_at(1) == Tok::At => {
+                let name = self.ident("a name")?;
+                self.bump();
+                let p = self.pattern()?;
+                PatKind::At(name, Box::new(p))
             }
             // `Some(x)`, `None`, `Ok(v)`, `Err(e)`: a built-in enum's
             // variant, bare.
@@ -2204,7 +2272,8 @@ impl Parser<'_> {
                     ps.push(self.or_pattern()?);
                 }
                 let end = self.expect(&Tok::RParen, "`)` or `,`")?;
-                if !comma {
+                // `(..)` is a tuple of any length (milestone Q2).
+                if !comma && !matches!(ps[0].kind, PatKind::Rest) {
                     let mut p = ps.pop().unwrap();
                     p.span = start.to(end);
                     return Ok(p);
@@ -2212,7 +2281,7 @@ impl Parser<'_> {
                 PatKind::Tuple(ps)
             }
             _ => {
-                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a name or `_`)");
+                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a range, a name or `_`)");
                 return Err(());
             }
         };
