@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(suggest("abcdefghijk", ["abcdefghijkxyzw"]), None, "four inserted: over the limit of 3");
         assert_eq!(suggest("abcdefghijk", ["abcdefghijkxyz"]), Some("abcdefghijkxyz".into()));
         // The band and the early exit agree with the full distance.
-        for (x, y, want) in [("kitten", "sitting", Some(2)), ("ab", "ba", Some(1)), ("abc", "ca", None), ("flaw", "lawn", Some(2))] {
+        for (x, y, want) in [("kitten", "sittin", Some(2)), ("kitten", "sitting", None), ("ab", "ba", Some(1)), ("abc", "ca", None), ("flaw", "lawn", Some(2))] {
             let (a, b): (Vec<char>, Vec<char>) = (x.chars().collect(), y.chars().collect());
             assert_eq!(distance_within(&a, &b, 2), want, "{x} {y}");
         }

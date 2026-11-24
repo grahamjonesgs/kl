@@ -236,6 +236,17 @@ fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((canonical(a), canonical(b)), (Some(x), Some(y)) if x == y)
 }
 
+/// Does the text declare a `fn main` (not a method), as parsed? (A program,
+/// not a module; a comment or string saying `fn main` doesn't count.)
+fn has_main(text: &str) -> bool {
+    if !text.contains("main") {
+        return false;
+    }
+    let mut d = crate::diag::Diags::default();
+    let toks = crate::lexer::lex(text, 0, &mut d);
+    crate::parser::parse(toks, &mut d).items.iter().any(|i| matches!(i, Item::Fn(f) if f.name.name == "main" && f.method.is_none()))
+}
+
 /// Analyse a document's text. `context`: the names of the other modules
 /// of the open program this document is a module of (`program`), loaded
 /// for their devices.
@@ -329,6 +340,9 @@ pub struct Server {
     docs: HashMap<String, Doc>,
     target: Target,
     shutdown: bool,
+    /// The client takes a WorkspaceEdit's `documentChanges` (with each
+    /// open document's version): rename answers so (milestone L).
+    doc_changes: bool,
 }
 
 /// LSP's SymbolKind and CompletionItemKind numbers used here.
@@ -453,7 +467,7 @@ fn md_code(code: &str) -> String {
 
 impl Server {
     pub fn new(out: Box<dyn Write>) -> Server {
-        Server { out, docs: HashMap::new(), target: Target::X86_64Linux, shutdown: false }
+        Server { out, docs: HashMap::new(), target: Target::X86_64Linux, shutdown: false, doc_changes: false }
     }
 
     fn send(&mut self, msg: Json) {
@@ -525,6 +539,7 @@ impl Server {
         let result = match method {
             "initialize" => {
                 self.set_target(p.get("initializationOptions").get("target"));
+                self.doc_changes = matches!(p.get("capabilities").get("workspace").get("workspaceEdit").get("documentChanges"), Json::Bool(true));
                 Some(self.capabilities())
             }
             "shutdown" => {
@@ -699,11 +714,11 @@ impl Server {
     /// document `uri` as a module, if it has no `fn main` itself: the
     /// program's URI and its other modules' names.
     fn program_of(&mut self, uri: &str) -> (Vec<String>, Option<String>) {
-        if self.docs[uri].text.contains("fn main") {
+        if self.docs.get(uri).is_none_or(|d| has_main(&d.text)) {
             return (Vec::new(), None);
         }
         let me = PathBuf::from(uri_to_path(uri));
-        let mut candidates: Vec<String> = self.docs.iter().filter(|(u, d)| *u != uri && d.text.contains("fn main")).map(|(u, _)| u.clone()).collect();
+        let mut candidates: Vec<String> = self.docs.iter().filter(|(u, d)| *u != uri && has_main(&d.text)).map(|(u, _)| u.clone()).collect();
         candidates.sort();
         for p in candidates {
             // A program's analysis never looks for a program (it has

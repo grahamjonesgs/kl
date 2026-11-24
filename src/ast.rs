@@ -25,6 +25,9 @@ pub struct Module {
     /// name couldn't find. Uses of them aren't reported again as unknown
     /// names.
     pub broken: Vec<String>,
+    /// The type named by each `impl T` header, as written (an empty block's
+    /// too): the language server renames them with the type (milestone L).
+    pub impls: Vec<Ident>,
 }
 
 /// `use NAME;`, or `use NAME.{a, b};`, which also brings those of the

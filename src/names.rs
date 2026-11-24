@@ -160,8 +160,11 @@ pub struct Globals {
     pub texts: Vec<(usize, String)>,
     /// The names each module's code sees, by kind, for "did you mean"
     /// (`item_names`): made once per module, not per unknown name.
-    pub names_cache: RefCell<HashMap<(usize, &'static str), std::rc::Rc<Vec<String>>>>,
+    pub names_cache: RefCell<HashMap<(usize, &'static str), NameList>>,
 }
+
+/// A list of names, shared (Globals::item_names).
+pub type NameList = std::rc::Rc<Vec<String>>;
 
 impl Globals {
     /// The source text of `span`, if it is known, exactly.

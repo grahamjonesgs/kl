@@ -237,10 +237,69 @@ fn targets(h: &mut Harness, uri: &str) -> Vec<(usize, String)> {
         .unwrap_or_default()
 }
 
+/// What a rename of the property test renames to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Mode {
+    /// A fresh name as long as the old (no column moves): the IR must be
+    /// the old with the name read back.
+    Same,
+    /// A fresh name three characters longer: it must compile to the same
+    /// IR but for the name and the numbers (columns, string lengths), and
+    /// renaming it back must give the original text.
+    Longer,
+    /// The name of another definition of the program: refused, or it
+    /// compiles and renaming it back gives the original text.
+    Existing,
+}
+
+/// A fresh name of `len` characters found nowhere in `texts` as a word.
+fn fresh_of_len(len: usize, texts: &[&str]) -> Option<String> {
+    (0..400).map(|i| format!("Zq{:0w$}", i, w = len.saturating_sub(2))).find(|c| c.len() == len && texts.iter().all(|t| !has_word(t, c)))
+}
+
+/// Every run of digits as `0`: the numbers that a name's length moves
+/// (columns of panic locations, string lengths) don't count.
+fn without_numbers(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut digit = false;
+    for c in t.chars() {
+        if c.is_ascii_digit() {
+            if !digit {
+                out.push('0');
+            }
+            digit = true;
+        } else {
+            out.push(c);
+            digit = false;
+        }
+    }
+    out
+}
+
+/// Where `off` of the file `uri` is after `edit` (made for `text`).
+fn moved(edit: &Json, uri: &str, text: &str, off: usize) -> usize {
+    let lines = Lines::new(text);
+    let mut out = off as isize;
+    let list = match edit.get("changes") {
+        Json::Obj(c) => c.iter().find(|(u, _)| u == uri).map(|(_, l)| l.arr().to_vec()).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    for e in list {
+        let r = e.get("range");
+        let at = |q: &Json| lines.offset(text, q.get("line").num().unwrap() as usize, q.get("character").num().unwrap() as usize);
+        let (lo, hi) = (at(r.get("start")), at(r.get("end")));
+        if lo < off {
+            out += e.get("newText").str().unwrap().len() as isize - (hi - lo) as isize;
+        }
+    }
+    out as usize
+}
+
 /// Rename every renamable name of program `path` (its modules opened
-/// too, from `mods`) and check each result. Returns how many were
-/// renamed; failures go to `fails`.
-fn rename_all(path: &Path, fails: &mut Vec<String>) -> usize {
+/// too) as `mode` says, and check each result. Returns how many were
+/// renamed and how many refused (only `Existing` may refuse); failures go
+/// to `fails`.
+fn rename_all(path: &Path, mode: Mode, fails: &mut Vec<String>) -> (usize, usize) {
     let text = std::fs::read_to_string(path).unwrap();
     let empty = HashMap::new();
     let mut target = Target::X86_64Linux;
@@ -252,7 +311,7 @@ fn rename_all(path: &Path, fails: &mut Vec<String>) -> usize {
         target = t;
         base = ir(path, &empty, t);
     }
-    let Ok(base) = base else { return 0 };
+    let Ok(base) = base else { return (0, 0) };
     let mut h = Harness::new(target);
     let uri = path_to_uri(&canonical(path).unwrap().to_string_lossy());
     h.open(&uri, &text);
@@ -265,54 +324,101 @@ fn rename_all(path: &Path, fails: &mut Vec<String>) -> usize {
         let u = path_to_uri(&canonical(m).unwrap().to_string_lossy());
         docs.push((u, t));
     }
-    let mut count = 0;
+    let originals: HashMap<PathBuf, String> = docs.iter().map(|(u, t)| (canonical(Path::new(&uri_to_path(u))).unwrap(), t.clone())).collect();
+    let (mut count, mut refused) = (0, 0);
     let mut done: Vec<String> = Vec::new();
     for (doc_uri, doc_text) in docs.clone() {
         if doc_uri != uri {
             h.open(&doc_uri, &doc_text);
         }
-        for (off, old) in targets(&mut h, &doc_uri) {
+        let list = targets(&mut h, &doc_uri);
+        let names: Vec<String> = list.iter().map(|(_, n)| n.clone()).collect();
+        for (off, old) in list {
             let mut words: Vec<&str> = all_texts.iter().map(String::as_str).collect();
             words.push(&base);
-            let Some(new) = fresh_name(&old, &words) else { continue };
+            let new = match mode {
+                Mode::Same => fresh_name(&old, &words),
+                Mode::Longer => fresh_of_len(old.len() + 3, &words),
+                Mode::Existing => names.iter().find(|n| **n != old && n.len() > 1).cloned(),
+            };
+            let Some(new) = new else { continue };
             let p = lc(&doc_text, off);
-            let what = format!("{}:{}:{} `{old}` -> `{new}`", doc_uri.rsplit('/').next().unwrap(), p.0 + 1, p.1 + 1);
+            let what = format!("{:?} {}:{}:{} `{old}` -> `{new}`", mode, doc_uri.rsplit('/').next().unwrap(), p.0 + 1, p.1 + 1);
             let edit = match h.request("textDocument/rename", rename_params(&doc_uri, p, &new)) {
                 Ok(e) => e,
+                Err(e) if mode == Mode::Existing => {
+                    refused += 1;
+                    let _ = e;
+                    continue;
+                }
                 Err(e) => {
                     fails.push(format!("{what}: refused: {e}"));
                     continue;
                 }
             };
             // The same definition from another file renames the same.
-            let key = edit.to_string();
+            let key = format!("{new} {edit}");
             if done.contains(&key) {
                 continue;
             }
             done.push(key);
-            let mut texts: HashMap<PathBuf, String> = HashMap::new();
-            for (u, t) in &docs {
-                texts.insert(canonical(Path::new(&uri_to_path(u))).unwrap(), t.clone());
-            }
+            let mut texts = originals.clone();
             apply(&edit, &mut texts);
-            match ir(path, &texts, target) {
-                Err(e) => fails.push(format!("{what}: doesn't compile:\n{e}")),
-                Ok(ll) => {
-                    let back = replace_word(&ll, &new, &old);
-                    if back != base {
-                        let line = back.lines().zip(base.lines()).find(|(x, y)| x != y).map_or(String::new(), |(x, y)| format!("\n  renamed: {x}\n  was:     {y}"));
-                        fails.push(format!("{what}: the IR differs{line}"));
-                    } else {
-                        count += 1;
-                    }
+            let ll = match ir(path, &texts, target) {
+                Err(e) => {
+                    fails.push(format!("{what}: doesn't compile:\n{e}"));
+                    continue;
+                }
+                Ok(ll) => ll,
+            };
+            if mode != Mode::Existing {
+                let back = replace_word(&ll, &new, &old);
+                let (x, y) = if mode == Mode::Same { (back, base.clone()) } else { (without_numbers(&back), without_numbers(&base)) };
+                if x != y {
+                    let line = x.lines().zip(y.lines()).find(|(x, y)| x != y).map_or(String::new(), |(x, y)| format!("\n  renamed: {x}\n  was:     {y}"));
+                    fails.push(format!("{what}: the IR differs{line}"));
+                    continue;
                 }
             }
+            if mode != Mode::Same {
+                // Back again: the original text.
+                for (path, t) in &texts {
+                    h.open(&path_to_uri(&path.to_string_lossy()), t);
+                }
+                let doc_path = canonical(Path::new(&uri_to_path(&doc_uri))).unwrap();
+                let new_doc = &texts[&doc_path];
+                let back_at = lc(new_doc, moved(&edit, &doc_uri, &doc_text, off));
+                let doc_now = path_to_uri(&doc_path.to_string_lossy());
+                match h.request("textDocument/rename", rename_params(&doc_now, back_at, &old)) {
+                    // The old name may clash by the strict rule where the
+                    // program already shadows (`t` a parameter and a local
+                    // inside), or be a word the rename keeps (`raw`).
+                    Err(e) if e.starts_with("can't rename") || e.contains("is a keyword or a built-in name") => {}
+                    Err(e) => fails.push(format!("{what}: renaming it back was refused: {e}")),
+                    Ok(e2) => {
+                        let mut again = texts.clone();
+                        apply(&e2, &mut again);
+                        let was = |p: &PathBuf| originals.get(p).cloned().unwrap_or_else(|| std::fs::read_to_string(p).unwrap_or_default());
+                        if let Some((p, _)) = again.iter().find(|(p, t)| was(p) != **t) {
+                            fails.push(format!("{what}: renaming it back doesn't give {} again", p.display()));
+                        }
+                    }
+                }
+                for p in texts.keys() {
+                    h.close(&path_to_uri(&p.to_string_lossy()));
+                }
+                h.open(&uri, &text);
+                if doc_uri != uri {
+                    h.open(&doc_uri, &doc_text);
+                }
+            }
+            count += 1;
         }
         if doc_uri != uri {
             h.close(&doc_uri);
         }
     }
-    count
+    (count, refused)
 }
 
 /// The programs of the property test: by default a sample with every
@@ -373,13 +479,34 @@ fn rename_keeps_the_program() {
     let mut total = 0;
     let progs = rename_sample();
     for p in &progs {
-        let k = rename_all(p, &mut fails);
+        let (k, _) = rename_all(p, Mode::Same, &mut fails);
         eprintln!("{}: {k}", p.display());
         total += k;
     }
     assert!(fails.is_empty(), "{} renames failed:\n{}", fails.len(), fails.join("\n"));
     assert!(total > 50, "only {total} renames were checked");
     eprintln!("rename: {total} names in {} programs renamed; each compiled to the same IR", progs.len());
+}
+
+/// The property test with names of another length, and with names the
+/// program already has (the review's 10): each rename either is refused
+/// (only to an existing name) or compiles to the same IR (but for the
+/// numbers its length moves), and renaming it back gives the original.
+#[test]
+fn rename_to_other_names() {
+    let mut fails = Vec::new();
+    let progs = rename_sample();
+    let take = if std::env::var_os("KL_RENAME_ALL").is_some() { progs.len() } else { 8 };
+    let (mut longer, mut existing, mut refused) = (0, 0, 0);
+    for p in progs.iter().take(take) {
+        longer += rename_all(p, Mode::Longer, &mut fails).0;
+        let (k, r) = rename_all(p, Mode::Existing, &mut fails);
+        existing += k;
+        refused += r;
+    }
+    assert!(fails.is_empty(), "{} renames failed:\n{}", fails.len(), fails.join("\n"));
+    assert!(longer > 50 && existing + refused > 50, "{longer} {existing} {refused}");
+    eprintln!("rename: {longer} to longer names; to existing names {existing} renamed and {refused} refused");
 }
 
 /// Every .kl file under `dir`, sorted.
@@ -840,4 +967,215 @@ fn did_you_mean_is_linear() {
     assert!(m.matches("unknown name").count() == n, "{}", &m[..m.len().min(500)]);
     // 7 s in a release build before the fix; about 0.3 s after.
     assert!(took.as_secs_f64() < 20.0, "{n} unknown names took {took:?}");
+}
+
+// ---- the review's rename cases --------------------------------------------------------
+
+/// A directory under target/ holding `files` (made afresh).
+fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/klc-lsp-unit-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, t) in files {
+        std::fs::write(dir.join(n), t).unwrap();
+    }
+    canonical(&dir).unwrap()
+}
+
+fn uri_in(dir: &Path, name: &str) -> String {
+    path_to_uri(&dir.join(name).to_string_lossy())
+}
+
+/// Rename the `nth` `needle` (at its start plus `delta`) of `text`, open as `uri`.
+fn rename_in(h: &mut Harness, uri: &str, text: &str, needle: &str, delta: usize, new: &str) -> Result<Json, String> {
+    let off = text.find(needle).unwrap_or_else(|| panic!("no {needle}")) + delta;
+    h.request("textDocument/rename", rename_params(uri, lc(text, off), new))
+}
+
+/// The names of the files a WorkspaceEdit's `changes` edit, sorted.
+fn edited(edit: &Json) -> Vec<String> {
+    let Json::Obj(c) = edit.get("changes") else { return Vec::new() };
+    let mut v: Vec<String> = c.iter().map(|(u, _)| u.rsplit('/').next().unwrap().to_string()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn rename_reaches_every_user_of_a_module() {
+    // The review's r01: main uses other, which uses util; lone uses util
+    // and no program uses lone; note doesn't use it.
+    let dir = scratch(
+        "users",
+        &[
+            ("main.kl", "use other;\n\nfn main() {\n    print(other.g(), \"\\n\");\n}\n"),
+            ("other.kl", "use util;\n\npub fn g() -> i64 {\n    util.helper() + 1\n}\n"),
+            ("util.kl", "pub fn helper() -> i64 {\n    41\n}\n"),
+            ("lone.kl", "use util;\n\npub fn twice() -> i64 {\n    2 * util.helper()\n}\n"),
+            ("note.kl", "// helper and util, in a comment only\npub fn x() -> i64 {\n    1\n}\n"),
+        ],
+    );
+    let util = std::fs::read_to_string(dir.join("util.kl")).unwrap();
+    let mut h = Harness::new(Target::X86_64Linux);
+    let uu = uri_in(&dir, "util.kl");
+    h.open(&uu, &util);
+    let e = rename_in(&mut h, &uu, &util, "helper", 0, "assist").unwrap();
+    assert_eq!(edited(&e), ["lone.kl", "other.kl", "util.kl"], "{e}");
+    let mut texts = HashMap::new();
+    apply(&e, &mut texts);
+    assert!(ir(&dir.join("main.kl"), &texts, Target::X86_64Linux).is_ok());
+    // The review's r03: an open document is read from its editor, also
+    // when it has no `fn main` there; the edit fits its text.
+    let buffer = "// two new\n// lines\nuse util;\n\npub fn g() -> i64 {\n    util.helper() + 1\n}\n";
+    let ou = uri_in(&dir, "other.kl");
+    h.open(&ou, buffer);
+    let e = rename_in(&mut h, &uu, &util, "helper", 0, "assist").unwrap();
+    let mut texts = vec![(ou.clone(), buffer.to_string()), (uu.clone(), util.clone()), (uri_in(&dir, "lone.kl"), std::fs::read_to_string(dir.join("lone.kl")).unwrap())];
+    apply_uris(&e, &mut texts);
+    assert!(texts[0].1.contains("    util.assist() + 1\n") && texts[0].1.starts_with("// two new"), "{}", texts[0].1);
+    // A module that mentions util but doesn't parse: refused, named.
+    std::fs::write(dir.join("broken.kl"), "// will use util\nfn f( {\n").unwrap();
+    let r = rename_in(&mut h, &uu, &util, "helper", 0, "assist");
+    assert!(r.as_ref().is_err_and(|m| m.contains("broken.kl mentions `util` and has a syntax error")), "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rename_refuses_a_directory_too_big_to_scan() {
+    let mut files: Vec<(String, String)> = (0..401).map(|i| (format!("f{i}.kl"), format!("pub fn f{i}() {{}}\n"))).collect();
+    files.push(("util.kl".into(), "pub fn helper() -> i64 {\n    1\n}\n".into()));
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let dir = scratch("big", &refs);
+    let util = std::fs::read_to_string(dir.join("util.kl")).unwrap();
+    let mut h = Harness::new(Target::X86_64Linux);
+    let uu = uri_in(&dir, "util.kl");
+    h.open(&uu, &util);
+    let r = rename_in(&mut h, &uu, &util, "helper", 0, "assist");
+    assert!(r.as_ref().is_err_and(|m| m.contains("has more than 400 .kl files")), "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rename_refuses_names_in_unchecked_code() {
+    // The review's r02: uses the checker skips after an error.
+    for (text, at) in [
+        ("var gx = 1;\nstruct Point { a: i64 }\nimpl Pointt {\n    fn f(self) -> i64 { gx }\n}\nfn main() {\n    print(gx);\n}\n", "main.kl:4:25 isn't checked because of an error at main.kl:3:6 (unknown type `Pointt`)"),
+        ("var gx = 1;\nlet K: i64 = gx * 2;\nfn main() {\n    print(gx, K);\n}\n", "main.kl:2:14 isn't checked because of an error"),
+        ("var gx = 1;\nfn f() -> i64 { gx }\nfn f() -> i64 { gx + 1 }\nfn main() {\n    print(gx, f());\n}\n", "main.kl:3:17 isn't checked because of an error at main.kl:3:4 (function `f` is defined twice)"),
+    ] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, text);
+        let r = rename_in(&mut h, FIX_MAIN, text, "gx", 0, "gy");
+        assert!(r.as_ref().is_err_and(|m| m.contains(at) && m.contains("fix that first")), "{r:?}");
+    }
+}
+
+#[test]
+fn rename_never_captures_an_unknown_name() {
+    // `gy` is unknown: renaming `gx` to it would make it mean `gx` (the
+    // last check, `verify`, refuses).
+    let text = "var gx = 1;\n\nfn main() {\n    print(gx);\n    print(gy);\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let r = rename_in(&mut h, FIX_MAIN, text, "gx", 0, "gy");
+    assert!(r.as_ref().is_err_and(|m| m.contains("would change what `gy` at main.kl:5:11 refers to: it is nothing (an unknown name)")), "{r:?}");
+}
+
+#[test]
+fn rename_to_a_longer_name_on_busy_lines() {
+    let text = "fn main() {\n    let a = 1;\n    let b = a + a * a;\n    print(a, b, a);\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let e = rename_in(&mut h, FIX_MAIN, text, "a = 1", 0, "alpha").unwrap();
+    let mut texts = vec![(FIX_MAIN.to_string(), text.to_string())];
+    apply_uris(&e, &mut texts);
+    assert_eq!(texts[0].1, "fn main() {\n    let alpha = 1;\n    let b = alpha + alpha * alpha;\n    print(alpha, b, alpha);\n}\n");
+    // And shorter.
+    let e = rename_in(&mut h, FIX_MAIN, text, "b = a", 0, "").unwrap_err();
+    assert!(e.contains("isn't a name"), "{e}");
+}
+
+#[test]
+fn rename_an_empty_impl() {
+    // The review's 16: `impl P {}` is renamed with P.
+    let text = "struct P { x: i64 }\n\nimpl P {}\n\nfn main() {\n    let p = P { x: 1 };\n    print(p.x);\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let e = rename_in(&mut h, FIX_MAIN, text, "P {", 0, "Q").unwrap();
+    let mut texts = vec![(FIX_MAIN.to_string(), text.to_string())];
+    apply_uris(&e, &mut texts);
+    assert!(texts[0].1.contains("impl Q {}") && texts[0].1.contains("struct Q {"), "{}", texts[0].1);
+}
+
+#[test]
+fn rename_requests_odd_places() {
+    let mut h = Harness::new(Target::X86_64Linux);
+    // The review's 13: a document that isn't open.
+    let r = h.request("textDocument/rename", rename_params("file:///kl-nowhere/x.kl", (0, 0), "y"));
+    assert_eq!(r, Err("the document isn't open".to_string()));
+    // The review's 11: a `use m.{x}` entry; and documentChanges (12).
+    h.request("initialize", obj(vec![("capabilities", obj(vec![("workspace", obj(vec![("workspaceEdit", obj(vec![("documentChanges", Json::Bool(true))]))]))]))])).unwrap();
+    let (mu, uu) = ("file:///kl-imports/main.kl", "file:///kl-imports/util.kl");
+    let main = "use util.{helper};\n\nfn main() {\n    print(helper(1), \"\\n\");\n}\n";
+    h.open(mu, main);
+    h.open(uu, "pub fn helper(x: i64) -> i64 {\n    x\n}\n");
+    let p = h.request("textDocument/prepareRename", at(mu, lc(main, 11))).unwrap();
+    assert_eq!(p.get("placeholder").str(), Some("helper"), "{p}");
+    let e = h.request("textDocument/rename", rename_params(mu, lc(main, 11), "assist")).unwrap();
+    let dc = e.get("documentChanges").arr();
+    assert_eq!(dc.len(), 2, "{e}");
+    for d in dc {
+        assert_eq!(d.get("textDocument").get("version").num(), Some(1.0), "{e}");
+    }
+    assert!(e.to_string().contains(r#""newText":"assist""#));
+}
+
+#[test]
+fn same_def_maps_each_definition() {
+    // Each definition of a program found again by its declaration, and
+    // by no other kind of definition declared there.
+    for p in rename_sample() {
+        let text = std::fs::read_to_string(&p).unwrap();
+        let mut h = Harness::new(Target::X86_64Linux);
+        let uri = path_to_uri(&canonical(&p).unwrap().to_string_lossy());
+        h.open(&uri, &text);
+        h.server
+            .with_analysis(&uri, |a, _| {
+                for (_, d) in a.index.uses.iter().chain(&a.decls) {
+                    if def_span(a, d).is_some_and(|sp| !a.module.mods.list.get(a.module.mods.at(sp.lo)).is_some_and(|m| m.builtin)) {
+                        assert_eq!(rename::same_def(a, d, a).as_ref(), Some(d), "{}", p.display());
+                    }
+                }
+            })
+            .unwrap();
+    }
+}
+
+/// No two definitions share a declaration span (the review's 10): so
+/// `same_def` finding a definition by its declaration is unambiguous, and
+/// its check of the definition's kind can't change what it finds (a
+/// mutant without it is equivalent). Every program of tests/run,
+/// tests/fail and examples, and klc's libraries.
+#[test]
+fn declarations_are_unique() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = kl_files(&root.join("tests/run"));
+    files.extend(kl_files(&root.join("tests/fail")));
+    files.extend(kl_files(&root.join("examples")));
+    files.extend(kl_files(&root.join("lib")));
+    for p in files {
+        let Ok(text) = std::fs::read_to_string(&p) else { continue };
+        let mut h = Harness::new(Target::X86_64Linux);
+        let uri = path_to_uri(&canonical(&p).unwrap().to_string_lossy());
+        h.open(&uri, &text);
+        h.server
+            .with_analysis(&uri, |a, _| {
+                let mut v: Vec<(u32, u32, String)> = a.index.uses.iter().chain(&a.decls).filter_map(|(_, d)| def_span(a, d).map(|sp| (sp.lo, sp.hi, format!("{d:?}")))).collect();
+                v.sort();
+                v.dedup();
+                for w in v.windows(2) {
+                    assert!((w[0].0, w[0].1) != (w[1].0, w[1].1), "{}: {} and {} are declared at one place", p.display(), w[0].2, w[1].2);
+                }
+            })
+            .unwrap();
+    }
 }

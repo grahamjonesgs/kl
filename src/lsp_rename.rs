@@ -380,6 +380,26 @@ pub(super) fn target_at(a: &Analysis, off: usize) -> Result<Option<Target>, Stri
         "Self" => return Err("`Self` names the type of its `impl` block: rename the type where it is declared".into()),
         _ => {}
     }
+    // An entry of `use m.{x}`: the item it brings in.
+    if let Some(md) = a.module.mods.list.first()
+        && let Some((key, sp)) = md.imports.values().find(|(_, sp)| contains(*sp, off))
+    {
+        let ix = &a.index;
+        let def = if let Some(id) = ix.funcs.iter().position(|f| f.method.is_none() && f.name == *key) {
+            Def::Func(id)
+        } else if let Some(id) = ix.structs.iter().position(|x| x.name == *key) {
+            Def::Struct(id)
+        } else if let Some(id) = ix.enums.iter().position(|x| x.name == *key && x.generic.is_none()) {
+            Def::Enum(id)
+        } else if let Some(id) = ix.globals.iter().position(|x| x.name == *key) {
+            Def::Global(id)
+        } else {
+            return Ok(None);
+        };
+        let name = last_segment(key).to_string();
+        renamable(a, &def, &name)?;
+        return Ok(Some(Target { span: *sp, name, what: What::Def(def) }));
+    }
     let Some((span, def)) = def_at(a, off) else {
         if !word.is_empty() && a.module.mods.used(a.module.mods.at(lo as u32), word).is_some() {
             return Err(module_refusal(word));
@@ -387,6 +407,10 @@ pub(super) fn target_at(a: &Analysis, off: usize) -> Result<Option<Target>, Stri
         return Ok(None);
     };
     let Some(name) = def_name(a, &def) else { return Ok(None) };
+    // `let _ = ...` names nothing.
+    if name == "_" {
+        return Ok(None);
+    }
     let ids = idents_in(a, span);
     // The identifier under the cursor: a qualified name's module is the
     // module; elsewhere in it (the dot), the name (the last, in `m.x`).
@@ -473,14 +497,8 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
         _ => None,
     };
     if let Some(k) = ty_key {
-        for item in &a.module.items {
-            if let Item::Fn(f) = item
-                && let Some(md) = &f.method
-                && mods.key(&md.ty.name, md.ty.span.lo) == k.as_str()
-            {
-                spans.push(md.ty.span);
-            }
-        }
+        // Every `impl T` header, an empty block's too.
+        spans.extend(a.module.impls.iter().filter(|t| mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span));
     }
     // `use m.{x}` of a module's item.
     let item_key = match def {
@@ -664,6 +682,207 @@ fn clash(a: &Analysis, def: &Def, old: &str, new: &str, occ: &[Span]) -> Result<
     Ok(())
 }
 
+// ---- names klc didn't check ---------------------------------------------------------
+
+/// The direct sub-expressions of `e`, and the blocks in it.
+fn parts(e: &ast::Expr) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
+    use ast::ExprKind as E;
+    let mut xs: Vec<&ast::Expr> = Vec::new();
+    let mut bs: Vec<&ast::Block> = Vec::new();
+    match &e.kind {
+        E::Int(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Continue(_) => {}
+        E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) | E::Field(x, _) => xs.push(x),
+        E::Alloc(_, n) => xs.extend(n.as_deref()),
+        E::StructLit { fields, .. } => xs.extend(fields.iter().map(|(_, v)| v)),
+        E::ArrayLit(v) => xs.extend(v.iter()),
+        E::ArrayRepeat(x, y) | E::Binary(_, x, y) | E::Index(x, y) => xs.extend([&**x, &**y]),
+        E::Call(f, args) => {
+            xs.push(f);
+            xs.extend(args.iter());
+        }
+        E::Slice(x, lo, hi, _) => {
+            xs.push(x);
+            xs.extend(lo.as_deref());
+            xs.extend(hi.as_deref());
+        }
+        E::If(c, t, els) | E::IfLet(_, c, t, els) => {
+            xs.push(c);
+            bs.push(t);
+            xs.extend(els.as_deref());
+        }
+        E::While(_, c, b) | E::WhileLet(_, _, c, b) => {
+            xs.push(c);
+            bs.push(b);
+        }
+        E::Loop(_, b) | E::Block(b) | E::Critical(b) | E::Unsafe(b) => bs.push(b),
+        E::For(_, _, it, b) => {
+            match it {
+                ast::ForIter::Range(lo, hi, _) => xs.extend([&**lo, &**hi]),
+                ast::ForIter::Each(x) => xs.push(x),
+            }
+            bs.push(b);
+        }
+        E::Match(x, arms, _) => {
+            xs.push(x);
+            for arm in arms {
+                xs.extend(arm.guard.as_ref());
+                xs.push(&arm.body);
+            }
+        }
+        E::Return(x) | E::Break(_, x) => xs.extend(x.as_deref()),
+        E::WaitChange(w) => {
+            xs.push(&w.reg);
+            xs.extend(w.from.as_ref());
+            if let Some((t, _, b)) = &w.within {
+                xs.push(t);
+                bs.extend(b.as_ref());
+            }
+        }
+    }
+    (xs, bs)
+}
+
+/// The expressions of a block's statements.
+fn block_parts(b: &ast::Block) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
+    use ast::Stmt as S;
+    let mut xs: Vec<&ast::Expr> = Vec::new();
+    let mut bs: Vec<&ast::Block> = Vec::new();
+    let mut stmts: Vec<&ast::Stmt> = b.stmts.iter().collect();
+    while let Some(st) = stmts.pop() {
+        match st {
+            S::Let { init, .. } => xs.push(init),
+            S::Assign { place, value, .. } => xs.extend([place, value]),
+            S::Defer(s) => stmts.push(s),
+            S::WaitUntil(e, _) => xs.push(e),
+            S::Expr { expr, .. } => xs.push(expr),
+            S::LetElse { init, els, .. } => {
+                xs.push(init);
+                bs.push(els);
+            }
+        }
+    }
+    xs.extend(b.tail.as_deref());
+    (xs, bs)
+}
+
+/// The spans of names that are syntax, not uses klc records: the `use`
+/// declarations, `impl T` headers, devices, handlers' headers and the
+/// units of `wait change ... within T ms`.
+fn syntax_spans(a: &Analysis) -> Vec<Span> {
+    let mut out: Vec<Span> = a.module.impls.iter().map(|t| t.span).collect();
+    for m in &a.module.mods.list {
+        out.extend(m.uses.iter().map(|(_, _, sp)| *sp));
+        out.extend(m.imports.values().map(|(_, sp)| *sp));
+    }
+    let mut blocks: Vec<&ast::Block> = Vec::new();
+    let mut exprs: Vec<&ast::Expr> = Vec::new();
+    for item in &a.module.items {
+        match item {
+            Item::Device(d) => {
+                let mut sp = d.name.span.to(d.base.1);
+                for r in &d.regs {
+                    sp = sp.to(r.name.span).to(r.offset.1);
+                    r.modes.iter().for_each(|(_, _, s)| sp = sp.to(*s));
+                    r.attrs.iter().for_each(|x| sp = sp.to(x.span));
+                    r.fields.iter().for_each(|f| sp = sp.to(f.span));
+                }
+                for q in &d.irqs {
+                    sp = sp.to(q.name.span).to(q.source.1);
+                    if let Some((dv, rg, v)) = &q.ack {
+                        sp = sp.to(dv.span).to(rg.span).to(v.1);
+                    }
+                }
+                out.push(sp);
+            }
+            Item::Interrupt(d) => {
+                out.push(d.span);
+                blocks.push(&d.body);
+            }
+            Item::Every(e) => {
+                out.push(e.span);
+                blocks.push(&e.body);
+            }
+            Item::Fn(f) => blocks.push(&f.body),
+            Item::Global(g) => exprs.push(&g.init),
+            Item::Struct(_) | Item::Enum(_) => {}
+        }
+    }
+    loop {
+        if let Some(e) = exprs.pop() {
+            if let ast::ExprKind::WaitChange(w) = &e.kind
+                && let Some((_, unit, _)) = &w.within
+            {
+                out.push(unit.span);
+            }
+            let (xs, bs) = parts(e);
+            exprs.extend(xs);
+            blocks.extend(bs);
+        } else if let Some(b) = blocks.pop() {
+            let (xs, bs) = block_parts(b);
+            exprs.extend(xs);
+            blocks.extend(bs);
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// The safety net after the edits (the review's MAJOR 2): every
+/// identifier `old` or `new` in the files of `a` must be one of the edits,
+/// or a name klc recorded (a use or declaration of anything, or syntax);
+/// else it is in code klc didn't check (after an error), whose names
+/// aren't known, and the rename is refused naming the place and the
+/// error. An unknown name (an error at exactly that name) is known to be
+/// nothing: the last check (`verify`) judges whether the rename would
+/// capture it.
+fn unchecked_names(a: &Analysis, edits: &[Edit], old: &str, new: &str) -> Result<(), String> {
+    let mut covered: Vec<Span> = a.index.uses.iter().chain(&a.decls).map(|(sp, _)| *sp).collect();
+    covered.extend(syntax_spans(a));
+    for (k, f) in a.src.files.iter().enumerate() {
+        if a.module.mods.list.get(k).is_some_and(|m| m.builtin) || !(f.text.contains(old) || f.text.contains(new)) {
+            continue;
+        }
+        let path = file_path(a, k);
+        let mut d = crate::diag::Diags::default();
+        for t in lexer::lex(&f.text, f.base, &mut d) {
+            let Tok::Ident(name) = &t.tok else { continue };
+            if name != old && name != new || KEYWORDS.contains(&name.as_str()) {
+                continue;
+            }
+            let (lo, hi) = (t.span.lo as usize - f.base, t.span.hi as usize - f.base);
+            if edits.iter().any(|e| Some(&e.path) == path.as_ref() && e.lo <= lo && hi <= e.hi) {
+                continue;
+            }
+            // Recorded: a span holding the token (most are just the name).
+            if covered.iter().any(|s| s.lo <= t.span.lo && t.span.hi <= s.hi) {
+                continue;
+            }
+            let unknown = a.diags.iter().any(|d| !d.warning && d.span == t.span && d.msg.starts_with("unknown ") && d.msg.contains(&format!("`{name}`")));
+            if unknown {
+                continue;
+            }
+            // The error that stopped the checker: the nearest one before it
+            // in the file, else the file's first, else any.
+            let errors: Vec<&crate::diag::Diag> = a.diags.iter().filter(|d| !d.warning).collect();
+            let in_file = |d: &&&crate::diag::Diag| (d.span.lo as usize) >= f.base && (d.span.lo as usize) <= f.base + f.text.len();
+            let why = errors
+                .iter()
+                .filter(in_file)
+                .filter(|d| d.span.lo <= t.span.lo)
+                .max_by_key(|d| d.span.lo)
+                .or_else(|| errors.iter().find(in_file))
+                .or_else(|| errors.first());
+            let because = match why {
+                Some(d) => format!("isn't checked because of an error at {} ({})", place(a, d.span.lo), d.msg.lines().next().unwrap_or("")),
+                None => "is a name klc doesn't keep track of".to_string(),
+            };
+            return Err(format!("`{name}` at {} {because}: klc can't tell what it names, so it can't rename safely; fix that first", place(a, t.span.lo)));
+        }
+    }
+    Ok(())
+}
+
 // ---- the check after the edits ---------------------------------------------------
 
 /// Edits of one file as (lo, hi, the new text's length), sorted.
@@ -799,48 +1018,87 @@ type Target_ = crate::target::Target;
 impl Server {
     /// A new analysis of the open document `uri`, as `with_analysis` makes.
     fn fresh(&mut self, uri: &str) -> Option<Analysis> {
+        let text = self.docs.get(uri)?.text.clone();
         let (context, program) = self.program_of(uri);
         let open = self.open_docs();
-        let text = self.docs.get(uri)?.text.clone();
         Some(analyze(uri, &text, self.target, &open, &context, program))
     }
 
-    /// The analyses of the programs that use the file `decl` (a module):
-    /// the open documents with `fn main`, and the files with `fn main`
-    /// next to it that `use` it.
-    fn programs_using(&mut self, decl: &Path) -> Vec<Analysis> {
-        let mut out = Vec::new();
-        let mut uris: Vec<String> = self.docs.iter().filter(|(_, d)| d.text.contains("fn main")).map(|(u, _)| u.clone()).collect();
-        uris.sort();
-        let mut seen: Vec<PathBuf> = Vec::new();
-        for u in uris {
-            let uses = self.with_analysis(&u, |a, _| a.module.mods.list.iter().skip(1).any(|m| m.disk.as_ref().is_some_and(|d| same_file(d, decl)))).unwrap_or(false);
-            seen.push(PathBuf::from(uri_to_path(&u)));
-            if uses && let Some(a) = self.fresh(&u) {
-                out.push(a);
-            }
-        }
-        let Some(stem) = decl.file_stem().map(|s| s.to_string_lossy().into_owned()) else { return out };
-        let Some(dir) = decl.parent() else { return out };
-        let Ok(rd) = std::fs::read_dir(dir) else { return out };
-        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "kl")).collect();
-        files.sort();
+    /// The analyses that see the file `decl` (a module): every file with
+    /// `fn main` in its directory (and every open document) whose program
+    /// loads it, directly or through other modules; and the modules there
+    /// that use it but no such program reaches, each analysed as a module.
+    /// An open document is read from its editor. Refused: a directory of
+    /// more than `MAX_SCAN` `.kl` files, and a file that mentions the
+    /// module but can't be analysed (unreadable, or klc failed on it) or
+    /// doesn't parse while not loading it (klc can't tell whether it would).
+    fn programs_using(&mut self, decl: &Path) -> Result<Vec<Analysis>, String> {
+        let stem = decl.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let open = self.open_docs();
-        for p in files.into_iter().take(400) {
-            if same_file(&p, decl) || seen.iter().any(|s| same_file(s, &p)) {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&p) else { continue };
-            if !text.contains("fn main") || !uses_module(&text, &stem) {
-                continue;
-            }
-            let uri = path_to_uri(&canonical(&p).unwrap_or(p.clone()).to_string_lossy());
-            let a = analyze(&uri, &text, self.target, &open, &[], None);
-            if a.module.mods.list.iter().skip(1).any(|m| m.disk.as_ref().is_some_and(|d| same_file(d, decl))) {
-                out.push(a);
+        let mut paths: Vec<PathBuf> = match decl.parent().map(std::fs::read_dir) {
+            Some(Ok(rd)) => rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "kl")).collect(),
+            _ => Vec::new(),
+        };
+        if paths.len() > MAX_SCAN {
+            return Err(format!(
+                "{} has more than {MAX_SCAN} .kl files: klc doesn't analyse them all to find what uses {stem}.kl, so it won't rename its items (rename them by hand)",
+                decl.parent().map_or(String::new(), |d| d.display().to_string())
+            ));
+        }
+        paths.sort();
+        for d in &open {
+            if !paths.iter().any(|p| same_file(p, &d.path)) {
+                paths.push(d.path.clone());
             }
         }
-        out
+        let loads = |a: &Analysis| a.module.mods.list.iter().skip(1).any(|m| m.disk.as_ref().is_some_and(|d| same_file(d, decl)));
+        let (mut programs, mut modules): (Vec<Analysis>, Vec<Analysis>) = (Vec::new(), Vec::new());
+        for p in paths {
+            if same_file(&p, decl) {
+                continue;
+            }
+            let name = p.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+            let (uri, text) = match open.iter().find(|d| same_file(&d.path, &p)) {
+                Some(d) => (d.uri.clone(), d.text.as_ref().clone()),
+                None => {
+                    let uri = path_to_uri(&canonical(&p).unwrap_or(p.clone()).to_string_lossy());
+                    match std::fs::read(&p) {
+                        Ok(bytes) => match String::from_utf8(bytes) {
+                            Ok(t) => (uri, t),
+                            Err(e) if has_word(&String::from_utf8_lossy(e.as_bytes()), &stem) => {
+                                return Err(format!("{name} mentions `{stem}` but isn't UTF-8 text, so klc can't tell whether it uses {stem}.kl: rename by hand"));
+                            }
+                            Err(_) => continue,
+                        },
+                        Err(_) => continue,
+                    }
+                }
+            };
+            let mentions = has_word(&text, &stem);
+            let program = has_main(&text);
+            if !program && !mentions {
+                continue;
+            }
+            let a = analyze(&uri, &text, self.target, &open, &[], None);
+            if a.diags.iter().any(|d| d.msg.starts_with("klc's checker failed")) {
+                return Err(format!("klc can't analyse {name} (an internal error), so it can't tell whether it uses {stem}.kl: rename by hand, and please report it"));
+            }
+            if !loads(&a) {
+                if mentions && !parses(&text) {
+                    return Err(format!("{name} mentions `{stem}` and has a syntax error, so klc can't tell whether it uses {stem}.kl: fix it first"));
+                }
+                continue;
+            }
+            if program { programs.push(a) } else { modules.push(a) }
+        }
+        // A module some kept analysis loads is renamed there.
+        let file_of = |a: &Analysis| PathBuf::from(uri_to_path(&a.uri));
+        let loaded_by = |x: &Analysis, a: &Analysis| a.module.mods.list.iter().skip(1).any(|m| m.disk.as_ref().is_some_and(|d| same_file(d, &file_of(x))));
+        let keep: Vec<bool> = modules.iter().map(|m| !programs.iter().chain(modules.iter()).any(|a| !std::ptr::eq(a, m) && loaded_by(m, a))).collect();
+        let mut keep = keep.into_iter();
+        modules.retain(|_| keep.next().unwrap_or(true));
+        programs.extend(modules);
+        Ok(programs)
     }
 
     /// `textDocument/prepareRename`: the name's range and text, null where
@@ -883,7 +1141,8 @@ impl Server {
             return Err(format!("`{shown_new}` isn't a name: a name is letters, digits and `_`, not starting with a digit"));
         }
         if new == t.name {
-            return Ok(obj(vec![("changes", obj(Vec::new()))]));
+            let key = if self.doc_changes { "documentChanges" } else { "changes" };
+            return Ok(obj(vec![(key, if self.doc_changes { Json::Arr(Vec::new()) } else { obj(Vec::new()) })]));
         }
         // The programs to rename in: the document's, or those using the
         // module the definition is in.
@@ -897,8 +1156,11 @@ impl Server {
                 if doc_is_program && k == 0 {
                     (true, Vec::new())
                 } else {
-                    let v: Vec<Analysis> = self.programs_using(&decl_file).into_iter().filter(|a| a.uri != doc.uri).collect();
-                    (doc_is_program || v.is_empty(), v)
+                    // The document itself, when the scan has it, from the scan
+                    // (it reads the same open text).
+                    let v = self.programs_using(&decl_file)?;
+                    let scanned = v.iter().any(|a| a.uri == doc.uri);
+                    (!scanned && (doc_is_program || v.is_empty()), v)
                 }
             }
         };
@@ -946,6 +1208,11 @@ impl Server {
                 }
             }
         }
+        if let What::Def(_) = &t.what {
+            for &a in &analyses {
+                unchecked_names(a, &all, &t.name, &new)?;
+            }
+        }
         for &a in &analyses {
             verify(a, &all, self.target, &rename)?;
         }
@@ -969,22 +1236,47 @@ impl Server {
                 None => by_uri.push((uri, vec![edit])),
             }
         }
+        if self.doc_changes {
+            // Each document with its version (null for a file that isn't
+            // open), so the client can refuse edits made for older text.
+            let list = by_uri
+                .into_iter()
+                .map(|(u, v)| {
+                    let version = self.docs.get(&u).and_then(|d| d.version).map_or(Json::Null, n);
+                    obj(vec![("textDocument", obj(vec![("uri", s(u)), ("version", version)])), ("edits", Json::Arr(v))])
+                })
+                .collect();
+            return Ok(obj(vec![("documentChanges", Json::Arr(list))]));
+        }
         let changes = Json::Obj(by_uri.into_iter().map(|(u, v)| (u, Json::Arr(v))).collect());
         Ok(obj(vec![("changes", changes)]))
     }
 }
 
-/// Does `text` have `use NAME` (as a whole word)?
-fn uses_module(text: &str, name: &str) -> bool {
-    text.match_indices("use ").any(|(i, _)| {
-        let rest = text[i + 4..].trim_start();
-        rest.starts_with(name) && !rest.as_bytes().get(name.len()).is_some_and(|b| is_ident(*b))
-    })
+/// How many `.kl` files of a directory the rename of a module's item
+/// analyses at most (`programs_using`).
+const MAX_SCAN: usize = 400;
+
+/// Does `text` have the word `w` (an identifier token's text, roughly)?
+fn has_word(text: &str, w: &str) -> bool {
+    !w.is_empty()
+        && text.match_indices(w).any(|(i, _)| {
+            let b = text.as_bytes();
+            (i == 0 || !is_ident(b[i - 1])) && !b.get(i + w.len()).is_some_and(|c| is_ident(*c))
+        })
+}
+
+/// Does `text` lex and parse without an error?
+fn parses(text: &str) -> bool {
+    let mut d = crate::diag::Diags::default();
+    let toks = lexer::lex(text, 0, &mut d);
+    crate::parser::parse(toks, &mut d);
+    !d.has_errors()
 }
 
 /// The definition of analysis `b` that is `def` of analysis `a` (the
 /// same declaration in the same file).
-fn same_def(a: &Analysis, def: &Def, b: &Analysis) -> Option<Def> {
+pub(super) fn same_def(a: &Analysis, def: &Def, b: &Analysis) -> Option<Def> {
     let decl = def_span(a, def)?;
     let k = a.module.mods.at(decl.lo);
     let path = file_path(a, k)?;
