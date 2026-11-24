@@ -424,7 +424,7 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 
 | # | Milestone | Status |
 |---|---|---|
-| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 docs, Q6 counts; plan §20); not yet reviewed, merged or run on the board |
+| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108; target/kl-native.tar.gz rebuilt; not yet reviewed, merged or run on the board |
 | H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | chosen |
 | N | Floating point `f64` (software float on KlaussCPU) | chosen |
 

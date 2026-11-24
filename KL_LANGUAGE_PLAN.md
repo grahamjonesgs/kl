@@ -273,7 +273,7 @@ exhaustiveness and unreachable arms by usefulness; `n as E` (checked),
 `E.from_int(n)`, `n as bool`; `(a..b).rev().step_by(k)` in `for`;
 labelled blocks with `break` values; `<` on strings and integer
 sequences; several `every` handlers on one timer; VS Code 0.5.3 noticing
-debug klc builds; the debugger's MMIO note. Commits Q1–Q6. `cargo test` 3960/3960 and 81 unit tests, debug and release (3759 and 80 before Q); editors/vscode-test 108/108 (94 before); target/kl-native.tar.gz rebuilt. The IR
+debug klc builds; the debugger's MMIO note. Commits Q1–Q6 (cc50550, f7e6223, 1e10741, edf0bcd, b3916bd, Q6). `cargo test` 3960/3960 and 81 unit tests, debug and release (3759 and 80 before Q); editors/vscode-test 108/108 (94 before); target/kl-native.tar.gz rebuilt. The IR
 of every earlier program unchanged (tests/ir.sums: new programs added). On
 branch `quick`, not yet reviewed, merged or run on the board.
 
@@ -3466,9 +3466,10 @@ What was built:
 - **Q3** (1e10741): several `every` handlers (below).
 - **Q4** (edf0bcd): nested `|` alternatives (`PatKind::Or`, `Pat::Or`), the
   tests and the fixes they found.
-- **Q5**: the docs (the guide's chapters 2, 3, 5, 6, 7, 9, 16, 18 and 19,
-  README, this section, OPEN_ITEMS), `klc doc`'s tuple signature test and
-  a private type inside a tuple in a pub signature. **Q6**: the counts.
+- **Q5** (b3916bd): the docs (the guide's chapters 2, 3, 5, 6, 7, 9, 13,
+  16, 18 and 19, README, this section, OPEN_ITEMS), `klc doc`'s tuple
+  signature test and a private type inside a tuple in a pub signature,
+  with the counts. **Q6**: the commit hashes.
 
 Decisions the brief left open (**decided by Claude, for Graham to
 review**), and why:
