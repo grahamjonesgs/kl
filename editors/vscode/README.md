@@ -160,11 +160,14 @@ with `command script import`.
   hangs up lldb-server on the board). Needs lldb-server on the board and a
   kernel with ptrace single step (see the runtime's DEBUGGING.md).
 - **Bare metal on the real board over JTAG** (`klausscpu-none` with
-  `"board": true`): **untested.** Like klausscpu-runtime's
+  `"board": true`): tested with lldb from the command line, not yet from
+  VS Code. Like klausscpu-runtime's
   `debug/board-gdbserver.sh`: `klausscc --input ELF --gdbserver PORT --board -s`
   loads the program over the UART halted at its entry and serves core 1.
-  Needs a `DEBUG_EN=1` bitstream, a klausscc built with
-  `--features board`, and Vivado's hardware manager closed. The program's
+  The board's flash image has the debugger built in. Reload it first
+  (`openFPGALoader -b nexys_a7_100 -r`) so the boot loader, not Linux, has
+  the UART. It needs a klausscc built with `--features board`
+  (`kl.klaussccPath`), and Vivado's hardware manager closed. The program's
   output goes to the console UART, not the terminal.
 
 A `-g` build has both Kl's `main` and the C `main` that calls it, so a

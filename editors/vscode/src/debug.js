@@ -197,9 +197,11 @@ class KlDebug {
       const emu = util.toolPath(cfg.get('klaussccPath'), klc, 'klausscc/target/release/klausscc', 'klausscc');
       if (!emu.found) return this.fail(`cannot find klausscc ("${emu.path}"); set kl.klaussccPath.`);
       const board = !!config.board;
-      // board: the real board over JTAG (UNTESTED from here), as klausscpu-runtime
-      // debug/board-gdbserver.sh: needs a DEBUG_EN=1 bitstream and a klausscc
-      // built with --features board; -s loads the ELF over the UART halted at its entry.
+      // board: the real board over JTAG (tested from lldb, not yet from here), as
+      // klausscpu-runtime debug/board-gdbserver.sh: the flash image has the debugger
+      // built in (reload it with openFPGALoader -r so the boot loader has the UART);
+      // needs a klausscc built with --features board; -s loads the ELF over the UART
+      // halted at its entry.
       const emuArgs = ['--input', out, '--gdbserver', String(port)].concat(board ? ['--board', '-s'] : []);
       started = await this.startServer(id, board ? 'Kl: board (JTAG)' : 'Kl: emulator', emu.path, emuArgs,
         KLAUSSCC_READY, board ? READY_TIMEOUT_MS.jtag : READY_TIMEOUT_MS.emulator, true);

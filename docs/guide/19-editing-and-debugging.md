@@ -431,10 +431,17 @@ VS Code; the same commands work from lldb (below).
 
 **Bare metal on the board, over JTAG** (`"target": "klausscpu-none",
 "board": true`). klausscc loads the program over the UART, halts it at its
-entry and serves core 1 over the board's USB-JTAG. It needs a `DEBUG_EN=1`
-bitstream, a klausscc built with `--features board` and Vivado's hardware
-manager closed (klausscpu-runtime's DEBUGGING.md, "The board"). The
-program's output goes to the console UART. Untested from VS Code.
+entry and serves core 1 over the board's USB-JTAG. The board's flash image
+has the debugger built in (since 2026-11-24), so no special bitstream is
+needed. Linux has the UART while it runs, so first reload the flash image
+(`openFPGALoader -b nexys_a7_100 -r`), which leaves the board in its boot
+loader. Afterwards, boot Linux again (klausscpu-runtime's
+`tools/validate/board-check.sh --boot`). It also needs a klausscc built
+with `--features board` and Vivado's hardware manager closed
+(klausscpu-runtime's DEBUGGING.md, "The board"). Breakpoints, stepping,
+variables and watchpoints behave exactly as on the emulator: watchpoints
+stop right after the access. The program's output goes to the console UART.
+Tested with lldb from the command line, not yet from VS Code.
 
 ### Without VS Code
 
