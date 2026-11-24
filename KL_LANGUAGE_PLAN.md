@@ -4401,3 +4401,936 @@ target/kl-native.tar.gz rebuilt from the clean tree. Merged 65d4712
 board's klc 81/81, /usr/bin/klc updated; bare metal 10/11 normal and
 checked, examples/sensor_maths included (reaction waited for switch 0,
 which was up: it needs a person).
+
+## 23. Milestone U: user generics
+
+The brief (OPEN_ITEMS.md §1c, Graham 2026-11-24): user generics, reversing
+§2's "Built-in containers only", with **Rust-style bounds**: a generic
+body is checked once, at its definition, against its type parameters'
+bounds, so that no caller can break it; compiled by monomorphization.
+Generic functions, structs, enums and `impl<T>` blocks, with a fixed set
+of **built-in bounds** under Rust's names. Milestone W follows: user
+`trait`s and `impl Trait for T`, U's bounds becoming ordinary traits of a
+prelude with no change to programs written for U, and ordering and
+equality on structs and enums (Rust's `derive`).
+
+This section is the design, written before the build (U0) for an
+independent review. It answers the brief's seven questions (marked
+**Q1**–**Q7** where they are answered); every open choice is in
+"Decisions" (§23.15) as "decided by Claude, for Graham to review", with
+its reason. Nothing here is built yet.
+
+### 23.1 What U adds, in one program
+
+```kl
+/// The larger of two values.
+fn max<T: PartialOrd>(a: T, b: T) -> T {
+    if b > a { b } else { a }
+}
+
+/// The index of the first element equal to `x`.
+fn find<T: PartialEq>(xs: []const T, x: *const T) -> Option<i64> {
+    for i in 0..xs.len {
+        if xs[i] == *x {
+            return Some(i);
+        }
+    }
+    None
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn new() -> Self {
+        Stack { items: [] }
+    }
+
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+
+    fn len(self) -> i64 {
+        self.items.len
+    }
+
+    fn top(self) -> *const T {
+        &self.items[self.items.len - 1]
+    }
+
+    /// The top value, moved out; the elements below move into a new array.
+    fn pop(var self) -> Option<T> {
+        let n = self.items.len;
+        if n == 0 {
+            return None;
+        }
+        let top = take(&self.items[n - 1]);
+        var rest: [dyn]T = [];
+        for i in 0..n - 1 {
+            append(&rest, take(&self.items[i]));
+        }
+        free(take(&self.items));
+        self.items = rest;
+        Some(top)
+    }
+}
+
+impl<T: PartialOrd + Copy> Stack<T> {
+    fn largest(self) -> Option<T> {
+        if self.items.len == 0 {
+            return None;
+        }
+        var best = self.items[0];
+        for x in self.items {
+            best = max(best, x);
+        }
+        Some(best)
+    }
+}
+
+enum Tree<T> {
+    Leaf,
+    Node(box Tree<T>, T, box Tree<T>),
+}
+
+fn main() {
+    print(max(3, 4), " ", max.<u8>(200, 100), "\n");      // 4 200
+    let words = ["b", "a"];
+    var s: Stack<String> = Stack.new();
+    s.push(format(words[0]));
+    print(s.len(), " ", s.top(), "\n");                    // 1 b
+    while let Some(w) = s.pop() {
+        free(w);
+    }
+    free(s.items);
+    var n = Stack.<i64>.new();
+    n.push(2);
+    n.push(7);
+    let seven = 7;
+    print(n.largest(), " ", find(n.items[..], &seven), "\n"); // Some(7) Some(1)
+    free(n.items);
+}
+```
+
+`max(3, 4)` makes the instance `max<i64>`, `max.<u8>(...)` names the type
+argument (Kl's spelling of Rust's `max::<u8>`), `var s: Stack<String> =
+Stack.new()` takes `T` from the expected type. The body of `max` was
+checked once, against `T: PartialOrd`; `max<i64>` and `max<u8>` are
+copies of it with the types filled in, lowered as if written by hand.
+
+### 23.2 Syntax (Q1)
+
+**Parameters and bounds.** After the name of a `fn`, `struct` or `enum`,
+and after `impl`: `<P, ...>`, each `P` a name, a function's (and an
+`impl`'s) optionally followed by `: B + B + ...`, `B` one of the eight
+bounds (§23.3). No `where` clauses; no bounds on a struct's or enum's own
+parameters (§23.15 D3, D4).
+
+```kl
+fn sort<T: Ord + Copy>(xs: []T) { ... }
+fn pair<A, B>(a: A, b: B) -> (A, B) { (a, b) }
+struct Pair<A, B> { a: A, b: B }
+enum Either<L, R> { Left(L), Right(R) }
+enum Slot<T>: u8 { Empty, Full(T) }       // a tag type after the parameters
+impl<T> Stack<T> { ... }
+impl<T: Ord> Stack<T> { ... }             // methods only for T: Ord
+impl<A, B> Pair<A, B> {
+    fn map_a<C>(self: Self, f: fn(A) -> C) -> Pair<C, B> { Pair { a: f(self.a), b: self.b } }
+}
+```
+
+- An `impl` of a generic type is `impl<P...> Name<P...>` with its own
+  parameters, each used exactly once, in order, as the type's arguments
+  (`impl<T> Stack<i64>`, `impl<A> Pair<A, A>` and an unused parameter are
+  errors). Several `impl` blocks per type, as R allows, each with its own
+  parameters and bounds; a method's name is unique across them (R's rule).
+- A method may have parameters of its own after the `impl`'s
+  (`map_a<C>`); they can't reuse the `impl`'s names.
+- A method call `s.push(x)` on a `Stack<i64>` finds `push` through the
+  template (`Globals::methods` is keyed by templates, and names.rs
+  `owner_of` maps an instance to its template), takes the `impl`'s
+  parameters from the instance's arguments, infers the method's own, and
+  checks the `impl`'s bounds against them at the call. A method of an
+  `impl` whose bounds the arguments don't meet is an error there, not
+  invisible (§23.8).
+- In a generic `impl`, `Self` is the type with the `impl`'s parameters
+  (`Stack<T>`): `Self` in a type, `Self.new()` (meaning `Stack.<T>.new()`),
+  `Self { items: [] }`, `Self.Leaf` in an enum's `impl`. R substitutes
+  `Self`'s tokens in a non-generic `impl` before parsing; a generic one
+  keeps the name `Self` and the resolver gives it the `impl`'s type
+  (§23.15 D7).
+- A parameter's name can't be a built-in type's (`i64`, `str`, `String`,
+  `Option`, ...), `Self`, or the name of a type, device, function or
+  top-level variable the item's module sees; two parameters of one list
+  (or of a method and its `impl`) can't share a name.
+
+**Types.** `Name<A, B>` as `Option<T>` is written today (parser.rs
+`type_expr_in`, `TypeExprKind::Generic`), also `m.Name<A>` for a module's
+type. A generic type without its arguments, or with too many or too few,
+is an error, as for `Option`.
+
+**Explicit type arguments: `.<...>`** (Rust's turbofish, with Kl's `.`
+for Rust's `::`, §23.15 D2): `max.<i64>(a, b)`, `max.<i64>` (a function
+value), `util.max.<i64>(a, b)`, `Stack.<i64>.new()`, `Tree.<i64>.Leaf`,
+`s.map_a.<String>(f)`. All the parameters are given or none (no `_`).
+`.<` was always a syntax error, so no program changes meaning; Rust's
+`max::<i64>(...)` gets an error with a fix to `max.<i64>(...)`. A struct
+literal takes no type arguments (`Stack.<i64> { ... }` is not Kl): its
+type comes from its fields or the expected type.
+
+**After `as`**: a name takes `<...>` when it is `Option` or `Result` (as
+before) or when the type after `as` began with `*`, `[` or `box` (`p as
+*raw Stack<i64>`): `n as i8 < 0` still compares, and a pointer, slice or
+box is never compared with `<`, so no program that compiled reads
+differently. `x as Stack<i64>` is never a valid cast anyway.
+
+**Grammar**, added to chapter 18's:
+
+```
+generics   = "<" gparam { "," gparam } [ "," ] ">"
+gparam     = NAME [ ":" BOUND { "+" BOUND } ]
+fn_decl    = ... "fn" NAME [ generics ] "(" ...
+struct     = "struct" NAME [ generics ] "{" ...
+enum       = "enum" NAME [ generics ] [ ":" TYPE ] "{" ...
+impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] "{" ... "}"
+postfix   += "." "<" TYPE { "," TYPE } ">"
+```
+
+`klc fmt`: no space around `<` and `>` of a parameter or argument list
+(`fn max<T: Ord>(`, `impl<T> Stack<T> {`, `max.<i64>(`), `T: Ord` as a
+parameter's `x: T`, `Ord + Copy` with spaces, as Rust's rustfmt.
+
+**Inference.** A call of a generic function, method or associated
+function, a generic enum's variant and a generic struct's literal (whose
+fields are its "parameters") find the type arguments not written, in this
+order (check/generic.rs `infer`):
+
+1. Each argument whose type doesn't come from its context (check.rs
+   `context_rank` 0: not an integer literal, `null`, `[]`, `None`,
+   `Ok(..)`/`Err(..)`; `context_rank` is extended to give a bare generic
+   function and a generic enum's variant 2), left to right: checked with
+   the parameter's type as its expected type when that type is already
+   known, else without one; its type is then unified with the
+   parameter's.
+2. If the result's type still has an unknown parameter and the call has
+   an expected type (`let x: Stack<i64> = Stack.new()`, a `return`, an
+   argument of a known type): the result's type is unified with it.
+3. The arguments typed by their context, with the parameter's type,
+   substituted so far, as their expected type: `max(x, 1)` with `x: u8`
+   makes the `1` a u8, whichever side it is on. An integer literal with
+   nothing to go by is an i64, as in `let n = 1`.
+4. A parameter still unknown is an error ("can't infer `T` ...; write
+   `f.<TYPE>(...)`").
+
+Unification follows the conversions an argument gets (check.rs
+`lendable`, `coerces`): a `[dyn]X`, `box []X` or `[]X` for a `[]T` or
+`[]const T`, a `box X` or `*X` for a `*T` or `*const T`; anything else
+must have the parameter's shape exactly (`Option<T>` against
+`Option<i64>`, `Stack<T>` against `Stack<i64>`, `fn(T) -> T` against a
+function value's type). The argument, already checked, is then fitted to
+the substituted parameter type as `expr_into` fits one today (`fit`,
+§23.10). A generic function used as a value (`max`, not called) is
+inferred the same way from the expected function type (`let f: fn(i64,
+i64) -> i64 = max;`). The bounds are checked after every parameter is
+known.
+
+### 23.3 The bounds (the set, and why)
+
+Eight bounds, Rust's names and meanings (§23.15 D1):
+
+| Bound | Lets a generic body, on a `T` | A concrete type has it when | Implies |
+|---|---|---|---|
+| `Copy` | use a value and keep it: assignment, passing and returning copy; `xs[i]` and `*p` read by value; `for x in xs` binds by value; `[x; n]` | it owns no memory (types.rs `owns` is false): integers, bool, f64, C-like enums, `()`, function values, raw pointers, and arrays, tuples, structs and enums of those | `Clone` |
+| `Clone` | `clone(x)` | always (Kl's `clone` copies any value deeply) | |
+| `PartialEq` | `==`, `!=` | always (Kl's `==` compares any values) | |
+| `Eq` | nothing more: says `==` is an equivalence (no NaN) | it compares no f64 by value (types.rs `compares_f64`) | `PartialEq` |
+| `PartialOrd` | `<`, `<=`, `>`, `>=` | Kl's `<` compares it: integers, f64, String, and `[N]I`, `[dyn]I`, `box []I` of an integer type `I` | `PartialEq` |
+| `Ord` | nothing more: says the order is total | `PartialOrd` and no f64 | `Eq`, `PartialOrd` |
+| `Debug` | print it inside a value (`print(Some(x))`, a struct of it), `assert_eq`'s values, `unwrap`/`expect` printing an `Err(e)` | always (P prints any value) | |
+| `Display` | print it at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String | always | |
+
+A parameter has the bounds its declaration lists and what they imply
+(`T: Ord` has `Eq`, `PartialOrd` and `PartialEq`); a generic body calling
+another generic function passes its own parameters on only where its
+bounds cover the callee's. A type built from parameters has a bound when
+the parameters in it do:
+
+- `Copy`: `owns` is false, a parameter owning unless it has `Copy`
+  (`Pair<T, i64>` is `Copy` exactly when `T` is).
+- `Clone`: every parameter reached by value or through an owner (`box`,
+  `[dyn]`, `box []`) has `Clone` (a view can't be cloned; a raw pointer
+  copies).
+- `PartialEq` / `Eq`: every parameter compared by value (in fields,
+  elements, payloads, the contents of `[dyn]`, `box []` and slices; not
+  behind a pointer or box, which compare by address) has it; `Eq` also no
+  f64 compared by value.
+- `PartialOrd` / `Ord`: never: U orders no struct, enum or sequence of a
+  parameter (W's `derive` orders structs and enums).
+- `Debug`: every parameter in it, but behind a raw pointer or in a
+  function type, has `Debug` (printing follows views and boxes).
+- `Display`: a parameter `T` itself, or a chain of views and boxes ending
+  in one (`*T`), needs `Display`; any other parameter in it, `Debug` (P's
+  rule: the top prints as Display, the inside as Debug).
+
+Why these: they are the operations Kl's built-ins already perform on
+values, each under the trait Rust gives it, so that a body uses an
+operation on `T` only if `T`'s bounds say so, exactly as in Rust. Four of
+them (`Clone`, `PartialEq`, `Debug`, `Display`) every type has in U; they
+are required anyway because a requirement can be dropped later without
+breaking a program, but not added (§23.15 D1), and because W makes each a
+trait whose operation is the bound's method: a body that names its bounds
+is already a W program. Not in U: `Default` (Kl has no default-value
+expression to give it; `take` and `alloc` give zeroes), `Hash` (no hash
+maps), numeric bounds (Rust has none; operators on `T` need W's traits),
+`Send`/`Sync`/`Sized` (nothing in Kl needs them).
+
+### 23.4 Type parameters and ownership (Q2)
+
+**What a type argument may be: a storable type** (§23.15 D5): every type
+but the views (`*T`, `*const T`, `[]T`, `[]const T`, `str`; a `str` may be
+a field only when static, which a generic body storing a `T` can't know),
+an `Option`, `Result` or tuple holding a view, and `!`. Plain types and
+owners, `()`, raw pointers and function values (whose parameters may be
+views) are allowed. Every instantiation checks it (check/generic.rs
+`type_arg_ok`): `max("a", "b")` is an error saying that `str` is a view
+and a type parameter stands for a type that can be stored, with a help
+naming `String`.
+
+Why: a view is second-class (§9.2): it can't be stored, and a returned
+view must come from the function's one view parameter (§9.5). A body
+checked once can store a `T` (a field, an element, `append`, a `box`), so
+`T` would have to be second-class everywhere, or every body checked twice.
+Kl's own rules make most generic code over views impossible anyway: a
+`max` of two strs returns a view of one of two inputs, which §9.5 refuses
+for a hand-written `max(a: str, b: str) -> str` too. Views *of* a
+parameter are fine: `[]const T`, `*T`, `Option<*const T>`.
+
+**What the body knows about `x: T`.** Only its bounds (§23.3) and that it
+is storable. Without `Copy`, a `T` is treated as an owner: each use by
+value moves it, a moved `x` can't be used, and a `T` can't be moved out
+of an element, a view or a global (`take(&xs[i])`, `swap` and `&xs[i]`
+are the ways, as for a String today). With `Copy` it is plain data. It
+has no fields, no methods (W adds trait methods), can't be matched on
+(only bound by a name), cast with `as`, or freed: `free` takes a `box T`,
+`box []T`, `[dyn]T` or String, and a `T` may own nothing, while what it
+owns is its owner's to free (Kl's `free` is shallow, §9.3). Allowed on any
+`T`: `&x`, `take`, `swap`, `alloc(T)`, `alloc([]T, n)`, `[dyn]T`, `box
+T`, `append(&xs, x)` (a move), `Some(x)`, `size_of(T)`, `align_of(T)`,
+and pointers and slices of it, raw ones included.
+
+**How the checks run once and hold for every instance.** own.rs, borrow.rs
+and loans.rs run on the generic typed tree, where a parameter's type is
+`Type::Param`, with these answers from types.rs (the only place they
+ask):
+
+| Question (types.rs) | For `Type::Param(p)` | So |
+|---|---|---|
+| `owns` | true unless `p` has `Copy` | uses move; the move, partial-move, loop and join rules of §9.3 apply as to a String |
+| `is_owner`, `is_box`, `is_growable` | false | no `free`, no implicit borrow, no `Proj::Deref` into a `T`: its insides are never a path |
+| `is_view`, `view_like`, `view_targets`, `view_writes` | false / empty | a `T` holds no loans; never second-class |
+| `reaches(from, to)` (the one-input rule's "can a place of type `from` hold a `to`") | a parameter is a leaf: it reaches only itself, and is reached from the types holding it | a returned `*const T` can come only from a view parameter whose target holds a `T`: safe code can't turn a `*const i64` into a `*const T` or back |
+| `mixed` (an `Option`, `Result` or tuple holding an owner and a view) | a `T` without `Copy` counts as an owner | `Result<T, *i64>` is refused unless `T: Copy` |
+| `size_align`, layouts | never asked (callers skip a type holding a parameter, `has_param`); returns (0, 1) | layout checks run per instance (§23.6) |
+
+The argument that every instance is sound: an instance is the generic
+tree with types substituted and a few nodes re-chosen (§23.6), so it has
+the same places, moves, loans and views. Substituting a concrete type for
+`T` can only make a type copy where the generic one moved (`owns` true to
+false), and hold no loans where the generic held none: each makes the
+generic check the stricter one, so every error the instance could have,
+the generic body had. Three places where the checker picks a node by the
+type are made to pick the stricter one at the definition: `==` on a `T` is an `H::Equal`
+(its left side held while the right is evaluated), `<` an `H::Order`, and
+`match` through a view binds a `T` payload as a view unless `T: Copy`
+(chapter 6's rule for owners); the first two become a scalar `H::Binary`
+in a scalar instance, which needs less. The one-input rule is the
+exception, where substitution can make an instance's types reach more (in
+`fn get<T>(s: *const Stack<T>, k: *const i64) -> *const T`, only `s` can
+hold a `T`; in `get<i64>`, `k` could too): so a call's view sources (§9.5) are always the
+template's, computed from the generic signature (types.rs
+`view_sources` through a new `sources_of(prog, func)` that maps an
+instance to its template) by borrow.rs at every call, by loans.rs
+`returned` in the body, and by the instance recheck alike. The body was
+checked to return only a view of `s`, and its instances are the same
+tree, so callers holding the result as a loan of `s` alone is right for
+every instance.
+
+As a guard against mistakes in that argument, a debug build of klc (the
+whole of `cargo test` in debug) runs own.rs and borrow.rs again on every
+instance and reports any diagnostic there as an internal error, "klc bug:
+the instance `f<i64>` fails a check its generic body passed" (mono.rs
+`recheck`).
+
+**Containers of owners.** `Stack<String>` moves Strings in (`push`) and
+out (`pop`, `take`); `free(s.items)` frees the array and not the Strings
+in it, as `free` of a `[dyn]String` does today: the code that knows the
+element type frees the elements first (`while let Some(w) = s.pop() {
+free(w); }`), and `--leak-check` reports what isn't. A generic body can't
+free a `T`, so a generic container gives its elements back rather than
+freeing them. This is Kl's manual memory unchanged, not a gap of U; a
+deep free is a separate question (no `Drop` in Kl).
+
+**Handlers** (`every`, `interrupt`): a handler may call generic functions.
+check.rs `contexts`, which proves handlers don't allocate or wait, follows
+a generic call into its generic body and counts what depends on the type
+as the worst case (`clone` of a `T` allocates).
+
+### 23.5 The built-in generics (Q3)
+
+- `Option<T>`, `Result<T, E>`, `[dyn]T`, `box T`, `box []T`, `[]T`,
+  `[N]T`, `*T`, `*raw T`, tuples and `fn(T) -> U` may hold parameters,
+  in signatures, fields and bodies. `Option<T>` in a body is interned
+  like `Option<i64>` (`Enums::intern`), an abstract instance (§23.6),
+  and becomes `Option<i64>` in an instance.
+- `?`, `if let`, `while let`, let-else and the `Option`/`Result` methods
+  work on them unchanged (check/option.rs builds `match`es, which don't
+  depend on the payload's type); `unwrap` and `expect` of a `Result<_,
+  E>` print the error, so they need `E: Debug`, as Rust's.
+- `[N]T` needs a constant `N`: no const generics (§23.7).
+- **`Option` and `Result` stay built-in** (§23.15 D10): their names,
+  variants, tags and the IR they lower to stay exactly as they are, so
+  every recorded IR hash stays. They could become a prelude's generic
+  enums after W, with the same layout and names; their methods would then
+  be library functions instead of inline `match`es, which changes the IR
+  of every program using them, a decision to take then.
+- No methods on built-in types, generic or not (R's rule): `impl<T>
+  [dyn]T` is R's error.
+
+### 23.6 Monomorphization (Q4)
+
+**Where.** In check.rs `check`, after own.rs, borrow.rs and loans.rs have
+passed: `mono::instantiate` (src/mono.rs, new) turns the generic program
+into one with only concrete functions and types, which lower.rs lowers as
+today. Every consumer of `check` (`klc build`, `klc test`, `klc doc`'s
+examples, the language server) gets the same diagnostics, the few that
+monomorphization can give included.
+
+**The typed tree at the definition.** `Type::Param(ParamId)` stands for a
+parameter (types.rs; `ParamId` indexes the program's parameter table,
+`Params`, which `Defs` carries for names and bounds). A generic struct or
+enum is a *template* in the struct or enum table with its own parameters
+(`StructDef::params`, `EnumDef::params`); `Name<args>` is an *instance*,
+interned once per argument list by `Structs::instance(template, args)` /
+`Enums::instance` (as `Enums::intern` interns `Option<i64>`) with the
+fields substituted and `StructDef::inst = Some((template, args))`. An
+instance whose arguments are the template's own parameters is the
+template itself, so a template's fields refer to themselves as they do
+today; one whose arguments hold a parameter is *abstract* and is never
+laid out or lowered. A recursive instance (`Tree<i64>` holds `box
+Tree<i64>`) reserves its id before its fields are substituted
+(`Seg::reserve`). `Option`/`Result` keep `EnumDef::generic`; user
+instances use `inst`. Calls carry their type arguments:
+`H::Call(FuncId, Vec<Type>, Vec<Expr>)`, `H::FuncRef(FuncId, Vec<Type>)`
+(empty for a non-generic function), and `size_of`/`align_of`/`offset_of`
+of a type holding a parameter is `H::LayoutOf(op, Type, field)`, a
+constant only an instance knows.
+
+**The algorithm** (`mono::instantiate`):
+
+1. The roots are what lower.rs `lowered` starts from (every non-method,
+   non-test function, the tests in a test build, the handlers, the
+   top-level variables' values); the non-generic methods and functions
+   they reach are walked as `lowered` walks them.
+2. Walking a function's tree, each `H::Call(g, targs, ..)` or
+   `H::FuncRef(g, targs)` with non-empty `targs` becomes a call of the
+   instance `(g, targs)`, interned in a table `(FuncId, Vec<Type>) ->
+   FuncId` and appended to `funcs` when new (ids after every existing
+   function, so earlier functions keep theirs).
+3. An instance is the generic `Func` cloned with every type substituted
+   (`subst`: `Type::Param(p)` by its argument, an abstract struct or enum
+   by the instance of its substituted arguments, recursively), its calls'
+   type arguments substituted before step 2 applies to them, and these
+   nodes re-chosen for the concrete type (`normalize`, sharing check.rs's
+   own choosers):
+   - `H::Equal` of a scalar (integer, bool, f64, C-like enum, pointer,
+     function value) becomes `H::Binary(Eq|Ne)`, of `()` the block both
+     sides run in (check.rs `equality`'s cases);
+   - `H::Order` of an integer or f64 becomes `H::Binary(Lt|Le|Gt|Ge)`
+     (the sequences stay `H::Order`);
+   - `H::LayoutOf` becomes the integer, from types.rs `size_align` /
+     `field_offsets` of the instance's type.
+   Everything else (`Print`, `Clone`, `Take`, `Swap`, `Alloc`, `Index`,
+   `ForEach`, `Variant`, `StructLit`, `Field`, patterns) is already chosen
+   by type at lowering, or doesn't depend on it.
+4. Templates (generic functions, generic structs and enums) and abstract
+   instances stay in their tables for the language server and are marked
+   so that lower.rs skips them; it asserts that no `Type::Param` reaches
+   it.
+
+**Only what is used is emitted**: an instance exists only if a lowered
+function, handler or top-level value reaches it; a generic function no
+one calls is checked but not lowered (like an unused method, R4).
+
+**Names.** An instance's key is its function's with the type arguments,
+shown as messages show types: `max<i64>`, `util.max<geo.Point>`, a
+method `Stack<i64>::push` (users see `Stack<i64>.push`), a method's own
+parameters after its name, `Pair<i64, str>::map_a<String>`. Symbols,
+always quoted (lower.rs `func_symbol`, whose module split must now stop
+at the first `<`): `"kl::max<i64>"`, `"kl.util::max<geo.Point>"`,
+`"kl::Stack<i64>.push"`, `"kl.coll::Stack<i64>.push"`. No other symbol
+has a `<`, so none can collide. An instance struct's LLVM type is
+`%"struct.Stack<i64>"` (lower.rs `struct_ty_name` quotes as
+`enum_ty_name` does).
+
+**The limit on polymorphic recursion.** Decided at the definition, so
+monomorphization always ends (check/generic.rs `recursion`, run after
+every body is checked): in the graph of generic functions and methods,
+an edge for each call or function value with type arguments, every edge
+inside a cycle must give each parameter either a bare parameter of the
+caller (`f.<U, T>` from `f<T, U>`) or a type without parameters. `fn
+f<T>(x: T, n: i64) { if n > 0 { f.<[1]T>(...) } }` is an error at the
+call ("`f` calls itself with `[1]T` for `T`: each instance of `f` would
+need another, without end", with a note at each call of the cycle and a
+help: keep the type arguments the same around the cycle, or make the
+changing part a value). Within a cycle the arguments are then
+permutations of the cycle's entry arguments or fixed types, so the
+instances are finite. Types likewise (names.rs
+`expanding_types`): a template may mention itself, or another template
+that leads back to it, only with bare parameters (`struct N<T> { next:
+box N<[2]T> }` is an error at the field). A backstop at monomorphization
+for what neither rule bounds (a chain of distinct functions nesting a
+type deeper each time): a type argument nested more than 32 levels deep
+or shown in more than 1024 bytes stops it with an error at the call, as
+Rust's `type_length_limit`.
+
+**Errors only an instance can show.** A type larger than 1 TiB
+(`check_size`'s limit) is the one: `struct Big<T> { a: [1000000]T }` is
+fine for `u8` and too large for `[1000000]i64`. It is reported at the
+call in the program's own code that led to it, with notes naming the
+chain of instances ("in `fill<[1000000]i64>`, called from ..."), as
+Rust's post-monomorphization errors. Over-alignment is checked at the
+call instead (§23.7), so no other check waits for an instance.
+
+**DWARF and lldb.** An instance is a function like any other: its
+`DISubprogram` is named as users see it, `max<i64>` or `Stack<i64>.push`,
+without a linkage name (as a module's functions), and its line table is
+the generic body's lines, so a breakpoint on a line of `max` stops in
+every instance (lldb makes one location per instance). An instance
+struct is a `DW_TAG_structure_type` named `Stack<i64>`; a generic enum's
+instance is a tagged union, which kl_lldb.py recognises by its shape
+(`is_tagged`), so `Tree.Node(...)` shows as `Option` does. The
+debug-information test checks `b max<i64>`, `bt`, and `frame variable`
+of a `Stack<i64>` and a `Tree<i64>` (tests/debug/generics).
+
+**IR hashes.** A program without generic items has no templates, no
+`Type::Param`, no call with type arguments: `instantiate` changes
+nothing, lower.rs skips nothing, and its IR is byte-identical
+(tests/ir.sums, every recorded hash). U adds no generic code to klc's
+libraries (§23.15 D12), so programs using them keep their IR too.
+
+### 23.7 What a generic item may not do in U, and the errors (Q5)
+
+| Item | In U | The error says |
+|---|---|---|
+| `extern fn f<T>` | refused | "an `extern fn` can't be generic: C has no type parameters" |
+| `export fn f<T>` | refused | "an `export fn` can't be generic: C calls one function by one name"; help: export a wrapper per type, `export fn sum_i64(...) { sum.<i64>(...) }` |
+| `fn main<T>`, `test fn t<T>`, `#[intrinsic]` | refused | nothing could say which type: "`main` can't be generic", "a `test fn` can't be generic: write a test per type" |
+| `interrupt`, `every` | no syntax for parameters | (they may call generic functions) |
+| a generic method of a built-in type | refused (R's rule) | R's message |
+| `impl<T> Stack<i64>`, `impl<A> Pair<A, A>`, an unused `impl` parameter | refused | "an `impl` of a generic type is written for all of it: `impl<T> Stack<T>`" |
+| bounds on a struct's or enum's parameters | refused | "a struct's type parameters take no bounds: put them on the `impl` or function that needs them" (fix: remove) |
+| `where` clauses | refused (parse) | "Kl writes bounds in the parameter list: `fn f<T: Ord>`" |
+| top-level variables of a generic type | allowed for a concrete instance (`var S: Stack<i64> = Stack { items: [] };`), as any struct; no `let X<T>` | |
+| `shared` | as today: only scalars and arrays of them, so no instance struct | |
+| `#[repr(packed)]`, `#[repr(align(N))]` on a generic struct | refused | "a generic struct can't take `#[repr(...)]`: its layout depends on its type arguments"; a non-generic `#[repr]` struct may be a type argument |
+| `size_of(T)`, `align_of(T)`, `offset_of(Pair<T, i64>, b)` in a body | allowed, a constant per instance | |
+| a parameter in an array length or a constant (`[size_of(T)]u8`) | refused | "an array's length can't depend on a type parameter: Kl has no const generics" |
+| generic constants, default type arguments (`<T = i64>`), const generics (`[N]T` with a parameter `N`) | not in U | parse errors with a note |
+| an over-aligned type argument (`#[repr(align(16))]`) | refused while the heap gives 8-byte alignment | "`V` is 16-aligned, and a type argument may be at most 8-aligned (a `[dyn]T` or `box T` of it would be misaligned on the heap)"; dropped when Q2's aligned heap allocation is on main (§23.15 D15) |
+| a view as a type argument | refused (§23.4) | "`str` is a view, and a type parameter stands for a type that can be stored ..."; help: `String`, or write the function for `str` |
+| `!` as a type argument | refused, as for `Option` | |
+
+### 23.8 Modules, `klc doc`, the language server, `klc fmt` (Q6)
+
+**Modules.** A generic item is `pub` or not like any other;
+`util.max(a, b)`, `util.max.<i64>`, `coll.Stack<i64>`,
+`coll.Stack.new()`, `use coll.{Stack}`. Its instances are made in the
+one program klc compiles (every module is compiled every time, §11), once
+per argument list whichever modules use it, named after the defining
+module (`"kl.util::max<i64>"`). A type argument may be any module's
+type, private ones included (the instance needs no access to its
+insides). A `pub` generic function's signature can't show a private type
+(the existing `private_in_public`); bounds are built-in names.
+modules.rs's walker rewrites qualified names inside `.<...>` and in
+generic headers; a parameter's name is never a key.
+
+**`klc doc`.** Signatures as written, with their parameters and bounds:
+`fn max<T: PartialOrd>(a: T, b: T) -> T`, `struct Stack<T>`, `enum
+Tree<T>`; a type's methods grouped under each `impl` block's header when
+it has bounds ("`impl<T: PartialOrd + Copy> Stack<T>`"); each bound
+linked to the built-ins page, whose new group "Bounds" (doc_builtins.rs)
+describes the eight with the table of §23.3. The language server's hover
+uses the same entries.
+
+**The language server.**
+- Hover: on a generic item's name, its signature with parameters and
+  bounds; on a type parameter, "`T: PartialOrd`, a type parameter of
+  `max`" (or "of `impl<T> Stack<T>`"); on a call, the signature and the
+  type arguments the call gives, "`T = i64`" (the checker records them,
+  `ide::inst`); on a value of an instance, `Stack<i64>`.
+- Completion: type parameters among the type names inside their item;
+  the eight bounds after `T:` or `+` in a parameter list; after `s.` on a
+  `Stack<T>`, its fields with substituted types and the methods whose
+  `impl` bounds the arguments satisfy; nothing after `x.` on an `x: T` (a
+  `T` has no fields or methods in U; W's trait methods will show there).
+- Definition and references: a type parameter's uses in its item; an
+  instance's uses go to the generic item (calls carry the generic
+  function's id).
+- Rename (lsp_rename.rs): a type parameter, within its item (its function,
+  or its `impl` block and every method in it); refused on a clash with a
+  name the item sees, as for locals. Generic items rename as before.
+- Signature help: `max<T: PartialOrd>(a: T, b: T) -> T`, the parameter
+  under the cursor marked as today.
+- Quick fixes (lsp_fix.rs, from the checker's `Diag::fix`): a missing
+  bound is added where the parameter is declared (`T` to `T: PartialEq`,
+  `T: Copy` to `T: Copy + PartialEq`), in the function's list or the
+  `impl`'s; Rust's `f::<T>(...)` becomes `f.<T>(...)`; bounds on a
+  struct's parameter are removed.
+
+**A missing bound reads** (check/generic.rs `require`):
+
+```text error
+error: `==` on two values of type `T` needs `T: PartialEq`
+note: `T` is declared here, with no bounds
+= note: a generic function may do with a `T` only what its bounds allow, so that every type its callers give works
+= help: add the bound: `fn find<T: PartialEq>`
+```
+
+with the quick fix; the operation names itself (`print`, `clone`, `<`,
+`assert_eq`, "using `x` again after it moved": for the last, the note
+says that a `T` without `Copy` may own memory, and the help offers `T:
+Copy` or `clone(x)` with `T: Clone`). A bound a caller's type lacks:
+
+```text error
+error: `f64` isn't `Ord`, which `sort` needs of `T`
+note: the bound is here
+= note: an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only
+```
+
+and "`String` isn't `Copy`: it owns memory, so it moves"; a caller's own
+parameter lacking it, "`T` isn't `Ord`, which `sort` needs: `T` has the
+bounds `PartialOrd`" with the fix adding `Ord` to the caller's `T`. An
+`impl`'s bounds at a method call: "`Stack<String>.largest` needs `String:
+Copy` (its `impl` is for `T: PartialOrd + Copy`)", with a note at the
+`impl`'s bounds.
+
+**`klc fmt`** works on tokens (§17): the parser marks the new `<`/`>`
+roles (`Role::AngleOpen`, as for `Option<T>` today) in parameter lists,
+`impl<...>` and `.<...>`, and fmt_tests.rs round-trips every form of
+§23.2.
+
+**Editors.** VS Code and Vim colour the bounds' names as types, `impl<`
+as `impl`; the extension goes to 0.6.0, its README's changelog says so.
+The guide's HTML highlighter likewise.
+
+### 23.9 The cost (Q7)
+
+- **The checker** checks each generic body once, whatever the number of
+  instances (unlike C++ templates); inference is per call, linear in the
+  size of the parameter types; the recursion and expansion checks are a
+  graph walk over generic items.
+- **Monomorphization** copies a function's typed tree per instance: time
+  and memory linear in instances × body size, small beside LLVM.
+- **LLVM and the code** grow with the instances, as if each were written
+  by hand: `max<i64>` and `max<u8>` are two functions. That is the price
+  of monomorphization (Rust's and C++'s), paid only for what is used. On
+  the board, where klc's own run is about 13 s for `hello`, most of it in
+  LLVM, a program's build time grows with its instances' total size. U
+  doesn't merge instances whose code is the same (LLVM's MergeFunctions
+  could; turning it on would change the IR of every program, so not in
+  U).
+- **Measured in U3**: tests/run/generics_many.kl (one generic function
+  and struct used at 30 types) against the same program written out by
+  hand: the IR's size, `klc build` time on the PC at -O0 and -O2, and the
+  `.text` size on x86-64 and klausscpu-linux, recorded in this section's
+  status; board-native.sh builds it so the board's time can be read off
+  its run.
+
+### 23.10 What changes, file by file
+
+| File | Change |
+|---|---|
+| src/ast.rs | `GenericParam { name, bounds: Vec<Ident>, span }`; `generics` on `FnDecl`, `StructDecl`, `EnumDecl`; `MethodDecl::generics` (the `impl`'s) and `MethodDecl::args` (the type's arguments as written); `ExprKind::TypeArgs(Box<Expr>, Vec<TypeExpr>)`; `Module::impls` entries keep their parameter lists (lsp_rename.rs reads them) |
+| src/lexer.rs | nothing (`.`, `<`, `>`, `>>` splitting, `+`, `:` exist) |
+| src/parser.rs | `generic_params` after `fn`/`struct`/`enum` names and `impl`; `at_contextual_item` accepts `impl <`; `impl_decl`: the generic form (no `Self` substitution, the type's arguments); `fn_decl_in`: the receiver's type with the `impl`'s parameters (`*const Stack<T>`); `postfix`: `.<...>`; `type_expr_in`: the cast rule; the `::<` and `where` messages; roles for fmt; `sync_item` for `fn NAME<` |
+| src/fmt.rs, src/fmt_tests.rs | spacing for the new roles; round trips |
+| src/modules.rs | the walker visits `TypeArgs` types and generic headers; method keys unchanged (`Stack::push`, `coll.Stack::push`) |
+| src/types.rs | `Type::Param(ParamId)`; `ParamDef { name, bounds, span, of }`, `Params`; `Bound`, `Bounds` (a bit set with the implications); `StructDef::params`/`inst`, `EnumDef::params`/`inst`; `Structs::instance`, `Enums::instance`, `Seg::reserve`; `subst`, `has_param`; `Defs::params`; the answers of §23.4 in `owns`, `view_targets`, `view_like`, `view_writes`, `reaches`, `size_align`, `compares_f64`, `has_f64`, `has_repr`; `TypeDisplay` shows a parameter's name |
+| src/names.rs | `Globals::params`; `resolve_type` with a parameter scope (and `Self` of a generic `impl`); `TypeExprKind::Generic` for user templates (arity, "takes no type arguments" without the old "Kl has no generics" note); `collect`: parameters in step 1, template fields in step 2 with their scope, instances made before the fields were known filled after step 2b (`pending_insts`), `expanding_types` before that, step 3 over templates and instances, signatures in step 4 with the function's scope (the `impl`'s parameters, then its own); `FnSig::generics`; `method_name` for generic `impl`s (the argument check, unused parameters); `owner_of` maps an instance to its template; parameter-name clashes (`reserved_names`); the refusals of §23.7 in `c_signature`, `test_signature`, `main_result`, `packed_fields` and the attributes |
+| src/check.rs | `FnChecker::tparams` (the scope); `call`, `named_call`, `assoc_call`, `method_call`, `method_value`, `variant`, `struct_lit`, `field_access`, `match_expr`/`pattern` through instances and templates; `expr_into` split into `expr` + `fit`; `equality`, `binary`: a parameter's operands give `H::Equal`/`H::Order` after the bound check; `memory_builtin` (`clone` needs `Clone`; `free` of a `T` refused), `named_call`'s `print`/`format`/`os.eprint` and `append` (`Display`/`Debug`), `assert_call` (`PartialEq` + `Debug`), `cast` (none to or from `T`), `layout` (`H::LayoutOf`; none in a length), `for_loop` (by value needs `Copy`, through the existing owner rule), no field, method or `match` on a `T`; `contexts` follows generic calls; `private_in_public` with generic signatures; the generic-call edges recorded for `recursion` |
+| src/check/generic.rs (new) | `infer` and `unify`, `fit`, `satisfies` (§23.3's tables), `require` (missing-bound diagnostics and fixes), `type_arg_ok` (storable, aligned), `recursion`, instance-aware lookups of methods and variants with `impl` bounds |
+| src/check/option.rs | `unwrap`/`expect` of a `Result<_, E>` with a parameter in `E` need `E: Debug` |
+| src/hir.rs | `Call(FuncId, Vec<Type>, Vec<Expr>)`, `FuncRef(FuncId, Vec<Type>)`, `LayoutOf(LayoutOp, Type, Option<usize>)`; `Func::tparams`, `Func::inst`; `Program::params` |
+| src/own.rs, src/borrow.rs, src/loans.rs | the new shapes in the walkers (`LayoutOf` a constant, no event); a call's view sources (borrow.rs at `H::Call`, loans.rs `returned`) through `sources_of`, the template's signature for an instance (§23.4); nothing else: the parameter answers come from types.rs |
+| src/mono.rs (new) | `instantiate`, `subst` of a function, `normalize`, instance keys, the limits, the size error, the debug-build `recheck` |
+| src/lower.rs | `lowered` skips templates and treats instances as reached-only; `func_symbol` and `struct_ty_name` for `<`; templates and abstract instances skipped in the type definitions and `LlLayouts`; `Call`/`FuncRef` shapes; an assertion that no `Type::Param` is lowered |
+| src/lower/print.rs, src/cabi.rs | nothing beyond the shapes: printing and C see concrete types (an instance struct crosses to C as any struct of C types) |
+| src/debuginfo.rs | instance subprograms named as shown, without linkage names |
+| editors/vscode/lldb/kl_lldb.py | nothing expected (structs by default, tagged unions by shape); tests/debug/generics proves it |
+| src/ide.rs | `Def::Param(ParamId)`, `Sig::generics`, `ide::inst` (a call's type arguments), the parameter table in `Index` |
+| src/lsp.rs, src/lsp_sig.rs, src/lsp_rename.rs, src/lsp_fix.rs | §23.8 |
+| src/doc.rs, src/doc_html.rs, src/doc_builtins.rs | generic headers in `fn_sig` and the type pages, `impl` headers with bounds, the "Bounds" group |
+| src/driver.rs | nothing (`instantiate` runs inside `check`) |
+| editors/vim, editors/vscode/syntaxes, package.json, README | grammars; 0.6.0 |
+| docs | the guide's new chapter 10 "Generics" (later chapters renumbered, as R, O and P did), chapters 6, 8, 9, 13 and 18 (syntax, items, a "Generics" section, the errors, Known limitations), 19 (the editor); README "Generics (U)"; this section's status; OPEN_ITEMS |
+
+### 23.11 Tests
+
+Each run test on x86-64 (-O0, -O2, `-g`, checked), built for
+klausscpu-linux (normal and checked), and on bare metal on klausscc where
+its targets allow; each fail test with the full messages (`// error:`,
+`// no-error:`).
+
+- tests/run: generics_basic (`max`, `swap`, `find`; explicit and inferred
+  arguments, from arguments and from the expected type; integer literals;
+  generic function values and higher-order calls; a generic function
+  calling another; recursion with the same arguments), generics_structs
+  (`Pair`, `Stack` with two `impl` blocks and their bounds, `Self`,
+  associated functions, a method with its own parameter, printing and
+  `==` of instances), generics_enums (`Tree<T>` through boxes, `Either`,
+  `match` on instances, a generic enum's `impl`), generics_owners
+  (`Stack<String>`, `box T`, `take`/`swap` of a `T`, `clone` with
+  `T: Clone`, freeing elements by hand; clean under `--leak-check`),
+  generics_bounds (every bound's operations at every kind of type that
+  has it: f64's `PartialOrd`, String's `Ord`, arrays' `Eq`, structs'
+  `PartialEq`, `Copy` structs; NaN under `PartialEq`, normalised to the
+  scalar and the aggregate `==`), generics_option (`?`, `if let`,
+  let-else, `unwrap` with `E: Debug` in generic code), generics_layout
+  (`size_of(T)`, `align_of`, `offset_of(Pair<T, u8>, b)` per instance),
+  generics_every (an `every` handler and an interrupt handler on bare
+  metal calling generic code), generics_many (30 instances; the cost
+  measurement), generics_modules/ (a generic module used from the program
+  and from another module, the same instance from both, a private type as
+  an argument).
+- tests/fail: generics_syntax (`where`, `::<`, missing `>`, `.<` with
+  nothing after, type arguments in patterns and struct literals, default
+  arguments), generics_decl (bounds on a struct's parameter, unknown
+  bounds with "did you mean", duplicate and clashing parameter names,
+  `impl<T> Stack<i64>`, unused `impl` parameters, `#[repr]` on a generic
+  struct, generic `extern`/`export`/`main`/`test fn`/intrinsic, an
+  expanding type, a template containing itself by value), generics_bounds
+  (each operation without its bound, with the fix's text; unmet bounds at
+  calls: f64 `Ord`, String `Copy`, a caller's parameter; an `impl`'s
+  bounds at a method call), generics_ownership (a `T` used after a move,
+  moved out of `xs[i]`, out of a view, bound by value in `for`; `free` of
+  a `T`; `Result<T, *i64>`; each passing with `T: Copy` in a `// no-error`
+  twin), generics_infer (can't infer, from a context-typed argument too;
+  the wrong number of type arguments; `str`, `*i64`, `Option<str>`, `!`
+  and an over-aligned struct as arguments), generics_recursion (direct,
+  mutual, through a function value, through a method), generics_size (the
+  instance that is too large, with its chain of notes),
+  generics_private/ (a module's private generic function and method).
+- tests/lsp/generics: hover (a generic function, a call with `T = i64`,
+  a type parameter, an instance's value), completion (bounds, parameters
+  as types, `s.` on a `Stack<T>` with and without the `impl`'s bounds,
+  nothing on a `T`), definition and references of a parameter, rename of
+  a parameter and its refusal, signature help, the add-bound and `::<`
+  quick fixes.
+- tests/debug/generics (lldb): `b max<i64>`, a line breakpoint in a
+  generic body hit by two instances, `bt`, `frame variable` of a
+  `Stack<i64>` and a `Tree<i64>`.
+- src/fmt_tests.rs: every form of §23.2; `cargo test`'s check that every
+  .kl file and guide fence is formatted covers the new tests.
+- klc doc: a generic module's page (tests/doc), and a doc comment's
+  example using generics under `klc test --doc`.
+- Unit tests: `unify`, `satisfies`, `recursion`'s graph rule,
+  `func_symbol` of instance keys, `Structs::instance` (identity, recursion,
+  interning).
+- The debug-build instance recheck (§23.4) runs on every program of the
+  suite.
+- tests/ir.sums: every recorded hash unchanged; the new programs added.
+- tests/board-native.sh: generics_basic, generics_structs and
+  generics_many in the board's kit (its counts stay derived).
+
+### 23.12 The steps
+
+Each builds and passes `cargo test` (debug and release) and
+editors/vscode-test.
+
+- **U1, declarations**: ast, parser (every form of §23.2), fmt and its
+  tests; types.rs (`Type::Param`, `Params`, bounds, templates and
+  instances); names.rs (scopes, templates, instances, the expansion rule,
+  the refusals of §23.7, signatures); the HIR shapes (`Call`/`FuncRef`
+  with empty type arguments everywhere). A body using a generic item gets
+  "generic code is checked from U2 on" until U2. Tests: generics_syntax,
+  generics_decl, fmt.
+- **U2, the checker**: check.rs and check/generic.rs (bodies against
+  their bounds, calls, inference, bound satisfaction, methods and
+  variants of instances, `Self`, missing-bound errors with fixes,
+  `recursion`), check/option.rs, own.rs/borrow.rs/loans.rs on generic
+  trees, `contexts`. Generic programs check but aren't lowered yet ("...
+  from U3 on"). Tests: the other fail tests.
+- **U3, monomorphization and code**: mono.rs, lower.rs, debuginfo.rs, the
+  instance recheck; the run tests on every target, tests/debug/generics,
+  tests/ir.sums, the cost measurement.
+- **U4, tools**: ide.rs, the language server (§23.8), klc doc and
+  doc_builtins.rs; tests/lsp/generics, the doc tests.
+- **U5, editors**: the grammars, VS Code 0.6.0.
+- **U6, docs and kits**: the guide's chapter 10 and the others, README,
+  this section's status, OPEN_ITEMS; board-native.sh; the five board kits
+  built from a clean tree.
+
+Then the independent review of the built milestone, and its fixes (U7
+on).
+
+### 23.13 W, sketched: the bounds become traits
+
+W adds `trait Name { fn m(self, ...) -> R; }`, `impl Name for Type {
+... }`, bounds naming user traits, and `#[derive(...)]`. Its prelude
+declares U's eight bounds as traits, in Rust's shape:
+
+```kl
+trait Clone { fn clone(self) -> Self; }
+trait Copy: Clone {}
+trait PartialEq { fn eq(self, other: *const Self) -> bool; }
+trait Eq: PartialEq {}
+trait PartialOrd: PartialEq { fn lt(self, other: *const Self) -> bool; ... }
+trait Ord: Eq + PartialOrd {}
+trait Debug { ... }
+trait Display { ... }
+```
+
+with built-in implementations for exactly the types §23.3's tables give
+each bound, whose methods are the operations U lowers (`==` as
+`H::Binary`/`H::Equal`, `<`, `clone`, the printing functions). So for
+every program written for U:
+
+- each bound it names is a trait of the same name, with the same
+  supertraits as U's implications;
+- each type it gives a bound has the trait (the built-in implementations
+  are U's table), so every call still satisfies its bounds;
+- each operation its generic bodies use on a `T` is the trait method its
+  bound brings, resolved at monomorphization to the built-in
+  implementation, which is the code U generates: the IR stays the same.
+
+What W adds on top changes no U program: user traits and their bounds;
+user implementations of the prelude's traits for user types (`impl
+Display for Point` replacing P's printing of `Point`, `#[derive(PartialOrd,
+Ord)]` ordering a struct or enum by its fields, which then satisfies
+`Ord`: types gain bounds, none lose one); methods on bounded parameters
+(a user trait's, and the prelude traits' methods called by name,
+`x.eq(&y)`). `Copy` stays structural (an auto trait: a type is `Copy`
+when it owns nothing, as Kl has always copied), since Kl never needed
+`derive(Copy)`; whether `==` on structs stays automatic or needs
+`derive(PartialEq)` in W must keep U's answer (automatic), or U programs
+comparing structs in generic code would break. Monomorphization stays
+W's strategy (no `dyn Trait` in W).
+
+### 23.14 Invariants for a reviewer to attack
+
+1. A generic body that passes check.rs, own.rs and borrow.rs gives, for
+   every type arguments satisfying its bounds and §23.4's storable rule,
+   an instance that passes them too (the debug-build recheck), and whose
+   code does what the generic body says.
+2. Every operation on a value whose type holds a parameter is allowed
+   only by a bound (§23.3); `satisfies` agrees with what lower.rs can do
+   for every concrete type it accepts (a `PartialOrd` type has an
+   `H::Binary` or `H::Order` lowering, ...).
+3. No view, `!`, or over-aligned type ever becomes a type argument,
+   whether written, inferred, or passed down through another generic
+   call.
+4. Monomorphization ends for every program `recursion` and
+   `expanding_types` accept, and makes each `(function, arguments)` once.
+5. No `Type::Param` and no abstract instance reaches lower.rs; every
+   instance a lowered function calls is lowered.
+6. The IR of every program without generic items is unchanged
+   (tests/ir.sums).
+7. Symbols and debug names of instances are unique and can't meet a
+   non-generic function's.
+8. A call's view sources (§9.5) are the same set (the template's) when
+   the borrow checker looks at the call, when loans.rs checks the
+   callee's return, and in the instance recheck; a body can't make a view
+   of a `T` from a view of a type not holding `T` without `unsafe`.
+9. A missing bound is reported at the operation needing it with a fix
+   that compiles, and an unmet bound at the call, never inside the
+   generic body.
+
+### 23.15 Decisions (decided by Claude, for Graham to review)
+
+- **D1. The eight bounds, each required for its operation, even the four
+  every type has** (`Clone`, `PartialEq`, `Debug`, `Display`). Rust's
+  model: a body does with `T` only what its bounds say. A requirement can
+  be dropped later without breaking a program, never added; and in W
+  each bound is the trait whose method the operation is, so a U body with
+  its bounds is a W body. The cost is writing `T: PartialEq` where every
+  type has it; the missing-bound error has a quick fix. `Eq` and `Ord`
+  add no operation in U but exclude f64, which matters for sorting and
+  searching (Rust's reason). Not `Default`, `Hash` or numeric bounds
+  (§23.3).
+- **D2. `.<...>` for explicit type arguments**: Kl writes Rust's `::` as
+  `.` (`E.from_int`, `module.f`), so Rust's `::<` is `.<`, and it is
+  unambiguous (`.` was never followed by `<`). The alternatives: Rust's
+  `::<` would be the only `::` in Kl's source; `f<i64>(x)` reads as two
+  comparisons.
+- **D3. No `where` clauses in U**: every U bound is on a parameter, where
+  the list says it; `where` earns its place with bounds on other types
+  (`Option<T>: Debug`), which need W's traits. W may add it.
+- **D4. No bounds on a struct's or enum's parameters**: Rust allows them
+  but its guidelines advise against them, since every mention of the type
+  must then repeat them; Kl's bounds belong to the code that needs the
+  operations (`impl<T: Ord> Stack<T>`).
+- **D5. Type arguments are storable types, never views** (§23.4): a body
+  checked once may store its `T`; Kl's views are second-class and its
+  one-input rule already refuses most generic code over views. Views of
+  `T` are fine. An opt-in for view parameters could come later.
+- **D6. A `T` without `Copy` is treated as an owner** (moves), with no
+  fields, methods, `free`, `match` or `as`: Rust's rule for an unbounded
+  `T`, and the one under which a single check covers Strings and integers
+  alike.
+- **D7. `Self` in a generic `impl` is resolved, not substituted**: R's
+  token substitution can't turn one `Self` into `Stack<T>` in a type and
+  `Stack.<T>` in an expression. Non-generic `impl`s keep R's substitution,
+  so R's behaviour and tests stay.
+- **D8. Inference from the arguments, then the expected type, then the
+  literals** (§23.2): the arguments decide, the context fills in what
+  they leave open (`Stack.new()`), and literals follow both, so `max(x,
+  1)` and `max(1, x)` agree. Local to the call, no global inference, as
+  Kl's checker is.
+- **D9. Monomorphization on the typed tree after the ownership checks**:
+  the checks run once on the generic tree (the brief's "checked once"),
+  instances are copies with types filled in and three node kinds
+  re-chosen; lower.rs stays almost untouched. The alternative, checking
+  each instance from the syntax tree again, would check per instance and
+  could report errors inside generic bodies for one caller's types.
+- **D10. `Option` and `Result` stay built-in**: every recorded IR hash
+  stays; they behave as generic enums already. Making them library enums
+  is a separate, IR-changing decision (after W).
+- **D11. Polymorphic recursion and expanding types refused at the
+  definition**, by a rule on the call and type graphs rather than a depth
+  limit at instantiation, so that the error is the generic code's, found
+  once, never a caller's surprise. A size or nesting backstop remains for
+  what the rule can't bound.
+- **D12. No generic code in klc's libraries in U**: every existing
+  program keeps its IR, and U's tests carry the examples. Library generics
+  (a `sort`, a growable `Vec`-like type, `[dyn]` helpers such as a pop)
+  are a follow-up for OPEN_ITEMS.
+- **D13. An `impl` of a generic type covers all of it**
+  (`impl<T> Stack<T>`), possibly with bounds, never one instance
+  (`impl Stack<i64>`): methods are found by (template, name) and need no
+  overlap rules.
+- **D14. A generic struct can't take `#[repr]`**: packed fields must be
+  plain data and C layouts known when the struct is declared.
+- **D15. Over-aligned type arguments are refused while the heap gives 8
+  bytes** (one rule at the call, instead of an error inside an instance);
+  the rule goes when Q2's aligned allocation is on main.
+- **D16. Instances' names show their arguments** (`max<i64>`,
+  `Stack<i64>.push`) in symbols, debug information, messages and lldb,
+  as Rust's and C++'s; symbols quoted, after the defining module.
+- **D17. The guide gets a chapter of its own** (10, "Generics", after
+  Option and Result, the built-in generics), later chapters renumbered as
+  R, O and P did; done in U6, after merging main, since Q2 edits the
+  guide in parallel.
+- **D18. A parameter is a leaf for the one-input rule**: a view of a
+  `T` comes only from a parameter holding a `T`, so `fn get<T>(s:
+  *const Stack<T>, k: *const i64) -> *const T` has one source and is
+  allowed, as its instances for `String` would be by hand; the sources are
+  the template's everywhere (§23.4), not each instance's, which could
+  differ (`get<i64>`). The alternative, a parameter reaching every type,
+  would refuse such lookups for all `T` because of one instance.
+- **D19. The instance recheck runs in debug builds only**: it guards the
+  soundness argument in `cargo test` (debug) without costing release
+  builds; a failure is a klc bug, not a user error.
+
+Status: designed (U0), not built. Next: an independent Opus review of
+this design, then the build on branch `generics` (U1–U6).

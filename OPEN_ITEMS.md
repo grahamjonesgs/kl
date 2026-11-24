@@ -506,9 +506,28 @@ library without `main`). Open design choices: decided by Claude, marked
 
 | # | Milestone | Status |
 |---|---|---|
-| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | chosen; the design first, then the build, on branch `generics` |
+| U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | **in progress**: the design written (U0, plan §23), for an independent review before the build, on branch `generics` |
 | W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones, ordering and equality on structs and enums (Rust's `derive`) | chosen, after U |
 | Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; C interop extras (varargs, C unions and bitfields, `extern let`, a Kl library without `main`); plan §24 | chosen; on branch `quick2`, alongside U |
+
+U's design decisions (plan §23.15 has the reasons; **decided by Claude,
+for Graham to review**): the eight bounds `Copy`, `Clone`, `PartialEq`,
+`Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`, each required for its
+operation on a `T` even where every type has it (no `Default`, `Hash` or
+numeric bounds); explicit type arguments written `f.<i64>(...)` (Rust's
+`::<` with Kl's `.`); no `where` clauses and no bounds on a struct's or
+enum's parameters; type arguments are storable types, never views; a `T`
+without `Copy` moves like an owner and has no fields, methods, `free`,
+`match` or `as`; `Self` in a generic `impl` resolved, not substituted;
+inference from the arguments, then the expected type, then literals;
+monomorphization of the typed tree after the ownership checks, with an
+instance recheck in debug builds; `Option` and `Result` stay built-in;
+polymorphic recursion and expanding types refused at the definition; no
+generic code in klc's libraries in U; an `impl` covers all of a generic
+type; no `#[repr]` on a generic struct; over-aligned type arguments
+refused until Q2's aligned heap; instances named `max<i64>`,
+`Stack<i64>.push`; a new guide chapter 10; a type parameter is a leaf for
+the one-input rule, with the template's view sources everywhere.
 
 ## 2. Open: the language
 
