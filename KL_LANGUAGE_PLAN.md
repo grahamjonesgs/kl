@@ -3510,8 +3510,8 @@ What was built:
   signature test and a private type inside a tuple in a pub signature,
   with the counts. **Q6**: the commit hashes.
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**), and why:
 
 - **`(a,)` is allowed**, as in Rust: a one-element tuple, type `(T,)`,
   pattern `(p,)`, printed `(7,)`; `(a)` is only parentheses. Refusing it
@@ -3873,8 +3873,8 @@ STATUS plain too (review: M7). tests/suite.rs types
 `// uart-in:` into the FIFO, and compares x86's stdout with `// uart:` when
 there is no `// out:`.
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**), and why:
 
 - **`size_of(T)`, not `size_of::<T>()` or `T.size_of()`**: Rust's names,
   in the form Kl's built-ins that take a type already have (`alloc(T)`);
@@ -4171,8 +4171,8 @@ What was built:
   cost table, chapters 10, 13–16, 18 and 19; the README; this section;
   OPEN_ITEMS), tests/run/float_every, tools/float_expect.rs.
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**), and why:
 
 - **Constants are `f64.PI`, `f64.INFINITY`, ...** (Rust's `f64::PI` with
   Kl's `.` for paths; Kl had no `u8.MAX`-like constants, so the integer

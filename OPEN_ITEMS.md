@@ -428,8 +428,8 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 | H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | **done** 2026-11-24 on branch `hw` (H1 add8d28, H2 5b32898, H3 e84d440, H4 af94b84, H5 fc0f385, H6 the docs; plan §21). Reviewed 2026-11-24 (~/.cache/kl-hw-review), every finding fixed on `hw` (ef62d78..; plan §21 "The review's fixes": `#[unsafe(link_section)]` with the toolchain's sections refused, over-aligned `[dyn]` elements refused on every path, the mock's timer/UART/WAIT closer to klausscc, atomic.c with C files, wrapping cache ranges). `cargo test` 4283/4283 and 82 unit tests, debug and release (4175 before the fixes, 4017 and 81 before H); editors/vscode-test 108/108; tests/ir.sums: every recorded hash unchanged but cpu_mock's two (its program changed), 52 lines added; target/kl-native.tar.gz rebuilt from the clean tree. Merged b7b47b3. Board: Linux 470/470 normal and checked, the board's klc 76/76, bare metal 9/10 (reaction needs a person), /usr/bin/klc updated. Graham (2026-11-24): intrinsics only, no inline assembly |
 | N | Floating point `f64` (software float on KlaussCPU) | **done** 2026-11-24 on branch `float`, from `hw` (N1 f75a1ed, N2 d018120, N3 388b972, N4 e182fb6, N5 ea28d65; plan §22). Run on the board before the review: 472/472 on its Linux, normal and checked, and with the board's klc (one stale check.sh count, fixed in 0e50715). Reviewed 2026-11-24 (three reviews); the fixes: M1 c5dfbae (`==` on f64 sequences with a NaN, MAJOR), N1 1ad5ba0 (extern fn of a libm name), N2 ec47707 (export fn of the f64 runtime's names), N3 c607273 (display.float rounds as fmt.fixed), N4 694f44b (variadic C functions refused), N5 c864a96 + 89b7844 (tests killing the eleven surviving mutants), nits 232d65e, b0d2c30, b44139e, 56c58e9; hw's review merged (cdb569f). `cargo test` 4483/4483 and 83 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums: every hash recorded before N unchanged, N's own changed where §22 says; target/kl-native.tar.gz rebuilt. Merged 65d4712. Board: Linux 498/498 normal and checked, the board's klc 81/81, bare metal 10/11 normal and checked (sensor_maths included; reaction needs a person), /usr/bin/klc updated. Graham (2026-11-24): `f64` only, no `f32` |
 
-Q's decisions the brief left open (**decided by Claude, for Graham to
-review**; plan §20 has the reasons): `(a,)` allowed; tuples are anonymous
+Q's decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**; plan §20 has the reasons): `(a,)` allowed; tuples are anonymous
 structs in the struct table; no `()` in a tuple; a view-holding tuple is
 never stored, can't be pointed into, and its str is never static (a
 function with no view parameter can't return one holding a str);
@@ -448,8 +448,8 @@ slices and arrays, not on structs or enums; several `every` share one timer
 at the gcd through a dispatcher, in declaration order; the extension's tie
 goes to release.
 
-H's decisions the brief left open (**decided by Claude, for Graham to
-review**; plan §21 has the reasons): `size_of(T)`, `align_of(T)` and
+H's decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**; plan §21 has the reasons): `size_of(T)`, `align_of(T)` and
 `offset_of(T, field)` as built-ins taking a type (as `alloc(T)`), typed as
 a literal; Rust's `#[...]` attributes (`#[repr(C)]` a no-op,
 `#[repr(packed)]`, `#[repr(align(N))]` up to 65536, no `packed(N)`;
@@ -469,8 +469,8 @@ runtime function following the kernel's cacheflush.c; the mock's time,
 timer, UART (TX to stdout, `uart=HEX` RX FIFO) and cache models, with a
 register `KL_MMIO_MOCK` names staying plain.
 
-N's decisions the brief left open (**decided by Claude, for Graham to
-review**; plan §22 has the reasons): constants as `f64.PI`,
+N's decisions the brief left open (**decided by Claude, approved by Graham
+on 2026-11-24**; plan §22 has the reasons): constants as `f64.PI`,
 `f64.INFINITY`, ... (`std::f64::consts` flattened into `f64.`), and the
 integer types' `u8.MAX`, `i64.MIN` alike; an integer literal is never an
 f64 (an error with a fix, as Rust); no literal suffixes, no `1.`; `match`
