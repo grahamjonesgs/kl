@@ -1218,7 +1218,9 @@ void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
  * the fewest digits that lie strictly (or, for an even mantissa, inclusively)
  * between the halfway points to the neighbouring f64s, and of those the
  * closest, a tie up: what Rust (Grisu with Dragon4's fallback) prints. Nothing is
- * allocated, so handlers may print (about 2.5 KiB of stack).
+ * allocated, so handlers may print (about 3.5 KiB of stack for kl_put_f64:
+ * its three decimals and dec_lshift's buffer; under 2 KiB for kl_f64_fixed,
+ * kl_f64_scaled and kl_f64_parse).
  */
 #define DEC_MAX 800
 

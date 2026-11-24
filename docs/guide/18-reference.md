@@ -794,8 +794,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 
 - **f64** (chapter 2) is the one floating-point type: no `f32`. The C
   library's functions (`sin`, `exp`, `ln`, `powf`, ...) may differ in the
-  last bit between the PC, the board's Linux and bare metal, and so may a
-  NaN's bits from arithmetic. No `match` on floats, no atomics on them, no
+  last bit between the PC, the board's Linux and bare metal (and between
+  `-O0` and `-O2` on one target: LLVM computes a call on constants with
+  the PC's C library), and so may a NaN's bits from arithmetic. No `match` on floats, no atomics on them, no
   float register types. Printing is Rust's `{}` (top), `{:?}` (inside
   values) and `{:.N}` (`fmt.fixed`); no exponent form of your choosing
   (`{:e}`). On KlaussCPU every operation is a software routine (tens to

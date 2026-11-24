@@ -278,8 +278,10 @@ Those IEEE 754 defines exactly (the arithmetic, `sqrt`, `floor`, `ceil`,
 `copysign` and the conversions) give the same bits on the PC, under the
 board's Linux and on bare metal. `sin`, `exp`, `ln`, `powf` and the other
 transcendental ones call the C library (glibc on the PC, musl under the
-board's Linux, picolibc on bare metal), which may differ in the last bit:
-print them to a few places (`fmt.print_fixed`) or compare with a tolerance
+board's Linux, picolibc on bare metal), which may differ in the last bit.
+On one target they may also differ between optimisation levels: at `-O2`
+LLVM computes a call on constants while compiling, with the PC's C
+library, and at `-O0` the program calls its own. Print them to a few places (`fmt.print_fixed`) or compare with a tolerance
 when that matters. A NaN that arithmetic made may also have different bits
 (`to_bits`) on the PC and on KlaussCPU, as in Rust.
 

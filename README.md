@@ -2131,7 +2131,9 @@ fn main() {
   `f64.PI`, `f64.INFINITY`, `f64.NAN`, `f64.MAX`, ...; `u8.MAX`, `i64.MIN`.
   The exactly rounded ones give the same bits everywhere (LLVM's
   intrinsics; `min`, `max`, `clamp`, `signum` and `powi` written out); the
-  rest call libm (glibc, musl, picolibc), which may differ in the last bit.
+  rest call libm (glibc, musl, picolibc), which may differ in the last bit
+  (also between -O0 and -O2: LLVM folds a call on constants with the
+  host's libm).
 - **Text**: `print` as Rust's `{}` at the top and `{:?}` inside values
   (`1`, `0.1`, `NaN`, `[1.0, 1e-7]`), `fmt.fixed` as `{:.N}`,
   `text.parse_float` as `parse::<f64>()`: runtime/klrt.c's integer-only

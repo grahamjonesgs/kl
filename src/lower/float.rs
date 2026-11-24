@@ -8,7 +8,8 @@
 //! same way (`powi` as compiler-rt's `__powidf2` does, in a function
 //! generated once, `@kl.f64.powi`). The transcendental ones (`sin`, `pow`,
 //! `ln`, ...) call the C library's libm: glibc, musl and picolibc may differ
-//! in the last bit.
+//! in the last bit, and so may -O0 and -O2 on one target (LLVM folds a call
+//! on constants with the host's libm).
 
 use super::*;
 

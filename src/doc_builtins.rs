@@ -57,7 +57,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "float",
         "f64",
-        "`f64` is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU, which has no FPU (compiler-rt's routines: an add or multiply costs about a hundred instructions). Its methods are Rust's. Those IEEE defines exactly (arithmetic, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `abs`, `min`, `max`, `powi`, the conversions) give the same bits on every target; the C library's (`sin`, `exp`, `ln`, `pow`, ...) may differ in the last bit between glibc, musl and picolibc. The guide's chapter 2.",
+        "`f64` is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU, which has no FPU (compiler-rt's routines: an add or multiply costs about a hundred instructions). Its methods are Rust's. Those IEEE defines exactly (arithmetic, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `abs`, `min`, `max`, `powi`, the conversions) give the same bits on every target; the C library's (`sin`, `exp`, `ln`, `pow`, ...) may differ in the last bit between glibc, musl and picolibc, and between -O0 and -O2 (LLVM computes a call on constants with the PC's libm). The guide's chapter 2.",
     ),
     ("loops", "Ranges in loops", "A `for` loop runs over a range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself). In parentheses, the range takes adapters in any order and number. A range is a `for` loop's sequence only: Kl has no range values. The guide's chapter 3."),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
