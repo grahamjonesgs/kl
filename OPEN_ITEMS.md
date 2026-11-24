@@ -392,7 +392,16 @@ Decided by Claude, for Graham to review (plan §17 says why):
 - Language server: **rename**, **signature help**, **quick fixes** (the
   checker's notes already suggest many fixes).
 - **`klc doc`**: reference pages from `///` comments, for the libraries
-  first.
+  first. **Done** 2026-11-24 on branch `klcdoc` (milestone G, plan §19;
+  G1–G5): `klc doc FILE|--lib`, `klc test --doc`, the libraries' doc
+  comments, the guide's appendix D and chapter 10's section. Not yet merged
+  or run on the board. **Decided by Claude, for Graham to review** (plan
+  §19 has the reasons): `//!` for a module's introduction; pages not
+  type-checked; `klc test --doc` separate from `klc test`; an unlabelled
+  fence is Kl; the guide's section in chapter 10, not 19 (milestone L edits
+  19); the language server's hover text for built-ins (lsp.rs
+  `builtin_doc`) is not yet taken from klc doc's table
+  (src/doc_builtins.rs): one table for both is left for after L merges.
 - **The VS Code extension restarts its server only on a rebuilt release
   klc**: it watches the `klc` that `kl.klcPath` or `kl-install.json` names
   (target/release/klc), so a debug-only `cargo build` isn't noticed.

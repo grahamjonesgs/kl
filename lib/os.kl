@@ -302,7 +302,7 @@ pub struct File {
     at: i64,
 }
 
-/// Opens the file at `path` for reading; `Err` if it can't (`e.kind()` says why).
+/// Opens the file at `path` for reading. `Err` if it can't (`e.kind()` says why).
 pub fn open(path: str) -> Result<File, Error> {
     open_as(path, 0)
 }

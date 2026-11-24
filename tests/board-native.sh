@@ -23,7 +23,9 @@
 #                              P) on klctest/ and libtest/text.kl, and
 #                              `klc fmt` (milestone Z): --check of the
 #                              programs here (formatted) and of fmt/messy.kl
-#                              (not), a --stdin round trip, and in place
+#                              (not), a --stdin round trip, and in place;
+#                              `klc doc` (milestone G) of the libraries and
+#                              of libtest/text.kl, and its `klc test --doc`
 #
 # It doesn't touch the board. Then, from the PC:
 #   scp target/kl-native.tar.gz root@board:/data/
@@ -295,6 +297,17 @@ if [ "$all" -eq 0 ]; then
 	"$KLC" fmt "$T/inplace.kl" > "$T/fmt.err" 2>&1 && cmp -s "$T/inplace.kl" fmt/messy.expected && "$KLC" run "$T/inplace.kl" < /dev/null > "$T/fmt.out" 2>&1 &&
 		[ "$(cat "$T/fmt.out")" = "$(printf '2\n2')" ] && ok "klc fmt in place (and the result runs)" ||
 		{ bad "klc fmt in place" "differs"; sed 's/^/  /' "$T/fmt.err" "$T/fmt.out"; }
+	# klc doc (milestone G): the libraries' pages, a module's pages, and
+	# the doc tests of libtest/text.kl (klc's own text library).
+	"$KLC" doc --lib -o "$T/libdoc" > "$T/doc.out" 2>&1 && grep -q 'id="device.Seg7"' "$T/libdoc/board.html" &&
+		grep -q 'id="fn.trim"' "$T/libdoc/text.html" && grep -q 'id="type.Option"' "$T/libdoc/builtins.html" &&
+		ok "klc doc --lib" || { bad "klc doc --lib" "pages missing"; sed 's/^/  /' "$T/doc.out"; }
+	"$KLC" doc libtest/text.kl -o "$T/textdoc" > "$T/doc.out" 2>&1 && grep -q 'id="struct.Split"' "$T/textdoc/text.html" &&
+		grep -q 'id="L1"' "$T/textdoc/text.kl.html" && ok "klc doc (a module)" || { bad "klc doc (a module)" "pages missing"; sed 's/^/  /' "$T/doc.out"; }
+	out=$("$KLC" test --doc libtest/text.kl < /dev/null 2>&1)
+	st=$?
+	[ $st = 0 ] && echo "$out" | grep -q '^2 passed, 0 failed$' && ok "klc test --doc text.kl (its examples)" ||
+		{ bad "klc test --doc text.kl" "status $st"; echo "$out" | sed 's/^/  /'; }
 	# The IR, without clang.
 	"$KLC" build hello.kl --emit-ll -o - 2>&1 | grep -q 'target triple = "klausscpu-unknown-linux-musl"' &&
 		ok "klc --emit-ll" || bad "klc --emit-ll" "no klausscpu triple in the IR"

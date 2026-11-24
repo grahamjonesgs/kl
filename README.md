@@ -100,6 +100,8 @@ target/debug/klc build prog.kl --emit-ll -o -     # print the LLVM IR
 target/debug/klc run prog.kl helpers.c -l m       # with C files and a library (F)
 target/debug/klc test prog.kl                     # run its `test fn`s, each on its own (P)
 target/debug/klc fmt prog.kl                      # format it in place (Z; --check, --diff, --stdin)
+target/debug/klc doc prog.kl -o docs              # reference pages from doc comments (G; --lib, --private)
+target/debug/klc test --doc prog.kl               # run the doc comments' examples (G; --doc --lib)
 target/debug/klc gen-board ../klaussCPU/MMIO_MAP.md lib/board.overrides > lib/board.kl
 ```
 
@@ -2090,6 +2092,45 @@ klc fmt --stdin                standard input to standard output
   editors/vscode-test (Format Document and Selection);
   tests/board-native.sh (the board's klc).
 
+## Reference pages (`klc doc`, G)
+
+`klc doc FILE.kl` writes HTML reference pages from doc comments: `///`
+documents the item below it (a function, struct, field, enum, variant,
+constant, variable, method, device or register), `//!` lines at the top of
+a file its module. Both are Markdown (paragraphs, code spans, fenced code
+blocks coloured as Kl, lists, emphasis, http(s) links; any HTML in them is
+escaped). A code span naming an item links to it.
+
+```
+klc doc FILE.kl [-o DIR] [--private]       DIR (default kldoc): index.html, a page per module, builtins.html, sources
+klc doc --lib [-o DIR] [--private]         klc's libraries (lib/*.kl) and the built-ins
+klc doc ... --fragment OUT [--source-url URL]   one HTML fragment (the guide's appendix D)
+klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl examples
+```
+
+- It documents the `pub` items of FILE.kl and every module it uses, klc's
+  libraries included (`--private`: every item; never `test fn`s or
+  handlers), each with its signature (types linked), its doc comment and a
+  link to its line in a source page; a type's methods under it; devices
+  as register tables (lib/board.kl's page is the board's register map).
+  The program must parse and its modules be found; it isn't type-checked.
+- Every page is self-contained (style sheet, script, logo inside; nothing
+  fetched) and has a sidebar and a search box. The look is the guide's.
+- Examples: a fence with no language or `kl` is Kl. `klc test --doc`
+  builds each as a program for this machine (one without `fn main` is the
+  body of one; a module's gets `use MODULE;`) and runs it: it passes if it
+  exits with 0. `kl no_run` is only built; `kl fragment` (or `ignore`) and
+  other languages aren't compiled.
+- The built-ins' descriptions are a table in klc (src/doc_builtins.rs).
+- `tools/build-guide-html.py` adds `klc doc --lib --fragment` to the guide
+  as appendix D, "Library reference".
+- Tests: src/doc_tests.rs (Markdown's edge cases and escaping, the
+  colouring, every library item documented and every library example
+  checked, every link of the library pages), tests/doc/mod.rs (the sample
+  program tests/doc/sample: items, anchors, links, --private, the
+  fragment, errors; `--lib`; every link of every page; klc doc on every
+  program of the repository; klc test --doc), tests/board-native.sh.
+
 ## The language server (`klc lsp`)
 
 `klc lsp` serves the Language Server Protocol on stdin and stdout, for
@@ -2185,11 +2226,15 @@ src/ide.rs      what the checker tells the language server (uses, types, scopes)
 src/json.rs     JSON for the language server
 src/target.rs   triples, data layouts, how registers are reached, the host
 src/gen_board.rs  klc gen-board: lib/board.kl from MMIO_MAP.md
+src/doc.rs      klc doc and klc test --doc: the documented items (G)
+src/doc_html.rs klc doc's pages and the guide's fragment
+src/doc_builtins.rs  the built-ins' descriptions
+src/markdown.rs doc comments' Markdown, and Kl's colouring in HTML
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
                 backends
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random, c)
+lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random, c, os)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to

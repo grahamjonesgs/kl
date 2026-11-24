@@ -89,7 +89,9 @@ n=2 3 0 0 true 200
 
 ## Lexical
 
-- **Comments**: `// ...`, `/// ...` (an ordinary comment), `/* ... */` (nests).
+- **Comments**: `// ...`, `/* ... */` (nests); `/// ...` documents the item
+  below it and `//! ...` at a file's top its module (Markdown; `klc doc`,
+  chapter 10), and to the compiler they are ordinary comments.
 - **Names**: letters, digits and `_`, not starting with a digit.
 - **Integer literals**: `42`, `1_000`, `0xFF`, `0b1010`, `0o17`. Type from context,
   else `i64`.
@@ -397,6 +399,9 @@ klc test  FILE.kl [FILE.c...] [-l NAME...] [--target T] [--mmio linux|mock] [-g]
           [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
 klc fmt   [--check | --diff] PATH...          (format in place; chapter 19)
 klc fmt   --stdin                              (standard input to standard output)
+klc doc   FILE.kl [-o DIR] [--private]         (reference pages from doc comments; chapter 10)
+klc doc   --lib [-o DIR] [--private]           (klc's libraries and the built-ins)
+klc test  --doc (FILE.kl | --lib) [--filter TEXT [--exact]] [--timeout SECONDS] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
 klc lsp                                        (a language server on stdin/stdout; chapter 19)
 ```
@@ -463,6 +468,29 @@ condition as written).
 | `--check` | list the files that would change; exit status 1 if any would |
 | `--diff` | show what would change as a unified diff; exit status 1 if anything would |
 | `--stdin` | read standard input, write the formatted text to standard output (nothing on an error) |
+
+`klc doc` (chapter 10) writes HTML reference pages from doc comments into
+DIR (default `kldoc`): `index.html`, a page per module (FILE.kl's, the
+modules it uses and klc's libraries it uses), `builtins.html` and a page of
+each module's source. It documents `pub` items (all with `--private`, never
+`test fn`s or handlers): functions, structs and fields, enums and
+variants, constants and variables, a type's methods under it, and every
+device as a table of registers. The program must parse and its modules be
+found, but it isn't type-checked: signatures are shown as written. The
+pages are self-contained (styles, script and logo inside; no network) and
+have a search box. Only the files it writes are replaced in DIR.
+`--fragment F` writes one HTML fragment instead (the guide's appendix D);
+`--source-url URL` then links each item to URL, the file's path and
+`#LLINE`.
+
+`klc test --doc` builds each Kl example of the doc comments of FILE.kl and
+its own modules (`--lib`: of klc's libraries and the built-ins) as a
+program for this machine and runs it, unless it is `no_run`; it passes if
+it exits with 0. An example without `fn main` is the body of one (its
+leading `use` lines outside, and `use MODULE;` added for a module's).
+` ```kl fragment ` and ` ```text ` blocks aren't compiled. It prints `ok`
+or `FAIL` per example and `N passed, M failed`, and exits with 0 only if
+all passed.
 
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure
 (or, for `klc test`, a failed test; for `klc fmt`, a file that would

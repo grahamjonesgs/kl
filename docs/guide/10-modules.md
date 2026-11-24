@@ -373,3 +373,105 @@ module gives the module's file and line, and a debugger (chapter 19) shows a
 module's function as `shapes.area` in a backtrace and its types as
 `shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
 have an `area`, and so can the program.
+
+## Documenting a module: doc comments and `klc doc`
+
+A comment that starts with `///` documents the item just below it: a
+function, a struct or one of its fields, an enum or one of its variants, a
+constant, a method, a device or a register. `//!` lines at the top of a
+file, before its first item, introduce the whole module. Both are written
+in Markdown: paragraphs, `` `code` ``, `*emphasis*`, lists, and code
+blocks between ```` ``` ```` fences. A code span that names an item
+(`` `area` ``, `` `shapes.Rect` ``, `` `Option` ``) becomes a link to it.
+
+```kl module=geometry
+//! Plane geometry on a grid of integers.
+//!
+//! Points, and how far apart they are.
+
+/// A point on the grid.
+pub struct Point {
+    /// Across, from the left.
+    x: i64,
+    /// Down, from the top.
+    y: i64,
+}
+
+/// The Manhattan distance between `a` and `b`: the steps along the grid
+/// lines from one to the other. It is never negative.
+///
+/// ```kl
+/// let a = geometry.Point { x: 0, y: 0 };
+/// let b = geometry.Point { x: 3, y: -4 };
+/// assert_eq(geometry.manhattan(a, b), 7);
+/// ```
+pub fn manhattan(a: Point, b: Point) -> i64 {
+    abs(a.x - b.x) + abs(a.y - b.y)
+}
+
+fn abs(n: i64) -> i64 {
+    if n < 0 { -n } else { n }
+}
+```
+
+```kl
+use geometry;
+
+fn main() {
+    let home = geometry.Point { x: 1, y: 1 };
+    let shop = geometry.Point { x: 4, y: 5 };
+    print(geometry.manhattan(home, shop), "\n");
+}
+```
+```text output
+7
+```
+
+`klc doc main.kl` writes reference pages for the program and every module
+it uses, klc's libraries included, into the directory `kldoc` (`-o DIR`
+for another). Open `kldoc/index.html` in a browser: there is a page per
+module with each `pub` item's signature (its types link to theirs), its
+doc comment and a link to its line in a page of the source, a page of the
+built-ins (`print`, `alloc`, `Option` and the rest), a sidebar of the
+page's items, and a search box over all of them (press `/`). The pages
+are self-contained HTML, with nothing fetched from the network, so they
+can be copied anywhere. Items that aren't `pub` are left out (the page
+says how many); `--private` shows them too. A module's devices become
+tables of their registers: offsets, addresses, access modes, fields and
+attributes.
+
+```sh
+klc doc main.kl                  # kldoc/index.html, main.html, geometry.html, ...
+klc doc --lib -o libdocs         # klc's libraries and the built-ins
+klc test --doc geometry.kl       # run the doc comments' examples
+```
+
+`klc doc --lib` documents klc's own libraries: their pages are the
+guide's appendix D, and `board`'s page is the board's register map.
+
+### Examples are tests
+
+A fenced block with no language, or `kl`, is a Kl example, and `klc test
+--doc FILE.kl` compiles each example of FILE.kl and its own modules into a
+program and runs it: it passes if it exits with status 0, so an example
+that checks its results with `assert_eq` (as `manhattan`'s does) is a
+test. An example without `fn main` is the body of one: the `use` lines at
+its top stay outside, and a module's example gets `use MODULE;` when it
+doesn't write it. The info string can say more:
+
+| Fence | Means |
+|---|---|
+| ```` ```kl ```` or ```` ``` ```` | Kl: compiled and run |
+| ```` ```kl no_run ```` | compiled but not run (it needs the board, input or arguments) |
+| ```` ```kl fragment ```` or ```` ```kl ignore ```` | Kl, coloured, but not compiled |
+| ```` ```text ```` or another language | not Kl: shown as it is |
+
+`klc test FILE.kl` runs the `test fn`s only (chapter 12); `--doc` is a
+separate run because every example is a program of its own, built with
+clang, which takes a while on the board. `klc test --doc` prints `ok` or
+`FAIL` per example, named after the item and the fence's line, and a
+summary; `--filter` and `--timeout` work as for `klc test`, and `klc test
+--doc --lib` runs the examples of klc's libraries.
+
+`klc lsp` shows the same doc comments when you hover over an item, and in
+completion (chapter 19).

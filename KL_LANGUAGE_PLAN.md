@@ -227,6 +227,14 @@ guide fence is formatted. Commits Z1–Z5 (850f78a, b00fab5, 778830b,
 debug and release (3740 before Z); editors/vscode-test 85/85. Not yet
 run on the board.
 
+Then (2026-11-24, tooling after Z) **milestone G, `klc doc`** (§19;
+README "Reference pages (`klc doc`, G)", the guide's chapter 10 and
+appendix D): reference pages from `///` and `//!` doc comments (Markdown)
+for a program and its modules, klc's libraries (`--lib`, with the
+built-ins and lib/board.kl's register map), self-contained, with a search
+box; `klc test --doc` runs the doc comments' examples. On branch
+`klcdoc`, not yet merged or run on the board.
+
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -2796,3 +2804,166 @@ onwards, each with a regression test (the coordinator's decisions,
 - After the fixes (Z7 5178b17, Z8 docs): `cargo test` 3743/3743 plus 31
   unit tests, debug and release; editors/vscode-test 85/85; tests/ir.sums
   unchanged; target/kl-native.tar.gz rebuilt.
+
+## 19. Milestone G: `klc doc`
+
+The brief (OPEN_ITEMS.md §4 and §1, Graham 2026-11-23: tooling after Z,
+by the same route): `klc doc FILE.kl [-o DIR]` writes HTML reference pages
+for a program and the modules it uses: the `pub` items (functions,
+methods under their types, structs and fields, enums and variants,
+constants, associated functions; `--private` for the rest), each with its
+signature (coloured, its types linked), its `///` text as Markdown and a
+link to its source line; a module's introduction from a comment at the top;
+an index and a page per module, each with a sidebar and a search box
+(plain JS); self-contained, in the guide's look, with the logo. `klc doc
+--lib` documents klc's libraries and the built-ins (from a table in klc),
+lib/board.kl as a register map. Doc tests (optional). Better doc comments
+in the libraries, comments only (tests/ir.sums unchanged). The guide
+publishes the library reference. Docs, tests (golden pages, a link
+checker, Markdown's edge cases, robustness over every program), the
+board's check.sh.
+
+What was built:
+
+- **G1** (479919a): src/doc.rs, src/doc_html.rs, src/markdown.rs,
+  src/doc_builtins.rs, src/doc_tests.rs; `klc doc` and `klc test --doc` in
+  src/main.rs; `BuildOptions::text` (driver.rs: a program's text not on the
+  disk, for the examples); `testrun::run_limited` shared.
+  - doc.rs `collect`: `modules::load` (lexer, parser, modules; no names or
+    checker pass), then `build`: a `Page` per module (`--lib`: a program
+    `use`-ing every library, its own page left out, the pages sorted), the
+    link targets of every documented name (`targets`, keyed as
+    modules.rs keys items, `TYPE::member` for fields, variants, methods and
+    registers), then the items. Doc comments are read from the source
+    text, as the language server's hover does: the `///` lines just above
+    the line of an item's name (not `////`); a module's introduction is
+    every `//!` line among the comments before its first item.
+    Signatures are `Piece`s (text, colour class, link) made from the
+    syntax tree, types shown as written (a name's span) and resolved with
+    `Modules::key`; a long one (over 80 columns) gets a parameter to a
+    line. Each anchor is unique on its page (a second definition, in a
+    program with errors, gets `-2`).
+  - `Set::resolve`: what a code span names: an item of the module (or one
+    it brought in), `Type.member`, `module.item`, `module.Type.member`,
+    else a built-in by its names in doc_builtins.rs.
+  - markdown.rs: blocks (paragraphs, fenced and indented code, ATX
+    headings, lists by indentation, quotes, rules) parsed into a tree, then
+    inline (code spans by CommonMark's backtick-run rule, escapes, strong
+    and emphasis with conservative flanking, links and autolinks to http,
+    https and mailto only). Every byte of text goes through `escape`. Kl's
+    colouring (`tokens`) is the guide page's JavaScript rules in Rust,
+    total on any input (UTF-8 boundaries respected); `highlight_lines`
+    closes and reopens a span at each line's end (source pages).
+  - doc_html.rs: `site` (index.html, NAME.html, NAME.kl.html,
+    builtins.html; a template filled in one pass, so text that looks like
+    a placeholder stays text) and `fragment` (anchors `kldoc-PAGE-ID`,
+    the doc style sheet only, no script). The search index (name, kind,
+    module, link, summary) is a JS array in each page, its strings escaped
+    for a `<script>` (`<`, `>`, `&`, U+2028/9).
+  - `klc test --doc`: `doc_tests` collects the Kl examples of the pages
+    asked for; `example_program` wraps one without `fn main`; each is built
+    at -O0 for this machine with `BuildOptions::text`, as a file next to
+    FILE.kl (so its `use` finds FILE's modules) or, for klc's own library
+    files and `--lib`, in a temporary directory (so `use text;` is the
+    built-in library, not an ambiguous file next to it), and run with
+    `run_limited`.
+- **G2** (07a0b89): the libraries' comments: each header became the
+  module's `//!` introduction with a fenced, tested example (c, fmt, text,
+  random; os's as `no_run`), display's eight `SEG_` constants got doc
+  comments, os's file functions and random's `below` and `range` their
+  errors and panics, text's split example became a real one. gen_board.rs
+  writes board.kl's header as `//!` (the sections not generated as a
+  list) and each device's line as `///`.
+- **G3** (0fe2ba6): tests/doc/mod.rs and tests/doc/sample; the suite's
+  `klc doc` jobs.
+- **G4** (1e12603): tools/build-guide-html.py's appendix D.
+- **G5**: the docs (the guide's chapters 10 and 18, its README, README,
+  this section, OPEN_ITEMS), tests/board-native.sh's `klc doc` checks.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **`//!` for a module's introduction**, not "the first `///` block
+  before any item": a `///` block just above the first item would be both,
+  and Rust readers know `//!`. Only `//!` lines before the first item
+  count; elsewhere they are ordinary comments.
+- **Not type-checked**: klc doc needs the program to parse and its
+  modules to be found (else the diagnostics and exit status 1), not to
+  check, so a module being written can be documented, and type errors
+  don't hide its pages. Signatures are shown as written.
+- **The libraries a program uses are documented with it**, so every type
+  in a signature links somewhere and the directory stands alone.
+- **The output**: a flat directory (default `kldoc`, `-o DIR`); klc doc
+  replaces only the files it writes and deletes nothing. Module NAME's
+  page is NAME.html (NAME-module.html if NAME is `index` or `builtins`),
+  its source NAME.kl.html. **Source links go to source pages** of the
+  site (self-contained, coloured, a line anchor each), not to `file://`
+  paths; the fragment links to `--source-url` (the guide: GitHub).
+- **No fonts are fetched**: the pages use the guide's font stacks as local
+  fonts (the guide's page loads Google Fonts; klc doc's pages fetch
+  nothing). The logo is one data URL in the style sheet.
+- **Markdown**: klc's own subset (no dependencies), safe first: no raw
+  HTML, links only to http, https and mailto (a relative link is shown as
+  text, since it would point outside the site); a code span naming an
+  item links to it (rustdoc's intra-doc links, without new syntax).
+- **An unlabelled fence is Kl** (rustdoc's rule): coloured and tested.
+  `kl no_run` is built only, `kl fragment` (the guide's word) or `kl
+  ignore` neither; `text` and other languages are shown as they are.
+- **`klc test --doc` is separate from `klc test`**: each example is a
+  program of its own, built by clang (about 13 s each on the board), and
+  `klc test`'s output is part of existing tests and the board's check.sh.
+  Like `klc test`, it runs the examples of FILE.kl and its own modules,
+  not of klc's libraries (`--doc --lib` runs those). It builds for this
+  machine at -O0 only. An example passes if it exits with 0 (and leaks
+  nothing under `--leak-check`/`--checked`); its output isn't compared.
+- **Examples without `fn main`** are its body; the `use` lines at their
+  top stay outside, and a module's examples get `use MODULE;` if they
+  don't say it. No hidden lines (rustdoc's `#`): an example shows all it
+  needs.
+- **The built-ins' table** is src/doc_builtins.rs (signatures in Kl's
+  syntax, descriptions after the reference chapter). The language
+  server's `builtin_doc` (lsp.rs) is left alone, since milestone L edits
+  that file; one table for both is for after L merges (OPEN_ITEMS).
+- **The library comments keep every line of code where it was**: a
+  panic's location (line and column) is in the IR (`.loc` constants) and
+  in expected output, so comments were rewritten within their line counts
+  (some header lines are now up to 100 columns; display's header lost the
+  sentence on `use display.{text, dec}`, which chapter 10 has). Checked
+  by listing every library location in the IR of tests/run, tests/hw and
+  examples for x86_64 and bare metal before and after (identical), and by
+  tests/ir.sums.
+- **`--lib`'s pages aren't committed**: they are generated (by the guide's
+  build too) and tested (`library_pages`, `library_links_resolve`).
+- **"N items that aren't pub left out"** is said on a program's or
+  module's page, not a library's.
+- **The guide's section is in chapter 10** ("Documenting a module"), not
+  19, which milestone L edits at the same time; appendix D is the
+  library reference.
+
+Invariants for a reviewer to attack:
+
+1. No text from a doc comment, an item name, a path or a source file
+   reaches a page as markup: everything is escaped (element text,
+   attributes, the search index's JS strings), and links go only to http,
+   https, mailto or the site's own anchors (no `javascript:`).
+2. Every link of every page reaches a file of the site and an `id` in it;
+   every `#` link of a fragment an `id` in the fragment; no `id` twice on
+   a page.
+3. The pages fetch nothing (no `<link>`, no external `src` or `url()`).
+4. klc doc writes only DIR's own files (or the fragment's), and never
+   panics, on input that parses or not (a syntax error or a missing module
+   is reported, with exit status 1).
+5. Library code is unchanged: only comments changed; the IR of every
+   program is unchanged (tests/ir.sums), and every library panic location.
+6. An example passes `klc test --doc` only if it built and its program
+   exited with 0; a `no_run` one only if it built.
+7. `BuildOptions::text` is None for every other command, so they read
+   their file as before.
+
+Tests: src/doc_tests.rs (12: HTML in doc comments is text, safe links,
+code spans, emphasis and escapes, blocks, code blocks and their languages,
+colouring on any input, summaries, examples as programs, every library
+item documented, every library example checks, every library link
+resolves); tests/doc/mod.rs (the sample's pages, the libraries' pages, klc
+test --doc, klc doc on every program of tests/run, tests/hw, examples,
+tests/fail, tests/klctest and the guide); tests/board-native.sh.
