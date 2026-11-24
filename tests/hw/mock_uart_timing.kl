@@ -1,0 +1,38 @@
+// Milestone H review (M2, M3): the mock's UART keeps the board's time.
+// Standard output is the UART's on bare metal, so a byte stored right
+// after `print` finds the transmitter busy and is lost, and so is one
+// "separated" from the last by only a CLOCK_MS read (the mock time's
+// milliseconds once the UART is in use, the read an ordinary access).
+// Typed bytes arrive one at a time (here 21, more than the 16-byte FIFO
+// holds): the idiom of draining stale input at the start, then reading,
+// gets the later bytes, as on klausscc and the board.
+use board;
+
+fn main() {
+    print("start\n");
+    Uart.tx_data = 65;
+    let t = Timer.clock_ms;
+    Uart.tx_data = 66;
+    var n = 0;
+    while !Uart.status.rx_empty {
+        let _ = Uart.rx_data;
+        n += 1;
+    }
+    print("drained ", n, " at ", t, " ms\n");
+    var got = 0;
+    var spins = 0;
+    while got < 3 && spins < 1_000_000 {
+        if !Uart.status.rx_empty {
+            let _ = Uart.rx_data;
+            got += 1;
+        }
+        spins += 1;
+    }
+    print("got ", got, "\n");
+}
+
+// targets: x86
+// uart-in: abcdefghijklmnopqrstu
+// out: start
+// out: drained 1 at 0 ms
+// out: got 3
