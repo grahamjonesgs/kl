@@ -425,7 +425,7 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 | # | Milestone | Status |
 |---|---|---|
 | Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108. **Reviewed** (an Opus review of the language and one of the dispatcher, 2026-11-24): one MAJOR (klc panicked on a `match` on a struct, tuple or string with only `_` and names) and six MINOR findings plus nits, all fixed (e947ffd, ff7e91f, bc187b9, 5f2a93c, 8d6da81, 6f5bab5, c04392b, 4505c32, 7b8433f, 91c853a, 50b2438; plan §20 "The review's fixes"): `cargo test` 4017/4017 and 81 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums only added to, but for the 20 programs using `os` (sleep_ms now sleeps to a deadline); target/kl-native.tar.gz rebuilt. Not yet merged or run on the board |
-| H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | chosen |
+| H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | **done** 2026-11-24 on branch `hw` (H1 add8d28, H2 5b32898, H3 e84d440, H4 af94b84, H5 fc0f385, H6 the docs; plan §21). `cargo test` `cargo test` 4175/4175 and 82 unit tests, debug and release (4017 and 81 before H); editors/vscode-test 108/108; tests/ir.sums: every recorded hash unchanged, 20 lines added; target/kl-native.tar.gz rebuilt. Not yet reviewed, merged or run on the board |
 | N | Floating point `f64` (software float on KlaussCPU) | chosen |
 
 Q's decisions the brief left open (**decided by Claude, for Graham to
@@ -447,6 +447,27 @@ labelled blocks; orderings bytewise-unsigned, then length, also on integer
 slices and arrays, not on structs or enums; several `every` share one timer
 at the gcd through a dispatcher, in declaration order; the extension's tie
 goes to release.
+
+H's decisions the brief left open (**decided by Claude, for Graham to
+review**; plan §21 has the reasons): `size_of(T)`, `align_of(T)` and
+`offset_of(T, field)` as built-ins taking a type (as `alloc(T)`), typed as
+a literal; Rust's `#[...]` attributes (`#[repr(C)]` a no-op,
+`#[repr(packed)]`, `#[repr(align(N))]` up to 65536, no `packed(N)`;
+`#[align(N)]` and `#[link_section]` on variables); views of misaligned
+packed fields refused on every target (§8.3 traps); packed structs hold
+plain data only; no fixed-address variables (the runtime's linker script
+gives all of DDR away; `ADDR as *raw T` instead); the heap refuses types
+aligned beyond 8; packed and aligned structs cross to C through pointers
+only; `p as u64` and `u64 as *raw T`; atomics as methods on `shared`
+integers and through pointers, SeqCst only, integers only, lowered to
+LLVM's atomics (musl's LR/SC `__sync_*` under Linux, klausscpu-runtime's
+atomic.c with interrupts off on bare metal, linked when used); no raw
+LR/SC intrinsics; intrinsics as `#[intrinsic]` functions of lib/cpu.kl
+named after the ISA, `mtsr` and `dcbz` `unsafe`, under Linux only MFSR of
+STATUS/TP/CYCLE, `cycle`, `fence` and `dcbz`; the cache operations a
+runtime function following the kernel's cacheflush.c; the mock's time,
+timer, UART (TX to stdout, `uart=HEX` RX FIFO) and cache models, with a
+register `KL_MMIO_MOCK` names staying plain.
 
 ## 2. Open: the language
 
@@ -478,18 +499,29 @@ goes to release.
 
 ## 3. Open: systems and hardware
 
-- **Inline assembly or intrinsics**: special registers, cache instructions,
-  LR/SC. Today these need a compiler change.
-- **Atomics**: `shared` variables are only volatile; a read-modify-write
-  shared with a handler needs `critical { }`.
-- **Memory layout**: `sizeof`, alignment, packed structs, placing a buffer
-  at an address or in a linker section (DMA buffers, SD sectors).
+- **Intrinsics**: **done** in milestone H (`use cpu;`: system registers,
+  the cycle counter, WAIT, DELAY, fences, the cache operations, DCBZ).
+  Inline assembly in the language: **won't do** (Graham, 2026-11-24:
+  intrinsics only). Left: LR/SC as raw intrinsics (the atomics cover them),
+  the TLB instructions (TLBWI, TLBR, TLBP, TLBINV), SYSCALL.
+- **Atomics**: **done** in milestone H (methods on `shared` integers and
+  through pointers, SeqCst). Left: weaker orderings, atomics on `bool`,
+  atomicity against DMA (the hardware has none).
+- **Memory layout**: **done** in milestone H (`size_of`, `align_of`,
+  `offset_of`, packed and aligned structs, `#[align(N)]`,
+  `#[link_section]`). Left: a variable at a fixed address (needs the
+  runtime's linker script to leave memory free), `packed(N)`, packed or
+  aligned structs by value across C, heap allocation aligned beyond 8.
 - **Interrupt handlers under Linux**: only `every` (several since
   milestone Q, sharing one timer). Their timer ticks at the gcd of the
   periods, a signal per tick even when nothing is due (klc warns when the
   tick is a quarter or less of the shortest period); the dispatcher could
   instead arm a one-shot timer for the next due time (Q's review).
-- **The mock** is a register file only: no FIFOs or device behaviour.
+- **The mock**: device behaviour **done** in milestone H (time, the timer
+  and its pending bit, the UART's TX and RX FIFO and status, the cache
+  controller, a system-register file). Left: the blitter, SD, Ethernet,
+  crypto and TRNG, and interrupt dispatch on the PC (no handlers run
+  there).
 - **SVD import**: generating device descriptions from a device file instead
   of MMIO_MAP.md.
 

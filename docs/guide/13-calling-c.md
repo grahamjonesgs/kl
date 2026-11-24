@@ -242,6 +242,47 @@ holds, `*T`), tagged unions (use a C-like enum or a struct), `Option` and
 (declare a struct with the same fields, or pass the values one by one),
 arrays by value (pass a pointer), and structs that hold any of these.
 
+### Packed and aligned structs
+
+`#[repr(packed)]` and `#[repr(align(N))]` (chapter 14) give a struct the
+layout of C's `__attribute__((packed))` and `_Alignas(N)`, checked against
+clang's `sizeof`, `_Alignof` and `offsetof` on every target. Such a struct
+crosses through a pointer (C's calling conventions treat packed and
+over-aligned structs by value specially, and klc doesn't follow that):
+
+```c file=hdr.c
+#include <stdint.h>
+
+struct __attribute__((packed)) hdr { uint8_t kind; uint32_t len; };
+
+uint32_t hdr_len(const struct hdr *h) { return h->len; }
+void hdr_set(struct hdr *h, uint32_t n) { h->kind = 2; h->len = n; }
+```
+```kl
+#[repr(C, packed)]
+struct Hdr {
+    kind: u8,
+    len: u32,
+}
+
+extern fn hdr_len(h: *const Hdr) -> u32;
+extern fn hdr_set(h: *Hdr, n: u32);
+
+fn main() {
+    var h = Hdr { kind: 1, len: 70000 };
+    print(size_of(Hdr), " ", unsafe { hdr_len(&h) }, "\n");
+    unsafe { hdr_set(&h, 5); }
+    print(h.kind, " ", h.len, "\n");
+}
+```
+```text output
+5 70000
+2 5
+```
+
+An address crosses as a `u64`: `p as u64` from a pointer, `a as *raw T` back
+(the address of a buffer, for C or for a device's register).
+
 ## Pointers, and memory C owns
 
 A `*T` or `*const T` parameter is a view, with the same rules as for a Kl

@@ -177,7 +177,8 @@ torn reads: 0
 ```
 
 Use `critical` for anything that must be seen as a whole: a pair of values,
-a read-modify-write, a multi-word counter. Keep it short, since the handler
+a read-modify-write of several variables, a multi-word counter (for one
+integer, the atomic operations below are lighter). Keep it short, since the handler
 can't run meanwhile. Critical blocks nest (an inner one leaves interrupts off),
 and in a handler, which already runs with interrupts off, `critical` has no
 effect (klc warns).
@@ -222,6 +223,99 @@ note: `note` is called from the `every` handler
   never end.
 - **No writes to `Timer.mask` in a bare-metal handler** (the CPU restores the
   mask when the handler returns, so the write would be undone).
+
+## Atomic operations
+
+`count += 1` on a shared variable is three steps: a load, an add, a store. A
+handler that runs between the load and the store, and adds too, has its add
+lost when the store writes the old value plus one. `critical` prevents that;
+so do atomic operations, which are single steps no handler can come between,
+and need no interrupts off. They are methods of a `shared` integer (or of an
+element of a shared array), with Rust's names:
+
+```kl hw targets=x86,linux,baremetal
+shared var events: u64 = 0;
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    events.fetch_add(1);
+    ticks += 1;              // only the handler writes it: no atomics needed
+}
+
+fn main() {
+    var mine: u64 = 0;
+    while ticks.load() < 20 {
+        events.fetch_add(1);
+        mine += 1;
+    }
+    let (e, t) = critical { (events.load(), ticks.load()) };
+    print("nothing lost: ", e == mine + t as u64, "\n");
+}
+```
+```text output
+nothing lost: true
+```
+
+| Method | Does | Gives |
+|---|---|---|
+| `x.load()` | reads | the value |
+| `x.store(v)` | writes `v` | `()` |
+| `x.swap(v)` | writes `v` | the old value |
+| `x.compare_exchange(current, new)` | writes `new` if the value is `current` | `Ok(old)` if it wrote, else `Err(actual)` |
+| `x.fetch_add(v)`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max`, `fetch_min` | writes the old value `op` v | the old value |
+
+`compare_exchange` is the general tool: read, compute, and write only if no
+one changed the value meanwhile, else try again.
+
+```kl hw targets=x86,linux,baremetal
+shared var level: u32 = 0;
+
+/// Raises `level` to `n` if it is lower; returns what it was.
+fn raise(n: u32) -> u32 {
+    loop {
+        let now = level.load();
+        if now >= n {
+            return now;
+        }
+        if level.compare_exchange(now, n).is_ok() {
+            return now;
+        }
+    }
+}
+
+fn main() {
+    print(raise(5), " ", raise(3), " ", level.load(), " ", level.fetch_max(9), "\n");
+}
+```
+```text output
+0 5 5 5
+```
+
+They also work through a pointer to an integer, for memory a device or C
+shares: `p.fetch_or(1)` with `p: *u32`, or `*raw u32` in `unsafe` (and only
+`load` through a `*const u32`). On anything else, a plain operation is the
+right one, and klc says so:
+
+```kl fail hw
+fn main() {
+    var n: u32 = 0;
+    n.fetch_add(1);
+}
+```
+```text error
+error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
+```
+
+Every operation is sequentially consistent: Kl has no weaker orderings (Rust's
+`Ordering` argument is left out). On the PC they are x86's atomic
+instructions. On KlaussCPU, a single core, a load and a store are plain ones;
+a read-modify-write is a call of a small function: on bare metal it turns
+interrupts off around the plain operation (klausscpu-runtime's atomic.c);
+under Linux, where user mode can't turn interrupts off, it is a loop of LR/SC
+(load-reserved, store-conditional), which any interrupt or signal between the
+two makes fail and repeat (musl's). One debugger note: stepping instruction by
+instruction (`stepi`) inside that loop never gets through it, since each step
+is an exception that cancels the reservation; step over the call instead.
 
 ## wait until on shared variables sleeps
 
@@ -450,3 +544,6 @@ metal you have the interrupt controller to yourself.
 3. On bare metal, use the `Timer.tick` handler to blink the LEDs every 250 ms.
    Then try `every` and `interrupt Timer.tick` in one program and read the
    error.
+4. Keep the largest value an `every` handler has seen in a `shared var` with
+   `fetch_max`, while the main program reads it with `load`. Then do the
+   same with `+=` and `critical` instead, and compare.

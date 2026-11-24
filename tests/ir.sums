@@ -259,6 +259,9 @@ b98b18ec6a29fac8 klausscpu-none tests/run/labeled_blocks.kl
 89eb39baf852c055 x86_64-linux tests/run/layout.kl
 3434861fe29718cb klausscpu-linux tests/run/layout.kl
 00169ceee8b92c89 klausscpu-none tests/run/layout.kl
+dfcaef62f9106c3c x86_64-linux tests/run/layout_explicit.kl
+02d0b4c6798307e2 klausscpu-linux tests/run/layout_explicit.kl
+96f4c227e7ab0a06 klausscpu-none tests/run/layout_explicit.kl
 cd6860570ecd3500 x86_64-linux tests/run/leak_report.kl
 2a0f955497bc8ce2 klausscpu-linux tests/run/leak_report.kl
 90e12461973734c2 klausscpu-none tests/run/leak_report.kl

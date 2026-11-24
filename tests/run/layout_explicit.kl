@@ -1,0 +1,86 @@
+// Milestone H: explicit layouts (an aligned struct inside structs, arrays,
+// tuples, tagged unions and Result: clone, ==, printing, patterns), and a
+// packed struct reached through a pointer, copied, compared and printed.
+#[repr(align(16))]
+struct Q {
+    a: u8,
+    b: u32,
+}
+
+struct Holds {
+    tag: u8,
+    q: Q,
+    name: String,
+    arr: [2]Q,
+}
+
+enum Shape {
+    None,
+    Box(u8, Q, u16),
+    Two(Q, Q),
+}
+
+#[repr(packed)]
+struct P {
+    a: u8,
+    w: [3]u16,
+    i: Inner,
+}
+
+struct Inner {
+    x: u8,
+    y: u64,
+}
+
+fn mk(b: u32) -> Q {
+    Q { a: 1, b: b }
+}
+
+fn sum(p: P) -> u64 {
+    p.w[0] as u64 + p.w[1] as u64 + p.w[2] as u64 + p.i.y
+}
+
+fn bump(p: *P) {
+    p.w[2] += 1;
+    p.i.y *= 2;
+}
+
+fn main() {
+    var h = Holds { tag: 7, q: mk(3), name: [], arr: [mk(4), mk(5)] };
+    append(&h.name, "hi");
+    var h2 = clone(h);
+    h2.arr[1].b = 50;
+    append(&h2.name, "!");
+    print(h.q.b, " ", h.arr[1].b, " ", h2.arr[1].b, " ", h2.name, " ", h.name, "\n");
+    free(h.name);
+    free(h2.name);
+    let r: Result<Q, u8> = Ok(mk(9));
+    let e: Result<Q, u8> = Err(2);
+    print(r, " ", e, " ", r == Ok(mk(9)), " ", size_of(Result<Q, u8>), "\n");
+    let shapes = [Shape.Box(1, mk(2), 3), Shape.Two(mk(4), mk(5)), Shape.None];
+    for s in shapes {
+        match s {
+            Shape.Box(a, q, c) => print("box ", a, " ", q.b, " ", c, "\n"),
+            Shape.Two(x, Q { b, .. }) => print("two ", x.b, " ", b, "\n"),
+            Shape.None => print("none\n"),
+        }
+    }
+    print(shapes[0] == Shape.Box(1, mk(2), 3), " ", shapes[1] != shapes[0], " ", size_of(Shape), " ", align_of(Shape), "\n");
+    var p = P { a: 1, w: [10, 20, 30], i: Inner { x: 2, y: 100 } };
+    p.w[1] = 21;
+    bump(&p);
+    let ps = [p, p];
+    print(sum(p), " ", ps[1].w[2], " ", ps[1].i.y, " ", p, " ", ps[0] == ps[1], "\n");
+    var t = (1 as u8, mk(77), (2 as u8, mk(88)));
+    t.2.1.b += 1;
+    print(t.1.b, " ", t.2.1.b, " ", &t.2.1 as u64 % 16, "\n");
+}
+
+// out: 3 5 50 hi! hi
+// out: Ok(Q { a: 1, b: 9 }) Err(2) true 32
+// out: box 1 2 3
+// out: two 4 5
+// out: none
+// out: true true 64 16
+// out: 262 31 200 P { a: 1, w: [10, 21, 31], i: Inner { x: 2, y: 200 } } true
+// out: 77 89 0

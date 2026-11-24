@@ -5785,7 +5785,7 @@ impl FnChecker<'_> {
                     self.diags.push(
                         Diag::error(bspan, format!("`{}` is an atomic operation: it works on a `shared` variable, or through a pointer, and {what}", op.name()))
                             .note(None, "atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to")
-                            .help(format!("declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses")),
+                            .help("declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses"),
                     );
                     return fail(self);
                 }

@@ -17,6 +17,8 @@ impl Point {                                 // methods (chapter 8)
     fn sum(self) -> i32 { self.x + self.y }  // p.sum(): self is a *const Point
     fn shift(var self, d: i32) { self.x += d; }   // var self: a *Point
 }
+#[repr(C, packed)]                           // an attribute (chapter 14)
+struct Wire { tag: u8, len: u32 }            // a packed struct: 5 bytes
 enum Dir { North, East }                     // a C-like enum
 enum Shape { Circle(i64), Empty }            // a tagged union
 
@@ -77,6 +79,8 @@ fn main() {
     var q = Point.new(3, 4);                 // an associated function
     q.shift(1);                              // a method: Point.shift(&q, 1)
     print(q.sum(), " ", Point.new(1, 1).sum(), "\n");
+    let before = ticks.fetch_add(1);         // an atomic add (chapter 16)
+    print(size_of(Wire), " ", ticks.load() > before, "\n");   // a layout query
 }
 ```
 ```text output
@@ -85,6 +89,7 @@ n=2 3 0 0 true 200
 4 true true
 7 4
 8 2
+5 true
 ```
 
 ## Lexical
@@ -352,6 +357,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `E.from_int(n)` | of a C-like enum E: the variant whose value is the integer n, as `Some(v)`, or `None` (`n as E` panics instead) |
 | `(a..b).rev()`, `(a..b).step_by(k)` | in a `for` loop only: the range backwards, or every k-th value (k above 0, else a panic); they chain |
 | `Dev.reg.trigger()` | writes a trigger register |
+| `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 14) |
+| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`) | atomic operations on a `shared` integer or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent (chapter 16) |
 
 ## C interop
 
@@ -394,6 +401,51 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
 - **Checked builds**: memory klc didn't allocate isn't checked (except dead
   stack frames); a pointer into Kl's heap is, wherever it came from; Kl's
   `free` of C's memory panics.
+- **Packed and aligned structs** (`#[repr(packed)]`, `#[repr(align(N))]`)
+  have the layout of C's `__attribute__((packed))` and `_Alignas(N)`, and
+  cross only through pointers.
+
+## Attributes and layout
+
+Chapter 14.
+
+```text
+#[repr(C)]                     on a struct: C's layout (every struct has it already)
+#[repr(packed)]                on a struct: no padding, alignment 1 (also #[repr(C, packed)])
+#[repr(align(N))]              on a struct: at least N-aligned (N a power of two, 1 to 65536)
+#[align(N)]                    on a top-level variable: at least N-aligned
+#[link_section = ".name"]      on a top-level variable: the ELF section it goes in
+size_of(T)  align_of(T)  offset_of(T, field)       compile-time integers
+p as u64                       a pointer's address (a view or raw pointer)
+a as *raw T                    a raw pointer from a u64 address
+```
+
+- A packed struct holds plain data (integers, bools, C-like enums, raw
+  pointers, function values, arrays and structs of those), nothing
+  `align(N)`; a pointer or slice to a field of it that may be misaligned is
+  an error (copy it into a local); its fields are read and written byte-wise
+  where they may be misaligned.
+- `packed` and `align(N)` don't go together; `alloc`, `box []` and `[dyn]`
+  refuse types aligned beyond 8 (the heap's alignment).
+- `size_of` can't be used in a struct's or enum's own field types (their
+  layouts are worked out first).
+
+## The `cpu` library
+
+Chapter 14; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
+
+| Function | Bare metal | Linux (user mode) | `unsafe` |
+|---|---|---|---|
+| `cpu.mfsr(cpu.Sr.X)` | every system register | `STATUS`, `TP`, `CYCLE` | |
+| `cpu.mtsr(cpu.Sr.X, v)` | every one but `CYCLE` | no | yes |
+| `cpu.cycle()` | yes | yes | |
+| `cpu.wait()`, `cpu.delay(units)` | yes | no | |
+| `cpu.fence()` | yes | yes | |
+| `cpu.dcache_flush()`, `cpu.dcache_invalidate()`, `cpu.icache_invalidate()` | yes | no | |
+| `cpu.dcache_clean_range(a, n)`, `cpu.dcache_invalidate_range(a, n)`, `cpu.icache_invalidate_range(a, n)` | yes | no | |
+| `cpu.dcbz(a)` | yes | yes | yes |
+
+The register argument is a constant. On the PC each is the mock's (logged).
 
 ## Hardware syntax
 
@@ -718,10 +770,24 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `format` can't be used in an interrupt or `every` handler `` | `format` allocates: `print` the values instead |
 | `` `f` is an os.File, which owns an open file `` | a File moves, and `close` takes it: open the file again, or lend it (`*os.File`) |
 | `` `clone` can't copy an os.File `` | a copy would close the file twice: lend the File instead |
+| `can't point to this u32: it is in the field `len` of the packed struct `H`, which may be misaligned` | copy the field into a local, and assign it back |
+| `the packed struct `H` can't hold the field `f` ...` | a packed struct holds plain data, nothing `align(N)` |
+| `a struct can't be both `packed` and `align(N)`` | put the packed struct in an aligned one, or align the variable (`#[align(N)]`) |
+| `T is 32-aligned, and the heap gives only 8-byte alignment` | use a top-level variable or a local |
+| `` `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer `` | declare it `shared var`, or use `+=` on a variable only this code uses |
+| `` `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode `` | build for bare metal; under Linux only STATUS, TP and CYCLE are readable |
+| `` `cpu.mfsr` needs the system register as a constant `` | write `cpu.Sr.NAME`: the register is part of the instruction |
 
 ## Known limitations
 
 - **No floating point.**
+- **Hardware** (milestone H): atomic operations are sequentially consistent
+  only (no `Ordering`), on integers only (not `bool`), and atomic only
+  against this core (not DMA); `packed(N)` other than 1 isn't supported, nor
+  a packed or aligned struct by value across C; no variable at a fixed
+  address (use `ADDR as *raw T`); the heap doesn't take types aligned beyond
+  8; LR/SC aren't intrinsics of their own (the atomic operations use them
+  under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no

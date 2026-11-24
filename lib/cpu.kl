@@ -183,8 +183,9 @@ pub fn dcache_invalidate_range(addr: u64, len: u64);
 #[intrinsic]
 pub fn icache_invalidate_range(addr: u64, len: u64);
 
-/// DCBZ: zeroes the whole 32-byte data-cache line holding `addr` (from
-/// `addr & !31`), without reading it from memory (`CPU_FEATURES[22]`).
-/// `unsafe`: it writes 32 bytes, whatever is in them.
+/// DCBZ: zeroes the whole data-cache line holding `addr`, without reading
+/// it from memory (`CPU_FEATURES[22]`). A line is `Cache.info.line_bytes`
+/// long, 32 on every bitstream so far (from `addr & !31`). User mode may
+/// use it. `unsafe`: it writes the whole line, whatever is in it.
 #[intrinsic]
 pub unsafe fn dcbz(addr: u64);

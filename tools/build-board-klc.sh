@@ -9,9 +9,10 @@
 #                                shells) and nothing else: the runtime and
 #                                libraries (lib/*.kl) are compiled into it.
 #   klc-baremetal-kit.tar.gz     what `--target klausscpu-none` needs from
-#                                klausscpu-runtime (klausscpu.ld, mmio.h, the
-#                                start-up code in src/ and picolibc-install's
-#                                headers, libc.a and libm.a);
+#                                klausscpu-runtime (klausscpu.ld, mmio.h,
+#                                exc.h, the start-up code and atomic.c in
+#                                src/, and picolibc-install's headers, libc.a
+#                                and libm.a);
 #                                unpack it on the board and point
 #                                KLC_KLAUSSCPU_RUNTIME at it. Optional.
 #

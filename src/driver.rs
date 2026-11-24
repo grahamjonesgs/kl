@@ -403,8 +403,8 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 
 /// Why klc on the board can't build bare metal without help.
 const BOARD_BAREMETAL: &str = "klc: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board
-  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h,
-  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c and picolibc-install) and set KLC_KLAUSSCPU_RUNTIME to its directory";
+  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h, exc.h,
+  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c and picolibc-install) and set KLC_KLAUSSCPU_RUNTIME to its directory";
 
 /// A bare-metal ELF, linked as klausscpu-runtime's baremetal/Makefile links
 /// its programs: crt0 (which halts with main's result in r12), the UART
