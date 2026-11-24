@@ -453,6 +453,38 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on several `every` handlers (milestone Q's review):
+/// tests/debug/every/main.kl at -O2, where the handlers' bodies are inlined
+/// into the dispatcher; a breakpoint in the second is hit.
+pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/every");
+    let exe = out_dir.join("every.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "-O2", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let line = line_of(&main, "stop");
+    let script = vec![
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {line}"),
+        "run".into(),
+        "bt 2".into(),
+        "breakpoint disable 1".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.".to_string(),
+        format!("main.kl:{line}"),
+        "kl_every_body".to_string(),
+        "done".to_string(),
+        "exited with status = 0".to_string(),
+    ]
+    .to_vec();
+    let out = lldb(&script, out_dir, "every")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on tuples (milestone Q): tests/debug/tuple/main.kl; kl_lldb.py's
 /// tuple formatter shows `(3, 4)`, `(7,)`, `("hi", true)`, and the
 /// elements are `_0`, `_1`.

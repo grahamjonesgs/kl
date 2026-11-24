@@ -308,7 +308,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(out, "@llvm.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"\n", used.len(), used.join(", "));
     }
     out.push_str(&funcs);
-    out.push_str(&every_dispatcher(prog, baremetal));
+    out.push_str(&every_dispatcher(prog, baremetal, m.di.as_mut().map(|di| (di, src))));
     out.push_str(&exports);
     out.push_str(&m.helpers);
     if checked {
@@ -505,7 +505,7 @@ fn handler_body_name(prog: &Program, h: &hir::Handler, baremetal: bool) -> Strin
 /// another in declaration order. It runs with the timer's signal blocked
 /// (hosted) or interrupts off (bare metal), so no handler interrupts
 /// another. Empty with one handler or none.
-fn every_dispatcher(prog: &Program, baremetal: bool) -> String {
+fn every_dispatcher(prog: &Program, baremetal: bool, di: Option<(&mut Di, &Source)>) -> String {
     let periods = prog.every_periods();
     if periods.len() < 2 {
         return String::new();
@@ -516,7 +516,21 @@ fn every_dispatcher(prog: &Program, baremetal: bool) -> String {
     for k in 1..=periods.len() {
         let _ = writeln!(out, "@kl.every.ticks.{k} = internal global i64 0");
     }
-    let _ = writeln!(out, "\ndefine void @{base}() #0 {{\nentry:");
+    // With -g, an artificial subprogram (at the first `every`) and each
+    // call at its handler: the bodies LLVM inlines here (-O1 and up) keep
+    // their lines, so a breakpoint in one is hit.
+    let mut sp = String::new();
+    let mut call_dbg: Vec<String> = vec![String::new(); periods.len()];
+    if let Some((di, src)) = di {
+        let pos: Vec<u32> = prog.handlers.iter().filter(|h| matches!(h.kind, hir::HandlerKind::Every(_))).map(|h| prog.funcs[h.func].span.lo).collect();
+        let id = di.subprogram(prog, src, pos[0], base, base, &[], &Type::Unit, false, true);
+        sp = format!(" !dbg !{id}");
+        for (k, &p) in pos.iter().enumerate() {
+            let (_, line, col) = src.locate(p);
+            call_dbg[k] = format!(", !dbg !{}", di.loc(line, col, id));
+        }
+    }
+    let _ = writeln!(out, "\ndefine void @{base}() #0{sp} {{\nentry:");
     for (i, ms) in periods.iter().enumerate() {
         let k = i + 1;
         let _ = writeln!(out, "  %c{k} = load i64, ptr @kl.every.ticks.{k}");
@@ -525,7 +539,7 @@ fn every_dispatcher(prog: &Program, baremetal: bool) -> String {
         let _ = writeln!(out, "  %s{k} = select i1 %due{k}, i64 0, i64 %n{k}");
         let _ = writeln!(out, "  store i64 %s{k}, ptr @kl.every.ticks.{k}");
         let _ = writeln!(out, "  br i1 %due{k}, label %run{k}, label %next{k}");
-        let _ = writeln!(out, "run{k}:\n  call void @{base}.{k}()\n  br label %next{k}");
+        let _ = writeln!(out, "run{k}:\n  call void @{base}.{k}(){}\n  br label %next{k}", call_dbg[i]);
         let _ = writeln!(out, "next{k}:");
     }
     let _ = writeln!(out, "  ret void\n}}\n");
