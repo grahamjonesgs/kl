@@ -1,4 +1,4 @@
-//! Numbers as text, padded to a width (`use fmt;`): what `print` and `append` can't do.
+//! Numbers as text, padded to a width, and f64s to N places (`use fmt;`): what `print` can't.
 //!
 //! Hex (lower case) and binary, padded with zeros; decimal, padded with spaces; each
 //! `_fill` form takes the padding character. The width is the least number of
@@ -170,6 +170,43 @@ pub fn print_udec(n: u64, width: i64) {
     digits_dec(null, n, false, width, ' ');
 }
 
+// ---- f64 (milestone N) -------------------------------------------------------
+// (After the rest, so that the lines of what was here before stay where they
+// were: a panic's location is in the IR.)
+
+/// The runtime's exact formatting of an f64 with `places` digits after the
+/// point (runtime/klrt.c): appended to the String, or printed when it is
+/// null.
+extern fn kl_f64_fixed(s: *raw String, x: f64, places: u64, width: i64);
+
+/// Appends `x` with `places` digits after the point (none, and no point,
+/// for 0), as Rust's `{:.N}`: rounded to nearest from its exact value (a
+/// tie, exact in binary, to the even digit: 0.125 to two places is
+/// "0.12"; 2.675 is "2.67", being 2.67499999... in binary), its sign kept
+/// ("-0.00"); right-aligned, padded with spaces to `width`. NaN and the
+/// infinities as `print` writes them ("NaN", "inf", "-inf").
+///
+/// ```kl
+/// var s: String = [];
+/// fmt.fixed(&s, 3.14159, 2, 0);      // "3.14"
+/// fmt.fixed(&s, -0.5, 3, 8);         // "  -0.500"
+/// assert_eq(s, "3.14  -0.500");
+/// free(s);
+/// ```
+pub fn fixed(s: *String, x: f64, places: u64, width: i64) {
+    unsafe {
+        kl_f64_fixed(s as *raw String, x, places, width);
+    }
+}
+
+/// Prints `x` with `places` digits after the point, right-aligned, padded
+/// with spaces to `width` (as `fixed`).
+pub fn print_fixed(x: f64, places: u64, width: i64) {
+    unsafe {
+        kl_f64_fixed(null, x, places, width);
+    }
+}
+
 // ---- tests (`klc test lib/fmt.kl`; milestone P) ----------------------------
 
 test fn hex_and_binary() {
@@ -197,5 +234,24 @@ test fn decimal() {
     append(&s, "|");
     udec(&s, 18446744073709551615, 3);
     assert_eq(s, "   -42|-0042|-9223372036854775808|18446744073709551615");
+    free(s);
+}
+
+test fn fixed_places() {
+    var s: String = [];
+    fixed(&s, 3.14159, 2, 0);
+    append(&s, "|");
+    fixed(&s, -0.5, 3, 8);
+    append(&s, "|");
+    fixed(&s, 0.125, 2, 0);
+    append(&s, "|");
+    fixed(&s, 2.5, 0, 0);
+    append(&s, "|");
+    fixed(&s, -0.001, 2, 0);
+    append(&s, "|");
+    fixed(&s, 1e21, 1, 0);
+    append(&s, "|");
+    fixed(&s, f64.NAN, 2, 5);
+    assert_eq(s, "3.14|  -0.500|0.12|2|-0.00|1000000000000000000000.0|  NaN");
     free(s);
 }

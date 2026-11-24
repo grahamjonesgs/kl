@@ -217,6 +217,22 @@ pub fn bcd(n: u32) -> u32 {
     out
 }
 
+// ---- f64 (milestone N) -------------------------------------------------------
+
+/// `x` rounded to `places` decimals (half away from zero, as `round`) and
+/// shown as `fixed` shows it: `display.float(-3.14159, 2)` is "   -3.14".
+/// DASHES if it doesn't fit, and for NaN and the infinities.
+pub fn float(x: f64, places: u64) -> u64 {
+    if !x.is_finite() || places > 7 {
+        return DASHES;
+    }
+    let n = (x * 10.0.powi(places as i32)).round();
+    if n.abs() >= 1e8 {
+        return DASHES;
+    }
+    fixed(n as i64, places)
+}
+
 // ---- tests (`klc test lib/display.kl`; milestone P) ------------------------
 
 test fn bcd_digits() {
@@ -230,4 +246,12 @@ test fn put_and_digit() {
     assert_eq(digit(segs, 2), glyph('8'));
     assert_eq(digit(segs, 0), 0);
     assert_ne(glyph('1'), glyph('7'));
+}
+
+test fn floats() {
+    assert_eq(float(-3.14159, 2), fixed(-314, 2));
+    assert_eq(float(2.5, 0), dec(3));
+    assert_eq(float(0.05, 1), fixed(1, 1));
+    assert_eq(float(123456789.0, 0), DASHES);
+    assert_eq(float(f64.NAN, 1), DASHES);
 }

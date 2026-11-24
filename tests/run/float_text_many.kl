@@ -1,0 +1,77 @@
+// targets: x86
+// Milestone N (as float_text.kl, on the PC only: 20000 values): printing f64 as Rust's `{}` (at the top) and `{:?}` (inside
+// another value) does, `fmt.fixed` as its `{:.N}`, and parsing back with
+// `text.parse_float`, on 20000 values from a generator: every kind of f64
+// (huge, tiny, subnormal, NaN, the infinities) and "nice" decimals. The
+// hashes (FNV-1a of the texts) are what Rust's own formatting gives for the
+// same values (the generator in Rust is in milestone N's notes, plan §22).
+use fmt;
+use text;
+
+fn mix(h: u64, b: u8) -> u64 {
+    (h ^ b as u64) * 0x100000001b3
+}
+
+fn hs(h: u64, s: str) -> u64 {
+    var k = h;
+    for c in s {
+        k = mix(k, c);
+    }
+    k
+}
+
+fn main() {
+    var r: u64 = 0x2545F4914F6CDD1D;
+    var hd: u64 = 0xcbf29ce484222325;
+    var hg = hd;
+    var hf = hd;
+    var failed = 0;
+    let n = 20000;
+    for i in 0..n {
+        r ^= r << 13;
+        r ^= r >> 7;
+        r ^= r << 17;
+        let k = i % 4;
+        let bits = if k == 0 {
+            r
+        } else if k == 1 {
+            (r & 0x800FFFFFFFFFFFFF) | ((1023 + (r >> 52) % 64 - 32) << 52)
+        } else if k == 2 {
+            r & 0x000FFFFFFFFFFFFF
+        } else {
+            r % 2000001
+        };
+        let x = if k == 3 { (bits as f64 - 1000000.0) / 1000.0 } else { f64.from_bits(bits) };
+        let d = format(x);
+        hd = mix(hs(hd, d), '|');
+        match text.parse_float(d) {
+            Ok(y) => {
+                if y.to_bits() != x.to_bits() && !(x.is_nan() && y.is_nan()) {
+                    failed += 1;
+                }
+            }
+            Err(_) => failed += 1,
+        }
+        free(d);
+        let g = format([x]);
+        hg = mix(hs(hg, g), '|');
+        free(g);
+        var f: String = [];
+        fmt.fixed(&f, x, 0, 0);
+        append(&f, "|");
+        fmt.fixed(&f, x, 1, 0);
+        append(&f, "|");
+        fmt.fixed(&f, x, 3, 0);
+        append(&f, "|");
+        fmt.fixed(&f, x, 17, 0);
+        hf = mix(hs(hf, f), '|');
+        free(f);
+    }
+    print(n, " values\ndisplay ", hd, "\ndebug ", hg, "\nfixed ", hf, "\nround trips ", failed, " failed\n");
+}
+
+// out: 20000 values
+// out: display 9281098612601653466
+// out: debug 17786123184180983969
+// out: fixed 6295983212785474932
+// out: round trips 0 failed
