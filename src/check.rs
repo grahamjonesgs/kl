@@ -6186,8 +6186,9 @@ impl FnChecker<'_> {
     /// register given as a constant (it is part of the instruction), and
     /// only what the target's mode allows: a klausscpu-linux program runs
     /// in user mode, where MFSR reads only STATUS, TP and CYCLE, and MTSR,
-    /// WAIT, DELAY and the cache controller (MMIO) are the kernel's. False
-    /// after an error (reported).
+    /// WAIT, DELAY, the TLB instructions and the cache controller (MMIO)
+    /// are the kernel's; SYSCALL needs a kernel, so not on bare metal
+    /// (milestone Q2). False after an error (reported).
     fn intrinsic_ok(&mut self, id: usize, vals: &[hir::Expr], name_span: Span, span: Span) -> bool {
         let key = self.g.funcs[id].key.clone();
         let name = key.rsplit('.').next().unwrap_or(&key).to_string();
@@ -6217,12 +6218,21 @@ impl FnChecker<'_> {
             );
             return false;
         }
+        // SYSCALL asks a kernel, and bare metal has none (milestone Q2).
+        if name == "syscall" && self.opts.baremetal {
+            self.diags.push(
+                Diag::error(name_span, format!("`{shown}` asks the kernel for a system call, and a bare-metal program has no kernel"))
+                    .note(None, "SYSCALL raises an exception, and with no exception vector installed (Kl's bare-metal runtime installs none) the CPU stops")
+                    .help("call it under the board's Linux (`--target klausscpu-linux`), or use the devices directly on bare metal"),
+            );
+            return false;
+        }
         if !self.opts.user_mode {
             return true;
         }
         let user_ok = match name.as_str() {
             "mfsr" => sr.as_ref().is_some_and(|(n, _)| matches!(n.as_str(), "STATUS" | "TP" | "CYCLE")),
-            "cycle" | "fence" | "dcbz" => true,
+            "cycle" | "fence" | "dcbz" | "syscall" => true,
             _ => false,
         };
         if user_ok {
@@ -6237,6 +6247,7 @@ impl FnChecker<'_> {
             "mfsr" => d.note(None, "user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel"),
             "mtsr" => d.note(None, "under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer"),
             "wait" | "delay" => d.note(None, "WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)"),
+            "tlbwi" | "tlbr" | "tlbp" | "tlbinv" => d.note(None, "the TLB instructions are privileged: under Linux the TLB is the kernel's"),
             _ => d.note(None, "the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel"),
         };
         self.diags.push(d.help("build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode"));

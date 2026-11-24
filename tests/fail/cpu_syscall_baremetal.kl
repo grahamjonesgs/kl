@@ -1,0 +1,19 @@
+// Milestone Q2: a bare-metal program has no kernel to ask, so SYSCALL is a
+// compile error there (with no exception vector it would stop the CPU);
+// outside `unsafe` it is an error on every target.
+use cpu;
+
+fn main() {
+    let r = unsafe { cpu.syscall(64, 1, 0, 0, 0, 0, 0) };
+    let s = cpu.syscall(172, 0, 0, 0, 0, 0, 0);
+    unsafe {
+        cpu.tlbinv();
+    }
+}
+
+// flags: --target klausscpu-none
+// error: cpu_syscall_baremetal.kl:7:22: error: `cpu.syscall` asks the kernel for a system call, and a bare-metal program has no kernel
+// error: note: SYSCALL raises an exception, and with no exception vector installed (Kl's bare-metal runtime installs none) the CPU stops
+// error: help: call it under the board's Linux (`--target klausscpu-linux`), or use the devices directly on bare metal
+// error: cpu_syscall_baremetal.kl:8:13: error: calling the unsafe fn `cpu.syscall` needs an `unsafe` block
+// no-error: cpu_syscall_baremetal.kl:10

@@ -469,8 +469,12 @@ Chapter 14; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
 | `cpu.dcache_flush()`, `cpu.dcache_invalidate()`, `cpu.icache_invalidate()` | yes | no | |
 | `cpu.dcache_clean_range(a, n)`, `cpu.dcache_invalidate_range(a, n)`, `cpu.icache_invalidate_range(a, n)` | yes | no | |
 | `cpu.dcbz(a)` | yes | yes | yes |
+| `cpu.tlbwi()`, `cpu.tlbr()`, `cpu.tlbp()`, `cpu.tlbinv()` | yes | no | yes |
+| `cpu.syscall(n, a0, a1, a2, a3, a4, a5) -> i64` | no (no kernel) | yes | yes |
 
-The register argument is a constant. On the PC each is the mock's (logged).
+The register argument is a constant. On the PC each is the mock's (logged;
+its TLB has 32 entries; `syscall` does `read`, `write`, `getpid` and
+`gettid` as the PC's own and gives -38, ENOSYS, for the rest).
 
 ## Hardware syntax
 

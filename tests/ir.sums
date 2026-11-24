@@ -122,6 +122,8 @@ d77fe2362ce62e6b klausscpu-none tests/run/const_lengths.kl
 aca2d2cadfcc6566 x86_64-linux tests/run/control_flow.kl
 bbbcefe7677f806c klausscpu-linux tests/run/control_flow.kl
 30d8ab3f1612d955 klausscpu-none tests/run/control_flow.kl
+4e1c613f002505a1 x86_64-linux tests/run/cpu_syscall.kl
+fb82bbcbd6dae18b klausscpu-linux tests/run/cpu_syscall.kl
 37820daf1a1ca020 x86_64-linux tests/run/cpu_user.kl
 e585c19519a01cc0 klausscpu-linux tests/run/cpu_user.kl
 73b019aa14b1f290 klausscpu-none tests/run/cpu_user.kl
@@ -681,6 +683,8 @@ a2e4bd10956107c4 x86_64-linux tests/hw/consuming_warning.kl
 f107359aa5611c96 klausscpu-none tests/hw/cpu_baremetal.kl
 d40fbbc3c655bc0c x86_64-linux tests/hw/cpu_mock.kl
 8299592a27bd9187 klausscpu-none tests/hw/cpu_mock.kl
+6b440016342ef136 x86_64-linux tests/hw/cpu_tlb.kl
+72b86d4d8daa0bd8 klausscpu-none tests/hw/cpu_tlb.kl
 b452ea3e545df752 x86_64-linux tests/hw/fields.kl
 fd24bfb7af2ed5d3 klausscpu-none tests/hw/fields.kl
 b9980768e7e25a40 klausscpu-none tests/hw/irq_ack.kl

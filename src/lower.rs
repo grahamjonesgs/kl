@@ -553,6 +553,8 @@ const CPU_WAIT_DECL: &str = "declare void @kl_cpu_wait() #0";
 const CPU_DELAY_DECL: &str = "declare void @kl_cpu_delay(i64) #0";
 const CPU_DCBZ_DECL: &str = "declare void @kl_cpu_dcbz(i64) #0";
 const CPU_CACHE_DECL: &str = "declare void @kl_cpu_cache(i64, i64, i64) #0";
+const CPU_TLB_DECL: &str = "declare void @kl_cpu_tlb(i64) #0";
+const CPU_SYSCALL_DECL: &str = "declare i64 @kl_cpu_syscall(i64, i64, i64, i64, i64, i64, i64) #0";
 
 /// `os.eprint`'s runtime functions (milestone S), declared when used.
 const EPRINT_DECLS: [&str; 4] = [
@@ -3165,7 +3167,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// A call of one of lib/cpu.kl's intrinsics (milestone H). On
     /// KlaussCPU an instruction in inline assembly (MFSR, MTSR, WAIT,
-    /// DELAYR, DCBZ), side-effecting and a compiler barrier for memory;
+    /// DELAYR, DCBZ, TLBWI, TLBR, TLBP, TLBINV), side-effecting and a
+    /// compiler barrier for memory; SYSCALL a runtime function;
     /// the cache operations a runtime function writing the cache
     /// controller's registers (bare metal; the checker refuses them under
     /// Linux). On the PC the mock's functions, which log what they do.
@@ -3256,6 +3259,25 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     self.emit(format!("call void asm sideeffect \"dcbz $0\", \"r,~{{memory}}\"(i64 {v})"));
                 }
                 Val::None
+            }
+            // Milestone Q2: the TLB's instructions, and SYSCALL (a runtime
+            // function on every target that has it: it writes Kl's
+            // buffered standard output out first; the checker refuses it
+            // on bare metal).
+            "tlbwi" | "tlbr" | "tlbp" | "tlbinv" => {
+                if mock {
+                    let op = ["tlbwi", "tlbr", "tlbp", "tlbinv"].iter().position(|n| *n == name).unwrap();
+                    self.need_decl(CPU_TLB_DECL);
+                    self.emit(format!("call void @kl_cpu_tlb(i64 {op})"));
+                } else {
+                    self.emit(format!("call void asm sideeffect \"{name}\", \"~{{memory}}\"()"));
+                }
+                Val::None
+            }
+            "syscall" => {
+                self.need_decl(CPU_SYSCALL_DECL);
+                let a: Vec<String> = vals.iter().map(|v| format!("i64 {v}")).collect();
+                Val::S(self.val(format!("call i64 @kl_cpu_syscall({})", a.join(", "))))
             }
             other => unreachable!("no intrinsic `{other}` in lib/cpu.kl"),
         }

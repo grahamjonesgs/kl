@@ -326,6 +326,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     floats(s)?;
     patterns_q2(s)?;
     range_values(s)?;
+    hardware_q2(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -602,6 +603,29 @@ fn range_values(s: &mut Session) -> Result<(), String> {
     let c = s.request(559, "textDocument/completion", &at(&uri, pos(&typing, "    q.\n", 0, 6)))?;
     has("completion of a RangeInclusive's methods", &c, &[r#""label":"start""#, r#""label":"end""#, r#""label":"contains""#, r#""kind":2"#])?;
     lacks("completion of a RangeInclusive's methods", &c, &[r#""kind":5"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2's hardware items: hover on the TLB intrinsics and
+/// `cpu.syscall`, signature help for `syscall`, completion after `cpu.`.
+fn hardware_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use cpu;\n\nfn main() {\n    unsafe {\n        cpu.tlbwi();\n        let pid = cpu.syscall(172, 0, 0, 0, 0, 0, 0);\n        print(pid);\n    }\n}\n";
+    let uri = format!("file://{}", dir.join("hardware_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with Q2's intrinsics", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(560, "textDocument/hover", &at(&uri, pos(text, "tlbwi", 0, 1)))?;
+    has("hover on a TLB intrinsic", &h, &["unsafe fn cpu.tlbwi()", "TLB_INDEX", "an intrinsic"])?;
+    let h = s.request(561, "textDocument/hover", &at(&uri, pos(text, "syscall", 0, 1)))?;
+    has("hover on syscall", &h, &["unsafe fn cpu.syscall(n: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64", "ENOSYS"])?;
+    let sh = result(s.request(562, "textDocument/signatureHelp", &at(&uri, pos(text, "172, 0", 0, 5))))?;
+    has("signature help for syscall", &sig_label(&sh), &["[a0: u64]"])?;
+    let typing = text.replace("        print(pid);", "        print(pid);\n        cpu.\n");
+    change(s, &uri, 2, &typing);
+    let c = s.request(563, "textDocument/completion", &at(&uri, pos(&typing, "cpu.\n", 0, 4)))?;
+    has("completion of the cpu module", &c, &[r#""label":"tlbwi""#, r#""label":"tlbr""#, r#""label":"tlbp""#, r#""label":"tlbinv""#, r#""label":"syscall""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

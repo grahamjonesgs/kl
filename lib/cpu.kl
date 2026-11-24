@@ -1,8 +1,8 @@
 //! KlaussCPU's own instructions and registers, as intrinsics (milestone H):
 //! `use cpu;`. klc makes each call's code itself: an instruction on
-//! KlaussCPU (MFSR, MTSR, WAIT, DELAYR, DCBZ), the cache controller's
-//! registers, or on the PC a mock that logs what it does (as register
-//! accesses are logged, chapter 14).
+//! KlaussCPU (MFSR, MTSR, WAIT, DELAYR, DCBZ, the TLB's, SYSCALL), the
+//! cache controller's registers, or on the PC a mock that logs what it
+//! does (as register accesses are logged, chapter 14).
 //!
 //! Some need supervisor mode, which only a bare-metal program has: under
 //! Linux (`--target klausscpu-linux`) they are compile errors. User mode
@@ -18,6 +18,8 @@
 //! | `fence()` | yes | yes | no |
 //! | the cache operations | yes | no | no |
 //! | `dcbz(addr)` | yes | yes | yes |
+//! | `tlbwi()`, `tlbr()`, `tlbp()`, `tlbinv()` | yes | no | yes |
+//! | `syscall(n, a0, ..., a5)` | no (no kernel) | yes | yes |
 //!
 //! ```kl
 //! use cpu;
@@ -191,3 +193,82 @@ pub fn icache_invalidate_range(addr: u64, len: u64);
 /// use it. `unsafe`: it writes the whole line, whatever is in it.
 #[intrinsic]
 pub unsafe fn dcbz(addr: u64);
+
+/// TLBWI: writes TLB entry `TLB_INDEX` (`[4:0]`) from `TLB_HI` (VPN
+/// `[31:16]`, G `[8]`, ASID `[7:0]`) and `TLB_LO` (PFN `[26:16]`, X `[3]`,
+/// W `[2]`, R `[1]`, V `[0]`) (CPU_ARCHITECTURE.md §13.4). Write the three
+/// registers with `mtsr` first. Bare metal only, and only on a bitstream
+/// with the TLB (`CPU_FEATURES[2]`; elsewhere an illegal instruction that
+/// stops the CPU); on the PC the mock's TLB of 32 entries. `unsafe`: once
+/// translation is on (`Sr.STATUS` TE), a wrong entry maps memory Kl's
+/// checks know nothing of.
+///
+/// ```kl
+/// use cpu;
+///
+/// fn main() {
+///     unsafe {
+///         cpu.mtsr(cpu.Sr.TLB_HI, 0x0042_0000);
+///         cpu.mtsr(cpu.Sr.TLB_LO, 0x0003_0000 | 0x7);
+///         cpu.mtsr(cpu.Sr.TLB_INDEX, 3);
+///         cpu.tlbwi();
+///         cpu.mtsr(cpu.Sr.TLB_HI, 0x0042_0000);
+///         cpu.tlbp();
+///     }
+///     assert_eq(cpu.mfsr(cpu.Sr.TLB_INDEX), 3);
+/// }
+/// ```
+#[intrinsic]
+pub unsafe fn tlbwi();
+
+/// TLBR: reads TLB entry `TLB_INDEX` into `TLB_HI` and `TLB_LO`. Bare
+/// metal only, on a bitstream with the TLB (on the PC, the mock's).
+/// `unsafe`, as every TLB instruction: it overwrites `TLB_HI`, which a
+/// TLB-miss handler may be using.
+#[intrinsic]
+pub unsafe fn tlbr();
+
+/// TLBP: looks `TLB_HI`'s VPN and ASID up in the TLB (an entry with G
+/// matches every ASID): on a hit `TLB_INDEX` becomes the entry's index,
+/// on a miss its `[31]` (P) is set and the index bits stay. Bare metal
+/// only, on a bitstream with the TLB (on the PC, the mock's). `unsafe`,
+/// as every TLB instruction.
+#[intrinsic]
+pub unsafe fn tlbp();
+
+/// TLBINV: clears V in every TLB entry (also discarding the fetch side's
+/// translations and the LR/SC reservation). Bare metal only, on a
+/// bitstream with the TLB (on the PC, the mock's). `unsafe`: with
+/// translation on, every user-segment access then misses.
+#[intrinsic]
+pub unsafe fn tlbinv();
+
+/// SYSCALL under the board's Linux: system call `n` with the arguments
+/// `a0` to `a5` (klausscpu's Linux ABI: `n` in r12, the arguments in r0 to
+/// r5; the numbers are Linux's generic ones, `write` 64, `getpid` 172),
+/// giving the kernel's result: a negative errno on failure (`-38`,
+/// ENOSYS, for a number the kernel lacks), as the raw system call does.
+/// Pass 0 for the arguments a call doesn't take, and pointers as `p as
+/// u64`. Kl's buffered standard output is written out first, so output
+/// stays in order. `unsafe`: the kernel reads and writes what the
+/// arguments point to, which Kl can't check.
+///
+/// On the PC the mock does `read` (63), `write` (64), `getpid` (172) and
+/// `gettid` (178) as the PC's own system calls, and gives `-38` (ENOSYS)
+/// for every other number, logging each (`syscall write @0x40 -> 0x6`), so
+/// that a program behaves alike on both. Bare metal has no kernel: SYSCALL
+/// would raise an exception, which with no vector installed stops the CPU,
+/// so there it is a compile error.
+///
+/// ```kl
+/// use cpu;
+///
+/// fn main() {
+///     let pid = unsafe { cpu.syscall(172, 0, 0, 0, 0, 0, 0) };
+///     assert(pid > 0);
+///     let none = unsafe { cpu.syscall(9999, 0, 0, 0, 0, 0, 0) };
+///     assert_eq(none, -38);
+/// }
+/// ```
+#[intrinsic]
+pub unsafe fn syscall(n: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64;

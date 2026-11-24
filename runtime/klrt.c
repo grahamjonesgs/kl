@@ -2878,6 +2878,97 @@ void kl_cpu_dcbz(uint64_t addr)
 	errno = e;
 	kl_irq_restore(on);
 }
+
+/* The TLB (milestone Q2): 32 entries, as the board's, of {TLB_HI, TLB_LO}
+ * with the bits the registers have (klausscc's TLB_HI_BITS, TLB_LO_BITS);
+ * the index is TLB_INDEX's [4:0]. kl_cpu_tlb(op): 0 TLBWI, 1 TLBR, 2 TLBP,
+ * 3 TLBINV, as CPU_ARCHITECTURE.md §13.4 (and klausscc's mmu.rs) say. */
+#define MOCK_TLB 32
+#define MOCK_TLB_HI_BITS 0xffff01ffu
+#define MOCK_TLB_LO_BITS 0x07ff000fu
+static struct {
+	uint32_t hi, lo;
+} mock_tlb[MOCK_TLB];
+
+void kl_cpu_tlb(int64_t op)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	unsigned i = (unsigned)(mock_sr[0x32] & (MOCK_TLB - 1));
+	switch (op) {
+	case 0:
+		mock_tlb[i].hi = (uint32_t)mock_sr[0x30] & MOCK_TLB_HI_BITS;
+		mock_tlb[i].lo = (uint32_t)mock_sr[0x31] & MOCK_TLB_LO_BITS;
+		mock_log("tlbwi", "cpu", 3, i, " = ", (uint64_t)mock_tlb[i].hi << 32 | mock_tlb[i].lo);
+		break;
+	case 1:
+		mock_sr[0x30] = mock_tlb[i].hi;
+		mock_sr[0x31] = mock_tlb[i].lo;
+		mock_log("tlbr ", "cpu", 3, i, " -> ", (uint64_t)mock_tlb[i].hi << 32 | mock_tlb[i].lo);
+		break;
+	case 2: {
+		/* A valid entry of TLB_HI's VPN, global or of TLB_HI's ASID. */
+		uint32_t hi = (uint32_t)mock_sr[0x30];
+		int hit = -1;
+		for (int k = 0; k < MOCK_TLB && hit < 0; k++)
+			if ((mock_tlb[k].lo & 1u) && (mock_tlb[k].hi >> 16) == (hi >> 16) &&
+			    ((mock_tlb[k].hi & 0x100u) || (mock_tlb[k].hi & 0xffu) == (hi & 0xffu)))
+				hit = k;
+		if (hit >= 0)
+			mock_sr[0x32] = (uint64_t)hit;
+		else
+			mock_sr[0x32] |= 1u << 31;
+		mock_log("tlbp ", "cpu", 3, hi, " -> ", mock_sr[0x32]);
+		break;
+	}
+	default:
+		for (int k = 0; k < MOCK_TLB; k++)
+			mock_tlb[k].lo &= ~1u;
+		mock_log("tlbinv", "cpu", 3, 0, " entries ", MOCK_TLB);
+	}
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+/* SYSCALL (milestone Q2): the board's Linux numbers (the generic ones)
+ * that mean the same on the PC run as the PC's own system calls; every
+ * other number is ENOSYS, as an unknown one is under Linux. Each is
+ * logged. Kl's buffered standard output goes out first, as on the board. */
+#include <sys/syscall.h>
+int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
+{
+	(void)a3;
+	(void)a4;
+	(void)a5;
+	flush_stdout();
+	int e = errno;
+	const char *what = "nosys";
+	long r = -1;
+	errno = ENOSYS;
+	switch (n) {
+	case 63:
+		what = "read";
+		r = syscall(SYS_read, (long)a0, (long)a1, (long)a2);
+		break;
+	case 64:
+		what = "write";
+		r = syscall(SYS_write, (long)a0, (long)a1, (long)a2);
+		break;
+	case 172:
+		what = "getpid";
+		r = syscall(SYS_getpid);
+		break;
+	case 178:
+		what = "gettid";
+		r = syscall(SYS_gettid);
+		break;
+	}
+	int64_t v = r == -1 ? -(int64_t)errno : (int64_t)r;
+	mock_log("syscall", what, (int64_t)strlen(what), (uint64_t)n, " -> ", (uint64_t)v);
+	errno = e;
+	return v;
+}
 #elif !defined(KL_BAREMETAL) && !defined(__klausscpu__)
 /* x86_64 with --mmio linux (the Linux backend on the PC, for tests): the
  * CPU's intrinsics have no mock here. */
@@ -2892,4 +2983,28 @@ void kl_cpu_wait(void) { no_cpu(); }
 void kl_cpu_delay(uint64_t units) { (void)units; no_cpu(); }
 void kl_cpu_dcbz(uint64_t addr) { (void)addr; no_cpu(); }
 void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len) { (void)op; (void)addr; (void)len; no_cpu(); }
+void kl_cpu_tlb(int64_t op) { (void)op; no_cpu(); }
+int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
+{
+	(void)n; (void)a0; (void)a1; (void)a2; (void)a3; (void)a4; (void)a5;
+	no_cpu();
+}
+#elif defined(__klausscpu__) && !defined(KL_BAREMETAL)
+/* SYSCALL under the board's Linux (milestone Q2): klausscpu's ABI, as
+ * musl's arch/klausscpu/syscall_arch.h: the number in r12, the arguments
+ * in r0-r5, the result in r12 (a negative errno on failure). Kl's buffered
+ * standard output goes out first, so the output stays in order. */
+int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
+{
+	flush_stdout();
+	register long r12 __asm__("r12") = (long)n;
+	register long r0 __asm__("r0") = (long)a0;
+	register long r1 __asm__("r1") = (long)a1;
+	register long r2 __asm__("r2") = (long)a2;
+	register long r3 __asm__("r3") = (long)a3;
+	register long r4 __asm__("r4") = (long)a4;
+	register long r5 __asm__("r5") = (long)a5;
+	__asm__ __volatile__("syscall" : "+r"(r12) : "r"(r0), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5) : "memory");
+	return r12;
+}
 #endif
