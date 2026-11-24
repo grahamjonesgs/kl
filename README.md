@@ -2128,9 +2128,12 @@ src/ide.rs recording what the checker resolves. It gives:
   range and text, null off a name, an error saying why a name can't be
   renamed) and `textDocument/rename`, a WorkspaceEdit (`changes` by URI)
   over every file of the program, files that aren't open included, and
-  for a module's item over every program that uses the module (the open
-  documents with `fn main`, and the files with `fn main` next to the
-  module that `use` it). Locals and parameters, functions and methods,
+  for a module's item over every program and module that loads the
+  module's file, directly or through other modules (every file with `fn
+  main` in its directory and every open document analysed, an open one
+  from its editor; at most 400 files). With the client's
+  `documentChanges`, the answer is those, each open document with its
+  version. Locals and parameters, functions and methods,
   structs, enums, fields, variants, top-level variables and constants, and
   labels; what is renamed is what the checker resolved, plus `impl T` and
   `use m.{x}` lists; strings and comments never. Refused with a message:
@@ -2140,8 +2143,10 @@ src/ide.rs recording what the checker resolves. It gives:
   a new name that isn't an identifier or is a keyword or built-in name,
   and clashes (an item of the module, a field or method of the type, a
   variant, a label around or inside, a local or item visible where the
-  name is declared or used). Then the program with the edits is checked
-  again: no new error, and every name must refer to what it did;
+  name is declared or used), and a name that also appears where the
+  checker didn't look (after an error), named with that error. Then the
+  program with the edits is checked again: no new error, and every name
+  (an unknown one too) must refer to what it did;
 - signature help (L, src/lsp_sig.rs): inside a call's parentheses
   (triggered by `(` and `,`), the signature, the active parameter and the
   `///` doc comment; the call is found in the tokens and the callee in the
@@ -2156,6 +2161,8 @@ src/ide.rs recording what the checker resolves. It gives:
   `export` removed, "did you mean", `m.x` for a module's item) and two the
   server makes (`use m;` for a module that exists, `pub` on another
   module's item), on a module's document too, never in klc's libraries.
+  "Did you mean" suggests only names that fit the place (a value, a
+  constant in a constant, a module or type before `.`, a visible method).
 
 A refusal, or a failure inside one of the last three, is an error
 response with a message; the server goes on.

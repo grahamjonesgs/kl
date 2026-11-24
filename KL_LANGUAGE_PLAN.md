@@ -240,12 +240,15 @@ the program again with the edits (no new error, every name meaning what it
 did); signature help in calls, also on lines that don't parse; quick fixes
 from the checker's diagnostics (12 kinds, among them `unsafe { }` around a
 call, `let` to `var`, `use m;`, `pub` in a module, and "did you mean",
-now in the checker's messages). VS Code 0.5.0. Commits L1–L6 (91985bb,
-f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, L6). `cargo test` 3743/3743
-and 44 unit tests, debug and release (3743 and 31 before: the language
-server's session is one job of the suite); editors/vscode-test 93/93 (85
-before). The IR of every program unchanged. Not yet reviewed or run on the
-board.
+now in the checker's messages). VS Code 0.5.1. Commits L1–L6 (91985bb,
+f800885, 6dc283a, 07a4371, b538109, 9dd1fe4, c2b26e7); then an independent
+review's fixes, L7–L11 (d132cab, b6bf96c, a483282, be80d1b, L11): a
+module's users reached through other modules, a safety net for names in
+code the checker skipped, quick fixes and "did you mean" that stay right.
+`cargo test` 3743/3743 and 61 unit tests, debug and release (3743 and 31
+before: the language server's session is one job of the suite);
+editors/vscode-test 94/94 (85 before). The IR of every program unchanged.
+Not yet run on the board.
 
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
@@ -2949,7 +2952,8 @@ review**), and why:
   main`, and the files with `fn main` in the module's directory that `use`
   it (at most 400 scanned). Programs elsewhere are not searched (a module
   is found next to the file that uses it, so they would be in that
-  directory or open).
+  directory or open). Changed after the review (below, MAJOR 1): every
+  program and module there that loads the file, directly or not.
 - **Labels** take a new name with or without the quote; a label of a loop
   around or inside one of the same name refuses. Renaming to the same name
   gives an empty edit.
@@ -2999,6 +3003,11 @@ Invariants for a reviewer to attack:
 7. Compilation is unchanged: fixes are never rendered; the "did you mean"
    lines are the only change in klc's output; every program's IR is
    unchanged (tests/ir.sums).
+8. (After the review.) No identifier equal to the old or the new name is
+   left, in any file of any program renamed in, outside the edits and the
+   spans the checker recorded or syntax holds (`unchecked_names`); and
+   every program or module of the module's directory that loads it is
+   renamed in, or the rename is refused.
 
 Tests: src/lsp_tests.rs (in process, with a server writing to memory):
 `rename_keeps_the_program` (every renamable name of 20 programs, 644
@@ -3029,3 +3038,88 @@ IR; the fuzzers: 892 425 requests at every position of the 213 files of
 tests/run, and 1 302 930 in 5000 rounds of broken text
 (`KL_FUZZ_BROKEN=5000`), with no panic or internal error;
 target/kl-native.tar.gz rebuilt (the board's klc has the new server).
+
+**Review (2026-11-24)**: an independent Opus agent attacked L. No
+blocker; rename held in programs without errors. Fixed in L7 onwards, each
+with a regression test; the coordinator's decisions are marked
+(**decided by Claude, for Graham to review**):
+- **MAJOR 1** (L9 a483282): a module's item wasn't renamed in a program
+  that reaches the module through another module (`programs_using`'s
+  textual `use NAME` prefilter skipped it, and the module was then checked
+  alone). *Decided*: every file with `fn main` in the module's directory
+  (and every open document) is analysed, kept when its program loads the
+  module's file; a module there that uses it but that no program reaches
+  is analysed as a module and renamed too; a file that mentions the module
+  but can't be analysed (not UTF-8, klc failed on it) or doesn't parse
+  refuses, named (lsp_tests `rename_reaches_every_user_of_a_module`).
+- **MAJOR 2** (L9): uses in code the checker skipped because of an error
+  (an `impl` of a misspelled type, a function defined twice, a `var` in a
+  constant's value) weren't renamed. *Decided*: a textual safety net
+  (`unchecked_names`): after the edits, every identifier equal to the old
+  or the new name in each program's files must be an edit or inside a
+  recorded span (any use or declaration, or syntax: `use` declarations,
+  `impl T` headers, devices, handlers' headers, `wait ... within` units),
+  else refused: "`gx` at main.kl:4:25 isn't checked because of an error
+  at main.kl:3:6 (unknown type `Pointt`): ... fix that first". An
+  unknown name (an error at exactly that name) is left to `verify`, which
+  refuses capturing it (`rename_refuses_names_in_unchecked_code`,
+  `rename_never_captures_an_unknown_name`).
+- m3 (L9): the scan read an open document from the disk; it now reads
+  every open document from its editor.
+- m4 (L8): `unsafe { mk() }.show();` doesn't parse: the fix puts the
+  wrapped call in parentheses when a postfix (`.`, `[`, `?`) follows, at
+  a statement's start or not (`(unsafe { mk() }).show()`).
+- m5 (L8): `shared` is offered only for a type that can be shared.
+- m6 (L8): *decided* (of the two options): no `pub` fix for an item that
+  shows a type of its module that isn't `pub`, rather than making those
+  types `pub` in the same fix.
+- m7 (L8): no `use m;` where `m` names a local, parameter, item or device
+  of the file; inserted just after the last `use`'s `;`, or at the first
+  token when a comment ends on the first item's line, never inside a
+  comment.
+- m8 (L7): "did you mean" filtered by kind and place: values where a value
+  is needed (no built-in function, module, `extern` or `unsafe` fn),
+  modules, types and devices also before `.`, only constants in a
+  constant's value, functions and built-ins (and local function values)
+  for an unknown function, methods visible from the calling module; of
+  equally close names a swap of neighbours first (`i46`: `i64`).
+- m9 (L7): "did you mean" was quadratic (3000 unknown names: 7.4 s). The
+  items' names are made once per module and kind (`Globals::item_names`);
+  candidates whose length or letters (a bag distance, a lower bound)
+  differ by more than the limit are skipped; the distance is computed in a
+  band with an early exit. 0.26 s (`did_you_mean_is_linear`, bound 20 s).
+- m10 (L9): `verify` wasn't exercised. Tests: a capture of an unknown name
+  refused (kills "verify returns Ok" and "the meaning check disabled"); a
+  longer name on lines with several edits; r01 and r02; a two-letter
+  typo with no suggestion (kills the short-name limit's mutant); the
+  property test's `rename_to_other_names` (names three characters longer:
+  the same IR but for numbers, and renaming back gives the original text;
+  names other definitions have: refused or compiled and renamed back).
+  `same_def`'s check of the definition's kind is an equivalent mutant: no
+  two definitions of any program of tests/run, tests/fail, examples or
+  lib share a declaration span (`declarations_are_unique`); the check
+  stays as a guard. Renaming back may be refused by the strict clash rule
+  where the program itself shadows (a parameter `t` and a local `t`), or
+  for a kept word (`raw`); the test accepts those refusals only.
+- m11 (L9): prepareRename and rename on a `use m.{x}` entry.
+- m12 (L9, L10 be80d1b): *decided*: with the client's `documentChanges`,
+  rename answers them with each open document's version; VS Code 0.5.1
+  applies nothing if any open document the edit touches changed.
+- NIT 13: rename in a document that isn't open says so (it panicked,
+  caught). NIT 14: more than 400 `.kl` files in the module's directory
+  refuses, with a message (it was a silent cap). NIT 15: programs are
+  documents that parse with a `fn main` (`has_main`), not text containing
+  it. NIT 16: every `impl T` header is recorded in the syntax tree
+  (`ast::Module::impls`), an empty block's too, and renamed with `T`.
+- Also: `let _` isn't renamable (the property test over every program
+  found it).
+
+After the review's fixes (L7–L11): `cargo test` 3743/3743 and 61 unit
+tests, debug and release; editors/vscode-test 94/94; tests/ir.sums
+unchanged; `KL_RENAME_ALL=1`: 5192 names in 241 programs renamed to the
+same IR, 5207 to names three characters longer (the same IR but for
+numbers, and back to the original text), and to names the program already
+has 684 renamed (compiled, and back) and 4436 refused; the fuzzers as
+before (892 425 requests at every position of tests/run; 154 384 on
+broken text), no panic or internal error; target/kl-native.tar.gz
+rebuilt.

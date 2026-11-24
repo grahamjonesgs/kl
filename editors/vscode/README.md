@@ -18,7 +18,8 @@ no npm, no build step.
 - **Rename, signature help and quick fixes** (0.5.0): F2 renames what the
   name refers to in every file of the program (files not open included);
   when klc refuses (a built-in, a library's item, a clash), VS Code shows
-  its message. Signature help appears on `(` and `,`. The light bulb
+  its message. Since 0.5.1 a rename isn't applied if an open file it
+  changes was edited while klc worked. Signature help appears on `(` and `,`. The light bulb
   (Ctrl+.) offers the checker's mechanical fixes: `unsafe { }` around a
   call, `let` to `var`, a misspelled name, `use m;`, `pub` in a module, and
   more (the guide's chapter 19).

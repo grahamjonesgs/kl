@@ -120,10 +120,13 @@ It knows what each name means, as go to definition does, so another
 variable that happens to have the same name is left alone, and so are
 strings and comments. A module's item is renamed in the module's file, in
 every file that uses it (`shapes.area`, and the `use shapes.{area}` list),
-and in the other programs next to the module that use it, whether their
-files are open or not; VS Code leaves the files it changed unsaved, to
-look at before saving (Undo puts them back). Renaming a type keeps `Self`,
-which still means it.
+and in every program and module next to the module that uses it, directly
+or through other modules, whether their files are open or not (klc reads
+an open file from its editor); VS Code leaves the files it changed
+unsaved, to look at before saving (Undo puts them back), and applies
+nothing if one of the open files changed while klc worked. Renaming a
+type keeps `Self`, which still means it. F2 works on a name in a `use
+shapes.{area}` list too.
 
 When a rename can't be done safely, nothing changes and the message says
 why. Some names can't be renamed at all: Kl's built-ins (`print`, `Some`),
@@ -136,9 +139,15 @@ it mustn't clash: another item of the module, field or method of the
 same type, variant of the same enum, or a label of a loop around or inside
 it; or a variable or item already visible where the name is written, which
 would hide it or be hidden. A program with a syntax error can't be renamed
-until it parses, since what doesn't parse can't be searched. As a last
-check, klc checks the program with the change made: it must have no new
-error, and every other name must still mean what it meant.
+until it parses, since what doesn't parse can't be searched; nor can a
+name that also appears in code klc skipped because of another error
+(a function defined twice, an `impl` of a misspelled type): the message
+says where, and which error to fix first. Neither can a module's item
+when a file next to the module mentions the module but doesn't parse, or
+when the directory has more than 400 `.kl` files to look through. As a
+last check, klc checks the program with the change made: it must have no
+new error, and every other name, an unknown one too, must still mean what
+it meant.
 
 **Signature help** appears when you type `(` or `,` in a call: the
 function's signature with the parameter you are at in bold and its `///`
@@ -155,16 +164,23 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 
 | Problem | Fix |
 |---|---|
-| calling an `extern fn` or `unsafe fn` outside `unsafe` | wrap the call in `unsafe { }` |
+| calling an `extern fn` or `unsafe fn` outside `unsafe` | wrap the call in `unsafe { }` (in parentheses when `.x`, `[i]` or `?` follows: `(unsafe { mk() }).show()`) |
 | changing a `let` local (`x = 2`, `append(&xs, ...)`) | declare it with `var` |
 | `Option.Some(x)`, `Result.Ok(v)`, as a value or a pattern | `Some(x)`, `Ok(v)` |
-| a variable a handler and `main` share isn't `shared` | `shared var` |
+| a variable a handler and `main` share isn't `shared` | `shared var` (when its type can be shared) |
 | `shared let` (it never changes) | remove `shared` |
 | an `unsafe` block that needs none, `unsafe extern fn`, `export fn main` | remove the word |
 | a misspelled name, type, field, method, variant or module item ("did you mean `count`?") | the name it means |
-| `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours) | add `use text;` |
+| `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours; not when `text` names something of the file) | add `use text;` |
 | a module's item used without its module (`area` for `shapes.area`) | write `shapes.area` |
-| another module's item that isn't `pub` | add `pub` in that module's file |
+| another module's item that isn't `pub` | add `pub` in that module's file (not when it shows a type of its module that isn't `pub`) |
+
+"Did you mean" suggests only what fits there: a value where a value is
+needed (not a module or `print`), a constant in a constant's value, a
+module or type before a `.`, a method the calling module may call; of
+two equally close names, a swap of two letters first (`i46`: `i64`).
+Names of one or two letters get a suggestion only for a difference of
+case.
 
 Each fix only gets past its own problem: making `x` a `var` can't decide
 whether changing it was right. Fixes are offered on a module's file too,
