@@ -250,9 +250,9 @@ fdaf7628dffde104 klausscpu-linux tests/run/float_extern_libm.kl
 4c035f7e228b8f4b x86_64-linux tests/run/float_fixed_places.kl
 5bf68596c0abc94d klausscpu-linux tests/run/float_fixed_places.kl
 a8ff572cb18ad23b klausscpu-none tests/run/float_fixed_places.kl
-d1960ba6c8ed6987 x86_64-linux tests/run/float_fold.kl
-a446e2bc67b4a335 klausscpu-linux tests/run/float_fold.kl
-bb3f465309dc981f klausscpu-none tests/run/float_fold.kl
+b802839245dd014e x86_64-linux tests/run/float_fold.kl
+b3346c99391a8b08 klausscpu-linux tests/run/float_fold.kl
+322f8eb68fdf11ac klausscpu-none tests/run/float_fold.kl
 2f3fe098d60ae2d5 x86_64-linux tests/run/float_methods.kl
 963724439660e73f klausscpu-linux tests/run/float_methods.kl
 bd745453bdb48601 klausscpu-none tests/run/float_methods.kl

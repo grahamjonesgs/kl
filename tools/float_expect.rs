@@ -77,6 +77,12 @@ fn fold() {
         f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 9007199254740992.0, 4503599627370495.5, 9223372036854775808.0, 18446744073709551616.0, -9223372036854775808.0,
         9223372036854774784.0, 18446744073709549568.0, 255.9, -128.9, 2147483647.9, 4294967295.5, 1e19, -1e19, 7.0, -7.5];
     let n = vals.len();
+    // The binary operations on a smaller set (every pair: the file stays
+    // small enough for the language server's every-position test), named
+    // A, B, ...: zeros, a subnormal, ones, a tie, MAX, the infinities, NaN.
+    let bvals: Vec<f64> = vec![0.0, -0.0, 5e-324, 1.0, -1.0, 0.5, -2.5, 0.1, 1e300, f64::MAX, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+    let bn = bvals.len();
+    let bname = |i: usize| ((b'A' + i as u8) as char).to_string();
     let ints = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
     let ivals: Vec<i128> = vec![0, 1, -1, 127, -128, 255, 32767, -32768, 65535, (1 << 31) - 1, -(1 << 31), (1 << 32) - 1, (1 << 53) + 1, (1 << 53) + 3, -((1 << 53) + 1),
         (1 << 63) - 1, -(1 << 63), (1 << 62) + 513, (1 << 64) - 1, (1 << 63) + 1025, (1 << 63) + 1024, (1 << 64) - 1025, (1 << 64) - 1024];
@@ -91,6 +97,7 @@ fn fold() {
     p += "// (FNV-1a of the bits); written by `tools/float_expect.rs fold`, which\n";
     p += "// computes the hashes with Rust's run-time operations.\n";
     for (i, &x) in vals.iter().enumerate() { p += &format!("let V{i}: f64 = {};\n", kl_lit(x)); }
+    for (i, &x) in bvals.iter().enumerate() { p += &format!("let {}: f64 = {};\n", bname(i), kl_lit(x)); }
     let mut consts: Vec<(String, &str, i128)> = Vec::new();
     for t in ints { let (lo, hi) = range(t); for &v in &ivals { if lo <= v && v <= hi { consts.push((format!("{}_{}{}", t.to_uppercase(), v.unsigned_abs(), if v < 0 { "N" } else { "" }), t, v)); } } }
     for (name, t, v) in &consts { p += &format!("let {name}: {t} = {v};\n"); }
@@ -99,16 +106,16 @@ fn fold() {
     let mut out: Vec<(String, u64)> = Vec::new();
     let mut main = String::new();
     for (name, op, f) in &ops {
-        let es: Vec<String> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| format!("V{i} {op} V{j}")).collect();
+        let es: Vec<String> = (0..bn).flat_map(|i| (0..bn).map(move |j| (i, j))).map(|(i, j)| format!("{} {op} {}", bname(i), bname(j))).collect();
         p += &format!("let {name}: [{}]f64 = [{}];\n", es.len(), es.join(", "));
-        let mut h = H0; for i in 0..n { for j in 0..n { h = mix(h, canon(f(vals[i], vals[j]))); } }
+        let mut h = H0; for i in 0..bn { for j in 0..bn { h = mix(h, canon(f(bvals[i], bvals[j]))); } }
         out.push((name.to_lowercase(), h));
         main += &format!("    print(\"{}\", \" \", hf({name}[..]), \"\\n\");\n", name.to_lowercase());
     }
     for (name, op, f) in &cmps {
-        let es: Vec<String> = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).map(|(i, j)| format!("V{i} {op} V{j}")).collect();
+        let es: Vec<String> = (0..bn).flat_map(|i| (0..bn).map(move |j| (i, j))).map(|(i, j)| format!("{} {op} {}", bname(i), bname(j))).collect();
         p += &format!("let {name}: [{}]bool = [{}];\n", es.len(), es.join(", "));
-        let mut h = H0; for i in 0..n { for j in 0..n { h = mix(h, f(vals[i], vals[j]) as u64); } }
+        let mut h = H0; for i in 0..bn { for j in 0..bn { h = mix(h, f(bvals[i], bvals[j]) as u64); } }
         out.push((name.to_lowercase(), h));
         main += &format!("    print(\"{}\", \" \", hb({name}[..]), \"\\n\");\n", name.to_lowercase());
     }
