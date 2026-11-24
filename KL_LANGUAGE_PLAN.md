@@ -4401,3 +4401,242 @@ target/kl-native.tar.gz rebuilt from the clean tree. Merged 65d4712
 board's klc 81/81, /usr/bin/klc updated; bare metal 10/11 normal and
 checked, examples/sensor_maths included (reaction waited for switch 0,
 which was up: it needs a person).
+
+## 24. Milestone Q2: quick wins 2
+
+(§23 is milestone U's, user generics, designed and built in parallel on
+branch `generics`.)
+
+The brief (~/.cache/kl-brief-q2.md, Graham's contents of 2026-11-24;
+OPEN_ITEMS.md §1c's Q2 row and §2/§3's "Left:" lists are their source),
+built in parts on branch `quick2`, one after another, in roughly this
+order; Rust's spelling wherever there is one:
+
+Patterns and ranges:
+1. Range patterns: `1..=5 =>`, `'a'..='z'`, and Rust's exclusive `a..b`
+   patterns; exhaustiveness (§20's usefulness algorithm treated integers
+   as infinite domains: decide whether ranges covering a whole `u8`
+   count; say why).
+2. `x @ pattern` bindings (with Rust's rules for what can be bound by
+   move).
+3. `..` in tuple and tuple-variant patterns (`(a, ..)`, `Some(..)`,
+   `V(x, .., z)`).
+4. Range values: `let r = 0..10;` stored, passed, returned, `for i in r`,
+   `r.contains(x)`, `r.len()`, `.step_by()`/`.rev()`, `is_empty`; a
+   built-in generic type named as Rust names it (`Range<T>`,
+   `RangeInclusive<T>`), like Option is built in, so it can become a
+   library type after U; further iterator adapters only where they fit
+   without capturing closures.
+
+Hardware (milestone H left these; §21):
+5. The TLB instructions (TLBWI, TLBR, TLBP, TLBINV) and SYSCALL as
+   `#[intrinsic]` functions of lib/cpu.kl, with H's privilege rules.
+6. `#[repr(packed(N))]`.
+7. Heap allocation of types aligned beyond 8 (runtime/klrt.c, every
+   target).
+8. Weaker atomic orderings (Rust's `Ordering` names; today's SeqCst forms
+   keep working) and atomics on `bool`.
+
+`every` under Linux:
+9. A one-shot timer for the next due handler instead of ticking at the
+   gcd of the periods (Q's review).
+
+Floating point (milestone N left these; §22):
+10. Exponent formatting, Rust's `{:e}` (spelled as N spelled `{:.N}`:
+    `fmt.fixed`), and more of `std::f64::consts` as `f64.NAME`.
+
+C interop extras (milestone F left these; §12):
+11. Calling C variadic functions (`printf`), with C's default argument
+    promotions, f64 included.
+12. C unions and bitfields (a bitfield spelling close to Kl's device
+    `bit`/`bits` fields).
+13. C globals: `extern let` / `extern var`.
+14. A Kl library without `main` for a C program to link.
+
+What was built:
+
+- **Q2-1, the patterns** (b497e14; items 1–3: the language, its tests
+  and the guide's chapters 3, 7 and 18):
+  - Syntax (parser.rs `pattern`, `pattern_atom`, `at_range_bound`):
+    `ast::PatKind::Range { lo, hi, inclusive }` with each bound an
+    integer or character literal, maybe negative, or `T.MIN`/`T.MAX`
+    (parsed as a `Variant` with no values), either left out (`a..`,
+    `..=b`, `..b`); `a..=` with no end is Rust's "inclusive range with
+    no end" (a quick fix to `..`), checked as `a..`.
+    `PatKind::At(name, p)` (`x @ p`, p without a top-level `|`, as in
+    Rust). `PatKind::Rest`: a `..` not followed by a bound, legal only
+    among a tuple's or variant's patterns; `(..)` is a tuple pattern.
+    `let x @ p = e`, `let (a, ..) = t` and `let ..=5 = n else` start a
+    pattern (`at_let_pattern`). klc fmt: roles `RangeTo`, `RangeFrom`
+    (the open side of a one-bound range is spaced as a pattern, the
+    bound side tight: `0 | ..=9`, `5.. =>`) and `Rest` (`(a, ..)`,
+    `Some(..)`).
+  - Checking (check.rs `sub_pattern`, `bind_name`, `range_pattern`,
+    `int_const`, `rest_slots`): `hir::Pat::Range(lo, hi)` (both ends
+    included, bit patterns; exclusive ends and left-out bounds resolved
+    to the type's limits), `hir::Pat::At(local, p)`; `..` expands to `_`
+    for the values it stands for, so the HIR of a tuple or variant
+    pattern is unchanged. `T.MIN`/`T.MAX` is also a pattern on its own
+    (`i64.MIN =>`), of its own type only.
+  - Coverage (check/coverage.rs): `Ctor::Int(u64)` became
+    `Ctor::Range(i128, i128)` (a literal is the range of one value), and
+    patterns are converted with their types (`p_of`). In a column of
+    integers headed by ranges, the type's values are split at every
+    range's ends (`split`, `int_heads`, `int_pieces`: rustc's
+    `IntRange` splitting) into pieces each range holds whole or not at
+    all; the pieces are the column's constructors, as an enum's variants
+    are: when a row has each (`Ctor::covers`), `useful` and `missing`
+    try each piece; when one has none, the default rows decide (Maranget's
+    incomplete signature: a missing piece leaves just them, any other
+    piece more), and the first such piece is the witness's head. A range
+    in the row tested (or in an alternative of it) is useful when one of
+    its pieces is. Columns with no range or literal keep the default rows
+    (the old answer, `_`). So a match of literals only costs what it did:
+    a 200-arm match on six integers is checked in 15 ms, as before.
+    Witnesses show ranges with the type's limits by name (`int_text`,
+    `range_text`: `i64.MIN..=-1`, `6..=u8.MAX`; an unsigned 0 as 0).
+    The overlapping-endpoints warning compares each reachable range at
+    the top of a match on an integer with the ranges above.
+  - Lowering (lower.rs): a match with a range or an `@` isn't flat
+    (`Pat::flat`), so it takes `match_nested`; `pat_branch` tests a
+    range with a signed or unsigned compare at each end that isn't the
+    type's limit, `x @ p` with p's tests; `bind`/`bind_parts` bind x by
+    `bind_whole` (a copy, or through a view the address of an
+    aggregate, the str of a String, the pointer of a box, as
+    `bind_parts` binds a part) before p's names. Programs without the
+    new patterns keep their IR.
+  - Ownership: the borrow graph's `binds_at` gives x the projections of
+    its place, then p's names theirs; a whole value bound as a view (x
+    at the top through a view) takes the part path (a borrow), not the
+    move or read of the whole (borrow.rs `bind`). own.rs `str_binds`:
+    x is the whole value at its depth.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **Range patterns are Rust's**: `a..=b`, `a..b` (Rust 1.80), `a..`,
+  `..=b` and `..b` (1.80), on every integer type and on characters (u8 in
+  Kl). Bounds: literals, negative literals, and `T.MIN`/`T.MAX` (Kl has
+  no named constants in patterns; the witnesses use `u8.MAX`, so a
+  pattern can be written as the message shows it); a bound of another
+  integer type is an error, as in Rust. Empty ranges (`5..=1`, `5..5`,
+  `..i8.MIN`) are errors with rustc's words ("lower range bound must be
+  less than (or equal to) upper"). No ranges of f64 (N refused float
+  patterns) or of strings. (Coordinator's decision.)
+- **Exhaustiveness: integers are finite, as in rustc** (coordinator's
+  decision): with ranges a full cover is writable, so a match whose
+  literals and ranges cover every value of its type (`i64.MIN..=-1 | 0 |
+  1..`, a `u8`'s 0..=255) needs no `_`; strings stay infinite. What is
+  missing is shown as ranges, as rustc does, in Kl's spelling: `` `i64.MIN..=0`,
+  `2..=i64.MAX` not covered `` (rustc's `i64::MIN..=0_i64`); a match with
+  no literal or range on an integer keeps the old "add a `_` arm for the
+  other values". This changes the message of every non-exhaustive match
+  on integers with literals (tests/fail/match_errors and exhaustiveness,
+  the guide's chapters 3, 7 and 18 were updated: diagnostics only).
+- **A `_` after arms covering every integer is never reached**, an error
+  like every unreachable pattern in Kl. No existing test, example or
+  guide program covered a whole integer type with literals (it would
+  have needed 256 arms of a u8), so none broke, and no warning-only
+  special case was needed (the coordinator's fallback).
+- **Overlapping range endpoints warn** (rustc's lint
+  `overlapping_range_endpoints`: "multiple patterns overlap on their
+  endpoints"), cheaply: only ranges at the top of a match on an integer
+  (alternatives of an arm included), not inside tuples or variants as
+  rustc does.
+- **Lowering**: a match with a range takes the nested lowering (one or
+  two compares and branches per range) rather than a range test in the
+  flat chain: simplest, and the flat chain's IR, so every earlier
+  program's, is untouched.
+- **`x @ p` follows Rust 1.56**: x binds the whole value p matched. A
+  plain value: anything goes (`x @ y` too). An owner out of a place the
+  function owns moves into x, so p may not bind a part that owns memory
+  (Rust's E0007/E0382: "`x` can't be bound here: `s @` moves the whole
+  value ... into `s`, so a part of it that owns memory can't move into
+  `x` too"), but may bind parts that own nothing, which are copies — as
+  Rust's own example `let matrix @ Matrix { row_len, .. } =
+  get_matrix();` does. (The coordinator's text also said "or any part
+  at all"; Rust allows the copy parts, and they can't conflict with the
+  move, so Rust's rule was kept.) p binding nothing (`s @ Some(_)`, `n @
+  1..=5`) is always fine.
+- **Through a view, x is a view of the whole value**, even at the top,
+  where a plain name binding a whole owner through a view stays an
+  error (§20's rule, unchanged: "match its variants instead"); p's names
+  are views of the parts (Rust's `ref x @ Some(ref y)`). **Through a
+  writable view with names in p, all of them are read-only views**: Kl
+  derives the binding mode from the place and has no `ref`/`ref mut`, so
+  a writable x and a writable y would be Rust's `ref mut x @ Some(ref mut
+  y)`, refused there and unusable here (the borrow checker refuses using
+  both); x alone (p binding nothing) keeps the place's kind.
+- **Names in `|` alternatives** stay refused (§20's rule); `x @ (1 | 2)`
+  binds x outside the alternatives, the same on each.
+- **`..` in tuple and variant patterns**: at most one per pattern (Rust's
+  "`..` can only be used once per tuple pattern"), matching zero or more
+  values; `(..)` is a tuple pattern; `V(..)` of a variant with no values
+  is an error, as Rust's E0532 (`None(..)`); `..` anywhere else (at the
+  top, in `|` alternatives) is "`..` can't be a pattern here".
+- **"an u8"** in messages became "a u8" (names.rs `a_type`).
+
+Invariants for a reviewer to attack:
+
+1. The IR of every program not using Q2's patterns is byte-identical
+   (tests/ir.sums: only new programs added): `Pat::flat` is false only
+   for the new `Range` and `At`, and `..` expands to `_` in the HIR.
+2. Coverage: a piece of an integer column is inside or apart from every
+   range heading the rows (cuts at each `a` and `b + 1`, in i128, so
+   `u64.MAX + 1` and `i64.MIN` are no overflow); `Ctor::covers` is
+   containment, so `specialize` by a piece keeps exactly the rows whose
+   range holds it. A column with no range heading it is the old default
+   rows, so earlier verdicts on strings, enums and bools are unchanged,
+   and so are integers' (only the witness text changed).
+3. `hir::Pat::Range(lo, hi)` has `lo <= hi` in the type's signedness;
+   the lowering compares with `sge/sle` for signed types and `uge/ule`
+   for unsigned, and leaves out a compare at the type's limit.
+4. `x @ p` by move never moves an owner part as well as the whole: the
+   checker refuses any owning name in p when x owns and binds by move;
+   the borrow graph reads p's copy parts before the whole moves (moves
+   happen after the guard).
+5. A view x of the whole is a borrow of the scrutinee's place (through
+   the match's hold when it has one), never a move; lowering binds the
+   same address `bind_parts` would for a part.
+6. `rest_slots` gives exactly n slots or an error; coverage's
+   `nested_ors` maps a tuple's or variant's patterns with `..` to their
+   values the same way.
+
+Checked against brute force (~/.cache/kl-quick2-tmp/oracle, gen.py and
+wit.py): 4800 random matches on i8, u8 and (u8, bool) with literals,
+ranges of every form, alternatives and `_`: every arm's and alternative's
+reachability and every match's exhaustiveness as klc says, and 1200
+non-exhaustive ones whose listed ranges are exactly the values missed.
+
+Tests: tests/run/range_patterns (every integer type, near their limits,
+characters, exclusive and half-open ranges, `T.MIN`/`T.MAX`, full covers
+without `_`, nested, in if let, while let, let-else, let and match
+values), at_patterns (copies, owners by move with copy parts, views,
+through an index, in a tuple with a guard, let, let-else, while let;
+leak-checked), rest_patterns, range_overlap (the warning); tests/fail/
+range_pattern_errors, range_exhaustiveness, at_pattern_errors,
+rest_pattern_errors, and match_errors/exhaustiveness updated (the new
+witnesses); tests/lsp `patterns_q2` (hover on `@` bindings, a view one,
+`u8.MAX` as a bound; rename of an `@` binding from a use and from its
+declaration; completion after); tests/debug `lldb_patterns` (x and the
+names inside as locals); src/fmt_tests.rs `pattern_syntax_q2`; the
+guide's new examples (chapters 3 and 7).
+
+Known limitations (the guide's chapter 18): range bounds are literals and
+`T.MIN`/`T.MAX` only (Kl's `const`s can't be patterns); no ranges of f64
+or strings; strings infinite for exhaustiveness; the overlap warning only
+at the top of a match; no names in `|` alternatives; through a writable
+view, `x @ p` with names in p binds read-only views; a plain name still
+can't bind a whole owner through a view at the top (`x @ _` can).
+
+- **Q2-2** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's patterns).
+
+(Items 4–14 follow in later parts; their bullets go here.)
+
+Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
+`cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
+before Q2); editors unchanged (`@`, `..` and `..=` were already
+operators in both grammars), so no vscode-test run or extension bump;
+tests/ir.sums: every recorded hash unchanged, the 12 lines of the four
+new run programs added.

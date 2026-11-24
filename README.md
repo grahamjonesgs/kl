@@ -2159,6 +2159,58 @@ fn main() {
   float_syntax; examples/sensor_maths; tests/debug/float; klc fmt's
   `float_literals`; tests/lsp (`floats`).
 
+### Quick wins 2 (Q2)
+
+Milestone Q2 (the plan's §24; the guide's chapters 3, 7 and 18), built in
+parts. Patterns:
+
+```
+enum Msg { Say(String), Move(i64, i64), Quit }
+
+fn kind(c: u8) -> str {
+    match c {
+        'a'..='z' | 'A'..='Z' => "letter",      // range patterns, as Rust's
+        d @ '0'..='9' if d > '0' => "digit",    // `x @ p` bindings
+        '0' => "zero",
+        ..=31 | 127 => "control",
+        128.. => "high",
+        32..=126 => "other",                    // every u8 covered: no `_`
+    }
+}
+
+fn main() {
+    let t = (1, "a", true, 4);
+    let (first, .., last) = t;                  // `..` in tuple patterns
+    let m = Msg.Move(3, 4);
+    match m {
+        Msg.Move(x @ 0.., ..) => print(x),      // and in variant patterns
+        whole @ Msg.Say(_) => print(whole),     // the owner moves into whole
+        _ => {}
+    }
+}
+```
+
+- **Range patterns** `a..=b`, `a..b`, `a..`, `..=b`, `..b` on every
+  integer type and on characters (u8); the bounds are literals or
+  `T.MIN`/`T.MAX`; an empty range is an error; no ranges of f64 or
+  strings. **Exhaustiveness** follows rustc: integers are finite domains
+  split at the ranges' ends (check/coverage.rs), so literals and ranges
+  covering a type need no `_`, a `_` after them is never reached, and
+  what is missing is shown as ranges (`` `i64.MIN..=-1` ``, `` `6..=u8.MAX`
+  ``); ranges sharing an end get rustc's warning. A match with a range takes
+  the nested lowering (two compares a range); others keep their IR.
+- **`x @ p`**, Rust's rules: a copy of a plain value; an owner out of an
+  owned place moves into x, and p may bind only parts that own nothing;
+  through a view, x is a view of the whole and p's names views of the parts
+  (read-only when p binds any). At any depth, in every pattern form;
+  hover, rename and lldb see x as any local.
+- **`..` in tuple and variant patterns**: `(a, ..)`, `(.., z)`, `(a, ..,
+  z)`, `(..)`, `Some(..)`, `V(x, .., z)`, once per pattern.
+- Tests: tests/run/range_patterns, at_patterns, rest_patterns,
+  range_overlap; tests/fail/range_pattern_errors, range_exhaustiveness,
+  at_pattern_errors, rest_pattern_errors; tests/lsp (`patterns_q2`);
+  tests/debug (`lldb_patterns`); klc fmt's `pattern_syntax_q2`.
+
 ### Not yet
 
 See the plan for: user-defined generics (not planned; `Option`

@@ -508,7 +508,7 @@ library without `main`). Open design choices: decided by Claude, marked
 |---|---|---|
 | U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | chosen; the design first, then the build, on branch `generics` |
 | W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones, ordering and equality on structs and enums (Rust's `derive`) | chosen, after U |
-| Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; C interop extras (varargs, C unions and bitfields, `extern let`, a Kl library without `main`); plan §24 | chosen; on branch `quick2`, alongside U |
+| Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; C interop extras (varargs, C unions and bitfields, `extern let`, a Kl library without `main`); plan §24 | **in progress** on branch `quick2`, alongside U, built in parts: Q2-1 b497e14 (range patterns, `x @ p`, `..` in tuple and variant patterns; the tests and the guide), Q2-2 (README, plan §24, this row); `cargo test` 4548/4548 and 84 unit tests, debug and release. **Decided by Claude, for Graham to review** (plan §24 has the reasons): range patterns as Rust's (`a..=b`, `a..b`, `a..`, `..=b`, `..b`; literals and `T.MIN`/`T.MAX` as bounds; no f64 or string ranges); integers finite for exhaustiveness, as in rustc (a full cover by literals and ranges needs no `_`, a `_` after one is never reached; missing values shown as `i64.MIN..=-1`), the overlapping-endpoints warning at the top of a match; a match with a range takes the nested lowering; `x @ p` as Rust 1.56 (by move, p may bind copy parts but no owner part), through a writable view with names inside all read-only views; `..` once per tuple or variant pattern |
 
 ## 2. Open: the language
 
@@ -524,8 +524,9 @@ library without `main`). Open design choices: decided by Claude, marked
   plus a context pointer covers hardware code.
 - Tuples, nested patterns, `as` to enums and bool, ranges with a step,
   labels on blocks, orderings on strings: **done** in milestone Q (§1b).
-  Left: range patterns, `x @ p`, `..` in tuple and variant patterns; order
-  on structs and enums (Rust's `derive`); range values and other adapters.
+  Range patterns, `x @ p`, `..` in tuple and variant patterns: **done** in
+  milestone Q2 (§1c, Q2-1 b497e14). Left: order on structs and enums (Rust's
+  `derive`, milestone W); range values and other adapters (Q2).
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
   glob imports, private fields; separate compilation (today every module is
   compiled every time).
