@@ -990,7 +990,15 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let st = &ix.structs[*id];
             let fields: Vec<String> = st.fields.iter().map(|(n, t)| format!("    {n}: {},", show(a, t))).collect();
             let doc = ix.struct_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
-            with_doc(md_code(&format!("struct {} {{\n{}\n}}", st.name, fields.join("\n"))), &doc)
+            // Milestone H: its representation, and its size and alignment.
+            let repr = match (st.packed, st.align) {
+                (true, _) => "#[repr(packed)]\n".to_string(),
+                (false, Some(n)) => format!("#[repr(align({n}))]\n"),
+                _ => String::new(),
+            };
+            let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());
+            let code = md_code(&format!("{repr}struct {} {{\n{}\n}}", st.name, fields.join("\n")));
+            with_doc(format!("{code}\n\nsize {size}, align {align}"), &doc)
         }
         // A tuple's element (milestone Q).
         Def::Field(id, i) if ix.structs[*id].tuple => {
@@ -1084,7 +1092,9 @@ fn doc_comment(a: &Analysis, name: Span) -> String {
     let rel = (name.lo as usize).saturating_sub(f.base).min(f.text.len());
     let line_start = f.text[..rel].rfind('\n').map_or(0, |i| i + 1);
     let mut lines: Vec<&str> = Vec::new();
-    for l in f.text[..line_start].lines().rev() {
+    // Attributes (milestone H) may stand between the comment and the item.
+    let above = f.text[..line_start].lines().rev().skip_while(|l| l.trim_start().starts_with("#["));
+    for l in above {
         match l.trim_start().strip_prefix("///") {
             Some(d) => lines.push(d.strip_prefix(' ').unwrap_or(d)),
             None => break,

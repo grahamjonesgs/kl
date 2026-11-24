@@ -33,6 +33,10 @@ pub struct CheckOptions {
     pub linux_mmio: bool,
     /// Bare metal (klausscpu-none): `interrupt` handlers are allowed.
     pub baremetal: bool,
+    /// The board's Linux (klausscpu-linux): the program runs in user mode,
+    /// so the intrinsics that need supervisor mode are refused (milestone
+    /// H, lib/cpu.kl).
+    pub user_mode: bool,
     /// The language server checks a file without `fn main` as a module:
     /// no `main` is needed, and nothing is lowered.
     pub library: bool,
@@ -1879,6 +1883,8 @@ impl FnChecker<'_> {
     /// struct that crosses to C), as an integer constant that takes the
     /// expected integer type, as a literal does (else i64).
     fn layout(&mut self, op: ast::LayoutOp, te: &ast::TypeExpr, field: Option<&ast::Ident>, expected: Option<&Type>, span: Span) -> hir::Expr {
+        // The name, for the language server's hover.
+        crate::ide::use_(Span { lo: span.lo, hi: span.lo + op.name().len() as u32 }, crate::ide::Def::Builtin(op.name()));
         let t = self.resolve_type(te);
         if t.contains_error() {
             return err_expr(span);
@@ -2989,6 +2995,14 @@ impl FnChecker<'_> {
                                     .note(Some(sig.span), "it is declared here")
                                     .note(None, "a call of a function value needs no `unsafe`, so it would call `{n}` unchecked".replace("{n}", n))
                                     .help(format!("wrap the call in a Kl function that ensures what `{n}` needs, and use that")),
+                            );
+                            return err_expr(span);
+                        }
+                        if sig.abi == ast::FnAbi::Intrinsic {
+                            crate::ide::use_(span, crate::ide::Def::Func(id));
+                            self.diags.push(
+                                Diag::error(span, format!("`{n}` is an intrinsic: klc makes each call's code, so it can only be called, not used as a function value"))
+                                    .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
                             );
                             return err_expr(span);
                         }
@@ -4910,6 +4924,7 @@ impl FnChecker<'_> {
             self.extern_needs_unsafe(name, name_span, decl, sig.is_extern(), span);
         }
         match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
+            Some(vals) if self.g.funcs[id].abi == ast::FnAbi::Intrinsic && !vals.iter().any(|v| v.ty.contains_error()) && !self.intrinsic_ok(id, &vals, name_span, span) => err_expr(span),
             Some(vals) => {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
@@ -5802,6 +5817,67 @@ impl FnChecker<'_> {
             _ => t,
         };
         hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals), ty, span }
+    }
+
+    /// A call of an intrinsic (milestone H, lib/cpu.kl): a system
+    /// register given as a constant (it is part of the instruction), and
+    /// only what the target's mode allows: a klausscpu-linux program runs
+    /// in user mode, where MFSR reads only STATUS, TP and CYCLE, and MTSR,
+    /// WAIT, DELAY and the cache controller (MMIO) are the kernel's. False
+    /// after an error (reported).
+    fn intrinsic_ok(&mut self, id: usize, vals: &[hir::Expr], name_span: Span, span: Span) -> bool {
+        let key = self.g.funcs[id].key.clone();
+        let name = key.rsplit('.').next().unwrap_or(&key).to_string();
+        let shown = crate::names::shown(&key);
+        // The system register, a constant `Sr.X`.
+        let sr = if matches!(name.as_str(), "mfsr" | "mtsr") {
+            match vals.first().map(|v| &v.kind) {
+                Some(H::Variant(eid, vi, _)) => Some((self.g.enums[*eid].variants[*vi].name.clone(), self.g.enums[*eid].variants[*vi].value)),
+                // Not a `cpu.Sr` at all: the type's mismatch is reported.
+                _ if !matches!(vals.first().map(|v| &v.ty), Some(Type::Enum(_))) => return false,
+                _ => {
+                    let at = vals.first().map_or(span, |v| v.span);
+                    self.diags.push(
+                        Diag::error(at, format!("`{shown}` needs the system register as a constant, such as `cpu.Sr.CYCLE`"))
+                            .note(None, "the register's number is part of the MFSR or MTSR instruction, so it can't be chosen while the program runs"),
+                    );
+                    return false;
+                }
+            }
+        } else {
+            None
+        };
+        if name == "mtsr" && sr.as_ref().is_some_and(|(n, _)| n == "CYCLE") {
+            self.diags.push(
+                Diag::error(vals[0].span, "`Sr.CYCLE` is read-only: MTSR to it is an illegal instruction")
+                    .note(None, "the cycle counter counts from reset; measure a difference of two reads"),
+            );
+            return false;
+        }
+        if !self.opts.user_mode {
+            return true;
+        }
+        let user_ok = match name.as_str() {
+            "mfsr" => sr.as_ref().is_some_and(|(n, _)| matches!(n.as_str(), "STATUS" | "TP" | "CYCLE")),
+            "cycle" | "fence" | "dcbz" => true,
+            _ => false,
+        };
+        if user_ok {
+            return true;
+        }
+        let what = match (&sr, name.as_str()) {
+            (Some((n, _)), _) => format!("`{shown}(Sr.{n})`"),
+            _ => format!("`{shown}`"),
+        };
+        let d = Diag::error(name_span, format!("{what} needs supervisor mode, and a klausscpu-linux program runs in user mode"));
+        let d = match name.as_str() {
+            "mfsr" => d.note(None, "user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel"),
+            "mtsr" => d.note(None, "under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer"),
+            "wait" | "delay" => d.note(None, "WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)"),
+            _ => d.note(None, "the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel"),
+        };
+        self.diags.push(d.help("build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode"));
+        false
     }
 
     /// Can the heap hold a `t` (milestone H)? The C libraries' malloc gives

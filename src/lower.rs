@@ -497,6 +497,15 @@ declare i32 @memcmp(ptr, ptr, i64)
 /// After a call of an `extern fn ... -> !` (milestone S's review).
 const TRAP_DECL: &str = "declare void @llvm.trap() #1";
 
+// The runtime's functions behind lib/cpu.kl's intrinsics (milestone H),
+// declared only when used.
+const CPU_MFSR_DECL: &str = "declare i64 @kl_cpu_mfsr(i64, ptr, i64) #0";
+const CPU_MTSR_DECL: &str = "declare void @kl_cpu_mtsr(i64, i64, ptr, i64) #0";
+const CPU_WAIT_DECL: &str = "declare void @kl_cpu_wait() #0";
+const CPU_DELAY_DECL: &str = "declare void @kl_cpu_delay(i64) #0";
+const CPU_DCBZ_DECL: &str = "declare void @kl_cpu_dcbz(i64) #0";
+const CPU_CACHE_DECL: &str = "declare void @kl_cpu_cache(i64, i64, i64) #0";
+
 /// `os.eprint`'s runtime functions (milestone S), declared when used.
 const EPRINT_DECLS: [&str; 4] = [
     "declare void @kl_eprint_str(ptr, i64) #0",
@@ -2768,6 +2777,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::S(self.cast(v, &from, &e.ty))
             }
             H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
+            H::Call(id, args) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
             H::Call(id, args) => {
                 let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
                 self.call(false, &name, args, &e.ty, e.span)
@@ -3059,6 +3069,111 @@ impl<'a, 'm> FnLower<'a, 'm> {
     fn reg_name_const(&mut self, r: RegId) -> (String, usize) {
         let name = self.m.prog.regs[r].full_name.clone();
         (self.m.bytes(name.as_bytes()), name.len())
+    }
+
+    /// Declare a runtime function this program calls (once).
+    fn need_decl(&mut self, d: &'static str) {
+        if !self.m.decls.contains(&d) {
+            self.m.decls.push(d);
+        }
+    }
+
+    /// A call of one of lib/cpu.kl's intrinsics (milestone H). On
+    /// KlaussCPU an instruction in inline assembly (MFSR, MTSR, WAIT,
+    /// DELAYR, DCBZ), side-effecting and a compiler barrier for memory;
+    /// the cache operations a runtime function writing the cache
+    /// controller's registers (bare metal; the checker refuses them under
+    /// Linux). On the PC the mock's functions, which log what they do.
+    /// `fence` is LLVM's `fence seq_cst` everywhere.
+    fn intrinsic(&mut self, id: usize, args: &'a [hir::Expr]) -> Val {
+        let key = self.m.prog.funcs[id].name.clone();
+        let name = key.rsplit('.').next().unwrap_or(&key).to_string();
+        let mock = self.m.target == Target::X86_64Linux;
+        // The system register: a constant variant of `cpu.Sr`.
+        let sr = |me: &Self| match &args[0].kind {
+            H::Variant(eid, vi, _) => {
+                let v = &me.m.prog.enums[*eid].variants[*vi];
+                (v.value as u64, format!("Sr.{}", v.name))
+            }
+            _ => unreachable!("the checker requires a constant system register"),
+        };
+        let vals: Vec<String> = args.iter().map(|a| self.expr(a).s()).collect();
+        if self.terminated {
+            return Val::None;
+        }
+        let cache_op = |n: &str| match n {
+            "dcache_flush" => Some(0),
+            "dcache_invalidate" => Some(1),
+            "icache_invalidate" => Some(2),
+            "dcache_clean_range" => Some(3),
+            "dcache_invalidate_range" => Some(4),
+            "icache_invalidate_range" => Some(5),
+            _ => None,
+        };
+        if let Some(op) = cache_op(&name) {
+            self.need_decl(CPU_CACHE_DECL);
+            let (a, l) = if vals.len() == 2 { (vals[0].clone(), vals[1].clone()) } else { ("0".into(), "0".into()) };
+            self.emit(format!("call void @kl_cpu_cache(i64 {op}, i64 {a}, i64 {l})"));
+            return Val::None;
+        }
+        match name.as_str() {
+            "fence" => {
+                self.emit("fence seq_cst");
+                Val::None
+            }
+            "mfsr" | "cycle" => {
+                let (n, shown) = if name == "cycle" { (8, "Sr.CYCLE".to_string()) } else { sr(self) };
+                if mock {
+                    self.need_decl(CPU_MFSR_DECL);
+                    let np = self.m.bytes(shown.as_bytes());
+                    Val::S(self.val(format!("call i64 @kl_cpu_mfsr(i64 {n}, ptr {np}, i64 {})", shown.len())))
+                } else {
+                    Val::S(self.val(format!("call i64 asm sideeffect \"mfsr $0, $1\", \"=r,i,~{{memory}}\"(i64 {n})")))
+                }
+            }
+            "mtsr" => {
+                let (n, shown) = sr(self);
+                let v = &vals[1];
+                if mock {
+                    self.need_decl(CPU_MTSR_DECL);
+                    let np = self.m.bytes(shown.as_bytes());
+                    self.emit(format!("call void @kl_cpu_mtsr(i64 {n}, i64 {v}, ptr {np}, i64 {})", shown.len()));
+                } else {
+                    self.emit(format!("call void asm sideeffect \"mtsr $0, $1\", \"i,r,~{{memory}}\"(i64 {n}, i64 {v})"));
+                }
+                Val::None
+            }
+            "wait" => {
+                if mock {
+                    self.need_decl(CPU_WAIT_DECL);
+                    self.emit("call void @kl_cpu_wait()");
+                } else {
+                    self.emit("call void asm sideeffect \"wait\", \"~{memory}\"()");
+                }
+                Val::None
+            }
+            "delay" => {
+                let v = &vals[0];
+                if mock {
+                    self.need_decl(CPU_DELAY_DECL);
+                    self.emit(format!("call void @kl_cpu_delay(i64 {v})"));
+                } else {
+                    self.emit(format!("call void asm sideeffect \"delayr $0\", \"r,~{{memory}}\"(i64 {v})"));
+                }
+                Val::None
+            }
+            "dcbz" => {
+                let v = &vals[0];
+                if mock {
+                    self.need_decl(CPU_DCBZ_DECL);
+                    self.emit(format!("call void @kl_cpu_dcbz(i64 {v})"));
+                } else {
+                    self.emit(format!("call void asm sideeffect \"dcbz $0\", \"r,~{{memory}}\"(i64 {v})"));
+                }
+                Val::None
+            }
+            other => unreachable!("no intrinsic `{other}` in lib/cpu.kl"),
+        }
     }
 
     /// Read the whole register: one 64-bit access.

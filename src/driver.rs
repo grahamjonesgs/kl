@@ -24,6 +24,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("random", include_str!("../lib/random.kl")),
     ("c", include_str!("../lib/c.kl")),
     ("os", include_str!("../lib/os.kl")),
+    ("cpu", include_str!("../lib/cpu.kl")),
 ];
 
 /// The built-in libraries' names.
@@ -172,7 +173,7 @@ pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, fil
     // parser recovers, so later errors are still worth reporting. Only the
     // items that parsed are checked.
     let library = module_ok && !module.items.iter().any(|i| matches!(i, crate::ast::Item::Fn(f) if f.name.name == "main"));
-    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, library, test };
+    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, user_mode: target == Target::KlausscpuLinux, library, test };
     let mut globals = names::collect(&module, opts, &mut diags);
     globals.texts = src.files.iter().map(|f| (f.base, f.text.clone())).collect();
     let prog = check::check(&module, globals, opts, &mut diags);

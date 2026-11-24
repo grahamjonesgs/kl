@@ -224,3 +224,28 @@ pub fn fn_attrs(attrs: &[Attr], library: bool, diags: &mut Diags) -> bool {
     }
     intrinsic
 }
+
+/// An attribute as written, in the formatter's spacing (`#[repr(C,
+/// packed)]`, `#[link_section = ".dma"]`): for `klc doc`.
+pub fn shown(a: &Attr) -> String {
+    fn args(xs: &[AttrArg]) -> String {
+        let parts: Vec<String> = xs
+            .iter()
+            .map(|x| match x {
+                AttrArg::Word(w) => w.name.clone(),
+                AttrArg::Int(n, _) => n.to_string(),
+                AttrArg::Call(w, inner, _) => format!("{}({})", w.name, args(inner)),
+            })
+            .collect();
+        parts.join(", ")
+    }
+    let mut s = format!("#[{}", a.name.name);
+    if let Some(xs) = &a.args {
+        s.push_str(&format!("({})", args(xs)));
+    }
+    if let Some((v, _)) = &a.value {
+        s.push_str(&format!(" = \"{}\"", String::from_utf8_lossy(v)));
+    }
+    s.push(']');
+    s
+}

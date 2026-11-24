@@ -2003,3 +2003,185 @@ int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
 	return changed;
 }
 #endif
+
+/*
+ * ---- the CPU's intrinsics (milestone H, lib/cpu.kl) ---------------------
+ *
+ * On KlaussCPU most are instructions in the IR (MFSR, MTSR, WAIT, DELAYR,
+ * DCBZ). The cache operations are the cache controller's registers, here
+ * for bare metal and the mock alike: kl_cpu_cache(op, addr, len), op 0
+ * dcache_flush, 1 dcache_invalidate, 2 icache_invalidate, 3
+ * dcache_clean_range, 4 dcache_invalidate_range, 5 icache_invalidate_range.
+ * As the kernel does (klausscpu-runtime linux/arch/klausscpu/mm/
+ * cacheflush.c): wait for MNT_BUSY to drop, write the registers with
+ * interrupts off (a handler's own operation can't come between them), wait
+ * for the walk; a range covers its partial first line (LEN from ADDR & ~31)
+ * and goes as operations of at most 2048 lines (a larger one would become
+ * a whole-cache walk); without the range operations (CPU_FEATURES[27]),
+ * or above 2048 lines for a clean, 8192 for an invalidate and 2048 for the
+ * I-cache, the whole cache. Addresses are physical, which bare metal's are.
+ * The mock logs the same register accesses (with its CPU_FEATURES, 0
+ * unless KL_MMIO_MOCK sets it: an older bitstream, the whole cache).
+ */
+#if defined(KL_BAREMETAL) || defined(KL_MMIO_MOCK)
+#define CPU_CACHE 0xf0050000u
+#ifdef KL_BAREMETAL
+#define CACHE_RD(off, name) (*(volatile uint64_t *)(uintptr_t)(CPU_CACHE + (off)))
+#define CACHE_WR(off, v, name) (*(volatile uint64_t *)(uintptr_t)(CPU_CACHE + (off)) = (v))
+#define FEATURES_RD() (*(volatile uint64_t *)0xF00F0048u)
+#else
+#define CACHE_RD(off, name) kl_mmio_read(CPU_CACHE + (off), name, (int64_t)sizeof name - 1, NULL)
+#define CACHE_WR(off, v, name) kl_mmio_write(CPU_CACHE + (off), (v), name, (int64_t)sizeof name - 1, NULL)
+#define FEATURES_RD() kl_mmio_read(0xf00f0048u, "Timer.cpu_features", 18, NULL)
+#endif
+#define CACHE_FLUSH 0x2u
+#define CACHE_INVALIDATE 0x4u
+#define CACHE_ICACHE_INV 0x8u
+#define CACHE_RANGE_CLEAN 0x10u
+#define CACHE_RANGE_INV 0x20u
+#define CACHE_RANGE_IINV 0x40u
+#define CACHE_RANGE_LINES 2048u
+
+static void cache_wait(void)
+{
+	while (CACHE_RD(0x10, "Cache.status") & 1u)
+		;
+}
+
+static void cache_op(uint64_t ctrl, uint64_t addr, uint64_t len)
+{
+	int64_t on;
+	for (;;) {
+		cache_wait();
+		on = kl_irq_disable();
+		if (!(CACHE_RD(0x10, "Cache.status") & 1u))
+			break;
+		kl_irq_restore(on); /* a handler's walk started meanwhile */
+	}
+	if (ctrl & (CACHE_RANGE_CLEAN | CACHE_RANGE_INV | CACHE_RANGE_IINV)) {
+		uint64_t start = addr & ~(uint64_t)31;
+		CACHE_WR(0x30, start, "Cache.op_addr");
+		CACHE_WR(0x38, len + (addr - start), "Cache.op_len");
+	}
+	CACHE_WR(0x00, ctrl, "Cache.ctrl");
+	kl_irq_restore(on);
+	cache_wait();
+}
+
+void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len)
+{
+	switch (op) {
+	case 0:
+		cache_op(CACHE_FLUSH, 0, 0);
+		return;
+	case 1:
+		cache_op(CACHE_INVALIDATE, 0, 0);
+		return;
+	case 2:
+		cache_op(CACHE_ICACHE_INV, 0, 0);
+		return;
+	}
+	if (len == 0)
+		return;
+	uint64_t lines = ((addr + len - 1) >> 5) - (addr >> 5) + 1;
+	int ranges = (FEATURES_RD() >> 27) & 1u;
+	if (op == 5) {
+		if (ranges && lines < CACHE_RANGE_LINES)
+			cache_op(CACHE_RANGE_IINV, addr, len);
+		else
+			cache_op(CACHE_ICACHE_INV, 0, 0);
+		return;
+	}
+	uint64_t max = op == 3 ? CACHE_RANGE_LINES : 4 * CACHE_RANGE_LINES;
+	if (!ranges || lines > max) {
+		cache_op(op == 3 ? CACHE_FLUSH : CACHE_INVALIDATE, 0, 0);
+		return;
+	}
+	uint64_t ctrl = op == 3 ? CACHE_RANGE_CLEAN : CACHE_RANGE_INV;
+	uint64_t end = addr + len;
+	while (addr < end) {
+		uint64_t next = (addr & ~(uint64_t)31) + CACHE_RANGE_LINES * 32u;
+		uint64_t n = (end < next ? end : next) - addr;
+		cache_op(ctrl, addr, n);
+		addr += n;
+	}
+}
+#endif
+
+#ifdef KL_MMIO_MOCK
+/* The mock's system registers (CPU_ARCHITECTURE.md §13.2-13.5's numbers):
+ * STATUS reads 0 (supervisor mode, interrupts on), CYCLE the mock time. */
+static uint64_t mock_sr[0x44];
+
+uint64_t kl_cpu_mfsr(int64_t sr, const char *name, int64_t name_len)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	uint64_t v = sr == 8 ? mock_cycles : (sr >= 0 && sr < 0x44 ? mock_sr[sr] : 0);
+	mock_log("mfsr ", name, name_len, (uint64_t)sr, " -> ", v);
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+	return v;
+}
+
+void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	if (sr >= 0 && sr < 0x44 && sr != 8)
+		mock_sr[sr] = v;
+	mock_log("mtsr ", name, name_len, (uint64_t)sr, " = ", v);
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+/* WAIT: mock time runs to the timer's next expiry (klausscc's
+ * skip_to_timer_expiry), which sets INT_PENDING's timer bit. */
+void kl_cpu_wait(void)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	uint64_t left = mock_timer_period >= mock_timer_count ? mock_timer_period - mock_timer_count + 1 : 1;
+	mock_log("wait ", "cpu", 3, 0, " cycles ", left);
+	mock_advance(left);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+void kl_cpu_delay(uint64_t units)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	mock_log("delay", "cpu", 3, 0, " units ", units);
+	mock_advance(units * 8192u);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+void kl_cpu_dcbz(uint64_t addr)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	mock_log("dcbz ", "cpu", 3, addr & ~(uint64_t)31, " bytes ", 32);
+	memset((void *)(uintptr_t)(addr & ~(uint64_t)31), 0, 32);
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+}
+#elif !defined(KL_BAREMETAL) && !defined(__klausscpu__)
+/* x86_64 with --mmio linux (the Linux backend on the PC, for tests): the
+ * CPU's intrinsics have no mock here. */
+static _Noreturn void no_cpu(void)
+{
+	out_str(2, "the CPU's intrinsics (use cpu;) run on the board or the PC's mock, not with --mmio linux on the PC\n");
+	kl_exit(102);
+}
+uint64_t kl_cpu_mfsr(int64_t sr, const char *name, int64_t name_len) { (void)sr; (void)name; (void)name_len; no_cpu(); }
+void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len) { (void)sr; (void)v; (void)name; (void)name_len; no_cpu(); }
+void kl_cpu_wait(void) { no_cpu(); }
+void kl_cpu_delay(uint64_t units) { (void)units; no_cpu(); }
+void kl_cpu_dcbz(uint64_t addr) { (void)addr; no_cpu(); }
+void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len) { (void)op; (void)addr; (void)len; no_cpu(); }
+#endif

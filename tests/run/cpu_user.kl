@@ -1,0 +1,35 @@
+// Milestone H: the intrinsics user mode may use, on every target (under
+// the board's Linux the program runs in user mode): the cycle counter,
+// MFSR of STATUS, TP and CYCLE, DCBZ and a fence. (lib/cpu.kl's table
+// has the rest, which are bare metal's.)
+use cpu;
+
+#[align(32)]
+var LINE: [64]u8 = [0; 64];
+
+fn main() {
+    let c0 = cpu.cycle();
+    var sum = 0;
+    for i in 0..1000 {
+        sum += i;
+    }
+    let c1 = cpu.mfsr(cpu.Sr.CYCLE);
+    print(sum, " ", c1 > c0, "\n");
+    let tp = cpu.mfsr(cpu.Sr.TP);
+    print("tp read twice: ", tp == cpu.mfsr(cpu.Sr.TP), "\n");
+    let interrupts_off = cpu.mfsr(cpu.Sr.STATUS) >> 1 & 1;
+    print("interrupts on: ", interrupts_off == 0, "\n");
+    for i in 0..64 {
+        LINE[i] = 0xAA;
+    }
+    unsafe {
+        cpu.dcbz(&LINE[40] as u64);
+    }
+    cpu.fence();
+    print(LINE[31], " ", LINE[32], " ", LINE[63], "\n");
+}
+
+// out: 499500 true
+// out: tp read twice: true
+// out: interrupts on: true
+// out: 170 0 0

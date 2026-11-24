@@ -1,0 +1,25 @@
+// Milestone H: lib/cpu.kl's intrinsics on any target: the system register
+// is a constant, CYCLE is read-only, MTSR and DCBZ need `unsafe`, and an
+// intrinsic is no function value.
+use cpu;
+
+fn main() {
+    let r = cpu.Sr.TP;
+    let v = cpu.mfsr(r);
+    cpu.mtsr(cpu.Sr.SCRATCH0, 1);
+    unsafe {
+        cpu.mtsr(cpu.Sr.CYCLE, 0);
+    }
+    cpu.dcbz(0);
+    let f = cpu.cycle;
+    let n = cpu.mfsr(3);
+}
+
+// error: cpu_errors.kl:8:22: error: `cpu.mfsr` needs the system register as a constant, such as `cpu.Sr.CYCLE`
+// error: note: the register's number is part of the MFSR or MTSR instruction
+// error: cpu_errors.kl:9:5: error: calling the unsafe fn `cpu.mtsr` needs an `unsafe` block
+// error: cpu_errors.kl:11:18: error: `Sr.CYCLE` is read-only: MTSR to it is an illegal instruction
+// error: cpu_errors.kl:13:5: error: calling the unsafe fn `cpu.dcbz` needs an `unsafe` block
+// error: cpu_errors.kl:14:13: error: `cpu.cycle` is an intrinsic: klc makes each call's code, so it can only be called, not used as a function value
+// error: cpu_errors.kl:15:22: error: mismatched types: expected cpu.Sr, found i64
+// no-error: cpu_errors.kl:15:22: error: `cpu.mfsr` needs

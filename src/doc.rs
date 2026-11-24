@@ -235,12 +235,18 @@ fn doc_line(l: &str) -> Option<&str> {
 
 /// The `///` lines just above line `line` (1-based).
 fn doc_above(lines: &[&str], line: usize) -> Doc {
-    let mut k = line.saturating_sub(1);
+    // Attributes (`#[repr(packed)]`, milestone H) between the comment and
+    // the item.
+    let mut end = line.saturating_sub(1);
+    while end > 0 && lines.get(end - 1).is_some_and(|l| l.trim_start().starts_with("#[")) {
+        end -= 1;
+    }
+    let mut k = end;
     while k > 0 && doc_line(lines[k - 1]).is_some() {
         k -= 1;
     }
     let mut d = Doc::default();
-    for (j, l) in lines.iter().enumerate().take(line.saturating_sub(1)).skip(k) {
+    for (j, l) in lines.iter().enumerate().take(end).skip(k) {
         d.push(doc_line(l).unwrap_or(""), j + 1);
     }
     d
@@ -500,7 +506,9 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 }
                 let name = bare(&s.name.name).to_string();
                 let line = line_of(src, s.name.span);
-                let mut sig = kw_pieces(s.public, &["struct"]);
+                // Milestone H: `#[repr(packed)]` and the like, as written.
+                let mut sig: Vec<Piece> = s.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
+                sig.extend(kw_pieces(s.public, &["struct"]));
                 sig.push(piece(&name, "dev", None));
                 let mut members = Vec::new();
                 if s.fields.is_empty() {

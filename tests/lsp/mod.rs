@@ -322,6 +322,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     signature_help(s)?;
     quick_fixes(s)?;
     quick(s)?;
+    hardware(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -501,6 +502,30 @@ fn quick(s: &mut Session) -> Result<(), String> {
     let r = s.request(508, "textDocument/prepareRename", &at(&uri, pos(text, "t.0", 0, 2)))?;
     has("no rename of a tuple's element (a number, not a name)", &r, &[r#""result":null"#])?;
     shorthand_rename(s)
+}
+
+/// Milestone H: hover on a packed or aligned struct shows its
+/// representation, size and alignment; on `size_of`, an atomic operation
+/// and an intrinsic their descriptions (the last from lib/cpu.kl's doc
+/// comment above its `#[intrinsic]`); attributes don't upset the analysis.
+fn hardware(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use cpu;\n\n#[repr(C, packed)]\nstruct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n#[repr(align(32))]\nstruct Line {\n    x: u64,\n}\n\nshared var hits: u32 = 0;\n\n#[align(64)]\nvar BUF: [8]Line = [Line { x: 0 }; 8];\n\nfn main() {\n    let h = Hdr { kind: 1, len: 2 };\n    hits.fetch_add(1);\n    print(size_of(Hdr), h.len, cpu.cycle(), BUF[0].x);\n}\n";
+    let uri = format!("file://{}", dir.join("hardware.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with attributes", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(520, "textDocument/hover", &at(&uri, pos(text, "Hdr {\n", 0, 1)))?;
+    has("hover on a packed struct", &h, &["#[repr(packed)]", "struct Hdr", "size 5, align 1"])?;
+    let h = s.request(521, "textDocument/hover", &at(&uri, pos(text, "[8]Line", 0, 4)))?;
+    has("hover on an aligned struct", &h, &["#[repr(align(32))]", "size 32, align 32"])?;
+    let h = s.request(522, "textDocument/hover", &at(&uri, pos(text, "size_of(Hdr)", 0, 2)))?;
+    has("hover on size_of", &h, &["fn size_of(T)"])?;
+    let h = s.request(523, "textDocument/hover", &at(&uri, pos(text, "fetch_add", 0, 2)))?;
+    has("hover on an atomic operation", &h, &["fetch_add(v: T) -> T"])?;
+    let h = s.request(524, "textDocument/hover", &at(&uri, pos(text, "cycle()", 0, 2)))?;
+    has("hover on an intrinsic", &h, &["fn cpu.cycle() -> u64", "core-cycle counter", "an intrinsic"])?;
+    Ok(())
 }
 
 /// Rename with shorthand struct patterns (milestone Q's review): `P { a }`

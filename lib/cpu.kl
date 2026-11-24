@@ -1,0 +1,190 @@
+//! KlaussCPU's own instructions and registers, as intrinsics (milestone H):
+//! `use cpu;`. klc makes each call's code itself: an instruction on
+//! KlaussCPU (MFSR, MTSR, WAIT, DELAYR, DCBZ), the cache controller's
+//! registers, or on the PC a mock that logs what it does (as register
+//! accesses are logged, chapter 14).
+//!
+//! Some need supervisor mode, which only a bare-metal program has: under
+//! Linux (`--target klausscpu-linux`) they are compile errors. User mode
+//! may read `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (so `cycle()` works under
+//! Linux), zero a cache line (`dcbz`) and use `fence`. The table:
+//!
+//! | Function | Bare metal | Linux | Needs `unsafe` |
+//! |---|---|---|---|
+//! | `mfsr(sr)` | every SR | STATUS, TP, CYCLE | no |
+//! | `mtsr(sr, v)` | every SR but CYCLE | no (TP is musl's thread pointer) | yes |
+//! | `cycle()` | yes | yes | no |
+//! | `wait()`, `delay(n)` | yes | no | no |
+//! | `fence()` | yes | yes | no |
+//! | the cache operations | yes | no | no |
+//! | `dcbz(addr)` | yes | yes | yes |
+//!
+//! ```kl
+//! use cpu;
+//!
+//! fn main() {
+//!     let start = cpu.cycle();
+//!     var x = 0;
+//!     for i in 0..100 {
+//!         x += i;
+//!     }
+//!     print(x, " in ", cpu.cycle() - start, " cycles\n");
+//! }
+//! ```
+
+/// KlaussCPU's system registers, numbered as MFSR and MTSR take them
+/// (CPU_ARCHITECTURE.md §13.2–13.5). The MPU's (0x10–0x2F) exist only on
+/// bitstreams built with it (not the Nexys A7's), the TLB walker's
+/// (`TLB_PTB`, `TLB_WALK`, `TLB_WCNT`) only with `CPU_FEATURES[25]`, the
+/// watchpoints only with `[29]`: elsewhere reading one is an illegal
+/// instruction.
+pub enum Sr: u8 {
+    /// `[0]` UM (user mode), `[1]` DI (interrupts off), `[8]` MPU_EN,
+    /// `[9]` TE (translation on). User mode may read it.
+    STATUS = 0,
+    /// The exception vector; 0: exceptions park the CPU.
+    EVEC = 1,
+    /// The last exception's cause (`[7:0]`).
+    ECAUSE = 2,
+    /// The last exception's address.
+    EADDR = 3,
+    /// The user stack pointer, while in supervisor mode.
+    USP = 4,
+    /// Scratch registers for the kernel.
+    SCRATCH0 = 5,
+    SCRATCH1 = 6,
+    /// The thread pointer. User mode may read and write it (under Linux it
+    /// is musl's, for thread-local storage).
+    TP = 7,
+    /// The core-cycle counter: read-only, readable in user mode.
+    CYCLE = 8,
+    /// MPU region n's first granule and permissions, and last granule.
+    MPU_BASE0 = 0x10,
+    MPU_LIMIT0 = 0x11,
+    MPU_BASE1 = 0x12,
+    MPU_LIMIT1 = 0x13,
+    MPU_BASE2 = 0x14,
+    MPU_LIMIT2 = 0x15,
+    MPU_BASE3 = 0x16,
+    MPU_LIMIT3 = 0x17,
+    MPU_BASE4 = 0x18,
+    MPU_LIMIT4 = 0x19,
+    MPU_BASE5 = 0x1A,
+    MPU_LIMIT5 = 0x1B,
+    MPU_BASE6 = 0x1C,
+    MPU_LIMIT6 = 0x1D,
+    MPU_BASE7 = 0x1E,
+    MPU_LIMIT7 = 0x1F,
+    MPU_BASE8 = 0x20,
+    MPU_LIMIT8 = 0x21,
+    MPU_BASE9 = 0x22,
+    MPU_LIMIT9 = 0x23,
+    MPU_BASE10 = 0x24,
+    MPU_LIMIT10 = 0x25,
+    MPU_BASE11 = 0x26,
+    MPU_LIMIT11 = 0x27,
+    MPU_BASE12 = 0x28,
+    MPU_LIMIT12 = 0x29,
+    MPU_BASE13 = 0x2A,
+    MPU_LIMIT13 = 0x2B,
+    MPU_BASE14 = 0x2C,
+    MPU_LIMIT14 = 0x2D,
+    MPU_BASE15 = 0x2E,
+    MPU_LIMIT15 = 0x2F,
+    /// The TLB's entry registers, its index, the address space, the miss
+    /// vector, and the hardware walker's page table, control and count.
+    TLB_HI = 0x30,
+    TLB_LO = 0x31,
+    TLB_INDEX = 0x32,
+    ASID = 0x33,
+    TLBVEC = 0x34,
+    TLB_PTB = 0x35,
+    TLB_WALK = 0x36,
+    TLB_WCNT = 0x37,
+    /// The two data watchpoints' addresses and controls.
+    WP0_ADDR = 0x40,
+    WP0_CTRL = 0x41,
+    WP1_ADDR = 0x42,
+    WP1_CTRL = 0x43,
+}
+
+/// Reads system register `sr` (MFSR). `sr` must be a constant (`Sr.CYCLE`):
+/// the register is part of the instruction. Under Linux only `Sr.STATUS`,
+/// `Sr.TP` and `Sr.CYCLE`; on the PC the mock's register (`Sr.CYCLE` counts
+/// the mock's time, 100 cycles per register access).
+#[intrinsic]
+pub fn mfsr(sr: Sr) -> u64;
+
+/// Writes `value` to system register `sr` (MTSR, which waits for every
+/// earlier instruction). Bare metal only (on the PC, the mock's), and
+/// never `Sr.CYCLE`, which is read-only. `unsafe`: a wrong exception
+/// vector, stack pointer, MPU region or TLB entry breaks the program in
+/// ways Kl can't check.
+#[intrinsic]
+pub unsafe fn mtsr(sr: Sr, value: u64);
+
+/// The core-cycle counter (MFSR CYCLE): 100 per microsecond on the board.
+/// It isn't ordered against the instructions before it, so a measurement
+/// of a few cycles is approximate.
+#[intrinsic]
+pub fn cycle() -> u64;
+
+/// WAIT: sleeps until an unmasked interrupt is pending (with interrupts
+/// on, the handler then runs and `wait` returns after it). Bare metal
+/// only. `wait until` on a `shared` variable already sleeps like this.
+#[intrinsic]
+pub fn wait();
+
+/// DELAYR: spins for `units` × 8192 cycles (about 82 µs each). Bare metal
+/// only.
+#[intrinsic]
+pub fn delay(units: u64);
+
+/// A memory fence (Rust's `fence(SeqCst)`): no load or store moves across
+/// it. KlaussCPU is one in-order core, so it costs no instruction there;
+/// it stops the compiler. Atomic operations are fences already.
+#[intrinsic]
+pub fn fence();
+
+/// Writes every dirty line of the data cache back to memory, keeping it
+/// (CACHE_CTRL FLUSH): before a device (the blitter, the SD card's DMA)
+/// reads what the CPU wrote. Returns when the walk is done. Bare metal
+/// only.
+#[intrinsic]
+pub fn dcache_flush();
+
+/// Writes back every dirty line of the data cache, then drops every line
+/// (CACHE_CTRL INVALIDATE): after a device wrote memory the CPU will read.
+/// No write of the CPU's is lost. Bare metal only.
+#[intrinsic]
+pub fn dcache_invalidate();
+
+/// Drops the whole instruction cache (CACHE_CTRL ICACHE_INV, a fence.i):
+/// after code arrived by DMA. The CPU's own stores need none. Bare metal
+/// only.
+#[intrinsic]
+pub fn icache_invalidate();
+
+/// Writes back the dirty data-cache lines of `len` bytes from `addr`
+/// (`&buf as u64`), keeping them (the range operations of
+/// `CPU_FEATURES[27]`; on an older bitstream, or for a range over 64 KiB,
+/// the whole cache): before a device reads the buffer. Bare metal only.
+#[intrinsic]
+pub fn dcache_clean_range(addr: u64, len: u64);
+
+/// Writes back, then drops, the data-cache lines of `len` bytes from
+/// `addr` (or, as above, the whole cache): after a device wrote the
+/// buffer. Bare metal only.
+#[intrinsic]
+pub fn dcache_invalidate_range(addr: u64, len: u64);
+
+/// Drops the instruction-cache lines of `len` bytes from `addr` (or the
+/// whole instruction cache). Bare metal only.
+#[intrinsic]
+pub fn icache_invalidate_range(addr: u64, len: u64);
+
+/// DCBZ: zeroes the whole 32-byte data-cache line holding `addr` (from
+/// `addr & !31`), without reading it from memory (`CPU_FEATURES[22]`).
+/// `unsafe`: it writes 32 bytes, whatever is in them.
+#[intrinsic]
+pub unsafe fn dcbz(addr: u64);
