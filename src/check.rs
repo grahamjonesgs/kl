@@ -4142,6 +4142,10 @@ impl FnChecker<'_> {
                 _ => IntTy::I64,
             };
             self.int_literal(n, t, x.span)
+        } else if matches!(target, Type::Ptr(_, View::Raw)) && matches!(x.kind, ast::ExprKind::Binary(..) | ast::ExprKind::Unary(..)) {
+            // An address computed from literals (milestone H review):
+            // `(BASE + 4) as *raw u32` takes u64, as a bare literal does.
+            self.expr(x, Some(&Type::Int(IntTy::U64)))
         } else {
             self.expr(x, None)
         };
