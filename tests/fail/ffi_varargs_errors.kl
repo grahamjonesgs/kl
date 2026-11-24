@@ -1,0 +1,71 @@
+// Calls of a C variadic function (milestone Q2): what can't go through
+// `...`, each with what to pass instead; too few arguments; `unsafe`.
+use c;
+
+struct P {
+    x: i32,
+}
+
+enum Color {
+    Red,
+    Green,
+}
+
+extern fn printf(fmt: *const u8, ...) -> i32;
+extern fn two(a: i32, b: i32, ...);
+extern fn vf(n: i32, ...);
+extern fn vf2(n: i32, ...);
+
+fn main() {
+    let s = "text";
+    let t = (1, 2);
+    let o: Option<i32> = Some(1);
+    let st = format("x");
+    let arr = [1, 2, 3];
+    let xs = arr[..];
+    let b = alloc(i32);
+    unsafe {
+        printf(c.ptr("%s\0"), s);
+        printf(c.ptr("%d\0"), P { x: 1 });
+        printf(c.ptr("%d\0"), t);
+        printf(c.ptr("%d\0"), o);
+        printf(c.ptr("%d\0"), st);
+        printf(c.ptr("%d\0"), Color.Green);
+        printf(c.ptr("%d\0"), arr);
+        printf(c.ptr("%d\0"), xs);
+        printf(c.ptr("%d\0"), b);
+        printf(c.ptr("%d\0"), ());
+        printf(c.ptr("%d\0"), 3000000000);
+        printf(c.ptr("%d\0"), 10000000000000000000);
+        printf(c.ptr("%d\0"), main);
+        two(1);
+        printf();
+        printf(c.ptr("ok %d %ld %p\0"), 1, 2 as i64, null);
+    }
+    printf(c.ptr("%d\0"), 1);
+    free(b);
+}
+
+// error: ffi_varargs_errors.kl:28:31: error: a str can't be passed through `...` to the C function `printf`: it is a pointer and a length, and isn't NUL-terminated
+// error: a variadic C function takes integers, f64 and pointers after its named parameters (C's default argument promotions)
+// error: help: for `%s`, pass a C string: `let cs = c.string(s);` makes a NUL-terminated copy and `c.ptr(cs)` is its pointer (`use c;`)
+// error: ffi_varargs_errors.kl:29:31: error: a P can't be passed through `...` to the C function `printf`: klc passes only integers, f64 and pointers through `...`
+// error: help: pass a pointer to it (`&v`, a `*const P`)
+// error: ffi_varargs_errors.kl:30:31: error: a (i64, i64) can't be passed through `...` to the C function `printf`: a tuple ((i64, i64)) can't cross to C
+// error: ffi_varargs_errors.kl:31:31: error: an Option<i32> can't be passed through `...`
+// error: ffi_varargs_errors.kl:32:31: error: a String can't be passed through `...`
+// error: ffi_varargs_errors.kl:33:31: error: a Color can't be passed through `...` to the C function `printf`: C passes an enum as its integer
+// error: help: pass its integer (`v as i64`)
+// error: ffi_varargs_errors.kl:34:31: error: a [3]i64 can't be passed through `...` to the C function `printf`: C passes no array by value
+// error: help: pass a pointer to its first element (`*const i64`: `&a[0]`)
+// error: ffi_varargs_errors.kl:35:31: error: a []const i64 can't be passed through `...`
+// error: ffi_varargs_errors.kl:36:31: error: a box i32 can't be passed through `...`
+// error: ffi_varargs_errors.kl:37:31: error: a () can't be passed through `...` to the C function `printf`: () has no C value
+// error: ffi_varargs_errors.kl:38:31: error: the integer literal 3000000000 doesn't fit in C's `int`, the type of a literal passed through `...` to `printf`
+// error: help: give it the type the C function reads: `3000000000 as i64` (C's `long`, `%ld`)
+// error: help: give it the type the C function reads: `10000000000000000000 as u64` (C's `unsigned long`, `%lu`)
+// error: ffi_varargs_errors.kl:40:31: error: a fn() can't be passed through `...`
+// error: ffi_varargs_errors.kl:41:9: error: `two` takes at least 2 arguments but 1 was given
+// error: ffi_varargs_errors.kl:42:9: error: `printf` takes at least 1 argument but 0 were given
+// error: ffi_varargs_errors.kl:45:5: error: calling the C function `printf` needs an `unsafe` block
+// no-error: :43:

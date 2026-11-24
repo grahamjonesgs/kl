@@ -1136,6 +1136,9 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
     {
         ps[0] = r.written().to_string();
     }
+    if f.variadic {
+        ps.push("...".into()); // milestone Q2
+    }
     let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", show(a, &f.ret)) };
     let abi = match f.abi {
         crate::ast::FnAbi::Kl | crate::ast::FnAbi::Intrinsic => "",

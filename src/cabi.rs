@@ -103,6 +103,18 @@ fn ext(target: Target, t: &Type, d: &Defs) -> &'static str {
     }
 }
 
+/// The extension attribute of a value passed through a C function's `...`
+/// (milestone Q2), whose type the checker has promoted (check/varargs.rs:
+/// an `i32` at least, an f64 or a pointer): as `ext`, which is clang's
+/// (x86_64 extends nothing of 32 bits or more; KlaussCPU sign-extends an
+/// `i32` and a `u32` alike).
+pub fn vararg_ext(target: Target, t: &Type) -> &'static str {
+    match t {
+        Type::Int(i) if i.bits() == 32 && target != Target::X86_64Linux => "signext",
+        _ => "",
+    }
+}
+
 /// The bytes of an aggregate of `size` bytes (at most 16) in registers;
 /// `sse` says which of its eightbytes are one f64 each (x86_64's class
 /// SSE, a `double`).

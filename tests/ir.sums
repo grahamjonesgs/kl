@@ -233,6 +233,9 @@ d95a5f87c43ce0f9 klausscpu-none tests/run/ffi_repr/main.kl
 26e3a3ca3a61cffe x86_64-linux tests/run/ffi_same_c/main.kl
 db12f456c6a63580 klausscpu-linux tests/run/ffi_same_c/main.kl
 720f6ea6ddea15c4 klausscpu-none tests/run/ffi_same_c/main.kl
+115b42033eadafe9 x86_64-linux tests/run/ffi_varargs/main.kl
+280936fdeda836b7 klausscpu-linux tests/run/ffi_varargs/main.kl
+07fda3408b072421 klausscpu-none tests/run/ffi_varargs/main.kl
 a64179082912df22 x86_64-linux tests/run/fibonacci.kl
 2f27df7bb2c7b670 klausscpu-linux tests/run/fibonacci.kl
 a068c010e981d250 klausscpu-none tests/run/fibonacci.kl

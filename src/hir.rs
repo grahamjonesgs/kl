@@ -172,6 +172,9 @@ pub struct Func {
     /// `extern fn` (a C function: no body, not lowered, only declared) or
     /// `export fn` (lowered as usual, plus a C wrapper), milestone F.
     pub abi: crate::ast::FnAbi,
+    /// An `extern fn` declared with `...` (milestone Q2): its calls pass
+    /// more arguments than `params`, promoted as C promotes them.
+    pub variadic: bool,
 }
 
 impl Func {

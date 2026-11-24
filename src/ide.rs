@@ -64,6 +64,8 @@ pub struct Sig {
     pub method: Option<crate::names::MethodSig>,
     /// `test fn` (milestone P).
     pub test: bool,
+    /// `...` (milestone Q2): a C variadic function.
+    pub variadic: bool,
 }
 
 /// A top-level variable, for hovers.
@@ -210,6 +212,7 @@ pub fn top_level(g: &Globals) {
                 unsafe_: f.unsafe_,
                 method: f.method.clone(),
                 test: f.test,
+                variadic: f.variadic,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {

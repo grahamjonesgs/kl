@@ -328,6 +328,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     range_values(s)?;
     hardware_q2(s)?;
     atomics_q2(s)?;
+    c_interop_q2(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -863,6 +864,28 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 3, &unsafe_missing);
     let d = s.latest_diagnostics(&uri)?;
     has("a C call outside `unsafe`", &d, &["calling the C function `strlen` needs an `unsafe` block"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// C interop extras (milestone Q2): hover and signature help of a variadic
+/// `extern fn` (`...` the active parameter for every value after the
+/// named ones).
+fn c_interop_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use c;\n\n/// C's printf.\nextern fn printf(fmt: *const u8, ...) -> i32;\n\nfn main() {\n    let n = unsafe { printf(c.ptr(\"%d %d\\n\\0\"), 1, 2) };\n    print(n);\n}\n";
+    let uri = format!("file://{}", dir.join("ffi_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program calling printf", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1701, "textDocument/hover", &at(&uri, pos(text, "printf(c.ptr", 0, 2)))?;
+    has("hover on a variadic extern fn", &h, &["extern fn printf(fmt: *const u8, ...) -> i32", "C function `printf`: calls need `unsafe`", "C's printf."])?;
+    let h = s.request(1702, "textDocument/hover", &at(&uri, pos(text, "fn printf", 0, 4)))?;
+    has("hover on a variadic extern fn's declaration", &h, &["extern fn printf(fmt: *const u8, ...) -> i32"])?;
+    for (id, delta, want) in [(1703, 7, "[fmt: *const u8]"), (1704, 27, "[...]"), (1705, 30, "[...]")] {
+        let r = result(s.request(id, "textDocument/signatureHelp", &at(&uri, pos(text, "printf(c.ptr", 0, delta))))?;
+        has(&format!("signature help of printf at {delta}"), &sig_label(&r), &["extern fn printf(fmt: *const u8, ...) -> i32", want])?;
+    }
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

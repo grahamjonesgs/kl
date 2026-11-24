@@ -27,6 +27,7 @@ mod option;
 mod range_values;
 mod ranges;
 mod tuples;
+mod varargs;
 
 /// What the checker needs to know about the target.
 #[derive(Clone, Copy, Default)]
@@ -1312,6 +1313,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         span,
         end: main.end,
         abi: ast::FnAbi::Kl,
+        variadic: false,
     }
 }
 
@@ -1352,6 +1354,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         span,
         end: test.end,
         abi: ast::FnAbi::Kl,
+        variadic: false,
     }
 }
 
@@ -1835,7 +1838,7 @@ impl FnChecker<'_> {
             // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
-            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some() };
         }
         self.fn_name = Some(crate::names::shown(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
@@ -1858,7 +1861,7 @@ impl FnChecker<'_> {
                 );
             }
             self.scopes.pop();
-            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi };
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false };
         }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -1888,6 +1891,7 @@ impl FnChecker<'_> {
             span: f.name.span,
             end: block_end(&f.body),
             abi: f.abi,
+            variadic: false,
         }
     }
 
@@ -1901,7 +1905,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
@@ -5069,7 +5073,32 @@ impl FnChecker<'_> {
         if sig.is_extern() || sig.unsafe_ {
             self.extern_needs_unsafe(name, name_span, decl, sig.is_extern(), span);
         }
-        match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
+        // A C variadic function (milestone Q2): the named parameters, then
+        // any number of values, promoted as C promotes them.
+        let (args, extra) = match sig.variadic {
+            true if args.len() < params.len() => {
+                let n = params.len();
+                self.diags.push(
+                    Diag::error(span, format!("`{name}` takes at least {n} argument{} but {} {} given", if n == 1 { "" } else { "s" }, args.len(), if args.len() == 1 { "was" } else { "were" }))
+                        .note(Some(decl), "the function is declared here"),
+                );
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
+            true => args.split_at(params.len()),
+            false => (args, &[][..]),
+        };
+        let vals = self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names)));
+        let vals = match vals {
+            Some(mut v) if !extra.is_empty() => {
+                v.extend(self.variadic_args(extra, name));
+                Some(v)
+            }
+            v => v,
+        };
+        match vals {
             Some(vals) if self.g.funcs[id].abi == ast::FnAbi::Intrinsic && !vals.iter().any(|v| v.ty.contains_error()) && !self.intrinsic_ok(id, &vals, name_span, span) => err_expr(span),
             Some(vals) => {
                 if self.opts.linux_mmio {

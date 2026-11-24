@@ -34,6 +34,9 @@ pub struct FnSig {
     pub abi: ast::FnAbi,
     /// `unsafe fn`: calls need `unsafe`.
     pub unsafe_: bool,
+    /// An `extern fn` declared with `...` (milestone Q2): a C variadic
+    /// function, called with more arguments than `params`.
+    pub variadic: bool,
     /// A function of an `impl` block (milestone R).
     pub method: Option<MethodSig>,
     /// `test fn` (milestone P): only `klc test` calls it.
@@ -971,6 +974,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 span: f.name.span,
                 abi: f.abi,
                 unsafe_: f.unsafe_.is_some(),
+                variadic: f.variadic.is_some(),
                 method: None,
                 test: f.test.is_some(),
             });
@@ -1393,19 +1397,20 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
-        if !export && crate::cabi::C_VARIADIC.contains(&sym) {
-            let help = if sym.contains("printf") || sym == "syslog" {
-                "print with Kl's own `print` (and `fmt.fixed` for places), or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
-            } else if sym.contains("scanf") {
-                "read with Kl's own `text.parse_int` and `text.parse_float`, or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
-            } else {
-                "call it from a C function with a fixed parameter list (in a C file given to klc), and declare that as the `extern fn`"
-            };
-            diags.push(
-                Diag::error(f.name.span, format!("`{sym}` is a variadic C function (`...`), which an `extern fn` can't declare"))
-                    .note(None, "Kl has no varargs: a call through a fixed parameter list doesn't pass the arguments as C passes `...` (on x86-64, f64 arguments arrive wrong)")
-                    .help(help),
-            );
+        if !export && f.variadic.is_none() && crate::cabi::C_VARIADIC.contains(&sym) {
+            // Declared with a fixed parameter list, a variadic function is
+            // called wrongly (on x86-64 the caller says in %al how many
+            // vector registers carry arguments; f64s would arrive wrong).
+            let ps: Vec<String> = f.params.iter().zip(&g.funcs[id].params).map(|(p, t)| format!("{}: {}", p.name.name, g.show(t))).collect();
+            let with = if ps.is_empty() { "...".to_string() } else { format!("{}, ...", ps.join(", ")) };
+            let at = f.params.last().map_or(f.name.span, |p| p.ty.span);
+            let mut d = Diag::error(f.name.span, format!("`{sym}` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so"))
+                .note(None, "declared with a fixed parameter list, it would be called as a different function (on x86-64 f64 arguments arrive wrong)")
+                .help(format!("declare it with `...` after its named parameters: `extern fn {sym}({with})`"));
+            if !f.params.is_empty() {
+                d = d.fix("add `, ...`", vec![(Span { lo: at.hi, hi: at.hi }, ", ...".to_string())]);
+            }
+            diags.push(d);
             continue;
         }
         if export && crate::cabi::f64_runtime(sym) {
@@ -1451,6 +1456,7 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             } else {
                 let (a, b) = (&g.funcs[pid], &g.funcs[id]);
                 let same = a.params.len() == b.params.len()
+                    && a.variadic == b.variadic
                     && a.params.iter().zip(&b.params).all(|(x, y)| crate::cabi::same_c_type(x, y, &g.defs()))
                     && crate::cabi::same_c_type(&a.ret, &b.ret, &g.defs());
                 if !same {
@@ -1479,7 +1485,14 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
 
 /// `fn(A, B) -> R`, for messages.
 fn show_sig(g: &Globals, s: &FnSig) -> String {
-    g.show(&Type::Fn(s.params.clone(), Box::new(s.ret.clone()))).to_string()
+    if !s.variadic {
+        return g.show(&Type::Fn(s.params.clone(), Box::new(s.ret.clone()))).to_string();
+    }
+    // `fn(A, ...) -> R` (milestone Q2).
+    let mut ps: Vec<String> = s.params.iter().map(|p| g.show(p).to_string()).collect();
+    ps.push("...".into());
+    let ret = if s.ret == Type::Unit { String::new() } else { format!(" -> {}", g.show(&s.ret)) };
+    format!("fn({}){ret}", ps.join(", "))
 }
 
 /// Register the top-level variables: one namespace with functions, and no
@@ -1712,6 +1725,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         span: f.name.span,
         abi: f.abi,
         unsafe_: f.unsafe_.is_some(),
+        variadic: false,
         method: Some(MethodSig { owner, name, recv: md.recv.map(|(r, _)| r), public: f.public }),
         test: false,
     });

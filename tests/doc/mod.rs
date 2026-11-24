@@ -314,7 +314,7 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
-    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n").unwrap();
+    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n").unwrap();
     std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
     let out = dir.join("out");
     let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
@@ -340,6 +340,8 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "index-module.html", &read("index-module.html"), "#[align(64)]");
     expect(&mut p, "index-module.html", &read("index-module.html"), "#[unsafe(link_section = &quot;.kl_dma&quot;)]");
     expect(&mut p, "builtins-module.html", &read("builtins-module.html"), "id=\"fn.g\"");
+    // A variadic C function's `...` (milestone Q2).
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-type\">u8</span></a>, ...) -&gt; ");
     if let Err(e) = check_links(&out) {
         p.push(e);
     }

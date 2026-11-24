@@ -648,7 +648,12 @@ impl Parser<'_> {
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();
         let mut recv = None;
+        let mut variadic = None;
         while !self.at(&Tok::RParen) {
+            if self.at(&Tok::DotDotDot) {
+                variadic = Some(self.variadic_dots(abi, &name, params.is_empty())?);
+                break;
+            }
             if self.at_receiver() {
                 let first = params.is_empty() && recv.is_none();
                 let (p, r) = self.receiver(of, first)?;
@@ -702,7 +707,37 @@ impl Parser<'_> {
             _ => self.block()?,
         };
         let method = of.map(|t| MethodDecl { ty: t.clone(), recv });
-        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method, test: None, attrs: Vec::new() })
+        Ok(FnDecl { name, public: false, abi, unsafe_, params, variadic, ret, body, method, test: None, attrs: Vec::new() })
+    }
+
+    /// The `...` of a variadic `extern fn` (milestone Q2), next: last, and
+    /// after at least one named parameter, as in C and Rust. Anywhere else
+    /// it is reported (and given back, so that the rest still parses).
+    fn variadic_dots(&mut self, abi: FnAbi, name: &Ident, first: bool) -> PResult<Span> {
+        use crate::diag::Diag;
+        let at = self.bump().span;
+        match abi {
+            FnAbi::Extern(_) if first => self.diags.push(
+                Diag::error(at, format!("`...` needs a named parameter before it: C's variadic functions have at least one (`extern fn {}(fmt: *const u8, ...)`)", name.name))
+                    .note(None, "the C function reads the named parameters to know what the others are (printf's format string, a count)"),
+            ),
+            FnAbi::Extern(_) => {}
+            FnAbi::Export(_) => self.diags.push(
+                Diag::error(at, "an `export fn` can't be variadic: Kl can't define a function taking `...`")
+                    .note(None, "Kl reads no C `va_list` (Rust's own `...` definitions, `c_variadic`, are unstable)")
+                    .help("take the values as fixed parameters, or a pointer to an array of them and its length"),
+            ),
+            _ => self.diags.push(
+                Diag::error(at, "only an `extern fn` (a C function) can take `...`")
+                    .note(None, "`...` declares a C variadic function such as `printf`; Kl's own functions have a fixed parameter list")
+                    .help("take a slice (`[]const T`) for any number of values"),
+            ),
+        }
+        if !self.at(&Tok::RParen) {
+            self.error_here("`)`: `...` comes last, after the named parameters");
+            return Err(());
+        }
+        Ok(at)
     }
 
     /// Is a receiver next in a parameter list: `self` (not `self_x`) or

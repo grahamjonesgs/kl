@@ -7,6 +7,7 @@ extern fn strlen(s: *raw u8) -> u64;
 extern fn abs(x: i64) -> i64;
 export fn tick(n: i64) -> i64 { n + 1 }
 extern fn helper(x: i64);
+extern fn vsum(n: i32, ...) -> i64;
 
 fn main() {}
 
@@ -16,3 +17,6 @@ fn main() {}
 // error: other.kl:8:15: error: the C function `tick` is exported twice
 // error: main.kl:8:11: note: `tick` is `tick` too
 // error: other.kl:9:15: error: the C function `helper` is both declared `extern` and exported
+// error: other.kl:11:15: error: the C function `vsum` is declared twice with different types
+// error: main.kl:10:11: note: `vsum` declares it as fn(i32, ...) -> i64
+// error: = note: here it is fn(i32) -> i64

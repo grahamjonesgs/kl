@@ -619,3 +619,10 @@ fn hardware_syntax() {
     // Milestone Q2: `packed(N)`.
     is("#[ repr ( C, packed ( 4 ) ) ]\nstruct P { a: u8 }\n", "#[repr(C, packed(4))]\nstruct P { a: u8 }\n");
 }
+
+#[test]
+fn c_interop_q2() {
+    // Milestone Q2: `...` of a variadic `extern fn`.
+    is("extern fn printf(fmt: *const u8,...) -> i32;\nextern fn f(n: i32 , ... );\n", "extern fn printf(fmt: *const u8, ...) -> i32;\nextern fn f(n: i32, ...);\n");
+    kept("extern fn printf(\n    fmt: *const u8,\n    ...\n) -> i32;\n");
+}

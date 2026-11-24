@@ -1222,7 +1222,9 @@ impl<'a> Builder<'a> {
         let mut from = Vec::new();
         let mut args_w = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            match params.get(i) {
+            // An argument beyond the parameters (a C variadic function's,
+            // milestone Q2) is one of its own type.
+            match params.get(i).or(Some(&a.ty)) {
                 Some(t) if self.view_like(t) => {
                     let v = self.arg_view(a);
                     views.push(v);

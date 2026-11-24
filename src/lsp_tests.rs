@@ -754,6 +754,14 @@ fn quick_fix_f64_constant_called() {
     assert!(t.contains("let t = f64.TAU;"), "{t}");
 }
 
+/// A variadic C function declared without `...` (milestone Q2): `, ...`
+/// added after the named parameters.
+#[test]
+fn quick_fix_variadic_dots() {
+    let t = fix1("extern fn printf(fmt: *const u8) -> i32;\n\nfn main() {}\n", "`printf` is a variadic C function", "add `, ...`");
+    assert!(t.contains("extern fn printf(fmt: *const u8, ...) -> i32;"), "{t}");
+}
+
 #[test]
 fn quick_fix_unsafe_call() {
     let t = fix1("extern fn abs(x: i32) -> i32;\n\nfn main() {\n    let n = abs(-3);\n    print(n);\n}\n", "needs an `unsafe` block", "wrap the call in `unsafe { }`");

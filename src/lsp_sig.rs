@@ -114,13 +114,19 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
             head.push_str(", ");
         }
     }
+    // A C variadic function's `...` (milestone Q2) stays the active
+    // parameter for every value after the named ones.
+    let variadic = f.variadic.then(|| params.len());
+    if f.variadic {
+        params.push("...".into());
+    }
     let tail = if matches!(f.ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, &f.ret)) };
     let mut doc = doc_comment(a, f.span);
     if let ast::FnAbi::Extern(_) = f.abi {
         let note = format!("C function `{}`: calls need `unsafe`", crate::names::c_symbol(&f.name));
         doc = if doc.is_empty() { note } else { format!("{doc}\n\n{note}") };
     }
-    build(&head, &params, &tail, doc, None)
+    build(&head, &params, &tail, doc, variadic)
 }
 
 /// A value of function type `fn(A, B) -> R`, called by `name`.

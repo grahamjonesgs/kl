@@ -261,7 +261,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             let sym = c_symbol(&f.name);
             if !declared.iter().any(|d| d == sym) {
                 declared.push(sym.to_string());
-                let (ret, params) = m.c_decl_parts(f);
+                let (ret, mut params) = m.c_decl_parts(f);
+                if f.variadic {
+                    params.push("...".into()); // milestone Q2
+                }
                 let _ = writeln!(funcs, "declare {ret} @{sym}({}) #0\n", params.join(", "));
             }
             continue;
@@ -4045,6 +4048,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let f: &Func = &self.m.prog.funcs[id];
         let sig = self.m.c_sig(f);
         let (ret_ll, decl) = self.m.c_decl_parts(f);
+        // A variadic function's type, for the call (milestone Q2): `i32
+        // (ptr, ...)`, the named parameters' LLVM types without attributes.
+        let fn_ty = f.variadic.then(|| {
+            let mut ts: Vec<String> = decl.iter().map(|p| if p.starts_with("ptr ") { "ptr".to_string() } else { p.trim_end_matches(" signext").trim_end_matches(" zeroext").to_string() }).collect();
+            ts.push("...".into());
+            format!("{ret_ll} ({})", ts.join(", "))
+        });
         let mut d = decl.into_iter();
         let mut ops = Vec::new();
         let result = match &sig.ret {
@@ -4081,23 +4091,39 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
             }
         }
+        // The values after a variadic function's named parameters, each
+        // a C scalar of its (promoted) type, as clang passes them.
+        for a in &args[sig.params.len().min(args.len())..] {
+            let v = self.expr(a).s();
+            let ll = crate::cabi::scalar_ll(&a.ty, &self.m.prog.defs());
+            let ext = crate::cabi::vararg_ext(self.m.target, &a.ty);
+            ops.push(if ext.is_empty() { format!("{ll} {v}") } else { format!("{ll} {ext} {v}") });
+        }
         if self.terminated {
             return Val::None; // an argument never completed
         }
         let sym = c_symbol(&f.name);
         let ops = ops.join(", ");
+        let callee = match &fn_ty {
+            Some(t) => format!("{t} @{sym}"),
+            None => format!("{ret_ll} @{sym}"),
+        };
+        let void_callee = match &fn_ty {
+            Some(t) => format!("{t} @{sym}"),
+            None => format!("void @{sym}"),
+        };
         match &sig.ret {
             Ret::Void => {
-                self.emit(format!("call void @{sym}({ops})"));
+                self.emit(format!("call {void_callee}({ops})"));
                 Val::None
             }
             Ret::Sret => {
-                self.emit(format!("call void @{sym}({ops})"));
+                self.emit(format!("call {void_callee}({ops})"));
                 Val::M(result.unwrap())
             }
-            Ret::Scalar(..) => Val::S(self.val(format!("call {ret_ll} @{sym}({ops})"))),
+            Ret::Scalar(..) => Val::S(self.val(format!("call {callee}({ops})"))),
             Ret::Direct(parts) => {
-                let r = self.val(format!("call {ret_ll} @{sym}({ops})"));
+                let r = self.val(format!("call {callee}({ops})"));
                 let tmp = self.alloca_ll("[2 x i64]", "cret");
                 if let [(t, _)] = &parts[..] {
                     self.emit(format!("store {t} {r}, ptr {tmp}"));

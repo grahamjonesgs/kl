@@ -191,6 +191,9 @@ pub struct FnDecl {
     /// `unsafe` (milestone F's review). The span is the word `unsafe`.
     pub unsafe_: Option<Span>,
     pub params: Vec<Param>,
+    /// `...` after the parameters of an `extern fn` (milestone Q2): a C
+    /// variadic function, such as `printf`; the span is the `...`.
+    pub variadic: Option<Span>,
     pub ret: Option<TypeExpr>,
     /// An `extern fn`'s is empty (at its `;`).
     pub body: Block,

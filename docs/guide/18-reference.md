@@ -388,6 +388,7 @@ Chapter 13.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
+extern fn name(a: T, ...) [-> R];      with `...` written last: a C variadic function (`printf`), called with more values
 export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl calls it as usual)
 klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
 ```
@@ -416,6 +417,15 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
   for the handler rules, a call of C calls every `export fn`. A writable
   view result needs a writable view argument. An `extern fn` is no
   function value.
+- **Variadic functions** (`extern fn printf(fmt: *const u8, ...) -> i32;`):
+  `...` last, after at least one named parameter; only on an `extern fn`.
+  The values after the named ones get C's default argument promotions:
+  `bool`, `i8`, `i16` to `int` sign-extended, `u8`, `u16` to `int`
+  zero-extended; `i32`, `u32`, `i64`, `u64`, `f64`, pointers and `null`
+  as they are; an untyped integer literal is an `i32` (an error if it
+  doesn't fit: `n as i64` for `%ld`). Other types are errors. A well-known
+  variadic function (`printf`, `scanf`, `open`, `ioctl`, ...) declared
+  without `...` is an error. Kl's `print` and C's `printf` share `stdout`.
 - **Library `c`**: `c.string(s) -> box []u8` (a NUL-terminated copy),
   `c.ptr(b) -> *const u8`, `unsafe fn c.str(p) -> str` (through `strlen`),
   `c.str_in(b) -> str` (bounded by `b`), `c.malloc(n)`, `c.free(p)` (C's
@@ -764,6 +774,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `the extern fn `f` can't pass str (parameter `s`) to or from C` | a type C doesn't have: the message's help says what to use (`*const u8` and `c.string`, a pointer and a length, a raw pointer) |
 | `` `f` is a C function (`extern fn`): it can only be called `` | wrap it in a Kl function to use as a value |
 | `the C function `f` is declared twice with different types` | C names are global: declare it the same way everywhere |
+| `` `printf` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so `` | add `, ...` after its named parameters |
+| `a str can't be passed through `...` to the C function `printf`` | integers, f64 and pointers go through `...`: the help says what to pass (`c.ptr` of a `c.string` for `%s`) |
+| `the integer literal N doesn't fit in C's `int`` | an untyped literal through `...` is an `i32`: `N as i64` for `%ld` |
 | `slicing a raw pointer needs an end` | `p[..n]`: a pointer doesn't know its length |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
@@ -935,9 +948,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   File for standard output; an `os.Error` is the errno alone.
 - **`()`** is never stored or passed: no field, element, pointer target,
   parameter or global has that type.
-- **C interop** has no varargs (`printf`: call it from a C function with
-  fixed arguments; an `extern fn` of a well-known variadic function such
-  as `printf`, `scanf`, `open` or `ioctl` is an error), no C unions or bitfields, no C globals, `()` doesn't
+- **C interop** has no Kl variadic functions (C's are called: `...` on an
+  `extern fn`; structs, strs and the like can't go through `...`), no C
+  unions or bitfields, no C globals, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
   Kl function values. A program always has Kl's `main`. C code is never

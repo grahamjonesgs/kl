@@ -1,0 +1,96 @@
+// Calling C variadic functions (milestone Q2): `extern fn` with `...`
+// after the named parameters, and C's default argument promotions for the
+// values after them: bool, i8, i16 become C's int sign-extended, u8 and u16
+// zero-extended; i32, u32, i64, u64, f64 and pointers as they are; an
+// untyped integer literal is an i32, `null` a `*raw u8`. printf and
+// snprintf from the C library (glibc, musl, picolibc), and va.c's own
+// functions, which read the values back with va_arg: more of them than
+// registers (x86-64's 6 integer and 8 xmm ones, KlaussCPU's 8), so some go
+// on the stack. Kl's `print` and C's printf share stdout, so what each
+// prints comes out in order.
+use c;
+
+extern fn printf(fmt: *const u8, ...) -> i32;
+extern fn snprintf(buf: *raw u8, n: u64, fmt: *const u8, ...) -> i32;
+extern fn sum_ints(n: i32, ...) -> i64;
+extern fn sum_unsigned(n: i32, ...) -> u64;
+extern fn mixed(fmt: *const u8, ...) -> f64;
+extern fn scaled(k: f64, n: i32, ...) -> f64;
+extern fn store_all(count: i32, ...);
+
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+fn main() {
+    let a: i8 = -5;
+    let b: u8 = 250;
+    let h: i16 = -30000;
+    let w: u16 = 65535;
+    let i: i32 = -2147483648;
+    let u: u32 = 4294967295;
+    let big: i64 = -9000000000;
+    let ubig: u64 = 18000000000000000000;
+    let x = 2.5;
+    let name = c.string("kl");
+    defer free(name);
+    print("before\n");
+    unsafe {
+        printf(c.ptr("%d %d %d %d %d %u %ld %lu\n\0"), a, b, h, w, i, u, big, ubig);
+        printf(c.ptr("%s %c %d %d %.3f %g\n\0"), c.ptr(name), 'z', true, -1, x, -0.125);
+    }
+    print("between\n");
+    unsafe {
+        printf(c.ptr("%5d|%-4s|%08.2f\n\0"), 42, c.ptr("ab\0"), 3.14159);
+    }
+    print("after\n");
+
+    // snprintf into a Kl buffer.
+    var buf: [40]u8 = [0; 40];
+    let n = unsafe { snprintf(&buf[0] as *raw u8, 40, c.ptr("<%d,%u,%ld,%.1f>\0"), -7, b, big, x) };
+    print(c.str_in(buf[..]), " ", n, "\n");
+    // Truncated: the length it would have written.
+    var small: [6]u8 = [0; 6];
+    let m = unsafe { snprintf(&small[0] as *raw u8, 6, c.ptr("%d\0"), 123456789) };
+    print(c.str_in(small[..]), " ", m, "\n");
+
+    // The promotions, read back as int and unsigned.
+    print(unsafe { sum_ints(6, a, b, h, w, true, false) }, "\n");
+    print(unsafe { sum_ints(3, 'A', 0, -1) }, "\n");
+    print(unsafe { sum_unsigned(4, u, b, w, 1) }, "\n");
+    // Ten ints: some on the stack.
+    print(unsafe { sum_ints(10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) }, "\n");
+
+    // Everything at once, past the registers.
+    let k: i32 = 17;
+    let p = Pair { a: 3, b: 4 };
+    let s = unsafe { mixed(c.ptr("ildpspuddidli\0"), 1, big, x, &k, c.ptr(name), null, ubig, 0.5, -1.25, a, 1.0e10, -3 as i64, 7) };
+    print(s, "\n");
+    // Twelve doubles after an f64 named parameter: past x86-64's 8 xmm
+    // registers.
+    print(unsafe { scaled(0.5, 12, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0) }, "\n");
+
+    // Writable pointers through `...`: C writes Kl's variables.
+    var q = Pair { a: 0, b: 0 };
+    var r: i32 = 0;
+    unsafe { store_all(3, &q.a, 11, &q.b, -22, &r, p.a + p.b) };
+    print(q.a, " ", q.b, " ", r, "\n");
+}
+
+// c: va.c
+// out: before
+// out: -5 250 -30000 65535 -2147483648 4294967295 -9000000000 18000000000000000000
+// out: kl z 1 -1 2.500 -0.125
+// out: between
+// out:    42|ab  |00003.14
+// out: after
+// out: <-7,250,-9000000000,2.5> 24
+// out: 12345 9
+// out: 172640
+// out: 62
+// out: 4295033081
+// out: 385
+// out: -1594232270327614.3
+// out: 39
+// out: 11 -22 7

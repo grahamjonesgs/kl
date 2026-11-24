@@ -1030,6 +1030,9 @@ impl Set {
             }
             params.push(ps);
         }
+        if f.variadic.is_some() {
+            params.push(vec![piece("...", "", None)]); // milestone Q2
+        }
         let mut ret = Vec::new();
         if let Some(r) = &f.ret {
             ret.push(piece(" -> ", "", None));

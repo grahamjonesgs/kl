@@ -378,6 +378,89 @@ fn main() {
 not set
 ```
 
+## C functions with `...`: `printf`
+
+A C function with a variable number of arguments (`printf`, `snprintf`, a
+logging function of your own) is declared with `...` after its named
+parameters, as in C and Rust, and called with any number of values after
+them:
+
+```c file=vsum.c
+#include <stdarg.h>
+
+/* The sum of n doubles. */
+double vsum(int n, ...)
+{
+	va_list ap;
+	va_start(ap, n);
+	double s = 0;
+	for (int i = 0; i < n; i++)
+		s += va_arg(ap, double);
+	va_end(ap);
+	return s;
+}
+```
+
+```kl targets=x86,linux,baremetal
+use c;
+
+extern fn printf(fmt: *const u8, ...) -> i32;
+extern fn snprintf(buf: *raw u8, n: u64, fmt: *const u8, ...) -> i32;
+extern fn vsum(n: i32, ...) -> f64;
+
+fn main() {
+    let small: u8 = 200;
+    let big: i64 = 5000000000;
+    print("from Kl\n");
+    unsafe {
+        printf(c.ptr("%d %u %ld %.2f %s\n\0"), -7, small, big, 2.5, c.ptr("C\0"));
+    }
+    var buf: [16]u8 = [0; 16];
+    let n = unsafe { snprintf(&buf[0] as *raw u8, 16, c.ptr("<%d>\0"), 42) };
+    print(c.str_in(buf[..]), " ", n, "\n");
+    print(unsafe { vsum(3, 1.5, 2.0, 0.25) }, "\n");
+}
+```
+```text output
+from Kl
+-7 200 5000000000 2.50 C
+<42> 4
+3.75
+```
+
+The values after the named parameters get C's *default argument
+promotions*, so the C function's `va_arg` finds what it expects:
+
+| Kl value | what C receives |
+|---|---|
+| `bool`, `i8`, `i16` | an `int`, sign-extended (a bool is 0 or 1) |
+| `u8`, `u16` | an `int`, zero-extended (as C promotes `unsigned char`) |
+| `i32`, `u32`, `i64`, `u64` | as they are: `int`, `unsigned`, `long`, `unsigned long` |
+| `f64` | a `double` |
+| `*T`, `*const T`, `*raw T`, `null` | a pointer (`null` is `NULL`) |
+| an integer literal without a type | an `int` (an `i32`); one that doesn't fit is an error |
+
+The format string must agree with the types, as in C: `%d` reads an
+`int`, `%ld` a `long` (an `i64`), `%f` a `double`. An untyped literal is an
+`int`, so for `%ld` give it a type, `5 as i64`; a `%ld` that reads an
+`int` reads whatever the other half of the register holds. Anything else
+(a struct, a tuple, an array, a slice, a `str`, a `String`, an `Option`, an
+enum, a function value) is an error saying what to pass instead: a pointer,
+a C string (`c.string` and `c.ptr`) for a `%s`, `e as i32` for an enum.
+
+Kl's `print` and C's `printf` write to the same standard output (C's
+`stdout`, buffered once), so what each prints comes out in order. One
+exception: while `every` handlers run under Linux (chapter 16), Kl writes
+straight to the file, unbuffered, and C's `stdout` still buffers, so call
+C's `fflush` (`extern fn fflush(f: *raw u8) -> i32;`, `fflush(null)`)
+after a `printf` there.
+
+Declaring a well-known variadic function (`printf`, `scanf`, `open`,
+`ioctl`, ...) without `...` is an error, since a call through a fixed
+parameter list isn't a call of `...` (on x86-64 the `f64`s go astray).
+Kl itself can't define one: `...` on an `export fn` or a Kl function is an
+error (take a slice instead).
+
 ## What `unsafe` covers, and what is still checked
 
 Calling C is `unsafe` because C can do anything with what it is given: keep
@@ -440,9 +523,6 @@ the C function klc made for it.
 
 ## Not there yet
 
-- C functions with a variable number of arguments (`printf`): calling one
-  as if it had fixed ones is wrong on some targets. Write a C function with
-  fixed arguments that calls it.
 - C unions and bitfields; C's global variables (write a C function that
   returns the variable's address).
 - C calling Kl through function values: C calls Kl only by an `export

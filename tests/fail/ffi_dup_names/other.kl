@@ -7,3 +7,5 @@ pub extern fn abs(x: i32) -> i32;
 // C names aren't qualified by the module.
 pub export fn tick(n: i64) -> i64 { n }
 pub export fn helper(x: i64) {}
+// Without the `...` main.kl's has (milestone Q2).
+pub extern fn vsum(n: i32) -> i64;
