@@ -1,0 +1,104 @@
+// What f64 costs on KlaussCPU (milestone N): cycles per operation, by the
+// cycle counter (`cpu.cycle()`), less the loop's own. Bare metal:
+//     klc build tools/float_cost.kl --target klausscpu-none -o float_cost.elf
+// then load it on the board (klausscc -i float_cost.elf -s), or run it on
+// the emulator (klausscc -i float_cost.elf --emulate), which counts two
+// cycles per instruction. The guide's chapter 2 has the emulator's numbers.
+// Not a test: the numbers depend on the CPU and the optimisation level.
+use cpu;
+use fmt;
+use text;
+
+shared var A: f64 = 1.2345678;
+shared var B: f64 = 0.987654321;
+shared var SINK: f64 = 0.0;
+shared var ISINK: u64 = 0;
+
+let N: u64 = 1000;
+
+fn report(name: str, total: u64, base: u64) {
+    print(name, " ", (total - base) / N, " cycles\n");
+}
+
+fn main() {
+    var t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = A;
+    }
+    let base = cpu.cycle() - t;
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = A + B;
+    }
+    report("add", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = A * B;
+    }
+    report("mul", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = A / B;
+    }
+    report("div", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = A.sqrt();
+    }
+    report("sqrt", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = A.sin();
+    }
+    report("sin", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        SINK = (ISINK as f64);
+    }
+    report("i64 as f64", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        ISINK = (A * 1000.0) as u64;
+    }
+    report("mul + as u64", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..N {
+        ISINK = ISINK + 1;
+        ISINK = (A < B) as u64;
+    }
+    report("compare", cpu.cycle() - t, base);
+    t = cpu.cycle();
+    for _ in 0..100 {
+        var s: String = [];
+        append(&s, A);
+        free(s);
+    }
+    print("format(1.2345678) ", (cpu.cycle() - t) / 100, " cycles\n");
+    t = cpu.cycle();
+    for _ in 0..100 {
+        var s: String = [];
+        fmt.fixed(&s, A, 2, 0);
+        free(s);
+    }
+    print("fmt.fixed(x, 2) ", (cpu.cycle() - t) / 100, " cycles\n");
+    t = cpu.cycle();
+    for _ in 0..100 {
+        SINK = text.parse_float("3.14159").unwrap();
+    }
+    print("parse_float ", (cpu.cycle() - t) / 100, " cycles\n");
+    t = cpu.cycle();
+    for _ in 0..100 {
+        var s: String = [];
+        append(&s, 7);
+        free(s);
+    }
+    print("String with an integer ", (cpu.cycle() - t) / 100, " cycles\n");
+}

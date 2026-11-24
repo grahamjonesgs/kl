@@ -12,7 +12,9 @@
 #                                klausscpu-runtime (klausscpu.ld, mmio.h,
 #                                exc.h, the start-up code and atomic.c in
 #                                src/, and picolibc-install's headers, libc.a
-#                                and libm.a);
+#                                and libm.a), and lib/libclang_rt.builtins.a,
+#                                compiler-rt's soft-float routines for f64
+#                                (milestone N);
 #                                unpack it on the board and point
 #                                KLC_KLAUSSCPU_RUNTIME at it. Optional.
 #
@@ -63,6 +65,17 @@ if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
 	cp -r "$RT/picolibc-install/include" "$K/picolibc-install/"
 	# libc, and libm for `-l m` (klc links -l NAME from this directory).
 	cp "$RT/picolibc-install/lib/libc.a" "$RT/picolibc-install/lib/libm.a" "$K/picolibc-install/lib/"
+	# f64 (milestone N): compiler-rt's soft-float routines for bare-metal
+	# KlaussCPU, as the PC's toolchain has them (klausscpu-runtime's
+	# build-builtins.sh), which the board's own clang may lack.
+	LLVM_BIN=${KLAUSSCPU_LLVM_BIN:-$SRC/klausscpu-llvm/build/bin}
+	B=$("$LLVM_BIN/clang" --target=klausscpu-unknown-elf -rtlib=compiler-rt -print-libgcc-file-name 2>/dev/null || true)
+	if [ -f "$B" ]; then
+		mkdir -p "$K/lib"
+		cp "$B" "$K/lib/libclang_rt.builtins.a"
+	else
+		echo "note: no compiler-rt builtins for klausscpu-unknown-elf ($B): the kit can't build f64 programs" >&2
+	fi
 	chmod -R go-w "$K"
 	# Owned by root in the archive: unpacked as root on the board, it
 	# mustn't belong to whichever board user has the PC user's uid.
