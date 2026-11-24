@@ -1466,7 +1466,7 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  *   clears it). INT_PENDING and TIMER_COUNT ignore writes.
  * - the UART: a TX_DATA write (0xf0010000) goes to standard output, as on
  *   bare metal everything goes to the UART, and makes the transmitter busy
- *   (STATUS bit 0) for 336 cycles; a write while it is busy is dropped and
+ *   (STATUS bit 0) for 334 cycles (TX_DATA reads 0); a write while it is busy is dropped and
  *   logged ("drop"). RX_DATA (0xf0010008) pops the typed bytes, 0 when
  *   none is left; STATUS bit 1 says none is, bit 2 that 16 or more are
  *   waiting (the FIFO's depth).
@@ -1475,7 +1475,8 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  * - the CPU's system registers (lib/cpu.kl): a file of them, CYCLE the
  *   mock time; WAIT runs the mock time to the timer's next expiry (and
  *   stops the program when the timer can't interrupt: INT_MASK bit 0 or
- *   INT_VEC0 is 0, and no `every` runs), DELAY by its cycles, DCBZ zeroes
+ *   INT_VEC0 is 0, and no `every` runs), DELAY by its cycles (units' low 32
+ *   bits × 8192), DCBZ zeroes
  *   the 32 bytes (of the PC's memory).
  *
  * Once an `every` timer runs, an access blocks SIGALRM while it changes
@@ -1514,7 +1515,7 @@ static int mock_timer_pending;
 #define MOCK_UART_RX 0xf0010008u
 #define MOCK_UART_STATUS 0xf0010010u
 #define MOCK_UART_FIFO 16u
-#define MOCK_UART_BYTE_CYCLES 336u /* klausscc UART_CYCLES_PER_STORE */
+#define MOCK_UART_BYTE_CYCLES 334u /* klausscc UART_CYCLES_PER_STORE */
 static uint8_t *mock_rx;
 static size_t mock_rx_n, mock_rx_at;
 static uint64_t mock_tx_free; /* the mock time the transmitter is free */
@@ -1601,6 +1602,8 @@ static uint64_t mock_model_read(int i, uint64_t addr, int *plain)
 		return mock_timer_count;
 	case MOCK_INT_PENDING:
 		return (uint64_t)mock_timer_pending;
+	case MOCK_UART_TX:
+		return 0; /* write-only: reads 0, as klausscc's */
 	case MOCK_UART_RX:
 		if (mock_rx_at < mock_rx_n)
 			return mock_rx[mock_rx_at++];
@@ -2198,7 +2201,7 @@ void kl_cpu_delay(uint64_t units)
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	mock_log("delay", "cpu", 3, 0, " units ", units);
-	mock_advance(units * 8192u);
+	mock_advance((uint64_t)(uint32_t)units * 8192u); /* DELAYR reads rs1[31:0] */
 	errno = e;
 	kl_irq_restore(on);
 }
