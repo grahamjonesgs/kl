@@ -211,9 +211,12 @@ db12f456c6a63580 klausscpu-linux tests/run/ffi_same_c/main.kl
 a64179082912df22 x86_64-linux tests/run/fibonacci.kl
 2f27df7bb2c7b670 klausscpu-linux tests/run/fibonacci.kl
 a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
-252ef50656c573cb x86_64-linux tests/run/float_basics.kl
-0d055b4eb9836255 klausscpu-linux tests/run/float_basics.kl
-eb655ccd3d78e8fb klausscpu-none tests/run/float_basics.kl
+02de8ab79aee8510 x86_64-linux tests/run/float_basics.kl
+298ab69de35a4226 klausscpu-linux tests/run/float_basics.kl
+0ce21a5cc516e32a klausscpu-none tests/run/float_basics.kl
+59664aaef7bf4c75 x86_64-linux tests/run/float_eq_self.kl
+df89a7c9fed53b4f klausscpu-linux tests/run/float_eq_self.kl
+5ca5ed5b917a81f1 klausscpu-none tests/run/float_eq_self.kl
 fa46e5aba13018c8 x86_64-linux tests/run/float_every.kl
 59e8f12406b3fc6a klausscpu-linux tests/run/float_every.kl
 ad813fe5adc0cd69 klausscpu-none tests/run/float_every.kl

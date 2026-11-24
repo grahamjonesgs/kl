@@ -1,0 +1,86 @@
+// Milestone N's review (M1): `==` on a sequence holding an f64 compares
+// its elements even when both sides are the very same memory, so a NaN
+// anywhere inside makes `x == x` false (and `x != x` true), as in Rust.
+// Without a NaN, a value still equals itself (-0.0 == 0.0 too).
+shared var ZERO: f64 = 0.0;
+
+struct P {
+    x: f64,
+}
+
+struct Q {
+    v: [2]f64,
+    n: i64,
+}
+
+struct H {
+    xs: [dyn]f64,
+}
+
+struct R {
+    q: Q,
+    tag: u8,
+}
+
+enum E {
+    A([2]f64),
+    B(i64),
+}
+
+fn same(a: []const f64, b: []const f64) -> bool {
+    a == b
+}
+
+fn same_q(a: *const Q, b: *const Q) -> bool {
+    *a == *b
+}
+
+fn main() {
+    let nan = ZERO / ZERO;
+    // Arrays, slices and [dyn] of f64.
+    let a = [nan, 1.0];
+    let s: []const f64 = a[..];
+    var d: [dyn]f64 = [];
+    append(&d, 1.0);
+    append(&d, nan);
+    print(a == a, " ", a != a, " ", s == s, " ", same(s, s), " ", d == d, " ", d != d, "\n");
+    // A struct holding an f64, in an array and a slice.
+    let ps = [P { x: 1.0 }, P { x: nan }];
+    print(ps == ps, " ", ps[..] == ps[..], " ", ps[..1] == ps[..1], "\n");
+    // A struct with an array field, compared with itself (also through
+    // two pointers to it), and nested in another struct.
+    let q = Q { v: [0.0, nan], n: 1 };
+    let r = R { q: q, tag: 2 };
+    print(q == q, " ", same_q(&q, &q), " ", r == r, " ", [q] == [q], "\n");
+    // Nested: arrays of arrays, a [dyn] of arrays, a struct holding a [dyn], an
+    // enum's payload, Option.
+    let aa = [[1.0], [nan]];
+    var da: [dyn][2]f64 = [];
+    append(&da, [nan, 0.0]);
+    var h = H { xs: [] };
+    append(&h.xs, nan);
+    let es = [E.B(1), E.A([nan, 2.0])];
+    let os = [Some(a), None];
+    print(aa == aa, " ", da == da, " ", h == h, " ", es == es, " ", os == os, "\n");
+    // Without a NaN, still equal to itself; -0.0 equals 0.0.
+    let b = [-0.0, 2.0];
+    let c = [0.0, 2.0];
+    let qb = Q { v: b, n: 1 };
+    var db: [dyn]f64 = [];
+    append(&db, -0.0);
+    print(b == b, " ", b == c, " ", b[..] == b[..], " ", qb == qb, " ", db == db, " ", [[b]] == [[b]], "\n");
+    // Integer sequences keep "the very same memory" shortcut (and agree).
+    let ints = [1, 2, 3];
+    print(ints == ints, " ", ints[..] == ints[..], "\n");
+    free(d);
+    free(da);
+    free(db);
+    free(h.xs);
+}
+
+// out: false true false false false true
+// out: false false true
+// out: false false false false
+// out: false false false false false
+// out: true true true true true true
+// out: true true

@@ -1302,11 +1302,18 @@ impl Module<'_> {
                 g.emit(format!("br i1 {same}, label %len.same, label %no"));
                 g.start("len.same");
                 // Empty (the pointers may be null, which memcmp mustn't
-                // get), or the very same elements.
+                // get), or the very same elements. Not for elements
+                // holding an f64 (milestone N's review): a NaN isn't equal
+                // to itself, so `a == a` compares them.
                 let empty = g.val("icmp eq i64 %na, 0");
-                let alias = g.val("icmp eq ptr %a, %b");
-                let trivial = g.val(format!("or i1 {empty}, {alias}"));
-                g.emit(format!("br i1 {trivial}, label %yes, label %elems"));
+                let d = self.prog.defs();
+                if crate::types::compares_f64(e, &d) {
+                    g.emit(format!("br i1 {empty}, label %yes, label %elems"));
+                } else {
+                    let alias = g.val("icmp eq ptr %a, %b");
+                    let trivial = g.val(format!("or i1 {empty}, {alias}"));
+                    g.emit(format!("br i1 {trivial}, label %yes, label %elems"));
+                }
                 g.start("elems");
                 if self.checked {
                     // Both sequences are read whole (they have the same

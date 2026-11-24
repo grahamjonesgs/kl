@@ -427,6 +427,42 @@ pub fn has_f64(t: &Type, d: &Defs) -> bool {
     }
 }
 
+/// Does comparing two values of type `t` with `==` compare an f64
+/// anywhere (milestone N's review): is it f64, or does it hold one by
+/// value at any depth, in a struct's or tuple's field, an enum's
+/// payload, or the elements of an array, slice or `[dyn]`? (A pointer is
+/// compared by its address, so what it points to doesn't count.) Such a
+/// value may hold a NaN, so it may not equal itself: `==` never takes the
+/// shortcut "the very same memory".
+pub fn compares_f64(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<(bool, usize)>) -> bool {
+        match t {
+            Type::F64 => true,
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(e, d, seen),
+            Type::Struct(id) => {
+                if seen.contains(&(false, *id)) {
+                    return false;
+                }
+                seen.push((false, *id));
+                let r = d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen));
+                seen.pop();
+                r
+            }
+            Type::Tagged(id) => {
+                if seen.contains(&(true, *id)) {
+                    return false;
+                }
+                seen.push((true, *id));
+                let r = d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen)));
+                seen.pop();
+                r
+            }
+            _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}
+
 /// Does `t`'s layout use `#[repr(packed)]` or `#[repr(align(N))]`
 /// anywhere (milestone H)? Such a value can't be passed to C by value
 /// (cabi.rs), only through a pointer.
