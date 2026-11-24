@@ -1635,14 +1635,16 @@ static uint64_t mock_sample(uint64_t addr)
 	return v;
 }
 
-/* Two hex digits a byte: KL_MMIO_MOCK's uart=. */
+/* Two hex digits a byte: KL_MMIO_MOCK's uart=. A second uart= types its
+ * bytes after the first's. */
 static void mock_uart_in(const char *v, size_t n)
 {
 	if (n % 2)
 		mock_die("kl mmio mock: bad KL_MMIO_MOCK uart= (want two hex digits a byte)\n");
-	mock_rx = malloc(n / 2 + 1);
-	if (!mock_rx)
+	uint8_t *rx = realloc(mock_rx, mock_rx_n + n / 2 + 1);
+	if (!rx)
 		mock_die("kl mmio mock: out of memory\n");
+	mock_rx = rx;
 	for (size_t k = 0; k < n; k += 2) {
 		unsigned b = 0;
 		for (int j = 0; j < 2; j++) {
