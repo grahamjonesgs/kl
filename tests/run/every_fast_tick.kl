@@ -1,0 +1,24 @@
+// Under Linux, `every` handlers whose shared timer ticks four times or
+// more as often as the most frequent of them runs get a warning (milestone
+// Q's review): each tick is a signal. 7 ms and 11 ms tick every 1 ms. Bare
+// metal, where a tick costs a few instructions, gets none.
+shared var a: i64 = 0;
+shared var b: i64 = 0;
+
+every 7 ms {
+    a += 1;
+}
+
+every 11 ms {
+    b += 1;
+}
+
+fn main() {
+    wait until b == 3;
+    let n = critical { a };
+    print("7 ms ran at least 4 times: ", n >= 4, "\n");
+}
+
+// targets: x86 linux
+// out: 7 ms ran at least 4 times: true
+// warning: the `every` handlers share a timer that ticks every 1 ms

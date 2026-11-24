@@ -94,12 +94,20 @@ ABAABABA
   Linux. So two handlers may share a variable without `critical`; only the
   main program needs `shared` and `critical` against them, as with one.
 - **Time**: a tick's handlers run back to back, so they should take less
-  than the tick, or the next tick is late (bare metal) or lost (Linux,
-  where a signal that is already pending isn't counted twice). Each
-  handler's period is counted in ticks, so a late or lost tick delays every
-  handler by the same amount; none drifts against the others.
-- A slow tick (the gcd of 7 ms and 10 ms is 1 ms) costs a few
-  instructions per handler every tick, even when none is due.
+  than the tick. Otherwise the next tick is late, and any beyond it are
+  lost: a pending interrupt (bare metal) or signal (Linux) is remembered
+  only once. Each handler's period is counted in ticks, so a late or lost
+  tick delays every handler by the same amount; none drifts against the
+  others.
+- **Cost**: the timer ticks even when no handler is due, so a short tick
+  (the gcd of 7 ms and 10 ms is 1 ms) costs something a thousand times a
+  second. On bare metal that is an interrupt and a few instructions per
+  handler. Under Linux each tick is a signal: a trip into the kernel, a
+  signal frame and a return from it, and a `wait until` wakes to look
+  again. That is an estimated 15 to 30 µs on the board, so 1.5 to 3% of
+  the CPU at 1 ms. The compiler warns under Linux when the tick is a
+  quarter or less of the shortest period; periods with a larger common
+  divisor (10 ms and 15 ms tick every 5 ms) avoid it.
 
 ## shared and critical
 

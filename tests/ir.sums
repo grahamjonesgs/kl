@@ -146,6 +146,9 @@ b1e4c43601356c98 x86_64-linux tests/run/equality_shared.kl
 1c743533261fa400 x86_64-linux tests/run/every_critical.kl
 1906be9ca2ee3326 klausscpu-linux tests/run/every_critical.kl
 fcb7a51bc8536077 klausscpu-none tests/run/every_critical.kl
+ffe574fef2a1cfbe x86_64-linux tests/run/every_fast_tick.kl
+0988320ee0e9601c klausscpu-linux tests/run/every_fast_tick.kl
+0410b4399bbdce07 klausscpu-none tests/run/every_fast_tick.kl
 2d8246486b8f1250 x86_64-linux tests/run/every_panic.kl
 86bd4567b53beab2 klausscpu-linux tests/run/every_panic.kl
 2652e12fef17fc37 klausscpu-none tests/run/every_panic.kl
