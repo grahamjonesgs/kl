@@ -1459,7 +1459,8 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  *   on the board), and each read of CLOCK_MS (0xf00f0040) returns the
  *   register's value, adds 1 to it, and is a millisecond of mock time.
  * - the timer: TIMER_COUNT (0xf00f0038) counts the mock time from the last
- *   TIMER_PERIOD (0xf00f0030) write; when it passes the period it starts
+ *   TIMER_PERIOD (0xf00f0030) write (32 bits; 0xfffff, about 10.5 ms, until
+ *   the first, as on the board); when it passes the period it starts
  *   from 0 again and sets the timer's bit of INT_PENDING (0xf00f0008),
  *   which stays set: the mock runs no handlers (bare metal's dispatch
  *   clears it). INT_PENDING and TIMER_COUNT ignore writes.
@@ -1500,7 +1501,10 @@ static uint64_t mock_cycles;
 #define MOCK_TIMER_PERIOD 0xf00f0030u
 #define MOCK_TIMER_COUNT 0xf00f0038u
 #define MOCK_CLOCK_MS 0xf00f0040u
-static uint64_t mock_timer_period, mock_timer_count;
+/* TIMER_PERIOD's reset value, klausscc's TIMER_PERIOD_RESET and the RTL's:
+ * about 10.5 ms. */
+#define MOCK_TIMER_PERIOD_RESET 0xfffffu
+static uint64_t mock_timer_period = MOCK_TIMER_PERIOD_RESET, mock_timer_count;
 static int mock_timer_pending;
 
 /* The UART. */
@@ -1589,6 +1593,8 @@ static uint64_t mock_model_read(int i, uint64_t addr, int *plain)
 		return 0;
 	}
 	switch (addr) {
+	case MOCK_TIMER_PERIOD:
+		return mock_timer_period; /* 32 bits */
 	case MOCK_TIMER_COUNT:
 		return mock_timer_count;
 	case MOCK_INT_PENDING:
@@ -1788,8 +1794,8 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 	if (modelled && (addr == MOCK_INT_PENDING || addr == MOCK_TIMER_COUNT)) {
 		/* read-only: the write is ignored */
 	} else if (modelled && addr == MOCK_TIMER_PERIOD) {
-		mock_regs[i].value = value;
 		mock_timer_period = value & 0xffffffffu;
+		mock_regs[i].value = mock_timer_period;
 		mock_timer_count = 0; /* a new period restarts the count */
 	} else if (modelled && addr == MOCK_UART_TX) {
 		mock_regs[i].value = value;
