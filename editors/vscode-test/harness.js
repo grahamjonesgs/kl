@@ -50,8 +50,9 @@ const vfs = {};
 const fs = {
   constants: { X_OK: 1 },
   accessSync: (p) => { if (!vfs[normalize(p)] || !vfs[normalize(p)].exec) throw new Error('ENOENT ' + p); },
-  statSync: (p) => { if (!vfs[normalize(p)]) throw new Error('ENOENT'); return { isFile: () => true }; },
+  statSync: (p) => { if (!vfs[normalize(p)]) throw new Error('ENOENT'); return { isFile: () => true, mtimeMs: vfs[normalize(p)].mtime }; },
   realpathSync: (p) => { const e = vfs[normalize(p)]; if (!e) throw new Error('ENOENT'); return e.link || normalize(p); },
+  readFileSync: (p) => { const e = vfs[normalize(p)]; if (!e || e.text === undefined) throw new Error('ENOENT ' + p); return e.text; },
   existsSync: (p) => !!vfs[normalize(p)],
   mkdirSync: () => {},
 };

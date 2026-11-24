@@ -334,5 +334,37 @@ writeWrapper('rebuilt again, with the setting off');
 await sleep(6000);
 check('kl.restartOnKlcChange false: no restart', inits() === before, messages.slice(-4).join('\n'));
 
+// Without a klc setting or a klc on PATH, kl-install.json points at
+// <kl>/target/release/klc: the newer of the release and debug builds runs,
+// and a build of either restarts the server (a debug-only cargo build too).
+await vscode.workspace.getConfiguration('kl').update('restartOnKlcChange', true);
+const fk = TMP + '/fakekl/target';
+const fkRelease = fk + '/release/klc', fkDebug = fk + '/debug/klc';
+imports.gi.GLib.mkdir_with_parents(fk + '/release', 0o755);
+imports.gi.GLib.mkdir_with_parents(fk + '/debug', 0o755);
+const writeFk = (file, tag) => {
+  imports.gi.GLib.file_set_contents(file, `#!/bin/sh\n# ${tag}\nexec ${KL}/target/debug/klc "$@"\n`);
+  imports.gi.GLib.spawn_sync(null, ['chmod', '+x', file], null, imports.gi.GLib.SpawnFlags.SEARCH_PATH, null);
+};
+writeFk(fkRelease, 'release 1');
+imports.gi.GLib.file_set_contents(TMP + '/kl-install.json', JSON.stringify({ klc: fkRelease }));
+process.env.KL_INSTALL_JSON = TMP + '/kl-install.json';
+process.env.PATH = '/usr/bin:/bin';
+before = inits();
+await vscode.workspace.getConfiguration('kl').update('klcPath', 'klc');
+await waitFor(() => inits() > before, 20000, 'the server on the install klc');
+check('install klc, only release built: it runs', messages.some((m) => m.includes(`starting ${fkRelease} lsp`)), messages.slice(-4).join('\n'));
+before = inits();
+await sleep(1100);
+writeFk(fkDebug, 'debug 1');  // a debug-only build, now the newer
+await waitFor(() => inits() > before, 20000, 'the restart after a debug build');
+check('a debug build restarts the server on the debug klc', messages.some((m) => m.includes(`starting ${fkDebug} lsp`)) && messages.some((m) => m.includes(`${fkDebug} changed (rebuilt?)`)), messages.slice(-4).join('\n'));
+before = inits();
+await sleep(1100);
+writeFk(fkRelease, 'release 2, longer');
+await waitFor(() => inits() > before, 20000, 'the restart after a release build');
+check('a newer release build switches back to release', messages.slice(-6).some((m) => m.includes(`starting ${fkRelease} lsp`)) && messages.some((m) => m.includes(`${fkRelease} changed (rebuilt?)`)), messages.slice(-6).join('\n'));
+delete process.env.KL_INSTALL_JSON;
+
 await ext.deactivate();
 check('deactivate shuts the server down', messages.some((m) => /server stopped/.test(m)), messages.slice(-4).join('\n'));

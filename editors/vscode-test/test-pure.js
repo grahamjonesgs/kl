@@ -116,4 +116,32 @@ check('toolPath PATH', U.toolPath('', 'nope', 'klausscpu-llvm/build/bin/lldb-dap
 check('toolPath none', U.toolPath('', 'klc', 'klausscc/target/release/klausscc', 'klausscc'), { path: 'klausscc', found: false, from: 'PATH' });
 check('toolPath setting', U.toolPath('~/x/lldb-dap', 'klc', 'r', 'lldb-dap'), { path: '/home/u/x/lldb-dap', found: false, from: 'setting' });
 
+// the klc choice: kl-install.json at the newer of target/release|debug/klc
+const choose = (setting, installKlc, path) => {
+  process.env.KL_INSTALL_JSON = '/ext/kl-install.json';
+  process.env.PATH = path === undefined ? '/nobin' : path;
+  __vfs['/ext/kl-install.json'] = { exec: false, text: JSON.stringify({ klc: installKlc }) };
+  return U.klcChoice(setting);
+};
+const REL = '/k/target/release/klc', DBG = '/k/target/debug/klc';
+const mk = (rel, dbg) => {
+  delete __vfs[REL]; delete __vfs[DBG];
+  if (rel !== undefined) __vfs[REL] = { exec: true, mtime: rel };
+  if (dbg !== undefined) __vfs[DBG] = { exec: true, mtime: dbg };
+};
+mk(200, 100); check('klcChoice release newer', choose('klc', REL), { path: REL, watch: [REL, DBG] });
+mk(100, 200); check('klcChoice debug newer', choose('klc', REL), { path: DBG, watch: [REL, DBG] });
+check('klcChoice debug newer, install says debug', choose('', DBG), { path: DBG, watch: [REL, DBG] });
+mk(undefined, 100); check('klcChoice only debug exists', choose('klc', REL), { path: DBG, watch: [REL, DBG] });
+mk(100, undefined); check('klcChoice only release exists', choose('klc', DBG), { path: REL, watch: [REL, DBG] });
+mk(undefined, undefined); check('klcChoice neither exists', choose('klc', REL), { path: 'klc', watch: ['klc'] });
+mk(100, 200); check('klcChoice explicit setting', choose('/x/klc', REL), { path: '/x/klc', watch: ['/x/klc'] });
+check('klcChoice klc on PATH', choose('klc', REL, '/fake/bin'), { path: 'klc', watch: ['/fake/bin/klc'] });
+__vfs['/other/klc'] = { exec: true, mtime: 1 };
+check('klcChoice install elsewhere', choose('klc', '/other/klc'), { path: '/other/klc', watch: ['/other/klc'] });
+__vfs['/k/target/profile/klc'] = { exec: true, mtime: 1 };
+check('klcChoice other profile dir', choose('klc', '/k/target/profile/klc'), { path: '/k/target/profile/klc', watch: ['/k/target/profile/klc'] });
+check('klcPath is the choice', (mk(100, 200), choose('klc', REL), U.klcPath('klc')), DBG);
+delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
+
 return pending;
