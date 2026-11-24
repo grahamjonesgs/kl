@@ -1,0 +1,20 @@
+// Milestone H review (M7): a KL_MMIO_MOCK script that types through
+// RX_DATA, as tests did before milestone H, keeps the UART's STATUS a
+// plain register too (0: a byte is always there), so lib/uart.kl's `getc`
+// reads the script's bytes and doesn't wait forever for `rx_empty` to
+// clear.
+use uart;
+
+fn main() {
+    let a = uart.getc();
+    let b = uart.getc();
+    print("got ", a, " ", b, "\n");
+}
+
+// targets: x86
+// mock: 0xf0010008@0=0x41,0xf0010008@1=0x42
+// out: got 65 66
+// mmio: read  Uart.status @0xf0010010 -> 0x0
+// mmio: read  Uart.rx_data @0xf0010008 -> 0x41
+// mmio: read  Uart.status @0xf0010010 -> 0x0
+// mmio: read  Uart.rx_data @0xf0010008 -> 0x42

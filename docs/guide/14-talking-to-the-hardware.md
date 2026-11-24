@@ -242,9 +242,10 @@ read  Fifo.data @0xf0090000 -> 0x41
 read  Fifo.status @0xf0090008 -> 0x1
 ```
 
-(The mock is a plain register file, so `data` reads 65 each time instead of
-popping a FIFO, and the `mock=` setting makes `status` read 1 from its fourth
-read on, which ends the loop.) The grammar is:
+(The mock models only the board's own devices, so this one's registers are
+plain: `data` reads 65 each time instead of popping a FIFO, and the `mock=`
+setting makes `status` read 1 from its fourth read on, which ends the
+loop.) The grammar is:
 
 ```kl fragment
 device NAME at BASE {
@@ -467,10 +468,260 @@ zero at the start, and every access is logged, to stderr or to the file
 named by `KL_MMIO_LOG`. `KL_MMIO_MOCK` sets initial values, as
 `0xf0040008=0x1234` (the switches), and can change a register after it has
 been read some number of times: `0xf0040008@3=0x5` makes it read `0x5` from its
-fourth read on. That simulates someone flipping a switch. The mock is a
-register file, nothing more: it doesn't model a FIFO or a clock. The two
-exceptions are that each read of `Timer.clock_ms` or `Timer.count` adds 1
-to it afterwards, so that time passes, and `wait change` (chapter 16).
+fourth read on. That simulates someone flipping a switch.
+
+The registers programs wait on behave as the board's do (the klausscc
+emulator's models are the reference), unless `KL_MMIO_MOCK` names them, which
+makes them plain registers again:
+
+| Device | What the mock does |
+|---|---|
+| time | every access takes 100 cycles of mock time (1 µs on the board), and so does each byte `print` writes to the busy UART (below); `Timer.clock_ms` is the mock time's milliseconds once the program has used the UART's registers, and before that (as before these devices existed) each read gives its value, then adds 1 and is a millisecond of mock time, so a delay loop's log stays short |
+| `Timer.count`, `Timer.period`, `Timer.pending` | the period starts as the board's, `0xfffff` (about 10.5 ms); the count runs with mock time from the last `period` write; when it passes the period it starts again from 0 and sets `pending.timer`, which stays set (the mock runs no handlers); `count` and `pending` ignore writes |
+| `Uart.tx_data`, `Uart.status.tx_busy` | a byte written goes to standard output (on bare metal everything goes to the UART), and the transmitter is busy for 334 cycles; a byte written while it is busy is lost, and logged as `drop`. Standard output is the UART's on bare metal, so `print` waits for the transmitter and leaves it busy too: `print(...)` and then `Uart.tx_data = b` loses `b` on the mock as on the board |
+| `Uart.rx_data`, `Uart.status.rx_empty`, `rx_full` | what `KL_MMIO_MOCK`'s `uart=4b6c` typed (two hex digits a byte; several `uart=` type one after another) arrives a byte every 2000 cycles of mock time while the FIFO has room, as klausscc types `--uart-in`; `rx_data` pops one (0 when the FIFO is empty), `rx_empty` says it is, `rx_full` that it holds 16. A script that names `rx_data` (`0xf0010008@0=0x41`) keeps `status` plain too |
+| `Cache.status`, `Cache.info`, ... | no cache walk ever runs; the geometry is the board's |
+| `use cpu;` (below) | a file of system registers, `Sr.CYCLE` the mock time; `wait` runs the time to the timer's next expiry (and stops the program when the timer can't interrupt: `Timer.mask.timer` or `Timer.vec0` is 0 and no `every` runs), `delay` by its cycles |
+
+The mock is a model, not an emulator: it doesn't run handlers, `Sr.STATUS`
+reads what was last written (not the interrupt bit `critical` clears), a
+typed byte comes after 2000 cycles of mock time where klausscc counts 2000
+instructions, and `ICACHE_INFO` and `L2_INFO` are the current board's
+(klausscc's are an older bitstream's).
+
+`wait change` (chapter 16) samples the register as the driver does.
+
+## Memory layout
+
+A device often reads memory, not only registers: the blitter's source, the
+SD card's sectors, a descriptor a DMA engine follows. Such memory must be laid
+out byte for byte as the device expects, aligned as it needs, and kept
+coherent with the CPU's data cache. Kl's tools for that are Rust's.
+
+### Sizes and offsets
+
+`size_of(T)`, `align_of(T)` and `offset_of(T, field)` are compile-time
+integers: the layout klc gives a type, the same on every target. Like
+`alloc(T)`, they take a type. Their value takes the integer type the
+context wants, as a literal does, so they fit in constants and array
+lengths:
+
+```kl
+struct Sample { t: u32, value: i16, ok: bool }
+
+let SAMPLES = 16;
+var log: [SAMPLES * size_of(Sample)]u8 = [0; SAMPLES * size_of(Sample)];
+
+fn main() {
+    print(size_of(Sample), " ", align_of(Sample), " ", offset_of(Sample, ok), "\n");
+    print(log.len, " ", size_of((u8, u64)), " ", size_of([3]u16), "\n");
+}
+```
+```text output
+8 4 6
+128 16 6
+```
+
+A struct has C's layout (chapter 13): each field at the next offset its
+type's alignment allows, the struct's size a multiple of its largest
+alignment. (A struct's own field types can't use `size_of`: layouts are worked
+out after the field types.) Like `alloc`, the three names are built in: a
+function of the program can't be called `size_of`, `align_of` or
+`offset_of` (one written before they existed must be renamed), though a
+local variable or a method may be.
+
+### Packed structs
+
+`#[repr(packed)]` drops the padding: each field right after the one before,
+the struct 1-aligned. It is how a protocol header or a record in a file is
+laid out (`#[repr(C, packed)]` is the same thing, written as in Rust, since
+every Kl struct is `repr(C)` already):
+
+```kl hw targets=x86,linux,baremetal
+#[repr(C, packed)]
+struct Header {
+    kind: u8,
+    len: u32,
+    crc: u16,
+}
+
+fn main() {
+    var h = Header { kind: 1, len: 1000, crc: 0xBEEF };
+    h.len += 24;
+    print(size_of(Header), " ", offset_of(Header, crc), " ", h, "\n");
+}
+```
+```text output
+7 5 Header { kind: 1, len: 1024, crc: 48879 }
+```
+
+`h.len` is at offset 1, so on KlaussCPU it is misaligned, and a 32-bit store
+to a misaligned address traps. Kl reads and writes such a field with byte
+accesses where it must, so reading, assigning and `op=` all work. What it
+refuses, as Rust does, is a pointer or slice to it: a `*u32` promises a
+4-aligned address.
+
+```kl fail hw
+#[repr(packed)]
+struct Header {
+    kind: u8,
+    len: u32,
+}
+
+fn bump(n: *u32) {
+    *n += 1;
+}
+
+fn main() {
+    var h = Header { kind: 1, len: 2 };
+    bump(&h.len);
+}
+```
+```text error
+error: can't point to this u32: it is in the field `len` of the packed struct `Header`, which may be misaligned
+help: copy it into a local first (`let v = x.len;`), and write it back with an assignment
+```
+
+A packed struct holds plain data only: integers, bools, C-like enums, raw
+pointers, function values, and arrays and structs of those (no owners,
+views or tagged unions).
+
+### Aligned structs and variables
+
+`#[repr(align(N))]` makes a struct at least N-aligned (N a power of two up to
+65536), and its size a multiple of N. Every variable of the type, a local or
+a top-level one or an element of an array, is then N-aligned: a DMA
+descriptor, a cache line of its own. `#[align(N)]` aligns one top-level
+variable, and `#[unsafe(link_section = ".name")]` puts it in an ELF section
+of that name (for a linker script, or a debugger). As in Rust 2024, the
+section is an unsafe attribute, written inside `unsafe(...)`: the section
+decides what the linker and the loader do with the variable, which Kl's
+checks can't see. Even so, klc refuses the sections the toolchain gives a
+meaning to (`.init_array`, `.fini_array`, `.ctors`, `.init`, `.text`,
+`.tdata`, `.got`, `.plt`, `.eh_frame`, `.dynamic`, `.interp`, `.debug`
+and others, with any suffix): the C runtime would call a word in
+`.init_array` as a function before `main`. A variable in a zero-filled
+section (`.bss`, `.sbss`, `.bss.name`) must start as zero.
+
+```kl hw targets=x86,linux,baremetal
+#[repr(align(32))]
+struct Desc {
+    addr: u32,
+    len: u16,
+    flags: u16,
+}
+
+#[unsafe(link_section = ".kl_dma")]
+#[align(512)]
+var SECTOR: [512]u8 = [0; 512];
+
+var RING: [4]Desc = [Desc { addr: 0, len: 0, flags: 0 }; 4];
+
+fn main() {
+    print(size_of(Desc), " ", &RING[1] as u64 % 32, " ", &SECTOR as u64 % 512, "\n");
+}
+```
+```text output
+32 0 0
+```
+
+`p as u64` is a pointer's address, and `a as *raw T` a raw pointer from an
+address (following it needs `unsafe`): what a device's address register
+takes. The heap gives 8-byte alignment only, so `alloc` and `[dyn]` refuse
+types aligned beyond that. Kl has no way to put a variable at a fixed
+address: on bare metal the program, its heap and its stack share all of
+DDR, so nothing there is free to give away; `0x0700_0000 as *raw T` reaches
+memory at an address you know is free.
+
+## The CPU's own instructions: `use cpu;`
+
+Some things are instructions, not registers: the system registers (MFSR,
+MTSR), the cycle counter, WAIT, DCBZ. `use cpu;` (lib/cpu.kl) gives them as
+functions, intrinsics that klc turns into the instruction itself. The cache
+operations are the cache controller's registers, wrapped as the kernel does
+it (one walk at a time, a range covering its partial first line):
+
+| Function | What | Bare metal | Linux | `unsafe` |
+|---|---|---|---|---|
+| `cpu.mfsr(cpu.Sr.X)` | read a system register | all | `STATUS`, `TP`, `CYCLE` | |
+| `cpu.mtsr(cpu.Sr.X, v)` | write one (not `CYCLE`) | all | no | yes |
+| `cpu.cycle()` | the cycle counter | yes | yes | |
+| `cpu.wait()`, `cpu.delay(n)` | WAIT, DELAYR (n × 8192 cycles) | yes | no | |
+| `cpu.fence()` | a memory fence | yes | yes | |
+| `cpu.dcache_flush()`, `dcache_invalidate()`, `icache_invalidate()` | the whole cache | yes | no | |
+| `cpu.dcache_clean_range(a, n)`, `dcache_invalidate_range(a, n)`, `icache_invalidate_range(a, n)` | the lines of n bytes from address a | yes | no | |
+| `cpu.dcbz(a)` | zero the 32-byte line holding a | yes | yes | yes |
+
+The register is a constant (`cpu.Sr.EVEC`): it is part of the instruction.
+A safe call can still stop the CPU: `cpu.mfsr` of a register the bitstream
+lacks (an MPU or TLB register on a build without them) is an illegal
+instruction, and `cpu.wait()` with no interrupt unmasked and vectored
+sleeps for good (the PC's mock stops the program there). `cpu.delay(n)`
+counts only n's low 32 bits.
+Under Linux the program runs in user mode, and an intrinsic that needs
+supervisor mode is a compile error:
+
+```kl fail hw flags="--target klausscpu-linux"
+use cpu;
+
+fn main() {
+    print(cpu.cycle(), "\n");          // fine: user mode reads CYCLE
+    let v = cpu.mfsr(cpu.Sr.EVEC);
+}
+```
+```text error
+error: `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE`
+```
+
+Timing a piece of code works everywhere:
+
+```kl hw targets=x86,linux,baremetal
+use cpu;
+
+fn main() {
+    let start = cpu.cycle();
+    var sum = 0;
+    for i in 0..1000 {
+        sum += i;
+    }
+    let took = cpu.cycle() - start;
+    print(sum, ", took cycles: ", took > 0, "\n");
+}
+```
+```text output
+499500, took cycles: true
+```
+
+A DMA transfer needs the cache around it: before a device reads a buffer the
+CPU wrote, clean it; after a device wrote one, invalidate it before reading.
+Bare metal only (under Linux the kernel does this for its drivers):
+
+```kl hw targets=x86,baremetal mock="0xf00f0048=0x8000000"
+use cpu;
+
+#[align(32)]
+var BUF: [64]u8 = [0; 64];
+
+fn main() {
+    for i in 0..64 {
+        BUF[i] = i as u8;
+    }
+    let at = &BUF as u64;
+    cpu.dcache_clean_range(at, 64);        // the device may read BUF now
+    // ... start the device, wait for it ...
+    cpu.dcache_invalidate_range(at, 64);   // then read what it wrote
+    print(BUF[63], "\n");
+}
+```
+```text output
+63
+```
+
+On the PC the mock logs each one as the register accesses bare metal makes
+(here with the range operations, `CPU_FEATURES[27]`, which the `mock=`
+setting turns on; without them a range is the whole cache, as on an older
+bitstream). The system registers and the cycle counter are the mock's own.
 
 ## Exercises
 
@@ -482,3 +733,8 @@ to it afterwards, so that time passes, and `wait change` (chapter 16).
 3. Declare a device of your own at `0xF009_0000` with a write-only control
    register with a field, and try to assign the field without `shadowed`.
    Read the error, and fix it both ways the note suggests.
+4. Lay out an Ethernet header as a packed struct (two 6-byte addresses and
+   a `u16` type) and check its size with `size_of`. Then try `&h.ty` and
+   read the error.
+5. Time `print` with `cpu.cycle()`: how many cycles does printing one
+   number take on the emulator?

@@ -53,7 +53,13 @@ Result<(), E>`, and the unit type `()`. And milestone **P**, printing and
 testing ("Printing any value, assert and tests (P)" below): `print`,
 `os.eprint` and `format` take any value (`Point { x: 1, y: 2 }`, `[1, 2]`,
 `Some("a")`); `assert`, `assert_eq` and `assert_ne`; `test fn` and `klc
-test FILE.kl`, which runs each test in a process of its own.
+test FILE.kl`, which runs each test in a process of its own. And
+milestone **H**, hardware ("Hardware (H)" below): `size_of`, `align_of`
+and `offset_of`, `#[repr(packed)]` and `#[repr(align(N))]` structs,
+`#[align(N)]` and `#[link_section]` on variables; atomic operations on
+`shared` integers and through pointers; the CPU's own instructions as
+intrinsics (`use cpu;`); and a mock whose UART, timer and cache behave
+as the board's.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -703,11 +709,15 @@ it is made depends on the target.
     reads) it reads 0x5. Each sample of a `wait change` is a read, so this
     simulates someone flipping a switch;
   - `wait=enotty` or `wait=eperm` makes the mock's KLMMIO_WAIT fail as an
-    older kernel or the driver would, so the runtime's polling is tested.
+    older kernel or the driver would, so the runtime's polling is tested;
+  - `uart=4b6c` types bytes (two hex digits each) into the UART's RX FIFO
+    (milestone H).
 
-  So that time passes, each read of CLOCK_MS or TIMER_COUNT adds 1 to it
-  afterwards (a `wait change` timeout runs on real time, though). Every
-  register is allowed. A `wait change` is one log line, saying how it
+  So that time passes, each read of CLOCK_MS adds 1 to it afterwards (a
+  `wait change` timeout runs on real time, though). Since milestone H the
+  registers programs wait on behave as the board's ("Hardware (H)": the
+  timer, the UART, the cache controller), unless `KL_MMIO_MOCK` names
+  them. Every register is allowed. A `wait change` is one log line, saying how it
   ended, with the last value: `wait  Board.switches @0xf0040008 mask
   0xffff old 0x1 changed -> 0x9` (or `timeout -> ...`).
 - `--mmio linux` or `--mmio mock` picks the backend for a hosted target
@@ -788,7 +798,7 @@ the library's other functions) is the error: a library can have functions
 for bare metal beside portable ones (lib/random.kl's `hardware`).
 examples/uart_hello.kl uses it; tests/run/uart_shell.kl and uart_poll.kl
 type into it (`// uart-in:`: klausscc's `--uart-in` on bare metal, the
-mock's RX_DATA on the PC).
+mock's RX FIFO on the PC, where TX_DATA writes to stdout).
 
 ### Numbers padded to a width (`use fmt;`)
 
@@ -1999,6 +2009,83 @@ fn main() {
   exhaustiveness, quick_errors, from_int_clash, nested_guard; tests/debug
   (`lldb_tuple`); tests/lsp (`quick`); klc fmt's `quick_syntax`.
 
+### Hardware (H)
+
+Milestone H (the plan's §21; the guide's chapters 13, 14, 16 and 18):
+
+```
+use board;
+use cpu;
+
+#[repr(C, packed)]                           // no padding: a wire format
+struct Header { kind: u8, len: u32 }         // 5 bytes; h.len is misaligned
+
+#[repr(align(32))]                           // a cache line of its own
+struct Desc { addr: u32, len: u16, flags: u16 }
+
+#[unsafe(link_section = ".kl_dma")]          // an unsafe attribute, as Rust 2024's
+#[align(512)]                                // an SD sector's buffer
+var SECTOR: [512]u8 = [0; 512];
+
+shared var events: u32 = 0;
+
+interrupt Timer.tick { events.fetch_add(1); } // atomic: nothing lost
+
+fn main() {
+    var h = Header { kind: 1, len: 70000 };
+    h.len += 1;                              // byte-wise where misaligned
+    let n: [size_of(Header)]u8 = [0; size_of(Header)];   // compile-time sizes
+    events.fetch_add(1);
+    let was = events.compare_exchange(1, 5); // Ok(1) or Err(actual)
+    let at = &SECTOR as u64;                 // an address
+    cpu.dcache_clean_range(at, 512);         // before a device reads it
+    let t0 = cpu.cycle();                    // MFSR CYCLE
+    unsafe { cpu.mtsr(cpu.Sr.SCRATCH0, 7); } // bare metal only
+}
+```
+
+- **Layout**: `size_of(T)`, `align_of(T)`, `offset_of(T, field)`:
+  compile-time integers taking the context's type, as literals do (in
+  constants and array lengths; not in a struct's own field types).
+  Attributes in Rust's syntax (a `#` token, ast::Attr, src/attrs.rs):
+  `#[repr(C)]` (every struct has it), `#[repr(packed)]`,
+  `#[repr(align(N))]` on structs, `#[align(N)]` and `#[unsafe(link_section
+  = ".x")]` on top-level variables (not in the toolchain's sections:
+  `.init_array`, `.text`, `.tdata`...; in `.bss` only when zero). A packed struct is an LLVM packed struct;
+  one LLVM can't express (aligned, or holding an aligned type) is written
+  with its padding explicit (types.rs `LlLayouts`; every struct and payload
+  GEP takes the mapped index; allocas and globals get the alignment). A
+  misaligned field of a packed struct is loaded and stored `align 1` (and
+  read through an aligned copy where it is an aggregate); a pointer or
+  slice to one is refused, as Rust's E0793 (KlaussCPU traps on misaligned
+  16- and 32-bit stores). Packed structs hold plain data; the heap refuses
+  types aligned beyond 8; packed and aligned structs cross to C through
+  pointers (their layouts checked against clang's on every target). `p as
+  u64` and `a as *raw T`. DWARF gives packed fields their offsets.
+- **Atomics**: `x.load()`, `store`, `swap`, `compare_exchange(c, n) ->
+  Result<T, T>`, `fetch_add`/`sub`/`and`/`or`/`xor`/`max`/`min` on a
+  `shared` integer (or element of a shared array) or through a `*T` /
+  `*raw T` (in `unsafe`) to an integer. SeqCst only. LLVM's atomics:
+  x86's instructions; on KlaussCPU plain loads and stores, and `__sync_*`
+  calls for the rest (musl's LR/SC loops under Linux, klausscpu-runtime's
+  atomic.c with interrupts off on bare metal, which klc links when used).
+- **Intrinsics** (`use cpu;`, lib/cpu.kl, `#[intrinsic]`): `mfsr(Sr.X)`,
+  `mtsr` (unsafe), `cycle`, `wait`, `delay`, `fence`, the cache's whole
+  and range operations, `dcbz` (unsafe). Inline asm in the IR on KlaussCPU,
+  a runtime function for the cache controller, the mock's functions on the
+  PC. Supervisor-only ones are compile errors for klausscpu-linux; the
+  register must be a constant.
+- **The mock** has device behaviour: mock time (100 cycles an access), the
+  timer counting and setting its pending bit, the UART's TX to stdout with
+  TX_BUSY and its RX FIFO (`uart=HEX`), the cache controller's status and
+  geometry, a system-register file; a register `KL_MMIO_MOCK` names stays
+  plain.
+- The IR of every earlier program is unchanged (tests/ir.sums).
+- Tests: tests/run/layout, ffi_repr, atomic_every, cpu_user; tests/hw/
+  atomic_irq, cpu_mock, cpu_baremetal; tests/fail/layout_errors,
+  packed_views, atomic_errors, cpu_linux, cpu_errors; examples/atomic_ticks;
+  klc fmt's `hardware_syntax`; tests/lsp (`hardware`); tests/doc.
+
 ### Not yet
 
 See the plan for: floats, user-defined generics (not planned; `Option`
@@ -2343,7 +2430,8 @@ src/check/      the checker's parts: option.rs (Option, Result, let-else; O), as
 src/own.rs      the static-str rule (D)
 src/borrow.rs   the ownership checker's control flow graph, and moves (D)
 src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
-src/types.rs    Kl's types
+src/types.rs    Kl's types, their layouts (and LLVM's: packed and explicit structs, H)
+src/attrs.rs    attributes: #[repr(...)], #[align(N)], #[unsafe(link_section)], #[intrinsic] (H)
 src/cabi.rs     C interop: the types that cross to C, the targets' C calling conventions
 src/hir.rs      the typed tree
 src/lower.rs    hir -> LLVM IR text
@@ -2360,9 +2448,10 @@ src/doc_builtins.rs  the built-ins' descriptions
 src/markdown.rs doc comments' Markdown, and Kl's colouring in HTML
 runtime/klrt.c  print, panics, the heap, [dyn]/String growth, the leak checker,
                 the checked allocator (--checked), the Linux and mock register
-                backends
+                backends (the mock's devices, H), the cache operations (H)
 lib/board.kl    the board's devices (generated), lib/board.overrides its input
-lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random, c, os)
+lib/*.kl        klc's other libraries (modules: display, uart, fmt, text, random, c, os,
+                cpu: the CPU's intrinsics, H)
 ```
 
 The generated IR keeps every local in an `alloca` (LLVM promotes them to

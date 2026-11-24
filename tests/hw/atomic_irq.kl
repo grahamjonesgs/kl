@@ -1,0 +1,56 @@
+// Milestone H, bare metal: atomic operations against a timer interrupt
+// every 2003 cycles (as examples/irq_register_stress.kl), so that many
+// land inside the main program's read-modify-writes. klausscpu-llvm makes
+// each a call of klausscpu-runtime's __sync_* (interrupts off around the
+// plain operation): `count` and `cas` lose nothing. `plain` is updated
+// with ordinary `+=` by both and may lose updates; it isn't checked, only
+// shown to be a separate thing.
+use board;
+
+shared var count: u32 = 0;
+shared var cas: u64 = 0;
+shared var ticks: u32 = 0;
+shared var plain: u32 = 0;
+shared var small: u8 = 0;
+
+interrupt Timer.tick {
+    count.fetch_add(1);
+    let v = cas.load();
+    cas.compare_exchange(v, v + 1);
+    small.fetch_add(1);
+    plain += 1;
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2_003;
+    Timer.mask.timer = 1;
+    let n: u32 = 20_000;
+    var swaps: u64 = 0;
+    for i in 0..n {
+        count.fetch_add(1);
+        loop {
+            let v = cas.load();
+            if cas.compare_exchange(v, v + 1).is_ok() {
+                break;
+            }
+            swaps += 1;
+        }
+        small.fetch_add(1);
+        plain += 1;
+    }
+    Timer.mask.timer = 0;
+    let t = ticks;
+    print("ticks > 100: ", t > 100, "\n");
+    print("count: ", count == n + t, "\n");
+    print("cas: ", cas == n as u64 + t as u64, "\n");
+    print("small: ", small as u32 == (n + t) & 0xff, "\n");
+    print("plain <= count: ", plain <= count, "\n");
+}
+
+// targets: baremetal
+// out: ticks > 100: true
+// out: count: true
+// out: cas: true
+// out: small: true
+// out: plain <= count: true

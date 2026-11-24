@@ -967,13 +967,16 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 (false, true) => "var",
                 (false, false) => "let",
             };
-            with_doc(format!("{}\n\ntop-level variable", md_code(&format!("{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
+            // Milestone H (review): its attributes, as written.
+            let attrs: String = g.attrs.iter().map(|x| format!("{x}\n")).collect();
+            with_doc(format!("{}\n\ntop-level variable", md_code(&format!("{attrs}{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
         }
         Def::Func(id) => {
             let Some(f) = ix.funcs.get(*id) else { return String::new() };
             let sym = crate::names::c_symbol(&f.name);
             let what = match f.abi {
                 crate::ast::FnAbi::Kl => String::new(),
+                crate::ast::FnAbi::Intrinsic => "\n\nan intrinsic: klc makes each call's code".to_string(),
                 crate::ast::FnAbi::Extern(_) => format!("\n\nC function `{sym}`: calls need `unsafe`"),
                 crate::ast::FnAbi::Export(_) => format!("\n\nC calls it as `{sym}`"),
             };
@@ -989,7 +992,15 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let st = &ix.structs[*id];
             let fields: Vec<String> = st.fields.iter().map(|(n, t)| format!("    {n}: {},", show(a, t))).collect();
             let doc = ix.struct_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
-            with_doc(md_code(&format!("struct {} {{\n{}\n}}", st.name, fields.join("\n"))), &doc)
+            // Milestone H: its representation, and its size and alignment.
+            let repr = match (st.packed, st.align) {
+                (true, _) => "#[repr(packed)]\n".to_string(),
+                (false, Some(n)) => format!("#[repr(align({n}))]\n"),
+                _ => String::new(),
+            };
+            let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());
+            let code = md_code(&format!("{repr}struct {} {{\n{}\n}}", st.name, fields.join("\n")));
+            with_doc(format!("{code}\n\nsize {size}, align {align}"), &doc)
         }
         // A tuple's element (milestone Q).
         Def::Field(id, i) if ix.structs[*id].tuple => {
@@ -1083,7 +1094,9 @@ fn doc_comment(a: &Analysis, name: Span) -> String {
     let rel = (name.lo as usize).saturating_sub(f.base).min(f.text.len());
     let line_start = f.text[..rel].rfind('\n').map_or(0, |i| i + 1);
     let mut lines: Vec<&str> = Vec::new();
-    for l in f.text[..line_start].lines().rev() {
+    // Attributes (milestone H) may stand between the comment and the item.
+    let above = f.text[..line_start].lines().rev().skip_while(|l| l.trim_start().starts_with("#["));
+    for l in above {
         match l.trim_start().strip_prefix("///") {
             Some(d) => lines.push(d.strip_prefix(' ').unwrap_or(d)),
             None => break,
@@ -1117,7 +1130,7 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
     }
     let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", show(a, &f.ret)) };
     let abi = match f.abi {
-        crate::ast::FnAbi::Kl => "",
+        crate::ast::FnAbi::Kl | crate::ast::FnAbi::Intrinsic => "",
         crate::ast::FnAbi::Extern(_) => "extern ",
         crate::ast::FnAbi::Export(_) => "export ",
     };

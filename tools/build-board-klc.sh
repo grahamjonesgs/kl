@@ -9,9 +9,10 @@
 #                                shells) and nothing else: the runtime and
 #                                libraries (lib/*.kl) are compiled into it.
 #   klc-baremetal-kit.tar.gz     what `--target klausscpu-none` needs from
-#                                klausscpu-runtime (klausscpu.ld, mmio.h, the
-#                                start-up code in src/ and picolibc-install's
-#                                headers, libc.a and libm.a);
+#                                klausscpu-runtime (klausscpu.ld, mmio.h,
+#                                exc.h, the start-up code and atomic.c in
+#                                src/, and picolibc-install's headers, libc.a
+#                                and libm.a);
 #                                unpack it on the board and point
 #                                KLC_KLAUSSCPU_RUNTIME at it. Optional.
 #
@@ -54,8 +55,9 @@ if [ -f "$RT/picolibc-install/lib/libc.a" ]; then
 	trap 'rm -rf "$W"' EXIT
 	K=$W/klc-baremetal-kit
 	mkdir -p "$K/src" "$K/picolibc-install/lib"
-	cp "$RT/klausscpu.ld" "$RT/mmio.h" "$K/"
-	for f in crt0.c uart_stubs.c syscalls.c stdio_handles.c; do
+	cp "$RT/klausscpu.ld" "$RT/mmio.h" "$RT/exc.h" "$K/"
+	# atomic.c: the __sync_* functions of atomic operations (milestone H).
+	for f in crt0.c uart_stubs.c syscalls.c stdio_handles.c atomic.c; do
 		cp "$RT/src/$f" "$K/src/"
 	done
 	cp -r "$RT/picolibc-install/include" "$K/picolibc-install/"

@@ -24,6 +24,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("random", include_str!("../lib/random.kl")),
     ("c", include_str!("../lib/c.kl")),
     ("os", include_str!("../lib/os.kl")),
+    ("cpu", include_str!("../lib/cpu.kl")),
 ];
 
 /// The built-in libraries' names.
@@ -172,7 +173,7 @@ pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, fil
     // parser recovers, so later errors are still worth reporting. Only the
     // items that parsed are checked.
     let library = module_ok && !module.items.iter().any(|i| matches!(i, crate::ast::Item::Fn(f) if f.name.name == "main"));
-    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, library, test };
+    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, user_mode: target == Target::KlausscpuLinux, library, test };
     let mut globals = names::collect(&module, opts, &mut diags);
     globals.texts = src.files.iter().map(|f| (f.base, f.text.clone())).collect();
     let prog = check::check(&module, globals, opts, &mut diags);
@@ -402,8 +403,8 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 
 /// Why klc on the board can't build bare metal without help.
 const BOARD_BAREMETAL: &str = "klc: bare metal (--target klausscpu-none) needs klausscpu-runtime's start-up code and picolibc, which aren't on the board
-  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h,
-  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c and picolibc-install) and set KLC_KLAUSSCPU_RUNTIME to its directory";
+  copy a bare-metal kit to the board (tools/build-board-klc.sh makes klc-baremetal-kit.tar.gz: klausscpu.ld, mmio.h, exc.h,
+  src/crt0.c, uart_stubs.c, syscalls.c, stdio_handles.c, atomic.c and picolibc-install) and set KLC_KLAUSSCPU_RUNTIME to its directory";
 
 /// A bare-metal ELF, linked as klausscpu-runtime's baremetal/Makefile links
 /// its programs: crt0 (which halts with main's result in r12), the UART
@@ -444,8 +445,28 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     if opts.checked {
         cmd.arg("-DKL_CHECKED");
     }
-    let glue = ["crt0.c", "uart_stubs.c", "syscalls.c", "stdio_handles.c"];
-    for f in glue {
+    let mut glue = vec!["crt0.c", "uart_stubs.c", "syscalls.c", "stdio_handles.c"];
+    // Atomic read-modify-writes (milestone H) are calls of `__sync_*`, which
+    // klausscpu-runtime's src/atomic.c provides (interrupts off around the
+    // plain operation, in supervisor mode). Linked when the IR has one, and
+    // with the program's C files (which may use C's atomics, or GCC's
+    // `__sync_*`, as klausscpu-runtime's own programs always link it):
+    // --gc-sections keeps only the functions used.
+    let ir = std::fs::read_to_string(dir.join(ll)).unwrap_or_default();
+    let has_atomic_c = rt.join("src/atomic.c").exists() && rt.join("exc.h").exists();
+    if ir.contains("atomicrmw ") || ir.contains("cmpxchg ") {
+        if !has_atomic_c {
+            return Err(format!(
+                "klc: the program uses atomic operations, and {} lacks src/atomic.c or exc.h (an older bare-metal kit: make a new one with tools/build-board-klc.sh)",
+                rt.display()
+            ));
+        }
+        glue.push("atomic.c");
+    } else if !opts.c_files.is_empty() && has_atomic_c {
+        // (An older kit without it links C files as before.)
+        glue.push("atomic.c");
+    }
+    for f in &glue {
         cmd.arg(rt.join("src").join(f));
     }
     run(&mut cmd)?;
@@ -473,7 +494,7 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     cmd.current_dir(dir).arg("-T").arg(rt.join("klausscpu.ld")).arg("--gc-sections").arg("-o").arg(
         if opts.output.is_absolute() { opts.output.clone() } else { std::env::current_dir().map_err(|e| format!("klc: {e}"))?.join(&opts.output) },
     );
-    for f in glue {
+    for f in &glue {
         cmd.arg(Path::new(f).with_extension("o"));
     }
     cmd.arg("klrt.o").arg("prog.o").args(&objects);

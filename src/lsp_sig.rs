@@ -80,7 +80,7 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
 fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
     let recv = f.method.as_ref().and_then(|m| m.recv);
     let abi = match f.abi {
-        ast::FnAbi::Kl => "",
+        ast::FnAbi::Kl | ast::FnAbi::Intrinsic => "",
         ast::FnAbi::Extern(_) => "extern ",
         ast::FnAbi::Export(_) => "export ",
     };

@@ -1,0 +1,138 @@
+// Milestone H: size_of, align_of and offset_of (compile-time integers);
+// #[repr(packed)] structs, whose fields may be misaligned (read and
+// written byte-wise where needed: KlaussCPU traps on a misaligned 16- or
+// 32-bit store); #[repr(align(N))] structs, and the explicit layouts of
+// what holds one (a struct, a tuple, an Option, an array); #[align(N)] and
+// #[unsafe(link_section)] on top-level variables; addresses (`p as u64`).
+
+#[repr(C, packed)]
+struct Hdr {
+    kind: u8,
+    len: u32,
+    flags: u16,
+    ok: bool,
+}
+
+struct Inner {
+    a: u16,
+    b: u32,
+}
+
+#[repr(packed)]
+struct Outer {
+    tag: u8,
+    inner: Inner,
+    arr: [3]u32,
+}
+
+#[repr(align(32))]
+struct Line {
+    x: u64,
+}
+
+struct Holder {
+    c: u8,
+    line: Line,
+    d: u8,
+}
+
+enum Slot {
+    Empty,
+    Full(u8, Line),
+}
+
+let HDR_BYTES = size_of(Hdr);
+
+#[unsafe(link_section = ".kl_dma")]
+#[align(64)]
+var BUF: [256]u8 = [0; 256];
+
+var LINES: [2]Line = [Line { x: 1 }, Line { x: 2 }];
+var H: Holder = Holder { c: 1, line: Line { x: 7 }, d: 9 };
+var S: Slot = Slot.Empty;
+let PACKED: Hdr = Hdr { kind: 4, len: 0x01020304, flags: 5, ok: true };
+
+fn sum(o: Outer) -> u32 {
+    o.arr[0] + o.arr[1] + o.arr[2] + o.inner.b
+}
+
+fn line_of(s: Slot) -> u64 {
+    match s {
+        Slot.Full(_, l) => l.x,
+        Slot.Empty => 0,
+    }
+}
+
+fn aligned(a: u64, n: u64) -> bool {
+    a % n == 0
+}
+
+fn main() {
+    print(size_of(Hdr), " ", align_of(Hdr), " ", offset_of(Hdr, len), " ", offset_of(Hdr, flags), " ", offset_of(Hdr, ok), "\n");
+    print(size_of(Outer), " ", align_of(Outer), " ", offset_of(Outer, inner), " ", offset_of(Outer, arr), "\n");
+    print(size_of(Line), " ", align_of(Line), " ", size_of(Holder), " ", offset_of(Holder, line), " ", offset_of(Holder, d), "\n");
+    print(size_of((u8, u32)), " ", offset_of((u8, u32), 1), " ", size_of([3]u16), " ", size_of(str), " ", size_of(*raw u8), " ", size_of(bool), "\n");
+    print(size_of(Slot), " ", align_of(Slot), " ", size_of((u8, Line)), " ", size_of(Option<Line>), " ", HDR_BYTES, "\n");
+    let small: u8 = size_of(Inner);
+    let n: [size_of(Hdr)]u8 = [0; size_of(Hdr)];
+    print(small, " ", n.len, "\n");
+
+    // Packed: every access to a misaligned field.
+    var h = Hdr { kind: 1, len: 0x12345678, flags: 0xbeef, ok: true };
+    h.len += 1;
+    h.flags = h.flags ^ 0xff;
+    print(h, " ", h == PACKED, " ", PACKED.len, "\n");
+    var hs = [h, PACKED, h];
+    hs[1].len = 99;
+    hs[2].flags += 1;
+    print(hs[1].len, " ", hs[2].flags, " ", hs[0] == hs[2], "\n");
+    var o = Outer { tag: 3, inner: Inner { a: 5, b: 6 }, arr: [1, 2, 3] };
+    o.arr[1] = 20;
+    o.inner.b += 100;
+    let i2 = o.inner;
+    print(o, " ", sum(o), " ", i2.b, " ", o == o, " ", o.arr == [1, 20, 3], "\n");
+    var total: u32 = 0;
+    for x in o.arr {
+        total += x;
+    }
+    print(total, "\n");
+    match o {
+        Outer { tag: 3, inner: Inner { a, b }, .. } => print("a ", a, " b ", b, "\n"),
+        _ => print("no\n"),
+    }
+    let Outer { inner: Inner { b: bb, .. }, arr, .. } = o;
+    print(bb, " ", arr[0] + arr[1] + arr[2], "\n");
+
+    // Aligned: locals, globals, and what holds them.
+    var l = Line { x: 5 };
+    l.x += 1;
+    let t = (7 as u8, Line { x: 8 });
+    S = Slot.Full(1, Line { x: 42 });
+    let op: Option<Line> = Some(Line { x: 3 });
+    print(l.x, " ", H.line.x, " ", H.d, " ", LINES[1].x, " ", t.1.x, " ", line_of(S), " ", op.unwrap().x, "\n");
+    print(aligned(&l as u64, 32), aligned(&H.line as u64, 32), aligned(&LINES[1] as u64, 32), aligned(&t.1 as u64, 32), aligned(&BUF as u64, 64), "\n");
+    print(S == Slot.Full(1, Line { x: 42 }), " ", S, "\n");
+
+    // Addresses.
+    let p = &BUF[3] as u64;
+    let raw = p as *raw u8;
+    unsafe { *raw = 9; }
+    print(BUF[3], " ", p - &BUF as u64, "\n");
+}
+
+// out: 8 1 1 5 7
+// out: 21 1 1 9
+// out: 32 32 96 32 64
+// out: 8 4 6 16 8 1
+// out: 96 32 64 64 8
+// out: 8 8
+// out: Hdr { kind: 1, len: 305419897, flags: 48656, ok: true } false 16909060
+// out: 99 48657 false
+// out: Outer { tag: 3, inner: Inner { a: 5, b: 106 }, arr: [1, 20, 3] } 130 106 true true
+// out: 24
+// out: a 5 b 106
+// out: 106 24
+// out: 6 7 9 2 8 42 3
+// out: truetruetruetruetrue
+// out: true Slot.Full(1, Line { x: 42 })
+// out: 9 3

@@ -1,0 +1,23 @@
+// Milestone H review (T2): a representation given twice is an error, and
+// an alignment too large for 64 bits is reported once (by the lexer), not
+// again as `align(0)`.
+#[repr(C, C)]
+struct Twice { a: u8 }
+
+#[repr(packed, C, packed)]
+struct Packed2 { a: u8 }
+
+#[repr(align(18446744073709551616))]
+struct Huge { a: u8 }
+
+#[align(18446744073709551616)]
+var H: u8 = 0;
+
+fn main() {}
+
+// error: repr_args.kl:4:11: error: `C` is given twice in `#[repr(...)]`
+// error: repr_args.kl:4:8: note: the first is here
+// error: repr_args.kl:7:19: error: `packed` is given twice in `#[repr(...)]`
+// error: repr_args.kl:10:14: error: integer literal is too large (more than 64 bits)
+// error: repr_args.kl:13:9: error: integer literal is too large (more than 64 bits)
+// no-error: align(0)

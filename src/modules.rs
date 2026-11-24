@@ -765,6 +765,7 @@ impl Rewriter<'_> {
         match &mut e.kind {
             ExprKind::Int(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Null | ExprKind::Continue(_) | ExprKind::Unit => {}
             ExprKind::AddrOf(x) | ExprKind::Deref(x) | ExprKind::Unary(_, x) => self.expr(x),
+            ExprKind::Layout(_, t, _) => self.ty(t),
             ExprKind::Alloc(t, n) => {
                 self.ty(t);
                 if let Some(n) = n {

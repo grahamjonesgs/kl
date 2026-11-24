@@ -1,0 +1,23 @@
+// Milestone H review (X3): a packed struct's misaligned field of an
+// aligned struct type, read as a whole: passed by value, bound with `let`,
+// put in a tuple, compared. Each is copied to an aligned temporary first;
+// on bare metal a missing copy traps (KlaussCPU's misaligned 16-bit load).
+#[repr(packed)]
+struct P { a: u8, i: Inner, j: [2]Inner }
+
+struct Inner { x: u16, y: u64 }
+
+fn f(i: Inner) -> u64 { i.y + i.x as u64 }
+
+fn main() {
+    var p = P { a: 1, i: Inner { x: 2, y: 3 }, j: [Inner { x: 4, y: 5 }, Inner { x: 6, y: 7 }] };
+    let k = p.i;
+    let t = (p.j[1], p.i);
+    print(f(p.i), " ", f(p.j[1]), " ", k.y, " ", t.0.y, " ", p.i == k, "\n");
+    p.j[0] = k;
+    p.i.y += 10;
+    print(p.j[0].x, " ", p.i.y, " ", p.i == k, " ", size_of(P), "\n");
+}
+
+// out: 5 13 3 7 true
+// out: 2 13 false 49

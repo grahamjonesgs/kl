@@ -38,12 +38,14 @@
 //!                    start-up LEDS lines); with any, the log must match
 //!   // uart: LINE    bare metal's expected UART output, when it isn't
 //!                    the `// out:` text (`\xNN`, `\b`, `\r`, `\n` and `\\` are
-//!                    escapes, for a terminal's control bytes)
+//!                    escapes, for a terminal's control bytes); without
+//!                    `// out:` lines, x86's stdout too (the mock's TX_DATA
+//!                    writes there, milestone H)
 //!   // uart-in: TEXT bytes typed into the UART (the same escapes; a line's
 //!                    end isn't typed: write `\r` for Enter): klausscc's
-//!                    --uart-in on bare metal, and on x86 the mock's
-//!                    RX_DATA reads them one by one (its STATUS reads 0:
-//!                    a byte is always there)
+//!                    --uart-in on bare metal, and on x86 the mock's RX
+//!                    FIFO (`uart=` in KL_MMIO_MOCK: RX_DATA pops them,
+//!                    STATUS says whether any is left)
 //!   // max-instructions: N  klausscc's limit (default 50000000)
 //!   // board: manual  tests/board.sh builds it but doesn't run it (it
 //!                    needs someone at the board)
@@ -507,9 +509,9 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     if let Some(sw) = &exp.switches {
         mock.push(format!("0xf0040008={sw}"));
     }
-    // What is typed: RX_DATA's reads, one byte each.
-    for (i, b) in exp.uart_in.iter().enumerate() {
-        mock.push(format!("0xf0010008@{i}={b:#x}"));
+    // What is typed: the mock UART's RX FIFO (milestone H).
+    if !exp.uart_in.is_empty() {
+        mock.push(format!("uart={}", exp.uart_in.iter().map(|b| format!("{b:02x}")).collect::<String>()));
     }
     let mut cmd = Command::new(&exe);
     cmd.env("KL_MMIO_LOG", &log).env("KL_MMIO_MOCK", mock.join(","));
@@ -558,9 +560,15 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
             problems.push(format!("the mock's MMIO log differs\n--- expected\n{want}--- got\n{got}---"));
         }
     }
-    let out = show(&r.stdout);
-    if out != exp.stdout {
-        problems.push(format!("stdout differs\n--- expected\n{}--- got\n{}---", exp.stdout, out));
+    // A program whose output is all the UART's (`// uart:` without `//
+    // out:`) writes the same on the PC: the mock's TX_DATA goes to stdout
+    // (milestone H), CR LF compared as LF as on bare metal.
+    let (out, want) = match &exp.uart {
+        Some(u) if exp.stdout.is_empty() => (show(&r.stdout).replace("\r\n", "\n"), u.clone()),
+        _ => (show(&r.stdout), exp.stdout.clone()),
+    };
+    if out != want {
+        problems.push(format!("stdout differs\n--- expected\n{want}--- got\n{out}---"));
     }
     let code = exit_code(&r.status);
     if code != Some(exp.exit) {

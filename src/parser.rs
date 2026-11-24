@@ -62,7 +62,7 @@ pub const MAX_NESTING: u32 = 512;
 /// `parse`, and each token's role (fmt.rs).
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, roles, depth: 0, too_deep: false };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, roles, intrinsic_next: false, depth: 0, too_deep: false };
     let m = p.module();
     (m, p.roles)
 }
@@ -81,6 +81,9 @@ struct Parser<'a> {
     in_cast: bool,
     /// Each token's role, for the formatter.
     roles: Vec<Role>,
+    /// The next function has `#[intrinsic]` (milestone H): it may end in
+    /// `;` without a body.
+    intrinsic_next: bool,
     /// How deeply the rules that recurse are nested (`nested`).
     depth: u32,
     /// The nesting limit was reported (once per file).
@@ -252,6 +255,16 @@ impl Parser<'_> {
                 self.impl_decl(&mut items, &mut broken);
                 continue;
             }
+            // `#[...]` attributes (milestone H), before `pub`.
+            let attrs = self.attrs();
+            if !attrs.is_empty() && !self.at_attr_target() {
+                let span = attrs[0].span.to(attrs[attrs.len() - 1].span);
+                self.diags.push(
+                    crate::diag::Diag::error(span, "an attribute must come before a struct, a top-level variable or a function")
+                        .note(None, "`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable"),
+                );
+            }
+            self.intrinsic_next = attrs.iter().any(|a| a.name.name == "intrinsic");
             // `pub` before an item another module may use.
             let public = self.at_pub();
             if public {
@@ -344,7 +357,15 @@ impl Parser<'_> {
                 }
             };
             match r {
-                Ok(item) => items.push(item),
+                Ok(mut item) => {
+                    match &mut item {
+                        Item::Fn(f) => f.attrs = attrs,
+                        Item::Struct(d) => d.attrs = attrs,
+                        Item::Global(g) => g.attrs = attrs,
+                        _ => {}
+                    }
+                    items.push(item)
+                }
                 Err(()) => {
                     broken.extend(name);
                     self.sync_item();
@@ -352,6 +373,96 @@ impl Parser<'_> {
             }
         }
         Module { items, uses, broken, mods: Default::default(), impls: std::mem::take(&mut self.impls) }
+    }
+
+    /// Attributes before an item (milestone H): `#[name]`, `#[name(args)]`,
+    /// `#[name = "text"]`, and `#[unsafe(...)]` around one. One that fails
+    /// to parse is skipped to its `]`.
+    fn attrs(&mut self) -> Vec<Attr> {
+        let mut out = Vec::new();
+        while self.at(&Tok::Hash) {
+            match self.attr() {
+                Ok(a) => out.push(a),
+                Err(()) => {
+                    while !matches!(self.peek(), Tok::RBracket | Tok::Eof | Tok::LBrace | Tok::Semi) {
+                        self.bump();
+                    }
+                    self.eat(&Tok::RBracket);
+                }
+            }
+        }
+        out
+    }
+
+    fn attr(&mut self) -> PResult<Attr> {
+        let start = self.bump().span; // `#`
+        self.expect(&Tok::LBracket, "`[` (an attribute is written `#[name]`)")?;
+        // `#[unsafe(link_section = ".x")]`: Rust 2024's unsafe attribute.
+        let unsafe_ = if self.at(&Tok::Unsafe) {
+            let sp = self.bump().span;
+            self.expect(&Tok::LParen, "`(` (an unsafe attribute is written `#[unsafe(name = \"...\")]`)")?;
+            Some(sp)
+        } else {
+            None
+        };
+        let name = self.ident("an attribute's name")?;
+        let args = if self.at(&Tok::LParen) { Some(self.attr_args()?) } else { None };
+        let value = if args.is_none() && self.eat(&Tok::Eq) {
+            match self.peek().clone() {
+                Tok::Str(text) => {
+                    let sp = self.bump().span;
+                    Some((text, sp))
+                }
+                _ => {
+                    self.error_here("a string after `=`");
+                    return Err(());
+                }
+            }
+        } else {
+            None
+        };
+        if unsafe_.is_some() {
+            self.expect(&Tok::RParen, "`)` (closing `unsafe(`)")?;
+        }
+        let end = self.expect(&Tok::RBracket, "`]`")?;
+        Ok(Attr { name, args, value, unsafe_, span: start.to(end) })
+    }
+
+    /// `(a, b(c), 16)`, an attribute's arguments (`(` is next).
+    fn attr_args(&mut self) -> PResult<Vec<AttrArg>> {
+        self.bump();
+        let mut v = Vec::new();
+        while !self.at(&Tok::RParen) {
+            if let Tok::Int(n) = self.peek().clone() {
+                let sp = self.bump().span;
+                v.push(AttrArg::Int(n, sp));
+            } else {
+                let id = self.ident("an attribute's argument")?;
+                if self.at(&Tok::LParen) {
+                    let inner = self.attr_args()?;
+                    let sp = id.span.to(self.prev_span());
+                    v.push(AttrArg::Call(id, inner, sp));
+                } else {
+                    v.push(AttrArg::Word(id));
+                }
+            }
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(&Tok::RParen, "`)` or `,`")?;
+        Ok(v)
+    }
+
+    /// Can an attribute stand before what comes next: a struct, a
+    /// top-level variable or a function (after an optional `pub`)?
+    fn at_attr_target(&self) -> bool {
+        let k = usize::from(matches!(self.peek(), Tok::Ident(p) if p == "pub"));
+        match self.peek_at(k) {
+            Tok::Fn | Tok::Struct | Tok::Let | Tok::Var | Tok::Unsafe => true,
+            Tok::Ident(n) => matches!(n.as_str(), "shared" | "extern" | "export"),
+            _ => false,
+        }
     }
 
     /// `pub` before an item.
@@ -427,6 +538,7 @@ impl Parser<'_> {
                     return;
                 }
                 Tok::Let | Tok::Var if depth <= 0 => return,
+                Tok::Hash if depth <= 0 && *self.peek_at(1) == Tok::LBracket => return,
                 Tok::LBrace => depth += 1,
                 Tok::RBrace => depth -= 1,
                 _ => {}
@@ -466,7 +578,7 @@ impl Parser<'_> {
         self.bump();
         let init = self.expr()?;
         self.expect(&Tok::Semi, "`;`")?;
-        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init })
+        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init, attrs: Vec::new() })
     }
 
     /// `interrupt Dev.source { body }`.
@@ -509,6 +621,7 @@ impl Parser<'_> {
         let abi = match self.peek() {
             Tok::Ident(k) if k == "extern" => FnAbi::Extern(self.bump().span),
             Tok::Ident(k) if k == "export" => FnAbi::Export(self.bump().span),
+            _ if self.intrinsic_next && of.is_none() => FnAbi::Intrinsic,
             _ => FnAbi::Kl,
         };
         self.expect(&Tok::Fn, "`fn`")?;
@@ -564,6 +677,12 @@ impl Parser<'_> {
                 let at = self.prev_span();
                 Block { stmts: Vec::new(), tail: None, span: at }
             }
+            // `#[intrinsic] fn name(...) -> R;` (milestone H): klc makes
+            // each call's code.
+            FnAbi::Intrinsic if self.at(&Tok::Semi) => {
+                let at = self.bump().span;
+                Block { stmts: Vec::new(), tail: None, span: at }
+            }
             _ if self.at(&Tok::Semi) => {
                 self.diags.push(
                     crate::diag::Diag::error(self.span(), "expected `{` and the function's body")
@@ -574,7 +693,7 @@ impl Parser<'_> {
             _ => self.block()?,
         };
         let method = of.map(|t| MethodDecl { ty: t.clone(), recv });
-        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method, test: None })
+        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method, test: None, attrs: Vec::new() })
     }
 
     /// Is a receiver next in a parameter list: `self` (not `self_x`) or
@@ -773,7 +892,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, public: false, fields })
+        Ok(StructDecl { name, public: false, fields, attrs: Vec::new() })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {
@@ -1538,6 +1657,30 @@ impl Parser<'_> {
             }
             Tok::Ident(_) if self.at_block_like() => return self.block_like(),
             Tok::Ident(w) if w == "wait" && matches!(self.peek_at(1), Tok::Ident(c) if c == "change") => return self.wait_change(),
+            Tok::Ident(name) if *self.peek_at(1) == Tok::LParen && crate::ast::LayoutOp::from_name(&name).is_some() => {
+                // `size_of(T)`, `align_of(T)`, `offset_of(T, field)`
+                // (milestone H): the first argument is a type.
+                let op = crate::ast::LayoutOp::from_name(&name).unwrap();
+                self.bump();
+                self.bump();
+                let ty = self.type_expr()?;
+                let field = if op == crate::ast::LayoutOp::OffsetOf {
+                    self.expect(&Tok::Comma, "`,` and a field's name (`offset_of(T, field)`)")?;
+                    match self.peek().clone() {
+                        // A tuple's element, `offset_of((u8, u32), 1)`.
+                        Tok::Int(n) => {
+                            let sp = self.bump().span;
+                            Some(Ident { name: n.to_string(), span: sp })
+                        }
+                        _ => Some(self.ident("a field's name")?),
+                    }
+                } else {
+                    None
+                };
+                self.eat(&Tok::Comma);
+                let end = self.expect(&Tok::RParen, "`)`")?;
+                return Ok(Expr { kind: ExprKind::Layout(op, ty, field), span: span.to(end) });
+            }
             Tok::Ident(name) if name == "alloc" && *self.peek_at(1) == Tok::LParen => {
                 // `alloc(T)` / `alloc([]T, n)`: the first argument is a type.
                 self.bump();

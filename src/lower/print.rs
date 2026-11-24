@@ -269,6 +269,7 @@ impl Module<'_> {
                 let fi = self.os_error(t).unwrap();
                 self.need_errno();
                 let st = self.llty(t);
+                let fi = self.field_idx_of(t, fi);
                 let fp = g.val(format!("getelementptr inbounds {st}, ptr {pv}, i32 0, i32 {fi}"));
                 let code = g.val(format!("load i64, ptr {fp}"));
                 g.emit(format!("call void @kl_put_errno(ptr %k, i64 {code}, i64 1)"));
@@ -319,7 +320,8 @@ impl Module<'_> {
                 let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
                 for (i, ft) in fields.iter().enumerate() {
                     self.put_lit(&mut g, if i == 0 { "(" } else { ", " });
-                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {i}"));
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {fi}"));
                     self.gen_put(&mut g, ft, &fp);
                 }
                 self.put_lit(&mut g, if fields.len() == 1 { ",)" } else { ")" });
@@ -335,7 +337,9 @@ impl Module<'_> {
                 for (i, (fname, ft)) in fields.iter().enumerate() {
                     let pre = if i == 0 { format!("{sname} {{ {fname}: ") } else { format!(", {fname}: ") };
                     self.put_lit(&mut g, &pre);
-                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {i}"));
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {fi}"));
+                    let [fp] = self.aligned_copies(&mut g, *id, ft, [fp]);
                     self.gen_put(&mut g, ft, &fp);
                 }
                 if !fields.is_empty() {
@@ -352,7 +356,8 @@ impl Module<'_> {
                 let variants: Vec<(u64, String, Vec<Type>)> = e.variants.iter().map(|v| (v.value as i64 as u64, v.name.clone(), v.fields.clone())).collect();
                 let tp = g.val(format!("getelementptr inbounds {ell}, ptr %v, i32 0, i32 0"));
                 let tag = g.val(format!("load i{bits}, ptr {tp}"));
-                let pp = g.val(format!("getelementptr inbounds {ell}, ptr %v, i32 0, i32 1"));
+                let pi = self.payload_idx(*id);
+                let pp = g.val(format!("getelementptr inbounds {ell}, ptr %v, i32 0, i32 {pi}"));
                 let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
                 g.emit(format!("switch i{bits} {tag}, label %invalid [ {} ]", cases.join(" ")));
                 for (k, (_, vname, fields)) in variants.iter().enumerate() {
@@ -365,7 +370,8 @@ impl Module<'_> {
                         for (i, ft) in fields.iter().enumerate() {
                             let pre = if i == 0 { format!("{shown}(") } else { ", ".to_string() };
                             self.put_lit(&mut g, &pre);
-                            let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {i}"));
+                            let fi = self.payload_field_idx(fields, i);
+                            let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
                             self.gen_put(&mut g, ft, &fp);
                         }
                         self.put_lit(&mut g, ")");
@@ -552,6 +558,7 @@ impl<'a> FnLower<'a, '_> {
         if let Some(fi) = self.m.os_error(&a.ty) {
             self.m.need_errno();
             let st = self.llty(&a.ty);
+            let fi = self.m.field_idx_of(&a.ty, fi);
             let fp = self.val(format!("getelementptr inbounds {st}, ptr {addr}, i32 0, i32 {fi}"));
             let code = self.val(format!("load i64, ptr {fp}"));
             self.emit(format!("call void @kl_put_errno(ptr {sink}, i64 {code}, i64 0)"));

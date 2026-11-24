@@ -312,7 +312,7 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
-    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n").unwrap();
+    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n").unwrap();
     std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
     let out = dir.join("out");
     let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
@@ -330,6 +330,13 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "index.html", &read("index.html"), "href=\"index-module.html\"");
     expect(&mut p, "builtins.html", &read("builtins.html"), "id=\"fn.print\"");
     expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"fn.f\"");
+    // An attribute shows in the signature, and the comment above it is the
+    // struct's (milestone H).
+    expect(&mut p, "index-module.html", &read("index-module.html"), "#[repr(C, packed)]");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "A header, packed");
+    // A variable's too (the review's T1).
+    expect(&mut p, "index-module.html", &read("index-module.html"), "#[align(64)]");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "#[unsafe(link_section = &quot;.kl_dma&quot;)]");
     expect(&mut p, "builtins-module.html", &read("builtins-module.html"), "id=\"fn.g\"");
     if let Err(e) = check_links(&out) {
         p.push(e);
@@ -349,7 +356,7 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     let mut p = Vec::new();
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
     let index = read("index.html");
-    for m in ["board", "c", "display", "fmt", "os", "random", "text", "uart"] {
+    for m in ["board", "c", "cpu", "display", "fmt", "os", "random", "text", "uart"] {
         expect(&mut p, "index", &index, &format!("href=\"{m}.html\""));
         let page = read(&format!("{m}.html"));
         expect(&mut p, m, &page, &format!("<code>use {m};</code>"));
@@ -369,8 +376,15 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     // The built-ins without a name are searchable by their syntax.
     expect(&mut p, "index", &index, "[\"xs[i]\",\"operation\"");
     expect(&mut p, "board", &board, "MMIO_MAP.md&#39;s section &quot;7-Segment Display&quot;");
+    // Milestone H: lib/cpu.kl's intrinsics, documented above their
+    // `#[intrinsic]`, and the system registers.
+    let cpu = read("cpu.html");
+    expect(&mut p, "cpu", &cpu, "id=\"fn.mfsr\"");
+    expect(&mut p, "cpu", &cpu, "intrinsic");
+    expect(&mut p, "cpu", &cpu, "The core-cycle counter");
+    expect(&mut p, "cpu", &cpu, "id=\"enum.Sr\"");
     let builtins = read("builtins.html");
-    for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn"] {
+    for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn", "fn.size_of", "fn.offset_of", "fn.atomics"] {
         expect(&mut p, "builtins", &builtins, &format!("id=\"{id}\""));
     }
     match check_links(&dir) {

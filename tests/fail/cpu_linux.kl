@@ -1,0 +1,47 @@
+// Milestone H: under the board's Linux a program runs in user mode, and
+// the intrinsics that need supervisor mode are compile errors (every one;
+// `dcbz`, a user-mode store, is allowed).
+use cpu;
+
+fn main() {
+    let ok = cpu.cycle() + cpu.mfsr(cpu.Sr.CYCLE) + cpu.mfsr(cpu.Sr.TP) + cpu.mfsr(cpu.Sr.STATUS);
+    cpu.fence();
+    let e = cpu.mfsr(cpu.Sr.EVEC);
+    unsafe {
+        cpu.mtsr(cpu.Sr.TP, 1);
+        cpu.mtsr(cpu.Sr.EVEC, 0);
+    }
+    cpu.wait();
+    cpu.delay(1);
+    cpu.dcache_flush();
+    cpu.dcache_clean_range(0, 64);
+    cpu.icache_invalidate();
+    cpu.dcache_invalidate();
+    cpu.dcache_invalidate_range(0, 64);
+    cpu.icache_invalidate_range(0, 64);
+    var line: [32]u8 = [0; 32];
+    unsafe {
+        cpu.dcbz(&line as u64);
+    }
+}
+
+// flags: --target klausscpu-linux
+// error: cpu_linux.kl:9:13: error: `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode
+// error: note: user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel
+// error: help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+// error: cpu_linux.kl:11:9: error: `cpu.mtsr(Sr.TP)` needs supervisor mode
+// error: note: under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer
+// error: cpu_linux.kl:12:9: error: `cpu.mtsr(Sr.EVEC)` needs supervisor mode
+// error: cpu_linux.kl:14:5: error: `cpu.wait` needs supervisor mode
+// error: cpu_linux.kl:15:5: error: `cpu.delay` needs supervisor mode
+// error: cpu_linux.kl:16:5: error: `cpu.dcache_flush` needs supervisor mode
+// error: note: the cache controller's registers are the kernel's
+// error: cpu_linux.kl:17:5: error: `cpu.dcache_clean_range` needs supervisor mode
+// error: cpu_linux.kl:18:5: error: `cpu.icache_invalidate` needs supervisor mode
+// error: cpu_linux.kl:19:5: error: `cpu.dcache_invalidate` needs supervisor mode
+// error: cpu_linux.kl:20:5: error: `cpu.dcache_invalidate_range` needs supervisor mode
+// error: cpu_linux.kl:21:5: error: `cpu.icache_invalidate_range` needs supervisor mode
+// no-error: cpu_linux.kl:7
+// no-error: cpu_linux.kl:8
+// no-error: cpu_linux.kl:22
+// no-error: cpu_linux.kl:24

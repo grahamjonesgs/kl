@@ -74,6 +74,8 @@ pub struct GlobalInfo {
     pub mutable: bool,
     pub shared: bool,
     pub span: Span,
+    /// Its attributes as written, `#[align(64)]` (milestone H review).
+    pub attrs: Vec<String>,
 }
 
 #[derive(Default)]
@@ -210,6 +212,13 @@ pub fn top_level(g: &Globals) {
                 test: f.test,
             })
             .collect();
-        ix.globals = g.globals.iter().map(|x| GlobalInfo { name: x.name.clone(), ty: x.ty.clone(), mutable: x.mutable, shared: x.shared, span: x.span }).collect();
+        ix.globals = g.globals.iter().map(|x| GlobalInfo {
+                name: x.name.clone(),
+                ty: x.ty.clone(),
+                mutable: x.mutable,
+                shared: x.shared,
+                span: x.span,
+                attrs: x.decl.attrs.iter().map(crate::attrs::shown).collect(),
+            }).collect();
     });
 }

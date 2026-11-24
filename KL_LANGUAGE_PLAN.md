@@ -278,6 +278,23 @@ of every earlier program unchanged (tests/ir.sums: new programs added) but
 for the programs using `os`, whose `sleep_ms` the review changed. On
 branch `quick`, not yet merged or run on the board.
 
+Then (2026-11-24, the second of the milestones Graham chose after G)
+**milestone H, hardware** (§21; README "Hardware (H)"; the guide's
+chapters 13, 14, 16 and 18): memory layout (`size_of`, `align_of`,
+`offset_of`; Rust's attributes `#[repr(packed)]`, `#[repr(align(N))]`,
+`#[align(N)]`, `#[link_section]`; packed fields read and written
+byte-wise, pointers to them refused; layouts checked against clang on
+every target; `p as u64`), atomic operations on `shared` integers and
+through pointers (LLVM's atomics: musl's LR/SC loops under Linux,
+klausscpu-runtime's interrupts-off functions on bare metal), the CPU's own
+instructions as intrinsics (`use cpu;`: system registers, the cycle
+counter, WAIT, DELAY, fences, cache operations, DCBZ; privilege checked at
+compile time), and a mock whose time, timer, UART and cache behave as the
+board's. Commits H1–H6 (add8d28, 5b32898, e84d440, af94b84, fc0f385, H6).
+`cargo test` 4175/4175 and 82 unit tests, debug and release (4017 and 81 before H); editors/vscode-test 108/108; target/kl-native.tar.gz rebuilt.. The IR of every earlier program unchanged (tests/ir.sums: new
+programs added). On branch `hw`, not yet reviewed, merged or run on the
+board.
+
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
 K4 uses the kernel driver /dev/klausscpu-mmio (runtime e4998c6) and
@@ -3695,3 +3712,342 @@ target/kl-native.tar.gz rebuilt from the clean tree (with Q's programs
 and match_catchall, as_enum_range and every_fast_tick in its check.sh).
 Merged 081a9fa (2026-11-24). Board: Linux 448/448 normal and checked,
 the board's klc 65/65, /usr/bin/klc updated.
+
+## 21. Milestone H: hardware
+
+The brief (OPEN_ITEMS.md §1b, Graham 2026-11-24): memory layout (`size_of`
+and `align_of` of any type as compile-time constants; packed and aligned
+structs, Rust-style, with views of misaligned packed fields refused unless
+the CPU makes them safe; placing a global in a linker section, aligned, and
+at a fixed address only if it fits cleanly; C's layout for structs that
+cross to C, and DWARF right for packed ones); atomics on `shared` integers
+and through raw pointers (load, store, swap, compare-exchange,
+fetch_add/sub/and/or/xor), LR/SC or whatever klausscpu-llvm lowers to,
+tested with handlers on bare metal and under Linux; intrinsics (system
+registers by name, cache operations, LR/SC if atomics don't cover them,
+`wait`/barriers, the cycle counter) in a module named after the ISA,
+privilege checked at compile time; **intrinsics only, no inline assembly in
+the language** (Graham, 2026-11-24); and a mock with device behaviour.
+Rust's spelling wherever there is one.
+
+What was built:
+
+- **H1, memory layout** (add8d28):
+  - `size_of(T)`, `align_of(T)`, `offset_of(T, field)` (ast::LayoutOp,
+    parsed like `alloc(T)`: the first argument is a type; check.rs
+    `layout`): the integer klc's layout gives, typed as a literal is (the
+    context's integer type, else i64), so usable in constants and array
+    lengths, but not in a struct's or enum's own field types (`length_ok`:
+    those lengths are worked out before the layouts).
+  - Attributes in Rust's syntax: a `#` token, ast::Attr (`#[name]`,
+    `#[name(args)]`, `#[name = "text"]`), checked in src/attrs.rs:
+    `#[repr(C)]` (a no-op: every Kl struct has C's layout), `#[repr(packed)]`,
+    `#[repr(align(N))]` (N a power of two to 65536) on a struct;
+    `#[align(N)]` and `#[link_section = ".x"]` on a top-level variable
+    (`#[unsafe(link_section = ".x")]` since the review);
+    `#[intrinsic]` on a function of klc's own libraries (FnAbi::Intrinsic).
+    Attributes elsewhere, unknown ones (with "did you mean"), repeats,
+    `packed` with `align`, and `packed(N)` are errors.
+  - Layout (types.rs `struct_layout`, `field_offsets`, `record_offsets`):
+    packed = fields back to back, alignment 1; `align(N)` raises the
+    alignment and rounds the size. How the IR writes it (types.rs
+    `LlLayouts`): a natural struct as before; a packed one as an LLVM packed
+    struct; one LLVM can't express (an aligned struct, or one holding a
+    type whose LLVM alignment isn't klc's) "explicit": a packed LLVM struct
+    with every padding byte written as `[k x i8]`, its fields at klc's
+    offsets, and a map from field to LLVM element; a tagged union holding
+    one is `<{ tag, [pad x i8], [payload x i8], [tail x i8] }>` (payload
+    element 2), its variants' payloads explicit likewise. Every struct and
+    payload GEP in lower.rs and lower/print.rs takes the mapped index
+    (`field_ptr`, `field_idx_of`, `payload_idx`, `payload_field_idx`);
+    constants are written with their padding; an alloca or global of a
+    type LLVM would under-align gets `align N` (`align_suffix`), a global
+    also its `#[align(N)]` and `, section "..."`.
+  - Misaligned fields (a field of a packed struct whose type is more than
+    1-aligned, and its parts): FnLower remembers such addresses (`under`)
+    and their loads and stores say `align 1`, so klausscpu-llvm splits them
+    into byte accesses (it already honours `align`, and its one tolerant
+    access, the unsigned mode-00 32-bit load); an aggregate read from one is
+    copied to an aligned temporary first, except as the base of a further
+    field or element access (`keep_addr`); the generated `==` and printing
+    functions copy a packed struct's fields to aligned temporaries.
+    Pointers and slices to such a place, and method calls through one,
+    are refused (check.rs `misaligned`), as Rust's E0793: KlaussCPU's
+    16/32-bit stores and LR/SC trap on a misaligned address (§8.3), so it
+    isn't safe on every target.
+  - A packed struct holds plain data only (`packed_fields`); `alloc`, `box
+    []` and `[dyn]` refuse types aligned beyond 8 (`heap_align`); packed
+    and aligned structs cross to C only through pointers (cabi.rs).
+  - Addresses: `p as u64` from a view or raw pointer, `a as *raw T` from a
+    u64 (also in a constant: `inttoptr`).
+  - DWARF: a packed struct's members at their packed offsets (lldb shows
+    them right; checked).
+- **H2, atomics** (5b32898): `x.load()`, `store(v)`, `swap(v)`,
+  `compare_exchange(current, new) -> Result<T, T>`,
+  `fetch_add/sub/and/or/xor/max/min(v)` on a `shared` integer (or an
+  element of a shared array) or through a pointer to an integer (`*T`;
+  `*raw T` in `unsafe`; only `load` through `*const T`). hir::Atomic holds
+  the pointer (`&G` for a shared variable) and the values; the borrow
+  graph reads or writes through it as `take` does; `wait until x.load() >
+  3` still sleeps (`interrupt_only`). Lowered to LLVM's `load atomic` /
+  `store atomic` / `atomicrmw` / `cmpxchg`, seq_cst and volatile, on every
+  target; pointer receivers are null-checked and checked in checked
+  builds.
+- **H3, the mock** (e84d440): device behaviour, below.
+- **H4, intrinsics and the tools** (af94b84): lib/cpu.kl (`use cpu;`): `enum
+  Sr: u8` (every system register of §13.2–13.5, by its ISA name),
+  `mfsr(sr)`, `unsafe mtsr(sr, v)`, `cycle()`, `wait()`, `delay(units)`,
+  `fence()`, `dcache_flush()`, `dcache_invalidate()`,
+  `icache_invalidate()`, `dcache_clean_range(addr, len)`,
+  `dcache_invalidate_range(addr, len)`, `icache_invalidate_range(addr,
+  len)`, `unsafe dcbz(addr)`, each `#[intrinsic]` without a body. Checked
+  (`intrinsic_ok`): the register a constant `Sr.X`, no MTSR of CYCLE, and
+  under klausscpu-linux (CheckOptions::user_mode) only MFSR of
+  STATUS/TP/CYCLE, `cycle`, `fence` and `dcbz`. Lowered in place (lower.rs
+  `intrinsic`): on KlaussCPU inline assembly in the IR klc emits (`mfsr
+  $0, $1` with the register an `i` operand, `mtsr`, `wait`, `delayr`,
+  `dcbz`; side-effecting, memory clobbered); `fence seq_cst`; the cache
+  operations a call of klrt.c's `kl_cpu_cache`, which drives the cache
+  controller as the kernel's cacheflush.c does; on the PC the mock's
+  `kl_cpu_*`. Declared only when used. The tools: doc comments above
+  attributes (klc doc, hover), klc doc's struct signatures with their
+  attributes and the "intrinsic" badge, hover with a struct's repr, size
+  and alignment, the built-ins table (layout and atomics groups), the VS
+  Code and Vim grammars.
+- **H5** (fc0f385): examples/atomic_ticks.kl (bare metal, for
+  tests/board-baremetal.sh), tests/board-native.sh's new programs and an
+  atomics build with the kit, tests/ir.sums.
+- **H6**: the docs (the guide's chapters 13, 14, 16 and 18, the README,
+  this section, OPEN_ITEMS), run/layout_explicit (an aligned struct in
+  structs, arrays, tuples, tagged unions and `Result`; a packed struct
+  through a pointer).
+
+Status: built on branch `hw` (H1–H6), reviewed, and the review's findings
+fixed (below). `cargo test` 4283/4283 and 82 unit tests, debug and release
+(4175 before the fixes, 4017 and 81 before H); editors/vscode-test
+108/108; tests/ir.sums: every recorded hash unchanged but
+tests/hw/cpu_mock's two (its program changed in the review), 52 lines
+added (H's and the review's new programs); target/kl-native.tar.gz rebuilt
+from the clean tree (with the review's programs in its check.sh). Not yet
+merged or run on the board: on the board's Linux, run/atomic_every and
+run/cpu_user are the first user-mode runs of LR/SC through Kl and of MFSR
+TP/CYCLE/STATUS and DCBZ in user mode, which the emulator can't show.
+
+The mock's device behaviour (klrt.c, the mock's comment; klausscc's
+src/emu/mmio.rs is the reference):
+
+| | |
+|---|---|
+| time | each register access 100 cycles of mock time; CLOCK_MS the mock time's milliseconds once the program has used the UART's registers, before that (as before H) each read gives its value, adds 1 and is a millisecond (review: M2) |
+| timer | TIMER_PERIOD 0xfffff at reset, 32 bits (review: M1); TIMER_COUNT counts mock time from the last TIMER_PERIOD write, wraps past the period and sets INT_PENDING bit 0, which stays set (no handlers run on the PC); both ignore writes |
+| UART | a TX_DATA byte to stdout, TX_BUSY for 334 cycles, a byte written while busy dropped (logged `drop`), TX_DATA reads 0; the runtime's stdout bytes wait for the transmitter and make it busy (review: M2); what `KL_MMIO_MOCK`'s `uart=HEX` typed moves into the 16-byte FIFO a byte every 2000 cycles (review: M3), RX_DATA pops one, STATUS rx_empty and rx_full (16) |
+| cache | CACHE_STATUS 0; CACHE_INFO, ICACHE_INFO, L2_INFO the board's |
+| `use cpu;` | a system-register file, CYCLE the mock time; `wait` runs mock time to the timer's next expiry (and stops the program if the timer can't interrupt: review M4), `delay` by its cycles (32 bits of units), `dcbz` zeroes the PC's 32 bytes |
+
+A register `KL_MMIO_MOCK` names (a value or a script) stays a plain
+register, so every earlier test's log is unchanged; naming RX_DATA keeps
+STATUS plain too (review: M7). tests/suite.rs types
+`// uart-in:` into the FIFO, and compares x86's stdout with `// uart:` when
+there is no `// out:`.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **`size_of(T)`, not `size_of::<T>()` or `T.size_of()`**: Rust's names,
+  in the form Kl's built-ins that take a type already have (`alloc(T)`);
+  Kl has no turbofish. The value is typed as a literal is, so `let n: u8 =
+  size_of(T);` needs no cast. `offset_of(T, field)` added (Rust's
+  `offset_of!`): checking layouts against C needs it.
+- **Rust's attribute syntax `#[...]`**, the smallest clean addition: one
+  token, attributes only before structs, top-level variables and
+  functions. `#[repr(C)]` is accepted and changes nothing (every Kl struct
+  is C's already), so Rust's `#[repr(C, packed)]` reads as written.
+  `packed(N)` for N > 1 isn't supported. `#[align(N)]` on a variable is
+  Kl's (Rust aligns a static through an aligned wrapper type).
+- **Views of misaligned fields refused, always**: §8.3 — 16-bit and 32-bit
+  stores, signed and indexed 32-bit loads, and LR/SC trap when misaligned
+  (since 3508f87; klausscc too, checked), so no target makes them safe.
+  Reading and writing the field itself work (`align 1`).
+- **Packed structs hold plain data only** (no owners, views, tagged unions
+  or `Option`s): those are reached through generated code (`append`, a
+  slice's header, a match's tag) that assumes alignment; C's packed
+  structs are plain data anyway.
+- **No fixed-address placement**: it doesn't fit cleanly. On bare metal
+  klausscpu-runtime's linker script gives all of DDR to the program, its
+  heap and its stack, so klc can't reserve an address without changing the
+  runtime (another repo); `ADDR as *raw T` reaches memory at a known
+  address instead, and needs nothing to refuse under Linux.
+- **The heap's alignment is 8** (picolibc's malloc; glibc and musl give
+  16): over-aligned types are for variables, not `alloc`/`[dyn]`.
+- **Packed and aligned structs cross to C through pointers only**: C's
+  calling conventions classify packed and over-aligned structs specially
+  (x86-64: MEMORY for unaligned fields), which cabi.rs doesn't model; the
+  layout behind a pointer is checked against clang (run/ffi_repr).
+- **Atomics are methods, not a type**: `shared` already marks memory a
+  handler shares, and a type (`Atomic<u32>`) would need generics or a new
+  built-in type through every phase. Through pointers too (`p.fetch_add`),
+  for C's and devices' memory. **SeqCst only**: KlaussCPU is one in-order
+  core, where weaker orderings would gain nothing. Integers only (`bool`
+  is refused with a note), Rust's names and `compare_exchange`'s
+  `Result`. Volatile, as every `shared` access is.
+- **Atomics on KlaussCPU use what klausscpu-llvm lowers them to**: atomic
+  loads and stores are plain (in order, one core); every RMW and CAS is a
+  `__sync_*` call. Under Linux these are musl's (src/misc/klausscpu/
+  sync_atomic.c): LR/SC loops that retry while SC reports failure, so an
+  interrupt or signal between LR and SC (which clears the reservation,
+  §8.4) costs a retry, never a lost update; user mode may run LR/SC (only
+  privileged instructions and MMIO are refused in user mode, §13.2), and
+  musl uses them for all its own locking on the board already. On bare
+  metal klausscpu-runtime's src/atomic.c, which in supervisor mode turns
+  interrupts off around the plain operation (cheaper than LR/SC, and on
+  every bitstream); klc links it only when the IR has an RMW or CAS (so
+  other programs link as before), and the bare-metal kit gains atomic.c
+  and exc.h. A stepped SC fails (§13.5: every exception entry clears the
+  reservation), and the loops do retry, so the result is right; a debugger
+  stepping instruction by instruction inside musl's loop never leaves it,
+  which the guide says (step over the call).
+- **No raw LR/SC intrinsics**: the atomic operations cover the need, and a
+  raw LR without its SC would leave Kl code holding a reservation across
+  arbitrary code.
+- **Intrinsics are `#[intrinsic]` declarations in lib/cpu.kl**, not names
+  built into the checker: klc doc, hover and completion show them with
+  their doc comments like any library function, and one table (lib/cpu.kl)
+  says what exists. Named after the ISA (`mfsr`, `mtsr`, `wait`, `dcbz`;
+  `Sr.CYCLE` as §13.2 writes it), plus `cycle()` and Rust's `fence()`.
+- **What needs `unsafe`**: `mtsr` (a wrong EVEC, USP, MPU region or TLB
+  entry breaks the program beyond Kl's checks) and `dcbz` (it zeroes 32
+  bytes whatever they hold). Reads, the cycle counter, WAIT, DELAY and the
+  cache operations (which write dirty lines back before dropping them, so
+  no CPU write is lost) are safe: none breaks memory safety. Safe is not
+  "always returns": `mfsr` of a register the bitstream lacks (an MPU or
+  TLB register) is an illegal instruction that stops the CPU, and WAIT
+  with no interrupt able to wake it sleeps for good (lib/cpu.kl and the
+  guide say so).
+- **Under Linux** `mtsr` is refused even for TP (user-writable, but musl's
+  thread pointer: a write breaks errno and every thread-local), as are
+  WAIT, DELAY (privileged) and the cache controller (MMIO the kernel owns;
+  it keeps user buffers coherent). `dcbz` is allowed (a user-mode store).
+- **The cache operations are a runtime function**, the kernel's algorithm
+  (one walk at a time, registers written with interrupts off, the partial
+  first line covered, ranges split at 2048 lines, the whole cache without
+  `CPU_FEATURES[27]` or above 2048/8192 lines): one copy serves bare metal
+  and the mock, whose log shows the same register accesses.
+- **The mock's devices**: time advances per access, so a polling loop sees
+  the timer count and the UART's busy bit clear; UART output goes to
+  stdout, as everything goes to the UART on bare metal; CPU_FEATURES stays
+  0 unless set (an older bitstream: lib/random.kl and the guide rely on
+  setting it). A register `KL_MMIO_MOCK` names stays plain, so every
+  scripted test behaves as before.
+
+Invariants for a reviewer to attack:
+
+1. The IR of every program not using H's features is byte-identical
+   (tests/ir.sums: every recorded hash unchanged, 20 lines added).
+2. For every struct, tuple and tagged union, LLVM's layout of the type klc
+   writes is klc's (`size_align`, `field_offsets`, `record_offsets`): the
+   same size, and each field at klc's offset through the mapped GEP index.
+   Checked against clang's sizeof/offsetof on all three targets
+   (run/ffi_repr), and by printing every field after writes (run/layout).
+3. Every struct GEP goes through `field_ptr` (FnLower) or `field_idx_of`
+   (the generated functions), every payload GEP through `payload_idx` and
+   `payload_field_idx`; for natural layouts they are the old indices.
+4. No load or store of more than one byte reaches a possibly misaligned
+   address without `align 1`: such addresses come only from a packed
+   struct's fields (and their parts) and are in `under`; aggregates read
+   from them are copied first (or are a further access's base); the
+   generated `==` and printing functions copy packed fields first; and no
+   pointer, slice or method receiver can be made of one.
+5. An alloca or global whose klc alignment exceeds LLVM's alignment of its
+   type carries `align N`; the heap is never asked for more than 8.
+6. An atomic operation's pointer is `&G` of a shared place (never a user's
+   `&`) or a pointer the program had: a view (null-checked, checked in a
+   checked build) or a raw pointer in `unsafe`.
+7. An intrinsic is never defined or used as a value; each call is lowered
+   in place; the register argument is a constant variant; a user-mode
+   target gets only the user-mode ones.
+8. A bare-metal link includes atomic.c exactly when the IR has `atomicrmw`
+   or `cmpxchg`, or the program has C files (since the review: F1).
+9. A mock register named in KL_MMIO_MOCK behaves as before H (and so does
+   STATUS when RX_DATA is named: the review's M7).
+
+Tests: tests/run/layout, layout_explicit, ffi_repr (with repr.c), atomic_every, cpu_user;
+tests/hw/atomic_irq, cpu_mock, cpu_baremetal; tests/fail/layout_errors,
+packed_views, atomic_errors, cpu_linux, cpu_errors; examples/atomic_ticks;
+src/fmt_tests.rs `hardware_syntax`, `attributes_are_kept`; tests/lsp
+`hardware`; tests/doc (the cpu page, a struct's attributes); the guide's
+new examples. Each runs on x86 (-O0, -O2, -g, checked), is built for
+klausscpu-linux (normal and checked), and runs bare metal on klausscc
+where its targets say.
+
+Known limitations (the guide's chapter 18): SeqCst only, integers only,
+atomic against this core only (not DMA); no `packed(N)`; packed and aligned
+structs only through pointers across C; no fixed-address variables; the
+heap's alignment 8; no raw LR/SC. A source break: `size_of`, `align_of`
+and `offset_of` are built-in functions, so a program's own function of one
+of those names (which built before H) must be renamed (locals and methods
+may keep them).
+
+**The review's fixes** (2026-11-24; four reviews, ~/.cache/kl-hw-review:
+layout, packed fields, atomics and intrinsics, the mock and tools; each
+finding checked before fixing, none found wrong; the packed-fields review
+found nothing):
+
+- **MAJOR 1, ef62d78**: `#[link_section = ".init_array"]` in safe code
+  made the C runtime call an arbitrary word before `main` (`.text`,
+  `.tdata`, `.fini_array`, `.eh_frame` crashed; `.bss` with a non-zero
+  start was a raw clang error). The attribute is now Rust 2024's unsafe
+  one, `#[unsafe(link_section = "...")]` (ast::Attr::unsafe_; plain
+  `link_section` is an error, `unsafe(...)` around another attribute one
+  too); even so the toolchain's sections are refused (attrs.rs
+  RESERVED_SECTIONS: `.init_array*`, `.fini_array*`, `.preinit_array*`,
+  `.ctors*`, `.dtors*`, `.init`, `.fini`, `.text*`, `.tdata*`, `.tbss*`,
+  `.data.rel.ro*`, `.got*`, `.plt*`, `.eh_frame*`, `.gcc_except_table*`,
+  `.dynamic*`, `.dynsym*`, `.dynstr*`, `.hash`, `.gnu.hash*`,
+  `.gnu.version*`, `.rel`, `.rela`, `.interp*`, `.note*`, `.debug*`,
+  `.zdebug*`, `.stab*`, `.comment`, `.symtab`, `.strtab`, `.shstrtab`; the
+  ones beyond the review's list each crashed or failed to link on x86);
+  a variable in `.bss`/`.sbss`/`.lbss` (and `.bss.x`) must start as zero.
+  klc fmt, the VS Code and Vim grammars, klc doc and hover know the
+  spelling. tests/fail/link_section, tests/run/link_section, fmt_tests
+  `hardware_syntax`.
+- **MAJOR 2, 0ed821f**: a `[dyn]` of an over-aligned type escaped the
+  heap-alignment check through an enum variant's values, a tuple field and
+  Option/Result (elements at 16 mod 32). names.rs `dyn_overaligned`
+  recurses through arrays, pointers, slices, boxes, `[dyn]`s, function
+  types, tuples, Option and Result, and runs over enum variants as over
+  struct fields; `append` and `clone`, the only places a `[dyn]`'s elements
+  are allocated, refuse one as a backstop (silent once a type reported it:
+  Globals::dyn_align_reported). tests/fail/dyn_overaligned (every path),
+  tests/run/dyn_align8 (align(8) still accepted everywhere).
+- **Minor**: M7 c8ea85e (a script naming RX_DATA keeps STATUS plain, so
+  pre-H scripts don't hang: tests/hw/mock_old_rx); M1 f3c6e92 (TIMER_PERIOD
+  0xfffff at reset, reads modelled, 32 bits; tests/hw/cpu_mock's pending
+  check now meaningful); M2 and M3 c4423d2 (stdout makes the mock's TX busy
+  and takes its time; CLOCK_MS from mock time once the UART's registers
+  are used, kept as before H until then so that no old log changes; typed
+  bytes arrive one per 2000 cycles into a 16-byte FIFO:
+  tests/hw/mock_uart_timing); M4 567d3f1 (`cpu.wait()` with nothing able to
+  wake the CPU stops the mock, as klausscc's WaitForever:
+  tests/hw/mock_wait_forever); M6 e9a2f4f (a second `uart=` appends:
+  tests/hw/mock_uart_two); F1 2b6a171 (bare-metal C files link atomic.c:
+  tests/run/ffi_atomic); F2 85066a6 (a cache range that wraps is the whole
+  cache: tests/hw/cache_range_wrap); X1 d0cf539 (tests/run/atomic_minmax);
+  X2 88ee3b0 (tests/hw/mock_devices kills the surviving mock mutants but
+  "INT_PENDING/TIMER_COUNT writable", which is equivalent: a modelled
+  register's read never looks at the file); X3 ddbef27
+  (tests/run/packed_agg, failing on bare metal without the aggregate copy).
+- **Nits**: cf4e611 (T1: klc doc and hover show a variable's attributes:
+  tests/doc `names`, tests/lsp `hardware`); 2fff82b (M5: UART byte 334
+  cycles, `delay` 32 bits, TX_DATA reads 0; the other mock/emulator
+  differences documented in klrt.c and the guide); fac4394 (F3:
+  tests/fail/cpu_linux refuses all three missing cache intrinsics and
+  allows `dcbz`); 567d3f1 (F4: lib/cpu.kl and the guide say which safe
+  calls stop the CPU; above, "safe" no longer reads as "returns"); bc86477
+  (T2: `align(2^64)` one error, `#[repr(C, C)]` an error:
+  tests/fail/repr_args); 3f13d75 (D1: chapter 18 on the mock and `uart=`);
+  b940db2 (C1: the reserved names documented); 5e39ee7 (L2: `(0x1000 + 4)
+  as *raw T` takes u64 as a bare literal does, safe as it is:
+  tests/run/address_expr); invariant 1's count (20 lines, not 17).
+- tests/ir.sums (6916aa0): every recorded hash unchanged but
+  tests/hw/cpu_mock's two, whose program changed (M1, M4); 32 lines added
+  for the 16 new programs.

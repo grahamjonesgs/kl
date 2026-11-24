@@ -1,0 +1,42 @@
+// Milestone H review (F2): a cache range operation whose address + length
+// wraps (a length gone "negative", or the largest u64) does the whole
+// cache's operation, which is always safe (FLUSH and INVALIDATE write dirty
+// lines back first); it used to do nothing at all. The range operations
+// are on (CPU_FEATURES[27]), so a range that fits still goes as a range.
+use cpu;
+
+fn main() {
+    let a: u64 = 0x1010;
+    cpu.dcache_clean_range(a, 0 - 0x20);
+    print("wrapped\n");
+    cpu.dcache_invalidate_range(a, 0xffff_ffff_ffff_ffff);
+    cpu.icache_invalidate_range(a, 0xffff_ffff_ffff_fff0);
+    print("max\n");
+    cpu.dcache_clean_range(a, 64);
+    print("fits\n");
+}
+
+// targets: x86 baremetal
+// mock: 0xf00f0048=0x8000000
+// out: wrapped
+// out: max
+// out: fits
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.ctrl @0xf0050000 = 0x2
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.ctrl @0xf0050000 = 0x4
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.ctrl @0xf0050000 = 0x8
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Timer.cpu_features @0xf00f0048 -> 0x8000000
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.op_addr @0xf0050030 = 0x1000
+// mmio: write Cache.op_len @0xf0050038 = 0x50
+// mmio: write Cache.ctrl @0xf0050000 = 0x10
+// mmio: read  Cache.status @0xf0050010 -> 0x0

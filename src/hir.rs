@@ -77,6 +77,10 @@ pub struct Global {
     pub init: Expr,
     /// Where it is declared (its name), for debug info.
     pub span: Span,
+    /// `#[link_section = "..."]` (milestone H): the ELF section it goes in.
+    pub section: Option<String>,
+    /// `#[align(N)]` (milestone H): at least N-aligned.
+    pub align: Option<u128>,
 }
 
 pub struct Handler {
@@ -170,6 +174,17 @@ impl Func {
     pub fn is_extern(&self) -> bool {
         matches!(self.abi, crate::ast::FnAbi::Extern(_))
     }
+
+    /// An `#[intrinsic]` (milestone H): no body; each call is lowered by
+    /// klc (lower/intrinsics.rs).
+    pub fn is_intrinsic(&self) -> bool {
+        matches!(self.abi, crate::ast::FnAbi::Intrinsic)
+    }
+
+    /// No body to check or lower: an `extern fn` or an intrinsic.
+    pub fn bodiless(&self) -> bool {
+        self.is_extern() || self.is_intrinsic()
+    }
 }
 
 pub struct Local {
@@ -205,6 +220,72 @@ pub struct Expr {
     pub kind: ExprKind,
     pub ty: Type,
     pub span: Span,
+}
+
+/// An atomic operation (milestone H): Rust's names on its atomic integers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtomicOp {
+    Load,
+    Store,
+    Swap,
+    CompareExchange,
+    FetchAdd,
+    FetchSub,
+    FetchAnd,
+    FetchOr,
+    FetchXor,
+    FetchMax,
+    FetchMin,
+}
+
+impl AtomicOp {
+    pub const ALL: [AtomicOp; 11] = [
+        AtomicOp::Load,
+        AtomicOp::Store,
+        AtomicOp::Swap,
+        AtomicOp::CompareExchange,
+        AtomicOp::FetchAdd,
+        AtomicOp::FetchSub,
+        AtomicOp::FetchAnd,
+        AtomicOp::FetchOr,
+        AtomicOp::FetchXor,
+        AtomicOp::FetchMax,
+        AtomicOp::FetchMin,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AtomicOp::Load => "load",
+            AtomicOp::Store => "store",
+            AtomicOp::Swap => "swap",
+            AtomicOp::CompareExchange => "compare_exchange",
+            AtomicOp::FetchAdd => "fetch_add",
+            AtomicOp::FetchSub => "fetch_sub",
+            AtomicOp::FetchAnd => "fetch_and",
+            AtomicOp::FetchOr => "fetch_or",
+            AtomicOp::FetchXor => "fetch_xor",
+            AtomicOp::FetchMax => "fetch_max",
+            AtomicOp::FetchMin => "fetch_min",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<AtomicOp> {
+        AtomicOp::ALL.into_iter().find(|o| o.name() == n)
+    }
+
+    /// The number of values it takes.
+    pub fn arity(self) -> usize {
+        match self {
+            AtomicOp::Load => 0,
+            AtomicOp::CompareExchange => 2,
+            _ => 1,
+        }
+    }
+
+    /// Does it write the integer?
+    pub fn writes(self) -> bool {
+        self != AtomicOp::Load
+    }
 }
 
 #[derive(Clone)]
@@ -244,6 +325,11 @@ pub enum ExprKind {
     Take(Box<Expr>),
     /// `swap(a, b)`: exchange the values two pointers point to.
     Swap(Box<Expr>, Box<Expr>),
+    /// An atomic operation (milestone H) on the integer the pointer (the
+    /// first operand) points to: `&G` for a `shared` variable `G` (or an
+    /// element of a shared array), or the pointer a method was called on
+    /// (`p.fetch_add(1)`); then the operation's values. SeqCst only.
+    Atomic(AtomicOp, Box<Expr>, Vec<Expr>),
     /// `clone(x)`: a deep copy of an owner (each owner in it copied too).
     Clone(Box<Expr>),
     /// The operand's value as another type with the same representation:

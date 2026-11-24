@@ -94,8 +94,18 @@ static volatile sig_atomic_t kl_signals;
 /* Running the `every` body (in the signal handler). */
 static volatile sig_atomic_t kl_in_handler;
 
+#ifdef KL_MMIO_MOCK
+static void mock_stdout(const char *p, int64_t n);
+#endif
+
 static void out(int fd, const char *p, int64_t n)
 {
+#ifdef KL_MMIO_MOCK
+	/* On bare metal standard output is the UART's: its time (milestone
+	 * H review). */
+	if (fd == 1)
+		mock_stdout(p, n);
+#endif
 	if (!kl_signals) {
 		if (fd == 2)
 			fflush(stdout);
@@ -1448,8 +1458,45 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  *     read  Board.switches @0xf0040008 -> 0x0
  * to the file named by KL_MMIO_LOG, or else to stderr after "mmio: ".
  * KL_MMIO_MOCK="ADDR=VALUE,..." sets registers' initial values (the
- * switches, say). So that time passes, each read of CLOCK_MS (0xf00f0040)
- * or TIMER_COUNT (0xf00f0038) returns the register's value and then adds 1.
+ * switches, say), "ADDR@N=VALUE" a value from the register's N+1th read
+ * on, "uart=HEX" bytes typed into the UART (two hex digits each).
+ *
+ * Device behaviour (milestone H), modelled on klausscc's (src/emu/mmio.rs)
+ * for the registers programs wait on; a register KL_MMIO_MOCK names stays
+ * a plain register of the file, as before (and naming RX_DATA keeps STATUS
+ * plain too, so a script that types through RX_DATA works as before):
+ * - time: every register access is 100 cycles of mock time (a microsecond
+ *   on the board). CLOCK_MS (0xf00f0040), once the program has used the
+ *   UART's registers, is the mock time's milliseconds (klausscc's cycles /
+ *   CYCLES_PER_MS); before that, as before milestone H (so a delay loop's
+ *   log stays short), each read returns the register's value, adds 1 to
+ *   it, and is a millisecond of mock time.
+ * - the timer: TIMER_COUNT (0xf00f0038) counts the mock time from the last
+ *   TIMER_PERIOD (0xf00f0030) write (32 bits; 0xfffff, about 10.5 ms, until
+ *   the first, as on the board); when it passes the period it starts
+ *   from 0 again and sets the timer's bit of INT_PENDING (0xf00f0008),
+ *   which stays set: the mock runs no handlers (bare metal's dispatch
+ *   clears it). INT_PENDING and TIMER_COUNT ignore writes.
+ * - the UART: a TX_DATA write (0xf0010000) goes to standard output, as on
+ *   bare metal everything goes to the UART, and makes the transmitter busy
+ *   (STATUS bit 0) for 334 cycles; a write while it is busy is dropped and
+ *   logged ("drop"); TX_DATA reads 0. Standard output is the UART's on
+ *   bare metal, so each byte the runtime writes there waits for the
+ *   transmitter (mock time) and makes it busy too. The bytes typed
+ *   (uart=) move into the 16-byte RX FIFO one every 2000 cycles while it
+ *   has room (klausscc's --uart-in, one every 2000 instructions); RX_DATA
+ *   (0xf0010008) pops one, 0 when the FIFO is empty; STATUS bit 1 says it
+ *   is, bit 2 that it is full.
+ * - the cache controller: CACHE_STATUS (0xf0050010) reads 0 (no walk is
+ *   ever running) and the geometry registers what the board's do.
+ * - the CPU's system registers (lib/cpu.kl): a file of them, CYCLE the
+ *   mock time; WAIT runs the mock time to the timer's next expiry (and
+ *   stops the program when the timer can't interrupt: INT_MASK bit 0 or
+ *   INT_VEC0 is 0, and no `every` runs), DELAY by its cycles (the low 32
+ *   bits of its units, × 8192), DCBZ zeroes the 32 bytes (of the PC's
+ *   memory).
+ * Not modelled (klausscc's differ): STATUS reads what was last written
+ * (not DI), and ICACHE_INFO and L2_INFO are the current board's.
  *
  * Once an `every` timer runs, an access blocks SIGALRM while it changes
  * the register file and writes the log line (with write(2)), so an access
@@ -1463,7 +1510,63 @@ static struct {
 	uint64_t addr;
 	uint64_t value;
 	uint64_t reads; /* reads so far (wait samples included) */
+	int set;        /* KL_MMIO_MOCK named it: a plain register */
 } mock_regs[MOCK_REGS];
+
+/* Mock time, in cycles (100 MHz): each access is MOCK_ACCESS of them. */
+#define MOCK_ACCESS 100u
+#define MOCK_MS 100000u
+static uint64_t mock_cycles;
+
+/* The timer (TIMER_PERIOD, TIMER_COUNT, INT_PENDING bit 0). */
+#define MOCK_INT_PENDING 0xf00f0008u
+#define MOCK_TIMER_PERIOD 0xf00f0030u
+#define MOCK_TIMER_COUNT 0xf00f0038u
+#define MOCK_CLOCK_MS 0xf00f0040u
+/* TIMER_PERIOD's reset value, klausscc's TIMER_PERIOD_RESET and the RTL's:
+ * about 10.5 ms. */
+#define MOCK_TIMER_PERIOD_RESET 0xfffffu
+static uint64_t mock_timer_period = MOCK_TIMER_PERIOD_RESET, mock_timer_count;
+static int mock_timer_pending;
+
+/* The UART. */
+#define MOCK_UART_TX 0xf0010000u
+#define MOCK_UART_RX 0xf0010008u
+#define MOCK_UART_STATUS 0xf0010010u
+#define MOCK_UART_FIFO 16u
+#define MOCK_UART_BYTE_CYCLES 334u /* klausscc UART_CYCLES_PER_STORE */
+/* What was typed (uart=): mock_rx_n bytes, the first mock_rx_in of them
+ * moved into the FIFO, the first mock_rx_at read. The next moves in at
+ * mock time mock_rx_due, when the FIFO has room: one byte every
+ * MOCK_RX_GAP cycles, as klausscc's --uart-in (UART_SCRIPT_GAP). */
+#define MOCK_RX_GAP 2000u
+static uint8_t *mock_rx;
+static size_t mock_rx_n, mock_rx_in, mock_rx_at;
+static uint64_t mock_rx_due = MOCK_RX_GAP;
+static uint64_t mock_tx_free; /* the mock time the transmitter is free */
+/* The program has used the modelled UART's registers: from then on
+ * CLOCK_MS is the mock time's milliseconds, as klausscc's. */
+static int mock_uart_used;
+
+/* The cache controller. */
+#define MOCK_CACHE_STATUS 0xf0050010u
+#define MOCK_CACHE_INFO 0xf0050008u
+#define MOCK_ICACHE_INFO 0xf0050018u
+#define MOCK_L2_INFO 0xf0050020u
+
+/* Mock time passes: the timer counts, and sets its pending bit when it
+ * passes its period (klausscc's Cpu::tick). */
+static void mock_advance(uint64_t cycles)
+{
+	mock_cycles += cycles;
+	uint64_t count = mock_timer_count + cycles;
+	if (count > mock_timer_period) {
+		mock_timer_count = 0;
+		mock_timer_pending = 1;
+	} else {
+		mock_timer_count = count;
+	}
+}
 static int mock_n;
 static int mock_fd = 2;
 static const char *mock_prefix = "";
@@ -1498,7 +1601,83 @@ static int mock_index(uint64_t addr)
 	mock_regs[mock_n].addr = addr;
 	mock_regs[mock_n].value = 0;
 	mock_regs[mock_n].reads = 0;
+	mock_regs[mock_n].set = 0;
 	return mock_n++;
+}
+
+/* Did KL_MMIO_MOCK name the register at addr (a plain register)? */
+static int mock_named(uint64_t addr)
+{
+	for (int i = 0; i < mock_n; i++)
+		if (mock_regs[i].addr == addr)
+			return mock_regs[i].set;
+	return 0;
+}
+
+/* Typed bytes move into the RX FIFO as mock time passes: one every
+ * MOCK_RX_GAP cycles while it has room (16 bytes). */
+static void mock_rx_pump(void)
+{
+	while (mock_rx_in < mock_rx_n && mock_rx_in - mock_rx_at < MOCK_UART_FIFO &&
+	       mock_cycles >= mock_rx_due) {
+		mock_rx_in++;
+		mock_rx_due += MOCK_RX_GAP;
+	}
+}
+
+/* What a modelled register reads now, or 0 and *plain = 1 for one that is
+ * a plain register (not modelled, or named by KL_MMIO_MOCK). */
+static uint64_t mock_model_read(int i, uint64_t addr, int *plain)
+{
+	*plain = 0;
+	if (mock_regs[i].set) {
+		*plain = 1;
+		return 0;
+	}
+	switch (addr) {
+	case MOCK_TIMER_PERIOD:
+		return mock_timer_period; /* 32 bits */
+	case MOCK_TIMER_COUNT:
+		return mock_timer_count;
+	case MOCK_INT_PENDING:
+		return (uint64_t)mock_timer_pending;
+	case MOCK_UART_TX:
+		mock_uart_used = 1;
+		return 0; /* write-only: reads 0, as klausscc's */
+	case MOCK_UART_RX:
+		mock_uart_used = 1;
+		mock_rx_pump();
+		if (mock_rx_at < mock_rx_in) {
+			/* A full FIFO's room lets the next byte in at once. */
+			if (mock_rx_in - mock_rx_at == MOCK_UART_FIFO && mock_rx_due < mock_cycles)
+				mock_rx_due = mock_cycles;
+			return mock_rx[mock_rx_at++];
+		}
+		return 0;
+	case MOCK_UART_STATUS: {
+		/* A script that types through RX_DATA (as before milestone H)
+		 * gets STATUS plain too: 0, "a byte is always there". */
+		if (mock_named(MOCK_UART_RX)) {
+			*plain = 1;
+			return 0;
+		}
+		mock_uart_used = 1;
+		mock_rx_pump();
+		size_t left = mock_rx_in - mock_rx_at;
+		return (uint64_t)(mock_cycles < mock_tx_free) | (uint64_t)(left == 0) << 1 |
+		       (uint64_t)(left >= MOCK_UART_FIFO) << 2;
+	}
+	case MOCK_CACHE_STATUS:
+		return 0;
+	case MOCK_CACHE_INFO:
+		return 0x0001000020040002u; /* 2 ways, 1024 sets, 32 B lines, 64 KiB */
+	case MOCK_ICACHE_INFO:
+		return 0x0001000020080001u;
+	case MOCK_L2_INFO:
+		return 0x0002000040020004u;
+	}
+	*plain = 1;
+	return 0;
 }
 
 static uint64_t *mock_reg(uint64_t addr)
@@ -1506,9 +1685,9 @@ static uint64_t *mock_reg(uint64_t addr)
 	return &mock_regs[mock_index(addr)].value;
 }
 
-/* One read: the script's changes that are due, then the value. So that
- * time passes, CLOCK_MS (0xf00f0040) and TIMER_COUNT (0xf00f0038) then
- * add 1. Called with SIGALRM blocked. */
+/* One read: the script's changes that are due, then the value (a
+ * modelled register's, else the file's). CLOCK_MS then adds 1, and is a
+ * millisecond of mock time. Called with SIGALRM blocked. */
 static uint64_t mock_sample(uint64_t addr)
 {
 	int i = mock_index(addr);
@@ -1518,11 +1697,68 @@ static uint64_t mock_sample(uint64_t addr)
 			mock_regs[i].value = mock_script[k].value;
 			mock_script[k].done = 1;
 		}
-	uint64_t v = mock_regs[i].value;
+	int plain;
+	uint64_t v = mock_model_read(i, addr, &plain);
+	if (plain)
+		v = mock_regs[i].value;
 	mock_regs[i].reads++;
-	if (addr == 0xf00f0040u || addr == 0xf00f0038u)
-		mock_regs[i].value += 1;
+	if (addr == MOCK_CLOCK_MS) {
+		if (!mock_regs[i].set && mock_uart_used) {
+			/* The mock time's milliseconds (klausscc's cycles /
+			 * CYCLES_PER_MS), the read an ordinary access: a UART
+			 * byte's 334 cycles show as on the board. */
+			v = mock_cycles / MOCK_MS;
+			mock_regs[i].value = v;
+		} else {
+			/* As before milestone H: each read a millisecond, so a
+			 * delay loop's log stays short. (The value never passes
+			 * the mock time's milliseconds.) */
+			mock_regs[i].value += 1;
+			mock_advance(MOCK_MS);
+		}
+	}
+	mock_advance(MOCK_ACCESS);
 	return v;
+}
+
+/* Standard output, which is the UART's on bare metal: each byte (a newline
+ * two, CR LF) waits for the transmitter and makes it busy, as bare metal's
+ * uart_byte. Not while KL_MMIO_MOCK names TX_DATA (a plain register). */
+static void mock_stdout(const char *p, int64_t n)
+{
+	if (mock_named(MOCK_UART_TX))
+		return;
+	int64_t on = kl_irq_disable();
+	for (int64_t k = 0; k < n; k++)
+		for (int b = p[k] == '\n' ? 2 : 1; b > 0; b--) {
+			if (mock_cycles < mock_tx_free)
+				mock_advance(mock_tx_free - mock_cycles);
+			mock_tx_free = mock_cycles + MOCK_UART_BYTE_CYCLES;
+		}
+	kl_irq_restore(on);
+}
+
+/* Two hex digits a byte: KL_MMIO_MOCK's uart=. A second uart= types its
+ * bytes after the first's. */
+static void mock_uart_in(const char *v, size_t n)
+{
+	if (n % 2)
+		mock_die("kl mmio mock: bad KL_MMIO_MOCK uart= (want two hex digits a byte)\n");
+	uint8_t *rx = realloc(mock_rx, mock_rx_n + n / 2 + 1);
+	if (!rx)
+		mock_die("kl mmio mock: out of memory\n");
+	mock_rx = rx;
+	for (size_t k = 0; k < n; k += 2) {
+		unsigned b = 0;
+		for (int j = 0; j < 2; j++) {
+			char c = v[k + j];
+			unsigned d = c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a' + 10) : c >= 'A' && c <= 'F' ? (unsigned)(c - 'A' + 10) : 16u;
+			if (d > 15)
+				mock_die("kl mmio mock: bad KL_MMIO_MOCK uart= (want two hex digits a byte)\n");
+			b = b * 16 + d;
+		}
+		mock_rx[mock_rx_n++] = (uint8_t)b;
+	}
 }
 
 static void mock_init(void)
@@ -1536,6 +1772,13 @@ static void mock_init(void)
 	const char *init = getenv("KL_MMIO_MOCK");
 	while (init && *init) {
 		char *end;
+		if (strncmp(init, "uart=", 5) == 0) {
+			const char *v = init + 5;
+			size_t n = strcspn(v, ",");
+			mock_uart_in(v, n);
+			init = v[n] == ',' ? v + n + 1 : v + n;
+			continue;
+		}
 		if (strncmp(init, "wait=", 5) == 0) {
 			const char *v = init + 5;
 			size_t n = strcspn(v, ",");
@@ -1561,6 +1804,7 @@ static void mock_init(void)
 		uint64_t value = strtoull(end + 1, &end, 0);
 		if (*end != ',' && *end != 0)
 			mock_die("kl mmio mock: bad KL_MMIO_MOCK (want ADDR=VALUE, ADDR@N=VALUE or wait=enotty, comma-separated)\n");
+		mock_regs[mock_index(addr)].set = 1;
 		if (!scripted) {
 			*mock_reg(addr) = value;
 		} else {
@@ -1625,8 +1869,29 @@ void kl_mmio_write(uint64_t addr, uint64_t value, const char *name,
 	(void)loc;
 	int64_t on = kl_irq_disable();
 	int e = errno;
-	*mock_reg(addr) = value;
+	int i = mock_index(addr);
+	int modelled = !mock_regs[i].set;
 	mock_log("write", name, name_len, addr, " = ", value);
+	if (modelled && (addr == MOCK_INT_PENDING || addr == MOCK_TIMER_COUNT)) {
+		/* read-only: the write is ignored */
+	} else if (modelled && addr == MOCK_TIMER_PERIOD) {
+		mock_timer_period = value & 0xffffffffu;
+		mock_regs[i].value = mock_timer_period;
+		mock_timer_count = 0; /* a new period restarts the count */
+	} else if (modelled && addr == MOCK_UART_TX) {
+		mock_uart_used = 1;
+		mock_regs[i].value = value;
+		if (mock_cycles < mock_tx_free) {
+			mock_log("drop ", name, name_len, addr, " = ", value);
+		} else {
+			char c = (char)value;
+			out(1, &c, 1);
+			mock_tx_free = mock_cycles + MOCK_UART_BYTE_CYCLES;
+		}
+	} else {
+		mock_regs[i].value = value;
+	}
+	mock_advance(MOCK_ACCESS);
 	errno = e;
 	kl_irq_restore(on);
 }
@@ -1843,4 +2108,217 @@ int64_t kl_mmio_wait(uint64_t addr, uint64_t mask, uint64_t old, int64_t t,
 	errno = e;
 	return changed;
 }
+#endif
+
+/*
+ * ---- the CPU's intrinsics (milestone H, lib/cpu.kl) ---------------------
+ *
+ * On KlaussCPU most are instructions in the IR (MFSR, MTSR, WAIT, DELAYR,
+ * DCBZ). The cache operations are the cache controller's registers, here
+ * for bare metal and the mock alike: kl_cpu_cache(op, addr, len), op 0
+ * dcache_flush, 1 dcache_invalidate, 2 icache_invalidate, 3
+ * dcache_clean_range, 4 dcache_invalidate_range, 5 icache_invalidate_range.
+ * As the kernel does (klausscpu-runtime linux/arch/klausscpu/mm/
+ * cacheflush.c): wait for MNT_BUSY to drop, write the registers with
+ * interrupts off (a handler's own operation can't come between them), wait
+ * for the walk; a range covers its partial first line (LEN from ADDR & ~31)
+ * and goes as operations of at most 2048 lines (a larger one would become
+ * a whole-cache walk); without the range operations (CPU_FEATURES[27]),
+ * or above 2048 lines for a clean, 8192 for an invalidate and 2048 for the
+ * I-cache, the whole cache. Addresses are physical, which bare metal's are.
+ * The mock logs the same register accesses (with its CPU_FEATURES, 0
+ * unless KL_MMIO_MOCK sets it: an older bitstream, the whole cache).
+ */
+#if defined(KL_BAREMETAL) || defined(KL_MMIO_MOCK)
+#define CPU_CACHE 0xf0050000u
+#ifdef KL_BAREMETAL
+#define CACHE_RD(off, name) (*(volatile uint64_t *)(uintptr_t)(CPU_CACHE + (off)))
+#define CACHE_WR(off, v, name) (*(volatile uint64_t *)(uintptr_t)(CPU_CACHE + (off)) = (v))
+#define FEATURES_RD() (*(volatile uint64_t *)0xF00F0048u)
+#else
+#define CACHE_RD(off, name) kl_mmio_read(CPU_CACHE + (off), name, (int64_t)sizeof name - 1, NULL)
+#define CACHE_WR(off, v, name) kl_mmio_write(CPU_CACHE + (off), (v), name, (int64_t)sizeof name - 1, NULL)
+#define FEATURES_RD() kl_mmio_read(0xf00f0048u, "Timer.cpu_features", 18, NULL)
+#endif
+#define CACHE_FLUSH 0x2u
+#define CACHE_INVALIDATE 0x4u
+#define CACHE_ICACHE_INV 0x8u
+#define CACHE_RANGE_CLEAN 0x10u
+#define CACHE_RANGE_INV 0x20u
+#define CACHE_RANGE_IINV 0x40u
+#define CACHE_RANGE_LINES 2048u
+
+static void cache_wait(void)
+{
+	while (CACHE_RD(0x10, "Cache.status") & 1u)
+		;
+}
+
+static void cache_op(uint64_t ctrl, uint64_t addr, uint64_t len)
+{
+	int64_t on;
+	for (;;) {
+		cache_wait();
+		on = kl_irq_disable();
+		if (!(CACHE_RD(0x10, "Cache.status") & 1u))
+			break;
+		kl_irq_restore(on); /* a handler's walk started meanwhile */
+	}
+	if (ctrl & (CACHE_RANGE_CLEAN | CACHE_RANGE_INV | CACHE_RANGE_IINV)) {
+		uint64_t start = addr & ~(uint64_t)31;
+		CACHE_WR(0x30, start, "Cache.op_addr");
+		CACHE_WR(0x38, len + (addr - start), "Cache.op_len");
+	}
+	CACHE_WR(0x00, ctrl, "Cache.ctrl");
+	kl_irq_restore(on);
+	cache_wait();
+}
+
+void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len)
+{
+	switch (op) {
+	case 0:
+		cache_op(CACHE_FLUSH, 0, 0);
+		return;
+	case 1:
+		cache_op(CACHE_INVALIDATE, 0, 0);
+		return;
+	case 2:
+		cache_op(CACHE_ICACHE_INV, 0, 0);
+		return;
+	}
+	if (len == 0)
+		return;
+	/* A range that wraps (a "negative" length), or on bare metal goes past
+	 * the 32-bit address space, is the whole cache: safe (FLUSH and
+	 * INVALIDATE write dirty lines back), where the walk would do nothing
+	 * (the milestone H review). The kernel's cacheflush refuses it. */
+	uint64_t last = addr + len - 1;
+#ifdef KL_BAREMETAL
+	int wraps = last < addr || (last >> 32) != 0;
+#else
+	int wraps = last < addr;
+#endif
+	if (wraps) {
+		cache_op(op == 5 ? CACHE_ICACHE_INV : op == 3 ? CACHE_FLUSH : CACHE_INVALIDATE, 0, 0);
+		return;
+	}
+	uint64_t lines = (last >> 5) - (addr >> 5) + 1;
+	int ranges = (FEATURES_RD() >> 27) & 1u;
+	if (op == 5) {
+		if (ranges && lines < CACHE_RANGE_LINES)
+			cache_op(CACHE_RANGE_IINV, addr, len);
+		else
+			cache_op(CACHE_ICACHE_INV, 0, 0);
+		return;
+	}
+	uint64_t max = op == 3 ? CACHE_RANGE_LINES : 4 * CACHE_RANGE_LINES;
+	if (!ranges || lines > max) {
+		cache_op(op == 3 ? CACHE_FLUSH : CACHE_INVALIDATE, 0, 0);
+		return;
+	}
+	uint64_t ctrl = op == 3 ? CACHE_RANGE_CLEAN : CACHE_RANGE_INV;
+	uint64_t end = addr + len;
+	while (addr < end) {
+		uint64_t next = (addr & ~(uint64_t)31) + CACHE_RANGE_LINES * 32u;
+		uint64_t n = (end < next ? end : next) - addr;
+		cache_op(ctrl, addr, n);
+		addr += n;
+	}
+}
+#endif
+
+#ifdef KL_MMIO_MOCK
+/* The mock's system registers (CPU_ARCHITECTURE.md §13.2-13.5's numbers):
+ * STATUS reads 0 (supervisor mode, interrupts on), CYCLE the mock time. */
+static uint64_t mock_sr[0x44];
+
+uint64_t kl_cpu_mfsr(int64_t sr, const char *name, int64_t name_len)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	uint64_t v = sr == 8 ? mock_cycles : (sr >= 0 && sr < 0x44 ? mock_sr[sr] : 0);
+	mock_log("mfsr ", name, name_len, (uint64_t)sr, " -> ", v);
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+	return v;
+}
+
+void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	if (sr >= 0 && sr < 0x44 && sr != 8)
+		mock_sr[sr] = v;
+	mock_log("mtsr ", name, name_len, (uint64_t)sr, " = ", v);
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+/* The value of a register of the file, without making one. */
+static uint64_t mock_peek(uint64_t addr)
+{
+	for (int i = 0; i < mock_n; i++)
+		if (mock_regs[i].addr == addr)
+			return mock_regs[i].value;
+	return 0;
+}
+
+#define MOCK_INT_MASK 0xf00f0000u
+#define MOCK_INT_VEC0 0xf00f0010u
+
+/* WAIT: mock time runs to the timer's next expiry (klausscc's
+ * skip_to_timer_expiry), which sets INT_PENDING's timer bit. When nothing
+ * can wake the CPU (the timer's INT_MASK bit or INT_VEC0 is 0, and no
+ * `every` timer runs), the board and klausscc (WaitForever) stop for good:
+ * the mock stops the program. */
+void kl_cpu_wait(void)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	if (!kl_signals && (!(mock_peek(MOCK_INT_MASK) & 1u) || mock_peek(MOCK_INT_VEC0) == 0))
+		mock_die("kl mmio mock: cpu.wait() with no interrupt to wake the CPU (INT_MASK's timer bit or INT_VEC0 is 0): it would wait forever on the board\n");
+	uint64_t left = mock_timer_period >= mock_timer_count ? mock_timer_period - mock_timer_count + 1 : 1;
+	mock_log("wait ", "cpu", 3, 0, " cycles ", left);
+	mock_advance(left);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+void kl_cpu_delay(uint64_t units)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	mock_log("delay", "cpu", 3, 0, " units ", units);
+	mock_advance((uint64_t)(uint32_t)units * 8192u); /* DELAYR reads rs1[31:0] */
+	errno = e;
+	kl_irq_restore(on);
+}
+
+void kl_cpu_dcbz(uint64_t addr)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	mock_log("dcbz ", "cpu", 3, addr & ~(uint64_t)31, " bytes ", 32);
+	memset((void *)(uintptr_t)(addr & ~(uint64_t)31), 0, 32);
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+}
+#elif !defined(KL_BAREMETAL) && !defined(__klausscpu__)
+/* x86_64 with --mmio linux (the Linux backend on the PC, for tests): the
+ * CPU's intrinsics have no mock here. */
+static _Noreturn void no_cpu(void)
+{
+	out_str(2, "the CPU's intrinsics (use cpu;) run on the board or the PC's mock, not with --mmio linux on the PC\n");
+	kl_exit(102);
+}
+uint64_t kl_cpu_mfsr(int64_t sr, const char *name, int64_t name_len) { (void)sr; (void)name; (void)name_len; no_cpu(); }
+void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len) { (void)sr; (void)v; (void)name; (void)name_len; no_cpu(); }
+void kl_cpu_wait(void) { no_cpu(); }
+void kl_cpu_delay(uint64_t units) { (void)units; no_cpu(); }
+void kl_cpu_dcbz(uint64_t addr) { (void)addr; no_cpu(); }
+void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len) { (void)op; (void)addr; (void)len; no_cpu(); }
 #endif

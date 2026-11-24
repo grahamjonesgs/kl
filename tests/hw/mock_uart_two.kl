@@ -1,0 +1,17 @@
+// Milestone H review (M6): two `uart=` in KL_MMIO_MOCK (here a `// mock:`
+// line's and the `// uart-in:` line's) type one after the other into the
+// mock's UART; the second used to overflow the first's buffer.
+use uart;
+
+fn main() {
+    let a = uart.getc();
+    let b = uart.getc();
+    let c = uart.getc();
+    let d = uart.getc();
+    print(a, " ", b, " ", c, " ", d, "\n");
+}
+
+// targets: x86
+// mock: uart=4142
+// uart-in: CD
+// out: 65 66 67 68

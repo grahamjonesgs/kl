@@ -1,0 +1,87 @@
+// Milestone H: mistakes in attributes, layouts and the layout queries.
+#[repr(packed, align(8))]
+struct Both { a: u32 }
+
+#[repr(align(3))]
+struct Three { a: u8 }
+
+#[repr(u8)]
+struct Tagged { a: u8 }
+
+#[repr(align(32))]
+struct Line { x: u64 }
+
+#[repr(packed)]
+struct HoldsLine { c: u8, l: Line }
+
+#[repr(packed)]
+struct HoldsStr { s: str, b: box u32, o: Option<u8> }
+
+#[reprr(C)]
+struct Typo { a: u8 }
+
+#[repr(C)]
+#[repr(packed)]
+struct Twice { a: u8 }
+
+#[unsafe(link_section = "has space")]
+var A: u8 = 0;
+
+#[align(12)]
+var B: u8 = 0;
+
+#[repr(packed)]
+var C: u8 = 0;
+
+#[link_section = ".x"]
+fn f() {}
+
+#[intrinsic]
+fn g() -> u64;
+
+#[repr(packed)]
+enum E { X }
+
+struct Sized { a: [size_of(u64)]u8 }
+
+struct Grow { lines: [dyn]Line }
+
+fn main() {
+    let x = size_of(Nope);
+    let y = offset_of(Line, z);
+    let z = offset_of(u32, x);
+    let w: u8 = size_of([300]u8);
+    let b = alloc(Line);
+    let n = 5 as *raw u8;
+    let k: u64 = 7;
+    let m = &k as u32;
+    let kk = k as *u8;
+}
+
+// error: layout_errors.kl:2:16: error: a struct can't be both `packed` and `align(N)`
+// error: layout_errors.kl:5:14: error: `align(3)`: an alignment must be a power of two from 1 to 65536
+// error: layout_errors.kl:8:8: error: `u8` isn't a struct representation klc knows
+// error: note: an enum's tag type is written after its name: `enum E: u8 { ... }`
+// error: layout_errors.kl:15:30: error: the packed struct `HoldsLine` can't hold the field `l` of type Line: `Line` is `#[repr(align(N))]`, and a packed struct can't hold an aligned type
+// error: layout_errors.kl:18:22: error: the packed struct `HoldsStr` can't hold the field `s` of type str: a str or slice can't be packed
+// error: layout_errors.kl:18:30: error: the packed struct `HoldsStr` can't hold the field `b` of type box u32: an owner of heap memory can't be packed
+// error: layout_errors.kl:18:42: error: the packed struct `HoldsStr` can't hold the field `o` of type Option<u8>: an enum whose variants hold values
+// error: layout_errors.kl:20:3: error: unknown attribute `reprr` on a struct
+// error: help: did you mean `repr`?
+// error: layout_errors.kl:24:1: error: a struct takes one `#[repr(...)]`
+// error: layout_errors.kl:27:25: error: a section's name must be printable ASCII without spaces, quotes, backslashes or commas
+// error: layout_errors.kl:30:9: error: `align(12)`: an alignment must be a power of two from 1 to 65536
+// error: layout_errors.kl:33:1: error: `#[repr(...)]` goes on a struct, not on a variable
+// error: layout_errors.kl:36:1: error: `#[link_section]` doesn't go on a function
+// error: layout_errors.kl:39:1: error: `#[intrinsic]` is for klc's own libraries
+// error: layout_errors.kl:42:1: error: an attribute must come before a struct, a top-level variable or a function
+// error: layout_errors.kl:45:20: error: an array length in a struct or enum must be a constant integer expression, and `size_of` needs the layouts, which are being worked out
+// error: layout_errors.kl:47:22: error: Line is 32-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment
+// error: layout_errors.kl:50:21: error: unknown type `Nope`
+// error: layout_errors.kl:51:29: error: struct `Line` has no field `z`
+// error: layout_errors.kl:52:23: error: `offset_of` takes a struct or a tuple, not u32
+// error: layout_errors.kl:53:17: error: literal 300 is out of range for u8
+// error: layout_errors.kl:54:19: error: Line is 32-aligned, and the heap gives only 8-byte alignment
+// error: layout_errors.kl:57:13: error: cannot cast *const u64 to u32
+// error: layout_errors.kl:58:14: error: cannot cast u64 to *u8
+// error: note: an address converts only to a raw pointer

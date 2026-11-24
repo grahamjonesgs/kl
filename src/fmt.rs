@@ -455,7 +455,10 @@ impl Layout {
                     }
                     _ => {}
                 }
-                last_tok = Some(t);
+                // An attribute's `]` (milestone H) ends it as `;` ends a
+                // statement: the item after it isn't a continuation.
+                let attr_end = t == Tok::RBracket && self.mate[k] > 0 && self.pieces[..self.mate[k]].iter().rev().find(|p| p.tok.is_some()).is_some_and(|p| p.is(&Tok::Hash));
+                last_tok = Some(if attr_end { Tok::Semi } else { t });
             }
         }
     }
@@ -608,6 +611,15 @@ impl Columns<'_> {
 /// Spaces between two tokens by the rules (0 or 1).
 fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool) -> usize {
     use Tok::*;
+    // `#[repr(packed)]` (milestone H).
+    if *a == Hash {
+        return 0;
+    }
+    // `#[unsafe(link_section = ".x")]` (milestone H review): `unsafe (`
+    // is nowhere else.
+    if *a == Unsafe && *b == LParen {
+        return 0;
+    }
     if matches!(b, Comma | Semi) || matches!(a, LParen | LBracket) || matches!(b, RParen | RBracket) {
         return 0;
     }

@@ -9,6 +9,7 @@
     { "include": "#chars" },
     { "include": "#labels" },
     { "include": "#numbers" },
+    { "include": "#attributes" },
     { "include": "#declarations" },
     { "include": "#hardware" },
     { "include": "#keywords" },
@@ -18,6 +19,26 @@
     { "include": "#operators" }
   ],
   "repository": {
+    "attributes": {
+      "comment": "#[repr(packed)], #[unsafe(link_section = \".dma\")], #[align(32)], #[intrinsic] (milestone H)",
+      "name": "meta.attribute.kl",
+      "begin": "(#)(\\[)\\s*(?:(unsafe)\\s*(\\()\\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+      "beginCaptures": {
+        "1": { "name": "punctuation.definition.attribute.kl" },
+        "2": { "name": "punctuation.brackets.attribute.kl" },
+        "3": { "name": "keyword.control.kl" },
+        "4": { "name": "punctuation.brackets.round.kl" },
+        "5": { "name": "entity.name.function.attribute.kl" }
+      },
+      "end": "\\]",
+      "endCaptures": { "0": { "name": "punctuation.brackets.attribute.kl" } },
+      "patterns": [
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "name": "entity.name.function.attribute.kl", "match": "\\b(?:C|packed|align)\\b" },
+        { "name": "keyword.operator.assignment.kl", "match": "=" }
+      ]
+    },
     "comments": {
       "patterns": [
         {
@@ -343,7 +364,15 @@
       "patterns": [
         {
           "name": "support.function.builtin.kl",
-          "match": "\\b(?:print|eprint|alloc|free|append|panic|take|swap|clone|format|assert|assert_eq|assert_ne)\\b(?=\\s*\\()"
+          "match": "\\b(?:print|eprint|alloc|free|append|panic|take|swap|clone|format|assert|assert_eq|assert_ne|size_of|align_of|offset_of)\\b(?=\\s*\\()"
+        },
+        {
+          "comment": "atomic operations on shared integers and through pointers (milestone H)",
+          "match": "(\\.)\\s*(load|store|swap|compare_exchange|fetch_add|fetch_sub|fetch_and|fetch_or|fetch_xor|fetch_max|fetch_min)\\b(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "punctuation.accessor.kl" },
+            "2": { "name": "support.function.builtin.atomic.kl" }
+          }
         },
         {
           "name": "entity.name.function.call.kl",

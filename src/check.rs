@@ -33,6 +33,10 @@ pub struct CheckOptions {
     pub linux_mmio: bool,
     /// Bare metal (klausscpu-none): `interrupt` handlers are allowed.
     pub baremetal: bool,
+    /// The board's Linux (klausscpu-linux): the program runs in user mode,
+    /// so the intrinsics that need supervisor mode are refused (milestone
+    /// H, lib/cpu.kl).
+    pub user_mode: bool,
     /// The language server checks a file without `fn main` as a module:
     /// no `main` is needed, and nothing is lowered.
     pub library: bool,
@@ -101,7 +105,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
                 let sig = &g.globals[id];
-                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span }
+                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None }
             }));
             continue;
         }
@@ -835,7 +839,8 @@ enum RegPath {
 /// other operand of a binary operator: in `1 + x` the `1` takes `x`'s type.
 fn literal_like(e: &ast::Expr) -> bool {
     match &e.kind {
-        A::Int(_) | A::Null => true,
+        // `size_of(T)` and friends (milestone H) are integer constants.
+        A::Int(_) | A::Null | A::Layout(..) => true,
         A::Unary(_, x) => literal_like(x),
         A::Binary(op, l, r) => match op {
             BinOp::Shl | BinOp::Shr => literal_like(l),
@@ -945,6 +950,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Clone(x)
         | H::Free(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
+        H::Atomic(_, p, args) => never(p) || args.iter().any(never),
         H::Alloc(n) => n.as_deref().is_some_and(never),
         H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
         H::Append(p, args) => never(p) || args.iter().any(never),
@@ -1007,6 +1013,23 @@ fn norm(v: u64, t: IntTy) -> u64 {
 /// and casts become literals, with Kl's run-time semantics (wrapping,
 /// masked shift amounts). Err gives the span of what isn't constant and
 /// a reason.
+/// Is a folded constant all zero bytes (milestone H review: what a
+/// variable in a NOBITS section such as `.bss` can start as)? Padding is
+/// always written as zeroes.
+fn const_is_zero(e: &hir::Expr, g: &Globals) -> bool {
+    match &e.kind {
+        H::Int(v) => *v == 0,
+        H::Bool(b) => !b,
+        H::Null | H::EmptyGrowable => true,
+        H::Cast(x) => const_is_zero(x, g),
+        H::Variant(id, vi, xs) => xs.is_empty() && g.enums[*id].variants[*vi].value == 0,
+        H::ArrayLit(xs) => xs.iter().all(|x| const_is_zero(x, g)),
+        H::ArrayRepeat(x, n) => *n == 0 || const_is_zero(x, g),
+        H::StructLit(fs) => fs.iter().all(|(_, x)| const_is_zero(x, g)),
+        _ => false,
+    }
+}
+
 fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
     let span = e.span;
     let ty = e.ty.clone();
@@ -1043,6 +1066,8 @@ fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
             match ty {
                 Type::Int(t) => mk(H::Int(norm(v, t))),
                 Type::Bool => mk(H::Bool(v != 0)),
+                // An address as a raw pointer (milestone H).
+                Type::Ptr(_, View::Raw) => mk(H::Cast(Box::new(x))),
                 _ => Err((span, String::new())),
             }
         }
@@ -1450,6 +1475,7 @@ impl Globals {
                 }
                 Err((span, format!("`.{}` reads a struct's field or a register", f.name)))
             }
+            A::Layout(op, ..) => Err((span, format!("`{}` needs the layouts, which are being worked out", op.name()))),
             A::StructLit { .. } => Err((span, "a struct isn't one".into())),
             A::Call(..) => Err((span, "a call isn't one".into())),
             _ => Err((span, "this isn't one".into())),
@@ -1743,8 +1769,8 @@ impl FnChecker<'_> {
         }
         crate::ide::rescope(mark, f.body.span, "param");
         crate::ide::use_(f.name.span, crate::ide::Def::Func(id));
-        if matches!(f.abi, ast::FnAbi::Extern(_)) {
-            // A C function: its parameters are names only.
+        if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Intrinsic) {
+            // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
             return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi };
@@ -1860,13 +1886,77 @@ impl FnChecker<'_> {
             }
         };
         let sig = &self.g.globals[id];
+        // A zero-filled section can't hold a non-zero start (milestone H
+        // review; clang's "SHT_NOBITS section cannot have non-zero
+        // initializers" otherwise).
+        if let Some(sec) = sig.attrs.section.as_deref().filter(|s| crate::attrs::nobits_section(s)) {
+            if !init.ty.contains_error() && !const_is_zero(&init, self.g) {
+                self.diags.push(
+                    Diag::error(v.init.span, format!("a variable in the section `{sec}` must start as zero"))
+                        .note(None, format!("`{sec}` takes no space in the program file: the loader fills it with zeroes"))
+                        .help("start it at zero and set it in `main`, or give it another section"),
+                );
+            }
+        }
         if sig.shared && !shareable(&ty) && !ty.contains_error() {
             self.diags.push(
                 Diag::error(v.name.span, format!("a `shared` variable can't have type {}", self.show(&ty)))
                     .note(None, "`shared` variables are integers, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
             );
         }
-        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span }
+        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align }
+    }
+
+    /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone
+    /// H): the layout klc gives T on every target (the same as C's for a
+    /// struct that crosses to C), as an integer constant that takes the
+    /// expected integer type, as a literal does (else i64).
+    fn layout(&mut self, op: ast::LayoutOp, te: &ast::TypeExpr, field: Option<&ast::Ident>, expected: Option<&Type>, span: Span) -> hir::Expr {
+        // The name, for the language server's hover.
+        crate::ide::use_(Span { lo: span.lo, hi: span.lo + op.name().len() as u32 }, crate::ide::Def::Builtin(op.name()));
+        let t = self.resolve_type(te);
+        if t.contains_error() {
+            return err_expr(span);
+        }
+        if t == Type::Never {
+            self.error(te.span, format!("`!` has no values, so no `{}`", op.name()));
+            return err_expr(span);
+        }
+        let d = self.g.defs();
+        let (size, align) = crate::types::size_align(&t, &d);
+        if size > crate::types::MAX_SIZE {
+            self.error(te.span, format!("{} is too large ({size} bytes; the limit is 1 TiB)", self.show(&t)));
+            return err_expr(span);
+        }
+        let v = match op {
+            ast::LayoutOp::SizeOf => size,
+            ast::LayoutOp::AlignOf => align,
+            ast::LayoutOp::OffsetOf => {
+                let f = field.expect("the parser requires a field");
+                let Type::Struct(sid) = t else {
+                    self.diags.push(
+                        Diag::error(te.span, format!("`offset_of` takes a struct or a tuple, not {}", self.show(&t)))
+                            .note(None, "`offset_of(T, field)` gives the field's offset in bytes from the start of a T"),
+                    );
+                    return err_expr(span);
+                };
+                let def = &self.g.structs[sid];
+                let Some(k) = def.fields.iter().position(|(n, _)| *n == f.name) else {
+                    let names: Vec<&str> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
+                    let what = if def.tuple { format!("the tuple {} has no element {}", def.name, f.name) } else { format!("struct `{}` has no field `{}`", def.name, f.name) };
+                    let d = Diag::error(f.span, what);
+                    let d = if def.tuple { d } else { d.note(None, format!("its fields are: {}", names.join(", "))).did_you_mean(&f.name, f.span, names.iter().copied()) };
+                    self.diags.push(d);
+                    return err_expr(span);
+                };
+                if !def.tuple {
+                    crate::ide::use_(f.span, crate::ide::Def::Field(sid, k));
+                }
+                crate::types::field_offsets(def, &d)[k]
+            }
+        };
+        let it = expected.and_then(|t| t.int()).unwrap_or(IntTy::I64);
+        self.int_literal(v as i128, it, span)
     }
 
     /// Can a value of type `found` be used where `want` is expected? The
@@ -2415,6 +2505,15 @@ impl FnChecker<'_> {
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
                     return err_expr(span);
                 }
+                // The heap's alignment (milestone H review, MAJOR 2): a
+                // clone allocates the copies of its [dyn] arrays.
+                if let Some(e) = crate::names::heap_overaligned(&x.ty, self.g, true) {
+                    if !self.g.dyn_align_reported.borrow().contains(&e) {
+                        self.heap_align(&e, args[0].span);
+                        self.g.dyn_align_seen(&e);
+                    }
+                    return err_expr(span);
+                }
                 let t = x.ty.clone();
                 mk(H::Clone(Box::new(x)), t)
             }
@@ -2447,6 +2546,21 @@ impl FnChecker<'_> {
                         None
                     }
                 };
+                // The heap's alignment (milestone H review, MAJOR 2): the
+                // one place a [dyn] array's elements are allocated, so an
+                // over-aligned element type a type missed is caught here
+                // (once reported in a type, not again).
+                let mut misaligned = false;
+                if let Some(Type::Dyn(t)) = &target
+                    && crate::types::size_align(t, &self.g.defs()).1 > 8
+                {
+                    misaligned = true;
+                    if !self.g.dyn_align_reported.borrow().contains(t) {
+                        let t = (**t).clone();
+                        self.heap_align(&t, args[0].span);
+                        self.g.dyn_align_seen(&t);
+                    }
+                }
                 let mut vals = Vec::new();
                 for a in &args[1..] {
                     vals.push(match &target {
@@ -2460,7 +2574,7 @@ impl FnChecker<'_> {
                         None => self.expr(a, None),
                     });
                 }
-                if read_only || (target.is_none() && !p.ty.is_flexible()) {
+                if read_only || misaligned || (target.is_none() && !p.ty.is_flexible()) {
                     return err_expr(span);
                 }
                 mk(H::Append(Box::new(p), vals), Type::Unit)
@@ -2864,6 +2978,7 @@ impl FnChecker<'_> {
                 };
                 self.int_literal(v, t, span)
             }
+            A::Layout(op, te, field) => self.layout(*op, te, field.as_ref(), expected, span),
             A::Char(c) => mk(H::Int(*c as u64), Type::Int(IntTy::U8)),
             A::Bool(b) => mk(H::Bool(*b), Type::Bool),
             A::Str(s) => mk(H::Str(s.clone()), Type::Str),
@@ -2933,6 +3048,14 @@ impl FnChecker<'_> {
                                     .note(Some(sig.span), "it is declared here")
                                     .note(None, "a call of a function value needs no `unsafe`, so it would call `{n}` unchecked".replace("{n}", n))
                                     .help(format!("wrap the call in a Kl function that ensures what `{n}` needs, and use that")),
+                            );
+                            return err_expr(span);
+                        }
+                        if sig.abi == ast::FnAbi::Intrinsic {
+                            crate::ide::use_(span, crate::ide::Def::Func(id));
+                            self.diags.push(
+                                Diag::error(span, format!("`{n}` is an intrinsic: klc makes each call's code, so it can only be called, not used as a function value"))
+                                    .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
                             );
                             return err_expr(span);
                         }
@@ -3159,6 +3282,9 @@ impl FnChecker<'_> {
                 let b = self.expr(base, None);
                 if self.shared_root(&b).is_some() {
                     self.shared_no_view(&b, base.span, "slice");
+                }
+                if self.misaligned(&b).is_some() {
+                    self.misaligned_no_view(&b, base.span, "slice");
                 }
                 if let Type::Ptr(e, View::Raw) = &b.ty {
                     // Through a raw pointer: in `unsafe` only.
@@ -3454,6 +3580,10 @@ impl FnChecker<'_> {
                         self.shared_no_view(&p, x.span, "point to");
                         err_expr(span)
                     }
+                    (_, _) if self.misaligned(&p).is_some() => {
+                        self.misaligned_no_view(&p, x.span, "point to");
+                        err_expr(span)
+                    }
                     // A view a tuple holds (milestone Q): the tuple's loans
                     // follow the variable; a pointer could store another.
                     (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
@@ -3542,6 +3672,7 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (Type::Slice(e, _), Some(_)) if !self.check_size(&e.clone(), te.span) => err_expr(span),
+                    (Type::Slice(e, _), Some(_)) if !self.heap_align(&e.clone(), te.span) => err_expr(span),
                     (Type::Slice(e, _), Some(_)) => {
                         let e = e.clone();
                         mk(H::Alloc(n), Type::Slice(e, View::Own))
@@ -3556,6 +3687,7 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (_, None) if !self.check_size(&t, te.span) => err_expr(span),
+                    (_, None) if !self.heap_align(&t, te.span) => err_expr(span),
                     (_, None) if !self.g.no_view_in(&t, te.span, "what a `box` holds", self.diags) => err_expr(span),
                     (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Own)),
                 }
@@ -4003,11 +4135,17 @@ impl FnChecker<'_> {
         // u64 above i64's range): `300 as u8` is 44, `-1 as u64` is all ones.
         let v = if let Some(n) = literal_value(x) {
             let t = match target.int() {
+                // An address (milestone H): `0xF000_0000 as *raw u64`.
+                None if target.is_raw() && n >= 0 => IntTy::U64,
                 Some(t) if n >= t.range().0 && n <= t.range().1 => t,
                 _ if n > i64::MAX as i128 => IntTy::U64,
                 _ => IntTy::I64,
             };
             self.int_literal(n, t, x.span)
+        } else if matches!(target, Type::Ptr(_, View::Raw)) && matches!(x.kind, ast::ExprKind::Binary(..) | ast::ExprKind::Unary(..)) {
+            // An address computed from literals (milestone H review):
+            // `(BASE + 4) as *raw u32` takes u64, as a bare literal does.
+            self.expr(x, Some(&Type::Int(IntTy::U64)))
         } else {
             self.expr(x, None)
         };
@@ -4033,6 +4171,25 @@ impl FnChecker<'_> {
                 return err_expr(span);
             }
             return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
+        }
+        // Milestone H: a pointer's address, and a raw pointer from one, as
+        // Rust's `p as usize` and `a as *const T` (Kl's addresses are u64):
+        // safe both ways; following the raw pointer needs `unsafe`.
+        match (&v.ty, &target) {
+            (Type::Ptr(_, View::Mut | View::Const | View::Raw), Type::Int(IntTy::U64)) | (Type::Int(IntTy::U64), Type::Ptr(_, View::Raw)) => {
+                return hir::Expr { kind: H::Cast(Box::new(v)), ty: target, span };
+            }
+            (Type::Ptr(..), Type::Int(_)) | (Type::Int(_), Type::Ptr(..)) => {
+                let d = Diag::error(span, format!("cannot cast {} to {}", self.show(&v.ty), self.show(&target)));
+                let d = match (&v.ty, &target) {
+                    (Type::Ptr(_, View::Own), _) => d.note(None, "a box's address: make a raw pointer first (`b as *raw T as u64`)"),
+                    (_, Type::Ptr(_, View::Raw)) | (Type::Ptr(..), _) => d.note(None, "an address is a u64: `p as u64`, and `a as *raw T` (from a u64)"),
+                    _ => d.note(None, "an address converts only to a raw pointer, `a as *raw T`: a view must point at something Kl knows"),
+                };
+                self.diags.push(d);
+                return err_expr(span);
+            }
+            _ => {}
         }
         // Bytes as a str (milestone S): both are views of bytes, and a str
         // needn't be UTF-8. The str views what the slice views.
@@ -4131,6 +4288,23 @@ impl FnChecker<'_> {
             && !self.names_device(base)
         {
             let b = self.expr(base, None);
+            // An atomic operation on an integer (milestone H): a `shared`
+            // variable's, or one a pointer points to.
+            if let Some(op) = hir::AtomicOp::from_name(&name.name)
+                && (b.ty.is_int() || matches!(&b.ty, Type::Ptr(t, _) if t.is_int()))
+            {
+                return self.atomic(op, b, base.span, name, args, span);
+            }
+            if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Bool | Type::Enum(_)) {
+                self.diags.push(
+                    Diag::error(name.span, format!("`{}` is an atomic operation on an integer, and this is {}", name.name, self.show(&b.ty)))
+                        .note(None, "a `shared` bool or C-like enum is read and written whole, each access volatile: use an integer for a read-modify-write (`shared var on: u8`)"),
+                );
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
             // A method of `Option` or `Result` (milestone O).
             if self.builtin_receiver(&b.ty).is_some() {
                 return self.builtin_method(b, base.span, name, args, span);
@@ -4574,6 +4748,10 @@ impl FnChecker<'_> {
                     self.shared_no_view(&r, rspan, "call a method of");
                     return (None, err_expr(rspan));
                 }
+                if self.misaligned(&r).is_some() {
+                    self.misaligned_no_view(&r, rspan, "call a method of");
+                    return (None, err_expr(rspan));
+                }
                 let place = matches!(r.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
                 let access = if place { self.place_access(&r) } else { Access::Temp };
                 match access {
@@ -4803,6 +4981,7 @@ impl FnChecker<'_> {
             self.extern_needs_unsafe(name, name_span, decl, sig.is_extern(), span);
         }
         match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
+            Some(vals) if self.g.funcs[id].abi == ast::FnAbi::Intrinsic && !vals.iter().any(|v| v.ty.contains_error()) && !self.intrinsic_ok(id, &vals, name_span, span) => err_expr(span),
             Some(vals) => {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
@@ -5430,6 +5609,10 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(a);
             go(b);
         }
+        H::Atomic(_, p, args) => {
+            go(p);
+            args.iter().for_each(go);
+        }
         H::Alloc(Some(n)) => go(n),
         H::Append(p, args) => {
             go(p);
@@ -5543,6 +5726,8 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::StructLit(fs) => fs.iter().all(|(_, x)| go(x)),
         H::Str(_) => true,
         H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
+        // `X.load()` of a `shared` variable (milestone H).
+        H::Atomic(hir::AtomicOp::Load, p, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
         _ => false,
     }
 }
@@ -5569,6 +5754,204 @@ impl FnChecker<'_> {
             H::Index(b, _) | H::Field(b, _) if matches!(b.ty, Type::Array(..) | Type::Struct(_)) => self.shared_root(b),
             _ => None,
         }
+    }
+
+    /// A place that may be misaligned (milestone H): a field of a packed
+    /// struct whose type is more than 1-aligned, or a part of one; the
+    /// packed struct's name and the field's. A pointer or slice to it
+    /// would break its type's alignment, which KlaussCPU's 16- and 32-bit
+    /// stores and LR/SC require (a misaligned one traps): refused, as in
+    /// Rust (E0793).
+    fn misaligned(&self, p: &hir::Expr) -> Option<(String, String)> {
+        let d = self.g.defs();
+        let align = |t: &Type| crate::types::size_align(t, &d).1;
+        match &p.kind {
+            H::Field(b, i) => {
+                let Type::Struct(sid) = &b.ty else { return None };
+                let def = &self.g.structs[*sid];
+                let (fname, ft) = def.fields.get(*i)?;
+                if align(ft) <= 1 {
+                    return None;
+                }
+                if def.packed {
+                    return Some((def.name.clone(), fname.clone()));
+                }
+                self.misaligned(b)
+            }
+            H::Index(b, _) if matches!(b.ty, Type::Array(..)) && align(&p.ty) > 1 => self.misaligned(b),
+            _ => None,
+        }
+    }
+
+    /// Report a pointer or slice into a field of a packed struct.
+    fn misaligned_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
+        let (sname, fname) = self.misaligned(p).unwrap();
+        let t = self.show(&p.ty).to_string();
+        let (_, a) = crate::types::size_align(&p.ty, &self.g.defs());
+        self.diags.push(
+            Diag::error(span, format!("can't {what} this {t}: it is in the field `{fname}` of the packed struct `{sname}`, which may be misaligned"))
+                .note(None, format!("a pointer or slice to a {t} must be {a}-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address"))
+                .help(format!("copy it into a local first (`let v = x.{fname};`), and write it back with an assignment")),
+        );
+    }
+
+    /// `x.op(values)`, an atomic operation (milestone H) on the integer
+    /// `b` (a `shared` variable, or an element of a shared array) or on
+    /// the one the pointer `b` points to (`*T`, or `*raw T` in `unsafe`;
+    /// only `load` through a `*const T`). Rust's names and results:
+    /// `compare_exchange(current, new)` gives `Ok(previous)` when it
+    /// stored, `Err(actual)` when it didn't. SeqCst only.
+    fn atomic(&mut self, op: hir::AtomicOp, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
+        crate::ide::use_(name.span, crate::ide::Def::Builtin(op.name()));
+        let fail = |me: &mut Self| {
+            for a in args {
+                me.expr(a, None);
+            }
+            err_expr(span)
+        };
+        let (ptr, t) = match &b.ty {
+            Type::Ptr(t, view) => {
+                let t = (**t).clone();
+                match view {
+                    View::Raw if !self.raw_needs_unsafe(bspan, &format!("call the atomic `{}` through a raw pointer", op.name())) => return fail(self),
+                    View::Const if op.writes() => {
+                        self.diags.push(
+                            Diag::error(bspan, format!("`{}` writes, and this is a read-only pointer ({})", op.name(), self.show(&b.ty)))
+                                .note(None, "only `load` reads through a `*const T`"),
+                        );
+                        return fail(self);
+                    }
+                    View::Own => {
+                        self.diags.push(
+                            Diag::error(bspan, format!("an atomic operation takes a pointer, not a box ({})", self.show(&b.ty)))
+                                .help("call it on a `shared` variable, or through a raw pointer to the memory (`b as *raw T`, in `unsafe`)"),
+                        );
+                        return fail(self);
+                    }
+                    _ => {}
+                }
+                (b, t)
+            }
+            _ => {
+                if self.shared_root(&b).is_none() {
+                    let what = match &b.kind {
+                        H::Local(id) => format!("`{}` is a local variable", self.locals[*id].name),
+                        H::Global(id) => format!("`{}` isn't `shared`", self.g.globals[*id].name),
+                        _ => "this isn't a `shared` variable".into(),
+                    };
+                    self.diags.push(
+                        Diag::error(bspan, format!("`{}` is an atomic operation: it works on a `shared` variable, or through a pointer, and {what}", op.name()))
+                            .note(None, "atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to")
+                            .help("declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses"),
+                    );
+                    return fail(self);
+                }
+                let t = b.ty.clone();
+                let ptr = hir::Expr { kind: H::AddrOf(Box::new(b)), ty: Type::Ptr(Box::new(t.clone()), View::Mut), span: bspan };
+                (ptr, t)
+            }
+        };
+        if !t.is_int() {
+            return fail(self);
+        }
+        if args.len() != op.arity() {
+            let want = match op.arity() {
+                0 => "no values".to_string(),
+                1 => "one value".to_string(),
+                _ => "two values, the current one and the new one".to_string(),
+            };
+            let n = args.len();
+            self.error(span, format!("`{}` takes {want}, but {n} {} given", op.name(), if n == 1 { "was" } else { "were" }));
+            return fail(self);
+        }
+        let vals: Vec<hir::Expr> = args.iter().map(|a| self.expr_as(a, &t)).collect();
+        if vals.iter().any(|v| v.ty.contains_error()) {
+            return err_expr(span);
+        }
+        let ty = match op {
+            hir::AtomicOp::Store => Type::Unit,
+            hir::AtomicOp::CompareExchange => self.g.generic(crate::types::Builtin::Result, vec![t.clone(), t.clone()], span, self.diags),
+            _ => t,
+        };
+        hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals), ty, span }
+    }
+
+    /// A call of an intrinsic (milestone H, lib/cpu.kl): a system
+    /// register given as a constant (it is part of the instruction), and
+    /// only what the target's mode allows: a klausscpu-linux program runs
+    /// in user mode, where MFSR reads only STATUS, TP and CYCLE, and MTSR,
+    /// WAIT, DELAY and the cache controller (MMIO) are the kernel's. False
+    /// after an error (reported).
+    fn intrinsic_ok(&mut self, id: usize, vals: &[hir::Expr], name_span: Span, span: Span) -> bool {
+        let key = self.g.funcs[id].key.clone();
+        let name = key.rsplit('.').next().unwrap_or(&key).to_string();
+        let shown = crate::names::shown(&key);
+        // The system register, a constant `Sr.X`.
+        let sr = if matches!(name.as_str(), "mfsr" | "mtsr") {
+            match vals.first().map(|v| &v.kind) {
+                Some(H::Variant(eid, vi, _)) => Some((self.g.enums[*eid].variants[*vi].name.clone(), self.g.enums[*eid].variants[*vi].value)),
+                // Not a `cpu.Sr` at all: the type's mismatch is reported.
+                _ if !matches!(vals.first().map(|v| &v.ty), Some(Type::Enum(_))) => return false,
+                _ => {
+                    let at = vals.first().map_or(span, |v| v.span);
+                    self.diags.push(
+                        Diag::error(at, format!("`{shown}` needs the system register as a constant, such as `cpu.Sr.CYCLE`"))
+                            .note(None, "the register's number is part of the MFSR or MTSR instruction, so it can't be chosen while the program runs"),
+                    );
+                    return false;
+                }
+            }
+        } else {
+            None
+        };
+        if name == "mtsr" && sr.as_ref().is_some_and(|(n, _)| n == "CYCLE") {
+            self.diags.push(
+                Diag::error(vals[0].span, "`Sr.CYCLE` is read-only: MTSR to it is an illegal instruction")
+                    .note(None, "the cycle counter counts from reset; measure a difference of two reads"),
+            );
+            return false;
+        }
+        if !self.opts.user_mode {
+            return true;
+        }
+        let user_ok = match name.as_str() {
+            "mfsr" => sr.as_ref().is_some_and(|(n, _)| matches!(n.as_str(), "STATUS" | "TP" | "CYCLE")),
+            "cycle" | "fence" | "dcbz" => true,
+            _ => false,
+        };
+        if user_ok {
+            return true;
+        }
+        let what = match (&sr, name.as_str()) {
+            (Some((n, _)), _) => format!("`{shown}(Sr.{n})`"),
+            _ => format!("`{shown}`"),
+        };
+        let d = Diag::error(name_span, format!("{what} needs supervisor mode, and a klausscpu-linux program runs in user mode"));
+        let d = match name.as_str() {
+            "mfsr" => d.note(None, "user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel"),
+            "mtsr" => d.note(None, "under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer"),
+            "wait" | "delay" => d.note(None, "WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)"),
+            _ => d.note(None, "the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel"),
+        };
+        self.diags.push(d.help("build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode"));
+        false
+    }
+
+    /// Can the heap hold a `t` (milestone H)? The C libraries' malloc gives
+    /// 8-byte alignment on every target (picolibc on bare metal; 16 under
+    /// Linux), so an `#[repr(align(N))]` type above 8 isn't allocated:
+    /// reported.
+    fn heap_align(&mut self, t: &Type, span: Span) -> bool {
+        let (_, a) = crate::types::size_align(t, &self.g.defs());
+        if a <= 8 {
+            return true;
+        }
+        self.diags.push(
+            Diag::error(span, format!("{} is {a}-aligned, and the heap gives only 8-byte alignment", self.show(t)))
+                .note(None, "`alloc`, `box` and `[dyn]` take types aligned to 8 bytes at most")
+                .help("use a top-level variable or a local (they get the alignment), or a `#[repr(align(8))]` type"),
+        );
+        false
     }
 
     /// Report a pointer or slice into a `shared` variable.
@@ -6197,6 +6580,10 @@ impl Facts<'_> {
             H::Swap(a, b) => {
                 self.expr(a);
                 self.expr(b);
+            }
+            H::Atomic(_, p, args) => {
+                self.expr(p);
+                args.iter().for_each(|a| self.expr(a));
             }
             H::Clone(x) => {
                 self.heap.push(("`clone`", e.span));

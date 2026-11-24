@@ -63,7 +63,7 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    for f in prog.funcs.iter().filter(|f| !f.is_extern()) {
+    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
@@ -1067,6 +1067,20 @@ impl<'a> Builder<'a> {
             H::Take(p) => {
                 let v = self.view(p);
                 self.write(Place::View(v, Vec::new()), e.span, WriteKind::Take);
+                self.emit(Ev::Use(v, e.span));
+                None
+            }
+            // An atomic operation (milestone H): its values, then a read or
+            // a write through the pointer, as `take` writes through one.
+            H::Atomic(op, p, args) => {
+                let v = self.arg_view(p);
+                for a in args {
+                    self.expr(a, Mode::Value);
+                }
+                self.emit(Ev::Activate(v, e.span, false));
+                if op.writes() {
+                    self.write(Place::View(v, Vec::new()), e.span, WriteKind::Swap);
+                }
                 self.emit(Ev::Use(v, e.span));
                 None
             }

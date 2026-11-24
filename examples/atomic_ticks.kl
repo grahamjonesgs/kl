@@ -1,0 +1,39 @@
+// Bare metal: atomic operations against a timer interrupt (milestone H).
+// The interrupt fires every 5000 cycles (50 µs) and adds to `events`
+// with fetch_add; the main program adds 100 000 times too, and checks
+// that nothing was lost. The 7-segment display shows how many interrupts
+// came, and cpu.cycle() times the main program's adds.
+use board;
+use cpu;
+use display;
+
+shared var events: u32 = 0;
+shared var ticks: u32 = 0;
+
+interrupt Timer.tick {
+    events.fetch_add(1);
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 5_000;
+    Timer.mask.timer = 1;
+    let start = cpu.cycle();
+    let n: u32 = 100_000;
+    for i in 0..n {
+        events.fetch_add(1);
+    }
+    let cycles = cpu.cycle() - start;
+    Timer.mask.timer = 0;
+    let t = ticks;
+    Seg7.all = display.bcd(t);
+    Board.leds = 0xFFFF;
+    print("the interrupt came: ", t > 100, "\n");
+    print("nothing lost: ", events == n + t, "\n");
+    print("under 200 cycles an add: ", cycles / n as u64 < 200, "\n");
+}
+
+// targets: baremetal
+// out: the interrupt came: true
+// out: nothing lost: true
+// out: under 200 cycles an add: true

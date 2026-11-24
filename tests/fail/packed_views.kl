@@ -1,0 +1,55 @@
+// Milestone H: a pointer or slice to a field of a packed struct that may
+// be misaligned is refused, as in Rust (E0793): KlaussCPU's 16- and 32-bit
+// stores and LR/SC trap on a misaligned address. Copying the value out and
+// assigning it back are fine.
+#[repr(packed)]
+struct Hdr {
+    kind: u8,
+    len: u32,
+    bytes: [4]u8,
+    words: [2]u16,
+    inner: Inner,
+}
+
+struct Inner {
+    a: u16,
+    b: u32,
+}
+
+impl Inner {
+    fn sum(self) -> u32 {
+        self.a as u32 + self.b
+    }
+}
+
+fn takes(p: *u32) {}
+
+fn main() {
+    var h = Hdr { kind: 1, len: 2, bytes: [0; 4], words: [0; 2], inner: Inner { a: 1, b: 2 } };
+    let ok1 = &h.kind;
+    let ok2 = h.bytes[..];
+    let ok3 = &h.bytes[1];
+    let ok4 = h.len;
+    h.len = 7;
+    takes(&h.len);
+    let w = h.words[..];
+    let e = &h.words[1];
+    let i = &h.inner;
+    let b = &h.inner.b;
+    let s = h.inner.sum();
+    var copy = h.inner;
+    let fine = copy.sum();
+}
+
+// error: packed_views.kl:34:12: error: can't point to this u32: it is in the field `len` of the packed struct `Hdr`, which may be misaligned
+// error: note: a pointer or slice to a u32 must be 4-aligned, and KlaussCPU's 16- and 32-bit stores and LR/SC trap on a misaligned address
+// error: help: copy it into a local first (`let v = x.len;`), and write it back with an assignment
+// error: packed_views.kl:35:13: error: can't slice this [2]u16: it is in the field `words` of the packed struct `Hdr`
+// error: packed_views.kl:36:14: error: can't point to this u16: it is in the field `words` of the packed struct `Hdr`
+// error: packed_views.kl:37:14: error: can't point to this Inner: it is in the field `inner` of the packed struct `Hdr`
+// error: packed_views.kl:38:14: error: can't point to this u32: it is in the field `inner` of the packed struct `Hdr`
+// error: packed_views.kl:39:13: error: can't call a method of this Inner: it is in the field `inner` of the packed struct `Hdr`
+// no-error: packed_views.kl:29
+// no-error: packed_views.kl:30
+// no-error: packed_views.kl:31
+// no-error: packed_views.kl:41

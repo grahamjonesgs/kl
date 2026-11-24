@@ -1,0 +1,73 @@
+// Milestone H: lib/cpu.kl's intrinsics on the PC's mock, which logs each:
+// the system registers (a file of them; CYCLE is the mock's time, 100
+// cycles per access), the cache operations as the register accesses bare
+// metal makes (with the range operations, CPU_FEATURES[27], set here: a
+// range covers its partial first line; above 2048 lines a clean is the
+// whole cache), DELAY and WAIT (the mock's time runs on, to the timer's
+// expiry, which sets its pending bit: not set before, as the timer starts
+// with the board's period, 0xfffff).
+use cpu;
+use board;
+
+fn main() {
+    let c0 = cpu.cycle();
+    unsafe {
+        cpu.mtsr(cpu.Sr.SCRATCH1, 0x1234);
+        cpu.mtsr(cpu.Sr.TP, 7);
+    }
+    let a = cpu.mfsr(cpu.Sr.SCRATCH1);
+    let b = cpu.mfsr(cpu.Sr.TP);
+    let s = cpu.mfsr(cpu.Sr.STATUS);
+    cpu.dcache_clean_range(0x1008, 40);
+    cpu.dcache_clean_range(0x2000, 2049 * 32);
+    cpu.icache_invalidate_range(0x3000, 64);
+    cpu.fence();
+    cpu.delay(2);
+    // What a handler of the timer would set up (bare metal's runtime does
+    // for `interrupt Timer.tick`): without, WAIT would sleep for good.
+    Timer.vec0 = 0x100;
+    Timer.mask = 1;
+    Timer.period = 50_000;
+    let p0 = Timer.pending.timer;
+    cpu.wait();
+    let p = Timer.pending.timer;
+    let c1 = cpu.cycle();
+    print(a == 0x1234, " ", b, " ", s, " ", p0, " ", p, " ", c1 - c0 >= 2 * 8192 + 50_000, "\n");
+}
+
+// targets: x86
+// mock: 0xf00f0048=0x8000000
+// out: true 7 0 false true true
+// mmio: mfsr  Sr.CYCLE @0x8 -> 0x0
+// mmio: mtsr  Sr.SCRATCH1 @0x6 = 0x1234
+// mmio: mtsr  Sr.TP @0x7 = 0x7
+// mmio: mfsr  Sr.SCRATCH1 @0x6 -> 0x1234
+// mmio: mfsr  Sr.TP @0x7 -> 0x7
+// mmio: mfsr  Sr.STATUS @0x0 -> 0x0
+// mmio: read  Timer.cpu_features @0xf00f0048 -> 0x8000000
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.op_addr @0xf0050030 = 0x1000
+// mmio: write Cache.op_len @0xf0050038 = 0x30
+// mmio: write Cache.ctrl @0xf0050000 = 0x10
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Timer.cpu_features @0xf00f0048 -> 0x8000000
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.ctrl @0xf0050000 = 0x2
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Timer.cpu_features @0xf00f0048 -> 0x8000000
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: write Cache.op_addr @0xf0050030 = 0x3000
+// mmio: write Cache.op_len @0xf0050038 = 0x40
+// mmio: write Cache.ctrl @0xf0050000 = 0x40
+// mmio: read  Cache.status @0xf0050010 -> 0x0
+// mmio: delay cpu @0x0 units 0x2
+// mmio: write Timer.vec0 @0xf00f0010 = 0x100
+// mmio: write Timer.mask @0xf00f0000 = 0x1
+// mmio: write Timer.period @0xf00f0030 = 0xc350
+// mmio: read  Timer.pending @0xf00f0008 -> 0x0
+// mmio: wait  cpu @0x0 cycles 0xc289
+// mmio: read  Timer.pending @0xf00f0008 -> 0x1
+// mmio: mfsr  Sr.CYCLE @0x8 -> 0x10e41

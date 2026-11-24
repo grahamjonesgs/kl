@@ -1,0 +1,60 @@
+// Milestone H, bare metal: lib/cpu.kl's intrinsics as instructions on
+// klausscc. A system register written and read back (MTSR, MFSR); the
+// cycle counter across DELAYR (8192 cycles a unit); WAIT woken by a timer
+// interrupt whose handler counts; DCBZ zeroing a 32-byte line; the cache
+// operations around data the CPU wrote and reads back; a fence.
+use board;
+use cpu;
+
+shared var ticks: u32 = 0;
+
+#[align(32)]
+var LINE: [64]u8 = [0; 64];
+
+interrupt Timer.tick {
+    ticks += 1;
+}
+
+fn main() {
+    unsafe {
+        cpu.mtsr(cpu.Sr.SCRATCH0, 0xfeed);
+    }
+    print("scratch ", cpu.mfsr(cpu.Sr.SCRATCH0) == 0xfeed, "\n");
+    print("supervisor ", cpu.mfsr(cpu.Sr.STATUS) & 1 == 0, "\n");
+    let c0 = cpu.cycle();
+    cpu.delay(3);
+    let c1 = cpu.cycle();
+    print("delay ", c1 - c0 >= 3 * 8192, "\n");
+
+    Timer.period = 20_000;
+    Timer.mask.timer = 1;
+    cpu.wait();
+    cpu.wait();
+    Timer.mask.timer = 0;
+    print("woken ", ticks >= 2, "\n");
+
+    for i in 0..64 {
+        LINE[i] = i as u8 + 1;
+    }
+    let at = &LINE as u64;
+    cpu.dcache_clean_range(at, 64);
+    unsafe {
+        cpu.dcbz(at + 32);
+    }
+    cpu.fence();
+    print("dcbz ", LINE[31], " ", LINE[32], " ", LINE[63], "\n");
+    cpu.dcache_invalidate_range(at, 64);
+    cpu.dcache_flush();
+    cpu.dcache_invalidate();
+    cpu.icache_invalidate_range(at, 64);
+    cpu.icache_invalidate();
+    print("kept ", LINE[0], " ", LINE[31], "\n");
+}
+
+// targets: baremetal
+// out: scratch true
+// out: supervisor true
+// out: delay true
+// out: woken true
+// out: dcbz 32 0 0
+// out: kept 1 32

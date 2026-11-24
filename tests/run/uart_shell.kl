@@ -1,10 +1,10 @@
 // lib/uart.kl: a command shell's input. The keys typed are the
 // `// uart-in:` lines: on bare metal klausscc types them into the UART, on
-// the PC the mock's RX_DATA reads them (and STATUS reads 0, a byte always
-// there). `print` goes to the UART on bare metal and to stdout on the PC,
-// so the prompts and the echo show only in the UART output. Backspace and
-// DEL erase, Ctrl-U erases the line, other control bytes are ignored, and
-// CR LF is one Enter.
+// the PC into the mock's RX FIFO (milestone H). `print` goes to the UART on
+// bare metal and to stdout on the PC, where the mock's TX_DATA writes too,
+// so the prompts, the echo and the results come out the same on both.
+// Backspace and DEL erase, Ctrl-U erases the line, other control bytes are
+// ignored, and CR LF is one Enter.
 use uart;
 
 fn main() {
@@ -33,12 +33,6 @@ fn main() {
 // uart-in: \x01ok\x7f\x7fyes\r
 // uart-in: \r
 // uart-in: \b\bquit\r
-// out: [help] 4
-// out: [abc] 3
-// out: [three] 5
-// out: [yes] 3
-// out: [] 0
-// out: 5 lines
 // uart: kl shell
 // uart: > help
 // uart: [help] 4

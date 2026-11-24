@@ -1,0 +1,102 @@
+// Milestone H review (MAJOR 1): `#[link_section]` is an unsafe attribute,
+// written `#[unsafe(link_section = "...")]` as in Rust 2024, and even then
+// the sections the toolchain gives a meaning to are refused; a zero-filled
+// section can't hold a non-zero initial value.
+#[link_section = ".kl_dma"]
+var Safe: u64 = 0;
+
+#[unsafe(link_section = ".init_array")]
+var Boom: u64 = 0x4141414141;
+
+#[unsafe(link_section = ".init_array.100")]
+var Boom2: u64 = 1;
+
+#[unsafe(link_section = ".fini_array")]
+var Fini: u64 = 1;
+
+#[unsafe(link_section = ".preinit_array")]
+var Pre: u64 = 1;
+
+#[unsafe(link_section = ".ctors")]
+var Ctor: u64 = 1;
+
+#[unsafe(link_section = ".text")]
+var Code: u64 = 1;
+
+#[unsafe(link_section = ".text.hot")]
+var Hot: u64 = 1;
+
+#[unsafe(link_section = ".tdata")]
+var Tls: u64 = 1;
+
+#[unsafe(link_section = ".tbss")]
+var Tls0: u64 = 0;
+
+#[unsafe(link_section = ".got.plt")]
+var Got: u64 = 1;
+
+#[unsafe(link_section = ".plt")]
+var Plt: u64 = 1;
+
+#[unsafe(link_section = ".eh_frame")]
+var Eh: u64 = 1;
+
+#[unsafe(link_section = ".dynamic")]
+var Dyn: u64 = 1;
+
+#[unsafe(link_section = ".interp")]
+var Interp: u64 = 1;
+
+#[unsafe(link_section = ".init")]
+var Init: u64 = 1;
+
+#[unsafe(link_section = ".data.rel.ro")]
+var Relro: u64 = 1;
+
+#[unsafe(link_section = ".bss")]
+var Bss: u64 = 7;
+
+#[unsafe(link_section = ".sbss.x")]
+var Sbss: [2]u32 = [0, 1];
+
+#[unsafe(link_section = ".bss.kl")]
+var BssZero: [4]u64 = [0; 4];
+
+#[unsafe(align(8))]
+var Al: u64 = 0;
+
+#[unsafe(link_section = ".kl_dma")]
+var Dma: u64 = 5;
+
+#[unsafe(link_section = ".initial")]
+var NotInit: u64 = 5;
+
+fn main() {}
+
+// error: link_section.kl:5:1: error: `link_section` is an unsafe attribute: write `#[unsafe(link_section = "...")]`
+// error: help: wrap it in `unsafe(...)`, as Rust 2024 does
+// error: link_section.kl:8:25: error: a variable can't go in the section `.init_array`: the C runtime calls each word in it as a function before `main`
+// error: link_section.kl:11:25: error: a variable can't go in the section `.init_array.100`
+// error: link_section.kl:14:25: error: a variable can't go in the section `.fini_array`
+// error: link_section.kl:17:25: error: a variable can't go in the section `.preinit_array`
+// error: link_section.kl:20:25: error: a variable can't go in the section `.ctors`
+// error: link_section.kl:23:25: error: a variable can't go in the section `.text`: it holds the program's code
+// error: link_section.kl:26:25: error: a variable can't go in the section `.text.hot`
+// error: link_section.kl:29:25: error: a variable can't go in the section `.tdata`: it holds thread-local data
+// error: link_section.kl:32:25: error: a variable can't go in the section `.tbss`
+// error: link_section.kl:35:25: error: a variable can't go in the section `.got.plt`
+// error: link_section.kl:38:25: error: a variable can't go in the section `.plt`
+// error: link_section.kl:41:25: error: a variable can't go in the section `.eh_frame`
+// error: link_section.kl:44:25: error: a variable can't go in the section `.dynamic`
+// error: link_section.kl:47:25: error: a variable can't go in the section `.interp`
+// error: link_section.kl:50:25: error: a variable can't go in the section `.init`
+// error: link_section.kl:53:25: error: a variable can't go in the section `.data.rel.ro`
+// error: link_section.kl:57:16: error: a variable in the section `.bss` must start as zero
+// error: link_section.kl:60:20: error: a variable in the section `.sbss.x` must start as zero
+// error: link_section.kl:65:3: error: `align` isn't an unsafe attribute
+// no-error: link_section.kl:62
+// no-error: link_section.kl:66
+// no-error: link_section.kl:68
+// no-error: link_section.kl:69
+// no-error: link_section.kl:71
+// no-error: link_section.kl:72

@@ -334,7 +334,7 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
             let (s, a) = size_align(e, d);
             ((s * *n as u128).min(HUGE), a)
         }
-        Type::Struct(id) => record_layout(d.structs[*id].fields.iter().map(|(_, t)| t), d),
+        Type::Struct(id) => struct_layout(&d.structs[*id], d),
         Type::Enum(id) => {
             let b = d.enums[*id].tag.bits() as u128 / 8;
             (b, b)
@@ -365,6 +365,247 @@ pub fn record_layout<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> (u
     (size.div_ceil(align) * align, align)
 }
 
+/// Size and alignment of a struct: as `record_layout`, or with
+/// `#[repr(packed)]` its fields one after the other at alignment 1, and
+/// with `#[repr(align(N))]` at least N-aligned, its size a multiple of
+/// that (milestone H, as Rust's and C's `__attribute__((packed))` /
+/// `alignas`).
+pub fn struct_layout(s: &StructDef, d: &Defs) -> (u128, u128) {
+    if s.packed {
+        let size = s.fields.iter().map(|(_, t)| size_align(t, d).0).fold(0u128, |a, b| (a + b).min(HUGE));
+        return (size, 1);
+    }
+    let (size, align) = record_layout(s.fields.iter().map(|(_, t)| t), d);
+    let align = align.max(s.align.unwrap_or(1));
+    ((size.div_ceil(align) * align).min(HUGE), align)
+}
+
+/// The offset of each field of a struct (or tuple) in bytes, as
+/// `struct_layout` lays them out.
+pub fn field_offsets(s: &StructDef, d: &Defs) -> Vec<u128> {
+    let mut at = 0u128;
+    let mut out = Vec::with_capacity(s.fields.len());
+    for (_, t) in &s.fields {
+        let (size, align) = size_align(t, d);
+        if !s.packed {
+            at = at.div_ceil(align) * align;
+        }
+        out.push(at);
+        at = (at + size).min(HUGE);
+    }
+    out
+}
+
+/// The offset of each value of a record laid out as `record_layout` does
+/// (a variant's payload).
+pub fn record_offsets<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> Vec<u128> {
+    let mut at = 0u128;
+    let mut out = Vec::new();
+    for t in fields {
+        let (size, align) = size_align(t, d);
+        at = at.div_ceil(align) * align;
+        out.push(at);
+        at = (at + size).min(HUGE);
+    }
+    out
+}
+
+/// Does `t`'s layout use `#[repr(packed)]` or `#[repr(align(N))]`
+/// anywhere (milestone H)? Such a value can't be passed to C by value
+/// (cabi.rs), only through a pointer.
+pub fn has_repr(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<StructId>) -> bool {
+        match t {
+            Type::Array(e, _) => go(e, d, seen),
+            Type::Struct(id) => {
+                if seen.contains(id) {
+                    return false;
+                }
+                let s = &d.structs[*id];
+                if s.packed || s.align.is_some() {
+                    return true;
+                }
+                seen.push(*id);
+                let r = s.fields.iter().any(|(_, f)| go(f, d, seen));
+                seen.pop();
+                r
+            }
+            Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen))),
+            _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}
+
+/// How klc's IR writes each struct and tagged union (milestone H). Most
+/// are LLVM's natural layout of their fields, which is klc's
+/// (`record_layout`), and keep the IR they always had. A packed struct is
+/// a packed LLVM struct `<{ ... }>`. LLVM has no aligned struct type, so a
+/// struct whose layout differs from LLVM's natural one (an
+/// `#[repr(align(N))]` struct, or one holding such a type) is "explicit":
+/// a packed LLVM struct with every padding byte written as `[k x i8]`, and
+/// its fields at klc's offsets; a tagged union holding one is too, as
+/// `<{ tag, [pad x i8], [payload x i8], [tail x i8] }>`.
+pub struct LlLayouts {
+    /// Per struct: None for a natural one, else (explicit) each field's
+    /// index among the LLVM elements.
+    pub structs: Vec<Option<Vec<usize>>>,
+    /// Per enum: an explicit tagged union.
+    pub enums: Vec<bool>,
+    /// Per struct: LLVM's alignment of its type.
+    pub struct_align: Vec<u128>,
+}
+
+impl LlLayouts {
+    pub fn new(d: &Defs) -> LlLayouts {
+        let mut l = LlLayouts { structs: Vec::new(), enums: Vec::new(), struct_align: Vec::new() };
+        let mut memo_s: Vec<Option<bool>> = vec![None; d.structs.len()];
+        let mut memo_e: Vec<Option<bool>> = vec![None; d.enums.len()];
+        for id in 0..d.structs.len() {
+            let explicit = struct_explicit(id, d, &mut memo_s, &mut memo_e);
+            let map = explicit.then(|| explicit_elems(d.structs[id].fields.iter().map(|(_, t)| t), &field_offsets(&d.structs[id], d), struct_layout(&d.structs[id], d).0, d).1);
+            l.structs.push(map);
+        }
+        for id in 0..d.enums.len() {
+            l.enums.push(enum_explicit(id, d, &mut memo_s, &mut memo_e));
+        }
+        // LLVM's alignment of each struct, leaves first (memoized: a type
+        // may hold another many times over).
+        let mut sa: Vec<Option<u128>> = vec![None; d.structs.len()];
+        for id in 0..d.structs.len() {
+            l.struct_align_of(id, d, &mut sa);
+        }
+        l.struct_align = sa.into_iter().map(|a| a.unwrap_or(1)).collect();
+        l
+    }
+
+    fn struct_align_of(&self, id: StructId, d: &Defs, sa: &mut Vec<Option<u128>>) -> u128 {
+        if let Some(a) = sa[id] {
+            return a;
+        }
+        let s = &d.structs[id];
+        let a = if s.packed || self.structs[id].is_some() {
+            1
+        } else {
+            let mut a = 1;
+            for (_, f) in &s.fields {
+                a = a.max(self.align_with(f, d, sa));
+            }
+            a
+        };
+        sa[id] = Some(a);
+        a
+    }
+
+    fn align_with(&self, t: &Type, d: &Defs, sa: &mut Vec<Option<u128>>) -> u128 {
+        match t {
+            Type::Struct(id) => self.struct_align_of(*id, d, sa),
+            Type::Tagged(id) if self.enums[*id] => 1,
+            Type::Array(e, _) => self.align_with(e, d, sa),
+            _ => size_align(t, d).1,
+        }
+    }
+
+    /// LLVM's ABI alignment of the type klc's IR writes for `t`.
+    pub fn align(&self, t: &Type, d: &Defs) -> u128 {
+        match t {
+            Type::Struct(id) => self.struct_align[*id],
+            Type::Tagged(id) if self.enums[*id] => 1,
+            Type::Array(e, _) => self.align(e, d),
+            _ => size_align(t, d).1,
+        }
+    }
+}
+
+/// LLVM's ABI alignment of the type klc's IR writes for `t` (see
+/// `LlLayouts`).
+fn ll_align(t: &Type, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<bool>>) -> u128 {
+    match t {
+        Type::Struct(id) => {
+            if d.structs[*id].packed || struct_explicit(*id, d, ms, me) {
+                1
+            } else {
+                d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1)
+            }
+        }
+        Type::Tagged(id) => {
+            if enum_explicit(*id, d, ms, me) {
+                1
+            } else {
+                let e = &d.enums[*id];
+                (e.tag.bits() as u128 / 8).max(e.payload_layout(d).1)
+            }
+        }
+        Type::Array(e, _) => ll_align(e, d, ms, me),
+        _ => size_align(t, d).1,
+    }
+}
+
+/// Do LLVM's natural offsets of these fields differ from klc's: is a
+/// field's LLVM alignment not klc's?
+fn fields_mismatch<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<bool>>) -> bool {
+    for f in fields {
+        if ll_align(f, d, ms, me) != size_align(f, d).1 {
+            return true;
+        }
+    }
+    false
+}
+
+fn struct_explicit(id: StructId, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<bool>>) -> bool {
+    if let Some(Some(b)) = ms.get(id) {
+        return *b;
+    }
+    let s = &d.structs[id];
+    let b = !s.packed && (s.align.is_some_and(|a| a > record_layout(s.fields.iter().map(|(_, t)| t), d).1) || fields_mismatch(s.fields.iter().map(|(_, t)| t), d, ms, me));
+    if id < ms.len() {
+        ms[id] = Some(b);
+    }
+    b
+}
+
+fn enum_explicit(id: EnumId, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<bool>>) -> bool {
+    if let Some(Some(b)) = me.get(id) {
+        return *b;
+    }
+    let e = &d.enums[id];
+    let b = e.tagged && (e.payload_layout(d).1 > 8 || e.variants.iter().any(|v| fields_mismatch(v.fields.iter(), d, ms, me)));
+    if id < me.len() {
+        me[id] = Some(b);
+    }
+    b
+}
+
+/// Does a variant's payload with these values need an explicit LLVM
+/// layout (`payload_ty`)?
+pub fn payload_explicit(fields: &[Type], d: &Defs) -> bool {
+    let mut ms = vec![None; d.structs.len()];
+    let mut me = vec![None; d.enums.len()];
+    fields_mismatch(fields.iter(), d, &mut ms, &mut me)
+}
+
+/// The LLVM elements of an explicit record: each field's offset given,
+/// gaps as byte arrays, and the tail to `size`: the element types' sizes
+/// and each field's element index. (The caller writes the types.)
+pub fn explicit_elems<'t>(fields: impl Iterator<Item = &'t Type>, offsets: &[u128], size: u128, d: &Defs) -> (Vec<Option<u128>>, Vec<usize>) {
+    // Each element: Some(gap bytes) or None for the next field.
+    let mut elems = Vec::new();
+    let mut map = Vec::new();
+    let mut at = 0u128;
+    for (t, &off) in fields.zip(offsets) {
+        if off > at {
+            elems.push(Some(off - at));
+        }
+        map.push(elems.len());
+        elems.push(None);
+        at = off + size_align(t, d).0;
+    }
+    if size > at {
+        elems.push(Some(size - at));
+    }
+    (elems, map)
+}
+
 /// The type definitions that types refer to by id.
 #[derive(Clone, Copy)]
 pub struct Defs<'a> {
@@ -379,6 +620,10 @@ pub struct StructDef {
     /// A tuple type (milestone Q), `(i64, str)`: an anonymous struct in the
     /// struct table (`Structs::tuple`) whose fields are named `0`, `1`, ...
     pub tuple: bool,
+    /// `#[repr(packed)]` (milestone H): no padding, alignment 1.
+    pub packed: bool,
+    /// `#[repr(align(N))]` (milestone H): at least N-aligned.
+    pub align: Option<u128>,
 }
 
 /// Is `t` a tuple type (milestone Q)?
@@ -652,7 +897,7 @@ impl Structs {
         let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
-        let id = self.push(StructDef { name, fields, tuple: true });
+        let id = self.push(StructDef { name, fields, tuple: true, packed: false, align: None });
         self.tuples.borrow_mut().insert(elems, id);
         id
     }

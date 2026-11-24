@@ -249,6 +249,13 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("a tuple ({}) can't cross to C: Kl's tuples have no C layout", show(t)),
             "declare a struct with the same fields (C sees a struct), or pass the values one by one",
         ),
+        // Milestone H: a packed or `#[repr(align(N))]` struct has C's
+        // layout in memory, but C's calling conventions treat such structs
+        // specially, which klc doesn't follow: pass a pointer.
+        Type::Struct(_) if pos != Pos::Memory && crate::types::has_repr(t, d) => no(
+            format!("{} is (or holds) a `#[repr(packed)]` or `#[repr(align(N))]` struct, which klc passes to C only through a pointer", show(t)),
+            &format!("pass a pointer (`*{0}` or `*const {0}`): C sees the same layout", show(t)),
+        ),
         Type::Struct(id) => {
             if seen.contains(id) {
                 return None;
@@ -297,7 +304,7 @@ pub fn reserved(name: &str) -> bool {
 /// `extern fn` is fine.) tests/suite.rs `runtime_symbols_reserved` checks
 /// the list against klrt.c's objects.
 pub const RUNTIME_LIBC: &[&str] = &[
-    "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "free", "fwrite", "getenv",
+    "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv",
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
     "stderr", "stdout", "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",

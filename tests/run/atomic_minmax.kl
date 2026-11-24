@@ -1,0 +1,38 @@
+// Milestone H review (X1): fetch_max and fetch_min compare as the type is
+// signed or not: a u64 with its high bit set is the largest, an i32's
+// negatives the smallest; at every width, and through a pointer.
+shared var a: u64 = 1;
+shared var b: u8 = 1;
+shared var c: i32 = -5;
+shared var d: u16 = 0x8000;
+shared var e: i8 = -100;
+shared var f: u32 = 7;
+shared var g: i64 = -1;
+
+fn main() {
+    let o1 = a.fetch_max(0x8000_0000_0000_0000);
+    let o2 = b.fetch_max(200);
+    let o3 = c.fetch_max(-7);
+    let o4 = d.fetch_min(1);
+    let o5 = c.fetch_min(-9);
+    print(o1, " ", a.load(), " ", o2, " ", b.load(), " ", o3, " ", c.load(), " ", o4, " ", d.load(), " ", o5, "\n");
+    let o6 = e.fetch_max(5);
+    let o7 = e.fetch_min(-128);
+    let o8 = f.fetch_min(0xffff_fff0);
+    let o9 = f.fetch_max(0xffff_fff0);
+    let o10 = g.fetch_min(-0x8000_0000_0000_0000);
+    let o11 = a.fetch_min(2);
+    print(o6, " ", o7, " ", e.load(), " ", o8, " ", o9, " ", f.load(), " ", o10, " ", g.load(), " ", o11, " ", a.load(), "\n");
+    var x: u32 = 0x8000_0000;
+    var y: i16 = -2;
+    let p = &x;
+    let q = &y;
+    let o12 = p.fetch_max(1);
+    let o13 = q.fetch_max(1);
+    let o14 = q.fetch_min(-3);
+    print(o12, " ", x, " ", o13, " ", o14, " ", y, "\n");
+}
+
+// out: 1 9223372036854775808 1 200 -5 -9 32768 1 -5
+// out: -100 5 -128 7 7 4294967280 -1 -9223372036854775808 9223372036854775808 2
+// out: 2147483648 2147483648 -2 1 -3
