@@ -1238,6 +1238,47 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     if o.status.code() != Some(1) || !missed.is_empty() {
         return Err(format!("export fns of the runtime's C library functions {missed:?} aren't rejected:\n{err}"));
     }
+    // Milestone N's review: the functions klc's f64 code calls (libm's,
+    // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
+    // f64 programs' objects at -O0 and -O2, can't be exported either.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut fsyms: Vec<String> = Vec::new();
+    for prog in ["tests/run/float_methods.kl", "tests/run/float_exact.kl", "tests/run/float_basics.kl", "examples/sensor_maths.kl"] {
+        for (target, cc, triple) in [("x86_64-linux", PathBuf::from("clang"), "x86_64-unknown-linux-gnu"), ("klausscpu-none", bin.join("clang"), "klausscpu-unknown-elf")] {
+            if target != "x86_64-linux" && !cc.exists() {
+                continue;
+            }
+            let ll = dir.join("f.ll");
+            let o = Command::new(KLC).current_dir(root).args(["build", prog, "--target", target, "--emit-ll", "-o"]).arg(&ll).output().expect("can't run klc");
+            if !o.status.success() {
+                return Err(format!("klc build {prog} --target {target}:\n{}", show(&o.stderr)));
+            }
+            for opt in ["-O0", "-O2"] {
+                let obj = dir.join("f.o");
+                let o = Command::new(&cc).arg(format!("--target={triple}")).args([opt, "-c", "-x", "ir"]).arg(&ll).arg("-o").arg(&obj).output().map_err(|e| format!("can't run {}: {e}", cc.display()))?;
+                if !o.status.success() {
+                    return Err(format!("{} {prog} {target} {opt}:\n{}", cc.display(), show(&o.stderr)));
+                }
+                let o = Command::new(bin.join("llvm-nm")).arg("--undefined-only").arg(&obj).output().map_err(|e| format!("can't run llvm-nm: {e}"))?;
+                for l in show(&o.stdout).lines() {
+                    if let Some(s) = l.split_whitespace().last().filter(|s| !s.starts_with("kl_") && !syms.iter().any(|x| x == s) && !fsyms.iter().any(|x| x == s)) {
+                        fsyms.push(s.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if !fsyms.iter().any(|s| s == "sin") || !fsyms.iter().any(|s| s == "floor") {
+        return Err(format!("the f64 programs' objects don't call libm: {fsyms:?}"));
+    }
+    let prog: String = fsyms.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
+    std::fs::write(&f, prog).unwrap();
+    let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+    let err = show(&o.stderr);
+    let missed: Vec<&String> = fsyms.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
+    if o.status.code() != Some(1) || !missed.is_empty() {
+        return Err(format!("export fns of the functions klc's f64 code calls {missed:?} aren't rejected:\n{err}"));
+    }
     Ok(())
 }
 
@@ -1945,7 +1986,7 @@ fn main() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         if debug::available() {
-            jobs.push(("export fn can't take a C library name the runtime calls".into(), Box::new(runtime_symbols_reserved)));
+            jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }
         jobs.push(("the Linux runtime against a fake driver".into(), Box::new(linux_backend)));
         if sibling("klaussCPU/MMIO_MAP.md").exists() {

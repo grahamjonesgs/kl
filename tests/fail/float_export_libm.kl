@@ -1,0 +1,26 @@
+// Milestone N's review: an `export fn` can't take the name of a function
+// klc's f64 code calls, libm's (the methods', `%`'s, the intrinsics' and
+// what LLVM's optimiser calls instead) or compiler-rt's soft float: it
+// would replace them. Declaring one `extern` is fine.
+extern fn cos(x: f64) -> f64;
+export fn sin(x: f64) -> f64 { x }
+export fn fmod(x: f64, y: f64) -> f64 { x }
+export fn floor(x: f64) -> f64 { x }
+export fn exp2(x: f64) -> f64 { x }
+export fn __adddf3(x: f64, y: f64) -> f64 { x }
+export fn __fixdfdi(x: f64) -> i64 { 0 }
+export fn __unorddf2(x: f64, y: f64) -> i32 { 0 }
+export fn sine(x: f64) -> f64 { x }
+fn main() {
+    print(0.5.sin(), "\n");
+}
+
+// error: float_export_libm.kl:6:11: error: `sin` is the C library's (libm's) function klc's f64 code calls, so an `export fn` can't take its name
+// error: float_export_libm.kl:7:11: error: `fmod` is the C library's (libm's) function
+// error: float_export_libm.kl:8:11: error: `floor` is the C library's (libm's) function
+// error: float_export_libm.kl:9:11: error: `exp2` is the C library's (libm's) function
+// error: float_export_libm.kl:10:11: error: `__adddf3` is compiler-rt's soft-float function klc's f64 code calls
+// error: float_export_libm.kl:11:11: error: `__fixdfdi` is compiler-rt's soft-float function
+// error: float_export_libm.kl:12:11: error: `__unorddf2` is compiler-rt's soft-float function
+// no-error: `cos`
+// no-error: `sine`

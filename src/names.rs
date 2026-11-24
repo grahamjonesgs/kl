@@ -1387,6 +1387,15 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
+        if export && crate::cabi::f64_runtime(sym) {
+            let lib = if crate::cabi::F64_LIBM.contains(&sym) { "the C library's (libm's)" } else { "compiler-rt's soft-float" };
+            diags.push(
+                Diag::error(f.name.span, format!("`{sym}` is {lib} function klc's f64 code calls, so an `export fn` can't take its name"))
+                    .note(None, format!("the program would define `{sym}` in its place, and klc's f64 operations (its methods, `%`, or every operation on KlaussCPU's soft float) would call this function"))
+                    .help("rename the function"),
+            );
+            continue;
+        }
         // klc's `os` library calls the runtime's `kl_os_` functions, which
         // klc's own IR never declares (milestone S); its `text` and `fmt`
         // libraries the `kl_f64_` ones (milestone N).

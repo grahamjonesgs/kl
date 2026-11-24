@@ -367,6 +367,29 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "stderr", "stdout", "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",
 ];
 
+/// The C library's (libm's) functions klc's f64 code calls (milestone N's
+/// review): the methods' (`hir::FloatOp::libm`), the ones LLVM calls for
+/// `%` (`fmod`) and for its intrinsics on a target without the
+/// instruction (`floor`, `sqrt`, ... on KlaussCPU and x86-64's baseline),
+/// and the ones its optimiser may call instead (`exp2` for
+/// `2.0.powf(x)`, `ldexp`, `exp10`, `sincos`). An `export fn` of one
+/// would take the C library's place for klc's f64 operations. (Declaring
+/// one as an `extern fn` is fine; a method's function must then have C's
+/// type, check/float.rs.)
+pub const F64_LIBM: &[&str] = &[
+    "acos", "asin", "atan", "atan2", "ceil", "copysign", "cos", "exp", "exp10", "exp2", "fabs", "floor", "fmod", "hypot", "ldexp",
+    "log", "log10", "log2", "pow", "round", "sin", "sincos", "sqrt", "tan", "trunc",
+];
+
+/// Is `name` one that klc's f64 code calls (milestone N's review): a
+/// libm function of `F64_LIBM`, or one of compiler-rt's double routines,
+/// which soft float on KlaussCPU calls for every operation (`__adddf3`,
+/// `__ltdf2`, `__unorddf2`, `__fixdfdi`, `__floatundidf`, `__powidf2`,
+/// ...: every `__` name with `df` in it)?
+pub fn f64_runtime(name: &str) -> bool {
+    F64_LIBM.contains(&name) || (name.starts_with("__") && name.contains("df"))
+}
+
 /// Do two Kl types mean the same C type, as far as calling it goes (a C
 /// function declared twice)? Its calls then pass the same values the same
 /// way. A raw pointer is any pointer (C sees an opaque `void *`); other
