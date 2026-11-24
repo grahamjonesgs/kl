@@ -109,6 +109,11 @@ pub fn nobits_section(name: &str) -> bool {
 fn align_arg(name: &str, args: &[AttrArg], span: Span, diags: &mut Diags) -> Option<u128> {
     match args {
         [AttrArg::Int(n, at)] => {
+            // A literal too large for 64 bits was reported by the lexer
+            // (and reads 0): one message is enough.
+            if *n == 0 && diags.list.iter().any(|d| !d.warning && d.span == *at) {
+                return None;
+            }
             if !n.is_power_of_two() || *n > MAX_ALIGN {
                 diags.push(
                     Diag::error(*at, format!("`{name}({n})`: an alignment must be a power of two from 1 to {MAX_ALIGN}"))
@@ -150,7 +155,15 @@ pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
         if a.value.is_some() {
             diags.error(a.span, "`#[repr(...)]` takes no `=`");
         }
+        let mut words: Vec<(&str, Span)> = Vec::new();
         for arg in args {
+            if let AttrArg::Word(w) | AttrArg::Call(w, _, _) = arg {
+                if let Some((_, prev)) = words.iter().find(|(k, _)| *k == w.name) {
+                    diags.push(Diag::error(w.span, format!("`{}` is given twice in `#[repr(...)]`", w.name)).note(Some(*prev), "the first is here"));
+                    continue;
+                }
+                words.push((&w.name, w.span));
+            }
             match arg {
                 // Every Kl struct has C's layout already (milestone F).
                 AttrArg::Word(w) if w.name == "C" => {}

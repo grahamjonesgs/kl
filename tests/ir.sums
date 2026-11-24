@@ -1,4 +1,7 @@
 # FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)
+d4340f43f2794beb x86_64-linux tests/run/address_expr.kl
+c6b63d6d94ebb9f5 klausscpu-linux tests/run/address_expr.kl
+17c31807c023a54b klausscpu-none tests/run/address_expr.kl
 4a18fa8a8f87b43f x86_64-linux tests/run/alloc_len_panic.kl
 e1cf50b83f4d6ad5 klausscpu-linux tests/run/alloc_len_panic.kl
 80d9f4aefb9c45bf klausscpu-none tests/run/alloc_len_panic.kl
@@ -50,6 +53,9 @@ fa7e24f3ac29c816 klausscpu-none tests/run/assign_order.kl
 58cd033b194ad0b2 x86_64-linux tests/run/atomic_every.kl
 2894ecab77649c98 klausscpu-linux tests/run/atomic_every.kl
 98212f36e34c9471 klausscpu-none tests/run/atomic_every.kl
+cccde72d8613c30c x86_64-linux tests/run/atomic_minmax.kl
+ab3b2fd94d10f1b6 klausscpu-linux tests/run/atomic_minmax.kl
+d45c5d28c6985236 klausscpu-none tests/run/atomic_minmax.kl
 e4a68e278ea45e70 x86_64-linux tests/run/base_first_bl1.kl
 0928f1f173db391a klausscpu-linux tests/run/base_first_bl1.kl
 f1250c5d9ac2e7ba klausscpu-none tests/run/base_first_bl1.kl
@@ -128,6 +134,9 @@ f99be0eccad3d822 klausscpu-none tests/run/div_zero_panic.kl
 01817cd829cf9fd4 x86_64-linux tests/run/diverging.kl
 7ba586ddee9d293e klausscpu-linux tests/run/diverging.kl
 0deec2853c1788ee klausscpu-none tests/run/diverging.kl
+1556844277e9d459 x86_64-linux tests/run/dyn_align8.kl
+20cf657a6af912a7 klausscpu-linux tests/run/dyn_align8.kl
+ed48f63a1461f26d klausscpu-none tests/run/dyn_align8.kl
 08082c993273bae0 x86_64-linux tests/run/dyn_arrays.kl
 9b7fb86e3ec8f0b2 klausscpu-linux tests/run/dyn_arrays.kl
 24995f434bd4f9da klausscpu-none tests/run/dyn_arrays.kl
@@ -190,6 +199,9 @@ fb6703d3c32826b0 klausscpu-none tests/run/ffi_abi/main.kl
 bba27a85436998b3 x86_64-linux tests/run/ffi_abi_fit/main.kl
 8e71a18d180af8e2 klausscpu-linux tests/run/ffi_abi_fit/main.kl
 0b02e6eea11a695e klausscpu-none tests/run/ffi_abi_fit/main.kl
+9ff5b221b5cfa06a x86_64-linux tests/run/ffi_atomic/main.kl
+abc704046349b280 klausscpu-linux tests/run/ffi_atomic/main.kl
+bac32ce5c5909ca8 klausscpu-none tests/run/ffi_atomic/main.kl
 2bb875e88ae8cc4e x86_64-linux tests/run/ffi_ext/main.kl
 0c59ab16048bb360 klausscpu-linux tests/run/ffi_ext/main.kl
 65425793724caf30 klausscpu-none tests/run/ffi_ext/main.kl
@@ -313,6 +325,9 @@ d01c337feceb63ad klausscpu-linux tests/run/let_patterns.kl
 82af81b131d64da5 x86_64-linux tests/run/library_methods.kl
 6208c2ab2e550077 klausscpu-linux tests/run/library_methods.kl
 4994a102296a64f8 klausscpu-none tests/run/library_methods.kl
+b2e551b6140d0538 x86_64-linux tests/run/link_section.kl
+c551b2b6707114ee klausscpu-linux tests/run/link_section.kl
+cff1abecb57a76f2 klausscpu-none tests/run/link_section.kl
 d73487fde3c4ef51 x86_64-linux tests/run/linked_list.kl
 2f353c134d0e366b klausscpu-linux tests/run/linked_list.kl
 0e4de243e853f3c5 klausscpu-none tests/run/linked_list.kl
@@ -469,6 +484,9 @@ ee465434fcfa9e7a x86_64-linux tests/run/os_stdin_end.kl
 d1cea69b9daccbc0 klausscpu-linux tests/run/os_stdin_end.kl
 a17eba5e2f6c588a x86_64-linux tests/run/os_time.kl
 cb864e04cb6408b4 klausscpu-linux tests/run/os_time.kl
+362c4d88322106fb x86_64-linux tests/run/packed_agg.kl
+5d62b04999c9b795 klausscpu-linux tests/run/packed_agg.kl
+f639fc5de7e473eb klausscpu-none tests/run/packed_agg.kl
 d96939f8a80fd80f x86_64-linux tests/run/panic_builtin.kl
 18c7c77a7bea08e9 klausscpu-linux tests/run/panic_builtin.kl
 776d9ae442aaa99f klausscpu-none tests/run/panic_builtin.kl
@@ -636,6 +654,8 @@ ab96b3191dd10b5c x86_64-linux tests/run/word_count.kl
 14bc006e3c1ca712 klausscpu-linux tests/run/word_count.kl
 3bc17802fb4c5b8e klausscpu-none tests/run/word_count.kl
 c0a727f0bd54f6ee klausscpu-none tests/hw/atomic_irq.kl
+a8f0f933cf796747 x86_64-linux tests/hw/cache_range_wrap.kl
+56b242cf4d5cefc7 klausscpu-none tests/hw/cache_range_wrap.kl
 04e7b51809918722 x86_64-linux tests/hw/consuming_no_warning.kl
 3b7aaeb9c2ac6a04 klausscpu-none tests/hw/consuming_no_warning.kl
 a2e4bd10956107c4 x86_64-linux tests/hw/consuming_warning.kl
@@ -652,6 +672,16 @@ b9980768e7e25a40 klausscpu-none tests/hw/irq_ack.kl
 9b41508605cad3ad klausscpu-none tests/hw/irq_shared_copy.kl
 ec69dc42267124ee x86_64-linux tests/hw/linux_no_driver.kl
 425190f6942810c0 klausscpu-linux tests/hw/linux_no_driver.kl
+1fe7eae59d16c97c x86_64-linux tests/hw/mock_devices.kl
+38aaac542f7e25b4 klausscpu-none tests/hw/mock_devices.kl
+a62738edd2544832 x86_64-linux tests/hw/mock_old_rx.kl
+52825722024f39ef klausscpu-none tests/hw/mock_old_rx.kl
+11c914a4abc9106b x86_64-linux tests/hw/mock_uart_timing.kl
+e566897fb409a15d klausscpu-none tests/hw/mock_uart_timing.kl
+e9ad732b481c2fe2 x86_64-linux tests/hw/mock_uart_two.kl
+b10368ae22677726 klausscpu-none tests/hw/mock_uart_two.kl
+efc615a63315a826 x86_64-linux tests/hw/mock_wait_forever.kl
+fff5ed1175b98966 klausscpu-none tests/hw/mock_wait_forever.kl
 fd1898323f19c7ff x86_64-linux tests/hw/order.kl
 be2eef8561991eb9 klausscpu-linux tests/hw/order.kl
 c152d774c2b0be9d klausscpu-none tests/hw/order.kl

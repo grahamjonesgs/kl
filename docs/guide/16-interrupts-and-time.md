@@ -315,7 +315,8 @@ Every operation is sequentially consistent: Kl has no weaker orderings (Rust's
 `Ordering` argument is left out). On the PC they are x86's atomic
 instructions. On KlaussCPU, a single core, a load and a store are plain ones;
 a read-modify-write is a call of a small function: on bare metal it turns
-interrupts off around the plain operation (klausscpu-runtime's atomic.c);
+interrupts off around the plain operation (klausscpu-runtime's atomic.c,
+which klc links when the program, or a C file built with it, uses one);
 under Linux, where user mode can't turn interrupts off, it is a loop of LR/SC
 (load-reserved, store-conditional), which any interrupt or signal between the
 two makes fail and repeat (musl's). One debugger note: stepping instruction by

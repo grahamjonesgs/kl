@@ -1,0 +1,16 @@
+// Milestone H review (L2): an address computed from literals and u64s
+// converts to a raw pointer as a bare literal does: `(BASE + 4) as *raw T`
+// takes u64 (it was i64, and refused).
+let BASE: u64 = 0x1000;
+
+fn main() {
+    var buf: [8]u8 = [1, 2, 3, 4, 5, 6, 7, 8];
+    let a = &buf as u64;
+    let p = (0x1000 + 4) as *raw u8;
+    let q = (BASE + 4) as *raw u32;
+    let r = (a + 2) as *raw u8;
+    let s = (a + 2 * 3) as *raw u8;
+    print(p as u64, " ", q as u64, " ", unsafe { *r }, " ", unsafe { *s }, "\n");
+}
+
+// out: 4100 4100 3 7

@@ -453,15 +453,22 @@ fn build_baremetal(opts: &BuildOptions, dir: &Path, ll: &Path, klrt: &Path) -> R
     let mut glue = vec!["crt0.c", "uart_stubs.c", "syscalls.c", "stdio_handles.c"];
     // Atomic read-modify-writes (milestone H) are calls of `__sync_*`, which
     // klausscpu-runtime's src/atomic.c provides (interrupts off around the
-    // plain operation, in supervisor mode).
+    // plain operation, in supervisor mode). Linked when the IR has one, and
+    // with the program's C files (which may use C's atomics, or GCC's
+    // `__sync_*`, as klausscpu-runtime's own programs always link it):
+    // --gc-sections keeps only the functions used.
     let ir = std::fs::read_to_string(dir.join(ll)).unwrap_or_default();
+    let has_atomic_c = rt.join("src/atomic.c").exists() && rt.join("exc.h").exists();
     if ir.contains("atomicrmw ") || ir.contains("cmpxchg ") {
-        if !rt.join("src/atomic.c").exists() || !rt.join("exc.h").exists() {
+        if !has_atomic_c {
             return Err(format!(
                 "klc: the program uses atomic operations, and {} lacks src/atomic.c or exc.h (an older bare-metal kit: make a new one with tools/build-board-klc.sh)",
                 rt.display()
             ));
         }
+        glue.push("atomic.c");
+    } else if !opts.c_files.is_empty() && has_atomic_c {
+        // (An older kit without it links C files as before.)
         glue.push("atomic.c");
     }
     for f in &glue {

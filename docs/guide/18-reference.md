@@ -125,8 +125,9 @@ n=2 3 0 0 true 200
   parameter, function, type, field, variant or method).
   (`as` also follows a field's bits.)
 - **Built-in functions**: `print format alloc free append panic take swap
-  clone assert assert_eq assert_ne`. They can't be redefined or used as
-  values.
+  clone assert assert_eq assert_ne size_of align_of offset_of`. They can't
+  be redefined or used as values (the last three since milestone H: a
+  program's function of one of those names must be renamed).
 
 ## Types
 
@@ -607,7 +608,7 @@ bare metal.
 | `KLC_KLAUSSCC` | `klc test` | bare metal: the klausscc emulator (default: the checkout next to klc's, else `klausscc` on PATH) |
 | `KLC_TEST` | a test program | the number of the test to run (`klc test` sets it) |
 | `KL_MMIO_LOG` | the mock | a file for the access log (default: stderr, each line prefixed `mmio: `) |
-| `KL_MMIO_MOCK` | the mock | initial registers `A=V`, scripted changes `A@N=V`, `wait=enotty`, `wait=eperm`, comma-separated |
+| `KL_MMIO_MOCK` | the mock | initial registers `A=V`, scripted changes `A@N=V`, bytes typed into the UART `uart=HEX`, `wait=enotty`, `wait=eperm`, comma-separated |
 
 ## Panics and exit codes
 
@@ -876,7 +877,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   `every` (any number, sharing one timer: chapter 16).
 - **The Linux register whitelist** is the kernel driver's; `wait change` there
   works only for `waitable` registers (the switches).
-- **The mock is a register file**: no FIFOs, no device behaviour.
+- **The mock is a model of the devices programs wait on** (chapter 14):
+  the timer, the UART and the cache controller, with 100 cycles of mock
+  time an access; it runs no interrupt handlers, types a byte every 2000
+  cycles where klausscc counts instructions, and keeps a register
+  `KL_MMIO_MOCK` names plain.
 - **Bare metal on the board** replaces Linux until the next boot.
 - **`os`** (chapter 11) is for Linux only: no directories, file
   information, seeking, read-and-write files, processes or sockets; no

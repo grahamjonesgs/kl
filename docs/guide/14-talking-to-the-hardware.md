@@ -477,12 +477,18 @@ makes them plain registers again:
 
 | Device | What the mock does |
 |---|---|
-| time | every access takes 100 cycles of mock time (1 µs on the board); each read of `Timer.clock_ms` gives its value, then adds 1 and is a millisecond of mock time |
-| `Timer.count`, `Timer.period`, `Timer.pending` | the count runs with mock time from the last `period` write; when it passes the period it starts again from 0 and sets `pending.timer`, which stays set (the mock runs no handlers) |
-| `Uart.tx_data`, `Uart.status.tx_busy` | a byte written goes to standard output (on bare metal everything goes to the UART), and the transmitter is busy for 334 cycles; a byte written while it is busy is lost, and logged as `drop` |
-| `Uart.rx_data`, `Uart.status.rx_empty`, `rx_full` | what `KL_MMIO_MOCK`'s `uart=4b6c` typed (two hex digits a byte), one byte a read; `rx_empty` once none is left, `rx_full` while 16 or more wait |
+| time | every access takes 100 cycles of mock time (1 µs on the board), and so does each byte `print` writes to the busy UART (below); `Timer.clock_ms` is the mock time's milliseconds once the program has used the UART's registers, and before that (as before these devices existed) each read gives its value, then adds 1 and is a millisecond of mock time, so a delay loop's log stays short |
+| `Timer.count`, `Timer.period`, `Timer.pending` | the period starts as the board's, `0xfffff` (about 10.5 ms); the count runs with mock time from the last `period` write; when it passes the period it starts again from 0 and sets `pending.timer`, which stays set (the mock runs no handlers); `count` and `pending` ignore writes |
+| `Uart.tx_data`, `Uart.status.tx_busy` | a byte written goes to standard output (on bare metal everything goes to the UART), and the transmitter is busy for 334 cycles; a byte written while it is busy is lost, and logged as `drop`. Standard output is the UART's on bare metal, so `print` waits for the transmitter and leaves it busy too: `print(...)` and then `Uart.tx_data = b` loses `b` on the mock as on the board |
+| `Uart.rx_data`, `Uart.status.rx_empty`, `rx_full` | what `KL_MMIO_MOCK`'s `uart=4b6c` typed (two hex digits a byte; several `uart=` type one after another) arrives a byte every 2000 cycles of mock time while the FIFO has room, as klausscc types `--uart-in`; `rx_data` pops one (0 when the FIFO is empty), `rx_empty` says it is, `rx_full` that it holds 16. A script that names `rx_data` (`0xf0010008@0=0x41`) keeps `status` plain too |
 | `Cache.status`, `Cache.info`, ... | no cache walk ever runs; the geometry is the board's |
-| `use cpu;` (below) | a file of system registers, `Sr.CYCLE` the mock time; `wait` runs the time to the timer's next expiry, `delay` by its cycles |
+| `use cpu;` (below) | a file of system registers, `Sr.CYCLE` the mock time; `wait` runs the time to the timer's next expiry (and stops the program when the timer can't interrupt: `Timer.mask.timer` or `Timer.vec0` is 0 and no `every` runs), `delay` by its cycles |
+
+The mock is a model, not an emulator: it doesn't run handlers, `Sr.STATUS`
+reads what was last written (not the interrupt bit `critical` clears), a
+typed byte comes after 2000 cycles of mock time where klausscc counts 2000
+instructions, and `ICACHE_INFO` and `L2_INFO` are the current board's
+(klausscc's are an older bitstream's).
 
 `wait change` (chapter 16) samples the register as the driver does.
 
@@ -521,7 +527,10 @@ A struct has C's layout (chapter 13): each field at the next offset its
 type's alignment allows, the struct's size a multiple of its largest
 alignment. An `f64` is 8 bytes, 8-aligned, as C's `double` (a packed
 struct may hold one at any offset). (A struct's own field types can't use `size_of`: layouts are worked
-out after the field types.)
+out after the field types.) Like `alloc`, the three names are built in: a
+function of the program can't be called `size_of`, `align_of` or
+`offset_of` (one written before they existed must be renamed), though a
+local variable or a method may be.
 
 ### Packed structs
 

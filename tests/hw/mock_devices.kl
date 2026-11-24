@@ -1,0 +1,98 @@
+// Milestone H review (X2, M1-M5): the PC mock's device behaviour, checked
+// value by value: the timer's reset period and pending bit, its read-only
+// registers, a TIMER_PERIOD write restarting the count; the UART's busy
+// transmitter (a byte written while busy is lost; `print` keeps it busy
+// too, as on bare metal, where standard output is the UART), typed bytes
+// arriving one at a time into a 16-byte FIFO (rx_full at 16); TX_DATA
+// reading 0; DELAY's 32-bit count; CLOCK_MS the mock time's milliseconds
+// once the program uses the UART.
+use board;
+use cpu;
+
+// The timer's and the UART's registers again, all readable and writable,
+// to try what the board's declarations refuse.
+device Raw at 0xF000_0000 {
+    reg pending : RW u64 @ 0xF_0008;
+    reg period : RW u64 @ 0xF_0030;
+    reg count : RW u64 @ 0xF_0038;
+    reg tx : RW u8 @ 0x1_0000;
+}
+
+fn main() {
+    // Nothing typed has arrived yet.
+    let empty0 = Uart.status.rx_empty;
+    // The timer, as reset: the board's period, nothing pending yet.
+    let p0 = Raw.period;
+    let pend0 = Timer.pending.timer;
+    // INT_PENDING and TIMER_COUNT ignore writes.
+    Raw.pending = 1;
+    let pend1 = Raw.pending;
+    Raw.count = 0x10_0000;
+    let c1 = Raw.count;
+    // A TIMER_PERIOD write restarts the count (one access later: 100).
+    var i = 0;
+    while i < 20 {
+        let _ = Timer.count;
+        i += 1;
+    }
+    let c2 = Timer.count;
+    Raw.period = 0x1_0000_0000 + 5_000_000;
+    let c3 = Timer.count;
+    let p1 = Raw.period;
+
+    // The transmitter: a second byte right after the first is lost; one
+    // written once it is free goes out.
+    Uart.tx_data = 65;
+    Uart.tx_data = 66;
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 67;
+    wait until !Uart.status.tx_busy;
+    Uart.tx_data = 10;
+    // `print` leaves it busy, and CLOCK_MS is an ordinary access now.
+    print("printed\n");
+    Uart.tx_data = 68;
+    let _ = Timer.clock_ms;
+    Uart.tx_data = 69;
+    wait until !Uart.status.tx_busy;
+    let tx = Raw.tx;
+
+    // DELAY counts 32 bits: (1 << 32) + 1 is one unit, 8192 cycles.
+    let t0 = cpu.cycle();
+    cpu.delay((1 << 32) + 1);
+    let t1 = cpu.cycle();
+
+    // Typed bytes (17) arrive one at a time, one per 2000 cycles; the
+    // FIFO holds 16.
+    var polls = 0;
+    while !Uart.status.rx_full && polls < 100_000 {
+        polls += 1;
+    }
+    var got = 0;
+    var fulls = 0;
+    var sum: u64 = 0;
+    loop {
+        let s = Uart.status;
+        if s & 2 != 0 {
+            break;
+        }
+        if s & 4 != 0 {
+            fulls += 1;
+        }
+        sum += Uart.rx_data as u64;
+        got += 1;
+    }
+    // Two CLOCK_MS reads in a row: the same millisecond.
+    let m0 = Timer.clock_ms;
+    let m1 = Timer.clock_ms;
+    print(p0, " ", pend0, " ", pend1, " ", c1 < 0x1000, " ", c2 > 2000, " ", c3, " ", p1, "\n");
+    print(tx, " ", t1 - t0, "\n");
+    print(empty0, " ", polls > 0, " ", polls < 100_000, " ", got, " ", fulls, " ", sum, " ", m1 - m0, " ", m0 < 10, "\n");
+}
+
+// targets: x86
+// uart-in: ABCDEFGHIJKLMNOPQ
+// out: AC
+// out: printed
+// out: 1048575 false 0 true true 100 5000000
+// out: 0 8292
+// out: true true true 17 1 1241 0 true
