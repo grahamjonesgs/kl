@@ -1,0 +1,63 @@
+// C globals (milestone Q2): the types C can't hold, the names that can't
+// be one, no value or attributes, never a constant, `unsafe` for every
+// use, and no writes to an `extern let`.
+use other;
+
+struct P {
+    x: i32,
+}
+
+extern var counter: i32;
+extern let limit: i32;
+extern var name: *const u8;
+extern var s: str;
+extern var o: Option<i32>;
+extern var t: (i32, i32);
+extern var st: String;
+extern let u: ();
+extern var errno: i32;
+extern var kl_heap_lo: i64;
+extern var helper: i32;
+extern var dup: i32;
+extern var nt;
+extern var withval: i32 = 3;
+#[align(8)]
+extern var aligned: i64;
+extern var fine: [2]P;
+let k: i32 = limit;
+var arr: [limit]i32 = [0; 3];
+
+fn main() {
+    counter = 1;
+    let a = counter;
+    let p = &counter;
+    other.counter = 2;
+    unsafe {
+        limit = 3;
+        print(a, fine[1].x, other.counter, *p);
+    }
+}
+
+// error: main.kl:12:18: error: the C global `name` can't hold a view (*const u8): C may change it at any time, so the compiler can't track what it points to
+// error: help: declare it a raw pointer (`*raw u8`; C's `const char *` is `*raw u8`), and view what it points to in `unsafe` code
+// error: main.kl:13:15: error: the C global `s` can't have type str: a str has no C type
+// error: main.kl:14:15: error: the C global `o` can't have type Option<i32>
+// error: main.kl:15:15: error: the C global `t` can't have type (i32, i32)
+// error: main.kl:16:16: error: the C global `st` can't have type String
+// error: main.kl:17:15: error: the C global `u` can't have type (): () has no C type
+// error: main.kl:18:12: error: `errno` can't be an `extern` variable: C's errno is thread-local
+// error: help: call the C library's function: `extern fn __errno_location() -> *raw i32;`
+// error: main.kl:19:12: error: `kl_heap_lo` is a C name klc's runtime uses, so it can't be an `extern var`
+// error: main.kl:20:12: error: the C name `helper` is both a C global and declared as an `extern fn`
+// error: other.kl:4:21: error: the C global `dup` is declared twice with different types
+// error: main.kl:22:14: error: a C global needs its type: `extern var nt: T;`
+// error: main.kl:23:25: error: an `extern var` has no value here: `withval` is a C variable, and C gives it its value
+// error: main.kl:24:1: error: an `extern` variable takes no attributes: `aligned` is defined in C, which places and aligns it
+// error: main.kl:27:14: error: `limit` is a C global, so its value isn't known when the program is compiled
+// error: main.kl:28:11: error: `limit` is a C global
+// error: main.kl:31:5: error: using the C global `counter` needs an `unsafe` block
+// error: main.kl:32:13: error: using the C global `counter` needs an `unsafe` block
+// error: main.kl:33:14: error: using the C global `counter` needs an `unsafe` block
+// error: main.kl:34:5: error: using the C global `other.counter` needs an `unsafe` block
+// error: main.kl:36:9: error: cannot assign to `limit`, which is not declared with `var`
+// no-error: `fine`

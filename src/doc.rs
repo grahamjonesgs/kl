@@ -391,7 +391,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 targets.insert(f.name.name.clone(), link(format!("fn.{}", bare(&f.name.name))).unwrap());
             }
             AstItem::Global(g) if shown(g.public) => {
-                let k = if g.mutable { "var" } else { "const" };
+                let k = if g.mutable || g.extern_.is_some() { "var" } else { "const" };
                 targets.insert(g.name.name.clone(), link(format!("{k}.{}", bare(&g.name.name))).unwrap());
             }
             AstItem::Device(d) => {
@@ -605,10 +605,13 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 }
                 let name = bare(&g.name.name).to_string();
                 let line = line_of(src, g.name.span);
-                let words: &[&str] = match (g.mutable, g.shared.is_some()) {
-                    (false, _) => &["let"],
-                    (true, false) => &["var"],
-                    (true, true) => &["shared", "var"],
+                let words: &[&str] = match (g.mutable, g.shared.is_some(), g.extern_.is_some()) {
+                    // A C global (milestone Q2).
+                    (false, _, true) => &["extern", "let"],
+                    (true, _, true) => &["extern", "var"],
+                    (false, _, false) => &["let"],
+                    (true, false, false) => &["var"],
+                    (true, true, false) => &["shared", "var"],
                 };
                 // Milestone H (review): `#[align(N)]` and the section, as
                 // written, as a struct's attributes are.
@@ -619,20 +622,23 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     sig.push(piece(": ", "", None));
                     set.ty_pieces(src, t, None, &mut sig);
                 }
-                sig.push(piece(" = ", "", None));
-                sig.extend(init_pieces(span_text(src, g.init.span)));
+                if g.extern_.is_none() {
+                    sig.push(piece(" = ", "", None));
+                    sig.extend(init_pieces(span_text(src, g.init.span)));
+                }
                 sig.push(piece(";", "", None));
+                let var = g.mutable || g.extern_.is_some();
                 let item = Item {
-                    kind: if g.mutable { Kind::Var } else { Kind::Const },
+                    kind: if var { Kind::Var } else { Kind::Const },
                     full: full(&name),
-                    id: format!("{}.{name}", if g.mutable { "var" } else { "const" }),
+                    id: format!("{}.{name}", if var { "var" } else { "const" }),
                     sig,
                     doc: doc_above(&lines, line),
                     line,
                     public: g.public,
                     members: Vec::new(),
                     methods: Vec::new(),
-                    badges: Vec::new(),
+                    badges: if g.extern_.is_some() { vec!["C global"] } else { Vec::new() },
                     name,
                 };
                 set.pages[p].items.push(item);

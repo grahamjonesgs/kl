@@ -660,7 +660,8 @@ pub fn lldb_float(out_dir: &Path) -> Result<(), String> {
 /// lldb across C and Kl (milestone F): tests/debug/ffi/main.kl calls C,
 /// which calls back an `export fn`. A breakpoint by file:line in it,
 /// `bt` through the C wrapper and the C function to Kl's main, the C
-/// frame's locals, and `step` from Kl into C.
+/// frame's locals, a C global Kl declares (`target variable`, from C's
+/// debug information; milestone Q2), and `step` from Kl into C.
 pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/ffi");
     let exe = out_dir.join("ffi.lldb-pc");
@@ -678,6 +679,7 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
         "continue".into(),
         "bt".into(),
         "frame variable p i".into(),
+        "target variable calls".into(),
         "up".into(),
         "up".into(),
         "frame variable i total".into(),
@@ -699,6 +701,7 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
         format!("`kl.main at main.kl:{drive}"),
         "(Pair) p = (a = 1, b = 10)".into(),
         "(i64) i = 1".into(),
+        "(int64_t) calls = 1".into(),
         "(int64_t) i = 1".into(),
         "(int64_t) total = 0".into(),
         "stop reason = breakpoint 2.1".into(),

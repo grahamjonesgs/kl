@@ -962,14 +962,18 @@ fn describe(a: &Analysis, def: &Def) -> String {
         Def::Global(id) => {
             let Some(g) = ix.globals.get(*id) else { return String::new() };
             let ty = g.ty.as_ref().map_or("?".to_string(), |t| show(a, t));
-            let kw = match (g.shared, g.mutable) {
-                (true, _) => "shared var",
-                (false, true) => "var",
-                (false, false) => "let",
+            let kw = match (g.shared, g.mutable, g.extern_) {
+                (true, _, _) => "shared var",
+                (false, true, true) => "extern var",
+                (false, false, true) => "extern let",
+                (false, true, false) => "var",
+                (false, false, false) => "let",
             };
             // Milestone H (review): its attributes, as written.
             let attrs: String = g.attrs.iter().map(|x| format!("{x}\n")).collect();
-            with_doc(format!("{}\n\ntop-level variable", md_code(&format!("{attrs}{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
+            // A C global (milestone Q2): its C name, and `unsafe`.
+            let what = if g.extern_ { format!("C global `{}`: every use needs `unsafe`", crate::names::c_symbol(&g.name)) } else { "top-level variable".to_string() };
+            with_doc(format!("{}\n\n{what}", md_code(&format!("{attrs}{kw} {}: {ty}", g.name))), &doc_comment(a, g.span))
         }
         Def::Func(id) => {
             let Some(f) = ix.funcs.get(*id) else { return String::new() };

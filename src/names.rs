@@ -95,6 +95,18 @@ pub struct GlobalSig {
     pub decl: ast::GlobalDecl,
     /// `#[link_section]` and `#[align]` (milestone H).
     pub attrs: crate::attrs::GlobalAttrs,
+    /// `extern let` or `extern var` (milestone Q2): C defines it, under
+    /// the C symbol of its name (`c_symbol`); every use is `unsafe`, and it
+    /// is never a constant.
+    pub extern_: bool,
+}
+
+impl GlobalSig {
+    /// A top-level `let` constant, a compile-time value (not a C global's
+    /// `extern let`, milestone Q2).
+    pub fn constant(&self) -> bool {
+        !self.mutable && !self.extern_
+    }
 }
 
 /// How far the evaluation of a top-level `let` constant has got.
@@ -214,7 +226,7 @@ impl Globals {
         }
         let base = self.mods.list.get(m).map_or(0, |x| x.base);
         let at = Span { lo: base, hi: base };
-        let globals = |consts: bool| self.global_ids.iter().filter(move |(_, id)| !consts || !self.globals[**id].mutable).map(|(k, _)| k);
+        let globals = |consts: bool| self.global_ids.iter().filter(move |(_, id)| !consts || self.globals[**id].constant()).map(|(k, _)| k);
         let funcs = |values: bool| {
             self.func_ids.iter().filter(move |(_, id)| {
                 let f = &self.funcs[**id];
@@ -1194,12 +1206,14 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 4b. The written types of top-level `var`s. A `let`'s type is known
     //     when it is evaluated (check.rs).
     for k in 0..g.globals.len() {
-        if g.globals[k].mutable
+        if !g.globals[k].constant()
             && let Some(te) = g.globals[k].decl.ty.clone()
         {
             g.globals[k].ty = Some(g.resolve_type(&te, diags));
         }
     }
+
+    c_globals(&g, module, diags);
 
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).
     match g.func_ids.get("main") {
@@ -1483,6 +1497,78 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
     }
 }
 
+/// The C globals, `extern let` and `extern var` (milestone Q2): a type C
+/// can hold (plain data: no views, owners, `Option`s or tuples), and a C
+/// name that is no C function's of the program, none of klc's runtime's,
+/// and not a thread-local; the same C global may be declared in several
+/// modules with the same C type.
+fn c_globals(g: &Globals, module: &ast::Module, diags: &mut Diags) {
+    let mut seen: Vec<(&str, usize)> = Vec::new();
+    for item in &module.items {
+        let Item::Global(v) = item else { continue };
+        let Some(at) = v.extern_ else { continue };
+        let Some(&k) = g.global_ids.get(&v.name.name) else { continue };
+        if g.globals[k].span != v.name.span {
+            continue;
+        }
+        let word = if v.mutable { "var" } else { "let" };
+        let sym = c_symbol(&v.name.name);
+        let ty = g.globals[k].ty.clone().unwrap_or(Type::Error);
+        let tspan = v.ty.as_ref().map_or(v.name.span, |t| t.span);
+        if let Type::Ptr(inner, View::Mut | View::Const) = &ty {
+            let ro = format!("*raw {}", g.show(inner));
+            diags.push(
+                Diag::error(tspan, format!("the C global `{sym}` can't hold a view ({}): C may change it at any time, so the compiler can't track what it points to", g.show(&ty)))
+                    .help(format!("declare it a raw pointer (`{ro}`; C's `const char *` is `*raw u8`), and view what it points to in `unsafe` code")),
+            );
+            continue;
+        }
+        if ty == Type::Never {
+            diags.error(tspan, format!("the C global `{sym}` can't have type `!`, which has no values"));
+            continue;
+        }
+        if let Some((why, help)) = crate::cabi::problem(&ty, crate::cabi::Pos::Memory, &g.defs()) {
+            diags.push(Diag::error(tspan, format!("the C global `{sym}` can't have type {}: {why}", g.show(&ty))).help(help));
+            continue;
+        }
+        if sym == "errno" {
+            diags.push(
+                Diag::error(v.name.span, "`errno` can't be an `extern` variable: C's errno is thread-local, a macro over a function in the C libraries")
+                    .note(Some(at), format!("`extern {word}` declares an ordinary global variable"))
+                    .help("call the C library's function: `extern fn __errno_location() -> *raw i32;` (glibc and musl), or use Kl's `os` library, whose errors carry the errno"),
+            );
+            continue;
+        }
+        if crate::cabi::reserved(sym) {
+            diags.push(Diag::error(v.name.span, format!("`{sym}` is a C name klc's runtime uses, so it can't be an `extern {word}`")).help("rename it"));
+            continue;
+        }
+        if let Some(f) = g.funcs.iter().find(|f| matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Export(_)) && c_symbol(&f.key) == sym) {
+            let what = if f.is_extern() { "declared as an `extern fn`" } else { "an `export fn`" };
+            diags.push(
+                Diag::error(v.name.span, format!("the C name `{sym}` is both a C global and {what}"))
+                    .note(Some(f.span), format!("`{}` is `{sym}` too", shown(&f.key)))
+                    .note(None, "C names are global: one symbol is a variable or a function, not both")
+                    .help("rename one of them"),
+            );
+            continue;
+        }
+        if let Some(&(_, pk)) = seen.iter().find(|(s, _)| *s == sym) {
+            let pty = g.globals[pk].ty.clone().unwrap_or(Type::Error);
+            if !crate::cabi::same_c_type(&pty, &ty, &g.defs()) {
+                diags.push(
+                    Diag::error(tspan, format!("the C global `{sym}` is declared twice with different types"))
+                        .note(Some(g.globals[pk].span), format!("`{}` declares it as {}", g.globals[pk].name, g.show(&pty)))
+                        .note(None, format!("here it is {}", g.show(&ty)))
+                        .help("declare it with the same type (C names are global: it is one variable)"),
+                );
+            }
+            continue;
+        }
+        seen.push((sym, k));
+    }
+}
+
 /// `fn(A, B) -> R`, for messages.
 fn show_sig(g: &Globals, s: &FnSig) -> String {
     if !s.variadic {
@@ -1533,9 +1619,17 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     .fix("remove `shared`", vec![(at, String::new())]),
             );
         }
-        let attrs = crate::attrs::global_attrs(&v.attrs, diags);
+        // A C global's section and alignment are C's (milestone Q2).
+        if let (Some(at), Some(a)) = (v.extern_, v.attrs.first()) {
+            diags.push(
+                Diag::error(a.span, format!("an `extern` variable takes no attributes: `{}` is defined in C, which places and aligns it", bare(n)))
+                    .note(Some(at), "declared `extern` here")
+                    .help("give the section or alignment in C (`__attribute__((section(\"...\")))`, `_Alignas(N)`)"),
+            );
+        }
+        let attrs = if v.extern_.is_some() { crate::attrs::GlobalAttrs::default() } else { crate::attrs::global_attrs(&v.attrs, diags) };
         g.global_ids.insert(n.clone(), g.globals.len());
-        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone(), attrs });
+        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone(), attrs, extern_: v.extern_.is_some() });
         g.consts.borrow_mut().push(ConstState::Todo);
     }
 }

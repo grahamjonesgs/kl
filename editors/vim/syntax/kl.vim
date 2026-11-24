@@ -83,8 +83,10 @@ syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|let\|var\|shared\|extern\|e
 syn match klContext "\<impl\ze\s\+\h"
 syn match klTypeDecl "\<impl\>\s\+\zs\h\w*"
 syn keyword klSelf self
-" extern fn (a C function), export fn (C calls it); test fn (`klc test`)
+" extern fn (a C function), export fn (C calls it); test fn (`klc test`);
+" extern let and extern var (a C global)
 syn match klContext "\<\(extern\|export\|test\)\ze\s\+fn\>"
+syn match klContext "\<extern\ze\s\+\(let\|var\)\>"
 syn match klContext "\<interrupt\ze\s\+\h"
 syn match klContext "\<at\ze\s\+0[xX]\|\<at\ze\s\+[0-9]"
 syn match klContext "\<ack\ze\s\+\h\w*\s*\."

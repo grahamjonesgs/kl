@@ -26,6 +26,7 @@ pub use float::{F64_CONSTS, F64_INT_CONSTS};
 mod option;
 mod range_values;
 mod ranges;
+mod c_globals;
 mod tuples;
 mod varargs;
 
@@ -101,6 +102,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         if g.globals[id].span != v.name.span {
             continue;
         }
+        if g.globals[id].extern_ {
+            globals[id] = Some(c_globals::declaration(&g, id, &mut *diags, opts));
+            continue;
+        }
         if !g.globals[id].mutable {
             if g.early_consts.borrow().contains(&id)
                 && let Some(gl) = g.const_global(id, diags)
@@ -110,7 +115,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
                 let sig = &g.globals[id];
-                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None }
+                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None, extern_: false }
             }));
             continue;
         }
@@ -1505,6 +1510,7 @@ impl Globals {
                 Some(&k) if self.globals[k].mutable => {
                     Err((span, format!("`{n}` is a `var` (only `let` constants are compile-time values)")))
                 }
+                Some(&k) if self.globals[k].extern_ => Err((span, format!("`{n}` is a C global (only `let` constants are compile-time values)"))),
                 Some(&k) if seen.contains(&k) => Ok(()),
                 Some(&k) => {
                     seen.push(k);
@@ -1615,7 +1621,7 @@ impl Globals {
                 array_lens(t, &mut lens);
                 lens.into_iter().for_each(|e| const_names(e, &mut names));
             }
-            let todo = |&j: &usize| !self.globals[j].mutable && matches!(self.consts.borrow()[j], crate::names::ConstState::Todo);
+            let todo = |&j: &usize| self.globals[j].constant() && matches!(self.consts.borrow()[j], crate::names::ConstState::Todo);
             // The names are in the constant's module.
             let at = d.name.span;
             names.into_iter().filter_map(|n| self.global_ids.get(self.key(&n, at).as_ref()).copied()).filter(todo).collect::<Vec<usize>>()
@@ -1970,7 +1976,7 @@ impl FnChecker<'_> {
                     .note(None, "`shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
             );
         }
-        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align }
+        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align, extern_: false }
     }
 
     /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone
@@ -3068,6 +3074,10 @@ impl FnChecker<'_> {
                     let k = key.as_ref();
                     if let Some(&id) = self.g.global_ids.get(k) {
                         let sig = &self.g.globals[id];
+                        // A C global (milestone Q2).
+                        if sig.extern_ {
+                            return self.c_global(id, span);
+                        }
                         if self.in_global && sig.mutable {
                             // Not a constant, and its type may not be known yet.
                             let n = sig.name.clone();
@@ -7164,7 +7174,10 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
             }
         }
         for (k, gl) in globals.iter().enumerate() {
-            if !gl.mutable || gl.shared {
+            // A C global's every use is `unsafe` (milestone Q2): the
+            // program has promised to keep it consistent, as it can't be
+            // `shared`.
+            if !gl.mutable || gl.shared || gl.extern_ {
                 continue;
             }
             // The first access (a write if `write`) to `k` among the functions `reach` marks.

@@ -625,4 +625,6 @@ fn c_interop_q2() {
     // Milestone Q2: `...` of a variadic `extern fn`.
     is("extern fn printf(fmt: *const u8,...) -> i32;\nextern fn f(n: i32 , ... );\n", "extern fn printf(fmt: *const u8, ...) -> i32;\nextern fn f(n: i32, ...);\n");
     kept("extern fn printf(\n    fmt: *const u8,\n    ...\n) -> i32;\n");
+    // C globals.
+    is("extern  let  limit :i32 ;\npub extern var   counter: [ 4 ]i64;\n", "extern let limit: i32;\npub extern var counter: [4]i64;\n");
 }

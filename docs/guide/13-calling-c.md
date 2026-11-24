@@ -461,6 +461,66 @@ parameter list isn't a call of `...` (on x86-64 the `f64`s go astray).
 Kl itself can't define one: `...` on an `export fn` or a Kl function is an
 error (take a slice instead).
 
+## C's global variables: `extern let` and `extern var`
+
+A variable C defines is declared at the top level with `extern var` (or
+`extern let`, when Kl only reads it), with its type and without a value:
+its name is C's symbol, as an `extern fn`'s is.
+
+```c file=config.c
+#include <stdint.h>
+
+int32_t verbosity = 2;
+const char *app_name = "demo";
+double ratios[3] = {0.5, 0.25, 0.125};
+
+int32_t c_verbosity(void)
+{
+	return verbosity;
+}
+```
+
+```kl targets=x86,linux,baremetal
+use c;
+
+extern var verbosity: i32;
+extern let app_name: *raw u8;
+extern var ratios: [3]f64;
+extern fn c_verbosity() -> i32;
+
+fn main() {
+    unsafe {
+        print(c.str(app_name as *const u8), " ", verbosity, " ", ratios, "\n");
+        verbosity = 5;                 // C sees it
+        ratios[0] *= 4.0;
+        let p = &verbosity;            // a *i32 to C's variable
+        *p += 1;
+        print(c_verbosity(), " ", ratios[0], "\n");
+    }
+}
+```
+```text output
+demo 2 [0.5, 0.25, 0.125]
+6 2
+```
+
+Every read, write and `&` of a C global is `unsafe`, as a Rust `extern
+static` is: C may change it at any time, from code the compiler can't see,
+and a pointer to it may be anywhere. An `extern let` can't be written (`&`
+gives a `*const T`). Its type is plain data C can hold: integers, `bool`,
+`f64`, C-like enums, raw pointers (`*raw T`: a view can't be stored, and
+C's `const char *` is a `*raw u8`), and structs and arrays of those; not a
+`str`, a slice, an owner, an `Option` or a tuple. A C global isn't a
+constant: it can't give a top-level variable its value or an array its
+length. `pub extern var` in a module is used qualified (`m.counter`); its C
+name is still `counter`, and the same C global may be declared in several
+modules with the same type.
+
+Thread-local C variables (`errno`, which is a macro over a function in
+the C libraries) can't be declared: `errno` is an error with a hint; call
+C's `__errno_location()` instead, or Kl's `os` library. With `-g`, the
+debugger shows a C global from C's own debug information (`p verbosity`).
+
 ## What `unsafe` covers, and what is still checked
 
 Calling C is `unsafe` because C can do anything with what it is given: keep
@@ -523,8 +583,9 @@ the C function klc made for it.
 
 ## Not there yet
 
-- C unions and bitfields; C's global variables (write a C function that
-  returns the variable's address).
+- C unions and bitfields.
+- C's thread-local variables (`errno`, `_Thread_local`): declare a C
+  function that returns the variable's address.
 - C calling Kl through function values: C calls Kl only by an `export
   fn`'s name (C can take its address, as `sort.c` does above).
 - A program without `fn main` as a library for C.

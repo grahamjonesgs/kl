@@ -870,10 +870,11 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
 
 /// C interop extras (milestone Q2): hover and signature help of a variadic
 /// `extern fn` (`...` the active parameter for every value after the
-/// named ones).
+/// named ones); a C global's hover (at a use and its declaration),
+/// definition, rename refused, and its `unsafe` error.
 fn c_interop_q2(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "use c;\n\n/// C's printf.\nextern fn printf(fmt: *const u8, ...) -> i32;\n\nfn main() {\n    let n = unsafe { printf(c.ptr(\"%d %d\\n\\0\"), 1, 2) };\n    print(n);\n}\n";
+    let text = "use c;\n\n/// C's printf.\nextern fn printf(fmt: *const u8, ...) -> i32;\n\n/// What C counts.\nextern var counter: i32;\n\nfn main() {\n    let n = unsafe { printf(c.ptr(\"%d %d\\n\\0\"), 1, 2) };\n    print(n, unsafe { counter });\n}\n";
     let uri = format!("file://{}", dir.join("ffi_q2.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -886,6 +887,18 @@ fn c_interop_q2(s: &mut Session) -> Result<(), String> {
         let r = result(s.request(id, "textDocument/signatureHelp", &at(&uri, pos(text, "printf(c.ptr", 0, delta))))?;
         has(&format!("signature help of printf at {delta}"), &sig_label(&r), &["extern fn printf(fmt: *const u8, ...) -> i32", want])?;
     }
+    let h = s.request(1706, "textDocument/hover", &at(&uri, pos(text, "counter })", 0, 2)))?;
+    has("hover on a C global", &h, &["extern var counter: i32", "C global `counter`: every use needs `unsafe`", "What C counts."])?;
+    let h = s.request(1707, "textDocument/hover", &at(&uri, pos(text, "var counter", 0, 6)))?;
+    has("hover on a C global's declaration", &h, &["extern var counter: i32"])?;
+    let (dl, _) = pos(text, "extern var counter", 0, 0);
+    let d = s.request(1708, "textDocument/definition", &at(&uri, pos(text, "counter })", 0, 2)))?;
+    has("definition of a C global", &d, &[&uri, &format!(r#""start":{{"line":{dl},"character":11}}"#)])?;
+    refused(s, 1709, "a C global", &uri, pos(text, "counter })", 0, 2), "count", &["`counter` is an `extern var`", "C variable's symbol"])?;
+    let no_unsafe = text.replace("unsafe { counter }", "counter");
+    change(s, &uri, 2, &no_unsafe);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a C global outside `unsafe`", &d, &["using the C global `counter` needs an `unsafe` block"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

@@ -85,6 +85,9 @@ pub struct Global {
     pub section: Option<String>,
     /// `#[align(N)]` (milestone H): at least N-aligned.
     pub align: Option<u128>,
+    /// `extern let` or `extern var` (milestone Q2): C defines it, under the
+    /// C symbol of its name; `init` is `()` and unused.
+    pub extern_: bool,
 }
 
 pub struct Handler {

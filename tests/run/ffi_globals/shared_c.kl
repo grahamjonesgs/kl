@@ -1,0 +1,4 @@
+//! A module declaring a C global main.kl declares too (one C variable).
+
+/// globals.c's counter.
+pub extern var counter: i32;

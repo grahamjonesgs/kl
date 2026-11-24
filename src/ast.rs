@@ -68,9 +68,14 @@ pub struct GlobalDecl {
     /// program and interrupt handlers see each other's writes.
     pub shared: Option<Span>,
     pub ty: Option<TypeExpr>,
+    /// An `extern let`/`extern var`'s is `()` at its `;`: C defines it.
     pub init: Expr,
     /// `#[unsafe(link_section = ".name")]`, `#[align(N)]` (milestone H).
     pub attrs: Vec<Attr>,
+    /// `extern let NAME: T;` or `extern var NAME: T;` (milestone Q2): a
+    /// global variable C defines, under the C symbol NAME; the span is the
+    /// word `extern`.
+    pub extern_: Option<Span>,
 }
 
 /// An attribute before an item, `#[name]`, `#[name(args)]` or `#[name =

@@ -176,9 +176,9 @@
           "match": "\\bSelf\\b"
         },
         {
-          "comment": "extern fn (a C function), export fn (C calls it) and test fn (klc test runs it): words only before fn",
+          "comment": "extern fn (a C function), export fn (C calls it) and test fn (klc test runs it): words only before fn; extern let and extern var (a C global)",
           "name": "storage.modifier.kl",
-          "match": "\\b(?:extern|export|test)(?=\\s+fn\\b)"
+          "match": "\\b(?:(?:extern|export|test)(?=\\s+fn\\b)|extern(?=\\s+(?:let|var)\\b))"
         },
         {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",

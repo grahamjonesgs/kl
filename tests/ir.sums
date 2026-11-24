@@ -218,6 +218,9 @@ bac32ce5c5909ca8 klausscpu-none tests/run/ffi_atomic/main.kl
 eb74716c1d6e71a9 x86_64-linux tests/run/ffi_float/main.kl
 0551326b83c1e198 klausscpu-linux tests/run/ffi_float/main.kl
 c572790fc1872e4c klausscpu-none tests/run/ffi_float/main.kl
+b3dcbc6c68b8f47f x86_64-linux tests/run/ffi_globals/main.kl
+4bd2366a80674eb9 klausscpu-linux tests/run/ffi_globals/main.kl
+e78b302babba00e7 klausscpu-none tests/run/ffi_globals/main.kl
 1d506319179ac5e7 x86_64-linux tests/run/ffi_layout/main.kl
 3ba33eb90a9cbbc1 klausscpu-linux tests/run/ffi_layout/main.kl
 ba36fff97b911197 klausscpu-none tests/run/ffi_layout/main.kl

@@ -113,7 +113,7 @@ n=2 3 0 0 true 200
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
-  `extern`, `export` and `test` before `fn`, and `impl` before a type's
+  `extern`, `export` and `test` before `fn`, `extern` before `let` and `var`, and `impl` before a type's
   name.
 - **`Some`, `None`, `Ok`, `Err`**: the variants of `Option` and `Result`,
   written bare; they can name no function, type, global, local, parameter
@@ -261,6 +261,7 @@ enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
+extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
@@ -389,6 +390,7 @@ Chapter 13.
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
 extern fn name(a: T, ...) [-> R];      with `...` written last: a C variadic function (`printf`), called with more values
+extern var NAME: T;                    a C global variable (`extern let`: Kl only reads it); every use needs `unsafe`
 export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl calls it as usual)
 klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
 ```
@@ -426,6 +428,15 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
   doesn't fit: `n as i64` for `%ld`). Other types are errors. A well-known
   variadic function (`printf`, `scanf`, `open`, `ioctl`, ...) declared
   without `...` is an error. Kl's `print` and C's `printf` share `stdout`.
+- **C globals** (`extern var counter: i32;`, `extern let name: *raw u8;`):
+  at the top level, with a type and no value; the C symbol is the name.
+  Every read, write and `&` is `unsafe` (C may change it at any time); an
+  `extern let` can't be written. Its type is plain C data: integers,
+  `bool`, `f64`, C-like enums, raw pointers, structs and arrays of those
+  (no views, owners, `Option`s, tuples, strs). Never a constant (no
+  top-level value or array length from it); no attributes; not `errno` (C's
+  is thread-local) nor a C function's or the runtime's name; one C global
+  may be declared in several modules with the same type.
 - **Library `c`**: `c.string(s) -> box []u8` (a NUL-terminated copy),
   `c.ptr(b) -> *const u8`, `unsafe fn c.str(p) -> str` (through `strlen`),
   `c.str_in(b) -> str` (bounded by `b`), `c.malloc(n)`, `c.free(p)` (C's
@@ -777,6 +788,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` `printf` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so `` | add `, ...` after its named parameters |
 | `a str can't be passed through `...` to the C function `printf`` | integers, f64 and pointers go through `...`: the help says what to pass (`c.ptr` of a `c.string` for `%s`) |
 | `the integer literal N doesn't fit in C's `int`` | an untyped literal through `...` is an `i32`: `N as i64` for `%ld` |
+| `using the C global `x` needs an `unsafe` block` | `unsafe { ... x ... }`: C may change it at any time |
+| `the C global `x` can't hold a view (*const u8)` | declare it a raw pointer, `*raw u8` |
 | `slicing a raw pointer needs an end` | `p[..n]`: a pointer doesn't know its length |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
@@ -950,7 +963,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   parameter or global has that type.
 - **C interop** has no Kl variadic functions (C's are called: `...` on an
   `extern fn`; structs, strs and the like can't go through `...`), no C
-  unions or bitfields, no C globals, `()` doesn't
+  unions or bitfields, no thread-local C variables, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
   Kl function values. A program always has Kl's `main`. C code is never

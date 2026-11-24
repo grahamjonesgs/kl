@@ -78,6 +78,8 @@ pub struct GlobalInfo {
     pub span: Span,
     /// Its attributes as written, `#[align(64)]` (milestone H review).
     pub attrs: Vec<String>,
+    /// `extern let` or `extern var` (milestone Q2): a C global.
+    pub extern_: bool,
 }
 
 #[derive(Default)]
@@ -222,6 +224,7 @@ pub fn top_level(g: &Globals) {
                 shared: x.shared,
                 span: x.span,
                 attrs: x.decl.attrs.iter().map(crate::attrs::shown).collect(),
+                extern_: x.extern_,
             }).collect();
     });
 }

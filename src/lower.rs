@@ -224,7 +224,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
     }
+    // C's globals (milestone Q2), each declared once (several modules may
+    // declare one), as clang declares an `extern` variable: no debug
+    // information (C's describes it).
+    let mut c_globals: Vec<&str> = Vec::new();
     for gl in &prog.globals {
+        if gl.extern_ {
+            let sym = c_symbol(&gl.name);
+            if !c_globals.contains(&sym) {
+                c_globals.push(sym);
+                let (_, a) = crate::types::size_align(&gl.ty, &prog.defs());
+                let _ = writeln!(m.globals, "@{sym} = external global {}, align {a}", m.llty(&gl.ty));
+            }
+            continue;
+        }
         let ll = m.llty(&gl.ty);
         let v = m.const_val(&gl.init);
         let kind = if gl.mutable { "global" } else { "constant" };
@@ -456,6 +469,12 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         out.push_str(&di.finish(src));
     }
     out
+}
+
+/// The address of a top-level variable: `@kl.g.NAME`, or a C global's
+/// symbol `@NAME` (milestone Q2).
+fn global_addr(gl: &hir::Global) -> String {
+    if gl.extern_ { format!("@{}", c_symbol(&gl.name)) } else { format!("@kl.g.{}", gl.name) }
 }
 
 /// The checked build's runtime (runtime/klrt.c, KL_CHECKED).
@@ -2485,7 +2504,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         match &e.kind {
             H::Local(id) => self.slots[*id].clone(),
-            H::Global(id) => format!("@kl.g.{}", self.m.prog.globals[*id].name),
+            H::Global(id) => global_addr(&self.m.prog.globals[*id]),
             H::Field(base, i) => {
                 let b = self.base_addr(base);
                 self.field_ptr(&base.ty, &b, *i)
@@ -2826,7 +2845,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Global(id) => {
                 let gl = &self.m.prog.globals[*id];
-                let (addr, vol) = (format!("@kl.g.{}", gl.name), gl.shared);
+                let (addr, vol) = (global_addr(gl), gl.shared);
                 self.load_v(&e.ty, addr, vol)
             }
             H::IrqDisable => Val::S(self.val("call i64 @kl_irq_disable()")),

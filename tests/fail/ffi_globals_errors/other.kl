@@ -1,0 +1,6 @@
+//! The other module: a C global declared with another type, and a C
+//! function with a C global's name.
+
+pub extern var dup: i64;
+pub extern fn helper() -> i32;
+pub extern var counter: i32;

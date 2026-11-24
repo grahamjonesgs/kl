@@ -495,6 +495,16 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
             return Err("`main` is where the program starts: it can't be renamed".into());
         }
     }
+    // A C global (milestone Q2): its name is C's symbol, as an extern fn's.
+    if let Def::Global(id) = def
+        && let Some(g) = ix.globals.get(*id).filter(|g| g.extern_)
+    {
+        let sym = crate::names::c_symbol(&g.name);
+        let word = if g.mutable { "var" } else { "let" };
+        return Err(format!(
+            "`{name}` is an `extern {word}`: its name is the C variable's symbol (`{sym}`), so renaming it would name another C variable; rename it in the C code and in the declaration by hand"
+        ));
+    }
     Ok(())
 }
 

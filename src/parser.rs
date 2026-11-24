@@ -280,7 +280,7 @@ impl Parser<'_> {
                 let at = self.bump().span;
                 let what = match self.peek() {
                     Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => None,
-                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() => None,
+                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() => None,
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
@@ -299,7 +299,7 @@ impl Parser<'_> {
             // The item's name, if the parse gets that far.
             let at = if self.at_unsafe_fn() {
                 if matches!(self.peek_at(1), Tok::Fn) { 2 } else { 3 }
-            } else if self.at_shared() || self.at_abi_fn() || self.at_test_fn() {
+            } else if self.at_shared() || self.at_abi_fn() || self.at_test_fn() || self.at_extern_global() {
                 2
             } else {
                 1
@@ -337,6 +337,10 @@ impl Parser<'_> {
                     Item::Global(g)
                 }),
                 _ if self.at_shared() => self.global_decl().map(|mut g| {
+                    g.public = public;
+                    Item::Global(g)
+                }),
+                _ if self.at_extern_global() => self.extern_global_decl().map(|mut g| {
                     g.public = public;
                     Item::Global(g)
                 }),
@@ -540,6 +544,7 @@ impl Parser<'_> {
                         || self.at_contextual_item("interrupt")
                         || self.at_shared()
                         || self.at_abi_fn()
+                        || self.at_extern_global()
                         || self.at_unsafe_fn()
                         || self.at_test_fn()
                         || self.at_every()) =>
@@ -587,7 +592,46 @@ impl Parser<'_> {
         self.bump();
         let init = self.expr()?;
         self.expect(&Tok::Semi, "`;`")?;
-        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init, attrs: Vec::new() })
+        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init, attrs: Vec::new(), extern_: None })
+    }
+
+    /// `extern let NAME: T;` or `extern var NAME: T;` (milestone Q2): `extern`
+    /// is a word only before `fn`, `let` and `var`.
+    fn at_extern_global(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "extern") && matches!(self.peek_at(1), Tok::Let | Tok::Var)
+    }
+
+    /// `extern let NAME: T;` or `extern var NAME: T;`: a C global, declared
+    /// with its type and no value (C defines it).
+    fn extern_global_decl(&mut self) -> PResult<GlobalDecl> {
+        use crate::diag::Diag;
+        let at = self.bump().span; // `extern`
+        let mutable = self.bump().tok == Tok::Var;
+        let word = if mutable { "var" } else { "let" };
+        let name = self.ident("a variable name")?;
+        if !self.at(&Tok::Colon) {
+            self.diags.push(
+                Diag::error(self.span(), format!("a C global needs its type: `extern {word} {}: T;`", name.name))
+                    .note(Some(at), "`extern` declares a variable C defines, and the compiler can't see C's declaration"),
+            );
+            return Err(());
+        }
+        self.bump();
+        let ty = self.type_expr()?;
+        if self.at(&Tok::Eq) {
+            let eq = self.bump().span;
+            let v = self.expr()?;
+            self.diags.push(
+                Diag::error(eq.to(v.span), format!("an `extern {word}` has no value here: `{}` is a C variable, and C gives it its value", name.name))
+                    .note(Some(at), "`extern` declares a variable defined in C (in a C file or library klc links)")
+                    .help(format!("end the declaration after the type, or remove `extern` to define the variable in Kl (`{word} {}: T = value;`)", name.name))
+                    .fix("remove the value", vec![(Span { lo: ty.span.hi, hi: v.span.hi }, String::new())]),
+            );
+        }
+        self.expect(&Tok::Semi, "`;` (an `extern` variable is declared without a value)")?;
+        let end = self.prev_span();
+        let init = Expr { kind: ExprKind::Unit, span: end };
+        Ok(GlobalDecl { name, public: false, mutable, shared: None, ty: Some(ty), init, attrs: Vec::new(), extern_: Some(at) })
     }
 
     /// `interrupt Dev.source { body }`.
