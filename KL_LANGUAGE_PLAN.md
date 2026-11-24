@@ -306,11 +306,15 @@ constants (`f64.PI`, `u8.MAX`); printing as Rust's `{}` and `{:?}`,
 own integer-only code in the runtime, the same text on every target
 (checked against Rust); f64 as C's `double`; DWARF and lldb; safe in
 handlers; the cost measured (about 60 instructions an add, 1600 a `sin`).
-Commits N1–N5 (f75a1ed, d018120, 388b972, e182fb6, N5). `cargo test`
-4294/4294 and 83 unit tests, debug and release (4175 and 82 on `hw`);
-editors/vscode-test 108/108; target/kl-native.tar.gz rebuilt. The IR of
-every earlier program unchanged (tests/ir.sums: new programs added). On
-branch `float` (from `hw`), not yet reviewed, merged or run on the board.
+Commits N1–N5 (f75a1ed, d018120, 388b972, e182fb6, ea28d65), then the
+review's fixes (§22: M1, N1–N5 and nits, c5dfbae..56c58e9, 0e50715,
+89b7844).
+`cargo test` 4483/4483 and 83 unit tests, debug and release (with hw's
+review); editors/vscode-test 108/108; target/kl-native.tar.gz rebuilt.
+The IR of every program before N unchanged (tests/ir.sums; N's own
+programs' as §22 says). On branch `float` (from `hw`, its
+review fixes merged), reviewed, not yet merged; the board ran N before
+the review (472/472).
 
 Open items (everything not done) are tracked in OPEN_ITEMS.md.
 
@@ -4133,7 +4137,8 @@ What was built:
     `kl_f64_fixed` (Rust's `{:.N}`: round half to even on the exact
     value, the sign kept) and `kl_f64_parse` (Rust's grammar; Go's
     `floatBits` with the decimal's truncation flag deciding ties). No
-    allocation, so handlers may print; about 2.5 KiB of stack.
+    allocation, so handlers may print; about 3.5 KiB of stack (kl_put_f64;
+    2.5 before the review's measurement).
   - C (cabi.rs): f64 is `double`; on x86-64 an eightbyte that is one
     double is class SSE (`double` in the IR, an `xmm` register), eight of
     them for arguments, and a struct that doesn't fit the registers left
@@ -4303,12 +4308,89 @@ for klausscpu-linux (normal and checked), and runs bare metal on klausscc
 where its targets say.
 
 Known limitations (the guide's chapter 18): no f32; the transcendental
-functions may differ in the last bit between the C libraries; NaN's bits
+functions may differ in the last bit between the C libraries (and between
+-O0 and -O2 on one target: LLVM folds a call on constants with the host's
+libm); NaN's bits
 from arithmetic differ between the PC and KlaussCPU; no `{:e}`; no
 `match` on floats, no f64 atomics or registers; every operation is a
 software routine on KlaussCPU.
 
-Status: built on branch `float` (N1–N5), from `hw`. `cargo test` 4294/4294 and 83 unit tests, debug and release (4175 and 82 on `hw`); editors/vscode-test 108/108; tests/ir.sums: every recorded hash unchanged, 24 lines added (the new programs); target/kl-native.tar.gz rebuilt. Not yet
-reviewed, merged or run on the board: on the board's Linux, float_exact and
-ffi_float are the first runs of musl's libm and of the board's clang with
-f64, and board-native.sh the first f64 builds by the board's klc.
+**The review's fixes** (2026-11-24; a main review and two sub-reviews,
+~/.cache/kl-float-review: findings-main.md, A/findings.md, B/findings.md;
+each finding reproduced before fixing):
+
+- **MAJOR, M1 c5dfbae**: `==` on an array, slice or `[dyn]` holding an
+  f64 at any depth (directly, in a struct's field or an enum's payload,
+  in nested arrays) was true for the very same memory even with a NaN
+  inside: the sequence helper's "same pointer" shortcut. The shortcut is
+  gone for such element types (`types::compares_f64`, a deep test; a
+  pointer's target doesn't count) and kept for the rest, whose IR is
+  unchanged. tests/run/float_eq_self (arrays, slices, `[dyn]`, structs
+  with array fields, nested, Option, an enum's payload; every target).
+  tests/ir.sums: float_basics changes (its `[2]f64` comparison).
+- **N1 1ad5ba0**: `extern fn sin(x: f64) -> f64;` with `x.sin()` gave
+  invalid IR (two `declare`s). The method's declaration is dropped when the
+  program declares the libm function itself; a method whose function the
+  program declares with another type (`extern fn log(msg: *const u8)`
+  with `x.ln()`) is an error at the call, with a note at the declaration
+  and C's type as help. tests/run/float_extern_libm,
+  tests/fail/float_extern_libm.
+- **N2 ec47707**: `export fn fmod` / `floor` / `sqrt` / `__adddf3` ...
+  replaced klc's own f64 operations. cabi.rs `F64_LIBM` (the methods'
+  libm functions, `fmod`, the intrinsics' libcalls, and what LLVM's
+  optimiser calls instead: `exp2`, `ldexp`, `exp10`, `sincos`) and
+  `f64_runtime` (also compiler-rt's double routines: every `__` name with
+  `df`) are refused as `export fn`s. tests/fail/float_export_libm;
+  tests/suite.rs `runtime_symbols_reserved` also requires the undefined
+  symbols of f64 programs' objects (x86 and klausscpu-none, -O0 and -O2)
+  to be refused.
+- **N3 c607273**: `display.float` rounded x * 10^places, a second
+  rounding (0.15 to one place showed 0.2, fmt.fixed 0.1), and lost the
+  sign of a negative value rounding to zero. Its digits now come from
+  klrt.c's `kl_f64_scaled`, kl_f64_fixed's exact rounding (to nearest, a
+  tie to even) as an integer; "-0.0" is shown. tests/run/float_display
+  (4912 comparisons with fmt.fixed's text, places 0..7, every target);
+  display's unit test (2.5 to 0 places is now 2, as fmt.fixed).
+- **N4 694f44b**: an `extern fn` named like a well-known variadic C
+  function (cabi.rs `C_VARIADIC`: the printf and scanf families, syslog,
+  open, openat, fcntl, ioctl, the execl family, ...) is an error: Kl has
+  no varargs, and on x86-64 a call through a fixed parameter list passes
+  f64s wrong. tests/fail/ffi_variadic.
+- **N5 c864a96**: tests for the eleven mutants that survived the
+  review's mutation run, each checked to fail with its mutant and pass
+  without: tests/run/float_fold (constants folded through named
+  constants, written by `tools/float_expect.rs fold`: NaN
+  canonicalisation, `as i8`/`as u32` saturation, u64 -> f64 above 2^63,
+  `<=`, `-x`), float_edges (clamp(-0.0, 0.0, 1.0), 1e23's shortest
+  digits, a halfway parse decided past 800 digits), float_clamp_nan. The
+  hashes are byte-wise FNV-1a now (word-wise, two sign-bit differences
+  cancelled, which hid two mutants at first); float_exact's too.
+  89b7844 made float_fold smaller (binary operators on 13 values, 28 KB:
+  at 159 KB it slowed the language server's every-position unit test
+  from one minute to seventeen).
+- Nits: 232d65e (`fmt.fixed`/`print_fixed` panic above 65535 places, as
+  Rust; tests/run/float_fixed_places), b0d2c30 (docs: -O0 vs -O2 for
+  libm results; kl_put_f64's ~3.5 KiB of stack), b44139e (the `shared`
+  note lists f64; no `164.0` fix for `1i64`: tests/fail/
+  float_bad_literal_fix), 56c58e9 (completion after `2.0.`). The parse
+  exponent cap stays (Kl's answer is the right one).
+- **0e50715** (the board run of ea28d65: every f64 program passed on the
+  board's Linux, 472/472 normal and checked, and with the board's klc,
+  but one stale check): board-native.sh's check.sh expected `klc test
+  text.kl` to print "5 passed", and N added a test. The counts of
+  text.kl's tests and doc examples are now taken from the file when the
+  tarball is built.
+- hw's review fixes are merged (16b2b04, 0cce27a, cdb569f); 26a002d
+  recorded tests/hw/cpu_mock's new IR between two of hw's commits (hw's
+  6916aa0 records the same).
+
+Status: built on branch `float` (N1–N5), from `hw`, reviewed, and the
+review's findings fixed (above). `cargo test` 4483/4483 and 83 unit tests, debug and release (4294 before
+the review's fixes and the merge of hw's);
+editors/vscode-test 108/108; tests/ir.sums: every hash recorded before N
+unchanged (hw's own cpu_mock re-recorded, as on hw); of N's, float_basics
+(M1), float_exact (its hash), and the programs calling `fmt.fixed` or
+`display.float` (float_methods, float_text, float_text_many,
+examples/sensor_maths) change, the new programs are added;
+target/kl-native.tar.gz rebuilt from the clean tree. Not yet merged; the
+board ran N before the review (above), not the fixes.
