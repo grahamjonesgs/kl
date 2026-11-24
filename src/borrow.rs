@@ -1072,7 +1072,7 @@ impl<'a> Builder<'a> {
             }
             // An atomic operation (milestone H): its values, then a read or
             // a write through the pointer, as `take` writes through one.
-            H::Atomic(op, p, args) => {
+            H::Atomic(op, p, args, _) => {
                 let v = self.arg_view(p);
                 for a in args {
                     self.expr(a, Mode::Value);

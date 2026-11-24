@@ -41,7 +41,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer variable (or an element of a shared array) or through a pointer to an integer: Rust's names, sequentially consistent (Kl has no weaker orderings). On KlaussCPU each is a call of `__sync_*`: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 16.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 16.",
     ),
     (
         "option",
@@ -705,9 +705,11 @@ fn main() {
     Builtin {
         group: "atomics",
         id: "fn.atomics",
-        names: &["load", "store", "swap", "compare_exchange", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_max", "fetch_min"],
-        sig: "x.load() -> T\nx.store(v: T)\nx.swap(v: T) -> T\nx.compare_exchange(current: T, new: T) -> Result<T, T>\nx.fetch_add(v: T) -> T   (also fetch_sub, fetch_and, fetch_or, fetch_xor, fetch_max, fetch_min)",
-        doc: "Atomic operations on the integer `x`: a `shared var` (or an element of a shared array), or what a pointer `x` points to (`*T`; a `*raw T` in `unsafe`; only `load` through a `*const T`). Each `fetch_` operation stores the result of the operation on the old value and `v`, and gives the old value; `swap` stores `v` and gives the old value; `compare_exchange` stores `new` only if the value is `current`, giving `Ok(previous)` if it did and `Err(actual)` if it didn't. All are sequentially consistent.
+        names: &["load", "store", "swap", "compare_exchange", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_max", "fetch_min", "fetch_nand"],
+        sig: "x.load() -> T\nx.store(v: T)\nx.swap(v: T) -> T\nx.compare_exchange(current: T, new: T) -> Result<T, T>\nx.fetch_add(v: T) -> T   (also fetch_sub, fetch_and, fetch_or, fetch_xor, fetch_max, fetch_min, fetch_nand)\neach with an ordering last: x.load(order: Ordering), x.fetch_add(v: T, order: Ordering), x.compare_exchange(current: T, new: T, success: Ordering, failure: Ordering)",
+        doc: "Atomic operations on the integer or bool `x`: a `shared var` (or an element of a shared array), or what a pointer `x` points to (`*T`; a `*raw T` in `unsafe`; only `load` through a `*const T`). Each `fetch_` operation stores the result of the operation on the old value and `v`, and gives the old value (`fetch_nand`: `!(old & v)`); `swap` stores `v` and gives the old value; `compare_exchange` stores `new` only if the value is `current`, giving `Ok(previous)` if it did and `Err(actual)` if it didn't. A bool has Rust's `AtomicBool`'s: `load`, `store`, `swap`, `compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_nand`.
+
+Without an ordering each is sequentially consistent (`SeqCst`). With `use atomic.{Ordering};` an ordering may be given last, a constant: `x.load(Ordering.Acquire)`, `x.store(v, Ordering.Release)`, `x.fetch_add(1, Ordering.Relaxed)`, and a `compare_exchange`'s two, on success and on failure. As in Rust, a load can't be `Release` or `AcqRel`, a store can't be `Acquire` or `AcqRel`, and a failure ordering can't be `Release` or `AcqRel`.
 
 ```kl
 shared var hits: u32 = 0;

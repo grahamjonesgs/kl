@@ -3048,7 +3048,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("store {ll} zeroinitializer, ptr {a}"));
                 v
             }
-            H::Atomic(op, p, args) => self.atomic(*op, p, args, &e.ty, e.span),
+            H::Atomic(op, p, args, ord) => self.atomic(*op, p, args, *ord, &e.ty, e.span),
             H::Swap(a, b) => {
                 let pa = self.expr(a).s();
                 let pb = self.expr(b).s();
@@ -3216,6 +3216,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
             "icache_invalidate_range" => Some(5),
             _ => None,
         };
+        // lib/atomic.kl's fences (milestone Q2), a constant ordering.
+        if key == "atomic.fence" || key == "atomic.compiler_fence" {
+            let H::Variant(eid, vi, _) = &args[0].kind else { unreachable!("the checker requires a constant ordering") };
+            let o = hir::AtomicOrder::from_name(&self.m.prog.enums[*eid].variants[*vi].name).expect("an atomic.Ordering");
+            let scope = if key == "atomic.compiler_fence" { "syncscope(\"singlethread\") " } else { "" };
+            self.emit(format!("fence {scope}{}", o.llvm()));
+            return Val::None;
+        }
         if let Some(op) = cache_op(&name) {
             self.need_decl(CPU_CACHE_DECL);
             let (a, l) = if vals.len() == 2 { (vals[0].clone(), vals[1].clone()) } else { ("0".into(), "0".into()) };
@@ -3683,7 +3691,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::Clone(x)
             | H::Free(x) => vec![x],
             H::Swap(a, b) => vec![a, b],
-            H::Atomic(_, p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
+            H::Atomic(_, p, args, _) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
@@ -4125,10 +4133,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// compare-and-swap a call of `__sync_*`: musl's under Linux (LR/SC),
     /// klausscpu-runtime's src/atomic.c on bare metal (interrupts off in
     /// supervisor mode), which klc links when the IR has one.
-    fn atomic(&mut self, op: hir::AtomicOp, p: &'a hir::Expr, args: &'a [hir::Expr], ty: &Type, span: Span) -> Val {
+    fn atomic(&mut self, op: hir::AtomicOp, p: &'a hir::Expr, args: &'a [hir::Expr], ord: hir::AtomicOrders, ty: &Type, span: Span) -> Val {
         use hir::AtomicOp as O;
         let Type::Ptr(t, _) = &p.ty else { unreachable!("an atomic operation takes a pointer") };
-        let Type::Int(it) = **t else { unreachable!("an atomic operation on an integer") };
+        // A bool (milestone Q2) is a byte holding 0 or 1, as in memory:
+        // widened before the operation, compared with 0 after.
+        let boolean = **t == Type::Bool;
+        let (ll, al, signed) = match **t {
+            Type::Int(it) => (format!("i{}", it.bits()), it.bits() / 8, it.signed()),
+            Type::Bool => ("i8".to_string(), 1, false),
+            _ => unreachable!("an atomic operation on an integer or a bool"),
+        };
         let ptr = self.expr(p).s();
         // Through a pointer the program gave (not a `shared` variable's own
         // address): null-checked, and checked in a checked build.
@@ -4136,23 +4151,30 @@ impl<'a, 'm> FnLower<'a, 'm> {
             self.null_check(&ptr, span);
             self.check_ty(&ptr, t, span);
         }
-        let vals: Vec<String> = args.iter().map(|a| self.expr(a).s()).collect();
+        let given: Vec<String> = args.iter().map(|a| self.expr(a).s()).collect();
         if self.terminated {
             return Val::None;
         }
-        let ll = format!("i{}", it.bits());
-        let al = it.bits() / 8;
+        let vals: Vec<String> = if boolean { given.iter().map(|v| self.val(format!("zext i1 {v} to i8"))).collect() } else { given.clone() };
+        let back = |me: &mut Self, v: String| if boolean { me.val(format!("icmp ne i8 {v}, 0")) } else { v };
+        // The orderings (milestone Q2): seq_cst unless the program gave one.
+        let (o, f) = (ord[0].llvm(), ord[1].llvm());
         let rmw = |name: &str| name.to_string();
         let kind = match op {
-            O::Load => return Val::S(self.val(format!("load atomic volatile {ll}, ptr {ptr} seq_cst, align {al}"))),
+            O::Load => {
+                let v = self.val(format!("load atomic volatile {ll}, ptr {ptr} {o}, align {al}"));
+                return Val::S(back(self, v));
+            }
             O::Store => {
-                self.emit(format!("store atomic volatile {ll} {}, ptr {ptr} seq_cst, align {al}", vals[0]));
+                self.emit(format!("store atomic volatile {ll} {}, ptr {ptr} {o}, align {al}", vals[0]));
                 return Val::None;
             }
             O::CompareExchange => {
-                let r = self.val(format!("cmpxchg volatile ptr {ptr}, {ll} {}, {ll} {} seq_cst seq_cst, align {al}", vals[0], vals[1]));
+                let r = self.val(format!("cmpxchg volatile ptr {ptr}, {ll} {}, {ll} {} {o} {f}, align {al}", vals[0], vals[1]));
                 let old = self.val(format!("extractvalue {{ {ll}, i1 }} {r}, 0"));
                 let ok = self.val(format!("extractvalue {{ {ll}, i1 }} {r}, 1"));
+                let old = back(self, old);
+                let vll = if boolean { "i1".to_string() } else { ll.clone() };
                 // `Ok(old)` if it stored, else `Err(old)`: both hold the
                 // old value as their one value.
                 let Type::Tagged(eid) = ty else { unreachable!("compare_exchange gives a Result") };
@@ -4166,7 +4188,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let vty = self.payload_ty(eid, vok);
                 let fi = self.m.payload_field_idx(&self.m.prog.enums[eid].variants[vok].fields.clone(), 0);
                 let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {fi}"));
-                self.emit(format!("store {ll} {old}, ptr {fp}"));
+                self.emit(format!("store {vll} {old}, ptr {fp}"));
                 let bits = self.m.prog.enums[eid].tag.bits();
                 let (tok, terr) = (self.tag_const(eid, vok), self.tag_const(eid, verr));
                 let tag = self.val(format!("select i1 {ok}, i{bits} {tok}, i{bits} {terr}"));
@@ -4174,16 +4196,34 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("store i{bits} {tag}, ptr {tp}"));
                 return Val::M(tmp);
             }
+            // A bool's `fetch_nand` (milestone Q2), as Rust's AtomicBool
+            // does it: LLVM's `nand` of a byte would store 0xFE or 0xFF,
+            // so `!(old & true)` is an `xor` with 1 and `!(old & false)`
+            // a swap of 1.
+            O::FetchNand if boolean => {
+                let (yes, no, join) = (self.new_label("nand.true"), self.new_label("nand.false"), self.new_label("nand.done"));
+                self.cond_br(&given[0], &yes, &no);
+                self.start(&yes);
+                let a = self.val(format!("atomicrmw volatile xor ptr {ptr}, i8 1 {o}, align 1"));
+                self.br(&join);
+                self.start(&no);
+                let b = self.val(format!("atomicrmw volatile xchg ptr {ptr}, i8 1 {o}, align 1"));
+                self.start(&join);
+                let r = self.val(format!("phi i8 [ {a}, %{yes} ], [ {b}, %{no} ]"));
+                return Val::S(back(self, r));
+            }
             O::Swap => rmw("xchg"),
             O::FetchAdd => rmw("add"),
             O::FetchSub => rmw("sub"),
             O::FetchAnd => rmw("and"),
             O::FetchOr => rmw("or"),
             O::FetchXor => rmw("xor"),
-            O::FetchMax => rmw(if it.signed() { "max" } else { "umax" }),
-            O::FetchMin => rmw(if it.signed() { "min" } else { "umin" }),
+            O::FetchNand => rmw("nand"),
+            O::FetchMax => rmw(if signed { "max" } else { "umax" }),
+            O::FetchMin => rmw(if signed { "min" } else { "umin" }),
         };
-        Val::S(self.val(format!("atomicrmw volatile {kind} ptr {ptr}, {ll} {} seq_cst, align {al}", vals[0])))
+        let v = self.val(format!("atomicrmw volatile {kind} ptr {ptr}, {ll} {} {o}, align {al}", vals[0]));
+        Val::S(back(self, v))
     }
 
     /// The LLVM type of variant `vi`'s values in the payload area.

@@ -1016,7 +1016,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Clone(x)
         | H::Free(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
-        H::Atomic(_, p, args) => never(p) || args.iter().any(never),
+        H::Atomic(_, p, args, _) => never(p) || args.iter().any(never),
         H::Alloc(n) => n.as_deref().is_some_and(never),
         H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
         H::Append(p, args) => never(p) || args.iter().any(never),
@@ -4391,17 +4391,18 @@ impl FnChecker<'_> {
             && !self.names_device(base)
         {
             let b = self.expr(base, None);
-            // An atomic operation on an integer (milestone H): a `shared`
-            // variable's, or one a pointer points to.
+            // An atomic operation on an integer (milestone H) or a bool
+            // (milestone Q2): a `shared` variable's, or one a pointer
+            // points to.
             if let Some(op) = hir::AtomicOp::from_name(&name.name)
-                && (b.ty.is_int() || matches!(&b.ty, Type::Ptr(t, _) if t.is_int()))
+                && (b.ty.is_int() || b.ty == Type::Bool || matches!(&b.ty, Type::Ptr(t, _) if t.is_int() || **t == Type::Bool))
             {
                 return self.atomic(op, b, base.span, name, args, span);
             }
-            if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Bool | Type::Enum(_)) {
+            if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Enum(_)) {
                 self.diags.push(
-                    Diag::error(name.span, format!("`{}` is an atomic operation on an integer, and this is {}", name.name, self.show(&b.ty)))
-                        .note(None, "a `shared` bool or C-like enum is read and written whole, each access volatile: use an integer for a read-modify-write (`shared var on: u8`)"),
+                    Diag::error(name.span, format!("`{}` is an atomic operation on an integer or a bool, and this is {}", name.name, self.show(&b.ty)))
+                        .note(None, "a `shared` C-like enum is read and written whole, each access volatile: use an integer for a read-modify-write (`shared var state: u8`)"),
                 );
                 for a in args {
                     self.expr(a, None);
@@ -5889,7 +5890,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(a);
             go(b);
         }
-        H::Atomic(_, p, args) => {
+        H::Atomic(_, p, args, _) => {
             go(p);
             args.iter().for_each(go);
         }
@@ -6007,7 +6008,7 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::Str(_) => true,
         H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
         // `X.load()` of a `shared` variable (milestone H).
-        H::Atomic(hir::AtomicOp::Load, p, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
+        H::Atomic(hir::AtomicOp::Load, p, _, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
         _ => false,
     }
 }
@@ -6082,7 +6083,9 @@ impl FnChecker<'_> {
     /// the one the pointer `b` points to (`*T`, or `*raw T` in `unsafe`;
     /// only `load` through a `*const T`). Rust's names and results:
     /// `compare_exchange(current, new)` gives `Ok(previous)` when it
-    /// stored, `Err(actual)` when it didn't. SeqCst only.
+    /// stored, `Err(actual)` when it didn't. Milestone Q2: on a bool too
+    /// (Rust's `AtomicBool`: no arithmetic), and with Rust's orderings as
+    /// the last values (`atomic_orders`), SeqCst without.
     fn atomic(&mut self, op: hir::AtomicOp, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
         crate::ide::use_(name.span, crate::ide::Def::Builtin(op.name()));
         let fail = |me: &mut Self| {
@@ -6133,30 +6136,117 @@ impl FnChecker<'_> {
                 (ptr, t)
             }
         };
-        if !t.is_int() {
+        if !t.is_int() && t != Type::Bool {
             return fail(self);
         }
-        if args.len() != op.arity() {
+        if t == Type::Bool && !op.on_bool() {
+            self.diags.push(
+                Diag::error(name.span, format!("`{}` is an atomic operation on an integer, and this is bool", op.name()))
+                    .note(None, "a bool's atomic operations are Rust's `AtomicBool`'s: load, store, swap, compare_exchange, fetch_and, fetch_or, fetch_xor and fetch_nand"),
+            );
+            return fail(self);
+        }
+        // The values, then (milestone Q2) the orderings: one, or a
+        // `compare_exchange`'s two, or none.
+        let n_orders = if op == hir::AtomicOp::CompareExchange { 2 } else { 1 };
+        if args.len() != op.arity() && args.len() != op.arity() + n_orders {
             let want = match op.arity() {
                 0 => "no values".to_string(),
                 1 => "one value".to_string(),
                 _ => "two values, the current one and the new one".to_string(),
             };
             let n = args.len();
-            self.error(span, format!("`{}` takes {want}, but {n} {} given", op.name(), if n == 1 { "was" } else { "were" }));
+            let d = Diag::error(span, format!("`{}` takes {want}, but {n} {} given", op.name(), if n == 1 { "was" } else { "were" }));
+            let d = match (op, n > op.arity()) {
+                (hir::AtomicOp::CompareExchange, true) => d.note(None, "then, if you give orderings, both: the one on success and the one on failure (`Ordering.AcqRel, Ordering.Acquire`)"),
+                (_, true) => d.note(None, "then, if you give one, an ordering (`Ordering.Acquire`, `use atomic.{Ordering};`)"),
+                _ => d,
+            };
+            self.diags.push(d);
             return fail(self);
         }
-        let vals: Vec<hir::Expr> = args.iter().map(|a| self.expr_as(a, &t)).collect();
+        let (vargs, oargs) = args.split_at(op.arity());
+        let vals: Vec<hir::Expr> = vargs.iter().map(|a| self.expr_as(a, &t)).collect();
+        let orders = self.atomic_orders(op, oargs);
         if vals.iter().any(|v| v.ty.contains_error()) {
             return err_expr(span);
         }
+        let Some(orders) = orders else { return err_expr(span) };
         let ty = match op {
             hir::AtomicOp::Store => Type::Unit,
             hir::AtomicOp::CompareExchange => self.g.generic(crate::types::Builtin::Result, vec![t.clone(), t.clone()], span, self.diags),
             _ => t,
         };
-        hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals), ty, span }
+        hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals, orders), ty, span }
     }
+
+    /// An `atomic.Ordering` given as a constant (milestone Q2): its
+    /// variant, or None (reported). `what` names the argument.
+    fn ordering_const(&mut self, a: &ast::Expr, what: &str) -> Option<hir::AtomicOrder> {
+        let want = self.g.enum_ids.get("atomic.Ordering").map(|&id| Type::Enum(id));
+        let e = self.expr(a, want.as_ref());
+        if e.ty.contains_error() {
+            return None;
+        }
+        if let H::Variant(eid, vi, _) = &e.kind
+            && want == Some(Type::Enum(*eid))
+        {
+            return hir::AtomicOrder::from_name(&self.g.enums[*eid].variants[*vi].name);
+        }
+        let d = if want.as_ref() == Some(&e.ty) {
+            Diag::error(a.span, format!("{what} must be a constant, such as `Ordering.Acquire`"))
+                .note(None, "it is part of the instruction klc makes, so it must be known when compiling (Rust also takes one chosen while the program runs, and branches on it; Kl doesn't)")
+        } else {
+            Diag::error(a.span, format!("{what} is an `atomic.Ordering`, not {}", self.show(&e.ty)))
+                .help("`use atomic.{Ordering};`, then `Ordering.Relaxed`, `Ordering.Acquire`, `Ordering.Release`, `Ordering.AcqRel` or `Ordering.SeqCst`")
+        };
+        self.diags.push(d);
+        None
+    }
+
+    /// The orderings of an atomic operation `op` given as its last
+    /// values `oargs` (none: SeqCst), checked as Rust's lint
+    /// `invalid_atomic_ordering` checks them (a load can't release, a
+    /// store can't acquire, a failed `compare_exchange` writes nothing).
+    /// None after an error (reported).
+    fn atomic_orders(&mut self, op: hir::AtomicOp, oargs: &[ast::Expr]) -> Option<hir::AtomicOrders> {
+        use hir::AtomicOrder as O;
+        if oargs.is_empty() {
+            return Some(hir::SEQ_CST);
+        }
+        let what = if op == hir::AtomicOp::CompareExchange { "the ordering on success" } else { "the ordering" };
+        let first = self.ordering_const(&oargs[0], what);
+        let second = oargs.get(1).map(|a| self.ordering_const(a, "the ordering on failure"));
+        let first = first?;
+        match (op, first) {
+            (hir::AtomicOp::Load, O::Release | O::AcqRel) => {
+                self.diags.push(
+                    Diag::error(oargs[0].span, "atomic loads cannot have `Release` or `AcqRel` ordering")
+                        .help("consider using ordering modes `Acquire`, `SeqCst` or `Relaxed`"),
+                );
+                return None;
+            }
+            (hir::AtomicOp::Store, O::Acquire | O::AcqRel) => {
+                self.diags.push(
+                    Diag::error(oargs[0].span, "atomic stores cannot have `Acquire` or `AcqRel` ordering")
+                        .help("consider using ordering modes `Release`, `SeqCst` or `Relaxed`"),
+                );
+                return None;
+            }
+            _ => {}
+        }
+        let Some(second) = second else { return Some([first, first]) };
+        let second = second?;
+        if matches!(second, O::Release | O::AcqRel) {
+            self.diags.push(
+                Diag::error(oargs[1].span, "`compare_exchange`'s failure ordering may not be `Release` or `AcqRel`, since a failed `compare_exchange` does not result in a write")
+                    .help("consider using `Acquire` or `Relaxed` failure ordering instead"),
+            );
+            return None;
+        }
+        Some([first, second])
+    }
+
 
     /// A call of an intrinsic (milestone H, lib/cpu.kl): a system
     /// register given as a constant (it is part of the instruction), and
@@ -6169,6 +6259,29 @@ impl FnChecker<'_> {
         let key = self.g.funcs[id].key.clone();
         let name = key.rsplit('.').next().unwrap_or(&key).to_string();
         let shown = crate::names::shown(&key);
+        // lib/atomic.kl's fences (milestone Q2): the ordering a constant,
+        // not `Relaxed` (Rust: "there is no such thing as a relaxed
+        // fence"); fine on every target.
+        if key == "atomic.fence" || key == "atomic.compiler_fence" {
+            return match vals.first().map(|v| &v.kind) {
+                Some(H::Variant(eid, vi, _)) if self.g.enums[*eid].variants[*vi].name == "Relaxed" => {
+                    self.diags.push(
+                        Diag::error(vals[0].span, "memory fences cannot have `Relaxed` ordering")
+                            .help("consider using ordering modes `Acquire`, `Release`, `AcqRel` or `SeqCst`"),
+                    );
+                    false
+                }
+                Some(H::Variant(..)) => true,
+                _ => {
+                    let at = vals.first().map_or(span, |v| v.span);
+                    self.diags.push(
+                        Diag::error(at, format!("`{shown}` needs the ordering as a constant, such as `Ordering.Acquire`"))
+                            .note(None, "it is part of the instruction LLVM makes, so it can't be chosen while the program runs"),
+                    );
+                    false
+                }
+            };
+        }
         // The system register, a constant `Sr.X`.
         let sr = if matches!(name.as_str(), "mfsr" | "mtsr") {
             match vals.first().map(|v| &v.kind) {
@@ -6857,7 +6970,7 @@ impl Facts<'_> {
                 self.expr(a);
                 self.expr(b);
             }
-            H::Atomic(_, p, args) => {
+            H::Atomic(_, p, args, _) => {
                 self.expr(p);
                 args.iter().for_each(|a| self.expr(a));
             }

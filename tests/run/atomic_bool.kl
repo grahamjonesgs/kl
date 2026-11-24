@@ -1,0 +1,62 @@
+// Milestone Q2: atomic operations on bools, Rust's `AtomicBool`'s: a
+// `shared var` bool, an element of a shared array, and through `*bool`.
+// The truth table of each `fetch_` (the old value back, the new one
+// stored), `swap`, `compare_exchange`; and in memory each is a byte
+// holding 0 or 1 (`fetch_nand` too, which LLVM's byte `nand` would break).
+use atomic.{Ordering};
+
+shared var flag: bool = false;
+shared var flags: [2]bool = [false; 2];
+
+fn byte(b: *const bool) -> u8 {
+    unsafe { *(b as u64 as *raw u8) }
+}
+
+fn table(name: str, op: u8) {
+    print(name, ":");
+    for a in [false, true] {
+        for b in [false, true] {
+            var x = a;
+            let p = &x;
+            let old = if op == 0 {
+                p.fetch_and(b)
+            } else if op == 1 {
+                p.fetch_or(b, Ordering.Relaxed)
+            } else if op == 2 {
+                p.fetch_xor(b, Ordering.AcqRel)
+            } else {
+                p.fetch_nand(b, Ordering.Release)
+            };
+            print(" ", old == a, "/", x, "/", byte(&x));
+        }
+    }
+    print("\n");
+}
+
+fn main() {
+    flag.store(true);
+    print(flag.load(), " ", flag.load(Ordering.Acquire), "\n");
+    print(flag.swap(false, Ordering.AcqRel), " ", flag.load(), "\n");
+    print(flag.compare_exchange(true, true), " ", flag.compare_exchange(false, true, Ordering.AcqRel, Ordering.Relaxed), " ", flag.load(), "\n");
+    print(flag.fetch_nand(true), " ", flag.load(), " ", flag.fetch_nand(false), " ", flag.load(), "\n");
+    flags[1].store(true, Ordering.Release);
+    print(flags[0].fetch_or(true), " ", flags[1].fetch_and(false), " ", flags[0], " ", flags[1], "\n");
+    table("and", 0);
+    table("or", 1);
+    table("xor", 2);
+    table("nand", 3);
+    var b = false;
+    let p = &b;
+    print(p.swap(true), " ", p.load(), " ", byte(p), "\n");
+}
+
+// out: true true
+// out: true false
+// out: Err(false) Ok(false) true
+// out: true false false true
+// out: false true true false
+// out: and: true/false/0 true/false/0 true/false/0 true/true/1
+// out: or: true/false/0 true/true/1 true/true/1 true/true/1
+// out: xor: true/false/0 true/true/1 true/true/1 true/false/0
+// out: nand: true/true/1 true/true/1 true/true/1 true/false/0
+// out: false true 1

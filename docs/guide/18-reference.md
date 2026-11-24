@@ -352,9 +352,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 14), `uart` (chapter
-  15), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11, Linux
-  only), `c` (chapter 13).
+- The built-in libraries: `board`, `display`, `cpu` (chapter 14), `uart`
+  (chapter 15), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11,
+  Linux only), `c` (chapter 13), `atomic` (chapter 16).
 
 ## Built-in functions
 
@@ -379,7 +379,7 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `r.contains(x)`, `r.is_empty()`, `r.len()` | of a range value: is x in it, has it no values, how many it has (a `u64`; a `RangeInclusive` of all 2^64 values of a 64-bit type panics); `r.start()`, `r.end()` of a `RangeInclusive` (a `Range`'s are fields) |
 | `Dev.reg.trigger()` | writes a trigger register |
 | `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 14) |
-| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`) | atomic operations on a `shared` integer or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent (chapter 16) |
+| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`, `_nand`) | atomic operations on a `shared` integer or bool (a bool: no arithmetic) or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent, or with an `atomic.Ordering` last (`x.load(Ordering.Acquire)`, `x.compare_exchange(c, n, success, failure)`) (chapter 16) |
 | `x.sqrt()`, `x.sin()`, ... `f64.from_bits(b)` | f64's methods, Rust's: `abs sqrt floor ceil round trunc fract min max clamp powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum copysign to_degrees to_radians is_nan is_finite is_infinite is_sign_negative is_sign_positive to_bits` (chapter 2) |
 
 ## C interop
@@ -478,6 +478,21 @@ Chapter 14; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
 The register argument is a constant. On the PC each is the mock's (logged;
 its TLB has 32 entries; `syscall` does `read`, `write`, `getpid` and
 `gettid` as the PC's own and gives -38, ENOSYS, for the rest).
+
+## The `atomic` library
+
+Chapter 16; `use atomic;` or `use atomic.{Ordering};` (lib/atomic.kl), on
+every target.
+
+```text
+enum Ordering { Relaxed, Release, Acquire, AcqRel, SeqCst }   the last value of an atomic operation
+atomic.fence(o)                a fence (not Relaxed); cpu.fence() is fence(Ordering.SeqCst)
+atomic.compiler_fence(o)       a fence for the compiler only (not Relaxed)
+```
+
+A load can't be `Release` or `AcqRel`, a store can't be `Acquire` or
+`AcqRel`, a `compare_exchange`'s failure ordering can't be `Release` or
+`AcqRel`; the ordering is a constant.
 
 ## Hardware syntax
 
@@ -827,9 +842,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   values) and `{:.N}` (`fmt.fixed`); no exponent form of your choosing
   (`{:e}`). On KlaussCPU every operation is a software routine (tens to
   thousands of instructions).
-- **Hardware** (milestone H): atomic operations are sequentially consistent
-  only (no `Ordering`), on integers only (not `bool`), and atomic only
-  against this core (not DMA); no packed or aligned struct by value across
+- **Hardware** (milestone H): atomic operations are atomic only against
+  this core (not DMA); an ordering is a constant (Rust also takes one chosen
+  at run time); no atomics on f64 or C-like enums, and no `fetch_not` on a
+  bool (`fetch_xor(true)` is the same); no packed or aligned struct by value across
   C; no variable at a fixed address (use `ADDR as *raw T`); LR/SC aren't
   intrinsics of their own (the atomic operations use them under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every

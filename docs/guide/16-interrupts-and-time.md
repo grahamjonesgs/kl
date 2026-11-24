@@ -218,7 +218,8 @@ note: `note` is called from the `every` handler
 ```
 
 - **Shared or private**: as above. A `shared var` may be an `f64` too (read
-  and written whole, volatile), but has no atomic operations.
+  and written whole, volatile), but has no atomic operations (a `bool` has
+  some, below).
 - **f64 is fine**: its arithmetic, methods and printing keep no state (no
   `errno`, no rounding mode: KlaussCPU's soft float is in the general
   registers, which the handler's entry saves), so a handler may compute
@@ -235,8 +236,8 @@ note: `note` is called from the `every` handler
 handler that runs between the load and the store, and adds too, has its add
 lost when the store writes the old value plus one. `critical` prevents that;
 so do atomic operations, which are single steps no handler can come between,
-and need no interrupts off. They are methods of a `shared` integer (or of an
-element of a shared array), with Rust's names:
+and need no interrupts off. They are methods of a `shared` integer or bool
+(or of an element of a shared array), with Rust's names:
 
 ```kl hw targets=x86,linux,baremetal
 shared var events: u64 = 0;
@@ -267,7 +268,11 @@ nothing lost: true
 | `x.store(v)` | writes `v` | `()` |
 | `x.swap(v)` | writes `v` | the old value |
 | `x.compare_exchange(current, new)` | writes `new` if the value is `current` | `Ok(old)` if it wrote, else `Err(actual)` |
-| `x.fetch_add(v)`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max`, `fetch_min` | writes the old value `op` v | the old value |
+| `x.fetch_add(v)`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max`, `fetch_min`, `fetch_nand` | writes the old value `op` v (`fetch_nand`: `!(old & v)`) | the old value |
+
+A `shared` bool has Rust's `AtomicBool`'s: `load`, `store`, `swap`,
+`compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor` and `fetch_nand`
+(no arithmetic).
 
 `compare_exchange` is the general tool: read, compute, and write only if no
 one changed the value meanwhile, else try again.
@@ -311,9 +316,76 @@ fn main() {
 error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
 ```
 
-Every operation is sequentially consistent: Kl has no weaker orderings (Rust's
-`Ordering` argument is left out). On the PC they are x86's atomic
-instructions. On KlaussCPU, a single core, a load and a store are plain ones;
+### Orderings
+
+Without an ordering every operation is sequentially consistent (`SeqCst`):
+no memory access before it moves after it, nor after it before it, and all
+such operations happen in one order everyone agrees on. Rust's weaker
+orderings are in the `atomic` library (lib/atomic.kl), given as the
+operation's last value, a constant:
+
+| Ordering | For | Means |
+|---|---|---|
+| `Ordering.Relaxed` | any | atomic, nothing more: other accesses may move across it |
+| `Ordering.Release` | a store, a read-modify-write | what was written before it isn't moved after it |
+| `Ordering.Acquire` | a load, a read-modify-write | what is read after it isn't moved before it |
+| `Ordering.AcqRel` | a read-modify-write | both |
+| `Ordering.SeqCst` | any | both, and one order of all `SeqCst` operations (the default) |
+
+`compare_exchange` takes two: the ordering when it writes, and when it
+doesn't (which can't be `Release` or `AcqRel`: it wrote nothing). As in
+Rust, a load can't be `Release` or `AcqRel` and a store can't be `Acquire`
+or `AcqRel`. `atomic.fence(ordering)` is a fence on its own (`cpu.fence()`
+is `atomic.fence(Ordering.SeqCst)`), and `atomic.compiler_fence(ordering)`
+one for the compiler only.
+
+The usual pattern publishes data with a flag: the writer stores the data,
+then the flag with `Release`; a reader that sees the flag with `Acquire`
+sees the data too. The counter, whose value alone matters, can be
+`Relaxed`:
+
+```kl hw targets=x86,linux,baremetal
+use atomic.{Ordering};
+
+shared var reading: u32 = 0;
+shared var ready: bool = false;
+shared var samples: u64 = 0;
+
+every 2 ms {
+    if !ready.load(Ordering.Relaxed) {
+        reading.store(42, Ordering.Relaxed);
+        ready.store(true, Ordering.Release);   // after the reading
+    }
+    samples.fetch_add(1, Ordering.Relaxed);
+}
+
+fn main() {
+    while !ready.load(Ordering.Acquire) {}     // the reading after this
+    print("read ", reading.load(Ordering.Relaxed), " after ", samples.load() > 0, "\n");
+}
+```
+```text output
+read 42 after true
+```
+
+When is a weaker ordering enough, and what does it buy? Honestly, on
+KlaussCPU very little. It is one core that runs its instructions in order,
+so whatever the ordering, a handler sees the program's memory accesses in
+the order the program made them; and every access to a `shared` variable
+is volatile, so the compiler doesn't reorder those among themselves
+either. What an ordering still controls is the compiler moving the
+program's other memory accesses (locals it keeps in memory, the heap,
+memory behind pointers) across the atomic operation: a weaker one leaves
+it free to, so `Release` and `Acquire` are enough exactly where the
+pattern above needs them, and `Relaxed` where nothing else depends on the
+value. A read-modify-write is the same call whatever its ordering (below),
+and a fence costs no instruction, only that restriction on the compiler.
+On the PC, x86's instructions differ little between orderings too. Write
+the ordering the algorithm needs, as in Rust; leave it out when unsure.
+
+### How they run
+
+On the PC they are x86's atomic instructions. On KlaussCPU, a single core, a load and a store are plain ones;
 a read-modify-write is a call of a small function: on bare metal it turns
 interrupts off around the plain operation (klausscpu-runtime's atomic.c,
 which klc links when the program, or a C file built with it, uses one);

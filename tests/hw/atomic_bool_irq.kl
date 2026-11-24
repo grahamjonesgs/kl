@@ -1,0 +1,47 @@
+// Milestone Q2, bare metal: atomic operations on a bool and with weaker
+// orderings against a timer interrupt every 2003 cycles (as
+// tests/hw/atomic_irq.kl), so that many land inside the main program's
+// read-modify-writes. Both flip `flip` with `fetch_xor(true)` and count
+// with a `Relaxed` `fetch_add`: nothing is lost whatever the ordering, so
+// `flip` ends as the parity of all the flips. `seen` is a bool the handler
+// sets with `Release` and the main program takes with an `Acquire` swap.
+use board;
+use atomic.{Ordering};
+
+shared var flip: bool = false;
+shared var count: u32 = 0;
+shared var seen: bool = false;
+shared var ticks: u32 = 0;
+
+interrupt Timer.tick {
+    flip.fetch_xor(true, Ordering.AcqRel);
+    count.fetch_add(1, Ordering.Relaxed);
+    seen.store(true, Ordering.Release);
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2_003;
+    Timer.mask.timer = 1;
+    let n: u32 = 20_000;
+    var taken: u32 = 0;
+    for i in 0..n {
+        flip.fetch_xor(true);
+        count.fetch_add(1, Ordering.Relaxed);
+        if seen.swap(false, Ordering.Acquire) {
+            taken += 1;
+        }
+    }
+    Timer.mask.timer = 0;
+    let t = ticks;
+    print("ticks > 100: ", t > 100, "\n");
+    print("count: ", count == n + t, "\n");
+    print("flip: ", flip == ((n + t) % 2 == 1), "\n");
+    print("taken: ", taken > 0 && taken <= t, "\n");
+}
+
+// targets: baremetal
+// out: ticks > 100: true
+// out: count: true
+// out: flip: true
+// out: taken: true

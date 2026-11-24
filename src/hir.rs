@@ -226,7 +226,8 @@ pub struct Expr {
     pub span: Span,
 }
 
-/// An atomic operation (milestone H): Rust's names on its atomic integers.
+/// An atomic operation (milestone H): Rust's names on its atomic integers
+/// (and, since milestone Q2, its `AtomicBool`'s).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtomicOp {
     Load,
@@ -240,10 +241,11 @@ pub enum AtomicOp {
     FetchXor,
     FetchMax,
     FetchMin,
+    FetchNand,
 }
 
 impl AtomicOp {
-    pub const ALL: [AtomicOp; 11] = [
+    pub const ALL: [AtomicOp; 12] = [
         AtomicOp::Load,
         AtomicOp::Store,
         AtomicOp::Swap,
@@ -255,6 +257,7 @@ impl AtomicOp {
         AtomicOp::FetchXor,
         AtomicOp::FetchMax,
         AtomicOp::FetchMin,
+        AtomicOp::FetchNand,
     ];
 
     pub fn name(self) -> &'static str {
@@ -270,6 +273,7 @@ impl AtomicOp {
             AtomicOp::FetchXor => "fetch_xor",
             AtomicOp::FetchMax => "fetch_max",
             AtomicOp::FetchMin => "fetch_min",
+            AtomicOp::FetchNand => "fetch_nand",
         }
     }
 
@@ -290,7 +294,56 @@ impl AtomicOp {
     pub fn writes(self) -> bool {
         self != AtomicOp::Load
     }
+
+    /// Is it one of Rust's `AtomicBool` (milestone Q2)? (Not the
+    /// arithmetic: `fetch_add`, `fetch_sub`, `fetch_max`, `fetch_min`.)
+    pub fn on_bool(self) -> bool {
+        !matches!(self, AtomicOp::FetchAdd | AtomicOp::FetchSub | AtomicOp::FetchMax | AtomicOp::FetchMin)
+    }
 }
+
+/// An atomic operation's memory ordering (milestone Q2): lib/atomic.kl's
+/// `Ordering`, Rust's `std::sync::atomic::Ordering`, in its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtomicOrder {
+    Relaxed,
+    Release,
+    Acquire,
+    AcqRel,
+    SeqCst,
+}
+
+impl AtomicOrder {
+    /// The variant of `Ordering` named `n`.
+    pub fn from_name(n: &str) -> Option<AtomicOrder> {
+        Some(match n {
+            "Relaxed" => AtomicOrder::Relaxed,
+            "Release" => AtomicOrder::Release,
+            "Acquire" => AtomicOrder::Acquire,
+            "AcqRel" => AtomicOrder::AcqRel,
+            "SeqCst" => AtomicOrder::SeqCst,
+            _ => return None,
+        })
+    }
+
+    /// LLVM's name of it.
+    pub fn llvm(self) -> &'static str {
+        match self {
+            AtomicOrder::Relaxed => "monotonic",
+            AtomicOrder::Release => "release",
+            AtomicOrder::Acquire => "acquire",
+            AtomicOrder::AcqRel => "acq_rel",
+            AtomicOrder::SeqCst => "seq_cst",
+        }
+    }
+}
+
+/// An atomic operation's orderings: the one it has (on success, for a
+/// `compare_exchange`), and a `compare_exchange`'s on failure.
+pub type AtomicOrders = [AtomicOrder; 2];
+
+/// What an atomic operation without an ordering has: SeqCst.
+pub const SEQ_CST: AtomicOrders = [AtomicOrder::SeqCst, AtomicOrder::SeqCst];
 
 /// A method of f64 (milestone N), or the associated `f64.from_bits`:
 /// Rust's names and meanings.
@@ -516,11 +569,13 @@ pub enum ExprKind {
     Take(Box<Expr>),
     /// `swap(a, b)`: exchange the values two pointers point to.
     Swap(Box<Expr>, Box<Expr>),
-    /// An atomic operation (milestone H) on the integer the pointer (the
-    /// first operand) points to: `&G` for a `shared` variable `G` (or an
-    /// element of a shared array), or the pointer a method was called on
-    /// (`p.fetch_add(1)`); then the operation's values. SeqCst only.
-    Atomic(AtomicOp, Box<Expr>, Vec<Expr>),
+    /// An atomic operation (milestone H) on the integer (or, milestone
+    /// Q2, bool) the pointer (the first operand) points to: `&G` for a
+    /// `shared` variable `G` (or an element of a shared array), or the
+    /// pointer a method was called on (`p.fetch_add(1)`); then the
+    /// operation's values, and its orderings (milestone Q2; SeqCst when
+    /// the program gives none).
+    Atomic(AtomicOp, Box<Expr>, Vec<Expr>, AtomicOrders),
     /// `clone(x)`: a deep copy of an owner (each owner in it copied too).
     Clone(Box<Expr>),
     /// The operand's value as another type with the same representation:

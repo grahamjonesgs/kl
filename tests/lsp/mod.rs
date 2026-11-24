@@ -327,6 +327,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     patterns_q2(s)?;
     range_values(s)?;
     hardware_q2(s)?;
+    atomics_q2(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -629,6 +630,32 @@ fn hardware_q2(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 2, &typing);
     let c = s.request(563, "textDocument/completion", &at(&uri, pos(&typing, "cpu.\n", 0, 4)))?;
     has("completion of the cpu module", &c, &[r#""label":"tlbwi""#, r#""label":"tlbr""#, r#""label":"tlbp""#, r#""label":"tlbinv""#, r#""label":"syscall""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2's atomics: hover on `atomic.Ordering` and a variant, on
+/// a bool's `fetch_nand`; signature help with an ordering; completion of
+/// the orderings after `Ordering.`.
+fn atomics_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use atomic.{Ordering};\n\nshared var on: bool = false;\n\nfn main() {\n    on.store(true, Ordering.Release);\n    let was = on.fetch_nand(true, Ordering.AcqRel);\n    print(was);\n}\n";
+    let uri = format!("file://{}", dir.join("atomics_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with orderings", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(570, "textDocument/hover", &at(&uri, pos(text, "Ordering.Release", 0, 2)))?;
+    has("hover on Ordering", &h, &["enum atomic.Ordering", "Relaxed"])?;
+    let h = s.request(571, "textDocument/hover", &at(&uri, pos(text, "Release)", 0, 2)))?;
+    has("hover on an ordering", &h, &["atomic.Ordering.Release = 1", "variant of enum `atomic.Ordering`"])?;
+    let h = s.request(572, "textDocument/hover", &at(&uri, pos(text, "fetch_nand", 0, 2)))?;
+    has("hover on a bool's fetch_nand", &h, &["fetch_nand", "AtomicBool"])?;
+    let sh = result(s.request(573, "textDocument/signatureHelp", &at(&uri, pos(text, "Ordering.Release", 0, 0))))?;
+    has("signature help with an ordering", &sig_label(&sh), &["[order: Ordering]"])?;
+    let typing = text.replace("    print(was);", "    print(was);\n    Ordering.\n");
+    change(s, &uri, 2, &typing);
+    let c = s.request(574, "textDocument/completion", &at(&uri, pos(&typing, "    Ordering.\n", 0, 13)))?;
+    has("completion of the orderings", &c, &[r#""label":"Relaxed""#, r#""label":"AcqRel""#, r#""label":"SeqCst""#])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

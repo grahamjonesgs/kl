@@ -53,12 +53,18 @@ fa7e24f3ac29c816 klausscpu-none tests/run/assign_order.kl
 f07bce744d2d928a x86_64-linux tests/run/at_patterns.kl
 a107625e99ebe91c klausscpu-linux tests/run/at_patterns.kl
 5a6986749b110588 klausscpu-none tests/run/at_patterns.kl
+3f0ae4ed967c848b x86_64-linux tests/run/atomic_bool.kl
+70ba04fe6c62a781 klausscpu-linux tests/run/atomic_bool.kl
+2ee88cb8037b9013 klausscpu-none tests/run/atomic_bool.kl
 58cd033b194ad0b2 x86_64-linux tests/run/atomic_every.kl
 2894ecab77649c98 klausscpu-linux tests/run/atomic_every.kl
 98212f36e34c9471 klausscpu-none tests/run/atomic_every.kl
 cccde72d8613c30c x86_64-linux tests/run/atomic_minmax.kl
 ab3b2fd94d10f1b6 klausscpu-linux tests/run/atomic_minmax.kl
 d45c5d28c6985236 klausscpu-none tests/run/atomic_minmax.kl
+609eaaa8f265237f x86_64-linux tests/run/atomic_orderings.kl
+2fe3c119f81b56f9 klausscpu-linux tests/run/atomic_orderings.kl
+251353d5383b1d9f klausscpu-none tests/run/atomic_orderings.kl
 e4a68e278ea45e70 x86_64-linux tests/run/base_first_bl1.kl
 0928f1f173db391a klausscpu-linux tests/run/base_first_bl1.kl
 f1250c5d9ac2e7ba klausscpu-none tests/run/base_first_bl1.kl
@@ -682,6 +688,7 @@ d61eea6b6d737699 klausscpu-linux tests/run/views.kl
 ab96b3191dd10b5c x86_64-linux tests/run/word_count.kl
 14bc006e3c1ca712 klausscpu-linux tests/run/word_count.kl
 3bc17802fb4c5b8e klausscpu-none tests/run/word_count.kl
+6f9344243e076e2e klausscpu-none tests/hw/atomic_bool_irq.kl
 c0a727f0bd54f6ee klausscpu-none tests/hw/atomic_irq.kl
 a8f0f933cf796747 x86_64-linux tests/hw/cache_range_wrap.kl
 56b242cf4d5cefc7 klausscpu-none tests/hw/cache_range_wrap.kl

@@ -230,6 +230,8 @@ klc's libraries:
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
 | `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 11 |
 | `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 13 |
+| `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 14 |
+| `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 16 |
 
 `text`, `fmt`, `random` and `display` end with tests of their own (`test
 fn`, chapter 12): a program's `klc test` doesn't run them, and `klc test

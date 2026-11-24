@@ -358,7 +358,7 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     let mut p = Vec::new();
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
     let index = read("index.html");
-    for m in ["board", "c", "cpu", "display", "fmt", "os", "random", "text", "uart"] {
+    for m in ["atomic", "board", "c", "cpu", "display", "fmt", "os", "random", "text", "uart"] {
         expect(&mut p, "index", &index, &format!("href=\"{m}.html\""));
         let page = read(&format!("{m}.html"));
         expect(&mut p, m, &page, &format!("<code>use {m};</code>"));
@@ -385,6 +385,14 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "cpu", &cpu, "intrinsic");
     expect(&mut p, "cpu", &cpu, "The core-cycle counter");
     expect(&mut p, "cpu", &cpu, "id=\"enum.Sr\"");
+    // Milestone Q2: the TLB's instructions and SYSCALL; lib/atomic.kl's
+    // Ordering and fences.
+    expect(&mut p, "cpu", &cpu, "id=\"fn.tlbwi\"");
+    expect(&mut p, "cpu", &cpu, "id=\"fn.syscall\"");
+    let atomic = read("atomic.html");
+    expect(&mut p, "atomic", &atomic, "id=\"enum.Ordering\"");
+    expect(&mut p, "atomic", &atomic, "id=\"fn.fence\"");
+    expect(&mut p, "atomic", &atomic, "id=\"fn.compiler_fence\"");
     let builtins = read("builtins.html");
     for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn", "fn.size_of", "fn.offset_of", "fn.atomics"] {
         expect(&mut p, "builtins", &builtins, &format!("id=\"{id}\""));
