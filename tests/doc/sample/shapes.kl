@@ -123,3 +123,8 @@ pub let GREETING: str = "hello, this is a long string constant for the doc pages
 /// A value with a comment in it.
 pub let SUM: i64 = 1 // one
     + 2;
+
+/// A shape's corner and its area, as a tuple (milestone Q).
+pub fn corner(s: Shape) -> (Point, i64) {
+    (Point { x: 0, y: 0 }, area(s))
+}

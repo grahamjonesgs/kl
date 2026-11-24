@@ -1,0 +1,16 @@
+// `step_by(0)` panics when the loop starts (milestone Q), in every build.
+fn main() {
+    var k = 0;
+    for i in (0..3).step_by(2) {
+        k += i;
+    }
+    print(k, "\n");
+    for i in (0..3).step_by(k - 2) {
+        print(i, "\n");
+    }
+}
+
+// out: 2
+// exit: 101
+// stderr: panic at
+// stderr: step_by_zero.kl:8:21: step_by needs a step above 0, not 0

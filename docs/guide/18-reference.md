@@ -140,6 +140,7 @@ n=2 3 0 0 true 200
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
+| `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
 | `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
 | `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
@@ -161,8 +162,13 @@ owner lends a view where one is expected (`box T` as `*T`, `[dyn]T` as
 live only in parameters, locals and temporaries (a str stored elsewhere must
 be static); while one is in use, what it views can't be grown, freed, moved
 or written by anything else. A function returns a view only when exactly
-one parameter is a view. Chapter 6. An `Option` or `Result` holding an
-owner is an owner, and one holding a view is a view (chapter 9).
+one parameter is a view. Chapter 6. An `Option`, `Result` or tuple holding
+an owner is an owner, and one holding a view is a view (chapters 2 and 9).
+
+`as` converts between integer types (truncating, or sign- or
+zero-extending), a `bool` or a C-like enum to an integer, an integer to a
+`bool` (`n != 0`), and an integer to a C-like enum: `n as E` panics when no
+variant has the value n, and `E.from_int(n)` gives an `Option<E>` instead.
 
 ## Operators
 
@@ -171,19 +177,19 @@ From the tightest to the loosest. Binary operators associate to the left.
 | Operators | |
 |---|---|
 | `-` `!` `&` `*` (unary) | negate (signed only), not, address of, dereference |
-| `as` | conversion between integer types, bool and C-like enum to integer |
+| `as` | conversion between integer types, bool and C-like enum to integer, integer to bool and to C-like enum (checked) |
 | `*` `/` `%` | |
 | `+` `-` | |
 | `<<` `>>` | arithmetic shift for signed, logical for unsigned |
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs and tagged unions by content, pointers and function values by address); the others on integers |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address); the others on integers, and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
-side is evaluated first. Postfix: `.field`, `[i]`, `[a..b]`, `[a..=b]`,
+side is evaluated first. Postfix: `.field`, `.0` (a tuple's element), `[i]`, `[a..b]`, `[a..=b]`,
 `f(x)`, `x.method(...)`, `.len`, `.cap`, `.trigger()`, `x?` (an `Option`'s
 or `Result`'s value; on `None` or `Err` the function returns it). `as` also makes raw pointers: `p as
 *raw T` from a view or owner, `p as *raw U` from another raw pointer, and
@@ -195,23 +201,32 @@ back to a view or owner in `unsafe`.
 let x [: T] = e;            var x [: T] = e;           place = e;   place op= e;
 if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
 ['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
+['l:] for i in (a..b).rev().step_by(k) { }             ['l:] for (a, b) in pairs { }   (any pattern matching every element)
+'l: { ... break 'l e; ... }                            (a labelled block: `break 'l e` leaves it with e)
 break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
 if let pattern = e { } [else ...]          ['l:] while let pattern = e { }
-let|var pattern = e else { diverging };    (binds the pattern's names after it)
+let|var pattern [: T] = e else { diverging };          (binds the pattern's names after it)
+let|var pattern [: T] = e;  (a pattern that matches every value: `let (a, b) = pair;`)
 defer stmt;                 { block }                  critical { block }       unsafe { block }
 wait until cond;            wait change REG [from OLD] [within T ms|s [else { ... }]]   (no `else`: an Option)
 ```
 
-Patterns: `_`, a name, an integer or character literal (`-1`, `'a'`),
-`true`/`false`, `Enum.Variant`, `Enum.Variant(a, _, c)`, `m.Enum.Variant`,
-and `Some(x)`, `None`, `Ok(v)`, `Err(e)`; alternatives with `|` (binding
-no names). A variant's values bind names or `_`, or are `()` (`Ok(())`, a
-value of type `()`): patterns don't nest.
+Patterns, nesting to any depth: `_`, a name, an integer or character
+literal (`-1`, `'a'`), `true`/`false`, a string literal (`"on"`, for a str
+or String), `()`, `Enum.Variant`, `Enum.Variant(p, q)`, `m.Enum.Variant`,
+`Some(p)`, `None`, `Ok(p)`, `Err(p)`, a struct `Name { a, b: p, .. }`
+(`..` ignores the fields not named), a tuple `(p, q)`; alternatives with
+`|`, at the top or inside (binding no names). `match` works on integers,
+bools, enums, structs, tuples and strings; exhaustiveness and unreachable
+patterns and alternatives are checked at every depth, integers and strings
+needing a catch-all (a match too complex to check, past a million steps,
+is an error).
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
-label; `break 'l` and `continue 'l` reach the loop it names.
+label; `break 'l` and `continue 'l` reach the loop it names, `break 'l v`
+also a labelled block (an unlabelled `break` never leaves a block).
 
 ## Items
 
@@ -334,6 +349,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `panic(msg)` | prints `panic at FILE:LINE:COL: msg` and exits with 101 |
 | `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
+| `E.from_int(n)` | of a C-like enum E: the variant whose value is the integer n, as `Some(v)`, or `None` (`n as E` panics instead) |
+| `(a..b).rev()`, `(a..b).step_by(k)` | in a `for` loop only: the range backwards, or every k-th value (k above 0, else a panic); they chain |
 | `Dev.reg.trigger()` | writes a trigger register |
 
 ## C interop
@@ -557,6 +574,9 @@ all the same stops the program (a trap: SIGILL on x86_64).
 | `assertion failed: left == right` and the two values | `assert_eq` (or `left != right`, `assert_ne`) |
 | `the test returned Err(E)` | a `test fn` returning a `Result` returned an `Err` (`klc test`) |
 | `alloc with a negative length` | `alloc([]T, n)` with `n < 0` |
+| `N is no variant of E (`as E`)` | `n as E` with no variant of value n (`E.from_int(n)` gives `None` instead) |
+| `step_by needs a step above 0, not K` | `for i in (a..b).step_by(k)` with `k <= 0` |
+| `no arm of the match matches the value (...)` | a `match` with nested patterns and no `_`, on a zeroed value whose tag, inside, is no variant's |
 | `use after free` | (`--checked`) an access to freed memory |
 | `use after free: the [dyn] array grew and moved its elements` | (`--checked`) a slice, element pointer or handle copy from before an `append` that grew the array |
 | `use after free: the String grew and moved its bytes` | (`--checked`) the same for a `str` view of a String |
@@ -597,7 +617,7 @@ fn main() {
     nope();
     let bad = 3 < 4 < 5;
     let t = Dir.North;
-    let u = 1 as bool;
+    let u = "1" as bool;
     let w: [3]i64 = [1, 2];
 }
 ```
@@ -615,7 +635,7 @@ error: `if` without `else` can't produce a value (found i64)
 error: unknown function `nope`
 error: comparison operators cannot be chained (`<` after `<`); use parentheses
 error: unknown name `Dir`
-error: cannot cast i64 to bool (`as` converts integers, bools and C-like enums to integers)
+error: cannot cast str to bool (`as` converts integers, bools and C-like enums to integers, and integers to bools and C-like enums)
 error: mismatched types: expected [3]i64, found [2]i64
 ```
 
@@ -722,8 +742,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   nothing calls isn't in the compiled program, so a debugger can't stop in
   it.
 - **Printing has no format strings**, widths or bases (`fmt` has widths
-  and bases); `<` and the other orderings compare integers only (`==` and
-  `!=` compare any values).
+  and bases); `<` and the other orderings compare integers, strings, and
+  slices and arrays of integers only (`==` and `!=` compare any values).
+  Strings compare byte by byte, with no locale or Unicode collation.
 - **Nesting**: more than 512 levels of nested expressions, blocks, types,
   prefix operators or `else if`s is an error ("nested too deeply").
 - **`klc fmt`** (chapter 19) keeps your line breaks: it doesn't wrap long
@@ -733,17 +754,23 @@ error: mismatched types: expected [3]i64, found [2]i64
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
-- **Ranges have no step**: `for` counts up by one; use `while` for anything
-  else. Labels go on loops only, not on blocks.
+- **Ranges are only `for`'s**: `(a..b).rev()`, `.step_by(k)` and their
+  chains work in a `for` loop, but there are no range values (`let r =
+  0..10;`) and no other adapters (`filter`, `zip`, `enumerate`).
 - **Array lengths in structs and enums are computed from integers**:
   literals, `let` constants, C-like enum variants, `.len` of constant arrays
   and strings. A struct constant's field (`[CONF.size]u8`) can't be one
   there, since those lengths are worked out before struct layouts; elsewhere
   it can.
-- **Nested patterns** in `match`, `if let`, `while let` and let-else aren't
-  supported (`Some(Some(x))`, `Err(Fault.Low)`); bind the value and match
-  it in the arm.
-- **No integer-to-enum conversion**, and no integer-to-`bool` conversion with `as`.
+- **Patterns** (chapter 7): no range patterns (`1..=9`), no `x @ p`
+  bindings, no `..` in tuple or variant patterns (only in struct ones), no
+  names inside `|` alternatives. Integers and strings count as infinite for
+  exhaustiveness: listing all 256 values of a `u8` still needs a `_`.
+- **Tuples** (chapter 2) can't cross to C, can't hold `()`, and one holding
+  a view is a view: it can't be stored, and a `str` taken out of one counts
+  as not static, even a literal's. Like `Option`, a function with no view
+  parameter can't return one holding a str. `(*T, i64)` doesn't convert to
+  `(*const T, i64)`: only the outermost `*` or `[]` converts.
 - **Views can't be stored** (no lifetime annotations): a pointer, slice or
   non-static str can't be a field, an element or a global, and a function
   returns a view only of what its one view parameter views. Store an index or
@@ -756,8 +783,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   by `--leak-check` at exit. **`unsafe` code isn't checked** by the compiler;
   a checked build (`--checked`) checks it when it runs, except a pointer into
   a returned frame whose memory a later call's frame has taken over.
-- **Interrupt handlers** exist only on bare metal. Under Linux, only `every`,
-  and one per program.
+- **Interrupt handlers** exist only on bare metal. Under Linux, only
+  `every` (any number, sharing one timer: chapter 16).
 - **The Linux register whitelist** is the kernel driver's; `wait change` there
   works only for `waitable` registers (the switches).
 - **The mock is a register file**: no FIFOs, no device behaviour.

@@ -19,7 +19,7 @@ fn f(s: Shape, c: Color, n: i64, b: bool, p: *Shape) -> i64 {
     let k = match s { Shape.Rect(a, a) => a, _ => 0 };
     let j = match s { Shape.Circle(r) | Shape.Rect(r, _) => r, _ => 0 };
     let h = match p { Shape.Empty => 1, _ => 0 };
-    let g = match "str" { _ => 1 };
+    let g = match [1, 2] { _ => 1 };
     let e = match n as u8 { 300 => 1, _ => 0 };
     let d = match c { Color.Red if n > 0 => 1, Color.Green => 2, Color.Blue => 3 };
     let nested = match s { Shape.Rect(Shape.Circle(q), _) => 1, Shape.Empty => 2, _ => 0 };
@@ -54,10 +54,10 @@ fn g(n: i64, c: Color) {
 // error: match_errors.kl:20:36: error: a pattern with `|` alternatives can't bind names; use `_`
 // error: match_errors.kl:21:19: error: can't match on a value of type *Shape
 // error: dereference the pointer: `match *p { ... }`
-// error: match_errors.kl:22:19: error: can't match on a value of type str (match works on integers, bools and enums)
+// error: match_errors.kl:22:19: error: can't match on a value of type [2]i64 (match works on integers, bools, enums, structs, tuples and strings)
 // error: match_errors.kl:23:29: error: literal 300 is out of range for u8
 // error: match_errors.kl:24:13: error: non-exhaustive match: missing variant `Color.Red`
-// error: match_errors.kl:25:39: error: a variant's values can only be bound to names or ignored with `_`
+// error: match_errors.kl:25:39: error: mismatched types: the value is i64, but this pattern is a variant of `Shape`
 // error: match_errors.kl:26:17: error: non-exhaustive match: missing variant `Color.Blue`
 // error: match_errors.kl:33:19: error: this pattern is never reached: this value is already matched above
 // error: match_errors.kl:33:32: error: this pattern is never reached: an earlier pattern matches every value

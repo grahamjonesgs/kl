@@ -105,8 +105,9 @@ An enum with no data is just its tag. `print` (and `append`) writes the
 variant's name. Variants are written `Dir.North`. `==` and `!=` work, and `as`
 converts to an integer. The tag is an `i64` unless a type follows `:`. A
 variant's value is the one after `=`, or the previous plus one, starting at
-0. There is **no** conversion from an integer to an enum (`3 as Dir` is an
-error): that would make a value with no variant.
+0. `n as Dir` converts an integer back, and panics when no variant has that
+value; `Dir.from_int(n)` gives an `Option<Dir>` instead (chapter 2), so an
+enum never holds a value that is no variant's.
 
 The zero value of an enum (what `alloc` gives) is the variant whose value is
 0. If there is none, it prints as `<invalid Level>`, and a `match` without a
@@ -227,8 +228,8 @@ fn main() {
 
 ## match
 
-`match` is a statement or an expression, on integers, bools and enums.
-(A pointer needs `*p` first.)
+`match` is a statement or an expression, on integers, bools, enums,
+structs, tuples and strings. (A pointer needs `*p` first.)
 
 ```kl
 fn main() {
@@ -252,17 +253,64 @@ negative -3
 
 The patterns are:
 
-- `Enum.Variant`, or `Enum.Variant(a, _, c)`, which binds each value to a new
-  immutable variable or ignores it with `_`. You must list every value.
-  Nested patterns aren't supported: bind the value, then `match` it in the
-  arm.
-- integer and character literals (`-1`, `'a'`), `true` and `false`;
+- `Enum.Variant`, or `Enum.Variant(p1, p2)`, with a pattern for each of the
+  variant's values (all of them);
+- `Name { a, b: p, .. }`, a struct: each field named is bound to a variable
+  of its name (`a`) or matched by a pattern (`b: p`); `..` ignores the
+  fields not named, which must otherwise all be there (`..` is only for
+  structs: a variant's or tuple's values are each matched, if only by `_`);
+- `(p1, p2)`, a tuple (chapter 2), with a pattern for each element;
+- integer and character literals (`-1`, `'a'`), `true` and `false`, and
+  string literals (`"on"`, which match a `str` or `String` with those
+  bytes);
 - `_`, or a name, which matches anything (a name binds the value);
 - `p | q`: alternatives, which can't bind names.
 
+Patterns nest to any depth: `Some(Point { x, y: 0 })`, `Ok(Some(3))`,
+`Err(ParseError.Empty)`, `(a, Some(b))`, `Shape.Rect(Point { x: 0, .. }, _)`,
+`Err(E.A | E.B)`. The same patterns work in `if let`, `while let` and
+`let ... else` (chapter 9), in a plain `let` (`let (a, b) = pair;`, where
+the pattern must match every value) and in `for` (`for (k, v) in pairs`):
+
+```kl
+struct Point { x: i64, y: i64 }
+
+enum Shape { Circle(Point, i64), Rect(Point, Point), Dot }
+
+fn describe(s: Shape) -> str {
+    match s {
+        Shape.Circle(Point { x: 0, y: 0 }, _) => "a circle at the origin",
+        Shape.Circle(_, r) if r > 10 => "a big circle",
+        Shape.Circle(_, _) => "a circle",
+        Shape.Rect(Point { x: 0, .. }, _) | Shape.Rect(_, Point { x: 0, .. }) => "a rectangle touching the y axis",
+        Shape.Rect(_, _) => "a rectangle",
+        Shape.Dot => "a dot",
+    }
+}
+
+fn main() {
+    let o = Point { x: 0, y: 0 };
+    print(describe(Shape.Circle(o, 1)), "\n");
+    print(describe(Shape.Circle(Point { x: 2, y: 3 }, 20)), "\n");
+    print(describe(Shape.Rect(Point { x: 5, y: 1 }, Point { x: 0, y: 9 })), "\n");
+    let reply = match ("set", 7) {
+        ("get", _) => "reading",
+        ("set", n) if n > 0 => "writing",
+        _ => "unknown",
+    };
+    print(reply, "\n");
+}
+```
+```text output
+a circle at the origin
+a big circle
+a rectangle touching the y axis
+writing
+```
+
 `pattern if cond =>` adds a guard, which is tested after the bindings. The
 arms are tried in order. The value matched is evaluated once, and bindings
-are copies. A value that owns memory (a `box`, a String...) moves out into
+are copies. A value that owns memory, at any depth, (a `box`, a String...) moves out into
 its binding when the function owns what is matched (a local, or a
 temporary); when what is matched is reached through a view, an index or a
 global, the binding is a view of it instead (`*const T`, `[]const T` or
@@ -273,8 +321,13 @@ binding: if it fails, the next arm binds the value again.
 ### Exhaustiveness
 
 Without a `_` or a name arm, a match on an enum must name every variant, a
-match on a bool both values, and a match on an integer always needs a catch-all.
-Arms with a guard don't count. The error names what is missing:
+match on a bool both values, and a match on an integer or a string always
+needs a catch-all: their values are too many to list, so the compiler
+takes them as infinite (even a `u8`'s 256). Arms with a guard don't count.
+With nested patterns the same holds at every depth, the way Rust checks it
+(by the "usefulness" of each arm): a struct or tuple pattern covers its type
+when its parts do, and the error shows a value no arm matches. The error
+names what is missing:
 
 ```kl fail
 enum Shape { Circle(i64), Rect(i64, i64), Empty }
@@ -290,8 +343,24 @@ fn main() {
 error: non-exhaustive match: missing variants `Shape.Rect`, `Shape.Empty`
 ```
 
-A pattern after a catch-all, or one that repeats an earlier one, is also an
-error:
+Nested, it shows one value per variant at the top that no arm covers:
+
+```kl fail
+fn main() {
+    let pair: (bool, Option<u8>) = (true, None);
+    match pair {
+        (true, _) => {}
+        (false, Some(0)) => {}
+        (false, None) => {}
+    }
+}
+```
+```text error
+error: non-exhaustive match: `(false, Some(_))` not covered
+```
+
+A pattern after a catch-all, or one that repeats an earlier one (or that
+the arms above cover between them), is also an error:
 
 ```kl fail
 enum Dir { North, East }
@@ -308,6 +377,12 @@ fn main() {
 ```text error
 error: this pattern is never reached: `Dir.North` is already matched above
 ```
+
+So is an alternative inside a pattern that the arms above, or the
+alternatives before it, already match: the second `true` of
+`Some(true | true)`. (Checking this is hard in general: a `match` whose
+check would take more than a million steps is refused as too complex,
+which no match written by hand comes near.)
 
 A bare variant name (`North =>`) would be a new variable that matches
 everything, so the compiler rejects it:

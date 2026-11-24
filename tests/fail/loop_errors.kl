@@ -13,7 +13,7 @@ fn main() {
     'm: loop { defer { break 'm; }; break; }
     let s = [1, 2, 3];
     let t = s[1..=];
-    'z: { break 'z; };
+    'z: if true {};
     let u: u8 = loop { break 300; };
 }
 
@@ -32,5 +32,5 @@ fn main() {
 // error: loop_errors.kl:12:20: error: `break` can't leave a deferred statement
 // error: loop_errors.kl:13:30: error: `break 'm` can't leave a deferred statement
 // error: loop_errors.kl:15:19: error: expected the end of an inclusive range (`a[i..=j]`), found `]`
-// error: loop_errors.kl:16:5: error: the label `'z` must be on a loop
+// error: loop_errors.kl:16:5: error: the label `'z` must be on a loop or a block
 // error: loop_errors.kl:17:30: error: literal 300 is out of range for u8

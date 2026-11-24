@@ -1,0 +1,26 @@
+// lldb on several `every` handlers at -O2 (tests/debug/mod.rs `lldb_every`,
+// milestone Q's review): LLVM inlines the bodies into the dispatcher, which
+// has an artificial subprogram and a location on each call, so a
+// breakpoint in one is hit.
+shared var a: i64 = 0;
+shared var b: i64 = 0;
+shared var c: i64 = 0;
+
+every 7 ms {
+    a += 1;
+}
+
+every 11 ms {
+    b += 1; // stop
+}
+
+every 77 ms {
+    c += 1;
+}
+
+fn main() {
+    wait until c == 2;
+    print("done\n");
+}
+
+// out: done

@@ -1,5 +1,5 @@
-// Syntax of milestone O: nested patterns aren't supported, a let-else
-// needs its `else` (a `wait change ... within`'s `else` is its own),
+// Syntax of milestone O: a let-else's pattern that can fail needs its
+// `else` (a `wait change ... within`'s `else` is its own),
 // `if let` and `while let` need `=`, type arguments need their `>`.
 use board;
 
@@ -8,6 +8,7 @@ fn main() {
     match o {
         Some(Some(x)) => {}
         _ => {}
+        Some(None) => {}
     }
     let Some(a) = o;
     let Some(b) = wait change Board.switches within 5 ms else { return; };
@@ -15,10 +16,9 @@ fn main() {
     let t: Option<i64 = None;
 }
 
-// error: option_syntax.kl:9:14: error: a variant's values can only be bound to names or ignored with `_`
-// error: option_syntax.kl:12:20: error: expected `else { ... }`: a `let` with a pattern needs an `else` block
-// error: option_syntax.kl:13:19: error: this `else` is the `wait change`'s, so the let-else has none
-// error: option_syntax.kl:14:20: error: expected `=` and the value to match, found identifier `o`
-// error: option_syntax.kl:15:23: error: expected `>` or `,` after the type arguments, found `=`
+// error: option_syntax.kl:11:9: error: this pattern is never reached: an earlier pattern matches every value
+// error: option_syntax.kl:13:9: error: this pattern doesn't match every value (`None` isn't matched), so a `let` without `else` can't use it
+// error: option_syntax.kl:14:19: error: this `else` is the `wait change`'s, so the let-else has none
+// error: option_syntax.kl:15:20: error: expected `=` and the value to match, found identifier `o`
+// error: option_syntax.kl:16:23: error: expected `>` or `,` after the type arguments, found `=`
 // error: help: put the wait in parentheses: `let Some(v) = (wait change R within T ms) else { ... };`
-// error: note: nested patterns aren't supported; bind the value and `match` it in the arm

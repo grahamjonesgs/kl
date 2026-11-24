@@ -1,6 +1,6 @@
 // A module's pub item can't show a private type of the module in its
 // interface: a pub function's parameters and result, a pub struct's
-// fields, a pub enum's values, a pub global's type.
+// fields, a pub enum's values, a pub global's type; in a tuple too.
 use vault;
 
 fn main() {
@@ -16,4 +16,5 @@ fn main() {
 // error: vault.kl:5:8: error: the pub function `check` shows the private struct `Secret` in its parameter `s`
 // error: vault.kl:6:10: error: the pub enum `Lock` shows the private struct `Secret` in its variant `Held`
 // error: vault.kl:8:9: error: the pub variable `level` shows the private enum `Level` in its type
-// error: 6 errors found
+// error: vault.kl:12:8: error: the pub function `pair` shows the private struct `Secret` in its result
+// error: 7 errors found

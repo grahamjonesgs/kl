@@ -1,0 +1,19 @@
+// Nested patterns and guards (milestone Q): an owner bound deep inside is
+// only on loan to the guard, as one bound at the top is.
+fn eat(s: String) -> bool {
+    free(s);
+    true
+}
+
+fn main() {
+    var s: String = [];
+    append(&s, "x");
+    let pair = (Some(s), 1);
+    match pair {
+        (Some(t), 1) if eat(t) => {}
+        (Some(t), _) => free(t),
+        (None, _) => {}
+    }
+}
+
+// error: nested_guard.kl:13:29: error: cannot move `t` in a `match` guard

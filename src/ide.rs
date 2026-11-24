@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::Span;
 use crate::names::Globals;
-use crate::types::{Defs, Enums, StructDef, Type};
+use crate::types::{Defs, Enums, Structs, Type};
 
 /// What a name refers to.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +84,7 @@ pub struct Index {
     pub exprs: Vec<(Span, Type)>,
     pub locals: Vec<Local>,
     /// The top level, as the checker saw it.
-    pub structs: Vec<StructDef>,
+    pub structs: Structs,
     pub struct_spans: Vec<Span>,
     pub enums: Enums,
     pub enum_spans: Vec<Span>,
@@ -176,11 +176,14 @@ pub fn forget(mark: usize) {
     with(|ix| ix.locals.truncate(mark));
 }
 
-/// The enums again once every body is checked: the instantiations of
-/// `Option` and `Result` the bodies made (milestone O) are added to the
-/// table then.
+/// The enums and structs again once every body is checked: the
+/// instantiations of `Option` and `Result` (milestone O) and the tuple
+/// types (milestone Q) the bodies made are added to the tables then.
 pub fn enums(g: &Globals) {
-    with(|ix| ix.enums = g.enums.clone());
+    with(|ix| {
+        ix.enums = g.enums.clone();
+        ix.structs = g.structs.clone();
+    });
 }
 
 /// The top level, once the checker has the top-level variables' types.

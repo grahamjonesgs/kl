@@ -1,0 +1,18 @@
+// A str a tuple holds (milestone Q) is a local value's, never static: it
+// can't be stored in a struct, a global or an array, even when it was a
+// literal.
+struct Label { text: str }
+
+fn main() {
+    var s: String = [];
+    append(&s, "abc");
+    var t = ("lit", 2);
+    t.0 = s[..1];
+    let l = Label { text: t.0 };
+    let (w, _) = t;
+    let k = Label { text: w };
+    free(s);
+}
+
+// error: tuple_static.kl:11:27: error: can't store this str in the field `Label.text`: it views the str a (str, i64) holds, which may not live as long
+// error: tuple_static.kl:13:27: error: can't store this str in the field `Label.text`: it views the str a (str, i64) holds (through `w`)

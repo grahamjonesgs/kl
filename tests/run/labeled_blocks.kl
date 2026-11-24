@@ -1,0 +1,62 @@
+// Labelled blocks (milestone Q): `'a: { ... break 'a value; ... }` leaves
+// the block with a value; deferred statements inside run as for loops; an
+// unlabelled `break` or `continue` inside goes to the loop around it.
+fn find(xs: []const i64, want: i64) -> i64 {
+    'search: {
+        for i in 0..xs.len {
+            if xs[i] == want {
+                break 'search i;
+            }
+        }
+        -1
+    }
+}
+
+fn main() {
+    let xs = [4, 8, 15, 16];
+    print(find(xs[..], 15), " ", find(xs[..], 3), "\n");
+    let v: u8 = 'a: {
+        defer print("left a\n");
+        if xs[0] > 3 {
+            break 'a 200;
+        }
+        1
+    };
+    print(v, "\n");
+    var n = 0;
+    for i in 0..5 {
+        'body: {
+            defer n += 1;
+            if i % 2 == 0 {
+                break 'body;
+            }
+            if i == 3 {
+                continue;
+            }
+            print("odd ", i, "\n");
+        }
+    }
+    print(n, "\n");
+    let s = 'outer: {
+        'inner: {
+            if n > 3 {
+                break 'outer "big";
+            }
+            break 'inner;
+        }
+        "small"
+    };
+    print(s, "\n");
+    'done: {
+        print("once\n");
+        break 'done;
+    }
+}
+
+// out: 2 -1
+// out: left a
+// out: 200
+// out: odd 1
+// out: 5
+// out: big
+// out: once

@@ -75,17 +75,46 @@ function toolPath(setting, klc, rel, name) {
   return { path: onPath || name, found: !!onPath, from: 'PATH' };
 }
 
-// klc: the kl.klcPath setting. When that is the default, `klc`, and there
-// is no klc on PATH: the klc of the checkout the extension was installed
-// from (install-vscode.sh writes it to kl-install.json).
-function klcPath(setting) {
+// The klc to run and the files to watch for a rebuild: {path, watch}.
+// With the default setting, `klc`, and no klc on PATH, it is the klc of the
+// checkout the extension was installed from (install-vscode.sh writes it to
+// kl-install.json). When that is <kl>/target/<release|debug>/klc, both
+// profiles count: the one that exists and has the newer mtime is chosen, and
+// both are watched (so a debug-only `cargo build` is noticed). Otherwise
+// (an explicit setting, a klc on PATH, any other kl-install.json) only that
+// one file is run and watched.
+function klcChoice(setting) {
   const p = expandHome(setting || 'klc');
-  if (p !== 'klc' || which('klc')) return p;
+  const plain = { path: p, watch: [which(p) || p] };
+  if (p !== 'klc' || which('klc')) return plain;
+  let info;
   try {
-    const info = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'kl-install.json'), 'utf8'));
-    if (info && typeof info.klc === 'string' && isExecutable(info.klc)) return info.klc;
-  } catch (e) { /* not installed by the script */ }
-  return p;
+    info = JSON.parse(fs.readFileSync(process.env.KL_INSTALL_JSON || path.join(__dirname, '..', 'kl-install.json'), 'utf8'));
+  } catch (e) { return plain; /* not installed by the script */ }
+  if (!info || typeof info.klc !== 'string') return plain;
+  const installed = info.klc;
+  const profileDir = path.dirname(installed);
+  const targetDir = path.dirname(profileDir);
+  if (path.basename(installed) === 'klc' && path.basename(targetDir) === 'target' &&
+      ['release', 'debug'].includes(path.basename(profileDir))) {
+    const files = ['release', 'debug'].map((prof) => path.join(targetDir, prof, 'klc'));
+    let best, bestTime = -Infinity;
+    for (const f of files) {
+      if (!isExecutable(f)) continue;
+      let t;
+      try { t = fs.statSync(f).mtimeMs; } catch (e) { continue; }
+      if (t === undefined) t = 0;
+      if (t > bestTime) { best = f; bestTime = t; }  // a tie keeps release
+    }
+    if (best) return { path: best, watch: files };
+  }
+  if (isExecutable(installed)) return { path: installed, watch: [installed] };
+  return plain;
+}
+
+// The klc to run (see klcChoice).
+function klcPath(setting) {
+  return klcChoice(setting).path;
 }
 
 // Quote one word for a POSIX shell.
@@ -188,6 +217,7 @@ function testFns(text) {
 
 module.exports = {
   testFns,
+  klcChoice,
   klcPath,
   TARGETS, expandHome, isExecutable, which, klCheckout, siblingTool, toolPath,
   shQuote, lldbQuote, hostOf, buildOutput, remotePath, substituteVars,

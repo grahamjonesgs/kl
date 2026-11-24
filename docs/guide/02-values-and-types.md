@@ -77,8 +77,8 @@ error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 ```
 
 Convert with `as`. It truncates, or sign- or zero-extends, as C would, and
-it converts a `bool` to an integer. (There is no conversion from an integer
-to `bool`; write `n != 0`.)
+it converts a `bool` to an integer, an integer to a `bool` (`n as bool` is
+`n != 0`) and an integer to a C-like enum (below).
 
 ```kl
 fn main() {
@@ -95,6 +95,45 @@ fn main() {
 The one exception to "same type" is the shift amount, which may be any
 integer type. Unary `-` works on signed integers only, and comparisons
 can't be chained (`a < b < c` is an error; use `&&`).
+
+### Integers to bools and enums
+
+`n as bool` is `true` for any integer but 0. `n as E` makes a C-like enum
+(chapter 7) from an integer of any type: the variant whose value is `n`.
+When no variant has that value, the program panics, in every build, so an
+enum never holds a value that is no variant's. `E.from_int(n)` is the form
+that doesn't panic: it gives an `Option<E>` (chapter 9), `None` when no
+variant fits. Every C-like enum has `from_int`.
+
+```kl exit=101
+enum Color: u8 { Red, Green = 5, Blue }
+
+fn main() {
+    let n: i64 = 6;
+    print(n as Color, " ", 5 as bool, " ", 0 as bool, "\n");
+    print(Color.from_int(5), " ", Color.from_int(7), "\n");
+    let raw: u8 = 99;
+    match Color.from_int(raw) {
+        Some(c) => print("a color: ", c, "\n"),
+        None => print(raw, " is no color\n"),
+    }
+    let bad: i64 = 256;
+    print(bad as Color, "\n");
+}
+```
+```text output
+Blue true false
+Some(Green) None
+99 is no color
+```
+```text stderr
+panic at
+256 is no variant of Color (`as Color`)
+```
+
+The checks are cheap: `as` becomes a `match` on the integer's value. A
+variant's value the integer's type can't hold (say 300 from a `u8`) is never
+the answer.
 
 ## Arithmetic wraps
 
@@ -176,6 +215,46 @@ note: `n` is declared here; use `var` to make it mutable
 ```
 
 Parameters are immutable too.
+
+## Tuples
+
+A tuple holds a few values of any types side by side, without declaring a
+struct: `(1, "one")` is a `(i64, str)`. Its elements are `t.0`, `t.1`, and
+so on. `let (a, b) = t;` takes one apart (any pattern works there, chapter
+7), and a function returns several values in one:
+
+```kl
+fn divmod(a: i64, b: i64) -> (i64, i64) {
+    (a / b, a % b)
+}
+
+fn main() {
+    let (q, r) = divmod(17, 5);
+    print(q, " ", r, "\n");
+    var t = (1, (true, 'x'));
+    t.1.0 = false;
+    t.0 += 1;
+    print(t, " ", t.1.1, " ", t == (2, (false, 'x')), "\n");
+    let one = (7,);
+    let pair: (u8, str) = (200, "max");
+    print(one, " ", pair, "\n");
+}
+```
+```text output
+3 2
+(2, (false, 120)) 120 true
+(7,) (200, "max")
+```
+
+- `(x,)` is a tuple of one (the comma makes it one; `(x)` is just `x`), and
+  `()` the unit value of chapter 4; a tuple can't hold `()`.
+- `==` and `!=` compare tuples element by element; `print` writes them as
+  above, strings inside quoted (chapter 5).
+- A tuple holding something that owns memory (a String, a `box`) owns it
+  too, and moves; one holding a view (a `str`, a `*T`) is a view, which lives
+  only in locals, parameters and temporaries. Chapter 6 says what that
+  means; one tuple can't hold both.
+- Tuples can't cross to C (chapter 13): declare a struct instead.
 
 ## Top-level let and var
 

@@ -54,6 +54,6 @@ fn main() {
 // error: unit_errors.kl:31:12: error: a variable can't be !: `!` is only a function's result type
 // error: unit_errors.kl:32:12: error: `Option` can't hold !
 // error: unit_errors.kl:34:14: error: can't take a pointer to (): it holds nothing
-// error: unit_errors.kl:37:12: error: mismatched types: `()` matches a value of type (), but this value of `Ok` is i64
+// error: unit_errors.kl:37:12: error: mismatched types: `()` matches a value of type (), but this value is i64
 // error: unit_errors.kl:40:33: error: mismatched types: expected (), found i64
 // error: unit_errors.kl:41:17: error: what a pointer points to can't be (): it holds nothing

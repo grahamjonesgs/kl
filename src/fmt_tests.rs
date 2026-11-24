@@ -550,3 +550,16 @@ fn the_temporary_file_is_exclusive_and_removed_on_an_error() {
     assert!(temps().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn quick_syntax() {
+    // Milestone Q: tuples, tuple and struct patterns, labelled blocks,
+    // ranges with adapters, `t.0`.
+    is(
+        "fn f(t:( i64 ,str ),u:(i64 ,))->(i64,(bool ,str)) {\n    let ( a , b )=t;\n    let Point{x,y:_,..}=p;\n    (u . 0,( true,b ))\n}\n",
+        "fn f(t: (i64, str), u: (i64,)) -> (i64, (bool, str)) {\n    let (a, b) = t;\n    let Point { x, y: _, .. } = p;\n    (u.0, (true, b))\n}\n",
+    );
+    is("fn main() {\n    let v='a:{ break 'a 1; };\n}\n", "fn main() {\n    let v = 'a: { break 'a 1; };\n}\n");
+    is("fn main() {\n    for i in ( 0..n ).rev( ).step_by( 2 ) {}\n}\n", "fn main() {\n    for i in (0..n).rev().step_by(2) {}\n}\n");
+    kept("fn main() {\n    match o {\n        Some((1, \"a\") | (2, _)) => {}\n        Err(E.A | E.B) => {}\n        Point { x: 0, .. } => {}\n        _ => {}\n    }\n    for (k, v) in pairs {}\n    let t = (1,);\n}\n");
+}

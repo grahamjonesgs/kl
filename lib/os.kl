@@ -35,7 +35,7 @@ extern fn close(fd: i32) -> i32;
 extern fn unlink(path: *const u8) -> i32;
 extern fn access(path: *const u8, mode: i32) -> i32;
 extern fn clock_gettime(clock: i32, ts: *Timespec) -> i32;
-extern fn nanosleep(req: *const Timespec, rem: *Timespec) -> i32;
+extern fn clock_nanosleep(clock: i32, flags: i32, req: *const Timespec, rem: *Timespec) -> i32;
 extern fn __errno_location() -> *raw i32;
 
 extern fn kl_os_args(out: *raw []raw str);
@@ -507,15 +507,19 @@ pub fn now_ms() -> u64 {
 /// Waits `ms` milliseconds (all of them, even if a signal comes: an
 /// `every` handler's timer, say).
 pub fn sleep_ms(ms: u64) {
-    var req = Timespec { sec: (ms / 1000) as i64, nsec: (ms % 1000 * 1000000) as i64 };
-    var rem = Timespec { sec: 0, nsec: 0 };
-    loop {
-        if unsafe { nanosleep(&req, &rem) } == 0 {
-            return;
-        }
-        if last_error().errno != EINTR {
-            return;
-        }
-        req = rem;
+    // Until a deadline on CLOCK_MONOTONIC (TIMER_ABSTIME): a signal that
+    // ends the sleep early (each tick of the `every` handlers' timer) adds
+    // neither its own time nor the timer's slack, as sleeping the
+    // remainder again would.
+    var end = Timespec { sec: 0, nsec: 0 };
+    unsafe { clock_gettime(1, &end); }
+    end.sec += (ms / 1000) as i64;
+    end.nsec += (ms % 1000 * 1000000) as i64;
+    if end.nsec >= 1000000000 {
+        end.sec += 1;
+        end.nsec -= 1000000000;
     }
+    var rem = Timespec { sec: 0, nsec: 0 };
+    // clock_nanosleep returns the error number itself (EINTR: again).
+    while unsafe { clock_nanosleep(1, 1, &end, &rem) } as i64 == EINTR {}
 }

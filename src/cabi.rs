@@ -244,6 +244,11 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("C passes no array ({}) by value", show(t)),
             &format!("pass a pointer: `*{}` to the whole array, or `*{}` to its first element", show(t), show(e)),
         ),
+        // A tuple (milestone Q).
+        Type::Struct(id) if d.structs[*id].tuple => no(
+            format!("a tuple ({}) can't cross to C: Kl's tuples have no C layout", show(t)),
+            "declare a struct with the same fields (C sees a struct), or pass the values one by one",
+        ),
         Type::Struct(id) => {
             if seen.contains(id) {
                 return None;

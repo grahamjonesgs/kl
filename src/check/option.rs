@@ -127,7 +127,7 @@ impl FnChecker<'_> {
 
     /// The pattern `Some(x)`, `None`, `Ok(v)` or `Err(e)` against a value of
     /// type `sty`.
-    pub(super) fn builtin_pattern(&mut self, variant: &ast::Ident, fields: &Option<Vec<Option<ast::Ident>>>, sty: &Type, pspan: Span, multi: bool) -> hir::Pat {
+    pub(super) fn builtin_pattern(&mut self, variant: &ast::Ident, fields: &Option<Vec<ast::Pattern>>, sty: &Type, pspan: Span, multi: bool, seen: &mut Vec<String>) -> hir::Pat {
         let b = builtin_variant(&variant.name).expect("a built-in variant");
         let Some(eid) = self.builtin_of(sty).filter(|(sb, _)| *sb == b).map(|(_, id)| id) else {
             let msg = format!("mismatched types: the value is {}, but this pattern is a variant of `{}`", self.show(sty), b.name());
@@ -144,12 +144,12 @@ impl FnChecker<'_> {
                 d = d.note(None, "dereference the pointer: `match *p { ... }`");
             }
             self.diags.push(d);
-            self.bind_all_as_error(fields);
+            self.patterns_as_error(fields.iter().flatten(), multi, seen);
             return hir::Pat::Wild;
         };
         let vi = self.g.enums[eid].variants.iter().position(|v| v.name == variant.name).expect("the variant");
         crate::ide::use_(variant.span, crate::ide::Def::Variant(eid, vi));
-        self.variant_pattern(eid, vi, fields, pspan, multi)
+        self.variant_pattern(eid, vi, fields, pspan, multi, seen)
     }
 
     /// What a `match`-like form needs of the value it matches (`s`): how
@@ -158,9 +158,9 @@ impl FnChecker<'_> {
     fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool) {
         let bind_view = if self.movable(s) { None } else { Some(if matches!(self.place_access(s), Access::Write) { View::Mut } else { View::Const }) };
         let sty = &s.ty;
-        let matchable = sty.is_int() || matches!(sty, Type::Bool | Type::Enum(_) | Type::Tagged(_)) || sty.is_flexible();
+        let matchable = matchable_type(sty);
         if !matchable {
-            let msg = format!("can't match on a value of type {} (match works on integers, bools and enums)", self.show(sty));
+            let msg = format!("can't match on a value of type {} ({MATCHABLE})", self.show(sty));
             let d = Diag::error(span, msg);
             let d = match sty {
                 Type::Ptr(t, _) if t.enum_id().is_some() => d.note(None, "dereference the pointer: `match *p { ... }`"),
@@ -174,17 +174,21 @@ impl FnChecker<'_> {
     /// Check a pattern of `if let`, `while let` or let-else (`what`) in the
     /// current scope: it must be able to fail.
     fn refutable_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, what: &str) -> hir::Pat {
-        if matches!(p.kind, ast::PatKind::Wild | ast::PatKind::Bind(_)) {
-            let help = if what == "let-else" { "write a plain `let`" } else { "use `let` to bind the value, or a `match`" };
-            self.diags.push(
-                Diag::error(p.span, format!("this pattern matches every value, so `{what}` has nothing to test"))
-                    .note(None, "the pattern is a variant (`Some(x)`, `None`, `Ok(v)`, `Err(e)`, `E.V(...)`), or a literal")
-                    .help(help),
-            );
-        }
+        let before = self.diags.list.len();
         self.bind_view = bind_view;
         let pat = self.pattern(p, sty, matchable, false);
         self.bind_view = None;
+        // (Since milestone Q, at any depth: `(a, b)` matches every pair.)
+        let total = matches!(p.kind, ast::PatKind::Wild | ast::PatKind::Bind(_))
+            || (matchable && !sty.is_flexible() && self.diags.list.len() == before && self.covers_all(&pat, sty));
+        if total {
+            let help = if what == "let-else" { "write a plain `let`" } else { "use `let` to bind the value, or a `match`" };
+            self.diags.push(
+                Diag::error(p.span, format!("this pattern matches every value, so `{what}` has nothing to test"))
+                    .note(None, "a pattern can fail only where it tests something: a variant (`Some(x)`, `None`, `Ok(v)`, `Err(e)`, `E.V(...)`) or a literal, at any depth; names, `_`, and tuples and structs of them match every value")
+                    .help(help),
+            );
+        }
         pat
     }
 
@@ -286,30 +290,41 @@ impl FnChecker<'_> {
     }
 
     /// `let PATTERN = init else { els };` (with `var`, its names are
-    /// variables). Each name is bound by a `let` of its own, whose value is
-    /// a `match` taking it out of the value (the first one runs `els` when
-    /// the value doesn't match); the statements after the first are left
-    /// in `pending_stmts`.
-    pub(super) fn let_else(&mut self, pat: &ast::Pattern, mutable: bool, init: &ast::Expr, els: &ast::Block, span: Span) -> (hir::Stmt, bool) {
-        let s = self.expr(init, None);
+    /// variables), or since milestone Q without `else` when the pattern
+    /// matches every value (`let (a, b) = pair;`). Each name is bound by a
+    /// `let` of its own, whose value is a `match` taking it out of the value
+    /// (the first one runs `els` when the value doesn't match); the
+    /// statements after the first are left in `pending_stmts`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn let_else(&mut self, pat: &ast::Pattern, mutable: bool, te: Option<&ast::TypeExpr>, init: &ast::Expr, els: Option<&ast::Block>, span: Span) -> (hir::Stmt, bool) {
+        let what = if els.is_some() { "let-else" } else { "let" };
+        let s = match te {
+            Some(te) => {
+                let ty = self.resolve_type(te);
+                self.expr_into(init, &ty, &Dest::Other)
+            }
+            None => self.expr(init, None),
+        };
         let (bind_view, matchable) = self.scrutinee(&s, init.span);
         // The `else` block can't see the names, and mustn't finish.
-        let eb = self.block(els, None);
-        if !matches!(eb.ty, Type::Never | Type::Error) {
-            let end = Span { lo: els.span.hi.saturating_sub(1), hi: els.span.hi };
-            self.diags.push(
-                Diag::error(end, "the `else` block of a let-else must not finish: the names after it would have no value")
-                    .note(None, "end it with `return`, `break`, `continue` or `panic(...)`"),
-            );
-        }
-        let ety = if eb.ty == Type::Error { Type::Error } else { Type::Never };
-        let els_x = hir::Expr { kind: H::Block(eb), ty: ety, span: els.span };
+        let els_x = match els {
+            Some(els) => {
+                let eb = self.block(els, None);
+                if !matches!(eb.ty, Type::Never | Type::Error) {
+                    let end = Span { lo: els.span.hi.saturating_sub(1), hi: els.span.hi };
+                    self.diags.push(
+                        Diag::error(end, "the `else` block of a let-else must not finish: the names after it would have no value")
+                            .note(None, "end it with `return`, `break`, `continue` or `panic(...)`"),
+                    );
+                }
+                let ety = if eb.ty == Type::Error { Type::Error } else { Type::Never };
+                Some(hir::Expr { kind: H::Block(eb), ty: ety, span: els.span })
+            }
+            None => None,
+        };
         let diverges = s.ty == Type::Never;
         // The names, in the order the pattern binds them.
-        let names: Vec<ast::Ident> = match &pat.kind {
-            ast::PatKind::Variant { fields, .. } | ast::PatKind::Builtin { fields, .. } => fields.iter().flatten().flatten().filter(|n| n.name != "()").cloned().collect(),
-            _ => Vec::new(),
-        };
+        let names: Vec<ast::Ident> = pat.names();
         // A name bound twice (each name gets a `let` of its own below, so
         // the second would hide the first): `match`'s error.
         for (k, n) in names.iter().enumerate() {
@@ -324,13 +339,16 @@ impl FnChecker<'_> {
                 return (hir::Stmt::Expr(err_expr(span)), false);
             }
         }
+        // The `_` arm: the `else` block (a let without one has none).
+        let other_arm = |e: Option<hir::Expr>| e.map(|e| hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: e });
         // No names: `match init { PATTERN => {}, _ => els }`.
         if names.is_empty() {
             self.scopes.push(HashMap::new());
-            let p = self.refutable_pattern(pat, &s.ty, matchable, bind_view, "let-else");
+            let p = self.let_pattern(pat, &s.ty, matchable, bind_view, what);
             self.scopes.pop();
             let unit = hir::Expr { kind: H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), ty: Type::Unit, span };
-            let arms = vec![hir::Arm { pats: vec![p], guard: None, body: unit }, hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: els_x }];
+            let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: unit }];
+            arms.extend(other_arm(els_x));
             return (hir::Stmt::Expr(hir::Expr { kind: H::Match(Box::new(s), arms), ty: Type::Unit, span }), diverges);
         }
         // Several names: the value is matched once per name, so it must be
@@ -340,13 +358,13 @@ impl FnChecker<'_> {
             (None, s)
         } else if !self.movable(&s) {
             self.diags.push(
-                Diag::error(init.span, "a let-else with several names matches its value once per name, and this place can't be read again unchanged (it isn't a variable, or it has an index that runs code)")
+                Diag::error(init.span, format!("a {what} with several names matches its value once per name, and this place can't be read again unchanged (it isn't a variable, or it has an index that runs code)"))
                     .help("put the value in a variable first, `let v = ...;`, or bind fewer names"),
             );
             return (hir::Stmt::Expr(err_expr(span)), false);
         } else {
             let ty = s.ty.clone();
-            let id = self.declare_hidden("let-else$", ty.clone(), false, init.span);
+            let id = self.declare_hidden(if els.is_some() { "let-else$" } else { "let$" }, ty.clone(), false, init.span);
             let sp = s.span;
             (Some(hir::Stmt::Let(id, s)), hir::Expr { kind: H::Local(id), ty, span: sp })
         };
@@ -354,19 +372,12 @@ impl FnChecker<'_> {
         let mut els_x = Some(els_x);
         for (k, name) in names.iter().enumerate() {
             // The pattern with only this name bound (the others `_`).
-            let only = ast::Pattern {
-                kind: match &pat.kind {
-                    ast::PatKind::Variant { enum_name, variant, fields } => ast::PatKind::Variant { enum_name: enum_name.clone(), variant: variant.clone(), fields: only_field(fields, name) },
-                    ast::PatKind::Builtin { variant, fields } => ast::PatKind::Builtin { variant: variant.clone(), fields: only_field(fields, name) },
-                    _ => unreachable!("names come from variants"),
-                },
-                span: pat.span,
-            };
+            let only = only_name(pat, name);
             self.scopes.push(HashMap::new());
             let before = self.diags.list.len();
             let inner_mark = crate::ide::mark();
             // Report a bad pattern once (for the first name).
-            let p = self.refutable_pattern(&only, &scrut.ty, matchable, bind_view, "let-else");
+            let p = self.let_pattern(&only, &scrut.ty, matchable, bind_view, if k == 0 { what } else { "" });
             if k > 0 {
                 self.diags.list.truncate(before);
             }
@@ -380,20 +391,48 @@ impl FnChecker<'_> {
             };
             // Matched already (by the first `let`): the other arm is never
             // taken.
-            let other = els_x.take().unwrap_or_else(|| {
-                let msg = hir::Expr { kind: H::Str(b"let-else: the value changed".to_vec()), ty: Type::Str, span };
-                hir::Expr { kind: H::Panic(Box::new(msg)), ty: Type::Never, span }
-            });
-            let arms = vec![hir::Arm { pats: vec![p], guard: None, body: value }, hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: other }];
+            let other = match els_x.take() {
+                Some(e) => e,
+                None if els.is_some() => {
+                    let msg = hir::Expr { kind: H::Str(b"let-else: the value changed".to_vec()), ty: Type::Str, span };
+                    Some(hir::Expr { kind: H::Panic(Box::new(msg)), ty: Type::Never, span })
+                }
+                None => None,
+            };
+            let mut arms = vec![hir::Arm { pats: vec![p], guard: None, body: value }];
+            arms.extend(other_arm(other));
             let m = hir::Expr { kind: H::Match(Box::new(scrut.clone()), arms), ty: ty.clone(), span };
             let outer_mark = crate::ide::mark();
             let id = self.declare(&name.name, ty, mutable, name.span);
-            crate::ide::rekind(outer_mark, if mutable { "var-else" } else { "let-else" });
+            crate::ide::rekind(outer_mark, match (els.is_some(), mutable) {
+                (true, true) => "var-else",
+                (true, false) => "let-else",
+                (false, true) => "var",
+                (false, false) => "let",
+            });
             stmts.push(hir::Stmt::Let(id, m));
         }
         let first = stmts.remove(0);
         self.pending_stmts.extend(stmts);
         (first, diverges)
+    }
+
+    /// The pattern of a let-else (`what` "let-else"), which must be able to
+    /// fail, or of a `let` without `else` ("let"), which must match every
+    /// value; "" checks neither (the same pattern was checked already).
+    fn let_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, what: &str) -> hir::Pat {
+        match what {
+            "let-else" => self.refutable_pattern(p, sty, matchable, bind_view, what),
+            _ => {
+                self.bind_view = bind_view;
+                let pat = self.pattern(p, sty, matchable, false);
+                self.bind_view = None;
+                if what == "let" && matchable && !sty.is_flexible() {
+                    self.irrefutable_let(&pat, sty, p.span);
+                }
+                pat
+            }
+        }
     }
 
     /// `x?`: the value in `Some` or `Ok`; on `None` or `Err(e)` the
@@ -484,12 +523,12 @@ impl FnChecker<'_> {
             Builtin::Result => {
                 let et = self.g.enums[sid].variants[1].fields[0].clone();
                 let e = self.declare_hidden("error$", et.clone(), false, span);
-                (hir::Pat::Variant(bad, vec![Some(e)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
+                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
             }
         };
         let back = hir::Expr { kind: H::Variant(rid, bad, back), ty: ret, span };
         let early = hir::Expr { kind: H::Return(Some(Box::new(back))), ty: Type::Never, span };
-        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![Some(v)])], guard: None, body: value }, hir::Arm { pats: vec![bad_pat], guard: None, body: early }];
+        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v)])], guard: None, body: value }, hir::Arm { pats: vec![bad_pat], guard: None, body: early }];
         hir::Expr { kind: H::Match(Box::new(s), arms), ty: t, span }
     }
 
@@ -543,7 +582,7 @@ impl FnChecker<'_> {
             _ => r,
         };
         let mk_bool = |v| hir::Expr { kind: H::Bool(v), ty: Type::Bool, span };
-        let pat = |vi: usize, n: usize| hir::Pat::Variant(vi, vec![None; n]);
+        let pat = |vi: usize, n: usize| hir::Pat::Variant(vi, vec![hir::Pat::Wild; n]);
         let nfields = |c: &Self, vi: usize| c.g.enums[eid].variants[vi].fields.len();
         // `is_*`: `match r { V(_) => true, _ => false }`.
         let tested = match m {
@@ -595,7 +634,7 @@ impl FnChecker<'_> {
                 };
                 let ot = other_ty.clone().unwrap();
                 let id = self.declare_hidden("failed$", ot.clone(), false, span);
-                other_pat = hir::Pat::Variant(other, vec![Some(id)]);
+                other_pat = hir::Pat::Variant(other, vec![hir::Pat::Bind(id)]);
                 let sep = hir::Expr { kind: H::Str(b": ".to_vec()), ty: Type::Str, span: name.span };
                 let val = hir::Expr { kind: H::Local(id), ty: ot, span: name.span };
                 hir::Expr { kind: H::Print(vec![msg, sep, val], hir::PrintTo::Panic(0b100)), ty: Type::Never, span: name.span }
@@ -618,7 +657,7 @@ impl FnChecker<'_> {
         let v = self.declare_hidden("value$", t.clone(), false, span);
         let value = hir::Expr { kind: H::Local(v), ty: t.clone(), span };
         let arms = vec![
-            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![Some(v)])], guard: None, body: value },
+            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v)])], guard: None, body: value },
             hir::Arm { pats: vec![other_pat], guard: None, body: otherwise },
         ];
         hir::Expr { kind: H::Match(Box::new(recv), arms), ty: t, span }
@@ -677,8 +716,20 @@ impl FnChecker<'_> {
 }
 
 /// The values of a variant pattern with only `name` bound (the others `_`).
-fn only_field(fields: &Option<Vec<Option<ast::Ident>>>, name: &ast::Ident) -> Option<Vec<Option<ast::Ident>>> {
-    fields.as_ref().map(|fs| fs.iter().map(|f| f.as_ref().filter(|f| f.span == name.span).cloned()).collect())
+/// The pattern with only the name `name` bound (the others `_`).
+fn only_name(p: &ast::Pattern, name: &ast::Ident) -> ast::Pattern {
+    use ast::PatKind as K;
+    let sub = |ps: &Vec<ast::Pattern>| ps.iter().map(|q| only_name(q, name)).collect::<Vec<_>>();
+    let kind = match &p.kind {
+        K::Bind(id) if id.span != name.span => K::Wild,
+        K::Variant { enum_name, variant, fields } => K::Variant { enum_name: enum_name.clone(), variant: variant.clone(), fields: fields.as_ref().map(sub) },
+        K::Builtin { variant, fields } => K::Builtin { variant: variant.clone(), fields: fields.as_ref().map(sub) },
+        K::Tuple(ps) => K::Tuple(sub(ps)),
+        K::Or(ps) => K::Or(sub(ps)),
+        K::Struct { name: n, fields, rest } => K::Struct { name: n.clone(), fields: fields.iter().map(|(f, q)| (f.clone(), only_name(q, name))).collect(), rest: *rest },
+        k => k.clone(),
+    };
+    ast::Pattern { kind, span: p.span }
 }
 
 /// A place that reading again gives again, with nothing run in between: a

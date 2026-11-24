@@ -1,0 +1,15 @@
+// `n as E` panics, in every build, when n is no variant's value (milestone
+// Q); `E.from_int(n)` is the form that doesn't.
+enum Color: u8 { Red, Green = 5, Blue }
+
+fn main() {
+    let n: i64 = 256;
+    print(Color.from_int(n), "\n");
+    let c = n as Color;
+    print(c, "\n");
+}
+
+// out: None
+// exit: 101
+// stderr: panic at
+// stderr: as_enum_panic.kl:8:13: 256 is no variant of Color (`as Color`)

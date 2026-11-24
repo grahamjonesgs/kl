@@ -1,0 +1,71 @@
+// Tuples and ownership (milestone Q): a tuple holding an owner is an owner
+// (it moves, and its elements move out of it one by one, as a struct's
+// fields do); one holding views is a view, with the loans of what it holds,
+// returned under the one-input rule.
+fn named(n: i64) -> (String, i64) {
+    var s: String = [];
+    append(&s, "item ", n);
+    (s, n)
+}
+
+fn halves(s: str) -> (str, str) {
+    let mid = s.len / 2;
+    (s[..mid], s[mid..])
+}
+
+fn first_word(s: str) -> (str, i64) {
+    var i = 0;
+    while i < s.len && s[i] != ' ' {
+        i += 1;
+    }
+    (s[..i], i)
+}
+
+fn total(p: *const (String, i64)) -> i64 {
+    p.0.len + p.1
+}
+
+fn main() {
+    // Moves: the whole tuple, then its parts.
+    let a = named(1);
+    let b = a;
+    print(b.0, " ", total(&b), "\n");
+    let (s, n) = b;
+    print(s, " ", n, "\n");
+    free(s);
+    var c = named(2);
+    let text = c.0;
+    c.0 = named(3).0;
+    print(text, " ", c.0, " ", c.1, "\n");
+    free(text);
+    free(c.0);
+    let e = named(4);
+    let d = clone(e);
+    free(e.0);
+    print(d, "\n");
+    free(d.0);
+    // Views: what they hold stays borrowed while they are used.
+    var line: String = [];
+    append(&line, "hello world");
+    let (h, t) = halves(line);
+    print("[", h, "|", t, "]\n");
+    let w = first_word(line);
+    print(w.0, " ", w.1, "\n");
+    var held = ("static", 0);
+    held.0 = w.0;
+    print(held, "\n");
+    append(&line, "!");
+    print(line, "\n");
+    free(line);
+}
+
+// out: item 1 7
+// out: item 1 1
+// out: item 2 item 3 2
+// out: ("item 4", 4)
+// out: [hello| world]
+// out: hello 5
+// out: ("hello", 0)
+// out: hello world!
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding (6 allocated, 6 freed)

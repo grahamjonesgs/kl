@@ -1,0 +1,74 @@
+// Exhaustiveness and unreachable arms with nested patterns (milestone Q),
+// by usefulness: what isn't covered is shown as a pattern. Integers and
+// strings are infinite: only `_` or a name covers them.
+struct Point { x: i64, y: bool }
+
+enum Shape { Circle(Point), Dot }
+
+fn main() {
+    let o: Option<Option<bool>> = None;
+    let r: Result<Option<i64>, bool> = Ok(None);
+    let t = (true, Some(1));
+    let s = Shape.Dot;
+    let w = "w";
+    let b: u8 = 1;
+    match o {
+        Some(Some(true)) => {}
+        None => {}
+    }
+    match r {
+        Ok(Some(_)) => {}
+        Err(false) => {}
+    }
+    match t {
+        (true, _) => {}
+        (false, None) => {}
+    }
+    match s {
+        Shape.Circle(Point { y: true, .. }) => {}
+        Shape.Dot => {}
+    }
+    match (b, w) {
+        (0, "a") => {}
+        (_, "b") => {}
+    }
+    match o {
+        Some(_) => {}
+        None => {}
+        Some(Some(false)) => {}
+    }
+    match t {
+        (_, Some(_)) | (_, None) => {}
+        (true, Some(1)) => {}
+    }
+    match r {
+        Ok(None) | Err(_) => {}
+        Ok(Some(1)) if b > 0 => {}
+        Ok(Some(1)) => {}
+        Ok(Some(1)) => {}
+        Ok(_) => {}
+    }
+    match (true, false) {
+        (true, true) | (false, false) => {}
+        (true, false) => {}
+        (false, true) => {}
+        (_, _) => {}
+    }
+    // Exhaustive without `_`: fine.
+    match (o, Shape.Dot) {
+        (Some(Some(_)), Shape.Circle(_)) => {}
+        (Some(None) | None, _) => {}
+        (_, Shape.Dot) => {}
+    }
+}
+
+// error: exhaustiveness.kl:15:5: error: non-exhaustive match: `Some(None)` not covered
+// error: exhaustiveness.kl:19:5: error: non-exhaustive match: `Ok(None)`, `Err(true)` not covered
+// error: exhaustiveness.kl:23:5: error: non-exhaustive match: `(false, Some(_))` not covered
+// error: exhaustiveness.kl:27:5: error: non-exhaustive match: `Shape.Circle(Point { y: false, .. })` not covered
+// error: exhaustiveness.kl:31:5: error: non-exhaustive match: `(_, _)` not covered
+// error: exhaustiveness.kl:38:9: error: this pattern is never reached: the patterns above match every value it does
+// error: exhaustiveness.kl:42:9: error: this pattern is never reached: the patterns above match every value it does
+// error: exhaustiveness.kl:48:9: error: this pattern is never reached: the patterns above match every value it does
+// error: exhaustiveness.kl:55:9: error: this pattern is never reached: the patterns above match every value it does
+// no-error: exhaustiveness.kl:59

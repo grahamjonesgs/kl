@@ -321,6 +321,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     rename(s)?;
     signature_help(s)?;
     quick_fixes(s)?;
+    quick(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -468,6 +469,67 @@ fn methods(s: &mut Session) -> Result<(), String> {
 /// (`Option<i64>`) and the built-ins' documentation (`Some`, `unwrap`);
 /// completion offers the variants and the types by name, and the methods
 /// after `o.`; no instantiation is offered as a name; `?` errors show.
+/// Milestone Q: tuples (hover, completion of `.0`, no rename of an
+/// element), `from_int` on a C-like enum, names bound by nested patterns,
+/// `for` patterns and `let (a, b)`.
+fn quick(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "enum Color { Red, Green }\n\nfn pair() -> (i64, bool) {\n    (1, true)\n}\n\nfn main() {\n    let t = pair();\n    let (n, w) = t;\n    if let Some((k, Color.Red)) = Some((n, Color.Green)) { print(k); }\n    for (i, c) in [(1, 'a')] { print(i, c); }\n    print(t.0, w, Color.from_int(1));\n}\n";
+    let uri = format!("file://{}", dir.join("quick.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with tuples", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(500, "textDocument/hover", &at(&uri, pos(text, "let t", 0, 4)))?;
+    has("hover on a tuple local", &h, &["let t: (i64, bool)"])?;
+    let h = s.request(501, "textDocument/hover", &at(&uri, pos(text, "t.0", 0, 2)))?;
+    has("hover on a tuple's element", &h, &[".0: i64", "element 0 of the tuple `(i64, bool)`"])?;
+    let h = s.request(502, "textDocument/hover", &at(&uri, pos(text, "(n, w)", 0, 4)))?;
+    has("hover on a `let` pattern's name", &h, &["w: bool"])?;
+    let h = s.request(503, "textDocument/hover", &at(&uri, pos(text, "print(k)", 0, 6)))?;
+    has("hover on a nested pattern's name", &h, &["k: i64", "bound by `if let`"])?;
+    let h = s.request(504, "textDocument/hover", &at(&uri, pos(text, "print(i, c)", 0, 9)))?;
+    has("hover on a `for` pattern's name", &h, &["c: u8"])?;
+    let h = s.request(505, "textDocument/hover", &at(&uri, pos(text, "from_int", 0, 1)))?;
+    has("hover on from_int", &h, &["fn E.from_int(n) -> Option<E>"])?;
+    let typing = text.replace("    print(t.0,", "    t.\n    Color.\n    print(t.0,");
+    change(s, &uri, 2, &typing);
+    let c = s.request(506, "textDocument/completion", &at(&uri, pos(&typing, "    t.\n", 0, 6)))?;
+    has("completion of a tuple's elements", &c, &[r#""label":"0""#, r#""label":"1""#])?;
+    let c = s.request(507, "textDocument/completion", &at(&uri, pos(&typing, "    Color.\n", 0, 10)))?;
+    has("completion of from_int", &c, &[r#""label":"from_int""#, r#""label":"Red""#])?;
+    change(s, &uri, 3, text);
+    let r = s.request(508, "textDocument/prepareRename", &at(&uri, pos(text, "t.0", 0, 2)))?;
+    has("no rename of a tuple's element (a number, not a name)", &r, &[r#""result":null"#])?;
+    shorthand_rename(s)
+}
+
+/// Rename with shorthand struct patterns (milestone Q's review): `P { a }`
+/// is the field `a` and a binding `a` at once, so renaming either writes
+/// it out, as rust-analyzer does: the field to `P { aa: a }`, the binding
+/// to `P { a: q }`.
+fn shorthand_rename(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "struct P { a: i64, b: i64 }\n\nfn main() {\n    let p = P { a: 1, b: 2 };\n    let P { a, b: x } = p;\n    match p {\n        P { a, .. } if a > 0 => print(a),\n        _ => {}\n    }\n    print(a, x);\n}\n";
+    let uri = format!("file://{}", dir.join("shorthand.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with shorthand patterns", &d, &[r#""diagnostics":[]"#])?;
+    // The field, from its declaration: both shorthands written out.
+    let e = result(s.request(509, "textDocument/rename", &rename_at(&uri, pos(text, "struct P { a", 0, 11), "aa")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a field with shorthand patterns", &got, &["struct P { aa: i64", "P { aa: 1, b: 2 }", "let P { aa: a, b: x } = p;", "P { aa: a, .. } if a > 0 => print(a),", "print(a, x);"])?;
+    // The `let`'s binding, from a use: only its shorthand.
+    let e = result(s.request(510, "textDocument/rename", &rename_at(&uri, pos(text, "print(a, x)", 0, 6), "q")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a binding in a shorthand", &got, &["let P { a: q, b: x } = p;", "P { a, .. } if a > 0 => print(a),", "print(q, x);", "struct P { a: i64"])?;
+    // The arm's binding, from the guard.
+    let e = result(s.request(511, "textDocument/rename", &rename_at(&uri, pos(text, "if a > 0", 0, 3), "w")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of an arm's binding in a shorthand", &got, &["P { a: w, .. } if w > 0 => print(w),", "let P { a, b: x } = p;", "print(a, x);"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
 fn option(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
     let text = "use text;\n\nfn half(n: i64) -> Option<i64> {\n    if n % 2 == 0 { Some(n / 2) } else { None }\n}\n\nfn main() {\n    let o = half(4);\n    let r = text.parse_int(\"7\");\n    let q = Some(r);\n    if let Some(h) = o { print(h); }\n    let Some(k) = o else { return; };\n    print(o.unwrap(), q.is_some(), k);\n}\n";

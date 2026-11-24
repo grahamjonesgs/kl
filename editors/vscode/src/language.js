@@ -174,11 +174,12 @@ class KlLanguageClient {
 
   start() {
     this.stopping = false;
-    const klc = util.klcPath(this.config().get('klcPath'));
+    const choice = util.klcChoice(this.config().get('klcPath'));
+    const klc = choice.path;
     const folder = vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0];
     const cwd = folder && folder.uri.scheme === 'file' ? folder.uri.fsPath : os.homedir();
-    this.log(`starting ${klc} lsp`);
-    this.watchKlc(klc);
+    this.log(`starting ${klc} lsp` + (choice.watch.length > 1 ? ` (the newer of ${choice.watch.join(' and ')})` : ''));
+    this.watchKlc(choice.watch);
     let child;
     try {
       child = cp.spawn(klc, ['lsp'], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -248,15 +249,18 @@ class KlLanguageClient {
   }
 
   // Restart the server when the klc binary changes (a cargo build), so it
-  // never runs a stale compiler. It polls the file's size, mtime and inode,
-  // and restarts once a change has held still for one poll (the build has
-  // finished writing it). A klc that is missing at the start (not built yet,
-  // or mid-build) starts the server when it appears. kl.restartOnKlcChange
-  // turns it off.
-  watchKlc(klc) {
+  // never runs a stale compiler. FILES are the binaries to watch: just the
+  // klc that runs, or both target/release/klc and target/debug/klc when
+  // that is how klc was found (util.klcChoice; the restart then runs
+  // whichever is newer). It polls each file's size, mtime and inode, and
+  // restarts once a change has held still for one poll (the build has
+  // finished writing it). A file that is missing (not built yet, or
+  // mid-build) keeps its last stamp and counts as changed when it appears.
+  // kl.restartOnKlcChange turns it off.
+  watchKlc(files) {
     this.unwatchKlc();
-    const file = util.which(klc) || klc;
-    const stamp = () => {
+    if (typeof files === 'string') files = [util.which(files) || files];
+    const stamp = (file) => {
       try {
         const st = fs.statSync(file);
         if (st.mtimeMs === undefined) return undefined;  // no mtime: can't tell
@@ -265,22 +269,25 @@ class KlLanguageClient {
         return null;  // missing, perhaps mid-build
       }
     };
-    const seen = stamp();
-    if (seen === undefined) return;
+    const seen = files.map(stamp);
+    if (seen.includes(undefined)) return;
     let pending = null;
     const watch = {
-      file,
+      files,
       seen,
       timer: setInterval(() => {
         if (this.klcWatch !== watch || this.stopping) return;
-        const now = stamp();
-        if (now === watch.seen || now === null) { pending = null; return; }
-        if (now !== pending) { pending = now; return; }  // still changing
+        // A file that is missing now keeps its last stamp.
+        const now = files.map((f, i) => { const s = stamp(f); return s === null ? watch.seen[i] : s; });
+        const key = now.join('|');
+        if (key === watch.seen.join('|')) { pending = null; return; }
+        if (key !== pending) { pending = key; return; }  // still changing
+        const changed = files.filter((f, i) => now[i] !== watch.seen[i]);
         watch.seen = now;
         pending = null;
         if (!this.config().get('restartOnKlcChange', true)) return;
-        if (!util.isExecutable(file)) return;
-        this.log(`${file} changed (rebuilt?): restarting the language server`);
+        if (!changed.some((f) => util.isExecutable(f))) return;
+        this.log(`${changed.join(' and ')} changed (rebuilt?): restarting the language server`);
         if (vscode.window.setStatusBarMessage) vscode.window.setStatusBarMessage('Kl: klc changed, language server restarted', 5000);
         this.restart();
       }, KLC_POLL_MS),

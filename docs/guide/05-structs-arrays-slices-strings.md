@@ -510,10 +510,42 @@ error: mismatched types for `==`: [3]i64 and [2]i64
 error: mismatched types for `==`: str and []const i64
 ```
 
-`<` and the other orderings work on integers only. Comparing is as fast as
-the layout allows: arrays of integers, and structs of integers with no gaps
-between their fields, are compared as one block of bytes; anything else
-field by field and element by element.
+Comparing is as fast as the layout allows: arrays of integers, and
+structs of integers with no gaps between their fields, are compared as one
+block of bytes; anything else field by field and element by element.
+
+### Ordering: `<`, `<=`, `>`, `>=`
+
+Besides integers, the orderings compare **strings** (a `str` or `String`
+with a `str` or `String`) and **slices and arrays of integers** of one
+element type, in lexicographic order: the first element that differs
+decides, and when one is a prefix of the other, the shorter comes first.
+Strings compare byte by byte, unsigned (`"B" < "a"`, and `"\xff"` is above
+every ASCII byte), as C's `memcmp` and Rust do; other elements by their
+type (an `i8`'s -1 is below 1, a `u8`'s 255 above 1). There is no
+locale or Unicode collation.
+
+```kl
+fn main() {
+    print("apple" < "banana", " ", "app" < "apple", " ", "B" < "a", "\n");
+    let words = ["ant", "bee", "beetle"];
+    var sorted = true;
+    for i in 1..words.len {
+        if words[i - 1] > words[i] {
+            sorted = false;
+        }
+    }
+    let a = [1, 2, 3];
+    print(sorted, " ", a < [1, 3, 0], " ", a[..2] <= a[..], "\n");
+}
+```
+```text output
+true true true
+true true true
+```
+
+Other values (structs, enums, bools, arrays of other types) have no order:
+`<` on them is an error.
 
 ## Exercises
 

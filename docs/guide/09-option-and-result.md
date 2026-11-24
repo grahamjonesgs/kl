@@ -434,7 +434,6 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 - Kl has no generics of its own, so no `Option`-like types of your own.
 - No `map`, `and_then` or `ok_or`: they take functions, which need closures.
   `match` and `if let` do it.
-- Patterns don't nest (`Some(Some(x))`, `Err(Fault.Low)`).
 - `?` converts no error type into another.
 - They can't cross to C (chapter 13): pass a value and a flag, or an error
   code.

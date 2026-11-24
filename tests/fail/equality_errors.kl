@@ -17,7 +17,7 @@ fn main() {
     let c4 = P { x: 1 } == Q { x: 1 };
     let c5 = nothing() == 1;          // `()` == `()` is fine (milestone S)
     let c6 = E.B == 1;
-    let c7 = s < "abd";
+    let c7 = [true] < [false];
     let c8 = a == [1, 2, 300];       // fine: 300 is an i64
     let w: []u8 = bytes;
     let c9 = w == [1, 256];
@@ -32,6 +32,6 @@ fn main() {
 // error: equality_errors.kl:17:14: error: mismatched types for `==`: P and Q
 // error: equality_errors.kl:18:14: error: mismatched types for `==`: () and i64
 // error: equality_errors.kl:19:14: error: mismatched types for `==`: E and i64
-// error: equality_errors.kl:20:14: error: operator `<` can't be applied to str
-// error: note: `<`, `<=`, `>` and `>=` compare integers; `==` and `!=` compare any values
+// error: equality_errors.kl:20:14: error: operator `<` can't be applied to [1]bool
+// error: note: `<`, `<=`, `>` and `>=` compare integers, and strings, slices and arrays of integers
 // error: equality_errors.kl:23:23: error: literal 256 is out of range for u8

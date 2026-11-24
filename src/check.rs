@@ -19,7 +19,11 @@ use crate::names::{Globals, Owner};
 use crate::types::{IntTy, Type, View, I64};
 
 mod assert;
+mod convert;
+mod coverage;
 mod option;
+mod ranges;
+mod tuples;
 
 /// What the checker needs to know about the target.
 #[derive(Clone, Copy, Default)]
@@ -71,6 +75,7 @@ impl<'a> FnChecker<'a> {
             func_id: None,
             block_spans: Vec::new(),
             pending_stmts: Vec::new(),
+            cov_steps: std::cell::Cell::new(0),
         }
     }
 }
@@ -141,15 +146,16 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             ast::Item::Every(e) => {
                 let ms = every_period(e, diags);
-                (&e.body, e.span, "the `every` handler".to_string(), hir::HandlerKind::Every(ms), 0, None)
+                // With several (milestone Q), each is named by its period.
+                let several = module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count() > 1;
+                let what = if several { format!("the `every {} {}` handler", e.period.0, e.unit.name) } else { "the `every` handler".to_string() };
+                (&e.body, e.span, what, hir::HandlerKind::Every(ms), 0, None)
             }
             _ => continue,
         };
-        if let Some((prev, at, _)) = handlers.iter().find(|(h, _, _)| h.source == source) {
+        // Several `every` handlers share the timer (milestone Q).
+        if let Some((prev, at, _)) = handlers.iter().find(|(h, _, _)| h.source == source && !(matches!(h.kind, hir::HandlerKind::Every(_)) && matches!(kind, hir::HandlerKind::Every(_)))) {
             let d = match (&prev.kind, &kind) {
-                (hir::HandlerKind::Every(_), hir::HandlerKind::Every(_)) => {
-                    Diag::error(span, "a program can have only one `every`").note(Some(*at), "the first `every` is here")
-                }
                 (hir::HandlerKind::Every(_), _) | (_, hir::HandlerKind::Every(_)) => {
                     Diag::error(span, "`every` and an interrupt handler for source 0 can't both be used: `every` runs from the timer interrupt (source 0)")
                         .note(Some(*at), "the other one is here")
@@ -160,14 +166,20 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         }
         let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
         c.handler = Some(what.clone());
+        let everies = module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count();
         let name = match &kind {
             hir::HandlerKind::Interrupt(n) => format!("irq.{n}"),
-            hir::HandlerKind::Every(_) => "every".to_string(),
+            hir::HandlerKind::Every(_) if everies == 1 => "every".to_string(),
+            // Several (milestone Q): `every.1`, `every.2`, ... in order.
+            hir::HandlerKind::Every(_) => format!("every.{}", handlers.iter().filter(|(h, _, _)| matches!(h.kind, hir::HandlerKind::Every(_))).count() + 1),
         };
         let f = c.handler_body(body, &name, span);
         let id = g.funcs.len() + handlers.len();
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
+    }
+    if !opts.baremetal {
+        every_tick_cost(module, diags);
     }
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
@@ -305,6 +317,12 @@ fn hidden_names(diags: &mut Diags) {
 /// types, ...): (is a struct, id).
 fn named_types(t: &Type, g: &Globals, out: &mut Vec<(bool, usize)>) {
     match t {
+        // A tuple names what its elements name (milestone Q).
+        Type::Struct(id) if g.structs[*id].tuple => {
+            for (_, f) in &g.structs[*id].fields {
+                named_types(f, g, out);
+            }
+        }
         Type::Struct(id) => out.push((true, *id)),
         // `Option<T>` names what T names (milestone O).
         Type::Tagged(id) if g.enums[*id].generic.is_some() => {
@@ -493,6 +511,37 @@ fn interrupt_source(g: &Globals, d: &ast::InterruptDecl, opts: CheckOptions, dia
     }
 }
 
+/// Under Linux, several `every` handlers whose timer (at the gcd of their
+/// periods) ticks four times or more as often as the most frequent of
+/// them runs: each tick is a signal, which costs the kernel tens of
+/// microseconds on the board even when no handler is due.
+fn every_tick_cost(module: &ast::Module, diags: &mut Diags) {
+    let periods: Vec<(u64, Span)> = module
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            ast::Item::Every(e) => {
+                let ms = if e.unit.name == "s" { e.period.0.saturating_mul(1000) } else { e.period.0 };
+                (ms > 0 && ms <= EVERY_MAX_MS).then_some((ms as u64, e.period.1.to(e.unit.span)))
+            }
+            _ => None,
+        })
+        .collect();
+    if periods.len() < 2 || periods.len() != module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count() {
+        return;
+    }
+    let tick = periods.iter().map(|p| p.0).reduce(crate::hir::gcd).unwrap_or(1);
+    let &(least, at) = periods.iter().min_by_key(|p| p.0).unwrap();
+    if tick * 4 > least {
+        return;
+    }
+    diags.push(
+        Diag::warning(at, format!("the `every` handlers share a timer that ticks every {tick} ms (the greatest common divisor of their periods), though none runs more often than every {least} ms"))
+            .note(None, "under Linux each tick is a signal, tens of microseconds of the kernel's time on the board even when no handler is due (at 1 ms, a few percent of the CPU)")
+            .help(format!("periods with a larger common divisor tick less often: multiples of {least} ms, say")),
+    );
+}
+
 /// An `every` period in milliseconds (1 after an error, reported).
 fn every_period(e: &ast::EveryDecl, diags: &mut Diags) -> u64 {
     let (n, span) = e.period;
@@ -602,6 +651,9 @@ struct FnChecker<'a> {
     /// Statements a statement adds after itself in its block (a let-else
     /// with several names binds each with a `let` of its own).
     pending_stmts: Vec<hir::Stmt>,
+    /// Steps taken by the coverage check of one pattern or `match`
+    /// (check/coverage.rs), which gives up past `COVERAGE_LIMIT`.
+    cov_steps: std::cell::Cell<u64>,
 }
 
 /// A diagnostic's notes, each maybe pointing somewhere.
@@ -821,6 +873,8 @@ fn context_rank(e: &ast::Expr) -> u8 {
         _ if needs_context(e) => 2,
         _ if untyped_literal(e) || some_literal(e) => 1,
         A::Block(b) | A::Unsafe(b) if b.stmts.is_empty() => b.tail.as_deref().map_or(0, context_rank),
+        // A tuple wants it as much as its neediest element (milestone Q).
+        A::Tuple(xs) => xs.iter().map(context_rank).max().unwrap_or(0),
         _ => 0,
     }
 }
@@ -896,7 +950,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::Append(p, args) => never(p) || args.iter().any(never),
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
-        H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => never(l) || never(r),
+        H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => never(l) || never(r),
         H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
@@ -1135,8 +1189,8 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
     let i32t = Type::Int(IntTy::I32);
     let err_body = ex(H::Block(hir::Block { stmts, tail: Some(Box::new(ex(H::Int(1), i32t.clone()))), ty: i32t.clone() }), i32t.clone());
     let arms = vec![
-        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![None])], guard: None, body: ex(H::Int(0), i32t.clone()) },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![Some(e)])], guard: None, body: err_body },
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()) },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e)])], guard: None, body: err_body },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new()), rty)), arms), i32t.clone());
     hir::Func {
@@ -1175,8 +1229,8 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
     let values = vec![text("the test returned Err("), ex(H::Local(e), ety.clone()), text(")")];
     let fail = ex(H::Print(values, hir::PrintTo::Panic(0b010)), Type::Never);
     let arms = vec![
-        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![None])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit) },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![Some(e)])], guard: None, body: fail },
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit) },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e)])], guard: None, body: fail },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new()), rty)), arms), Type::Unit);
     hir::Func {
@@ -1190,6 +1244,54 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         abi: ast::FnAbi::Kl,
     }
 }
+
+/// Is the place `p` an element (at any depth) of a tuple holding views
+/// (milestone Q)?
+fn in_view_tuple(p: &hir::Expr, d: &crate::types::Defs) -> bool {
+    match &p.kind {
+        H::Field(b, _) if crate::types::is_tuple(&b.ty, d) => crate::types::view_like(&b.ty, d) || in_view_tuple(b, d),
+        _ => false,
+    }
+}
+
+/// The method of a `for` loop's sequence `(a..b).m(...)...` that isn't
+/// `rev()` or `step_by(k)` (milestone Q; the parser took the others).
+fn bad_range_method(e: &ast::Expr) -> Option<&ast::Ident> {
+    let mut cur = e;
+    let mut bad = None;
+    loop {
+        match &cur.kind {
+            A::Range(..) => return bad,
+            A::Call(f, args) => match &f.kind {
+                A::Field(base, m) => {
+                    let ok = (m.name == "rev" && args.is_empty()) || (m.name == "step_by" && args.len() == 1);
+                    if !ok {
+                        bad = Some(m);
+                    }
+                    cur = base;
+                }
+                _ => return None,
+            },
+            _ => return None,
+        }
+    }
+}
+
+/// A sequence of integers: what `<` compares besides integers (milestone
+/// Q).
+fn ordered_seq(t: &Type) -> bool {
+    t.elem().is_some_and(|e| e.is_int())
+}
+
+const ORDER_NOTE: &str = "`<`, `<=`, `>` and `>=` compare integers, and strings, slices and arrays of integers (a str or String with a str or String, the others with one element type), in lexicographic order; `==` and `!=` compare any values";
+
+/// What `match` (and the other forms with patterns) can match on: since
+/// milestone Q also structs, tuples and strings.
+fn matchable_type(t: &Type) -> bool {
+    t.is_int() || matches!(t, Type::Bool | Type::Enum(_) | Type::Tagged(_) | Type::Struct(_) | Type::Str | Type::String) || t.is_flexible()
+}
+
+const MATCHABLE: &str = "match works on integers, bools, enums, structs, tuples and strings";
 
 fn err_expr(span: Span) -> hir::Expr {
     hir::Expr { kind: H::Int(0), ty: Type::Error, span }
@@ -1208,7 +1310,7 @@ fn array_lens<'e>(te: &'e ast::TypeExpr, out: &mut Vec<&'e ast::Expr>) {
             ps.iter().for_each(|p| array_lens(p, out));
             r.iter().for_each(|r| array_lens(r, out));
         }
-        ast::TypeExprKind::Generic(_, args) => args.iter().for_each(|a| array_lens(a, out)),
+        ast::TypeExprKind::Generic(_, args) | ast::TypeExprKind::Tuple(args) => args.iter().for_each(|a| array_lens(a, out)),
     }
 }
 
@@ -1222,7 +1324,7 @@ fn expr_names(e: &ast::Expr, out: &mut Vec<(String, Span)>) {
             expr_names(l, out);
             expr_names(r, out);
         }
-        A::ArrayLit(xs) => xs.iter().for_each(|x| expr_names(x, out)),
+        A::ArrayLit(xs) | A::Tuple(xs) => xs.iter().for_each(|x| expr_names(x, out)),
         _ => {}
     }
 }
@@ -1468,7 +1570,7 @@ fn const_names(e: &ast::Expr, out: &mut Vec<String>) {
             go(l);
             go(r);
         }
-        A::ArrayLit(xs) => xs.iter().for_each(go),
+        A::ArrayLit(xs) | A::Tuple(xs) => xs.iter().for_each(go),
         A::StructLit { fields, .. } => fields.iter().for_each(|(_, x)| go(x)),
         A::Call(f, args) => {
             go(f);
@@ -2159,7 +2261,7 @@ impl FnChecker<'_> {
                 let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
                 (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
             }
-            ast::Stmt::LetElse { pat, mutable, init, els, span } => self.let_else(pat, *mutable, init, els, *span),
+            ast::Stmt::LetElse { pat, mutable, ty, init, els, span } => self.let_else(pat, *mutable, ty.as_ref(), init, els.as_ref(), *span),
             ast::Stmt::Expr { expr: e, semi } => {
                 let x = self.expr(e, None);
                 if !semi && !matches!(x.ty, Type::Unit | Type::Never | Type::Error) {
@@ -3216,6 +3318,17 @@ impl FnChecker<'_> {
                 let ty = b.ty.clone();
                 mk(H::Block(b), ty)
             }
+            A::LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
+            A::Tuple(xs) => self.tuple_lit(xs, expected, span),
+            A::Range(lo, hi, _) => {
+                self.expr(lo, None);
+                self.expr(hi, None);
+                self.diags.push(
+                    Diag::error(span, "a range is only a `for` loop's sequence here: Kl has no range values")
+                        .help("loop over it: `for i in (a..b).rev() { ... }`, `for i in (a..b).step_by(2) { ... }`"),
+                );
+                err_expr(span)
+            }
             A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
             A::WaitChange(w) => self.wait_change(w, span),
             A::Unsafe(b) => {
@@ -3341,6 +3454,17 @@ impl FnChecker<'_> {
                         self.shared_no_view(&p, x.span, "point to");
                         err_expr(span)
                     }
+                    // A view a tuple holds (milestone Q): the tuple's loans
+                    // follow the variable; a pointer could store another.
+                    (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
+                        let t = self.show(t);
+                        self.diags.push(
+                            Diag::error(x.span, format!("can't take a pointer to this {t}: it is part of a tuple that holds views, which is a view itself"))
+                                .note(None, crate::names::VIEW_STORAGE_NOTE)
+                                .help("copy it instead (`let s = t.0;`), or assign to the element (`t.0 = ...`)"),
+                        );
+                        err_expr(span)
+                    }
                     (H::Local(id), Type::Str) => {
                         let (n, at) = (self.locals[*id].name.clone(), self.local_info[*id].span);
                         self.diags.push(
@@ -3459,17 +3583,31 @@ impl FnChecker<'_> {
     /// the one with the label. None after an error (reported).
     fn loop_target(&mut self, label: Option<&ast::Ident>, what: &str, span: Span) -> Option<usize> {
         let Some(l) = label else {
-            if self.loops.is_empty() {
+            // Without a label, the innermost loop: a labelled block
+            // (milestone Q) is left only by name.
+            let Some(k) = self.loops.iter().rposition(|c| c.kind != "block") else {
                 if self.in_defer {
                     self.error(span, format!("`{what}` can't leave a deferred statement"));
+                } else if let Some(b) = self.loops.last().and_then(|c| c.label.clone()) {
+                    self.diags.push(
+                        Diag::error(span, format!("`{what}` outside of a loop"))
+                            .note(None, format!("a labelled block is left with its label: `break '{b}`")),
+                    );
                 } else {
                     self.error(span, format!("`{what}` outside of a loop"));
                 }
                 return None;
-            }
-            return Some(self.loops.len() - 1);
+            };
+            return Some(k);
         };
         if let Some(k) = self.loops.iter().rposition(|c| c.label.as_deref() == Some(l.name.as_str())) {
+            if what == "continue" && self.loops[k].kind == "block" {
+                self.diags.push(
+                    Diag::error(l.span, format!("`continue '{}` names a labelled block, not a loop", l.name))
+                        .note(None, "`continue` starts a loop's next pass; a block is left with `break`"),
+                );
+                return None;
+            }
             return Some(k);
         }
         if self.defer_labels.contains(&l.name) {
@@ -3517,7 +3655,7 @@ impl FnChecker<'_> {
         };
         let depth = self.loops.len() - 1 - k;
         self.loops[k].broke = true;
-        if self.loops[k].kind != "loop" {
+        if !matches!(self.loops[k].kind, "loop" | "block") {
             if let Some(v) = value {
                 let kind = self.loops[k].kind;
                 self.diags.push(
@@ -3712,6 +3850,11 @@ impl FnChecker<'_> {
                     let b = self.operand_like(r, &a, hint);
                     (a, b)
                 };
+                // Strings, slices and arrays of integers in order
+                // (milestone Q).
+                if cmp && (ordered_seq(&a.ty) || ordered_seq(&b.ty)) {
+                    return self.order_seqs(op, a, b, span);
+                }
                 let t = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
                 if !self.compatible(&b.ty, &a.ty) && !self.compatible(&a.ty, &b.ty) {
                     // `as` helps between integers (and from a C-like enum).
@@ -3730,7 +3873,7 @@ impl FnChecker<'_> {
                     let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
                     let d = Diag::error(span, msg);
                     let d = match &t {
-                        _ if !t.is_int() && op.is_comparison() => d.note(None, "`<`, `<=`, `>` and `>=` compare integers; `==` and `!=` compare any values"),
+                        _ if !t.is_int() && op.is_comparison() => d.note(None, ORDER_NOTE),
                         _ => d,
                     };
                     self.diags.push(d);
@@ -3738,6 +3881,31 @@ impl FnChecker<'_> {
                 }
                 let ty = if cmp { Type::Bool } else { t };
                 mk(H::Binary(op, Box::new(a), Box::new(b)), ty)
+            }
+        }
+    }
+
+    /// `a < b` (`<=`, `>`, `>=`) where a side is a sequence of integers
+    /// (milestone Q): both must be sequences of one integer type (a str or
+    /// String with a str or String), compared in lexicographic order.
+    fn order_seqs(&mut self, op: BinOp, a: hir::Expr, b: hir::Expr, span: Span) -> hir::Expr {
+        if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
+            return err_expr(span);
+        }
+        if matches!(a.ty, Type::Slice(_, View::Raw)) || matches!(b.ty, Type::Slice(_, View::Raw)) {
+            self.raw_needs_unsafe(span, "compare what a raw slice points to");
+        }
+        match seq_elem(&a.ty, &b.ty) {
+            Some(e) if e.is_int() => hir::Expr { kind: H::Order(op, Box::new(a), Box::new(b)), ty: Type::Bool, span },
+            Some(e) => {
+                let msg = format!("operator `{}` can't be applied to {} (its elements are {})", op.symbol(), self.show(&a.ty), self.show(&e));
+                self.diags.push(Diag::error(span, msg).note(None, ORDER_NOTE));
+                err_expr(span)
+            }
+            None => {
+                let msg = format!("mismatched types for `{}`: {} and {}", op.symbol(), self.show(&a.ty), self.show(&b.ty));
+                self.diags.push(Diag::error(span, msg).note(None, ORDER_NOTE));
+                err_expr(span)
             }
         }
     }
@@ -3871,6 +4039,24 @@ impl FnChecker<'_> {
         if matches!((&v.ty, &target), (Type::Slice(e, View::Mut | View::Const), Type::Str) if **e == Type::Int(IntTy::U8)) {
             return hir::Expr { kind: H::Retype(Box::new(v)), ty: target, span };
         }
+        // Milestone Q: an integer as a bool (`n != 0`), or as a C-like
+        // enum (checked: a value that is no variant's panics).
+        match (&v.ty, &target) {
+            (Type::Int(_), Type::Bool) => return self.int_to_bool(v, span),
+            (Type::Int(_), Type::Enum(eid)) => {
+                let eid = *eid;
+                return self.int_to_enum(v, eid, None, span);
+            }
+            (Type::Int(_), Type::Tagged(eid)) => {
+                let name = self.g.enums[*eid].name.clone();
+                self.diags.push(
+                    Diag::error(span, format!("cannot cast {} to {name}: an integer converts only to a C-like enum, and `{name}`'s variants hold values", self.show(&v.ty)))
+                        .help("build the variant you mean (`E.V(...)`), or match the integer"),
+                );
+                return err_expr(span);
+            }
+            _ => {}
+        }
         let ok = match (&v.ty, &target) {
             (a, b) if a.is_flexible() || b.is_flexible() => true,
             (Type::Int(_) | Type::Bool | Type::Enum(_), Type::Int(_)) => true,
@@ -3879,7 +4065,7 @@ impl FnChecker<'_> {
         };
         if !ok {
             let msg = format!(
-                "cannot cast {} to {} (`as` converts integers, bools and C-like enums to integers)",
+                "cannot cast {} to {} (`as` converts integers, bools and C-like enums to integers, and integers to bools and C-like enums)",
                 self.show(&v.ty),
                 self.show(&target)
             );
@@ -3915,6 +4101,21 @@ impl FnChecker<'_> {
         {
             if self.g.methods.contains_key(&(Owner::Enum(eid), variant.name.clone())) {
                 return self.assoc_call(Owner::Enum(eid), variant, args, span);
+            }
+            // `E.from_int(n)` of a C-like enum (milestone Q).
+            if variant.name == convert::FROM_INT && !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) {
+                if self.g.enums[eid].tagged {
+                    let name = self.g.enums[eid].name.clone();
+                    self.diags.push(
+                        Diag::error(variant.span, format!("`{name}` has no `from_int`: only a C-like enum has one, and `{name}`'s variants hold values"))
+                            .help("build the variant you mean (`E.V(...)`), or match the integer"),
+                    );
+                    for a in args {
+                        self.expr(a, None);
+                    }
+                    return err_expr(span);
+                }
+                return self.from_int_call(eid, variant, args, span);
             }
             return self.variant(eid, variant, Some(args), span);
         }
@@ -4043,6 +4244,14 @@ impl FnChecker<'_> {
                         crate::ide::use_(field.span, crate::ide::Def::Field(*id, i));
                         let t = def.fields[i].1.clone();
                         mk(H::Field(Box::new(b), i), t)
+                    }
+                    // A tuple's elements are `.0`, `.1`, ... (milestone Q).
+                    None if def.tuple => {
+                        let n = def.fields.len();
+                        let which = if n == 1 { "`.0`".to_string() } else { format!("`.0` to `.{}`", n - 1) };
+                        let msg = format!("the tuple {} has no element `.{}`: it has {n} ({which})", def.name, field.name);
+                        self.error(field.span, msg);
+                        err_expr(span)
                     }
                     None => {
                         let names: Vec<_> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
@@ -4709,9 +4918,9 @@ impl FnChecker<'_> {
         } else {
             Some(if matches!(self.place_access(&s), Access::Write) { View::Mut } else { View::Const })
         };
-        let matchable = sty.is_int() || matches!(sty, Type::Bool | Type::Enum(_) | Type::Tagged(_)) || sty.is_flexible();
+        let matchable = matchable_type(&sty);
         if !matchable {
-            let msg = format!("can't match on a value of type {} (match works on integers, bools and enums)", self.show(&sty));
+            let msg = format!("can't match on a value of type {} ({MATCHABLE})", self.show(&sty));
             let d = Diag::error(scrut.span, msg);
             let d = match &sty {
                 Type::Ptr(t, _) if t.enum_id().is_some() => d.note(None, "dereference the pointer: `match *p { ... }`"),
@@ -4804,16 +5013,31 @@ impl FnChecker<'_> {
     /// bindings in the current scope.
     fn pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, multi: bool) -> hir::Pat {
         let skip = !matchable || sty.is_flexible();
-        let no_bind = |c: &mut Self, at: Span| {
-            if multi {
-                c.error(at, "a pattern with `|` alternatives can't bind names; use `_`");
-            }
+        let mut seen = Vec::new();
+        self.sub_pattern(p, sty, skip, multi, true, &mut seen)
+    }
+
+    /// A pattern at any depth (milestone Q: nested patterns) against a
+    /// value of type `ty` (`skip`: unknown, after an error: only declare
+    /// the names). `top`: the whole matched value. `seen`: the names bound
+    /// so far in the whole pattern.
+    pub(super) fn sub_pattern(&mut self, p: &ast::Pattern, ty: &Type, skip: bool, multi: bool, top: bool, seen: &mut Vec<String>) -> hir::Pat {
+        let skip = skip || ty.is_flexible();
+        let mismatch = |c: &mut Self, what: &str| {
+            let msg = format!("mismatched types: the value is {}, but this pattern is {what}", c.show(ty));
+            c.error(p.span, msg);
         };
         match &p.kind {
             ast::PatKind::Wild => hir::Pat::Wild,
             ast::PatKind::Bind(id) => {
-                no_bind(self, id.span);
-                if let Some(eid) = sty.enum_id().filter(|_| !skip) {
+                if multi {
+                    self.error(id.span, "a pattern with `|` alternatives can't bind names; use `_`");
+                }
+                if seen.contains(&id.name) {
+                    self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
+                }
+                seen.push(id.name.clone());
+                if let Some(eid) = ty.enum_id().filter(|_| !skip) {
                     let e = &self.g.enums[eid];
                     if e.variants.iter().any(|v| v.name == id.name) {
                         let msg = format!(
@@ -4823,19 +5047,27 @@ impl FnChecker<'_> {
                         self.error(id.span, msg);
                     }
                 }
-                let ty = if skip { Type::Error } else { sty.clone() };
-                if self.bind_view.is_some() && crate::types::owns(&ty, &self.g.defs()) {
-                    let t = self.show(&ty);
-                    self.diags.push(
-                        Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
-                            .note(None, "match its variants instead: their owner values are bound as views of them"),
-                    );
-                }
-                let local = self.declare(&id.name, ty, false, id.span);
+                let owning = !skip && crate::types::owns(ty, &self.g.defs());
+                let lty = match self.bind_view {
+                    _ if skip => Type::Error,
+                    Some(_) if top && owning => {
+                        let t = self.show(ty);
+                        self.diags.push(
+                            Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
+                                .note(None, "match its variants instead: their owner values are bound as views of them"),
+                        );
+                        ty.clone()
+                    }
+                    // A part that owns memory, matched through a view: a
+                    // view of it.
+                    Some(v) if owning => view_of(ty, v),
+                    _ => ty.clone(),
+                };
+                let local = self.declare(&id.name, lty, false, id.span);
                 self.local_info[local].kind = LocalKind::Pattern;
                 hir::Pat::Bind(local)
             }
-            ast::PatKind::Int(v) => match sty {
+            ast::PatKind::Int(v) => match ty {
                 _ if skip => hir::Pat::Wild,
                 Type::Int(t) => {
                     let (lo, hi) = t.range();
@@ -4844,21 +5076,65 @@ impl FnChecker<'_> {
                     }
                     hir::Pat::Int(*v as i64 as u64)
                 }
-                t => {
-                    let msg = format!("mismatched types: the value is {}, but this pattern is an integer", self.show(t));
-                    self.error(p.span, msg);
+                _ => {
+                    mismatch(self, "an integer");
                     hir::Pat::Wild
                 }
             },
-            ast::PatKind::Bool(b) => match sty {
+            ast::PatKind::Bool(b) => match ty {
                 _ if skip => hir::Pat::Wild,
                 Type::Bool => hir::Pat::Bool(*b),
-                t => {
-                    let msg = format!("mismatched types: the value is {}, but this pattern is a bool", self.show(t));
-                    self.error(p.span, msg);
+                _ => {
+                    mismatch(self, "a bool");
                     hir::Pat::Wild
                 }
             },
+            ast::PatKind::Str(b) => match ty {
+                _ if skip => hir::Pat::Wild,
+                Type::Str | Type::String => hir::Pat::Str(b.clone()),
+                _ => {
+                    mismatch(self, "a string");
+                    hir::Pat::Wild
+                }
+            },
+            // `Ok(())` (milestone S).
+            ast::PatKind::Unit => {
+                if !skip && *ty != Type::Unit {
+                    let msg = format!("mismatched types: `()` matches a value of type (), but this value is {}", self.show(ty));
+                    self.diags.push(Diag::error(p.span, msg).help("bind it to a name, or ignore it with `_`"));
+                }
+                hir::Pat::Wild
+            }
+            ast::PatKind::Tuple(ps) => {
+                let elems: Option<Vec<Type>> = match ty {
+                    Type::Struct(id) if self.g.structs[*id].tuple => Some(self.g.structs[*id].fields.iter().map(|(_, t)| t.clone()).collect()),
+                    _ => None,
+                };
+                match elems {
+                    _ if skip => {
+                        self.patterns_as_error(ps.iter(), multi, seen);
+                        hir::Pat::Wild
+                    }
+                    Some(ts) if ts.len() == ps.len() => hir::Pat::Struct(ps.iter().zip(&ts).map(|(p, t)| self.sub_pattern(p, t, false, multi, false, seen)).collect()),
+                    Some(ts) => {
+                        let msg = format!("mismatched types: the value is {}, a tuple of {}, but this pattern has {}", self.show(ty), ts.len(), ps.len());
+                        self.error(p.span, msg);
+                        self.patterns_as_error(ps.iter(), multi, seen);
+                        hir::Pat::Wild
+                    }
+                    None => {
+                        mismatch(self, &format!("a tuple of {}", ps.len()));
+                        self.patterns_as_error(ps.iter(), multi, seen);
+                        hir::Pat::Wild
+                    }
+                }
+            }
+            ast::PatKind::Struct { name, fields, rest } => self.struct_pattern(name, fields, *rest, ty, skip, multi, p.span, seen),
+            // Alternatives inside (milestone Q): none may bind a name.
+            ast::PatKind::Or(alts) => {
+                let ps: Vec<hir::Pat> = alts.iter().map(|a| self.sub_pattern(a, ty, skip, true, top, seen)).collect();
+                if skip { hir::Pat::Wild } else { hir::Pat::Or(ps) }
+            }
             ast::PatKind::Variant { enum_name, variant, fields } => {
                 let key = self.g.key(&enum_name.name, enum_name.span);
                 let Some(&eid) = self.g.enum_ids.get(key.as_ref()) else {
@@ -4876,50 +5152,107 @@ impl FnChecker<'_> {
                         let names = self.g.names_seen(enum_name.span, self.g.enum_ids.keys());
                         self.diags.push(Diag::error(enum_name.span, format!("unknown enum `{}`", enum_name.name)).did_you_mean(&enum_name.name, enum_name.span, names.iter().map(String::as_str)));
                     }
-                    self.bind_all_as_error(fields);
+                    self.patterns_as_error(fields.iter().flatten(), multi, seen);
                     return hir::Pat::Wild;
                 };
                 crate::ide::use_(enum_name.span, crate::ide::Def::Enum(eid));
                 let vi = self.find_variant(eid, variant);
-                if !skip && sty.enum_id() != Some(eid) {
-                    let msg = format!(
-                        "mismatched types: the value is {}, but this pattern is a variant of `{}`",
-                        self.show(sty),
-                        enum_name.name
-                    );
+                if skip {
+                    self.patterns_as_error(fields.iter().flatten(), multi, seen);
+                    return hir::Pat::Wild;
+                }
+                if ty.enum_id() != Some(eid) {
+                    let msg = format!("mismatched types: the value is {}, but this pattern is a variant of `{}`", self.show(ty), enum_name.name);
                     let d = Diag::error(p.span, msg);
-                    let d = match sty {
+                    let d = match ty {
                         Type::Ptr(t, _) if t.enum_id() == Some(eid) => d.note(None, "dereference the pointer: `match *p { ... }`"),
                         _ => d,
                     };
                     self.diags.push(d);
-                    self.bind_all_as_error(fields);
+                    self.patterns_as_error(fields.iter().flatten(), multi, seen);
                     return hir::Pat::Wild;
                 }
                 let Some(vi) = vi else {
-                    self.bind_all_as_error(fields);
+                    self.patterns_as_error(fields.iter().flatten(), multi, seen);
                     return hir::Pat::Wild;
                 };
-                self.variant_pattern(eid, vi, fields, p.span, multi)
+                self.variant_pattern(eid, vi, fields, p.span, multi, seen)
             }
             ast::PatKind::Builtin { variant, fields } => {
                 if skip {
-                    self.bind_all_as_error(fields);
+                    self.patterns_as_error(fields.iter().flatten(), multi, seen);
                     return hir::Pat::Wild;
                 }
-                self.builtin_pattern(variant, fields, sty, p.span, multi)
+                self.builtin_pattern(variant, fields, ty, p.span, multi, seen)
             }
         }
     }
 
-    /// The pattern `E.V(fields)` (variant `vi` of enum `eid`, matching the
-    /// scrutinee), declaring its bindings.
-    fn variant_pattern(&mut self, eid: usize, vi: usize, fields: &Option<Vec<Option<ast::Ident>>>, pspan: Span, multi: bool) -> hir::Pat {
-        let no_bind = |c: &mut Self, at: Span| {
-            if multi {
-                c.error(at, "a pattern with `|` alternatives can't bind names; use `_`");
+    /// The pattern `Name { a, b: p, .. }` against a value of type `ty`.
+    #[allow(clippy::too_many_arguments)]
+    fn struct_pattern(&mut self, name: &ast::Ident, fields: &[(ast::Ident, ast::Pattern)], rest: bool, ty: &Type, skip: bool, multi: bool, pspan: Span, seen: &mut Vec<String>) -> hir::Pat {
+        let all = |c: &mut Self, seen: &mut Vec<String>| c.patterns_as_error(fields.iter().map(|(_, p)| p), multi, seen);
+        let key = self.g.key(&name.name, name.span);
+        let Some(&id) = self.g.struct_ids.get(key.as_ref()) else {
+            if self.g.enum_ids.contains_key(key.as_ref()) {
+                self.error(name.span, format!("`{}` is an enum, not a struct; match its variants (`{}.V(...)`)", name.name, name.name));
+            } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
+                let names = self.g.names_seen(name.span, self.g.struct_ids.keys());
+                self.diags.push(Diag::error(name.span, format!("unknown struct `{}`", name.name)).did_you_mean(&name.name, name.span, names.iter().map(String::as_str)));
             }
+            all(self, seen);
+            return hir::Pat::Wild;
         };
+        crate::ide::use_(name.span, crate::ide::Def::Struct(id));
+        if skip {
+            all(self, seen);
+            return hir::Pat::Wild;
+        }
+        if *ty != Type::Struct(id) {
+            let msg = format!("mismatched types: the value is {}, but this pattern is a `{}`", self.show(ty), name.name);
+            let d = Diag::error(pspan, msg);
+            let d = match ty {
+                Type::Ptr(t, _) if **t == Type::Struct(id) => d.note(None, "dereference the pointer: `match *p { ... }`"),
+                _ => d,
+            };
+            self.diags.push(d);
+            all(self, seen);
+            return hir::Pat::Wild;
+        }
+        let def = self.g.structs[id].clone();
+        let mut out = vec![hir::Pat::Wild; def.fields.len()];
+        let mut named = vec![false; def.fields.len()];
+        for (f, p) in fields {
+            match def.fields.iter().position(|(n, _)| *n == f.name) {
+                Some(i) => {
+                    crate::ide::use_(f.span, crate::ide::Def::Field(id, i));
+                    if named[i] {
+                        self.error(f.span, format!("field `{}` is named twice in this pattern", f.name));
+                    }
+                    named[i] = true;
+                    out[i] = self.sub_pattern(p, &def.fields[i].1, false, multi, false, seen);
+                }
+                None => {
+                    let msg = format!("struct `{}` has no field `{}`", def.name, f.name);
+                    let d = Diag::error(f.span, msg).did_you_mean(&f.name, f.span, def.fields.iter().map(|(n, _)| n.as_str()));
+                    self.diags.push(d);
+                    self.patterns_as_error(std::iter::once(p), multi, seen);
+                }
+            }
+        }
+        let missing: Vec<String> = def.fields.iter().zip(&named).filter(|(_, n)| !**n).map(|((n, _), _)| format!("`{n}`")).collect();
+        if !rest && !missing.is_empty() {
+            self.diags.push(
+                Diag::error(pspan, format!("this pattern doesn't name the field{} {} of `{}`", if missing.len() == 1 { "" } else { "s" }, missing.join(", "), def.name))
+                    .help("name each field, or end the pattern with `..` to ignore the others"),
+            );
+        }
+        hir::Pat::Struct(out)
+    }
+
+    /// The pattern `E.V(fields)` (variant `vi` of enum `eid`, matching the
+    /// value), declaring its bindings.
+    pub(super) fn variant_pattern(&mut self, eid: usize, vi: usize, fields: &Option<Vec<ast::Pattern>>, pspan: Span, multi: bool, seen: &mut Vec<String>) -> hir::Pat {
         let def = &self.g.enums[eid];
         let full = self.variant_shown(eid, vi);
         let ftys = def.variants[vi].fields.clone();
@@ -4946,118 +5279,34 @@ impl FnChecker<'_> {
             }
             _ => {}
         }
-        let mut binds = Vec::new();
-        let mut seen: Vec<&str> = Vec::new();
-        for (i, f) in fields.iter().flatten().enumerate() {
-            // `Ok(())` (milestone S): `_` for a value that is a `()`.
-            if let Some(id) = f.as_ref().filter(|id| id.name == "()") {
-                let ty = ftys.get(i).cloned().unwrap_or(Type::Error);
-                if !matches!(ty, Type::Unit | Type::Error) {
-                    let msg = format!("mismatched types: `()` matches a value of type (), but this value of `{full}` is {}", self.show(&ty));
-                    self.diags.push(Diag::error(id.span, msg).help("bind it to a name, or ignore it with `_`"));
-                }
-                binds.push(None);
-                continue;
-            }
-            binds.push(f.as_ref().map(|id| {
-                no_bind(self, id.span);
-                if seen.contains(&id.name.as_str()) {
-                    self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
-                }
-                seen.push(&id.name);
-                let ty = ftys.get(i).cloned().unwrap_or(Type::Error);
-                let ty = match self.bind_view {
-                    Some(v) if crate::types::owns(&ty, &self.g.defs()) => view_of(&ty, v),
-                    _ => ty,
-                };
-                let local = self.declare(&id.name, ty, false, id.span);
-                self.local_info[local].kind = LocalKind::Pattern;
-                local
-            }));
-        }
         if given != n {
             // Reported above; keep lowering's view consistent.
+            self.patterns_as_error(fields.iter().flatten(), multi, seen);
             return hir::Pat::Wild;
         }
-        hir::Pat::Variant(vi, binds)
+        let pats = fields.iter().flatten().zip(&ftys).map(|(p, t)| self.sub_pattern(p, t, false, multi, false, seen)).collect();
+        hir::Pat::Variant(vi, pats)
     }
 
-    /// Declare a pattern's names with the Error type after a bad pattern,
-    /// so the arm's uses of them aren't reported as unknown.
-    fn bind_all_as_error(&mut self, fields: &Option<Vec<Option<ast::Ident>>>) {
-        for id in fields.iter().flatten().flatten().filter(|id| id.name != "()") {
-            self.declare(&id.name, Type::Error, false, id.span);
-        }
-    }
-
-    /// Unreachable arms and exhaustiveness. Only arms without a guard count
-    /// as covering their patterns.
-    fn check_coverage(&mut self, sty: &Type, arms: &[ast::Arm], out: &[hir::Arm], span: Span) {
-        let eid = sty.enum_id();
-        let nvariants = eid.map_or(0, |e| self.g.enums[e].variants.len());
-        let mut variants = vec![false; nvariants];
-        let mut bools = [false; 2];
-        let mut ints: Vec<u64> = Vec::new();
-        let mut all = false;
-        for (a, h) in arms.iter().zip(out) {
-            // What this arm's alternatives cover, on top of the arms above:
-            // an alternative repeating an earlier one is never reached either.
-            let (mut v2, mut b2, mut i2, mut all2) = (variants.clone(), bools, ints.clone(), all);
-            for (p, hp) in a.pats.iter().zip(&h.pats) {
-                let already = match hp {
-                    _ if all2 => Some("an earlier pattern matches every value".to_string()),
-                    hir::Pat::Variant(i, _) if v2[*i] => Some(format!("`{}` is already matched above", self.variant_shown(eid.unwrap(), *i))),
-                    hir::Pat::Bool(b) if b2[*b as usize] => Some(format!("`{b}` is already matched above")),
-                    hir::Pat::Int(v) if i2.contains(v) => Some("this value is already matched above".to_string()),
-                    _ => None,
-                };
-                if let Some(why) = already {
-                    self.error(p.span, format!("this pattern is never reached: {why}"));
-                }
-                match hp {
-                    hir::Pat::Wild | hir::Pat::Bind(_) => all2 = true,
-                    hir::Pat::Variant(i, _) => v2[*i] = true,
-                    hir::Pat::Bool(b) => b2[*b as usize] = true,
-                    hir::Pat::Int(v) => i2.push(*v),
-                }
-            }
-            // Only an arm without a guard covers its patterns.
-            if h.guard.is_none() {
-                (variants, bools, ints, all) = (v2, b2, i2, all2);
-            }
-        }
-        if all {
-            return;
-        }
-        match sty {
-            Type::Enum(e) | Type::Tagged(e) => {
-                let missing: Vec<String> = (0..variants.len()).filter(|&i| !variants[i]).map(|i| format!("`{}`", self.variant_shown(*e, i))).collect();
-                if !missing.is_empty() {
-                    let msg = format!(
-                        "non-exhaustive match: missing variant{} {}",
-                        if missing.len() == 1 { "" } else { "s" },
-                        missing.join(", ")
-                    );
-                    self.diags.push(Diag::error(span, msg).note(None, "add an arm for each, or a `_` arm"));
-                }
-            }
-            Type::Bool => {
-                if !(bools[0] && bools[1]) {
-                    let m = if bools[0] { "true" } else if bools[1] { "false" } else { "true` and `false" };
-                    self.error(span, format!("non-exhaustive match: `{m}` not covered"));
-                }
-            }
-            _ => {
-                let msg = format!("non-exhaustive match on {}: add a `_` arm for the other values", self.show(sty));
-                self.error(span, msg);
-            }
+    /// Declare the names of patterns with the Error type after a bad
+    /// pattern, so the arm's uses of them aren't reported as unknown.
+    pub(super) fn patterns_as_error<'p>(&mut self, ps: impl Iterator<Item = &'p ast::Pattern>, multi: bool, seen: &mut Vec<String>) {
+        for p in ps {
+            self.sub_pattern(p, &Type::Error, true, multi, false, seen);
         }
     }
 
-    fn for_loop(&mut self, label: &Option<ast::Ident>, var: &ast::Ident, iter: &ForIter, body: &ast::Block, span: Span) -> hir::Expr {
+    fn for_loop(&mut self, label: &Option<ast::Ident>, pat: &ast::Pattern, iter: &ForIter, body: &ast::Block, span: Span) -> hir::Expr {
         let mk = |kind| hir::Expr { kind, ty: Type::Unit, span };
+        // A name (or `_`, a local of that name, as before milestone Q), or
+        // a pattern (`for$` holds the element, `for_pattern_body`).
+        let var = match &pat.kind {
+            ast::PatKind::Bind(id) => Some(id.clone()),
+            ast::PatKind::Wild => Some(ast::Ident { name: "_".into(), span: pat.span }),
+            _ => None,
+        };
         match iter {
-            ForIter::Range(lo, hi, inclusive) => {
+            ForIter::Range(lo, hi, inclusive, ops) => {
                 let (a, b) = if literal_like(lo) && !literal_like(hi) {
                     let b = self.expr(hi, None);
                     let a = self.operand_like(lo, &b, None);
@@ -5074,6 +5323,12 @@ impl FnChecker<'_> {
                     self.error(lo.span.to(hi.span), msg);
                 }
                 let ty = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
+                // `(lo..hi).rev().step_by(k)` (milestone Q).
+                if !ops.is_empty() || var.is_none() {
+                    let ty = if ty.is_int() { ty } else { Type::Error };
+                    return self.stepped_range(label, pat, a, b, *inclusive, ops, ty, body, span);
+                }
+                let var = var.unwrap();
                 self.scopes.push(HashMap::new());
                 let mark = crate::ide::mark();
                 let id = self.declare(&var.name, ty, false, var.span);
@@ -5086,6 +5341,14 @@ impl FnChecker<'_> {
                 mk(H::ForRange(id, Box::new(a), Box::new(b), *inclusive, blk))
             }
             ForIter::Each(seq) => {
+                // `(a..b).m()` with another method (milestone Q).
+                if let Some(m) = bad_range_method(seq) {
+                    self.diags.push(
+                        Diag::error(m.span, format!("a range in a `for` loop takes `.rev()` and `.step_by(k)`, not `.{}(...)` as written", m.name))
+                            .help("`for i in (a..b).rev()`, `for i in (a..b).step_by(2)`, or a chain of them"),
+                    );
+                    return err_expr(span);
+                }
                 let s = self.expr(seq, None);
                 if s.ty.is_raw() {
                     self.raw_needs_unsafe(seq.span, "loop over a raw slice");
@@ -5105,18 +5368,27 @@ impl FnChecker<'_> {
                 };
                 if crate::types::owns(&elem, &self.g.defs()) {
                     let t = self.show(&elem);
+                    let what = match &var {
+                        Some(v) => format!("`{}`", v.name),
+                        None => "the pattern".to_string(),
+                    };
                     self.diags.push(
-                        Diag::error(var.span, format!("`for` can't give `{}` the elements by value: each is a {t}, which owns memory", var.name))
+                        Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is a {t}, which owns memory"))
                             .note(None, "go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out"),
                     );
                 }
                 self.scopes.push(HashMap::new());
                 let mark = crate::ide::mark();
-                let id = self.declare(&var.name, elem, false, var.span);
-                crate::ide::rescope(mark, var.span.to(body.span), "for");
-                self.local_info[id].kind = LocalKind::Loop;
                 self.push_loop(label, "for", None);
-                let blk = self.unit_block(body);
+                let (id, blk) = match var {
+                    Some(var) => {
+                        let id = self.declare(&var.name, elem, false, var.span);
+                        self.local_info[id].kind = LocalKind::Loop;
+                        (id, self.unit_block(body))
+                    }
+                    None => self.for_pattern_body(pat, elem, body),
+                };
+                crate::ide::rescope(mark, pat.span.to(body.span), "for");
                 self.loops.pop();
                 self.scopes.pop();
                 mk(H::ForEach(id, Box::new(s), blk))
@@ -5216,7 +5488,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             out.extend(most_per_reg(ways));
         }
         H::Return(Some(x)) | H::Break(_, Some(x)) => go(x),
-        H::Equal(_, l, r) => {
+        H::Equal(_, l, r) | H::Order(_, l, r) => {
             go(l);
             go(r);
         }
@@ -5266,7 +5538,7 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::Binary(_, l, r) => go(l) && go(r),
         // `==` on values in variables (arrays and structs: no pointers
         // behind them) and literals.
-        H::Equal(_, l, r) => !has_view(&l.ty, g) && !has_view(&r.ty, g) && go(l) && go(r),
+        H::Equal(_, l, r) | H::Order(_, l, r) => !has_view(&l.ty, g) && !has_view(&r.ty, g) && go(l) && go(r),
         H::ArrayLit(xs) => xs.iter().all(go),
         H::StructLit(fs) => fs.iter().all(|(_, x)| go(x)),
         H::Str(_) => true,
@@ -5938,7 +6210,7 @@ impl Facts<'_> {
                 xs.iter().for_each(|x| self.expr(x));
             }
             H::ArrayLit(xs) | H::Variant(_, _, xs) => xs.iter().for_each(|x| self.expr(x)),
-            H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) => {
+            H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => {
                 self.expr(l);
                 self.expr(r);
             }

@@ -1,0 +1,52 @@
+// Views held in tuples (milestone Q) keep their loans: through copies of
+// the tuple, assignment of an element, an Option of a tuple and calls.
+fn write_through() {
+    var x = 1;
+    let t = (&x, 1);
+    x = 5;
+    *t.0 = 3;
+}
+
+fn two_writers() {
+    var x = 1;
+    let t = (&x, &x);
+    *t.0 = 3;
+    print(*t.1, "\n");
+}
+
+fn f(t: (*i64, i64), p: *i64) {
+    *t.0 = *p;
+}
+
+fn call_aliases() {
+    var x = 1;
+    f((&x, 1), &x);
+}
+
+fn copied() {
+    var s: String = [];
+    append(&s, "abc");
+    var t = (s[..], 1);
+    let u = t;
+    t.0 = "static";
+    free(s);
+    print(u.0, "\n");
+}
+
+fn in_option() {
+    var s: String = [];
+    append(&s, "abc");
+    let o = Some((s[..1], 2));
+    free(s);
+    if let Some((w, _)) = o {
+        print(w, "\n");
+    }
+}
+
+fn main() {}
+
+// error: tuple_loans.kl:6:5: error: cannot assign to `x` while a view of `x` is in use
+// error: tuple_loans.kl:12:18: error: cannot take a writable view of `x` while a view of `x` is in use
+// error: tuple_loans.kl:23:5: error: this call gets two views of `x`, and may write through one of them
+// error: tuple_loans.kl:32:10: error: cannot free `s` while a read-only view of `s[..]` is in use
+// error: tuple_loans.kl:40:10: error: cannot free `s` while a read-only view of `s[..]` is in use

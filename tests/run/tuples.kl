@@ -1,0 +1,66 @@
+// Tuples (milestone Q): values, elements, functions returning them,
+// destructuring, nesting, `==`, printing, one element, in Option, arrays,
+// structs and `for`.
+struct Span { at: (i64, i64), name: str }
+
+fn divmod(a: i64, b: i64) -> (i64, i64) {
+    (a / b, a % b)
+}
+
+fn flip(p: (i64, bool)) -> (bool, i64) {
+    (p.1, p.0)
+}
+
+fn widest(spans: []const Span) -> (i64, i64) {
+    var best = (-1, -1);
+    for i in 0..spans.len {
+        let (lo, hi) = spans[i].at;
+        if hi - lo > best.1 {
+            best = (i, hi - lo);
+        }
+    }
+    best
+}
+
+fn main() {
+    let (q, r) = divmod(17, 5);
+    print(q, " ", r, "\n");
+    let t = divmod(-7, 2);
+    print(t, " ", t.0, " ", t.1, "\n");
+    print(flip((3, true)), "\n");
+    var p = (1, (2, 3));
+    p.1.0 = 20;
+    p.0 += 5;
+    print(p, " ", p.1.1, "\n");
+    let one = (7,);
+    print(one, " ", one.0, "\n");
+    print((1, "a") == (1, "a"), " ", (1, "a") != (1, "b"), " ", p == (6, (20, 3)), "\n");
+    let o: Option<(u8, str)> = Some((200, "x"));
+    print(o, "\n");
+    let pairs = [(1, 'a'), (2, 'b'), (3, 'c')];
+    var sum = 0;
+    for (n, c) in pairs {
+        sum += n * (c as i64 - 96);
+    }
+    print(sum, " ", pairs[2], "\n");
+    let spans = [Span { at: (0, 4), name: "four" }, Span { at: (10, 19), name: "nine" }];
+    let (i, w) = widest(spans[..]);
+    print(spans[i].name, " ", w, "\n");
+    let (a, (b, c)): (u8, (bool, str)) = (255, (false, "z"));
+    print(a, b, c, "\n");
+    let s = format("<", (1, (2, "three")), ">");
+    print(s, "\n");
+    free(s);
+}
+
+// out: 3 2
+// out: (-3, -1) -3 -1
+// out: (true, 3)
+// out: (6, (20, 3)) 3
+// out: (7,) 7
+// out: true true true
+// out: Some((200, "x"))
+// out: 14 (3, 99)
+// out: nine 9
+// out: 255falsez
+// out: <(1, (2, "three"))>

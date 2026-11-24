@@ -623,6 +623,10 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     if *b == Colon {
         return usize::from(rb == Role::RegColon);
     }
+    // `Point { x, .. }` (milestone Q): the rest of a struct pattern.
+    if *a == Comma && *b == DotDot {
+        return 1;
+    }
     if matches!(a, DotDot | DotDotEq) || matches!(b, DotDot | DotDotEq) {
         return 0;
     }

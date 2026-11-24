@@ -1,0 +1,36 @@
+// Several `every` handlers (milestone Q): one timer at the gcd of the
+// periods (5 ms here) runs each when its period is up, in declaration
+// order when both are due on one tick; one never interrupts the other.
+// A runs every 10 ms, B every 15: A B A A B A B A A B ...
+shared var log: [10]u8 = [0; 10];
+shared var n: i64 = 0;
+shared var busy: bool = false;
+shared var overlaps: i64 = 0;
+
+fn note(c: u8) {
+    if busy {
+        overlaps += 1;
+    }
+    busy = true;
+    if n < 10 {
+        log[n] = c;
+        n += 1;
+    }
+    busy = false;
+}
+
+every 10 ms {
+    note('A');
+}
+
+every 15 ms {
+    note('B');
+}
+
+fn main() {
+    wait until n == 10;
+    let seen = critical { log };
+    print(seen[..] as str, " overlaps: ", overlaps, "\n");
+}
+
+// out: ABAABABAAB overlaps: 0

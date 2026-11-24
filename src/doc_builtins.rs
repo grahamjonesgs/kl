@@ -44,6 +44,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "Strings, slices and growable arrays",
         "What `str`, `String`, arrays, slices and `[dyn]T` do without a library. `text` has more for strs (trimming, finding, splitting, `parse_int`), and `fmt` numbers padded to a width.",
     ),
+    ("loops", "Ranges in loops", "A `for` loop runs over a range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself). In parentheses, the range takes adapters in any order and number. A range is a `for` loop's sequence only: Kl has no range values. The guide's chapter 3."),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
 ];
 
@@ -379,6 +380,37 @@ assert_eq(s[1..=2], \"el\");
         sig: "var s: String = [];\nvar xs: [dyn]T = [];",
         doc: "The empty String or `[dyn]` array, which allocates nothing until something is appended. A String or `[dyn]T` lends a str or `[]T` view where one is expected, so `text.trim(s)` takes a String.",
     },
+    // ---- loops (milestone Q) ---------------------------------------------
+    Builtin {
+        group: "loops",
+        id: "method.range.rev",
+        names: &["rev", "range.rev"],
+        sig: "for i in (lo..hi).rev() { ... }",
+        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0.
+
+```kl
+var sum = 0;
+for i in (1..=4).rev() {
+    sum = sum * 10 + i;
+}
+assert_eq(sum, 4321);
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.range.step_by",
+        names: &["step_by", "range.step_by"],
+        sig: "for i in (lo..hi).step_by(k) { ... }",
+        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value.
+
+```kl
+var n = 0;
+for i in (0..10).step_by(3) {
+    n += i;
+}
+assert_eq(n, 18);
+```",
+    },
     // ---- types -----------------------------------------------------------
     Builtin {
         group: "types",
@@ -441,6 +473,37 @@ assert_eq(s[1..=2], \"el\");
         doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 13).",
     },
     Builtin { group: "types", id: "type.fn", names: &["fn(A) -> R"], sig: "fn(A, B) -> R", doc: "A function value: a function's name, or `T.method`; may be `null`." },
+    Builtin {
+        group: "types",
+        id: "type.tuple",
+        names: &["(A, B)", "tuple"],
+        sig: "(A, B)   (A,)",
+        doc: "A tuple: values of any types side by side, `(1, \"a\")`, its elements `t.0`, `t.1`; `(x,)` has one. `let (a, b) = t;` and patterns take one apart. `==` compares, `print` writes `(1, \"a\")`. A tuple holding an owner is an owner (it moves), one holding a view a view (it lives only in parameters, locals and temporaries); one can't hold both. Not across C.
+
+```kl
+let t = (3, \"three\");
+let (n, s) = t;
+assert_eq(t.0, n);
+assert_eq(s, \"three\");
+```",
+    },
+    Builtin {
+        group: "types",
+        id: "fn.from_int",
+        names: &["from_int", "E.from_int"],
+        sig: "fn E.from_int(n) -> Option<E>",
+        doc: "The variant of the C-like enum E whose value is the integer n (of any integer type), or `None`: every C-like enum has it. `n as E` is the same, but panics when n is no variant's value.
+
+```kl
+enum Color: u8 { Red, Green, Blue }
+
+fn main() {
+    assert_eq(Color.from_int(2), Some(Color.Blue));
+    assert(Color.from_int(7).is_none());
+    assert_eq(1 as Color, Color.Green);
+}
+```",
+    },
 ];
 
 /// The built-in that a code span's text names, if any: its id.

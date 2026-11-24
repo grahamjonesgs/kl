@@ -89,6 +89,12 @@ fn enum_ty_name(name: &str) -> String {
     }
 }
 
+/// The LLVM type of a struct: `%struct.NAME`, or for a tuple (milestone
+/// Q) `%"tuple.(i64, str)"`.
+fn struct_ty_name(s: &crate::types::StructDef) -> String {
+    if s.tuple { format!("%\"tuple.{}\"", escape_name(&s.name)) } else { format!("%struct.{}", s.name) }
+}
+
 /// The LLVM type of a struct passed in registers: the part's type, or a
 /// literal struct of the two.
 fn direct_ty(parts: &[(String, u64)]) -> String {
@@ -241,7 +247,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let handler = prog.handlers.iter().find(|h| h.func == id);
         let mut fl = FnLower::new(&mut m, f);
         if let Some(h) = handler {
-            fl.handler = Some((handler_body_name(h, baremetal), h.ack));
+            fl.handler = Some((handler_body_name(prog, h, baremetal), h.ack));
         }
         fl.function();
         funcs.push_str(&fl.finish());
@@ -264,9 +270,9 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     let _ = writeln!(out, "source_filename = \"{}\"", escape_name(src.main_path()));
     let _ = writeln!(out, "target datalayout = \"{}\"", target.datalayout());
     let _ = writeln!(out, "target triple = \"{}\"\n", target.triple());
-    for s in &prog.structs {
+    for s in prog.structs.iter() {
         let fields: Vec<String> = s.fields.iter().map(|(_, t)| m.llty(t)).collect();
-        let _ = writeln!(out, "%struct.{} = type {{ {} }}", s.name, fields.join(", "));
+        let _ = writeln!(out, "{} = type {{ {} }}", struct_ty_name(s), fields.join(", "));
     }
     for e in prog.enums.iter().filter(|e| e.tagged) {
         let (size, align) = e.payload_layout(&prog.defs());
@@ -286,15 +292,23 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     out.push_str(&m.globals);
     out.push('\n');
     if baremetal && !prog.handlers.is_empty() {
+        // (Several `every` handlers share source 0, milestone Q.)
+        let mut sources: Vec<u32> = Vec::new();
         for h in &prog.handlers {
-            out.push_str(&trampoline(h.source));
-            let _ = writeln!(out, "declare void @kl_irq_entry_{}()", h.source);
+            if !sources.contains(&h.source) {
+                sources.push(h.source);
+            }
+        }
+        for &s in &sources {
+            out.push_str(&trampoline(s));
+            let _ = writeln!(out, "declare void @kl_irq_entry_{s}()");
         }
         // The bodies are called only from the module asm.
-        let used: Vec<String> = prog.handlers.iter().map(|h| format!("ptr @kl_irq_body_{}", h.source)).collect();
+        let used: Vec<String> = sources.iter().map(|s| format!("ptr @kl_irq_body_{s}")).collect();
         let _ = writeln!(out, "@llvm.used = appending global [{} x ptr] [{}], section \"llvm.metadata\"\n", used.len(), used.join(", "));
     }
     out.push_str(&funcs);
+    out.push_str(&every_dispatcher(prog, baremetal, m.di.as_mut().map(|di| (di, src))));
     out.push_str(&exports);
     out.push_str(&m.helpers);
     if checked {
@@ -473,8 +487,63 @@ const EPRINT_DECLS: [&str; 4] = [
 
 /// The function a handler's body becomes: called from the trampoline
 /// `kl_irq_entry_N` on bare metal, by the runtime's signal handler hosted.
-fn handler_body_name(h: &hir::Handler, baremetal: bool) -> String {
-    if baremetal { format!("kl_irq_body_{}", h.source) } else { "kl_every_body".to_string() }
+fn handler_body_name(prog: &Program, h: &hir::Handler, baremetal: bool) -> String {
+    let base = if baremetal { format!("kl_irq_body_{}", h.source) } else { "kl_every_body".to_string() };
+    // Several `every` handlers (milestone Q): each body is `BASE.K` (K from
+    // 1, in declaration order), and BASE is the dispatcher that runs them.
+    let everies: Vec<usize> = prog.handlers.iter().filter(|x| matches!(x.kind, hir::HandlerKind::Every(_))).map(|x| x.func).collect();
+    match everies.iter().position(|&f| f == h.func) {
+        Some(k) if everies.len() > 1 => format!("{base}.{}", k + 1),
+        _ => base,
+    }
+}
+
+/// With several `every` handlers (milestone Q), the function the timer
+/// runs (`@kl_every_body` hosted, `@kl_irq_body_0` on bare metal), every
+/// `hir::Program::every_ms` (the gcd of the periods): a counter per handler
+/// counts its ticks, and each handler whose period is up runs, one after
+/// another in declaration order. It runs with the timer's signal blocked
+/// (hosted) or interrupts off (bare metal), so no handler interrupts
+/// another. Empty with one handler or none.
+fn every_dispatcher(prog: &Program, baremetal: bool, di: Option<(&mut Di, &Source)>) -> String {
+    let periods = prog.every_periods();
+    if periods.len() < 2 {
+        return String::new();
+    }
+    let tick = prog.every_ms().unwrap_or(1).max(1);
+    let base = if baremetal { "kl_irq_body_0" } else { "kl_every_body" };
+    let mut out = String::new();
+    for k in 1..=periods.len() {
+        let _ = writeln!(out, "@kl.every.ticks.{k} = internal global i64 0");
+    }
+    // With -g, an artificial subprogram (at the first `every`) and each
+    // call at its handler: the bodies LLVM inlines here (-O1 and up) keep
+    // their lines, so a breakpoint in one is hit.
+    let mut sp = String::new();
+    let mut call_dbg: Vec<String> = vec![String::new(); periods.len()];
+    if let Some((di, src)) = di {
+        let pos: Vec<u32> = prog.handlers.iter().filter(|h| matches!(h.kind, hir::HandlerKind::Every(_))).map(|h| prog.funcs[h.func].span.lo).collect();
+        let id = di.subprogram(prog, src, pos[0], base, base, &[], &Type::Unit, false, true);
+        sp = format!(" !dbg !{id}");
+        for (k, &p) in pos.iter().enumerate() {
+            let (_, line, col) = src.locate(p);
+            call_dbg[k] = format!(", !dbg !{}", di.loc(line, col, id));
+        }
+    }
+    let _ = writeln!(out, "\ndefine void @{base}() #0{sp} {{\nentry:");
+    for (i, ms) in periods.iter().enumerate() {
+        let k = i + 1;
+        let _ = writeln!(out, "  %c{k} = load i64, ptr @kl.every.ticks.{k}");
+        let _ = writeln!(out, "  %n{k} = add i64 %c{k}, 1");
+        let _ = writeln!(out, "  %due{k} = icmp eq i64 %n{k}, {}", ms / tick);
+        let _ = writeln!(out, "  %s{k} = select i1 %due{k}, i64 0, i64 %n{k}");
+        let _ = writeln!(out, "  store i64 %s{k}, ptr @kl.every.ticks.{k}");
+        let _ = writeln!(out, "  br i1 %due{k}, label %run{k}, label %next{k}");
+        let _ = writeln!(out, "run{k}:\n  call void @{base}.{k}(){}\n  br label %next{k}", call_dbg[i]);
+        let _ = writeln!(out, "next{k}:");
+    }
+    let _ = writeln!(out, "  ret void\n}}\n");
+    out
 }
 
 /// The entry of interrupt source `n` (module asm): INT_VECn points here.
@@ -529,8 +598,14 @@ fn start_handlers(prog: &Program, baremetal: bool) -> String {
         // Writing TIMER_PERIOD restarts the count.
         let _ = writeln!(out, "  store volatile i64 {}, {}, align 8", ms * CYCLES_PER_MS, mmio(TIMER_PERIOD));
     }
+    let mut done: Vec<u32> = Vec::new();
     for h in &prog.handlers {
         let n = h.source;
+        // (Several `every` handlers share source 0, milestone Q.)
+        if done.contains(&n) {
+            continue;
+        }
+        done.push(n);
         let _ = writeln!(out, "  %vec{n} = ptrtoint ptr @kl_irq_entry_{n} to i64");
         let _ = writeln!(out, "  store volatile i64 %vec{n}, {}, align 8", mmio(INT_VEC0 + 8 * n as u64));
     }
@@ -591,6 +666,10 @@ enum EqKind {
     /// `i1 (ptr a, i64 na, ptr b, i64 nb)`: two sequences of elements of
     /// this type (arrays, slices, `[dyn]`, str and String's bytes).
     Seq(Type),
+    /// `i32 (ptr a, i64 na, ptr b, i64 nb)`: -1, 0 or 1 as two sequences
+    /// of integers of this type compare in lexicographic order (milestone
+    /// Q, `<` on strings).
+    Ord(Type),
 }
 
 /// Straight-line IR for a generated function: numbered values.
@@ -768,7 +847,7 @@ impl Module<'_> {
             Type::Enum(id) => format!("i{}", self.prog.enums[*id].tag.bits()),
             Type::Tagged(id) => enum_ty_name(&self.prog.enums[*id].name),
             Type::Array(e, n) => format!("[{} x {}]", n, self.llty(e)),
-            Type::Struct(id) => format!("%struct.{}", self.prog.structs[*id].name),
+            Type::Struct(id) => struct_ty_name(&self.prog.structs[*id]),
             Type::Unit | Type::Never => "void".into(),
             Type::Error => unreachable!("type errors stop compilation before lowering"),
         }
@@ -852,11 +931,13 @@ impl Module<'_> {
         let key = match &kind {
             EqKind::Rec(t) => format!("Rec({:?})", t.erase_const()),
             EqKind::Seq(t) => format!("Seq({:?})", t.erase_const()),
+            EqKind::Ord(t) => format!("Ord({:?})", t.erase_const()),
         };
         if let Some(n) = self.eq_fns.get(&key) {
             return n.clone();
         }
-        let name = format!("@kl.eq.{}", self.eq_fns.len());
+        let what = if matches!(kind, EqKind::Ord(_)) { "ord" } else { "eq" };
+        let name = format!("@kl.{what}.{}", self.eq_fns.len());
         self.eq_fns.insert(key, name.clone());
         self.eq_todo.push((kind, name.clone()));
         name
@@ -916,11 +997,15 @@ impl Module<'_> {
 
     /// Generate the comparison function `name` of `kind`.
     fn eq_helper(&mut self, kind: EqKind, name: &str) {
+        if let EqKind::Ord(e) = &kind {
+            return self.ord_helper(e, name);
+        }
         let mut g = Gen { body: String::new(), tmp: 0 };
         let lp = if self.checked { ", ptr %loc" } else { "" };
         let header = match &kind {
             EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n"),
             EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb{lp}) #0 {{\nentry:\n"),
+            EqKind::Ord(_) => unreachable!("ord_helper"),
         };
         match &kind {
             EqKind::Rec(t @ Type::Struct(id)) => {
@@ -1019,9 +1104,71 @@ impl Module<'_> {
                 g.emit("ret i1 true");
             }
             EqKind::Rec(t) => unreachable!("no comparison function for {t:?}"),
+            EqKind::Ord(_) => unreachable!("ord_helper"),
         }
         g.start("no");
         g.emit("ret i1 false");
+        let _ = write!(self.helpers, "{header}{}}}\n\n", g.body);
+    }
+
+    /// Generate the ordering function `name` for sequences of integers of
+    /// type `e` (`EqKind::Ord`): the first element that differs decides
+    /// (bytes unsigned, as memcmp), else the shorter is the smaller.
+    fn ord_helper(&mut self, e: &Type, name: &str) {
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let lp = if self.checked { ", ptr %loc" } else { "" };
+        let header = format!("define internal i32 {name}(ptr %a, i64 %na, ptr %b, i64 %nb{lp}) #0 {{\nentry:\n");
+        let ell = self.llty(e);
+        let it = e.int().expect("integer elements");
+        let shorter = g.val("icmp ult i64 %na, %nb");
+        g.emit(format!("%n = select i1 {shorter}, i64 %na, i64 %nb"));
+        // Nothing to compare (the pointers may be null, which memcmp
+        // mustn't get).
+        let none = g.val("icmp eq i64 %n, 0");
+        g.emit(format!("br i1 {none}, label %len, label %elems"));
+        g.start("elems");
+        if self.checked {
+            // Both are read up to the shorter length: check them first.
+            let sp = g.val("call ptr @llvm.stacksave.p0()");
+            let end = g.val(format!("getelementptr {ell}, ptr null, i64 1"));
+            let size = g.val(format!("ptrtoint ptr {end} to i64"));
+            let n = g.val(format!("mul i64 %n, {size}"));
+            g.emit(format!("call void @kl.rt.check(ptr %a, i64 {n}, ptr {sp}, ptr %loc)"));
+            g.emit(format!("call void @kl.rt.check(ptr %b, i64 {n}, ptr {sp}, ptr %loc)"));
+        }
+        if it == IntTy::U8 {
+            let r = g.val("call i32 @memcmp(ptr %a, ptr %b, i64 %n)");
+            let same = g.val(format!("icmp eq i32 {r}, 0"));
+            g.emit(format!("br i1 {same}, label %len, label %diff"));
+            g.start("diff");
+            let neg = g.val(format!("icmp slt i32 {r}, 0"));
+            let v = g.val(format!("select i1 {neg}, i32 -1, i32 1"));
+            g.emit(format!("ret i32 {v}"));
+        } else {
+            g.emit("br label %loop");
+            g.start("loop");
+            g.emit("%i = phi i64 [ 0, %elems ], [ %i.next, %next ]");
+            let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i64 %i"));
+            let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i64 %i"));
+            g.emit(format!("%x = load {ell}, ptr {pa}"));
+            g.emit(format!("%y = load {ell}, ptr {pb}"));
+            let same = g.val(format!("icmp eq {ell} %x, %y"));
+            g.emit(format!("br i1 {same}, label %next, label %diff"));
+            g.start("diff");
+            let less = g.val(format!("icmp {} {ell} %x, %y", if it.signed() { "slt" } else { "ult" }));
+            let v = g.val(format!("select i1 {less}, i32 -1, i32 1"));
+            g.emit(format!("ret i32 {v}"));
+            g.start("next");
+            g.emit("%i.next = add i64 %i, 1");
+            let done = g.val("icmp eq i64 %i.next, %n");
+            g.emit(format!("br i1 {done}, label %len, label %loop"));
+        }
+        g.start("len");
+        let lt = g.val("icmp ult i64 %na, %nb");
+        let gt = g.val("icmp ugt i64 %na, %nb");
+        let one = g.val(format!("select i1 {gt}, i32 1, i32 0"));
+        let v = g.val(format!("select i1 {lt}, i32 -1, i32 {one}"));
+        g.emit(format!("ret i32 {v}"));
         let _ = write!(self.helpers, "{header}{}}}\n\n", g.body);
     }
 
@@ -2638,6 +2785,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::Equal(ne, l, r) => self.equal(*ne, l, r, e.span),
+            H::Order(op, l, r) => self.order(*op, l, r, e.span),
         }
     }
 
@@ -3028,7 +3176,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
             H::Slice(b, lo, hi, _) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
             H::ForRange(_, lo, hi, _, _) => vec![lo, hi],
-            H::Equal(_, l, r) => vec![l, r],
+            H::Equal(_, l, r) | H::Order(_, l, r) => vec![l, r],
             H::ForEach(_, seq, _) => vec![seq],
             H::RegWait(w) => w.old.iter().chain(w.within.iter().map(|(t, _, _)| t)).collect(),
             _ => vec![],
@@ -3448,6 +3596,34 @@ impl<'a, 'm> FnLower<'a, 'm> {
         Val::S(if ne { self.val(format!("xor i1 {eq}, true")) } else { eq })
     }
 
+    /// `a < b` (`<=`, `>`, `>=`) on two sequences of integers (milestone
+    /// Q), evaluated as `==` is.
+    fn order(&mut self, op: BinOp, l: &'a hir::Expr, r: &'a hir::Expr, span: Span) -> Val {
+        let mut a = self.expr(l);
+        if let (Val::M(src), false) = (&a, pure(r)) {
+            let tmp = self.alloca(&l.ty, "cmp");
+            self.copy(&l.ty, &tmp, &src.clone());
+            a = Val::M(tmp);
+        }
+        let b = self.expr(r);
+        if self.terminated {
+            return Val::None;
+        }
+        let lp = if self.m.checked { format!(", ptr {}", self.m.loc(span)) } else { String::new() };
+        let elem = l.ty.elem().expect("a sequence");
+        let (pa, na) = self.ptr_len(&l.ty, a);
+        let (pb, nb) = self.ptr_len(&r.ty, b);
+        let f = self.m.eq_fn(EqKind::Ord(elem));
+        let c = self.val(format!("call i32 {f}(ptr {pa}, i64 {na}, ptr {pb}, i64 {nb}{lp})"));
+        let pred = match op {
+            BinOp::Lt => "slt",
+            BinOp::Le => "sle",
+            BinOp::Gt => "sgt",
+            _ => "sge",
+        };
+        Val::S(self.val(format!("icmp {pred} i32 {c}, 0")))
+    }
+
     /// Emit straight-line code from a `Gen` here (its `%vN` values renamed
     /// to this function's temporaries); returns the renamed `result`.
     fn splice(&mut self, g: Gen, result: String) -> String {
@@ -3483,11 +3659,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         // code between the start and a later arm's bindings. So when a
         // guard could change the scrutinee before a later arm binds from
         // it, the arms work on a copy (a big enum is only copied then).
-        let binds = arms.iter().flat_map(|a| &a.pats).any(|p| match p {
-            hir::Pat::Bind(_) => true,
-            hir::Pat::Variant(_, b) => b.iter().any(Option::is_some),
-            _ => false,
-        });
+        let binds = arms.iter().flat_map(|a| &a.pats).any(|p| !p.binds().is_empty());
         let guards = arms.iter().any(|a| a.guard.is_some());
         // A place is bound from directly: the borrow checker holds it
         // from the tag's read until an arm has bound its values, so no
@@ -3501,6 +3673,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             v => v,
         };
+        // Nested patterns (milestone Q): each arm tests its way down,
+        // branching (a value inside is read only once the parts around it
+        // matched). So is every match on a struct, tuple or string, even
+        // one with only `_` and names: the flat chain reads a scalar tag.
+        let scalar = matches!(scrut.ty, Type::Int(_) | Type::Bool | Type::Enum(_) | Type::Tagged(_));
+        if !scalar || !arms.iter().flat_map(|a| &a.pats).all(hir::Pat::flat) {
+            return self.match_nested(scrut, arms, ty, span, v, slot);
+        }
         let tag = match &scrut.ty {
             Type::Tagged(id) => {
                 let ell = self.llty(&scrut.ty);
@@ -3604,6 +3784,193 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.val(format!("icmp eq i{bits} {tag}, {c}"))
             }
             hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
+            hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) => unreachable!("nested patterns are lowered by match_nested"),
+        }
+    }
+
+    /// A `match` with nested patterns (milestone Q). Each arm's
+    /// alternatives are tried in turn, each a chain of tests and branches
+    /// (`pat_branch`); the bindings, guard and body are as in `match_expr`.
+    fn match_nested(&mut self, scrut: &'a hir::Expr, arms: &'a [hir::Arm], ty: &Type, span: Span, v: Val, slot: Option<String>) -> Val {
+        let end = self.new_label("match.end");
+        let mut reach_end = false;
+        let mut exhausted = false;
+        for arm in arms {
+            let (body, next) = (self.new_label("arm"), self.new_label("arm.next"));
+            let always = arm.pats.iter().any(hir::Pat::irrefutable);
+            if always {
+                self.br(&body);
+            } else {
+                let n = arm.pats.len();
+                for (j, p) in arm.pats.iter().enumerate() {
+                    let fail = if j + 1 == n { next.clone() } else { self.new_label("arm.alt") };
+                    self.pat_branch(p, &v, &scrut.ty, &fail, span);
+                    self.br(&body);
+                    if j + 1 < n {
+                        self.start(&fail);
+                    }
+                }
+            }
+            self.start(&body);
+            let depth = self.scopes.len();
+            self.push_scope(arm.body.span);
+            for p in &arm.pats {
+                self.bind(p, &v, &scrut.ty);
+            }
+            if let Some(g) = &arm.guard {
+                let c = self.expr(g);
+                if !self.terminated {
+                    let c = c.s();
+                    let pass = self.new_label("arm.guard");
+                    self.cond_br(&c, &pass, &next);
+                    self.start(&pass);
+                }
+            }
+            let bv = self.expr(&arm.body);
+            self.scopes.truncate(depth);
+            if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
+                self.store(ty, bv, s);
+            }
+            reach_end |= self.br(&end);
+            if always && arm.guard.is_none() {
+                exhausted = true;
+                break;
+            }
+            self.start(&next);
+        }
+        if !exhausted {
+            // Only zeroed memory can hold a tag that is no variant's, at
+            // the top or inside: a panic, never undefined behaviour.
+            match (&scrut.ty, &v) {
+                (Type::Enum(id) | Type::Tagged(id), _) => {
+                    let tag = match &scrut.ty {
+                        Type::Tagged(_) => {
+                            let ell = self.llty(&scrut.ty);
+                            let a = v.clone().m();
+                            let tp = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 0"));
+                            let bits = self.m.prog.enums[*id].tag.bits();
+                            self.val(format!("load i{bits}, ptr {tp}"))
+                        }
+                        _ => v.clone().s(),
+                    };
+                    let e = &self.m.prog.enums[*id];
+                    let (name, signed) = (e.name.clone(), e.tag.signed());
+                    let wide = self.widen_i64(tag, &Type::Int(e.tag));
+                    let np = self.m.bytes(name.as_bytes());
+                    let loc = self.m.loc(span);
+                    self.panic_call(format!(
+                        "call void @kl_panic_tag(i64 {wide}, i64 {}, ptr {np}, i64 {}, ptr {loc})",
+                        signed as i32,
+                        name.len()
+                    ));
+                }
+                _ => {
+                    let msg: &[u8] = b"no arm of the match matches the value (a variant's tag in zeroed memory)";
+                    let mp = self.m.bytes(msg);
+                    let loc = self.m.loc(span);
+                    self.panic_call(format!("call void @kl_panic(ptr {mp}, i64 {}, ptr {loc})", msg.len()));
+                }
+            }
+        }
+        if !reach_end {
+            return Val::None;
+        }
+        self.start(&end);
+        match slot {
+            Some(s) => self.load(ty, s),
+            None => Val::None,
+        }
+    }
+
+    /// Test pattern `p` against the value `v` of type `t`: fall through
+    /// when it matches, else branch to `fail`. Values inside are read only
+    /// when what holds them matched.
+    fn pat_branch(&mut self, p: &hir::Pat, v: &Val, t: &Type, fail: &str, span: Span) {
+        let test = |me: &mut Self, c: String| {
+            let ok = me.new_label("pat.ok");
+            me.cond_br(&c, &ok, fail);
+            me.start(&ok);
+        };
+        match p {
+            hir::Pat::Wild | hir::Pat::Bind(_) => {}
+            // Each alternative in turn; the first that matches goes on.
+            hir::Pat::Or(alts) => {
+                let ok = self.new_label("pat.or");
+                for (j, q) in alts.iter().enumerate() {
+                    let next = if j + 1 == alts.len() { fail.to_string() } else { self.new_label("pat.alt") };
+                    self.pat_branch(q, v, t, &next, span);
+                    self.br(&ok);
+                    if j + 1 < alts.len() {
+                        self.start(&next);
+                    }
+                }
+                self.start(&ok);
+            }
+            hir::Pat::Int(c) => {
+                let bits = t.int().unwrap().bits();
+                let x = v.clone().s();
+                let c = self.val(format!("icmp eq i{bits} {x}, {}", const_int(bits, *c)));
+                test(self, c);
+            }
+            hir::Pat::Bool(b) => {
+                let x = v.clone().s();
+                let c = if *b { x } else { self.val(format!("xor i1 {x}, true")) };
+                test(self, c);
+            }
+            hir::Pat::Str(bytes) => {
+                let (pa, na) = self.ptr_len(t, v.clone());
+                let pb = self.m.bytes(bytes);
+                let lp = if self.m.checked { format!(", ptr {}", self.m.loc(span)) } else { String::new() };
+                let f = self.m.eq_fn(EqKind::Seq(Type::Int(IntTy::U8)));
+                let c = self.val(format!("call i1 {f}(ptr {pa}, i64 {na}, ptr {pb}, i64 {}{lp})", bytes.len()));
+                test(self, c);
+            }
+            hir::Pat::Variant(vi, ps) => {
+                let id = t.enum_id().unwrap();
+                let bits = self.m.prog.enums[id].tag.bits();
+                let tag = match t {
+                    Type::Tagged(_) => {
+                        let ell = self.llty(t);
+                        let a = v.clone().m();
+                        let tp = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 0"));
+                        self.val(format!("load i{bits}, ptr {tp}"))
+                    }
+                    _ => v.clone().s(),
+                };
+                let k = self.tag_const(id, *vi);
+                let c = self.val(format!("icmp eq i{bits} {tag}, {k}"));
+                test(self, c);
+                if ps.iter().all(|q| matches!(q, hir::Pat::Wild | hir::Pat::Bind(_))) {
+                    return;
+                }
+                let ell = self.llty(t);
+                let a = v.clone().m();
+                let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 1"));
+                let vty = self.payload_ty(id, *vi);
+                let ftys = self.m.prog.enums[id].variants[*vi].fields.clone();
+                for (i, q) in ps.iter().enumerate() {
+                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
+                        continue;
+                    }
+                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
+                    let fv = self.load(&ftys[i], fp);
+                    self.pat_branch(q, &fv, &ftys[i], fail, span);
+                }
+            }
+            hir::Pat::Struct(ps) => {
+                let Type::Struct(sid) = t else { unreachable!("a struct pattern on a struct") };
+                let st = self.llty(t);
+                let a = v.clone().m();
+                let ftys: Vec<Type> = self.m.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (i, q) in ps.iter().enumerate() {
+                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
+                        continue;
+                    }
+                    let fp = self.val(format!("getelementptr inbounds {st}, ptr {a}, i32 0, i32 {i}"));
+                    let fv = self.load(&ftys[i], fp);
+                    self.pat_branch(q, &fv, &ftys[i], fail, span);
+                }
+            }
         }
     }
 
@@ -3615,29 +3982,49 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
             }
-            hir::Pat::Variant(vi, binds) if binds.iter().any(Option::is_some) => {
-                let Type::Tagged(id) = sty else { unreachable!("only tagged unions have values") };
-                let ell = self.llty(sty);
+            _ => self.bind_parts(p, v, sty),
+        }
+    }
+
+    /// Copy the values bound inside the value `v` of type `t` (a variant's
+    /// values, a struct's or tuple's fields, at any depth).
+    fn bind_parts(&mut self, p: &hir::Pat, v: &Val, t: &Type) {
+        let (base, vty, ftys, ps) = match (p, t) {
+            (hir::Pat::Variant(vi, ps), Type::Tagged(id)) if ps.iter().any(|q| !q.binds().is_empty()) => {
+                let ell = self.llty(t);
                 let a = v.clone().m();
                 let payload = self.val(format!("getelementptr inbounds {ell}, ptr {a}, i32 0, i32 1"));
-                let vty = self.payload_ty(*id, *vi);
-                for (i, b) in binds.iter().enumerate() {
-                    let Some(local) = b else { continue };
+                (payload, self.payload_ty(*id, *vi), self.m.prog.enums[*id].variants[*vi].fields.clone(), ps)
+            }
+            (hir::Pat::Struct(ps), Type::Struct(sid)) if ps.iter().any(|q| !q.binds().is_empty()) => {
+                let fs = self.m.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
+                (v.clone().m(), self.llty(t), fs, ps)
+            }
+            _ => return,
+        };
+        for (i, q) in ps.iter().enumerate() {
+            match q {
+                hir::Pat::Bind(local) => {
                     if self.f.locals[*local].ty == Type::Unit {
                         continue; // `Ok(x)` of a `()` (milestone S)
                     }
-                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {i}"));
+                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {base}, i32 0, i32 {i}"));
                     let ft = self.f.locals[*local].ty.clone();
                     // A value bound as a pointer to it (an aggregate holding
                     // owners, matched through a view): its address.
-                    let by_address = matches!(ft, Type::Ptr(..)) && !matches!(self.m.prog.enums[*id].variants[*vi].fields[i], Type::Ptr(..));
+                    let by_address = matches!(ft, Type::Ptr(..)) && !matches!(ftys[i], Type::Ptr(..));
                     let fv = if by_address { Val::S(fp) } else { self.load(&ft, fp) };
                     let slot = self.slots[*local].clone();
                     self.declare_var(*local);
                     self.store(&ft, fv, &slot);
                 }
+                _ if q.binds().is_empty() => {}
+                _ => {
+                    let fp = self.val(format!("getelementptr inbounds {vty}, ptr {base}, i32 0, i32 {i}"));
+                    let fv = self.load(&ftys[i], fp);
+                    self.bind_parts(q, &fv, &ftys[i]);
+                }
             }
-            _ => {}
         }
     }
 

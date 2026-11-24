@@ -11,6 +11,7 @@ The VS Code extension loads this for every Kl debug session. It shows
   values as children; `Option` and `Result` are tagged unions too, so they
   show as `Some(3)`, `None`, `Ok("hi")`, `Err(Bad)` (each instantiation is
   its own type, named as written: `Option<i64>`, `Result<i64, text.ParseError>`);
+- a tuple as `(1, "a")` (its elements are `_0`, `_1`, ...: `t._0`);
 - `u8` and `i8` as numbers, not characters.
 
 klc's debug information (src/debuginfo.rs) describes `str` and slices as
@@ -155,6 +156,19 @@ def tagged_summary(valobj, internal_dict, options=None):
     return "%s(%s)" % (name, ", ".join(parts))
 
 
+def tuple_summary(valobj, internal_dict, options=None):
+    """A tuple (milestone Q), named as written, `(i64, str)`: its elements
+    in parentheses, `(1, "a")`; one element is `(1,)`."""
+    v = valobj.GetNonSyntheticValue()
+    parts = []
+    for i in range(v.GetNumChildren()):
+        c = v.GetChildAtIndex(i)
+        parts.append(c.GetSummary() or c.GetValue() or "{...}")
+    if len(parts) == 1:
+        return "(%s,)" % parts[0]
+    return "(%s)" % ", ".join(parts)
+
+
 class TaggedSynth:
     """A tagged union: the active variant's values."""
 
@@ -189,6 +203,7 @@ def __lldb_init_module(debugger, internal_dict):
         'type synthetic add -w %s -l %s.SeqSynth -x "^\\[dyn\\].+$"' % (CATEGORY, m),
         "type summary add -e -w %s -F %s.tagged_summary --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
         "type synthetic add -w %s -l %s.TaggedSynth --recognizer-function %s.is_tagged" % (CATEGORY, m, m),
+        'type summary add -e -w %s -F %s.tuple_summary -x "^\\(.+\\)$"' % (CATEGORY, m),
         "type format add -p -r -w %s -f decimal i8" % CATEGORY,
         "type format add -p -r -w %s -f unsigned u8" % CATEGORY,
         "type category enable %s" % CATEGORY,

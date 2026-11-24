@@ -482,12 +482,12 @@ match n {
     _ => {}
 }
 ```
-- It works on integers, bools and enums (a pointer needs `*p`).
+- It works on integers, bools and enums (a pointer needs `*p`); since
+  milestone Q also on structs, tuples and strings.
 - Patterns:
   - `Enum.Variant`, or `Enum.Variant(a, _, c)` binding each value to a
     new immutable variable or ignoring it with `_`; every value must be
-    listed. Nested patterns (`Wrap.In(Shape.Empty)`) aren't supported:
-    bind the value and `match` it in the arm.
+    listed. Since milestone Q patterns nest (`Wrap.In(Shape.Empty)`), below.
   - integer and character literals (`-1`, `'a'`), `true` and `false`;
   - `_`, or a name, which matches anything (a name binds the value). A
     bare variant name (`South =>` for `Dir.South`) is an error, since it
@@ -1027,10 +1027,12 @@ can't be given to user space), so on klausscpu-linux and x86_64 an
   combined with `Timer.tick`.
 
 **`every N ms { ... }`** (or `N s`) at the top level runs its body about
-every N milliseconds, from the program's start until it ends. One per
-program; N from 1 to 42949 ms on every target (the bare-metal limit:
-TIMER_PERIOD is a 32-bit count of 100 MHz cycles). The first run comes
-within N ms of the start.
+every N milliseconds, from the program's start until it ends. N from 1 to
+42949 ms on every target (the bare-metal limit: TIMER_PERIOD is a 32-bit
+count of 100 MHz cycles). The first run comes within N ms of the start.
+Since milestone Q a program may have several: the timer then ticks at the
+gcd of their periods, and a dispatcher runs each when its period is up (one
+after another, in declaration order; none interrupts another).
 - **Bare metal**: the timer interrupt. Before `main` the start-up code sets
   `TIMER_PERIOD` to N × 100 000 cycles, installs `INT_VEC0` and unmasks
   source 0; the body is a handler as above. A program that writes
@@ -1927,12 +1929,82 @@ test fn circles_differ() {
   own tests (`library_tests`); tests/lsp (`testing`); the guide's chapter
   12 (```` ```kl test=NAME.kl ```` blocks run `klc test`).
 
+### Quick wins (Q)
+
+Milestone Q (the plan's §20; the guide's chapters 2, 3, 5, 6, 7, 16 and
+19):
+
+```
+struct Point { x: i64, y: i64 }
+enum Color: u8 { Red, Green, Blue }
+
+fn divmod(a: i64, b: i64) -> (i64, i64) { (a / b, a % b) }
+
+every 10 ms { }                              // several `every` handlers
+every 15 ms { }
+
+fn main() {
+    let (q, r) = divmod(17, 5);              // tuples: (A, B), t.0, `let (a, b)`
+    let o: Option<Point> = Some(Point { x: 0, y: 2 });
+    match o {                                // nested patterns
+        Some(Point { x: 0, y }) => print("on the axis at ", y, "\n"),
+        Some(_) | None => {}
+    }
+    let c = 2 as Color;                      // checked: panics if no variant
+    let d = Color.from_int(7);               // None
+    let b = q as bool;                       // q != 0
+    for i in (0..10).rev().step_by(3) { }    // 9 6 3 0
+    let found = 'search: {                   // a labelled block's value
+        for i in 0..10 { if i * i > 20 { break 'search i; } }
+        -1
+    };
+    print("apple" < "banana", " ", (q, r), "\n");   // orderings on strings; (3, 2)
+}
+```
+
+- **Tuples** `(A, B)`, `(a, b)`, `(x,)`, `t.0`: anonymous structs in the
+  struct table (types.rs `Structs::tuple`), so their layout, moves, `==`,
+  `clone` and debug information are a struct's. A tuple holding an owner is
+  an owner; one holding a view is a view (second-class, as an `Option` of
+  one: the one-input rule, never stored); one can't hold both. Printed
+  `(1, "a")`; not across C; lldb shows `(1, 2)` (elements `_0`, `_1`).
+- **Nested patterns** at any depth in `match`, `if let`, `while let`,
+  let-else, `let PATTERN = e;` (irrefutable) and `for PATTERN in`: struct
+  patterns `P { x, y: p, .. }`, tuple patterns, string literals, literals
+  and `_` inside, `|` alternatives inside. Exhaustiveness and unreachable
+  arms by usefulness (Maranget; check/coverage.rs); integers and strings
+  are infinite domains (only `_` or a name covers them). Owner values bound
+  deep inside move (out of what the function owns) or are bound as views
+  (through a view, an index or a global), as explicit accesses would.
+- **`n as E`** for a C-like enum E panics, in every build, when no variant
+  has the value; **`E.from_int(n)`** gives an `Option<E>`; **`n as bool`**
+  is `n != 0`.
+- **Ranges** in `for`: `(a..b).rev()`, `.step_by(k)` and chains (k <= 0
+  panics); no value passes the range's ends, even at a type's limits.
+- **Labelled blocks** `'l: { ... break 'l v; ... }`; deferred statements
+  run as for loops; an unlabelled `break` never leaves a block.
+- **`<`, `<=`, `>`, `>=`** on str/String (bytewise, then length) and on
+  slices and arrays of integers (`@kl.ord.N`).
+- **Several `every` handlers**, under Linux and on bare metal: one timer at
+  the gcd of the periods, a dispatcher running each in turn (in
+  declaration order) when its period is up; none interrupts another.
+- VS Code 0.5.3 runs the newer of the checkout's release and debug klc,
+  and restarts the language server when either is rebuilt; chapter 19
+  says how to let the debugger read device registers (`process plugin
+  packet monitor mmio on`).
+- The IR of every earlier program is unchanged (tests/ir.sums).
+- Tests: tests/run/tuples, tuple_owners, nested_patterns, nested_owners,
+  as_enum, as_enum_panic, ranges_step, step_by_zero, labeled_blocks,
+  string_order, every_several; tests/fail/tuple_*, pattern_errors,
+  exhaustiveness, quick_errors, from_int_clash, nested_guard; tests/debug
+  (`lldb_tuple`); tests/lsp (`quick`); klc fmt's `quick_syntax`.
+
 ### Not yet
 
 See the plan for: floats, user-defined generics (not planned; `Option`
 and `Result` are built in) and
-capturing closures (§8). Interrupts under Linux are limited to `every` (§5
-of the plan).
+capturing closures (§8). Interrupts under Linux are limited to `every`
+(any number of them; §5 of the plan).
 
 ## klc on the board (K6)
 
@@ -2264,6 +2336,10 @@ src/names.rs    top-level name resolution: structs, enums, devices, function sig
 src/device.rs   device declarations: registers, access modes, fields
 src/check.rs    type checking and local name resolution: ast -> hir; the constant
                 evaluator (top-level `let`s, array lengths)
+src/check/      the checker's parts: option.rs (Option, Result, let-else; O), assert.rs (P),
+                coverage.rs (exhaustiveness by usefulness), convert.rs (`as` to enums and
+                bool), ranges.rs (`for` patterns, stepped ranges), tuples.rs (tuples,
+                labelled blocks; Q)
 src/own.rs      the static-str rule (D)
 src/borrow.rs   the ownership checker's control flow graph, and moves (D)
 src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)
@@ -2309,7 +2385,12 @@ union is `%enum.NAME = type { tag, [k x iA] }`; a variant's values are
 laid out in the payload area as the struct `{ T1, T2, ... }`. A `match`
 is a chain of compares (LLVM makes a switch of it). `==` on values that
 aren't scalars calls a generated `@kl.eq.N` function (a `memcmp` where
-the layout allows).
+the layout allows), and `<` on strings and integer sequences a `@kl.ord.N`
+one. A tuple is the struct `%"tuple.(i64, str)"`. A `match` with nested
+patterns tests each arm's way down with branches (a value inside is read
+only once what holds it matched). With several `every` handlers, each body
+is `kl_every_body.K` (`kl_irq_body_0.K`), and `kl_every_body`
+(`kl_irq_body_0`) is the dispatcher.
 
 ## Tests
 

@@ -1,0 +1,116 @@
+// Nested patterns (milestone Q): at any depth, in match, if let, while
+// let, let-else, `let` and `for`; struct and tuple patterns, literals,
+// strings and `_` inside, enum variants inside structs, `|` alternatives.
+struct Point { x: i64, y: i64 }
+
+enum ParseError { Empty, Bad, TooBig }
+
+enum Shape { Circle(Point, u32), Rect(Point, Point), Dot }
+
+struct Tagged { shape: Shape, name: str }
+
+fn parse(s: str) -> Result<Option<i64>, ParseError> {
+    if s.len == 0 {
+        return Err(ParseError.Empty);
+    }
+    if s == "-" {
+        return Ok(None);
+    }
+    if s.len > 3 {
+        return Err(ParseError.TooBig);
+    }
+    var n = 0;
+    for c in s {
+        if c < '0' || c > '9' {
+            return Err(ParseError.Bad);
+        }
+        n = n * 10 + (c - '0') as i64;
+    }
+    Ok(Some(n))
+}
+
+fn describe(r: Result<Option<i64>, ParseError>) -> str {
+    match r {
+        Ok(Some(0)) => "zero",
+        Ok(Some(3)) | Ok(Some(7)) => "lucky",
+        Ok(Some(_)) => "a number",
+        Ok(None) => "nothing",
+        Err(ParseError.Empty) => "empty",
+        Err(ParseError.Bad | ParseError.TooBig) => "bad",
+    }
+}
+
+fn area(t: Tagged) -> i64 {
+    match t {
+        Tagged { shape: Shape.Circle(Point { x: 0, y: 0 }, r), .. } => (r * r * 3) as i64,
+        Tagged { shape: Shape.Circle(_, r), name: "big" } => (r * r * 4) as i64,
+        Tagged { shape: Shape.Circle(_, _), .. } => -1,
+        Tagged { shape: Shape.Rect(Point { x: x1, y: y1 }, Point { x: x2, y: y2 }), name } => {
+            print("(", name, ") ");
+            (x2 - x1) * (y2 - y1)
+        }
+        Tagged { shape: Shape.Dot, .. } => 0,
+    }
+}
+
+fn kind(p: (i64, Option<bool>)) -> str {
+    match p {
+        (0, _) => "origin",
+        (_, Some(true)) => "yes",
+        (_, Some(false)) => "no",
+        (n, None) if n < 0 => "negative",
+        (_, None) => "unknown",
+    }
+}
+
+fn main() {
+    for s in ["0", "7", "42", "-", "", "x1", "1234"] {
+        print(describe(parse(s)), " ");
+    }
+    print("\n");
+    print(area(Tagged { shape: Shape.Circle(Point { x: 0, y: 0 }, 2), name: "c" }), " ");
+    print(area(Tagged { shape: Shape.Circle(Point { x: 1, y: 0 }, 2), name: "big" }), " ");
+    print(area(Tagged { shape: Shape.Circle(Point { x: 1, y: 0 }, 2), name: "c" }), " ");
+    print(area(Tagged { shape: Shape.Rect(Point { x: 1, y: 1 }, Point { x: 4, y: 3 }), name: "r" }), " ");
+    print(area(Tagged { shape: Shape.Dot, name: "d" }), "\n");
+    print(kind((0, None)), " ", kind((1, Some(true))), " ", kind((1, Some(false))), " ", kind((-1, None)), " ", kind((1, None)), "\n");
+    // if let, while let and let-else at depth.
+    let pt = Some(Point { x: 3, y: 4 });
+    if let Some(Point { x, y: 4 }) = pt {
+        print("y is 4, x is ", x, "\n");
+    }
+    let items = [Some((1, 'a')), Some((2, 'b')), None, Some((4, 'd'))];
+    var i = 0;
+    while let Some((n, c)) = items[i] {
+        print(n, c, " ");
+        i += 1;
+    }
+    print("\n");
+    let Ok(Some(v)) = parse("12") else {
+        panic("no");
+    };
+    let (Point { x: px, .. }, label) = (Point { x: 9, y: 0 }, "p");
+    print(v, " ", px, " ", label, "\n");
+    // Strings.
+    var greeting: String = [];
+    append(&greeting, "hi");
+    let reply = match greeting {
+        "hello" => 1,
+        "hi" => 2,
+        _ => 3,
+    };
+    print(reply, " ", match ("a", 1) {
+        ("a", 2) => "a2",
+        ("a", _) => "a",
+        _ => "?",
+    }, "\n");
+    free(greeting);
+}
+
+// out: zero lucky a number nothing empty bad bad 
+// out: 12 16 -1 (r) 6 0
+// out: origin yes no negative unknown
+// out: y is 4, x is 3
+// out: 197 298 
+// out: 12 9 p
+// out: 2 a

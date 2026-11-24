@@ -10,7 +10,11 @@ no npm, no build step.
   (also after `.`), the outline. The checker uses the current target (which
   registers Linux allows, whether `interrupt` handlers are allowed). When
   the klc binary changes (a `cargo build`), the server restarts on the new
-  one within a few seconds (`kl.restartOnKlcChange`).
+  one within a few seconds (`kl.restartOnKlcChange`). Since 0.5.3, when
+  `kl.klcPath` is the default and the klc comes from the checkout the
+  extension was installed from, the newer of its `target/release/klc` and
+  `target/debug/klc` runs and both are watched, so a debug-only
+  `cargo build` is noticed too (the output channel says which was chosen).
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
   one layout: the guide's chapter 19). A file with syntax errors isn't
@@ -78,7 +82,7 @@ For debugging, also install the **LLDB DAP** extension
 
 | Setting | Default | |
 |---|---|---|
-| `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (`target/release/klc`, else `target/debug/klc`; recorded in `kl-install.json` in the installed copy). |
+| `kl.klcPath` | `klc` | klc (a path, `~` allowed, or a name on `PATH`). When it is `klc` and there is no klc on `PATH`, the klc of the checkout `install-vscode.sh` ran from (recorded in `kl-install.json` in the installed copy; when that is `target/release/klc` or `target/debug/klc`, the newer of the two existing builds is used, and both are watched for restarts). An explicit setting runs and watches only that file. |
 | `kl.restartOnKlcChange` | `true` | Restart the language server when the klc binary changes. |
 | `kl.target` | `x86_64-linux` | The target for checking, building, running, debugging. |
 | `kl.buildArgs` | `[]` | More klc arguments for every build (Build, Run, Run on board, Debug): the program's C files, relative to its folder, and libraries (`["helpers.c", "-l", "m"]`). Set it for the program's folder. |

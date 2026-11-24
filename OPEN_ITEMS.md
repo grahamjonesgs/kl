@@ -424,9 +424,29 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 
 | # | Milestone | Status |
 |---|---|---|
-| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | chosen |
+| Q | Quick wins: tuples, nested patterns, `as` to enums and bool, ranges with a step and `.rev()`, labels on blocks, orderings on strings, several `every` handlers under Linux, the extension noticing debug klc builds, the debugger's MMIO note in the guide | **done** 2026-11-24 on branch `quick` (Q1 cc50550, Q2 f7e6223, Q3 1e10741, Q4 edf0bcd, Q5 b3916bd, Q6 the commit hashes; plan §20). `cargo test` 3960/3960 and 81 unit tests, debug and release; editors/vscode-test 108/108. **Reviewed** (an Opus review of the language and one of the dispatcher, 2026-11-24): one MAJOR (klc panicked on a `match` on a struct, tuple or string with only `_` and names) and six MINOR findings plus nits, all fixed (e947ffd, ff7e91f, bc187b9, 5f2a93c, 8d6da81, 6f5bab5, c04392b, 4505c32, 7b8433f, 91c853a, 50b2438; plan §20 "The review's fixes"): `cargo test` 4017/4017 and 81 unit tests, debug and release; editors/vscode-test 108/108; tests/ir.sums only added to, but for the 20 programs using `os` (sleep_ms now sleeps to a deadline); target/kl-native.tar.gz rebuilt. Not yet merged or run on the board |
 | H | Hardware: memory layout (`sizeof`, alignment, packed structs, placement), atomics, intrinsics (special registers, cache ops, LR/SC), a mock with device behaviour | chosen |
 | N | Floating point `f64` (software float on KlaussCPU) | chosen |
+
+Q's decisions the brief left open (**decided by Claude, for Graham to
+review**; plan §20 has the reasons): `(a,)` allowed; tuples are anonymous
+structs in the struct table; no `()` in a tuple; a view-holding tuple is
+never stored, can't be pointed into, and its str is never static (a
+function with no view parameter can't return one holding a str);
+`(*T, x)` doesn't convert to `(*const T, x)`; DWARF elements `_0`, `_1`;
+struct, tuple, string and nested `|` patterns added, no range patterns,
+`@` or `..` outside struct patterns; exhaustiveness by usefulness with
+integers and strings as infinite domains (a `u8` listed in full still
+needs `_`), one witness per top-level variant in messages; `let PATTERN =
+e;` must be irrefutable, `let _` unchanged; owner bindings at depth move or
+become views by `match`'s existing rule; a nested match on a zeroed inner
+tag panics; `E.from_int(n)` as the name, built in for every C-like enum (a
+method of that name is an error); a step of 0 or below panics at the loop's
+start, any integer type; ranges only in `for`; unlabelled `break` skips
+labelled blocks; orderings bytewise-unsigned, then length, also on integer
+slices and arrays, not on structs or enums; several `every` share one timer
+at the gcd through a dispatcher, in declaration order; the extension's tie
+goes to release.
 
 ## 2. Open: the language
 
@@ -437,10 +457,10 @@ wait for the board. And then 3 as this is just software". Same route as F–G
 - **Capturing closures**: an open question since the plan (§8): who frees
   the environment under manual memory? Probably won't do; a function value
   plus a context pointer covers hardware code.
-- **Tuples** (multiple return values), **nested patterns** in `match`.
-- **Integer to enum** and **integer to `bool`** conversions with `as`.
-- **Ranges with a step**; labels on blocks.
-- **Orderings** (`<` etc.) on strings and other non-integers.
+- Tuples, nested patterns, `as` to enums and bool, ranges with a step,
+  labels on blocks, orderings on strings: **done** in milestone Q (§1b).
+  Left: range patterns, `x @ p`, `..` in tuple and variant patterns; order
+  on structs and enums (Rust's `derive`); range values and other adapters.
 - **Modules**: directories of modules (`use a.b`), `pub use` re-exports,
   glob imports, private fields; separate compilation (today every module is
   compiled every time).
@@ -464,7 +484,11 @@ wait for the board. And then 3 as this is just software". Same route as F–G
   shared with a handler needs `critical { }`.
 - **Memory layout**: `sizeof`, alignment, packed structs, placing a buffer
   at an address or in a linker section (DMA buffers, SD sectors).
-- **Interrupt handlers under Linux**: only `every`, and one per program.
+- **Interrupt handlers under Linux**: only `every` (several since
+  milestone Q, sharing one timer). Their timer ticks at the gcd of the
+  periods, a signal per tick even when nothing is due (klc warns when the
+  tick is a quarter or less of the shortest period); the dispatcher could
+  instead arm a one-shot timer for the next due time (Q's review).
 - **The mock** is a register file only: no FIFOs or device behaviour.
 - **SVD import**: generating device descriptions from a device file instead
   of MMIO_MAP.md.
@@ -490,9 +514,9 @@ wait for the board. And then 3 as this is just software". Same route as F–G
   at column 0 stays a statement), `fn main` found as tokens, rustdoc's
   info strings and warnings, nesting capped at 64 and linear closer
   searches, the guide's build failing loudly, and the nits.
-- **The VS Code extension restarts its server only on a rebuilt release
-  klc**: it watches the `klc` that `kl.klcPath` or `kl-install.json` names
-  (target/release/klc), so a debug-only `cargo build` isn't noticed.
+- The VS Code extension restarting only on a rebuilt release klc: **done**
+  in milestone Q (0.5.3: the newer of the checkout's release and debug klc,
+  both watched).
 
 ## 5. Checks still to run
 
@@ -520,7 +544,7 @@ wait for the board. And then 3 as this is just software". Same route as F–G
     line. Debugging bare-metal Kl over JTAG now needs no special bitstream.
   - Reading MMIO through the debugger is off by design in klausscc (some
     reads have side effects); `process plugin packet monitor mmio on`
-    allows it. The guide's debugging chapter should say so.
+    allows it. The guide's debugging chapter says so (milestone Q).
   - From VS Code with Graham on 2026-11-24 (`"board": true`, the flash
     image after `openFPGALoader -r`, klausscc built with `--features board`
     as `kl.klaussccPath`): the breakpoint at line 44, the variables, step over

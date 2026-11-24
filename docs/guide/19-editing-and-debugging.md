@@ -43,8 +43,8 @@ search "kl"):
 
 | Setting | Default | What |
 |---|---|---|
-| `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's |
-| `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt |
+| `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (the newer of its `target/release/klc` and `target/debug/klc`) |
+| `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (either build, with the default `kl.klcPath`) |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
 | `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 13) |
 | `kl.runArgs` | `[]` | the program's arguments |
@@ -57,6 +57,14 @@ search "kl"):
 
 The "Kl" output channel shows what the extension runs and the language
 server's messages; look there first when something doesn't start.
+
+With the default `kl.klcPath` and no klc on PATH, the extension runs the
+installing checkout's klc, and takes whichever of `target/release/klc` and
+`target/debug/klc` was built last: a plain `cargo build` (a debug build)
+while you work on klc is picked up as a `cargo build --release` is. It
+watches both, and restarts the language server when either changes (the
+output channel says which it started). An explicit `kl.klcPath` is used, and
+watched, as it is.
 
 ## Editing
 
@@ -362,8 +370,10 @@ member of the payload union for each variant. The extension loads lldb
 formatters (`editors/vscode/lldb/kl_lldb.py`) that show `str` and String as
 text, slices and `[dyn]` arrays with their elements, a tagged union as its
 active variant (so `Option` and `Result` values show as `Some(3)`,
-`None`, `Ok(42)`, `Err(Bad)`, under their types' names, `Option<i64>`), and
-`u8` as a number. In the Debug Console you can type lldb
+`None`, `Ok(42)`, `Err(Bad)`, under their types' names, `Option<i64>`), a
+tuple as `(3, "a")` (its type named as written, `(i64, str)`; its elements
+are `_0`, `_1`..., so `frame variable t._1` reads one), and `u8` as a
+number. In the Debug Console you can type lldb
 commands (`frame variable`, `memory read`, `watchpoint set variable x`);
 expressions use C syntax (`p p.x + 1`), and calling functions from them
 doesn't work on KlaussCPU.
@@ -415,9 +425,26 @@ watchpoints, and the program's output in the terminal.
 The program's UART output is in the "Kl: emulator" terminal, and typing
 there feeds the UART. Breakpoints (unlimited), stepping, the call stack,
 locals and two hardware-style watchpoints work. Single steps never enter an interrupt handler (a pending interrupt is
-taken on the next continue). The debugger doesn't read device registers
-(`0xF000_0000` up), because some reads have effects: look at the values in
-your variables instead. The emulator stops when the session ends.
+taken on the next continue). The emulator stops when the session ends.
+
+Reading device registers (`0xF000_0000` up) through the debugger is **off
+by default** in klausscc, because some reads have side effects: reading a
+UART's data register takes a byte from its FIFO, and a `consuming` register
+changes when it is read, so merely showing a variable view or a memory
+window could change what the program sees. `memory read` of a register
+address then fails, and the values to look at are those in your variables.
+To allow it anyway, turn it on in lldb:
+
+```text
+(lldb) process plugin packet monitor mmio on
+```
+
+In VS Code type the same in the Debug Console (it takes lldb commands; with
+some lldb-dap versions prefix it with `-exec`, or `` ` ``). klausscc answers
+"MMIO access enabled: device reads have side effects (e.g. UART RX pops)";
+`process plugin packet monitor mmio off` turns it off again, and `... monitor
+mmio` says which it is. Over JTAG on the board the same commands apply
+(klausscc serves both).
 
 **The board's Linux** (`klausscpu-linux`). The extension copies the program
 to the board with `scp`, starts `lldb-server gdbserver 0.0.0.0:PORT prog`
