@@ -588,6 +588,11 @@ fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broke
                 } else if pubs.len() <= 12 {
                     d = d.note(None, format!("its `pub` items are: {}", pubs.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")));
                 }
+                // The span is the name alone, or `m.x` (milestone L).
+                if let Some(sugg) = crate::diag::suggest(x, pubs.iter().copied()) {
+                    let text = if (span.hi - span.lo) as usize == x.len() { sugg.clone() } else { format!("{mname}.{sugg}") };
+                    d = d.help(format!("did you mean `{mname}.{sugg}`?")).fix(format!("change `{x}` to `{sugg}`"), vec![(span, text)]);
+                }
             }
             diags.push(d);
             broken.push(key);

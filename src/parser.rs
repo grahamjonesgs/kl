@@ -517,7 +517,9 @@ impl Parser<'_> {
             } else {
                 "C calls an `export fn`, so `unsafe` would say nothing to C; write an `unsafe fn` that the export calls"
             };
-            self.diags.push(crate::diag::Diag::error(at, "`unsafe` can't go with `extern` or `export`").note(None, why).help("leave out `unsafe`"));
+            self.diags.push(
+                crate::diag::Diag::error(at, "`unsafe` can't go with `extern` or `export`").note(None, why).help("leave out `unsafe`").fix("remove `unsafe`", vec![(at, String::new())]),
+            );
         }
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();

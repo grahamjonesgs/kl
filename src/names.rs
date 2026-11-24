@@ -168,6 +168,65 @@ impl Globals {
         text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
     }
 
+    /// The text of `pos`'s file before it (empty if unknown): quick fixes
+    /// look at the words before a name (milestone L).
+    pub fn text_before(&self, pos: u32) -> &str {
+        let pos = pos as usize;
+        match self.texts.iter().rev().find(|(b, _)| *b <= pos) {
+            Some((base, text)) => text.get(..pos - base).unwrap_or(""),
+            None => "",
+        }
+    }
+
+    /// The keyword `word` just before position `pos` (white space between),
+    /// if it is there as a word: quick fixes (milestone L).
+    pub fn word_before(&self, pos: u32, word: &str) -> Option<Span> {
+        let before = self.text_before(pos);
+        let rest = before.trim_end().strip_suffix(word)?;
+        if rest.bytes().last().is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return None;
+        }
+        let lo = pos as usize - (before.len() - rest.len());
+        Some(Span::new(lo, lo + word.len()))
+    }
+
+    /// The text of `pos`'s file after it (empty if unknown).
+    pub fn text_after(&self, pos: u32) -> &str {
+        let pos = pos as usize;
+        match self.texts.iter().rev().find(|(b, _)| *b <= pos) {
+            Some((base, text)) => text.get(pos - base..).unwrap_or(""),
+            None => "",
+        }
+    }
+
+    /// The names code written at `at` uses for those of the items `keys`
+    /// it sees (its module's own, and those its `use m.{...}` brought in),
+    /// sorted, for "did you mean" (milestone L). Methods are left out.
+    pub fn names_seen<'k>(&self, at: Span, keys: impl IntoIterator<Item = &'k String>) -> Vec<String> {
+        let m = self.mods.at(at.lo);
+        let prefix = self.mods.list.get(m).filter(|_| m != 0).map(|x| format!("{}.", x.name));
+        let imports = self.mods.list.get(m).map(|x| &x.imports);
+        let mut out: Vec<String> = Vec::new();
+        for k in keys {
+            if k.contains("::") {
+                continue;
+            }
+            let own = match &prefix {
+                Some(p) => k.strip_prefix(p.as_str()).filter(|r| !r.contains('.')),
+                None => (!k.contains('.')).then_some(k.as_str()),
+            };
+            if let Some(n) = own {
+                out.push(n.to_string());
+            }
+            if let Some(imp) = imports {
+                out.extend(imp.iter().filter(|(_, (key, _))| key == k).map(|(n, _)| n.clone()));
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
     pub fn show<'a>(&'a self, ty: &'a Type) -> TypeDisplay<'a> {
         TypeDisplay { ty, defs: self.defs() }
     }
@@ -192,7 +251,8 @@ impl Globals {
         for (mn, dep, _) in &mods.list.get(m)?.uses {
             let key = format!("{mn}.{n}");
             if dep.is_some() && mods.items.get(&key).is_some_and(|it| it.public) {
-                return Some(Diag::error(span, format!("unknown {what} `{n}`")).help(format!("`{n}` is module `{mn}`'s: write `{key}`, or bring it in with `use {mn}.{{{n}}};`")));
+                let d = Diag::error(span, format!("unknown {what} `{n}`")).help(format!("`{n}` is module `{mn}`'s: write `{key}`, or bring it in with `use {mn}.{{{n}}};`"));
+                return Some(d.fix(format!("write `{key}`"), vec![(span, key)]));
             }
         }
         if m != 0
@@ -256,7 +316,11 @@ impl Globals {
                         None => {
                             match self.module_note(n, te.span, "type") {
                                 Some(d) => diags.push(d),
-                                None => diags.error(te.span, format!("unknown type `{n}`")),
+                                None => {
+                                    let mut names = self.names_seen(te.span, self.struct_ids.keys().chain(self.enum_ids.keys()));
+                                    names.extend(["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "Option", "Result"].map(String::from));
+                                    diags.push(Diag::error(te.span, format!("unknown type `{n}`")).did_you_mean(n, te.span, names.iter().map(String::as_str)));
+                                }
                             }
                             Type::Error
                         }
@@ -1127,7 +1191,11 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             diags.push(
                 Diag::error(f.name.span, "`main` can't be an `export fn`")
                     .note(None, "klc makes the program's C `main`, which runs Kl's `fn main`")
-                    .help("write `fn main` without `export`"),
+                    .help("write `fn main` without `export`")
+                    .fix("remove `export`", match f.abi {
+                        ast::FnAbi::Export(at) => vec![(at, String::new())],
+                        _ => Vec::new(),
+                    }),
             );
             continue;
         }
@@ -1232,7 +1300,8 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
         if let (Some(at), false) = (v.shared, v.mutable) {
             diags.push(
                 Diag::error(at, format!("`shared let {n}` would never change, so it needs no `shared`"))
-                    .note(None, "`shared` is for variables that interrupt handlers and the main program both use: `shared var`"),
+                    .note(None, "`shared` is for variables that interrupt handlers and the main program both use: `shared var`")
+                    .fix("remove `shared`", vec![(at, String::new())]),
             );
         }
         g.global_ids.insert(n.clone(), g.globals.len());

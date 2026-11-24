@@ -125,15 +125,26 @@ pub struct Diag {
     pub notes: Vec<(Option<Span>, String)>,
     /// Suggestions (`= help: ...`), after the notes.
     pub helps: Vec<String>,
+    /// Fixes the language server offers as quick fixes (milestone L):
+    /// each a title and text edits, none shown by `render`.
+    pub fixes: Vec<Fix>,
+}
+
+/// A mechanical fix of a diagnostic: replace each span (in the position
+/// space of all files) by its text. An empty span inserts.
+#[derive(Clone, Debug)]
+pub struct Fix {
+    pub title: String,
+    pub edits: Vec<(Span, String)>,
 }
 
 impl Diag {
     pub fn error(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, warning: false, msg: msg.into(), notes: Vec::new(), helps: Vec::new() }
+        Diag { span, warning: false, msg: msg.into(), notes: Vec::new(), helps: Vec::new(), fixes: Vec::new() }
     }
 
     pub fn warning(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, warning: true, msg: msg.into(), notes: Vec::new(), helps: Vec::new() }
+        Diag { span, warning: true, msg: msg.into(), notes: Vec::new(), helps: Vec::new(), fixes: Vec::new() }
     }
 
     pub fn note(mut self, span: Option<Span>, msg: impl Into<String>) -> Diag {
@@ -145,6 +156,21 @@ impl Diag {
     pub fn help(mut self, msg: impl Into<String>) -> Diag {
         self.helps.push(msg.into());
         self
+    }
+
+    /// A quick fix for the language server (not rendered).
+    pub fn fix(mut self, title: impl Into<String>, edits: Vec<(Span, String)>) -> Diag {
+        self.fixes.push(Fix { title: title.into(), edits });
+        self
+    }
+
+    /// `= help: did you mean `x`?` and its fix, when one of `candidates`
+    /// is close to `name` (written at `at`).
+    pub fn did_you_mean<'a>(self, name: &str, at: Span, candidates: impl IntoIterator<Item = &'a str>) -> Diag {
+        match suggest(name, candidates) {
+            Some(s) => self.help(format!("did you mean `{s}`?")).fix(format!("change `{name}` to `{s}`"), vec![(at, s)]),
+            None => self,
+        }
     }
 
     /// Render as `file:line:col: error: msg`, the source line and a caret.
@@ -218,4 +244,57 @@ impl Diags {
         }
         out
     }
+}
+
+/// The candidate closest to a misspelled `name`, if one is close enough:
+/// the edit distance (insertions, deletions, substitutions and swaps of
+/// two neighbours) at most 1 for names of 3 or 4 characters, 2 up to 8,
+/// else 3, and for names of 1 or 2 only a difference of case; ties go to
+/// the first candidate. A candidate equal to `name` is
+/// never suggested, and nothing is for a name starting with `kl__` (the
+/// language server's placeholder while completing).
+pub fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let n = name.chars().count();
+    let limit = if n <= 2 { 0 } else if n <= 4 { 1 } else if n <= 8 { 2 } else { 3 };
+    let mut best: Option<(usize, &str)> = None;
+    for c in candidates {
+        if c == name || c.is_empty() || c.starts_with("kl__") || name.starts_with("kl__") {
+            continue;
+        }
+        // Only the case differs: as close as can be.
+        let d = if c.eq_ignore_ascii_case(name) { 0 } else { distance(name, c) };
+        if d <= limit && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, c));
+        }
+    }
+    best.map(|(_, c)| c.to_string())
+}
+
+/// Optimal string alignment distance (Damerau-Levenshtein without
+/// repeated edits of a substring), on characters.
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > 3 {
+        return usize::MAX;
+    }
+    let w = b.len() + 1;
+    let mut d = vec![0usize; (a.len() + 1) * w];
+    for i in 0..=a.len() {
+        d[i * w] = i;
+    }
+    for (j, x) in d.iter_mut().take(w).enumerate() {
+        *x = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[(i - 1) * w + j] + 1).min(d[i * w + j - 1] + 1).min(d[(i - 1) * w + j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[(i - 2) * w + j - 2] + 1);
+            }
+            d[i * w + j] = v;
+        }
+    }
+    d[a.len() * w + b.len()]
 }
