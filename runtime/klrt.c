@@ -1453,7 +1453,8 @@ _Noreturn static void wait_fail(int e, uint64_t addr, const char *name,
  *
  * Device behaviour (milestone H), modelled on klausscc's (src/emu/mmio.rs)
  * for the registers programs wait on; a register KL_MMIO_MOCK names stays
- * a plain register of the file, as before:
+ * a plain register of the file, as before (and naming RX_DATA keeps STATUS
+ * plain too, so a script that types through RX_DATA works as before):
  * - time: every register access is 100 cycles of mock time (a microsecond
  *   on the board), and each read of CLOCK_MS (0xf00f0040) returns the
  *   register's value, adds 1 to it, and is a millisecond of mock time.
@@ -1569,6 +1570,15 @@ static int mock_index(uint64_t addr)
 	return mock_n++;
 }
 
+/* Did KL_MMIO_MOCK name the register at addr (a plain register)? */
+static int mock_named(uint64_t addr)
+{
+	for (int i = 0; i < mock_n; i++)
+		if (mock_regs[i].addr == addr)
+			return mock_regs[i].set;
+	return 0;
+}
+
 /* What a modelled register reads now, or 0 and *plain = 1 for one that is
  * a plain register (not modelled, or named by KL_MMIO_MOCK). */
 static uint64_t mock_model_read(int i, uint64_t addr, int *plain)
@@ -1588,6 +1598,12 @@ static uint64_t mock_model_read(int i, uint64_t addr, int *plain)
 			return mock_rx[mock_rx_at++];
 		return 0;
 	case MOCK_UART_STATUS: {
+		/* A script that types through RX_DATA (as before milestone H)
+		 * gets STATUS plain too: 0, "a byte is always there". */
+		if (mock_named(MOCK_UART_RX)) {
+			*plain = 1;
+			return 0;
+		}
 		size_t left = mock_rx_n - mock_rx_at;
 		return (uint64_t)(mock_cycles < mock_tx_free) | (uint64_t)(left == 0) << 1 |
 		       (uint64_t)(left >= MOCK_UART_FIFO) << 2;
