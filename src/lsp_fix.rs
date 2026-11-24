@@ -36,31 +36,47 @@ fn file_of(a: &Analysis, pos: u32) -> (usize, &crate::diag::File) {
     (a.module.mods.at(pos), a.src.file(pos))
 }
 
-/// Where `use m;` goes in file `k`: after its last `use`, else before its
-/// first item (and the item's doc comment); the text to insert.
+/// Where `use m;` goes in file `k`: just after its last `use`'s `;`, else
+/// above its first item (and the item's doc comment) when that line holds
+/// only the item, else at the first token (never inside a comment); the
+/// text to insert.
 fn use_insertion(a: &Analysis, k: usize, m: &str) -> Option<(Span, String)> {
     let md = a.module.mods.list.get(k)?;
     let f = a.src.files.get(k)?;
     if let Some(last) = md.uses.iter().map(|(_, _, sp)| sp.hi).max() {
-        let rel = (last as usize).saturating_sub(f.base);
-        let eol = f.text[rel..].find('\n').map_or(f.text.len(), |i| rel + i);
-        let at = (f.base + eol) as u32;
-        return Some((Span { lo: at, hi: at }, format!("\nuse {m};")));
+        return Some((Span { lo: last, hi: last }, format!("\nuse {m};")));
     }
     let mut d = crate::diag::Diags::default();
     let toks = crate::lexer::lex(&f.text, 0, &mut d);
     let first = toks.first().map_or(0, |t| t.span.lo as usize);
     let mut line = f.text[..first].rfind('\n').map_or(0, |i| i + 1);
+    if !f.text[line..first].trim().is_empty() {
+        // A comment ends on the first item's line: at the token.
+        let at = (f.base + first) as u32;
+        return Some((Span { lo: at, hi: at }, format!("use {m};\n\n")));
+    }
     // Above the first item's doc comment.
     while line > 0 {
         let prev = f.text[..line - 1].rfind('\n').map_or(0, |i| i + 1);
-        if !f.text[prev..line].trim_start().starts_with("///") {
+        let l = &f.text[prev..line];
+        if !l.trim_start().starts_with("///") || l.contains("/*") || l.contains("*/") {
             break;
         }
         line = prev;
     }
     let at = (f.base + line) as u32;
     Some((Span { lo: at, hi: at }, format!("use {m};\n\n")))
+}
+
+/// Does `m` name a local, parameter or item of file `k` (so `m.x` there
+/// isn't a module's item, and `use m;` would clash)?
+fn names_something(a: &Analysis, k: usize, m: &str) -> bool {
+    let mods = &a.module.mods;
+    let own = if k == 0 { m.to_string() } else { format!("{}.{m}", mods.list[k].name) };
+    a.index.locals.iter().any(|l| l.name == m && mods.at(l.decl.lo) == k)
+        || mods.keys.contains(&own)
+        || mods.list.get(k).is_some_and(|md| md.imports.contains_key(m))
+        || mods.devices.contains(m)
 }
 
 /// Can a program in `dir` `use` a module `m`: one of klc's libraries, or
@@ -88,6 +104,7 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
     if let Some(m) = wanted
         && !a.module.mods.list.get(k).is_some_and(|md| md.builtin)
         && a.module.mods.used(k, &m).is_none()
+        && !names_something(a, k, &m)
         && module_exists(dir_of(k).as_deref(), &m)
         && let Some(ins) = use_insertion(a, k, &m)
     {
@@ -102,13 +119,62 @@ fn offers(a: &Analysis, d: &crate::diag::Diag) -> Vec<Offer> {
         let ls = df.text[..r].rfind('\n').map_or(0, |i| i + 1);
         let start = ls + (df.text[ls..r].len() - df.text[ls..r].trim_start().len());
         let words_ok = df.text[start..r].split_whitespace().all(|w| matches!(w, "fn" | "struct" | "enum" | "let" | "var" | "shared" | "unsafe" | "extern" | "export" | "test"));
-        if words_ok && !a.module.mods.list.get(dk).is_some_and(|md| md.builtin) {
+        if words_ok && !a.module.mods.list.get(dk).is_some_and(|md| md.builtin) && !shows_private_type(a, decl) {
             let at = (df.base + start) as u32;
             let name = df.text.get(r..(decl.hi as usize).saturating_sub(df.base)).unwrap_or("it");
             out.push(Offer { title: format!("make `{name}` `pub`"), edits: vec![(Span { lo: at, hi: at }, "pub ".to_string())] });
         }
     }
     out
+}
+
+/// Does the item declared at `decl` show a type of its module that isn't
+/// `pub` (in a function's parameters or result, a struct's fields, an
+/// enum's variants, a variable's type)? Then `pub` alone would be an
+/// error (the review's r06): no fix is offered.
+fn shows_private_type(a: &Analysis, decl: Span) -> bool {
+    let ix = &a.index;
+    let mut types: Vec<&Type> = Vec::new();
+    if let Some(f) = ix.funcs.iter().find(|f| f.span == decl) {
+        types.extend(f.params.iter().map(|(_, t)| t));
+        types.push(&f.ret);
+    } else if let Some(id) = ix.struct_spans.iter().position(|sp| *sp == decl) {
+        types.extend(ix.structs[id].fields.iter().map(|(_, t)| t));
+    } else if let Some(id) = ix.enum_spans.iter().position(|sp| *sp == decl) {
+        types.extend(ix.enums[id].variants.iter().flat_map(|v| v.fields.iter()));
+    } else if let Some(g) = ix.globals.iter().find(|g| g.span == decl) {
+        types.extend(g.ty.as_ref());
+    }
+    let mut named: Vec<String> = Vec::new();
+    let mut seen_enums: Vec<usize> = Vec::new();
+    fn walk(a: &Analysis, t: &Type, named: &mut Vec<String>, seen: &mut Vec<usize>) {
+        match t {
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => walk(a, e, named, seen),
+            Type::Fn(ps, r) => {
+                ps.iter().for_each(|p| walk(a, p, named, seen));
+                walk(a, r, named, seen);
+            }
+            Type::Struct(id) => named.extend(a.index.structs.get(*id).map(|st| st.name.clone())),
+            Type::Enum(id) | Type::Tagged(id) => {
+                let Some(e) = a.index.enums.get(*id) else { return };
+                match &e.generic {
+                    // `Option<S>`: its arguments.
+                    Some((_, args)) if !seen.contains(id) => {
+                        seen.push(*id);
+                        args.iter().for_each(|x| walk(a, x, named, seen));
+                    }
+                    Some(_) => {}
+                    None => named.push(e.name.clone()),
+                }
+            }
+            _ => {}
+        }
+    }
+    for t in types {
+        walk(a, t, &mut named, &mut seen_enums);
+    }
+    let m = a.module.mods.at(decl.lo);
+    named.iter().any(|k| a.module.mods.items.get(k).is_some_and(|it| it.module == m && !it.public))
 }
 
 /// An edit of a fix as a TextEdit, with its URI; a deletion of a word

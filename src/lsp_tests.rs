@@ -633,6 +633,37 @@ fn quick_fix_unsafe_call() {
 }
 
 #[test]
+fn quick_fix_unsafe_call_before_a_postfix() {
+    // At a statement's start and in an expression (the review's r04).
+    let prog = "struct P { x: i64 }\n\nimpl P {\n    fn show(self) {\n        print(self.x, \"\\n\");\n    }\n}\n\nextern fn mk() -> P;\n\nfn main() {\n    mk().show();\n}\n";
+    let t = fix1(prog, "needs an `unsafe` block", "wrap the call");
+    assert!(t.contains("    (unsafe { mk() }).show();"), "{t}");
+    let t = fix1(&prog.replace("    mk().show();", "    let q = mk().x;\n    print(q);"), "needs an `unsafe` block", "wrap the call");
+    assert!(t.contains("    let q = (unsafe { mk() }).x;"), "{t}");
+}
+
+#[test]
+fn quick_fix_no_shared_for_a_struct() {
+    // The review's r05: a struct can't be `shared`, so no fix is offered.
+    let mut h = Harness::new(Target::KlausscpuNone);
+    let prog = "struct P { a: i64, b: i64 }\n\nvar pt: P = P { a: 0, b: 0 };\n\nevery 10 ms {\n    pt.a += 1;\n}\n\nfn main() {\n    print(pt.a, \"\\n\");\n}\n";
+    h.open(FIX_MAIN, prog);
+    let d = h.diagnostics(FIX_MAIN);
+    assert!(d.iter().any(|d| d.get("message").str().is_some_and(|m| m.contains("must be `shared`"))), "{d:?}");
+    let actions = h.request("textDocument/codeAction", all_of(FIX_MAIN)).unwrap();
+    assert!(!actions.to_string().contains("shared var"), "{actions}");
+}
+
+/// A codeAction request over the first 100 lines.
+fn all_of(uri: &str) -> Json {
+    obj(vec![
+        ("textDocument", obj(vec![("uri", s(uri))])),
+        ("range", obj(vec![("start", obj(vec![("line", n(0)), ("character", n(0))])), ("end", obj(vec![("line", n(100)), ("character", n(0))]))])),
+        ("context", obj(vec![("diagnostics", Json::Arr(Vec::new()))])),
+    ])
+}
+
+#[test]
 fn quick_fix_unneeded_unsafe() {
     let t = fix1("fn main() {\n    unsafe { print(1); }\n}\n", "does nothing that needs it", "remove `unsafe`");
     assert!(t.contains("    { print(1); }"), "{t}");
@@ -686,6 +717,36 @@ fn quick_fix_add_use() {
     assert!(t.starts_with("use text;\n\n/// The program.\nfn main"), "{t}");
     let t = fix1("use os;\n\nfn main() {\n    let e: text.ParseError = text.ParseError.Empty;\n    print(e);\n}\n", "doesn't use a module `text`", "add `use text;`");
     assert!(t.starts_with("use os;\nuse text;\n"), "{t}");
+}
+
+#[test]
+fn quick_fix_add_use_carefully() {
+    // Not where `fmt` already names a local (the review's r07).
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, "fn a() -> i64 {\n    let fmt = 1;\n    fmt\n}\n\nfn main() {\n    print(a(), fmt.hex(5), \"\\n\");\n}\n");
+    let actions = h.request("textDocument/codeAction", all_of(FIX_MAIN)).unwrap();
+    assert!(!actions.to_string().contains("use fmt;"), "{actions}");
+    // Not inside a block comment that ends on the first item's line.
+    let t = fix1("/* a block\n   comment */ fn main() {\n    print(text.parse_int(\"3\"));\n}\n", "unknown name `text`", "add `use text;`");
+    assert!(t.starts_with("/* a block\n   comment */ use text;\n\nfn main()"), "{t}");
+    // After the last `use`, even with a comment after it.
+    let t = fix1("use os; /* a comment\n   on two lines */\n\nfn main() {\n    print(text.parse_int(\"3\"));\n}\n", "unknown name `text`", "add `use text;`");
+    assert!(t.starts_with("use os;\nuse text; /* a comment"), "{t}");
+}
+
+#[test]
+fn quick_fix_no_pub_with_a_private_type() {
+    // The review's r06: `pub fn mk() -> S` with S private would be an error.
+    let m = "file:///kl-fix/util.kl";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, "use util;\n\nfn main() {\n    let s = util.mk();\n}\n");
+    h.open(m, "struct S { a: i64 }\n\nfn mk() -> S {\n    S { a: 1 }\n}\n");
+    let actions = h.request("textDocument/codeAction", all_of(FIX_MAIN)).unwrap();
+    assert!(!actions.to_string().contains("make `mk` `pub`"), "{actions}");
+    // With S pub, `pub` on mk is offered.
+    h.change(m, "pub struct S { a: i64 }\n\nfn mk() -> S {\n    S { a: 1 }\n}\n");
+    let actions = h.request("textDocument/codeAction", all_of(FIX_MAIN)).unwrap();
+    assert!(actions.to_string().contains("make `mk` `pub`"), "{actions}");
 }
 
 #[test]

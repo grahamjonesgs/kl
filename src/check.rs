@@ -2706,8 +2706,13 @@ impl FnChecker<'_> {
                 .note(Some(decl), "it is declared `unsafe fn` here")
                 .note(None, "an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it")
         };
-        // The quick fix wraps the call (milestone L).
-        let fix = vec![(Span { lo: call.lo, hi: call.lo }, "unsafe { ".to_string()), (Span { lo: call.hi, hi: call.hi }, " }".to_string())];
+        // The quick fix wraps the call (milestone L); in parentheses when a
+        // postfix follows (`(unsafe { mk() }).show()`): at a statement's
+        // start, `unsafe { mk() }.show()` would be a block, then `.show()`.
+        let after = self.g.text_after(call.hi).trim_start();
+        let postfix = (after.starts_with('.') && !after.starts_with("..")) || after.starts_with('[') || after.starts_with('?');
+        let (open, close) = if postfix { ("(unsafe { ", " })") } else { ("unsafe { ", " }") };
+        let fix = vec![(Span { lo: call.lo, hi: call.lo }, open.to_string()), (Span { lo: call.hi, hi: call.hi }, close.to_string())];
         self.diags.push(d.help(format!("`unsafe {{ {name}(...) }}`")).fix("wrap the call in `unsafe { }`", fix));
     }
 
@@ -6141,8 +6146,11 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 let mut d = Diag::error(at, format!("`{name}` is used by {what} and {how} by the main program, so it must be `shared`"))
                     .note(Some(other), format!("the main program's {}", if how == "written" { "write" } else { "use" }))
                     .note(Some(g.globals[k].span), format!("declare it `shared var {decl}`, so that every access reads or writes memory"));
-                // The quick fix adds `shared` (milestone L).
-                if let Some(v) = g.word_before(g.globals[k].span.lo, "var") {
+                // The quick fix adds `shared` (milestone L), if the type
+                // can be shared.
+                if g.globals[k].ty.as_ref().is_some_and(shareable)
+                    && let Some(v) = g.word_before(g.globals[k].span.lo, "var")
+                {
                     d = d.fix(format!("declare `{decl}` `shared var`"), vec![(Span { lo: v.lo, hi: v.lo }, "shared ".to_string())]);
                 }
                 diags.push(d);
