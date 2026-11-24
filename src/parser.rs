@@ -261,7 +261,7 @@ impl Parser<'_> {
                 let span = attrs[0].span.to(attrs[attrs.len() - 1].span);
                 self.diags.push(
                     crate::diag::Diag::error(span, "an attribute must come before a struct, a top-level variable or a function")
-                        .note(None, "`#[repr(...)]` goes on a struct, `#[link_section = \"...\"]` and `#[align(N)]` on a top-level variable"),
+                        .note(None, "`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable"),
                 );
             }
             self.intrinsic_next = attrs.iter().any(|a| a.name.name == "intrinsic");
@@ -376,7 +376,8 @@ impl Parser<'_> {
     }
 
     /// Attributes before an item (milestone H): `#[name]`, `#[name(args)]`,
-    /// `#[name = "text"]`. One that fails to parse is skipped to its `]`.
+    /// `#[name = "text"]`, and `#[unsafe(...)]` around one. One that fails
+    /// to parse is skipped to its `]`.
     fn attrs(&mut self) -> Vec<Attr> {
         let mut out = Vec::new();
         while self.at(&Tok::Hash) {
@@ -396,6 +397,14 @@ impl Parser<'_> {
     fn attr(&mut self) -> PResult<Attr> {
         let start = self.bump().span; // `#`
         self.expect(&Tok::LBracket, "`[` (an attribute is written `#[name]`)")?;
+        // `#[unsafe(link_section = ".x")]`: Rust 2024's unsafe attribute.
+        let unsafe_ = if self.at(&Tok::Unsafe) {
+            let sp = self.bump().span;
+            self.expect(&Tok::LParen, "`(` (an unsafe attribute is written `#[unsafe(name = \"...\")]`)")?;
+            Some(sp)
+        } else {
+            None
+        };
         let name = self.ident("an attribute's name")?;
         let args = if self.at(&Tok::LParen) { Some(self.attr_args()?) } else { None };
         let value = if args.is_none() && self.eat(&Tok::Eq) {
@@ -412,8 +421,11 @@ impl Parser<'_> {
         } else {
             None
         };
+        if unsafe_.is_some() {
+            self.expect(&Tok::RParen, "`)` (closing `unsafe(`)")?;
+        }
         let end = self.expect(&Tok::RBracket, "`]`")?;
-        Ok(Attr { name, args, value, span: start.to(end) })
+        Ok(Attr { name, args, value, unsafe_, span: start.to(end) })
     }
 
     /// `(a, b(c), 16)`, an attribute's arguments (`(` is next).

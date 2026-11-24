@@ -20,13 +20,15 @@
   ],
   "repository": {
     "attributes": {
-      "comment": "#[repr(packed)], #[link_section = \".dma\"], #[align(32)], #[intrinsic] (milestone H)",
+      "comment": "#[repr(packed)], #[unsafe(link_section = \".dma\")], #[align(32)], #[intrinsic] (milestone H)",
       "name": "meta.attribute.kl",
-      "begin": "(#)(\\[)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+      "begin": "(#)(\\[)\\s*(?:(unsafe)\\s*(\\()\\s*)?([A-Za-z_][A-Za-z0-9_]*)",
       "beginCaptures": {
         "1": { "name": "punctuation.definition.attribute.kl" },
         "2": { "name": "punctuation.brackets.attribute.kl" },
-        "3": { "name": "entity.name.function.attribute.kl" }
+        "3": { "name": "keyword.control.kl" },
+        "4": { "name": "punctuation.brackets.round.kl" },
+        "5": { "name": "entity.name.function.attribute.kl" }
       },
       "end": "\\]",
       "endCaptures": { "0": { "name": "punctuation.brackets.attribute.kl" } },

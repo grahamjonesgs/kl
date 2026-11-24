@@ -1013,6 +1013,23 @@ fn norm(v: u64, t: IntTy) -> u64 {
 /// and casts become literals, with Kl's run-time semantics (wrapping,
 /// masked shift amounts). Err gives the span of what isn't constant and
 /// a reason.
+/// Is a folded constant all zero bytes (milestone H review: what a
+/// variable in a NOBITS section such as `.bss` can start as)? Padding is
+/// always written as zeroes.
+fn const_is_zero(e: &hir::Expr, g: &Globals) -> bool {
+    match &e.kind {
+        H::Int(v) => *v == 0,
+        H::Bool(b) => !b,
+        H::Null | H::EmptyGrowable => true,
+        H::Cast(x) => const_is_zero(x, g),
+        H::Variant(id, vi, xs) => xs.is_empty() && g.enums[*id].variants[*vi].value == 0,
+        H::ArrayLit(xs) => xs.iter().all(|x| const_is_zero(x, g)),
+        H::ArrayRepeat(x, n) => *n == 0 || const_is_zero(x, g),
+        H::StructLit(fs) => fs.iter().all(|(_, x)| const_is_zero(x, g)),
+        _ => false,
+    }
+}
+
 fn fold_const(e: hir::Expr, g: &Globals) -> Result<hir::Expr, (Span, String)> {
     let span = e.span;
     let ty = e.ty.clone();
@@ -1869,6 +1886,18 @@ impl FnChecker<'_> {
             }
         };
         let sig = &self.g.globals[id];
+        // A zero-filled section can't hold a non-zero start (milestone H
+        // review; clang's "SHT_NOBITS section cannot have non-zero
+        // initializers" otherwise).
+        if let Some(sec) = sig.attrs.section.as_deref().filter(|s| crate::attrs::nobits_section(s)) {
+            if !init.ty.contains_error() && !const_is_zero(&init, self.g) {
+                self.diags.push(
+                    Diag::error(v.init.span, format!("a variable in the section `{sec}` must start as zero"))
+                        .note(None, format!("`{sec}` takes no space in the program file: the loader fills it with zeroes"))
+                        .help("start it at zero and set it in `main`, or give it another section"),
+                );
+            }
+        }
         if sig.shared && !shareable(&ty) && !ty.contains_error() {
             self.diags.push(
                 Diag::error(v.name.span, format!("a `shared` variable can't have type {}", self.show(&ty)))

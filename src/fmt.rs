@@ -615,6 +615,11 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     if *a == Hash {
         return 0;
     }
+    // `#[unsafe(link_section = ".x")]` (milestone H review): `unsafe (`
+    // is nowhere else.
+    if *a == Unsafe && *b == LParen {
+        return 0;
+    }
     if matches!(b, Comma | Semi) || matches!(a, LParen | LBracket) || matches!(b, RParen | RBracket) {
         return 0;
     }

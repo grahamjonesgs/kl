@@ -69,13 +69,13 @@ pub struct GlobalDecl {
     pub shared: Option<Span>,
     pub ty: Option<TypeExpr>,
     pub init: Expr,
-    /// `#[link_section = ".name"]`, `#[align(N)]` (milestone H).
+    /// `#[unsafe(link_section = ".name")]`, `#[align(N)]` (milestone H).
     pub attrs: Vec<Attr>,
 }
 
 /// An attribute before an item, `#[name]`, `#[name(args)]` or `#[name =
 /// "text"]` (milestone H, Rust's syntax): `#[repr(C, packed)]`,
-/// `#[repr(align(16))]` on a struct, `#[link_section = ".dma"]` and
+/// `#[repr(align(16))]` on a struct, `#[unsafe(link_section = ".dma")]` and
 /// `#[align(32)]` on a top-level variable, `#[intrinsic]` on a function of
 /// klc's own libraries.
 #[derive(Clone, Debug)]
@@ -85,6 +85,9 @@ pub struct Attr {
     pub args: Option<Vec<AttrArg>>,
     /// The string after `=`, and its span.
     pub value: Option<(Vec<u8>, Span)>,
+    /// `#[unsafe(name ...)]` (Rust 2024's spelling of an unsafe attribute,
+    /// `link_section`): the `unsafe` keyword's span.
+    pub unsafe_: Option<Span>,
     /// From `#` to `]`.
     pub span: Span,
 }

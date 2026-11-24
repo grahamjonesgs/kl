@@ -46,7 +46,9 @@ syn keyword klBuiltin     print eprint alloc free append panic take swap clone f
 " Milestone H: layout queries, atomic operations, and attributes `#[...]`
 syn keyword klBuiltin     size_of align_of offset_of
 syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_\(add\|sub\|and\|or\|xor\|max\|min\)\)\ze\s*("
-syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber
+" `#[unsafe(link_section = ".x")]`: an unsafe attribute, as Rust 2024's
+syn keyword klAttrUnsafe  unsafe contained
+syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttrUnsafe
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|bool\|str\|String\|Option\|Result\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
@@ -122,6 +124,7 @@ hi def link klFnDecl        Function
 hi def link klTypeDecl      Type
 hi def link klSelf          Special
 hi def link klAttribute     PreProc
+hi def link klAttrUnsafe    Statement
 hi def link klCall          Function
 hi def link klTypeName      Type
 hi def link klVariant       Constant

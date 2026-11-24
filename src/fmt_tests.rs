@@ -570,9 +570,11 @@ fn quick_syntax() {
 fn hardware_syntax() {
     // Milestone H: attributes, layout queries, address casts.
     is(
-        "# [ repr ( C , packed ) ]\nstruct H { a: u8 }\n#[align( 32 )]\n#[link_section=\".dma\"]\nvar B: [ 4 ]u8 = [0; 4];\n",
-        "#[repr(C, packed)]\nstruct H { a: u8 }\n#[align(32)]\n#[link_section = \".dma\"]\nvar B: [4]u8 = [0; 4];\n",
+        "# [ repr ( C , packed ) ]\nstruct H { a: u8 }\n#[align( 32 )]\n#[ unsafe ( link_section=\".dma\" ) ]\nvar B: [ 4 ]u8 = [0; 4];\n",
+        "#[repr(C, packed)]\nstruct H { a: u8 }\n#[align(32)]\n#[unsafe(link_section = \".dma\")]\nvar B: [4]u8 = [0; 4];\n",
     );
+    // Milestone H review: the unsafe spelling is kept as written.
+    kept("#[unsafe(link_section = \".kl_dma\")]\nvar C: u8 = 0;\n\nunsafe fn f() {}\n");
     is(
         "fn main() {\n    let n = size_of( H ) + align_of(( u8 , u32 )) + offset_of( H , a );\n    let a = &x as u64;\n}\n",
         "fn main() {\n    let n = size_of(H) + align_of((u8, u32)) + offset_of(H, a);\n    let a = &x as u64;\n}\n",

@@ -414,7 +414,10 @@ Chapter 14.
 #[repr(packed)]                on a struct: no padding, alignment 1 (also #[repr(C, packed)])
 #[repr(align(N))]              on a struct: at least N-aligned (N a power of two, 1 to 65536)
 #[align(N)]                    on a top-level variable: at least N-aligned
-#[link_section = ".name"]      on a top-level variable: the ELF section it goes in
+#[unsafe(link_section = ".name")]
+                               on a top-level variable: the ELF section it goes in
+                               (not the toolchain's: .init_array, .text, .tdata...;
+                               in .bss and .sbss only a variable starting as zero)
 size_of(T)  align_of(T)  offset_of(T, field)       compile-time integers
 p as u64                       a pointer's address (a view or raw pointer)
 a as *raw T                    a raw pointer from a u64 address

@@ -1,6 +1,6 @@
 //! Attributes (milestone H): `#[repr(packed)]`, `#[repr(align(N))]` and
-//! `#[repr(C)]` on a struct; `#[link_section = ".name"]` and `#[align(N)]`
-//! on a top-level variable; `#[intrinsic]` on a function of klc's own
+//! `#[repr(C)]` on a struct; `#[unsafe(link_section = ".name")]` and
+//! `#[align(N)]` on a top-level variable; `#[intrinsic]` on a function of klc's own
 //! libraries (lib/cpu.kl). Rust's syntax and, where Rust has one, its
 //! spelling. The parser keeps them as written (ast::Attr); this checks them
 //! and says what they mean.
@@ -35,6 +35,76 @@ fn unknown(a: &Attr, on: &str, known: &[&str], diags: &mut Diags) {
     );
 }
 
+/// `#[unsafe(...)]` around an attribute that isn't unsafe (Rust: "`align`
+/// is not an unsafe attribute"). Only `link_section` is.
+fn not_unsafe(a: &Attr, diags: &mut Diags) {
+    if let Some(at) = a.unsafe_.filter(|_| a.name.name != "link_section") {
+        diags.push(
+            Diag::error(at, format!("`{}` isn't an unsafe attribute", a.name.name))
+                .help(format!("write it without `unsafe(...)`: `#[{}...]`", a.name.name))
+                .note(None, "only `link_section` is written `#[unsafe(...)]`"),
+        );
+    }
+}
+
+/// Sections the loader, the C runtime or the linker give a meaning to: a
+/// variable put in one would run as code (`.init_array`, `.text`, `.init`),
+/// become thread-local (`.tdata`), be made read-only after relocation
+/// (`.data.rel.ro`) or break the program's linking (`.got`, `.eh_frame`,
+/// `.debug_info`), whatever Kl's checks say. A name ending in `*` is
+/// refused with any suffix (`.init_array.100`, `.text.hot`, `.eh_frame_hdr`);
+/// another as written or followed by `.` and more (`.init.x`). A name and
+/// why.
+const RESERVED_SECTIONS: &[(&str, &str)] = &[
+    (".init_array*", "the C runtime calls each word in it as a function before `main`"),
+    (".fini_array*", "the C runtime calls each word in it as a function after `main`"),
+    (".preinit_array*", "the C runtime calls each word in it as a function before `main`"),
+    (".ctors*", "the C runtime calls each word in it as a function before `main`"),
+    (".dtors*", "the C runtime calls each word in it as a function after `main`"),
+    (".init", "it holds code the C runtime runs before `main`"),
+    (".fini", "it holds code the C runtime runs after `main`"),
+    (".text*", "it holds the program's code, which isn't writable"),
+    (".tdata*", "it holds thread-local data, which isn't addressed as an ordinary variable"),
+    (".tbss*", "it holds thread-local data, which isn't addressed as an ordinary variable"),
+    (".data.rel.ro*", "the loader makes it read-only once the program is relocated"),
+    (".got*", "the dynamic linker fills it with addresses"),
+    (".plt*", "it holds the code that calls shared libraries"),
+    (".eh_frame*", "the unwinder reads it as call-frame information"),
+    (".gcc_except_table*", "the unwinder reads it as exception tables"),
+    (".dynamic*", "the dynamic linker reads it"),
+    (".dynsym*", "the dynamic linker reads it"),
+    (".dynstr*", "the dynamic linker reads it"),
+    (".hash", "the dynamic linker reads it"),
+    (".gnu.hash*", "the dynamic linker reads it"),
+    (".gnu.version*", "the dynamic linker reads it"),
+    (".rel", "the linker reads it as relocations"),
+    (".rela", "the linker reads it as relocations"),
+    (".interp*", "it names the program's dynamic linker"),
+    (".note*", "the linker and the loader read it as notes"),
+    (".debug*", "it holds debugging information, which isn't loaded"),
+    (".zdebug*", "it holds debugging information, which isn't loaded"),
+    (".stab*", "it holds debugging information, which isn't loaded"),
+    (".comment", "it isn't loaded"),
+    (".symtab", "it holds the symbol table, which isn't loaded"),
+    (".strtab", "it holds the symbol table's names, which aren't loaded"),
+    (".shstrtab", "it holds the section names, which aren't loaded"),
+];
+
+/// Is `name` one of RESERVED_SECTIONS? Its pattern (without `*`) and why.
+pub fn reserved_section(name: &str) -> Option<(&'static str, &'static str)> {
+    RESERVED_SECTIONS.iter().find_map(|&(p, why)| match p.strip_suffix('*') {
+        Some(stem) => name.starts_with(stem).then_some((stem, why)),
+        None => (name == p || name.strip_prefix(p).is_some_and(|r| r.starts_with('.'))).then_some((p, why)),
+    })
+}
+
+/// Does LLVM make a section of this name NOBITS (zero-filled at load, so
+/// it can't hold a non-zero initial value)? `.bss`, `.sbss`, `.lbss` and
+/// their suffixed forms, as LLVM's getELFKindForNamedSection.
+pub fn nobits_section(name: &str) -> bool {
+    [".bss", ".sbss", ".lbss"].iter().any(|p| name == *p || name.strip_prefix(p).is_some_and(|r| r.starts_with('.')))
+}
+
 /// `N` of `align(N)`: a power of two from 1 to MAX_ALIGN.
 fn align_arg(name: &str, args: &[AttrArg], span: Span, diags: &mut Diags) -> Option<u128> {
     match args {
@@ -63,6 +133,7 @@ pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
     let mut packed_at: Option<Span> = None;
     let mut align_at: Option<Span> = None;
     for a in attrs {
+        not_unsafe(a, diags);
         if a.name.name != "repr" {
             unknown(a, "a struct", &["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]"], diags);
             continue;
@@ -135,8 +206,8 @@ pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
     r
 }
 
-/// A top-level variable's attributes: `#[link_section = ".name"]` and
-/// `#[align(N)]`.
+/// A top-level variable's attributes: `#[unsafe(link_section = ".name")]`
+/// and `#[align(N)]`.
 pub fn global_attrs(attrs: &[Attr], diags: &mut Diags) -> GlobalAttrs {
     let mut g = GlobalAttrs::default();
     let mut seen: Vec<(&str, Span)> = Vec::new();
@@ -149,22 +220,40 @@ pub fn global_attrs(attrs: &[Attr], diags: &mut Diags) -> GlobalAttrs {
         match n {
             "link_section" => {
                 seen.push((n, a.span));
+                // Unsafe, as in Rust 2024: a section's name can make a
+                // variable code or data the loader acts on.
+                if a.unsafe_.is_none() {
+                    diags.push(
+                        Diag::error(a.span, "`link_section` is an unsafe attribute: write `#[unsafe(link_section = \"...\")]`")
+                            .note(None, "the section a variable goes in decides what the linker and the loader do with it, which Kl's checks can't see")
+                            .help("wrap it in `unsafe(...)`, as Rust 2024 does: `#[unsafe(link_section = \".dma\")]`"),
+                    );
+                    continue;
+                }
                 match (&a.value, &a.args) {
                     (Some((text, at)), None) => {
                         let ok = !text.is_empty() && text.iter().all(|&c| c.is_ascii_graphic() && c != b'"' && c != b'\\' && c != b',');
-                        if ok {
-                            g.section = Some(String::from_utf8_lossy(text).into_owned());
-                        } else {
+                        let name = String::from_utf8_lossy(text).into_owned();
+                        if !ok {
                             diags.push(
                                 Diag::error(*at, "a section's name must be printable ASCII without spaces, quotes, backslashes or commas")
-                                    .note(None, "for example `#[link_section = \".dma\"]`"),
+                                    .note(None, "for example `#[unsafe(link_section = \".dma\")]`"),
                             );
+                        } else if let Some((p, why)) = reserved_section(&name) {
+                            diags.push(
+                                Diag::error(*at, format!("a variable can't go in the section `{name}`: {why}"))
+                                    .note(None, format!("`{p}` and the sections named after it are the toolchain's, even in `unsafe`"))
+                                    .help("give the section a name of its own, such as `.kl_dma`"),
+                            );
+                        } else {
+                            g.section = Some(name);
                         }
                     }
-                    _ => diags.error(a.span, "`link_section` takes the section's name: `#[link_section = \".dma\"]`"),
+                    _ => diags.error(a.span, "`link_section` takes the section's name: `#[unsafe(link_section = \".dma\")]`"),
                 }
             }
             "align" => {
+                not_unsafe(a, diags);
                 seen.push((n, a.span));
                 if a.value.is_some() {
                     diags.error(a.span, "`#[align(N)]` takes the alignment in parentheses, not `=`");
@@ -176,12 +265,16 @@ pub fn global_attrs(attrs: &[Attr], diags: &mut Diags) -> GlobalAttrs {
                 }
             }
             "repr" => {
+                not_unsafe(a, diags);
                 diags.push(
                     Diag::error(a.span, "`#[repr(...)]` goes on a struct, not on a variable")
                         .help("to align a variable, write `#[align(N)]`"),
                 );
             }
-            _ => unknown(a, "a top-level variable", &["#[link_section = \"NAME\"]", "#[align(N)]"], diags),
+            _ => {
+                not_unsafe(a, diags);
+                unknown(a, "a top-level variable", &["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"], diags)
+            }
         }
     }
     g
@@ -192,6 +285,7 @@ pub fn global_attrs(attrs: &[Attr], diags: &mut Diags) -> GlobalAttrs {
 pub fn fn_attrs(attrs: &[Attr], library: bool, diags: &mut Diags) -> bool {
     let mut intrinsic = false;
     for a in attrs {
+        not_unsafe(a, diags);
         match a.name.name.as_str() {
             "intrinsic" if library => {
                 if a.args.is_some() || a.value.is_some() {
@@ -226,7 +320,7 @@ pub fn fn_attrs(attrs: &[Attr], library: bool, diags: &mut Diags) -> bool {
 }
 
 /// An attribute as written, in the formatter's spacing (`#[repr(C,
-/// packed)]`, `#[link_section = ".dma"]`): for `klc doc`.
+/// packed)]`, `#[unsafe(link_section = ".dma")]`): for `klc doc`.
 pub fn shown(a: &Attr) -> String {
     fn args(xs: &[AttrArg]) -> String {
         let parts: Vec<String> = xs
@@ -239,13 +333,15 @@ pub fn shown(a: &Attr) -> String {
             .collect();
         parts.join(", ")
     }
-    let mut s = format!("#[{}", a.name.name);
+    let mut s = a.name.name.clone();
     if let Some(xs) = &a.args {
         s.push_str(&format!("({})", args(xs)));
     }
     if let Some((v, _)) = &a.value {
         s.push_str(&format!(" = \"{}\"", String::from_utf8_lossy(v)));
     }
-    s.push(']');
-    s
+    if a.unsafe_.is_some() {
+        s = format!("unsafe({s})");
+    }
+    format!("#[{s}]")
 }
