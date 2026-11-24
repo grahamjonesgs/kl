@@ -495,11 +495,20 @@ wins (pure software) alongside. User generics reverse §2 of the plan's
 a generic body is checked once, against its parameters' bounds, and
 compiled by monomorphization. Same route as Q–N.
 
+Graham's answers before an unattended stretch (2026-11-24): build U and Q2
+in parallel, then W, without waiting for him, and stop after W; U's design
+goes in plan §23 first and gets an independent Opus review before the
+build; merge and push each milestone after its review and the board, and
+update /usr/bin/klc, the guide page and the extension; Q2 also takes the C
+interop extras of §2 (varargs, C unions and bitfields, `extern let`, a Kl
+library without `main`). Open design choices: decided by Claude, marked
+"for Graham to review".
+
 | # | Milestone | Status |
 |---|---|---|
 | U | User generics: generic functions, structs, enums and `impl` blocks, monomorphized; built-in bounds (W turns them into traits); plan §23 | chosen; the design first, then the build, on branch `generics` |
 | W | Traits: `trait`, `impl Trait for T`, user bounds replacing U's built-in ones, ordering and equality on structs and enums (Rust's `derive`) | chosen, after U |
-| Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; plan §24 | chosen; on branch `quick2`, alongside U |
+| Q2 | Quick wins 2: range patterns, `x @ p`, `..` in tuple and variant patterns, range values; the TLB instructions and SYSCALL as intrinsics, `packed(N)`, heap allocation aligned beyond 8, weaker atomic orderings and atomics on `bool`; a one-shot timer for `every` under Linux; `{:e}` and more `f64` constants; C interop extras (varargs, C unions and bitfields, `extern let`, a Kl library without `main`); plan §24 | chosen; on branch `quick2`, alongside U |
 
 ## 2. Open: the language
 
