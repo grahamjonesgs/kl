@@ -184,7 +184,7 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address); the others on integers, and on strings and slices and arrays of integers in lexicographic order (bytes unsigned, then the length) |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address); the others on integers, and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 

@@ -369,7 +369,7 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
                 Item::Every(e) if m != 0 => {
                     diags.push(
                         Diag::error(e.span, format!("an `every` handler must be in the program's file, not in module `{mname}`"))
-                            .note(None, "a program has one `every`, so it belongs to the program")
+                            .note(None, "the `every` handlers share the program's one timer, so they belong to the program")
                             .help("write the `every` in the program's file, and call the module's functions from it"),
                     );
                     continue;
