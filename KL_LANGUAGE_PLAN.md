@@ -3828,10 +3828,12 @@ fixed (below). `cargo test` 4283/4283 and 82 unit tests, debug and release
 108/108; tests/ir.sums: every recorded hash unchanged but
 tests/hw/cpu_mock's two (its program changed in the review), 52 lines
 added (H's and the review's new programs); target/kl-native.tar.gz rebuilt
-from the clean tree (with the review's programs in its check.sh). Not yet
-merged or run on the board: on the board's Linux, run/atomic_every and
-run/cpu_user are the first user-mode runs of LR/SC through Kl and of MFSR
-TP/CYCLE/STATUS and DCBZ in user mode, which the emulator can't show.
+from the clean tree (with the review's programs in its check.sh). Merged
+b7b47b3 (2026-11-24). Board: Linux 470/470 normal and checked (run/atomic_every
+and run/cpu_user, the first user-mode runs of LR/SC through Kl and of MFSR
+TP/CYCLE/STATUS and DCBZ in user mode, pass), the board's klc 76/76,
+/usr/bin/klc updated; bare metal 9/10 normal and checked, atomic_ticks
+included (reaction waited for switch 0, which was up: it needs a person).
 
 The mock's device behaviour (klrt.c, the mock's comment; klausscc's
 src/emu/mmio.rs is the reference):
