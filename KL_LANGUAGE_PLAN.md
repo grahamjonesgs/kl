@@ -10245,6 +10245,45 @@ are marked as such; the rest is decided by Claude, for Graham to review.
   expectations (three lines: the article twice, `let e: i64 = E.m;` now
   the mismatch).
 
+**The verification's findings** (2026-11-25, ~/.cache/kl-fixes-review/
+verify.md: all ten findings above verified fixed, main against X still
+identical; four new ones, 2 MINOR and 2 NIT, each fixed with a regression
+test):
+
+- **MINOR N1 (X11), X16 7a3e19c**: the `drop(x);` fix ignored views of
+  the local: `let p = &z; z = look(p);` got `drop(z);` before the
+  assignment, and `let p = &x; defer peek(p);` got one before a `return`
+  and at the body's end, each "cannot move ... while a view of ... is in
+  use". The supervisor's ruling: ask the borrow checker's own facts. The
+  borrow graph marks where a fix would go (`Ev::Mark`: before an
+  assignment to a local, a `return`, the body's end, only where code is
+  reachable; no other analysis looks at it), and loans.rs
+  `allowed_moves` answers from the loans' own dataflow and liveness (the
+  same `fixpoint` `run` uses, now shared) where moving each tracked
+  local conflicts with no live view of it (XD12). tests/lsp/drop_fixes/
+  views.kl in `quick_fix_drop_warning_applied` (the three repros and a
+  view no longer used, which keeps its fix).
+- **MINOR N2 (X11), X16**: the fix before `z = v` didn't check for a
+  local or parameter named `drop` (the exit fixes did). Each assignment
+  now records its scope, and the fix needs `names_local` there too.
+  views.kl (`let drop = 1;`, a parameter `drop: i64`).
+- **NIT N3 (X12), X17 c809e9f**: `Self.clone` inside `impl<T> S<T>` said
+  "`S<T>` isn't `Clone`" with no reason. `bare_generic_self_ok` (the
+  bare, explicit and `Self` forms) now says why as the call forms do: a
+  type parameter without the bound gets "`T` isn't `Clone`" with U's
+  help and quick fix (`impl<T: Clone> S<T>`); an instance holding a part
+  without the trait, `why_text`'s words (a `Q` with a `Drop`).
+  tests/fail/fixes_review_self_bound, lsp_tests.rs
+  `quick_fix_self_trait_fn_bound`.
+- **NIT N4 (X3), X18**: klc doc's "Automatic" listed `Copy` and `Eq` for
+  a type that grows without end (`enum Ex<T> { Nil, More(T, box
+  Ex<Option<T>>) }`), which klc refuses at its declaration. klc doc keeps
+  names::collect's errors, and a struct or enum with one inside its
+  declaration gets no "Automatic" (XD13). doc_tests.rs
+  `automatic_traits_refused_type`; X3's own `automatic_traits` program
+  had such an error (an enum `T` beside a parameter `T`, refusing its
+  `W<T>`): its enum renamed `Tg`, the expectations unchanged.
+
 ### 26.2 Decisions (decided by Claude, for Graham to review)
 
 - **XD1.** X1 also covers enums (a trait's function of an enum as a value,
@@ -10324,6 +10363,18 @@ are marked as such; the rest is decided by Claude, for Graham to review.
   where the expected type is no function type (`let e: i64 = E.m;`, which
   said "can't infer `T`"); an expected type holding type parameters (a
   generic function's argument) keeps "can't infer" (XD1).
+- **XD12.** (The verification's N1, X16.) "May a move of the local go
+  here" is asked of the loans through a marker event at each place a fix
+  could go, rather than by extending `reads_local` and the `defer` set
+  through view sources: the loans' answer is the one the move's own
+  check gives, views of views and copies included. A marker made more
+  than once (a deferred statement, once per way out) allows the fix only
+  if every copy does; one in code no way reaches allows nothing. The
+  marker changes no other analysis (each ignores it) and no IR.
+- **XD13.** (The verification's N4, X18.) A type whose declaration klc
+  refuses gets no "Automatic" section at all, rather than an empty one
+  or a note: klc doc documents programs that don't compile, and says
+  nothing of traits for a type that doesn't exist.
 
 ### 26.3 Status
 
@@ -10372,3 +10423,16 @@ debug and release (5698 and 110 before the fixes); editors/vscode-test
 0.7.0; the language server's quick fixes changed). The board kits: not
 rebuilt yet after the fixes (the supervisor's board run was using this
 worktree's kits of X10).
+
+**After the verification's fixes** (X16 7a3e19c, X17 c809e9f, X18
+9fe8abc, X19 this text): the comparison rerun, main's klc against X's:
+IR without `-g` 0 differences in 1947 builds (their diagnostics
+identical), main's 277 tests/fail programs the same diagnostics but
+traits_review_b_formatter's, as before (the marker event changes no IR
+and no diagnostic). tests/ir.sums unchanged (no new run test). New:
+tests/lsp/drop_fixes/views.kl, tests/fail/fixes_review_self_bound,
+three unit tests (`quick_fix_self_trait_fn_bound`,
+`automatic_traits_refused_type`, the applied-fix test's new program).
+Counts: `cargo test` 5722/5722 and 114 unit tests, debug and release;
+editors/vscode-test 62 + 13 unit, 53 end to end, all passing. The board kits: still X10's, not rebuilt
+(the supervisor's board run holds them).

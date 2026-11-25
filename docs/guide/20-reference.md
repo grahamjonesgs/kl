@@ -823,7 +823,8 @@ each module's source. It documents `pub` items (all with `--private`, never
 `test fn`s or handlers): functions, structs and fields, enums and
 variants, constants and variables, a type's methods and trait
 implementations under it (and "Automatic": the prelude's traits it has
-without an `impl`, as klc's checker decides them from the declarations),
+without an `impl`, as klc's checker decides them from the declarations;
+none for a type whose declaration klc refuses),
 a trait's `impl`s of every module, and every device as a table of
 registers. The program must parse and its modules be found, but it isn't
 type-checked: signatures are shown as written. The

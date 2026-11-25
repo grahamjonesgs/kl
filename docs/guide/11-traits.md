@@ -841,7 +841,8 @@ the entry of each struct, union and enum lists its trait implementations
 (its derives and `impl`s, from any module) and, under "Automatic", the
 prelude's traits it has without one (equality, `Clone`, `Debug`,
 `Display`, and `Copy` where structural, as klc decides them; a generic
-type's for type arguments that have them); the built-ins page shows each
+type's for type arguments that have them; none for a type klc refuses);
+the built-ins page shows each
 prelude trait's declaration and which methods an `impl` must write and
 which are provided. Write `#[derive(...)]` on the line before its item:
 `klc fmt` moves it there.
