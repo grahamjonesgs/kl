@@ -8811,8 +8811,8 @@ function a helper calls is lowered.
 The backstop (32 levels) stays.
 
 **The handler rules** (check.rs `contexts`): a function reached from a
-handler may not allocate, wait or write unshared variables, including what
-it calls. A call that resolves to an `impl` is followed to it; an operation
+handler may not use the heap or wait where nothing can run (chapter 18's
+rules), including what it calls. A call that resolves to an `impl` is followed to it; an operation
 on a concrete type with user implementations is followed to them; and in
 generic code, as U counts a `clone` of a `T` as heap use, an operation or
 trait call on a parameter counts as calling every user implementation of
@@ -9427,7 +9427,8 @@ finding.
 
 Status: designed (W0, 4a317eb), reviewed (0 BLOCKER, 5 MAJOR, 21 MINOR, 13
 NIT) and revised (this version; §25.19), on branch `traits`; **built**
-(W1 to W6, §25.20), to be reviewed.
+(W1 to W6, §25.20), reviewed (2 BLOCKER, 8 MAJOR, 28 MINOR, 25 NIT) and
+the review's findings fixed (W7 to W34, §25.20's "The review's fixes").
 
 ### 25.19 The design review
 
@@ -9717,3 +9718,310 @@ doc's per-type "Trait implementations" and "Automatic" sections and the
 `drop(x);` for D23's warning; the `traits_names` run test (the names are checked by tests/debug/traits and
 tests/ir.sums).
 
+**The review's fixes** (2026-11-25; two independent reviews of the built
+milestone, ~/.cache/kl-traits-review/built: core.md, the language and its
+compilation, 2 BLOCKER, 4 MAJOR, 6 MINOR and 6 NIT; tools.md, the
+language server, the extension, `klc doc`, `klc fmt`, DWARF, the guide
+and regressions for programs without traits, 4 MAJOR, 22 MINOR and 19
+NIT; each finding reproduced before fixing, each fix with a regression
+test from its repro, in tests/{run,fail}/traits_review_*, tests/lsp/
+traits_review_c*, tests/debug/traits_review_d, doc_tests.rs and
+fmt_tests.rs). Graham's rulings are marked as such; the rest is decided
+by Claude, for Graham to review.
+
+- **BLOCKER (core B-1), W7 95fa9fa**: a `Drop` impl's bounds were never
+  checked, so an instance not meeting them ran a `drop` written for them
+  (`impl<T: Copy> Drop for G<T>` copying a String out and dropping it: a
+  double free from safe code; a klc panic for `T: Shape`; an invalid
+  `Ordering` for `T: Ord`). Graham's ruling, Rust's E0367: a struct's or
+  enum's parameters take no bounds, so an `impl Drop`'s can't either
+  ("`impl Drop for G<T>` can't bound `T`: a `Drop` is for every `G<T>`",
+  with a fix removing them). The refused `impl` is kept for the rest of
+  the check, so its body and the type's drops aren't reported again (the
+  error stops the build before any instance). A `Drop` for one instance
+  (E0366) was already refused, as every per-instance `impl` is; its note
+  says a `Drop` is for every instance. Defence in depth: mono.rs never
+  makes an instance of an `impl` whose bounds the type's arguments fail
+  (mono_traits.rs `need`, `resolve_trait_call`: a "klc bug" diagnostic
+  instead). tests/fail/traits_review_a_drop_bounds.
+- **MAJOR (core M-2), W7**: a field's `Drop` was skipped when the outer
+  type had a `Drop` too (and ran when unrelated code dropped that field's
+  type elsewhere): `need` didn't descend into a type with its own `impl`.
+  It does for `Drop` (the drop helper drops the parts after the user's
+  `drop`); a type with a `Drop` and no recorded `drop` is an internal
+  error in the drop helper, and the debug build's recheck
+  (`recheck_drops`) reports it as a klc bug. tests/run/
+  traits_review_a_nested_drop (F16, F16b, `[dyn]`, box, payload, Option,
+  generic).
+- **BLOCKER (core B-2, tools D2), W13 7380497**: a `Formatter` could be
+  used as a value (`*f`, `take(f)`, `==`, `Some(f)`, `swap`, `keep(*f)`,
+  `print(*f)`): `take` zeroed the runtime's sink (a segfault), others
+  made klc panic. Graham's ruling: it is usable only through `*Formatter`
+  and its methods. The checker refuses an expression of type `Formatter`,
+  a value holding a `*Formatter` other than a view itself (`Some(f)`,
+  `(f, 1)`), a type argument that is or holds one, and `==`, `<`, `swap`,
+  `clone`, `append`, `free`, `panic` on one; `f.write`, `f.write_debug`,
+  `let g = f;` and passing `f` on to a `*Formatter` parameter stay. The
+  lowering's copy, load, store and take of a `Formatter` are internal
+  errors. Decided: a local copy of the view (`let g = f;`) is allowed, as
+  harmless as `f` itself. tests/fail/traits_review_b_formatter,
+  tests/run/traits_review_b_formatter.
+- **MAJOR (core M-1, tools D1), W8 2c949b1**: a type with a user `Drop`
+  was automatically `Clone`, by copying its bytes, so `clone` and two
+  `drop`s ran a `Drop` twice (the plan's own `CBuf`: a double free).
+  Graham's ruling, as in Rust: a type with a user `Drop` is never `Clone`
+  automatically; `clone` of it needs a user `impl Clone`, and a type
+  holding one (a field, an element, a variant's value, a box's target) is
+  `Clone` only through that part's `impl Clone` (check/ops.rs
+  `drop_uncloned`, `Why::Drop`, after `os.File`'s pattern): `clone(x)`,
+  `x.clone()`, `Clone.clone(&x)`, `T: Clone`, `[dyn]`/arrays/Option/boxes
+  of one are refused with "implement `Clone` for `CBuf`". Decided:
+  `#[derive(Clone)]` on such a type is refused too ("write `impl Clone for
+  D`"): Kl's derive of `Clone` only states what the type has. The move
+  error no longer offers `clone(x)` for it. tests/fail/
+  traits_review_a_clone_drop, tests/run/traits_review_a_clone_drop.
+- **MAJOR (core M-3), W14 529d493**: a derived `cmp` returned an invalid
+  `cmp.Ordering` (2) when a field's `partial_cmp` gave `None` (B4's one
+  helper per type compared fields with `partial_cmp` even for `cmp`).
+  Graham's ruling: a derived `cmp` calls each field's `cmp`, as Rust's
+  derive does, and never yields an invalid `Ordering`. A second, total
+  comparison helper per type (`gen_order(.., total)`) calls a part's own
+  `Ord.cmp` where it has one and klc's total order otherwise;
+  `partial_cmp`, `<` and `lt` keep the partial one. Decided: a second
+  helper rather than a flag (each stays a straight-line comparison).
+  tests/run/traits_review_b_cmp (F04 against Rust's output).
+- **MAJOR (core M-4), W15 fd1e24c**: `append` to a String wrote a C-like
+  enum's variant name, ignoring its user `Display`/`Debug` (print and
+  format honoured them). Such a value goes through `format_temp`, as the
+  values the runtime can't print do. tests/run/traits_review_b_append.
+- **MAJOR (tools T1), W21 be0428f**: the extension (a hand-written client)
+  never registered an implementation provider, so Go to Implementation
+  found nothing. Graham's ruling: registered (`textDocument/
+  implementation`), with an end-to-end check; the extension stays 0.7.0
+  (W's own, unreleased), its changelog entry corrected.
+- **MAJOR (tools T2), W20 8ab6e42, W22 adc1cbd, W24 3bc31f9**: the guide's
+  chapter 21 and the extension's README promised language-server features
+  that weren't built. Graham's ruling: build the most valuable ones, and
+  make the docs say exactly what exists. Built: renaming a trait's method
+  across the trait, every `impl` and every call (from any of them;
+  refused when another method of the trait, an implementing type's
+  function, field or variant, or another trait's method the type has
+  takes the name, and for the prelude's methods); `==`, `!=`, `<`...,
+  `print`, `format`, `append`, `f.write`, `clone` and `drop` lead to the
+  type's own `impl` in hover, go to definition, go to implementation and
+  references (for a value whose own type has the `impl`, outside generic
+  code; the checker records them, `ide::op`, only for the server); hover
+  on a call says what answers it (the `impl`, the provided body, a
+  derive, Kl, or each instance's), on a trait its declaration with its
+  methods; completion after `T.`, `Shape.`, `Self.` and a type's traits'
+  functions after `Square.`, traits after `impl `, `trait X: ` and in
+  `#[derive(`, an `impl`'s missing methods inside it; go to
+  implementation at a call on a known type and from an `impl`'s method to
+  the trait's declaration. `klc doc` (W24): each type's "Trait
+  implementations" (derives and `impl`s from any module), a trait's
+  `impl`s from every module, and the prelude's traits with their
+  declarations and which methods an `impl` writes. Not built (decided):
+  `klc doc`'s "Automatic" list of the prelude traits a type has without an
+  `impl` (klc doc parses but doesn't check, and the list would add a
+  section to every U program's pages). Chapter 21 and the README describe
+  exactly this.
+- **core m-1, W16 e5ada0d**: Graham's ruling: `print` (and `format`,
+  `append`, `f.write`) at the top of a view or a box uses the target's
+  `Display`, as Rust does and as U printed views; inside other values,
+  `Debug`. A view of a String or str prints as before (the path needs a
+  user `Display`), so U's output and IR are unchanged. The recursion
+  warning also catches `f.write(self)`. tests/run/traits_review_b_print_view.
+- **tools R2, W16**: a nested panic in a `--checked` build printed a line
+  break U didn't (`panic_head`'s W3c flag applied to every nested panic).
+  The lowering wraps a call of a user `fmt` in `kl_fmt_enter`/
+  `kl_fmt_leave` (klrt.c, declared on first use, so only W's IR has
+  them), and only a panic inside a user `fmt` starts a new line.
+  Decided: runtime calls rather than a trampoline, so LLVM still sees
+  direct calls. tests/run/traits_review_b_checked_panic, _checked_unwrap.
+- **core m-2, W9 ab4b4c4**: the zero test still read padding inside
+  arrays and C-laid or packed structs, so a `Drop` could run on a zero
+  value depending on stack garbage. `gen_zero` tests an array of structs
+  or enums element by element (a loop), a packed struct field by field
+  (`align 1` loads), a bitfield struct by its fields' values.
+  tests/run/traits_review_a_zero_padding.
+- **core m-3, W17 3b28f31**: Graham's ruling: `clone(x)`, `x.clone()` and
+  `Clone.clone(&x)` agree; on a `Copy` instance all copy (`resolve_method`
+  gives `Builtin` for `Clone.clone` on a type that owns nothing). The
+  ruling's warning was not needed: a non-generic `Copy` type with its own
+  `impl Clone` was already an error; a generic `impl Clone` runs for the
+  instances that own memory (the guide says so).
+  tests/run/traits_review_b_clone_copy.
+- **core m-4, W10 d0fb9bd**: `drop` in a handler: the hand-written twin
+  was refused, the generic one accepted. Decided, one rule for both: a
+  `drop` is heap use only when the type owns heap memory (`owns_heap`); a
+  type with only a `Drop` is fine, its `drop` body followed and checked
+  as handler code. tests/run/traits_review_a_handler_drop, tests/fail/
+  traits_review_a_handler_drop, _handler_gdrop.
+- **core m-5, W11 794875b**: an operation running the program's `impl`s
+  (`==`, `<`, `cmp`, `clone`, `drop`, printing, `append`) on a type holding
+  a parameter wasn't a D11 edge, so only the 32-level backstop stopped
+  an expanding cycle through one. check/traits.rs `operation_edges` gives
+  them the edges trait calls get, at each part the helpers visit, only
+  for traits the program implements (no U program gains an edge): D11's
+  "`==` gives `T` the type `Wrap<T>` on a path that comes back to it".
+  tests/fail/traits_review_a_operator_cycle.
+- **core m-6, tools D10, W18 ca5d578**: internal names reached users:
+  `impl#176.name` in the one-input rule's errors, `impl#29::eq` in the
+  handler notes, `impl#32.clone` at the backstop, `gdrop<Option<Option<
+  box:i64>>>`, `$cmp.Ordering` in run-time printing and a match's panic.
+  A trait `impl`'s method is named as written, `P.name` (`Wrap<i64>.eq`
+  for an instance; `Program::fn_shown`), instances with types as written,
+  `$cmp` as `cmp`; U's functions keep their texts. "type str has no
+  method `size`" no longer notes "built-in types have none" when a trait
+  the file sees has that method: "a trait's method can't be called on a
+  `str`, a view", or "`size` is a method of the trait `Size`, which a
+  `bool` doesn't implement" (a refused program's note, changed for U
+  programs too: see "Invariant 1" below). tests/fail/
+  traits_review_b_names_*, _no_method.
+- **tools R3, W18**: D23's help "`drop(x)` frees a value ..." was given
+  where the module's own `drop` hides the prelude's: only where `drop` is
+  the prelude's (`Program::drop_hidden`), in klc and the language server.
+  tests/fail/traits_review_b_own_drop.
+- **tools R1, W23 18e9b84**: names a failed `use m.{x}` brought in weren't
+  reported at their uses (main 5 errors, W 3): `Modules::key`'s
+  one-module shortcut counted the prelude's modules. Graham's ruling:
+  restore main's behaviour: `Modules::lone` counts only the program's
+  modules (and lib/cmp.kl when the program uses it). The audit (main's
+  683 programs, the guide's, the review's edge programs, stderr against
+  main's klc) found no other "one module" assumption. tests/fail/
+  traits_review_d_missing_module (U's diagnostics exactly).
+- **tools T3-T11, T14, T16-T18, R4, R5, R10, W20**: in the language
+  server: a program's trait in a bound by name, not `?` (T3); the outline
+  lists trait and `impl` methods once, under them (T4); workspace symbols
+  list traits (T5); "implement the missing methods" writes types as the
+  `impl`'s file names them, adds `use cmp;` when needed, and puts the
+  methods on lines of their own (T6); signature help on a trait method
+  called with `.` leaves the receiver out (T7); `$cmp` shown as `cmp`
+  (T8); completion after `x.` offers the prelude's methods a type has
+  (`eq`, `ne`, `clone`, `max`, `cmp`; not `drop`; `fmt` where written),
+  `write`/`write_debug` after `f.`, the program's traits and `drop` at a
+  statement (T9); go to definition from `Shape.area(&r)` with `Self` known
+  goes to the `impl` (T10); a trait brought in by `use m.{Trait}` renames
+  and its references include the entry (T11); no `Self = Self`, `Self:
+  Shape` on `Self` in a trait (T14); go to definition on a prelude trait
+  opens klc's prelude.kl (T16); `trait` as a trait's completion detail
+  (T17); renaming to `trait`, `impl` or `derive` isn't refused for their
+  keyword uses (T18); klc's `cmp.max` kept apart from a program's own
+  cmp.kl (R4); references leave out klc's internal modules' uses of what
+  isn't declared there (R5); klc's library copies go to
+  ~/.cache/klc/lib/<hash of the text>/, so klcs of other versions don't
+  rewrite each other's (R10). tests/lsp/traits_review_c.
+- **tools T12, T13, T15, D3, W24**: klc doc (above, T2) and its chapter
+  numbers ("chapters 10 and 11", "reference chapter (20)"); an enum's
+  `#[derive(...)]` and a bounded `impl`'s bounds shown. doc_tests.rs
+  `traits_review_d_*`.
+- **tools T19, W25 7a4da3b**: `trait Display {}` says "`Display` can't
+  name a trait: the prelude has a trait `Display`, which every file sees".
+  Decided: a struct, enum, function, variable or module so named keeps
+  U's text ("the name of a bound (a trait from milestone W on)"), which U
+  programs reach; the language server's rename refusal likewise.
+  tests/fail/traits_review_d_trait_name.
+- **tools R6, W26 14369bb**: a program U refused for a reserved bound name
+  used as a bound (`struct Clone` and `T: Clone`) got cascading errors; a
+  bound with one of U's eight names is always the prelude's trait (the
+  item is refused by U's rule), so U's diagnostics come back byte for
+  byte. tests/fail/traits_review_d_reserved_bound.
+- **tools R7, R8, W27 ca7011d** (decided, no code change): klc doc's
+  source pages colour `Drop` and `Formatter` as the prelude's types, as U
+  coloured its bound names whatever a program declares (the highlighter
+  is lexical); in doc comments `drop`, `Drop`, `Formatter` link to the
+  built-ins page only when the program has no item of that name (then
+  the word does name the prelude's item). doc_tests.rs
+  `traits_review_d_own_names_win`.
+- **tools T22, W28 b20b79a; T23, W29 ab372ae**: Vim, the tmLanguage and
+  klc doc's highlighter don't take `trait` before `in` or `as` for the
+  keyword (`for trait in 0..3`); `klc fmt` puts `#[derive(...)]` on the
+  line before its item (§25.2). Declined, T23's trailing comma
+  (`Ord,)`): the formatter never changes tokens (its safety net checks
+  it), as with `f(1, 2,)` and `#[repr(C, packed,)]`. editors/vscode-test
+  test-pure.js, fmt_tests.rs `traits_review_d_derive_line`.
+- **tools T20, W30 84b9f1b**: with `-g`, the drop and comparison helpers
+  have an artificial subprogram, `drop<Holder>`, `cmp<Version>` (line 0,
+  no linkage name), so `bt` names them and `b drop<Holder>` stops there.
+  Non-`-g` IR is unchanged for every program; `-g` IR changes for six of
+  W's run tests only. tests/debug/traits_review_d.
+- **Declined, tools T21** (pre-existing on main): a breakpoint set by a
+  function's name stops before the parameters are stored (the parameter
+  stores carry the function's line, so LLVM puts `prologue_end` on the
+  first), and `frame variable *self` there reads garbage. clang's fix (no
+  location on those stores) would change the `-g` IR of every program
+  with parameters, U's included; left for a change of its own if Graham
+  accepts that. Chapter 21 says to use a line breakpoint.
+- **core NIT 1-3, W19 1a14fb6**: `Wrap.area(&w)` on a bare generic type
+  name infers `Self` from the arguments (not as a function value, a
+  limitation); a view of a box whose box has the `impl` is the receiver
+  itself (F10 prints Rust's 101); an unmet `impl` bound at a method call is
+  U's bound error ("`i64` isn't `Shape`, which `Stack<i64>.nm` needs of
+  `T`"), not "has no method". tests/run/traits_review_b_calls,
+  tests/fail/traits_review_b_impl_bound.
+- **Declined, core NIT 4** (decided): `assert_ne` keeps calling the type's
+  `ne`; testing `!(l == r)` as Rust's `assert_ne!` does would change the IR
+  of U's generic `assert_ne`. They differ only when a type's `eq` and `ne`
+  disagree; Known limitations says so.
+- **core NIT 5, tools D10 (third point), W8**: a type that moves only for
+  its `Drop` "has a `Drop`" (or "holds a `Tok`, which has a `Drop`") in the
+  messages of `for`, `[x; n]`, a `Copy` bound, the move error and
+  `#[derive(Copy)]`, not "owns memory". tests/fail/
+  traits_review_a_drop_words, _drop_moves.
+- **core NIT 6, W31 1fd8f1d**: §25.11's handler rules claimed code reached
+  from a handler may not "write unshared variables" (no such rule exists,
+  in U or W): corrected to chapter 18's rules. The guide's "Which method a
+  call means" says how B6 differs from Rust.
+- **tools D5-D9 and the docs NITs, W31; the documentation of the fixes,
+  W32**: chapter 20's device reference points at chapter 16 (D5);
+  chapter 11's handler paragraph says where the error is (D6); no claim of
+  tests in lib/cmp.kl (D7); the advice on two traits' associated
+  functions of one name (D8); `Copy` is owning no memory and having no
+  `Drop` (D9, chapters 10 and 20, klc doc); `Drop` can't be a bound; a
+  long list overflows the stack, take it apart yourself; a section per
+  trait in klc doc. W32: chapters 5, 6, 10, 11, 18, 20, 21, README.md and
+  klc doc's bound texts for the fixes above.
+- **Unchanged, noted** (decided): `Ord`'s `max`/`min`/`clamp`
+  (lib/prelude.kl) compare with `<`, where Rust's use `cmp`; they differ
+  only when a type's own `PartialOrd` and `Ord` disagree (Known
+  limitations).
+
+**Invariant 1 after the fixes.** tests/ir.sums: every line of main's
+file present and equal; W's own hashes changed only as the fixes
+intended (listed in the status below). Diagnostics of programs U
+refused, changed by the fixes: "type `str` has no method `x`" where a
+trait the file sees has a method `x` (the note, W18); otherwise R1 and R6
+restored U's texts where W had changed them. Also changed for every
+program (tools R9, which §25.20 didn't list): klc doc's built-ins page and
+`--lib`'s pages (atomic, cpu) give the guide's new chapter numbers; the
+language server copies klc's library to ~/.cache/klc/lib/<hash>/ (R10).
+Main's 683 programs give the same IR without `-g` and with it, and the
+same `klc fmt` output.
+
+Of the "not done" list above, the fixes built the rename of a trait's
+method across its `impl`s (and of a trait imported with `use m.{T}`),
+`==`/`<`/`print` to the user's `impl` (references, hover, definition,
+implementation), signature help's receiver form, completion of an `impl`'s
+missing methods, and klc doc's per-type "Trait implementations" with the
+`impl`s of other modules on a trait's entry. Still not done: klc doc's
+"Automatic" list, the quick fix inserting `drop(x);` for D23's warning
+(its help line says it), and the `traits_names` run test.
+
+Status: built on branch `traits` (W1–W6), main with U merged in,
+reviewed, and the review's findings fixed (W7–W34, above, W35 this text; every
+BLOCKER, MAJOR and MINOR; the NITs but T21, T23's trailing comma and core
+NIT 4, declined above): `cargo test` 5659/5659 and 106 unit
+tests, debug and release (5498 and 101 before the fixes); editors/
+vscode-test 62 + 13 unit, 53 end to end, all passing; tests/ir.sums: every hash recorded before W
+unchanged (main's lines all present and equal); W's own traits_derive,
+traits_panic, traits_panic_fmt, traits_prelude and traits_tour changed by
+the fixes (W14's total comparison helper, W16's `kl_fmt_enter`/`leave`
+around a user `fmt` and Top printing, W17's copy for `x.clone()` of a
+`Copy` instance, W18's `cmp.Ordering` text), the review's 11 new run
+tests added, on the three targets. W33: the language server's fuzz test
+runs on klc's 64 MB stack (the new tests/run files changed its random
+choice, and a broken const_chain.kl overflowed a test thread's 2 MB).
+Board, before the review's fixes (09ca6d2): Linux 610/610 normal and
+checked, the board's klc 89/89, bare metal 10/11 normal and checked
+(reaction waits for a switch: it needs a person). The board kits rebuilt
+from the clean tree after the fixes (tests/board.sh normal and `KL_CHECKED=1`, tests/board-baremetal.sh normal and checked, target/kl-native.tar.gz), to be run.
