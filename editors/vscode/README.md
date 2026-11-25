@@ -43,6 +43,15 @@ no npm, no build step.
   union or bitfield struct shows its fields with their widths, size and
   alignment, completion after `u.` lists a union's fields (a bitfield's
   detail `u8 bits 3`).
+- **Generics** (0.6.0): `impl<T>` is highlighted as `impl`, the eight
+  bounds (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`,
+  `Display`) as types; hover on a generic item shows its type parameters
+  and bounds, on a call its type arguments (`T = i64`), on a type
+  parameter its bounds; completion offers the bounds after `T:`, type
+  parameters as types, and after `s.` on an instance the methods whose
+  bounds it meets; F2 renames a type parameter; the light bulb adds a
+  missing bound. The debugger names instances as written
+  (`b max<i64>`, `Stack<i64>`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

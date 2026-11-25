@@ -6053,6 +6053,12 @@ What was built:
     code (the IR differs only in the instances' longer names), the same
     time and memory (peak RSS of klc). The board's time and memory are
     read off board-native's run.
+- **U6, editors**: Vim (editors/vim/syntax/kl.vim) and VS Code
+  (kl.tmLanguage.json) colour the eight bounds as types and `impl<...>` as
+  `impl`, the type after it as a type's name; the guide's HTML highlighter
+  (tools/build-guide-html.py) and klc doc's (markdown.rs) colour the
+  bounds as types. The extension is 0.6.0, its README's list of what each
+  version added says what generics bring.
 
 Decisions taken while building (decided by Claude, for Graham to review):
 
@@ -6100,8 +6106,8 @@ Decisions taken while building (decided by Claude, for Graham to review):
   `_`. A local's value is dropped at the function's end in the warning's
   place (Kl's locals are the function's), with a note at its declaration.
 
-Status: U1–U5 built on branch `generics`, quick2 merged in. Next: U6, U7
-(main merged again before U7, once Q2 is on it).
+Status: U1–U6 built on branch `generics`, quick2 merged in. Next: U7
+(main merged again before it, once Q2 is on it).
 
 ## 24. Milestone Q2: quick wins 2
 

@@ -52,6 +52,8 @@ syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_
 syn keyword klAttrUnsafe  unsafe contained
 syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttrUnsafe
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\|Range\|RangeInclusive\)\>"
+" The bounds of type parameters (milestone U), coloured as types.
+syn match   klType        "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations
@@ -82,9 +84,12 @@ syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
 syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\)\>"
-" impl Type { ... }: a type's methods; self, a method's receiver
+" impl Type { ... }: a type's methods; self, a method's receiver; a
+" generic impl<T> Type<T> (milestone U)
 syn match klContext "\<impl\ze\s\+\h"
+syn match klContext "\<impl\ze\s*<"
 syn match klTypeDecl "\<impl\>\s\+\zs\h\w*"
+syn match klTypeDecl "\(\<impl\s*<[^>]*>\s*\)\@<=\h\w*"
 syn keyword klSelf self
 " extern fn (a C function), export fn (C calls it); test fn (`klc test`);
 " extern let and extern var (a C global)
