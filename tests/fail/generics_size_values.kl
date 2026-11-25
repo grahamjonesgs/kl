@@ -1,0 +1,55 @@
+// A type over 1 TiB is an error at the instance wherever a value of it is
+// made (D25): a local, a temporary, a block's value, or what `alloc`
+// allocates (the review's M3: only the locals were checked, and
+// `alloc([8192]T)` with a 16 EiB `T` wrapped to 0 bytes in LLVM). And an
+// instance made by a top-level variable's value names it (the review's M1).
+fn mk<T>() -> box [8192]T {
+    alloc([8192]T)
+}
+
+fn arr<T: Copy>(x: T) -> u8 {
+    let a: [4096]T = [x; 4096];
+    a[0];
+    0
+}
+
+fn tmp<T: Copy>(x: T) -> i64 {
+    [x; 4096].len
+}
+
+fn blk<T: Copy>(x: T) -> i64 {
+    let n = { [x; 4096] }.len;
+    n
+}
+
+fn many<T>(n: i64) -> i64 {
+    let b: box []T = alloc([]T, n);
+    let k = b.len;
+    free(b);
+    k
+}
+
+fn fill<T>() -> u8 {
+    size_of(T)
+}
+
+let F: fn() -> u8 = fill.<[300]u8>;
+
+fn main() {
+    var b = mk.<[16777216][16777216]u64>();
+    b[0][0][100000] = 7;
+    let big = alloc([1073741824]u8);
+    print(arr(*big), tmp(*big), blk(*big), many.<[2199023255553]u8>(1), F(), "\n");
+    free(big);
+}
+
+// error: generics_size_values.kl:7:5: error: `alloc` of [8192][16777216][16777216]u64 here is too large (18446744073709551616 bytes; the limit is 1 TiB)
+// error: `mk<[16777216][16777216]u64>` is made here, in `main`
+// error: generics_size_values.kl:11:9: error: `a` would be [4096][1073741824]u8 here, which is too large
+// error: generics_size_values.kl:17:5: error: a value of type [4096][1073741824]u8 here is too large
+// error: generics_size_values.kl:21:15: error: a value of type [4096][1073741824]u8 here is too large
+// error: generics_size_values.kl:26:22: error: `alloc` of [2199023255553]u8 here is too large
+// error: generics_size_values.kl:33:5: error: `size_of` of [300]u8 here is 300, out of range for u8 (0..=255)
+// error: `fill<[300]u8>` is made here, in the value of `F`
+// no-error: generics_size_values.kl:12
+// no-error: klc bug

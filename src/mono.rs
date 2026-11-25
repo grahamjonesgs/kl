@@ -76,9 +76,17 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
     let roots: Vec<FuncId> = (0..prog.funcs.len()).filter(|&i| prog.funcs[i].tparams.is_empty()).collect();
     let first = prog.funcs.len();
     let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new() };
+    // The top-level variables' values first (a function's name is a
+    // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
+    // made by the variable (the review's M1).
+    for g in 0..prog.globals.len() {
+        let mut init = std::mem::replace(&mut prog.globals[g].init, Expr { kind: H::Bool(false), ty: Type::Bool, span: Span::default() });
+        m.calls_in(prog, &mut |f| walk_expr_mut(&mut init, f), By::Global(g), diags);
+        prog.globals[g].init = init;
+    }
     while let Some(id) = m.todo.pop_front() {
         let mut body = std::mem::replace(&mut prog.funcs[id].body, Block { stmts: Vec::new(), tail: None, ty: Type::Unit });
-        m.calls_in_block(prog, &mut body, id, diags);
+        m.calls_in(prog, &mut |f| walk_block_mut(&mut body, f), By::Func(id), diags);
         prog.funcs[id].body = body;
     }
     if cfg!(debug_assertions) && !diags.has_errors() {
@@ -234,11 +242,21 @@ struct Mono {
     /// calls of instances, first in, first out.
     todo: VecDeque<FuncId>,
     /// Each instance: the function and the call that first made it.
-    made_by: HashMap<FuncId, (FuncId, Span)>,
+    made_by: HashMap<FuncId, (By, Span)>,
+}
+
+/// What made an instance: a function's body or a top-level variable's
+/// value.
+#[derive(Clone, Copy)]
+enum By {
+    Func(FuncId),
+    Global(usize),
 }
 
 impl Mono {
-    fn calls_in_block(&mut self, prog: &mut Program, b: &mut Block, at: FuncId, diags: &mut Diags) {
+    /// Make `walk`'s calls of generic functions (a body's or a value's)
+    /// calls of their instances.
+    fn calls_in(&mut self, prog: &mut Program, walk: &mut dyn FnMut(&mut dyn FnMut(&mut Expr)), at: By, diags: &mut Diags) {
         let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
             let span = e.span;
             match &mut e.kind {
@@ -251,12 +269,12 @@ impl Mono {
                 _ => {}
             }
         };
-        walk_block_mut(b, &mut |e| f(e, prog, diags));
+        walk(&mut |e| f(e, prog, diags));
     }
 
     /// The instance of function `g` for `targs`, made (and queued) when
     /// new; None after an error (reported).
-    fn instance(&mut self, prog: &mut Program, g: FuncId, targs: Vec<Type>, at: FuncId, span: Span, diags: &mut Diags) -> Option<FuncId> {
+    fn instance(&mut self, prog: &mut Program, g: FuncId, targs: Vec<Type>, at: By, span: Span, diags: &mut Diags) -> Option<FuncId> {
         if let Some(&id) = self.insts.get(&(g, targs.clone())) {
             return Some(id);
         }
@@ -265,7 +283,7 @@ impl Mono {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
                 let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
-                diags.push(self.chain(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", crate::names::shown(&prog.funcs[g].name)))
+                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", crate::names::shown(&prog.funcs[g].name)))
                     .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
                 return None;
             }
@@ -277,16 +295,17 @@ impl Mono {
             l.ty = crate::types::subst(&l.ty, &map, d);
         }
         let mut errors: Vec<Diag> = Vec::new();
-        walk_block_mut(&mut f.body, &mut |e| subst_expr(e, &map, &d, &mut errors));
-        f.body.ty = crate::types::subst(&f.body.ty, &map, d);
         // A value too large for any (1 TiB, plan §23.6): only an instance
-        // knows its size.
+        // knows its size. (The locals first: an expression of a type a
+        // local has already reported isn't reported again.)
         for l in &f.locals {
             let (size, _) = crate::types::size_align(&l.ty, &d);
             if size > crate::types::MAX_SIZE {
                 errors.push(Diag::error(l.span, format!("`{}` would be {} here, which is too large ({size} bytes; the limit is 1 TiB)", l.name, crate::types::type_name(&l.ty, d, Form::Shown))));
             }
         }
+        walk_block_mut(&mut f.body, &mut |e| subst_expr(e, &map, &d, &mut errors));
+        f.body.ty = crate::types::subst(&f.body.ty, &map, d);
         let shown = inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Shown);
         let sym = (instance_symbol(&f.name, f.impl_tparams, &targs, &d), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol));
         f.tparams = Vec::new();
@@ -310,6 +329,13 @@ impl Mono {
     fn chain(&self, prog: &Program, mut id: FuncId, mut d: Diag) -> Diag {
         let mut n = 0;
         while let Some(&(by, span)) = self.made_by.get(&id) {
+            let by = match by {
+                By::Func(f) => f,
+                By::Global(g) => {
+                    let what = prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown(&prog.funcs[id].name), |s| s.1.clone());
+                    return d.note(Some(span), format!("`{what}` is made here, in the value of `{}`", crate::names::shown(&prog.globals[g].name)));
+                }
+            };
             let who = match &prog.funcs[by].sym {
                 Some((_, s)) => s.clone(),
                 None => crate::names::shown(&prog.funcs[by].name),
@@ -326,6 +352,14 @@ impl Mono {
             }
         }
         d
+    }
+
+    /// `chain` from what makes a call: nothing more for a variable's value.
+    fn chain_from(&self, prog: &Program, at: By, d: Diag) -> Diag {
+        match at {
+            By::Func(f) => self.chain(prog, f, d),
+            By::Global(_) => d,
+        }
     }
 }
 
@@ -383,10 +417,31 @@ fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs) -> String {
 /// left to the instance (`normalize`, plan §23.6): `==` and `<` of
 /// scalars, `size_of(T)` and its kin.
 fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<Diag>) {
+    let generic = crate::types::has_param(&e.ty, d);
     e.ty = crate::types::subst(&e.ty, map, *d);
+    // A value too large for any (1 TiB, D25), wherever one is made: a
+    // temporary, a block's value, or what `alloc` allocates, not only a
+    // local (the review's M3: the size wrapped in LLVM).
+    let mut sized: Vec<(Type, &str)> = Vec::new();
+    if generic {
+        sized.push((e.ty.clone(), "a value of type"));
+        if let (H::Alloc(_), Type::Ptr(t, crate::types::View::Own) | Type::Slice(t, crate::types::View::Own)) = (&e.kind, &e.ty) {
+            sized.push(((**t).clone(), "`alloc` of"));
+        }
+    }
     // The types of the blocks it holds (their expressions are walked).
     for b in blocks_of(e) {
-        b.ty = crate::types::subst(&b.ty, map, *d);
+        if crate::types::has_param(&b.ty, d) {
+            b.ty = crate::types::subst(&b.ty, map, *d);
+            sized.push((b.ty.clone(), "a block's value of type"));
+        }
+    }
+    for (t, what) in sized {
+        let (size, _) = crate::types::size_align(&t, d);
+        let shown = crate::types::type_name(&t, *d, Form::Shown);
+        if size > crate::types::MAX_SIZE && !errors.iter().any(|x| x.msg.contains(&format!(" {shown} here"))) {
+            errors.push(Diag::error(e.span, format!("{what} {shown} here is too large ({size} bytes; the limit is 1 TiB)")));
+        }
     }
     match &mut e.kind {
         H::Call(_, targs, _) | H::FuncRef(_, targs) => {

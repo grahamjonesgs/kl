@@ -1,0 +1,48 @@
+// Generic code in top-level variables (plan §23.7): a generic function as
+// a variable's value (a function name is a constant) makes its instance,
+// as a call does (the review's M1: klc panicked, "the generic function
+// `max` reached lowering"); instances of generic types as variables.
+fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if b > a { b } else { a }
+}
+
+struct Ops {
+    f: fn(i64, i64) -> i64,
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+enum Tree<T> {
+    Leaf,
+    Node(box Tree<T>, T, box Tree<T>),
+}
+
+enum Slot<T>: u8 {
+    Empty,
+    Full(T),
+}
+
+let F: fn(i64, i64) -> i64 = max;
+let G: fn(u8, u8) -> u8 = max.<u8>;
+let O: Ops = Ops { f: max };
+var S: Stack<i64> = Stack { items: [] };
+var P: Pair<u8, f64> = Pair { a: 7, b: 2.5 };
+var T0: Tree<i64> = Tree.Leaf;
+let E: Slot<u16> = Slot.Empty;
+
+fn main() {
+    print(F(3, 4), " ", G(5, 1), " ", (O.f)(2, 9), " ", max(1.5, 0.5), "\n");
+    append(&S.items, 3);
+    print(S, " ", P, " ", T0, " ", E, " ", size_of(Slot<u16>), "\n");
+    free(take(&S.items));
+}
+
+// out: 4 5 9 1.5
+// out: Stack { items: [3] } Pair { a: 7, b: 2.5 } Tree.Leaf Slot.Empty 4
