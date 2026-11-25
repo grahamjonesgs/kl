@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{head_args, missing_methods, TraitFn};
+pub use traits::{head_args, impl_rules, missing_methods, TraitFn};
 
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
@@ -40,6 +40,9 @@ pub struct Edge {
 pub struct Scope<'s> {
     pub params: &'s [ParamId],
     pub self_ty: Option<&'s Type>,
+    /// Directly behind a view, `*T` or `*const T` (milestone W): the only
+    /// place the prelude's `Formatter` may be.
+    pub behind_ptr: bool,
 }
 
 /// Names the language reserves for built-in functions.
@@ -393,6 +396,7 @@ impl Globals {
     /// Resolve a written type in a generic item's scope (milestone U): its
     /// type parameters' names, and `Self` of a generic `impl`.
     pub fn resolve_in(&self, te: &TypeExpr, sc: Scope, diags: &mut Diags) -> Type {
+        let sci = Scope { behind_ptr: false, ..sc };
         match &te.kind {
             TypeExprKind::Name(n) => {
                 if let Some(t) = IntTy::from_name(n) {
@@ -469,6 +473,13 @@ impl Globals {
                         // file has something of its own so named.
                         None if n == "Formatter" && !self.mods.hides_prelude(self.mods.at(te.span.lo), n) => {
                             crate::ide::use_(te.span, crate::ide::Def::Builtin("Formatter"));
+                            if !sc.behind_ptr {
+                                diags.push(
+                                    Diag::error(te.span, "a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`")
+                                        .note(None, "it is where printed text goes (standard output, a String being built, a panic's message); a `fmt` writes to it with `f.write(...)`"),
+                                );
+                                return Type::Error;
+                            }
                             Type::Formatter
                         }
                         // The built-in range types (milestone Q2), unless
@@ -506,7 +517,7 @@ impl Globals {
                     return Type::Error;
                 }
                 let len = self.array_len(n, diags);
-                let elem = self.resolve_in(elem_te, sc, diags);
+                let elem = self.resolve_in(elem_te, sci, diags);
                 self.no_view_in(&elem, elem_te.span, "an array's elements", diags);
                 match len {
                     Some(len) => Type::Array(Box::new(elem), len),
@@ -514,7 +525,7 @@ impl Globals {
                 }
             }
             TypeExprKind::Slice(elem, k) => {
-                let e = self.resolve_in(elem, sc, diags);
+                let e = self.resolve_in(elem, sci, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "a slice's elements", diags);
                 } else {
@@ -523,7 +534,7 @@ impl Globals {
                 Type::Slice(Box::new(e), view(*k))
             }
             TypeExprKind::Ptr(elem, k) => {
-                let e = self.resolve_in(elem, sc, diags);
+                let e = self.resolve_in(elem, Scope { behind_ptr: *k != ViewKw::Raw, ..sc }, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
                 } else {
@@ -533,7 +544,7 @@ impl Globals {
             }
             TypeExprKind::Box(inner) => match &inner.kind {
                 TypeExprKind::Slice(elem, ViewKw::Plain) => {
-                    let e = self.resolve_in(elem, sc, diags);
+                    let e = self.resolve_in(elem, sci, diags);
                     self.no_view_in(&e, elem.span, "a `box []T`'s elements", diags);
                     Type::Slice(Box::new(e), View::Own)
                 }
@@ -546,23 +557,23 @@ impl Globals {
                     Type::Error
                 }
                 _ => {
-                    let e = self.resolve_in(inner, sc, diags);
+                    let e = self.resolve_in(inner, Scope { behind_ptr: false, ..sc }, diags);
                     self.no_view_in(&e, inner.span, "what a `box` holds", diags);
                     Type::Ptr(Box::new(e), View::Own)
                 }
             },
             TypeExprKind::Dyn(elem) => {
-                let e = self.resolve_in(elem, sc, diags);
+                let e = self.resolve_in(elem, sci, diags);
                 self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
-                let ps: Vec<Type> = params.iter().map(|p| self.resolve_in(p, sc, diags)).collect();
+                let ps: Vec<Type> = params.iter().map(|p| self.resolve_in(p, sci, diags)).collect();
                 for (p, t) in params.iter().zip(&ps) {
                     self.valueless(t, p.span, "a parameter", diags);
                 }
                 let r = match ret {
-                    Some(r) => self.resolve_in(r, sc, diags),
+                    Some(r) => self.resolve_in(r, sci, diags),
                     None => Type::Unit,
                 };
                 if let Some(rt) = ret {
@@ -574,7 +585,7 @@ impl Globals {
             // around them (`valueless`) and by the declaration.
             TypeExprKind::Unit => Type::Unit,
             TypeExprKind::Tuple(elems) => {
-                let ts: Vec<Type> = elems.iter().map(|e| self.resolve_in(e, sc, diags)).collect();
+                let ts: Vec<Type> = elems.iter().map(|e| self.resolve_in(e, sci, diags)).collect();
                 let mut ok = true;
                 for (e, t) in elems.iter().zip(&ts) {
                     ok &= self.valueless(t, e.span, "a tuple's element", diags);
@@ -586,7 +597,7 @@ impl Globals {
             }
             TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
-                let ts: Vec<Type> = args.iter().map(|a| self.resolve_in(a, sc, diags)).collect();
+                let ts: Vec<Type> = args.iter().map(|a| self.resolve_in(a, sci, diags)).collect();
                 // `Range<T>`, `RangeInclusive<T>` (milestone Q2), unless the
                 // program has a type of that name.
                 if let Some(b) = crate::types::BuiltinStruct::from_name(&name.name)
@@ -974,6 +985,8 @@ pub fn a_type(t: &str) -> String {
 pub fn a_code(t: &str) -> String {
     let an = match t.as_bytes() {
         [c] if c.is_ascii_uppercase() => b"AEFHILMNORSX".contains(c),
+        // "an `f64`" (said "eff sixty-four").
+        _ if t == "f64" => true,
         _ => a_type(t).starts_with("an "),
     };
     format!("{} `{t}`", if an { "an" } else { "a" })
@@ -1313,7 +1326,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     for (id, s) in struct_decls.iter().enumerate() {
         let mut fields: Vec<(String, Type)> = Vec::new();
         let ps = g.structs[id].params.clone();
-        let sc = Scope { params: &ps, self_ty: None };
+        let sc = Scope { params: &ps, self_ty: None, behind_ptr: false };
         // C bitfields (milestone Q2): each field's width, and the unnamed ones.
         let (mut bits, mut pads) = (Vec::new(), Vec::new());
         for f in &s.fields {
@@ -1377,7 +1390,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     for (id, e) in enum_decls.iter().enumerate() {
         let mut di = 0;
         let ps = g.enums[id].params.clone();
-        let sc = Scope { params: &ps, self_ty: None };
+        let sc = Scope { params: &ps, self_ty: None, behind_ptr: false };
         for (vi, v) in e.variants.iter().enumerate() {
             if e.variants[..vi].iter().any(|x| x.name.name == v.name.name) {
                 continue;
@@ -1551,7 +1564,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // `impl` (milestone U).
             let gens = g.funcs[id].generics.clone();
             let self_ty = g.impl_self(id);
-            let sc = Scope { params: &gens, self_ty: self_ty.as_ref() };
+            let sc = Scope { params: &gens, self_ty: self_ty.as_ref(), behind_ptr: false };
             if !f.generics.is_empty() {
                 generic_fn_refusals(f, diags);
             }

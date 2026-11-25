@@ -435,6 +435,8 @@ impl FnChecker<'_> {
             Why::Valueless => "it holds nothing".into(),
             Why::Bound(..) => String::new(),
             Why::NoImpl => format!("{} has no `impl {}`", crate::names::a_code(&shown), self.g.trait_name(b)),
+            Why::UserEq => format!("{shown} has its own `PartialEq`, so it is `Eq` only by `impl Eq for {shown} {{}}`, the program's promise"),
+            Why::ImplBound(i, q, qb) => self.impl_bound_text(*i, *q, *qb, t),
         }
     }
 
@@ -753,5 +755,26 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
                 .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
                 .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
         );
+    }
+}
+
+impl FnChecker<'_> {
+    /// Why a type's arguments don't meet an `impl`'s bounds (milestone W):
+    /// "its `impl<T: Eq> PartialEq for Stack<T>` needs `f64: Eq`".
+    pub(super) fn impl_bound_text(&self, i: usize, q: ParamId, qb: Bound, t: &Type) -> String {
+        let im = &self.g.traits.impls[i];
+        let d = self.g.defs();
+        let args = crate::names::head_args(t, &d);
+        let arg = im.params.iter().position(|&p| p == q).and_then(|k| args.get(k)).map_or_else(|| self.g.params[q].name.clone(), |a| self.show(a).to_string());
+        let ps: Vec<String> = im
+            .params
+            .iter()
+            .map(|&p| {
+                let bs: Vec<String> = self.g.params[p].written.iter().map(|b| self.g.trait_name(*b)).collect();
+                if bs.is_empty() { self.g.params[p].name.clone() } else { format!("{}: {}", self.g.params[p].name, bs.join(" + ")) }
+            })
+            .collect();
+        let head = format!("impl<{}> {} for {}", ps.join(", "), self.g.trait_name(im.trait_), self.show(&im.ty));
+        format!("its `{head}` needs `{arg}: {}`", self.g.trait_name(qb))
     }
 }

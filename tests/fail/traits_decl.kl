@@ -129,7 +129,7 @@ fn main() {}
 // error: traits_decl.kl:53:21: error: `Bounded` can't be implemented for a `T`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have
 // error: traits_decl.kl:56:18: error: `impl Bounded for Stack<i64>` is for one instance of a generic type, which Kl doesn't have
 // error: traits_decl.kl:59:18: error: `Bounded` can't be implemented for a `()`: it holds no value
-// error: traits_decl.kl:64:18: error: a `f64` has a built-in method `max`, which `x.max(...)` would call instead of `Bounded.max`
+// error: traits_decl.kl:64:18: error: an `f64` has a built-in method `max`, which `x.max(...)` would call instead of `Bounded.max`
 // error: traits_decl.kl:67:16: error: an `i64` has a built-in method `load`, which `x.load(...)` would call instead of `Loads.load`
 // error: traits_decl.kl:72:1: error: `impl Display for i64` must be in the module of the trait or of the type
 // error: traits_decl.kl:75:1: error: `Copy` can't be implemented: Kl's `Copy` is structural

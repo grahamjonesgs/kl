@@ -7,7 +7,7 @@ fn main() {
     let c = true + false;
     let d = "a" < [1, 2];
     let e = nothing() < nothing();
-    let f = true < false;
+    let f = true < false; // ordered from milestone W on (`false < true`)
     let g = 1 < 2 < 3;
 }
 
@@ -18,5 +18,5 @@ fn nothing() {}
 // error: operator_errors.kl:7:13: error: operator `+` can't be applied to bool
 // error: operator_errors.kl:8:13: error: mismatched types for `<`: str and [2]i64
 // error: operator_errors.kl:9:13: error: operator `<` can't be applied to ()
-// error: operator_errors.kl:10:13: error: operator `<` can't be applied to bool
+// no-error: operator_errors.kl:10:13:
 // error: operator_errors.kl:11:19: error: comparison operators cannot be chained

@@ -610,3 +610,86 @@ impl FnChecker<'_> {
     }
 }
 
+impl FnChecker<'_> {
+    /// The fix adding `#[derive(NAME)]` to the program's struct or enum
+    /// `t` (milestone W), if it is one of the program's own.
+    pub(super) fn derive_fix(&self, t: &Type, name: &str) -> Option<Vec<(Span, String)>> {
+        let (span, declared) = match t {
+            Type::Struct(id) => {
+                let tm = self.g.structs[*id].inst.as_ref().map_or(*id, |(tm, _)| *tm);
+                (self.g.struct_spans.get(tm).copied(), self.g.structs[tm].tuple || self.g.structs[tm].generic.is_some())
+            }
+            Type::Enum(id) | Type::Tagged(id) => {
+                let tm = self.g.enums[*id].inst.as_ref().map_or(*id, |(tm, _)| *tm);
+                (self.g.enum_spans.get(tm).copied(), self.g.enums[tm].generic.is_some())
+            }
+            _ => return None,
+        };
+        let sp = span?;
+        if declared || self.g.mods.list[self.g.mods.at(sp.lo)].builtin {
+            return None;
+        }
+        let before = self.g.text_before(sp.lo);
+        let n = before.rfind('\n').map_or(before.len(), |i| before.len() - i - 1);
+        let at = sp.lo - n as u32;
+        Some(vec![(Span { lo: at, hi: at }, format!("#[derive({name})]\n"))])
+    }
+}
+
+impl FnChecker<'_> {
+    /// `f.write(values)` or `f.write_debug(values)` on a `*Formatter`
+    /// (milestone W, plan §25.5): each value printed to the sink, as `print`
+    /// shows it at the top or (`write_debug`) inside another value.
+    pub(super) fn formatter_call(&mut self, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
+        let debug = match name.name.as_str() {
+            "write" => false,
+            "write_debug" => true,
+            _ => {
+                self.diags.push(
+                    Diag::error(name.span, format!("a `Formatter` has no method `{}`", name.name))
+                        .note(None, "its methods are: write (values as `print` shows them), write_debug (as inside another value: Rust's `{:?}`)")
+                        .did_you_mean(&name.name, name.span, ["write", "write_debug"]),
+                );
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
+        };
+        crate::ide::use_(name.span, crate::ide::Def::Builtin(if debug { "Formatter.write_debug" } else { "Formatter.write" }));
+        if let Type::Ptr(_, View::Const) = b.ty {
+            self.diags.push(Diag::error(bspan, "a `*const Formatter` can't be written to: `fmt` gets a `*Formatter`").note(None, "writing to the sink changes it"));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let mut vals = vec![b];
+        let what = format!("`f.{}`", name.name);
+        for a in args {
+            let x = self.expr(a, None);
+            let why = if debug { ops::printable_inside(&x.ty, &self.g.defs()) } else { ops::printable_top(&x.ty, &self.g.defs()) };
+            if let Err(w) = why {
+                self.missing_bound(&w, &what, &x.ty, a.span);
+            }
+            if matches!(x.ty, Type::Formatter) || matches!(&x.ty, Type::Ptr(t, _) if **t == Type::Formatter) {
+                self.diags.push(Diag::error(a.span, "a `Formatter` isn't printed: it is where the printing goes"));
+            }
+            // `f.write(*self)` in `Display.fmt` (or `write_debug` in
+            // `Debug.fmt`) calls the same `fmt` again, without end.
+            if let Some(TraitFn::Impl(i, _)) = self.func_id.and_then(|f| self.g.funcs[f].trait_fn)
+                && self.g.traits.impls.get(i).is_some_and(|im| im.trait_ == if debug { TraitId::Debug } else { TraitId::Display })
+                && let H::Deref(p) = &x.kind
+                && let H::Local(l) = p.kind
+                && self.locals[l].name == "self"
+            {
+                self.diags.push(
+                    Diag::warning(a.span, format!("this prints `self` with the `{}` being written, which calls this `fmt` again, without end", if debug { "Debug" } else { "Display" }))
+                        .help("write its fields (`f.write(self.x)`), or print it the other way (`write_debug` in `Display`)"),
+                );
+            }
+            vals.push(x);
+        }
+        hir::Expr { kind: H::Print(vals, hir::PrintTo::Formatter(debug)), ty: Type::Unit, span }
+    }
+}

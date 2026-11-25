@@ -1,0 +1,34 @@
+// Milestone W: `drop(x)` moves `x` (plan §25.6): a moved or partly moved
+// value can't be dropped, nor a dropped one used; a type with a `Drop` is
+// move-only (Rust's rule), so a copy of it is a move.
+
+struct Res { n: i64 }
+
+impl Drop for Res {
+    fn drop(var self) {}
+}
+
+struct Pair { a: String, b: String }
+
+fn main() {
+    let t = format("t");
+    let u = t;
+    drop(t);
+    let w = Pair { a: format("a"), b: format("b") };
+    let a = w.a;
+    drop(w);
+    let x = format("x");
+    drop(x);
+    print(x, "\n");
+    let one = Res { n: 1 };
+    let two = one;
+    print(one.n, "\n");
+    drop(u);
+    drop(a);
+    drop(two);
+}
+
+// error: traits_drop_moves.kl:16:10: error: `t` is moved here after it was moved
+// error: traits_drop_moves.kl:19:10: error: `w` is moved here, but `w.a` was moved out of it
+// error: traits_drop_moves.kl:22:11: error: `x` is used here after it was moved
+// error: traits_drop_moves.kl:25:11: error: `one.n` is used here, but `one` was moved

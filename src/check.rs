@@ -143,6 +143,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::ide::top_level(&g);
     private_in_public(&g, diags);
     crate::names::missing_methods(&g, diags);
+    crate::names::impl_rules(&g, diags);
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
@@ -1886,7 +1887,7 @@ impl FnChecker<'_> {
             return Type::Error;
         }
         // In a generic function, its type parameters (milestone U).
-        let sc = crate::names::Scope { params: &self.tparams, self_ty: self.self_ty.as_ref() };
+        let sc = crate::names::Scope { params: &self.tparams, self_ty: self.self_ty.as_ref(), behind_ptr: false };
         self.g.resolve_in(te, sc, self.diags)
     }
 
@@ -2815,6 +2816,13 @@ impl FnChecker<'_> {
                 }
                 if let Err(w @ ops::Why::Bound(..)) = why {
                     self.missing_bound(&w, "`clone`", &x.ty, args[0].span);
+                    return err_expr(span);
+                }
+                // An `impl`'s bounds unmet (milestone W).
+                if let Err(ops::Why::ImplBound(i, q, b)) = why {
+                    let shown = self.show(&x.ty).to_string();
+                    let note = self.impl_bound_text(i, q, b, &x.ty);
+                    self.diags.push(Diag::error(args[0].span, format!("`clone` can't copy {}: it isn't `Clone`", crate::names::a_code(&shown))).note(None, note));
                     return err_expr(span);
                 }
                 let t = x.ty.clone();
@@ -4423,9 +4431,29 @@ impl FnChecker<'_> {
                 if op.is_comparison() && ok && crate::types::has_param(&t, &self.g.defs()) {
                     return mk(H::Order(op, Box::new(a), Box::new(b)), Type::Bool);
                 }
+                // A struct or enum ordered by a derive or its own `impl`
+                // (milestone W): an `H::Order`, but a C-like enum's derived
+                // order, its value's (an `H::Binary`).
+                if op.is_comparison() && ok && matches!(t, Type::Struct(_) | Type::Tagged(_) | Type::Enum(_)) {
+                    let derived_c = matches!(t, Type::Enum(_)) && crate::types::user_impl_of(&t, crate::types::TraitId::PartialOrd, &self.g.defs()).is_some_and(|i| self.g.traits.impls[i].derived);
+                    if !derived_c {
+                        return mk(H::Order(op, Box::new(a), Box::new(b)), Type::Bool);
+                    }
+                }
                 if !ok && !t.is_flexible() {
                     let msg = format!("operator `{}` can't be applied to {}", op.symbol(), self.show(&t));
-                    let d = Diag::error(span, msg);
+                    let mut d = Diag::error(span, msg);
+                    if let Err(ops::Why::ImplBound(i, q, b)) = ops::orderable(&t, &self.g.defs()) {
+                        d = d.note(None, self.impl_bound_text(i, q, b, &t));
+                    }
+                    // A struct or enum of the program's: it may derive an
+                    // order (milestone W).
+                    if op.is_comparison()
+                        && crate::types::user_impl_of(&t, crate::types::TraitId::PartialOrd, &self.g.defs()).is_none()
+                        && let Some(fix) = self.derive_fix(&t, "PartialOrd")
+                    {
+                        d = d.help(format!("to order {}, derive it: `#[derive(PartialOrd)]`", self.show(&t))).fix(format!("add `#[derive(PartialOrd)]` to `{}`", self.show(&t)), fix);
+                    }
                     let d = match &t {
                         _ if !t.is_int() && op.is_comparison() => d.note(None, ORDER_NOTE),
                         Type::F64 => d.note(None, "an f64's bits are `x.to_bits()` (a u64), and `f64.from_bits(b)` makes one"),
@@ -4526,6 +4554,13 @@ impl FnChecker<'_> {
             self.missing_bound(&w, &format!("`{}`", op.symbol()), &a.ty, span);
             return err_expr(span);
         }
+        // An `impl`'s bounds unmet (milestone W).
+        if let Err(ops::Why::ImplBound(i, q, b)) = ops::comparable(&a.ty, &self.g.defs()) {
+            let shown = self.show(&a.ty).to_string();
+            let note = self.impl_bound_text(i, q, b, &a.ty);
+            self.diags.push(Diag::error(span, format!("`{}` can't compare two values of type `{shown}`: it isn't `PartialEq`", op.symbol())).note(None, note));
+            return err_expr(span);
+        }
         if a.ty == Type::Unit {
             // `()` has one value (milestone S): both sides run, and are equal.
             let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
@@ -4533,7 +4568,9 @@ impl FnChecker<'_> {
             return mk(H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Bool }));
         }
         let scalar = a.ty.is_int() || matches!(a.ty, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_) | Type::F64);
-        if scalar {
+        // A C-like enum with its own `PartialEq` (milestone W): its `eq`.
+        let user = matches!(a.ty, Type::Enum(_)) && crate::types::user_impl_of(&a.ty, crate::types::TraitId::PartialEq, &self.g.defs()).is_some();
+        if scalar && !user {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
         mk(H::Equal(op == BinOp::Ne, Box::new(a), Box::new(b)))
@@ -4778,6 +4815,10 @@ impl FnChecker<'_> {
                 && (b.ty.is_int() || b.ty == Type::Bool || matches!(&b.ty, Type::Ptr(t, _) if t.is_int() || **t == Type::Bool))
             {
                 return self.atomic(op, b, base.span, name, args, span);
+            }
+            // `f.write(...)`, `f.write_debug(...)` (milestone W).
+            if matches!(&b.ty, Type::Ptr(t, _) if **t == Type::Formatter) {
+                return self.formatter_call(b, base.span, name, args, span);
             }
             if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Enum(_)) {
                 self.diags.push(
@@ -5584,6 +5625,10 @@ impl FnChecker<'_> {
             for (x, a) in out.iter().zip(args) {
                 if let Err(w) = ops::printable_top(&x.ty, &self.g.defs()) {
                     self.missing_bound(&w, &what, &x.ty, a.span);
+                }
+                // The prelude's `Formatter` (milestone W) isn't a value.
+                if matches!(&x.ty, Type::Ptr(t, _) if **t == Type::Formatter) {
+                    self.diags.push(Diag::error(a.span, "a `Formatter` isn't printed: it is where printing goes, in a `fmt`").help("write to it: `f.write(...)`"));
                 }
             }
             return hir::Expr { kind: H::Print(out, to), ty, span };
@@ -7630,6 +7675,31 @@ impl Facts<'_> {
         }
     }
 
+    /// A call of a trait's method (milestone W): of the `impl`'s function
+    /// `Self`'s type reaches, or for a type parameter of every `impl`'s
+    /// (the worst case, plan §25.11, WD16).
+    fn trait_call(&mut self, f: usize, targs: &[Type]) {
+        let Some((t, mi)) = crate::types::trait_method_of(f, &self.defs) else { return };
+        let Some(st) = targs.first() else { return };
+        let d = self.defs;
+        let fns: Vec<usize> = if crate::types::has_param(st, &d) {
+            d.traits.impls.iter().filter(|im| im.trait_ == t).filter_map(|im| im.methods.get(mi).copied().flatten()).collect()
+        } else {
+            d.traits.impl_for(t, st, &d).and_then(|im| im.methods.get(mi).copied().flatten()).into_iter().collect()
+        };
+        for g in fns {
+            self.call(g);
+        }
+    }
+
+    /// An operation of the traits `trs` on a value of type `t` (milestone
+    /// W): the program's implementations it may run are called.
+    fn user_op(&mut self, trs: &[crate::types::TraitId], t: &Type) {
+        for g in crate::types::user_fns(trs, t, &self.defs) {
+            self.call(g);
+        }
+    }
+
     fn reg_write(&mut self, acc: &hir::RegAccess, span: Span) {
         if self.regs[acc.reg].addr == crate::target::INT_MASK {
             self.mask_writes.push(span);
@@ -7663,11 +7733,27 @@ impl Facts<'_> {
                     self.call(f);
                 }
             }
-            H::Call(f, _, args) => {
+            H::Call(f, targs, args) => {
                 self.call(*f);
+                self.trait_call(*f, targs);
                 args.iter().for_each(|a| self.expr(a));
             }
-            H::FuncRef(f, _) => self.call(*f),
+            H::FuncRef(f, targs) => {
+                self.call(*f);
+                self.trait_call(*f, targs);
+            }
+            // An operation that may run the program's code (milestone W):
+            // a call of those `impl`s' functions.
+            H::Equal(_, a, b) => {
+                self.user_op(&[crate::types::TraitId::PartialEq], &a.ty);
+                self.expr(a);
+                self.expr(b);
+            }
+            H::Order(_, a, b) => {
+                self.user_op(&[crate::types::TraitId::PartialOrd], &a.ty);
+                self.expr(a);
+                self.expr(b);
+            }
             H::WaitShared(x) => {
                 self.waits.push(e.span);
                 self.expr(x);
@@ -7691,12 +7777,16 @@ impl Facts<'_> {
                 if crate::types::owns(&x.ty, &self.defs) && !crate::types::has_param(&x.ty, &self.defs) {
                     self.heap.push(("`drop`", e.span));
                 }
+                self.user_op(&[crate::types::TraitId::Drop], &x.ty);
                 self.expr(x);
             }
             H::Append(p, args) => {
                 self.heap.push(("`append`", e.span));
                 self.expr(p);
-                args.iter().for_each(|a| self.expr(a));
+                for a in args {
+                    self.user_op(&[crate::types::TraitId::Debug, crate::types::TraitId::Display], &a.ty);
+                    self.expr(a);
+                }
             }
             // A pointer to (or a slice of) a variable's storage may be
             // written through.
@@ -7733,6 +7823,7 @@ impl Facts<'_> {
             }
             H::Clone(x) => {
                 self.heap.push(("`clone`", e.span));
+                self.user_op(&[crate::types::TraitId::Clone], &x.ty);
                 self.expr(x);
             }
             H::StructLit(fs) => fs.iter().for_each(|(_, x)| self.expr(x)),
@@ -7740,10 +7831,13 @@ impl Facts<'_> {
                 if *to == hir::PrintTo::Format {
                     self.heap.push(("`format`", e.span));
                 }
-                xs.iter().for_each(|x| self.expr(x));
+                for x in xs {
+                    self.user_op(&[crate::types::TraitId::Debug, crate::types::TraitId::Display], &x.ty);
+                    self.expr(x);
+                }
             }
             H::ArrayLit(xs) | H::Variant(_, _, xs) | H::FloatOp(_, xs) => xs.iter().for_each(|x| self.expr(x)),
-            H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => {
+            H::Binary(_, l, r) | H::Index(l, r) => {
                 self.expr(l);
                 self.expr(r);
             }

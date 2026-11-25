@@ -1,0 +1,27 @@
+// Milestone W: the prelude's `Formatter` is no value (plan §25.5): it
+// exists only behind a `*Formatter`, `fmt`'s parameter, and can't be
+// stored, made, printed or a type argument; it has two methods.
+
+struct P { x: i64 }
+
+struct Keep { f: Formatter }
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        f.write(self.x);
+        f.print(self.x);
+        print(f);
+        let o: Option<Formatter> = None;
+        let g = alloc(Formatter);
+        f.write(*self);
+    }
+}
+
+fn main() {}
+
+// error: traits_formatter.kl:7:18: error: a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`
+// error: traits_formatter.kl:12:11: error: a `Formatter` has no method `print`
+// error: traits_formatter.kl:13:15: error: a `Formatter` isn't printed: it is where printing goes, in a `fmt`
+// error: traits_formatter.kl:14:23: error: a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`
+// error: traits_formatter.kl:15:23: error: a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`
+// error: traits_formatter.kl:16:17: warning: this prints `self` with the `Display` being written, which calls this `fmt` again, without end

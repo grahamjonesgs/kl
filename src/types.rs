@@ -267,6 +267,121 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
     }
 }
 
+/// The program's implementation (written or derived) of trait `tr` for
+/// the struct or enum `t` (or its template), if it has one (milestone W):
+/// its index in `Traits::impls`. Built-in types have none of the
+/// prelude's traits but klc's.
+pub fn user_impl_of(t: &Type, tr: TraitId, d: &Defs) -> Option<usize> {
+    if d.traits.impls.is_empty() || !matches!(t, Type::Struct(_) | Type::Enum(_) | Type::Tagged(_)) {
+        return None;
+    }
+    let h = head_of(t, d)?;
+    if !matches!(h, Head::Struct(_) | Head::Enum(_)) {
+        return None;
+    }
+    d.traits.table.get(&(tr, h)).copied()
+}
+
+/// The program's written implementation an operation of the traits `trs`
+/// may run on a value of type `t` (milestone W, plan §25.10): one at a
+/// part the operation visits (a field, an element, a payload, through an
+/// owner or a view); for a part that is a type parameter, any of the
+/// program's (generic code is compiled whole). Said as "`impl Display for
+/// Point`". (A derive runs klc's code, only its fields' implementations.)
+pub fn runs_user(trs: &[TraitId], t: &Type, d: &Defs) -> Option<String> {
+    if !d.traits.impls.iter().any(|i| !i.derived && trs.contains(&i.trait_)) {
+        return None;
+    }
+    fn go(trs: &[TraitId], t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Option<String> {
+        if seen.contains(t) {
+            return None;
+        }
+        match t {
+            Type::Param(_) => {
+                let i = d.traits.impls.iter().find(|i| !i.derived && trs.contains(&i.trait_))?;
+                Some(format!("the program's `impl {}`s", d.traits.name(i.trait_)))
+            }
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => {
+                for &tr in trs {
+                    if let Some(i) = user_impl_of(t, tr, d)
+                        && !d.traits.impls[i].derived
+                    {
+                        let im = &d.traits.impls[i];
+                        return Some(format!("`impl {} for {}`", d.traits.name(im.trait_), type_name(&im.ty, *d, Form::Shown)));
+                    }
+                }
+                seen.push(t.clone());
+                match t {
+                    Type::Struct(id) => d.structs[*id].fields.iter().find_map(|(_, f)| go(trs, f, d, seen)),
+                    Type::Tagged(id) => d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| go(trs, f, d, seen))),
+                    _ => None,
+                }
+            }
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Mut | View::Const | View::Own) | Type::Ptr(e, View::Mut | View::Const | View::Own) => go(trs, e, d, seen),
+            _ => None,
+        }
+    }
+    go(trs, t, d, &mut Vec::new())
+}
+
+/// The functions of the program's implementations that an operation of
+/// the traits `trs` on a value of type `t` may run (milestone W, plan
+/// §25.11's handler rules; as `runs_user`): each such `impl`'s written
+/// methods and its trait's provided bodies; for a type parameter, every
+/// `impl` of the traits (the worst case, WD16).
+pub fn user_fns(trs: &[TraitId], t: &Type, d: &Defs) -> Vec<usize> {
+    let mut out = Vec::new();
+    if !d.traits.impls.iter().any(|i| !i.derived && trs.contains(&i.trait_)) {
+        return out;
+    }
+    let add = |i: usize, out: &mut Vec<usize>| {
+        let im = &d.traits.impls[i];
+        out.extend(im.methods.iter().flatten().copied());
+        if let Some(td) = d.traits.defs.get(im.trait_.0) {
+            out.extend(td.methods.iter().filter(|m| m.provided).map(|m| m.func));
+        }
+    };
+    fn go(trs: &[TraitId], t: &Type, d: &Defs, seen: &mut Vec<Type>, out: &mut Vec<usize>, add: &dyn Fn(usize, &mut Vec<usize>)) {
+        if seen.contains(t) {
+            return;
+        }
+        seen.push(t.clone());
+        match t {
+            Type::Param(_) => {
+                for (i, im) in d.traits.impls.iter().enumerate() {
+                    if !im.derived && trs.contains(&im.trait_) {
+                        add(i, out);
+                    }
+                }
+            }
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => {
+                for &tr in trs {
+                    if let Some(i) = user_impl_of(t, tr, d)
+                        && !d.traits.impls[i].derived
+                    {
+                        add(i, out);
+                    }
+                }
+                match t {
+                    Type::Struct(id) => d.structs[*id].fields.iter().for_each(|(_, f)| go(trs, f, d, seen, out, add)),
+                    Type::Tagged(id) => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(trs, f, d, seen, out, add))),
+                    _ => {}
+                }
+            }
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Mut | View::Const | View::Own) | Type::Ptr(e, View::Mut | View::Const | View::Own) => go(trs, e, d, seen, out, add),
+            _ => {}
+        }
+    }
+    go(trs, t, d, &mut Vec::new(), &mut out, &add);
+    out
+}
+
+/// The trait and method a trait method's declaration function `f` is
+/// (milestone W).
+pub fn trait_method_of(f: usize, d: &Defs) -> Option<(TraitId, usize)> {
+    d.traits.defs.iter().enumerate().find_map(|(t, td)| td.methods.iter().position(|m| m.func == f).map(|mi| (TraitId(t), mi)))
+}
+
 /// Does the struct or enum `t` have a user `Drop` (milestone W)?
 pub fn has_drop(t: &Type, d: &Defs) -> bool {
     !d.traits.impls.is_empty() && d.traits.impl_for(TraitId::Drop, t, d).is_some()
@@ -546,6 +661,9 @@ pub fn compares_f64(t: &Type, d: &Defs) -> bool {
     fn go(t: &Type, d: &Defs, seen: &mut Vec<(bool, usize)>) -> bool {
         match t {
             Type::F64 => true,
+            // A type with its own `PartialEq` (milestone W) compares as its
+            // `impl` says: its `Eq` is its own promise.
+            Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::PartialEq, d).is_some() => false,
             Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(e, d, seen),
             Type::Struct(id) => {
                 if seen.contains(&(false, *id)) {
@@ -585,6 +703,8 @@ pub fn compares_raw(t: &Type, d: &Defs) -> bool {
         match t {
             Type::Slice(_, View::Raw) => true,
             Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(e, d, seen),
+            // A type with its own `PartialEq` (milestone W) compares by it.
+            Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::PartialEq, d).is_some() => false,
             Type::Struct(id) => {
                 seen.push(t.clone());
                 d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen))

@@ -748,6 +748,10 @@ pub enum PrintTo {
     /// Bit k set: value k prints as inside another value (a string quoted,
     /// `assert_eq`'s `left: "a"`).
     Panic(u64),
+    /// `f.write(...)` (false) or `f.write_debug(...)` (true) in a `fmt`
+    /// (milestone W): the first value is the `*Formatter`, the sink; the
+    /// others print to it, at the top or as inside another value. Type ().
+    Formatter(bool),
 }
 
 #[derive(Clone)]

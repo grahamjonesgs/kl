@@ -56,6 +56,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::diag::{Diag, Diags, Span};
+use crate::types::TraitId;
 use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
 use crate::types::{owns, view_like, view_writes, Type, View};
 
@@ -827,9 +828,13 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
-            // `drop(x)` (milestone W): `x` moves into it.
+            // `drop(x)` (milestone W): `x` moves into it; a `Drop` it runs is
+            // a call.
             H::Drop(x) => {
                 self.expr(x, Mode::Value);
+                if let Some(name) = self.runs_user(&[TraitId::Drop], [&**x].into_iter(), "`drop`") {
+                    self.emit(Ev::Call(e.span, name));
+                }
                 None
             }
             H::Free(x) => {
@@ -854,6 +859,11 @@ impl<'a> Builder<'a> {
                 } else {
                     self.expr(x, Mode::Value);
                 }
+                None
+            }
+            H::Append(p, vals) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) && let Some(name) = self.runs_user(&[TraitId::Debug, TraitId::Display], vals.iter(), "`append`") => {
+                let vs: Vec<&'a hir::Expr> = vals.iter().collect();
+                self.user_op(&vs, Some(p), e.span, &name);
                 None
             }
             H::Append(p, vals) => {
@@ -936,6 +946,14 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            H::Equal(_, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialEq], [&**l].into_iter(), "`==`") => {
+                self.user_op(&[l, r], None, e.span, &name);
+                None
+            }
+            H::Order(_, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialOrd], [&**l].into_iter(), "`<`") => {
+                self.user_op(&[l, r], None, e.span, &name);
+                None
+            }
             H::Equal(_, l, r) | H::Order(_, l, r) => {
                 // Both sides are read when they are compared, after the
                 // right one runs: the left one is held until then.
@@ -984,6 +1002,22 @@ impl<'a> Builder<'a> {
                     self.cur = None;
                 }
                 return r;
+            }
+            // An operation that may run the program's code (milestone W,
+            // plan §25.10) is a call, every value it evaluates held.
+            H::Print(args, to) if let Some(name) = self.runs_user(&[TraitId::Debug, TraitId::Display], args.iter(), match to {
+                crate::hir::PrintTo::Out => "`print`",
+                crate::hir::PrintTo::Err => "`os.eprint`",
+                crate::hir::PrintTo::Format => "`format`",
+                crate::hir::PrintTo::Panic(_) => "the panic's printing",
+                crate::hir::PrintTo::Formatter(_) => "`f.write`",
+            }) => {
+                let vals: Vec<&'a hir::Expr> = args.iter().collect();
+                self.user_op(&vals, None, e.span, &name);
+                if matches!(to, crate::hir::PrintTo::Panic(_)) {
+                    self.cur = None;
+                }
+                None
             }
             H::Print(args, to) => {
                 for a in args {
@@ -1174,6 +1208,10 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: d, srcs: vec![v] });
                 return Some(d);
             }
+            H::Clone(x) if let Some(name) = self.runs_user(&[TraitId::Clone], [&**x].into_iter(), "`clone`") => {
+                self.user_op(&[x], None, e.span, &name);
+                None
+            }
             H::Clone(x) => {
                 self.read_expr(x);
                 None
@@ -1282,6 +1320,48 @@ impl<'a> Builder<'a> {
                 Some(self.borrow(p, &ro, seq.span, false))
             }
             _ => Some(self.view(seq)),
+        }
+    }
+
+    /// The program's implementation an operation (`op`, as written) on
+    /// these values may run, as the callee in messages (milestone W).
+    fn runs_user<'v>(&self, trs: &[TraitId], vals: impl Iterator<Item = &'v hir::Expr>, op: &str) -> Option<String> {
+        let d = self.prog.defs();
+        vals.filter_map(|v| crate::types::runs_user(trs, &v.ty, &d)).next().map(|i| if i.starts_with("the ") { format!("{i} that {op} may run") } else { format!("the {i} that {op} may run") })
+    }
+
+    /// An operation that may run the program's code (milestone W, plan
+    /// §25.10): a call for the global-owner rule, every value it evaluates
+    /// held across it as a read-only view, `append`'s target (`target`) as
+    /// a writable one.
+    fn user_op(&mut self, vals: &[&'a hir::Expr], target: Option<&'a hir::Expr>, span: Span, name: &str) {
+        let tv = target.map(|p| self.arg_view(p));
+        let mut held: Vec<Var> = Vec::new();
+        for a in vals {
+            if self.view_like(&a.ty) {
+                let v = self.view(a);
+                self.read(Place::View(v, Vec::new()), a.span, true);
+                held.push(v);
+            } else if is_place(a) {
+                let p = self.place(a);
+                if let Some(g) = self.hold(&p, a.span) {
+                    held.push(g);
+                }
+                self.read(p, a.span, true);
+            } else {
+                self.expr(a, Mode::Read);
+            }
+        }
+        if let Some(pv) = tv {
+            self.emit(Ev::Activate(pv, span, false));
+            self.write(Place::View(pv, Vec::new()), span, WriteKind::Append);
+        }
+        self.emit(Ev::Call(span, name.to_string()));
+        for v in held {
+            self.emit(Ev::Use(v, span));
+        }
+        if let Some(pv) = tv {
+            self.emit(Ev::Use(pv, span));
         }
     }
 

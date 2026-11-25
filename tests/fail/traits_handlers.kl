@@ -1,0 +1,46 @@
+// Milestone W: the handler rules follow the program's implementations
+// (plan §25.11): `print` of a type whose `Display` allocates, and a trait's
+// method called on a type parameter where the program has an allocating
+// `impl` of it (the worst case, WD16), can't be in an `every` handler.
+
+struct P { x: i64 }
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        let s = format(self.x);
+        free(s);
+    }
+}
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Sq { side: i64 }
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        let v: [dyn]i64 = [];
+        free(v);
+        self.side * self.side
+    }
+}
+
+fn total<T: Shape>(x: *const T) -> i64 {
+    x.area()
+}
+
+shared var N: i64 = 0;
+
+every 10 ms {
+    let p = P { x: 1 };
+    print(p);
+    let s = Sq { side: 2 };
+    N += total(&s);
+}
+
+fn main() {}
+
+// error: traits_handlers.kl:10:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+// error: traits_handlers.kl:11:9: error: `free` can't be used in an interrupt or `every` handler, or in code it calls
+// error: traits_handlers.kl:24:9: error: `free` can't be used in an interrupt or `every` handler, or in code it calls

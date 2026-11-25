@@ -1,0 +1,19 @@
+// Milestone W: a U program keeps its meaning (plan §25.10, the review's
+// t/wd15.kl, M5): with no `impl Display` of its own, `print` of a `T` in
+// generic code runs only klc's code, so the view of the global `G` may be
+// in use across it, as under U.
+var G: [dyn]i64 = [];
+
+fn show<T: Display + Copy>(x: T) {
+    let v = G[..];
+    print(x, " ");
+    print(v.len, "\n");
+}
+
+fn main() {
+    append(&G, 1);
+    show(5);
+    free(take(&G));
+}
+
+// out: 5 1

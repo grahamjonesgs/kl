@@ -1,0 +1,19 @@
+// Milestone W: mistakes with `drop` (plan §25.6): a view and a raw pointer
+// own nothing to drop; an `i64` dropped does nothing (a warning).
+
+fn main() {
+    let s = format("x");
+    let v: str = s[..];
+    drop(v);
+    let p: *const String = &s;
+    drop(p);
+    let r: *raw u8 = null;
+    drop(r);
+    let n = 5;
+    drop(n);
+}
+
+// error: traits_drop.kl:7:10: error: `drop` frees what an owner holds, and a `str` is a view, which owns nothing
+// error: traits_drop.kl:9:10: error: `drop` frees what an owner holds, and a `*const String` is a view, which owns nothing
+// error: traits_drop.kl:11:10: error: `drop` frees what an owner holds, and a raw pointer is untracked: `free` it in `unsafe`
+// error: traits_drop.kl:13:5: warning: `drop` of an `i64` does nothing: it owns no memory and has no `Drop`

@@ -406,7 +406,7 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
         let Item::Impl(i) = item else { continue };
         let Some(&idx) = g.impl_ids.get(&i.id) else { continue };
         let params = g.traits.impls[idx].params.clone();
-        let sc = Scope { params: &params, self_ty: None };
+        let sc = Scope { params: &params, self_ty: None, behind_ptr: false };
         let ty = g.resolve_in(&i.head, sc, diags);
         g.traits.impls[idx].ty = ty.clone();
         let tid = g.traits.impls[idx].trait_;
@@ -807,3 +807,159 @@ pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Di
     }
 }
 
+/// The prelude's traits' own rules for `impl`s and derives, which need
+/// the predicates (check/ops.rs), so after the signatures (from check.rs):
+/// `impl Eq` only after the program's `PartialEq`; no `Clone` for a `Copy`
+/// type; printing `impl`s bounded by printing traits only; an `impl`'s
+/// type has its trait's supertraits; derives' fields have the trait (the
+/// automatic traits' derives are checked assertions).
+pub fn impl_rules(g: &Globals, diags: &mut Diags) {
+    use crate::check::ops;
+    let os = g.os_module().is_some();
+    let d = g.defs();
+    for (idx, im) in g.traits.impls.iter().enumerate() {
+        let tid = im.trait_;
+        if tid.0 == usize::MAX {
+            continue;
+        }
+        let tname = g.trait_name(tid);
+        let shown = g.show(&im.ty).to_string();
+        if im.derived {
+            // A derived order: each field whose type holds no parameter has
+            // it now; the others per instance (plan §25.4).
+            let fields: Vec<(String, Type)> = match &im.ty {
+                Type::Struct(id) => d.structs[*id].fields.clone(),
+                Type::Tagged(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().enumerate().map(move |(i, f)| (format!("{}.{i}", v.name), f.clone()))).collect(),
+                _ => Vec::new(),
+            };
+            let base = bare_type_name(&shown);
+            let mut reported = false;
+            for (fname, ft) in fields {
+                if crate::types::has_param(&ft, &d) {
+                    continue;
+                }
+                if let Err(w) = ops::satisfies(&ft, tid, &d, os) {
+                    let fshown = g.show(&ft).to_string();
+                    let mut e = Diag::error(im.span, format!("`{base}` can't derive `{tname}`: its field `{fname}` is {}, which isn't `{tname}`", crate::names::a_code(&fshown)));
+                    if let ops::Why::NotOrdered = w
+                        && crate::types::has_f64(&ft, &d)
+                    {
+                        e = e.note(None, if tid == TraitId::Ord { "an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only" } else { "an f64 is ordered only partially" });
+                    }
+                    // The fix: derive it on the field's type, when the
+                    // program declares it.
+                    if let Type::Struct(fid) | Type::Enum(fid) | Type::Tagged(fid) = &ft {
+                        let (span, ok) = match &ft {
+                            Type::Struct(_) => (g.struct_spans.get(*fid).copied(), *fid < g.struct_spans.len()),
+                            _ => (g.enum_spans.get(*fid).copied(), *fid < g.enum_spans.len()),
+                        };
+                        if let (Some(sp), true) = (span, ok)
+                            && !g.mods.list[g.mods.at(sp.lo)].builtin
+                        {
+                            let line_start = line_start(g, sp.lo);
+                            let what = if tid == TraitId::Ord { "PartialOrd, Ord" } else { "PartialOrd" };
+                            e = e.fix(format!("add `#[derive({what})]` to `{fshown}`"), vec![(Span { lo: line_start, hi: line_start }, format!("#[derive({what})]\n"))]);
+                        }
+                    }
+                    diags.push(e);
+                    reported = true;
+                    break;
+                }
+            }
+            if !reported && tid == TraitId::Ord && !crate::types::has_param(&im.ty, &d) && ops::comparable_total(&im.ty, &d).is_err() {
+                diags.push(Diag::error(im.span, format!("`{base}` can't derive `Ord`: it isn't `Eq` (it holds an f64, or its `PartialEq` is its own without `impl Eq`)")));
+            }
+            continue;
+        }
+        let word = Span { lo: im.span.lo, hi: im.span.lo + 4 };
+        match tid {
+            TraitId::Eq if ops::user_impl_head(&im.ty, TraitId::PartialEq, &d).is_none() => {
+                let why = if crate::types::compares_f64(&im.ty, &d) { format!("{shown} holds an f64, which may be NaN: it can't be `Eq`") } else { format!("{shown}'s equality is automatic, and it is `Eq` already") };
+                diags.push(
+                    Diag::error(word, format!("`impl Eq` needs the program's own `impl PartialEq for {shown}`: {why}"))
+                        .note(None, "`Eq` is the promise that a type's own `==` is an equivalence"),
+                );
+            }
+            TraitId::Clone if !crate::types::has_param(&im.ty, &d) && ops::copies(&im.ty, &d).is_ok() => {
+                diags.push(
+                    Diag::error(word, format!("{shown} is `Copy`, so it is cloned by copying: it can't have its own `Clone`"))
+                        .note(None, "a `Copy` type owns no memory, so a copy is all a clone could be"),
+                );
+            }
+            TraitId::Debug | TraitId::Display => {
+                for &p in &im.params {
+                    if let Some(b) = g.params[p].written.iter().find(|b| !matches!(**b, TraitId::Debug | TraitId::Display)) {
+                        diags.push(
+                            Diag::error(g.params[p].decl, format!("a `{tname}` `impl` may bound its parameters only by `Debug` and `Display`, not `{}`", g.trait_name(*b)))
+                                .note(None, format!("printing must work for every {} whose parameters print, as every value prints", bare_type_name(&shown))),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+        // The supertraits.
+        let supers: Vec<TraitId> = if tid.prelude() { tid.implies().to_vec() } else { g.traits.defs[tid.0].supers.clone() };
+        let missing: Vec<TraitId> = supers.into_iter().filter(|s| ops::satisfies(&im.ty, *s, &d, os).is_err()).collect();
+        if !missing.is_empty() {
+            let names: Vec<String> = missing.iter().map(|s| g.trait_name(*s)).collect();
+            let mut e = Diag::error(word, format!("`impl {tname} for {shown}` needs {shown} to be {}", names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and ")))
+                .note(None, format!("{} {} supertrait{} of `{tname}`", names.join(" and "), if names.len() == 1 { "is a" } else { "are" }, if names.len() == 1 { "" } else { "s" }));
+            if missing.iter().all(|s| matches!(*s, TraitId::PartialOrd)) {
+                e = e.help(format!("derive it: `#[derive(PartialOrd)]` on {shown}, or implement it"));
+            }
+            diags.push(e);
+        }
+        let _ = idx;
+    }
+    // The automatic traits' derives: checked, for every instance whose
+    // parameters have the trait.
+    for (head, tid, span, ty) in &g.asserted {
+        let tname = tid.name();
+        if g.traits.table.get(&(*tid, *head)).is_some_and(|&i| !g.traits.impls[i].derived) {
+            let i = g.traits.table[&(*tid, *head)];
+            diags.push(Diag::error(*span, format!("`{}` implements `{tname}` twice", bare_type_name(&g.show(ty).to_string()))).note(Some(g.traits.impls[i].span), "it is implemented here"));
+            continue;
+        }
+        // The type's parameters as having every prelude trait.
+        let mut params = g.params.clone();
+        for p in crate::types::generic_parts(ty, &d).map(|(_, _, a)| a).unwrap_or_default() {
+            if let Type::Param(p) = p {
+                let mut b = crate::types::Bounds::default();
+                for t in TraitId::ALL {
+                    b = b.with(t);
+                }
+                params[p].bounds = b;
+            }
+        }
+        let da = Defs { params: &params, ..d };
+        if let Err(w) = ops::satisfies(ty, *tid, &da, os) {
+            let base = bare_type_name(&g.show(ty).to_string());
+            let fields: Vec<(String, Type)> = match ty {
+                Type::Struct(id) => d.structs[*id].fields.clone(),
+                Type::Tagged(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().enumerate().map(move |(i, f)| (format!("{}.{i}", v.name), f.clone()))).collect(),
+                _ => Vec::new(),
+            };
+            let culprit = fields.iter().find(|(_, f)| ops::satisfies(f, *tid, &da, os).is_err());
+            let why = match (&w, culprit) {
+                (ops::Why::Owns, Some((n, _))) => format!("its field `{n}` owns memory"),
+                (_, Some((n, f))) => format!("its field `{n}` is {}, which isn't `{tname}`", crate::names::a_code(&g.show(f).to_string())),
+                (ops::Why::Owns, None) => "it owns memory".into(),
+                _ => format!("it isn't `{tname}`"),
+            };
+            diags.push(Diag::error(*span, format!("`{base}` can't be `{tname}`: {why}")).note(None, format!("`#[derive({tname})]` checks that the type is `{tname}` already: Kl's `{tname}` is automatic")));
+        }
+    }
+}
+
+/// A type's name without its type arguments (`Pair<A, B>` is `Pair`).
+fn bare_type_name(s: &str) -> String {
+    s.split('<').next().unwrap_or(s).to_string()
+}
+
+/// Where the line holding position `pos` starts.
+fn line_start(g: &Globals, pos: u32) -> u32 {
+    let before = g.text_before(pos);
+    let n = before.rfind('\n').map_or(0, |i| before.len() - i - 1);
+    pos - n as u32
+}
