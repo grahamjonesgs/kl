@@ -223,9 +223,14 @@ impl FnChecker<'_> {
             _ => r,
         };
         let field = |x: hir::Expr, i: usize| ex(H::Field(Box::new(x), i), t.clone(), span);
+        // A value, not a place (a block whose tail is the field), so that
+        // `r.end() = 5`, `r.start() += 1` and `&r.end()` are a call's
+        // result, as in Rust (the review of Q2, M1): only these methods
+        // read a `RangeInclusive`'s ends.
+        let value = |x: hir::Expr| ex(H::Block(hir::Block { stmts: Vec::new(), tail: Some(Box::new(x)), ty: t.clone() }), t.clone(), span);
         match m {
-            "start" => return field(recv, 0),
-            "end" => return field(recv, 1),
+            "start" => return value(field(recv, 0)),
+            "end" => return value(field(recv, 1)),
             _ => {}
         }
         // The rest read both ends: the receiver in a hidden local.

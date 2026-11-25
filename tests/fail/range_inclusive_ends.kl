@@ -1,0 +1,24 @@
+// The review of milestone Q2 (M1): a `RangeInclusive`'s `start()` and
+// `end()` are calls whose results are values, not places (Rust's E0070),
+// so they can't be assigned to, changed or pointed into: its ends are
+// only read. A `Range`'s fields can be.
+fn main() {
+    var r = 1..=3;
+    r.end() = 5;
+    r.start() += 7;
+    var arr = [1..=2, 3..=4];
+    let p = &arr[1];
+    p.start() = 100;
+    let q = &r.end();
+    var s = 1..3;
+    s.end = 5;
+    s.start += 1;
+    print(r, " ", arr, " ", *q, " ", s, "\n");
+}
+
+// error: range_inclusive_ends.kl:7:5: error: invalid left-hand side of assignment
+// error: range_inclusive_ends.kl:8:5: error: invalid left-hand side of assignment
+// error: range_inclusive_ends.kl:11:5: error: invalid left-hand side of assignment
+// error: range_inclusive_ends.kl:12:14: error: cannot take the address of a temporary value
+// no-error: range_inclusive_ends.kl:14
+// no-error: range_inclusive_ends.kl:15
