@@ -339,3 +339,278 @@ impl An<'_> {
         }
     }
 }
+
+// ---- writing the decisions into the tree (plan §27.8) ---------------------
+
+use crate::hir::{Arm, BindMode, Block, DropPlans, Expr, Pat, ScopeDrop, Stmt};
+
+/// What `apply` writes into one function, found by local, by address or
+/// by exit.
+#[derive(Default)]
+struct Decided {
+    locals: HashMap<usize, DropPlans>,
+    temps: HashMap<usize, DropPlans>,
+    assigns: HashMap<usize, Plan>,
+    move_out: BTreeSet<usize>,
+    take: BTreeSet<usize>,
+    rests: HashMap<usize, Plan>,
+    temp_locals: BTreeSet<usize>,
+}
+
+/// Merge the plans of one drop (a deferred statement is in the graph once
+/// for each way out: each copy has its plan): the same, or whole with
+/// every move that made a copy's value empty written back.
+fn merge(a: &mut (Plan, Vec<u32>), b: (Plan, Vec<u32>), wb: &mut BTreeSet<u32>) {
+    if a.0 != b.0 {
+        wb.extend(a.1.iter().copied());
+        wb.extend(b.1.iter().copied());
+        a.0 = Plan::Whole;
+    }
+    a.1.extend(b.1);
+}
+
+fn decide(fd: FnDrops) -> Decided {
+    let mut by: BTreeMap<(Owner, Option<ExitId>), (Plan, Vec<u32>)> = BTreeMap::new();
+    let mut wb = fd.writebacks.clone();
+    let mut ids: Vec<u32> = fd.points.keys().copied().collect();
+    ids.sort();
+    for id in ids {
+        let (owner, exit, plan, overlap) = fd.points[&id].clone();
+        match by.get_mut(&(owner, exit)) {
+            Some(a) => merge(a, (plan, overlap), &mut wb),
+            None => {
+                by.insert((owner, exit), (plan, overlap));
+            }
+        }
+    }
+    let mut d = Decided { temp_locals: fd.temp_locals.clone(), ..Default::default() };
+    for ((owner, exit), (plan, _)) in by {
+        let plans = match owner {
+            Owner::Local(id) => d.locals.entry(id).or_default(),
+            Owner::Temp(t) => match fd.temp_addr.get(&t) {
+                Some(a) => d.temps.entry(*a).or_default(),
+                None => continue,
+            },
+            Owner::Assign(a) => {
+                d.assigns.insert(a, plan);
+                continue;
+            }
+        };
+        match exit {
+            None => plans.end = plan,
+            Some(x) => {
+                if !plan.is_none() {
+                    plans.exits.push((x, plan));
+                }
+            }
+        }
+    }
+    for m in wb {
+        match fd.move_sites.get(&m) {
+            Some(MoveSite::Expr(a)) => {
+                d.move_out.insert(*a);
+            }
+            Some(MoveSite::Bind(l)) => {
+                d.take.insert(*l);
+            }
+            _ => {}
+        }
+    }
+    d.rests = fd.rests.into_iter().collect();
+    d
+}
+
+/// Write the drops decided for each function into the tree (plan §27.8),
+/// before mono.rs copies it for the instances: the scopes' drops in side
+/// fields, temporaries wrapped in `H::Temp`, write-backs as `H::MoveOut`
+/// and `BindMode::Take`, assignments' and arms' plans. Each node is looked
+/// up by its address before it or a node around it is wrapped.
+pub fn apply(prog: &mut Program, plans: Vec<(usize, FnDrops)>) {
+    let dump = std::env::var("KLC_DUMP_DROPS").is_ok();
+    for (fid, fd) in plans {
+        let d = decide(fd);
+        let f = &mut prog.funcs[fid];
+        let params = f.params.clone();
+        for p in params {
+            if let Some(plans) = d.locals.get(&p).filter(|p| !p.is_none()) {
+                f.param_drops.push(ScopeDrop { local: p, plans: plans.clone(), temp: false });
+            }
+        }
+        let mut body = std::mem::replace(&mut f.body, Block::new(Vec::new(), None, Type::Unit));
+        crate::mono::walk_block_mut(&mut body, &mut |e| apply_expr(e, &d));
+        apply_block(&mut body, &d);
+        prog.funcs[fid].body = body;
+        if dump {
+            dump_func(prog, fid);
+        }
+    }
+}
+
+fn apply_expr(e: &mut Expr, d: &Decided) {
+    let key = e as *const Expr as usize;
+    match &mut e.kind {
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) => apply_block(b, d),
+        H::If(_, b, _) => apply_block(b, d),
+        H::RegWait(w) => {
+            if let Some((_, _, b)) = &mut w.within {
+                apply_block(b, d);
+            }
+        }
+        H::Match(_, arms) => {
+            for a in arms.iter_mut() {
+                apply_arm(a, d);
+            }
+        }
+        _ => {}
+    }
+    if d.move_out.contains(&key) {
+        wrap(e, |x| H::MoveOut(Box::new(x)));
+    } else if let Some(plans) = d.temps.get(&key).filter(|p| !p.is_none()) {
+        let plans = plans.clone();
+        wrap(e, |x| H::Temp(Box::new(x), Box::new(plans)));
+    }
+}
+
+fn wrap(e: &mut Expr, f: impl FnOnce(Expr) -> crate::hir::ExprKind) {
+    let ty = e.ty.clone();
+    let span = e.span;
+    let inner = std::mem::replace(e, Expr { kind: H::Null, ty: ty.clone(), span });
+    *e = Expr { kind: f(inner), ty, span };
+}
+
+fn apply_block(b: &mut Block, d: &Decided) {
+    for (i, s) in b.stmts.iter_mut().enumerate() {
+        if let Stmt::Let(id, _) = s
+            && let Some(plans) = d.locals.get(id).filter(|p| !p.is_none())
+        {
+            b.drops.push((i, ScopeDrop { local: *id, plans: plans.clone(), temp: d.temp_locals.contains(id) }));
+        }
+        apply_stmt(s, d);
+    }
+}
+
+fn apply_stmt(s: &mut Stmt, d: &Decided) {
+    match s {
+        Stmt::Assign(p, _, plan) => {
+            if let Some(q) = d.assigns.get(&(p as *const Expr as usize)) {
+                *plan = q.clone();
+            }
+        }
+        Stmt::Defer(inner) => apply_stmt(inner, d),
+        _ => {}
+    }
+}
+
+fn apply_arm(a: &mut Arm, d: &Decided) {
+    if let Some(r) = d.rests.get(&(a as *const Arm as usize)) {
+        a.rest = r.clone();
+    }
+    for p in a.pats.iter_mut() {
+        take_binds(p, d);
+    }
+    for id in a.pats.iter().flat_map(Pat::binds) {
+        if let Some(plans) = d.locals.get(&id).filter(|p| !p.is_none()) {
+            a.drops.push(ScopeDrop { local: id, plans: plans.clone(), temp: false });
+        }
+    }
+}
+
+/// The bindings whose part is written back (`BindMode::Take`).
+fn take_binds(p: &mut Pat, d: &Decided) {
+    match p {
+        Pat::Bind(id, mode) if d.take.contains(id) && *mode == BindMode::Value => *mode = BindMode::Take,
+        Pat::At(id, mode, q) => {
+            if d.take.contains(id) && *mode == BindMode::Value {
+                *mode = BindMode::Take;
+            }
+            take_binds(q, d);
+        }
+        Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter_mut().for_each(|q| take_binds(q, d)),
+        _ => {}
+    }
+}
+
+// ---- KLC_DUMP_DROPS (AD22) -------------------------------------------------
+
+fn line_of(prog: &Program, pos: u32) -> usize {
+    prog.text_around(pos).0.matches('\n').count() + 1
+}
+
+fn plan_text(p: &Plan) -> String {
+    match p {
+        Plan::None => "none".into(),
+        Plan::Whole => "whole".into(),
+        Plan::Parts(ps) => format!("parts({})", ps.iter().map(|(k, q)| format!("{k}:{}", plan_text(q))).collect::<Vec<_>>().join(",")),
+        Plan::Box(q) => format!("box({})", plan_text(q)),
+        Plan::Variants(vs) => format!("variants({})", vs.iter().map(|(v, ps)| format!("{v}:[{}]", ps.iter().map(|(k, q)| format!("{k}:{}", plan_text(q))).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(",")),
+    }
+}
+
+fn plans_text(p: &DropPlans) -> String {
+    let mut parts = Vec::new();
+    if !p.end.is_none() {
+        parts.push(format!("end {}", plan_text(&p.end)));
+    }
+    for (x, q) in &p.exits {
+        if !q.is_none() {
+            parts.push(format!("exit{x} {}", plan_text(q)));
+        }
+    }
+    parts.join(" ")
+}
+
+/// Each drop and write-back of function `fid` on standard error: the
+/// list of A8's comparison (`KLC_DUMP_DROPS=1`, AD22).
+fn dump_func(prog: &Program, fid: usize) {
+    for l in describe(prog, fid) {
+        eprintln!("drop: {l}");
+    }
+}
+
+/// Each drop and write-back of function `fid`, by line: `NAME:LINE: what`.
+pub fn describe(prog: &Program, fid: usize) -> Vec<String> {
+    let f = &prog.funcs[fid];
+    let name = crate::names::shown(&f.name);
+    let mut lines: Vec<(u32, String)> = Vec::new();
+    for sd in &f.param_drops {
+        lines.push((f.locals[sd.local].span.lo, format!("param `{}` {}", f.locals[sd.local].name, plans_text(&sd.plans))));
+    }
+    let each_block = |b: &Block, lines: &mut Vec<(u32, String)>| {
+        for (_, sd) in &b.drops {
+            let what = if sd.temp { "receiver" } else { "local" };
+            lines.push((f.locals[sd.local].span.lo, format!("{what} `{}` {}", f.locals[sd.local].name, plans_text(&sd.plans))));
+        }
+        for s in &b.stmts {
+            if let Stmt::Assign(p, _, plan) = s
+                && !plan.is_none()
+            {
+                lines.push((p.span.lo, format!("assign old value {}", plan_text(plan))));
+            }
+        }
+    };
+    each_block(&f.body, &mut lines);
+    crate::own::walk_block(&f.body, &mut |e| {
+        match &e.kind {
+            H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => each_block(b, &mut lines),
+            H::Match(_, arms) => {
+                for a in arms {
+                    for sd in &a.drops {
+                        lines.push((f.locals[sd.local].span.lo, format!("binding `{}` {}", f.locals[sd.local].name, plans_text(&sd.plans))));
+                    }
+                    if !a.rest.is_none() {
+                        lines.push((a.body.span.lo, format!("arm rest {}", plan_text(&a.rest))));
+                    }
+                }
+            }
+            H::Temp(x, plans) => lines.push((x.span.lo, format!("temporary {}", plans_text(plans)))),
+            H::MoveOut(x) => lines.push((x.span.lo, "write-back".to_string())),
+            _ => {}
+        }
+    }, &mut |_| {});
+    lines.sort();
+    lines.into_iter().map(|(lo, l)| format!("{name}:{}: {l}", line_of(prog, lo))).collect()
+}
+
+#[cfg(test)]
+#[path = "drops_tests.rs"]
+mod tests;

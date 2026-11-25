@@ -81,7 +81,9 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
         // nothing calls no `Drop`.
         let fd = crate::drops::analyse(prog, f, &cfg);
         crate::loans::Loans::new(prog, f, &cfg).with_drops(fd.live()).run(&mut out);
-        drops(prog, f, &cfg, &mut out);
+        // (U's warning for `free` of a box of a `T`, milestone U, D23: the
+        // only one left of D23's, AD19.)
+        overwrites(&cfg, &rpo(&cfg), &mut out);
         plans.push((id, fd));
     }
     // A deferred statement is in the graph once for each way out of its
@@ -265,9 +267,6 @@ pub enum Ev {
     Args(Vec<(Var, bool)>, Span),
     /// The view in `Var` is returned.
     Ret(Var, Span),
-    /// A local whose value a `match` arm takes apart (milestone U's drop
-    /// warning: it holds nothing unmoved after).
-    Consumed(LocalId),
     /// `take` left the zero value, which owns nothing, at the place this
     /// key names (`place_key`): until a write or a call, assigning to it
     /// drops nothing (milestone U's drop warning, the review's m1).
@@ -1070,16 +1069,6 @@ impl<'a> Builder<'a> {
                     return;
                 }
                 let pl = self.place(p);
-                // A value owning memory only through a type parameter,
-                // overwritten in a place reached through a view or an index
-                // (milestone U, D23): the old one leaks for an owner.
-                if !matches!(pl, Place::Path(Path { root: Root::Local(_), .. }))
-                    && let Some(q) = dropped_param(&p.ty, self.prog)
-                {
-                    let t = crate::types::TypeDisplay { ty: &p.ty, defs: self.prog.defs() }.to_string();
-                    let warn = drop_warning(self.prog, Diag::warning(p.span, format!("the `{t}` here is overwritten without being moved")), q, None);
-                    self.emit(Ev::Overwrite { key: place_key(p), warn });
-                }
                 // The value was in flight while the place was worked out
                 // (milestone A: dropped at an exit there).
                 self.consume(x);
@@ -1110,17 +1099,10 @@ impl<'a> Builder<'a> {
                 self.write(pl, p.span, WriteKind::Assign);
             }
             Stmt::Defer(_) => unreachable!("`stmt` keeps deferred statements"),
+            // A value nothing takes is a temporary (milestone A): dropped
+            // at the statement's end.
             Stmt::Expr(x) => {
                 self.expr(x, Mode::Value);
-                // A value owning memory only through a type parameter,
-                // discarded (milestone U, D23): it leaks for an owner.
-                if !is_place(x)
-                    && let Some(p) = dropped_param(&x.ty, self.prog)
-                {
-                    let t = crate::types::TypeDisplay { ty: &x.ty, defs: self.prog.defs() }.to_string();
-                    let fix = Some(("wrap it in `drop(...)`".to_string(), vec![(Span { lo: x.span.lo, hi: x.span.lo }, "drop(".to_string()), (Span { lo: x.span.hi, hi: x.span.hi }, ")".to_string())]));
-                    self.errors.push(drop_warning(self.prog, Diag::warning(x.span, format!("this value ({}) is discarded without being moved", crate::names::a_code(&t))), p, fix));
-                }
             }
         }
     }
@@ -2197,14 +2179,6 @@ impl<'a> Builder<'a> {
             for (p, x, local) in moves {
                 self.mov_from(p, x, false, MoveSite::Bind(local));
             }
-            // A local matched by value: what an arm doesn't bind is a part
-            // the variant doesn't hold, or one the arm drops; the drop
-            // warning (milestone U) takes the local as given up here.
-            if let H::Local(id) = s.kind
-                && sv.is_none()
-            {
-                self.emit(Ev::Consumed(id));
-            }
             // Milestone A: the arm's frame, with what it drops at its end
             // (and at an exit from its body): a matched temporary's
             // remainder, then its bindings that own, last first.
@@ -3073,6 +3047,7 @@ type DropFix = Option<(String, Vec<(Span, String)>)>;
 
 /// `drop(name);` inserted before the statement starting at `at` (on a
 /// line of its own when the statement starts its line).
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 fn drop_before(prog: &Program, name: &str, at: u32) -> DropFix {
     let (before, _) = prog.text_around(at);
     let prefix = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
@@ -3082,6 +3057,7 @@ fn drop_before(prog: &Program, name: &str, at: u32) -> DropFix {
 
 /// `drop(name);` inserted as the last statement of a block whose closing
 /// brace is at `close`.
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 fn drop_at_end(prog: &Program, name: &str, close: u32) -> DropFix {
     let (before, _) = prog.text_around(close);
     let start = before.rfind('\n').map_or(0, |i| i + 1);
@@ -3106,6 +3082,7 @@ fn drop_at_end(prog: &Program, name: &str, close: u32) -> DropFix {
 /// X's review), from the typed tree: a statement of a block (or its last
 /// expression), or a `match` arm's body, which the fix wraps in braces.
 #[derive(Clone, Copy, PartialEq)]
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 enum Pos {
     Stmt,
     /// A `match` arm's body, at this span (`None => return`, `A => z = x`).
@@ -3115,6 +3092,7 @@ enum Pos {
 
 /// The places the drop warning's fixes can use, found in the typed tree.
 #[derive(Default)]
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 struct DropSites<'a> {
     /// Each `return` without a value: its span, the locals in scope there
     /// (innermost last) and its position.
@@ -3129,6 +3107,7 @@ struct DropSites<'a> {
     deferred: BTreeSet<LocalId>,
 }
 
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 impl<'a> DropSites<'a> {
     fn of(f: &'a Func) -> Self {
         let mut out = DropSites::default();
@@ -3230,12 +3209,14 @@ impl<'a> DropSites<'a> {
 
 /// Does `drop(name)` written where `scope` is in scope name the local
 /// `id` and the prelude's `drop` (no local shadows either)?
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 fn names_local(f: &Func, scope: &[LocalId], id: LocalId) -> bool {
     let name = &f.locals[id].name;
     scope.iter().rev().find(|&&l| f.locals[l].name == *name) == Some(&id) && !scope.iter().any(|&l| f.locals[l].name == "drop")
 }
 
 /// Does the expression read the local `id`?
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 fn reads_local(e: &hir::Expr, id: LocalId) -> bool {
     let mut found = false;
     crate::own::walk_expr(e, &mut |x| found |= matches!(x.kind, H::Local(l) if l == id), &mut |_| {});
@@ -3244,6 +3225,7 @@ fn reads_local(e: &hir::Expr, id: LocalId) -> bool {
 
 /// `drop(name);` before the statement starting at `at` (`Pos::Stmt`),
 /// or, for a `match` arm's body, in braces with it (`Pos::Arm`).
+#[allow(dead_code)] // (milestone A5's escape fixes use it)
 fn drop_at(prog: &Program, name: &str, at: u32, pos: Pos) -> DropFix {
     match pos {
         Pos::Stmt => drop_before(prog, name, at),
@@ -3275,172 +3257,3 @@ fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
     }
 }
 
-/// The drop warning (milestone U, D23): the locals, parameters and
-/// bindings owning memory only through a type parameter without `Copy`
-/// that may hold an unmoved value where they are dropped (the function's
-/// end, a reassignment, a `let` run again), and such values overwritten
-/// in a place. A dataflow of "may hold an unmoved value" beside `Moves`.
-fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
-    overwrites(cfg, &rpo(cfg), out);
-    let tracked: Vec<Option<usize>> = f.locals.iter().map(|l| if l.name.contains('$') { None } else { dropped_param(&l.ty, prog) }).collect();
-    if tracked.iter().all(Option::is_none) && !f.locals.iter().any(|l| crate::types::has_param(&l.ty, &prog.defs())) {
-        return;
-    }
-    let n = cfg.blocks.len();
-    let mut states: Vec<Option<BTreeSet<LocalId>>> = vec![None; n];
-    states[0] = Some(f.params.iter().copied().filter(|&p| tracked[p].is_some()).collect());
-    let order = rpo(cfg);
-    let mut warned: Vec<Diag> = Vec::new();
-    let sites = DropSites::of(f);
-    // Where a move of each tracked local conflicts with no view of it in
-    // use (the loans' own answer, the review's N1), asked once, if a fix
-    // needs it.
-    let allowed: std::cell::OnceCell<BTreeSet<(u32, u32, LocalId)>> = std::cell::OnceCell::new();
-    let movable = |at: Span, id: LocalId| {
-        allowed
-            .get_or_init(|| {
-                let ids: Vec<LocalId> = (0..f.locals.len()).filter(|&l| tracked[l].is_some()).collect();
-                crate::loans::Loans::new(prog, f, cfg).allowed_moves(&ids)
-            })
-            .contains(&(at.lo, at.hi, id))
-    };
-    // `must`: the locals that surely hold an unmoved value before the
-    // event (only those can be given to `drop` there).
-    let step = |st: &mut BTreeSet<LocalId>, ev: &Ev, warn: &mut Option<&mut Vec<Diag>>, must: &BTreeSet<LocalId>| match ev {
-        Ev::Init(Place::Path(p)) => {
-            if let (Root::Local(id), true) = (p.root, p.proj.is_empty())
-                && tracked[id].is_some()
-            {
-                st.insert(id);
-            }
-        }
-        Ev::Move { place: Place::Path(p), .. } => {
-            if let Root::Local(id) = p.root {
-                st.remove(&id);
-            }
-        }
-        Ev::Consumed(id) => {
-            st.remove(id);
-        }
-        Ev::Write { place: Place::Path(p), span, what: what @ (WriteKind::Assign | WriteKind::Rebind), defer: None } => {
-            let Some(w) = warn.as_deref_mut() else { return };
-            match p.root {
-                Root::Local(id) if p.proj.is_empty() => {
-                    if let (true, Some(q)) = (st.contains(&id), tracked[id]) {
-                        let name = &f.locals[id].name;
-                        let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
-                        // `drop(x);` before `x = v;` (milestone X's review:
-                        // from the typed tree and the moves), where `x`
-                        // surely holds a value and `v` doesn't read it.
-                        let fix = match sites.assigns.iter().find(|(at, _, _, _)| at == span) {
-                            Some((_, v, pos, scope)) if matches!(what, WriteKind::Assign) && must.contains(&id) && !reads_local(v, id) && names_local(f, scope, id) && movable(*span, id) => drop_at(prog, name, span.lo, *pos),
-                            _ => None,
-                        };
-                        w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` ({}) is dropped here without being moved: it gets a new value", crate::names::a_code(&t))), q, fix));
-                    }
-                }
-                // (A part of a local may have been moved out first; a
-                // place reached through a view is the builder's.)
-                _ => {}
-            }
-        }
-        _ => {}
-    };
-    let none = BTreeSet::new();
-    // "May hold" (joined by union, for the warnings) and "surely holds"
-    // (by intersection, for the fixes), to a fixed point.
-    let mut musts: Vec<Option<BTreeSet<LocalId>>> = states.clone();
-    for (states, must) in [(&mut states, false), (&mut musts, true)] {
-        let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
-        while let Some((_, b)) = work.pop_first() {
-            let mut st = states[b].clone().unwrap();
-            for ev in &cfg.blocks[b].evs {
-                step(&mut st, ev, &mut None, &none);
-            }
-            for &s in &cfg.blocks[b].succ {
-                let changed = match &mut states[s] {
-                    None => {
-                        states[s] = Some(st.clone());
-                        true
-                    }
-                    Some(old) if must => {
-                        let before = old.len();
-                        old.retain(|l| st.contains(l));
-                        old.len() != before
-                    }
-                    Some(old) => {
-                        let before = old.len();
-                        old.extend(st.iter().copied());
-                        old.len() != before
-                    }
-                };
-                if changed {
-                    work.insert((order[s], s));
-                }
-            }
-        }
-    }
-    for (b, st) in states.iter().enumerate() {
-        let Some(st) = st else { continue };
-        let mut st = st.clone();
-        let mut must = musts[b].clone().unwrap_or_default();
-        for ev in &cfg.blocks[b].evs {
-            step(&mut st, ev, &mut Some(&mut warned), &must);
-            step(&mut must, ev, &mut None, &none);
-        }
-    }
-    // At each way out (into block 1, where every way out goes): a
-    // `return` or `?` (its `Ev::Exit`), or the function's end (the
-    // review's n2: an early exit was reported at the end).
-    let end = body_end(f);
-    let mut exits: Vec<(Span, BTreeSet<LocalId>, BTreeSet<LocalId>)> = Vec::new();
-    for (b, st) in states.iter().enumerate() {
-        let Some(st) = st else { continue };
-        if b == 1 || !cfg.blocks[b].succ.contains(&1) {
-            continue;
-        }
-        let mut st = st.clone();
-        let mut must = musts[b].clone().unwrap_or_default();
-        let mut at = end;
-        for ev in &cfg.blocks[b].evs {
-            step(&mut st, ev, &mut None, &none);
-            step(&mut must, ev, &mut None, &none);
-            if let Ev::Exit(sp) = ev {
-                at = *sp;
-            }
-        }
-        exits.push((at, st, must));
-    }
-    let mut reported: Vec<(LocalId, u32)> = Vec::new();
-    for (at, st, _) in &exits {
-        let at = *at;
-        for &id in st {
-            let Some(q) = tracked[id] else { continue };
-            if reported.contains(&(id, at.lo)) {
-                continue;
-            }
-            reported.push((id, at.lo));
-            let name = &f.locals[id].name;
-            let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
-            let d = Diag::warning(at, format!("`{name}` ({}) is dropped here without being moved", crate::names::a_code(&t))).note(Some(f.locals[id].span), format!("`{name}` is declared here"));
-            // `drop(x);` at the end of a body without a value, or before a
-            // `return` without one (milestone X's review: from the typed
-            // tree and the moves), where `x` surely holds a value on every
-            // way there, the name is the local's (no other shadows it) and
-            // no `defer` reads it.
-            let surely = exits.iter().filter(|(a, _, _)| *a == at).all(|(_, _, must)| must.contains(&id));
-            let fix = if !surely || sites.deferred.contains(&id) || !movable(at, id) {
-                None
-            } else if at == end {
-                if f.body.tail.is_none() && names_local(f, &sites.end, id) { drop_at_end(prog, name, at.lo) } else { None }
-            } else {
-                match sites.returns.iter().find(|(sp, _, _)| *sp == at) {
-                    Some((_, scope, pos)) if names_local(f, scope, id) && prog.text_around(at.lo).1.starts_with("return") => drop_at(prog, name, at.lo, *pos),
-                    _ => None,
-                }
-            };
-            warned.push(drop_warning(prog, d, q, fix));
-        }
-    }
-    out.extend(warned);
-}

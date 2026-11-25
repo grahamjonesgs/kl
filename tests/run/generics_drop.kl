@@ -1,8 +1,8 @@
-// Milestone U (D23): a generic body that drops a `T` without `Copy`
-// unmoved leaks for an owner instance, which klc warns of: a parameter, a
-// local, a binding, a discarded result, a value overwritten; none with
-// `T: Copy`, none for a value returned or stored. Its instances for
-// integers leak nothing, and run.
+// Milestone U (D23) warned where a generic body dropped a `T` without
+// `Copy` unmoved (a parameter, a local, a binding, a discarded result, a
+// value overwritten), since that leaked for an owner instance. Since
+// milestone A each such value is dropped (AD19): no warning. Its instances
+// for integers drop nothing, and run.
 
 fn pick<T>(a: T, b: T, first: bool) -> T {
     if first { a } else { b }
@@ -53,11 +53,3 @@ fn main() {
 // flags: --leak-check
 // out: 4 5 7 true [2]
 // stderr: leak check: 0 allocations outstanding
-// warning: generics_drop.kl:9:1: warning: `a` (a `T`) is dropped here without being moved
-// warning: generics_drop.kl:9:1: warning: `b` (a `T`) is dropped here without being moved
-// warning: `T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks
-// warning: help: return or store it, give it back to the caller, or require `T: Copy`
-// warning: generics_drop.kl:20:5: warning: this value (an `Option<T>`) is discarded without being moved
-// warning: generics_drop.kl:24:5: warning: the `T` here is overwritten without being moved
-// warning: generics_drop.kl:33:5: warning: `z` (a `T`) is dropped here without being moved: it gets a new value
-// warning: generics_drop.kl:42:1: warning: `v` (a `T`) is dropped here without being moved

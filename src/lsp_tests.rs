@@ -757,73 +757,28 @@ fn quick_fix_let_to_var() {
     assert!(t.contains("var xs: [dyn]i64"), "{t}");
 }
 
-/// The drop warning (milestone U, D23) has the use-after-move error's fix,
-/// `T: Copy` (the review's N1).
+/// U's warning for `free` of a box of a `T` has the use-after-move error's
+/// fix, `T: Copy` (the review's N1), and `drop` for `free` (milestone X).
+/// (D23's other warnings and their `drop(x);` fixes went with milestone A,
+/// AD19.)
 #[test]
 fn quick_fix_drop_warning_copy() {
-    let t = fix1("fn keep<T>(x: T) {}\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "add the bound `T: Copy`");
-    assert!(t.contains("fn keep<T: Copy>(x: T)"), "{t}");
     let t = fix1("fn gone<T: Clone>(b: box T) {\n    free(b);\n}\n\nfn main() {\n    gone(alloc(i64));\n}\n", "frees the box", "add the bound `T: Copy`");
     assert!(t.contains("fn gone<T: Clone + Copy>(b: box T)"), "{t}");
-}
-
-/// The drop warning's `drop(x);` (milestone X; D23's help says it): at
-/// the end of a body, before a `return`, before a new value, around a
-/// discarded value, and `drop` for `free` of a box. Applied, the program
-/// has no diagnostics left.
-#[test]
-fn quick_fix_drop_warning_drop() {
-    let t = fix1("fn keep<T>(x: T) {}\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
-    assert!(t.contains("fn keep<T>(x: T) {\n    drop(x);\n}\n"), "{t}");
-    let t = fix1("fn keep<T>(x: T) {\n    let y = 1;\n    print(y);\n}\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
-    assert!(t.contains("    print(y);\n    drop(x);\n}\n"), "{t}");
-    let t = fix1("fn keep<T>(x: T) { print(1); }\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
-    assert!(t.contains("fn keep<T>(x: T) { print(1); drop(x); }"), "{t}");
-    let t = fix1("fn early<T>(x: T, c: bool) {\n    if c {\n        return;\n    }\n    drop(x);\n}\n\nfn main() {\n    early(1, true);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
-    assert!(t.contains("    if c {\n        drop(x);\n        return;\n    }\n"), "{t}");
-    let t = fix1("fn again<T>(x: T, y: T) {\n    var z = x;\n    z = y;\n    drop(z);\n}\n\nfn main() {\n    again(1, 2);\n}\n", "it gets a new value", "insert `drop(z);`");
-    assert!(t.contains("    var z = x;\n    drop(z);\n    z = y;\n"), "{t}");
-    let t = fix1("fn make<T>() -> T {\n    panic(\"no\")\n}\n\nfn disc<T>() {\n    make.<T>();\n}\n\nfn main() {\n    disc.<i64>();\n}\n", "is discarded without being moved", "wrap it in `drop(...)`");
-    assert!(t.contains("    drop(make.<T>());\n"), "{t}");
     let t = fix1("fn gone<T>(b: box T) {\n    free(b);\n}\n\nfn main() {\n    gone(alloc(i64));\n}\n", "frees the box", "use `drop`");
     assert!(t.contains("    drop(b);\n"), "{t}");
 }
 
-/// No `drop(x);` where it wouldn't compile or isn't the prelude's: a
-/// body with a value, a `return` with one, a local of an inner block, a
-/// value assigned from the old one, a module's own `drop`.
-#[test]
-fn quick_fix_drop_warning_no_drop() {
-    let none = |text: &str, problem: &str| {
-        let mut h = Harness::new(Target::X86_64Linux);
-        h.open(FIX_MAIN, text);
-        let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains(problem))).unwrap_or_else(|| panic!("no `{problem}` in {text}"));
-        let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
-        let actions = h.request("textDocument/codeAction", params).unwrap();
-        assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("drop("))), "{actions}\n{text}");
-        assert!(actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("Copy"))), "the bound's fix stays: {actions}");
-    };
-    none("fn f<T>(x: T) -> i64 {\n    5\n}\n\nfn main() {\n    print(f(1));\n}\n", "is dropped here");
-    none("fn f<T>(x: T, c: bool) -> i64 {\n    if c {\n        return 1;\n    }\n    drop(x);\n    2\n}\n\nfn main() {\n    print(f(1, true));\n}\n", "is dropped here");
-    none("fn f<T>(x: T) {\n    if true {\n        let y = x;\n    }\n}\n\nfn main() {\n    f(1);\n}\n", "is dropped here");
-    none("fn g<T>(a: *const T) -> T {\n    panic(\"no\")\n}\n\nfn f<T>(x: T) {\n    var z = x;\n    z = g(&z);\n    drop(z);\n}\n\nfn main() {\n    f(1);\n}\n", "it gets a new value");
-    none("fn drop(x: i64) {}\n\nfn f<T>(x: T) {}\n\nfn main() {\n    f(1);\n    drop(2);\n}\n", "is dropped here");
-}
-
-/// Every `drop(x);` the drop warning offers (milestone X's review), each
-/// applied alone, over the review's programs (tests/lsp/drop_fixes) and
-/// the drop warning's own tests: the program then has one warning fewer
-/// and no diagnostic it didn't have (so a program that compiled still
-/// does). The number offered in each is pinned.
+/// Every fix with `drop` in its title (milestone X's review), each applied
+/// alone, over the drop warning's tests: the program then has one warning
+/// fewer and no diagnostic it didn't have (so a program that compiled
+/// still does). The number offered in each is pinned. (Since milestone A
+/// only U's `free` warning offers one, AD19.)
 #[test]
 fn quick_fix_drop_warning_applied() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let cases = [
-        ("tests/lsp/drop_fixes/match_arm.kl", 3),
-        ("tests/lsp/drop_fixes/moved.kl", 1),
-        ("tests/lsp/drop_fixes/shadow.kl", 3),
-        ("tests/lsp/drop_fixes/views.kl", 1),
-        ("tests/run/generics_drop.kl", 2),
+        ("tests/run/generics_drop.kl", 0),
         ("tests/fail/generics_drop_take.kl", 1),
         ("tests/fail/review5_g4.kl", 0),
         ("tests/fail/review5_g5.kl", 0),

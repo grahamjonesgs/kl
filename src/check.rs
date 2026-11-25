@@ -308,14 +308,16 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // Each exit numbered (milestone A), for the drops' plans.
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
-    // (What drops.rs decided, milestone A: written into the tree in A3.)
-    let _drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
+    let drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
     hidden_names(diags);
     if diags.has_errors() {
         return None;
     }
-    // The instances of generic code (milestone U, mono.rs).
+    // The drops (milestone A), written into the tree before the instances
+    // copy it.
     let mut prog = prog;
+    crate::drops::apply(&mut prog, drop_plans);
+    // The instances of generic code (milestone U, mono.rs).
     crate::mono::instantiate(&mut prog, diags);
     if diags.has_errors() {
         return None;

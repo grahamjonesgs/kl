@@ -1860,7 +1860,7 @@ fn pure(e: &hir::Expr) -> bool {
 
 /// Is `e` a place, whose value in the generated code is its storage?
 fn is_place(e: &hir::Expr) -> bool {
-    matches!(e.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_))
+    matches!(crate::borrow::strip(e).kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_))
 }
 
 /// The value of an expression in the generated code.

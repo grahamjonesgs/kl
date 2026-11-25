@@ -217,6 +217,7 @@ impl<'a> Loans<'a> {
     /// drop warning's `drop(x);` may go as far as the loans go. A mark in
     /// code no way reaches allows nothing; a mark made more than once (in
     /// a deferred statement) only if every copy does.
+    #[allow(dead_code)] // (milestone A5's escape fixes use it)
     pub fn allowed_moves(&mut self, locals: &[usize]) -> BTreeSet<(u32, u32, usize)> {
         let states = self.fixpoint();
         let mut ok: BTreeSet<(u32, u32, usize)> = BTreeSet::new();
