@@ -102,7 +102,9 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
         ast::FnAbi::Export(_) => "export ",
     };
     let uns = if f.unsafe_ { "unsafe " } else { "" };
-    let mut head = format!("{uns}{abi}fn {}(", f.name);
+    // Its own type parameters and bounds (milestone U).
+    let gens = generics_text(a, &f.generics[f.impl_generics.min(f.generics.len())..]);
+    let mut head = format!("{uns}{abi}fn {}{gens}(", f.name);
     let mut params: Vec<String> = f.params.iter().map(|(n, t)| format!("{n}: {}", show(a, t))).collect();
     if let Some(r) = recv
         && on_value

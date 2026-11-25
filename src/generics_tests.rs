@@ -133,3 +133,25 @@ fn instance_order_and_symbols() {
     let ll = |_: usize| crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files).unwrap().ll;
     assert_eq!(ll(0), ll(1));
 }
+
+/// The built-ins page's "Bounds" group (doc_builtins.rs) names example
+/// types that have each bound and some that don't: each is what the
+/// bound's predicate says, so the text can't drift from the code.
+#[test]
+fn bound_docs_examples() {
+    let mut bad = Vec::new();
+    for b in Bound::ALL {
+        let entry = crate::doc_builtins::BUILTINS.iter().find(|x| x.id == format!("bound.{}", b.name())).unwrap_or_else(|| panic!("no entry for {}", b.name()));
+        let line = entry.doc.lines().find(|l| l.starts_with("Examples: ")).expect("an examples line");
+        let (has, hasnt) = line.split_once(" have it").unwrap();
+        let names = |s: &str| s.split('`').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>();
+        for (ty, want) in names(has).into_iter().map(|t| (t, true)).chain(names(hasnt).into_iter().map(|t| (t, false))) {
+            let (f, t) = probe_type(&ty);
+            let d = f.prog.as_ref().unwrap().defs();
+            if ops::satisfies(&t, b, &d, true).is_ok() != want {
+                bad.push(format!("{}: {ty} should {}have it", b.name(), if want { "" } else { "not " }));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

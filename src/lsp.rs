@@ -281,8 +281,20 @@ fn declarations(a: &Analysis) -> Vec<(Span, Def)> {
                 if let Some(id) = ix.funcs.iter().position(|g| g.span == f.name.span) {
                     out.push((f.name.span, Def::Func(id)));
                 }
+                // Its type parameters, and its `impl`'s (milestone U).
+                let impl_ps = f.method.as_ref().map(|m| m.generics.as_slice()).unwrap_or_default();
+                for gp in f.generics.iter().chain(impl_ps) {
+                    if let Some(p) = ix.params.iter().position(|x| x.span == gp.name.span) {
+                        out.push((gp.name.span, Def::Param(p)));
+                    }
+                }
             }
             Item::Struct(sd) => {
+                for gp in &sd.generics {
+                    if let Some(p) = ix.params.iter().position(|x| x.span == gp.name.span) {
+                        out.push((gp.name.span, Def::Param(p)));
+                    }
+                }
                 if let Some(id) = ix.struct_spans.iter().position(|s| *s == sd.name.span) {
                     out.push((sd.name.span, Def::Struct(id)));
                     for (i, f) in sd.fields.iter().enumerate() {
@@ -293,6 +305,11 @@ fn declarations(a: &Analysis) -> Vec<(Span, Def)> {
                 }
             }
             Item::Enum(ed) => {
+                for gp in &ed.generics {
+                    if let Some(p) = ix.params.iter().position(|x| x.span == gp.name.span) {
+                        out.push((gp.name.span, Def::Param(p)));
+                    }
+                }
                 if let Some(id) = ix.enum_spans.iter().position(|s| *s == ed.name.span) {
                     out.push((ed.name.span, Def::Enum(id)));
                     for (i, v) in ed.variants.iter().enumerate() {
@@ -368,6 +385,8 @@ mod kind {
     pub const CI_ENUM_MEMBER: f64 = 20.0;
     pub const CI_CONSTANT: f64 = 21.0;
     pub const CI_STRUCT: f64 = 22.0;
+    pub const CI_INTERFACE: f64 = 8.0;
+    pub const CI_TYPE_PARAMETER: f64 = 25.0;
     pub const CI_ENUM: f64 = 13.0;
     pub const CI_TYPE: f64 = 25.0;
 }
@@ -775,9 +794,15 @@ impl Server {
 
     fn hover(a: &Analysis, _uri: &str, off: usize, _: &Target) -> Json {
         let (span, text) = if let Some((span, def)) = def_at(a, off) {
-            let t = describe(a, &def);
+            let mut t = describe(a, &def);
             if t.is_empty() {
                 return Json::Null;
+            }
+            // A use of a generic item: the type arguments it gives
+            // (milestone U), `T = i64`.
+            if let Some((_, targs)) = a.index.insts.iter().find(|(sp, _)| *sp == span) {
+                let each: Vec<String> = targs.iter().map(|(p, ty)| format!("{} = {}", a.index.params.get(*p).map_or("?", |x| x.name.as_str()), show(a, ty))).collect();
+                t = format!("{t}\n\n{}", md_code(&each.join(", ")));
             }
             (span, t)
         } else if let Some((span, ty)) = smallest_expr(a, off) {
@@ -1016,9 +1041,13 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 (None, Some(n)) => format!("#[repr(align({n}))]\n"),
                 _ => String::new(),
             };
-            let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());
             let word = if st.union { "union" } else { "struct" };
-            let code = md_code(&format!("{repr}{word} {} {{\n{}\n}}", st.name, fields.join("\n")));
+            let code = md_code(&format!("{repr}{word} {}{} {{\n{}\n}}", st.name, generics_text(a, &st.params), fields.join("\n")));
+            // A generic struct's size is its instances' (milestone U).
+            if !st.params.is_empty() {
+                return with_doc(format!("{code}\n\ngeneric: each use names its type arguments"), &doc);
+            }
+            let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());
             with_doc(format!("{code}\n\nsize {size}, align {align}"), &doc)
         }
         // A range's `start` or `end` (milestone Q2).
@@ -1050,7 +1079,7 @@ fn describe(a: &Analysis, def: &Def) -> String {
             let e = &ix.enums[*id];
             let vs: Vec<String> = e.variants.iter().map(|v| format!("    {},", variant_text(a, v))).collect();
             let doc = ix.enum_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
-            with_doc(md_code(&format!("enum {}: {} {{\n{}\n}}", e.name, e.tag.name(), vs.join("\n"))), &doc)
+            with_doc(md_code(&format!("enum {}{}: {} {{\n{}\n}}", e.name, generics_text(a, &e.params), e.tag.name(), vs.join("\n"))), &doc)
         }
         // `Some(x)` in a pattern: a built-in enum's variant (milestone O).
         // (Its tag is an implementation detail: not shown.)
@@ -1117,11 +1146,50 @@ fn describe(a: &Analysis, def: &Def) -> String {
             )
         }
         Def::Builtin(b) => builtin_hover(b),
+        // A type parameter (milestone U): its bounds and its item.
+        Def::Param(p) => {
+            let Some(pd) = ix.params.get(*p) else { return String::new() };
+            let bounds = pd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ");
+            let code = if bounds.is_empty() { pd.name.clone() } else { format!("{}: {bounds}", pd.name) };
+            format!("{}\n\na type parameter of {}", md_code(&code), param_owner(a, pd))
+        }
     }
 }
 
 /// The `///` comment lines just above the item whose name is at `name`,
 /// without the slashes.
+/// What a type parameter belongs to, in words: "`max`", "`impl<T> Stack<T>`".
+fn param_owner(a: &Analysis, pd: &crate::types::ParamDef) -> String {
+    let ix = &a.index;
+    use crate::types::ParamOf;
+    match pd.of {
+        ParamOf::Func(f) => ix.funcs.get(f).map_or("a function".into(), |s| format!("`{}`", s.name)),
+        ParamOf::Struct(s) => format!("`{}`", ix.structs[s].name),
+        ParamOf::Enum(e) => format!("`{}`", ix.enums[e].name),
+        ParamOf::Impl(sp) => {
+            let names: Vec<&str> = ix.params.iter().filter(|q| q.of == pd.of).map(|q| q.name.as_str()).collect();
+            let f = a.src.file(sp.lo);
+            let ty = f.text.get(sp.lo as usize - f.base..sp.hi as usize - f.base).unwrap_or("").to_string();
+            format!("`impl<{}> {ty}<{}>`", names.join(", "), names.join(", "))
+        }
+    }
+}
+
+/// A type parameter list as declared: `<T: PartialOrd + Copy, U>`
+/// (milestone U); empty for none.
+fn generics_text(a: &Analysis, ps: &[usize]) -> String {
+    if ps.is_empty() {
+        return String::new();
+    }
+    let ix = &a.index;
+    let each: Vec<String> = ps
+        .iter()
+        .filter_map(|&p| ix.params.get(p))
+        .map(|pd| if pd.written.is_empty() { pd.name.clone() } else { format!("{}: {}", pd.name, pd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) })
+        .collect();
+    format!("<{}>", each.join(", "))
+}
+
 fn doc_comment(a: &Analysis, name: Span) -> String {
     let f = a.src.file(name.lo);
     let rel = (name.lo as usize).saturating_sub(f.base).min(f.text.len());
@@ -1173,7 +1241,10 @@ fn signature(a: &Analysis, f: &crate::ide::Sig) -> String {
     let uns = if f.unsafe_ { "unsafe " } else { "" };
     let public = if f.method.as_ref().is_some_and(|m| m.public) { "pub " } else { "" };
     let test = if f.test { "test " } else { "" };
-    format!("{public}{uns}{abi}{test}fn {}({}){ret}", f.name, ps.join(", "))
+    // Milestone U: its own type parameters (a method's `impl`'s show in
+    // its types, `Stack<T>`).
+    let gens = generics_text(a, &f.generics[f.impl_generics.min(f.generics.len())..]);
+    format!("{public}{uns}{abi}{test}fn {}{gens}({}){ret}", f.name, ps.join(", "))
 }
 
 /// The name of a struct or enum that has methods.
@@ -1188,12 +1259,18 @@ fn owner_name(a: &Analysis, o: crate::names::Owner) -> &str {
 /// one only in its own module): its methods (`recv`) or its associated
 /// functions, as completion items.
 fn type_functions(a: &Analysis, o: crate::names::Owner, recv: bool, pos: u32) -> Vec<Json> {
+    type_functions_where(a, o, recv, pos, &|_| true)
+}
+
+/// `type_functions`, of those `keep` keeps (milestone U: an instance's
+/// methods whose `impl`'s bounds its arguments meet).
+fn type_functions_where(a: &Analysis, o: crate::names::Owner, recv: bool, pos: u32, keep: &dyn Fn(&crate::ide::Sig) -> bool) -> Vec<Json> {
     let here = a.module.mods.at(pos);
     let mut fs: Vec<&crate::ide::Sig> = a
         .index
         .funcs
         .iter()
-        .filter(|f| f.method.as_ref().is_some_and(|m| m.owner == o && m.recv.is_some() == recv && (m.public || a.module.mods.at(f.span.lo) == here)))
+        .filter(|f| f.method.as_ref().is_some_and(|m| m.owner == o && m.recv.is_some() == recv && (m.public || a.module.mods.at(f.span.lo) == here)) && keep(f))
         .collect();
     fs.sort_by_key(|f| f.span.lo);
     fs.iter().map(|f| item(&f.method.as_ref().unwrap().name, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span))).collect()
@@ -1211,6 +1288,7 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
         Def::Device(id) => ix.device_spans.get(*id).copied(),
         Def::Field(..) | Def::Variant(..) | Def::Reg(_) | Def::RegField(..) => a.decls.iter().find(|(_, d)| d == def).map(|(sp, _)| *sp),
         Def::Builtin(_) => None,
+        Def::Param(p) => ix.params.get(*p).map(|x| x.span),
     }
 }
 
@@ -1421,8 +1499,26 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
             .map(|o| item(o.name(), kind::CI_METHOD, crate::doc_builtins::lsp(o.doc_name()).map_or("method".into(), |(sig, _)| sig.to_string()), &builtin_doc(o.doc_name())))
             .collect();
     }
+    // An instance's methods are its template's (milestone U), those whose
+    // `impl`'s bounds its type arguments meet.
     if let Some(o) = crate::names::owner_of(t) {
-        out.extend(type_functions(a, o, true, pos).into_iter().map(|mut j| {
+        let ix = &a.index;
+        let d = ix.defs();
+        let (o, args) = match o {
+            crate::names::Owner::Struct(id) => match &ix.structs[id].inst {
+                Some((tm, args)) => (crate::names::Owner::Struct(*tm), Some(args.clone())),
+                None => (o, None),
+            },
+            crate::names::Owner::Enum(id) => match &ix.enums[id].inst {
+                Some((tm, args)) => (crate::names::Owner::Enum(*tm), Some(args.clone())),
+                None => (o, None),
+            },
+        };
+        let meets = |f: &crate::ide::Sig| match &args {
+            Some(args) => f.generics.iter().take(f.impl_generics).zip(args).all(|(&p, t)| ix.params.get(p).is_none_or(|pd| pd.written.iter().all(|&b| crate::check::ops::satisfies(t, b, &d, true).is_ok()))),
+            None => true,
+        };
+        out.extend(type_functions_where(a, o, true, pos, &meets).into_iter().map(|mut j| {
             if let Json::Obj(fs) = &mut j {
                 for (k, v) in fs.iter_mut() {
                     if k == "kind" {
@@ -1479,7 +1575,21 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     if start > 0 && b[start - 1] == b'.' {
         return complete_member(a, uri, start - 1, off, target);
     }
+    // After `T:` or `+` in a declaration's type parameters (milestone U):
+    // the bounds.
+    if in_bounds(line) {
+        return crate::types::Bound::ALL.iter().map(|bd| item(bd.name(), kind::CI_INTERFACE, "bound".into(), &builtin_doc(bd.name()))).collect();
+    }
     let mut out = Vec::new();
+    // The type parameters of the items around (milestone U), as types.
+    for (sp, def) in &a.decls {
+        if let Def::Param(p) = def
+            && let Some(pd) = a.index.params.get(*p)
+            && param_in_scope(a, pd, *sp, start)
+        {
+            out.push(item(&pd.name, kind::CI_TYPE_PARAMETER, "type parameter".into(), ""));
+        }
+    }
     for l in visible_locals(a, start) {
         out.push(item(&l.name, kind::CI_VARIABLE, show(a, &l.ty), ""));
     }
@@ -1504,12 +1614,13 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         let Some(l) = label(&f.name).filter(|l| !l.is_empty()) else { continue };
         out.push(item(&l, kind::CI_FUNCTION, signature(a, f), &doc_comment(a, f.span)));
     }
-    for (i, st) in ix.structs.iter().enumerate().filter(|(_, st)| !st.tuple && st.generic.is_none()) {
+    // (Never an instance of a generic type: they are no items, milestone U.)
+    for (i, st) in ix.structs.iter().enumerate().filter(|(_, st)| !st.tuple && st.generic.is_none() && st.inst.is_none()) {
         let Some(l) = label(&st.name) else { continue };
         let word = if st.union { "union" } else { "struct" };
         out.push(item(&l, kind::CI_STRUCT, word.into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }
-    for (i, e) in ix.enums.iter().enumerate().filter(|(_, e)| e.generic.is_none()) {
+    for (i, e) in ix.enums.iter().enumerate().filter(|(_, e)| e.generic.is_none() && e.inst.is_none()) {
         let Some(l) = label(&e.name) else { continue };
         out.push(item(&l, kind::CI_ENUM, "enum".into(), &ix.enum_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }
@@ -1539,6 +1650,44 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
         out.push(item(k, kind::CI_KEYWORD, String::new(), ""));
     }
     out
+}
+
+/// Is the text `line` before the cursor in a declaration's type parameter
+/// list, after a `:` or `+` (`fn max<T: `, `impl<T: Ord + `)? (Milestone
+/// U.)
+fn in_bounds(line: &str) -> bool {
+    let t = line.trim_start();
+    let decl = ["fn ", "pub fn ", "struct ", "pub struct ", "enum ", "pub enum ", "impl<", "unsafe fn ", "pub unsafe fn "].iter().any(|k| t.starts_with(k));
+    let Some(open) = t.find('<') else { return false };
+    let inside = &t[open + 1..];
+    decl && !inside.contains('>') && !inside.contains('(') && matches!(inside.trim_end().chars().last(), Some(':' | '+'))
+}
+
+/// Is type parameter `pd` (declared at `decl`) visible at `pos`: within
+/// the item that declares it (its function, or its `impl` block)?
+fn param_in_scope(a: &Analysis, pd: &crate::types::ParamDef, decl: Span, pos: usize) -> bool {
+    let pos = pos as u32;
+    let within = |lo: u32, hi: u32| lo <= pos && pos <= hi;
+    for it in &a.module.items {
+        let (lo, hi) = match it {
+            Item::Fn(f) => {
+                let own = f.generics.iter().any(|g| g.name.span == decl);
+                let of_impl = f.method.as_ref().is_some_and(|m| m.generics.iter().any(|g| g.name.span == decl));
+                if !own && !of_impl {
+                    continue;
+                }
+                (f.name.span.lo, f.body.span.hi)
+            }
+            Item::Struct(s) if s.generics.iter().any(|g| g.name.span == decl) => (s.name.span.lo, s.fields.last().map_or(s.name.span.hi, |f| f.ty.span.hi)),
+            Item::Enum(e) if e.generics.iter().any(|g| g.name.span == decl) => (e.name.span.lo, e.variants.last().map_or(e.name.span.hi, |v| v.name.span.hi + 200)),
+            _ => continue,
+        };
+        if within(lo, hi) {
+            return true;
+        }
+    }
+    let _ = pd;
+    false
 }
 
 /// The modules a `use` can name: klc's built-in libraries and the .kl

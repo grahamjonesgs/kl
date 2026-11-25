@@ -6001,6 +6001,58 @@ What was built:
     on 26 types, `Eq`/`Ord` without f64, `type_name` in both forms,
     instances interned, instance order, symbols and deterministic IR).
     tests/ir.sums: only added to (the new programs).
+- **U5, tools and the cost**:
+  - ide.rs: `Def::Param` (names.rs records each use of a type parameter;
+    lsp.rs `declarations` each declaration, an `impl`'s from its methods),
+    `Sig::generics`/`impl_generics`, `Index::params`, `Index::insts` (each
+    use of a generic item and the type arguments it gives, `ide::inst`).
+  - The language server: hover on a generic item shows its parameters and
+    bounds (`fn max<T: PartialOrd + Copy>(a: T, b: T) -> T`, `struct
+    Stack<T> { ... }` without a size), on a use the type arguments
+    (`T = i64`), on a type parameter "`T: PartialOrd + Copy`, a type
+    parameter of `max`" (or "of `impl<T> Stack<T>`"); definition and
+    references of a type parameter; completion of the eight bounds after
+    `T:` or `+` in a declaration's parameters, of the type parameters in
+    scope as types, of an instance's fields and of the methods whose
+    `impl`'s bounds its arguments meet (`type_functions_where`), no
+    instance among the types; signature help with the parameters and
+    bounds; rename of a type parameter (refused onto another of its
+    list's or its `impl`'s, a bound's name, a built-in type, or an item
+    the module sees); the quick fixes are the checker's (`require`'s added
+    bound, `::<`'s `.<`, a struct's bounds removed). Document symbols are
+    the declarations, so no instance. tests/lsp/generics.
+  - klc doc: signatures with their parameters and bounds (`fn
+    max<T: PartialOrd + Copy>`, `struct Stack<T>`, `enum Tree<T>`), each
+    bound linked to the built-ins page; a method of an `impl` with bounds
+    under that block's header (`impl<T: Copy> Stack<T>`, above its
+    signature); a generic type written with arguments linked to its page;
+    no instance listed (the pages are made from the declarations). The
+    built-ins page has a group "Bounds" (doc_builtins.rs), whose examples
+    are checked against the predicates by a unit test
+    (`bound_docs_examples`). tests/doc: a generic module's page and its
+    example under `klc test --doc`.
+  - tests/board-native.sh builds generics_basic, generics_structs and
+    generics_many into the board's kit (its expectations derived as for the
+    others).
+  - The cost (§23.9), tests/run/generics_many.kl (a generic struct, its
+    method and a generic function, each at 30 types) against the same
+    program written out by hand (30 structs, methods and functions), with
+    the release klc on the PC (best of three):
+
+    | | generic | by hand |
+    |---|---|---|
+    | IR (unoptimized, x86-64) | 81 853 bytes | 80 575 bytes |
+    | `klc build`, x86-64 -O0 | 0.09 s, 95 MB | 0.09 s, 95 MB |
+    | `klc build`, x86-64 -O2 | 0.49 s, 103 MB | 0.48 s, 104 MB |
+    | `klc build`, klausscpu-linux -O0 | 0.09 s, 87 MB | 0.09 s, 88 MB |
+    | `klc build`, klausscpu-linux -O2 | 0.34 s, 98 MB | 0.33 s, 98 MB |
+    | `.text`, x86-64 -O0 / -O2 | 36 194 / 44 898 | 36 194 / 44 898 |
+    | `.text`, klausscpu-linux -O0 / -O2 | 69 004 / 64 252 | 69 004 / 64 252 |
+
+    The instances cost what the hand-written code does: the same machine
+    code (the IR differs only in the instances' longer names), the same
+    time and memory (peak RSS of klc). The board's time and memory are
+    read off board-native's run.
 
 Decisions taken while building (decided by Claude, for Graham to review):
 
@@ -6048,7 +6100,7 @@ Decisions taken while building (decided by Claude, for Graham to review):
   `_`. A local's value is dropped at the function's end in the warning's
   place (Kl's locals are the function's), with a note at its declaration.
 
-Status: U1–U4 built on branch `generics`, quick2 merged in. Next: U5–U7
+Status: U1–U5 built on branch `generics`, quick2 merged in. Next: U6, U7
 (main merged again before U7, once Q2 is on it).
 
 ## 24. Milestone Q2: quick wins 2

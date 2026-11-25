@@ -33,6 +33,8 @@ pub enum Def {
     RegField(usize, usize),
     /// A built-in: `print`, `alloc`, ..., `.len`, `.cap`, `.trigger()`.
     Builtin(&'static str),
+    /// A type parameter (milestone U).
+    Param(usize),
 }
 
 /// A local variable as declared.
@@ -66,6 +68,10 @@ pub struct Sig {
     pub test: bool,
     /// `...` (milestone Q2): a C variadic function.
     pub variadic: bool,
+    /// Its type parameters (milestone U): a method's `impl`'s first
+    /// (`impl_generics` of them), then its own.
+    pub generics: Vec<usize>,
+    pub impl_generics: usize,
 }
 
 /// A top-level variable, for hovers.
@@ -237,6 +243,8 @@ pub fn top_level(g: &Globals) {
                 method: f.method.clone(),
                 test: f.test,
                 variadic: f.variadic,
+                generics: f.generics.clone(),
+                impl_generics: f.impl_generics,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {

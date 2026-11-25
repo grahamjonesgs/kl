@@ -379,6 +379,7 @@ impl Globals {
                     return Type::Int(t);
                 }
                 if let Some(&p) = sc.params.iter().find(|&&p| self.params[p].name == *n) {
+                    crate::ide::use_(te.span, crate::ide::Def::Param(p));
                     return Type::Param(p);
                 }
                 if let (Some(t), "Self") = (sc.self_ty, n.as_str()) {

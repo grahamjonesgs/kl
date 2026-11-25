@@ -120,6 +120,7 @@ pub(super) fn def_name(a: &Analysis, def: &Def) -> Option<String> {
         Def::Reg(r) => ix.regs.get(*r)?.name.clone(),
         Def::RegField(r, i) => ix.regs.get(*r)?.fields.get(*i)?.name.clone(),
         Def::Builtin(b) => b.to_string(),
+        Def::Param(p) => ix.params.get(*p)?.name.clone(),
     })
 }
 
@@ -160,6 +161,7 @@ fn words(a: &Analysis, def: &Def) -> String {
         Def::Device(_) => format!("the device `{name}`{at}"),
         Def::Reg(_) | Def::RegField(..) => format!("the register `{name}`{at}"),
         Def::Builtin(b) => format!("the built-in `{b}`"),
+        Def::Param(_) => format!("the type parameter `{name}`{at}"),
     }
 }
 
@@ -683,6 +685,28 @@ fn clash(a: &Analysis, def: &Def, old: &str, new: &str, occ: &[Span]) -> Result<
             }
             if let Some(g) = ix.funcs.iter().find(|g| g.method.as_ref().is_some_and(|gm| gm.owner == crate::names::Owner::Enum(*eid) && gm.name == new)) {
                 return Err(format!("{pre}: `{}` already has a function `{new}` ({}), so `{}.{new}` would mean two things", e.name, place(a, g.span.lo), e.name));
+            }
+        }
+        // A type parameter (milestone U): no other of its item's, no
+        // built-in type, bound or `Self`, no item its module sees.
+        Def::Param(p) => {
+            let pd = &ix.params[*p];
+            // Its list's, and a method's and its `impl`'s together.
+            let mut sibs: Vec<usize> = (0..ix.params.len()).filter(|&q| ix.params[q].of == pd.of).collect();
+            for f in ix.funcs.iter().filter(|f| f.generics.contains(p)) {
+                sibs.extend(f.generics.iter().copied());
+            }
+            if let Some(q) = sibs.iter().map(|&q| &ix.params[q]).find(|q| q.name == new) {
+                return Err(format!("{pre}: its item already has a type parameter `{new}` ({})", place(a, q.span.lo)));
+            }
+            if crate::types::Bound::from_name(new).is_some() {
+                return Err(format!("{pre}: `{new}` is the name of a bound (a trait from milestone W on)"));
+            }
+            if crate::types::IntTy::from_name(new).is_some() || matches!(new, "bool" | "f64" | "str" | "String" | "Option" | "Result" | "Range" | "RangeInclusive" | "Self") {
+                return Err(format!("{pre}: `{new}` is a built-in type"));
+            }
+            if let Some(it) = item_seen(pd.span.lo) {
+                return Err(format!("{pre}: `{new}` already names {it}"));
             }
         }
         // A module's item: a function, type or top-level variable.

@@ -505,6 +505,41 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     if o.status.code() != Some(0) || text(&o.stderr).contains("unknown word") {
         p.push(format!("targets=: status {:?}, stderr {}", o.status.code(), text(&o.stderr)));
     }
+    // Generic code (milestone U): its page shows templates as written,
+    // bounds linked, never an instance; its examples run.
+    std::fs::write(
+        dir.join("g.kl"),
+        "/// A stack of values.\npub struct Stack<T> {\n    items: [dyn]T,\n}\n\nimpl<T> Stack<T> {\n    /// An empty stack.\n    pub fn new() -> Self {\n        Stack { items: [] }\n    }\n}\n\nimpl<T: Copy> Stack<T> {\n    /// The bottom value.\n    pub fn first(self) -> T {\n        self.items[0]\n    }\n}\n\n/// The larger of two values:\n///\n/// ```kl\n/// assert_eq(g.max(3, 4), 4);\n/// var s: g.Stack<u8> = g.Stack.new();\n/// append(&s.items, 7);\n/// assert_eq(s.first(), 7);\n/// free(s.items);\n/// ```\npub fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {\n    if b > a { b } else { a }\n}\n\n/// Used with an instance, which the page doesn't list.\npub fn top() -> u8 {\n    var s: Stack<u8> = Stack.new();\n    append(&s.items, 1);\n    let x = s.first();\n    free(s.items);\n    x\n}\n",
+    )
+    .unwrap();
+    let o = klc(&["test", "--doc", dir.join("g.kl").to_str().unwrap()]);
+    expect(&mut p, "a generic module's example", &text(&o.stdout), "1 passed, 0 failed");
+    let gdir = dir.join("g-pages");
+    let o = klc(&["doc", dir.join("g.kl").to_str().unwrap(), "-o", gdir.to_str().unwrap()]);
+    if !o.status.success() {
+        p.push(format!("klc doc of a generic module failed:\n{}", text(&o.stderr)));
+    }
+    let page = std::fs::read_to_string(gdir.join("g.html")).unwrap_or_default();
+    let words: String = {
+        let mut out = String::new();
+        let mut tag = false;
+        for c in page.chars() {
+            match c {
+                '<' if !tag => tag = true,
+                '>' if tag => tag = false,
+                c if !tag => out.push(c),
+                _ => {}
+            }
+        }
+        out.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    };
+    for l in ["struct Stack<T>", "fn max<T: PartialOrd + Copy>(a: T, b: T) -> T", "impl<T: Copy> Stack<T>", "fn first(self) -> T"] {
+        expect(&mut p, "a generic module's page", &words, l);
+    }
+    expect(&mut p, "a generic module's page links its bounds", &page, "builtins.html#bound.Copy");
+    let index = page.split("KLDOC_INDEX").nth(1).unwrap_or("");
+    refuse(&mut p, "a generic module's search index lists no instance", index, "Stack&lt;");
+    refuse(&mut p, "a generic module's search index lists no instance", index, "Stack<");
     let o = klc(&["test", "--doc", "--lib"]);
     let out = text(&o.stdout);
     if !o.status.success() || !out.contains(" passed, 0 failed") {

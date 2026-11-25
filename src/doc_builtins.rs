@@ -65,6 +65,11 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the adapters `.rev()` and `.step_by(k)` in any order and number; the adapters make no value of their own (Kl has no iterator values). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
     ),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
+    (
+        "bounds",
+        "Bounds",
+        "A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works (milestone U; Rust's names). Which types have a bound is decided by the operation it stands for, the same code that checks the operation on a type written out. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), and `Copy` is structural (a type that owns no memory copies). The guide's chapter on generics.",
+    ),
 ];
 
 pub const BUILTINS: &[Builtin] = &[
@@ -764,6 +769,15 @@ fn main() {
 }
 ```",
     },
+    // ---- bounds (milestone U) --------------------------------------------
+    Builtin { group: "bounds", id: "bound.Copy", names: &["Copy"], sig: "T: Copy", doc: "A `T: Copy` is plain data: using it copies it (assignment, passing and returning, `xs[i]` and `*p` read by value, `for x in xs` by value, `[x; n]`). Without it a `T` moves, as a String does, and can't be moved out of an element or a view. A type is `Copy` when it owns no memory: Kl's `Copy` is structural, not declared. Implies `Clone`.\n\nExamples: `i64`, `f64`, `bool`, `[4]u8`, `(i64, bool)`, `*raw u8` have it; `String`, `[dyn]i64`, `box i64`, `Option<String>` don't." },
+    Builtin { group: "bounds", id: "bound.Clone", names: &["Clone"], sig: "T: Clone", doc: "`clone(x)` of a `T`: a deep copy, each owner in it copied too. Every type has it but a view (assignment copies one) and a type holding an `os.File` (a copy would have the same file descriptor, closed twice).\n\nExamples: `i64`, `String`, `[dyn]i64`, `box i64`, `Option<String>` have it; `os.File` doesn't." },
+    Builtin { group: "bounds", id: "bound.PartialEq", names: &["PartialEq"], sig: "T: PartialEq", doc: "`==` and `!=` on two `T`s, by content (strings, arrays, slices and `[dyn]` arrays element by element, structs field by field, enums by variant and values; pointers and boxes by address). Every type has it but those holding a union (nothing to compare) and those comparing a raw slice by value (which needs `unsafe`).\n\nExamples: `i64`, `f64`, `String`, `[2]f64`, `(i64, String)`, `box i64` have it; `[]raw u8` doesn't." },
+    Builtin { group: "bounds", id: "bound.Eq", names: &["Eq"], sig: "T: Eq", doc: "`PartialEq`, and `==` is an equivalence: no f64 compared by value (NaN isn't equal to itself). Adds no operation; sorting and searching ask for it. Implies `PartialEq`.\n\nExamples: `i64`, `String`, `[2]u8`, `bool` have it; `f64`, `[2]f64`, `(i64, f64)` don't." },
+    Builtin { group: "bounds", id: "bound.PartialOrd", names: &["PartialOrd"], sig: "T: PartialOrd", doc: "`<`, `<=`, `>` and `>=` on two `T`s: integers, f64, and strings, arrays, slices and `[dyn]` arrays of an integer type (in lexicographic order). Implies `PartialEq`.\n\nExamples: `i64`, `u8`, `f64`, `String`, `[4]u8`, `[dyn]i64` have it; `bool`, `(i64, i64)`, `Option<i64>`, `[2]f64` don't." },
+    Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `String`, `[4]u8` have it; `f64`, `bool` don't." },
+    Builtin { group: "bounds", id: "bound.Debug", names: &["Debug"], sig: "T: Debug", doc: "A `T` printed inside another value: `print(Some(x))`, a struct holding a `T`, `assert_eq`'s values, the `Err(e)` that `unwrap` prints. Every type has it (Kl prints any value).\n\nExamples: `i64`, `String`, `Option<String>`, `[dyn]i64` have it." },
+    Builtin { group: "bounds", id: "bound.Display", names: &["Display"], sig: "T: Display", doc: "A `T` printed at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String. Every type has it (Kl prints any value; Rust's `Option` and structs have no `Display`).\n\nExamples: `i64`, `String`, `Option<i64>` have it." },
 ];
 
 /// The built-in that a code span's text names, if any: its id.
