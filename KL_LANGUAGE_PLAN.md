@@ -6123,9 +6123,185 @@ Decisions taken while building (decided by Claude, for Graham to review):
   `_`. A local's value is dropped at the function's end in the warning's
   place (Kl's locals are the function's), with a note at its declaration.
 
-Status: built on branch `generics` (U1–U7), main merged in (with Q2).
-Next: the independent review of the built milestone, and its fixes (U8
-on); then the board and the merge.
+**The review's fixes** (2026-11-25; two independent reviews of the built
+milestone, ~/.cache/kl-generics-review/built: core.md, the language and
+its compilation, 1 BLOCKER, 3 MAJOR, 5 MINOR and 6 NIT; tools.md, the
+language server, `klc fmt`, `klc doc`, the editors and the guide, 10
+MINOR and 9 NIT; each finding reproduced before fixing, each fix with a
+regression test from its repro):
+
+- **BLOCKER (core B1), U8 6d2dd53**: a view returned by a generic
+  function or method was no loan at the call, so safe code read freed
+  memory (`let r = get(&s, 0);`, then the `[dyn]` grows, then `*r`; the
+  plan's own `Stack<T>.top()`) and returned views of a generic body's own
+  locals. borrow.rs took a call's view sources (§9.5) from the callee's
+  generic parameter types and the call's substituted result type, which
+  never reach each other (`Stack<T>` holds no `i64`). hir.rs
+  `Program::sources_of` computes them from one signature, the template's
+  for an instance (invariant 9 as written), and borrow.rs (the call),
+  loans.rs (the callee's return) and own.rs (`why`, where a non-static
+  str comes from) all use it. The audit of the other places that mix a
+  template's and an instance's types: these three were all (check.rs
+  substitutes a signature as a whole, `subst_all`; lower.rs and
+  debuginfo.rs see only instances). tests/fail/generics_views (the
+  review's v2–v5: from non-generic code, a method, inside a generic body,
+  through a generic pass-through, a view of a local).
+  - **The debug recheck**: it couldn't see v2/v4, because it rechecked
+    only the instances and the faulty callers were non-generic. It now
+    also rechecks every non-generic function that calls an instance,
+    against the instances (mono.rs `recheck`): with B1's line put back,
+    the debug klc reports all four repros as "klc bug: an instance, or a
+    function calling one, fails a check its generic code passed". That
+    is the test the recheck would have caught (tests/fail/generics_views
+    has `no-error: klc bug`, and run under the debug klc by `cargo
+    test`). The recheck can't see a mixing of types that is consistent
+    between the template and the instance (both lose the same loan); the
+    fail test covers that.
+- **core m2, U8**: the debug recheck took an instance's view sources
+  from its concrete signature, where more parameters may reach the result
+  (`get<i64>(s: *const Stack<i64>, k: *const i64) -> *const i64`: `k`
+  too), and called a valid program a klc bug. Decided by Claude, for
+  Graham to review: the recheck follows invariant 9, the template's
+  sources (`sources_of`), as the call in the template does; the instance's
+  own signature is never asked. tests/run/generics_views.
+- **MAJOR (core M1), U9 0ddf6c3**: a generic function as a top-level
+  variable's value (`let F: fn(i64, i64) -> i64 = max;`, `max.<u8>`, in a
+  struct constant) made klc panic ("the generic function `max` reached
+  lowering"): mono.rs walked only function bodies. The variables' values
+  are walked first; an instance made there has the note "`fill<[300]u8>`
+  is made here, in the value of `F`". tests/run/generics_globals (also
+  instances of generic types as variables), tests/fail/generics_size_values.
+- **MAJOR (core M3), U9**: D25's 1 TiB limit was checked on an instance's
+  locals only, so a temporary, a block's value or what `alloc` allocates
+  reached lowering: `alloc([8192]T)` with `T = [16777216][16777216]u64`
+  is 2^64 bytes, 0 in LLVM, and a bounds-checked store went 800 kB past
+  the allocation. mono.rs `subst_expr` checks every expression and block
+  type that held a parameter, and `alloc`'s target, each type once per
+  instance. tests/fail/generics_size_values (`alloc` of a box and of a
+  `box []T`'s element, `[x; n]` as a temporary and a block's value).
+- **MAJOR (core M2), U10 d391eba**: an instance in an `export fn`'s
+  signature put `struct Wrap<i64>` into `klc build --lib`'s header, which
+  isn't C; `extern fn`s, C globals and structs C sees took instances too.
+  Decided by Claude, for Graham to review: an instance can't cross to C
+  (cabi.rs `problem`: "Wrap<i64> is an instance of the generic struct
+  `Wrap`, which has no C name", help: a non-generic struct with the same
+  fields), as D14 refuses a generic `export fn`; a raw pointer to one
+  stays opaque (`void *`). Mangling (`Wrap_i64`) was the alternative: a
+  name C programmers would have to guess, which could clash with theirs,
+  for a case a one-line struct declaration covers. Chapter 14 says so.
+  tests/fail/generics_c_names.
+- **core m5, U11 0aee0a1**: a struct with two fields of one type, nested
+  (`P<P<P<...>>>` through generic calls, or 22 structs by hand), compiled
+  in time doubling per level (22 levels: 2.5 s; 30, within the 32-level
+  backstop, about 20 minutes). Decided by Claude, for Graham to review:
+  fixed rather than documented or the backstop lowered (a lower backstop
+  wouldn't have bounded the hand-written twin, which was as slow).
+  `size_align`, `owns` and the LLVM alignment walked a type once per path
+  to it, as did lower.rs `memcmp_size` and names.rs's containment check:
+  the first three are memoised per struct and enum during the outermost
+  computation (types.rs `memo_layout`, while `Defs` is borrowed and so
+  can't change), `memcmp_size` per struct, and the containment search
+  visits each node once (klc alone, to IR: 22 levels 2.5 s to 0.01 s, the
+  hand-written twin 5.6 s to 0.01 s, 31 levels 0.06 s in a debug klc).
+  The backstop stays at 32.
+  tests/run/generics_nested (31 levels and the hand-written `H24`, run on
+  every target; `cargo test` would time out on the old code).
+- **core m1, U12 8663335**: `let old = take(&p.a); p.a = v;` (chapter 6's
+  and §23.4's idiom) warned that the `A` was overwritten without being
+  moved, though `take` leaves the zero value. A "must be empty" dataflow
+  (borrow.rs `overwrites`): a place `take` emptied on every path to the
+  assignment, with no write through a view and no call since, drops
+  nothing. tests/fail/generics_drop_take (also the cases that still warn:
+  another field, one branch, a call in between).
+- **core m3, U12**: `free` of a `box T` in a generic body frees the box,
+  not the `T` (free is shallow, milestone D), with no warning. Decided by
+  Claude, for Graham to review: a drop warning ("`free` frees the box, not
+  the `T` in it"), unless the box's value was moved out (`let v = *b;`)
+  or taken; not for `[dyn]T`/`box []T`, because emptying an array with
+  `take` element by element and then freeing it is how a generic
+  container gives its elements back (the guide's `pop`, which would
+  warn), and the dataflow can't tell an emptied array from a full one.
+  Chapter 10 says both. tests/fail/generics_drop_take.
+- **core m4, U12**: a method of a `Range<T>` (`r.len()`, `r.contains(x)`)
+  said "struct `Range<{error}>` has no method"; it gets `for`'s refusal
+  ("`len` of a `Range<T>` needs its ends to be of an integer type, and a
+  type parameter can't promise that"). tests/fail/generics_messages.
+- **core n1–n6, tools N1, N2, U12**: no "can't infer `T`" after an
+  argument's own error, and an argument of another generic type than its
+  parameter's (`RangeInclusive<u8>` for a `Range<T>`) is a mismatch (n1,
+  N2); the drop warning is placed at the `return` or `?` that drops the
+  value (n2, a new `Ev::Exit`); articles ("an `E`", "an `Option<T>`",
+  names.rs `a_code`, n3); `free`'s type-parameter note only for a type
+  parameter (n4); `[x; size_of(T)]` gets the const-generics error (n5);
+  no `take(&xs[i])` suggested through a `[]const T`, and a move after a
+  use outside any loop "runs before this use" rather than "on an earlier
+  pass through the loop" (n6, also hand code); the drop warning has the
+  `T: Copy` quick fix (N1); the bounds note names the parameter, "each
+  is a `T`, which may own memory", no "(with `T: Clone`)" when `T` has
+  it (N2). tests/fail/generics_messages, generics_drop_take; lsp_tests.rs
+  `quick_fix_drop_warning_copy`.
+- **tools M1, U15 4e05541**: `klc fmt` put the second and later lines of a
+  multi-line `<...>` list (a declaration's parameters, `impl<...>`,
+  `.<...>`) at the enclosing level. fmt.rs `indents` takes a `<` whose
+  role is `AngleOpen` as an opener and its `>` (two for a `>>` closing
+  two lists) as the closer, as `(`/`)`. fmt_tests.rs
+  `user_generics_multiline`.
+- **tools M2–M6, M9, M10, N3, N4, U16 e58c7a7** (the language server):
+  a template prints with its own parameters in hover, signature help and
+  messages (`box Tree<T>`, `Option<box L<T>>`, `-> Tree<T>`; types.rs
+  `write_type`, `Form::Shown`; every non-generic type's text, and the
+  symbol form, unchanged) (M2); signature help after `max.<u8>(` (M3);
+  completion after `Stack.<i64>.` (M4); completion after `+` in
+  non-generic code (`a < b + `) offers the locals again, a regression of
+  U5: `in_bounds` reads the tokens, the cursor after `:` or `+` inside a
+  `fn NAME<`, `struct NAME<`, `enum NAME<` or `impl<` list (M5); the
+  type parameters in scope taken from the tokens (offered while a
+  signature is being typed; each once) (M6); hover and definition of
+  `Self` in a generic `impl`'s types, hover of a bound's name, a bounded
+  `impl`'s header in its methods' hover, `T = u8` on `max.<u8>` as a
+  value, `offset_of(Pair<T, u8>, b)`'s field (the template's field: an
+  instance's has no declaration) (M9); a module's instance error shown at
+  the call in the open document, the outermost "is made here" note there
+  (M10); no `T = T` on `Self { .. }` (N3); document symbols' details with
+  the parameters and bounds (`fn<T: Copy, E: Debug>(...)`, `struct<A, B>`)
+  (N4). tests/lsp/generics_review, generics_instance.
+- **tools M7, M8, N5–N7, U17 bc4943d**: Vim colours a generic function's
+  name (the `klFnDecl` rule never matched: `fn` is a keyword; now a
+  lookbehind) and `f.<T>(` as a call, as VS Code's grammar does
+  (editors/vscode-test checks the grammar's regexes); the extension stays
+  0.6.0 (U's own, unreleased), its README entry updated. The reference's
+  "their names can't name anything else" says what the code does (no
+  item, module or type parameter) (M8); chapter 20 gives the instances'
+  symbol-form names lldb takes (`Pair<i64,bool>.swap_ab`, `box:i64`) and
+  a line breakpoint stops "in every instance that has code on that line"
+  (N5, N6); examples/reaction.kl's stale chapter reference (N7; the sweep
+  found no other).
+- **tools N9, U18 744434c**: decided by Claude, for Graham to review:
+  `workspace/symbol` implemented, as §23.8 promised, rather than the
+  plan corrected: the functions, methods, structs, enums and globals of
+  every open document's analysis, matched by a case-insensitive substring,
+  each generic item once and no instance; klc's built-in libraries left
+  out (they aren't the user's workspace). The extension registers it.
+  tests/lsp/mod.rs `generics_review`, the extension's end-to-end test.
+- **Declined, tools N8** (decided by Claude, for Graham to review):
+  `klc fmt` keeps `Stack<u8>=Stack.new()` as `Stack<u8>= Stack.new()`.
+  The lexer makes `>=` one token there, as it does for
+  `Option<i64>=None` on main before U; splitting it in the formatter
+  breaks the formatter's token-for-token safety net and a regression test
+  (`fuzz_regressions`) that relies on it. Written with spaces, as `klc
+  fmt` writes every other `=`, it doesn't arise.
+
+Status: built on branch `generics` (U1–U7), main merged in (with Q2),
+reviewed, and the review's findings fixed (U8–U19, above; every BLOCKER,
+MAJOR and MINOR, the NITs but tools N8): `cargo test` 5183/5183 and 99 unit
+tests, debug and release (5157 and 97 before the fixes); editors/
+vscode-test 116/116 (54 + 13 unit, 49 end to end); tests/ir.sums: every hash recorded before U unchanged
+(main's 843 lines all present and equal), none of U's own changed by the
+fixes, 9 lines added (generics_globals, generics_nested, generics_views
+on the three targets). The board kits rebuilt from the clean tree after
+U19 (tests/board.sh normal and `KL_CHECKED=1`, tests/board-baremetal.sh
+normal and checked, target/kl-native.tar.gz). Next: the board and the
+merge.
 
 ## 24. Milestone Q2: quick wins 2
 
