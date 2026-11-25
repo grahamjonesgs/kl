@@ -2093,6 +2093,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on trait code (tests/debug/traits)".into(), Box::new(move || debug::lldb_traits(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb through klc's drop and comparison functions (tests/debug/traits_review_d)".into(), Box::new(move || debug::lldb_traits_review_d(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on `x @ p` bindings (tests/debug/patterns)".into(), Box::new(move || debug::lldb_patterns(&d2))));

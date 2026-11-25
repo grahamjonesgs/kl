@@ -215,7 +215,25 @@ impl Module<'_> {
             }
             _ => unreachable!("no comparison function for {t:?}"),
         }
-        let _ = write!(self.helpers, "{header}{}}}\n\n", g.body);
+        let (sp, body) = self.helper_dbg("cmp", t, g.body);
+        let header = header.replacen(" #0 {", &format!(" #0{sp} {{"), 1);
+        let _ = write!(self.helpers, "{header}{body}}}\n\n");
+    }
+
+    /// With -g, the debug information of a helper for type `t`
+    /// (milestone W's review, T20): an artificial subprogram `what<T>`
+    /// (`drop<Holder>`, `cmp<Version>`), so that `bt` through it names it,
+    /// and a location (line 0) on each of its calls, which LLVM wants in a
+    /// function with one. The define's ` !dbg !N` and the body. Without
+    /// -g, nothing.
+    fn helper_dbg(&mut self, what: &str, t: &Type, body: String) -> (String, String) {
+        let (prog, src) = (self.prog, self.src);
+        let Some(di) = self.di.as_mut() else { return (String::new(), body) };
+        let shown = format!("{what}<{}>", crate::types::type_name(t, prog.defs(), crate::types::Form::Symbol));
+        let sp = di.helper(src, &shown);
+        let loc = di.loc(0, 0, sp);
+        let body = body.lines().map(|l| if l.trim_start().starts_with("call ") || l.contains(" = call ") { format!("{l}, !dbg !{loc}\n") } else { format!("{l}\n") }).collect();
+        (format!(" !dbg !{sp}"), body)
     }
 }
 
@@ -453,7 +471,8 @@ impl Module<'_> {
             _ => {}
         }
         g.emit("ret void");
-        let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0 {{\nentry:\n{}}}\n\n", g.body);
+        let (sp, body) = self.helper_dbg("drop", t, g.body);
+        let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0{sp} {{\nentry:\n{body}}}\n\n");
     }
 }
 

@@ -867,3 +867,45 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
     let out = lldb(&script, out_dir, "ffi")?;
     in_order(&out, &expect)
 }
+
+/// lldb through klc's helpers (milestone W's review, T20):
+/// tests/debug/traits_review_d/main.kl's `drop(x)` runs `Drop<Holder>.drop`
+/// from the drop function, and `<` on a derived order a field's own
+/// `partial_cmp` from the comparison function; `bt` names each helper for
+/// its type.
+pub fn lldb_traits_review_d(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/traits_review_d");
+    let exe = out_dir.join("traits_review_d.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "in partial_cmp")),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "in drop")),
+        "run".into(),
+        "bt".into(),
+        "continue".into(),
+        "bt".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "`PartialOrd<Minor>.partial_cmp(self=",
+        "`cmp<Version> at main.kl",
+        "`kl.main at main.kl:",
+        "stop reason = breakpoint 2.1",
+        "`Drop<Holder>.drop(self=",
+        "`drop<Holder> at main.kl",
+        "`kl.main at main.kl:",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "traits_review_d")?;
+    in_order(&out, &expect)
+}
