@@ -343,6 +343,25 @@ impl Module<'_> {
                 }
                 self.put_lit(&mut g, if fields.len() == 1 { ",)" } else { ")" });
             }
+            // A range (milestone Q2), as Rust's `Debug`: `0..10`, `0..=10`.
+            PrintKind::Val(t @ Type::Struct(id)) if self.prog.structs[*id].generic.is_some() => {
+                let st = self.llty(t);
+                let (b, ft) = self.prog.structs[*id].generic.clone().unwrap();
+                for i in 0..2 {
+                    if i == 1 {
+                        self.put_lit(&mut g, if b.inclusive() { "..=" } else { ".." });
+                    }
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {fi}"));
+                    self.gen_put(&mut g, &ft, &fp);
+                }
+            }
+            // A union (milestone Q2): which field it holds is unknown, so
+            // none is printed, as Rust's hand-written `Debug`s of unions do.
+            PrintKind::Val(Type::Struct(id)) if self.prog.structs[*id].union => {
+                let sname = short(&self.prog.structs[*id].name).to_string();
+                self.put_lit(&mut g, &format!("{sname} {{ .. }}"));
+            }
             PrintKind::Val(t @ Type::Struct(id)) => {
                 let st = self.llty(t);
                 let def = &self.prog.structs[*id];
@@ -354,6 +373,15 @@ impl Module<'_> {
                 for (i, (fname, ft)) in fields.iter().enumerate() {
                     let pre = if i == 0 { format!("{sname} {{ {fname}: ") } else { format!(", {fname}: ") };
                     self.put_lit(&mut g, &pre);
+                    // A bitfield (milestone Q2): its value, in a temporary.
+                    if let Some(acc) = self.bit_access(t, i, false) {
+                        let x = super::cdata::bit_read(&acc, "%v", false, &mut |s| g.val(s));
+                        let ll = self.llty(ft);
+                        let tmp = g.val(format!("alloca {ll}"));
+                        g.emit(format!("store {ll} {x}, ptr {tmp}"));
+                        self.gen_put(&mut g, ft, &tmp);
+                        continue;
+                    }
                     let fi = self.field_idx_of(t, i);
                     let fp = g.val(format!("getelementptr inbounds {st}, ptr %v, i32 0, i32 {fi}"));
                     let [fp] = self.aligned_copies(&mut g, *id, ft, [fp]);

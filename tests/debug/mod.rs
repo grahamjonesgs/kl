@@ -454,8 +454,10 @@ pub fn lldb_option(out_dir: &Path) -> Result<(), String> {
 }
 
 /// lldb on several `every` handlers (milestone Q's review):
-/// tests/debug/every/main.kl at -O2, where the handlers' bodies are inlined
-/// into the dispatcher; a breakpoint in the second is hit.
+/// tests/debug/every/main.kl at -O2; a breakpoint in the second is hit, in
+/// its body (`every.2`, the symbol `kl_every_body.2`), which the runtime's
+/// `every_dispatch` calls (milestone Q2; before, the bodies were inlined
+/// into klc's dispatcher, `kl_every_body`).
 pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/every");
     let exe = out_dir.join("every.lldb-pc");
@@ -476,7 +478,8 @@ pub fn lldb_every(out_dir: &Path) -> Result<(), String> {
     let expect: Vec<String> = [
         "stop reason = breakpoint 1.".to_string(),
         format!("main.kl:{line}"),
-        "kl_every_body".to_string(),
+        format!("every.2 at main.kl:{line}"),
+        "every_dispatch".to_string(),
         "done".to_string(),
         "exited with status = 0".to_string(),
     ]
@@ -521,6 +524,145 @@ pub fn lldb_tuple(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on `x @ p` bindings (milestone Q2): tests/debug/patterns/main.kl;
+/// the name of the whole and the names inside it are locals of the arm.
+pub fn lldb_patterns(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/patterns");
+    let exe = out_dir.join("patterns.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable whole a b".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = ["stop reason = breakpoint 1.1", "(Option<(i64, i64)>) whole = Some((3, 40))", "(i64) a = 3", "(i64) b = 40", "exited with status = 0"].iter().map(|s| s.to_string()).collect();
+    let out = lldb(&script, out_dir, "patterns")?;
+    in_order(&out, &expect)
+}
+
+/// lldb on range values (milestone Q2): tests/debug/range/main.kl; a range
+/// is a struct named as written (`Range<i64>`), its fields `start` and
+/// `end`, shown by kl_lldb.py's summary as Kl prints it.
+pub fn lldb_range(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/range");
+    let exe = out_dir.join("range.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable r q s o".into(),
+        "frame variable r.end q.start".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(Range<i64>) r = 0..10",
+        "(RangeInclusive<u8>) q = 1..=255",
+        "(Span) s = {",
+        "at = 3..4",
+        "(Option<RangeInclusive<i64>>) o = Some(-5..=5)",
+        "(i64) r.end = 10",
+        "(u8) q.start = 1",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "range")?;
+    in_order(&out, &expect)
+}
+
+/// lldb on `#[repr(packed(N))]` structs (milestone Q2):
+/// tests/debug/packed/main.kl; each field read at its packed offset.
+pub fn lldb_packed(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/packed");
+    let exe = out_dir.join("packed.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable q.tag q.big q.p.a q.p.b q.p.c".into(),
+        "expression -- sizeof(q)".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(u8) q.tag = 7",
+        "(u64) q.big = 1234605616436508552",
+        "(u8) q.p.a = 1",
+        "(u32) q.p.b = 70000",
+        "(u64) q.p.c = 9000000000",
+        "= 28",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "packed")?;
+    in_order(&out, &expect)
+}
+
+/// lldb on C unions and bitfields (milestone Q2): tests/debug/unions/main.kl;
+/// a union's fields all read the same bytes, a bitfield its own bits.
+pub fn lldb_unions(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/unions");
+    let exe = out_dir.join("unions.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable n.f n.i fl.ready fl.mode fl.level fl.count fl.tail".into(),
+        "frame variable p.kind p.body.i p.flags.level".into(),
+        "expression -- sizeof(n) + sizeof(fl) * 100".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(f64) n.f = 2.5",
+        "(i64) n.i = 4612811918334230528",
+        "(bool:1) fl.ready = true",
+        "(u8:3) fl.mode = 5",
+        "(i8:4) fl.level = -3",
+        "(u32:20) fl.count = 1000",
+        "(u16) fl.tail = 9",
+        "(u8) p.kind = 2",
+        "(i64) p.body.i = 77",
+        "(i8:4) p.flags.level = -3",
+        "= 808",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "unions")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on f64 (milestone N): tests/debug/float/main.kl; f64 is a typedef
 /// of `double`, and kl_lldb.py's summary writes it as Kl does inside a
 /// value (`2.0`, `1e300`).
@@ -560,7 +702,8 @@ pub fn lldb_float(out_dir: &Path) -> Result<(), String> {
 /// lldb across C and Kl (milestone F): tests/debug/ffi/main.kl calls C,
 /// which calls back an `export fn`. A breakpoint by file:line in it,
 /// `bt` through the C wrapper and the C function to Kl's main, the C
-/// frame's locals, and `step` from Kl into C.
+/// frame's locals, a C global Kl declares (`target variable`, from C's
+/// debug information; milestone Q2), and `step` from Kl into C.
 pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/ffi");
     let exe = out_dir.join("ffi.lldb-pc");
@@ -578,6 +721,7 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
         "continue".into(),
         "bt".into(),
         "frame variable p i".into(),
+        "target variable calls".into(),
         "up".into(),
         "up".into(),
         "frame variable i total".into(),
@@ -599,6 +743,7 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
         format!("`kl.main at main.kl:{drive}"),
         "(Pair) p = (a = 1, b = 10)".into(),
         "(i64) i = 1".into(),
+        "(int64_t) calls = 1".into(),
         "(int64_t) i = 1".into(),
         "(int64_t) total = 0".into(),
         "stop reason = breakpoint 2.1".into(),

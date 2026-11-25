@@ -1,0 +1,72 @@
+// Exhaustiveness with range patterns (milestone Q2), rustc's rule:
+// integers are finite domains split at the ranges' ends; what isn't
+// covered is shown as ranges, the type's limits by name; a `_` after
+// arms covering every value is never reached. Strings stay infinite.
+fn main() {
+    let n: i64 = 0;
+    let b: u8 = 0;
+    let s: i8 = 0;
+    match n {
+        0 => {}
+        1 => {}
+    }
+    match b {
+        0..=5 => {}
+        10..=20 => {}
+    }
+    match s {
+        i8.MIN..0 => {}
+        1..=i8.MAX => {}
+    }
+    match (b, true) {
+        (0..=9, true) => {}
+        (10.., _) => {}
+    }
+    let o: Option<u8> = None;
+    match o {
+        Some(0..=127) => {}
+        None => {}
+    }
+    match b {
+        0..=127 => {}
+        128.. => {}
+        _ => {}
+    }
+    match b {
+        0..=200 => {}
+        5..=10 => {}
+        _ => {}
+    }
+    let 0..=9 = b;
+    match b {
+        x if x > 3 => {}
+    }
+    // Exhaustive without `_`: fine.
+    match (b, n) {
+        (0..=127, _) => {}
+        (128..=u8.MAX, i64.MIN..=0) => {}
+        (_, 1..) => {}
+    }
+    // Ranges inside alternatives, split as at the top.
+    match o {
+        Some(0..=5) => {}
+        Some(6..=10) => {}
+        Some(0..=10 | 3) => {}
+        Some(2 | 11..=20) => {}
+        _ => {}
+    }
+}
+
+// error: range_exhaustiveness.kl:9:5: error: non-exhaustive match: `i64.MIN..=-1`, `2..=i64.MAX` not covered
+// error: range_exhaustiveness.kl:13:5: error: non-exhaustive match: `6..=9`, `21..=u8.MAX` not covered
+// error: range_exhaustiveness.kl:17:5: error: non-exhaustive match: `0` not covered
+// error: range_exhaustiveness.kl:21:5: error: non-exhaustive match: `(0..=9, false)` not covered
+// error: range_exhaustiveness.kl:26:5: error: non-exhaustive match: `Some(128..=u8.MAX)` not covered
+// error: range_exhaustiveness.kl:33:9: error: this pattern is never reached: the patterns above match every value it does
+// error: range_exhaustiveness.kl:37:9: error: this pattern is never reached: the patterns above match every value it does
+// error: range_exhaustiveness.kl:40:9: error: this pattern doesn't match every value (`10..=u8.MAX` isn't matched)
+// error: range_exhaustiveness.kl:41:5: error: non-exhaustive match on u8: add a `_` arm for the other values
+// error: range_exhaustiveness.kl:54:9: error: this pattern is never reached: the patterns above match every value it does
+// error: range_exhaustiveness.kl:55:14: error: this pattern is never reached
+// no-error: range_exhaustiveness.kl:45
+// no-error: range_exhaustiveness.kl:55:9

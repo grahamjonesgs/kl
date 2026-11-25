@@ -1,0 +1,24 @@
+// The review of milestone Q2 (n4): the words of three union and bitfield
+// errors. A union holding itself is called a union (not a struct); a
+// one-bit field is "1 bit"; a width too large for 64 bits is the lexer's
+// error only (the lexer's 0 for it isn't also "0 bits wide").
+union U {
+    u: U,
+}
+
+struct S {
+    x: i8 bits 1,
+    y: u8 bits 99999999999999999999,
+}
+
+fn main() {
+    let s = S { x: 1, y: 0 };
+    print(s.x);
+}
+
+// error: union_decl_wording.kl:5:7: error: union `U` contains itself, so its size would be infinite
+// error: note: a union can't hold itself by value; refer to it through a raw pointer (`*raw U`
+// error: union_decl_wording.kl:11:16: error: integer literal is too large (more than 64 bits)
+// error: union_decl_wording.kl:15:20: error: 1 doesn't fit in the bitfield `S.x` (1 bit of i8: -1..=0)
+// no-error: struct `U`
+// no-error: 0 bits wide

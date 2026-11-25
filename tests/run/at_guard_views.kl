@@ -1,0 +1,81 @@
+// The review of milestone Q2 (M2, N2): `x @ p` through a writable view.
+// In a guard x is read-only (it may test the whole value); in the arm's
+// body it is writable. With names in p that are copies (parts owning
+// nothing), x stays writable, as Rust's `ref mut x @ Msg::Say(_, n)`;
+// with names that are views of owning parts, all are read-only.
+enum Msg {
+    Say(String, i64),
+    Quit,
+}
+
+fn text(s: str) -> String {
+    var k: String = [];
+    append(&k, s);
+    k
+}
+
+fn long(p: *const Option<String>) -> bool {
+    match *p {
+        Some(s) => s.len > 2,
+        None => false,
+    }
+}
+
+fn shorten(m: *Option<String>) {
+    match *m {
+        x @ Some(_) if long(x) => {
+            if let Some(s) = take(x) {
+                print("took ", s, "\n");
+                free(s);
+            }
+            *x = Some(text("ok"));
+        }
+        Some(s) => print("kept ", s, "\n"),
+        None => print("none\n"),
+    }
+}
+
+fn say(m: *Msg) -> i64 {
+    match *m {
+        x @ Msg.Say(_, n) if n > 0 => {
+            if let Msg.Say(s, _) = take(x) {
+                print("said ", s, "\n");
+                free(s);
+            }
+            *x = Msg.Quit;
+            n
+        }
+        x @ Msg.Say(s, n) => {
+            print("quiet ", s, " ", n, " ", *x, "\n");
+            0
+        }
+        Msg.Quit => -1,
+    }
+}
+
+fn main() {
+    var a = Some(text("abc"));
+    shorten(&a);
+    shorten(&a);
+    print(a, "\n");
+    var m = Msg.Say(text("hi"), 2);
+    print(say(&m), " ", m, "\n");
+    var q = Msg.Say(text("no"), 0);
+    print(say(&q), " ", say(&m), "\n");
+    if let Some(s) = take(&a) {
+        free(s);
+    }
+    if let Msg.Say(s, _) = take(&q) {
+        free(s);
+    }
+}
+
+// flags: --leak-check
+// out: took abc
+// out: kept ok
+// out: Some("ok")
+// out: said hi
+// out: 2 Msg.Quit
+// out: quiet no 0 Msg.Say("no", 0)
+// out: 0 -1
+// stderr: leak check: 0 allocations outstanding

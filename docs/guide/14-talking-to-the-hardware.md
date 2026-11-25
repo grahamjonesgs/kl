@@ -588,6 +588,38 @@ A packed struct holds plain data only: integers, bools, C-like enums, raw
 pointers, function values, and arrays and structs of those (no owners,
 views or tagged unions).
 
+`#[repr(packed(N))]` (N a power of two) packs less tightly, as C's
+`#pragma pack(N)`: each field is aligned to its own alignment or N,
+whichever is smaller, and the struct to its largest field's alignment or
+N. `packed(1)` is `packed`. A field aligned to N or less is aligned
+wherever the struct is, so a pointer to it is fine; one aligned beyond N
+may be misaligned, and is treated as a packed struct's fields are:
+
+```kl hw targets=x86,linux,baremetal
+#[repr(packed(4))]
+struct Record {
+    kind: u8,
+    count: u32,
+    stamp: u64,
+}
+
+fn bump(n: *u32) {
+    *n += 1;
+}
+
+fn main() {
+    var r = Record { kind: 1, count: 2, stamp: 3 };
+    bump(&r.count);     // 4-aligned: fine
+    r.stamp += 1;       // at offset 8, but only 4-aligned: byte-wise
+    print(size_of(Record), " ", align_of(Record), " ", offset_of(Record, stamp), " ", r, "\n");
+}
+```
+```text output
+16 4 8 Record { kind: 1, count: 3, stamp: 4 }
+```
+
+`&r.stamp` would be refused, as `&h.len` is above.
+
 ### Aligned structs and variables
 
 `#[repr(align(N))]` makes a struct at least N-aligned (N a power of two up to
@@ -629,8 +661,10 @@ fn main() {
 
 `p as u64` is a pointer's address, and `a as *raw T` a raw pointer from an
 address (following it needs `unsafe`): what a device's address register
-takes. The heap gives 8-byte alignment only, so `alloc` and `[dyn]` refuse
-types aligned beyond that. Kl has no way to put a variable at a fixed
+takes. The heap gives an aligned type its alignment too: `alloc(Desc)`,
+`alloc([]Desc, n)` and a `[dyn]Desc` (as it grows) are 32-aligned, through
+the C library's `posix_memalign` where the type is aligned beyond the 8
+bytes its `malloc` gives. Kl has no way to put a variable at a fixed
 address: on bare metal the program, its heap and its stack share all of
 DDR, so nothing there is free to give away; `0x0700_0000 as *raw T` reaches
 memory at an address you know is free.
@@ -653,6 +687,8 @@ it (one walk at a time, a range covering its partial first line):
 | `cpu.dcache_flush()`, `dcache_invalidate()`, `icache_invalidate()` | the whole cache | yes | no | |
 | `cpu.dcache_clean_range(a, n)`, `dcache_invalidate_range(a, n)`, `icache_invalidate_range(a, n)` | the lines of n bytes from address a | yes | no | |
 | `cpu.dcbz(a)` | zero the 32-byte line holding a | yes | yes | yes |
+| `cpu.tlbwi()`, `tlbr()`, `tlbp()`, `tlbinv()` | the TLB's instructions | yes | no | yes |
+| `cpu.syscall(n, a0, ..., a5)` | a Linux system call | no | yes | yes |
 
 The register is a constant (`cpu.Sr.EVEC`): it is part of the instruction.
 A safe call can still stop the CPU: `cpu.mfsr` of a register the bitstream
@@ -724,6 +760,60 @@ On the PC the mock logs each one as the register accesses bare metal makes
 (here with the range operations, `CPU_FEATURES[27]`, which the `mock=`
 setting turns on; without them a range is the whole cache, as on an older
 bitstream). The system registers and the cycle counter are the mock's own.
+
+The TLB's instructions work on the registers `Sr.TLB_HI`, `Sr.TLB_LO` and
+`Sr.TLB_INDEX` (CPU_ARCHITECTURE.md §13.4): `tlbwi` writes entry
+`TLB_INDEX` from the other two, `tlbr` reads it back into them, `tlbp`
+looks `TLB_HI`'s page and address space up (setting `TLB_INDEX` to the
+entry, or its bit 31 on a miss), and `tlbinv` clears every entry. They are
+bare metal's, `unsafe` (with translation on, an entry decides what memory
+an address reaches), and on the PC the mock's TLB of 32 entries (whose
+registers, as the CPU's, keep only their bits: `mfsr` after `mtsr` of
+0xFFFF_FFFF to `Sr.TLB_INDEX` reads 0x8000_001F):
+
+```kl hw targets=x86,baremetal
+use cpu;
+
+fn main() {
+    unsafe {
+        cpu.mtsr(cpu.Sr.TLB_HI, 0x0042_0005);  // page 0x42, address space 5
+        cpu.mtsr(cpu.Sr.TLB_LO, 0x0010_0007);  // frame 0x10, read, write, valid
+        cpu.mtsr(cpu.Sr.TLB_INDEX, 3);
+        cpu.tlbwi();
+        cpu.mtsr(cpu.Sr.TLB_INDEX, 0);
+        cpu.tlbp();                            // look page 0x42 up again
+    }
+    print("found at ", cpu.mfsr(cpu.Sr.TLB_INDEX), "\n");
+}
+```
+```text output
+found at 3
+```
+
+`cpu.syscall(n, a0, a1, a2, a3, a4, a5)` is a system call under the
+board's Linux: klausscpu's ABI (the number in r12, the arguments in r0 to
+r5), Linux's generic numbers (`write` 64, `getpid` 172), and the kernel's
+result, a negative errno on failure, as the raw system call gives it. Pass
+0 for the arguments a call doesn't take. It's `unsafe`: the kernel follows
+the pointers you pass. Kl's buffered output is written out first, so
+output stays in order. On the PC the mock makes `read`, `write`, `getpid`
+and `gettid` the PC's own system calls and gives -38 (ENOSYS, what Linux
+gives for a number it lacks) for the rest, logging each; on bare metal,
+which has no kernel, it's a compile error.
+
+```kl hw targets=x86,linux
+use cpu;
+
+fn main() {
+    let msg: [6]u8 = [104, 101, 108, 108, 111, 10];   // "hello\n"
+    let n = unsafe { cpu.syscall(64, 1, &msg as u64, 6, 0, 0, 0) };
+    print("wrote ", n, "\n");
+}
+```
+```text output
+hello
+wrote 6
+```
 
 ## Exercises
 

@@ -34,6 +34,9 @@ pub struct FnSig {
     pub abi: ast::FnAbi,
     /// `unsafe fn`: calls need `unsafe`.
     pub unsafe_: bool,
+    /// An `extern fn` declared with `...` (milestone Q2): a C variadic
+    /// function, called with more arguments than `params`.
+    pub variadic: bool,
     /// A function of an `impl` block (milestone R).
     pub method: Option<MethodSig>,
     /// `test fn` (milestone P): only `klc test` calls it.
@@ -92,6 +95,18 @@ pub struct GlobalSig {
     pub decl: ast::GlobalDecl,
     /// `#[link_section]` and `#[align]` (milestone H).
     pub attrs: crate::attrs::GlobalAttrs,
+    /// `extern let` or `extern var` (milestone Q2): C defines it, under
+    /// the C symbol of its name (`c_symbol`); every use is `unsafe`, and it
+    /// is never a constant.
+    pub extern_: bool,
+}
+
+impl GlobalSig {
+    /// A top-level `let` constant, a compile-time value (not a C global's
+    /// `extern let`, milestone Q2).
+    pub fn constant(&self) -> bool {
+        !self.mutable && !self.extern_
+    }
 }
 
 /// How far the evaluation of a top-level `let` constant has got.
@@ -143,9 +158,6 @@ pub struct Globals {
     /// type that contains itself): sizes can be computed, and an array
     /// length may use any constant.
     pub layouts_ready: bool,
-    /// The over-aligned element types of `[dyn]`s already reported in a
-    /// type (milestone H review): `append` of one says no more.
-    pub dyn_align_reported: RefCell<Vec<Type>>,
     /// The constants evaluated before that, whose sizes check.rs checks.
     pub early_consts: RefCell<Vec<usize>>,
     /// Where an array length's error was reported (`length_ok` meets a
@@ -214,7 +226,7 @@ impl Globals {
         }
         let base = self.mods.list.get(m).map_or(0, |x| x.base);
         let at = Span { lo: base, hi: base };
-        let globals = |consts: bool| self.global_ids.iter().filter(move |(_, id)| !consts || !self.globals[**id].mutable).map(|(k, _)| k);
+        let globals = |consts: bool| self.global_ids.iter().filter(move |(_, id)| !consts || self.globals[**id].constant()).map(|(k, _)| k);
         let funcs = |values: bool| {
             self.func_ids.iter().filter(move |(_, id)| {
                 let f = &self.funcs[**id];
@@ -319,14 +331,6 @@ impl Globals {
 
     /// Resolve a written type. Unknown names are reported and become
     /// `Type::Error`.
-    /// Note that a `[dyn]` of the over-aligned `e` has been reported.
-    pub fn dyn_align_seen(&self, e: &Type) {
-        let mut r = self.dyn_align_reported.borrow_mut();
-        if !r.contains(e) {
-            r.push(e.clone());
-        }
-    }
-
     pub fn resolve_type(&self, te: &TypeExpr, diags: &mut Diags) -> Type {
         match &te.kind {
             TypeExprKind::Name(n) => {
@@ -368,6 +372,12 @@ impl Globals {
                             self.enums[id].ty(id)
                         }
                         None if self.broken.iter().any(|b| b == k) => Type::Error,
+                        // The built-in range types (milestone Q2), unless
+                        // the program has a type of that name.
+                        None if crate::types::BuiltinStruct::from_name(n).is_some() => {
+                            diags.push(Diag::error(te.span, format!("`{n}` needs its type argument: `{n}<T>`, T an integer type")).help(format!("for example `{n}<i64>`")));
+                            Type::Error
+                        }
                         None if n == "Self" => {
                             diags.push(
                                 Diag::error(te.span, "`Self` names the type of an `impl` block, and this isn't in one")
@@ -439,17 +449,6 @@ impl Globals {
             TypeExprKind::Dyn(elem) => {
                 let e = self.resolve_type(elem, diags);
                 self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
-                // The heap's alignment (milestone H; check.rs `heap_align`).
-                if self.layouts_ready {
-                    let (_, a) = crate::types::size_align(&e, &self.defs());
-                    if a > 8 {
-                        self.dyn_align_seen(&e);
-                        diags.push(
-                            Diag::error(elem.span, format!("{} is {a}-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment", self.show(&e)))
-                                .help("use a fixed array (`[N]T`) in a top-level variable or a local"),
-                        );
-                    }
-                }
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
@@ -483,11 +482,39 @@ impl Globals {
             TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
                 let ts: Vec<Type> = args.iter().map(|a| self.resolve_type(a, diags)).collect();
+                // `Range<T>`, `RangeInclusive<T>` (milestone Q2), unless the
+                // program has a type of that name.
+                if let Some(b) = crate::types::BuiltinStruct::from_name(&name.name)
+                    && !self.struct_ids.contains_key(self.key(&name.name, name.span).as_ref())
+                    && !self.enum_ids.contains_key(self.key(&name.name, name.span).as_ref())
+                {
+                    crate::ide::use_(name.span, crate::ide::Def::Builtin(b.name()));
+                    if ts.len() != 1 {
+                        diags.push(Diag::error(te.span, format!("`{}` takes one type argument, `{}<T>`, but {} {} given", b.name(), b.name(), ts.len(), if ts.len() == 1 { "was" } else { "were" })));
+                        return Type::Error;
+                    }
+                    return match &ts[0] {
+                        Type::Int(_) => Type::Struct(self.structs.range(b, ts[0].clone())),
+                        Type::Error => Type::Error,
+                        t => {
+                            diags.push(
+                                Diag::error(args[0].span, format!("a `{}`'s ends are integers, not {}", b.name(), self.show(t)))
+                                    .note(None, "Kl's ranges are of integers only (i8 to u64), as `for` and `contains` count through them"),
+                            );
+                            Type::Error
+                        }
+                    };
+                }
                 let Some(b) = Builtin::from_name(&name.name) else {
                     let n = &name.name;
                     let known = is_builtin_type(n) || self.struct_ids.contains_key(self.key(n, name.span).as_ref()) || self.enum_ids.contains_key(self.key(n, name.span).as_ref());
                     let msg = if known { format!("`{n}` takes no type arguments") } else { format!("unknown type `{n}`") };
-                    diags.push(Diag::error(te.span, msg).note(None, "only the built-in `Option<T>` and `Result<T, E>` take type arguments: Kl has no generics of its own"));
+                    let mut d = Diag::error(te.span, msg).note(None, "only the built-in `Option<T>`, `Result<T, E>`, `Range<T>` and `RangeInclusive<T>` take type arguments: Kl has no generics of its own");
+                    // A program's own `Range` (milestone Q2).
+                    if known && crate::types::BuiltinStruct::from_name(n).is_some() {
+                        d = d.note(None, format!("this program's own type `{n}` takes the name of the built-in `{n}<T>`: rename it to write both"));
+                    }
+                    diags.push(d);
                     return Type::Error;
                 };
                 if ts.len() != b.arity() {
@@ -723,7 +750,8 @@ impl Globals {
 
 /// A type's name with its article: "an Option<str>", "a Result<...>".
 pub fn a_type(t: &str) -> String {
-    let an = t.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']);
+    // (`u8` is said "you eight": a u8.)
+    let an = t.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) && !t.strip_prefix('u').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
     format!("{} {t}", if an { "an" } else { "a" })
 }
 
@@ -845,7 +873,6 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         const_pre: RefCell::new(Vec::new()),
         opts,
         layouts_ready: false,
-        dyn_align_reported: RefCell::new(Vec::new()),
         early_consts: RefCell::new(Vec::new()),
         length_errors: RefCell::new(Vec::new()),
         mods: module.mods.clone(),
@@ -897,7 +924,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match item {
             Item::Struct(s) => {
                 g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: false, align: None });
+                g.structs.push(StructDef { union: s.union.is_some(), ..StructDef::plain(n.clone(), Vec::new()) });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
@@ -959,6 +986,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 span: f.name.span,
                 abi: f.abi,
                 unsafe_: f.unsafe_.is_some(),
+                variadic: f.variadic.is_some(),
                 method: None,
                 test: f.test.is_some(),
             });
@@ -999,15 +1027,31 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 2. Field types.
     for (id, s) in struct_decls.iter().enumerate() {
         let mut fields: Vec<(String, Type)> = Vec::new();
+        // C bitfields (milestone Q2): each field's width, and the unnamed ones.
+        let (mut bits, mut pads) = (Vec::new(), Vec::new());
         for f in &s.fields {
+            if let (Some((n, _)), "_") = (f.bits, f.name.name.as_str()) {
+                let ty = g.resolve_type(&f.ty, diags);
+                if let Some(w) = crate::cdata::bit_width(&g, &s.name.name, f, &ty, n, diags) {
+                    pads.push((fields.len(), ty, w));
+                }
+                continue;
+            }
             if fields.iter().any(|(n, _)| *n == f.name.name) {
                 diags.error(f.name.span, format!("field `{}` is declared twice", f.name.name));
                 continue;
             }
             let ty = g.resolve_type(&f.ty, diags);
             let ty = if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) { ty } else { Type::Error };
-            fields.push((f.name.name.clone(), ty));
+            let w = f.bits.and_then(|(n, _)| crate::cdata::bit_width(&g, &s.name.name, f, &ty, n, diags));
+            bits.push(w);
+            fields.push((f.name.name.clone(), if f.bits.is_some() && w.is_none() { Type::Error } else { ty }));
         }
+        if bits.iter().all(Option::is_none) {
+            bits.clear();
+        }
+        g.structs[id].bits = bits;
+        g.structs[id].pads = pads;
         g.structs[id].fields = fields;
         let repr = crate::attrs::struct_repr(&s.attrs, diags);
         g.structs[id].packed = repr.packed;
@@ -1073,12 +1117,17 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             continue;
         }
         let (what, name, span) = match node {
+            // A union is a struct in the table (milestone Q2).
+            Node::Struct(id) if g.structs[id].union => ("union", &g.structs[id].name, g.struct_spans[id]),
             Node::Struct(id) => ("struct", &g.structs[id].name, g.struct_spans[id]),
             Node::Enum(id) => ("enum", &g.enums[id].name, g.enum_spans[id]),
         };
         diags.push(
             Diag::error(span, format!("{what} `{name}` contains itself, so its size would be infinite"))
-                .note(None, format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" })),
+                .note(None, match what {
+                    "union" => format!("a union can't hold itself by value; refer to it through a raw pointer (`*raw {name}`: a union's fields are plain data)"),
+                    _ => format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" }),
+                }),
         );
         match node {
             Node::Struct(id) => {
@@ -1125,29 +1174,16 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     }
 
     // 3b. A packed struct holds plain data only, nothing aligned beyond
-    //     its fields' own types; and a [dyn] array in a field holds
-    //     nothing aligned beyond the heap's 8 bytes (milestone H).
+    //     its fields' own types (milestone H). (The heap takes any
+    //     alignment since milestone Q2.)
     for (id, s) in struct_decls.iter().enumerate() {
-        if g.structs[id].packed {
+        if g.structs[id].packed.is_some() {
             packed_fields(&g, id, s, diags);
+            crate::cdata::packed_bits(&g, id, s, diags);
         }
-        for (k, (_, t)) in g.structs[id].fields.iter().enumerate() {
-            if let Some(e) = dyn_overaligned(t, &g) {
-                let span = s.fields.get(k).map_or(s.name.span, |f| f.ty.span);
-                dyn_align_error(&g, &e, span, diags);
-            }
-        }
-    }
-    // The same of an enum's variants' values (the review's MAJOR 2: `A([dyn]Q)`).
-    for (id, e) in enum_decls.iter().enumerate() {
-        for v in &e.variants {
-            let Some(vi) = g.enums[id].variants.iter().position(|x| x.name == v.name.name) else { continue };
-            for (k, te) in v.fields.iter().flatten().enumerate() {
-                let Some(t) = g.enums[id].variants[vi].fields.get(k) else { continue };
-                if let Some(el) = dyn_overaligned(t, &g) {
-                    dyn_align_error(&g, &el, te.span, diags);
-                }
-            }
+        // A union's fields hold plain data (milestone Q2).
+        if g.structs[id].union {
+            crate::cdata::union_fields(&g, id, s, diags);
         }
     }
 
@@ -1196,17 +1232,28 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 4b. The written types of top-level `var`s. A `let`'s type is known
     //     when it is evaluated (check.rs).
     for k in 0..g.globals.len() {
-        if g.globals[k].mutable
+        if !g.globals[k].constant()
             && let Some(te) = g.globals[k].decl.ty.clone()
         {
             g.globals[k].ty = Some(g.resolve_type(&te, diags));
         }
     }
 
+    c_globals(&g, module, diags);
+
     // 5. `main`: no parameters, returning nothing or i32 (the exit code).
+    //    A library for C (milestone Q2) has none: the C program has its own.
+    if let (true, Some(&id)) = (opts.c_library, g.func_ids.get("main")) {
+        diags.push(
+            Diag::error(g.funcs[id].span, "a library for C (`klc build --lib`) has no `main`: the C program that links it has its own")
+                .note(None, "C calls the library's `export fn`s; Kl's runtime is set up when the C program starts")
+                .help("rename it, and export what C should call (`export fn`), or build the file as a program (without `--lib`)"),
+        );
+        return g;
+    }
     match g.func_ids.get("main") {
         // After a syntax error `main` may just have failed to parse.
-        None if diags.has_errors() || opts.library || opts.test => {}
+        None if diags.has_errors() || opts.library || opts.test || opts.c_library => {}
         None => diags.error(Span::new(0, 0), "the program has no `main` function"),
         Some(&id) => {
             let sig = &g.funcs[id];
@@ -1224,49 +1271,6 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     g
-}
-
-/// The element type of a `[dyn]` in `t` aligned beyond the heap's 8 bytes
-/// (milestone H): through arrays, pointers, slices, boxes and `[dyn]`s,
-/// function types, and the anonymous types (tuples, `Option`, `Result`),
-/// which no declaration of their own checks (the review's MAJOR 2). A
-/// struct or enum of the program is checked at its declaration.
-fn dyn_overaligned(t: &Type, g: &Globals) -> Option<Type> {
-    heap_overaligned(t, g, false)
-}
-
-/// The element type of a `[dyn]` in `t` aligned beyond the heap's 8
-/// bytes; `deep`: also inside the program's structs and enums (for
-/// `clone`, check.rs), else only inside anonymous types.
-pub fn heap_overaligned(t: &Type, g: &Globals, deep: bool) -> Option<Type> {
-    fn walk(t: &Type, g: &Globals, deep: bool, seen: &mut Vec<Type>) -> Option<Type> {
-        if seen.contains(t) {
-            return None;
-        }
-        seen.push(t.clone());
-        match t {
-            Type::Dyn(e) if crate::types::size_align(e, &g.defs()).1 > 8 => Some((**e).clone()),
-            Type::Dyn(e) | Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) => walk(e, g, deep, seen),
-            Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).find_map(|x| walk(x, g, deep, seen)),
-            Type::Struct(id) if deep || g.structs[*id].tuple => g.structs[*id].fields.iter().find_map(|(_, x)| walk(x, g, deep, seen)),
-            Type::Tagged(id) if deep || g.enums[*id].generic.is_some() => {
-                g.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|x| walk(x, g, deep, seen))
-            }
-            _ => None,
-        }
-    }
-    walk(t, g, deep, &mut Vec::new())
-}
-
-/// Report a `[dyn]` of the over-aligned `e` in a field's type, once per
-/// element type (`append` then says nothing more of it: check.rs).
-fn dyn_align_error(g: &Globals, e: &Type, span: Span, diags: &mut Diags) {
-    let (_, a) = crate::types::size_align(e, &g.defs());
-    diags.push(
-        Diag::error(span, format!("{} is {a}-aligned, and a [dyn] array's elements live on the heap, which gives only 8-byte alignment", g.show(e)))
-            .help("use a fixed array (`[N]T`)"),
-    );
-    g.dyn_align_seen(e);
 }
 
 /// The fields of the packed struct `id` (milestone H): plain data only
@@ -1413,7 +1417,10 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
     let mut seen: Vec<(&str, &str, &ast::FnDecl)> = Vec::new();
     for item in &module.items {
         let Item::Fn(f) = item else { continue };
-        if f.abi == ast::FnAbi::Kl {
+        // An intrinsic (lib/cpu.kl's, lib/atomic.kl's) has no C symbol:
+        // `cpu.fence` and `atomic.fence`, or `cpu.syscall` and a program's
+        // `extern fn syscall`, don't clash.
+        if matches!(f.abi, ast::FnAbi::Kl | ast::FnAbi::Intrinsic) {
             continue;
         }
         let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
@@ -1442,19 +1449,20 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
-        if !export && crate::cabi::C_VARIADIC.contains(&sym) {
-            let help = if sym.contains("printf") || sym == "syslog" {
-                "print with Kl's own `print` (and `fmt.fixed` for places), or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
-            } else if sym.contains("scanf") {
-                "read with Kl's own `text.parse_int` and `text.parse_float`, or call it from a C function with a fixed parameter list (in a C file given to klc) and declare that"
-            } else {
-                "call it from a C function with a fixed parameter list (in a C file given to klc), and declare that as the `extern fn`"
-            };
-            diags.push(
-                Diag::error(f.name.span, format!("`{sym}` is a variadic C function (`...`), which an `extern fn` can't declare"))
-                    .note(None, "Kl has no varargs: a call through a fixed parameter list doesn't pass the arguments as C passes `...` (on x86-64, f64 arguments arrive wrong)")
-                    .help(help),
-            );
+        if !export && f.variadic.is_none() && crate::cabi::C_VARIADIC.contains(&sym) {
+            // Declared with a fixed parameter list, a variadic function is
+            // called wrongly (on x86-64 the caller says in %al how many
+            // vector registers carry arguments; f64s would arrive wrong).
+            let ps: Vec<String> = f.params.iter().zip(&g.funcs[id].params).map(|(p, t)| format!("{}: {}", p.name.name, g.show(t))).collect();
+            let with = if ps.is_empty() { "...".to_string() } else { format!("{}, ...", ps.join(", ")) };
+            let at = f.params.last().map_or(f.name.span, |p| p.ty.span);
+            let mut d = Diag::error(f.name.span, format!("`{sym}` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so"))
+                .note(None, "declared with a fixed parameter list, it would be called as a different function (on x86-64 f64 arguments arrive wrong)")
+                .help(format!("declare it with `...` after its named parameters: `extern fn {sym}({with})`"));
+            if !f.params.is_empty() {
+                d = d.fix("add `, ...`", vec![(Span { lo: at.hi, hi: at.hi }, ", ...".to_string())]);
+            }
+            diags.push(d);
             continue;
         }
         if export && crate::cabi::f64_runtime(sym) {
@@ -1500,6 +1508,7 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             } else {
                 let (a, b) = (&g.funcs[pid], &g.funcs[id]);
                 let same = a.params.len() == b.params.len()
+                    && a.variadic == b.variadic
                     && a.params.iter().zip(&b.params).all(|(x, y)| crate::cabi::same_c_type(x, y, &g.defs()))
                     && crate::cabi::same_c_type(&a.ret, &b.ret, &g.defs());
                 if !same {
@@ -1526,9 +1535,88 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
     }
 }
 
+/// The C globals, `extern let` and `extern var` (milestone Q2): a type C
+/// can hold (plain data: no views, owners, `Option`s or tuples), and a C
+/// name that is no C function's of the program, none of klc's runtime's,
+/// and not a thread-local; the same C global may be declared in several
+/// modules with the same C type.
+fn c_globals(g: &Globals, module: &ast::Module, diags: &mut Diags) {
+    let mut seen: Vec<(&str, usize)> = Vec::new();
+    for item in &module.items {
+        let Item::Global(v) = item else { continue };
+        let Some(at) = v.extern_ else { continue };
+        let Some(&k) = g.global_ids.get(&v.name.name) else { continue };
+        if g.globals[k].span != v.name.span {
+            continue;
+        }
+        let word = if v.mutable { "var" } else { "let" };
+        let sym = c_symbol(&v.name.name);
+        let ty = g.globals[k].ty.clone().unwrap_or(Type::Error);
+        let tspan = v.ty.as_ref().map_or(v.name.span, |t| t.span);
+        if let Type::Ptr(inner, View::Mut | View::Const) = &ty {
+            let ro = format!("*raw {}", g.show(inner));
+            diags.push(
+                Diag::error(tspan, format!("the C global `{sym}` can't hold a view ({}): C may change it at any time, so the compiler can't track what it points to", g.show(&ty)))
+                    .help(format!("declare it a raw pointer (`{ro}`; C's `const char *` is `*raw u8`), and view what it points to in `unsafe` code")),
+            );
+            continue;
+        }
+        if ty == Type::Never {
+            diags.error(tspan, format!("the C global `{sym}` can't have type `!`, which has no values"));
+            continue;
+        }
+        if let Some((why, help)) = crate::cabi::problem(&ty, crate::cabi::Pos::Memory, &g.defs()) {
+            diags.push(Diag::error(tspan, format!("the C global `{sym}` can't have type {}: {why}", g.show(&ty))).help(help));
+            continue;
+        }
+        if sym == "errno" {
+            diags.push(
+                Diag::error(v.name.span, "`errno` can't be an `extern` variable: C's errno is thread-local, a macro over a function in the C libraries")
+                    .note(Some(at), format!("`extern {word}` declares an ordinary global variable"))
+                    .help("call the C library's function: `extern fn __errno_location() -> *raw i32;` (glibc and musl), or use Kl's `os` library, whose errors carry the errno"),
+            );
+            continue;
+        }
+        if crate::cabi::reserved(sym) {
+            diags.push(Diag::error(v.name.span, format!("`{sym}` is a C name klc's runtime uses, so it can't be an `extern {word}`")).help("rename it"));
+            continue;
+        }
+        if let Some(f) = g.funcs.iter().find(|f| matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Export(_)) && c_symbol(&f.key) == sym) {
+            let what = if f.is_extern() { "declared as an `extern fn`" } else { "an `export fn`" };
+            diags.push(
+                Diag::error(v.name.span, format!("the C name `{sym}` is both a C global and {what}"))
+                    .note(Some(f.span), format!("`{}` is `{sym}` too", shown(&f.key)))
+                    .note(None, "C names are global: one symbol is a variable or a function, not both")
+                    .help("rename one of them"),
+            );
+            continue;
+        }
+        if let Some(&(_, pk)) = seen.iter().find(|(s, _)| *s == sym) {
+            let pty = g.globals[pk].ty.clone().unwrap_or(Type::Error);
+            if !crate::cabi::same_c_type(&pty, &ty, &g.defs()) {
+                diags.push(
+                    Diag::error(tspan, format!("the C global `{sym}` is declared twice with different types"))
+                        .note(Some(g.globals[pk].span), format!("`{}` declares it as {}", g.globals[pk].name, g.show(&pty)))
+                        .note(None, format!("here it is {}", g.show(&ty)))
+                        .help("declare it with the same type (C names are global: it is one variable)"),
+                );
+            }
+            continue;
+        }
+        seen.push((sym, k));
+    }
+}
+
 /// `fn(A, B) -> R`, for messages.
 fn show_sig(g: &Globals, s: &FnSig) -> String {
-    g.show(&Type::Fn(s.params.clone(), Box::new(s.ret.clone()))).to_string()
+    if !s.variadic {
+        return g.show(&Type::Fn(s.params.clone(), Box::new(s.ret.clone()))).to_string();
+    }
+    // `fn(A, ...) -> R` (milestone Q2).
+    let mut ps: Vec<String> = s.params.iter().map(|p| g.show(p).to_string()).collect();
+    ps.push("...".into());
+    let ret = if s.ret == Type::Unit { String::new() } else { format!(" -> {}", g.show(&s.ret)) };
+    format!("fn({}){ret}", ps.join(", "))
 }
 
 /// Register the top-level variables: one namespace with functions, and no
@@ -1569,9 +1657,17 @@ fn globals_names(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     .fix("remove `shared`", vec![(at, String::new())]),
             );
         }
-        let attrs = crate::attrs::global_attrs(&v.attrs, diags);
+        // A C global's section and alignment are C's (milestone Q2).
+        if let (Some(at), Some(a)) = (v.extern_, v.attrs.first()) {
+            diags.push(
+                Diag::error(a.span, format!("an `extern` variable takes no attributes: `{}` is defined in C, which places and aligns it", bare(n)))
+                    .note(Some(at), "declared `extern` here")
+                    .help("give the section or alignment in C (`__attribute__((section(\"...\")))`, `_Alignas(N)`)"),
+            );
+        }
+        let attrs = if v.extern_.is_some() { crate::attrs::GlobalAttrs::default() } else { crate::attrs::global_attrs(&v.attrs, diags) };
         g.global_ids.insert(n.clone(), g.globals.len());
-        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone(), attrs });
+        g.globals.push(GlobalSig { name: n.clone(), ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: v.clone(), attrs, extern_: v.extern_.is_some() });
         g.consts.borrow_mut().push(ConstState::Todo);
     }
 }
@@ -1761,6 +1857,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         span: f.name.span,
         abi: f.abi,
         unsafe_: f.unsafe_.is_some(),
+        variadic: false,
         method: Some(MethodSig { owner, name, recv: md.recv.map(|(r, _)| r), public: f.public }),
         test: false,
     });

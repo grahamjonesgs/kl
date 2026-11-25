@@ -31,6 +31,18 @@ no npm, no build step.
   highlighted; completion after `x.` on an f64 lists its methods, after
   `f64.` its constants; the debugger shows an f64 as Kl prints it inside a
   value (`2.0`, `1e300`).
+- **Ranges** (0.5.5): the range types `Range` and `RangeInclusive` are
+  highlighted as the built-in types are; completion after `r.` on a range
+  lists its fields and methods; the debugger shows a range as Kl prints
+  it (`0..10`, `0..=255`).
+- **C globals** (0.5.6): `extern` is highlighted before `let` and `var`
+  (`extern var counter: i32;`, a variable C defines), as before `fn`;
+  hover on one shows `extern var counter: i32` and its C name.
+- **C unions and bitfields** (0.5.7): `union` is highlighted before a
+  union's name, and `bits` in a bitfield (`mode: u8 bits 3`); hover on a
+  union or bitfield struct shows its fields with their widths, size and
+  alignment, completion after `u.` lists a union's fields (a bitfield's
+  detail `u8 bits 3`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

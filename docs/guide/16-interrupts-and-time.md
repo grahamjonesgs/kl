@@ -46,7 +46,8 @@ several (below).
 
 - On **bare metal** it is the timer interrupt: before `main`, the start-up
   code sets the timer's period, installs the handler and unmasks the source.
-- Under **Linux** it is `setitimer` with `SIGALRM`, and the body runs in the
+- Under **Linux** it is a timer signal, `SIGALRM` (from `setitimer` for one
+  `every`, from a POSIX timer for several), and the body runs in the
   signal handler. That preempts the main program wherever it is, just like an
   interrupt. The body doesn't nest: `SIGALRM` is blocked while it runs.
 
@@ -56,11 +57,23 @@ must be careful with shared data**. The language gives you the pieces.
 ### Several `every` handlers
 
 A program may have any number of `every` handlers, with different periods.
-They share the one timer (the board has one; Linux gives a process one
-`SIGALRM` timer): it ticks at the greatest common divisor of the periods,
-and on each tick a dispatcher the compiler writes counts every handler's
-ticks and runs each handler whose period is up. So with `every 10 ms` and
-`every 15 ms`, the timer ticks every 5 ms:
+Each runs every period of its own, the first time a period after the
+start, from one dispatcher that shares the one timer among them:
+
+- Under **Linux** the dispatcher (in the runtime) keeps each handler's
+  next deadline on the monotonic clock and sets a one-shot timer for the
+  earliest. When it fires, the handlers that are due run, and the timer
+  is set again for the next deadline. So the program is woken only when a
+  handler is due: with `every 10 ms` and `every 15 ms`, at 10, 15, 20, 30,
+  40, 45 ms...
+- On **bare metal** the board's one timer ticks at the greatest common
+  divisor of the periods, and on each tick a dispatcher the compiler writes
+  counts every handler's ticks and runs each handler whose period is up.
+  With `every 10 ms` and `every 15 ms` the timer ticks every 5 ms. (The
+  timer has only a period, and writing it restarts the count, so setting
+  it for each next deadline would drift by the time each write takes.)
+
+Either way the handlers run at the same times, in the same order:
 
 ```kl targets=x86,linux,baremetal
 shared var log: [8]u8 = [0; 8];
@@ -87,27 +100,33 @@ fn main() {
 ABAABABA
 ```
 
-- **Order**: when several are due on one tick (at 30 ms above, both), they
+- **Order**: when several are due at once (at 30 ms above, both), they
   run one after the other, in the order they are declared in the file.
 - **No handler interrupts another**: the dispatcher runs them all from one
-  tick, with interrupts off on bare metal and `SIGALRM` blocked under
-  Linux. So two handlers may share a variable without `critical`; only the
-  main program needs `shared` and `critical` against them, as with one.
-- **Time**: a tick's handlers run back to back, so they should take less
-  than the tick. Otherwise the next tick is late, and any beyond it are
-  lost: a pending interrupt (bare metal) or signal (Linux) is remembered
-  only once. Each handler's period is counted in ticks, so a late or lost
-  tick delays every handler by the same amount; none drifts against the
-  others.
-- **Cost**: the timer ticks even when no handler is due, so a short tick
-  (the gcd of 7 ms and 10 ms is 1 ms) costs something a thousand times a
-  second. On bare metal that is an interrupt and a few instructions per
-  handler. Under Linux each tick is a signal: a trip into the kernel, a
-  signal frame and a return from it, and a `wait until` wakes to look
-  again. That is an estimated 15 to 30 µs on the board, so 1.5 to 3% of
-  the CPU at 1 ms. The compiler warns under Linux when the tick is a
-  quarter or less of the shortest period; periods with a larger common
-  divisor (10 ms and 15 ms tick every 5 ms) avoid it.
+  timer interrupt or signal, with interrupts off on bare metal and
+  `SIGALRM` blocked under Linux. So two handlers may share a variable
+  without `critical`; only the main program needs `shared` and `critical`
+  against them, as with one.
+- **Time**: handlers due together run back to back, so together they
+  should take less than the time to the next deadline (bare metal: the
+  tick). Otherwise the next run is late, and runs missed beyond it are
+  lost, not made up: a pending interrupt (bare metal) or signal (Linux) is
+  remembered only once, and under Linux a handler whose deadline passed
+  more than a period ago runs once and then keeps to its schedule. Nothing
+  drifts: each deadline is the previous one plus the period, not "now plus
+  the period", so a late run doesn't move the ones after it, and the
+  handlers keep in step with each other. (Under Linux, a late wake-up that
+  finds several handlers due runs them in the order of their deadlines.)
+- **Cost**: under Linux each wake-up is a signal: a trip into the kernel,
+  a signal frame and a return from it, and a `wait until` wakes to look
+  again, an estimated 15 to 30 µs on the board. The program is woken only
+  when a handler is due, so `every 7 ms` and `every 11 ms` cost about 220
+  signals a second (the runs of both, less the times they coincide), as
+  the two would separately. On bare metal the timer ticks even when no
+  handler is due, so a short tick (the gcd of 7 ms and 10 ms is 1 ms)
+  costs an interrupt and a few instructions per handler a thousand times a
+  second; periods with a larger common divisor (10 ms and 15 ms tick every
+  5 ms) tick less often.
 
 ## shared and critical
 
@@ -218,7 +237,8 @@ note: `note` is called from the `every` handler
 ```
 
 - **Shared or private**: as above. A `shared var` may be an `f64` too (read
-  and written whole, volatile), but has no atomic operations.
+  and written whole, volatile), but has no atomic operations (a `bool` has
+  some, below).
 - **f64 is fine**: its arithmetic, methods and printing keep no state (no
   `errno`, no rounding mode: KlaussCPU's soft float is in the general
   registers, which the handler's entry saves), so a handler may compute
@@ -235,8 +255,8 @@ note: `note` is called from the `every` handler
 handler that runs between the load and the store, and adds too, has its add
 lost when the store writes the old value plus one. `critical` prevents that;
 so do atomic operations, which are single steps no handler can come between,
-and need no interrupts off. They are methods of a `shared` integer (or of an
-element of a shared array), with Rust's names:
+and need no interrupts off. They are methods of a `shared` integer or bool
+(or of an element of a shared array), with Rust's names:
 
 ```kl hw targets=x86,linux,baremetal
 shared var events: u64 = 0;
@@ -267,7 +287,11 @@ nothing lost: true
 | `x.store(v)` | writes `v` | `()` |
 | `x.swap(v)` | writes `v` | the old value |
 | `x.compare_exchange(current, new)` | writes `new` if the value is `current` | `Ok(old)` if it wrote, else `Err(actual)` |
-| `x.fetch_add(v)`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max`, `fetch_min` | writes the old value `op` v | the old value |
+| `x.fetch_add(v)`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max`, `fetch_min`, `fetch_nand` | writes the old value `op` v (`fetch_nand`: `!(old & v)`) | the old value |
+
+A `shared` bool has Rust's `AtomicBool`'s: `load`, `store`, `swap`,
+`compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor` and `fetch_nand`
+(no arithmetic).
 
 `compare_exchange` is the general tool: read, compute, and write only if no
 one changed the value meanwhile, else try again.
@@ -311,9 +335,76 @@ fn main() {
 error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
 ```
 
-Every operation is sequentially consistent: Kl has no weaker orderings (Rust's
-`Ordering` argument is left out). On the PC they are x86's atomic
-instructions. On KlaussCPU, a single core, a load and a store are plain ones;
+### Orderings
+
+Without an ordering every operation is sequentially consistent (`SeqCst`):
+no memory access before it moves after it, nor after it before it, and all
+such operations happen in one order everyone agrees on. Rust's weaker
+orderings are in the `atomic` library (lib/atomic.kl), given as the
+operation's last value, a constant:
+
+| Ordering | For | Means |
+|---|---|---|
+| `Ordering.Relaxed` | any | atomic, nothing more: other accesses may move across it |
+| `Ordering.Release` | a store, a read-modify-write | what was written before it isn't moved after it |
+| `Ordering.Acquire` | a load, a read-modify-write | what is read after it isn't moved before it |
+| `Ordering.AcqRel` | a read-modify-write | both |
+| `Ordering.SeqCst` | any | both, and one order of all `SeqCst` operations (the default) |
+
+`compare_exchange` takes two: the ordering when it writes, and when it
+doesn't (which can't be `Release` or `AcqRel`: it wrote nothing). As in
+Rust, a load can't be `Release` or `AcqRel` and a store can't be `Acquire`
+or `AcqRel`. `atomic.fence(ordering)` is a fence on its own (`cpu.fence()`
+is `atomic.fence(Ordering.SeqCst)`), and `atomic.compiler_fence(ordering)`
+one for the compiler only.
+
+The usual pattern publishes data with a flag: the writer stores the data,
+then the flag with `Release`; a reader that sees the flag with `Acquire`
+sees the data too. The counter, whose value alone matters, can be
+`Relaxed`:
+
+```kl hw targets=x86,linux,baremetal
+use atomic.{Ordering};
+
+shared var reading: u32 = 0;
+shared var ready: bool = false;
+shared var samples: u64 = 0;
+
+every 2 ms {
+    if !ready.load(Ordering.Relaxed) {
+        reading.store(42, Ordering.Relaxed);
+        ready.store(true, Ordering.Release);   // after the reading
+    }
+    samples.fetch_add(1, Ordering.Relaxed);
+}
+
+fn main() {
+    while !ready.load(Ordering.Acquire) {}     // the reading after this
+    print("read ", reading.load(Ordering.Relaxed), " after ", samples.load() > 0, "\n");
+}
+```
+```text output
+read 42 after true
+```
+
+When is a weaker ordering enough, and what does it buy? Honestly, on
+KlaussCPU very little. It is one core that runs its instructions in order,
+so whatever the ordering, a handler sees the program's memory accesses in
+the order the program made them; and every access to a `shared` variable
+is volatile, so the compiler doesn't reorder those among themselves
+either. What an ordering still controls is the compiler moving the
+program's other memory accesses (locals it keeps in memory, the heap,
+memory behind pointers) across the atomic operation: a weaker one leaves
+it free to, so `Release` and `Acquire` are enough exactly where the
+pattern above needs them, and `Relaxed` where nothing else depends on the
+value. A read-modify-write is the same call whatever its ordering (below),
+and a fence costs no instruction, only that restriction on the compiler.
+On the PC, x86's instructions differ little between orderings too. Write
+the ordering the algorithm needs, as in Rust; leave it out when unsure.
+
+### How they run
+
+On the PC they are x86's atomic instructions. On KlaussCPU, a single core, a load and a store are plain ones;
 a read-modify-write is a call of a small function: on bare metal it turns
 interrupts off around the plain operation (klausscpu-runtime's atomic.c,
 which klc links when the program, or a C file built with it, uses one);

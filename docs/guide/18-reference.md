@@ -113,13 +113,15 @@ n=2 3 0 0 true 200
 - **Contextual words**, ordinary names elsewhere: `use pub device reg interrupt
   shared every critical wait until change from within ms s ack at consuming trigger shadowed
   linux waitable R W RW bit bits`, `raw` after `*` or `[]` in a type,
-  `extern`, `export` and `test` before `fn`, and `impl` before a type's
+  `extern`, `export` and `test` before `fn`, `extern` before `let` and `var`, and `impl` before a type's
   name.
 - **`Some`, `None`, `Ok`, `Err`**: the variants of `Option` and `Result`,
   written bare; they can name no function, type, global, local, parameter
   or module (a variant, field or method may take them: those are written
   qualified). `Option` and `Result` are built-in types, and name no type,
-  global or module of yours either.
+  global or module of yours either. `Range` and `RangeInclusive` name the
+  range types, unless the program declares a type of that name (as Rust's
+  aren't in its prelude); `a..b` is a `Range` all the same.
 - **`self` and `Self`**: `self` is a method's receiver, `Self` the type of
   the `impl` block it is in; neither can name anything else (a variable,
   parameter, function, type, field, variant or method).
@@ -134,7 +136,7 @@ n=2 3 0 0 true 200
 | Type | Meaning |
 |---|---|
 | `i8 i16 i32 i64 u8 u16 u32 u64` | integers; arithmetic wraps; `u8.MAX`, `i64.MIN` their limits |
-| `f64` | IEEE 754 double precision (C's `double`); software floating point on KlaussCPU; Rust's methods and constants (`x.sqrt()`, `f64.PI`), chapter 2 |
+| `f64` | IEEE 754 double precision (C's `double`); software floating point on KlaussCPU; Rust's methods and constants (`x.sqrt()`, `f64.PI`, all of `std::f64::consts`, `f64.EPSILON`, `f64.DIGITS`: a u32), chapter 2 |
 | `bool` | `true`, `false` |
 | `str` | read-only byte slice; literals |
 | `[N]T` | fixed array, a value (N is a constant expression: literals, `let` constants, arithmetic) |
@@ -151,7 +153,9 @@ n=2 3 0 0 true 200
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
+| `Range<T>`, `RangeInclusive<T>` | a range of integers (T an integer type): `a..b`, `a..=b`; plain data, copied; a `Range`'s fields `start` and `end`, a `RangeInclusive`'s methods `start()` and `end()`; printed `0..10`; not across C (chapter 3) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
+| `union` | a C union, `union U { a: i32, f: f64 }`: every field at offset 0, plain data; a literal names one field, reading one is `unsafe`, writing one isn't; no `==`; printed `U { .. }` (chapter 13) |
 | `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
 | `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
 | `uN` (registers only) | an N-bit register or field value |
@@ -198,9 +202,10 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values but unions (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
+| `..` `..=` | a range value, `a..b` (`Range<T>`) or `a..=b` (`RangeInclusive<T>`), both ends needed; not chainable (chapter 3) |
 
 Assignment is a statement: `=` and `+= -= *= /= %= &= |= ^= <<= >>=`. The right
 side is evaluated first. Postfix: `.field`, `.0` (a tuple's element), `[i]`, `[a..b]`, `[a..=b]`,
@@ -216,6 +221,7 @@ let x [: T] = e;            var x [: T] = e;           place = e;   place op= e;
 if c { } [else if c { }] [else { }]       ['l:] while c { }      ['l:] loop { }
 ['l:] for i in a..b { }     ['l:] for i in a..=b { }   ['l:] for x in xs { }
 ['l:] for i in (a..b).rev().step_by(k) { }             ['l:] for (a, b) in pairs { }   (any pattern matching every element)
+['l:] for i in r { }        ['l:] for i in r.rev().step_by(k) { }                  (r a range value)
 'l: { ... break 'l e; ... }                            (a labelled block: `break 'l e` leaves it with e)
 break ['l] [e];             continue ['l];             return [e];
 match e { pattern [if guard] => body, ... }
@@ -227,15 +233,21 @@ wait until cond;            wait change REG [from OLD] [within T ms|s [else { ..
 ```
 
 Patterns, nesting to any depth: `_`, a name, an integer or character
-literal (`-1`, `'a'`), `true`/`false`, a string literal (`"on"`, for a str
-or String), `()`, `Enum.Variant`, `Enum.Variant(p, q)`, `m.Enum.Variant`,
-`Some(p)`, `None`, `Ok(p)`, `Err(p)`, a struct `Name { a, b: p, .. }`
-(`..` ignores the fields not named), a tuple `(p, q)`; alternatives with
-`|`, at the top or inside (binding no names). `match` works on integers,
-bools, enums, structs, tuples and strings; exhaustiveness and unreachable
-patterns and alternatives are checked at every depth, integers and strings
+literal (`-1`, `'a'`, `u8.MAX`), a range of them (`1..=9`, `'a'..='z'`,
+`0..10`, `10..`, `..=-1`, `..0`), `true`/`false`, a string literal (`"on"`,
+for a str or String), `()`, `Enum.Variant`, `Enum.Variant(p, q)`,
+`m.Enum.Variant`, `Some(p)`, `None`, `Ok(p)`, `Err(p)`, a struct `Name { a,
+b: p, .. }` (`..` ignores the fields not named), a tuple `(p, q)`; `..`
+among a tuple's or variant's patterns for the values not matched (`(a,
+..)`, `V(x, .., z)`, `Some(..)`, once each); `name @ p` (the value bound
+when p matches; out of an owned place, an owner's p binds no owner part);
+alternatives with `|`, at the top or inside (binding no names). `match`
+works on integers, bools, enums, structs, tuples and strings;
+exhaustiveness and unreachable patterns and alternatives are checked at
+every depth, integers by their ranges (literals and ranges covering a
+type need no `_`; what is missing is shown as `6..=u8.MAX`), strings
 needing a catch-all (a match too complex to check, past a million steps,
-is an error).
+is an error). Ranges sharing an end (`0..=10`, `10..=20`) get a warning.
 
 `if`, `match`, blocks, `critical`, `unsafe` and `loop` (with `break VALUE`) are
 expressions. A block's value is its last expression without `;`. `'l` is a
@@ -250,11 +262,14 @@ enum Name [: int] { A, B = 3, C(T, U) }   let|var NAME [: T] = const;   (may use
 shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
+extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
+union Name { f: T, ... }                  (a C union: chapter 13; `union` is a word only before a name; also pub)
+struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 13)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
-interrupt Dev.source { }   (bare metal)   every N ms|s { }
+interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
 ```
 
 ## Methods
@@ -341,9 +356,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display` (chapter 14), `uart` (chapter
-  15), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11, Linux
-  only), `c` (chapter 13).
+- The built-in libraries: `board`, `display`, `cpu` (chapter 14), `uart`
+  (chapter 15), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11,
+  Linux only), `c` (chapter 13), `atomic` (chapter 16).
 
 ## Built-in functions
 
@@ -364,10 +379,11 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `os.eprint(a, b, ...)` | as `print`, to stderr (`use os;`, Linux only; stdout's buffer is written first) |
 | `xs.len`, `xs.cap` | length and capacity (`i64`) |
 | `E.from_int(n)` | of a C-like enum E: the variant whose value is the integer n, as `Some(v)`, or `None` (`n as E` panics instead) |
-| `(a..b).rev()`, `(a..b).step_by(k)` | in a `for` loop only: the range backwards, or every k-th value (k above 0, else a panic); they chain |
+| `(a..b).rev()`, `(a..b).step_by(k)`, `r.rev()` | in a `for` loop only (they make no value): the range backwards, or every k-th value (k above 0, else a panic); they chain |
+| `r.contains(x)`, `r.is_empty()`, `r.len()` | of a range value: is x in it, has it no values, how many it has (a `u64`; a `RangeInclusive` of all 2^64 values of a 64-bit type panics); `r.start()`, `r.end()` of a `RangeInclusive` (a `Range`'s are fields) |
 | `Dev.reg.trigger()` | writes a trigger register |
 | `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 14) |
-| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`) | atomic operations on a `shared` integer or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent (chapter 16) |
+| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`, `_nand`) | atomic operations on a `shared` integer or bool (a bool: no arithmetic) or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent, or with an `atomic.Ordering` last (`x.load(Ordering.Acquire)`, `x.compare_exchange(c, n, success, failure)`) (chapter 16) |
 | `x.sqrt()`, `x.sin()`, ... `f64.from_bits(b)` | f64's methods, Rust's: `abs sqrt floor ceil round trunc fract min max clamp powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum copysign to_degrees to_radians is_nan is_finite is_infinite is_sign_negative is_sign_positive to_bits` (chapter 2) |
 
 ## C interop
@@ -376,13 +392,19 @@ Chapter 13.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
+extern fn name(a: T, ...) [-> R];      with `...` written last: a C variadic function (`printf`), called with more values
+extern var NAME: T;                    a C global variable (`extern let`: Kl only reads it); every use needs `unsafe`
 export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl calls it as usual)
+union U { a: T, b: U2 }                a C union: fields at offset 0; `U { a: x }` names one field
+name: T bits N                         a bitfield (C's `T name : N;`); `_: T bits N` unnamed, `_: T bits 0` zero-width
 klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
+klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.a and lib.h (no `main`)
 ```
 
 - **What crosses**: integers (`int8_t` .. `uint64_t`), `f64` (C's
   `double`), `bool` (C's `bool`), C-like enums (their tag type), `*T`, `*const T` (T must cross), `*raw T`
-  (any T: opaque to C), and structs of those (arrays inside). Not: `str`,
+  (any T: opaque to C), and structs and unions of those (arrays and
+  bitfields inside). Not: `str`,
   slices, `[dyn]T`, String, `box`, tagged unions, function values, arrays
   by value, structs of size 0.
 - **Layout**: a struct's fields are in order, naturally aligned, padded as
@@ -404,6 +426,33 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
   for the handler rules, a call of C calls every `export fn`. A writable
   view result needs a writable view argument. An `extern fn` is no
   function value.
+- **Variadic functions** (`extern fn printf(fmt: *const u8, ...) -> i32;`):
+  `...` last, after at least one named parameter; only on an `extern fn`.
+  The values after the named ones get C's default argument promotions:
+  `bool`, `i8`, `i16` to `int` sign-extended, `u8`, `u16` to `int`
+  zero-extended; `i32`, `u32`, `i64`, `u64`, `f64`, pointers and `null`
+  as they are; an untyped integer literal is an `i32` (an error if it
+  doesn't fit: `n as i64` for `%ld`). Other types are errors. A well-known
+  variadic function (`printf`, `scanf`, `open`, `ioctl`, ...) declared
+  without `...` is an error. Kl's `print` and C's `printf` share `stdout`.
+- **C globals** (`extern var counter: i32;`, `extern let name: *raw u8;`):
+  at the top level, with a type and no value; the C symbol is the name.
+  Every read, write and `&` is `unsafe` (C may change it at any time); an
+  `extern let` can't be written. Its type is plain C data: integers,
+  `bool`, `f64`, C-like enums, raw pointers, structs and arrays of those
+  (no views, owners, `Option`s, tuples, strs). Never a constant (no
+  top-level value or array length from it); no attributes; not `errno` (C's
+  is thread-local) nor a C function's or the runtime's name; one C global
+  may be declared in several modules with the same type. Reads and writes
+  are ordinary (not volatile), except a `wait until` condition's reads.
+- **A library for C** (`klc build --lib FILE.kl [FILE.c...] [-o libNAME.a]`):
+  a static archive of the program's code, its C files and Kl's runtime,
+  and a C header (`NAME.h`: the `export fn`s' prototypes and the structs
+  they use; for C and C++; never written over a file klc didn't write,
+  an error). No `fn main`, `every` or `interrupt` (errors); a constructor
+  sets the runtime up before C's `main`; `os.args()` is empty; a panic
+  exits the C program (101); one Kl library per C program; not for bare
+  metal, `klc run` or `klc test`.
 - **Library `c`**: `c.string(s) -> box []u8` (a NUL-terminated copy),
   `c.ptr(b) -> *const u8`, `unsafe fn c.str(p) -> str` (through `strlen`),
   `c.str_in(b) -> str` (bounded by `b`), `c.malloc(n)`, `c.free(p)` (C's
@@ -411,9 +460,29 @@ klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (al
 - **Checked builds**: memory klc didn't allocate isn't checked (except dead
   stack frames); a pointer into Kl's heap is, wherever it came from; Kl's
   `free` of C's memory panics.
-- **Packed and aligned structs** (`#[repr(packed)]`, `#[repr(align(N))]`)
-  have the layout of C's `__attribute__((packed))` and `_Alignas(N)`, and
-  cross only through pointers.
+- **Packed and aligned structs** (`#[repr(packed)]`, `#[repr(packed(N))]`,
+  `#[repr(align(N))]`) have the layout of C's `__attribute__((packed))`,
+  `#pragma pack(N)` and `_Alignas(N)`, and cross only through pointers.
+- **Unions** (`union Num { i: i64, f: f64 }`): every field at offset 0, the
+  size the largest field's rounded up to the alignment (the largest
+  field's); fields of plain data (integers, `f64`, `bool`, C-like enums, raw
+  pointers, arrays, structs and unions of those: no owners, views, strings,
+  `Option`s, tuples or function values); at least one. A literal names
+  exactly one field (the other bytes zero). Writing a field (`u.f = v`) is
+  safe; reading one, `u.f += v`, `u.f.x = v` and `&u.f` are `unsafe`. No
+  `==` (nor of a struct holding one), no struct patterns; printed `U { ..
+  }`. `#[repr(C)]`, `packed` and `align(N)` as for structs. By value or
+  pointer to C, as clang passes it; the borrow checker takes all of a
+  union's fields as one place. C's anonymous unions are named fields in Kl.
+- **Bitfields** (`mode: u8 bits 3`, C's `uint8_t mode : 3;`), in a struct
+  or union: T an integer type or `bool`, N from 1 to T's bits; `_: T bits
+  N` is an unnamed one (padding), `_: T bits 0` C's zero-width one. Laid
+  out by the System V rules clang uses on every target (a bitfield in the
+  current unit of T if it fits, else the next; a named one aligns the
+  struct as T). Read as T (sign-extended when signed); a write keeps the
+  other fields' bits and cuts a value too wide to the field's bits, as C
+  does (a literal that doesn't fit is an error). No `&`, `offset_of`, or
+  pattern naming one; not in a packed struct.
 
 ## Attributes and layout
 
@@ -422,6 +491,8 @@ Chapter 14.
 ```text
 #[repr(C)]                     on a struct: C's layout (every struct has it already)
 #[repr(packed)]                on a struct: no padding, alignment 1 (also #[repr(C, packed)])
+#[repr(packed(N))]             on a struct: each field, and the struct, at most N-aligned
+                               (N a power of two, 1 to 65536; C's #pragma pack(N))
 #[repr(align(N))]              on a struct: at least N-aligned (N a power of two, 1 to 65536)
 #[align(N)]                    on a top-level variable: at least N-aligned
 #[unsafe(link_section = ".name")]
@@ -433,13 +504,16 @@ p as u64                       a pointer's address (a view or raw pointer)
 a as *raw T                    a raw pointer from a u64 address
 ```
 
+- `#[repr(...)]` goes on a union too (chapter 13); `offset_of` of a union's
+  field is 0, of a bitfield an error.
 - A packed struct holds plain data (integers, bools, C-like enums, raw
   pointers, function values, arrays and structs of those), nothing
-  `align(N)`; a pointer or slice to a field of it that may be misaligned is
-  an error (copy it into a local); its fields are read and written byte-wise
-  where they may be misaligned.
-- `packed` and `align(N)` don't go together; `alloc`, `box []` and `[dyn]`
-  refuse types aligned beyond 8 (the heap's alignment).
+  `align(N)`; a pointer or slice to a field of it that may be misaligned
+  (with `packed(N)`, one aligned beyond N) is an error (copy it into a
+  local); its fields are read and written byte-wise where they may be
+  misaligned.
+- `packed` and `align(N)` don't go together; the heap (`alloc`, `[dyn]`,
+  `clone`) gives an aligned type its alignment (`posix_memalign` beyond 8).
 - `size_of` can't be used in a struct's or enum's own field types (their
   layouts are worked out first).
 
@@ -457,8 +531,27 @@ Chapter 14; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
 | `cpu.dcache_flush()`, `cpu.dcache_invalidate()`, `cpu.icache_invalidate()` | yes | no | |
 | `cpu.dcache_clean_range(a, n)`, `cpu.dcache_invalidate_range(a, n)`, `cpu.icache_invalidate_range(a, n)` | yes | no | |
 | `cpu.dcbz(a)` | yes | yes | yes |
+| `cpu.tlbwi()`, `cpu.tlbr()`, `cpu.tlbp()`, `cpu.tlbinv()` | yes | no | yes |
+| `cpu.syscall(n, a0, a1, a2, a3, a4, a5) -> i64` | no (no kernel) | yes | yes |
 
-The register argument is a constant. On the PC each is the mock's (logged).
+The register argument is a constant. On the PC each is the mock's (logged;
+its TLB has 32 entries; `syscall` does `read`, `write`, `getpid` and
+`gettid` as the PC's own and gives -38, ENOSYS, for the rest).
+
+## The `atomic` library
+
+Chapter 16; `use atomic;` or `use atomic.{Ordering};` (lib/atomic.kl), on
+every target.
+
+```text
+enum Ordering { Relaxed, Release, Acquire, AcqRel, SeqCst }   the last value of an atomic operation
+atomic.fence(o)                a fence (not Relaxed); cpu.fence() is fence(Ordering.SeqCst)
+atomic.compiler_fence(o)       a fence for the compiler only (not Relaxed)
+```
+
+A load can't be `Release` or `AcqRel`, a store can't be `Acquire` or
+`AcqRel`, a `compare_exchange`'s failure ordering can't be `Release` or
+`AcqRel`; the ordering is a constant.
 
 ## Hardware syntax
 
@@ -500,6 +593,7 @@ klc lsp                                        (a language server on stdin/stdou
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
+| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 13) |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
 Linux on the board) into a private temporary directory, runs the program
@@ -574,9 +668,10 @@ a comment or string) is the body of one; its items at column 0 (`use`,
 `fn`, `struct`, `enum`, `impl`, `device`, `extern fn`, `pub`/`shared`
 `let` or `var`) go before it, and a module's gets `use MODULE;`.
 ` ```kl fragment `, ` ```kl ignore ` and ` ```text ` blocks aren't
-compiled; `no_run` and `kl,no_run` work as in rustdoc. It prints `ok`
-or `FAIL` per example and `N passed, M failed`, and exits with 0 only if
-all passed.
+compiled; `no_run` and `kl,no_run` work as in rustdoc; `targets=x86,baremetal`
+(`x86`, `linux`, `baremetal`) skips the example on other machines. It
+prints `ok`, `FAIL` or `skip` per example and `N passed, M failed` (and
+`, K skipped`), and exits with 0 only if none failed.
 
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure
 (or, for `klc test`, a failed test; for `klc fmt`, a file that would
@@ -690,7 +785,7 @@ fn main() {
 error: mismatched types for `+`: i32 and i64 (convert one with `as`)
 error: cannot assign to `n`, which is not declared with `var`
 error: literal 256 is out of range for u8 (0..=255)
-error: non-exhaustive match on i64: add a `_` arm for the other values
+error: non-exhaustive match: `i64.MIN..=0`, `2..=i64.MAX` not covered
 error: `add` takes 2 arguments but 1 was given
 error: unknown name `undefined_name`
 error: cannot take the address of a temporary value; store it in a `var` first
@@ -730,6 +825,12 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `the extern fn `f` can't pass str (parameter `s`) to or from C` | a type C doesn't have: the message's help says what to use (`*const u8` and `c.string`, a pointer and a length, a raw pointer) |
 | `` `f` is a C function (`extern fn`): it can only be called `` | wrap it in a Kl function to use as a value |
 | `the C function `f` is declared twice with different types` | C names are global: declare it the same way everywhere |
+| `` `printf` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so `` | add `, ...` after its named parameters |
+| `a str can't be passed through `...` to the C function `printf`` | integers, f64 and pointers go through `...`: the help says what to pass (`c.ptr` of a `c.string` for `%s`) |
+| `the integer literal N doesn't fit in C's `int`` | an untyped literal (or expression of literals) through `...` is an `i32`: `N as i64` for `%ld`, `0xN as u32` for `%x` |
+| `a library for C (`klc build --lib`) has no `main`` | the C program has its own: rename it, and `export fn` what C calls |
+| `using the C global `x` needs an `unsafe` block` | `unsafe { ... x ... }`: C may change it at any time |
+| `the C global `x` can't hold a view (*const u8)` | declare it a raw pointer, `*raw u8` |
 | `slicing a raw pointer needs an end` | `p[..n]`: a pointer doesn't know its length |
 | `only the outermost `*` or `[]` converts to `const`` | `[]*T` isn't `[]*const T`: make the inner types match |
 | `literal N is out of range for T` | the constant doesn't fit the type |
@@ -739,6 +840,10 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `non-exhaustive match ...` | add the missing arms, or `_` |
 | `this pattern is never reached` | a pattern after a catch-all, or a repeated one |
 | `` `North` here is a new name that matches every value `` | write `Dir.North` |
+| `lower range bound must be less than or equal to upper` | the range matches nothing (`5..=1`, or `3..3`, which leaves out 3): swap or widen it |
+| `` `x` can't be bound here: `s @` moves the whole value ... `` | the part would move twice: `_` there, and take it from `s` in the arm |
+| `` `..` can only be used once per tuple pattern `` | one `..` stands for all the values not matched |
+| `multiple patterns overlap on their endpoints` (warning) | `0..=10` then `10..=20`: write `0..10` if the ranges are meant to be apart |
 | `functions can only be declared at the top level` | move it out; pass context as parameters |
 | `X is write-only / read-only` | wrong direction for the register's mode |
 | `N is too wide for the B-bit field` | the constant doesn't fit the field |
@@ -789,7 +894,6 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `can't point to this u32: it is in the field `len` of the packed struct `H`, which may be misaligned` | copy the field into a local, and assign it back |
 | `the packed struct `H` can't hold the field `f` ...` | a packed struct holds plain data, nothing `align(N)` |
 | `a struct can't be both `packed` and `align(N)`` | put the packed struct in an aligned one, or align the variable (`#[align(N)]`) |
-| `T is 32-aligned, and the heap gives only 8-byte alignment` | use a top-level variable or a local |
 | `` `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer `` | declare it `shared var`, or use `+=` on a variable only this code uses |
 | `` `cpu.mfsr(Sr.EVEC)` needs supervisor mode, and a klausscpu-linux program runs in user mode `` | build for bare metal; under Linux only STATUS, TP and CYCLE are readable |
 | `` `cpu.mfsr` needs the system register as a constant `` | write `cpu.Sr.NAME`: the register is part of the instruction |
@@ -802,16 +906,15 @@ error: mismatched types: expected [3]i64, found [2]i64
   `-O0` and `-O2` on one target: LLVM computes a call on constants with
   the PC's C library), and so may a NaN's bits from arithmetic. No `match` on floats, no atomics on them, no
   float register types. Printing is Rust's `{}` (top), `{:?}` (inside
-  values) and `{:.N}` (`fmt.fixed`); no exponent form of your choosing
-  (`{:e}`). On KlaussCPU every operation is a software routine (tens to
+  values), `{:.N}` (`fmt.fixed`), `{:e}` (`fmt.sci`) and `{:.Ne}`
+  (`fmt.sci_fixed`); no `{:E}` (upper case) and no `+` flag. On KlaussCPU every operation is a software routine (tens to
   thousands of instructions).
-- **Hardware** (milestone H): atomic operations are sequentially consistent
-  only (no `Ordering`), on integers only (not `bool`), and atomic only
-  against this core (not DMA); `packed(N)` other than 1 isn't supported, nor
-  a packed or aligned struct by value across C; no variable at a fixed
-  address (use `ADDR as *raw T`); the heap doesn't take types aligned beyond
-  8; LR/SC aren't intrinsics of their own (the atomic operations use them
-  under Linux).
+- **Hardware** (milestone H): atomic operations are atomic only against
+  this core (not DMA); an ordering is a constant (Rust also takes one chosen
+  at run time); no atomics on f64 or C-like enums, and no `fetch_not` on a
+  bool (`fetch_xor(true)` is the same); no packed or aligned struct by value across
+  C; no variable at a fixed address (use `ADDR as *raw T`); LR/SC aren't
+  intrinsics of their own (the atomic operations use them under Linux).
 - **Modules are simple**: a program is compiled whole (every module, every
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
@@ -844,18 +947,27 @@ error: mismatched types: expected [3]i64, found [2]i64
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
-- **Ranges are only `for`'s**: `(a..b).rev()`, `.step_by(k)` and their
-  chains work in a `for` loop, but there are no range values (`let r =
-  0..10;`) and no other adapters (`filter`, `zip`, `enumerate`).
+- **Ranges** (chapter 3) are values, but `.rev()` and `.step_by(k)` and
+  their chains are a `for` loop's only (Kl has no iterator values: `let s
+  = r.rev();` is an error), and there are no other adapters: none that
+  take a function (`map`, `filter`, `fold`, `any`, `all`: no closures),
+  none that make an iterator (`zip`, `enumerate`, `chain`, `take`, `skip`),
+  and no `sum`, `count`, `min`, `max` or `nth` (`len()`, the ends and a
+  loop do their work). Ranges are of integers only, both ends written:
+  no `a..`, `..b` or `..` values, no struct patterns of a range (`Range {
+  start, end }`); a `RangeInclusive` of all 2^64 values has no `len()` (it
+  panics).
 - **Array lengths in structs and enums are computed from integers**:
   literals, `let` constants, C-like enum variants, `.len` of constant arrays
   and strings. A struct constant's field (`[CONF.size]u8`) can't be one
   there, since those lengths are worked out before struct layouts; elsewhere
   it can.
-- **Patterns** (chapter 7): no range patterns (`1..=9`), no `x @ p`
-  bindings, no `..` in tuple or variant patterns (only in struct ones), no
-  names inside `|` alternatives. Integers and strings count as infinite for
-  exhaustiveness: listing all 256 values of a `u8` still needs a `_`.
+- **Patterns** (chapter 7): no names inside `|` alternatives (`n @ (1 |
+  2)` binds outside them); range bounds are literals and `T.MIN`/`T.MAX`
+  only (Kl's `const`s can't be patterns); no ranges of f64 or strings.
+  Strings count as infinite for exhaustiveness. Through a writable view,
+  `x @ p` with views among p's names binds them and x read-only (Kl has
+  no `ref mut`); x is read-only in the arm's guard.
 - **Tuples** (chapter 2) can't cross to C, can't hold `()`, and one holding
   a view is a view: it can't be stored, and a `str` taken out of one counts
   as not static, even a literal's. Like `Option`, a function with no view
@@ -874,7 +986,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   a checked build (`--checked`) checks it when it runs, except a pointer into
   a returned frame whose memory a later call's frame has taken over.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only
-  `every` (any number, sharing one timer: chapter 16).
+  `every` (any number, woken by a one-shot timer for the next one due:
+  chapter 16). On bare metal several `every` share the timer at the gcd of
+  their periods, ticking even when none is due; a run missed by more than
+  a period is lost, not made up, on every target.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there
   works only for `waitable` registers (the switches).
 - **The mock is a model of the devices programs wait on** (chapter 14):
@@ -888,13 +1003,15 @@ error: mismatched types: expected [3]i64, found [2]i64
   File for standard output; an `os.Error` is the errno alone.
 - **`()`** is never stored or passed: no field, element, pointer target,
   parameter or global has that type.
-- **C interop** has no varargs (`printf`: call it from a C function with
-  fixed arguments; an `extern fn` of a well-known variadic function such
-  as `printf`, `scanf`, `open` or `ioctl` is an error), no C unions or bitfields, no C globals, `()` doesn't
+- **C interop** has no Kl variadic functions (C's are called: `...` on an
+  `extern fn`; structs, strs and the like can't go through `...`), no
+  anonymous unions or structs (name the field), no bitfields in a packed
+  struct or of an enum type, no thread-local C variables, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
-  Kl function values. A program always has Kl's `main`. C code is never
-  checked, not even in a checked build.
+  Kl function values. A Kl library for C (`--lib`) isn't for bare metal,
+  has no handlers and sees no `os.args()`, and a C program links one at
+  most. C code is never checked, not even in a checked build.
 
 ## Exercises
 

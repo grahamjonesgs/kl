@@ -1,0 +1,68 @@
+// Milestone Q2: using unions and bitfields. Reading a union's field (or
+// pointing to it) needs `unsafe`, writing it doesn't; a union literal names
+// one field; no `==`, no patterns of a union's fields; a bitfield has no
+// address, no offset, no pattern, and a literal must fit in it.
+
+struct Two { x: i32, y: i32 }
+
+union V { a: i32, b: u8, t: Two }
+
+struct HoldsV { v: V }
+
+struct G { a: u8 bits 3, b: i8 bits 3, c: u32 }
+
+fn main() {
+    var v = V { a: 1 };
+    v.a = 2;                        // safe: a write
+    v.t = Two { x: 1, y: 2 };       // safe
+    let x = v.a;
+    v.a += 1;
+    v.t.x = 3;
+    let p = &v.b;
+    let q = unsafe { &v.b };        // fine
+    let two = V { a: 1, b: 2 };
+    let none = V {};
+    let w = v;
+    print(v == w);
+    let h = HoldsV { v: v };
+    print(h != h);
+    match v {
+        V { a } => print(a),
+    }
+    var g = G { a: 9, b: -5, c: 0 };
+    g.a = 8;
+    g.b = 4;
+    g.b = -4;                       // fits
+    g.a = 7;                        // fits
+    let pa = &g.a;
+    let G { a, .. } = g;
+    let G { c, .. } = g;            // fine: not a bitfield
+    let o = offset_of(G, b);
+    let oc = offset_of(G, c);       // fine
+    print(x, p, q, two, none, a, c, o, oc, pa);
+}
+
+// error: union_errors.kl:18:15: error: using the field `a` of the union `V` needs an `unsafe` block
+// error: note: a union's fields share their bytes, so reading one (or pointing to it) may see another field's value; only writing one (`u.f = v`) is safe
+// error: union_errors.kl:19:7: error: using the field `a` of the union `V` needs an `unsafe` block
+// error: union_errors.kl:20:7: error: using the field `t` of the union `V` needs an `unsafe` block
+// error: union_errors.kl:21:16: error: using the field `b` of the union `V` needs an `unsafe` block
+// error: union_errors.kl:23:15: error: a union literal names exactly one field, and this `V` literal names 2
+// error: union_errors.kl:24:16: error: a union literal names exactly one field, and this `V` literal names none
+// error: union_errors.kl:26:11: error: `==` can't compare the union `V`
+// error: union_errors.kl:28:11: error: `!=` can't compare HoldsV, which holds the union `V`
+// error: union_errors.kl:30:9: error: a union (`V`) can't be matched by its fields
+// error: union_errors.kl:32:20: error: 9 doesn't fit in the bitfield `G.a` (3 bits of u8: 0..=7)
+// error: union_errors.kl:32:26: error: -5 doesn't fit in the bitfield `G.b` (3 bits of i8: -4..=3)
+// error: union_errors.kl:33:11: error: 8 doesn't fit in the bitfield `G.a` (3 bits of u8: 0..=7)
+// error: union_errors.kl:34:11: error: 4 doesn't fit in the bitfield `G.b` (3 bits of i8: -4..=3)
+// error: union_errors.kl:37:15: error: can't point to the bitfield `G.a`: it has no address
+// error: union_errors.kl:38:13: error: `G.a` is a bitfield, which a pattern can't name
+// error: union_errors.kl:40:26: error: `G.b` is a bitfield, which has no offset in bytes
+// no-error: union_errors.kl:16
+// no-error: union_errors.kl:17
+// no-error: union_errors.kl:22
+// no-error: union_errors.kl:35
+// no-error: union_errors.kl:36
+// no-error: union_errors.kl:39
+// no-error: union_errors.kl:41

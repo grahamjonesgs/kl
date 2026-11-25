@@ -1,0 +1,19 @@
+// `...` (milestone Q2): only an `extern fn` takes it, last, after a named
+// parameter; Kl can't define a variadic function (Rust's `c_variadic` is
+// unstable); two declarations of one C function agree on it.
+
+extern fn none(...);
+export fn ex(n: i32, ...) {}
+fn kl(n: i32, ...) {}
+extern fn first_ok(n: i32, ...) -> i32;
+extern fn not_last(n: i32, ..., m: i32);
+
+fn main() {}
+
+// error: ffi_varargs_syntax.kl:5:16: error: `...` needs a named parameter before it: C's variadic functions have at least one (`extern fn none(fmt: *const u8, ...)`)
+// error: ffi_varargs_syntax.kl:6:22: error: an `export fn` can't be variadic: Kl can't define a function taking `...`
+// error: Rust's own `...` definitions, `c_variadic`, are unstable
+// error: ffi_varargs_syntax.kl:7:15: error: only an `extern fn` (a C function) can take `...`
+// error: help: take a slice (`[]const T`) for any number of values
+// error: ffi_varargs_syntax.kl:9:31: error: expected `)`: `...` comes last, after the named parameters
+// no-error: first_ok

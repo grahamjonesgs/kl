@@ -118,7 +118,8 @@
           "match": "\\bfn\\b"
         },
         {
-          "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "comment": "struct, enum, and union (a contextual word: only before a name)",
+          "match": "\\b(struct|enum|union)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "storage.type.kl" },
             "2": { "name": "entity.name.type.kl" }
@@ -156,7 +157,7 @@
         {
           "comment": "pub before an item another module may use, or a method",
           "name": "storage.modifier.kl",
-          "match": "\\bpub(?=\\s+(?:fn|struct|enum|let|var|shared|extern|export|unsafe)\\b)"
+          "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe)\\b)"
         },
         {
           "comment": "impl Type { ... }: a type's methods (impl is a word only before a name)",
@@ -176,9 +177,9 @@
           "match": "\\bSelf\\b"
         },
         {
-          "comment": "extern fn (a C function), export fn (C calls it) and test fn (klc test runs it): words only before fn",
+          "comment": "extern fn (a C function), export fn (C calls it) and test fn (klc test runs it): words only before fn; extern let and extern var (a C global)",
           "name": "storage.modifier.kl",
-          "match": "\\b(?:extern|export|test)(?=\\s+fn\\b)"
+          "match": "\\b(?:(?:extern|export|test)(?=\\s+fn\\b)|extern(?=\\s+(?:let|var)\\b))"
         },
         {
           "match": "\\b(use)\\s+([A-Za-z_][A-Za-z0-9_]*)",
@@ -216,6 +217,14 @@
                 { "name": "storage.modifier.attribute.kl", "match": "\\b(?:consuming|trigger|shadowed|linux)\\b" }
               ]
             }
+          }
+        },
+        {
+          "comment": "a C bitfield in a struct or union: name: T bits N",
+          "match": "(?<=[A-Za-z0-9_])\\s+(bits)\\s+([0-9]+)\\b",
+          "captures": {
+            "1": { "name": "storage.modifier.kl" },
+            "2": { "name": "constant.numeric.kl" }
           }
         },
         {
@@ -323,7 +332,7 @@
         },
         {
           "name": "support.type.kl",
-          "match": "\\b(?:i(?:8|16|32|64)|u(?:[1-9]|[1-5][0-9]|6[0-4])|f64|bool|str|String|Option|Result)\\b"
+          "match": "\\b(?:i(?:8|16|32|64)|u(?:[1-9]|[1-5][0-9]|6[0-4])|f64|bool|str|String|Option|Result|Range|RangeInclusive)\\b"
         }
       ]
     },

@@ -1,0 +1,76 @@
+// Milestone Q2: `#[repr(packed(N))]`. Each field is aligned to the smaller
+// of its own alignment and N, and so is the struct; `packed(1)` is
+// `packed`. A field aligned to at most N is aligned (a view of it is
+// fine); one aligned beyond N may be misaligned, and is read and written
+// byte-wise. Values in locals, globals, arrays, other structs (natural
+// and packed), `==`, printing and copies.
+
+#[repr(packed(2))]
+struct P2 {
+    a: u8,
+    b: u32,
+    c: u64,
+    d: u16,
+}
+
+#[repr(packed(4))]
+struct P4 {
+    tag: u8,
+    w: u32,
+    big: u64,
+    p: P2,
+}
+
+#[repr(packed(1))]
+struct P1 {
+    a: u8,
+    b: u64,
+}
+
+struct Outer {
+    x: u8,
+    p: P4,
+}
+
+var G: [3]P2 = [P2 { a: 1, b: 2, c: 3, d: 4 }; 3];
+
+fn sum(p: *const P2) -> u64 {
+    p.a as u64 + p.b as u64 + p.c + p.d as u64
+}
+
+fn bump(w: *u32) {
+    *w += 1;
+}
+
+fn main() {
+    print(size_of(P2), " ", align_of(P2), " ", offset_of(P2, b), " ", offset_of(P2, c), " ", offset_of(P2, d), "\n");
+    print(size_of(P4), " ", align_of(P4), " ", offset_of(P4, w), " ", offset_of(P4, big), " ", offset_of(P4, p), "\n");
+    print(size_of(P1), " ", align_of(P1), " ", size_of(Outer), " ", align_of(Outer), "\n");
+    var q = P4 { tag: 1, w: 2, big: 0x1122_3344_5566_7788, p: P2 { a: 5, b: 6, c: 7, d: 8 } };
+    q.big += 1;
+    q.p.c = 70;
+    q.p.b *= 10;
+    // `w` is 4-aligned in a packed(4) struct: a pointer to it is fine.
+    bump(&q.w);
+    print(q, "\n");
+    print(q.big == 0x1122_3344_5566_7789, " ", sum(&q.p), "\n");
+    var os = [Outer { x: 9, p: q }; 2];
+    os[1].p.p.d = 99;
+    os[1].p.big = 1;
+    print(os[1].p.p.d, " ", os[1].p.big, " ", os[0].p == q, " ", os[1].p == q, "\n");
+    G[1].c = 0xffff_ffff_ffff;
+    G[2] = P2 { a: 9, b: 8, c: 7, d: 6 };
+    print(G[1].c, " ", sum(&G[2]), " ", G[0] == G[1], "\n");
+    let one = P1 { a: 1, b: 2 };
+    let copy = one;
+    print(copy.b, " ", copy == one, "\n");
+}
+
+// out: 16 2 2 6 14
+// out: 32 4 4 8 16
+// out: 9 1 36 4
+// out: P4 { tag: 1, w: 3, big: 1234605616436508553, p: P2 { a: 5, b: 60, c: 70, d: 8 } }
+// out: true 143
+// out: 99 1 true false
+// out: 281474976710655 30 false
+// out: 2 true

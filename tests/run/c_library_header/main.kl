@@ -1,0 +1,56 @@
+// The review of milestone Q2 (m1, m2): the `--lib` header's C types for
+// what app.c passes, compiled with -Wall -Werror. A `*const` to a pointer
+// makes the pointer read-only, not what it points to (`char *const
+// *argv`, `char *const (*v)[4]`), and a `#[repr(packed(N))]` struct with N
+// above 16 (which C's `#pragma pack` doesn't take) has pack(16)'s layout,
+// its natural one.
+use c;
+
+#[repr(packed(32))]
+struct Wide {
+    a: u8,
+    b: u64,
+}
+
+#[repr(packed(2))]
+struct Narrow {
+    a: u8,
+    b: u32,
+}
+
+/// The first byte of the first string.
+export fn first(argv: *const *raw u8) -> u8 {
+    unsafe { *(*argv) }
+}
+
+/// The length of the `k`th of four strings.
+export fn length(v: *const [4]*raw u8, k: i32) -> u64 {
+    unsafe { c.str(v[k as u64] as *const u8).len as u64 }
+}
+
+/// Points the first of two pointers at the second's string.
+export fn copy_first(v: *[2]*raw u8) {
+    v[0] = v[1];
+}
+
+/// Through a read-only pointer to a raw pointer to a raw pointer.
+export fn deep(p: *const *raw *raw i32) -> i32 {
+    unsafe { *(*(*p)) }
+}
+
+export fn wide_b(p: *const Wide) -> u64 {
+    p.b
+}
+
+export fn narrow_b(p: *const Narrow) -> u32 {
+    p.b
+}
+
+// c-main: app.c
+// targets: x86 linux
+// out: first k
+// out: length 5
+// out: copied b
+// out: deep 7
+// out: wide 2 16
+// out: narrow 3 6

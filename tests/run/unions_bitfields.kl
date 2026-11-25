@@ -1,0 +1,165 @@
+// Milestone Q2: C unions and bitfields in Kl code (ffi_unions passes them
+// to C). A union literal zeroes the bytes its field doesn't cover; reading
+// another field reinterprets them (`unsafe`); writing one is safe. Unions
+// inside structs, arrays, tuples, `Option`s and variants, as constants,
+// through pointers, packed and aligned, with methods. Bitfields of every
+// integer type and bool, signed ones sign-extended, values too wide cut as
+// C cuts them, compound assignment, `==`, in a packed struct (misaligned),
+// in a union, as constants.
+
+union Num { i: i64, f: f64, b: [8]u8 }
+
+union Small { a: u8, h: u16, w: u32 }
+
+struct Pair { x: i32, y: i32 }
+
+union Shape { p: Pair, all: u64 }
+
+#[repr(packed)]
+union Tight { a: u64, b: u8 }
+
+#[repr(align(16))]
+union Wide { a: u8 }
+
+impl Num {
+    fn from_f(f: f64) -> Num {
+        Num { f: f }
+    }
+    fn bits(self) -> i64 {
+        unsafe { self.i }
+    }
+}
+
+struct Flags {
+    ready: bool bits 1,
+    mode: u8 bits 3,
+    level: i8 bits 4,
+    count: u32 bits 20,
+    _: u32 bits 0,
+    wide: u64 bits 40,
+    big: i64 bits 64,
+    tail: u16,
+}
+
+struct Mini { a: u8 bits 1, b: i16 bits 2, c: i32 bits 31, d: i64 bits 33, e: u16 bits 16 }
+
+#[repr(packed)]
+struct Rec {
+    tag: u8,
+    m: Mini,
+}
+
+union Reg { raw: u32, low: u32 bits 4, sign: i32 bits 12, on: bool bits 1 }
+
+enum Msg { Word(Small), Quit }
+
+let ONE: Num = Num { f: 1.0 };
+let SHAPE: Shape = Shape { p: Pair { x: -1, y: 2 } };
+var FL: Flags = Flags { ready: true, mode: 5, level: -3, count: 1000, wide: 123456789012, big: -2, tail: 7 };
+let MINIS: [2]Mini = [Mini { a: 1, b: -2, c: -1, d: -4294967296, e: 65535 }, Mini { a: 0, b: 1, c: 1073741823, d: 4294967295, e: 0 }];
+
+fn twice(n: Num) -> Num {
+    Num { f: unsafe { n.f } * 2.0 }
+}
+
+fn bump(f: *Flags) {
+    f.mode += 1;
+    f.level -= 1;
+}
+
+fn main() {
+    // A union literal zeroes the rest; reading another field reinterprets.
+    let s = Small { a: 0xAB };
+    print(unsafe { s.w }, " ", size_of(Small), " ", align_of(Small), "\n");
+    var n = Num { f: 1.5 };
+    print(unsafe { n.i }, " ", unsafe { n.b }, "\n");
+    n.i = 0x4142;
+    print(unsafe { n.b[0] }, " ", unsafe { n.b[1] }, " ", n.bits(), " ", Num.from_f(0.5).bits(), "\n");
+    print(n, " ", twice(Num { f: 0.25 }).bits(), " ", unsafe { twice(Num { f: 3.0 }).f }, "\n");
+    var sh = Shape { all: 0 };
+    sh.p = Pair { x: 1, y: -1 };
+    print(unsafe { sh.all }, " ", unsafe { SHAPE.p.y }, " ", unsafe { ONE.i }, "\n");
+    unsafe { sh.p.x = 7; }
+    print(unsafe { sh.p }, "\n");
+    // In containers, through pointers, copied.
+    var arr = [Small { h: 1 }, Small { h: 0x102 }, Small { a: 3 }];
+    arr[2].h = 0xFFFF;
+    let t = (Small { w: 5 }, 9);
+    let o: Option<Small> = Some(Small { a: 4 });
+    let m = Msg.Word(Small { h: 6 });
+    print(unsafe { arr[1].a }, " ", unsafe { arr[2].w }, " ", unsafe { t.0.a }, " ", t, " ", o, "\n");
+    match m {
+        Msg.Word(w) => print(unsafe { w.h }, "\n"),
+        Msg.Quit => {}
+    }
+    let p = &arr[0];
+    print(unsafe { p.h }, "\n");
+    let copy = arr[1];
+    arr[1].a = 0;
+    print(unsafe { copy.h }, " ", unsafe { arr[1].h }, " ", clone(copy), "\n");
+    // Packed and aligned unions.
+    var tight = [Tight { a: 1 }, Tight { b: 2 }];
+    tight[1].a = 0x0102030405060708;
+    print(size_of(Tight), " ", align_of(Tight), " ", unsafe { tight[1].b }, " ", size_of(Wide), " ", align_of(Wide), "\n");
+
+    // Bitfields.
+    print(FL, " ", size_of(Flags), " ", align_of(Flags), "\n");
+    var f = Flags { ready: false, mode: 7, level: -8, count: 0xFFFFF, wide: 1, big: 9223372036854775807, tail: 9 };
+    print(f, "\n");
+    f.level = 7;
+    f.mode += 1;
+    f.ready = !f.ready;
+    f.count -= 1;
+    f.big = f.big + 1;
+    print(f, "\n");
+    // A value too wide is cut to the field's bits, as in C.
+    let k: u8 = 13;
+    let neg: i8 = -9;
+    f.mode = k;
+    f.level = neg;
+    let all: u64 = 0xFFFF_FFFF_FFFF;
+    f.wide = all;
+    print(f.mode, " ", f.level, " ", f.wide, "\n");
+    bump(&f);
+    print(f.mode, " ", f.level, " ", f == f, " ", f == FL, "\n");
+    FL.tail += 1;
+    var g = FL;
+    print(g == FL, " ", g.tail, "\n");
+    g.count = 1;
+    print(g == FL, " ", g != FL, "\n");
+    print(MINIS, " ", size_of(Mini), " ", align_of(Mini), "\n");
+    // In a packed struct: possibly misaligned, read and written byte-wise.
+    var recs = [Rec { tag: 1, m: MINIS[0] }, Rec { tag: 2, m: MINIS[1] }];
+    recs[1].m.d = -1;
+    recs[1].m.c += 5;
+    print(recs[1].m, " ", recs[0].m.b, " ", size_of(Rec), "\n");
+    // Bitfields in a union.
+    var r = Reg { raw: 0 };
+    r.low = 9;
+    print(unsafe { r.raw }, " ", unsafe { r.on }, "\n");
+    r.sign = -1;
+    print(unsafe { r.raw }, " ", unsafe { r.low }, " ", unsafe { r.sign }, " ", size_of(Reg), "\n");
+}
+
+// out: 171 4 4
+// out: 4609434218613702656 [0, 0, 0, 0, 0, 0, 248, 63]
+// out: 66 65 16706 4602678819172646912
+// out: Num { .. } 4602678819172646912 6
+// out: 18446744069414584321 2 4607182418800017408
+// out: Pair { x: 7, y: -1 }
+// out: 2 65535 5 (Small { .. }, 9) Some(Small { .. })
+// out: 6
+// out: 1
+// out: 258 256 Small { .. }
+// out: 8 1 8 16 16
+// out: Flags { ready: true, mode: 5, level: -3, count: 1000, wide: 123456789012, big: -2, tail: 7 } 32 8
+// out: Flags { ready: false, mode: 7, level: -8, count: 1048575, wide: 1, big: 9223372036854775807, tail: 9 }
+// out: Flags { ready: true, mode: 0, level: 7, count: 1048574, wide: 1, big: -9223372036854775808, tail: 9 }
+// out: 5 7 1099511627775
+// out: 6 6 true false
+// out: true 8
+// out: false true
+// out: [Mini { a: 1, b: -2, c: -1, d: -4294967296, e: 65535 }, Mini { a: 0, b: 1, c: 1073741823, d: 4294967295, e: 0 }] 16 8
+// out: Mini { a: 0, b: 1, c: -1073741820, d: -1, e: 0 } -2 17
+// out: 9 true
+// out: 4095 15 -1 4

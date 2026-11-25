@@ -6,12 +6,12 @@
 //! several errors.
 //!
 //! Precedence, loosest first (as in Rust):
-//!   `||`, `&&`, comparisons (not chainable), `|`, `^`, `&`, `<< >>`,
-//!   `+ -`, `* / %`, `as`, unary `- !`, postfix (call, field, index).
-//! Ranges `a..b` only appear in `for` headers and inside `[ ]` for slicing.
+//!   `..` `..=` (not chainable), `||`, `&&`, comparisons (not chainable),
+//!   `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, `as`, unary `- !`, postfix
+//!   (call, field, index). Inside `[ ]`, `a..b` is a slice's bounds.
 
 use crate::ast::*;
-use crate::diag::{Diags, Span};
+use crate::diag::{Diag, Diags, Span};
 use crate::lexer::{Tok, Token};
 
 type PResult<T> = Result<T, ()>;
@@ -48,6 +48,15 @@ pub enum Role {
     Word,
     /// The `:` after a register's name (`reg data : R u8 @ 0x00;`).
     RegColon,
+    /// The `..` or `..=` of a range pattern with no lower bound (`..=9`,
+    /// milestone Q2): written against its bound.
+    RangeTo,
+    /// The `..` of a range pattern with no upper bound (`5..`): written
+    /// against its bound.
+    RangeFrom,
+    /// The `..` of a tuple or variant pattern (`(a, ..)`, milestone Q2):
+    /// spaced as a pattern is.
+    Rest,
     /// Any other token of a register declaration, from `reg` to its end.
     Reg,
 }
@@ -271,7 +280,7 @@ impl Parser<'_> {
                 let at = self.bump().span;
                 let what = match self.peek() {
                     Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => None,
-                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() => None,
+                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() || self.at_contextual_item("union") => None,
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
@@ -290,7 +299,7 @@ impl Parser<'_> {
             // The item's name, if the parse gets that far.
             let at = if self.at_unsafe_fn() {
                 if matches!(self.peek_at(1), Tok::Fn) { 2 } else { 3 }
-            } else if self.at_shared() || self.at_abi_fn() || self.at_test_fn() {
+            } else if self.at_shared() || self.at_abi_fn() || self.at_test_fn() || self.at_extern_global() {
                 2
             } else {
                 1
@@ -319,6 +328,10 @@ impl Parser<'_> {
                     d.public = public;
                     Item::Struct(d)
                 }),
+                _ if self.at_contextual_item("union") => self.struct_decl().map(|mut d| {
+                    d.public = public;
+                    Item::Struct(d)
+                }),
                 Tok::Enum => self.enum_decl().map(|mut d| {
                     d.public = public;
                     Item::Enum(d)
@@ -328,6 +341,10 @@ impl Parser<'_> {
                     Item::Global(g)
                 }),
                 _ if self.at_shared() => self.global_decl().map(|mut g| {
+                    g.public = public;
+                    Item::Global(g)
+                }),
+                _ if self.at_extern_global() => self.extern_global_decl().map(|mut g| {
                     g.public = public;
                     Item::Global(g)
                 }),
@@ -460,7 +477,7 @@ impl Parser<'_> {
         let k = usize::from(matches!(self.peek(), Tok::Ident(p) if p == "pub"));
         match self.peek_at(k) {
             Tok::Fn | Tok::Struct | Tok::Let | Tok::Var | Tok::Unsafe => true,
-            Tok::Ident(n) => matches!(n.as_str(), "shared" | "extern" | "export"),
+            Tok::Ident(n) => matches!(n.as_str(), "shared" | "extern" | "export") || (n == "union" && matches!(self.peek_at(k + 1), Tok::Ident(_))),
             _ => false,
         }
     }
@@ -471,6 +488,7 @@ impl Parser<'_> {
             && match self.peek_at(1) {
                 Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var | Tok::Unsafe => true,
                 Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export" | "impl")
+                    || (n == "union" && matches!(self.peek_at(2), Tok::Ident(_)))
                     || (n == "test" && matches!(self.peek_at(2), Tok::Fn)),
                 _ => false,
             }
@@ -525,12 +543,14 @@ impl Parser<'_> {
                 Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
                 _ if depth <= 0
                     && (self.at_contextual_item("device")
+                        || self.at_contextual_item("union")
                         || self.at_contextual_item("impl")
                         || self.at_pub()
                         || self.at_contextual_item("use")
                         || self.at_contextual_item("interrupt")
                         || self.at_shared()
                         || self.at_abi_fn()
+                        || self.at_extern_global()
                         || self.at_unsafe_fn()
                         || self.at_test_fn()
                         || self.at_every()) =>
@@ -578,7 +598,46 @@ impl Parser<'_> {
         self.bump();
         let init = self.expr()?;
         self.expect(&Tok::Semi, "`;`")?;
-        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init, attrs: Vec::new() })
+        Ok(GlobalDecl { name, public: false, mutable, shared, ty, init, attrs: Vec::new(), extern_: None })
+    }
+
+    /// `extern let NAME: T;` or `extern var NAME: T;` (milestone Q2): `extern`
+    /// is a word only before `fn`, `let` and `var`.
+    fn at_extern_global(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "extern") && matches!(self.peek_at(1), Tok::Let | Tok::Var)
+    }
+
+    /// `extern let NAME: T;` or `extern var NAME: T;`: a C global, declared
+    /// with its type and no value (C defines it).
+    fn extern_global_decl(&mut self) -> PResult<GlobalDecl> {
+        use crate::diag::Diag;
+        let at = self.bump().span; // `extern`
+        let mutable = self.bump().tok == Tok::Var;
+        let word = if mutable { "var" } else { "let" };
+        let name = self.ident("a variable name")?;
+        if !self.at(&Tok::Colon) {
+            self.diags.push(
+                Diag::error(self.span(), format!("a C global needs its type: `extern {word} {}: T;`", name.name))
+                    .note(Some(at), "`extern` declares a variable C defines, and the compiler can't see C's declaration"),
+            );
+            return Err(());
+        }
+        self.bump();
+        let ty = self.type_expr()?;
+        if self.at(&Tok::Eq) {
+            let eq = self.bump().span;
+            let v = self.expr()?;
+            self.diags.push(
+                Diag::error(eq.to(v.span), format!("an `extern {word}` has no value here: `{}` is a C variable, and C gives it its value", name.name))
+                    .note(Some(at), "`extern` declares a variable defined in C (in a C file or library klc links)")
+                    .help(format!("end the declaration after the type, or remove `extern` to define the variable in Kl (`{word} {}: T = value;`)", name.name))
+                    .fix("remove the value", vec![(Span { lo: ty.span.hi, hi: v.span.hi }, String::new())]),
+            );
+        }
+        self.expect(&Tok::Semi, "`;` (an `extern` variable is declared without a value)")?;
+        let end = self.prev_span();
+        let init = Expr { kind: ExprKind::Unit, span: end };
+        Ok(GlobalDecl { name, public: false, mutable, shared: None, ty: Some(ty), init, attrs: Vec::new(), extern_: Some(at) })
     }
 
     /// `interrupt Dev.source { body }`.
@@ -639,7 +698,12 @@ impl Parser<'_> {
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();
         let mut recv = None;
+        let mut variadic = None;
         while !self.at(&Tok::RParen) {
+            if self.at(&Tok::DotDotDot) {
+                variadic = Some(self.variadic_dots(abi, &name, params.is_empty())?);
+                break;
+            }
             if self.at_receiver() {
                 let first = params.is_empty() && recv.is_none();
                 let (p, r) = self.receiver(of, first)?;
@@ -693,7 +757,37 @@ impl Parser<'_> {
             _ => self.block()?,
         };
         let method = of.map(|t| MethodDecl { ty: t.clone(), recv });
-        Ok(FnDecl { name, public: false, abi, unsafe_, params, ret, body, method, test: None, attrs: Vec::new() })
+        Ok(FnDecl { name, public: false, abi, unsafe_, params, variadic, ret, body, method, test: None, attrs: Vec::new() })
+    }
+
+    /// The `...` of a variadic `extern fn` (milestone Q2), next: last, and
+    /// after at least one named parameter, as in C and Rust. Anywhere else
+    /// it is reported (and given back, so that the rest still parses).
+    fn variadic_dots(&mut self, abi: FnAbi, name: &Ident, first: bool) -> PResult<Span> {
+        use crate::diag::Diag;
+        let at = self.bump().span;
+        match abi {
+            FnAbi::Extern(_) if first => self.diags.push(
+                Diag::error(at, format!("`...` needs a named parameter before it: C's variadic functions have at least one (`extern fn {}(fmt: *const u8, ...)`)", name.name))
+                    .note(None, "the C function reads the named parameters to know what the others are (printf's format string, a count)"),
+            ),
+            FnAbi::Extern(_) => {}
+            FnAbi::Export(_) => self.diags.push(
+                Diag::error(at, "an `export fn` can't be variadic: Kl can't define a function taking `...`")
+                    .note(None, "Kl reads no C `va_list` (Rust's own `...` definitions, `c_variadic`, are unstable)")
+                    .help("take the values as fixed parameters, or a pointer to an array of them and its length"),
+            ),
+            _ => self.diags.push(
+                Diag::error(at, "only an `extern fn` (a C function) can take `...`")
+                    .note(None, "`...` declares a C variadic function such as `printf`; Kl's own functions have a fixed parameter list")
+                    .help("take a slice (`[]const T`) for any number of values"),
+            ),
+        }
+        if !self.at(&Tok::RParen) {
+            self.error_here("`)`: `...` comes last, after the named parameters");
+            return Err(());
+        }
+        Ok(at)
     }
 
     /// Is a receiver next in a parameter list: `self` (not `self_x`) or
@@ -877,22 +971,38 @@ impl Parser<'_> {
         }
     }
 
+    /// `struct Name { a: T, ... }`, or (milestone Q2) `union Name { ... }`
+    /// (`union` is a contextual word, as in Rust: an item only when a name
+    /// follows). A field may be a C bitfield, `name: T bits N`, or an
+    /// unnamed one, `_: T bits N`.
     fn struct_decl(&mut self) -> PResult<StructDecl> {
-        self.expect(&Tok::Struct, "`struct`")?;
-        let name = self.ident("a struct name")?;
+        let union = if self.at_contextual_item("union") {
+            Some(self.bump().span)
+        } else {
+            self.expect(&Tok::Struct, "`struct`")?;
+            None
+        };
+        let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
         while !self.at(&Tok::RBrace) {
             let fname = self.ident("a field name")?;
             self.expect(&Tok::Colon, "`:` and the field's type")?;
             let ty = self.type_expr()?;
-            fields.push(FieldDecl { name: fname, ty });
+            let bits = if matches!(self.peek(), Tok::Ident(b) if b == "bits") {
+                let at = self.bump().span;
+                let (n, end) = self.int_lit("the bitfield's width in bits (`bits 3`)")?;
+                Some((n, at.to(end)))
+            } else {
+                None
+            };
+            fields.push(FieldDecl { name: fname, ty, bits });
             if !self.eat(&Tok::Comma) {
                 break;
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, public: false, fields, attrs: Vec::new() })
+        Ok(StructDecl { name, public: false, fields, attrs: Vec::new(), union })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {
@@ -1471,8 +1581,8 @@ impl Parser<'_> {
     fn at_let_pattern(&self) -> bool {
         match self.peek_at(1) {
             Tok::Ident(n) if is_builtin_variant(n) => true,
-            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot | Tok::LBrace),
-            Tok::LParen | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::True | Tok::False | Tok::Minus => true,
+            Tok::Ident(_) => matches!(self.peek_at(2), Tok::Dot | Tok::LBrace | Tok::At),
+            Tok::LParen | Tok::Int(_) | Tok::Char(_) | Tok::Str(_) | Tok::True | Tok::False | Tok::Minus | Tok::DotDot | Tok::DotDotEq => true,
             _ => false,
         }
     }
@@ -1480,7 +1590,47 @@ impl Parser<'_> {
     // ---- expressions ---------------------------------------------------
 
     pub fn expr(&mut self) -> PResult<Expr> {
+        self.nested(|p| p.range_expr())
+    }
+
+    /// An expression that may not be a range at its top: an index or a
+    /// slice's bound (`a[i..j]` is a slice, not an index by a range).
+    fn expr_no_range(&mut self) -> PResult<Expr> {
         self.nested(|p| p.binary(0))
+    }
+
+    /// `a..b` or `a..=b` (milestone Q2: a range value, as in Rust the
+    /// loosest operator but assignment), or an expression without one.
+    fn range_expr(&mut self) -> PResult<Expr> {
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            let op = if self.at(&Tok::DotDot) { ".." } else { "..=" };
+            self.diags.push(
+                Diag::error(self.span(), format!("a range value needs its start: Kl has no `{op}b` or `..` values (Rust's `RangeTo` and `RangeFull`)"))
+                    .help("write both ends, `0..b`"),
+            );
+            return Err(());
+        }
+        let lo = self.binary(0)?;
+        if !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            return Ok(lo);
+        }
+        let inclusive = self.bump().tok == Tok::DotDotEq;
+        if matches!(self.peek(), Tok::Semi | Tok::RParen | Tok::RBracket | Tok::RBrace | Tok::Comma | Tok::Eof) || (self.no_struct && self.at(&Tok::LBrace)) {
+            let msg = if inclusive {
+                "an inclusive range needs its end (`a..=b`)".to_string()
+            } else {
+                "a range value needs its end: Kl has no `a..` values (Rust's `RangeFrom`)".to_string()
+            };
+            self.diags.push(Diag::error(self.prev_span(), msg).help("write both ends, `a..b`"));
+            return Err(());
+        }
+        let hi = self.binary(0)?;
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            self.diags.error(self.span(), "ranges can't be chained (`a..b..c`); use parentheses");
+            return Err(());
+        }
+        let span = lo.span.to(hi.span);
+        Ok(Expr { kind: ExprKind::Range(Box::new(lo), Box::new(hi), inclusive), span })
     }
 
     /// An expression in the head of `if`/`while`/`for`.
@@ -1601,7 +1751,7 @@ impl Parser<'_> {
     /// After `base[`: an index `base[i]` or a slice `base[lo..hi]` or
     /// `base[lo..=hi]`.
     fn index_or_slice(&mut self, base: Expr) -> PResult<Expr> {
-        let lo = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) { None } else { Some(Box::new(self.expr()?)) };
+        let lo = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) { None } else { Some(Box::new(self.expr_no_range()?)) };
         if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
             let inclusive = self.bump().tok == Tok::DotDotEq;
             let hi = if self.at(&Tok::RBracket) {
@@ -1611,7 +1761,7 @@ impl Parser<'_> {
                 }
                 None
             } else {
-                Some(Box::new(self.expr()?))
+                Some(Box::new(self.expr_no_range()?))
             };
             let end = self.expect(&Tok::RBracket, "`]`")?;
             let span = base.span.to(end);
@@ -1724,14 +1874,9 @@ impl Parser<'_> {
             }
             Tok::LParen => {
                 self.bump();
+                // (`(lo..hi)`, a range, is parsed as any expression is,
+                // milestone Q2.)
                 let mut e = self.with_no_struct(false, |p| p.expr())?;
-                // `(lo..hi)`, `(lo..=hi)`: a range, for `for` (milestone Q).
-                if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
-                    let inclusive = self.bump().tok == Tok::DotDotEq;
-                    let hi = self.with_no_struct(false, |p| p.expr())?;
-                    let end = self.expect(&Tok::RParen, "`)` after the range")?;
-                    return Ok(Expr { kind: ExprKind::Range(Box::new(e), Box::new(hi), inclusive), span: span.to(end) });
-                }
                 // `(a, b)`, `(a,)`: a tuple (milestone Q).
                 if self.at(&Tok::Comma) {
                     let mut elems = vec![e];
@@ -1965,14 +2110,10 @@ impl Parser<'_> {
                 // A name, or (milestone Q) a pattern: `for (a, b) in pairs`.
                 let var = self.pattern()?;
                 self.expect(&Tok::In, "`in`")?;
+                // `lo..hi` is a range expression (milestone Q2), taken
+                // apart here as before.
                 let first = self.cond_expr()?;
-                let iter = if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
-                    let inclusive = self.bump().tok == Tok::DotDotEq;
-                    let hi = self.cond_expr()?;
-                    ForIter::Range(Box::new(first), Box::new(hi), inclusive, Vec::new())
-                } else {
-                    range_chain(first)
-                };
+                let iter = range_chain(first);
                 let body = self.block()?;
                 ExprKind::For(label, var, iter, body)
             }
@@ -2108,12 +2249,104 @@ impl Parser<'_> {
         Ok(arm)
     }
 
+    /// A pattern without `|` at its top: one of `pattern_atom`'s, or
+    /// (milestone Q2) a range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the
+    /// `..` of a tuple or variant pattern (`PatKind::Rest`; the checker
+    /// refuses it elsewhere).
     fn pattern(&mut self) -> PResult<Pattern> {
+        let start = self.span();
+        if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+            let inclusive = self.peek() == &Tok::DotDotEq;
+            if !inclusive && !self.at_range_bound(1) {
+                self.mark(Role::Rest);
+                self.bump();
+                return Ok(Pattern { kind: PatKind::Rest, span: start });
+            }
+            self.mark(Role::RangeTo);
+            self.bump();
+            let hi = self.pattern_atom()?;
+            let span = start.to(hi.span);
+            return Ok(Pattern { kind: PatKind::Range { lo: None, hi: Some(Box::new(hi)), inclusive }, span });
+        }
+        let paren_lo = self.at(&Tok::LParen);
+        let lo = self.pattern_atom()?;
+        // A name too (`n..=9`), for the checker's error on the bound
+        // (the review of Q2, N3).
+        let bound = matches!(&lo.kind, PatKind::Int(_) | PatKind::Str(_) | PatKind::Bool(_) | PatKind::Variant { fields: None, .. } | PatKind::Bind(_));
+        if !bound || !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq | Tok::DotDotDot) {
+            return Ok(lo);
+        }
+        if paren_lo {
+            self.paren_bound(&lo);
+        }
+        // `a...b`, the old spelling (Rust 2021's E0783).
+        if self.at(&Tok::DotDotDot) {
+            let op = self.span();
+            self.diags.push(
+                crate::diag::Diag::error(op, "`...` range patterns are written `..=`")
+                    .note(None, "`a...b` was Rust's old spelling of the inclusive range `a..=b`")
+                    .fix("write `..=`", vec![(op, "..=".to_string())]),
+            );
+            self.bump();
+            let hi = self.pattern_atom()?;
+            let span = start.to(hi.span);
+            return Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: Some(Box::new(hi)), inclusive: true }, span });
+        }
+        let inclusive = self.peek() == &Tok::DotDotEq;
+        if !self.at_range_bound(1) && *self.peek_at(1) != Tok::LParen {
+            let op = self.span();
+            if inclusive {
+                // Reported; checked as `a..`.
+                self.diags.push(
+                    crate::diag::Diag::error(op, "inclusive range with no end")
+                        .help("a range up to the type's largest value is written `a..`")
+                        .fix("write `..`", vec![(op, "..".to_string())]),
+                );
+            }
+            self.mark(Role::RangeFrom);
+            self.bump();
+            let span = start.to(op);
+            return Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: None, inclusive: false }, span });
+        }
+        self.bump();
+        let paren_hi = self.at(&Tok::LParen);
+        let hi = self.pattern_atom()?;
+        if paren_hi {
+            self.paren_bound(&hi);
+        }
+        let span = start.to(hi.span);
+        Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: Some(Box::new(hi)), inclusive }, span })
+    }
+
+    /// A range pattern's bound in parentheses, `0..=(9)`: an error, as
+    /// Rust's, with a fix removing them (the review of Q2, N3).
+    fn paren_bound(&mut self, b: &Pattern) {
+        let (lo, hi) = (b.span.lo, b.span.hi);
+        self.diags.push(
+            crate::diag::Diag::error(b.span, "a range pattern's bound can't be in parentheses")
+                .fix("remove the parentheses", vec![(Span { lo, hi: lo + 1 }, String::new()), (Span { lo: hi - 1, hi }, String::new())]),
+        );
+    }
+
+    /// Does a range pattern's bound start `k` tokens ahead (a literal,
+    /// maybe negative, or `T.MIN`)?
+    fn at_range_bound(&self, k: usize) -> bool {
+        matches!(self.peek_at(k), Tok::Int(_) | Tok::Char(_) | Tok::Minus | Tok::Float(_) | Tok::Ident(_) | Tok::Str(_) | Tok::True | Tok::False)
+    }
+
+    fn pattern_atom(&mut self) -> PResult<Pattern> {
         let start = self.span();
         let kind = match self.peek().clone() {
             Tok::Ident(n) if n == "_" => {
                 self.bump();
                 PatKind::Wild
+            }
+            // `name @ p` (milestone Q2).
+            Tok::Ident(_) if *self.peek_at(1) == Tok::At => {
+                let name = self.ident("a name")?;
+                self.bump();
+                let p = self.pattern()?;
+                PatKind::At(name, Box::new(p))
             }
             // `Some(x)`, `None`, `Ok(v)`, `Err(e)`: a built-in enum's
             // variant, bare.
@@ -2204,7 +2437,8 @@ impl Parser<'_> {
                     ps.push(self.or_pattern()?);
                 }
                 let end = self.expect(&Tok::RParen, "`)` or `,`")?;
-                if !comma {
+                // `(..)` is a tuple of any length (milestone Q2).
+                if !comma && !matches!(ps[0].kind, PatKind::Rest) {
                     let mut p = ps.pop().unwrap();
                     p.span = start.to(end);
                     return Ok(p);
@@ -2212,7 +2446,7 @@ impl Parser<'_> {
                 PatKind::Tuple(ps)
             }
             _ => {
-                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a name or `_`)");
+                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a range, a name or `_`)");
                 return Err(());
             }
         };
@@ -2279,9 +2513,10 @@ impl Parser<'_> {
     }
 }
 
-/// A `for` loop's sequence that isn't `lo..hi`: a range in parentheses with
+/// A `for` loop's sequence: a range `lo..hi`, or in parentheses with
 /// adapters, `(lo..hi).rev().step_by(k)` (milestone Q), or anything else
-/// (an array, slice or str, or an error the checker reports).
+/// (an array, slice, str or range value, or an error the checker
+/// reports).
 fn range_chain(e: Expr) -> ForIter {
     let mut ops = Vec::new();
     let mut cur = &e;

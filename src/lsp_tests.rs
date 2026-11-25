@@ -747,6 +747,31 @@ fn quick_fix_let_to_var() {
     assert!(t.contains("var xs: [dyn]i64"), "{t}");
 }
 
+/// An f64 constant called as a function (milestone Q2): the `()` removed.
+#[test]
+fn quick_fix_f64_constant_called() {
+    let t = fix1("fn main() {\n    let t = f64.TAU();\n    print(t);\n}\n", "`f64.TAU` is a constant", "remove the `()`");
+    assert!(t.contains("let t = f64.TAU;"), "{t}");
+}
+
+/// A variadic C function declared without `...` (milestone Q2): `, ...`
+/// added after the named parameters.
+#[test]
+fn quick_fix_variadic_dots() {
+    let t = fix1("extern fn printf(fmt: *const u8) -> i32;\n\nfn main() {}\n", "`printf` is a variadic C function", "add `, ...`");
+    assert!(t.contains("extern fn printf(fmt: *const u8, ...) -> i32;"), "{t}");
+}
+
+/// A range pattern's bound in parentheses, and Rust's old `a...b` (the
+/// review of Q2, N3): the parentheses removed, `...` made `..=`.
+#[test]
+fn quick_fix_range_pattern_bounds() {
+    let t = fix1("fn main() {\n    let n = 5;\n    match n {\n        0..=(9) => {}\n        _ => {}\n    }\n}\n", "can't be in parentheses", "remove the parentheses");
+    assert!(t.contains("        0..=9 => {}"), "{t}");
+    let t = fix1("fn main() {\n    let n = 5;\n    match n {\n        0...9 => {}\n        _ => {}\n    }\n}\n", "range patterns are written `..=`", "write `..=`");
+    assert!(t.contains("        0..=9 => {}"), "{t}");
+}
+
 #[test]
 fn quick_fix_unsafe_call() {
     let t = fix1("extern fn abs(x: i32) -> i32;\n\nfn main() {\n    let n = abs(-3);\n    print(n);\n}\n", "needs an `unsafe` block", "wrap the call in `unsafe { }`");

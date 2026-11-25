@@ -1,0 +1,41 @@
+// `x @ p` (milestone Q2): out of a place the function owns, an owner value
+// moves into x, so p can't also bind a part that owns memory (Rust's
+// E0007/E0382); names inside `|` alternatives stay refused; x can't be
+// bound twice.
+struct Named { name: String, n: i64 }
+
+enum Msg { Say(String), Pair(String, String), Quit }
+
+fn main() {
+    let o: Option<String> = None;
+    match o {
+        s @ Some(x) => {}
+        None => {}
+    }
+    let m = Msg.Quit;
+    match m {
+        all @ Msg.Pair(a, _) => {}
+        all @ Msg.Say(_) => {}
+        _ => {}
+    }
+    let nm = Named { name: [], n: 1 };
+    match nm {
+        w @ Named { name, n: 1.. } => {}
+        w @ Named { n, .. } => print(n),
+    }
+    match 3 {
+        x @ 1 | x @ 2 => {}
+        y @ (1 | z) => {}
+        q @ q => {}
+        _ => {}
+    }
+}
+
+// error: at_pattern_errors.kl:12:18: error: `x` can't be bound here: `s @` moves the whole value (an Option<String>) into `s`, so a part of it that owns memory can't move into `x` too
+// error: at_pattern_errors.kl:17:24: error: `a` can't be bound here: `all @` moves the whole value (a Msg) into `all`
+// error: at_pattern_errors.kl:23:21: error: `name` can't be bound here: `w @` moves the whole value (a Named) into `w`
+// error: at_pattern_errors.kl:27:9: error: a pattern with `|` alternatives can't bind names; use `_`
+// error: at_pattern_errors.kl:28:18: error: a pattern with `|` alternatives can't bind names; use `_`
+// error: at_pattern_errors.kl:29:13: error: `q` is bound twice in this pattern
+// no-error: at_pattern_errors.kl:18
+// no-error: at_pattern_errors.kl:24

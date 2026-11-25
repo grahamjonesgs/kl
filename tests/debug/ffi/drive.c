@@ -13,3 +13,6 @@ int64_t c_drive(int64_t n)
 	}
 	return total;
 }
+
+/* Counted by Kl (`extern var calls`, milestone Q2). */
+int64_t calls;

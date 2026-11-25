@@ -1,0 +1,10 @@
+// A library for C (`klc build --lib`, milestone Q2) isn't for bare metal:
+// crt0 runs no constructors and halts when main returns.
+
+export fn twice(x: i64) -> i64 {
+    x * 2
+}
+
+// flags: --lib --target klausscpu-none
+// error: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+// error: crt0, which runs no constructors

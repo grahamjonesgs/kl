@@ -182,6 +182,8 @@ pub fn sample_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "shapes", &shapes, "<span class=\"tok-kw\">var</span> <span class=\"tok-kw\">self</span>");
     // A tuple in a signature (milestone Q), its types linked.
     expect(&mut p, "shapes", &shapes, "-&gt; (<a href=\"#struct.Point\"><span class=\"tok-dev\">Point</span></a>, <a href=\"builtins.html#type.int\"><span class=\"tok-type\">i64</span></a>)");
+    // A range in a signature (milestone Q2), linked to the built-ins.
+    expect(&mut p, "shapes", &shapes, "-&gt; <a href=\"builtins.html#type.Range\"><span class=\"tok-type\">Range</span></a>&lt;<a href=\"builtins.html#type.int\"><span class=\"tok-type\">i64</span></a>&gt;");
     expect(&mut p, "shapes", &shapes, "<a href=\"#struct.Point\"><span class=\"tok-kw\">Self</span></a>");
     expect(&mut p, "shapes", &shapes, "<span class=\"badge\">associated function</span>");
     // The source links and the source page's lines.
@@ -312,7 +314,7 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
-    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n").unwrap();
+    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n\n/// A C union (milestone Q2).\npub union Word {\n    /// As a number.\n    n: u32,\n    bytes: [4]u8,\n}\n\n/// C bitfields (milestone Q2).\npub struct Mode {\n    /// On or off.\n    on: bool bits 1,\n    _: u8 bits 0,\n    speed: u8 bits 3,\n}\n").unwrap();
     std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
     let out = dir.join("out");
     let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
@@ -338,6 +340,20 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "index-module.html", &read("index-module.html"), "#[align(64)]");
     expect(&mut p, "index-module.html", &read("index-module.html"), "#[unsafe(link_section = &quot;.kl_dma&quot;)]");
     expect(&mut p, "builtins-module.html", &read("builtins-module.html"), "id=\"fn.g\"");
+    // A variadic C function's `...` (milestone Q2).
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-type\">u8</span></a>, ...) -&gt; ");
+    // A C global (milestone Q2): `extern var`, its type, no value.
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"var.counter\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-kw\">extern</span> <span class=\"tok-kw\">var</span>");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "C global");
+    // A union and bitfields (milestone Q2): the word `union`, its own
+    // group, fields with their widths.
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"struct.Word\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-kw\">union</span>");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"section.unions\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"field.Word.n\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-kw\">bits</span> 3");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"field.Mode.speed\"");
     if let Err(e) = check_links(&out) {
         p.push(e);
     }
@@ -356,7 +372,7 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     let mut p = Vec::new();
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
     let index = read("index.html");
-    for m in ["board", "c", "cpu", "display", "fmt", "os", "random", "text", "uart"] {
+    for m in ["atomic", "board", "c", "cpu", "display", "fmt", "os", "random", "text", "uart"] {
         expect(&mut p, "index", &index, &format!("href=\"{m}.html\""));
         let page = read(&format!("{m}.html"));
         expect(&mut p, m, &page, &format!("<code>use {m};</code>"));
@@ -383,6 +399,14 @@ pub fn library_pages(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "cpu", &cpu, "intrinsic");
     expect(&mut p, "cpu", &cpu, "The core-cycle counter");
     expect(&mut p, "cpu", &cpu, "id=\"enum.Sr\"");
+    // Milestone Q2: the TLB's instructions and SYSCALL; lib/atomic.kl's
+    // Ordering and fences.
+    expect(&mut p, "cpu", &cpu, "id=\"fn.tlbwi\"");
+    expect(&mut p, "cpu", &cpu, "id=\"fn.syscall\"");
+    let atomic = read("atomic.html");
+    expect(&mut p, "atomic", &atomic, "id=\"enum.Ordering\"");
+    expect(&mut p, "atomic", &atomic, "id=\"fn.fence\"");
+    expect(&mut p, "atomic", &atomic, "id=\"fn.compiler_fence\"");
     let builtins = read("builtins.html");
     for id in ["fn.print", "fn.format", "fn.assert_eq", "fn.alloc", "fn.free", "fn.append", "type.Option", "method.Option.unwrap", "method.Result.unwrap_err", "op.slice", "type.String", "type.dyn", "fn.size_of", "fn.offset_of", "fn.atomics"] {
         expect(&mut p, "builtins", &builtins, &format!("id=\"{id}\""));
@@ -470,6 +494,17 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     }
     let o = klc(&["test", "--doc", dir.join("t.kl").to_str().unwrap(), "--filter", "t.kl:9"]);
     expect(&mut p, "a leak without --leak-check", &text(&o.stdout), "1 passed, 0 failed");
+    // `targets=` (the review of Q2, n5): an example for other machines is
+    // skipped here, with no warning about the word.
+    std::fs::write(dir.join("tg.kl"), "/// For bare metal only:\n///\n/// ```kl targets=baremetal\n/// let x: bool = 1;\n/// ```\n///\n/// For the PC and bare metal:\n///\n/// ```kl targets=x86,baremetal\n/// assert_eq(1 + 1, 2);\n/// ```\npub fn tg() {}\n").unwrap();
+    let o = klc(&["test", "--doc", dir.join("tg.kl").to_str().unwrap()]);
+    let out = text(&o.stdout);
+    for l in ["skip  tg.tg (", "tg.kl:3) (for baremetal, not x86)", "ok    tg.tg (", "1 passed, 0 failed, 1 skipped"] {
+        expect(&mut p, "targets=", &out, l);
+    }
+    if o.status.code() != Some(0) || text(&o.stderr).contains("unknown word") {
+        p.push(format!("targets=: status {:?}, stderr {}", o.status.code(), text(&o.stderr)));
+    }
     let o = klc(&["test", "--doc", "--lib"]);
     let out = text(&o.stdout);
     if !o.status.success() || !out.contains(" passed, 0 failed") {

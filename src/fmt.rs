@@ -486,7 +486,14 @@ impl Layout {
             (Some(ta), Some(tb)) => {
                 let n = tok_space(ta, pa.role, self.tight[a], tb, pb.role, self.tight[b]);
                 // Never glue two tokens into a different one (`> >`, `& &x`).
-                if n == 0 && !joinable(&pa.text, ta, &pb.text, tb) { 1 } else { n }
+                if n == 0 && !joinable(&pa.text, ta, &pb.text, tb) {
+                    return 1;
+                }
+                // `0 .0`, a tuple field of a literal: `0.0` would be a float
+                // (after a `.`, as in `t.0.1`, a number stays an integer).
+                let next_int = matches!(self.pieces.get(b + 1).and_then(|p| p.tok.as_ref()), Some(Tok::Int(_)));
+                let after_dot = a > 0 && matches!(self.pieces[a - 1].tok, Some(Tok::Dot));
+                if n == 0 && matches!(ta, Tok::Int(_)) && *tb == Tok::Dot && next_int && !after_dot { 1 } else { n }
             }
             (Some(ta), None) => {
                 let tight_open = matches!(ta, Tok::LParen | Tok::LBracket) || (*ta == Tok::LBrace && self.tight[a]);
@@ -634,6 +641,14 @@ fn tok_space(a: &Tok, ra: Role, tight_a: bool, b: &Tok, rb: Role, tight_b: bool)
     }
     if *b == Colon {
         return usize::from(rb == Role::RegColon);
+    }
+    // A range pattern with one bound (milestone Q2): `..=9`, `5..`,
+    // against the bound, apart from the rest (`0 | ..=9`, `5.. =>`).
+    if ra == Role::RangeTo || rb == Role::RangeFrom {
+        return 0;
+    }
+    if ra == Role::RangeFrom || rb == Role::RangeTo || ra == Role::Rest || rb == Role::Rest {
+        return 1;
     }
     // `Point { x, .. }` (milestone Q): the rest of a struct pattern.
     if *a == Comma && *b == DotDot {

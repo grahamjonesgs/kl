@@ -66,9 +66,25 @@ pub struct CodeBlock {
 pub const FLAGS: &[&str] = &["no_run", "ignore", "fragment"];
 
 impl CodeBlock {
-    /// The info string's words: split at white space and commas.
+    /// The info string's words: split at white space and commas, but a
+    /// `targets=A,B` word (the review of Q2, n5) whole.
     fn words(&self) -> Vec<&str> {
-        self.info.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect()
+        let mut out = Vec::new();
+        for w in self.info.split_whitespace() {
+            if w.starts_with("targets=") {
+                out.push(w);
+            } else {
+                out.extend(w.split(',').filter(|w| !w.is_empty()));
+            }
+        }
+        out
+    }
+
+    /// The machines a Kl example is for (`targets=x86,baremetal`: `x86`,
+    /// `linux`, `baremetal`, as the guide's blocks say), if it says.
+    pub fn targets(&self) -> Option<Vec<String>> {
+        let w = self.words().into_iter().find(|w| w.starts_with("targets="))?;
+        Some(w["targets=".len()..].split(',').filter(|t| !t.is_empty()).map(str::to_string).collect())
     }
 
     /// The language: the info string's first word ("" for none, or when
@@ -96,7 +112,7 @@ impl CodeBlock {
     pub fn suspicious(&self) -> Option<String> {
         let words = self.words();
         if self.is_kl() {
-            let unknown: Vec<&str> = words.iter().copied().filter(|w| *w != "kl" && !FLAGS.contains(w)).collect();
+            let unknown: Vec<&str> = words.iter().copied().filter(|w| *w != "kl" && !FLAGS.contains(w) && !w.starts_with("targets=")).collect();
             return (!unknown.is_empty()).then(|| format!("unknown word `{}` in the fence's info string `{}`: klc test --doc knows {}", unknown[0], self.info, FLAGS.join(", ")));
         }
         let l = self.lang().to_ascii_lowercase();

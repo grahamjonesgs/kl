@@ -432,6 +432,70 @@ void kl_irq_wait(int64_t on)
 
 static void (*every_fn)(void);
 
+/* Several `every` handlers (milestone Q2): their count, periods (ms),
+ * bodies (in declaration order) and next deadlines (ns on CLOCK_MONOTONIC),
+ * and the POSIX timer that wakes the dispatcher at the earliest of those. */
+static int64_t every_n;
+static const int64_t *every_ms;
+static void (*const *every_bodies)(void);
+static int64_t *every_next;
+static timer_t every_timer;
+
+/* Nanoseconds on CLOCK_MONOTONIC (async-signal-safe). */
+static int64_t mono_ns(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+/* Arm the timer, once, for the earliest deadline (TIMER_ABSTIME: a
+ * deadline already past fires at once). */
+static void every_arm(void)
+{
+	int64_t at = every_next[0];
+	for (int64_t k = 1; k < every_n; k++)
+		if (every_next[k] < at)
+			at = every_next[k];
+	struct itimerspec it;
+	memset(&it, 0, sizeof it);
+	it.it_value.tv_sec = (time_t)(at / 1000000000);
+	it.it_value.tv_nsec = (long)(at % 1000000000);
+	timer_settime(every_timer, TIMER_ABSTIME, &it, NULL);
+}
+
+/* The dispatcher of several `every` handlers, run from SIGALRM: each
+ * handler whose deadline has come (by the clock read once, on entry) runs
+ * once, in the order of their deadlines, those due at the same time in
+ * declaration order (so a late wake-up runs them in the order a timely one
+ * would have, as bare metal's dispatcher does). Its next deadline is the
+ * next multiple of its period after the last one (never "now + period", so
+ * nothing drifts); if that has passed too (the wake-up came a period or
+ * more late), the runs missed are lost: it moves on to the first multiple
+ * after now, as a periodic timer's lost signals and bare metal's latched
+ * interrupt do. A handler that came due while the others ran waits for
+ * the next signal: the timer, armed for a deadline already past, fires
+ * again at once. */
+static void every_dispatch(void)
+{
+	int64_t now = mono_ns();
+	for (;;) {
+		int64_t k = -1;
+		for (int64_t j = 0; j < every_n; j++)
+			if (every_next[j] <= now && (k < 0 || every_next[j] < every_next[k]))
+				k = j;
+		if (k < 0)
+			break;
+		every_bodies[k]();
+		int64_t p = every_ms[k] * 1000000;
+		int64_t next = every_next[k] + p;
+		if (next <= now)
+			next += ((now - next) / p + 1) * p;
+		every_next[k] = next;
+	}
+	every_arm();
+}
+
 /* The `every` body runs in the signal handler. errno is the interrupted
  * code's: the body's system calls (write, ioctl) mustn't change it. */
 static void every_signal(int sig)
@@ -448,12 +512,21 @@ static void every_signal(int sig)
  * program ends). */
 static void every_stop(void)
 {
-	struct itimerval zero;
-	memset(&zero, 0, sizeof zero);
-	setitimer(ITIMER_REAL, &zero, NULL);
+	/* SIGALRM blocked first, then the timer disarmed: a signal pending
+	   or raised meanwhile stays pending, so no handler runs (and
+	   re-arms the timer) after the stop (the review of Q2, N1). */
 	sigset_t s;
 	alarm_set(&s);
 	sigprocmask(SIG_BLOCK, &s, NULL);
+	if (every_n) {
+		struct itimerspec off;
+		memset(&off, 0, sizeof off);
+		timer_settime(every_timer, 0, &off, NULL);
+	} else {
+		struct itimerval zero;
+		memset(&zero, 0, sizeof zero);
+		setitimer(ITIMER_REAL, &zero, NULL);
+	}
 }
 
 /* `every MS ms { body }`: called by main before the program starts. The
@@ -476,6 +549,43 @@ void kl_every_start(int64_t ms, void (*body)(void))
 	it.it_interval.tv_usec = (ms % 1000) * 1000;
 	it.it_value = it.it_interval;
 	setitimer(ITIMER_REAL, &it, NULL);
+}
+
+/* Several `every` handlers (milestone Q2): called by main before the
+ * program starts with their count n (2 or more), periods in ms and bodies,
+ * in declaration order, and room for n deadlines. Each body runs every
+ * period, the first time a period from now, from one signal handler
+ * (every_dispatch), which a one-shot POSIX timer on CLOCK_MONOTONIC wakes
+ * when the next of them is due: no signal comes while none is. (One
+ * `every` keeps kl_every_start's periodic setitimer, which is as exact.) */
+void kl_every_start_several(int64_t n, const int64_t *ms, void (*const *bodies)(void), int64_t *next)
+{
+	every_ms = ms;
+	every_bodies = bodies;
+	every_next = next;
+	fflush(stdout);
+	struct sigevent ev;
+	memset(&ev, 0, sizeof ev);
+	ev.sigev_notify = SIGEV_SIGNAL;
+	ev.sigev_signo = SIGALRM;
+	if (timer_create(CLOCK_MONOTONIC, &ev, &every_timer) != 0) {
+		out_str(2, "every: timer_create failed\n");
+		exit(1);
+	}
+	every_n = n;
+	every_fn = every_dispatch;
+	kl_signals = 1;
+	atexit(every_stop);
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = every_signal;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESTART;
+	sigaction(SIGALRM, &sa, NULL);
+	int64_t start = mono_ns();
+	for (int64_t k = 0; k < n; k++)
+		next[k] = start + ms[k] * 1000000;
+	every_arm();
 }
 #endif
 
@@ -943,8 +1053,22 @@ static void stack_init(void)
 }
 #endif
 
-/* n zeroed elements of `size` bytes: alloc(T) and alloc([]T, n). */
-void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
+/* A heap block of `bytes` (> 0) bytes, `align`-aligned (milestone Q2): the
+ * C library's malloc for 8 or less (what every target's gives), else its
+ * posix_memalign (glibc's, musl's and picolibc's), whose blocks free()
+ * takes back as any other. NULL when there's no memory. */
+static void *heap_get(size_t bytes, int64_t align)
+{
+	if (align <= 8)
+		return malloc(bytes);
+	void *p = NULL;
+	if (posix_memalign(&p, (size_t)align, bytes) != 0)
+		return NULL;
+	return p;
+}
+
+/* n zeroed elements of `size` bytes, `align`-aligned. */
+static void *alloc_zeroed(int64_t n, int64_t size, int64_t align, const struct kl_loc *loc)
 {
 	if (n < 0)
 		panic_msg("alloc with a negative length", loc);
@@ -952,7 +1076,14 @@ void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 	if (size < 0 || __builtin_mul_overflow(n, size, &bytes))
 		panic_msg("out of memory", loc);
 	/* At least one byte, so every alloc gives a distinct, freeable block. */
-	void *p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
+	void *p;
+	if (align <= 8) {
+		p = calloc(1, bytes > 0 ? (size_t)bytes : 1);
+	} else {
+		p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);
+		if (p)
+			memset(p, 0, bytes > 0 ? (size_t)bytes : 1);
+	}
 	if (!p)
 		panic_msg("out of memory", loc);
 #ifdef KL_CHECKED
@@ -960,6 +1091,19 @@ void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
 #endif
 	n_allocs++;
 	return p;
+}
+
+/* n zeroed elements of `size` bytes: alloc(T) and alloc([]T, n). */
+void *kl_alloc(int64_t n, int64_t size, const struct kl_loc *loc)
+{
+	return alloc_zeroed(n, size, 8, loc);
+}
+
+/* The same for a type aligned beyond 8 (milestone Q2): klc calls this one
+ * only then, so other programs' IR is as before. */
+void *kl_alloc_aligned(int64_t n, int64_t size, int64_t align, const struct kl_loc *loc)
+{
+	return alloc_zeroed(n, size, align, loc);
 }
 
 void kl_free(void *p)
@@ -978,9 +1122,11 @@ struct kl_dyn {
 };
 
 /* Make room for `extra` more elements of `size` bytes, doubling (for a
- * String when `string`, for the checked build's messages). */
+ * String when `string`, for the checked build's messages), the elements
+ * `align`-aligned (beyond 8 for an over-aligned type, milestone Q2: then
+ * a new block and a copy, as realloc keeps only malloc's alignment). */
 static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
-			const struct kl_loc *loc, int string)
+			const struct kl_loc *loc, int string, int64_t align)
 {
 	(void)string;
 #ifdef KL_CHECKED
@@ -1009,7 +1155,7 @@ static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 	/* Never realloc: the old block is kept, poisoned, so that views of
 	 * it are caught. */
 	uint64_t old_bytes = k >= 0 ? blocks[k].end - blocks[k].start : (uint64_t)(d->len * size);
-	char *p = malloc(bytes > 0 ? (size_t)bytes : 1);
+	char *p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);
 	if (!p)
 		panic_msg("out of memory", loc);
 	block_add(p, bytes > 0 ? bytes : 1, loc);
@@ -1019,7 +1165,16 @@ static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 			block_retire(k, string ? BLOCK_MOVED_STRING : BLOCK_MOVED_DYN);
 	}
 #else
-	char *p = realloc(d->data, bytes > 0 ? (size_t)bytes : 1);
+	char *p;
+	if (align <= 8) {
+		p = realloc(d->data, bytes > 0 ? (size_t)bytes : 1);
+	} else {
+		p = heap_get(bytes > 0 ? (size_t)bytes : 1, align);
+		if (p && d->data) {
+			memcpy(p, d->data, (size_t)(d->len * size));
+			free(d->data);
+		}
+	}
 	if (!p)
 		panic_msg("out of memory", loc);
 #endif
@@ -1032,7 +1187,14 @@ static void dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 void kl_dyn_reserve(struct kl_dyn *d, int64_t extra, int64_t size,
 		    const struct kl_loc *loc)
 {
-	dyn_reserve(d, extra, size, loc, 0);
+	dyn_reserve(d, extra, size, loc, 0, 8);
+}
+
+/* The same for elements aligned beyond 8 (milestone Q2). */
+void kl_dyn_reserve_aligned(struct kl_dyn *d, int64_t extra, int64_t size,
+			    int64_t align, const struct kl_loc *loc)
+{
+	dyn_reserve(d, extra, size, loc, 0, align);
 }
 
 /*
@@ -1080,7 +1242,7 @@ void kl_string_append_parts(struct kl_dyn *s, const struct kl_part *parts,
 	char *old = s->data;
 	int64_t old_len = s->len;
 	/* One more byte for the terminating NUL that snprintf writes. */
-	dyn_reserve(s, total + 1, 1, loc, 1);
+	dyn_reserve(s, total + 1, 1, loc, 1, 1);
 	for (int64_t i = 0; i < count; i++) {
 		const struct kl_part *pt = &parts[i];
 		if (pt->kind != 0) {
@@ -1121,7 +1283,7 @@ static void sink_put(const struct kl_sink *k, const char *p, int64_t n)
 	}
 	if (n <= 0)
 		return;
-	dyn_reserve(k->s, n, 1, k->loc, 1);
+	dyn_reserve(k->s, n, 1, k->loc, 1, 1);
 	memcpy(k->s->data + k->s->len, p, (size_t)n);
 	k->s->len += n;
 }
@@ -1214,7 +1376,8 @@ void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
  * ---- f64 as text (milestone N) ------------------------------------------------
  *
  * Printing (kl_put_f64: Rust's `{}` and `{:?}`), fixed places (kl_f64_fixed:
- * Rust's `{:.N}`, lib/fmt.kl) and parsing (kl_f64_parse: Rust's
+ * Rust's `{:.N}`, lib/fmt.kl), scientific notation (kl_f64_sci: Rust's
+ * `{:e}` and `{:.Ne}`, milestone Q2) and parsing (kl_f64_parse: Rust's
  * `parse::<f64>()`, lib/text.kl), exact on every target and independent of
  * the C library's printf and strtod, with integers only (no floating point
  * here: on KlaussCPU every f64 operation would be a soft-float call).
@@ -1228,9 +1391,9 @@ void kl_put_errno(const struct kl_sink *k, int64_t code, int64_t nested)
  * the fewest digits that lie strictly (or, for an even mantissa, inclusively)
  * between the halfway points to the neighbouring f64s, and of those the
  * closest, a tie up: what Rust (Grisu with Dragon4's fallback) prints. Nothing is
- * allocated, so handlers may print (about 3.5 KiB of stack for kl_put_f64:
- * its three decimals and dec_lshift's buffer; under 2 KiB for kl_f64_fixed,
- * kl_f64_scaled and kl_f64_parse).
+ * allocated, so handlers may print (about 3.5 KiB of stack for kl_put_f64
+ * and kl_f64_sci: three decimals and dec_lshift's buffer; under 2 KiB for
+ * kl_f64_fixed, kl_f64_scaled and kl_f64_parse).
  */
 #define DEC_MAX 800
 
@@ -1601,6 +1764,65 @@ void kl_f64_fixed(struct kl_dyn *s, double x, uint64_t places, int64_t width)
 		sink_put(&k, ".", 1);
 		sink_digits(&k, &d, d.dp, d.dp + (int)places);
 	}
+}
+
+/* `x` in scientific notation, as Rust's `{:e}` (places < 0: the shortest
+ * digits that read back as x, as kl_put_f64 chooses them) and `{:.Ne}`
+ * (places = N: N digits after the point, rounded to nearest from the exact
+ * value, a tie to even, as kl_f64_fixed rounds): one digit before the
+ * point, then `e` and the exponent, which has no `+` and no leading zeros
+ * ("1e3", "1.5e-7", "1.23e3", "0e0", "-0.00e0"); NaN and the infinities as
+ * `print` writes them. Right-aligned in `width` characters with spaces;
+ * appended to the String s, or printed (stdout) when s is null (lib/fmt.kl's
+ * `sci`, `sci_fixed` and their `print_` forms). */
+void kl_f64_sci(struct kl_dyn *s, double x, int64_t places, int64_t width)
+{
+	uint64_t bits;
+	memcpy(&bits, &x, sizeof bits);
+	static const struct kl_loc where = {"lib/fmt.kl", 10, 0, 0};
+	struct kl_sink k = {1, s, &where};
+	if (places > 65535) /* lib/fmt.kl panics first, as Rust */
+		places = 65535;
+	struct kl_dec d;
+	uint64_t mant;
+	int exp;
+	int special = (bits >> 52 & 0x7ff) == 0x7ff;
+	f64_parts(bits, &mant, &exp);
+	d.nd = 0;
+	d.dp = 0;
+	d.trunc = 0;
+	if (!special && mant != 0) {
+		if (places < 0) {
+			dec_shortest(&d, mant, exp);
+		} else {
+			dec_assign(&d, mant);
+			dec_shift(&d, exp - 52);
+			dec_round(&d, 1 + (int)places);
+		}
+	}
+	/* The digits after the point, and the exponent (0 for zero). */
+	int frac = places >= 0 ? (int)places : (d.nd > 1 ? d.nd - 1 : 0);
+	char eb[24];
+	int en = fmt_i64(eb, d.nd > 0 ? (int64_t)d.dp - 1 : 0);
+	/* The text's length, for the padding. */
+	int64_t len;
+	if (special)
+		len = (bits & 0xfffffffffffffULL) ? 3 : 3 + (int64_t)(bits >> 63);
+	else
+		len = (int64_t)(bits >> 63) + 1 + (frac ? 1 + (int64_t)frac : 0) + 1 + en;
+	for (int64_t i = len; i < width; i++)
+		sink_put(&k, " ", 1);
+	if (put_special(&k, bits))
+		return;
+	if (bits >> 63)
+		sink_put(&k, "-", 1);
+	sink_digits(&k, &d, 0, 1);
+	if (frac) {
+		sink_put(&k, ".", 1);
+		sink_digits(&k, &d, 1, 1 + frac);
+	}
+	sink_put(&k, "e", 1);
+	sink_put(&k, eb, en);
 }
 
 /* |x| rounded to `places` decimals as kl_f64_fixed rounds it (to nearest
@@ -2816,12 +3038,30 @@ uint64_t kl_cpu_mfsr(int64_t sr, const char *name, int64_t name_len)
 	return v;
 }
 
+/* The bits of a TLB register an MTSR keeps (klausscc's system.rs and
+   mmu.rs, as the CPU's): TLB_HI VPN, G and ASID; TLB_LO PFN and X W R V;
+   TLB_INDEX P and the index of one of 32 entries; ASID 8 bits; TLBVEC
+   4-aligned. Other registers keep what is written. */
+#define MOCK_TLB_HI_BITS 0xffff01ffu
+#define MOCK_TLB_LO_BITS 0x07ff000fu
+static uint64_t mock_sr_bits(int64_t sr, uint64_t v)
+{
+	switch (sr) {
+	case 0x30: return v & MOCK_TLB_HI_BITS;
+	case 0x31: return v & MOCK_TLB_LO_BITS;
+	case 0x32: return v & 0x8000001fu;
+	case 0x33: return v & 0xffu;
+	case 0x34: return v & 0xfffffffcu;
+	default: return v;
+	}
+}
+
 void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len)
 {
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	if (sr >= 0 && sr < 0x44 && sr != 8)
-		mock_sr[sr] = v;
+		mock_sr[sr] = mock_sr_bits(sr, v);
 	mock_log("mtsr ", name, name_len, (uint64_t)sr, " = ", v);
 	mock_advance(MOCK_ACCESS);
 	errno = e;
@@ -2878,6 +3118,95 @@ void kl_cpu_dcbz(uint64_t addr)
 	errno = e;
 	kl_irq_restore(on);
 }
+
+/* The TLB (milestone Q2): 32 entries, as the board's, of {TLB_HI, TLB_LO}
+ * with the bits the registers have (klausscc's TLB_HI_BITS, TLB_LO_BITS);
+ * the index is TLB_INDEX's [4:0]. kl_cpu_tlb(op): 0 TLBWI, 1 TLBR, 2 TLBP,
+ * 3 TLBINV, as CPU_ARCHITECTURE.md §13.4 (and klausscc's mmu.rs) say. */
+#define MOCK_TLB 32
+static struct {
+	uint32_t hi, lo;
+} mock_tlb[MOCK_TLB];
+
+void kl_cpu_tlb(int64_t op)
+{
+	int64_t on = kl_irq_disable();
+	int e = errno;
+	unsigned i = (unsigned)(mock_sr[0x32] & (MOCK_TLB - 1));
+	switch (op) {
+	case 0:
+		mock_tlb[i].hi = (uint32_t)mock_sr[0x30] & MOCK_TLB_HI_BITS;
+		mock_tlb[i].lo = (uint32_t)mock_sr[0x31] & MOCK_TLB_LO_BITS;
+		mock_log("tlbwi", "cpu", 3, i, " = ", (uint64_t)mock_tlb[i].hi << 32 | mock_tlb[i].lo);
+		break;
+	case 1:
+		mock_sr[0x30] = mock_tlb[i].hi;
+		mock_sr[0x31] = mock_tlb[i].lo;
+		mock_log("tlbr ", "cpu", 3, i, " -> ", (uint64_t)mock_tlb[i].hi << 32 | mock_tlb[i].lo);
+		break;
+	case 2: {
+		/* A valid entry of TLB_HI's VPN, global or of TLB_HI's ASID. */
+		uint32_t hi = (uint32_t)mock_sr[0x30];
+		int hit = -1;
+		for (int k = 0; k < MOCK_TLB && hit < 0; k++)
+			if ((mock_tlb[k].lo & 1u) && (mock_tlb[k].hi >> 16) == (hi >> 16) &&
+			    ((mock_tlb[k].hi & 0x100u) || (mock_tlb[k].hi & 0xffu) == (hi & 0xffu)))
+				hit = k;
+		if (hit >= 0)
+			mock_sr[0x32] = (uint64_t)hit;
+		else
+			mock_sr[0x32] |= 1u << 31;
+		mock_log("tlbp ", "cpu", 3, hi, " -> ", mock_sr[0x32]);
+		break;
+	}
+	default:
+		for (int k = 0; k < MOCK_TLB; k++)
+			mock_tlb[k].lo &= ~1u;
+		mock_log("tlbinv", "cpu", 3, 0, " entries ", MOCK_TLB);
+	}
+	mock_advance(MOCK_ACCESS);
+	errno = e;
+	kl_irq_restore(on);
+}
+
+/* SYSCALL (milestone Q2): the board's Linux numbers (the generic ones)
+ * that mean the same on the PC run as the PC's own system calls; every
+ * other number is ENOSYS, as an unknown one is under Linux. Each is
+ * logged. Kl's buffered standard output goes out first, as on the board. */
+#include <sys/syscall.h>
+int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
+{
+	(void)a3;
+	(void)a4;
+	(void)a5;
+	flush_stdout();
+	int e = errno;
+	const char *what = "nosys";
+	long r = -1;
+	errno = ENOSYS;
+	switch (n) {
+	case 63:
+		what = "read";
+		r = syscall(SYS_read, (long)a0, (long)a1, (long)a2);
+		break;
+	case 64:
+		what = "write";
+		r = syscall(SYS_write, (long)a0, (long)a1, (long)a2);
+		break;
+	case 172:
+		what = "getpid";
+		r = syscall(SYS_getpid);
+		break;
+	case 178:
+		what = "gettid";
+		r = syscall(SYS_gettid);
+		break;
+	}
+	int64_t v = r == -1 ? -(int64_t)errno : (int64_t)r;
+	mock_log("syscall", what, (int64_t)strlen(what), (uint64_t)n, " -> ", (uint64_t)v);
+	errno = e;
+	return v;
+}
 #elif !defined(KL_BAREMETAL) && !defined(__klausscpu__)
 /* x86_64 with --mmio linux (the Linux backend on the PC, for tests): the
  * CPU's intrinsics have no mock here. */
@@ -2892,4 +3221,28 @@ void kl_cpu_wait(void) { no_cpu(); }
 void kl_cpu_delay(uint64_t units) { (void)units; no_cpu(); }
 void kl_cpu_dcbz(uint64_t addr) { (void)addr; no_cpu(); }
 void kl_cpu_cache(int64_t op, uint64_t addr, uint64_t len) { (void)op; (void)addr; (void)len; no_cpu(); }
+void kl_cpu_tlb(int64_t op) { (void)op; no_cpu(); }
+int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
+{
+	(void)n; (void)a0; (void)a1; (void)a2; (void)a3; (void)a4; (void)a5;
+	no_cpu();
+}
+#elif defined(__klausscpu__) && !defined(KL_BAREMETAL)
+/* SYSCALL under the board's Linux (milestone Q2): klausscpu's ABI, as
+ * musl's arch/klausscpu/syscall_arch.h: the number in r12, the arguments
+ * in r0-r5, the result in r12 (a negative errno on failure). Kl's buffered
+ * standard output goes out first, so the output stays in order. */
+int64_t kl_cpu_syscall(int64_t n, int64_t a0, int64_t a1, int64_t a2, int64_t a3, int64_t a4, int64_t a5)
+{
+	flush_stdout();
+	register long r12 __asm__("r12") = (long)n;
+	register long r0 __asm__("r0") = (long)a0;
+	register long r1 __asm__("r1") = (long)a1;
+	register long r2 __asm__("r2") = (long)a2;
+	register long r3 __asm__("r3") = (long)a3;
+	register long r4 __asm__("r4") = (long)a4;
+	register long r5 __asm__("r5") = (long)a5;
+	__asm__ __volatile__("syscall" : "+r"(r12) : "r"(r0), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5) : "memory");
+	return r12;
+}
 #endif

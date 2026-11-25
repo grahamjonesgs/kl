@@ -1,7 +1,7 @@
-// Several `every` handlers (milestone Q): one timer at the gcd of the
-// periods (5 ms here) runs each when its period is up, in declaration
-// order when both are due on one tick; one never interrupts the other.
-// A runs every 10 ms, B every 15: A B A A B A B A A B ...
+// Several `every` handlers (milestone Q): each runs when its period is up,
+// in declaration order when both are due at once, never one inside another;
+// a one-shot timer for the next due one under Linux (Q2), a tick at the gcd
+// (5 ms) on bare metal. A every 10 ms, B every 15: A B A A B A B A A B ...
 shared var log: [10]u8 = [0; 10];
 shared var n: i64 = 0;
 shared var busy: bool = false;

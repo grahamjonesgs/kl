@@ -1,0 +1,15 @@
+// A program's own type named `Range` (milestone Q2) takes the name, as
+// Rust's ranges aren't in its prelude: `Range<T>` is then its type, which
+// takes no type arguments. `a..b` is the built-in range all the same.
+struct Range { lo: i64, hi: i64 }
+
+fn main() {
+    let r = Range { lo: 1, hi: 2 };
+    let v = 0..10;
+    let w: Range<u8> = 0..1;
+    let x: Range = v;
+}
+
+// error: range_value_shadow.kl:9:12: error: `Range` takes no type arguments
+// error: note: this program's own type `Range` takes the name of the built-in `Range<T>`: rename it to write both
+// error: range_value_shadow.kl:10:20: error: mismatched types: expected Range, found Range<i64>

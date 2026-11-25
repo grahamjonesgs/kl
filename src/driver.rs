@@ -25,6 +25,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("c", include_str!("../lib/c.kl")),
     ("os", include_str!("../lib/os.kl")),
     ("cpu", include_str!("../lib/cpu.kl")),
+    ("atomic", include_str!("../lib/atomic.kl")),
 ];
 
 /// The built-in libraries' names.
@@ -78,6 +79,10 @@ pub struct BuildOptions {
     /// --doc`'s examples, milestone G); `input` still names it, and its
     /// directory is where its modules are found.
     pub text: Option<String>,
+    /// `klc build --lib` (milestone Q2): a static library (`libNAME.a`) for
+    /// a C program to link, with no `main`, and a C header of its `export
+    /// fn`s beside it.
+    pub lib: bool,
 }
 
 /// The result of compiling to IR: the IR, and the rendered warnings.
@@ -87,6 +92,9 @@ pub struct Compiled {
     /// The `test fn`s (milestone P), in the order of their indexes in the
     /// test program.
     pub tests: Vec<TestInfo>,
+    /// A library's C header (`klc build --lib`, milestone Q2): its `export
+    /// fn`s' prototypes; empty for a program.
+    pub header: String,
 }
 
 /// A `test fn` of the program (milestone P).
@@ -103,14 +111,14 @@ pub struct TestInfo {
 /// Compile a Kl file to LLVM IR text. On errors, returns the rendered
 /// diagnostics (warnings included).
 /// With `debug`, the IR has debug information (`-g`).
-pub fn compile_to_ll(input: &Path, text: Option<&str>, target: Target, mmio: Mmio, checked: bool, debug: bool, test: bool) -> Result<Compiled, String> {
+pub fn compile_to_ll(input: &Path, text: Option<&str>, target: Target, mmio: Mmio, checked: bool, debug: bool, test: bool, lib: bool) -> Result<Compiled, String> {
     let text = match text {
         Some(t) => t.to_string(),
         None => std::fs::read_to_string(input).map_err(|e| format!("klc: can't read {}: {e}", input.display()))?,
     };
     // The debugger finds the source as this directory and the path given.
     let dir = if debug { Some(std::env::current_dir().map_or_else(|_| ".".to_string(), |d| d.display().to_string())) } else { None };
-    compile_text(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), test, &Files { library: &library, read: &read_file, context: &[] })
+    compile_text_for(input.display().to_string(), text, target, mmio, checked, dir.as_deref(), test, lib, &Files { library: &library, read: &read_file, context: &[] })
 }
 
 /// The text of a library built into klc (`use NAME;`).
@@ -123,7 +131,14 @@ pub fn library(name: &str) -> Option<String> {
 /// With `test`, the test program (milestone P); without tests it isn't
 /// lowered (the IR is empty).
 pub fn compile_text(path: String, text: String, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool, files: &Files) -> Result<Compiled, String> {
-    let Front { src, diags, prog, .. } = front_end_for(path, text, target, mmio, files, false, test);
+    compile_text_for(path, text, target, mmio, checked, debug, test, false, files)
+}
+
+/// `compile_text`; with `lib`, a library for C (`klc build --lib`,
+/// milestone Q2).
+#[allow(clippy::too_many_arguments)]
+fn compile_text_for(path: String, text: String, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool, lib: bool, files: &Files) -> Result<Compiled, String> {
+    let Front { src, diags, prog, .. } = front_end_opts(path, text, target, mmio, files, false, test, lib);
     match prog {
         Some(p) if !diags.has_errors() => {
             let tests: Vec<TestInfo> = p
@@ -137,7 +152,8 @@ pub fn compile_text(path: String, text: String, target: Target, mmio: Mmio, chec
                 })
                 .collect();
             let ll = if test && tests.is_empty() { String::new() } else { lower::lower(&p, &src, target, mmio, checked, debug, test) };
-            Ok(Compiled { ll, warnings: diags.render_all(&src), tests })
+            let header = if lib { crate::cheader::header(&p, &src.files[0].path) } else { String::new() };
+            Ok(Compiled { ll, warnings: diags.render_all(&src), tests, header })
         }
         _ => Err(diags.render_all(&src)),
     }
@@ -166,6 +182,13 @@ pub fn front_end(path: String, text: String, target: Target, mmio: Mmio, files: 
 /// `front_end`, for the test program of `klc test` when `test` (no `main`
 /// needed; milestone P).
 pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool, test: bool) -> Front {
+    front_end_opts(path, text, target, mmio, files, module_ok, test, false)
+}
+
+/// `front_end_for`; with `c_library`, a library for C (`klc build --lib`,
+/// milestone Q2): no `main`.
+#[allow(clippy::too_many_arguments)]
+fn front_end_opts(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool, test: bool, c_library: bool) -> Front {
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
     let module = crate::modules::load(files, &mut src, &mut diags);
@@ -173,7 +196,7 @@ pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, fil
     // parser recovers, so later errors are still worth reporting. Only the
     // items that parsed are checked.
     let library = module_ok && !module.items.iter().any(|i| matches!(i, crate::ast::Item::Fn(f) if f.name.name == "main"));
-    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, user_mode: target == Target::KlausscpuLinux, library, test };
+    let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, user_mode: target == Target::KlausscpuLinux, library, test, c_library };
     let mut globals = names::collect(&module, opts, &mut diags);
     globals.texts = src.files.iter().map(|f| (f.base, f.text.clone())).collect();
     let prog = check::check(&module, globals, opts, &mut diags);
@@ -295,7 +318,10 @@ pub fn build(opts: &BuildOptions) -> Result<(), String> {
 /// (`opts.test`) without tests isn't built.
 pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     let mmio = opts.mmio.unwrap_or(opts.target.default_mmio());
-    let Compiled { ll, warnings, tests } = compile_to_ll(&opts.input, opts.text.as_deref(), opts.target, mmio, opts.checked, opts.debug, opts.test)?;
+    if opts.lib && opts.target == Target::KlausscpuNone {
+        return Err(LIB_BAREMETAL.into());
+    }
+    let Compiled { ll, warnings, tests, header } = compile_to_ll(&opts.input, opts.text.as_deref(), opts.target, mmio, opts.checked, opts.debug, opts.test, opts.lib)?;
     eprint!("{warnings}");
     if opts.test && tests.is_empty() {
         return Ok(tests);
@@ -312,6 +338,9 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
             return Err(format!("klc: can't find the C file {}", c.display()));
         }
     }
+    if opts.lib {
+        header_replaceable(&header_path(&opts.output))?;
+    }
     // Check the toolchain before writing anything.
     let clang = if opts.target == Target::KlausscpuNone { None } else { Some(clang_for(opts.target)?) };
     let tmp = TempDir::new().map_err(|e| format!("klc: can't create a temporary directory: {e}"))?;
@@ -324,6 +353,9 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     }
 
     let clang = clang.unwrap();
+    if opts.lib {
+        return build_library(opts, &clang, &tmp.0, &ll_path, &rt_path, mmio, &header).map(|()| tests);
+    }
     // The program's C files, each compiled on its own (the runtime's -D
     // options below aren't theirs), at the program's level, with -g too.
     let mut objects = Vec::new();
@@ -347,16 +379,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
         .args(&objects)
         .arg("-o")
         .arg(&opts.output);
-    if opts.leak_check || opts.checked {
-        cmd.arg("-DKL_LEAK_CHECK");
-    }
-    if opts.checked {
-        cmd.arg("-DKL_CHECKED");
-    }
-    cmd.arg(match mmio {
-        Mmio::Linux => "-DKL_MMIO_LINUX",
-        _ => "-DKL_MMIO_MOCK",
-    });
+    cmd.args(runtime_defines(opts, mmio));
     if opts.target == Target::KlausscpuLinux {
         // Static, as when K1 started: the executable runs on any of the
         // board's images (the board's clang links static ones too).
@@ -371,6 +394,106 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
         cmd.arg("-lm");
     }
     run_clang(&mut cmd, &clang).map(|()| tests)
+}
+
+/// The `-D` options runtime/klrt.c is compiled with for a hosted build.
+fn runtime_defines(opts: &BuildOptions, mmio: Mmio) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if opts.leak_check || opts.checked {
+        v.push("-DKL_LEAK_CHECK");
+    }
+    if opts.checked {
+        v.push("-DKL_CHECKED");
+    }
+    v.push(match mmio {
+        Mmio::Linux => "-DKL_MMIO_LINUX",
+        _ => "-DKL_MMIO_MOCK",
+    });
+    v
+}
+
+/// Why `klc build --lib` refuses bare metal (milestone Q2).
+const LIB_BAREMETAL: &str = "klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
+  a bare-metal C program starts in klausscpu-runtime's crt0, which runs no constructors (Kl's runtime couldn't set itself up) and halts
+  when main returns (no leak report); a bare-metal Kl program calls C instead: build it with `fn main` and give klc the C files";
+
+/// `klc build --lib` (milestone Q2): a static library, Rust's `staticlib`,
+/// for a C program to link: the program's object (its `export fn`s, and a
+/// constructor that sets the runtime up), the runtime's, compiled as for a
+/// program, and the C files' objects, in one archive (`opts.output`,
+/// `libNAME.a`), with the C header of the exports beside it (`NAME.h`).
+fn build_library(opts: &BuildOptions, clang: &Path, dir: &Path, ll: &Path, klrt: &Path, mmio: Mmio, header: &str) -> Result<(), String> {
+    let mut objects = Vec::new();
+    let mut cmd = Command::new(clang);
+    let prog = dir.join("prog.o");
+    cmd.arg(format!("-O{}", opts.opt)).arg("-Wno-override-module").arg("-c").arg(ll).arg("-o").arg(&prog);
+    run_clang(&mut cmd, clang)?;
+    objects.push(prog);
+    let rt = dir.join("klrt.o");
+    let mut cmd = Command::new(clang);
+    cmd.arg(format!("-O{}", opts.opt)).arg("-c").arg(klrt).arg("-o").arg(&rt).args(runtime_defines(opts, mmio));
+    if opts.debug {
+        cmd.arg("-g");
+    }
+    run_clang(&mut cmd, clang)?;
+    objects.push(rt);
+    for (k, c) in opts.c_files.iter().enumerate() {
+        let o = dir.join(c_object(k, c));
+        let mut cmd = Command::new(clang);
+        cmd.arg(format!("-O{}", opts.opt)).arg("-c").arg(c).arg("-o").arg(&o);
+        if opts.debug {
+            cmd.arg("-g");
+        }
+        run_clang(&mut cmd, clang)?;
+        objects.push(o);
+    }
+    // `ar` adds to an archive that is there: start afresh.
+    match std::fs::remove_file(&opts.output) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("klc: can't replace {}: {e}", opts.output.display())),
+        _ => {}
+    }
+    run(Command::new(archiver()).arg("rcs").arg(&opts.output).args(&objects))?;
+    let h = header_path(&opts.output);
+    std::fs::write(&h, header).map_err(|e| format!("klc: can't write {}: {e}", h.display()))
+}
+
+/// The words in the first line of every header klc writes.
+const HEADER_MARK: &str = "(made by klc build --lib)";
+
+/// `klc build --lib` replaces a header only if klc wrote it (its first line
+/// says so): a C helper's own `X.h` beside `X.kl` and `X.c` is the user's
+/// (the review of Q2, m3).
+fn header_replaceable(h: &Path) -> Result<(), String> {
+    let Ok(text) = std::fs::read(h) else { return Ok(()) };
+    let first = text.split(|&b| b == b'\n').next().unwrap_or(&[]);
+    if String::from_utf8_lossy(first).contains(HEADER_MARK) {
+        return Ok(());
+    }
+    Err(format!(
+        "klc: {} is there and klc didn't write it, so `klc build --lib` won't replace it with the library's header\n  = help: name the library with -o, and its header follows: `-o libNAME.a` writes NAME.h (or `-o DIR/libNAME.a`), or remove the file",
+        h.display()
+    ))
+}
+
+/// The library `out`'s C header: `NAME.h` beside `libNAME.a` (`out.h`
+/// for an archive not named `lib...`).
+pub fn header_path(out: &Path) -> PathBuf {
+    let stem = out.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    let name = stem.strip_prefix("lib").filter(|n| !n.is_empty()).unwrap_or(&stem);
+    out.with_file_name(format!("{name}.h"))
+}
+
+/// The archiver for `klc build --lib`: `KLC_AR`, else LLVM's `llvm-ar`
+/// (klausscpu-llvm's on the PC, the board's own on the board), else `ar`.
+fn archiver() -> PathBuf {
+    if let Some(a) = std::env::var_os("KLC_AR") {
+        return PathBuf::from(a);
+    }
+    let llvm = llvm_bin().join("llvm-ar");
+    if is_executable(&llvm) {
+        return llvm;
+    }
+    PathBuf::from("ar")
 }
 
 /// A C file's object in the temporary directory: numbered, so that two

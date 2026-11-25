@@ -22,10 +22,14 @@ mod assert;
 mod convert;
 mod coverage;
 mod float;
-pub use float::F64_CONSTS;
+pub use float::{F64_CONSTS, F64_INT_CONSTS};
 mod option;
+mod range_values;
 mod ranges;
+mod c_globals;
+mod cdata;
 mod tuples;
+mod varargs;
 
 /// What the checker needs to know about the target.
 #[derive(Clone, Copy, Default)]
@@ -45,6 +49,10 @@ pub struct CheckOptions {
     /// `klc test` (milestone P): the program is built to run its `test fn`s,
     /// so it needs no `main`.
     pub test: bool,
+    /// `klc build --lib` (milestone Q2): a library a C program links, with
+    /// no `main` (an error if it has one), no handlers, its `export fn`s
+    /// its entry points.
+    pub c_library: bool,
 }
 
 /// The longest `every` period, in milliseconds: TIMER_PERIOD is a 32-bit
@@ -81,7 +89,9 @@ impl<'a> FnChecker<'a> {
             func_id: None,
             block_spans: Vec::new(),
             pending_stmts: Vec::new(),
+            range_adapters: (Vec::new(), Vec::new()),
             cov_steps: std::cell::Cell::new(0),
+            union_store: false,
         }
     }
 }
@@ -98,6 +108,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         if g.globals[id].span != v.name.span {
             continue;
         }
+        if g.globals[id].extern_ {
+            globals[id] = Some(c_globals::declaration(&g, id, &mut *diags, opts));
+            continue;
+        }
         if !g.globals[id].mutable {
             if g.early_consts.borrow().contains(&id)
                 && let Some(gl) = g.const_global(id, diags)
@@ -107,7 +121,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             globals[id] = Some(g.const_global(id, diags).unwrap_or_else(|| {
                 let sig = &g.globals[id];
-                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None }
+                hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None, extern_: false }
             }));
             continue;
         }
@@ -133,6 +147,23 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
             funcs.push((id, c.func(f, id)));
+        }
+    }
+    // A library for C (milestone Q2) has no handlers: Kl's `main` starts
+    // them, and the C program owns the process's timer, signals and
+    // interrupts.
+    if opts.c_library {
+        for item in &module.items {
+            let (span, what) = match item {
+                ast::Item::Every(e) => (e.span, "an `every` handler"),
+                ast::Item::Interrupt(d) => (d.span, "an interrupt handler"),
+                _ => continue,
+            };
+            diags.push(
+                Diag::error(span, format!("a library for C (`klc build --lib`) can't have {what}"))
+                    .note(None, "handlers are started by a Kl program's `main`; in a library the C program owns the process's timer, signals and interrupts")
+                    .help("build it as a program (with `fn main`), or have the C program call an `export fn` when it is time"),
+            );
         }
     }
     // Handlers: each body becomes a function after the named ones.
@@ -184,9 +215,6 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
     }
-    if !opts.baremetal {
-        every_tick_cost(module, diags);
-    }
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
     linux_library_uses(&g, diags);
@@ -201,7 +229,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // `main` does. A module checked on its own (the language server) may
     // have neither.
     let test_ids: Vec<usize> = (0..g.funcs.len()).filter(|&f| g.funcs[f].test).collect();
-    let roots: Vec<usize> = g.main.into_iter().chain(test_ids.iter().copied()).collect();
+    let mut roots: Vec<usize> = g.main.into_iter().chain(test_ids.iter().copied()).collect();
+    // A library for C (milestone Q2): C calls its `export fn`s.
+    if opts.c_library {
+        roots.extend((0..g.funcs.len()).filter(|&f| matches!(g.funcs[f].abi, ast::FnAbi::Export(_))));
+    }
     if !roots.is_empty() {
         contexts(&funcs, &globals, &g, &roots, &handlers, diags);
     }
@@ -242,7 +274,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -332,8 +364,9 @@ fn hidden_names(diags: &mut Diags) {
 /// types, ...): (is a struct, id).
 fn named_types(t: &Type, g: &Globals, out: &mut Vec<(bool, usize)>) {
     match t {
-        // A tuple names what its elements name (milestone Q).
-        Type::Struct(id) if g.structs[*id].tuple => {
+        // A tuple names what its elements name (milestone Q), a range
+        // nothing (milestone Q2).
+        Type::Struct(id) if g.structs[*id].tuple || g.structs[*id].generic.is_some() => {
             for (_, f) in &g.structs[*id].fields {
                 named_types(f, g, out);
             }
@@ -526,37 +559,6 @@ fn interrupt_source(g: &Globals, d: &ast::InterruptDecl, opts: CheckOptions, dia
     }
 }
 
-/// Under Linux, several `every` handlers whose timer (at the gcd of their
-/// periods) ticks four times or more as often as the most frequent of
-/// them runs: each tick is a signal, which costs the kernel tens of
-/// microseconds on the board even when no handler is due.
-fn every_tick_cost(module: &ast::Module, diags: &mut Diags) {
-    let periods: Vec<(u64, Span)> = module
-        .items
-        .iter()
-        .filter_map(|i| match i {
-            ast::Item::Every(e) => {
-                let ms = if e.unit.name == "s" { e.period.0.saturating_mul(1000) } else { e.period.0 };
-                (ms > 0 && ms <= EVERY_MAX_MS).then_some((ms as u64, e.period.1.to(e.unit.span)))
-            }
-            _ => None,
-        })
-        .collect();
-    if periods.len() < 2 || periods.len() != module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count() {
-        return;
-    }
-    let tick = periods.iter().map(|p| p.0).reduce(crate::hir::gcd).unwrap_or(1);
-    let &(least, at) = periods.iter().min_by_key(|p| p.0).unwrap();
-    if tick * 4 > least {
-        return;
-    }
-    diags.push(
-        Diag::warning(at, format!("the `every` handlers share a timer that ticks every {tick} ms (the greatest common divisor of their periods), though none runs more often than every {least} ms"))
-            .note(None, "under Linux each tick is a signal, tens of microseconds of the kernel's time on the board even when no handler is due (at 1 ms, a few percent of the CPU)")
-            .help(format!("periods with a larger common divisor tick less often: multiples of {least} ms, say")),
-    );
-}
-
 /// An `every` period in milliseconds (1 after an error, reported).
 fn every_period(e: &ast::EveryDecl, diags: &mut Diags) -> u64 {
     let (n, span) = e.period;
@@ -637,6 +639,9 @@ struct FnChecker<'a> {
     unsafe_depth: usize,
     /// How many uses of raw pointers needed `unsafe` so far.
     unsafe_used: usize,
+    /// The field access about to be checked is the place `u.f = v` writes
+    /// (milestone Q2: writing a union's field is safe, reading it isn't).
+    union_store: bool,
     /// Declaring an `extern fn`'s parameters, which are only names (no
     /// code uses them, so a module's name may be one).
     in_extern: bool,
@@ -666,6 +671,11 @@ struct FnChecker<'a> {
     /// Statements a statement adds after itself in its block (a let-else
     /// with several names binds each with a `let` of its own).
     pending_stmts: Vec<hir::Stmt>,
+    /// The `.rev()` and `.step_by(k)` calls (their spans) that may be the
+    /// adapters of the `for` loop whose sequence is being checked, and
+    /// those taken so far, innermost first (milestone Q2,
+    /// check/range_values.rs).
+    range_adapters: (Vec<Span>, Vec<ast::RangeOp>),
     /// Steps taken by the coverage check of one pattern or `match`
     /// (check/coverage.rs), which gives up past `COVERAGE_LIMIT`.
     cov_steps: std::cell::Cell<u64>,
@@ -769,6 +779,53 @@ fn coerces(found: &Type, want: &Type) -> bool {
 /// The view an owner value `t` is bound as when it can't move out: a box
 /// or `box []`'s contents, a `[dyn]`'s elements, a String's text, or a
 /// pointer to an aggregate holding owners.
+/// Why a tuple's or variant's patterns with `..` don't fit its values.
+enum RestError {
+    /// A second `..` (its span).
+    Twice(Span),
+    /// More patterns (this many, and whether there is a `..`) than values.
+    Count(usize, bool),
+}
+
+/// The pattern for each of `n` values from a tuple's or variant's
+/// patterns `ps`, `..` among them standing for as many values as the
+/// others leave (None: `_`; milestone Q2). Without `..`, `ps` must have
+/// `n` patterns.
+fn rest_slots(ps: &[ast::Pattern], n: usize) -> Result<Vec<Option<&ast::Pattern>>, RestError> {
+    let rests: Vec<usize> = ps.iter().enumerate().filter(|(_, q)| matches!(q.kind, ast::PatKind::Rest)).map(|(k, _)| k).collect();
+    if let Some(&k) = rests.get(1) {
+        return Err(RestError::Twice(ps[k].span));
+    }
+    let given = ps.len() - rests.len();
+    let Some(&r) = rests.first() else {
+        return if given == n { Ok(ps.iter().map(Some).collect()) } else { Err(RestError::Count(given, false)) };
+    };
+    if given > n {
+        return Err(RestError::Count(given, true));
+    }
+    let mut out: Vec<Option<&ast::Pattern>> = ps[..r].iter().map(Some).collect();
+    out.extend(std::iter::repeat_n(None, n - given));
+    out.extend(ps[r + 1..].iter().map(Some));
+    Ok(out)
+}
+
+/// A range as Kl writes it (`lo..=hi`, `6..=u8.MAX`, `i64.MIN..0`), the
+/// type's limits by name (milestone Q2).
+pub(crate) fn range_text(lo: i128, hi: i128, op: &str, t: crate::types::IntTy) -> String {
+    format!("{}{op}{}", int_text(lo, t), int_text(hi, t))
+}
+
+/// An integer of type `t` as a witness shows it: its type's limits by
+/// name (`u8.MAX`, `i64.MIN`; an unsigned type's 0 as 0).
+pub(crate) fn int_text(v: i128, t: crate::types::IntTy) -> String {
+    let (min, max) = t.range();
+    match v {
+        _ if v == max => format!("{}.MAX", t.name()),
+        _ if v == min && t.signed() => format!("{}.MIN", t.name()),
+        _ => v.to_string(),
+    }
+}
+
 fn view_of(t: &Type, v: View) -> Type {
     match t {
         Type::Ptr(e, View::Own) => Type::Ptr(e.clone(), v),
@@ -961,7 +1018,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Clone(x)
         | H::Free(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
-        H::Atomic(_, p, args) => never(p) || args.iter().any(never),
+        H::Atomic(_, p, args, _) => never(p) || args.iter().any(never),
         H::Alloc(n) => n.as_deref().is_some_and(never),
         H::RegWrite(_, v) | H::RegCompound(_, _, v) => never(v),
         H::Append(p, args) => never(p) || args.iter().any(never),
@@ -1291,6 +1348,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         span,
         end: main.end,
         abi: ast::FnAbi::Kl,
+        variadic: false,
     }
 }
 
@@ -1331,6 +1389,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         span,
         end: test.end,
         abi: ast::FnAbi::Kl,
+        variadic: false,
     }
 }
 
@@ -1340,29 +1399,6 @@ fn in_view_tuple(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     match &p.kind {
         H::Field(b, _) if crate::types::is_tuple(&b.ty, d) => crate::types::view_like(&b.ty, d) || in_view_tuple(b, d),
         _ => false,
-    }
-}
-
-/// The method of a `for` loop's sequence `(a..b).m(...)...` that isn't
-/// `rev()` or `step_by(k)` (milestone Q; the parser took the others).
-fn bad_range_method(e: &ast::Expr) -> Option<&ast::Ident> {
-    let mut cur = e;
-    let mut bad = None;
-    loop {
-        match &cur.kind {
-            A::Range(..) => return bad,
-            A::Call(f, args) => match &f.kind {
-                A::Field(base, m) => {
-                    let ok = (m.name == "rev" && args.is_empty()) || (m.name == "step_by" && args.len() == 1);
-                    if !ok {
-                        bad = Some(m);
-                    }
-                    cur = base;
-                }
-                _ => return None,
-            },
-            _ => return None,
-        }
     }
 }
 
@@ -1504,6 +1540,7 @@ impl Globals {
                 Some(&k) if self.globals[k].mutable => {
                     Err((span, format!("`{n}` is a `var` (only `let` constants are compile-time values)")))
                 }
+                Some(&k) if self.globals[k].extern_ => Err((span, format!("`{n}` is a C global (only `let` constants are compile-time values)"))),
                 Some(&k) if seen.contains(&k) => Ok(()),
                 Some(&k) => {
                     seen.push(k);
@@ -1614,7 +1651,7 @@ impl Globals {
                 array_lens(t, &mut lens);
                 lens.into_iter().for_each(|e| const_names(e, &mut names));
             }
-            let todo = |&j: &usize| !self.globals[j].mutable && matches!(self.consts.borrow()[j], crate::names::ConstState::Todo);
+            let todo = |&j: &usize| self.globals[j].constant() && matches!(self.consts.borrow()[j], crate::names::ConstState::Todo);
             // The names are in the constant's module.
             let at = d.name.span;
             names.into_iter().filter_map(|n| self.global_ids.get(self.key(&n, at).as_ref()).copied()).filter(todo).collect::<Vec<usize>>()
@@ -1837,7 +1874,7 @@ impl FnChecker<'_> {
             // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
-            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some() };
         }
         self.fn_name = Some(crate::names::shown(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
@@ -1860,7 +1897,7 @@ impl FnChecker<'_> {
                 );
             }
             self.scopes.pop();
-            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi };
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false };
         }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -1890,6 +1927,7 @@ impl FnChecker<'_> {
             span: f.name.span,
             end: block_end(&f.body),
             abi: f.abi,
+            variadic: false,
         }
     }
 
@@ -1903,7 +1941,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
@@ -1968,7 +2006,7 @@ impl FnChecker<'_> {
                     .note(None, "`shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole"),
             );
         }
-        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align }
+        hir::Global { name: sig.name.clone(), ty, mutable: sig.mutable, shared: sig.shared, init, span: sig.span, section: sig.attrs.section.clone(), align: sig.attrs.align, extern_: false }
     }
 
     /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (milestone
@@ -2015,6 +2053,15 @@ impl FnChecker<'_> {
                 };
                 if !def.tuple {
                     crate::ide::use_(f.span, crate::ide::Def::Field(sid, k));
+                }
+                // A bitfield has no offset in bytes (milestone Q2), as C's
+                // `offsetof` refuses one.
+                if def.bit_width(k).is_some() {
+                    self.diags.push(
+                        Diag::error(f.span, format!("`{}.{}` is a bitfield, which has no offset in bytes", def.name, f.name))
+                            .note(None, "a bitfield is some of the bits of a byte or more; C's `offsetof` refuses one too"),
+                    );
+                    return err_expr(span);
                 }
                 crate::types::field_offsets(def, &d)[k]
             }
@@ -2351,7 +2398,9 @@ impl FnChecker<'_> {
                     }
                     RegPath::No => {}
                 }
+                self.union_store = op.is_none() && matches!(place.kind, A::Field(..));
                 let p = self.expr(place, None);
+                self.union_store = false;
                 let place_ok = self.check_assignable(&p, place.span);
                 let st = match op {
                     // Not a place at all (reported): check the value alone.
@@ -2366,6 +2415,9 @@ impl FnChecker<'_> {
                             let dest = self.dest_of(&p);
                             self.expr_into(value, &p.ty.clone(), &dest)
                         };
+                        if let Some((id, i)) = self.bitfield_of(&p) {
+                            self.bit_fits(id, i, &v);
+                        }
                         hir::Stmt::Assign(p, v)
                     }
                     Some(op) => {
@@ -2410,7 +2462,12 @@ impl FnChecker<'_> {
                     }
                     return (hir::Stmt::Expr(hir::Expr { kind: H::WaitShared(Box::new(c)), ty: Type::Unit, span: *span }), false);
                 }
-                // A polling loop: `while !cond {}`.
+                // A polling loop: `while !cond {}`; with volatile reads of
+                // the C globals in cond (milestone Q2's review: at -O2 a
+                // plain load was hoisted out of the loop).
+                if !d && reads_c_global(&c, self.g) {
+                    return (hir::Stmt::Expr(hir::Expr { kind: H::WaitPoll(Box::new(c)), ty: Type::Unit, span: *span }), false);
+                }
                 let not = hir::Expr { kind: H::Unary(UnOp::Not, Box::new(c)), ty: Type::Bool, span: cond.span };
                 let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
                 (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
@@ -2569,15 +2626,6 @@ impl FnChecker<'_> {
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
                     return err_expr(span);
                 }
-                // The heap's alignment (milestone H review, MAJOR 2): a
-                // clone allocates the copies of its [dyn] arrays.
-                if let Some(e) = crate::names::heap_overaligned(&x.ty, self.g, true) {
-                    if !self.g.dyn_align_reported.borrow().contains(&e) {
-                        self.heap_align(&e, args[0].span);
-                        self.g.dyn_align_seen(&e);
-                    }
-                    return err_expr(span);
-                }
                 let t = x.ty.clone();
                 mk(H::Clone(Box::new(x)), t)
             }
@@ -2610,21 +2658,6 @@ impl FnChecker<'_> {
                         None
                     }
                 };
-                // The heap's alignment (milestone H review, MAJOR 2): the
-                // one place a [dyn] array's elements are allocated, so an
-                // over-aligned element type a type missed is caught here
-                // (once reported in a type, not again).
-                let mut misaligned = false;
-                if let Some(Type::Dyn(t)) = &target
-                    && crate::types::size_align(t, &self.g.defs()).1 > 8
-                {
-                    misaligned = true;
-                    if !self.g.dyn_align_reported.borrow().contains(t) {
-                        let t = (**t).clone();
-                        self.heap_align(&t, args[0].span);
-                        self.g.dyn_align_seen(&t);
-                    }
-                }
                 let mut vals = Vec::new();
                 for a in &args[1..] {
                     vals.push(match &target {
@@ -2638,7 +2671,7 @@ impl FnChecker<'_> {
                         None => self.expr(a, None),
                     });
                 }
-                if read_only || misaligned || (target.is_none() && !p.ty.is_flexible()) {
+                if read_only || (target.is_none() && !p.ty.is_flexible()) {
                     return err_expr(span);
                 }
                 mk(H::Append(Box::new(p), vals), Type::Unit)
@@ -3000,7 +3033,16 @@ impl FnChecker<'_> {
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
         if !x.ty.is_int() && !x.ty.is_flexible() {
             let msg = format!("{what} must be an integer, found {}", self.show(&x.ty));
-            self.error(span, msg);
+            let mut d = Diag::error(span, msg);
+            // A range value as an index (the review of Q2, N5): slicing
+            // takes its ends.
+            if what == "an index"
+                && let Type::Struct(_) = x.ty
+                && let Some((k, _)) = self.range_receiver(&x.ty)
+            {
+                d = d.help(if k == crate::types::BuiltinStruct::Range { "slice with the range's ends: `xs[r.start..r.end]`" } else { "slice with the range's ends: `xs[r.start()..=r.end()]`" });
+            }
+            self.diags.push(d);
         }
     }
 
@@ -3090,6 +3132,10 @@ impl FnChecker<'_> {
                     let k = key.as_ref();
                     if let Some(&id) = self.g.global_ids.get(k) {
                         let sig = &self.g.globals[id];
+                        // A C global (milestone Q2).
+                        if sig.extern_ {
+                            return self.c_global(id, span);
+                        }
                         if self.in_global && sig.mutable {
                             // Not a constant, and its type may not be known yet.
                             let n = sig.name.clone();
@@ -3324,6 +3370,8 @@ impl FnChecker<'_> {
             }
             A::Call(callee, args) => self.call(callee, args, span),
             A::Field(base, field) => {
+                // Only this access is the place written (milestone Q2).
+                let store = std::mem::take(&mut self.union_store);
                 if let Some(eid) = self.enum_name(base) {
                     if self.g.methods.contains_key(&(Owner::Enum(eid), field.name.clone())) {
                         return self.method_value(Owner::Enum(eid), field, span);
@@ -3343,7 +3391,9 @@ impl FnChecker<'_> {
                     return self.number_const(&t, field, span);
                 }
                 let b = self.expr(base, None);
-                self.field_access(b, base.span, field, span, false)
+                let x = self.field_access(b, base.span, field, span, false);
+                self.union_access(&x, field, store);
+                x
             }
             A::Index(base, idx) => {
                 let b = self.expr(base, None);
@@ -3534,15 +3584,7 @@ impl FnChecker<'_> {
             }
             A::LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
             A::Tuple(xs) => self.tuple_lit(xs, expected, span),
-            A::Range(lo, hi, _) => {
-                self.expr(lo, None);
-                self.expr(hi, None);
-                self.diags.push(
-                    Diag::error(span, "a range is only a `for` loop's sequence here: Kl has no range values")
-                        .help("loop over it: `for i in (a..b).rev() { ... }`, `for i in (a..b).step_by(2) { ... }`"),
-                );
-                err_expr(span)
-            }
+            A::Range(lo, hi, inclusive) => self.range_lit(lo, hi, *inclusive, expected, span),
             A::Match(scrut, arms, broken) => self.match_expr(scrut, arms, *broken, expected, span),
             A::WaitChange(w) => self.wait_change(w, span),
             A::Unsafe(b) => {
@@ -3672,6 +3714,7 @@ impl FnChecker<'_> {
                         self.misaligned_no_view(&p, x.span, "point to");
                         err_expr(span)
                     }
+                    (_, _) if self.bitfield_no_view(&p, x.span, "point to") => err_expr(span),
                     // A view a tuple holds (milestone Q): the tuple's loans
                     // follow the variable; a pointer could store another.
                     (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
@@ -3760,7 +3803,6 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (Type::Slice(e, _), Some(_)) if !self.check_size(&e.clone(), te.span) => err_expr(span),
-                    (Type::Slice(e, _), Some(_)) if !self.heap_align(&e.clone(), te.span) => err_expr(span),
                     (Type::Slice(e, _), Some(_)) => {
                         let e = e.clone();
                         mk(H::Alloc(n), Type::Slice(e, View::Own))
@@ -3775,7 +3817,6 @@ impl FnChecker<'_> {
                         err_expr(span)
                     }
                     (_, None) if !self.check_size(&t, te.span) => err_expr(span),
-                    (_, None) if !self.heap_align(&t, te.span) => err_expr(span),
                     (_, None) if !self.g.no_view_in(&t, te.span, "what a `box` holds", self.diags) => err_expr(span),
                     (_, None) => mk(H::Alloc(None), Type::Ptr(Box::new(t), View::Own)),
                 }
@@ -3972,6 +4013,8 @@ impl FnChecker<'_> {
                 self.error(name.span, format!("`{}` is an enum, not a struct; its values are variants such as `{ex}`", name.name));
             } else if name.name == "Self" {
                 self.diags.push(Diag::error(name.span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
+            } else if let Some(d) = builtin_range_struct(name, false) {
+                self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 let names = self.g.names_seen(name.span, self.g.struct_ids.keys());
                 self.diags.push(Diag::error(name.span, format!("unknown struct `{}`", name.name)).did_you_mean(&name.name, name.span, names.iter().map(String::as_str)));
@@ -3995,7 +4038,9 @@ impl FnChecker<'_> {
                     seen[i] = true;
                     let t = def.fields[i].1.clone();
                     let dest = Dest::Field(def.name.clone(), f.name.clone());
-                    out.push((i, self.expr_into(v, &t, &dest)));
+                    let x = self.expr_into(v, &t, &dest);
+                    self.bit_fits(id, i, &x);
+                    out.push((i, x));
                 }
                 None => {
                     let msg = format!("struct `{}` has no field `{}`", def.name, f.name);
@@ -4004,6 +4049,20 @@ impl FnChecker<'_> {
                     self.expr(v, None);
                 }
             }
+        }
+        let def = &self.g.structs[id];
+        // A union literal names exactly one field (milestone Q2, Rust's
+        // E0784); the bytes past it are zero.
+        if def.union {
+            if out.len() != 1 && fields.len() != 1 {
+                let names: Vec<&str> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
+                let given = if fields.is_empty() { "none".to_string() } else { fields.len().to_string() };
+                self.diags.push(
+                    Diag::error(span, format!("a union literal names exactly one field, and this `{}` literal names {given}", def.name))
+                        .note(None, format!("a union holds one of its fields at a time; `{}`'s are: {}", def.name, names.join(", "))),
+                );
+            }
+            return hir::Expr { kind: H::StructLit(out), ty: Type::Struct(id), span };
         }
         let missing: Vec<_> = def
             .fields
@@ -4174,6 +4233,9 @@ impl FnChecker<'_> {
                 _ => d,
             };
             self.diags.push(d);
+            return err_expr(span);
+        }
+        if self.union_compare(&a.ty, op.symbol(), span) {
             return err_expr(span);
         }
         if a.ty == Type::Unit {
@@ -4393,17 +4455,18 @@ impl FnChecker<'_> {
             && !self.names_device(base)
         {
             let b = self.expr(base, None);
-            // An atomic operation on an integer (milestone H): a `shared`
-            // variable's, or one a pointer points to.
+            // An atomic operation on an integer (milestone H) or a bool
+            // (milestone Q2): a `shared` variable's, or one a pointer
+            // points to.
             if let Some(op) = hir::AtomicOp::from_name(&name.name)
-                && (b.ty.is_int() || matches!(&b.ty, Type::Ptr(t, _) if t.is_int()))
+                && (b.ty.is_int() || b.ty == Type::Bool || matches!(&b.ty, Type::Ptr(t, _) if t.is_int() || **t == Type::Bool))
             {
                 return self.atomic(op, b, base.span, name, args, span);
             }
-            if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Bool | Type::Enum(_)) {
+            if hir::AtomicOp::from_name(&name.name).is_some() && matches!(b.ty, Type::Enum(_)) {
                 self.diags.push(
-                    Diag::error(name.span, format!("`{}` is an atomic operation on an integer, and this is {}", name.name, self.show(&b.ty)))
-                        .note(None, "a `shared` bool or C-like enum is read and written whole, each access volatile: use an integer for a read-modify-write (`shared var on: u8`)"),
+                    Diag::error(name.span, format!("`{}` is an atomic operation on an integer or a bool, and this is {}", name.name, self.show(&b.ty)))
+                        .note(None, "a `shared` C-like enum is read and written whole, each access volatile: use an integer for a read-modify-write (`shared var state: u8`)"),
                 );
                 for a in args {
                     self.expr(a, None);
@@ -4413,6 +4476,10 @@ impl FnChecker<'_> {
             // A method of `Option` or `Result` (milestone O).
             if self.builtin_receiver(&b.ty).is_some() {
                 return self.builtin_method(b, base.span, name, args, span);
+            }
+            // A method of `Range` or `RangeInclusive` (milestone Q2).
+            if self.range_receiver(&b.ty).is_some() {
+                return self.range_method(b, base.span, name, args, span);
             }
             // A method of f64 (milestone N).
             if b.ty == Type::F64 || matches!(&b.ty, Type::Ptr(t, _) if **t == Type::F64) {
@@ -4519,6 +4586,12 @@ impl FnChecker<'_> {
             return self.builtin_field(&b, field, span);
         }
         let b = auto_deref(b);
+        // A range's fields and methods (milestone Q2).
+        if self.range_receiver(&b.ty).is_some()
+            && let Some(x) = self.range_field(b.clone(), field, call, span)
+        {
+            return x;
+        }
         match &b.ty {
             Type::Struct(id) => {
                 let def = &self.g.structs[*id];
@@ -5094,7 +5167,32 @@ impl FnChecker<'_> {
         if sig.is_extern() || sig.unsafe_ {
             self.extern_needs_unsafe(name, name_span, decl, sig.is_extern(), span);
         }
-        match self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names))) {
+        // A C variadic function (milestone Q2): the named parameters, then
+        // any number of values, promoted as C promotes them.
+        let (args, extra) = match sig.variadic {
+            true if args.len() < params.len() => {
+                let n = params.len();
+                self.diags.push(
+                    Diag::error(span, format!("`{name}` takes at least {n} argument{} but {} {} given", if n == 1 { "" } else { "s" }, args.len(), if args.len() == 1 { "was" } else { "were" }))
+                        .note(Some(decl), "the function is declared here"),
+                );
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
+            true => args.split_at(params.len()),
+            false => (args, &[][..]),
+        };
+        let vals = self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names)));
+        let vals = match vals {
+            Some(mut v) if !extra.is_empty() => {
+                v.extend(self.variadic_args(extra, name));
+                Some(v)
+            }
+            v => v,
+        };
+        match vals {
             Some(vals) if self.g.funcs[id].abi == ast::FnAbi::Intrinsic && !vals.iter().any(|v| v.ty.contains_error()) && !self.intrinsic_ok(id, &vals, name_span, span) => err_expr(span),
             Some(vals) => {
                 if self.opts.linux_mmio {
@@ -5247,7 +5345,42 @@ impl FnChecker<'_> {
             self.bind_view = None;
             pat_errors |= self.diags.list.len() > before;
             let saved = self.guard_floor.replace(self.loops.len());
+            // In the guard, an `x @ p` binding of the whole value through a
+            // writable view is read-only (the review of Q2, M2): through it
+            // the guard could replace or empty the value it is matching,
+            // changing its variant (Rust: "variables bound in patterns are
+            // immutable until the end of the pattern guard", E0594).
+            let whole: Vec<(LocalId, Type)> = if arm.guard.is_some() {
+                pats.iter()
+                    .filter_map(|p| match p {
+                        hir::Pat::At(x, _) => Some(*x),
+                        _ => None,
+                    })
+                    .filter_map(|x| {
+                        let t = self.locals[x].ty.clone();
+                        let ro = match &t {
+                            Type::Ptr(e, View::Mut) => Type::Ptr(e.clone(), View::Const),
+                            Type::Slice(e, View::Mut) => Type::Slice(e.clone(), View::Const),
+                            _ => return None,
+                        };
+                        self.locals[x].ty = ro;
+                        Some((x, t))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let in_guard = self.diags.list.len();
             let guard = arm.guard.as_ref().map(|g| self.expr_as(g, &Type::Bool));
+            for (x, _) in &whole {
+                let n = format!("`{}`", self.locals[*x].name);
+                for d in self.diags.list[in_guard..].iter_mut().filter(|d| !d.warning && d.msg.contains(&n)) {
+                    d.notes.push((None, format!("in a `match` guard, {n} (an `@` binding of the whole value matched) is read-only: writing through it could replace or empty the value, changing the variant the match is testing; write through it in the arm's body")));
+                }
+            }
+            for (x, t) in whole {
+                self.locals[x].ty = t;
+            }
             self.guard_floor = saved;
             let mut body = self.expr(&arm.body, want.as_ref());
             if let Some(w) = want.clone().filter(|w| lendable(&body.ty, w)) {
@@ -5322,43 +5455,63 @@ impl FnChecker<'_> {
         };
         match &p.kind {
             ast::PatKind::Wild => hir::Pat::Wild,
-            ast::PatKind::Bind(id) => {
-                if multi {
-                    self.error(id.span, "a pattern with `|` alternatives can't bind names; use `_`");
+            ast::PatKind::Bind(id) => hir::Pat::Bind(self.bind_name(id, ty, skip, multi, top, seen, false)),
+            // `x @ p` (milestone Q2): x is bound as a name there would be
+            // (a view of the value when matched through a view, even the
+            // whole one); p's names too, but not an owner part as well as
+            // the owner it is part of (moved twice).
+            ast::PatKind::At(id, q) => {
+                // Through a writable view, with names inside that are views
+                // too: all of them read-only views (two writable views of
+                // one value, as Rust's `ref mut x @ Some(ref mut y)`, could
+                // never both be used). Names that are copies (parts owning
+                // nothing) leave x writable, as Rust's `ref mut x @
+                // Msg::Say(_, n)` (the review of Q2, N2).
+                let saved = self.bind_view;
+                let demoted = saved == Some(View::Mut) && !q.names().is_empty();
+                if demoted {
+                    self.bind_view = Some(View::Const);
                 }
-                if seen.contains(&id.name) {
-                    self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
-                }
-                seen.push(id.name.clone());
-                if let Some(eid) = ty.enum_id().filter(|_| !skip) {
-                    let e = &self.g.enums[eid];
-                    if e.variants.iter().any(|v| v.name == id.name) {
-                        let msg = format!(
-                            "`{}` here is a new name that matches every value, not the variant; write `{}.{}`",
-                            id.name, e.name, id.name
-                        );
-                        self.error(id.span, msg);
+                let x = self.bind_name(id, ty, skip, multi, top, seen, true);
+                let inner = self.sub_pattern(q, ty, skip, multi, top, seen);
+                self.bind_view = saved;
+                let is_view = |t: &Type| matches!(t, Type::Ptr(_, View::Const | View::Mut) | Type::Slice(_, View::Const | View::Mut) | Type::Str);
+                if demoted && !inner.binds().iter().any(|&l| is_view(&self.locals[l].ty)) {
+                    let w = match &self.locals[x].ty {
+                        Type::Ptr(e, View::Const) => Some(Type::Ptr(e.clone(), View::Mut)),
+                        Type::Slice(e, View::Const) => Some(Type::Slice(e.clone(), View::Mut)),
+                        _ => None,
+                    };
+                    if let Some(w) = w {
+                        crate::ide::retype(self.local_info[x].span, &w);
+                        self.locals[x].ty = w;
                     }
                 }
-                let owning = !skip && crate::types::owns(ty, &self.g.defs());
-                let lty = match self.bind_view {
-                    _ if skip => Type::Error,
-                    Some(_) if top && owning => {
+                if !skip && self.bind_view.is_none() && crate::types::owns(ty, &self.g.defs()) {
+                    let defs = self.g.defs();
+                    let moved: Vec<LocalId> = inner.binds().into_iter().filter(|&l| crate::types::owns(&self.locals[l].ty, &defs)).collect();
+                    for l in moved {
+                        let (y, sp) = (self.locals[l].name.clone(), self.locals[l].span);
                         let t = self.show(ty);
                         self.diags.push(
-                            Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
-                                .note(None, "match its variants instead: their owner values are bound as views of them"),
+                            Diag::error(sp, format!("`{y}` can't be bound here: `{} @` moves the whole value ({}) into `{}`, so a part of it that owns memory can't move into `{y}` too", id.name, crate::names::a_type(&t), id.name))
+                                .note(None, "a part that owns nothing (an integer, a bool, a view) may be bound beside the whole: it is copied")
+                                .help(format!("use `_` here and take the part from `{}` in the arm, or match through a view to bind views of both", id.name)),
                         );
-                        ty.clone()
                     }
-                    // A part that owns memory, matched through a view: a
-                    // view of it.
-                    Some(v) if owning => view_of(ty, v),
-                    _ => ty.clone(),
-                };
-                let local = self.declare(&id.name, lty, false, id.span);
-                self.local_info[local].kind = LocalKind::Pattern;
-                hir::Pat::Bind(local)
+                }
+                hir::Pat::At(x, Box::new(inner))
+            }
+            // A range of integers (milestone Q2).
+            ast::PatKind::Range { lo, hi, inclusive } => self.range_pattern(lo.as_deref(), hi.as_deref(), *inclusive, ty, skip, p.span),
+            ast::PatKind::Rest if skip => hir::Pat::Wild,
+            ast::PatKind::Rest => {
+                self.diags.push(
+                    Diag::error(p.span, "`..` can't be a pattern here")
+                        .note(None, "`..` stands for the values not matched in a tuple or variant pattern, `(a, ..)`, `V(x, .., z)`, and for the fields not named in a struct pattern")
+                        .help("use `_` to match any one value"),
+                );
+                hir::Pat::Wild
             }
             ast::PatKind::Int(v) => match ty {
                 _ if skip => hir::Pat::Wild,
@@ -5408,15 +5561,23 @@ impl FnChecker<'_> {
                         self.patterns_as_error(ps.iter(), multi, seen);
                         hir::Pat::Wild
                     }
-                    Some(ts) if ts.len() == ps.len() => hir::Pat::Struct(ps.iter().zip(&ts).map(|(p, t)| self.sub_pattern(p, t, false, multi, false, seen)).collect()),
-                    Some(ts) => {
-                        let msg = format!("mismatched types: the value is {}, a tuple of {}, but this pattern has {}", self.show(ty), ts.len(), ps.len());
-                        self.error(p.span, msg);
-                        self.patterns_as_error(ps.iter(), multi, seen);
-                        hir::Pat::Wild
-                    }
+                    Some(ts) => match rest_slots(ps, ts.len()) {
+                        Ok(slots) => hir::Pat::Struct(slots.iter().zip(&ts).map(|(q, t)| q.map_or(hir::Pat::Wild, |q| self.sub_pattern(q, t, false, multi, false, seen))).collect()),
+                        Err(RestError::Twice(sp)) => {
+                            self.error(sp, "`..` can only be used once per tuple pattern");
+                            self.patterns_as_error(ps.iter(), multi, seen);
+                            hir::Pat::Wild
+                        }
+                        Err(RestError::Count(given, rest)) => {
+                            let besides = if rest { " besides `..`" } else { "" };
+                            let msg = format!("mismatched types: the value is {}, a tuple of {}, but this pattern has {given}{besides}", self.show(ty), ts.len());
+                            self.error(p.span, msg);
+                            self.patterns_as_error(ps.iter(), multi, seen);
+                            hir::Pat::Wild
+                        }
+                    },
                     None => {
-                        mismatch(self, &format!("a tuple of {}", ps.len()));
+                        mismatch(self, &format!("a tuple of {}", ps.iter().filter(|q| !matches!(q.kind, ast::PatKind::Rest)).count()));
                         self.patterns_as_error(ps.iter(), multi, seen);
                         hir::Pat::Wild
                     }
@@ -5429,6 +5590,21 @@ impl FnChecker<'_> {
                 if skip { hir::Pat::Wild } else { hir::Pat::Or(ps) }
             }
             ast::PatKind::Variant { enum_name, variant, fields } => {
+                // `u8.MAX`, `i64.MIN` (milestone Q2), as in an expression.
+                if let Some(bt) = crate::types::IntTy::from_name(&enum_name.name) {
+                    let Some(v) = self.int_const(bt, variant, fields.is_some()) else {
+                        self.patterns_as_error(fields.iter().flatten(), multi, seen);
+                        return hir::Pat::Wild;
+                    };
+                    return match ty {
+                        _ if skip => hir::Pat::Wild,
+                        Type::Int(t) if *t == bt => hir::Pat::Int(v as i64 as u64),
+                        _ => {
+                            mismatch(self, &format!("`{}.{}`, {}", bt.name(), variant.name, crate::names::a_type(bt.name())));
+                            hir::Pat::Wild
+                        }
+                    };
+                }
                 let key = self.g.key(&enum_name.name, enum_name.span);
                 let Some(&eid) = self.g.enum_ids.get(key.as_ref()) else {
                     if let Some(b) = crate::types::Builtin::from_name(&enum_name.name) {
@@ -5481,6 +5657,133 @@ impl FnChecker<'_> {
         }
     }
 
+    /// `T.MIN` or `T.MAX` of integer type `bt` in a pattern (milestone Q2;
+    /// `call`: written with `(...)`), reported if it is neither.
+    fn int_const(&mut self, bt: crate::types::IntTy, item: &ast::Ident, call: bool) -> Option<i128> {
+        let (lo, hi) = bt.range();
+        let v = match item.name.as_str() {
+            "MIN" => lo,
+            "MAX" => hi,
+            n => {
+                self.diags.push(
+                    Diag::error(item.span, format!("{} has no associated item `{n}`", bt.name()))
+                        .note(None, "an integer type's associated constants are `MIN` and `MAX`")
+                        .did_you_mean(n, item.span, float::INT_CONSTS),
+                );
+                return None;
+            }
+        };
+        crate::ide::use_(item.span, crate::ide::Def::Builtin(if v == lo { "int.MIN" } else { "int.MAX" }));
+        if call {
+            self.error(item.span, format!("`{}.{}` is a constant, not a variant: write it without `(...)`", bt.name(), item.name));
+            return None;
+        }
+        Some(v)
+    }
+
+    /// A range pattern (milestone Q2), `lo..=hi` or `lo..hi` with either
+    /// bound left out, against a value of type `ty`: both ends included,
+    /// as the value's bit patterns.
+    #[allow(clippy::too_many_arguments)]
+    fn range_pattern(&mut self, lo: Option<&ast::Pattern>, hi: Option<&ast::Pattern>, inclusive: bool, ty: &Type, skip: bool, span: Span) -> hir::Pat {
+        if skip {
+            return hir::Pat::Wild;
+        }
+        let Type::Int(t) = ty else {
+            let msg = format!("mismatched types: the value is {}, but this pattern is a range of integers", self.show(ty));
+            self.diags.push(Diag::error(span, msg).note(None, "range patterns match integers (and characters, which are u8)"));
+            return hir::Pat::Wild;
+        };
+        let (min, max) = t.range();
+        let bound = |me: &mut Self, b: Option<&ast::Pattern>, dflt: i128| -> Option<i128> {
+            let Some(b) = b else { return Some(dflt) };
+            match &b.kind {
+                ast::PatKind::Int(v) => {
+                    if *v < min || *v > max {
+                        me.error(b.span, format!("literal {v} is out of range for {} ({min}..={max})", t.name()));
+                        return None;
+                    }
+                    Some(*v)
+                }
+                ast::PatKind::Variant { enum_name, variant, fields } if let Some(bt) = crate::types::IntTy::from_name(&enum_name.name) => {
+                    let v = me.int_const(bt, variant, fields.is_some())?;
+                    if bt != *t {
+                        let msg = format!("mismatched types: the value is {}, but this bound is `{}.{}`, {}", t.name(), bt.name(), variant.name, crate::names::a_type(bt.name()));
+                        me.error(b.span, msg);
+                        return None;
+                    }
+                    Some(v)
+                }
+                _ => {
+                    me.diags.push(
+                        Diag::error(b.span, "a range pattern's bounds are integer or character literals, or `T.MIN` and `T.MAX`")
+                            .help("for example `1..=9`, `'a'..='z'`, `-5..0`, `10..`, `..=i64.MAX`"),
+                    );
+                    None
+                }
+            }
+        };
+        let l = bound(self, lo, min);
+        let h = bound(self, hi, max);
+        let (Some(l), Some(h)) = (l, h) else { return hir::Pat::Wild };
+        let exclusive = hi.is_some() && !inclusive;
+        if exclusive && h <= l {
+            self.diags.push(
+                Diag::error(span, format!("lower range bound must be less than upper: `{}` matches no value", range_text(l, h, "..", *t)))
+                    .note(None, "`a..b` leaves out b"),
+            );
+            return hir::Pat::Wild;
+        }
+        if !exclusive && h < l {
+            self.error(span, format!("lower range bound must be less than or equal to upper: `{}` matches no value", range_text(l, h, "..=", *t)));
+            return hir::Pat::Wild;
+        }
+        let h = if exclusive { h - 1 } else { h };
+        hir::Pat::Range(l as i64 as u64, h as i64 as u64)
+    }
+
+    /// A name bound by a pattern (a plain one, or the `x` of `x @ p`:
+    /// `at`), declared in the current scope with the type it gets there.
+    #[allow(clippy::too_many_arguments)]
+    fn bind_name(&mut self, id: &ast::Ident, ty: &Type, skip: bool, multi: bool, top: bool, seen: &mut Vec<String>, at: bool) -> LocalId {
+        if multi {
+            self.error(id.span, "a pattern with `|` alternatives can't bind names; use `_`");
+        }
+        if seen.contains(&id.name) {
+            self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
+        }
+        seen.push(id.name.clone());
+        if let Some(eid) = ty.enum_id().filter(|_| !skip) {
+            let e = &self.g.enums[eid];
+            if e.variants.iter().any(|v| v.name == id.name) {
+                let msg = format!(
+                    "`{}` here is a new name that matches every value, not the variant; write `{}.{}`",
+                    id.name, e.name, id.name
+                );
+                self.error(id.span, msg);
+            }
+        }
+        let owning = !skip && crate::types::owns(ty, &self.g.defs());
+        let lty = match self.bind_view {
+            _ if skip => Type::Error,
+            Some(_) if top && owning && !at => {
+                let t = self.show(ty);
+                self.diags.push(
+                    Diag::error(id.span, format!("`{}` can't be bound to the whole value here: {} owns memory, and the value is reached through a view, an index or a global", id.name, crate::names::a_type(&t)))
+                        .note(None, "match its variants instead: their owner values are bound as views of them"),
+                );
+                ty.clone()
+            }
+            // A part that owns memory, matched through a view: a
+            // view of it.
+            Some(v) if owning => view_of(ty, v),
+            _ => ty.clone(),
+        };
+        let local = self.declare(&id.name, lty, false, id.span);
+        self.local_info[local].kind = LocalKind::Pattern;
+        local
+    }
+
     /// The pattern `Name { a, b: p, .. }` against a value of type `ty`.
     #[allow(clippy::too_many_arguments)]
     fn struct_pattern(&mut self, name: &ast::Ident, fields: &[(ast::Ident, ast::Pattern)], rest: bool, ty: &Type, skip: bool, multi: bool, pspan: Span, seen: &mut Vec<String>) -> hir::Pat {
@@ -5489,6 +5792,8 @@ impl FnChecker<'_> {
         let Some(&id) = self.g.struct_ids.get(key.as_ref()) else {
             if self.g.enum_ids.contains_key(key.as_ref()) {
                 self.error(name.span, format!("`{}` is an enum, not a struct; match its variants (`{}.V(...)`)", name.name, name.name));
+            } else if let Some(d) = builtin_range_struct(name, true) {
+                self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 let names = self.g.names_seen(name.span, self.g.struct_ids.keys());
                 self.diags.push(Diag::error(name.span, format!("unknown struct `{}`", name.name)).did_you_mean(&name.name, name.span, names.iter().map(String::as_str)));
@@ -5513,10 +5818,29 @@ impl FnChecker<'_> {
             return hir::Pat::Wild;
         }
         let def = self.g.structs[id].clone();
+        // Milestone Q2: no union patterns (which field would they read?).
+        if def.union {
+            self.diags.push(
+                Diag::error(pspan, format!("a union (`{}`) can't be matched by its fields", def.name))
+                    .note(None, "a union doesn't know which of its fields it holds")
+                    .help("bind it to a name (or `_`), and read the field you know it holds in `unsafe`"),
+            );
+            all(self, seen);
+            return hir::Pat::Wild;
+        }
         let mut out = vec![hir::Pat::Wild; def.fields.len()];
         let mut named = vec![false; def.fields.len()];
         for (f, p) in fields {
             match def.fields.iter().position(|(n, _)| *n == f.name) {
+                Some(i) if def.bit_width(i).is_some() => {
+                    crate::ide::use_(f.span, crate::ide::Def::Field(id, i));
+                    named[i] = true;
+                    self.diags.push(
+                        Diag::error(f.span, format!("`{}.{}` is a bitfield, which a pattern can't name", def.name, f.name))
+                            .help(format!("leave it to `..`, and read it as `x.{}`", f.name)),
+                    );
+                    self.patterns_as_error(std::iter::once(p), multi, seen);
+                }
                 Some(i) => {
                     crate::ide::use_(f.span, crate::ide::Def::Field(id, i));
                     if named[i] {
@@ -5550,6 +5874,23 @@ impl FnChecker<'_> {
         let full = self.variant_shown(eid, vi);
         let ftys = def.variants[vi].fields.clone();
         let n = ftys.len();
+        // With `..` (milestone Q2): the values it stands for are `_`.
+        if let Some(fs) = fields.as_ref().filter(|fs| n > 0 && fs.iter().any(|q| matches!(q.kind, ast::PatKind::Rest))) {
+            return match rest_slots(fs, n) {
+                Ok(slots) => hir::Pat::Variant(vi, slots.iter().zip(&ftys).map(|(q, t)| q.map_or(hir::Pat::Wild, |q| self.sub_pattern(q, t, false, multi, false, seen))).collect()),
+                Err(e) => {
+                    match e {
+                        RestError::Twice(sp) => self.error(sp, "`..` can only be used once per variant pattern"),
+                        RestError::Count(given, _) => {
+                            let msg = format!("`{full}` holds {n} value{}, but the pattern has {given} besides `..`", if n == 1 { "" } else { "s" });
+                            self.error(pspan, msg);
+                        }
+                    }
+                    self.patterns_as_error(fs.iter(), multi, seen);
+                    hir::Pat::Wild
+                }
+            };
+        }
         let given = fields.as_ref().map_or(0, Vec::len);
         match fields {
             None if n > 0 => {
@@ -5600,22 +5941,7 @@ impl FnChecker<'_> {
         };
         match iter {
             ForIter::Range(lo, hi, inclusive, ops) => {
-                let (a, b) = if literal_like(lo) && !literal_like(hi) {
-                    let b = self.expr(hi, None);
-                    let a = self.operand_like(lo, &b, None);
-                    (a, b)
-                } else {
-                    let a = self.expr(lo, None);
-                    let b = self.operand_like(hi, &a, None);
-                    (a, b)
-                };
-                self.require_int(&a, lo.span, "a range bound");
-                self.require_int(&b, hi.span, "a range bound");
-                if a.ty.is_int() && b.ty.is_int() && a.ty != b.ty {
-                    let msg = format!("range bounds have different types: {} and {}", self.show(&a.ty), self.show(&b.ty));
-                    self.error(lo.span.to(hi.span), msg);
-                }
-                let ty = if a.ty.is_flexible() { b.ty.clone() } else { a.ty.clone() };
+                let (a, b, ty) = self.range_bounds(lo, hi, None);
                 // `(lo..hi).rev().step_by(k)` (milestone Q).
                 if !ops.is_empty() || var.is_none() {
                     let ty = if ty.is_int() { ty } else { Type::Error };
@@ -5634,15 +5960,16 @@ impl FnChecker<'_> {
                 mk(H::ForRange(id, Box::new(a), Box::new(b), *inclusive, blk))
             }
             ForIter::Each(seq) => {
-                // `(a..b).m()` with another method (milestone Q).
-                if let Some(m) = bad_range_method(seq) {
-                    self.diags.push(
-                        Diag::error(m.span, format!("a range in a `for` loop takes `.rev()` and `.step_by(k)`, not `.{}(...)` as written", m.name))
-                            .help("`for i in (a..b).rev()`, `for i in (a..b).step_by(2)`, or a chain of them"),
-                    );
-                    return err_expr(span);
-                }
+                // A range value (milestone Q2): `for i in r`, `for i in
+                // r.rev().step_by(2)`: `range_method` takes these `.rev()`
+                // and `.step_by(k)` calls on a range as the loop's
+                // adapters (on anything else they are its own methods).
+                let saved = std::mem::replace(&mut self.range_adapters, (range_values::adapter_calls(seq), Vec::new()));
                 let s = self.expr(seq, None);
+                let (_, ops) = std::mem::replace(&mut self.range_adapters, saved);
+                if self.range_receiver(&s.ty).is_some() && !matches!(s.ty, Type::Ptr(..)) {
+                    return self.range_value_loop(label, pat, s, ops, body, span);
+                }
                 if s.ty.is_raw() {
                     self.raw_needs_unsafe(seq.span, "loop over a raw slice");
                 }
@@ -5723,7 +6050,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             go(a);
             go(b);
         }
-        H::Atomic(_, p, args) => {
+        H::Atomic(_, p, args, _) => {
             go(p);
             args.iter().for_each(go);
         }
@@ -5841,9 +6168,42 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::Str(_) => true,
         H::Index(b, i) => matches!(b.ty, Type::Array(..)) && go(b) && go(i),
         // `X.load()` of a `shared` variable (milestone H).
-        H::Atomic(hir::AtomicOp::Load, p, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
+        H::Atomic(hir::AtomicOp::Load, p, _, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
         _ => false,
     }
+}
+
+/// `Range { .. }` or `RangeInclusive { .. }` as a struct literal or
+/// pattern, when the program has no type of that name: the built-in
+/// ranges are made and taken apart otherwise (the review of Q2, N4).
+fn builtin_range_struct(name: &ast::Ident, pattern: bool) -> Option<Diag> {
+    let inclusive = match name.name.as_str() {
+        "Range" => false,
+        "RangeInclusive" => true,
+        _ => return None,
+    };
+    let (ends, make) = if inclusive { ("`r.start()` and `r.end()`", "`a..=b`") } else { ("`r.start` and `r.end`", "`a..b`") };
+    let what = if pattern { "matched with a struct pattern" } else { "built with a struct literal" };
+    Some(
+        Diag::error(name.span, format!("the built-in `{}` can't be {what}", name.name))
+            .help(if pattern { format!("bind the whole range and read its ends, {ends}, or compare it with `==`") } else { format!("write {make}") }),
+    )
+}
+
+/// Does `e` read a C global (`extern var`/`extern let`) itself, outside
+/// the functions it calls?
+fn reads_c_global(e: &hir::Expr, g: &Globals) -> bool {
+    let mut found = false;
+    crate::own::walk_expr(
+        e,
+        &mut |x| {
+            if let H::Global(id) = x.kind {
+                found |= g.globals[id].extern_;
+            }
+        },
+        &mut |_| {},
+    );
+    found
 }
 
 /// Does a value of type `t` lead elsewhere in memory (a pointer, slice,
@@ -5887,7 +6247,9 @@ impl FnChecker<'_> {
                 if align(ft) <= 1 {
                     return None;
                 }
-                if def.packed {
+                // In a `packed(N)` struct (milestone Q2) only a field more
+                // than N-aligned.
+                if def.packed.is_some_and(|n| align(ft) > n) {
                     return Some((def.name.clone(), fname.clone()));
                 }
                 self.misaligned(b)
@@ -5914,7 +6276,9 @@ impl FnChecker<'_> {
     /// the one the pointer `b` points to (`*T`, or `*raw T` in `unsafe`;
     /// only `load` through a `*const T`). Rust's names and results:
     /// `compare_exchange(current, new)` gives `Ok(previous)` when it
-    /// stored, `Err(actual)` when it didn't. SeqCst only.
+    /// stored, `Err(actual)` when it didn't. Milestone Q2: on a bool too
+    /// (Rust's `AtomicBool`: no arithmetic), and with Rust's orderings as
+    /// the last values (`atomic_orders`), SeqCst without.
     fn atomic(&mut self, op: hir::AtomicOp, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], span: Span) -> hir::Expr {
         crate::ide::use_(name.span, crate::ide::Def::Builtin(op.name()));
         let fail = |me: &mut Self| {
@@ -5960,46 +6324,160 @@ impl FnChecker<'_> {
                     );
                     return fail(self);
                 }
+                if self.bitfield_no_view(&b, bspan, "work atomically on") {
+                    return fail(self);
+                }
                 let t = b.ty.clone();
                 let ptr = hir::Expr { kind: H::AddrOf(Box::new(b)), ty: Type::Ptr(Box::new(t.clone()), View::Mut), span: bspan };
                 (ptr, t)
             }
         };
-        if !t.is_int() {
+        if !t.is_int() && t != Type::Bool {
             return fail(self);
         }
-        if args.len() != op.arity() {
+        if t == Type::Bool && !op.on_bool() {
+            self.diags.push(
+                Diag::error(name.span, format!("`{}` is an atomic operation on an integer, and this is bool", op.name()))
+                    .note(None, "a bool's atomic operations are Rust's `AtomicBool`'s: load, store, swap, compare_exchange, fetch_and, fetch_or, fetch_xor and fetch_nand"),
+            );
+            return fail(self);
+        }
+        // The values, then (milestone Q2) the orderings: one, or a
+        // `compare_exchange`'s two, or none.
+        let n_orders = if op == hir::AtomicOp::CompareExchange { 2 } else { 1 };
+        if args.len() != op.arity() && args.len() != op.arity() + n_orders {
             let want = match op.arity() {
                 0 => "no values".to_string(),
                 1 => "one value".to_string(),
                 _ => "two values, the current one and the new one".to_string(),
             };
             let n = args.len();
-            self.error(span, format!("`{}` takes {want}, but {n} {} given", op.name(), if n == 1 { "was" } else { "were" }));
+            let d = Diag::error(span, format!("`{}` takes {want}, but {n} {} given", op.name(), if n == 1 { "was" } else { "were" }));
+            let d = match (op, n > op.arity()) {
+                (hir::AtomicOp::CompareExchange, true) => d.note(None, "then, if you give orderings, both: the one on success and the one on failure (`Ordering.AcqRel, Ordering.Acquire`)"),
+                (_, true) => d.note(None, "then, if you give one, an ordering (`Ordering.Acquire`, `use atomic.{Ordering};`)"),
+                _ => d,
+            };
+            self.diags.push(d);
             return fail(self);
         }
-        let vals: Vec<hir::Expr> = args.iter().map(|a| self.expr_as(a, &t)).collect();
+        let (vargs, oargs) = args.split_at(op.arity());
+        let vals: Vec<hir::Expr> = vargs.iter().map(|a| self.expr_as(a, &t)).collect();
+        let orders = self.atomic_orders(op, oargs);
         if vals.iter().any(|v| v.ty.contains_error()) {
             return err_expr(span);
         }
+        let Some(orders) = orders else { return err_expr(span) };
         let ty = match op {
             hir::AtomicOp::Store => Type::Unit,
             hir::AtomicOp::CompareExchange => self.g.generic(crate::types::Builtin::Result, vec![t.clone(), t.clone()], span, self.diags),
             _ => t,
         };
-        hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals), ty, span }
+        hir::Expr { kind: H::Atomic(op, Box::new(ptr), vals, orders), ty, span }
     }
+
+    /// An `atomic.Ordering` given as a constant (milestone Q2): its
+    /// variant, or None (reported). `what` names the argument.
+    fn ordering_const(&mut self, a: &ast::Expr, what: &str) -> Option<hir::AtomicOrder> {
+        let want = self.g.enum_ids.get("atomic.Ordering").map(|&id| Type::Enum(id));
+        let e = self.expr(a, want.as_ref());
+        if e.ty.contains_error() {
+            return None;
+        }
+        if let H::Variant(eid, vi, _) = &e.kind
+            && want == Some(Type::Enum(*eid))
+        {
+            return hir::AtomicOrder::from_name(&self.g.enums[*eid].variants[*vi].name);
+        }
+        let d = if want.as_ref() == Some(&e.ty) {
+            Diag::error(a.span, format!("{what} must be a constant, such as `Ordering.Acquire`"))
+                .note(None, "it is part of the instruction klc makes, so it must be known when compiling (Rust also takes one chosen while the program runs, and branches on it; Kl doesn't)")
+        } else {
+            Diag::error(a.span, format!("{what} is an `atomic.Ordering`, not {}", self.show(&e.ty)))
+                .help("`use atomic.{Ordering};`, then `Ordering.Relaxed`, `Ordering.Acquire`, `Ordering.Release`, `Ordering.AcqRel` or `Ordering.SeqCst`")
+        };
+        self.diags.push(d);
+        None
+    }
+
+    /// The orderings of an atomic operation `op` given as its last
+    /// values `oargs` (none: SeqCst), checked as Rust's lint
+    /// `invalid_atomic_ordering` checks them (a load can't release, a
+    /// store can't acquire, a failed `compare_exchange` writes nothing).
+    /// None after an error (reported).
+    fn atomic_orders(&mut self, op: hir::AtomicOp, oargs: &[ast::Expr]) -> Option<hir::AtomicOrders> {
+        use hir::AtomicOrder as O;
+        if oargs.is_empty() {
+            return Some(hir::SEQ_CST);
+        }
+        let what = if op == hir::AtomicOp::CompareExchange { "the ordering on success" } else { "the ordering" };
+        let first = self.ordering_const(&oargs[0], what);
+        let second = oargs.get(1).map(|a| self.ordering_const(a, "the ordering on failure"));
+        let first = first?;
+        match (op, first) {
+            (hir::AtomicOp::Load, O::Release | O::AcqRel) => {
+                self.diags.push(
+                    Diag::error(oargs[0].span, "atomic loads cannot have `Release` or `AcqRel` ordering")
+                        .help("consider using ordering modes `Acquire`, `SeqCst` or `Relaxed`"),
+                );
+                return None;
+            }
+            (hir::AtomicOp::Store, O::Acquire | O::AcqRel) => {
+                self.diags.push(
+                    Diag::error(oargs[0].span, "atomic stores cannot have `Acquire` or `AcqRel` ordering")
+                        .help("consider using ordering modes `Release`, `SeqCst` or `Relaxed`"),
+                );
+                return None;
+            }
+            _ => {}
+        }
+        let Some(second) = second else { return Some([first, first]) };
+        let second = second?;
+        if matches!(second, O::Release | O::AcqRel) {
+            self.diags.push(
+                Diag::error(oargs[1].span, "`compare_exchange`'s failure ordering may not be `Release` or `AcqRel`, since a failed `compare_exchange` does not result in a write")
+                    .help("consider using `Acquire` or `Relaxed` failure ordering instead"),
+            );
+            return None;
+        }
+        Some([first, second])
+    }
+
 
     /// A call of an intrinsic (milestone H, lib/cpu.kl): a system
     /// register given as a constant (it is part of the instruction), and
     /// only what the target's mode allows: a klausscpu-linux program runs
     /// in user mode, where MFSR reads only STATUS, TP and CYCLE, and MTSR,
-    /// WAIT, DELAY and the cache controller (MMIO) are the kernel's. False
-    /// after an error (reported).
+    /// WAIT, DELAY, the TLB instructions and the cache controller (MMIO)
+    /// are the kernel's; SYSCALL needs a kernel, so not on bare metal
+    /// (milestone Q2). False after an error (reported).
     fn intrinsic_ok(&mut self, id: usize, vals: &[hir::Expr], name_span: Span, span: Span) -> bool {
         let key = self.g.funcs[id].key.clone();
         let name = key.rsplit('.').next().unwrap_or(&key).to_string();
         let shown = crate::names::shown(&key);
+        // lib/atomic.kl's fences (milestone Q2): the ordering a constant,
+        // not `Relaxed` (Rust: "there is no such thing as a relaxed
+        // fence"); fine on every target.
+        if key == "atomic.fence" || key == "atomic.compiler_fence" {
+            return match vals.first().map(|v| &v.kind) {
+                Some(H::Variant(eid, vi, _)) if self.g.enums[*eid].variants[*vi].name == "Relaxed" => {
+                    self.diags.push(
+                        Diag::error(vals[0].span, "memory fences cannot have `Relaxed` ordering")
+                            .help("consider using ordering modes `Acquire`, `Release`, `AcqRel` or `SeqCst`"),
+                    );
+                    false
+                }
+                Some(H::Variant(..)) => true,
+                _ => {
+                    let at = vals.first().map_or(span, |v| v.span);
+                    self.diags.push(
+                        Diag::error(at, format!("`{shown}` needs the ordering as a constant, such as `Ordering.Acquire`"))
+                            .note(None, "it is part of the instruction LLVM makes, so it can't be chosen while the program runs"),
+                    );
+                    false
+                }
+            };
+        }
         // The system register, a constant `Sr.X`.
         let sr = if matches!(name.as_str(), "mfsr" | "mtsr") {
             match vals.first().map(|v| &v.kind) {
@@ -6025,12 +6503,21 @@ impl FnChecker<'_> {
             );
             return false;
         }
+        // SYSCALL asks a kernel, and bare metal has none (milestone Q2).
+        if name == "syscall" && self.opts.baremetal {
+            self.diags.push(
+                Diag::error(name_span, format!("`{shown}` asks the kernel for a system call, and a bare-metal program has no kernel"))
+                    .note(None, "SYSCALL raises an exception, and with no exception vector installed (Kl's bare-metal runtime installs none) the CPU stops")
+                    .help("call it under the board's Linux (`--target klausscpu-linux`), or use the devices directly on bare metal"),
+            );
+            return false;
+        }
         if !self.opts.user_mode {
             return true;
         }
         let user_ok = match name.as_str() {
             "mfsr" => sr.as_ref().is_some_and(|(n, _)| matches!(n.as_str(), "STATUS" | "TP" | "CYCLE")),
-            "cycle" | "fence" | "dcbz" => true,
+            "cycle" | "fence" | "dcbz" | "syscall" => true,
             _ => false,
         };
         if user_ok {
@@ -6045,26 +6532,10 @@ impl FnChecker<'_> {
             "mfsr" => d.note(None, "user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel"),
             "mtsr" => d.note(None, "under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer"),
             "wait" | "delay" => d.note(None, "WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)"),
+            "tlbwi" | "tlbr" | "tlbp" | "tlbinv" => d.note(None, "the TLB instructions are privileged: under Linux the TLB is the kernel's"),
             _ => d.note(None, "the cache controller's registers are the kernel's; a Linux program's buffers are kept coherent by the kernel"),
         };
         self.diags.push(d.help("build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode"));
-        false
-    }
-
-    /// Can the heap hold a `t` (milestone H)? The C libraries' malloc gives
-    /// 8-byte alignment on every target (picolibc on bare metal; 16 under
-    /// Linux), so an `#[repr(align(N))]` type above 8 isn't allocated:
-    /// reported.
-    fn heap_align(&mut self, t: &Type, span: Span) -> bool {
-        let (_, a) = crate::types::size_align(t, &self.g.defs());
-        if a <= 8 {
-            return true;
-        }
-        self.diags.push(
-            Diag::error(span, format!("{} is {a}-aligned, and the heap gives only 8-byte alignment", self.show(t)))
-                .note(None, "`alloc`, `box` and `[dyn]` take types aligned to 8 bytes at most")
-                .help("use a top-level variable or a local (they get the alignment), or a `#[repr(align(8))]` type"),
-        );
         false
     }
 
@@ -6649,6 +7120,7 @@ impl Facts<'_> {
                 self.waits.push(e.span);
                 self.expr(x);
             }
+            H::WaitPoll(x) => self.expr(x),
             H::RegWrite(acc, x) | H::RegCompound(_, acc, x) => {
                 self.reg_write(acc, e.span);
                 self.expr(x);
@@ -6695,7 +7167,7 @@ impl Facts<'_> {
                 self.expr(a);
                 self.expr(b);
             }
-            H::Atomic(_, p, args) => {
+            H::Atomic(_, p, args, _) => {
                 self.expr(p);
                 args.iter().for_each(|a| self.expr(a));
             }
@@ -6894,7 +7366,10 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
             }
         }
         for (k, gl) in globals.iter().enumerate() {
-            if !gl.mutable || gl.shared {
+            // A C global's every use is `unsafe` (milestone Q2): the
+            // program has promised to keep it consistent, as it can't be
+            // `shared`.
+            if !gl.mutable || gl.shared || gl.extern_ {
                 continue;
             }
             // The first access (a write if `write`) to `k` among the functions `reach` marks.

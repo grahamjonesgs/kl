@@ -71,6 +71,23 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
         "unwrap_err" => vec![one("unwrap_err(", &[], ") -> E", None)],
         "expect" => vec![one("expect(", &["message: str"], ") -> T", None)],
         "unwrap_or" => vec![one("unwrap_or(", &["default: T"], ") -> T", None)],
+        // The atomic operations (milestone H), with and without an
+        // ordering (milestone Q2).
+        "load" => vec![one("load(", &[], ") -> T", None), one("load(", &["order: Ordering"], ") -> T", None)],
+        "store" => vec![one("store(", &["v: T"], ")", None), one("store(", &["v: T", "order: Ordering"], ")", None)],
+        "compare_exchange" => vec![
+            one("compare_exchange(", &["current: T", "new: T"], ") -> Result<T, T>", None),
+            one("compare_exchange(", &["current: T", "new: T", "success: Ordering", "failure: Ordering"], ") -> Result<T, T>", None),
+        ],
+        "fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or" | "fetch_xor" | "fetch_max" | "fetch_min" | "fetch_nand" => {
+            vec![one(&format!("{name}("), &["v: T"], ") -> T", None), one(&format!("{name}("), &["v: T", "order: Ordering"], ") -> T", None)]
+        }
+        // A range's methods (milestone Q2).
+        "Range.contains" => vec![one("contains(", &["x: T"], ") -> bool", None)],
+        "Range.is_empty" => vec![one("is_empty(", &[], ") -> bool", None)],
+        "Range.len" => vec![one("len(", &[], ") -> u64", None)],
+        "RangeInclusive.start" => vec![one("start(", &[], ") -> T", None)],
+        "RangeInclusive.end" => vec![one("end(", &[], ") -> T", None)],
         _ => Vec::new(),
     }
 }
@@ -97,13 +114,19 @@ fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
             head.push_str(", ");
         }
     }
+    // A C variadic function's `...` (milestone Q2) stays the active
+    // parameter for every value after the named ones.
+    let variadic = f.variadic.then(|| params.len());
+    if f.variadic {
+        params.push("...".into());
+    }
     let tail = if matches!(f.ret, Type::Unit) { ")".to_string() } else { format!(") -> {}", show(a, &f.ret)) };
     let mut doc = doc_comment(a, f.span);
     if let ast::FnAbi::Extern(_) = f.abi {
         let note = format!("C function `{}`: calls need `unsafe`", crate::names::c_symbol(&f.name));
         doc = if doc.is_empty() { note } else { format!("{doc}\n\n{note}") };
     }
-    build(&head, &params, &tail, doc, None)
+    build(&head, &params, &tail, doc, variadic)
 }
 
 /// A value of function type `fn(A, B) -> R`, called by `name`.

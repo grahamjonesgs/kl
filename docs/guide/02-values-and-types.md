@@ -204,9 +204,34 @@ value it is written as Rust's `{:?}` writes it: with a `.0`, and with an
 exponent below 1e-4 and from 1e16 (`1e-7`, `1.5e16`). NaN prints as `NaN`,
 the infinities as `inf` and `-inf`. For a fixed number of places, `use fmt;`:
 `fmt.fixed(&s, x, 2, 0)` appends `3.14` (Rust's `{:.2}`), and
-`fmt.print_fixed(x, 2, 8)` prints it right-aligned in 8 characters. To read
-one, `text.parse_float(s)` gives a `Result<f64, text.ParseError>`, as
-Rust's `s.parse::<f64>()`.
+`fmt.print_fixed(x, 2, 8)` prints it right-aligned in 8 characters. In
+scientific notation, `fmt.sci(&s, x, 0)` appends the shortest digits with an
+exponent, `1.2345e3` (Rust's `{:e}`), and `fmt.sci_fixed(&s, x, 2, 0)`
+appends `1.23e3` (Rust's `{:.2e}`), each with its `print_` form too:
+
+```kl
+use fmt;
+
+fn main() {
+    let c = 299792458.0;
+    fmt.print_sci(c, 0);
+    print(" ");
+    fmt.print_sci_fixed(c, 2, 0);
+    print(" ");
+    fmt.print_sci(1.5e-7, 10);
+    print(" ");
+    fmt.print_sci(0.0, 0);
+    print("\n");
+}
+```
+```text output
+2.99792458e8 3.00e8     1.5e-7 0e0
+```
+
+Both round as `fmt.fixed` does, to nearest from the exact value, a tie to
+the even digit (`fmt.sci_fixed(&s, 2.5, 0, 0)` is `2e0`, 3.5 is `4e0`).
+To read one, `text.parse_float(s)` gives a `Result<f64, text.ParseError>`,
+as Rust's `s.parse::<f64>()`.
 
 ```kl fail
 fn main() {
@@ -253,11 +278,18 @@ power), `powf`, `exp`, `ln`, `log10`, `log2`, `sin`, `cos`, `tan`, `asin`,
 `acos`, `atan`, `atan2`, `hypot`, `signum`, `copysign`, `to_degrees`,
 `to_radians`, `is_nan`, `is_finite`, `is_infinite`, `is_sign_negative`,
 `is_sign_positive` and `to_bits` (its IEEE bits, a `u64`). The constants are
-written after the type as Rust writes them after `::`: `f64.PI`, `f64.TAU`,
-`f64.E`, `f64.SQRT_2`, `f64.LN_2`, `f64.LN_10`, `f64.INFINITY`,
-`f64.NEG_INFINITY`, `f64.NAN`, `f64.MAX`, `f64.MIN`, `f64.MIN_POSITIVE`,
-`f64.EPSILON`, and `f64.from_bits(bits)` makes an f64 from its bits. Each
-integer type has its limits the same way, `u8.MAX` and `i64.MIN`.
+written after the type as Rust writes them after `::`, bit for bit Rust's:
+all of `std::f64::consts` (`f64.PI`, `f64.TAU`, `f64.E`, `f64.SQRT_2`,
+`f64.FRAC_1_SQRT_2`, `f64.FRAC_PI_2` to `f64.FRAC_PI_8`, `f64.FRAC_1_PI`,
+`f64.FRAC_2_PI`, `f64.FRAC_2_SQRT_PI`, `f64.LN_2`, `f64.LN_10`,
+`f64.LOG2_E`, `f64.LOG2_10`, `f64.LOG10_E`, `f64.LOG10_2`), and f64's own:
+`f64.INFINITY`, `f64.NEG_INFINITY`, `f64.NAN`, `f64.MAX`, `f64.MIN`,
+`f64.MIN_POSITIVE`, `f64.EPSILON`, and with Rust's integer types
+`f64.MANTISSA_DIGITS` (53), `f64.DIGITS` (15) and `f64.RADIX` (2), u32s,
+and `f64.MAX_EXP` (1024), `f64.MIN_EXP` (-1021), `f64.MAX_10_EXP` (308)
+and `f64.MIN_10_EXP` (-307), i32s. `f64.from_bits(bits)` makes an f64 from
+its bits. Each integer type has its limits the same way, `u8.MAX` and
+`i64.MIN`.
 
 ```kl
 fn main() {
@@ -306,6 +338,7 @@ per instruction, so time them there with `cpu.cycle()`):
 | `x.sin()` | about 1600 |
 | `format(x)` (shortest digits) | about 3500 |
 | `fmt.fixed(&s, x, 2, 0)` | about 750 |
+| `fmt.sci(&s, x, 0)` (shortest digits) | about 3500 |
 | `text.parse_float("3.14159")` | about 1100 |
 
 (An integer add is one instruction; appending an integer to a String

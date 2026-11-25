@@ -60,6 +60,9 @@ pub enum Tok {
     DotDot,
     /// `..=`, an inclusive range.
     DotDotEq,
+    /// `...`, the variadic part of an `extern fn`'s parameters (milestone
+    /// Q2: `extern fn printf(fmt: *const u8, ...) -> i32;`).
+    DotDotDot,
     Arrow,
     /// `=>`, between a match arm's pattern and its body.
     FatArrow,
@@ -159,6 +162,7 @@ impl Tok {
             Tok::Dot => ".",
             Tok::DotDot => "..",
             Tok::DotDotEq => "..=",
+            Tok::DotDotDot => "...",
             Tok::Arrow => "->",
             Tok::FatArrow => "=>",
             Tok::At => "@",
@@ -337,6 +341,7 @@ impl Lexer<'_> {
             [Some(b'<'), Some(b'<'), Some(b'=')] => (Tok::ShlEq, 3),
             [Some(b'>'), Some(b'>'), Some(b'=')] => (Tok::ShrEq, 3),
             [Some(b'.'), Some(b'.'), Some(b'=')] => (Tok::DotDotEq, 3),
+            [Some(b'.'), Some(b'.'), Some(b'.')] => (Tok::DotDotDot, 3),
             [Some(b'.'), Some(b'.'), _] => (Tok::DotDot, 2),
             [Some(b'-'), Some(b'>'), _] => (Tok::Arrow, 2),
             [Some(b'='), Some(b'='), _] => (Tok::EqEq, 2),

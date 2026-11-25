@@ -1,0 +1,77 @@
+// Scientific notation (milestone Q2): `fmt.sci` as Rust's `{:e}` (the
+// shortest digits that read back), `fmt.sci_fixed` as `{:.Ne}` (rounded to
+// nearest from the exact value, a tie to even), each right-aligned in a
+// width; and their `print_` forms. Every line is what Rust prints.
+use fmt;
+
+fn row(v: f64) {
+    fmt.print_sci(v, 0);
+    print("|");
+    fmt.print_sci_fixed(v, 0, 0);
+    print("|");
+    fmt.print_sci_fixed(v, 2, 0);
+    print("|");
+    fmt.print_sci(v, 12);
+    print("|");
+    fmt.print_sci_fixed(v, 3, 11);
+    print("\n");
+}
+
+fn main() {
+    let vals = [
+        0.0, -0.0, 1.0, 1000.0, 1.5e-7, 1234.5, 123456.0, 1e-7, f64.MAX, 5e-324, 2.5, 3.5, 0.1, 1e21, 1e23, 123.456,
+        f64.MIN_POSITIVE, -1234.5, f64.INFINITY, f64.NEG_INFINITY, f64.NAN,
+    ];
+    for v in vals {
+        row(v);
+    }
+    // Ties at the last place: to even. 0.35 is 0.34999..., 1.005 is 1.00499...
+    fmt.print_sci_fixed(0.5, 0, 0);
+    print(" ");
+    fmt.print_sci_fixed(1.5, 0, 0);
+    print(" ");
+    fmt.print_sci_fixed(9.5, 0, 0);
+    print(" ");
+    fmt.print_sci_fixed(0.25, 0, 0);
+    print(" ");
+    fmt.print_sci_fixed(0.35, 0, 0);
+    print(" ");
+    fmt.print_sci_fixed(1.005, 2, 0);
+    print(" ");
+    fmt.print_sci_fixed(9.96, 1, 0);
+    print("\n");
+    // The exact value's digits, beyond the 17 that tell f64s apart.
+    fmt.print_sci_fixed(0.1, 25, 0);
+    print("\n");
+    var s: String = [];
+    fmt.sci(&s, 6.02214076e23, 0);
+    append(&s, " ");
+    fmt.sci_fixed(&s, -0.000123456, 1, 9);
+    print(s, " ", s.len, "\n");
+    free(s);
+}
+
+// out: 0e0|0e0|0.00e0|         0e0|    0.000e0
+// out: -0e0|-0e0|-0.00e0|        -0e0|   -0.000e0
+// out: 1e0|1e0|1.00e0|         1e0|    1.000e0
+// out: 1e3|1e3|1.00e3|         1e3|    1.000e3
+// out: 1.5e-7|1e-7|1.50e-7|      1.5e-7|   1.500e-7
+// out: 1.2345e3|1e3|1.23e3|    1.2345e3|    1.234e3
+// out: 1.23456e5|1e5|1.23e5|   1.23456e5|    1.235e5
+// out: 1e-7|1e-7|1.00e-7|        1e-7|   1.000e-7
+// out: 1.7976931348623157e308|2e308|1.80e308|1.7976931348623157e308|  1.798e308
+// out: 5e-324|5e-324|4.94e-324|      5e-324| 4.941e-324
+// out: 2.5e0|2e0|2.50e0|       2.5e0|    2.500e0
+// out: 3.5e0|4e0|3.50e0|       3.5e0|    3.500e0
+// out: 1e-1|1e-1|1.00e-1|        1e-1|   1.000e-1
+// out: 1e21|1e21|1.00e21|        1e21|   1.000e21
+// out: 1e23|1e23|1.00e23|        1e23|   1.000e23
+// out: 1.23456e2|1e2|1.23e2|   1.23456e2|    1.235e2
+// out: 2.2250738585072014e-308|2e-308|2.23e-308|2.2250738585072014e-308| 2.225e-308
+// out: -1.2345e3|-1e3|-1.23e3|   -1.2345e3|   -1.234e3
+// out: inf|inf|inf|         inf|        inf
+// out: -inf|-inf|-inf|        -inf|       -inf
+// out: NaN|NaN|NaN|         NaN|        NaN
+// out: 5e-1 2e0 1e1 2e-1 3e-1 1.00e0 1.0e1
+// out: 1.0000000000000000555111512e-1
+// out: 6.02214076e23   -1.2e-4 23
