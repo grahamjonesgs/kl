@@ -6319,8 +6319,13 @@ vscode-test 116/116 (54 + 13 unit, 49 end to end); tests/ir.sums: every hash rec
 fixes (U20 too), 9 lines added (generics_globals, generics_nested, generics_views
 on the three targets). The board kits rebuilt from the clean tree after
 U19 (tests/board.sh normal and `KL_CHECKED=1`, tests/board-baremetal.sh
-normal and checked, target/kl-native.tar.gz). Next: the board and the
-merge.
+normal and checked, target/kl-native.tar.gz). Board, before the review's
+fixes (c2b9958): Linux 576/576 normal and checked, the board's klc 86/86;
+with them (62f231f): Linux 582/582 normal and checked, the board's klc
+86/86, /usr/bin/klc updated; bare metal 10/11 normal and checked
+(reaction waited for switch 0: it needs a person). U20 (diagnostics and
+the language server only, no IR change) came after the board run. Merged
+e6d20f3 (2026-11-25).
 
 ## 24. Milestone Q2: quick wins 2
 
