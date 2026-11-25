@@ -12,7 +12,7 @@
 use std::fmt::Write as _;
 
 use crate::doc::{Device, Doc, Item, Kind, Link, Page, Piece, Set};
-use crate::doc_builtins::{BUILTINS, GROUPS};
+use crate::doc_builtins::{BUILTINS, Builtin, GROUPS};
 use crate::markdown::{self, escape};
 
 const LOGO: &[u8] = include_bytes!("../editors/vscode/images/icon.png");
@@ -166,10 +166,19 @@ impl R<'_> {
             let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<dl class=\"members\">\n");
             for mb in &it.members {
                 let mid = self.id(Some(p), &mb.id);
-                let _ = write!(out, "<dt id=\"{}\"><a class=\"anchor\" href=\"#{}\">#</a><code>{}</code>{}</dt>\n", escape(&mid), escape(&mid), self.sig(here, &mb.sig), self.src_link(p, mb.line));
+                let _ = write!(out, "<dt id=\"{}\"><a class=\"anchor\" href=\"#{}\">#</a><code>{}</code>{}</dt>\n", escape(&mid), escape(&mid), self.sig(here, &mb.sig), self.src_link(mb.at.unwrap_or(p), mb.line));
                 if !mb.doc.text.trim().is_empty() {
                     let _ = write!(out, "<dd>{}</dd>\n", self.md(here, m, &mb.doc.text, h + 1));
                 }
+            }
+            out.push_str("</dl>\n");
+        }
+        // A type's `impl`s and derives (milestone W's review, T12).
+        if !it.impls.is_empty() {
+            out.push_str("<p class=\"members-head\">Trait implementations</p>\n<dl class=\"members\">\n");
+            for mb in &it.impls {
+                let mid = self.id(Some(p), &mb.id);
+                let _ = write!(out, "<dt id=\"{}\"><a class=\"anchor\" href=\"#{}\">#</a><code>{}</code>{}</dt>\n", escape(&mid), escape(&mid), self.sig(here, &mb.sig), self.src_link(mb.at.unwrap_or(p), mb.line));
             }
             out.push_str("</dl>\n");
         }
@@ -368,7 +377,7 @@ impl R<'_> {
         let mut out = String::new();
         out.push_str("<p class=\"eyebrow\">built into the language · no <code>use</code> needed</p>\n");
         let _ = write!(out, "<h{h} class=\"title\">Built-ins</h{h}>\n");
-        out.push_str("<div class=\"doc intro\"><p>The functions, methods, operations and types every Kl program has: printing and assertions, memory, <code>Option</code> and <code>Result</code>, strings and arrays. The guide's reference chapter (19) summarises them too.</p></div>\n");
+        out.push_str("<div class=\"doc intro\"><p>The functions, methods, operations and types every Kl program has: printing and assertions, memory, <code>Option</code> and <code>Result</code>, strings and arrays. The guide's reference chapter (20) summarises them too.</p></div>\n");
         for (gid, title, intro) in GROUPS {
             let _ = write!(out, "<h{} class=\"group\" id=\"{}\">{}</h{}>\n", h + 1, escape(&self.id(None, &format!("section.{gid}"))), escape(title), h + 1);
             let _ = write!(out, "<div class=\"doc\">{}</div>\n", self.md(here, None, intro, h + 2));
@@ -378,9 +387,51 @@ impl R<'_> {
                 let _ = write!(out, "<section class=\"item\" id=\"{}\">\n<div class=\"item-head\"><span class=\"kind\">{}</span>", escape(&id), builtin_kind(b.id));
                 let _ = write!(out, "<h{}><a href=\"#{}\">{}</a></h{}></div>\n", h + 2, escape(&id), escape(name), h + 2);
                 let _ = write!(out, "<pre class=\"sig\"><code>{}</code></pre>\n", markdown::highlight(b.sig));
-                let _ = write!(out, "<div class=\"doc\">\n{}</div>\n</section>\n", self.md(here, None, b.doc, h + 3));
+                let _ = write!(out, "<div class=\"doc\">\n{}</div>\n", self.md(here, None, b.doc, h + 3));
+                out.push_str(&self.prelude_trait(here, b, h + 3));
+                out.push_str("</section>\n");
             }
         }
+        out
+    }
+}
+
+impl R<'_> {
+    /// One of the prelude's traits as lib/prelude.kl declares it, under its
+    /// entry (milestone W's review, T12): what an `impl` of it writes.
+    fn prelude_trait(&self, here: Here, b: &Builtin, h: usize) -> String {
+        let Some(name) = b.id.strip_prefix("bound.") else { return String::new() };
+        let Some((decl, methods)) = crate::doc_builtins::prelude_trait(name) else { return String::new() };
+        let mut out = String::new();
+        out.push_str("<p class=\"members-head\">The trait (lib/prelude.kl)</p>\n");
+        let _ = write!(out, "<pre class=\"sig\"><code>{}</code></pre>\n", markdown::highlight(&decl));
+        if methods.is_empty() {
+            return out;
+        }
+        let required: Vec<String> = methods.iter().filter(|m| !m.provided).map(|m| format!("`{}`", m.name)).collect();
+        let provided: Vec<String> = methods.iter().filter(|m| m.provided).map(|m| format!("`{}`", m.name)).collect();
+        let list = |v: &[String]| match v {
+            [] => String::new(),
+            [a] => a.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        };
+        let mut how = format!("`impl {name} for T {{ ... }}` writes {}", list(&required));
+        if !provided.is_empty() {
+            how.push_str(&format!("; {} {} provided, and an `impl` may write {} too", list(&provided), if provided.len() == 1 { "is" } else { "are" }, if provided.len() == 1 { "it" } else { "them" }));
+        }
+        how.push('.');
+        if decl.contains("cmp.") {
+            how.push_str(" `cmp.Ordering` is lib/cmp.kl's: a file that writes it has `use cmp;`.");
+        }
+        let _ = write!(out, "<div class=\"doc\">{}</div>\n<dl class=\"members\">\n", self.md(here, None, &how, h));
+        for m in &methods {
+            let mid = self.id(None, &format!("{}.{}", b.id, m.name));
+            let _ = write!(out, "<dt id=\"{}\"><a class=\"anchor\" href=\"#{}\">#</a><code>{}</code> <span class=\"badge\">{}</span></dt>\n", escape(&mid), escape(&mid), markdown::highlight(&m.sig), if m.provided { "provided" } else { "required" });
+            if !m.doc.trim().is_empty() {
+                let _ = write!(out, "<dd>{}</dd>\n", self.md(here, None, &m.doc, h));
+            }
+        }
+        out.push_str("</dl>\n");
         out
     }
 }
@@ -415,10 +466,12 @@ fn search_index(set: &Set) -> Vec<Entry> {
             for m in &it.members {
                 let kind = match it.kind {
                     Kind::Enum => "variant",
+                    Kind::Trait if m.id.starts_with("impl.") => "implementation",
                     Kind::Trait => "method",
                     _ => "field",
                 };
-                out.push((format!("{}.{}", it.full, m.name), kind, page.name.clone(), format!("{}#{}", page.file, m.id), markdown::summary(&m.doc.text)));
+                let name = if kind == "implementation" { m.name.clone() } else { format!("{}.{}", it.full, m.name) };
+                out.push((name, kind, page.name.clone(), format!("{}#{}", page.file, m.id), markdown::summary(&m.doc.text)));
             }
         }
         for d in &page.devices {
@@ -433,6 +486,15 @@ fn search_index(set: &Set) -> Vec<Entry> {
         // Under its first name, or its signature's first line (`xs[i]`).
         let n = b.names.first().copied().unwrap_or(b.sig.lines().next().unwrap_or(b.id));
         out.push((n.to_string(), builtin_kind(b.id), "built-ins".into(), format!("builtins.html#{}", b.id), markdown::summary(b.doc)));
+        // The prelude's traits' methods (milestone W's review, T12).
+        if let Some(t) = b.id.strip_prefix("bound.")
+            && let Some((_, methods)) = crate::doc_builtins::prelude_trait(t)
+        {
+            for m in methods {
+                let what = if m.doc.trim().is_empty() { format!("{} method of `{t}`", if m.provided { "a provided" } else { "the required" }) } else { markdown::summary(&m.doc) };
+                out.push((format!("{t}.{}", m.name), "method", "built-ins".into(), format!("builtins.html#{}.{}", b.id, m.name), what));
+            }
+        }
     }
     out
 }

@@ -68,7 +68,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "bounds",
         "The prelude",
-        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and nothing is dropped without `drop(x)`. The guide's chapters 10 and 12.",
+        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and nothing is dropped without `drop(x)`. The guide's chapters 10 and 11.",
     ),
 ];
 
@@ -806,4 +806,59 @@ pub fn lsp(name: &str) -> Option<(&'static str, String)> {
         return Some((o.sig, format!("On an `Option`: {}\n\nOn a `Result`: {}", first_paragraph(o.doc), first_paragraph(r.doc))));
     }
     find(name).map(|b| (b.sig, b.doc.to_string()))
+}
+
+/// A method of one of the prelude's traits, as lib/prelude.kl declares it
+/// (milestone W's review, T12).
+pub struct PreludeMethod {
+    pub name: String,
+    /// Its signature as written, without the body or `;`.
+    pub sig: String,
+    /// Has the trait a body for it (an `impl` needn't write it)?
+    pub provided: bool,
+    /// Its doc comment (Markdown).
+    pub doc: String,
+}
+
+/// The prelude's trait `name` as lib/prelude.kl declares it (milestone W's
+/// review, T12): its declaration, each provided method's body left out
+/// (`{ ... }`), and its methods; None if the prelude has no such trait.
+pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
+    let lines: Vec<&str> = crate::driver::PRELUDE_KL.lines().collect();
+    let start = lines.iter().position(|l| {
+        l.strip_prefix("pub trait ").and_then(|r| r.strip_prefix(name)).is_some_and(|r| r.starts_with([' ', ':', '{']))
+    })?;
+    let head = lines[start].trim_end();
+    if head.ends_with("{}") {
+        return Some((head.to_string(), Vec::new()));
+    }
+    let mut decl = format!("{head}\n");
+    let mut methods = Vec::new();
+    let mut doc: Vec<&str> = Vec::new();
+    let mut k = start + 1;
+    while k < lines.len() && lines[k] != "}" {
+        let l = lines[k];
+        if let Some(d) = l.trim_start().strip_prefix("///") {
+            doc.push(d.strip_prefix(' ').unwrap_or(d));
+        } else if let Some(sig) = l.strip_prefix("    fn ") {
+            let sig = format!("fn {sig}");
+            let provided = sig.trim_end().ends_with('{');
+            let sig = sig.trim_end().trim_end_matches(['{', ';']).trim_end().to_string();
+            let mname = sig["fn ".len()..].split(['(', '<']).next().unwrap_or("").to_string();
+            decl.push_str(&format!("    {sig}{}\n", if provided { " { ... }" } else { ";" }));
+            methods.push(PreludeMethod { name: mname, sig, provided, doc: doc.join("\n") });
+            doc.clear();
+            if provided {
+                // Its body, to the `}` at the method's indentation.
+                while k < lines.len() && lines[k] != "    }" {
+                    k += 1;
+                }
+            }
+        } else {
+            doc.clear();
+        }
+        k += 1;
+    }
+    decl.push('}');
+    Some((decl, methods))
 }
