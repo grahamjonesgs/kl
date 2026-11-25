@@ -379,6 +379,20 @@ impl Layout {
         if !stack.is_empty() {
             return Err(Error::Internal("unbalanced brackets".into()));
         }
+        // `#[derive(...)]` (milestone W) goes on the line before its item
+        // (plan §25.2; the review's T23). (Only derive: U's `#[repr(C)]
+        // struct S` on one line stays so.)
+        for k in 0..pieces.len().saturating_sub(3) {
+            if pieces[k].is(&Tok::Hash) && pieces[k + 1].is(&Tok::LBracket) && pieces[k + 2].tok.as_ref().is_some_and(|t| matches!(t, Tok::Ident(n) if n == "derive")) {
+                let end = mate[k + 1];
+                if let Some(next) = pieces.get_mut(end + 1)
+                    && next.tok.is_some()
+                    && next.breaks == 0
+                {
+                    next.breaks = 1;
+                }
+            }
+        }
         let mut tight = vec![false; pieces.len()];
         let mut prev_tok: Option<usize> = None;
         for k in 0..pieces.len() {

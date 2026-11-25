@@ -675,3 +675,18 @@ fn unions_bitfields_q2() {
     // `union` as a name stays one.
     is("fn main() { let union=Num{i:1}; let u = union; }\n", "fn main() { let union = Num { i: 1 }; let u = union; }\n");
 }
+
+/// `#[derive(...)]` goes on the line before its struct or enum (plan
+/// §25.2; milestone W's review, T23), a `pub` one too; a comment after it
+/// stays; U's `#[repr(C)] struct S` on one line stays as it was. A
+/// trailing comma is kept, as everywhere (`f(1, 2,)`): the formatter never
+/// changes a token.
+#[test]
+fn traits_review_d_derive_line() {
+    is("#[derive(PartialOrd)] struct P { x: i64 }\n", "#[derive(PartialOrd)]\nstruct P { x: i64 }\n");
+    is("#[derive(PartialOrd, Ord)] pub enum E { A, B }\n", "#[derive(PartialOrd, Ord)]\npub enum E { A, B }\n");
+    is("#[derive(PartialOrd, Ord, )]\nstruct A { x: i64 }\n", "#[derive(PartialOrd, Ord,)]\nstruct A { x: i64 }\n");
+    is("#[repr(C)] #[derive(PartialOrd)] struct Q { x: i64 }\n", "#[repr(C)] #[derive(PartialOrd)]\nstruct Q { x: i64 }\n");
+    kept("#[derive(Ord)] // the order of its fields\nstruct V { a: i64 }\n");
+    kept("#[repr(C)] struct S { x: i64 }\n");
+}
