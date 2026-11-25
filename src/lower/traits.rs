@@ -338,7 +338,13 @@ impl Module<'_> {
         let mut g = Gen { body: String::new(), tmp: 0 };
         let d = self.prog.defs();
         let owns = |t: &Type| crate::types::owns(t, &d);
-        if let Some(f) = self.user_fn(crate::types::TraitId::Drop, "drop", t) {
+        let user = self.user_fn(crate::types::TraitId::Drop, "drop", t);
+        // mono.rs records the `drop` of every type with a `Drop` that a
+        // drop reaches (the review's M-2): one missing would be skipped.
+        if user.is_none() && crate::types::has_drop(t, &d) {
+            unreachable!("klc bug: no `drop` recorded for {}, which has a `Drop`", crate::types::type_name(t, d, crate::types::Form::Shown));
+        }
+        if let Some(f) = user {
             // All zero, its values' bytes (padding aside, which `take`
             // and a struct literal needn't write): no `Drop`.
             let z = self.gen_zero(&mut g, t, "%p");

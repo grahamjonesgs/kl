@@ -449,7 +449,12 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
         let want: Vec<Type> = params.iter().map(|&p| Type::Param(p)).collect();
         if args != want {
             let concrete = !args.iter().any(|a| crate::types::has_param(a, &g.defs())) && !args.is_empty();
-            let d = if concrete && params.is_empty() {
+            let d = if concrete && params.is_empty() && tid == TraitId::Drop {
+                // (Rust's E0366: whether a value has a `Drop` can't depend
+                // on its type's arguments.)
+                Diag::error(i.head.span, format!("`impl Drop for {shown}` is for one instance of a generic type, which Kl doesn't have"))
+                    .note(None, "a `Drop` is for every instance of its type, with no bounds: `impl<T> Drop for Stack<T>`")
+            } else if concrete && params.is_empty() {
                 Diag::error(i.head.span, format!("`impl {tname} for {shown}` is for one instance of a generic type, which Kl doesn't have"))
                     .note(None, "an `impl` is for all of a type: `impl<T> Shape for Stack<T>`; bounds limit it to the instances that have them (`impl<T: Shape> ...`)")
             } else {
@@ -516,6 +521,27 @@ pub(super) fn impl_heads(g: &mut Globals, module: &ast::Module, diags: &mut Diag
             diags.push(Diag::error(i.head.span, format!("`Drop` can be implemented only for a struct or an enum, not for {}", crate::names::a_code(&shown))));
             g.traits.impls[idx].trait_ = TraitId(usize::MAX);
             continue;
+        }
+        // A `Drop` is for every instance of its type (the review's B-1,
+        // Rust's E0367): a type's parameters take no bounds, so an `impl
+        // Drop`'s can't either, or whether a value has a `Drop`, and what
+        // its `drop` may assume, would depend on its type's arguments.
+        // (The `impl` is kept, with its bounds, for the rest of the check:
+        // the type has its `Drop`, and the body isn't reported again. The
+        // error stops the build before any instance is made.)
+        for &p in params.iter().filter(|_| tid == TraitId::Drop) {
+            let pd = &g.params[p];
+            if pd.written.is_empty() {
+                continue;
+            }
+            let bounds = pd.written.iter().map(|b| g.trait_name(*b)).collect::<Vec<_>>().join(" + ");
+            let at = Span { lo: pd.span.hi, hi: pd.decl.hi };
+            diags.push(
+                Diag::error(pd.span.to(pd.decl), format!("`impl Drop for {shown}` can't bound `{}`: a `Drop` is for every `{shown}`", pd.name))
+                    .note(None, format!("a struct's or enum's parameters take no bounds, so every `{shown}` has this `Drop`, whatever `{}` is: its `drop` can't assume `{}: {bounds}`", pd.name, pd.name))
+                    .help("remove the bounds; cleanup that needs an operation of a parameter goes in a method of an `impl` with the bound, called before `drop`")
+                    .fix("remove the bounds", vec![(at, String::new())]),
+            );
         }
         // A user trait's methods can't take a built-in method's name on its
         // head (plan §25.7: `x.max(...)` on an f64 would call f64's).

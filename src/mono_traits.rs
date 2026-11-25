@@ -107,7 +107,7 @@ impl Mono {
     /// arguments, made an instance by the caller), or the built-in
     /// operation in its place (plan §25.11). No `Self` holds a parameter
     /// here: templates are never walked, only their instances.
-    pub(super) fn resolve_trait_call(&mut self, prog: &mut Program, e: &mut Expr) {
+    pub(super) fn resolve_trait_call(&mut self, prog: &mut Program, e: &mut Expr, diags: &mut Diags) {
         let (g, targs) = match &e.kind {
             H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => (*g, targs.clone()),
             _ => return,
@@ -115,6 +115,24 @@ impl Mono {
         let Some((t, mi)) = crate::types::trait_method_of(g, &prog.defs()) else { return };
         if crate::types::has_param(&targs[0], &prog.defs()) {
             return;
+        }
+        // Never an instance of an `impl` whose bounds `Self`'s arguments
+        // don't meet (the review's B-1): the checker refused the call.
+        {
+            let d = prog.defs();
+            if let Some(h) = crate::types::head_of(&targs[0], &d)
+                && let Some(&i) = prog.traits.table.get(&(t, h))
+                && !prog.traits.impls[i].derived
+                && crate::check::ops::impl_holds(i, &targs[0], &d, prog.os).is_err()
+            {
+                let shown = crate::types::type_name(&targs[0], d, Form::Shown);
+                let m = &prog.traits.defs[t.0].methods[mi].name;
+                diags.push(Diag::error(e.span, format!("klc bug: `{}.{m}` would run on {}, whose type arguments don't meet its `impl`'s bounds", prog.traits.name(t), crate::names::a_code(&shown))));
+                if let H::Call(_, ts, _) | H::FuncRef(_, ts) = &mut e.kind {
+                    ts.clear();
+                }
+                return;
+            }
         }
         match resolve_method(prog, t, mi, &targs) {
             Resolved::Func(f, args) => match &mut e.kind {
@@ -264,6 +282,20 @@ impl Mono {
             let user = crate::types::user_impl_of(&x, t, &d);
             match &x {
                 Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user.is_some_and(|i| !prog.traits.impls[i].derived) => {
+                    // Never an instance of an `impl` whose bounds `x`'s
+                    // arguments don't meet (the review's B-1): the checker
+                    // refuses such an operation, or such an `impl`.
+                    let i = user.unwrap();
+                    if let Err(w) = crate::check::ops::impl_holds(i, &x, &d, prog.os) {
+                        let shown = crate::types::type_name(&x, d, Form::Shown);
+                        let im = &prog.traits.impls[i];
+                        let what = match w {
+                            crate::check::ops::Why::ImplBound(_, q, b) => format!(": `{}` isn't `{}`", prog.params[q].name, prog.traits.name(b)),
+                            _ => String::new(),
+                        };
+                        diags.push(self.chain_from(prog, at, Diag::error(span, format!("klc bug: the operation would run `impl {} for {}` on {}, whose type arguments don't meet the `impl`'s bounds{what}", prog.traits.name(im.trait_), crate::types::type_name(&im.ty, d, Form::Shown), crate::names::a_code(&shown)))));
+                        continue;
+                    }
                     for m in methods {
                         let Some(mi) = prog.traits.defs[t.0].methods.iter().position(|y| y.name == *m) else { continue };
                         if prog.impl_fns.contains_key(&(t, mi, x.clone())) {
@@ -279,6 +311,18 @@ impl Mono {
                         }
                     }
                     // A `Clone` of a `Copy` instance is a copy: nothing more.
+                    // The program's code does the parts of `==`, `<`, `clone`
+                    // and printing; but the drop helper drops each part
+                    // after the `impl`'s `drop` (the review's M-2): their
+                    // `Drop`s are needed too.
+                    if t == TraitId::Drop {
+                        let d = prog.defs();
+                        match &x {
+                            Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+                            Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+                            _ => {}
+                        }
+                    }
                 }
                 Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
                 Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
@@ -286,5 +330,40 @@ impl Mono {
                 _ => {}
             }
         }
+    }
+}
+
+/// The debug build's check of the drop helpers' functions (the review's
+/// M-2): each type with a `Drop` that a `drop` reaches (its parts, as the
+/// helper drops them) has its `drop` recorded in `Program::impl_fns`, or
+/// the helper would skip it. A missing one is a klc bug.
+pub(super) fn recheck_drops(prog: &Program, diags: &mut Diags) {
+    let d = prog.defs();
+    let Some(mi) = prog.traits.defs.get(TraitId::Drop.0).and_then(|td| td.methods.iter().position(|m| m.name == "drop")) else { return };
+    for f in prog.funcs.iter().filter(|f| f.tparams.is_empty()) {
+        crate::own::walk_block(&f.body, &mut |e| {
+            let H::Drop(x) = &e.kind else { return };
+            if crate::types::has_param(&x.ty, &d) {
+                return;
+            }
+            let mut todo = vec![x.ty.clone()];
+            let mut seen: Vec<Type> = Vec::new();
+            while let Some(t) = todo.pop() {
+                if seen.contains(&t) {
+                    continue;
+                }
+                seen.push(t.clone());
+                if crate::types::has_drop(&t, &d) && !prog.impl_fns.contains_key(&(TraitId::Drop, mi, t.clone())) {
+                    let shown = crate::types::type_name(&t, d, Form::Shown);
+                    diags.push(Diag::error(e.span, format!("klc bug: this `drop` reaches {}, whose `Drop`'s `drop` isn't recorded", crate::names::a_code(&shown))));
+                }
+                match &t {
+                    Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+                    Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+                    Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, crate::types::View::Own) | Type::Ptr(e, crate::types::View::Own) => todo.push((**e).clone()),
+                    _ => {}
+                }
+            }
+        }, &mut |_| {});
     }
 }

@@ -1,0 +1,62 @@
+// The review of milestone W (core B-1): a `Drop` is for every instance of
+// its type (Rust's E0367 and E0366). A struct's or enum's parameters take
+// no bounds, so an `impl Drop`'s can't either: `G<String>` would run a
+// `drop` written for `T: Copy` (a double free), `G<i64>` one calling
+// `Shape.area` (klc crashed), `G<f64>` one calling `cmp` (an invalid
+// `Ordering`). Nor is a `Drop` for one instance.
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct G<T> { v: T }
+
+impl<T: Copy> Drop for G<T> {
+    fn drop(var self) {
+        let c = self.v;
+        drop(c);
+    }
+}
+
+struct H<T> { v: T }
+
+impl<T: Shape> Drop for H<T> {
+    fn drop(var self) {
+        print("area ", self.v.area(), "\n");
+    }
+}
+
+enum E<A, B> {
+    X(A),
+    Y(B),
+}
+
+impl<A: Copy + Ord, B: Clone> Drop for E<A, B> {
+    fn drop(var self) {}
+}
+
+struct One<T> { v: T }
+
+impl Drop for One<i64> {
+    fn drop(var self) {}
+}
+
+fn main() {
+    drop(G { v: format("hello") });
+    drop(H { v: 5 });
+    let e: E<f64, String> = E.X(0.5);
+    drop(e);
+}
+
+// error: traits_review_a_drop_bounds.kl:14:6: error: `impl Drop for G<T>` can't bound `T`: a `Drop` is for every `G<T>`
+// error: = note: a struct's or enum's parameters take no bounds, so every `G<T>` has this `Drop`, whatever `T` is: its `drop` can't assume `T: Copy`
+// error: = help: remove the bounds; cleanup that needs an operation of a parameter goes in a method of an `impl` with the bound, called before `drop`
+// error: traits_review_a_drop_bounds.kl:23:6: error: `impl Drop for H<T>` can't bound `T`: a `Drop` is for every `H<T>`
+// error: traits_review_a_drop_bounds.kl:34:6: error: `impl Drop for E<A, B>` can't bound `A`: a `Drop` is for every `E<A, B>`
+// error: its `drop` can't assume `A: Copy + Ord`
+// error: traits_review_a_drop_bounds.kl:34:21: error: `impl Drop for E<A, B>` can't bound `B`: a `Drop` is for every `E<A, B>`
+// error: traits_review_a_drop_bounds.kl:40:15: error: `impl Drop for One<i64>` is for one instance of a generic type, which Kl doesn't have
+// error: = note: a `Drop` is for every instance of its type, with no bounds: `impl<T> Drop for Stack<T>`
+// no-error: drop` of a `G<
+// no-error: drop` of a `H<
+// no-error: drop` of an `E<

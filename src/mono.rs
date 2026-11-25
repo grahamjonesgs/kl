@@ -102,6 +102,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
     }
     if cfg!(debug_assertions) && !diags.has_errors() {
         recheck(prog, first, diags);
+        traits::recheck_drops(prog, diags);
     }
 }
 
@@ -274,7 +275,7 @@ impl Mono {
         let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
             let span = e.span;
             // A trait's method (milestone W): resolved for its `Self`.
-            self.resolve_trait_call(prog, e);
+            self.resolve_trait_call(prog, e, diags);
             match &mut e.kind {
                 H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
                     let ts = std::mem::take(targs);
