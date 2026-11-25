@@ -5400,8 +5400,224 @@ isn't for bare metal, and a C program links one Kl library at most; the
 header gives a C-like enum as its tag's integer (no C `enum` of its
 variants).
 
-Item 12 (C unions and bitfields) follows in the next part; its bullets go
-here. The next invariant number is 30.
+- **Q2-18, C unions and bitfields** (item 12: the language, its tools,
+  tests and the guide's chapters 13 and 18):
+  - Syntax (parser.rs `struct_decl`): `[pub] union Name { f: T, ... }`,
+    `union` a contextual word (an item only before a name, as Rust's; no
+    program, library or test used it as a name, and `let union = 3;` still
+    works); `ast::StructDecl::union` (the word's span). A field of a struct
+    or union may end in `bits N` (`ast::FieldDecl::bits`: C's `T name :
+    N;`), `bits` a word only there; `_: T bits N` is an unnamed bitfield.
+    Attributes before `union`; klc fmt needed nothing (its tokens).
+  - Declarations (src/cdata.rs, from names.rs's field step):
+    `StructDef::union`, `StructDef::bits` (each field's width, empty without
+    bitfields) and `StructDef::pads` (the unnamed ones: the number of fields
+    before each, T, N). `bit_width`: T an integer type or bool, N at most
+    T's bits (1 for bool), not 0 when named. `union_fields`: plain data (as
+    a packed struct's `plain`, aligned types allowed, no function values,
+    tuples or ranges), at least one field. `packed_bits`: no bitfields in a
+    packed struct or union.
+  - Layout (types.rs `c_layout`, used by `struct_layout` and
+    `field_offsets` for a union or a struct with bitfields, `c_laid`):
+    clang's Itanium/System V rules (RecordLayoutBuilder.cpp
+    `LayoutBitField`, the same on x86_64 and KlaussCPU, which sets no
+    bitfield options): a bitfield at the next free bit unless its bits
+    would leave the T-aligned unit of T's size holding that bit, then at
+    the next unit; zero-width aligns the next field to T; a named bitfield
+    aligns the struct as T, an unnamed one doesn't; an ordinary field at
+    the next byte, aligned; a union's fields all at 0 (a bitfield its whole
+    bytes). `bit_place`: a bitfield's first byte, shift, width and the 1 to
+    8 bytes holding it. Both kinds are explicit LLVM layouts (`LlLayouts`,
+    `struct_elems`): a union `%union.U = type <{ [N x i8] }>` with every
+    field at element 0 (so `field_ptr` gives the union's own address and
+    a field is loaded as its type), a bitfield struct its ordinary fields
+    as elements and the bitfields' bytes in the padding (their element
+    index `usize::MAX`, never used).
+  - Checking (check/cdata.rs): `union_access` (reading a union's field
+    needs `unsafe`, except as the place of `u.f = v`: check.rs sets
+    `union_store` for the outermost access of an assignment's place, taken
+    by the `A::Field` arm before its base is checked; `&u.f`, `u.f += 1`,
+    `u.f.x = 1` need `unsafe`); a union literal names exactly one field
+    (struct_lit); `union_compare` (no `==`/`!=` of a value holding a union;
+    orderings were already refused); struct patterns of a union refused,
+    and a pattern naming a bitfield; `bit_fits` (a literal written to a
+    bitfield, in a literal or an assignment, must fit its width and
+    signedness); `bitfield_no_view` (`&s.f`, and an atomic operation on
+    one); `offset_of` of a bitfield refused.
+  - Ownership: borrow.rs `Proj::Union`: a union's field is the union (a
+    path ends there, `Place::push` ignores further steps), so a view of
+    one field and a write of another conflict. Union fields own nothing
+    and hold no view, so own.rs needed nothing.
+  - Lowering (lower/cdata.rs): `bit_access`, `bit_read` (load `iK` of the
+    K/8 bytes at the first byte, align the largest power of two the
+    struct's alignment and the offset allow, 1 under `under`; `shl`/`ashr`
+    for a signed field, `lshr`/`and` for an unsigned one or bool; `trunc`,
+    `sext` or `zext` to the field's type), `bit_write` (the value cut to its
+    bits, shifted, merged into those bytes: `and` keep-mask, `or`), both
+    volatile in a `shared` place; lower.rs uses them for `H::Field` reads,
+    `Assign` and `CompoundAssign` to a bitfield and struct literals. A union
+    or bitfield struct literal is zeroed first (`llvm.memset`). Constants:
+    `c_laid_const` writes a union's bytes (`const_bytes` of its plain
+    data) and a bitfield struct's ordinary fields with the bitfields'
+    bytes in the padding. `memcmp_size` is None for both. The generated
+    `==` compares bitfields by value; printing reads them into a temporary
+    (print.rs) and prints a union `U { .. }`.
+  - C (cabi.rs needed nothing: `leaves` follows `field_offsets`, so a
+    union's eightbyte is SSE only when every scalar in it is an f64 and a
+    bitfield is an INTEGER leaf; KlaussCPU classifies by size alone):
+    unions and bitfield structs cross by value and pointer; cheader.rs
+    writes `union U { ... };`, `uint8_t mode : 3;`, `uint32_t : 0;`.
+  - DWARF (debuginfo.rs): a union is `DW_TAG_union_type` with members at
+    offset 0; a bitfield a member of its width at its bit offset,
+    `DIFlagBitField`, `extraData` its unit's offset (clang's form): lldb
+    shows `(u8:3) f.mode = 5`; kl_lldb.py needed nothing.
+  - Tools: hover (`union U { ... }`, `mode: u8 bits 3`, "bitfield of struct
+    `Flags`", unnamed ones in the struct's), completion (a bitfield's
+    detail `u8 bits 3`; `union` among the keywords), document symbols (a
+    union's detail `union`; no `_`), rename (`union` and `bits N` are
+    syntax, lsp_rename.rs `syntax_spans`), klc doc (`Kind::Union`, its own
+    "Unions" group, `bits N` in signatures and fields), the grammars (`union
+    Name`, `pub union`, `T bits N`; VS Code extension 0.5.7).
+- **Q2-19** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's C interop).
+
+Decisions for item 12 (**decided by Claude, for Graham to review**; the
+coordinator's are marked so), and why:
+
+- **Rust's `union`, contextual** (coordinator's spelling and
+  recommendation): `union` is a keyword only before a name at item level,
+  as in Rust, so `union` stays usable as a name; nothing in the repository
+  used it as one.
+- **Union fields are plain data, without function values**: the packed
+  struct's rule (one rule for "C data"), but function values are refused
+  too: Kl's have no C type, and a union constant is written as its bytes,
+  which a function's address isn't. Tuples and ranges are refused (no C
+  layout). Aligned types are allowed (C allows them). **`bool` and C-like
+  enums are allowed, as Rust allows any `Copy` field**: reading one is
+  `unsafe` anyway, and the guide says a `bool` field must hold 0 or 1.
+- **Reading is `unsafe`, writing safe, `&u.f` `unsafe`** (coordinator's
+  rules; `&u.f` decided): Kl's `&` makes a view (Rust's reference), and a
+  reference to a union field is `unsafe` in Rust; Kl has no `&raw`. Only
+  the outermost `u.f = v` is a write: `u.f.x = v` and `u.f += 1` read the
+  field, `unsafe` (rustc's rule: only a store to exactly the union field is
+  safe).
+- **A union literal zeroes the bytes its field doesn't cover** (C leaves
+  them unspecified): reading a wider field after writing a narrow one then
+  gives defined bits, never LLVM's undef, and copies to C carry no
+  garbage. A bitfield struct's literal is zeroed too (its unnamed bits and
+  padding).
+- **No `match` on a union's fields** (coordinator's "simplest"): a union
+  can be bound by a name or `_`; `U { a }` is an error. No `==` and
+  ordering (coordinator's, as Rust), nor of a struct, tuple, array or
+  variant holding one.
+- **A union prints `U { .. }`**: Kl prints any value, but a union doesn't
+  know which field it holds, and its bytes may be another field's padding
+  (undefined in LLVM's terms); `{ .. }` is what Rust's hand-written
+  `Debug`s of unions print. lldb shows every field.
+- **The borrow checker takes a union as one place** (`Proj::Union`): its
+  fields alias, so a view of one conflicts with a write of another; nothing
+  inside a field is tracked separately (conservative, and plain data has
+  no owner inside to move).
+- **`#[repr(packed)]`, `packed(N)` and `align(N)` on a union**, as Rust
+  allows them: the layout is a few lines in `c_layout`, the misaligned
+  field rule (`under`) applies unchanged; such unions cross to C through
+  pointers only, as such structs do.
+- **Unions and bitfield structs cross to C by value** (coordinator's "if
+  cabi.rs can classify them correctly"): KlaussCPU's ABI classifies an
+  aggregate by its size alone, and x86_64's merge of a union's fields'
+  classes per eightbyte is what `sse_eightbytes` computes from `leaves`
+  (all fields at offset 0; a bitfield an integer leaf). Tested against
+  clang by tests/run/ffi_unions on all three targets (an SSE union, a
+  mixed one, a 3-byte one, a 40-byte one, bitfield structs, more arguments
+  than registers, C calling Kl's exports).
+- **C's anonymous unions are named fields** (coordinator's): Kl has no
+  anonymous members; the guide shows `p.body.n` for C's `p->n`.
+- **Bitfields are `name: T bits N`** (the coordinator's recommendation),
+  close to the device fields' `bit N`/`bits HI..LO` but with a width, not
+  positions: a C struct's bitfields get their places from the ABI, so the
+  spelling says only what C's declaration says (the type: C's storage
+  unit and signedness; the width). Zig spells a bit width with the type
+  (`u3`) in a `packed struct` laid out bit by bit, which isn't C's
+  layout; the `bitfield`/`modular-bitfield` crates use attributes or
+  `B3` types with explicit positions. `bits` after the type reads as C's
+  `: N` and is unambiguous (a field's type is followed by `,` or `}`).
+  **Unnamed ones are `_: T bits N`** (C's `T : N;`) and **zero-width `_:
+  T bits 0`** (C's `T : 0;`), Rust's `_` for "no name". A named zero-width
+  bitfield is an error (as in C), and so is one wider than its type.
+- **A value too wide for a bitfield is cut to its bits, as in C, in every
+  build** (the coordinator offered a checked-build panic): Kl's integer
+  arithmetic wraps and `as` cuts, so a narrowing assignment that cuts is
+  Kl's rule already; a panic only in checked builds would make one program
+  behave differently by build, and C writing the same struct cuts. **A
+  literal that doesn't fit is a compile error** (the coordinator's
+  recommendation): surely a mistake.
+- **Bitfields of `bool` and every integer type**, not of C-like enums (C
+  allows `enum E x : 3`; rare, and its signedness is the compiler's
+  choice): left out.
+- **A bitfield is read and written through only the bytes holding it**
+  (1 to 8, as one integer), never its whole declared unit: a neighbouring
+  ordinary field in the same unit is never rewritten (C11's memory model:
+  only adjacent bitfields share a memory location), which matters for a
+  `shared` struct an interrupt handler writes.
+- **No bitfields in packed structs** (refused): GCC and clang lay packed
+  bitfields out bit after bit with rules of their own, and a field could
+  then span 9 bytes; rare in C headers. **Bitfields in unions are
+  allowed** (each at bit 0; C allows them).
+- **No patterns naming a bitfield** (refused, `..` passes over one): a
+  pattern binds a part by its address when matched through a view, which
+  a bitfield hasn't; reading `s.f` is the way.
+
+Invariants for a reviewer to attack (item 12):
+
+30. The IR of every program without a union or bitfield is byte-identical
+    (tests/ir.sums only added to, but for the deliberate change of
+    tests/run/c_library, whose program gained a union and bitfields):
+    `c_laid()` is false for every other struct, so `struct_layout`,
+    `field_offsets`, `LlLayouts`, `struct_body`, constants, `==`, printing
+    and DWARF take their old paths.
+31. `c_layout` is clang's layout: every named bitfield's bits lie inside
+    one T-aligned unit of T's size, so `bit_place.bytes` is 1 to 8 and the
+    bytes are inside the struct; checked by a fuzzer (~/.cache/
+    kl-quick2-tmp/f/fuzz.py: random structs and unions of bitfields,
+    unnamed and zero-width ones, ordinary fields, arrays and nested
+    aggregates) against clang on the PC (sizes, alignments, each field's
+    bytes after a write of its extreme values, and its value read back)
+    at -O0, -O2 and checked, and clang's record layouts on x86_64 and
+    KlaussCPU (identical for all of them): 510 programs, no difference.
+32. A bitfield write changes only the field's bits (the keep-mask is the
+    complement of the field's bits within the K bits loaded), and a read
+    of a signed field sign-extends from its top bit.
+33. No `field_ptr` reaches a bitfield (its element index is `usize::MAX`):
+    reads, writes, literals, `==` and printing go through `bit_access`;
+    `&`, atomics, patterns and `offset_of` are refused in the checker.
+34. Reading a union's field outside `unsafe` is always an error: every
+    `H::Field` of a union made from source passes the `A::Field` arm's
+    `union_access` (assignment's outermost place excepted); patterns of a
+    union are refused.
+35. A union constant's bytes come from plain data only (`union_fields`
+    refuses everything `const_bytes` can't write).
+
+Tests (item 12): tests/run/ffi_unions (cdata.c: C's sizeof, _Alignof and
+offsetof against Kl's; C fills a bitfield struct, a struct with a field
+moved to the next unit, signed fields and a zero-width one, a struct with
+an anonymous union; C checks Kl's values; unions and bitfield structs by
+value both ways, an SSE union, past the registers, C calling Kl's
+exports; all three targets, checked), unions_bitfields (literals zeroed,
+reinterpretation, unions in structs, arrays, tuples, `Option`s, variants,
+constants, through pointers, packed and aligned, methods; bitfields of
+every width and signedness, cutting, compound assignment, `==`, in a
+packed struct (misaligned, byte-wise), in a union, constants; all three
+targets), c_library (a union by value and a bitfield struct through a
+pointer, the header's layouts checked by `_Static_assert`); tests/fail/
+union_decl_errors, union_errors; tests/lsp `unions_q2`; tests/debug
+`lldb_unions`; tests/doc (a `pub union` and a bitfield struct);
+src/fmt_tests.rs `unions_bitfields_q2`; the guide's chapter 13 examples
+(an anonymous C union, a union by value, bitfields, the `unsafe` error).
+
+Known limitations (item 12): no anonymous unions or structs (name the
+field); no bitfields in packed structs or of C-like enum types; no
+patterns of a union's fields or naming a bitfield; a union prints `U { ..
+}`; the borrow checker tracks a union as one place.
 
 Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
@@ -5434,4 +5650,11 @@ programs added (ffi_varargs and ffi_globals on three targets, the two
 libraries on the two Linux targets). tests/board.sh (x86 variant, its
 check.sh run on the PC: c_library, c_library_panic, ffi_globals and
 ffi_varargs pass) builds the libraries' C programs; the board kits were
-not built by this part.
+not built by this part. Q2-18 and Q2-19 (item 12, C unions and
+bitfields) built: `cargo test` 4866/4866 and 89 unit tests, debug and
+release; editors/vscode-test 108/108 (extension 0.5.7: `union` and `bits`
+in both grammars); tests/ir.sums: every recorded hash unchanged but
+tests/run/c_library's two (deliberately: its program gained a union and a
+bitfield struct), 6 lines of the new run programs added (ffi_unions and
+unions_bitfields on three targets). With item 12 every item of the brief
+is built.

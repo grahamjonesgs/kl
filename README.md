@@ -1632,8 +1632,8 @@ fn main() {                                  // klc run main.kl helpers.c
   `export fn`'s wrapper has an artificial subprogram, so lldb's `bt` shows
   the Kl function, its wrapper, the C caller and Kl's `main`
   (tests/debug/ffi).
-- **Not in F**: varargs, C globals and a Kl library without `main`
-  (all added by milestone Q2: "Quick wins 2" below), C unions, bitfields,
+- **Not in F**: varargs, C globals, a Kl library without `main`, C
+  unions and bitfields (all added by milestone Q2: "Quick wins 2" below),
   `noreturn`, C calling Kl through function values.
 - Tests: tests/run/ffi_abi, ffi_abi_fit (structs that just fill the
   registers left), ffi_ext (a dropped signext/zeroext shows), ffi_layout,
@@ -2434,6 +2434,60 @@ fn main() {                                    // klc run main.kl helpers.c
   lib_main, lib_every, lib_baremetal; tests/lsp (`c_interop_q2`),
   tests/debug (`lldb_ffi`: a C global), tests/doc, klc fmt's
   `c_interop_q2`, the guide's chapter 13 (its `c-main=` blocks).
+
+C unions and bitfields (the last of milestone F's leftovers; the guide's
+chapters 13 and 18):
+
+```
+// main.kl                                     // flags.c
+union Num { i: i64, f: f64 }                   union num { int64_t i; double f; };
+struct Flags {                                 struct flags {
+    ready: bool bits 1,                            bool ready : 1;
+    mode: u8 bits 3,                               uint8_t mode : 3;
+    level: i8 bits 4,                              int8_t level : 4;
+    _: u32 bits 0,                                 uint32_t : 0;
+    tail: u16,                                     uint16_t tail;
+}                                              };
+extern fn half(x: Num) -> Num;                 union num half(union num x);
+
+fn main() {
+    var n = Num { f: 3.0 };                    // a literal names one field
+    n.i = 1;                                   // writing a field: safe
+    let f = Flags { ready: true, mode: 5, level: -3, tail: 7 };
+    print(unsafe { half(n).f }, " ", f.level, "\n");   // reading one: unsafe
+}
+```
+
+- **Unions**: `union U { ... }` (Rust's word, contextual: `union` stays a
+  name elsewhere), a struct in the struct table (`StructDef::union`) whose
+  fields all start at offset 0; size the largest field's rounded up to the
+  alignment, the largest field's (types.rs `c_layout`). Plain data only (no
+  owners, views, strings, `Option`s, tuples or function values; src/
+  cdata.rs). A literal names exactly one field, the rest zeroed; writing a
+  field is safe, reading one (or `&u.f`, `u.f += 1`) is `unsafe`; no `==`
+  and no struct patterns; printed `U { .. }`; the borrow checker takes all
+  its fields as one place (borrow.rs `Proj::Union`). LLVM type `%union.U =
+  type <{ [N x i8] }>`, every field at element 0; DWARF a union type.
+- **Bitfields**: `name: T bits N` in a struct or union (T an integer type
+  or bool; `_: T bits N` unnamed, `_: T bits 0` zero-width), laid out by the
+  System V rules clang uses on x86_64 and KlaussCPU alike (checked by a
+  fuzzer against clang's record layouts on both targets and its values on
+  the PC). Read by loading the 1 to 8 bytes holding the bits, shifting and
+  masking or sign-extending; written by merging into those bytes only
+  (lower/cdata.rs); a value too wide is cut as C cuts it, a literal that
+  doesn't fit is an error. No `&`, `offset_of` or pattern of one; not in a
+  packed struct. DWARF bitfield members (lldb shows `(u8:3) f.mode = 5`).
+- **Across C**: both by value (cabi.rs classifies a union's eightbytes by
+  all its fields: SSE only when every scalar is an f64; a bitfield is
+  INTEGER) and through pointers, tested against clang on all three targets;
+  the `--lib` header writes `union U { ... };` and `uint8_t mode : 3;`.
+- Earlier programs keep their IR. Tests: tests/run/ffi_unions (cdata.c:
+  layouts, values both ways, by value past the registers, C calling Kl's
+  exports; all three targets), unions_bitfields, c_library (a union and a
+  bitfield struct in the header); tests/fail/union_decl_errors,
+  union_errors; tests/lsp (`unions_q2`), tests/debug (`lldb_unions`),
+  tests/doc (a union page), klc fmt's `unions_bitfields_q2`; the grammars
+  (extension 0.5.7).
 
 ### Not yet
 
