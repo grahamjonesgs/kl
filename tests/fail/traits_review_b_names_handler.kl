@@ -1,0 +1,42 @@
+// Milestone W's review (core m-6, tools D10): the handler rules name a
+// trait `impl`'s method as users write it (`E.eq`, `O.partial_cmp`), not
+// by its internal key (`impl#N::eq`). traits_review_b_names_drop has the
+// generic `drop`.
+
+use cmp;
+
+struct E { x: i64 }
+impl PartialEq for E {
+    fn eq(self, other: *const E) -> bool {
+        let s = format("e");
+        free(s);
+        true
+    }
+}
+
+struct O { x: i64 }
+impl PartialEq for O { fn eq(self, other: *const O) -> bool { true } }
+impl PartialOrd for O {
+    fn partial_cmp(self, other: *const O) -> Option<cmp.Ordering> {
+        let s = format("o");
+        free(s);
+        None
+    }
+}
+
+shared var N: i64 = 0;
+
+every 10 ms {
+    let e = E { x: 1 };
+    if e == e { N += 1; }
+    let o = O { x: 1 };
+    if o < o { N += 1; }
+}
+
+fn main() {}
+
+// error: traits_review_b_names_handler.kl:11:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+// error: traits_review_b_names_handler.kl:29:1: note: `E.eq` is called from the `every` handler
+// error: traits_review_b_names_handler.kl:21:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+// error: traits_review_b_names_handler.kl:29:1: note: `O.partial_cmp` is called from the `every` handler
+// no-error: impl#

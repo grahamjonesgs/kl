@@ -49,6 +49,10 @@ pub struct Program {
     /// The functions the lowering's helpers call for the program's
     /// implementations (milestone W, mono.rs): (trait, method, type).
     pub impl_fns: std::collections::HashMap<(crate::types::TraitId, usize, Type), FuncId>,
+    /// Per module, where its text starts and whether a name of its own
+    /// hides the prelude's `drop` (milestone W's review, tools R3): only
+    /// where `drop` is the prelude's do messages suggest it.
+    pub drop_hidden: Vec<(u32, bool)>,
 }
 
 /// A `test fn` (milestone P).
@@ -166,6 +170,61 @@ pub struct RegWait {
 }
 
 impl Program {
+    /// The name users see for function `f` in a message (milestone W's
+    /// review, core m-6): a trait `impl`'s method as `Square.area`
+    /// (`Wrap<i64>.eq` for an instance of a generic `impl`), a trait's
+    /// provided body at a type as `Wrap<i64>.ne`, a generic function's
+    /// instance with its type arguments as written (`gdrop<Option<box
+    /// i64>>`), any other as `names::shown` gives it, with klc's internal
+    /// modules as users write them (`cmp.max`). Never an internal key
+    /// (`impl#N::m`) or a symbol's form.
+    pub fn fn_shown(&self, f: FuncId) -> String {
+        use crate::types::{type_name, Form};
+        let d = self.defs();
+        let (base, targs) = self.funcs[f].inst.clone().unwrap_or((f, Vec::new()));
+        let list = |ts: &[Type]| if ts.is_empty() { String::new() } else { format!("<{}>", ts.iter().map(|t| type_name(t, d, Form::Shown)).collect::<Vec<_>>().join(", ")) };
+        // A trait `impl`'s method: its type's, the `impl`'s parameters
+        // given by the instance's first type arguments.
+        for im in &self.traits.impls {
+            if let Some(mi) = im.methods.iter().position(|m| *m == Some(base)) {
+                let k = im.params.len().min(targs.len());
+                let map: Vec<(crate::types::ParamId, Type)> = im.params.iter().copied().zip(targs[..k].iter().cloned()).collect();
+                let ty = crate::types::subst(&im.ty, &map, d);
+                let m = self.traits.defs.get(im.trait_.0).and_then(|t| t.methods.get(mi)).map_or("?", |m| m.name.as_str());
+                return format!("{}.{m}{}", type_name(&ty, d, Form::Shown), list(&targs[k..]));
+            }
+        }
+        // A trait's method (a provided body) at a type: `Self` first.
+        if let Some((t, mi)) = crate::types::trait_method_of(base, &d)
+            && let Some(st) = targs.first()
+        {
+            let m = &self.traits.defs[t.0].methods[mi].name;
+            return format!("{}.{m}{}", type_name(st, d, Form::Shown), list(&targs[1..]));
+        }
+        let name = crate::modules::shown_key(&crate::names::shown(&self.funcs[base].name)).into_owned();
+        format!("{name}{}", list(&targs))
+    }
+
+    /// Is `f` (or the template it is an instance of) a trait's method or
+    /// a trait `impl`'s (milestone W)?
+    pub fn is_trait_fn(&self, f: FuncId) -> bool {
+        let base = self.funcs[f].inst.as_ref().map_or(f, |(g, _)| *g);
+        self.funcs[base].name.contains('#') || crate::types::trait_method_of(base, &self.defs()).is_some()
+    }
+
+    /// The name of function `f` in a message: `fn_shown`'s for a trait's
+    /// or a trait `impl`'s method (milestone W's review, core m-6), else
+    /// its name as before W (`names::shown`).
+    pub fn msg_name(&self, f: FuncId) -> String {
+        if self.is_trait_fn(f) { self.fn_shown(f) } else { crate::names::shown(&self.funcs[f].name) }
+    }
+
+    /// Does `drop`, written at `pos`, mean the prelude's (no name of the
+    /// module's own hides it)?
+    pub fn drop_is_prelude(&self, pos: u32) -> bool {
+        self.drop_hidden.iter().rev().find(|(base, _)| *base <= pos).is_none_or(|(_, hidden)| !hidden)
+    }
+
     pub fn defs(&self) -> Defs<'_> {
         Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }

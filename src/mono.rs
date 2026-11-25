@@ -302,7 +302,7 @@ impl Mono {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
                 let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
-                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", crate::names::shown(&prog.funcs[g].name)))
+                diags.push(self.chain_from(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", prog.msg_name(g)))
                     .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
                 return None;
             }
@@ -357,15 +357,19 @@ impl Mono {
             let by = match by {
                 By::Func(f) => f,
                 By::Global(g) => {
-                    let what = prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown(&prog.funcs[id].name), |s| s.1.clone());
+                    let what = if prog.is_trait_fn(id) { prog.fn_shown(id) } else { prog.funcs[id].sym.as_ref().map_or_else(|| crate::names::shown(&prog.funcs[id].name), |s| s.1.clone()) };
                     return d.note(Some(span), format!("`{what}` is made here, in the value of `{}`", crate::names::shown(&prog.globals[g].name)));
                 }
             };
+            // (A trait's or an `impl`'s method as `Wrap<i64>.eq`: milestone
+            // W's review, core m-6.)
             let who = match &prog.funcs[by].sym {
+                _ if prog.is_trait_fn(by) => prog.fn_shown(by),
                 Some((_, s)) => s.clone(),
                 None => crate::names::shown(&prog.funcs[by].name),
             };
             let what = match &prog.funcs[id].sym {
+                _ if prog.is_trait_fn(id) => prog.fn_shown(id),
                 Some((_, s)) => s.clone(),
                 None => crate::names::shown(&prog.funcs[id].name),
             };

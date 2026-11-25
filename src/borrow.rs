@@ -989,7 +989,7 @@ impl<'a> Builder<'a> {
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
-                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { crate::names::shown(&fd.name) };
+                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { self.prog.msg_name(*f) };
                 let r = self.call(&params, &e.ty, args, &name, e.span, &sources);
                 if fd.ret == Type::Never {
                     self.cur = None; // `-> !` (milestone S): nothing follows
@@ -2209,10 +2209,13 @@ fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
     // (The quick fix the use-after-move error has, the review's N1.)
     let edit = if pd.written.is_empty() { ": Copy".to_string() } else { " + Copy".to_string() };
     let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(Span { lo: pd.decl.hi, hi: pd.decl.hi }, edit)]);
-    d.note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))
-        .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"))
-        // Milestone W (plan §25.6): the deep drop.
-        .help("`drop(x)` frees a value and everything it owns")
+    let at = d.span.lo;
+    let d = d
+        .note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))
+        .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"));
+    // Milestone W (plan §25.6): the deep drop, where `drop` is the
+    // prelude's (its review, tools R3).
+    if prog.drop_is_prelude(at) { d.help("`drop(x)` frees a value and everything it owns") } else { d }
 }
 
 /// The drop warning (milestone U, D23): the locals, parameters and

@@ -1,0 +1,21 @@
+// Milestone W's review (tools R3): D23's warning suggests `drop(x)` only
+// where `drop` is the prelude's: not in a module whose own `drop` hides
+// it. (The use after a move makes this a failing program, so that its
+// warnings are checked here.)
+
+fn drop(x: i64) -> i64 { x }
+
+fn pick<T>(a: T, b: T, first: bool) -> T {
+    if first { a } else { b }
+}
+
+fn main() {
+    let s = format("x");
+    let t = s;
+    print(pick(1, 2, true), " ", drop(3), s, t, "\n");
+}
+
+// error: traits_review_b_own_drop.kl:10:1: warning: `a` (a `T`) is dropped here without being moved
+// error: = help: return or store it, give it back to the caller, or require `T: Copy`
+// error: traits_review_b_own_drop.kl:15:43: error:
+// no-error: `drop(x)` frees a value

@@ -4669,7 +4669,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Type::Enum(id) | Type::Tagged(id) => {
                     // Only zeroed memory can hold a tag that is no variant's.
                     let e = &self.m.prog.enums[*id];
-                    let (name, signed) = (e.name.clone(), e.tag.signed());
+                    let (name, signed) = (crate::modules::shown_key(&e.name).into_owned(), e.tag.signed());
                     let wide = self.widen_i64(tag, &Type::Int(e.tag));
                     let np = self.m.bytes(name.as_bytes());
                     let loc = self.m.loc(span);
@@ -4780,7 +4780,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                         _ => v.clone().s(),
                     };
                     let e = &self.m.prog.enums[*id];
-                    let (name, signed) = (e.name.clone(), e.tag.signed());
+                    let (name, signed) = (crate::modules::shown_key(&e.name).into_owned(), e.tag.signed());
                     let wide = self.widen_i64(tag, &Type::Int(e.tag));
                     let np = self.m.bytes(name.as_bytes());
                     let loc = self.m.loc(span);
@@ -5036,7 +5036,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let e = &self.m.prog.enums[id];
         let bits = e.tag.bits();
         let names: Vec<(String, u64)> = e.variants.iter().map(|v| (v.name.clone(), v.value as i64 as u64)).collect();
-        let invalid = format!("<invalid {}>", e.name);
+        let invalid = format!("<invalid {}>", crate::modules::shown_key(&e.name));
         let mut p = self.m.bytes(invalid.as_bytes());
         let mut l = invalid.len().to_string();
         for (name, value) in names {

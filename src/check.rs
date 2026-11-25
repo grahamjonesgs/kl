@@ -303,7 +303,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default() };
+    let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -353,7 +354,7 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
                         let shown = crate::types::type_name(&x.ty, d, crate::types::Form::Shown);
                         diags.push(
                             Diag::error(*hspan, format!("{what} drops {} here, through generic code, and that frees memory", crate::names::a_code(&shown)))
-                                .note(Some(e.span), format!("`drop` of {} is in `{}`", crate::names::a_code(&shown), prog.funcs[f].sym.as_ref().map_or(prog.funcs[f].name.clone(), |s| s.1.clone())))
+                                .note(Some(e.span), format!("`drop` of {} is in `{}`", crate::names::a_code(&shown), prog.fn_shown(f)))
                                 .note(None, "the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc"),
                         );
                     }
@@ -5144,7 +5145,16 @@ impl FnChecker<'_> {
             Type::Error => err_expr(span),
             t if call => {
                 let msg = format!("type {} has no method `{}`", self.show(t), field.name);
-                self.diags.push(Diag::error(field.span, msg).note(None, "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none"));
+                // A trait seen here has a method of that name (milestone
+                // W's review, tools D10): a built-in type has the methods
+                // of the traits it implements, so U's note would be wrong.
+                let tr = self.traits_visible(field.span).into_iter().find(|t| self.g.traits.defs[t.0].methods.iter().any(|m| m.name == field.name));
+                let note = match tr {
+                    Some(_) if matches!(t, Type::Str | Type::Slice(..)) => format!("a trait's method can't be called on {}, a view: its `self` would be a view of a view", crate::names::a_code(&self.show(t).to_string())),
+                    Some(tr) => format!("`{}` is a method of the trait `{}`, which {} doesn't implement", field.name, self.g.trait_name(tr), crate::names::a_code(&self.show(t).to_string())),
+                    None => "methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none".to_string(),
+                };
+                self.diags.push(Diag::error(field.span, msg).note(None, note));
                 err_expr(span)
             }
             Type::F64 if hir::FloatOp::method(&field.name).is_some() => {
@@ -8056,6 +8066,12 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
     let exports: Vec<usize> = (0..funcs.len()).filter(|&f| matches!(funcs[f].abi, ast::FnAbi::Export(_))).collect();
     let mut facts = facts;
     let via_c = |f: usize| if exports.contains(&f) { " (perhaps through C, which may call any `export fn` while it runs)" } else { "" };
+    // A trait `impl`'s method by the name users see, `Square.area` (not its
+    // key, `impl#N::area`: milestone W's review, core m-6); others as before.
+    let fname = |f: usize| match g.funcs.get(f) {
+        Some(sig) if sig.trait_fn.is_some() => crate::ide::fn_shown(g, sig),
+        _ => funcs[f].name.clone(),
+    };
     for fx in facts.iter_mut() {
         if fx.calls.iter().any(|&c| funcs[c].is_extern()) {
             fx.calls.extend(exports.iter().copied());
@@ -8085,7 +8101,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
             let d = Diag::error(*span, format!("this `wait until` can never end: it waits for a `shared` variable, but {why}"))
                 .note(None, "only an interrupt handler (or `every`) can change the variable, and none can run there");
             diags.push(match at {
-                Some(a) => d.note(Some(a), format!("`{}` is called here{}", funcs[f].name, via_c(f))),
+                Some(a) => d.note(Some(a), format!("`{}` is called here{}", fname(f), via_c(f))),
                 None => d,
             });
         }
@@ -8132,7 +8148,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 reported.push(span.lo);
                 let d = Diag::error(*span, format!("{op} can't be used in an interrupt or `every` handler, or in code it calls"))
                     .note(None, format!("the heap isn't safe there: {why}"));
-                let d = if f == h.func { d } else { d.note(Some(*hspan), format!("`{}` is called from {what}{}", funcs[f].name, via_c(f))) };
+                let d = if f == h.func { d } else { d.note(Some(*hspan), format!("`{}` is called from {what}{}", fname(f), via_c(f))) };
                 diags.push(d);
             }
         }

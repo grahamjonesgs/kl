@@ -1,0 +1,22 @@
+// Milestone W's review (tools D10): "has no method" on a built-in type
+// no longer says that built-in types have no methods when a trait seen
+// here has one of that name: a built-in type has the methods of the
+// traits it implements, and a str (a view) none.
+
+trait Size { fn size(self) -> i64; }
+impl Size for String { fn size(self) -> i64 { self.len } }
+
+fn main() {
+    let s: str = "abc";
+    let t: str = "abd";
+    let b = true;
+    print(s.size(), s.cmp(t), b.size(), b.nothing(), "\n");
+}
+
+// error: traits_review_b_no_method.kl:13:13: error: type str has no method `size`
+// error: = note: a trait's method can't be called on a `str`, a view: its `self` would be a view of a view
+// error: traits_review_b_no_method.kl:13:23: error: type str has no method `cmp`
+// error: traits_review_b_no_method.kl:13:33: error: type bool has no method `size`
+// error: = note: `size` is a method of the trait `Size`, which a `bool` doesn't implement
+// error: traits_review_b_no_method.kl:13:43: error: type bool has no method `nothing`
+// error: = note: methods are only on structs and enums (declared in `impl Type { ... }`); built-in types have none

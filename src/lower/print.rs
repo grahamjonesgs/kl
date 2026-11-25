@@ -339,7 +339,7 @@ impl Module<'_> {
         let e = &self.prog.enums[id];
         let bits = e.tag.bits();
         let names: Vec<(String, u64)> = e.variants.iter().map(|v| (v.name.clone(), v.value as i64 as u64)).collect();
-        let invalid = format!("<invalid {}>", e.name);
+        let invalid = format!("<invalid {}>", crate::modules::shown_key(&e.name));
         let mut p = self.bytes(invalid.as_bytes());
         let mut l = invalid.len().to_string();
         for (name, value) in names {
@@ -433,7 +433,7 @@ impl Module<'_> {
                 let bits = e.tag.bits();
                 let builtin = e.generic.is_some();
                 let ename = short(&self.prog.enums[e.inst.as_ref().map_or(*id, |(t, _)| *t)].name).to_string();
-                let invalid = format!("<invalid {}>", e.name);
+                let invalid = format!("<invalid {}>", crate::modules::shown_key(&e.name));
                 let variants: Vec<(u64, String, Vec<Type>)> = e.variants.iter().map(|v| (v.value as i64 as u64, v.name.clone(), v.fields.clone())).collect();
                 let tp = g.val(format!("getelementptr inbounds {ell}, ptr %v, i32 0, i32 0"));
                 let tag = g.val(format!("load i{bits}, ptr {tp}"));

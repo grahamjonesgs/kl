@@ -1,0 +1,29 @@
+// Milestone W's review (core m-6): a trait `impl`'s method is named in
+// messages as users write it, `P.name` (never its internal key,
+// `impl#N.name`).
+
+trait Named {
+    fn name(self) -> str;
+    fn mk(n: i64) -> str;
+}
+
+struct P { s: String }
+
+var GS: String = [];
+
+impl Named for P {
+    fn name(self) -> str { GS }
+    fn mk(n: i64) -> str { let s = format(n); s }
+}
+
+impl Named for i64 {
+    fn name(self) -> str { "i" }
+    fn mk(n: i64) -> str { let z = format(n); z }
+}
+
+fn main() {}
+
+// error: traits_review_b_names_views.kl:15:28: error: `P.name` returns a view of the top-level variable `GS`, but its callers take the result for a view of what `self` views
+// error: traits_review_b_names_views.kl:16:47: error: `P.mk` returns a view of `s`, a local variable, which is gone when `P.mk` returns
+// error: traits_review_b_names_views.kl:21:47: error: `i64.mk` returns a view of `z`, a local variable, which is gone when `i64.mk` returns
+// no-error: impl#
