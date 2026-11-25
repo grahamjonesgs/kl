@@ -776,6 +776,9 @@ ce6b166dee513826 klausscpu-linux tests/run/traits_review_a_nested_drop.kl
 09f5c985a7aa2dce x86_64-linux tests/run/traits_review_a_zero_padding.kl
 3354d4c7a1683c80 klausscpu-linux tests/run/traits_review_a_zero_padding.kl
 b5e16a8fd8384234 klausscpu-none tests/run/traits_review_a_zero_padding.kl
+14444459c6254d67 x86_64-linux tests/run/traits_review_b_append.kl
+35d5643ee48126b1 klausscpu-linux tests/run/traits_review_b_append.kl
+f12ce3c01e2e0adf klausscpu-none tests/run/traits_review_b_append.kl
 48da3b2a52ebd6ab x86_64-linux tests/run/traits_review_b_cmp.kl
 c7e0bcf3166918e9 klausscpu-linux tests/run/traits_review_b_cmp.kl
 b2114c0d8ac014b3 klausscpu-none tests/run/traits_review_b_cmp.kl

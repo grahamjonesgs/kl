@@ -1,0 +1,36 @@
+// Milestone W's review (core M-4): `append` to a String formats a C-like
+// enum with its own `Display` (or, without one, its own `Debug`) as `print`
+// and `format` do, directly and in generic code.
+
+enum Lvl: u8 { Lo, Hi }
+impl Display for Lvl { fn fmt(self, f: *Formatter) { f.write("LVL-DISPLAY"); } }
+enum Lv2: u8 { Lo, Hi }
+impl Debug for Lv2 { fn fmt(self, f: *Formatter) { f.write("LV2-DEBUG"); } }
+enum Plain: u8 { Lo, Hi }
+
+fn gen<T: Display>(s: *String, x: *const T) { append(s, *x); }
+
+fn main() {
+    let l = Lvl.Hi;
+    let m = Lv2.Lo;
+    let p = Plain.Hi;
+    var s = format("");
+    append(&s, l, " ", m, " ", p, " ", 7);
+    print(s, "\n");
+    var s3 = format("");
+    gen(&s3, &l);
+    gen(&s3, &m);
+    gen(&s3, &p);
+    print(s3, "\n");
+    let s2 = format(l, " ", m, " ", p);
+    print(s2, "\n");
+    print(l, " ", m, " ", p, "\n");
+    free(s);
+    free(s2);
+    free(s3);
+}
+
+// out: LVL-DISPLAY LV2-DEBUG Hi 7
+// out: LVL-DISPLAYLV2-DEBUGHi
+// out: LVL-DISPLAY LV2-DEBUG Hi
+// out: LVL-DISPLAY LV2-DEBUG Hi

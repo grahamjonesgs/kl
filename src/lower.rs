@@ -3846,7 +3846,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 // are formatted into temporary Strings first, freed after.
                 let mut temps = Vec::new();
                 for (i, ((a, v), snap)) in vals.iter().zip(vs).zip(snaps).enumerate() {
-                    let (v, snap) = if crate::check::printable(&a.ty) || a.ty.is_flexible() {
+                    // A C-like enum with its own `Display` or `Debug` is
+                    // formatted by it (milestone W's review, core M-4).
+                    let user = matches!(a.ty, Type::Enum(_)) && (self.m.user_fn(crate::types::TraitId::Display, "fmt", &a.ty).is_some() || self.m.user_fn(crate::types::TraitId::Debug, "fmt", &a.ty).is_some());
+                    let (v, snap) = if (crate::check::printable(&a.ty) || a.ty.is_flexible()) && !user {
                         (v, snap)
                     } else {
                         let (t, p, l) = self.format_temp(a, v, span);
@@ -3866,7 +3869,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                         }
                         (Type::Bool, _) => (3, "null".into(), self.val(format!("zext i1 {} to i64", v.s()))),
                         (Type::Int(t), _) => (if t.signed() { 1 } else { 2 }, "null".into(), self.widen_i64(v.s(), &a.ty)),
-                        (Type::Enum(id), _) => {
+                        (Type::Enum(id), None) => {
                             let (p, l) = self.enum_name(*id, &v.s());
                             (0, p, l)
                         }
