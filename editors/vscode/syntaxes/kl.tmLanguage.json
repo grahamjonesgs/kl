@@ -158,7 +158,7 @@
         {
           "comment": "pub before an item another module may use, or a method",
           "name": "storage.modifier.kl",
-          "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe)\\b)"
+          "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe|trait)\\b)"
         },
         {
           "comment": "impl Type { ... }: a type's methods (impl is a word only before a name), or a generic impl<T> Type<T> (milestone U)",
@@ -169,8 +169,8 @@
           }
         },
         {
-          "comment": "trait Name: A + B { ... } (milestone W): trait is a word only before a name; the name is a type's declaration (the supertraits are the prelude's, coloured as types). `for` in `impl Shape for i64` is the loop keyword already",
-          "match": "\\b(trait)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "comment": "trait Name: A + B { ... } (milestone W): trait is a word only before a name (not a variable's `for trait in xs`, `trait as u8`); the name is a type's declaration (the supertraits are the prelude's, coloured as types). `for` in `impl Shape for i64` is the loop keyword already",
+          "match": "\\b(trait)\\s+(?!(?:in|as)\\b)([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "storage.type.trait.kl" },
             "2": { "name": "entity.name.type.kl" }

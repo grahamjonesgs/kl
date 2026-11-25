@@ -585,3 +585,18 @@ fn traits_review_d_own_names_win() {
         assert!(main.contains(l), "{l}: {main}");
     }
 }
+
+/// klc doc's (and the guide's) colouring: `trait` is a keyword before a
+/// trait's name, not in a variable's `for trait in xs` or `trait as u8`
+/// (milestone W's review, T22).
+#[test]
+fn traits_review_d_trait_word() {
+    let kw = |src: &str| crate::markdown::tokens(src).iter().filter(|(c, w)| *c == "kw" && *w == "trait").count();
+    assert_eq!(kw("pub trait Shape: Display {}"), 1);
+    assert_eq!(kw("trait Named {}"), 1);
+    assert_eq!(kw("for trait in 0..3 {}"), 0);
+    assert_eq!(kw("let x = trait as u8;"), 0);
+    assert_eq!(kw("let trait = 5;"), 0);
+    // A name that merely starts like `in`: still a trait.
+    assert_eq!(kw("trait Index {}"), 1);
+}

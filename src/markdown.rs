@@ -861,7 +861,13 @@ pub fn tokens(src: &str) -> Vec<(&'static str, &str)> {
             let before = &src[from..start];
             // trait is a word only before a name, derive only in `#[`
             let word_kw = match w {
-                "trait" => src[i..].starts_with(|c: char| c.is_ascii_whitespace()) && src[i..].trim_start().starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'),
+                // (Not a variable's `for trait in`, `trait as u8`: the
+                // milestone W review's T22.)
+                "trait" => {
+                    let next = src[i..].trim_start();
+                    let name: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    src[i..].starts_with(|c: char| c.is_ascii_whitespace()) && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "in" && name != "as"
+                }
                 "derive" => before.trim_end().ends_with("#["),
                 _ => KW.contains(&w),
             };

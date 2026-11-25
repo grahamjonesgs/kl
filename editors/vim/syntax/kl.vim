@@ -91,7 +91,7 @@ syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
-syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\)\>"
+syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\)\>"
 " impl Type { ... }: a type's methods; self, a method's receiver; a
 " generic impl<T> Type<T> (milestone U)
 syn match klContext "\<impl\ze\s\+\h"
@@ -102,8 +102,9 @@ syn match klTypeDecl "\(\<impl\s*<[^>]*>\s*\)\@<=\h\w*"
 " name; the trait's name is a type's declaration. `impl<T: Shape> Shape for
 " Stack<T>` and `impl Shape for i64` colour `impl` and `for` (a keyword) as
 " above; the trait named after `impl` is a declaration-coloured name too.
-syn match klContext "\<trait\ze\s\+\h"
-syn match klTypeDecl "\<trait\>\s\+\zs\h\w*"
+" (Not a variable's `for trait in xs`, `trait as u8`.)
+syn match klContext "\<trait\ze\s\+\(\(in\|as\)\>\)\@!\h"
+syn match klTypeDecl "\<trait\>\s\+\zs\(\(in\|as\)\>\)\@!\h\w*"
 syn keyword klSelf self
 " extern fn (a C function), export fn (C calls it); test fn (`klc test`);
 " extern let and extern var (a C global)
