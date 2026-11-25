@@ -567,3 +567,21 @@ fn traits_review_d_prelude_traits() {
         assert!(guide.join(f).exists(), "{f}");
     }
 }
+
+/// A doc comment's `drop`, `Drop` and `Formatter` link to the prelude's
+/// on the built-ins page only where they name them: a program's own items
+/// of those names win (milestone W's review, R8).
+#[test]
+fn traits_review_d_own_names_win() {
+    let own = "//! Mentions `drop` and `Formatter`.\n\n/// My own drop; see `Formatter`.\npub fn drop(x: i64) -> i64 {\n    x\n}\n\n/// My own formatter: `drop` it.\npub struct Formatter {\n    w: i64,\n}\n\nfn main() {\n    print(drop(1), \"\\n\");\n}\n";
+    let site = site_of(&[("main.kl", own)], false);
+    let main = page(&site, "main.html");
+    assert!(main.contains("<a href=\"#fn.drop\"><code>drop</code></a>") && main.contains("<a href=\"#struct.Formatter\"><code>Formatter</code></a>"), "{main}");
+    assert!(!main.contains("builtins.html#fn.drop") && !main.contains("builtins.html#type.Formatter"), "{main}");
+    let plain_prog = "/// Frees with `drop`; see `Drop` and `Formatter`.\npub fn helper() -> i64 {\n    1\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", plain_prog)], false);
+    let main = page(&site, "main.html");
+    for l in ["builtins.html#fn.drop", "builtins.html#bound.Drop", "builtins.html#type.Formatter"] {
+        assert!(main.contains(l), "{l}: {main}");
+    }
+}
