@@ -1,0 +1,11 @@
+// A program with its own cmp.kl (tests/lsp/traits_review_c.rs): klc's
+// `cmp` stays out of its completion.
+
+use cmp;
+use cmp.{Ordering, max, min};
+
+fn main() {
+    let o = Ordering.Gt;
+    match o { Ordering.Gt => print("gt\n"), _ => print("other\n") }
+    print(max(3, 4), " ", min(3, 4), "\n");
+}

@@ -1,0 +1,50 @@
+// Milestone W, bare metal: an interrupt handler calls trait code (a trait's
+// method on a type parameter, a derived order, `max` on integers).
+use board;
+
+trait Weight {
+    fn weight(self) -> u64;
+}
+
+struct Pair { a: u64, b: u64 }
+
+impl Weight for Pair {
+    fn weight(self) -> u64 {
+        self.a + self.b
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct Pt { x: i64, y: i64 }
+
+fn sum<T: Weight + Copy>(xs: []const T) -> u64 {
+    var s: u64 = 0;
+    for x in xs {
+        s += x.weight();
+    }
+    s
+}
+
+shared var ticks: u32 = 0;
+shared var total: u64 = 0;
+
+interrupt Timer.tick {
+    let xs = [Pair { a: 1, b: 2 }, Pair { a: 3, b: 0 }];
+    let p = Pt { x: 1, y: 2 };
+    let q = Pt { x: 2, y: 0 };
+    if p < q {
+        total += sum(xs[..]).max(5);
+    }
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2_003;
+    Timer.mask.timer = 1;
+    while ticks < 10 {}
+    Timer.mask.timer = 0;
+    print("total: ", total == 6 * ticks as u64, "\n");
+}
+
+// targets: baremetal
+// out: total: true

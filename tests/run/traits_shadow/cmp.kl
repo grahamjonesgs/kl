@@ -1,0 +1,5 @@
+// The program's own `cmp` (the review's t/modcmp): `use cmp;` means this
+// file, not klc's library, with no ambiguity (plan §25.3, WD24).
+pub fn bigger(a: i64, b: i64) -> i64 {
+    if a > b { a } else { b }
+}

@@ -1,0 +1,74 @@
+// Milestone W: an operation that may run the program's code is a call for
+// the global-owner rule (plan §25.10, the review's M4 and M5): a user
+// `Display`, `PartialEq` or `Clone` could free or grow what a top-level
+// variable owns, so no view of one may be in use across it, and every
+// value the operation evaluates is held (`format(p, G)`, `append(&G, p)`).
+// The same code on types without a user `impl` is accepted.
+
+struct P { x: i64 }
+struct Plain { x: i64 }
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {}
+}
+
+struct E { x: i64 }
+
+impl PartialEq for E {
+    fn eq(self, other: *const E) -> bool {
+        self.x == other.x
+    }
+}
+
+struct C { s: String }
+
+impl Clone for C {
+    fn clone(self) -> C {
+        C { s: format(self.s) }
+    }
+}
+
+var G: String = [];
+var L: [dyn]i64 = [];
+
+fn show<T: Display>(x: *const T) {
+    let v = &L;
+    print(*x);
+    print(v.len, "\n");
+}
+
+fn main() {
+    let p = P { x: 1 };
+    let q = Plain { x: 1 };
+    let s = format(p, G);
+    let t = format(q, G);
+    append(&G, p);
+    append(&G, q);
+    let v = &L;
+    print(p);
+    print(v.len, "\n");
+    let w = &L;
+    print(q);
+    print(w.len, "\n");
+    let a = E { x: 1 };
+    let u = &L;
+    let same = a == a;
+    print(u.len, same, "\n");
+    let c = C { s: format("c") };
+    let z = &L;
+    let d = clone(c);
+    print(z.len, "\n");
+    show(&q);
+    free(s);
+    free(t);
+}
+
+// error: traits_globals.kl:36:5: error: a view of `L`, a top-level variable that owns memory, is in use across this call to the program's `impl Display`s that `print` may run
+// error: traits_globals.kl:43:13: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display for P` that `format` may run
+// error: traits_globals.kl:45:5: error: a view of `G`, a top-level variable that owns memory, is in use across this call to the `impl Display for P` that `append` may run
+// error: traits_globals.kl:48:5: error: a view of `L`, a top-level variable that owns memory, is in use across this call to the `impl Display for P` that `print` may run
+// error: traits_globals.kl:55:16: error: a view of `L`, a top-level variable that owns memory, is in use across this call to the `impl PartialEq for E` that `==` may run
+// error: traits_globals.kl:59:13: error: a view of `L`, a top-level variable that owns memory, is in use across this call to the `impl Clone for C` that `clone` may run
+// no-error: traits_globals.kl:44:
+// no-error: traits_globals.kl:46:
+// no-error: traits_globals.kl:51:

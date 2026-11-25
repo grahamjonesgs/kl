@@ -1,0 +1,88 @@
+// The review of milestone W (core M-2): a part's `Drop` runs after its
+// owner's, also when the owner has a `Drop` of its own, whatever else the
+// program drops: a field, a generic struct's field, the elements of a
+// `[dyn]` array, a box's target, an enum's payload, an `Option`'s.
+
+struct Tok { id: i64 }
+
+impl Drop for Tok {
+    fn drop(var self) {
+        print("drop tok ", self.id, "\n");
+    }
+}
+
+struct Outer { t: Tok, name: String }
+
+impl Drop for Outer {
+    fn drop(var self) {
+        print("drop outer ", self.name, "\n");
+    }
+}
+
+struct Guard<T> { v: T }
+
+impl<T> Drop for Guard<T> {
+    fn drop(var self) {
+        print("drop guard\n");
+    }
+}
+
+enum Slot {
+    Empty,
+    Full(Tok, Option<Tok>),
+}
+
+impl Drop for Slot {
+    fn drop(var self) {
+        print("drop slot\n");
+    }
+}
+
+struct Deep { o: Outer, b: box Guard<Tok> }
+
+impl Drop for Deep {
+    fn drop(var self) {
+        print("drop deep\n");
+    }
+}
+
+fn gdrop<T>(x: T) {
+    drop(x);
+}
+
+fn main() {
+    drop(Outer { t: Tok { id: 1 }, name: format("a") });
+    drop(Guard { v: Tok { id: 2 } });
+    var xs: [dyn]Guard<Tok> = [];
+    append(&xs, Guard { v: Tok { id: 3 } });
+    append(&xs, Guard { v: Tok { id: 4 } });
+    drop(xs);
+    drop(Slot.Full(Tok { id: 5 }, Some(Tok { id: 6 })));
+    // (`Slot.Empty`'s bytes are all zero: its `Drop` doesn't run.)
+    let s = Slot.Empty;
+    drop(s);
+    var g = alloc(Guard<Tok>);
+    g.v = Tok { id: 8 };
+    drop(Deep { o: Outer { t: Tok { id: 7 }, name: format("b") }, b: g });
+    gdrop(Guard { v: Guard { v: Tok { id: 9 } } });
+}
+
+// out: drop outer a
+// out: drop tok 1
+// out: drop guard
+// out: drop tok 2
+// out: drop guard
+// out: drop tok 3
+// out: drop guard
+// out: drop tok 4
+// out: drop slot
+// out: drop tok 5
+// out: drop tok 6
+// out: drop deep
+// out: drop outer b
+// out: drop tok 7
+// out: drop guard
+// out: drop tok 8
+// out: drop guard
+// out: drop guard
+// out: drop tok 9

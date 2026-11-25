@@ -1,0 +1,167 @@
+// Milestone W: the program's own implementations of the prelude's traits
+// (plan §25.3-§25.5): `PartialEq`, `Clone`, `Debug` and `Display`, used by
+// the operations directly and inside the automatic ones of other types.
+
+var EQS: i64 = 0;
+
+/// Equal when the numbers are, whatever the notes say.
+struct Money { cents: i64, note: String }
+
+impl PartialEq for Money {
+    fn eq(self, other: *const Money) -> bool {
+        EQS += 1;
+        self.cents == other.cents
+    }
+}
+
+impl Eq for Money {}
+
+impl Debug for Money {
+    fn fmt(self, f: *Formatter) {
+        f.write("$", self.cents / 100, ".", self.cents % 100 / 10, self.cents % 10);
+    }
+}
+
+/// Holds a Money: its automatic `==` and printing use Money's.
+struct Wallet { owner: str, cash: Money }
+
+/// A tree of boxes, compared by content (a box's `==` is its address).
+enum Tree { Leaf(i64), Node(box Tree, box Tree) }
+
+impl PartialEq for Tree {
+    fn eq(self, other: *const Tree) -> bool {
+        match *self {
+            Tree.Leaf(a) => match *other {
+                Tree.Leaf(b) => a == b,
+                _ => false,
+            },
+            Tree.Node(l, r) => match *other {
+                Tree.Node(m, s) => *l == *m && *r == *s,
+                _ => false,
+            },
+        }
+    }
+    fn ne(self, other: *const Tree) -> bool {
+        print("(ne) ");
+        !self.eq(other)
+    }
+}
+
+/// A C-like enum with its own `==` and order: by strength, not tag.
+enum Suit: u8 { Clubs, Diamonds, Hearts, Spades }
+
+impl PartialEq for Suit {
+    fn eq(self, other: *const Suit) -> bool {
+        (*self as u8) % 2 == (*other as u8) % 2
+    }
+}
+
+impl PartialOrd for Suit {
+    fn partial_cmp(self, other: *const Suit) -> Option<cmp.Ordering> {
+        let a = (*self as u8) % 2;
+        let b = (*other as u8) % 2;
+        Some(a.cmp(&b))
+    }
+}
+
+/// A user `Clone` that counts, on a generic type.
+var CLONES: i64 = 0;
+
+struct Cell<T> { v: T }
+
+impl<T: Clone> Clone for Cell<T> {
+    fn clone(self) -> Cell<T> {
+        CLONES += 1;
+        Cell { v: clone(self.v) }
+    }
+}
+
+/// `Display` at the top, `Debug` inside.
+struct Temp { deg: i64 }
+
+impl Display for Temp {
+    fn fmt(self, f: *Formatter) {
+        f.write(self.deg, " C");
+    }
+}
+
+impl Debug for Temp {
+    fn fmt(self, f: *Formatter) {
+        f.write("Temp(");
+        f.write_debug(self.deg, "deg");
+        f.write(")");
+    }
+}
+
+/// A raw slice compared by its own `eq` (in `unsafe` there), so a struct
+/// holding one compares outside `unsafe`.
+struct Raw { b: []raw u8 }
+
+impl PartialEq for Raw {
+    fn eq(self, other: *const Raw) -> bool {
+        unsafe { self.b == other.b }
+    }
+}
+
+struct Outer { r: Raw, n: i64 }
+
+fn same<T: Eq>(a: *const T, b: *const T) -> bool {
+    *a == *b
+}
+
+use cmp;
+
+fn main() {
+    let a = Money { cents: 150, note: format("a") };
+    let b = Money { cents: 150, note: format("b") };
+    print(a == b, " ", a != b, " ", same(&a, &b), "\n");
+    let w = Wallet { owner: "ann", cash: Money { cents: 5, note: format("w") } };
+    let v = Wallet { owner: "ann", cash: Money { cents: 5, note: format("v") } };
+    print(w == v, " ", w, "\n");
+    let t = (Money { cents: 1, note: format("t") }, 2);
+    let u = (Money { cents: 1, note: format("u") }, 2);
+    print(t == u, "\n");
+    var xs: [dyn]Money = [];
+    append(&xs, Money { cents: 7, note: format("x") });
+    EQS = 0;
+    print(xs[..] == xs[..], " ", EQS, "\n");
+    let x = Tree.Node(alloc(Tree), alloc(Tree));
+    let y = Tree.Node(alloc(Tree), alloc(Tree));
+    print(x == y, " ", x != y, "\n");
+    let h = Suit.Hearts;
+    let c = Suit.Clubs;
+    let s = Suit.Spades;
+    print(h == c, " ", h == s, " ", s > c, " ", c < h, "\n");
+    let cell = Cell { v: format("hi") };
+    let copy = clone(cell);
+    let ints = Cell { v: 3 };
+    let ic = clone(ints);
+    print(copy.v, " ", ic.v, " ", CLONES, "\n");
+    let tp = Temp { deg: 21 };
+    print(tp, " ", Some(tp), "\n");
+    let msg = format(tp, " / ", w);
+    var log: String = [];
+    append(&log, tp, " ", [tp]);
+    print(msg, " | ", log, "\n");
+    let bytes = "xyz";
+    let o1 = Outer { r: Raw { b: bytes as []raw u8 }, n: 1 };
+    let o2 = Outer { r: Raw { b: bytes as []raw u8 }, n: 1 };
+    print(o1 == o2, "\n");
+    assert_eq(a, b);
+    let r: Result<i64, Money> = Ok(1);
+    print(r.unwrap(), "\n");
+    free(msg);
+    free(log);
+}
+
+// out: true false true
+// out: true Wallet { owner: "ann", cash: $0.05 }
+// out: true
+// out: true 1
+// out: true (ne) false
+// out: true false true false
+// out: hi 3 1
+// out: 21 C Some(Temp(21"deg"))
+// out: 21 C / Wallet { owner: "ann", cash: $0.05 } | 21 C [Temp(21"deg")]
+// out: true
+// out: 1

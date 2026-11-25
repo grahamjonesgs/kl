@@ -1,0 +1,11 @@
+use geo;
+
+pub trait Shape {
+    fn area(self) -> i64;
+}
+
+impl Shape for geo.Point {
+    fn area(self) -> i64 {
+        self.x * self.y
+    }
+}

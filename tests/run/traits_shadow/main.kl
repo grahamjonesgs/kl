@@ -1,0 +1,36 @@
+// Milestone W: programs written for U keep working (plan §25.3, M1, M2):
+// the prelude's new names, `Drop`, `Formatter`, `drop` and `cmp` (and
+// cmp's `Ordering`), are hidden by a program's own.
+use cmp;
+use store.{Cell, drop};
+
+struct Drop { x: i64 }
+struct Formatter { width: i64 }
+enum Ordering: i8 { Less = -1, Equal = 0, Greater = 1 }
+
+fn apply(drop: fn(i64) -> i64, x: i64) -> i64 {
+    drop(x)
+}
+
+fn twice(x: i64) -> i64 {
+    x * 2
+}
+
+fn main() {
+    let d = Drop { x: 1 };
+    let f = Formatter { width: 8 };
+    print(d.x, " ", f.width, " ", Ordering.Less, " ", Some(Ordering.Greater), "\n");
+    print(cmp.bigger(1, 2), "\n");
+    var c = alloc(Cell);
+    c.v = 7;
+    drop(c);
+    print(apply(twice, 4), "\n");
+    let drop = 5;
+    print(drop, "\n");
+}
+
+// out: 1 8 Less Some(Greater)
+// out: 2
+// out: store.drop 7
+// out: 8
+// out: 5

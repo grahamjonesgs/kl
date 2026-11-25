@@ -1,0 +1,16 @@
+// Milestone W's review (core m-6): `drop` in a handler through generic
+// code names the instance with its type arguments as written
+// (`gdrop<Option<box i64>>`, not the symbol's `box:i64`).
+
+fn gdrop<T>(x: T) { drop(x); }
+
+every 20 ms {
+    let b: Option<box i64> = None;
+    gdrop(b);
+}
+
+fn main() {}
+
+// error: traits_review_b_names_drop.kl:7:1: error: the `every` handler drops an `Option<box i64>` here, through generic code, and that frees memory
+// error: traits_review_b_names_drop.kl:5:21: note: `drop` of an `Option<box i64>` is in `gdrop<Option<box i64>>`
+// no-error: box:

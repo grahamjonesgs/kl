@@ -88,6 +88,8 @@ pub enum Kind {
     Enum,
     Fn,
     Method,
+    /// A trait (milestone W).
+    Trait,
 }
 
 impl Kind {
@@ -100,6 +102,7 @@ impl Kind {
             Kind::Enum => "enum",
             Kind::Fn => "function",
             Kind::Method => "method",
+            Kind::Trait => "trait",
         }
     }
 }
@@ -112,6 +115,9 @@ pub struct Member {
     pub sig: Vec<Piece>,
     pub doc: Doc,
     pub line: usize,
+    /// The page whose source holds it, if not its item's (an `impl` in
+    /// another module, milestone W's review).
+    pub at: Option<usize>,
 }
 
 /// A documented item.
@@ -133,6 +139,9 @@ pub struct Item {
     pub methods: Vec<Item>,
     /// `unsafe`, `C function`, `exported to C`, `associated function`.
     pub badges: Vec<&'static str>,
+    /// A type's trait implementations: its `impl`s, in any module, and its
+    /// derives (milestone W's review, T12).
+    pub impls: Vec<Member>,
 }
 
 #[derive(Clone, Debug)]
@@ -216,27 +225,6 @@ pub struct Set {
 }
 
 const PRIMITIVES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String"];
-
-/// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
-/// bound linked to the built-ins page (milestone U); nothing for none.
-fn generics_pieces(list: &[ast::GenericParam]) -> Vec<Piece> {
-    if list.is_empty() {
-        return Vec::new();
-    }
-    let mut out = vec![piece("<", "", None)];
-    for (k, gp) in list.iter().enumerate() {
-        if k > 0 {
-            out.push(piece(", ", "", None));
-        }
-        out.push(piece(&gp.name.name, "type", None));
-        for (j, b) in gp.bounds.iter().enumerate() {
-            out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
-            out.push(piece(&b.name, "type", builtin_link(&b.name)));
-        }
-    }
-    out.push(piece(">", "", None));
-    out
-}
 
 fn builtin_link(name: &str) -> Option<Link> {
     doc_builtins::find(name).map(|b| Link { page: None, anchor: b.id.to_string() })
@@ -363,6 +351,12 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
     let mut pages: Vec<Page> = Vec::new();
     let mut used_files: Vec<String> = vec!["index".into(), "builtins".into()];
     for (m, info) in mods.list.iter().enumerate().skip(first) {
+        // The prelude (milestone W) has no page of its own (the built-ins
+        // page shows it); lib/cmp.kl has one when the program uses it.
+        if crate::modules::internal(&info.name) && !(info.name == crate::modules::CMP && mods.list.iter().any(|x| x.uses.iter().any(|(_, d, _)| *d == Some(m)) && !crate::modules::internal(&x.name))) {
+            continue;
+        }
+        let info = &crate::modules::ModInfo { name: crate::modules::shown_key(&format!("{}.", info.name)).trim_end_matches('.').to_string(), ..info.clone() };
         let mut base = file_safe(&info.name);
         while used_files.contains(&base) {
             base.push_str("-module");
@@ -414,6 +408,11 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             AstItem::Fn(f) if f.test.is_none() && f.method.is_none() && shown(f.public) => {
                 targets.insert(f.name.name.clone(), link(format!("fn.{}", bare(&f.name.name))).unwrap());
             }
+            // A trait (milestone W's review, T12): a bound or an `impl`
+            // naming it links to its entry.
+            AstItem::Trait(t) if shown(t.public) => {
+                targets.insert(t.name.name.clone(), link(format!("trait.{}", bare(&t.name.name))).unwrap());
+            }
             AstItem::Global(g) if shown(g.public) => {
                 let k = if g.mutable || g.extern_.is_some() { "var" } else { "const" };
                 targets.insert(g.name.name.clone(), link(format!("{k}.{}", bare(&g.name.name))).unwrap());
@@ -457,6 +456,47 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         let full = |n: &str| if program { n.to_string() } else { format!("{modname}.{n}") };
         match it {
             AstItem::Fn(f) if f.test.is_some() => {}
+            // Traits and their `impl`s (milestone W): W4.
+            AstItem::Fn(f) if f.method.as_ref().is_some_and(|m| m.trait_.is_some()) => {}
+            // A trait (milestone W): its signature, its methods (members:
+            // each declaration as written), and its implementations in the
+            // program and its modules.
+            AstItem::Trait(t) => {
+                if !shown(t.public) {
+                    set.pages[p].hidden += 1;
+                    continue;
+                }
+                let name = bare(&t.name.name).to_string();
+                let line = line_of(src, t.name.span);
+                let mut sig = kw_pieces(t.public, &["trait"]);
+                sig.push(piece(&name, "dev", None));
+                if !t.supers.is_empty() {
+                    let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&x.name).into_owned()).collect();
+                    sig.push(piece(&format!(": {}", ss.join(" + ")), "", None));
+                }
+                let mut members = Vec::new();
+                for m in &t.methods {
+                    let ml = line_of(src, m.span);
+                    let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().trim_end_matches('{').trim().to_string()).unwrap_or_default();
+                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml, at: None });
+                }
+                // (Its implementations, in every module, come below.)
+                set.pages[p].items.push(Item {
+                    kind: Kind::Trait,
+                    full: full(&name),
+                    id: format!("trait.{name}"),
+                    sig,
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: t.public,
+                    members,
+                    methods: Vec::new(),
+                    badges: Vec::new(),
+                    impls: Vec::new(),
+                    name,
+                });
+            }
+            AstItem::Impl(_) => {}
             AstItem::Fn(f) if f.method.is_some() => {
                 // Its type's targets hold it if it is shown (pub, or
                 // --private) and its type is documented.
@@ -482,7 +522,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig = Vec::new();
                 if md.generics.iter().any(|g| !g.bounds.is_empty()) {
                     sig.push(piece("impl", "kw", None));
-                    sig.extend(generics_pieces(&md.generics));
+                    sig.extend(set.generics_pieces(&md.generics));
                     sig.push(piece(&format!(" {}<{}>\n", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
                 }
                 sig.extend(set.fn_sig(src, f, name, Some(ty)));
@@ -498,6 +538,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     members: Vec::new(),
                     methods: Vec::new(),
                     badges,
+                    impls: Vec::new(),
                 };
                 methods.push((ty.to_string(), item));
             }
@@ -529,6 +570,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     members: Vec::new(),
                     methods: Vec::new(),
                     badges,
+                    impls: Vec::new(),
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -544,7 +586,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig: Vec<Piece> = s.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
                 sig.extend(kw_pieces(s.public, &[if s.union.is_some() { "union" } else { "struct" }]));
                 sig.push(piece(&name, "dev", None));
-                sig.extend(generics_pieces(&s.generics));
+                sig.extend(set.generics_pieces(&s.generics));
                 let mut members = Vec::new();
                 if s.fields.is_empty() {
                     sig.push(piece(" {}", "", None));
@@ -568,7 +610,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                         continue;
                     }
                     let fl = line_of(src, f.name.span);
-                    members.push(Member { name: f.name.name.clone(), id: format!("field.{name}.{}", f.name.name), sig: ms, doc: doc_above(&lines, fl), line: fl });
+                    members.push(Member { name: f.name.name.clone(), id: format!("field.{name}.{}", f.name.name), sig: ms, doc: doc_above(&lines, fl), line: fl, at: None });
                 }
                 if !s.fields.is_empty() {
                     sig.push(piece("}", "", None));
@@ -584,6 +626,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     members,
                     methods: Vec::new(),
                     badges: Vec::new(),
+                    impls: Vec::new(),
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -595,9 +638,12 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 }
                 let name = bare(&e.name.name).to_string();
                 let line = line_of(src, e.name.span);
-                let mut sig = kw_pieces(e.public, &["enum"]);
+                // `#[derive(...)]` as written, as a struct's attributes are
+                // (milestone W's review, T15).
+                let mut sig: Vec<Piece> = e.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
+                sig.extend(kw_pieces(e.public, &["enum"]));
                 sig.push(piece(&name, "dev", None));
-                sig.extend(generics_pieces(&e.generics));
+                sig.extend(set.generics_pieces(&e.generics));
                 if let Some(t) = &e.tag {
                     sig.push(piece(": ", "", None));
                     set.ty_pieces(src, t, None, &mut sig);
@@ -624,7 +670,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     sig.extend(ms.iter().cloned());
                     sig.push(piece(",\n", "", None));
                     let vl = line_of(src, v.name.span);
-                    members.push(Member { name: v.name.name.clone(), id: format!("variant.{name}.{}", v.name.name), sig: ms, doc: doc_above(&lines, vl), line: vl });
+                    members.push(Member { name: v.name.name.clone(), id: format!("variant.{name}.{}", v.name.name), sig: ms, doc: doc_above(&lines, vl), line: vl, at: None });
                 }
                 if !e.variants.is_empty() {
                     sig.push(piece("}", "", None));
@@ -640,6 +686,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     members,
                     methods: Vec::new(),
                     badges: Vec::new(),
+                    impls: Vec::new(),
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -685,6 +732,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     members: Vec::new(),
                     methods: Vec::new(),
                     badges: if g.extern_.is_some() { vec!["C global"] } else { Vec::new() },
+                    impls: Vec::new(),
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -694,6 +742,62 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 set.pages[p].devices.push(dev);
             }
             AstItem::Interrupt(_) | AstItem::Every(_) => {}
+        }
+    }
+    // Trait implementations (milestone W's review, T12): each `impl`, of
+    // the program and its modules, on its trait's entry and on its type's
+    // (an `impl` of the prelude's trait on its type's only); each derive on
+    // its type's.
+    for it in &module.items {
+        match it {
+            AstItem::Impl(i) => {
+                let Some(at) = set.pages.iter().position(|pg| pg.m == set.mods.at(i.span.lo)) else { continue };
+                let line = line_of(src, i.span);
+                let tl = set.trait_link(&i.trait_.name, i.trait_.span.lo);
+                let mut sig = vec![piece("impl", "kw", None)];
+                sig.extend(set.generics_pieces(&i.generics));
+                sig.push(piece(" ", "", None));
+                sig.push(piece(&crate::modules::shown_key(&i.trait_.name), "type", tl.clone()));
+                sig.push(piece(" ", "", None));
+                sig.push(piece("for", "kw", None));
+                sig.push(piece(" ", "", None));
+                set.ty_pieces(src, &i.head, None, &mut sig);
+                let text: String = sig.iter().map(|x| x.text.as_str()).collect();
+                if let Some(tl) = tl.filter(|l| l.page.is_some())
+                    && let Some(tr) = set.entry_mut(&tl)
+                {
+                    let id = format!("impl.{}.{}", tr.name, i.id);
+                    tr.members.push(Member { name: text.clone(), id, sig: sig.clone(), doc: Doc::default(), line, at: Some(at) });
+                }
+                // On the type's entry, if the trait is documented.
+                if set.trait_link(&i.trait_.name, i.trait_.span.lo).is_some()
+                    && let Some(ty) = set.type_entry(&i.head)
+                    && let Some(e) = set.entry_mut(&ty)
+                {
+                    let id = format!("trait-impl.{}.{}", e.name, i.id);
+                    e.impls.push(Member { name: text, id, sig, doc: Doc::default(), line, at: Some(at) });
+                }
+            }
+            AstItem::Struct(_) | AstItem::Enum(_) => {
+                let (name, attrs, on) = match it {
+                    AstItem::Struct(x) => (&x.name, &x.attrs, "a struct"),
+                    AstItem::Enum(x) => (&x.name, &x.attrs, "an enum"),
+                    _ => unreachable!(),
+                };
+                let Some(l) = set.lookup(&name.name) else { continue };
+                let derived = crate::attrs::derives(attrs, on, &mut Diags::default());
+                let Some(e) = set.entry_mut(&l) else { continue };
+                let ename = e.name.clone();
+                let mut list = Vec::new();
+                for d in derived {
+                    let sig = vec![piece("#[derive(", "kw", None), piece(&d.name, "type", builtin_link(&d.name).filter(|l| l.anchor.starts_with("bound."))), piece(")]", "kw", None)];
+                    list.push(Member { name: format!("#[derive({})]", d.name), id: format!("derive.{ename}.{}", d.name), sig, doc: Doc::default(), line: line_of(src, d.span), at: None });
+                }
+                // The derives first, as written above the type.
+                let e = set.entry_mut(&l).unwrap();
+                e.impls.splice(0..0, list);
+            }
+            _ => {}
         }
     }
     // Each anchor once per page (a program with errors may define a name
@@ -711,6 +815,9 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         for it in &mut page.items {
             once(&mut it.id);
             for m in &mut it.members {
+                once(&mut m.id);
+            }
+            for m in &mut it.impls {
                 once(&mut m.id);
             }
         }
@@ -830,6 +937,8 @@ fn item_span(it: &AstItem) -> Span {
         AstItem::Global(g) => g.name.span,
         AstItem::Interrupt(d) => d.span,
         AstItem::Every(e) => e.span,
+        AstItem::Trait(t) => t.name.span,
+        AstItem::Impl(i) => i.span,
     }
 }
 
@@ -954,6 +1063,57 @@ impl Set {
         self.targets.get(key).cloned()
     }
 
+    /// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
+    /// bound linked: to the program's trait (milestone W's review), or to
+    /// the built-ins page (milestone U); nothing for none.
+    fn generics_pieces(&self, list: &[ast::GenericParam]) -> Vec<Piece> {
+        if list.is_empty() {
+            return Vec::new();
+        }
+        let mut out = vec![piece("<", "", None)];
+        for (k, gp) in list.iter().enumerate() {
+            if k > 0 {
+                out.push(piece(", ", "", None));
+            }
+            out.push(piece(&gp.name.name, "type", None));
+            for (j, b) in gp.bounds.iter().enumerate() {
+                out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+                let link = self.program_trait(&b.name, b.span.lo).or_else(|| builtin_link(&b.name));
+                out.push(piece(&crate::modules::shown_key(&b.name), "type", link));
+            }
+        }
+        out.push(piece(">", "", None));
+        out
+    }
+
+    /// The entry of the documented trait of the program that `name`,
+    /// written at `pos`, names (milestone W).
+    fn program_trait(&self, name: &str, pos: u32) -> Option<Link> {
+        self.lookup(&self.mods.key(name, pos)).filter(|l| l.anchor.starts_with("trait."))
+    }
+
+    /// Where the trait `name` written at `pos` is documented: the
+    /// program's trait's entry, or the prelude's on the built-ins page.
+    fn trait_link(&self, name: &str, pos: u32) -> Option<Link> {
+        self.program_trait(name, pos).or_else(|| if name.contains('.') { None } else { builtin_link(name).filter(|l| l.anchor.starts_with("bound.")) })
+    }
+
+    /// The documented struct, union or enum that type `t` (written at its
+    /// position) has at its head: (page, anchor).
+    fn type_entry(&self, t: &TypeExpr) -> Option<Link> {
+        let (n, pos) = match &t.kind {
+            TypeExprKind::Name(n) => (n.as_str(), t.span.lo),
+            TypeExprKind::Generic(id, _) => (id.name.as_str(), id.span.lo),
+            _ => return None,
+        };
+        self.lookup(&self.mods.key(n, pos)).filter(|l| l.anchor.starts_with("struct.") || l.anchor.starts_with("enum."))
+    }
+
+    /// The entry `l` names (its page's item with that anchor).
+    fn entry_mut(&mut self, l: &Link) -> Option<&mut Item> {
+        self.pages.get_mut(l.page?)?.items.iter_mut().find(|i| i.id == l.anchor)
+    }
+
     /// A type as pieces, its names linked. `self_ty`: the key `Self`
     /// stands for.
     fn ty_pieces(&self, src: &Source, t: &TypeExpr, self_ty: Option<&str>, out: &mut Vec<Piece>) {
@@ -1059,7 +1219,7 @@ impl Set {
         let mut head = kw_pieces(f.public, &words);
         head.push(piece(name, "fn", None));
         // Its type parameters and their bounds (milestone U).
-        head.extend(generics_pieces(&f.generics));
+        head.extend(self.generics_pieces(&f.generics));
         let recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         let mut params: Vec<Vec<Piece>> = Vec::new();
         for (k, p) in f.params.iter().enumerate() {

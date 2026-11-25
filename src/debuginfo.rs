@@ -124,6 +124,21 @@ impl Di {
         ))
     }
 
+    /// The DISubprogram of a function klc makes for a type, named `name`
+    /// (milestone W's review, T20: `drop<Holder>`, so that a backtrace
+    /// through it shows what it is): internal, artificial, at line 0 of the
+    /// program's file. No linkage name (its symbol, `kl.drop.1`), which
+    /// lldb would show instead.
+    pub fn helper(&mut self, src: &Source, name: &str) -> usize {
+        let file = self.file(src, 0);
+        let st = self.node("!DISubroutineType(types: !{null})");
+        self.node(&format!(
+            "distinct !DISubprogram(name: {}, scope: !{file}, file: !{file}, line: 0, type: !{st}, scopeLine: 0, flags: DIFlagPrototyped | DIFlagArtificial, spFlags: DISPFlagLocalToUnit | DISPFlagDefinition, unit: !{})",
+            mstr(name),
+            self.cu
+        ))
+    }
+
     /// A lexical block inside `scope`, starting at `pos`.
     pub fn lexical_block(&mut self, src: &Source, scope: usize, pos: u32) -> usize {
         let file = self.file(src, pos);
@@ -195,6 +210,8 @@ impl Di {
         self.types.insert(key, id);
         match t {
             Type::Param(_) => unreachable!("a type parameter in debug information"),
+            // Opaque (milestone W): a structure with no members.
+            Type::Formatter => self.define(id, "!DICompositeType(tag: DW_TAG_structure_type, name: \"Formatter\", size: 0, flags: DIFlagFwdDecl)"),
             Type::Int(i) => {
                 // A typedef, named as in Kl: debuggers show a base type by
                 // its C name (`long`).

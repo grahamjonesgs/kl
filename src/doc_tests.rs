@@ -347,3 +347,256 @@ fn language_server_builtins_from_the_table() {
     let (_, doc) = crate::doc_builtins::lsp("unwrap").unwrap();
     assert!(doc.contains("On an `Option`") && doc.contains("On a `Result`"), "{doc}");
 }
+
+/// The pages klc doc makes of a program held in memory: `files` are
+/// (name, text), the first the program's file. (Milestone W's review.)
+fn site_of(files: &[(&str, &str)], private: bool) -> Vec<(String, String)> {
+    let owned: Vec<(String, String)> = files.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let read = move |p: &Path| {
+        let name = p.file_name()?.to_str()?;
+        owned.iter().find(|(n, _)| n == name).map(|(_, t)| Ok(t.clone()))
+    };
+    let fs = Files { library: &crate::driver::library, read: &read, context: &[] };
+    let mut src = Source::new(files[0].0.to_string(), files[0].1.to_string());
+    let mut diags = Diags::default();
+    let module = crate::modules::load(&fs, &mut src, &mut diags);
+    assert!(!diags.has_errors(), "{}", diags.render_all(&src));
+    let set = build(module, &src, &Options { input: Some(PathBuf::from(files[0].0)), lib: false, private });
+    let site = crate::doc_html::site(&set);
+    // Every link reaches a page and an anchor of it.
+    let names: Vec<&str> = site.iter().map(|(n, _)| n.as_str()).collect();
+    for (name, html) in &site {
+        for href in hrefs(html) {
+            let (file, anchor) = href.split_once('#').unwrap_or((href.as_str(), ""));
+            let target = if file.is_empty() { name.as_str() } else { file };
+            assert!(names.contains(&target), "{name}: a link to a missing file: {href}");
+            if !anchor.is_empty() {
+                let page = &site.iter().find(|(n, _)| n == target).unwrap().1;
+                assert!(page.contains(&format!("id=\"{anchor}\"")), "{name}: a link to a missing anchor: {href}");
+            }
+        }
+    }
+    site
+}
+
+fn page<'a>(site: &'a [(String, String)], name: &str) -> &'a str {
+    let html = &site.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no page {name}")).1;
+    html.split("<script>").next().unwrap_or(html)
+}
+
+/// The HTML of the item with anchor `id` on a page: its `<section>`.
+fn section<'a>(html: &'a str, id: &str) -> &'a str {
+    let start = html.find(&format!("<section class=\"item\" id=\"{id}\"")).unwrap_or_else(|| panic!("no item {id}"));
+    let rest = &html[start..];
+    &rest[..rest.find("</section>").unwrap_or(rest.len())]
+}
+
+/// Text without tags (and `&gt;`, `&lt;` and `&amp;` unescaped).
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            c if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")
+}
+
+const TRAITS_MAIN: &str = "use geo;
+
+/// Has an area.
+pub trait Shape {
+    /// The area.
+    fn area(self) -> i64;
+    fn twice(self) -> i64 {
+        self.area() * 2
+    }
+}
+
+/// A square.
+pub struct Square { side: i64 }
+
+/// A stack.
+pub struct Stack<T> { items: [dyn]T }
+
+impl Shape for Square {
+    fn area(self) -> i64 { self.side * self.side }
+}
+
+impl Shape for i64 {
+    fn area(self) -> i64 { *self }
+}
+
+impl<T: Shape> Shape for Stack<T> {
+    fn area(self) -> i64 { 0 }
+}
+
+impl geo.Perim for Square {
+    fn perim(self) -> i64 { 4 * self.side }
+}
+
+/// A version.
+#[derive(PartialOrd, Ord)]
+pub struct Version { major: u32, minor: u32 }
+
+impl Display for Version {
+    fn fmt(self, f: *Formatter) {
+        f.write(self.major, \".\", self.minor);
+    }
+}
+
+/// A level.
+#[derive(PartialOrd, Ord)]
+pub enum Level { Low, High }
+
+/// Holds a name.
+pub struct Holder { name: String }
+
+impl Drop for Holder {
+    fn drop(var self) {}
+}
+
+/// The twice of anything with an area.
+pub fn total<T: Shape>(x: *const T) -> i64 { x.twice() }
+
+fn main() {}
+";
+
+const TRAITS_GEO: &str = "/// Has a perimeter.
+pub trait Perim {
+    fn perim(self) -> i64;
+}
+
+/// A point.
+pub struct Point { x: i64, y: i64 }
+
+impl Perim for Point {
+    fn perim(self) -> i64 { self.x + self.y }
+}
+";
+
+/// Each type's "Trait implementations": its `impl`s in every module, of
+/// the program's traits and the prelude's, and its derives; a trait's
+/// entry lists the `impl`s of every module; a bounded `impl` shows its
+/// bounds; an enum's derive shows (milestone W's review, T12, T15).
+#[test]
+fn traits_review_d_trait_implementations() {
+    let site = site_of(&[("main.kl", TRAITS_MAIN), ("geo.kl", TRAITS_GEO)], false);
+    let main = page(&site, "main.html");
+    let geo = page(&site, "geo.html");
+    let square = plain(section(main, "struct.Square"));
+    assert!(square.contains("Trait implementations"), "{square}");
+    assert!(square.contains("impl Shape for Square") && square.contains("impl geo.Perim for Square"), "{square}");
+    // Linked: the trait's entry, here and on geo's page.
+    let sq = section(main, "struct.Square");
+    assert!(sq.contains("href=\"#trait.Shape\"") && sq.contains("href=\"geo.html#trait.Perim\""), "{sq}");
+    let stack = plain(section(main, "struct.Stack"));
+    assert!(stack.contains("impl<T: Shape> Shape for Stack<T>"), "{stack}");
+    let version = section(main, "struct.Version");
+    let vt = plain(version);
+    assert!(vt.contains("#[derive(PartialOrd)]") && vt.contains("#[derive(Ord)]") && vt.contains("impl Display for Version"), "{vt}");
+    assert!(version.contains("href=\"builtins.html#bound.Display\"") && version.contains("href=\"builtins.html#bound.PartialOrd\""), "{version}");
+    // An enum's derive in its signature, and its implementations.
+    let level = plain(section(main, "enum.Level"));
+    assert!(level.contains("#[derive(PartialOrd, Ord)]\npub enum Level"), "{level}");
+    assert!(level.contains("Trait implementations") && level.contains("#[derive(Ord)]"), "{level}");
+    let holder = plain(section(main, "struct.Holder"));
+    assert!(holder.contains("impl Drop for Holder"), "{holder}");
+    // The trait's entry: every `impl` of it, its methods first.
+    let shape = plain(section(main, "trait.Shape"));
+    let at = |s: &str| shape.find(s).unwrap_or_else(|| panic!("no {s} in {shape}"));
+    assert!(at("fn area") < at("impl Shape for Square") && at("impl Shape for Square") < at("impl Shape for i64") && at("impl Shape for i64") < at("impl<T: Shape> Shape for Stack<T>"), "{shape}");
+    // A module's trait: the `impl`s of the program too, each with its own
+    // source.
+    let perim = section(geo, "trait.Perim");
+    let pt = plain(perim);
+    assert!(pt.contains("impl geo.Perim for Square") && pt.contains("impl Perim for Point"), "{pt}");
+    assert!(perim.contains("href=\"main.kl.html#L") && perim.contains("href=\"geo.kl.html#L"), "{perim}");
+    assert!(plain(section(geo, "struct.Point")).contains("impl Perim for Point"));
+    // A bound naming the program's trait links to it.
+    assert!(section(main, "fn.total").contains("href=\"#trait.Shape\""), "{}", section(main, "fn.total"));
+    // A type without any has no such section.
+    let one = site_of(&[("main.kl", "/// P.\npub struct P { x: i64 }\nfn main() {}\n")], false);
+    assert!(!page(&one, "main.html").contains("Trait implementations"));
+}
+
+/// The built-ins page shows each of the prelude's traits as lib/prelude.kl
+/// declares it, with what an `impl` writes (milestone W's review, T12),
+/// and the guide's chapters are the right ones (T13, D3).
+#[test]
+fn traits_review_d_prelude_traits() {
+    let site = site_of(&[("main.kl", "fn main() {}\n")], false);
+    let b = page(&site, "builtins.html");
+    let ord = plain(section(b, "bound.PartialOrd"));
+    assert!(ord.contains("pub trait PartialOrd: PartialEq {\n    fn partial_cmp(self, other: *const Self) -> Option<cmp.Ordering>;\n    fn lt(self, other: *const Self) -> bool { ... }"), "{ord}");
+    assert!(ord.contains("impl PartialOrd for T { ... } writes partial_cmp; lt, le, gt and ge are provided"), "{ord}");
+    assert!(ord.contains("use cmp;"), "{ord}");
+    let total = plain(section(b, "bound.Ord"));
+    for m in ["fn cmp(self, other: *const Self) -> cmp.Ordering", "fn max(self: Self, other: Self) -> Self", "fn min(", "fn clamp(self: Self, lo: Self, hi: Self) -> Self", "The larger of the two"] {
+        assert!(total.contains(m), "{m}: {total}");
+    }
+    for (id, m) in [("bound.PartialEq", "fn eq(self, other: *const Self) -> bool;"), ("bound.PartialEq", "fn ne("), ("bound.Clone", "fn clone(self) -> Self;"), ("bound.Display", "fn fmt(self, f: *Formatter);"), ("bound.Debug", "fn fmt(self, f: *Formatter);"), ("bound.Drop", "fn drop(var self);"), ("bound.Copy", "pub trait Copy: Clone {}"), ("bound.Eq", "pub trait Eq: PartialEq {}")] {
+        assert!(plain(section(b, id)).contains(m), "{id}: {m}");
+    }
+    assert!(b.contains("id=\"bound.PartialOrd.partial_cmp\""));
+    // Every trait of the prelude and every method of each is shown.
+    let prelude = crate::driver::PRELUDE_KL;
+    for l in prelude.lines() {
+        if let Some(r) = l.strip_prefix("pub trait ") {
+            let name: String = r.chars().take_while(|c| c.is_alphanumeric()).collect();
+            assert!(crate::doc_builtins::prelude_trait(&name).is_some(), "{name}");
+            assert!(b.contains(&format!("id=\"bound.{name}\"")), "{name}");
+        }
+    }
+    let methods = prelude.lines().filter(|l| l.starts_with("    fn ")).count();
+    let shown: usize = ["Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop"].iter().map(|t| crate::doc_builtins::prelude_trait(t).unwrap().1.len()).sum();
+    assert_eq!(methods, shown);
+    // The search finds a method.
+    let idx = &site.iter().find(|(n, _)| n == "builtins.html").unwrap().1;
+    assert!(idx.contains("\"PartialOrd.partial_cmp\""), "no search entry");
+    // The chapters (T13, D3).
+    let prelude_intro = crate::doc_builtins::GROUPS.iter().find(|g| g.0 == "bounds").unwrap().2;
+    assert!(prelude_intro.ends_with("The guide's chapters 10 and 11."), "{prelude_intro}");
+    assert!(b.contains("The guide's reference chapter (20)"));
+    let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide");
+    for f in ["10-generics.md", "11-traits.md", "20-reference.md"] {
+        assert!(guide.join(f).exists(), "{f}");
+    }
+}
+
+/// A doc comment's `drop`, `Drop` and `Formatter` link to the prelude's
+/// on the built-ins page only where they name them: a program's own items
+/// of those names win (milestone W's review, R8).
+#[test]
+fn traits_review_d_own_names_win() {
+    let own = "//! Mentions `drop` and `Formatter`.\n\n/// My own drop; see `Formatter`.\npub fn drop(x: i64) -> i64 {\n    x\n}\n\n/// My own formatter: `drop` it.\npub struct Formatter {\n    w: i64,\n}\n\nfn main() {\n    print(drop(1), \"\\n\");\n}\n";
+    let site = site_of(&[("main.kl", own)], false);
+    let main = page(&site, "main.html");
+    assert!(main.contains("<a href=\"#fn.drop\"><code>drop</code></a>") && main.contains("<a href=\"#struct.Formatter\"><code>Formatter</code></a>"), "{main}");
+    assert!(!main.contains("builtins.html#fn.drop") && !main.contains("builtins.html#type.Formatter"), "{main}");
+    let plain_prog = "/// Frees with `drop`; see `Drop` and `Formatter`.\npub fn helper() -> i64 {\n    1\n}\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", plain_prog)], false);
+    let main = page(&site, "main.html");
+    for l in ["builtins.html#fn.drop", "builtins.html#bound.Drop", "builtins.html#type.Formatter"] {
+        assert!(main.contains(l), "{l}: {main}");
+    }
+}
+
+/// klc doc's (and the guide's) colouring: `trait` is a keyword before a
+/// trait's name, not in a variable's `for trait in xs` or `trait as u8`
+/// (milestone W's review, T22).
+#[test]
+fn traits_review_d_trait_word() {
+    let kw = |src: &str| crate::markdown::tokens(src).iter().filter(|(c, w)| *c == "kw" && *w == "trait").count();
+    assert_eq!(kw("pub trait Shape: Display {}"), 1);
+    assert_eq!(kw("trait Named {}"), 1);
+    assert_eq!(kw("for trait in 0..3 {}"), 0);
+    assert_eq!(kw("let x = trait as u8;"), 0);
+    assert_eq!(kw("let trait = 5;"), 0);
+    // A name that merely starts like `in`: still a trait.
+    assert_eq!(kw("trait Index {}"), 1);
+}

@@ -17,7 +17,7 @@ no npm, no build step.
   `cargo build` is noticed too (the output channel says which was chosen).
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
-  one layout: the guide's chapter 20). A file with syntax errors isn't
+  one layout: the guide's chapter 21). A file with syntax errors isn't
   formatted; edits computed for an older version of the file are dropped.
 - **Rename, signature help and quick fixes** (0.5.0): F2 renames what the
   name refers to in every file of the program (files not open included);
@@ -26,7 +26,7 @@ no npm, no build step.
   changes was edited while klc worked. Signature help appears on `(` and `,`. The light bulb
   (Ctrl+.) offers the checker's mechanical fixes: `unsafe { }` around a
   call, `let` to `var`, a misspelled name, `use m;`, `pub` in a module, and
-  more (the guide's chapter 20).
+  more (the guide's chapter 21).
 - **f64** (0.5.4): `f64` and float literals (`1.5`, `2.5e-3`) are
   highlighted; completion after `x.` on an f64 lists its methods, after
   `f64.` its constants; the debugger shows an f64 as Kl prints it inside a
@@ -55,6 +55,24 @@ no npm, no build step.
   light bulb adds a missing bound; Go to Symbol in Workspace (Ctrl+T)
   lists the program's declarations. The debugger names instances as
   written (`b max<i64>`, `Stack<i64>`).
+- **Traits** (0.7.0): `trait` (only before a name) is highlighted as a
+  keyword with the trait's name as a type's declaration, `impl ... for`
+  headers colour `impl` and `for`, `derive` and the traits it names are
+  highlighted inside `#[derive(...)]`, and the prelude's trait names
+  (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`,
+  `Display`, `Drop`) and `Formatter` as types. Go to Implementation
+  (Ctrl+F12, the extension's provider for the language server's
+  `textDocument/implementation`): from a trait (or a bound, an `impl`
+  header) to its `impl`s and derives, from a trait's method (or a call in
+  generic code) to each `impl`'s, from a call on a known type to the
+  method that answers it, from an `impl`'s method to the trait's
+  declaration, and from `==`, `<`, `print`, `drop`... of a type with its
+  own `impl` to the function it runs. The language server also shows a
+  trait's methods and what answers a call in hovers, completes trait
+  methods after `x.`, `Shape.` and `T.`, traits after `impl ` and in
+  `#[derive(`, and an `impl`'s missing methods, renames a trait's method
+  in the trait, every `impl` and every call, and lists traits and
+  `impl`s in the outline (the guide's chapter 21).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

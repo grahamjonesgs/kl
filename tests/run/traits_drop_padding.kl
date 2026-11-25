@@ -1,0 +1,30 @@
+// Milestone W: the zero test before a `Drop` reads the values, not the
+// padding (which `take` needn't write): a taken element is skipped at -O0
+// as at -O2, a live one whose fd is 0 is not (the guide agent's find).
+struct Conn { fd: i64, open: bool }
+impl Drop for Conn {
+    fn drop(var self) { print("closing ", self.fd, "\n"); }
+}
+struct Wrap { name: String, c: Conn }
+impl Drop for Wrap {
+    fn drop(var self) { print("wrap ", self.name, "\n"); }
+}
+fn main() {
+    var conns: [dyn]Conn = [];
+    append(&conns, Conn { fd: 3, open: true }, Conn { fd: 0, open: true });
+    let first = take(&conns[0]);
+    drop(first);
+    drop(conns);
+    var ws: [dyn]Wrap = [];
+    append(&ws, Wrap { name: format("a"), c: Conn { fd: 7, open: true } });
+    let w = take(&ws[0]);
+    drop(w);
+    drop(ws);
+}
+
+// flags: --leak-check
+// out: closing 3
+// out: closing 0
+// out: wrap a
+// out: closing 7
+// stderr: leak check: 0 allocations outstanding

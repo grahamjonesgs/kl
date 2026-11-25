@@ -1,0 +1,10 @@
+// A module with a private trait in its interface (milestone W).
+trait Secret {
+    fn s(self) -> i64;
+}
+
+pub trait Open: Secret {}
+
+pub fn f<T: Secret>(x: T) -> i64 {
+    0
+}

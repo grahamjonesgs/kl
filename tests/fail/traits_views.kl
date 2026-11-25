@@ -1,0 +1,33 @@
+// Milestone W: the one-input rule through traits (plan §25.10): a type
+// parameter reaches the view targets of its bounds' view-returning
+// methods, and a trait's `Self` those of its own, so each of these could
+// return a view of either view parameter.
+
+trait Named {
+    fn name(self) -> str;
+}
+
+trait Tagged {
+    fn tag(self, s: str) -> str;
+}
+
+trait Pick {
+    fn pick(self, k: *const i64) -> *const i64;
+}
+
+fn label<T: Named>(x: *const T, s: str) -> str {
+    s
+}
+
+// No error: a `Stack<T>` can give a `u8` (a name's), not an `i64`.
+struct Stack<T> { items: [dyn]T }
+
+fn find<T: Named>(s: *const Stack<T>, k: *const i64) -> *const i64 {
+    k
+}
+
+fn main() {}
+
+// error: traits_views.kl:11:29: error: `Tagged.tag` returns a view (str), but has 2 view parameters it could view (`self`, `s`): callers couldn't tell which one the result views
+// error: traits_views.kl:15:37: error: `Pick.pick` returns a view (*const i64), but has 2 view parameters it could view (`self`, `k`): callers couldn't tell which one the result views
+// error: traits_views.kl:18:44: error: `label` returns a view (str), but has 2 view parameters it could view (`x`, `s`): callers couldn't tell which one the result views

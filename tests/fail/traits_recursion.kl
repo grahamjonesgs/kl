@@ -1,0 +1,36 @@
+// Milestone W: monomorphization must end (plan §25.11, D11): a trait's
+// call that gives an `impl` ever bigger types is refused by the
+// expansive-cycle test, whether `Self`'s head is known or the call is on a
+// bare type parameter (the review's cycle through a provided body).
+
+trait Grow {
+    fn grow(self: Self) -> i64;
+}
+
+struct W<T> { x: T }
+
+impl<T: Grow> Grow for W<T> {
+    fn grow(self: Self) -> i64 {
+        let w = W { x: self };
+        w.grow()
+    }
+}
+
+trait Deep {
+    fn deep(self: Self) -> i64 {
+        go(Wrap { x: self })
+    }
+}
+
+struct Wrap<T> { x: T }
+
+impl<T: Deep> Deep for Wrap<T> {}
+
+fn go<U: Deep>(u: U) -> i64 {
+    u.deep()
+}
+
+fn main() {}
+
+// error: traits_recursion.kl:15:9: error: `Grow` gives `T` the type `W<T>` on a path that comes back to it: each instance would need a bigger one, without end
+// error: traits_recursion.kl:21:9: error: `go` gives `U` the type `Wrap<Self>` on a path that comes back to it: each instance would need a bigger one, without end

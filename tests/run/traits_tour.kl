@@ -1,0 +1,78 @@
+// Milestone W: the program of plan §25.1, what W adds in one program.
+use cmp;
+
+/// Something with an area.
+trait Shape {
+    fn area(self) -> i64;
+    fn name(self) -> str;
+    /// Provided: every shape has it unless its `impl` gives its own.
+    fn describe(self) -> String {
+        format(self.name(), " of area ", self.area())
+    }
+}
+
+struct Square { side: i64 }
+struct Rect { w: i64, h: i64 }
+
+impl Shape for Square {
+    fn area(self) -> i64 { self.side * self.side }
+    fn name(self) -> str { "square" }
+}
+
+impl Shape for Rect {
+    fn area(self) -> i64 { self.w * self.h }
+    fn name(self) -> str { "rect" }
+    fn describe(self) -> String { format(self.w, "x", self.h, " rect") }
+}
+
+/// The total area of shapes of one kind.
+fn total<T: Shape>(xs: []const T) -> i64 {
+    var sum = 0;
+    for i in 0..xs.len {
+        sum += xs[i].area();
+    }
+    sum
+}
+
+#[derive(PartialOrd, Ord)]
+struct Version { major: u32, minor: u32, patch: u32 }
+
+impl Display for Version {
+    fn fmt(self, f: *Formatter) {
+        f.write(self.major, ".", self.minor, ".", self.patch);
+    }
+}
+
+struct Named { name: String, tags: [dyn]String }
+
+impl Drop for Named {
+    fn drop(var self) {
+        print("dropping ", self.name, "\n");
+    }
+}
+
+fn main() {
+    let squares = [Square { side: 2 }, Square { side: 3 }];
+    print(total(squares[..]), "\n");                     // 13
+    let r = Rect { w: 2, h: 3 };
+    let d = r.describe();
+    let e = squares[0].describe();
+    print(d, " / ", e, "\n");                           // 2x3 rect / square of area 4
+    free(d);
+    free(e);
+    let a = Version { major: 1, minor: 2, patch: 3 };
+    let b = Version { major: 1, minor: 10, patch: 0 };
+    print(a, " < ", b, ": ", a < b, "\n");              // 1.2.3 < 1.10.0: true
+    print(cmp.max(a, b), " ", a.cmp(&b), "\n");          // 1.10.0 Less
+    print(Some(a), "\n");                                // Some(Version { major: 1, minor: 2, patch: 3 })
+    var n = Named { name: format("n"), tags: [] };
+    append(&n.tags, format("x"));
+    drop(n);                                             // dropping n (then the name, each tag, the array: all freed)
+}
+
+// out: 13
+// out: 2x3 rect / square of area 4
+// out: 1.2.3 < 1.10.0: true
+// out: 1.10.0 Less
+// out: Some(Version { major: 1, minor: 2, patch: 3 })
+// out: dropping n

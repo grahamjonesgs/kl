@@ -465,7 +465,12 @@ impl<'a> Loans<'a> {
         if views.len() > 1 {
             return; // the signature is reported
         }
-        let fname = &crate::names::shown(&self.f.name);
+        // (A trait `impl`'s method by the name users see: milestone W's
+        // review, core m-6.)
+        let fname = &match self.prog.funcs.iter().position(|g| std::ptr::eq(g, self.f)) {
+            Some(id) => self.prog.msg_name(id),
+            None => crate::names::shown(&self.f.name),
+        };
         for &l in st.get(v) {
             let mut anc = BTreeSet::new();
             self.ancestors(l, &mut anc);

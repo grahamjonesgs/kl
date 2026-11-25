@@ -243,8 +243,32 @@ void kl_eprint_bool(int64_t b)
 static int kl_test_mode;
 
 /* "panic at file:line:col: " on stderr, after what was printed. */
+/* A panic is being printed (milestone W): a panic inside a `fmt` called
+   to print a panic's values starts on a line of its own, then exits. */
+static int panicking;
+
+/* How many of the program's own `fmt`s are running (milestone W's review,
+   tools R2): klc's code calls kl_fmt_enter before one and kl_fmt_leave
+   after it. Only a panic inside one starts on a new line; any other
+   nested panic (a checked build's, in klc's own printing code) continues
+   the line, as before W. */
+static int fmt_depth;
+
+void kl_fmt_enter(void)
+{
+	fmt_depth++;
+}
+
+void kl_fmt_leave(void)
+{
+	fmt_depth--;
+}
+
 static void panic_head(const struct kl_loc *loc)
 {
+	if (panicking && fmt_depth > 0)
+		out_str(2, "\n");
+	panicking = 1;
 	flush_stdout();
 	if (kl_test_mode)
 		out_str(2, "\001");

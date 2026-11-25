@@ -95,7 +95,8 @@ fn builtin_sigs(name: &str) -> Vec<SigInfo> {
 /// A function's signature; `on_value`: called as `x.f(...)`, so its
 /// receiver isn't a parameter.
 fn func_sig(a: &Analysis, f: &crate::ide::Sig, on_value: bool) -> SigInfo {
-    let recv = f.method.as_ref().and_then(|m| m.recv);
+    // A method's receiver (milestone R; a trait's, W).
+    let recv = f.method.as_ref().and_then(|m| m.recv).or(f.recv);
     let abi = match f.abi {
         ast::FnAbi::Kl | ast::FnAbi::Intrinsic => "",
         ast::FnAbi::Extern(_) => "extern ",
@@ -294,7 +295,7 @@ fn sigs_in(a: &Analysis, toks: &[Token], open: usize, end: usize) -> Option<Vec<
                         || a.index.uses.iter().any(|(s, d)| s.hi as usize == base_end && matches!(d, Def::Struct(_) | Def::Enum(_)));
                     !is_type
                 };
-                vec![func_sig(a, f, on_value && f.method.as_ref().is_some_and(|m| m.recv.is_some()))]
+                vec![func_sig(a, f, on_value && (f.method.as_ref().is_some_and(|m| m.recv.is_some()) || f.recv.is_some()))]
             }
             Def::Builtin(b) => builtin_sigs(b),
             Def::Variant(eid, i) => {

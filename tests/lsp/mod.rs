@@ -10,6 +10,9 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::KLC;
 
+/// Milestone W's review (agent c): the language server on trait code.
+mod traits_review_c;
+
 /// klc's JSON value, to read the answers of milestone L's requests.
 #[allow(dead_code, unused_imports)]
 #[path = "../../src/json.rs"]
@@ -179,7 +182,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     let uri = format!("file://{}", path.display());
 
     let init = s.request(1, "initialize", r#"{"processId":null,"capabilities":{},"initializationOptions":{"target":"x86_64-linux"}}"#)?;
-    has("initialize", &init, &[r#""renameProvider":{"prepareProvider":true}"#, r#""signatureHelpProvider":{"triggerCharacters":["(",","]"#, r#""codeActionProvider":{"codeActionKinds":["quickfix"]}"#, r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
+    has("initialize", &init, &[r#""renameProvider":{"prepareProvider":true}"#, r#""signatureHelpProvider":{"triggerCharacters":["(",","]"#, r#""codeActionProvider":{"codeActionKinds":["quickfix"]}"#, r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""implementationProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
     s.notify("initialized", "{}");
     open(s, &uri, &text);
     let d = s.diagnostics(&uri)?;
@@ -218,7 +221,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     let d = s.request(13, "textDocument/definition", &at(&uri, pos(&text, "&origin", 0, 2)))?;
     has("definition of a local", &d, &[&format!(r#""start":{{"line":{ol},"character":{oc}}}"#)])?;
     let d = s.request(14, "textDocument/definition", &at(&uri, pos(&text, "Board.leds", 0, 7)))?;
-    has("definition of a register", &d, &["klc/lib/board.kl"])?;
+    has("definition of a register", &d, &["klc/lib/", "/board.kl"])?;
     let (ll, lc) = pos(&text, "LIMIT:", 0, 0);
     let d = s.request(15, "textDocument/definition", &at(&uri, pos(&text, "0..LIMIT", 0, 4)))?;
     has("definition of a constant", &d, &[&format!(r#""start":{{"line":{ll},"character":{lc}}}"#)])?;
@@ -298,9 +301,9 @@ fn script(s: &mut Session) -> Result<(), String> {
     let h = s.request(31, "textDocument/hover", &at(turi, pos(two, "SEG_DP", 0, 2)))?;
     has("hover on a library's constant", &h, &["display.SEG_DP: u8"])?;
     let d = s.request(32, "textDocument/definition", &at(turi, pos(two, "display.text", 0, 9)))?;
-    has("definition in the second library", &d, &["klc/lib/display.kl"])?;
+    has("definition in the second library", &d, &["klc/lib/", "/display.kl"])?;
     let d = s.request(33, "textDocument/definition", &at(turi, pos(two, "Seg7", 0, 1)))?;
-    has("definition in the first library", &d, &["klc/lib/board.kl"])?;
+    has("definition in the first library", &d, &["klc/lib/", "/board.kl"])?;
     let clash = two.replace("fn main", "struct Seg7 {}\nfn main");
     change(s, turi, 2, &clash);
     let d = s.diagnostics(turi)?;
@@ -308,7 +311,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     has(
         "a clash with a library",
         &d,
-        &["`Seg7` is already defined by `use board;`", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#), "klc/lib/board.kl"],
+        &["`Seg7` is already defined by `use board;`", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#), "klc/lib/", "/board.kl"],
     )?;
 
     modules(s)?;
@@ -332,6 +335,8 @@ fn script(s: &mut Session) -> Result<(), String> {
     unions_q2(s)?;
     generics(s)?;
     generics_review(s)?;
+    traits(s)?;
+    traits_review_c::traits_review_c(s)?;
     generics_instance(s)?;
 
     // An unknown request, then a clean exit.
@@ -413,6 +418,58 @@ fn generics(s: &mut Session) -> Result<(), String> {
     let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{ml},"character":{mc}}},"end":{{"line":{ml},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), mc + 5);
     let a = result(s.request(916, "textDocument/codeAction", &ca))?;
     has("the fix adding a bound", &a.to_string(), &[r#""title":"add the bound: `fn max<T: Copy + PartialOrd>`""#, r#""newText":" + PartialOrd""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Trait code (milestone W, plan §25.13): hover on a trait and on a call
+/// of an `impl`'s method, go to definition (to the `impl`'s method) and to
+/// implementation (from the trait and from its method), completion of a
+/// trait's methods (on a value, on a bounded `T`) and of traits as bounds,
+/// the outline.
+fn traits(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/traits");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a trait program", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1200, "textDocument/hover", &at(&uri, pos(&text, "trait Shape", 0, 7)))?;
+    has("hover on a trait", &h, &["trait Shape", "Something with an area."])?;
+    let h = s.request(1201, "textDocument/hover", &at(&uri, pos(&text, "s.area()", 0, 3)))?;
+    has("hover on an impl's method", &h, &["Square.area"])?;
+    let d = s.request(1202, "textDocument/definition", &at(&uri, pos(&text, "s.area()", 0, 3)))?;
+    let (il, ic) = pos(&text, "fn area(self) -> i64 {", 0, 3);
+    has("definition of a call: the impl's method", &d, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#)])?;
+    let i = s.request(1203, "textDocument/implementation", &at(&uri, pos(&text, "trait Shape", 0, 7)))?;
+    let (sl, sc) = pos(&text, "impl Shape for Square", 0, 5);
+    let (rl, rc) = pos(&text, "impl Shape for Rect", 0, 5);
+    has("implementations of a trait", &i, &[&format!(r#""start":{{"line":{sl},"character":{sc}}}"#), &format!(r#""start":{{"line":{rl},"character":{rc}}}"#)])?;
+    let i = s.request(1204, "textDocument/implementation", &at(&uri, pos(&text, "fn area(self) -> i64;", 0, 3)))?;
+    let (r2, c2) = pos(&text, "fn area(self) -> i64 {", 1, 3);
+    has("implementations of a trait's method", &i, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#), &format!(r#""start":{{"line":{r2},"character":{c2}}}"#)])?;
+    let r = s.request(1210, "textDocument/references", &at(&uri, pos(&text, "fn area(self) -> i64;", 0, 3)))?;
+    let (cl, cc) = pos(&text, "s.area()", 0, 2);
+    let (tl, tc) = pos(&text, "self.area()", 0, 5);
+    has("references of a trait's method", &r, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#), &format!(r#""start":{{"line":{r2},"character":{c2}}}"#), &format!(r#""start":{{"line":{cl},"character":{cc}}}"#), &format!(r#""start":{{"line":{tl},"character":{tc}}}"#)])?;
+    let typing = text.replace("    print(s.area()", "    s.
+    print(s.area()");
+    change(s, &uri, 2, &typing);
+    let c = s.request(1205, "textDocument/completion", &at(&uri, pos(&typing, "    s.\n", 0, 6)))?;
+    has("completion of a trait's methods", &c, &[r#""label":"side""#, r#""label":"area""#, r#""label":"twice""#])?;
+    let typing = text.replace("    x.twice()", "    x.\n    x.twice()");
+    change(s, &uri, 3, &typing);
+    let c = s.request(1206, "textDocument/completion", &at(&uri, pos(&typing, "    x.\n", 0, 6)))?;
+    has("completion on a bounded type parameter", &c, &[r#""label":"area""#, r#""label":"twice""#])?;
+    let typing = text.replace("fn total<T: Shape>", "fn total<T: ");
+    change(s, &uri, 4, &typing);
+    let c = s.request(1207, "textDocument/completion", &at(&uri, pos(&typing, "fn total<T: ", 0, 12)))?;
+    has("completion of traits as bounds", &c, &[r#""label":"Shape""#, r#""label":"Ord""#])?;
+    change(s, &uri, 5, &text);
+    let o = s.request(1208, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("the outline", &o, &[r#""name":"Shape""#, r#""name":"impl Shape for Square""#, r#""name":"area""#])?;
+    let init_caps = s.request(1209, "textDocument/hover", &at(&uri, pos(&text, "T: Shape", 0, 4)))?;
+    has("hover on a trait as a bound", &init_caps, &["trait Shape"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
@@ -1065,7 +1122,7 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
     let h = s.request(67, "textDocument/hover", &at(&uri, pos(text, "c.str(c.ptr", 0, 3)))?;
     has("hover on an unsafe fn", &h, &["unsafe fn c.str(p: *const u8) -> str"])?;
     let d = s.request(65, "textDocument/definition", &at(&uri, pos(text, "c.str", 0, 3)))?;
-    has("definition of a library's function", &d, &["klc/lib/c.kl"])?;
+    has("definition of a library's function", &d, &["klc/lib/", "/c.kl"])?;
     let typing = text.replace("    free(s);\n", "    free(s);\n    c.\n");
     change(s, &uri, 2, &typing);
     let c = s.request(66, "textDocument/completion", &at(&uri, pos(&typing, "    c.\n", 0, 6)))?;

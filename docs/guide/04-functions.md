@@ -60,7 +60,7 @@ fn main() {
   can't be named `print`, `alloc`, `free`, `append`, `panic`, `take`, `swap`
   or `clone` (the built-ins).
 - `main` takes no parameters and returns nothing, an `i32` (the exit
-  status), or a `Result<(), E>` (chapter 12).
+  status), or a `Result<(), E>` (chapter 13).
 
 ```kl
 fn is_even(n: u32) -> bool {
@@ -155,7 +155,7 @@ field, element, pointer, global or parameter is a `()`, which would hold
 nothing.
 
 A function that never returns says so with `-> !`: `os.exit` is one
-(chapter 12). Its body must never finish (it ends in a `panic`, a call of
+(chapter 13). Its body must never finish (it ends in a `panic`, a call of
 another `-> !` function, or a `loop` without `break`), and a call of it
 fits wherever any value is expected, since none is ever needed:
 

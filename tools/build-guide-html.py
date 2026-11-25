@@ -200,7 +200,7 @@ def library_reference(letter):
     note = (f'<p class="appendix-note">Appendix {letter}: written by <code>klc doc --lib</code> from the '
             'doc comments of klc\'s libraries (<code>lib/*.kl</code>) and its table of built-ins; '
             'their examples are run by <code>klc test --doc --lib</code>. <code>klc doc</code> '
-            'writes the same as pages with a search box (chapter 11).</p>')
+            'writes the same as pages with a search box (chapter 12).</p>')
     return (f'<section class="chapter" id="x{letter}" aria-label="Library reference">'
             f'<h1>Library reference</h1>{note}{frag}</section>')
 
@@ -245,7 +245,7 @@ KEYWORDS = {
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
-             "Display"],
+             "Display", "Drop", "Formatter"],
     "builtin": ["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
@@ -377,6 +377,9 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
       if (m[1]) cls = "com"; else if (m[2] || m[3]) cls = "str"; else if (m[4]) cls = "attr"; else if (m[5]) cls = "num";
       else {
         var kind = sets[t];
+        // trait is a word only before a name, derive only in `#[`
+        if (t === "trait") kind = /^\s+[A-Za-z_]/.test(src.slice(re.lastIndex)) ? "kw" : "";
+        else if (t === "derive") kind = /#\[\s*$/.test(src.slice(Math.max(0, m.index - 4), m.index)) ? "kw" : "";
         if (kind === "kw") cls = "kw"; else if (kind === "type" || /^[ui]\d+$/.test(t)) cls = "type";
         else if (kind === "const") cls = "const"; else if (kind === "builtin") cls = "fn";
         else if (kind === "attr" && /\b(reg|device|bit|bits)\b|[@:]/.test(src.slice(Math.max(0, m.index - 40), m.index))) cls = "attr";

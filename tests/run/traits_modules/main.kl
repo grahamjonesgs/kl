@@ -1,0 +1,19 @@
+// Milestone W: traits across modules (plan §25.7, §25.13): a trait in one
+// module, `impl`s in the trait's and in the type's modules, used from a
+// third, qualified and brought in by `use m.{Shape}`.
+use shapes.{Shape};
+use geo;
+
+fn main() {
+    let p = geo.Point { x: 2, y: 3 };
+    let n = 4;
+    print(p.area(), " ", n.area(), " ", shapes.twice(&p), " ", Shape.area(&p), "\n");
+    let d = p.describe();
+    print(d, "\n");
+    free(d);
+    print(geo.drop(p), "\n");
+}
+
+// out: 6 16 12 6
+// out: area 6
+// out: 2

@@ -1,0 +1,22 @@
+// Milestone W's review (tools R2): a checked build's panic found while a
+// panic prints its values continues the line, as before W; only a panic
+// inside the program's own `fmt` starts a line of its own
+// (traits_panic_fmt).
+
+struct Point { x: i64, y: i64 }
+
+fn main() {
+    var p = alloc(Point);
+    p.x = 3;
+    let keep = p as *raw Point;
+    free(p);
+    let again = unsafe { keep as box Point };
+    let other = alloc(Point);
+    assert_eq(again, other);
+}
+
+// flags: --checked
+// exit: 101
+// stderr: assertion failed: left == right
+// stderr:   left: panic at 
+// stderr: traits_review_b_checked_panic.kl:15:15: use after free

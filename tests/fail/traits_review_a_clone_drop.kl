@@ -1,0 +1,78 @@
+// The review of milestone W (core M-1, tools D1): a type with a `Drop` is
+// `Clone` only by an `impl Clone` of its own, as in Rust: a copy of its
+// bytes would run its `drop` twice (`CBuf` freeing one pointer twice, a
+// `Conn` closing one descriptor twice). So is a type holding one, through
+// a field, an element, a variant's value or a box, and a `T: Clone` bound
+// isn't met by one.
+
+struct CBuf { p: *raw u8, n: i64 }
+
+impl Drop for CBuf {
+    fn drop(var self) {
+        unsafe {
+            free(self.p);
+        }
+    }
+}
+
+struct Wrap { b: CBuf, s: String }
+
+struct Guard<T> { v: T }
+
+impl<T> Drop for Guard<T> {
+    fn drop(var self) {
+        print("guard\n");
+    }
+}
+
+fn dup<T: Clone>(x: *const T) -> T {
+    clone(*x)
+}
+
+#[derive(Clone)]
+struct D { n: i64 }
+
+impl Drop for D {
+    fn drop(var self) {}
+}
+
+#[derive(Clone)]
+struct DW { d: D }
+
+fn main() {
+    let raw: *raw u8 = alloc(u8) as *raw u8;
+    let a = CBuf { p: raw, n: 1 };
+    let b = clone(a);
+    let w = Wrap { b: a, s: format("x") };
+    let w2 = clone(w);
+    let g = Guard { v: 1 };
+    let g2 = clone(g);
+    let g4 = Clone.clone(&g);
+    let g5 = dup(&g);
+    var xs: [dyn]Guard<i64> = [];
+    let xs2 = clone(xs);
+    let o: Option<Guard<i64>> = None;
+    let o2 = clone(o);
+    let bx = alloc(Guard<i64>);
+    let bx2 = clone(bx);
+    let arr = [Guard { v: 1 }];
+    let arr2 = clone(arr);
+}
+
+// error: traits_review_a_clone_drop.kl:32:10: error: `D` can't be `Clone`: it has a `Drop`
+// error: = note: but a type with a `Drop` is `Clone` only by an `impl Clone` of its own, which makes a copy its `drop` can clean up
+// error: = help: remove the derive and write `impl Clone for D`
+// error: traits_review_a_clone_drop.kl:39:10: error: `DW` can't be `Clone`: its field `d` is a `D`, which isn't `Clone`
+// error: traits_review_a_clone_drop.kl:45:19: error: `clone` can't copy a `CBuf`: it has a `Drop`, and a copy of its bytes would run its `drop` twice
+// error: = note: a type with a `Drop` is `Clone` only by an `impl Clone` of its own, which makes a copy its `drop` can clean up
+// error: = help: implement `Clone` for `CBuf`, or lend the value (a view, `*T`) instead of copying it
+// error: traits_review_a_clone_drop.kl:47:20: error: `clone` can't copy a `Wrap`: it holds a `CBuf`, which has a `Drop`, and a copy of its bytes would run its `drop` twice
+// error: traits_review_a_clone_drop.kl:49:20: error: `clone` can't copy a `Guard<i64>`: it has a `Drop`
+// error: = help: implement `Clone` for `Guard`, or lend
+// error: traits_review_a_clone_drop.kl:50:14: error: `Guard<i64>` isn't `Clone`, which `Clone.clone` needs of `Self`
+// error: = note: a `Guard<i64>` has a `Drop`, so it is `Clone` only by an `impl Clone` of its own: a copy of its bytes would run its `drop` twice
+// error: traits_review_a_clone_drop.kl:51:14: error: `Guard<i64>` isn't `Clone`, which `dup` needs of `T`
+// error: traits_review_a_clone_drop.kl:53:21: error: `clone` can't copy a `[dyn]Guard<i64>`: it holds a `Guard<i64>`, which has a `Drop`
+// error: traits_review_a_clone_drop.kl:55:20: error: `clone` can't copy an `Option<Guard<i64>>`: it holds a `Guard<i64>`, which has a `Drop`
+// error: traits_review_a_clone_drop.kl:57:21: error: `clone` can't copy a `box Guard<i64>`: it holds a `Guard<i64>`, which has a `Drop`
+// error: traits_review_a_clone_drop.kl:59:22: error: `clone` can't copy a `[1]Guard<i64>`: it holds a `Guard<i64>`, which has a `Drop`

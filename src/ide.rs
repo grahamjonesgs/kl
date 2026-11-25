@@ -35,6 +35,8 @@ pub enum Def {
     Builtin(&'static str),
     /// A type parameter (milestone U).
     Param(usize),
+    /// A trait (milestone W).
+    Trait(crate::types::TraitId),
 }
 
 /// A local variable as declared.
@@ -72,6 +74,10 @@ pub struct Sig {
     /// (`impl_generics` of them), then its own.
     pub generics: Vec<usize>,
     pub impl_generics: usize,
+    /// A trait's method or a function of a trait's `impl` (milestone W),
+    /// and its receiver (`method` is None for them).
+    pub trait_fn: Option<crate::names::TraitFn>,
+    pub recv: Option<crate::ast::Recv>,
 }
 
 /// A top-level variable, for hovers.
@@ -110,11 +116,23 @@ pub struct Index {
     /// The type arguments each use of a generic item gives (milestone U):
     /// the name's span, and each parameter with its type.
     pub insts: Vec<(Span, Vec<(usize, Type)>)>,
+    /// The traits and their implementations (milestone W).
+    pub traits: crate::types::Traits,
+    /// The operations that run the program's implementations (milestone
+    /// W's review): `==`, `<` (the operator), `print`, `format`, `append`,
+    /// `f.write`, `clone`, `drop` (the name), each with what answers it
+    /// for each value: the `impl` (index into `traits.impls`) and its
+    /// written function, None for a derive.
+    pub ops: Vec<(Span, OpAnswers)>,
 }
+
+/// What answers an operation for each of its values (`Index::ops`): the
+/// `impl` and its function (None for a derive).
+pub type OpAnswers = Vec<(usize, Option<usize>)>;
 
 impl Index {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
 
     /// The local declared at `decl`.
@@ -148,6 +166,19 @@ fn with(f: impl FnOnce(&mut Index)) {
 /// A name at `span` refers to `def`.
 pub fn use_(span: Span, def: Def) {
     with(|ix| ix.uses.push((span, def)));
+}
+
+/// Is the recorder on (an analysis for the language server)? Work done
+/// only to report to it is skipped otherwise.
+pub fn on() -> bool {
+    INDEX.with(|i| i.borrow().is_some())
+}
+
+/// The operation at `span` runs these implementations (`Index::ops`).
+pub fn op(span: Span, answers: OpAnswers) {
+    if !answers.is_empty() {
+        with(|ix| ix.ops.push((span, answers)));
+    }
 }
 
 /// The generic item named at `span` gets the type arguments `targs` for
@@ -229,12 +260,13 @@ pub fn top_level(g: &Globals) {
         ix.devices = g.devices.clone();
         ix.device_spans = g.device_spans.clone();
         ix.params = g.params.clone();
+        ix.traits = g.traits.clone();
         ix.regs = g.regs.clone();
         ix.funcs = g
             .funcs
             .iter()
             .map(|f| Sig {
-                name: crate::names::shown(&f.key),
+                name: fn_shown(g, f),
                 params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(),
                 ret: f.ret.clone(),
                 span: f.span,
@@ -245,6 +277,8 @@ pub fn top_level(g: &Globals) {
                 variadic: f.variadic,
                 generics: f.generics.clone(),
                 impl_generics: f.impl_generics,
+                trait_fn: f.trait_fn,
+                recv: f.recv,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {
@@ -257,4 +291,19 @@ pub fn top_level(g: &Globals) {
                 extern_: x.extern_,
             }).collect();
     });
+}
+
+/// The name users see for a function (milestone W: a trait `impl`'s
+/// method is `Square.area`, a trait's `Shape.area`; the prelude's bare).
+pub fn fn_shown(g: &Globals, f: &crate::names::FnSig) -> String {
+    match f.trait_fn {
+        Some(crate::names::TraitFn::Impl(i, mi)) => match g.traits.impls.get(i) {
+            Some(im) if im.trait_.0 != usize::MAX => {
+                let m = g.traits.defs[im.trait_.0].methods.get(mi).map_or("?", |m| m.name.as_str());
+                format!("{}.{m}", g.show(&im.ty))
+            }
+            _ => f.key.rsplit("::").next().unwrap_or("").to_string(),
+        },
+        _ => crate::modules::shown_key(&crate::names::shown(&f.key)).into_owned(),
+    }
 }

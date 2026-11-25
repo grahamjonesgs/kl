@@ -1,0 +1,8 @@
+// Milestone W: a private trait can't be a `pub` function's bound or a `pub`
+// trait's supertrait (plan §25.13, `private_in_public`).
+use lib1;
+
+fn main() {}
+
+// error: lib1.kl:6:11: error: `lib1.Open` is a `pub` trait, but its supertrait `lib1.Secret` is private
+// error: lib1.kl:8:10: error: `lib1.f` is a `pub` function, but its bound `lib1.Secret` is a private trait

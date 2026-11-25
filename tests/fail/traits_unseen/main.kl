@@ -1,0 +1,12 @@
+// Milestone W: a trait's methods are found only where the trait is seen
+// (plan §25.8, WD12): `area` is `shapes.Shape`'s, which this file doesn't
+// use (module `draw` does); the fix adds `use shapes;`.
+use geo;
+use draw;
+
+fn main() {
+    let p = geo.Point { x: 2, y: 3 };
+    print(p.area(), draw.twice(&p), "\n");
+}
+
+// error: main.kl:9:13: error: a `geo.Point` has no method `area` here

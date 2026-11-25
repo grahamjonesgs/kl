@@ -397,17 +397,17 @@ impl FnChecker<'_> {
             let mut d = match (&w, t) {
                 (Why::Bound(q, _), Type::Param(_)) => {
                     let qd = &self.g.params[*q];
-                    let has = if qd.written.is_empty() { "no bounds".to_string() } else { format!("the bounds `{}`", qd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) };
-                    Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs: `{shown}` has {has}", b.name()))
+                    let has = if qd.written.is_empty() { "no bounds".to_string() } else { format!("the bounds `{}`", qd.written.iter().map(|b| self.g.trait_name(*b)).collect::<Vec<_>>().join(" + ")) };
+                    Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs: `{shown}` has {has}", self.g.trait_name(b)))
                 }
-                _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", b.name())),
+                _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", self.g.trait_name(b))),
             };
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
                     let qn = &self.g.params[*q].name;
-                    let d = if matches!(t, Type::Param(_)) { d } else { d.note(None, format!("`{qn}` isn't `{}`", qb.name())) };
+                    let d = if matches!(t, Type::Param(_)) { d } else { d.note(None, format!("`{qn}` isn't `{}`", self.g.trait_name(*qb))) };
                     d.help(help.clone()).fix(help, fix)
                 }
                 w => d.note(None, self.why_text(w, t, b)),
@@ -422,8 +422,14 @@ impl FnChecker<'_> {
     fn why_text(&self, w: &Why, t: &Type, b: Bound) -> String {
         let shown = self.show(t);
         match w {
-            Why::Owns => format!("{} owns memory, so it moves", crate::names::a_type(&shown)),
+            Why::Owns => match crate::types::moves_for_drop(t, &self.g.defs()) {
+                // (Milestone W: a type that moves only for a `Drop`.)
+                Some(w) => format!("{} {w}, so it moves", crate::names::a_type(&shown)),
+                None => format!("{} owns memory, so it moves", crate::names::a_type(&shown)),
+            },
             Why::File => "a copy would have the same file descriptor, closed twice".into(),
+            Why::Drop(p) if p == t => format!("{} has a `Drop`, so it is `Clone` only by an `impl Clone` of its own: a copy of its bytes would run its `drop` twice", crate::names::a_code(&shown)),
+            Why::Drop(p) => format!("it holds {}, which has a `Drop` and no `impl Clone`: a copy of its bytes would run its `drop` twice", crate::names::a_code(&self.show(p).to_string())),
             Why::View => format!("{} is a view, which `clone` doesn't copy", crate::names::a_type(&shown)),
             Why::RawSlice => "comparing it reads through a raw slice, which needs `unsafe`".into(),
             Why::Union(u) => format!("it holds the union `{u}`, which has no `==`"),
@@ -431,9 +437,17 @@ impl FnChecker<'_> {
                 Bound::Ord => "an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only".into(),
                 _ => "an f64 may be NaN, which isn't equal to itself: f64 is `PartialEq` only".into(),
             },
+            // Its own `PartialOrd` without an `impl Ord` (milestone W's
+            // review, core NIT 3).
+            Why::NotOrdered if b == Bound::Ord && crate::types::user_impl_of(t, crate::types::TraitId::PartialOrd, &self.g.defs()).is_some_and(|i| !self.g.traits.impls[i].derived) => {
+                format!("{} has its own `PartialOrd`, and no `impl Ord`", crate::names::a_code(&shown))
+            }
             Why::NotOrdered => "`<` orders integers, f64, and strings, arrays and slices of integers".into(),
             Why::Valueless => "it holds nothing".into(),
             Why::Bound(..) => String::new(),
+            Why::NoImpl => format!("{} has no `impl {}`", crate::names::a_code(&shown), self.g.trait_name(b)),
+            Why::UserEq => format!("{shown} has its own `PartialEq`, so it is `Eq` only by `impl Eq for {shown} {{}}`, the program's promise"),
+            Why::ImplBound(i, q, qb) => self.impl_bound_text(*i, *q, *qb, t),
         }
     }
 
@@ -443,7 +457,8 @@ impl FnChecker<'_> {
     pub(super) fn bound_fix(&self, p: ParamId, b: Bound) -> (String, Vec<(Span, String)>) {
         let pd = &self.g.params[p];
         let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
-        let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
+        let bn = self.g.trait_name(b);
+        let edit = if pd.written.is_empty() { format!(": {bn}") } else { format!(" + {bn}") };
         // The list the parameter is in, with the bound.
         let list: Vec<String> = self
             .g
@@ -452,9 +467,9 @@ impl FnChecker<'_> {
             .enumerate()
             .filter(|(_, q)| q.of == pd.of)
             .map(|(i, q)| {
-                let mut bs: Vec<&str> = q.written.iter().map(|b| b.name()).collect();
+                let mut bs: Vec<String> = q.written.iter().map(|b| self.g.trait_name(*b)).collect();
                 if i == p {
-                    bs.push(b.name());
+                    bs.push(bn.clone());
                 }
                 if bs.is_empty() { q.name.clone() } else { format!("{}: {}", q.name, bs.join(" + ")) }
             })
@@ -467,6 +482,14 @@ impl FnChecker<'_> {
                 format!("impl<{}> {ty}<{}>", list.join(", "), names.join(", "))
             }
             ParamOf::Struct(_) | ParamOf::Enum(_) => format!("<{}>", list.join(", ")),
+            // Milestone W.
+            ParamOf::Trait(t) => format!("trait {}", self.g.trait_name(t)),
+            ParamOf::TraitImpl(i) => {
+                let im = &self.g.traits.impls[i];
+                let names: Vec<&str> = im.params.iter().map(|&q| self.g.params[q].name.as_str()).collect();
+                let _ = names;
+                format!("impl<{}> {} for {}", list.join(", "), self.g.trait_name(im.trait_), self.show(&im.ty))
+            }
         };
         (format!("add the bound: `{head}`"), vec![(at, edit)])
     }
@@ -479,10 +502,10 @@ impl FnChecker<'_> {
         let Why::Bound(p, b) = w else { return };
         let pd = &self.g.params[*p];
         let n = pd.name.clone();
-        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", pd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) };
+        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", pd.written.iter().map(|b| self.g.trait_name(*b)).collect::<Vec<_>>().join(" + ")) };
         let (help, fix) = self.bound_fix(*p, *b);
         self.diags.push(
-            Diag::error(span, format!("{what} needs `{n}: {}`", b.name()))
+            Diag::error(span, format!("{what} needs `{n}: {}`", self.g.trait_name(*b)))
                 .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
                 .note(None, format!("a generic function may do with {} only what its bounds allow, so that every type its callers give works", crate::names::a_code(&n)))
                 .help(help.clone())
@@ -743,5 +766,26 @@ pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
                 .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
                 .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
         );
+    }
+}
+
+impl FnChecker<'_> {
+    /// Why a type's arguments don't meet an `impl`'s bounds (milestone W):
+    /// "its `impl<T: Eq> PartialEq for Stack<T>` needs `f64: Eq`".
+    pub(super) fn impl_bound_text(&self, i: usize, q: ParamId, qb: Bound, t: &Type) -> String {
+        let im = &self.g.traits.impls[i];
+        let d = self.g.defs();
+        let args = crate::names::head_args(t, &d);
+        let arg = im.params.iter().position(|&p| p == q).and_then(|k| args.get(k)).map_or_else(|| self.g.params[q].name.clone(), |a| self.show(a).to_string());
+        let ps: Vec<String> = im
+            .params
+            .iter()
+            .map(|&p| {
+                let bs: Vec<String> = self.g.params[p].written.iter().map(|b| self.g.trait_name(*b)).collect();
+                if bs.is_empty() { self.g.params[p].name.clone() } else { format!("{}: {}", self.g.params[p].name, bs.join(" + ")) }
+            })
+            .collect();
+        let head = format!("impl<{}> {} for {}", ps.join(", "), self.g.trait_name(im.trait_), self.show(&im.ty));
+        format!("its `{head}` needs `{arg}: {}`", self.g.trait_name(qb))
     }
 }

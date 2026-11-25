@@ -1,0 +1,40 @@
+// Milestone W's review (core NIT 3): a method of a trait whose `impl` for
+// the type has bounds the type's arguments lack is U's "an `impl`'s
+// bounds at a method call" error, not "has no method".
+
+use cmp;
+
+trait Shape { fn area(self) -> i64; }
+trait Named { fn nm(self) -> i64; }
+
+struct Stack<T> { items: [dyn]T }
+impl<T: Shape> Named for Stack<T> {
+    fn nm(self) -> i64 { self.items.len }
+}
+
+fn h<U>(s: *const Stack<U>) -> i64 { s.nm() }
+
+struct O3 { x: f64 }
+impl PartialEq for O3 { fn eq(self, o: *const O3) -> bool { true } }
+impl PartialOrd for O3 { fn partial_cmp(self, o: *const O3) -> Option<cmp.Ordering> { None } }
+
+struct Wrap<T> { t: T }
+impl<T: PartialEq> PartialEq for Wrap<T> { fn eq(self, o: *const Wrap<T>) -> bool { true } }
+impl<T: Eq> Eq for Wrap<T> {}
+impl<T: PartialOrd> PartialOrd for Wrap<T> { fn partial_cmp(self, o: *const Wrap<T>) -> Option<cmp.Ordering> { None } }
+impl<T: Ord> Ord for Wrap<T> { fn cmp(self, o: *const Wrap<T>) -> cmp.Ordering { cmp.Ordering.Less } }
+
+fn main() {
+    let s: Stack<i64> = Stack { items: [] };
+    print(s.nm(), "\n");
+    let b = Wrap { t: O3 { x: 1.0 } };
+    print(b.cmp(&b), "\n");
+}
+
+// error: traits_review_b_impl_bound.kl:15:38: error: `U` isn't `Shape`, which `Stack<U>.nm` needs: `U` has no bounds
+// error: = help: add the bound: `fn h<U: Shape>`
+// error: traits_review_b_impl_bound.kl:29:11: error: `i64` isn't `Shape`, which `Stack<i64>.nm` needs of `T`
+// error: traits_review_b_impl_bound.kl:11:6: note: the bound is here
+// error: traits_review_b_impl_bound.kl:31:11: error: `O3` isn't `Ord`, which `Wrap<O3>.cmp` needs of `T`
+// no-error: has no method
+// error: = note: an `O3` has its own `PartialOrd`, and no `impl Ord`

@@ -1,0 +1,8 @@
+// A module's own `drop` (the review's t/dropimp, as
+// tests/run/modules_checked/cells.kl has one).
+pub struct Cell { v: i64 }
+
+pub fn drop(c: box Cell) {
+    print("store.drop ", c.v, "\n");
+    free(c);
+}

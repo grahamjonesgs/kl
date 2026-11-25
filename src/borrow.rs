@@ -56,6 +56,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::diag::{Diag, Diags, Span};
+use crate::types::TraitId;
 use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
 use crate::types::{owns, view_like, view_writes, Type, View};
 
@@ -827,6 +828,15 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            // `drop(x)` (milestone W): `x` moves into it; a `Drop` it runs is
+            // a call.
+            H::Drop(x) => {
+                self.expr(x, Mode::Value);
+                if let Some(name) = self.runs_user(&[TraitId::Drop], [&**x].into_iter(), "`drop`") {
+                    self.emit(Ev::Call(e.span, name));
+                }
+                None
+            }
             H::Free(x) => {
                 // `free` is shallow (milestone D): what a box holds isn't
                 // freed. A generic body can't free a `T`, so freeing a box
@@ -849,6 +859,11 @@ impl<'a> Builder<'a> {
                 } else {
                     self.expr(x, Mode::Value);
                 }
+                None
+            }
+            H::Append(p, vals) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) && let Some(name) = self.runs_user(&[TraitId::Debug, TraitId::Display], vals.iter(), "`append`") => {
+                let vs: Vec<&'a hir::Expr> = vals.iter().collect();
+                self.user_op(&vs, Some(p), e.span, &name);
                 None
             }
             H::Append(p, vals) => {
@@ -931,7 +946,21 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
-            H::Equal(_, l, r) | H::Order(_, l, r) => {
+            H::Equal(_, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialEq], [&**l].into_iter(), "`==`") => {
+                self.user_op(&[l, r], None, e.span, &name);
+                None
+            }
+            H::Order(_, l, r) | H::Cmp(false, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialOrd], [&**l].into_iter(), "`<`") => {
+                self.user_op(&[l, r], None, e.span, &name);
+                None
+            }
+            // A total comparison (`cmp`) runs the parts' `cmp`s (milestone
+            // W's review, core M-3).
+            H::Cmp(true, l, r) if let Some(name) = self.runs_user(&[TraitId::Ord], [&**l].into_iter(), "`cmp`") => {
+                self.user_op(&[l, r], None, e.span, &name);
+                None
+            }
+            H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => {
                 // Both sides are read when they are compared, after the
                 // right one runs: the left one is held until then.
                 if self.view_like(&l.ty) {
@@ -960,7 +989,7 @@ impl<'a> Builder<'a> {
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
-                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { crate::names::shown(&fd.name) };
+                let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { self.prog.msg_name(*f) };
                 let r = self.call(&params, &e.ty, args, &name, e.span, &sources);
                 if fd.ret == Type::Never {
                     self.cur = None; // `-> !` (milestone S): nothing follows
@@ -979,6 +1008,22 @@ impl<'a> Builder<'a> {
                     self.cur = None;
                 }
                 return r;
+            }
+            // An operation that may run the program's code (milestone W,
+            // plan §25.10) is a call, every value it evaluates held.
+            H::Print(args, to) if let Some(name) = self.runs_user(&[TraitId::Debug, TraitId::Display], args.iter(), match to {
+                crate::hir::PrintTo::Out => "`print`",
+                crate::hir::PrintTo::Err => "`os.eprint`",
+                crate::hir::PrintTo::Format => "`format`",
+                crate::hir::PrintTo::Panic(_) => "the panic's printing",
+                crate::hir::PrintTo::Formatter(_) => "`f.write`",
+            }) => {
+                let vals: Vec<&'a hir::Expr> = args.iter().collect();
+                self.user_op(&vals, None, e.span, &name);
+                if matches!(to, crate::hir::PrintTo::Panic(_)) {
+                    self.cur = None;
+                }
+                None
             }
             H::Print(args, to) => {
                 for a in args {
@@ -1169,6 +1214,10 @@ impl<'a> Builder<'a> {
                 self.emit(Ev::Copy { dst: d, srcs: vec![v] });
                 return Some(d);
             }
+            H::Clone(x) if let Some(name) = self.runs_user(&[TraitId::Clone], [&**x].into_iter(), "`clone`") => {
+                self.user_op(&[x], None, e.span, &name);
+                None
+            }
             H::Clone(x) => {
                 self.read_expr(x);
                 None
@@ -1277,6 +1326,50 @@ impl<'a> Builder<'a> {
                 Some(self.borrow(p, &ro, seq.span, false))
             }
             _ => Some(self.view(seq)),
+        }
+    }
+
+    /// The program's implementation an operation (`op`, as written) on
+    /// these values may run, as the callee in messages (milestone W).
+    fn runs_user<'v>(&self, trs: &[TraitId], vals: impl Iterator<Item = &'v hir::Expr>, op: &str) -> Option<String> {
+        let d = self.prog.defs();
+        vals.filter_map(|v| crate::types::runs_user(trs, &v.ty, &d)).next().map(|i| if i.starts_with("the ") { format!("{i} that {op} may run") } else { format!("the {i} that {op} may run") })
+    }
+
+    /// An operation that may run the program's code (milestone W, plan
+    /// §25.10): a call for the global-owner rule, every value it evaluates
+    /// held across it as a read-only view, `append`'s target (`target`) as
+    /// a writable one.
+    fn user_op(&mut self, vals: &[&'a hir::Expr], target: Option<&'a hir::Expr>, span: Span, name: &str) {
+        let tv = target.map(|p| self.arg_view(p));
+        let mut held: Vec<Var> = Vec::new();
+        for a in vals {
+            if self.view_like(&a.ty) {
+                // (A view made here is read-only: the operation only reads.)
+                self.read_next = matches!(a.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
+                let v = self.view(a);
+                self.read(Place::View(v, Vec::new()), a.span, true);
+                held.push(v);
+            } else if is_place(a) {
+                let p = self.place(a);
+                if let Some(g) = self.hold(&p, a.span) {
+                    held.push(g);
+                }
+                self.read(p, a.span, true);
+            } else {
+                self.expr(a, Mode::Read);
+            }
+        }
+        if let Some(pv) = tv {
+            self.emit(Ev::Activate(pv, span, false));
+            self.write(Place::View(pv, Vec::new()), span, WriteKind::Append);
+        }
+        self.emit(Ev::Call(span, name.to_string()));
+        for v in held {
+            self.emit(Ev::Use(v, span));
+        }
+        if let Some(pv) = tv {
+            self.emit(Ev::Use(pv, span));
         }
     }
 
@@ -1849,6 +1942,16 @@ impl<'a> Moves<'a> {
             format!(
                 "`{qn}` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it. To use it without moving it, lend it (a function whose parameter is a `*os.File` borrows it), or give it a new value before using it again"
             )
+        } else if crate::types::drop_part(&ty, &self.prog.defs()).is_some() || crate::check::ops::drop_uncloned(&ty, &self.prog.defs()).is_some() {
+            // Milestone W: a type that moves for a `Drop` (the review's
+            // NIT 5), and is `Clone` only by its own `impl` (M-1).
+            let d = self.prog.defs();
+            let why = crate::types::moves_for_drop(&ty, &d).unwrap_or_else(|| "owns memory".into());
+            let copy = if crate::check::ops::drop_uncloned(&ty, &d).is_none() { format!(", copy it with `clone({qn})`") } else { String::new() };
+            format!(
+                "`{qn}` is {}, which {why}: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it){copy}, or give it a new value before using it again",
+                crate::names::a_type(&t)
+            )
         } else {
             format!(
                 "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again",
@@ -2106,8 +2209,13 @@ fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
     // (The quick fix the use-after-move error has, the review's N1.)
     let edit = if pd.written.is_empty() { ": Copy".to_string() } else { " + Copy".to_string() };
     let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(Span { lo: pd.decl.hi, hi: pd.decl.hi }, edit)]);
-    d.note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))
-        .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"))
+    let at = d.span.lo;
+    let d = d
+        .note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))
+        .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"));
+    // Milestone W (plan §25.6): the deep drop, where `drop` is the
+    // prelude's (its review, tools R3).
+    if prog.drop_is_prelude(at) { d.help("`drop(x)` frees a value and everything it owns") } else { d }
 }
 
 /// The drop warning (milestone U, D23): the locals, parameters and

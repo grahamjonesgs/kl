@@ -80,6 +80,16 @@ impl FnChecker<'_> {
         Some(t)
     }
 
+    /// Does number type `t` have an associated item `n` of its own (a
+    /// constant, `f64.from_bits`, an f64 method)? (Milestone W: else a
+    /// trait's function may be it.)
+    pub(super) fn number_has(&self, t: &Type, n: &str) -> bool {
+        match t {
+            Type::F64 => F64_CONSTS.iter().any(|(d, _)| &d[4..] == n) || F64_INT_CONSTS.iter().any(|(d, _, _)| &d[4..] == n) || n == "from_bits" || FloatOp::method(n).is_some(),
+            _ => matches!(n, "MIN" | "MAX" | "BITS"),
+        }
+    }
+
     /// `T.NAME`, T a number type: a constant.
     pub(super) fn number_const(&mut self, t: &Type, field: &ast::Ident, span: Span) -> hir::Expr {
         let n = field.name.as_str();

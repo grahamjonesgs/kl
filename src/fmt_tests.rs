@@ -72,6 +72,17 @@ fn user_generics() {
 
 /// M1 (the review of U): a list in `<...>` that spans lines is indented as
 /// a `(...)` list is.
+/// Milestone W's forms (plan §25.2): traits with supertraits, required
+/// and provided methods, trait `impl`s for user, built-in and generic
+/// types, `#[derive(...)]` and qualified bounds.
+#[test]
+fn traits() {
+    kept("pub trait Shape: Display + m.Named {\n    fn area(self) -> i64;\n    fn scale(var self, k: i64);\n    fn unit() -> Self;\n    fn fold<A: Copy>(self, a: A) -> A;\n    fn describe(self) -> String {\n        format(self.area())\n    }\n}\ntrait Marker {}\n");
+    kept("impl Shape for Square {\n    fn area(self) -> i64 { self.side * self.side }\n}\nimpl<T: Shape> Shape for Stack<T> {}\nimpl<T> Shape for [dyn]T {}\nimpl shapes.Shape for Point {}\nimpl Eq for Money {}\n");
+    kept("#[derive(PartialOrd, Ord)]\nstruct Version { major: u32, minor: u32 }\n#[derive(PartialOrd, Ord)]\nenum Level: u8 { Low, Mid, High }\nfn f<T: m.Shape + Ord>(x: T) {}\n");
+    is("trait Shape:Display+Clone{fn area(self)->i64 ;}\nimpl<T:Shape>Shape for Stack<T>{}\n#[derive( PartialOrd,Ord )]\nenum E{A}\n", "trait Shape: Display + Clone { fn area(self) -> i64; }\nimpl<T: Shape> Shape for Stack<T> {}\n#[derive(PartialOrd, Ord)]\nenum E { A }\n");
+}
+
 #[test]
 fn user_generics_multiline() {
     kept("fn g<\n    T: Ord + Copy,\n    U,\n    V,\n>(a: T, b: U, c: V) -> T {\n    a\n}\nstruct Pair<\n    A,\n    B,\n> {\n    a: A,\n    b: B,\n}\n");
@@ -663,4 +674,19 @@ fn unions_bitfields_q2() {
     kept("struct F {\n    a: u8 bits 3, // the mode\n    _: u32 bits 0,\n    level: i16 bits 9,\n}\n");
     // `union` as a name stays one.
     is("fn main() { let union=Num{i:1}; let u = union; }\n", "fn main() { let union = Num { i: 1 }; let u = union; }\n");
+}
+
+/// `#[derive(...)]` goes on the line before its struct or enum (plan
+/// §25.2; milestone W's review, T23), a `pub` one too; a comment after it
+/// stays; U's `#[repr(C)] struct S` on one line stays as it was. A
+/// trailing comma is kept, as everywhere (`f(1, 2,)`): the formatter never
+/// changes a token.
+#[test]
+fn traits_review_d_derive_line() {
+    is("#[derive(PartialOrd)] struct P { x: i64 }\n", "#[derive(PartialOrd)]\nstruct P { x: i64 }\n");
+    is("#[derive(PartialOrd, Ord)] pub enum E { A, B }\n", "#[derive(PartialOrd, Ord)]\npub enum E { A, B }\n");
+    is("#[derive(PartialOrd, Ord, )]\nstruct A { x: i64 }\n", "#[derive(PartialOrd, Ord,)]\nstruct A { x: i64 }\n");
+    is("#[repr(C)] #[derive(PartialOrd)] struct Q { x: i64 }\n", "#[repr(C)] #[derive(PartialOrd)]\nstruct Q { x: i64 }\n");
+    kept("#[derive(Ord)] // the order of its fields\nstruct V { a: i64 }\n");
+    kept("#[repr(C)] struct S { x: i64 }\n");
 }

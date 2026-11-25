@@ -1,0 +1,73 @@
+// Milestone W: the prelude's traits' rules for `impl`s and derives (plan
+// §25.3, §25.4): `Eq` only after the program's own `PartialEq`; no `Clone`
+// for a `Copy` type; printing `impl`s bounded by printing traits only; an
+// `impl`'s supertraits; derives' fields; an `impl`'s bounds at a use.
+
+use cmp;
+
+struct A { x: i64 }
+impl Eq for A {}
+
+struct B { x: i64 }
+impl Clone for B {
+    fn clone(self) -> B {
+        *self
+    }
+}
+
+struct Stack<T> { items: [dyn]T }
+impl<T: Clone> Display for Stack<T> {
+    fn fmt(self, f: *Formatter) {}
+}
+
+struct O { x: i64 }
+impl Ord for O {
+    fn cmp(self, other: *const O) -> cmp.Ordering {
+        cmp.Ordering.Equal
+    }
+}
+
+#[derive(Copy)]
+struct Named { name: String }
+
+#[derive(PartialOrd, Ord)]
+struct Real { r: f64 }
+
+struct Tag { t: i64 }
+
+#[derive(PartialOrd)]
+struct Version { major: i64, tag: Tag }
+
+struct Pt { x: i64 }
+
+#[derive(Debug)]
+struct Dbg { x: i64 }
+impl Debug for Dbg {
+    fn fmt(self, f: *Formatter) {}
+}
+
+struct Box2<T> { v: T }
+impl<T: Eq> PartialEq for Box2<T> {
+    fn eq(self, other: *const Box2<T>) -> bool {
+        self.v == other.v
+    }
+}
+
+fn main() {
+    let p = Pt { x: 1 };
+    let q = Pt { x: 2 };
+    let lt = p < q;
+    let a = Box2 { v: 1.5 };
+    let same = a == a;
+}
+
+// error: traits_impls.kl:9:1: error: `impl Eq` needs the program's own `impl PartialEq for A`: A's equality is automatic, and it is `Eq` already
+// error: traits_impls.kl:12:1: error: B is `Copy`, so it is cloned by copying: it can't have its own `Clone`
+// error: traits_impls.kl:19:6: error: a `Display` `impl` may bound its parameters only by `Debug` and `Display`, not `Clone`
+// error: traits_impls.kl:24:1: error: `impl Ord for O` needs O to be `PartialOrd`
+// error: traits_impls.kl:30:10: error: `Named` can't be `Copy`: its field `name` owns memory
+// error: traits_impls.kl:33:22: error: `Real` can't derive `Ord`: its field `r` is an `f64`, which isn't `Ord`
+// error: traits_impls.kl:38:10: error: `Version` can't derive `PartialOrd`: its field `tag` is a `Tag`, which isn't `PartialOrd`
+// error: traits_impls.kl:43:10: error: `Dbg` implements `Debug` twice
+// error: traits_impls.kl:59:14: error: operator `<` can't be applied to Pt
+// error: traits_impls.kl:61:16: error: `==` can't compare two values of type `Box2<f64>`: it isn't `PartialEq`

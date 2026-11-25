@@ -1,0 +1,28 @@
+// Milestone W: the orphan rule (plan §25.7): an `impl` is in the module of
+// its trait or of its type; neither is this file's.
+use shapes;
+use geo;
+
+impl shapes.Shape for geo.Point {
+    fn area(self) -> i64 {
+        0
+    }
+}
+
+impl shapes.Shape for i64 {
+    fn area(self) -> i64 {
+        0
+    }
+}
+
+impl Clone for geo.Point {
+    fn clone(self) -> geo.Point {
+        *self
+    }
+}
+
+fn main() {}
+
+// error: main.kl:6:1: error: `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+// error: main.kl:12:1: error: `impl shapes.Shape for i64` must be in the module of the trait or of the type
+// error: main.kl:18:1: error: `impl Clone for geo.Point` must be in the module of the trait or of the type

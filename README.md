@@ -1449,7 +1449,7 @@ run-time matter (`--leak-check`), as do null and bounds.
 
 One file is one module, named after the file (`shapes.kl` is `shapes`);
 the program's file, the one given to klc, is the root. The guide's chapter
-11 is the manual.
+12 is the manual.
 
 ```
 // shapes.kl                                  // main.kl
@@ -1516,11 +1516,11 @@ fn mul(a: i64, b: i64) -> i64 { a * b }               shapes.Kind.Wide => {}
   are treated exactly as the program's own.
 - Tests: tests/run/{modules, modules_checked, modules_every}/ (a directory
   with a main.kl is one program), tests/fail/modules_*, tests/debug/modules
-  (lldb), tests/lsp/mods, and the guide's chapter 11.
+  (lldb), tests/lsp/mods, and the guide's chapter 12.
 
 ### C interop (F)
 
-Kl calls C and C calls Kl. The guide's chapter 14 is the manual.
+Kl calls C and C calls Kl. The guide's chapter 15 is the manual.
 
 ```
 // main.kl                                   // helpers.c
@@ -1640,7 +1640,7 @@ fn main() {                                  // klc run main.kl helpers.c
   ffi_memory, ffi_same_c, ffi_checked*, raw_slice_*, unsafe_fn;
   tests/fail/ffi_*, raw_slices, unsafe_fn, unsafe_main; tests/debug/ffi;
   the language server's session; `c_files_cli`, `board_host` and
-  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 14. A test's `// c: FILE.c` lines name its C files.
+  `runtime_symbols_reserved` in tests/suite.rs; the guide's chapter 15. A test's `// c: FILE.c` lines name its C files.
 
 ### Methods (R)
 
@@ -1802,7 +1802,7 @@ fn main() {
 
 `use os;` gives a program under Linux (x86_64-linux, klausscpu-linux) its
 surroundings; on bare metal `use os;` is an error that points to `uart`.
-The guide's chapter 12 is the manual.
+The guide's chapter 13 is the manual.
 
 ```
 use os;
@@ -1875,7 +1875,7 @@ fn main() -> Result<(), os.Error> {
   tests/fail/os_*, main_result_*, unit_errors, bytes_str*; tests/lsp
   (`os_module`); tests/debug/option (`Ok(())`); the suite's `// args:`,
   `// env:`, `// stdin:`, `// merged:` lines (and tests/board.sh's
-  check.sh); the guide's chapter 12.
+  check.sh); the guide's chapter 13.
 
 ### Printing any value, assert and tests (P)
 
@@ -1955,12 +1955,12 @@ test fn circles_differ() {
   main_result_struct; tests/fail/print_errors, format_handler,
   test_fn_errors; tests/klctest (suite.rs `klc_test_cli`); the libraries'
   own tests (`library_tests`); tests/lsp (`testing`); the guide's chapter
-  13 (```` ```kl test=NAME.kl ```` blocks run `klc test`).
+  14 (```` ```kl test=NAME.kl ```` blocks run `klc test`).
 
 ### Quick wins (Q)
 
-Milestone Q (the plan's §20; the guide's chapters 2, 3, 5, 6, 7, 17 and
-20):
+Milestone Q (the plan's §20; the guide's chapters 2, 3, 5, 6, 7, 18 and
+21):
 
 ```
 struct Point { x: i64, y: i64 }
@@ -2018,7 +2018,7 @@ fn main() {
   the gcd of the periods, a dispatcher running each in turn (in
   declaration order) when its period is up; none interrupts another.
 - VS Code 0.5.3 runs the newer of the checkout's release and debug klc,
-  and restarts the language server when either is rebuilt; chapter 20
+  and restarts the language server when either is rebuilt; chapter 21
   says how to let the debugger read device registers (`process plugin
   packet monitor mmio on`).
 - The IR of every earlier program is unchanged (tests/ir.sums).
@@ -2030,7 +2030,7 @@ fn main() {
 
 ### Hardware (H)
 
-Milestone H (the plan's §21; the guide's chapters 14, 15, 17 and 19):
+Milestone H (the plan's §21; the guide's chapters 15, 16, 18 and 20):
 
 ```
 use board;
@@ -2174,8 +2174,8 @@ fn main() {
 
 ### Quick wins 2 (Q2)
 
-Milestone Q2 (the plan's §24; the guide's chapters 2, 3, 7, 11, 14, 15,
-17 and 19), built in parts. Patterns:
+Milestone Q2 (the plan's §24; the guide's chapters 2, 3, 7, 12, 15, 16,
+18 and 20), built in parts. Patterns:
 
 ```
 enum Msg { Say(String), Move(i64, i64), Quit }
@@ -2269,7 +2269,7 @@ fn main() {
   (`lldb_range`, kl_lldb.py's summary `0..10`); tests/doc (a range in a
   signature); klc fmt's `range_values_q2`.
 
-Hardware (what milestone H left; the guide's chapters 14, 15, 17 and 19):
+Hardware (what milestone H left; the guide's chapters 15, 16, 18 and 20):
 
 ```
 use cpu;
@@ -2326,7 +2326,7 @@ fn main() {
   tests/debug (`lldb_packed`); tests/doc (the `atomic` and `cpu` pages).
 
 `every` and floating point (what Q and N left; the guide's chapters 2,
-11, 17 and 19):
+12, 18 and 20):
 
 ```
 use fmt;
@@ -2374,7 +2374,7 @@ fn main() {
   tests/fail/float_const_errors; tests/debug (`lldb_every`); tests/lsp
   (`floats`); lib/fmt.kl's doc tests.
 
-C interop extras (what milestone F left; the guide's chapters 14 and 19):
+C interop extras (what milestone F left; the guide's chapters 15 and 20):
 
 ```
 // main.kl                                     // helpers.c
@@ -2433,10 +2433,10 @@ fn main() {                                    // klc run main.kl helpers.c
   ffi_varargs_syntax, ffi_variadic, ffi_dup_names, ffi_globals_errors,
   lib_main, lib_every, lib_baremetal; tests/lsp (`c_interop_q2`),
   tests/debug (`lldb_ffi`: a C global), tests/doc, klc fmt's
-  `c_interop_q2`, the guide's chapter 14 (its `c-main=` blocks).
+  `c_interop_q2`, the guide's chapter 15 (its `c-main=` blocks).
 
 C unions and bitfields (the last of milestone F's leftovers; the guide's
-chapters 14 and 19):
+chapters 15 and 20):
 
 ```
 // main.kl                                     // flags.c
@@ -2569,7 +2569,7 @@ fn main() {
   no generic `extern`/`export fn`, `main`, `test fn`, union, bitfields or
   `#[repr]`; polymorphic recursion that grows its types is refused where
   written (the expansive-cycle test); the bounds' names are reserved for
-  milestone W's traits.
+  milestone W's traits (now built: see Traits (W)).
 - **Code**: instances are named `max<i64>`, `Stack<i64>.push` (symbols
   `"kl::max<i64>"`, `"kl.coll::Stack<geo.Point>.push"`), in messages, the
   debugger (`b max<i64>`) and backtraces; only what is reached is compiled.
@@ -2585,10 +2585,108 @@ fn main() {
   eight bound names can't name an item, a module or a type parameter. No
   program of the tests and examples was affected.
 
+### Traits (W)
+
+Milestone W (the plan's §25; the guide's chapter 11): user `trait`s and
+`impl Trait for Type` (for user types and built-in ones), bounds naming
+them, Rust's `derive` for orderings, deep `drop`. U's eight bounds became
+ordinary traits of a prelude (lib/prelude.kl) whose built-in
+implementations are U's own checks; no program written for U changes in
+behaviour, accepted or refused, or in its IR (tests/ir.sums).
+
+```
+trait Shape {
+    fn area(self) -> i64;
+    fn describe(self) -> String { format("area ", self.area()) }   // provided
+}
+
+struct Square { side: i64 }
+impl Shape for Square {
+    fn area(self) -> i64 { self.side * self.side }
+}
+
+fn total<T: Shape>(xs: []const T) -> i64 {       // total<Square>: a plain call
+    var sum = 0;
+    for i in 0..xs.len { sum += xs[i].area(); }
+    sum
+}
+
+#[derive(PartialOrd, Ord)]
+struct Version { major: u32, minor: u32 }
+
+impl Display for Version {
+    fn fmt(self, f: *Formatter) { f.write(self.major, ".", self.minor); }
+}
+
+struct Conn { fd: i64, open: bool }
+impl Drop for Conn {
+    fn drop(var self) { print("closing ", self.fd, "\n"); }
+}
+
+fn main() {
+    let v = Version { major: 1, minor: 2 };
+    print(v, " ", v < Version { major: 1, minor: 10 }, " ", Some(v), "\n");
+    let c = Conn { fd: 3, open: true };
+    drop(c);                       // runs Conn's Drop, then frees what c owns
+}
+```
+
+- **Traits**: required and provided methods, associated functions, the
+  three receivers, `Self`, supertraits (`trait B: A`); `impl`s for structs,
+  enums and built-in heads (`i64`, `String`, `[dyn]T`, `Option<T>`, tuples,
+  `box T`, ...), written for all of a type (`impl<T: Shape> Shape for
+  Stack<T>`; a box as `impl<T: Shape> Shape for box T`). Calls: `x.m()`,
+  `Trait.m(&x)`, `T.f()`, `Self.f()`, `Type.m`, function values. `x.m()`
+  looks at the type's own methods, then a function-typed field, then the
+  traits the file sees, so no call written before W changes meaning.
+- **Static dispatch only**: every trait call is one function, found when
+  the instance is made (`Shape<Square>.area`); no `dyn Trait`, no vtables.
+  An enum with a variant per type and a `match` stands in for trait
+  objects.
+- **Coherence**: an `impl` is in the module of its trait or of its type
+  (built-in types: the trait's); the prelude's traits for built-in types
+  are klc's alone. At most one `impl` per trait and head; no blanket,
+  per-instance or view `impl`s.
+- **The prelude**: `Clone`, `Copy`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`,
+  `Debug`, `Display`, `Drop`, with `Formatter` (`f.write`,
+  `f.write_debug`) and `drop`; lib/cmp.kl (`use cmp;`) has `Ordering`,
+  `max` and `min`. A program's own `cmp.kl` wins; its own `Drop`,
+  `Formatter`, `drop` or `cmp` hides the prelude's name.
+- **Printing and equality**: `print`, `format`, `append` show a value at
+  the top with `Display` and inside another with `Debug`; a user `impl
+  PartialEq` replaces the automatic `==` everywhere (including the `==`
+  of types holding it); `bool` is ordered; structs and enums are ordered
+  by `#[derive(PartialOrd, Ord)]` or an `impl`, and not otherwise (a
+  derived `cmp` calls each field's `cmp`, `partial_cmp` and `<` the
+  fields' `partial_cmp`). At the top, a view or box of a value with its own
+  `Display` prints with it. A `Formatter` is used only through a
+  `*Formatter`: `f.write`, a local copy, passing it on; nothing else.
+  `clone(x)`, `x.clone()` and `Clone.clone(&x)` agree, and a `Copy`
+  instance is copied whatever the generic `impl Clone` says.
+- **Deep drop**: `drop(x)` frees everything `x` owns, depth first, each
+  `Drop` first; a `Drop` never runs on an all-zero value (what `take` and
+  `alloc` leave); a type with a `Drop` is move-only, and `Clone` only by
+  its own `impl Clone`; an `impl Drop` takes no bounds and is for every
+  instance. `free` stays shallow and nothing drops at the end of a scope. The drop warning (U) gained
+  the help line "`drop(x)` frees a value and everything it owns".
+- **Not there**: generic traits, associated types and constants, `dyn`,
+  `impl Trait` types, `where`, blanket impls, `unsafe trait`, a trait
+  method on a `str` or any view, `drop` as a function value or method.
+- **Handlers and globals**: a user `Display`, `PartialEq`, `Clone` or trait
+  method runs where the operation does, so the handler (no heap) and
+  global-owner (no view of a top-level owner across the call) rules follow
+  the program's `impl`s; `drop` in a handler is heap use only for a type that owns memory.
+- **Tools**: the language server (hover, go to definition and
+  implementation, completion, rename, references, quick fixes for missing
+  methods, `use`, `derive`), `klc doc` (a section per trait, "The prelude"),
+  `klc fmt`, lldb names `Shape<Square>.area`, Vim and VS Code 0.7.0.
+- **Tests**: tests/run/traits_*.kl and traits_modules, traits_shadow;
+  tests/fail/traits_*; tests/debug/traits; tests/lsp/traits; the guide's
+  chapter 11 (every fence).
+
 ### Not yet
 
-See the plan for: user traits (milestone W, next), and
-capturing closures (§8). Interrupts under Linux are limited to `every`
+See the plan for: capturing closures (§8), and trait objects (§25.9). Interrupts under Linux are limited to `every`
 (any number of them; §5 of the plan).
 
 ## klc on the board (K6)
@@ -2698,7 +2796,7 @@ Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
 1234`, then lldb's `gdb-remote 1234`) and a klausscpu-linux program with
-lldb-server on the board; see the guide's chapter 20 and klausscpu-runtime's
+lldb-server on the board; see the guide's chapter 21 and klausscpu-runtime's
 DEBUGGING.md.
 
 ## Formatting (`klc fmt`, Z)
@@ -2713,7 +2811,7 @@ inside strings) and ends the file with one newline. It keeps the author's
 line breaks (no wrapping or joining: `if a > b { return a }` stays on one
 line), every comment where it is (a trailing comment's column when it was
 aligned), and a `device`'s aligned register columns. The guide's chapter
-20 has the rules for the user, plan §17 the decisions.
+21 has the rules for the user, plan §17 the decisions.
 
 ```
 klc fmt FILE... | DIR...       rewrite in place (a DIR's .kl files, recursively; not hidden or cache dirs)
@@ -3100,7 +3198,7 @@ Run / Run (checked) / Run on board commands as tasks with a problem
 matcher; and debugs through lldb-dap on the PC (`klc build -g`, launch),
 on klausscc's gdbserver (bare metal) and on the board's Linux
 (lldb-server over ssh). Install with `editors/install-vscode.sh`; the
-guide's chapter 20 is the manual. `editors/vscode-test/run.sh` tests the
+guide's chapter 21 is the manual. `editors/vscode-test/run.sh` tests the
 extension without VS Code, on gjs: its pure parts, and an end-to-end run
 against a stub of the vscode API with the real klc, klausscc and lldb-dap
 (the configurations it makes for the PC and the emulator, driven over

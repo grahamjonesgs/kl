@@ -1,0 +1,41 @@
+// The review of milestone W (core m-4): `drop` in a handler of a type that
+// only has a `Drop` (it owns no memory) frees nothing, so it is allowed,
+// written by hand as through generic code (`gdrop`, `max`, `cmp.max`); the
+// `Drop`'s own body is checked as code the handler calls.
+use cmp;
+
+#[derive(PartialOrd, Ord)]
+struct Tok { id: i64 }
+
+impl Drop for Tok {
+    fn drop(var self) {
+        N += 1;
+    }
+}
+
+fn gdrop<T>(x: T) {
+    drop(x);
+}
+
+shared var N: i64 = 0;
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    drop(Tok { id: 1 });
+    gdrop(Tok { id: 2 });
+    let a = Tok { id: 3 };
+    let b = Tok { id: 4 };
+    let m = a.max(b);
+    drop(m);
+    let c = cmp.max(Tok { id: 5 }, Tok { id: 6 });
+    drop(c);
+    ticks += 1;
+}
+
+fn main() {
+    while ticks < 10 {}
+    let (k, n) = critical { (ticks, N) };
+    print("drops: ", n >= 6 * k as i64, "\n");
+}
+
+// out: drops: true

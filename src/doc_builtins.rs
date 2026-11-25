@@ -2,7 +2,7 @@
 //! built-ins page, what a doc comment's code span (`print`,
 //! `Option.unwrap`) links to, and what the language server shows on hover,
 //! in completion and in signature help (`lsp`). The descriptions follow the guide's
-//! reference chapter (docs/guide/19-reference.md); each is Markdown, and
+//! reference chapter (docs/guide/20-reference.md); each is Markdown, and
 //! its ```kl blocks are doc tests (`klc test --doc --lib`).
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -36,12 +36,12 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 15.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 16.",
     ),
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 17.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 18.",
     ),
     (
         "option",
@@ -67,8 +67,8 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
     (
         "bounds",
-        "Bounds",
-        "A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works (milestone U; Rust's names). Which types have a bound is decided by the operation it stands for, the same code that checks the operation on a type written out. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), and `Copy` is structural (a type that owns no memory copies). The guide's chapter 10.",
+        "The prelude",
+        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and nothing is dropped without `drop(x)`. The guide's chapters 10 and 11.",
     ),
 ];
 
@@ -680,7 +680,7 @@ fn main() {
         id: "type.raw",
         names: &["*raw T", "[]raw T", "raw"],
         sig: "*raw T   []raw T",
-        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 14).",
+        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 15).",
     },
     Builtin { group: "types", id: "type.fn", names: &["fn(A) -> R"], sig: "fn(A, B) -> R", doc: "A function value: a function's name, or `T.method`; may be `null`." },
     Builtin {
@@ -770,14 +770,19 @@ fn main() {
 ```",
     },
     // ---- bounds (milestone U) --------------------------------------------
-    Builtin { group: "bounds", id: "bound.Copy", names: &["Copy"], sig: "T: Copy", doc: "A `T: Copy` is plain data: using it copies it (assignment, passing and returning, `xs[i]` and `*p` read by value, `for x in xs` by value, `[x; n]`). Without it a `T` moves, as a String does, and can't be moved out of an element or a view. A type is `Copy` when it owns no memory: Kl's `Copy` is structural, not declared. Implies `Clone`.\n\nExamples: `i64`, `f64`, `bool`, `[4]u8`, `(i64, bool)`, `*raw u8` have it; `String`, `[dyn]i64`, `box i64`, `Option<String>` don't." },
-    Builtin { group: "bounds", id: "bound.Clone", names: &["Clone"], sig: "T: Clone", doc: "`clone(x)` of a `T`: a deep copy, each owner in it copied too. Every type has it but a view (assignment copies one) and a type holding an `os.File` (a copy would have the same file descriptor, closed twice).\n\nExamples: `i64`, `String`, `[dyn]i64`, `box i64`, `Option<String>` have it; `os.File` doesn't." },
+    Builtin { group: "bounds", id: "bound.Copy", names: &["Copy"], sig: "T: Copy", doc: "A `T: Copy` is plain data: using it copies it (assignment, passing and returning, `xs[i]` and `*p` read by value, `for x in xs` by value, `[x; n]`). Without it a `T` moves, as a String does, and can't be moved out of an element or a view. A type is `Copy` when it owns no memory and has no `Drop`: Kl's `Copy` is structural, not declared. Implies `Clone`.\n\nExamples: `i64`, `f64`, `bool`, `[4]u8`, `(i64, bool)`, `*raw u8` have it; `String`, `[dyn]i64`, `box i64`, `Option<String>` don't." },
+    Builtin { group: "bounds", id: "bound.Clone", names: &["Clone"], sig: "T: Clone", doc: "`clone(x)` of a `T`: a deep copy, each owner in it copied too. Every type has it but a view (assignment copies one), a type holding an `os.File` (a copy would have the same file descriptor, closed twice), and a type with a `Drop` but no `impl Clone` of its own, or holding one (a copy of its bytes would run its `drop` twice).\n\nExamples: `i64`, `String`, `[dyn]i64`, `box i64`, `Option<String>` have it; `os.File` doesn't." },
     Builtin { group: "bounds", id: "bound.PartialEq", names: &["PartialEq"], sig: "T: PartialEq", doc: "`==` and `!=` on two `T`s, by content (strings, arrays, slices and `[dyn]` arrays element by element, structs field by field, enums by variant and values; pointers and boxes by address). Every type has it but those holding a union (nothing to compare) and those comparing a raw slice by value (which needs `unsafe`).\n\nExamples: `i64`, `f64`, `String`, `[2]f64`, `(i64, String)`, `box i64` have it; `[]raw u8` doesn't." },
     Builtin { group: "bounds", id: "bound.Eq", names: &["Eq"], sig: "T: Eq", doc: "`PartialEq`, and `==` is an equivalence: no f64 compared by value (NaN isn't equal to itself). Adds no operation; sorting and searching ask for it. Implies `PartialEq`.\n\nExamples: `i64`, `String`, `[2]u8`, `bool` have it; `f64`, `[2]f64`, `(i64, f64)` don't." },
-    Builtin { group: "bounds", id: "bound.PartialOrd", names: &["PartialOrd"], sig: "T: PartialOrd", doc: "`<`, `<=`, `>` and `>=` on two `T`s: integers, f64, and strings, arrays, slices and `[dyn]` arrays of an integer type (in lexicographic order). Implies `PartialEq`.\n\nExamples: `i64`, `u8`, `f64`, `String`, `[4]u8`, `[dyn]i64` have it; `bool`, `(i64, i64)`, `Option<i64>`, `[2]f64` don't." },
-    Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `String`, `[4]u8` have it; `f64`, `bool` don't." },
+    Builtin { group: "bounds", id: "bound.PartialOrd", names: &["PartialOrd"], sig: "T: PartialOrd", doc: "`<`, `<=`, `>` and `>=` on two `T`s: integers, f64, bool (`false < true`, milestone W), strings, arrays, slices and `[dyn]` arrays of an integer type (in lexicographic order), and structs and enums that derive it (`#[derive(PartialOrd)]`) or implement it. Implies `PartialEq`.\n\nExamples: `i64`, `u8`, `f64`, `bool`, `String`, `[4]u8`, `[dyn]i64` have it; `(i64, i64)`, `Option<i64>`, `[2]f64` don't." },
+    Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `bool`, `String`, `[4]u8` have it; `f64`, `[2]f64` don't." },
     Builtin { group: "bounds", id: "bound.Debug", names: &["Debug"], sig: "T: Debug", doc: "A `T` printed inside another value: `print(Some(x))`, a struct holding a `T`, `assert_eq`'s values, the `Err(e)` that `unwrap` prints. Every type has it (Kl prints any value).\n\nExamples: `i64`, `String`, `Option<String>`, `[dyn]i64` have it." },
     Builtin { group: "bounds", id: "bound.Display", names: &["Display"], sig: "T: Display", doc: "A `T` printed at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String. Every type has it (Kl prints any value; Rust's `Option` and structs have no `Display`).\n\nExamples: `i64`, `String`, `Option<i64>` have it." },
+    Builtin { group: "bounds", id: "bound.Drop", names: &["Drop"], sig: "impl Drop for T { fn drop(var self) { ... } }", doc: "Cleanup that `drop(x)` runs first, before freeing what `x` owns: for what Kl's ownership doesn't see (memory behind a raw pointer, C's memory, a count kept elsewhere). Never run on a value whose bytes are all zero (what `take` and `alloc` leave), and never run without `drop`: `free` stays shallow, and nothing is dropped at the end of a scope. A type with a `Drop` is move-only (never `Copy`). Not a bound: every type can be given to `drop`." },
+    Builtin { group: "bounds", id: "fn.drop", names: &["drop"], sig: "drop(x: T)", doc: "Moves `x` in and frees everything it owns, deep: each part's `Drop` first (unless its bytes are all zero), then its fields, elements and payloads in order, a String's, `[dyn]` array's or box's memory freed; nothing through a view or a raw pointer. For every type; of one that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `drop` (a function, an import, a local) hides it." },
+    Builtin { group: "bounds", id: "type.Formatter", names: &["Formatter"], sig: "f: *Formatter", doc: "Where `Debug`'s and `Display`'s `fmt` write: standard output or error, a String being built, a panic's message. Opaque, never a value: only behind a `*Formatter`, `fmt`'s parameter. A program's own `Formatter` hides it." },
+    Builtin { group: "bounds", id: "fn.Formatter.write", names: &["Formatter.write"], sig: "f.write(values...)", doc: "Writes each value to the formatter as `print` shows it at the top (`Display`: a str unquoted)." },
+    Builtin { group: "bounds", id: "fn.Formatter.write_debug", names: &["Formatter.write_debug"], sig: "f.write_debug(values...)", doc: "Writes each value to the formatter as inside another value (`Debug`: a str quoted), Rust's `{:?}`." },
 ];
 
 /// The built-in that a code span's text names, if any: its id.
@@ -801,4 +806,59 @@ pub fn lsp(name: &str) -> Option<(&'static str, String)> {
         return Some((o.sig, format!("On an `Option`: {}\n\nOn a `Result`: {}", first_paragraph(o.doc), first_paragraph(r.doc))));
     }
     find(name).map(|b| (b.sig, b.doc.to_string()))
+}
+
+/// A method of one of the prelude's traits, as lib/prelude.kl declares it
+/// (milestone W's review, T12).
+pub struct PreludeMethod {
+    pub name: String,
+    /// Its signature as written, without the body or `;`.
+    pub sig: String,
+    /// Has the trait a body for it (an `impl` needn't write it)?
+    pub provided: bool,
+    /// Its doc comment (Markdown).
+    pub doc: String,
+}
+
+/// The prelude's trait `name` as lib/prelude.kl declares it (milestone W's
+/// review, T12): its declaration, each provided method's body left out
+/// (`{ ... }`), and its methods; None if the prelude has no such trait.
+pub fn prelude_trait(name: &str) -> Option<(String, Vec<PreludeMethod>)> {
+    let lines: Vec<&str> = crate::driver::PRELUDE_KL.lines().collect();
+    let start = lines.iter().position(|l| {
+        l.strip_prefix("pub trait ").and_then(|r| r.strip_prefix(name)).is_some_and(|r| r.starts_with([' ', ':', '{']))
+    })?;
+    let head = lines[start].trim_end();
+    if head.ends_with("{}") {
+        return Some((head.to_string(), Vec::new()));
+    }
+    let mut decl = format!("{head}\n");
+    let mut methods = Vec::new();
+    let mut doc: Vec<&str> = Vec::new();
+    let mut k = start + 1;
+    while k < lines.len() && lines[k] != "}" {
+        let l = lines[k];
+        if let Some(d) = l.trim_start().strip_prefix("///") {
+            doc.push(d.strip_prefix(' ').unwrap_or(d));
+        } else if let Some(sig) = l.strip_prefix("    fn ") {
+            let sig = format!("fn {sig}");
+            let provided = sig.trim_end().ends_with('{');
+            let sig = sig.trim_end().trim_end_matches(['{', ';']).trim_end().to_string();
+            let mname = sig["fn ".len()..].split(['(', '<']).next().unwrap_or("").to_string();
+            decl.push_str(&format!("    {sig}{}\n", if provided { " { ... }" } else { ";" }));
+            methods.push(PreludeMethod { name: mname, sig, provided, doc: doc.join("\n") });
+            doc.clear();
+            if provided {
+                // Its body, to the `}` at the method's indentation.
+                while k < lines.len() && lines[k] != "    }" {
+                    k += 1;
+                }
+            }
+        } else {
+            doc.clear();
+        }
+        k += 1;
+    }
+    decl.push('}');
+    Some((decl, methods))
 }

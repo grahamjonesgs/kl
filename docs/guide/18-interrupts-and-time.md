@@ -1,0 +1,684 @@
+# 18. Interrupts and time
+
+Many hardware programs have two threads of control: the main program, and
+something that happens on its own, such as a timer tick. Kl has a few tools
+for that, and they differ between Linux and bare metal, because the two
+operating environments own different things. This chapter says what is portable
+and what is not.
+
+| | Linux | Bare metal |
+|---|---|---|
+| `every N ms { }` | yes (a timer signal) | yes (the timer interrupt) |
+| `shared var`, `critical { }` | yes | yes |
+| `interrupt Dev.source { }` | **no** (compile error) | yes |
+| `wait change` | yes (the kernel sleeps) | yes (it polls the clock) |
+
+## every: periodic work, everywhere
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+shared var count: u32 = 0;
+
+every 100 ms {
+    if count < 5 {
+        count += 1;
+        Seg7.all = count;
+    }
+}
+
+fn main() {
+    wait until count == 5;
+    print("counted to ", count, "\n");
+    let now = critical { count };
+    print("read with interrupts off: ", now, "\n");
+}
+```
+```text output
+counted to 5
+read with interrupts off: 5
+```
+
+`every N ms { ... }` (or `N s`) at the top level runs its body about every N
+milliseconds, from the program's start until it ends. N is from 1 to 42949
+ms. The first run comes within N ms of the start. A program may have
+several (below).
+
+- On **bare metal** it is the timer interrupt: before `main`, the start-up
+  code sets the timer's period, installs the handler and unmasks the source.
+- Under **Linux** it is a timer signal, `SIGALRM` (from `setitimer` for one
+  `every`, from a POSIX timer for several), and the body runs in the
+  signal handler. That preempts the main program wherever it is, just like an
+  interrupt. The body doesn't nest: `SIGALRM` is blocked while it runs.
+
+Either way, the body preempts `main` at any point, so **`main` and the body
+must be careful with shared data**. The language gives you the pieces.
+
+### Several `every` handlers
+
+A program may have any number of `every` handlers, with different periods.
+Each runs every period of its own, the first time a period after the
+start, from one dispatcher that shares the one timer among them:
+
+- Under **Linux** the dispatcher (in the runtime) keeps each handler's
+  next deadline on the monotonic clock and sets a one-shot timer for the
+  earliest. When it fires, the handlers that are due run, and the timer
+  is set again for the next deadline. So the program is woken only when a
+  handler is due: with `every 10 ms` and `every 15 ms`, at 10, 15, 20, 30,
+  40, 45 ms...
+- On **bare metal** the board's one timer ticks at the greatest common
+  divisor of the periods, and on each tick a dispatcher the compiler writes
+  counts every handler's ticks and runs each handler whose period is up.
+  With `every 10 ms` and `every 15 ms` the timer ticks every 5 ms. (The
+  timer has only a period, and writing it restarts the count, so setting
+  it for each next deadline would drift by the time each write takes.)
+
+Either way the handlers run at the same times, in the same order:
+
+```kl targets=x86,linux,baremetal
+shared var log: [8]u8 = [0; 8];
+shared var n: i64 = 0;
+
+fn note(c: u8) {
+    if n < 8 {
+        log[n] = c;
+        n += 1;
+    }
+}
+
+every 10 ms { note('A'); }
+
+every 15 ms { note('B'); }
+
+fn main() {
+    wait until n == 8;
+    let seen = critical { log };
+    print(seen[..] as str, "\n");
+}
+```
+```text output
+ABAABABA
+```
+
+- **Order**: when several are due at once (at 30 ms above, both), they
+  run one after the other, in the order they are declared in the file.
+- **No handler interrupts another**: the dispatcher runs them all from one
+  timer interrupt or signal, with interrupts off on bare metal and
+  `SIGALRM` blocked under Linux. So two handlers may share a variable
+  without `critical`; only the main program needs `shared` and `critical`
+  against them, as with one.
+- **Time**: handlers due together run back to back, so together they
+  should take less than the time to the next deadline (bare metal: the
+  tick). Otherwise the next run is late, and runs missed beyond it are
+  lost, not made up: a pending interrupt (bare metal) or signal (Linux) is
+  remembered only once, and under Linux a handler whose deadline passed
+  more than a period ago runs once and then keeps to its schedule. Nothing
+  drifts: each deadline is the previous one plus the period, not "now plus
+  the period", so a late run doesn't move the ones after it, and the
+  handlers keep in step with each other. (Under Linux, a late wake-up that
+  finds several handlers due runs them in the order of their deadlines.)
+- **Cost**: under Linux each wake-up is a signal: a trip into the kernel,
+  a signal frame and a return from it, and a `wait until` wakes to look
+  again, an estimated 15 to 30 µs on the board. The program is woken only
+  when a handler is due, so `every 7 ms` and `every 11 ms` cost about 220
+  signals a second (the runs of both, less the times they coincide), as
+  the two would separately. On bare metal the timer ticks even when no
+  handler is due, so a short tick (the gcd of 7 ms and 10 ms is 1 ms)
+  costs an interrupt and a few instructions per handler a thousand times a
+  second; periods with a larger common divisor (10 ms and 15 ms tick every
+  5 ms) tick less often.
+
+## shared and critical
+
+A variable that both the main program and a handler use, with one of them
+writing it, must be declared `shared`. Otherwise the compiler may keep it in
+a register on either side, and neither would see the other's writes:
+
+```kl fail hw
+use board;
+
+var count: u32 = 0;
+
+every 10 ms {
+    count += 1;
+}
+
+fn main() {
+    wait until count > 3;
+}
+```
+```text error
+error: `count` is used by the `every` handler and used by the main program, so it must be `shared`
+note: declare it `shared var count`, so that every access reads or writes memory
+```
+
+A `shared var` makes every access a volatile load or store, so each read sees
+the other side's last write. A variable only the handler uses (a private
+`var`) needn't be shared.
+
+- A shared variable is an integer, a `bool`, a C-like enum, or a fixed array of
+  them: things that one load or store reads or writes whole. It can't be
+  pointed to (`&ticks`) or sliced, because accesses through a pointer
+  wouldn't be volatile. Copy it into a local.
+- `shared let` is an error (a `let` never changes).
+- Each element of a shared array is accessed on its own. A whole-array copy
+  can see a handler's update half done.
+
+`critical { ... }` runs its block with interrupts off (under Linux, with
+`SIGALRM` blocked) and restores the previous state however it is left: the
+end of the block, `return`, `break` or `continue`. It is an expression:
+
+```kl hw targets=x86,linux,baremetal
+use board;
+
+struct Reading { lo: u16, hi: u16 }
+
+shared var lo: u16 = 0;
+shared var hi: u16 = 0;
+
+every 5 ms {
+    lo += 1;
+    hi += 1;             // the two always move together
+}
+
+fn main() {
+    var torn = 0;
+    for i in 0..2000 {
+        // Read the pair with the handler held off, so they always agree.
+        let r = critical { Reading { lo: lo, hi: hi } };
+        if r.lo != r.hi { torn += 1; }
+    }
+    print("torn reads: ", torn, "\n");
+}
+```
+```text output
+torn reads: 0
+```
+
+Use `critical` for anything that must be seen as a whole: a pair of values,
+a read-modify-write of several variables, a multi-word counter (for one
+integer, the atomic operations below are lighter). Keep it short, since the handler
+can't run meanwhile. Critical blocks nest (an inner one leaves interrupts off),
+and in a handler, which already runs with interrupts off, `critical` has no
+effect (klc warns).
+
+### Rules for handlers
+
+A handler body, and every function it calls, must obey these. They are compile
+errors, so you find out early:
+
+- **No heap**: `alloc`, `free`, `append`, `clone` and `format` are not
+  allowed, because the interrupt may arrive while the main program is
+  inside `malloc`. `print` is fine, of any value (a struct, an array, an
+  `Option`): printing allocates nothing, and nor does `assert_eq`. A type
+  with its own `impl Display` (chapter 11) prints by running that `fmt`,
+  which must obey the rules too: `print` of a value whose `fmt` calls
+  `format` or `free` is refused in a handler (the error is at the call in
+  the `fmt`, and a note says the handler reaches it). So is a trait method called through a bound (`x.area()` with `T: Shape`)
+  when the program has an `impl Shape` that allocates or frees, even if
+  that `impl` is in another module: it is the worst case over the program's
+  `impl`s, and an `impl` added elsewhere can make a handler stop compiling.
+  `drop(x)` frees, so a handler can't use it either when the type owns
+  memory; a type with only a `Drop` can be dropped there, by hand or in
+  generic code, and its `drop` is checked as code the handler calls (it
+  may not allocate or free). A generic `drop` of a `T` counts only for
+  instances that own memory (`cmp.max` of two integers is fine in a
+  handler, of two Strings it isn't).
+
+```kl fail
+struct Temp { deg: i64 }
+
+impl Display for Temp {
+    fn fmt(self, f: *Formatter) {
+        let s = format(self.deg, " C");
+        f.write(s);
+        free(s);
+    }
+}
+
+shared var n: i64 = 0;
+
+every 10 ms {
+    n += 1;
+    print(Temp { deg: n });
+}
+
+fn main() {}
+```
+```text error
+error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+is called from the `every` handler
+```
+
+```kl fail hw
+use board;
+
+shared var n: u32 = 0;
+
+fn note() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+}
+
+every 10 ms {
+    n += 1;
+    note();
+}
+
+fn main() {
+    wait until n > 2;
+}
+```
+```text error
+error: `append` can't be used in an interrupt or `every` handler, or in code it calls
+note: `note` is called from the `every` handler
+```
+
+- **Shared or private**: as above. A `shared var` may be an `f64` too (read
+  and written whole, volatile), but has no atomic operations (a `bool` has
+  some, below).
+- **f64 is fine**: its arithmetic, methods and printing keep no state (no
+  `errno`, no rounding mode: KlaussCPU's soft float is in the general
+  registers, which the handler's entry saves), so a handler may compute
+  with f64 while the main program does (tests/run/float_every.kl).
+- **No waiting where nothing can run**: a `wait until` on a shared variable in
+  a handler, or inside `critical`, or in a program with no handler at all, could
+  never end.
+- **No writes to `Timer.mask` in a bare-metal handler** (the CPU restores the
+  mask when the handler returns, so the write would be undone).
+
+## Atomic operations
+
+`count += 1` on a shared variable is three steps: a load, an add, a store. A
+handler that runs between the load and the store, and adds too, has its add
+lost when the store writes the old value plus one. `critical` prevents that;
+so do atomic operations, which are single steps no handler can come between,
+and need no interrupts off. They are methods of a `shared` integer or bool
+(or of an element of a shared array), with Rust's names:
+
+```kl hw targets=x86,linux,baremetal
+shared var events: u64 = 0;
+shared var ticks: u32 = 0;
+
+every 1 ms {
+    events.fetch_add(1);
+    ticks += 1;              // only the handler writes it: no atomics needed
+}
+
+fn main() {
+    var mine: u64 = 0;
+    while ticks.load() < 20 {
+        events.fetch_add(1);
+        mine += 1;
+    }
+    let (e, t) = critical { (events.load(), ticks.load()) };
+    print("nothing lost: ", e == mine + t as u64, "\n");
+}
+```
+```text output
+nothing lost: true
+```
+
+| Method | Does | Gives |
+|---|---|---|
+| `x.load()` | reads | the value |
+| `x.store(v)` | writes `v` | `()` |
+| `x.swap(v)` | writes `v` | the old value |
+| `x.compare_exchange(current, new)` | writes `new` if the value is `current` | `Ok(old)` if it wrote, else `Err(actual)` |
+| `x.fetch_add(v)`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max`, `fetch_min`, `fetch_nand` | writes the old value `op` v (`fetch_nand`: `!(old & v)`) | the old value |
+
+A `shared` bool has Rust's `AtomicBool`'s: `load`, `store`, `swap`,
+`compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor` and `fetch_nand`
+(no arithmetic).
+
+`compare_exchange` is the general tool: read, compute, and write only if no
+one changed the value meanwhile, else try again.
+
+```kl hw targets=x86,linux,baremetal
+shared var level: u32 = 0;
+
+/// Raises `level` to `n` if it is lower; returns what it was.
+fn raise(n: u32) -> u32 {
+    loop {
+        let now = level.load();
+        if now >= n {
+            return now;
+        }
+        if level.compare_exchange(now, n).is_ok() {
+            return now;
+        }
+    }
+}
+
+fn main() {
+    print(raise(5), " ", raise(3), " ", level.load(), " ", level.fetch_max(9), "\n");
+}
+```
+```text output
+0 5 5 5
+```
+
+They also work through a pointer to an integer, for memory a device or C
+shares: `p.fetch_or(1)` with `p: *u32`, or `*raw u32` in `unsafe` (and only
+`load` through a `*const u32`). On anything else, a plain operation is the
+right one, and klc says so:
+
+```kl fail hw
+fn main() {
+    var n: u32 = 0;
+    n.fetch_add(1);
+}
+```
+```text error
+error: `fetch_add` is an atomic operation: it works on a `shared` variable, or through a pointer, and `n` is a local variable
+```
+
+### Orderings
+
+Without an ordering every operation is sequentially consistent (`SeqCst`):
+no memory access before it moves after it, nor after it before it, and all
+such operations happen in one order everyone agrees on. Rust's weaker
+orderings are in the `atomic` library (lib/atomic.kl), given as the
+operation's last value, a constant:
+
+| Ordering | For | Means |
+|---|---|---|
+| `Ordering.Relaxed` | any | atomic, nothing more: other accesses may move across it |
+| `Ordering.Release` | a store, a read-modify-write | what was written before it isn't moved after it |
+| `Ordering.Acquire` | a load, a read-modify-write | what is read after it isn't moved before it |
+| `Ordering.AcqRel` | a read-modify-write | both |
+| `Ordering.SeqCst` | any | both, and one order of all `SeqCst` operations (the default) |
+
+`compare_exchange` takes two: the ordering when it writes, and when it
+doesn't (which can't be `Release` or `AcqRel`: it wrote nothing). As in
+Rust, a load can't be `Release` or `AcqRel` and a store can't be `Acquire`
+or `AcqRel`. `atomic.fence(ordering)` is a fence on its own (`cpu.fence()`
+is `atomic.fence(Ordering.SeqCst)`), and `atomic.compiler_fence(ordering)`
+one for the compiler only.
+
+The usual pattern publishes data with a flag: the writer stores the data,
+then the flag with `Release`; a reader that sees the flag with `Acquire`
+sees the data too. The counter, whose value alone matters, can be
+`Relaxed`:
+
+```kl hw targets=x86,linux,baremetal
+use atomic.{Ordering};
+
+shared var reading: u32 = 0;
+shared var ready: bool = false;
+shared var samples: u64 = 0;
+
+every 2 ms {
+    if !ready.load(Ordering.Relaxed) {
+        reading.store(42, Ordering.Relaxed);
+        ready.store(true, Ordering.Release);   // after the reading
+    }
+    samples.fetch_add(1, Ordering.Relaxed);
+}
+
+fn main() {
+    while !ready.load(Ordering.Acquire) {}     // the reading after this
+    print("read ", reading.load(Ordering.Relaxed), " after ", samples.load() > 0, "\n");
+}
+```
+```text output
+read 42 after true
+```
+
+When is a weaker ordering enough, and what does it buy? Honestly, on
+KlaussCPU very little. It is one core that runs its instructions in order,
+so whatever the ordering, a handler sees the program's memory accesses in
+the order the program made them; and every access to a `shared` variable
+is volatile, so the compiler doesn't reorder those among themselves
+either. What an ordering still controls is the compiler moving the
+program's other memory accesses (locals it keeps in memory, the heap,
+memory behind pointers) across the atomic operation: a weaker one leaves
+it free to, so `Release` and `Acquire` are enough exactly where the
+pattern above needs them, and `Relaxed` where nothing else depends on the
+value. A read-modify-write is the same call whatever its ordering (below),
+and a fence costs no instruction, only that restriction on the compiler.
+On the PC, x86's instructions differ little between orderings too. Write
+the ordering the algorithm needs, as in Rust; leave it out when unsure.
+
+### How they run
+
+On the PC they are x86's atomic instructions. On KlaussCPU, a single core, a load and a store are plain ones;
+a read-modify-write is a call of a small function: on bare metal it turns
+interrupts off around the plain operation (klausscpu-runtime's atomic.c,
+which klc links when the program, or a C file built with it, uses one);
+under Linux, where user mode can't turn interrupts off, it is a loop of LR/SC
+(load-reserved, store-conditional), which any interrupt or signal between the
+two makes fail and repeat (musl's). One debugger note: stepping instruction by
+instruction (`stepi`) inside that loop never gets through it, since each step
+is an exception that cancels the reservation; step over the call instead.
+
+## wait until on shared variables sleeps
+
+In chapter 16, `wait until` polled a register. When the condition reads only
+`shared` variables and locals (no registers, calls or pointers), only a
+handler can make it true, so the wait doesn't poll. It tests the condition with
+interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's
+`WAIT` instruction, or `sigsuspend` under Linux), lets the handler run, and tests
+again. An interrupt between the test and the sleep can't be missed. That is why
+`wait until count == 5` in the first example costs no CPU.
+
+A condition that also reads a register (`wait until ticks > 3 ||
+Board.switches != 0`) polls.
+
+## interrupt: bare metal only
+
+On bare metal a program can have an `interrupt` handler for each of
+KlaussCPU's four interrupt sources. The timer is source 0, `Timer.tick`:
+
+```kl hw targets=baremetal
+use board;
+
+shared var ticks: u32 = 0;
+
+interrupt Timer.tick {
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 100_000;      // 100 MHz cycles: every millisecond
+    Timer.mask.timer = 1;        // unmask the source
+    wait until ticks >= 50;
+    Timer.mask.timer = 0;
+    print("ticks: ", ticks, "\n");
+}
+```
+```text output
+ticks: 50
+```
+
+Before `main`, the start-up code stores each handler's address in the
+source's vector register. **Unmasking is the program's job**: set the device
+up (`Timer.period`), then set the source's `mask` bit when you are ready, and
+clear it to stop. A handler runs with interrupts off and may `return`.
+
+| Handler | Source | Acknowledge |
+|---|---|---|
+| `Timer.tick` | 0, the periodic timer (`Timer.period` cycles) | none; the dispatch clears it |
+| `Timer.blitter` | 1, the blitter's DONE | written for you: `Blit.status = 2` |
+| `Timer.int2` | 2, Ethernet and the SD controller | none: clear the device's pending bits yourself |
+| `Timer.vsync` | 3, VGA vertical sync | written for you: `Vga.status = 2` |
+
+Sources 1 to 3 are level-triggered: if the device's pending bit isn't cleared
+before the handler returns, it runs again at once. At most one handler per
+source, and `every` uses source 0, so a program can't have both `every`
+and `Timer.tick`.
+
+Under Linux the kernel owns every source a program could use, so an
+`interrupt` is an error that points to `every`:
+
+```kl fail hw
+use board;
+
+interrupt Timer.tick {
+}
+
+fn main() {}
+```
+```text error
+error: `interrupt` handlers are for bare metal only (`--target klausscpu-none`)
+note: for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux
+```
+
+The compiler saves all sixteen registers in the handler's entry, so the
+handler body is ordinary Kl.
+
+## wait change: sleeping until a register changes
+
+`wait until cond` polls. To wait for a register, or a field of one, to change,
+use `wait change`, with an optional timeout:
+
+```kl hw mock="0xf0040008=0x1,0xf0040008@3=0x9,0xf0040008@12=0x8,0xf0040008@14=0xA,0xf0040008@16=0x2"
+use board;
+
+fn main() {
+    var sw = Board.switches;
+    print("start: ", sw, "\n");
+    // Wait up to 5 s for any switch to change.
+    let now = wait change Board.switches from sw within 5 s else { 0xFFFF };
+    print("changed to ", now, "\n");
+    sw = now;
+    // One switch: a bool field. It is already up, so from `false` ends at once.
+    let up = wait change Board.switches.sw3 from false within 100 ms else { false };
+    print("sw3 up: ", up, "\n");
+    // Nothing changes for a while: the else block runs after 50 ms.
+    wait change Board.switches from sw within 50 ms else { print("idle\n"); };
+    // Without a timeout, wait as long as it takes.
+    sw = wait change Board.switches from sw;
+    print("finally ", sw, "\n");
+    // Count the changes until the switches are quiet for 30 ms.
+    var n = 0;
+    loop {
+        sw = wait change Board.switches from sw within 30 ms else { break };
+        n += 1;
+    }
+    print(n, " more changes\n");
+}
+```
+```text output
+start: 1
+changed to 9
+sw3 up: true
+idle
+finally 8
+2 more changes
+```
+
+(The `mock=` script plays the part of someone flipping switches: after so many
+reads, the register reads a new value. On the board you flip the real ones.)
+
+`wait change REG [from OLD] [within T ms|s [else { ... }]]` is an expression:
+
+- **REG** is `Dev.reg` or `Dev.reg.field`. Only those bits are compared.
+- **`from OLD`** is the value to differ from. Without it, the register is read
+  when the wait starts and the wait is for the *next* change. A change between
+  your last look and the wait is then missed, which `from` avoids: keep the
+  last value you saw, as above.
+- **`within T ms`** (or `s`) gives a timeout. `T` is any integer expression, so
+  you can compute the time left. 0 checks once; a negative `T` counts as 0.
+  An `else` block after it runs when the time passes without a change.
+- **The value** is the register's (or field's) new value, or the `else` block's.
+  The `else` block has the same type (`else { sw }`), or never completes
+  (`break`, `return`), or gives nothing, in which case the whole expression
+  gives nothing and is a statement. Without `within` it is always the new
+  value. With `within` and no `else`, it is an `Option` (chapter 9):
+  `Some(new value)`, or `None` when the time is up.
+- The register must be readable and not `consuming`, since each sample is a
+  read.
+
+The `Option` form suits a loop that ends on a timeout, or a caller that
+decides what a timeout means; the `else` form, a timeout that has an obvious
+value or a way out:
+
+```kl hw mock="0xf0040008=0x1,0xf0040008@2=0x3,0xf0040008@4=0x7"
+use board;
+
+/// The switches' next value, if they change from `old` within `limit` ms.
+fn next_change(old: u16, limit: i64) -> Option<u16> {
+    wait change Board.switches from old within limit ms
+}
+
+fn main() {
+    var sw = Board.switches;
+    var n = 0;
+    while let Some(now) = next_change(sw, 30) {
+        print("now ", now, "\n");
+        sw = now;
+        n += 1;
+    }
+    print(n, " changes, then 30 ms of quiet\n");
+    let Some(v) = (wait change Board.switches from sw within 10 ms) else {
+        print("no change\n");
+        return;
+    };
+    print("unreachable ", v, "\n");
+}
+```
+```text output
+now 3
+now 7
+2 changes, then 30 ms of quiet
+no change
+```
+
+(In a let-else the wait is in parentheses: an `else` right after it would
+be the wait's own.)
+
+### Under Linux and on bare metal
+
+- **Linux**: `wait change` uses the driver's `KLMMIO_WAIT`, which samples the
+  register in the kernel about every 10 ms, so the program **sleeps** until
+  the change. The register must be `waitable`: in `lib/board.kl` that is only
+  `Board.switches` (and its fields), the one input that changes by itself:
+
+```kl fail hw flags="--target klausscpu-linux"
+use board;
+
+fn main() {
+    let v = wait change Board.leds;
+}
+```
+```text error
+error: can't wait for `Board.leds` to change in a klausscpu-linux program: `Board.leds` isn't `waitable`
+```
+
+  A signal ends the call early (`every`'s `SIGALRM`), and the runtime goes on
+  for the time left, so a timeout lasts as long as it says. On a kernel
+  without the call, or for a register the driver can't wait for, the runtime
+  polls (a read every 10 ms) instead.
+- **Bare metal**: a loop of volatile reads timed by `Timer.clock_ms`. It doesn't
+  touch interrupts, so handlers run while it polls. Any readable register can be
+  waited for.
+- **The PC**: the mock models the driver, with the changes `KL_MMIO_MOCK`
+  scripts.
+
+Waiting is allowed in `every` and interrupt handlers, but it holds up the
+program for as long as it waits there.
+
+## Why Linux and bare metal differ
+
+Linux owns the timer, the Ethernet and SD interrupts, and the video interrupt.
+The one free source (the blitter's) can't be given to user space, because the
+blitter writes to any physical address. The devices a Linux program may use,
+the LEDs, switches, 7-segment display and RGB LEDs, have no interrupt lines.
+So under Linux the only asynchrony is `every`, built from a signal, and
+`wait change` is the way to react to a switch without burning CPU. On bare
+metal you have the interrupt controller to yourself.
+
+## Exercises
+
+1. Write an `every 500 ms` handler that toggles LED 0, with `main` printing
+   "alive" after 5 toggles. Which variable must be `shared`?
+2. Count the number of switch changes in 10 seconds, with `wait change` and a
+   deadline computed from `Timer.clock_ms`. *(Hint: pass the time left as the
+   `within` value, and `break` in the `else`.)*
+3. On bare metal, use the `Timer.tick` handler to blink the LEDs every 250 ms.
+   Then try `every` and `interrupt Timer.tick` in one program and read the
+   error.
+4. Keep the largest value an `every` handler has seen in a `shared var` with
+   `fetch_max`, while the main program reads it with `load`. Then do the
+   same with `+=` and `critical` instead, and compare.

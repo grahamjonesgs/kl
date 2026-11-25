@@ -44,6 +44,15 @@ pub struct Program {
     pub params: Vec<crate::types::ParamDef>,
     /// Per function: reached by the build (mono.rs `reached`), so lowered.
     pub reached: Vec<bool>,
+    /// The traits and their implementations (milestone W).
+    pub traits: crate::types::Traits,
+    /// The functions the lowering's helpers call for the program's
+    /// implementations (milestone W, mono.rs): (trait, method, type).
+    pub impl_fns: std::collections::HashMap<(crate::types::TraitId, usize, Type), FuncId>,
+    /// Per module, where its text starts and whether a name of its own
+    /// hides the prelude's `drop` (milestone W's review, tools R3): only
+    /// where `drop` is the prelude's do messages suggest it.
+    pub drop_hidden: Vec<(u32, bool)>,
 }
 
 /// A `test fn` (milestone P).
@@ -161,8 +170,63 @@ pub struct RegWait {
 }
 
 impl Program {
+    /// The name users see for function `f` in a message (milestone W's
+    /// review, core m-6): a trait `impl`'s method as `Square.area`
+    /// (`Wrap<i64>.eq` for an instance of a generic `impl`), a trait's
+    /// provided body at a type as `Wrap<i64>.ne`, a generic function's
+    /// instance with its type arguments as written (`gdrop<Option<box
+    /// i64>>`), any other as `names::shown` gives it, with klc's internal
+    /// modules as users write them (`cmp.max`). Never an internal key
+    /// (`impl#N::m`) or a symbol's form.
+    pub fn fn_shown(&self, f: FuncId) -> String {
+        use crate::types::{type_name, Form};
+        let d = self.defs();
+        let (base, targs) = self.funcs[f].inst.clone().unwrap_or((f, Vec::new()));
+        let list = |ts: &[Type]| if ts.is_empty() { String::new() } else { format!("<{}>", ts.iter().map(|t| type_name(t, d, Form::Shown)).collect::<Vec<_>>().join(", ")) };
+        // A trait `impl`'s method: its type's, the `impl`'s parameters
+        // given by the instance's first type arguments.
+        for im in &self.traits.impls {
+            if let Some(mi) = im.methods.iter().position(|m| *m == Some(base)) {
+                let k = im.params.len().min(targs.len());
+                let map: Vec<(crate::types::ParamId, Type)> = im.params.iter().copied().zip(targs[..k].iter().cloned()).collect();
+                let ty = crate::types::subst(&im.ty, &map, d);
+                let m = self.traits.defs.get(im.trait_.0).and_then(|t| t.methods.get(mi)).map_or("?", |m| m.name.as_str());
+                return format!("{}.{m}{}", type_name(&ty, d, Form::Shown), list(&targs[k..]));
+            }
+        }
+        // A trait's method (a provided body) at a type: `Self` first.
+        if let Some((t, mi)) = crate::types::trait_method_of(base, &d)
+            && let Some(st) = targs.first()
+        {
+            let m = &self.traits.defs[t.0].methods[mi].name;
+            return format!("{}.{m}{}", type_name(st, d, Form::Shown), list(&targs[1..]));
+        }
+        let name = crate::modules::shown_key(&crate::names::shown(&self.funcs[base].name)).into_owned();
+        format!("{name}{}", list(&targs))
+    }
+
+    /// Is `f` (or the template it is an instance of) a trait's method or
+    /// a trait `impl`'s (milestone W)?
+    pub fn is_trait_fn(&self, f: FuncId) -> bool {
+        let base = self.funcs[f].inst.as_ref().map_or(f, |(g, _)| *g);
+        self.funcs[base].name.contains('#') || crate::types::trait_method_of(base, &self.defs()).is_some()
+    }
+
+    /// The name of function `f` in a message: `fn_shown`'s for a trait's
+    /// or a trait `impl`'s method (milestone W's review, core m-6), else
+    /// its name as before W (`names::shown`).
+    pub fn msg_name(&self, f: FuncId) -> String {
+        if self.is_trait_fn(f) { self.fn_shown(f) } else { crate::names::shown(&self.funcs[f].name) }
+    }
+
+    /// Does `drop`, written at `pos`, mean the prelude's (no name of the
+    /// module's own hides it)?
+    pub fn drop_is_prelude(&self, pos: u32) -> bool {
+        self.drop_hidden.iter().rev().find(|(base, _)| *base <= pos).is_none_or(|(_, hidden)| !hidden)
+    }
+
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
 
     /// The view sources of `f`'s calls (plan §9.5's one-input rule): the
@@ -175,6 +239,8 @@ impl Program {
     /// none (plan §23.17, the review's B1).
     pub fn sources_of(&self, f: &Func) -> Vec<usize> {
         let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
+        // A trait `impl`'s method: the trait's declaration (milestone W).
+        let t = t.trait_decl.map_or(t, |d| &self.funcs[d]);
         let params: Vec<crate::types::Type> = t.params.iter().map(|&p| t.locals[p].ty.clone()).collect();
         crate::types::view_sources(&params, &t.ret, &self.defs()).unwrap_or_default()
     }
@@ -210,6 +276,10 @@ pub struct Func {
     /// (`max<i64>`), made by types.rs `type_name` (D16).
     pub inst: Option<(FuncId, Vec<Type>)>,
     pub sym: Option<(String, String)>,
+    /// A function of a trait's `impl` (milestone W): the trait's method it
+    /// implements (its declaration), whose signature gives its calls' view
+    /// sources (plan §25.10, invariant 4).
+    pub trait_decl: Option<FuncId>,
 }
 
 impl Func {
@@ -610,6 +680,13 @@ pub enum ExprKind {
     Alloc(Option<Box<Expr>>),
     /// `free(x)` of a `box T`, `box []T`, `[dyn]T` or String.
     Free(Box<Expr>),
+    /// `drop(x)` (milestone W, plan §25.6): `x` moved, its `Drop`s run and
+    /// everything it owns freed, deep.
+    Drop(Box<Expr>),
+    /// `a.partial_cmp(&b)` (false: an `Option<cmp.Ordering>`) or
+    /// `a.cmp(&b)` (true: a `cmp.Ordering`) of a built-in or derived
+    /// order (milestone W): the type's comparison function.
+    Cmp(bool, Box<Expr>, Box<Expr>),
     /// `take(p)`: the value `p` points to, leaving the type's zero value
     /// there (null, `[]`, an empty String, zero).
     Take(Box<Expr>),
@@ -737,6 +814,10 @@ pub enum PrintTo {
     /// Bit k set: value k prints as inside another value (a string quoted,
     /// `assert_eq`'s `left: "a"`).
     Panic(u64),
+    /// `f.write(...)` (false) or `f.write_debug(...)` (true) in a `fmt`
+    /// (milestone W): the first value is the `*Formatter`, the sink; the
+    /// others print to it, at the top or as inside another value. Type ().
+    Formatter(bool),
 }
 
 #[derive(Clone)]

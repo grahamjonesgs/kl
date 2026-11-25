@@ -2,7 +2,7 @@
 //! `use cpu;`. klc makes each call's code itself: an instruction on
 //! KlaussCPU (MFSR, MTSR, WAIT, DELAYR, DCBZ, the TLB's, SYSCALL), the
 //! cache controller's registers, or on the PC a mock that logs what it
-//! does (as register accesses are logged, chapter 15).
+//! does (as register accesses are logged, chapter 16).
 //!
 //! Some need supervisor mode, which only a bare-metal program has: under
 //! Linux (`--target klausscpu-linux`) they are compile errors. User mode

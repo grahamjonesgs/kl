@@ -74,6 +74,7 @@ pub fn union_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Dia
             Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
             // (A union can't be generic, milestone U.)
             Type::Param(_) => Err("a type parameter may stand for any type".into()),
+            Type::Formatter => Err("a `Formatter` is no value".into()),
             Type::Array(e, _) => plain(e, g, seen),
             Type::Struct(sid) => {
                 if seen.contains(sid) {

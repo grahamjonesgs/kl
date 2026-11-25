@@ -1,0 +1,59 @@
+// The review of milestone W (core M-1): a type with a `Drop` is `Clone`
+// by its own `impl Clone`, which makes a copy its `drop` can clean up;
+// a type holding one copies that part through it (at the top, in a
+// field, in a `[dyn]` array, through a `T: Clone` bound).
+
+var LIVE: i64 = 0;
+
+struct Token { n: i64 }
+
+impl Drop for Token {
+    fn drop(var self) {
+        LIVE -= 1;
+        print("drop token ", self.n, "\n");
+    }
+}
+
+impl Clone for Token {
+    fn clone(self) -> Token {
+        LIVE += 1;
+        Token { n: self.n + 100 }
+    }
+}
+
+fn token(n: i64) -> Token {
+    LIVE += 1;
+    Token { n: n }
+}
+
+struct Holds { t: Token, name: String }
+
+fn dup<T: Clone>(x: *const T) -> T {
+    clone(*x)
+}
+
+fn main() {
+    let k = token(1);
+    let k2 = clone(k);
+    let h = Holds { t: k, name: format("h") };
+    let h2 = clone(h);
+    let h3 = dup(&h);
+    var xs: [dyn]Token = [];
+    append(&xs, k2);
+    let xs2 = clone(xs);
+    print("live ", LIVE, "\n");
+    drop(h);
+    drop(h2);
+    drop(h3);
+    drop(xs);
+    drop(xs2);
+    print("live ", LIVE, "\n");
+}
+
+// out: live 5
+// out: drop token 1
+// out: drop token 101
+// out: drop token 101
+// out: drop token 101
+// out: drop token 201
+// out: live 0

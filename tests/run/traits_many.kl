@@ -1,0 +1,318 @@
+// Milestone W: the cost of traits (plan §25.16, measured in the status):
+// one trait, 30 types implementing it, a generic function over it at each
+// type, and a derived order on each.
+
+trait Area {
+    fn area(self) -> i64;
+}
+
+#[derive(PartialOrd, Ord)]
+struct S0 { a: i64, b: i64 }
+
+impl Area for S0 {
+    fn area(self) -> i64 {
+        self.a * self.b + 0
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S1 { a: i64, b: i64 }
+
+impl Area for S1 {
+    fn area(self) -> i64 {
+        self.a * self.b + 1
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S2 { a: i64, b: i64 }
+
+impl Area for S2 {
+    fn area(self) -> i64 {
+        self.a * self.b + 2
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S3 { a: i64, b: i64 }
+
+impl Area for S3 {
+    fn area(self) -> i64 {
+        self.a * self.b + 3
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S4 { a: i64, b: i64 }
+
+impl Area for S4 {
+    fn area(self) -> i64 {
+        self.a * self.b + 4
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S5 { a: i64, b: i64 }
+
+impl Area for S5 {
+    fn area(self) -> i64 {
+        self.a * self.b + 5
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S6 { a: i64, b: i64 }
+
+impl Area for S6 {
+    fn area(self) -> i64 {
+        self.a * self.b + 6
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S7 { a: i64, b: i64 }
+
+impl Area for S7 {
+    fn area(self) -> i64 {
+        self.a * self.b + 7
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S8 { a: i64, b: i64 }
+
+impl Area for S8 {
+    fn area(self) -> i64 {
+        self.a * self.b + 8
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S9 { a: i64, b: i64 }
+
+impl Area for S9 {
+    fn area(self) -> i64 {
+        self.a * self.b + 9
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S10 { a: i64, b: i64 }
+
+impl Area for S10 {
+    fn area(self) -> i64 {
+        self.a * self.b + 10
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S11 { a: i64, b: i64 }
+
+impl Area for S11 {
+    fn area(self) -> i64 {
+        self.a * self.b + 11
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S12 { a: i64, b: i64 }
+
+impl Area for S12 {
+    fn area(self) -> i64 {
+        self.a * self.b + 12
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S13 { a: i64, b: i64 }
+
+impl Area for S13 {
+    fn area(self) -> i64 {
+        self.a * self.b + 13
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S14 { a: i64, b: i64 }
+
+impl Area for S14 {
+    fn area(self) -> i64 {
+        self.a * self.b + 14
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S15 { a: i64, b: i64 }
+
+impl Area for S15 {
+    fn area(self) -> i64 {
+        self.a * self.b + 15
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S16 { a: i64, b: i64 }
+
+impl Area for S16 {
+    fn area(self) -> i64 {
+        self.a * self.b + 16
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S17 { a: i64, b: i64 }
+
+impl Area for S17 {
+    fn area(self) -> i64 {
+        self.a * self.b + 17
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S18 { a: i64, b: i64 }
+
+impl Area for S18 {
+    fn area(self) -> i64 {
+        self.a * self.b + 18
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S19 { a: i64, b: i64 }
+
+impl Area for S19 {
+    fn area(self) -> i64 {
+        self.a * self.b + 19
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S20 { a: i64, b: i64 }
+
+impl Area for S20 {
+    fn area(self) -> i64 {
+        self.a * self.b + 20
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S21 { a: i64, b: i64 }
+
+impl Area for S21 {
+    fn area(self) -> i64 {
+        self.a * self.b + 21
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S22 { a: i64, b: i64 }
+
+impl Area for S22 {
+    fn area(self) -> i64 {
+        self.a * self.b + 22
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S23 { a: i64, b: i64 }
+
+impl Area for S23 {
+    fn area(self) -> i64 {
+        self.a * self.b + 23
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S24 { a: i64, b: i64 }
+
+impl Area for S24 {
+    fn area(self) -> i64 {
+        self.a * self.b + 24
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S25 { a: i64, b: i64 }
+
+impl Area for S25 {
+    fn area(self) -> i64 {
+        self.a * self.b + 25
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S26 { a: i64, b: i64 }
+
+impl Area for S26 {
+    fn area(self) -> i64 {
+        self.a * self.b + 26
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S27 { a: i64, b: i64 }
+
+impl Area for S27 {
+    fn area(self) -> i64 {
+        self.a * self.b + 27
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S28 { a: i64, b: i64 }
+
+impl Area for S28 {
+    fn area(self) -> i64 {
+        self.a * self.b + 28
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct S29 { a: i64, b: i64 }
+
+impl Area for S29 {
+    fn area(self) -> i64 {
+        self.a * self.b + 29
+    }
+}
+
+fn bigger<T: Area + Ord + Copy>(x: T, y: T) -> i64 {
+    if x < y { y.area() } else { x.area() }
+}
+
+fn main() {
+    var total = 0;
+    total += bigger(S0 { a: 1, b: 2 }, S0 { a: 1, b: 3 });
+    total += bigger(S1 { a: 1, b: 2 }, S1 { a: 1, b: 3 });
+    total += bigger(S2 { a: 1, b: 2 }, S2 { a: 1, b: 3 });
+    total += bigger(S3 { a: 1, b: 2 }, S3 { a: 1, b: 3 });
+    total += bigger(S4 { a: 1, b: 2 }, S4 { a: 1, b: 3 });
+    total += bigger(S5 { a: 1, b: 2 }, S5 { a: 1, b: 3 });
+    total += bigger(S6 { a: 1, b: 2 }, S6 { a: 1, b: 3 });
+    total += bigger(S7 { a: 1, b: 2 }, S7 { a: 1, b: 3 });
+    total += bigger(S8 { a: 1, b: 2 }, S8 { a: 1, b: 3 });
+    total += bigger(S9 { a: 1, b: 2 }, S9 { a: 1, b: 3 });
+    total += bigger(S10 { a: 1, b: 2 }, S10 { a: 1, b: 3 });
+    total += bigger(S11 { a: 1, b: 2 }, S11 { a: 1, b: 3 });
+    total += bigger(S12 { a: 1, b: 2 }, S12 { a: 1, b: 3 });
+    total += bigger(S13 { a: 1, b: 2 }, S13 { a: 1, b: 3 });
+    total += bigger(S14 { a: 1, b: 2 }, S14 { a: 1, b: 3 });
+    total += bigger(S15 { a: 1, b: 2 }, S15 { a: 1, b: 3 });
+    total += bigger(S16 { a: 1, b: 2 }, S16 { a: 1, b: 3 });
+    total += bigger(S17 { a: 1, b: 2 }, S17 { a: 1, b: 3 });
+    total += bigger(S18 { a: 1, b: 2 }, S18 { a: 1, b: 3 });
+    total += bigger(S19 { a: 1, b: 2 }, S19 { a: 1, b: 3 });
+    total += bigger(S20 { a: 1, b: 2 }, S20 { a: 1, b: 3 });
+    total += bigger(S21 { a: 1, b: 2 }, S21 { a: 1, b: 3 });
+    total += bigger(S22 { a: 1, b: 2 }, S22 { a: 1, b: 3 });
+    total += bigger(S23 { a: 1, b: 2 }, S23 { a: 1, b: 3 });
+    total += bigger(S24 { a: 1, b: 2 }, S24 { a: 1, b: 3 });
+    total += bigger(S25 { a: 1, b: 2 }, S25 { a: 1, b: 3 });
+    total += bigger(S26 { a: 1, b: 2 }, S26 { a: 1, b: 3 });
+    total += bigger(S27 { a: 1, b: 2 }, S27 { a: 1, b: 3 });
+    total += bigger(S28 { a: 1, b: 2 }, S28 { a: 1, b: 3 });
+    total += bigger(S29 { a: 1, b: 2 }, S29 { a: 1, b: 3 });
+    print(total, "\n");
+}
+
+// out: 525

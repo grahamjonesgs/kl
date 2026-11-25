@@ -7,7 +7,7 @@
 //! bound follows. A predicate walks the type; at a type parameter it asks
 //! the parameter's bounds.
 
-use crate::types::{Bound, Defs, ParamId, Type, View};
+use crate::types::{user_impl_of, Bound, Defs, ParamId, TraitId, Type, View};
 
 /// Why a type fails a predicate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,10 @@ pub enum Why {
     /// It holds an `os.File` (milestone S): a copy would close its file
     /// descriptor twice.
     File,
+    /// It has the program's `Drop`, or holds a part that has one, with no
+    /// `impl Clone` of its own (milestone W, the review's M-1): a copy of
+    /// its bytes would run that `Drop` twice. The type with the `Drop`.
+    Drop(Type),
     /// Comparing it reads through a raw slice, which needs `unsafe`.
     RawSlice,
     /// It holds a union (milestone Q2), whose `==` has nothing to compare;
@@ -30,6 +34,46 @@ pub enum Why {
     Valueless,
     /// A type parameter without the bound the operation needs.
     Bound(ParamId, Bound),
+    /// A type without an implementation of a program's trait (milestone
+    /// W: they have no built-in ones).
+    NoImpl,
+    /// An `impl` (by index) whose bounds the type's arguments don't meet:
+    /// its parameter, and the trait it lacks (milestone W).
+    ImplBound(usize, ParamId, TraitId),
+    /// A type with its own `PartialEq` but no `impl Eq` (milestone W): its
+    /// `Eq` is its promise.
+    UserEq,
+}
+
+/// Do the type `t`'s arguments meet the bounds of the `impl` `idx` of its
+/// head (milestone W)? A derived order: each field (payload) has the
+/// trait, and an `Ord` its `Eq` (plan §25.4: structural bounds).
+pub fn impl_holds(idx: usize, t: &Type, d: &Defs, os: bool) -> Result<(), Why> {
+    let im = &d.traits.impls[idx];
+    if im.derived {
+        let tr = im.trait_;
+        let fields: Vec<Type> = match t {
+            Type::Struct(id) => d.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect(),
+            Type::Tagged(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned()).collect(),
+            _ => Vec::new(),
+        };
+        for f in &fields {
+            satisfies(f, tr, d, os)?;
+        }
+        if tr == TraitId::Ord {
+            comparable_total(t, d)?;
+        }
+        return Ok(());
+    }
+    let args = crate::names::head_args(t, d);
+    for (q, a) in im.params.iter().zip(&args) {
+        for b in d.params[*q].written.iter().copied() {
+            if satisfies(a, b, d, os).is_err() {
+                return Err(Why::ImplBound(idx, *q, b));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The bound `b` on parameter `p`, or the reason it is missing.
@@ -67,6 +111,8 @@ fn owns_without_params(t: &Type, d: &Defs) -> bool {
         match t {
             Type::Param(_) => false,
             t if t.is_owner() => true,
+            // A `Drop` (milestone W) makes a type move-only.
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if crate::types::has_drop(t, d) => true,
             Type::Array(e, _) => go(e, d, seen),
             Type::Struct(id) => {
                 seen.push(t.clone());
@@ -113,18 +159,41 @@ fn params_in(t: &Type, d: &Defs, out: &mut Vec<ParamId>) {
 /// when the program uses `os` (`os`), no `os.File` inside; a type
 /// parameter needs `Clone` (each one the value holds through owners).
 pub fn clonable(t: &Type, d: &Defs, os: bool) -> Result<(), Why> {
+    // A type with its own `Clone` (milestone W): its `impl`'s bounds.
+    if let Some(i) = user_impl_of(t, TraitId::Clone, d) {
+        return impl_holds(i, t, d, os);
+    }
     if crate::types::view_like(t, d) {
         return Err(Why::View);
     }
     if os && holds_file(t, d) {
         return Err(Why::File);
     }
-    let mut ps = Vec::new();
-    params_in(t, d, &mut ps);
-    for p in ps {
-        bound(p, Bound::Clone, d)?;
+    if let Some(p) = drop_uncloned(t, d) {
+        return Err(Why::Drop(p));
     }
-    Ok(())
+    // Each type parameter held through owners needs `Clone`; a part with
+    // its own `Clone` answers from its `impl` (milestone W).
+    fn go(t: &Type, d: &Defs, os: bool, seen: &mut Vec<Type>) -> Result<(), Why> {
+        if seen.contains(t) {
+            return Ok(());
+        }
+        match t {
+            Type::Param(p) => bound(*p, Bound::Clone, d),
+            Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Clone, d).is_some() => impl_holds(user_impl_of(t, TraitId::Clone, d).unwrap(), t, d, os),
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, os, seen),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().try_for_each(|(_, f)| go(f, d, os, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().try_for_each(|v| v.fields.iter().try_for_each(|f| go(f, d, os, seen)))
+            }
+            _ => Ok(()),
+        }
+    }
+    go(t, d, os, &mut Vec::new())
 }
 
 /// Does a value of type `t` hold an os.File (milestone S), in a field, an
@@ -137,6 +206,8 @@ pub fn holds_file(t: &Type, d: &Defs) -> bool {
         }
         match t {
             Type::Struct(id) if d.structs[*id].name == "os.File" && d.structs[*id].inst.is_none() => true,
+            // A part with its own `Clone` copies as it says (milestone W).
+            Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Clone, d).is_some() => false,
             Type::Struct(id) => {
                 seen.push(t.clone());
                 d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen))
@@ -147,6 +218,38 @@ pub fn holds_file(t: &Type, d: &Defs) -> bool {
             }
             Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, seen),
             _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}
+
+/// The first part of a value of type `t` (itself, a field, an element, a
+/// variant's value, a box's target) that has the program's `Drop` and no
+/// `impl Clone` of its own, which `clone` would copy byte by byte
+/// (milestone W, the review's M-1: as Rust's, a type with a `Drop` is
+/// `Clone` only by its own `impl`). A part with its own `Clone` copies as
+/// it says.
+pub fn drop_uncloned(t: &Type, d: &Defs) -> Option<Type> {
+    if d.traits.impls.is_empty() {
+        return None;
+    }
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Option<Type> {
+        if seen.contains(t) {
+            return None;
+        }
+        match t {
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Clone, d).is_some() => None,
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if crate::types::has_drop(t, d) => Some(t.clone()),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| go(f, d, seen)))
+            }
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, seen),
+            _ => None,
         }
     }
     go(t, d, &mut Vec::new())
@@ -183,61 +286,95 @@ pub fn holds_union(t: &Type, d: &Defs) -> Option<String> {
 /// each type parameter compared by value `PartialEq`. Behind a pointer or
 /// a `box` nothing counts: they compare by address.
 pub fn comparable(t: &Type, d: &Defs) -> Result<(), Why> {
-    if let Some(u) = holds_union(t, d) {
+    // A type with its own `PartialEq` (milestone W): its `impl`'s bounds.
+    if let Some(i) = user_impl_of(t, TraitId::PartialEq, d) {
+        return impl_holds(i, t, d, false);
+    }
+    if let Some(u) = holds_union_eq(t, d) {
         return Err(Why::Union(u));
     }
     if crate::types::compares_raw(t, d) {
         return Err(Why::RawSlice);
     }
-    for p in compared_params(t, d) {
-        bound(p, Bound::PartialEq, d)?;
-    }
-    Ok(())
+    eq_walk(t, Bound::PartialEq, d)
 }
 
 /// `Eq`: `comparable`, and no f64 compared by value (an f64 may be NaN,
-/// not equal to itself); a type parameter needs `Eq`.
+/// not equal to itself); a type parameter needs `Eq`. A type with its own
+/// `PartialEq` is `Eq` only by its `impl Eq` (milestone W).
 pub fn comparable_total(t: &Type, d: &Defs) -> Result<(), Why> {
-    if let Some(u) = holds_union(t, d) {
+    if user_impl_of(t, TraitId::PartialEq, d).is_some() {
+        comparable(t, d)?;
+        return match user_impl_of(t, TraitId::Eq, d) {
+            Some(i) => impl_holds(i, t, d, false),
+            None => Err(Why::UserEq),
+        };
+    }
+    if let Some(u) = holds_union_eq(t, d) {
         return Err(Why::Union(u));
     }
     if crate::types::compares_raw(t, d) {
         return Err(Why::RawSlice);
     }
-    for p in compared_params(t, d) {
-        bound(p, Bound::Eq, d)?;
-    }
+    eq_walk(t, Bound::Eq, d)?;
     if crate::types::compares_f64(t, d) { Err(Why::NotOrdered) } else { Ok(()) }
 }
 
-/// The type parameters `==` on a `t` compares by value: in fields,
-/// elements, payloads and the contents of `[dyn]`s, `box []`s and slices.
-fn compared_params(t: &Type, d: &Defs) -> Vec<ParamId> {
-    fn go(t: &Type, d: &Defs, out: &mut Vec<ParamId>, seen: &mut Vec<Type>) {
+/// `holds_union`, but a part with its own `PartialEq` compares as it says
+/// (milestone W).
+fn holds_union_eq(t: &Type, d: &Defs) -> Option<String> {
+    if d.traits.impls.is_empty() {
+        return holds_union(t, d);
+    }
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Option<String> {
         if seen.contains(t) {
-            return;
+            return None;
         }
         match t {
-            Type::Param(p) => {
-                if !out.contains(p) {
-                    out.push(*p);
-                }
-            }
-            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) => go(e, d, out, seen),
+            Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::PartialEq, d).is_some() => None,
+            Type::Struct(id) if d.structs[*id].union => Some(d.structs[*id].name.clone()),
             Type::Struct(id) => {
                 seen.push(t.clone());
-                d.structs[*id].fields.iter().for_each(|(_, f)| go(f, d, out, seen));
+                d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, seen))
             }
             Type::Tagged(id) => {
                 seen.push(t.clone());
-                d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(f, d, out, seen)));
+                d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| go(f, d, seen)))
             }
-            _ => {}
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(e, d, seen),
+            _ => None,
         }
     }
-    let mut out = Vec::new();
-    go(t, d, &mut out, &mut Vec::new());
-    out
+    go(t, d, &mut Vec::new())
+}
+
+/// The type parameters `==` on a `t` compares by value (in fields,
+/// elements, payloads and the contents of `[dyn]`s, `box []`s and slices)
+/// each have `b` (`PartialEq` or `Eq`); a part with its own `PartialEq`
+/// answers from its `impl` (milestone W).
+fn eq_walk(t: &Type, b: Bound, d: &Defs) -> Result<(), Why> {
+    fn go(t: &Type, b: Bound, d: &Defs, seen: &mut Vec<Type>) -> Result<(), Why> {
+        if seen.contains(t) {
+            return Ok(());
+        }
+        match t {
+            Type::Param(p) => bound(*p, b, d),
+            Type::Struct(_) | Type::Tagged(_) if user_impl_of(t, TraitId::PartialEq, d).is_some() => {
+                if b == Bound::Eq { comparable_total(t, d) } else { comparable(t, d) }
+            }
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) => go(e, b, d, seen),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().try_for_each(|(_, f)| go(f, b, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().try_for_each(|v| v.fields.iter().try_for_each(|f| go(f, b, d, seen)))
+            }
+            _ => Ok(()),
+        }
+    }
+    go(t, b, d, &mut Vec::new())
 }
 
 /// `PartialOrd`: what `<` accepts outside `unsafe`: integers, f64, and
@@ -247,19 +384,29 @@ fn compared_params(t: &Type, d: &Defs) -> Vec<ParamId> {
 pub fn orderable(t: &Type, d: &Defs) -> Result<(), Why> {
     match t {
         Type::Param(p) => bound(*p, Bound::PartialOrd, d),
-        Type::Int(_) | Type::F64 => Ok(()),
+        // `bool` is ordered from milestone W on (`false < true`, Rust's).
+        Type::Int(_) | Type::F64 | Type::Bool => Ok(()),
         Type::Slice(e, View::Raw) if e.is_int() => Err(Why::RawSlice),
         t if t.elem().is_some_and(|e| e.is_int()) => Ok(()),
+        // A struct or enum ordered by a derive or its own `impl`.
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) => match user_impl_of(t, TraitId::PartialOrd, d) {
+            Some(i) => impl_holds(i, t, d, false),
+            None => Err(Why::NotOrdered),
+        },
         _ => Err(Why::NotOrdered),
     }
 }
 
 /// `Ord`: `orderable`, without f64 (NaN isn't ordered); a type parameter
-/// needs `Ord`.
+/// needs `Ord`; a struct or enum its derived or own `Ord`.
 pub fn orderable_total(t: &Type, d: &Defs) -> Result<(), Why> {
     match t {
         Type::Param(p) => bound(*p, Bound::Ord, d),
         Type::F64 => Err(Why::NotOrdered),
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if !t.elem().is_some() => match user_impl_of(t, TraitId::Ord, d) {
+            Some(i) => impl_holds(i, t, d, false),
+            None => Err(Why::NotOrdered),
+        },
         t => orderable(t, d),
     }
 }
@@ -271,6 +418,8 @@ pub fn orderable_total(t: &Type, d: &Defs) -> Result<(), Why> {
 pub fn printable_top(t: &Type, d: &Defs) -> Result<(), Why> {
     match t {
         Type::Param(p) => bound(*p, Bound::Display, d),
+        // Its own `Display` (milestone W).
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Display, d).is_some() => impl_holds(user_impl_of(t, TraitId::Display, d).unwrap(), t, d, false),
         Type::Ptr(e, View::Mut | View::Const | View::Own) => printable_top(e, d),
         t => printable_inside(t, d),
     }
@@ -287,6 +436,8 @@ pub fn printable_inside(t: &Type, d: &Defs) -> Result<(), Why> {
         }
         match t {
             Type::Param(p) => bound(*p, Bound::Debug, d),
+            // Its own `Debug` (milestone W).
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Debug, d).is_some() => impl_holds(user_impl_of(t, TraitId::Debug, d).unwrap(), t, d, false),
             Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Mut | View::Const | View::Own) | Type::Ptr(e, View::Mut | View::Const | View::Own) => go(e, d, seen),
             Type::Struct(id) => {
                 seen.push(t.clone());
@@ -328,5 +479,23 @@ pub fn satisfies(t: &Type, b: Bound, d: &Defs, os: bool) -> Result<(), Why> {
         (_, Bound::Ord) => orderable_total(t, d),
         (_, Bound::Debug) => printable_inside(t, d),
         (_, Bound::Display) => printable_top(t, d),
+        // A program's trait (milestone W): its `impl`s only.
+        (_, b) => implements(t, b, d),
     }
+}
+
+/// Does type `t` have an implementation of the program's trait `b`
+/// (milestone W): an `impl` for its head (whose bounds its arguments must
+/// meet).
+pub fn implements(t: &Type, b: Bound, d: &Defs) -> Result<(), Why> {
+    let idx = crate::types::head_of(t, d).and_then(|h| d.traits.table.get(&(b, h)).copied());
+    match idx {
+        Some(i) => impl_holds(i, t, d, false),
+        None => Err(Why::NoImpl),
+    }
+}
+
+/// The program's implementation of `tr` for `t`'s head (milestone W).
+pub fn user_impl_head(t: &Type, tr: TraitId, d: &Defs) -> Option<usize> {
+    user_impl_of(t, tr, d)
 }

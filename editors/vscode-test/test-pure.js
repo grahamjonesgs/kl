@@ -159,6 +159,17 @@ delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
   check('dot call: s.map_a.<String>(f)', word(dotCall, '.map_a.<String>(f)'), 'map_a');
   check('dot call: x.y(1)', word(dotCall, '.y(1)'), 'y');
   check('no dot call: x.y', word(dotCall, '.y + 1'), null);
+  // traits (milestone W): trait Name, and the prelude's trait names as types
+  const traitRule = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'storage.type.trait.kl').match);
+  const m1 = traitRule.exec('trait Shape: Display {');
+  check('trait Shape: keyword and name', m1 && [m1[1], m1[2]].join(' '), 'trait Shape');
+  check('no trait word: let trait = 1', traitRule.exec('let trait = 1;'), null);
+  check('no trait word: for trait in 0..3 (review T22)', traitRule.exec('for trait in 0..3 {'), null);
+  check('no trait word: trait as u8 (review T22)', traitRule.exec('let x = trait as u8;'), null);
+  check('pub trait: pub is a modifier (review T22)', rules.some((r) => r.name === 'storage.modifier.kl' && new RegExp(r.match).test('pub trait Shape {')), true);
+  check('derive is an attribute name', rules.some((r) => r.name === 'entity.name.function.attribute.kl' && /derive/.test(r.match)), true);
+  check('impl Shape for i64: impl, name', (() => { const m = new RegExp(rules.find((r) => r.captures && r.captures['1'] && r.captures['1'].name === 'storage.type.impl.kl').match).exec('impl Shape for i64 {'); return m && m[2]; })(), 'Shape');
+  check('Drop and Formatter are types', rules.some((r) => r.name === 'support.type.kl' && new RegExp(r.match).test('Formatter') && new RegExp(r.match).test('Drop')), true);
 }
 
 return pending;

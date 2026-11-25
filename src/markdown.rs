@@ -773,7 +773,7 @@ const KW: &[&str] = &[
 const CONSTS: &[&str] = &["true", "false", "null", "Some", "None", "Ok", "Err"];
 const TYPES: &[&str] = &[
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "dyn", "Option", "Result", // the bounds (milestone U)
-    "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display",
+    "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop", "Formatter",
 ];
 const BUILTINS: &[&str] = &["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne"];
 const ATTRS: &[&str] = &["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit", "bits", "ms", "s"];
@@ -859,7 +859,19 @@ pub fn tokens(src: &str) -> Vec<(&'static str, &str)> {
                 from += 1;
             }
             let before = &src[from..start];
-            class = if KW.contains(&w) {
+            // trait is a word only before a name, derive only in `#[`
+            let word_kw = match w {
+                // (Not a variable's `for trait in`, `trait as u8`: the
+                // milestone W review's T22.)
+                "trait" => {
+                    let next = src[i..].trim_start();
+                    let name: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    src[i..].starts_with(|c: char| c.is_ascii_whitespace()) && next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name != "in" && name != "as"
+                }
+                "derive" => before.trim_end().ends_with("#["),
+                _ => KW.contains(&w),
+            };
+            class = if word_kw {
                 "kw"
             } else if TYPES.contains(&w) || is_int_type(w) {
                 "type"
@@ -940,4 +952,21 @@ pub fn highlight_lines(src: &str) -> Vec<String> {
         lines.pop();
     }
     lines
+}
+
+#[cfg(test)]
+mod highlight_tests {
+    use super::tokens;
+
+    #[test]
+    fn traits_colour_as_keywords_and_types() {
+        let t = tokens("#[derive(Ord)]\ntrait Shape: Display { }\nimpl Shape for i64 {}\nlet trait = 1;");
+        assert!(t.contains(&("kw", "derive")));
+        assert!(t.contains(&("type", "Ord")));
+        assert!(t.contains(&("kw", "trait")));
+        assert!(t.contains(&("kw", "for")));
+        assert!(t.contains(&("type", "Display")));
+        // `trait` not before a name is plain
+        assert_eq!(t.iter().filter(|(c, w)| *c == "kw" && *w == "trait").count(), 1);
+    }
 }

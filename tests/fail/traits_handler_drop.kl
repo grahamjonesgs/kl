@@ -1,0 +1,18 @@
+// Milestone W: `drop` in a handler is decided per instance (plan §25.11,
+// the review's m10): `cmp.max` of two integers frees nothing and is fine,
+// of two Strings it drops the smaller one, which frees.
+use cmp;
+
+shared var N: i64 = 0;
+var A: String = [];
+var B: String = [];
+
+every 10 ms {
+    N = cmp.max(N, 3);
+    let s = cmp.max(take(&A), take(&B));
+    A = s;
+}
+
+fn main() {}
+
+// error: traits_handler_drop.kl:10:1: error: the `every` handler drops a `String` here, through generic code, and that frees memory

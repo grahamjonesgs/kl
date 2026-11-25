@@ -421,6 +421,47 @@ Pair { a: 8, b: 3 } 8
 isn't `Copy`. A method's name is unique across all of a type's `impl`
 blocks, generic or not.
 
+## Methods from traits
+
+An `impl` block isn't the only place a type's methods come from: `impl
+Shape for Square { ... }` (chapter 11) gives `Square` the methods of the
+trait `Shape`, and the prelude's traits give every type some (`clone`,
+`eq`, `cmp` on the ordered ones). `x.m()` looks for `m` in this order: the
+methods of the type's own `impl` blocks (and the built-in methods of
+built-in types), then a field of a function type, then the methods of the
+traits the type implements, among those the file sees. Methods and fields
+you wrote therefore always win, and a trait you add never changes what a
+call you already wrote means:
+
+```kl
+struct Square { side: i64 }
+
+trait Shape {
+    fn area(self) -> i64;
+    fn name(self) -> str;
+}
+
+impl Shape for Square {
+    fn area(self) -> i64 { self.side * self.side }
+    fn name(self) -> str { "square" }
+}
+
+impl Square {
+    /// Hides `Shape.name` for `x.name()`: the own `impl` comes first.
+    fn name(self) -> str { "a plain square" }
+}
+
+fn main() {
+    let s = Square { side: 3 };
+    print(s.name(), " ", Shape.name(&s), " ", s.area(), "\n");
+}
+```
+```text output
+a plain square square 9
+```
+
+Chapter 11 has the rest.
+
 ## What `x.y` means
 
 A dot has several meanings, and klc tries them in this order:
@@ -429,20 +470,27 @@ A dot has several meanings, and klc tries them in this order:
    (`geo.Point`; then `geo.Point.new`). No local, function, type, global
    or device may have a used module's name, so this never competes.
 2. `x` is a local variable: `y` is a field of its value, or a method
-   (methods are on structs and enums, and on views and boxes of them;
-   `.len` and `.cap` are built in for arrays, slices, strings and `[dyn]`).
-   A local hides the types, devices and globals of its name.
+   (methods are on structs and enums, and on views and boxes of them, and
+   the traits' methods on every type; `.len` and `.cap` are built in for
+   arrays, slices, strings and `[dyn]`). A local hides the types,
+   devices and globals of its name.
 3. `x` names an enum: its variant `y`, or its function `y`.
 4. `x` names a struct: its function `y`.
 5. `x` names a device: its register `y` (`Dev.reg.field` and
-   `Dev.reg.trigger()` as in chapter 15).
+   `Dev.reg.trigger()` as in chapter 16).
 6. `x` is a top-level variable: a field or method of its value.
-7. Anything else (`f().y`, `xs[i].y`, `(*p).y`): a field or method of the
+7. `x` names a trait (and no local): its method or associated function
+   `y` (`Shape.area(&s)`, `Shape.unit()`; chapter 11). `x` names a type
+   parameter: a function or method of its bounds (`T.unit()`). `x` names a
+   built-in type (`i64`, `String`): its built-in items (`u8.MAX`), then the
+   associated functions of the traits the file sees.
+8. Anything else (`f().y`, `xs[i].y`, `(*p).y`): a field or method of the
    value.
 
-Types, devices, globals and functions share one namespace, so at most one
-of 3 to 6 applies. In a call, `x.y(...)` is a method call when `y` is a
-method, else a call of the function value held in the field `y`.
+Types, traits, devices, globals and functions share one namespace, so at
+most one of 3 to 7 applies. In a call, `x.y(...)` is a method call when `y`
+is a method, else a call of the function value held in the field `y`; a
+method of a trait is found last (see above).
 
 ## Exercises
 

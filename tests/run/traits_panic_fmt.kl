@@ -1,0 +1,26 @@
+// Milestone W: a panic inside a `fmt` that prints a panic's values (plan
+// §25.5): the inner panic's message starts on a new line, and the program
+// exits with 101.
+
+struct Bad { n: i64 }
+
+impl Debug for Bad {
+    fn fmt(self, f: *Formatter) {
+        f.write("Bad(");
+        if self.n > 1 {
+            panic("fmt failed");
+        }
+        f.write(self.n, ")");
+    }
+}
+
+fn main() {
+    let a = Bad { n: 1 };
+    let b = Bad { n: 2 };
+    assert_eq(a, b);
+}
+
+// exit: 101
+// stderr: left: Bad(1)
+// stderr: right: Bad(
+// stderr: traits_panic_fmt.kl:11:13: fmt failed

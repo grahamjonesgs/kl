@@ -1,0 +1,47 @@
+// Milestone W's review (core m-3): `clone(x)`, `x.clone()` and
+// `Clone.clone(&x)` agree. On a `Copy` instance of a generic type with
+// its own `impl Clone` (`Wrap<i64>`) all three copy, directly and in
+// generic code, as plan §25.19's m11 says of `clone(x)`; on an instance
+// that owns memory (`Wrap<String>`) all three call the `impl`.
+
+struct Wrap<T> { v: T }
+
+impl<T: Clone> Clone for Wrap<T> {
+    fn clone(self) -> Wrap<T> {
+        print("user clone\n");
+        Wrap { v: clone(self.v) }
+    }
+}
+
+fn gc<T: Clone>(x: *const T) -> T { clone(*x) }
+fn gm<T: Clone>(x: *const T) -> T { x.clone() }
+fn gq<T: Clone>(x: *const T) -> T { Clone.clone(x) }
+
+fn main() {
+    let w = Wrap { v: 5 };
+    let a = clone(w);
+    let b = w.clone();
+    let c = Clone.clone(&w);
+    let d = gc(&w);
+    let e = gm(&w);
+    let f = gq(&w);
+    print(a.v + b.v + c.v + d.v + e.v + f.v, "\n");
+    let s = Wrap { v: format("s") };
+    let t = clone(s);
+    let u = s.clone();
+    let x = Clone.clone(&s);
+    let y = gm(&s);
+    print(t.v, u.v, x.v, y.v, "\n");
+    free(s.v);
+    free(t.v);
+    free(u.v);
+    free(x.v);
+    free(y.v);
+}
+
+// out: 30
+// out: user clone
+// out: user clone
+// out: user clone
+// out: user clone
+// out: ssss

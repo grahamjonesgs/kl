@@ -1,0 +1,22 @@
+// Milestone W's review (core m-6): klc's internal module `$cmp` is named
+// as users write it, `cmp`, in what a program prints at run time: an
+// invalid `cmp.Ordering` (only memory written through a raw pointer can
+// hold one) and a `match` that finds no variant.
+
+use cmp;
+
+fn main() {
+    var b: i8 = 7;
+    let p = &b as *raw i8 as *raw cmp.Ordering;
+    let o = unsafe { *p };
+    print(o, " ", Some(o), "\n");
+    match o {
+        cmp.Ordering.Less => print("less\n"),
+        cmp.Ordering.Equal => print("equal\n"),
+        cmp.Ordering.Greater => print("greater\n"),
+    }
+}
+
+// exit: 101
+// out: <invalid cmp.Ordering> Some(<invalid cmp.Ordering>)
+// stderr: enum `cmp.Ordering` has no variant with the value 7

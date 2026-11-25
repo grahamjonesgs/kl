@@ -1,0 +1,82 @@
+// Milestone W's review (core B-2, tools D2): a `Formatter` is used only
+// through a `*Formatter`, by its methods or passed on to a `*Formatter`
+// parameter. Any expression whose type is `Formatter` (or holds one other
+// than as a `*Formatter`), a type argument holding one, and an operation
+// reading through a `*Formatter` are refused.
+
+struct P { x: i64 }
+struct Q { x: i64 }
+struct R { x: i64 }
+
+fn keep<T>(x: T) -> T { x }
+fn keep_view<T>(x: *T) -> *T { x }
+
+// What a `fmt` may do: write, and pass `f` on.
+fn put(f: *Formatter, n: i64) { f.write("[", n, "]"); }
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        let t = take(f);
+        let g = *f;
+        print(*f);
+        swap(f, f);
+        let o = Some(f);
+        let u = (f, 1);
+        let n: Option<*Formatter> = None;
+    }
+}
+
+impl Display for Q {
+    fn fmt(self, f: *Formatter) {
+        if f == f { f.write("eq"); }
+        if *f == *f { f.write("eq"); }
+        if f < f { f.write("lt"); }
+        assert_eq(f, f);
+        assert_ne(f, f);
+        let k = keep(*f);
+        let v = keep_view(f);
+        let c = Clone.clone(f);
+    }
+}
+
+impl Display for R {
+    fn fmt(self, f: *Formatter) {
+        var s: String = [];
+        append(&s, f);
+        let c = clone(*f);
+        // Allowed: written to, and passed on.
+        let g = f;
+        g.write(self.x);
+        put(f, self.x);
+        Display.fmt(&self.x, f);
+        free(s);
+    }
+}
+
+fn main() {}
+
+// error: traits_review_b_formatter.kl:19:17: error: a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`
+// error: traits_review_b_formatter.kl:20:17: error: a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`
+// error: traits_review_b_formatter.kl:21:15: error: a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`
+// error: traits_review_b_formatter.kl:22:9: error: `swap` can't be applied to a `*Formatter`: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:23:17: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// error: traits_review_b_formatter.kl:24:17: error: a `*Formatter` can't be held in another value, and this is a `(*Formatter, i64)`
+// error: traits_review_b_formatter.kl:25:37: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// error: traits_review_b_formatter.kl:31:12: error: `==` can't be applied to a `*Formatter`: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:32:12: error: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:32:18: error: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:33:12: error: `<` can't be applied to a `*Formatter`: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:34:9: error: `==` can't be applied to a `*Formatter`: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:35:9: error: `==` can't be applied to a `*Formatter`: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:36:22: error: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:37:17: error: a `Formatter` can't be a type argument, and here one is `Formatter`
+// error: traits_review_b_formatter.kl:38:17: error: a `Formatter` can't be a type argument, and here one is `Formatter`
+// error: traits_review_b_formatter.kl:45:9: error: `append` can't be applied to a `*Formatter`: a `Formatter` is no value
+// error: traits_review_b_formatter.kl:46:23: error: a `Formatter` is no value
+// error: = note: a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)
+// no-error: traits_review_b_formatter.kl:15:
+// no-error: traits_review_b_formatter.kl:48:
+// no-error: traits_review_b_formatter.kl:49:
+// no-error: traits_review_b_formatter.kl:50:
+// no-error: traits_review_b_formatter.kl:51:
+// no-error: traits_review_b_formatter.kl:52:

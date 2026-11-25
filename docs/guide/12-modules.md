@@ -1,0 +1,618 @@
+# 12. Modules and libraries
+
+A program can be split into files. Each file is a **module**, named after
+the file: `shapes.kl` is module `shapes`. The program's own file (the one
+given to `klc build`) uses the others with `use`, and they can use each
+other. klc's built-in libraries, `board` and the rest, are modules too.
+
+## A program of two files
+
+Here is a module (in the guide, a block marked as module `shapes` is the
+file `shapes.kl` next to the program that follows it):
+
+```kl module=shapes
+// shapes.kl
+
+/// A rectangle, `w` by `h`.
+pub struct Rect { w: i64, h: i64 }
+
+pub enum Kind { Tall, Wide, Square }
+
+pub let MAX_SIDE: i64 = 1000;
+
+/// The area of `r`.
+pub fn area(r: *const Rect) -> i64 {
+    mul(r.w, r.h)
+}
+
+pub fn kind(r: *const Rect) -> Kind {
+    if r.w > r.h { Kind.Wide } else if r.w < r.h { Kind.Tall } else { Kind.Square }
+}
+
+// Not `pub`: only this module can call it.
+fn mul(a: i64, b: i64) -> i64 {
+    a * b
+}
+```
+
+And the program that uses it:
+
+```kl
+// main.kl
+use shapes;
+
+fn main() {
+    let r = shapes.Rect { w: 3, h: 4 };
+    print(shapes.area(&r), "\n");
+    match shapes.kind(&r) {
+        shapes.Kind.Tall => print("tall\n"),
+        shapes.Kind.Wide => print("wide\n"),
+        shapes.Kind.Square => print("square\n"),
+    }
+    print(r.w <= shapes.MAX_SIDE, "\n");
+}
+```
+```text output
+12
+tall
+true
+```
+
+`klc build main.kl` (or `klc run main.kl`) reads `shapes.kl` because
+`main.kl` uses it, and every module that one uses, and builds them all into
+one program. Nothing else changes: the same commands, the same targets.
+
+## `pub`, and writing another module's names
+
+A module's items are **private** unless marked `pub`: functions, structs,
+enums, and top-level `let`, `var` and `shared var`. Everything in a module
+sees all of that module's items, `pub` or not, by their plain names. Other
+modules see only the `pub` ones, and write them with the module's name in
+front:
+
+| What | Written outside the module |
+|---|---|
+| a function | `shapes.area(&r)`, or `shapes.area` as a function value |
+| a constant or variable | `shapes.MAX_SIDE` (a `pub var` can be assigned: `stats.total = 0;`) |
+| a type, wherever a type goes | `shapes.Rect` in a parameter, a field, `let r: shapes.Rect`, `alloc(shapes.Rect)`, `[]shapes.Rect` |
+| a struct literal | `shapes.Rect { w: 3, h: 4 }` |
+| an enum's variant, in values and patterns | `shapes.Kind.Wide`, `shapes.Shape.Circle(r)` |
+| a type's `pub` function or method (chapter 8) | `shapes.Rect.new(2, 3)`, `r.area()` |
+
+A `pub` struct's fields and a `pub` enum's variants are all visible: there
+is no privacy inside a type. A `pub` item can't show a private type of its
+module, either: a pub function's parameters and result, a pub struct's
+fields, a pub enum's values and a pub global's type must be types other
+modules can name (make the type `pub` too). Using a private item from
+another module is an error that says where the item is and how to make it
+visible:
+
+```kl module=vault
+fn code() -> i64 { 42 }
+```
+
+```kl fail
+use vault;
+
+fn main() {
+    print(vault.code(), "\n");
+}
+```
+```text error
+error: the function `code` is private to module `vault`
+note: `code` is declared here, without `pub`
+= help: if other modules should use it, add `pub` in
+```
+
+## Bringing names in: `use m.{a, b}`
+
+`use shapes.{area, Rect};` brings those `pub` items in under their own
+names, beside `use shapes;`. The qualified names still work:
+
+```kl module=shapes
+pub struct Rect { w: i64, h: i64 }
+
+pub fn area(r: *const Rect) -> i64 {
+    r.w * r.h
+}
+
+pub fn square(n: i64) -> Rect {
+    Rect { w: n, h: n }
+}
+```
+
+```kl
+use shapes;
+use shapes.{area, Rect};
+
+fn main() {
+    let r = Rect { w: 2, h: 5 };
+    let s = shapes.square(3);
+    print(area(&r), " ", shapes.area(&s), "\n");
+}
+```
+```text output
+10 9
+```
+
+There are no glob imports (`use shapes.*`): every name a file uses
+unqualified is either its own or listed in a `use`. A name brought in can't
+also be one the module defines, or come from two modules. A module's name
+can't be the name of anything else the file sees either, a function, a
+type, a global, a device or a local variable, so `shapes.x` always means
+module `shapes`'s item `x`.
+
+## Inside a module
+
+A module is a file like the program's, with two differences:
+
+- **`fn main`, `interrupt` handlers and `every` belong to the program's
+  file.** They belong to the whole program (there is one start, and one
+  handler for each interrupt source), so a module that declares one is an
+  error. The program's handler can call the module's functions, and use its
+  `pub shared var`s.
+- **A module can't see the program's items.** It sees its own items, the
+  modules it uses, and the devices. What two files need goes in a module
+  both use.
+
+A module may `use` other modules, but not in a cycle: if `a` uses `b`, `b`
+can't use `a` (the error names the cycle; move what both need into a third
+module). Each module is compiled once, however many modules use it, so a
+module's variables exist once, and every module that uses it sees the same
+ones:
+
+```kl module=counter
+var calls: i64 = 0;
+
+pub fn tick() -> i64 {
+    calls += 1;
+    calls
+}
+```
+
+```kl module=worker
+use counter;
+
+pub fn work() {
+    counter.tick();
+}
+```
+
+```kl
+use counter;
+use worker;
+
+fn main() {
+    worker.work();
+    worker.work();
+    print(counter.tick(), "\n");
+}
+```
+```text output
+3
+```
+
+The ownership and borrowing rules (chapter 6) don't stop at a module's
+edge: a function of another module that takes a `box`, a `[dyn]T` or a
+String takes it, one that takes a view borrows, and a view it returns (by
+the one-input rule) keeps what it views borrowed, exactly as for the
+program's own functions.
+
+## Devices are global
+
+A device names one piece of hardware, so a device, and its interrupt
+sources, declared in any module is visible in every module by its plain
+name. `use board;` brings in the board's devices as it always has, and
+`Board.leds` is written the same in every file. Nothing else may take a
+device's name, and `board.Board` is an error: write `Board`.
+
+A module that uses the board's devices should say `use board;` itself,
+though the program's `use board;` would do: then the module stands alone,
+for another program, and for the editor when the module is open without
+its program.
+
+## Where modules come from
+
+`use NAME;` looks for `NAME.kl` in the directory of the file that says it,
+then for klc's built-in library `NAME`. If both exist, that is an error
+naming both (rename your file), except for `cmp`: a program's own `cmp.kl`
+is what `use cmp;` means, with no error (a program written before `cmp`
+existed keeps working). A built-in library can use only other built-in
+libraries.
+
+klc's libraries:
+
+| Library | What it has | |
+|---|---|---|
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 16 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 16 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 17 |
+| `fmt` | numbers padded to a width: hex, binary, decimal; an f64 to N places (`fmt.fixed`) or in scientific notation (`fmt.sci`) | below |
+| `text` | str helpers: `text.parse_int`, `text.parse_float`, `trim`, `starts_with`, `find`, splitting | below |
+| `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
+| `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 13 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 15 |
+| `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 16 |
+| `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 18 |
+| `cmp` | `cmp.Ordering` (what `a.cmp(&b)` gives) and `cmp.max`, `cmp.min` of any `Ord` type | chapter 11 |
+
+`text`, `fmt`, `random` and `display` end with tests of their own (`test
+fn`, chapter 14): a program's `klc test` doesn't run them, and `klc test
+lib/text.kl` in klc's checkout does.
+
+### `fmt`: numbers padded to a width
+
+`print` and `append` write numbers in decimal, as wide as they are. `fmt`
+writes hex (lower case) and binary padded with zeros, and decimal padded
+with spaces, to at least a width (a number that needs more takes more).
+Each function appends to a String; each has a `print_` form that writes
+straight out instead, which allocates nothing, for bare metal; and each
+`_fill` form takes the padding character:
+
+```kl
+use fmt;
+
+fn main() {
+    var s: String = [];
+    defer free(s);
+    fmt.hex(&s, 0xBEEF, 8);              // 0000beef
+    append(&s, " ");
+    fmt.dec(&s, -42, 6);                 //    -42
+    append(&s, " ");
+    fmt.dec_fill(&s, -42, 6, '0');       // -00042
+    print(s, "\n");
+    fmt.print_bin(0xA5, 16);             // 0000000010100101
+    print(" ");
+    fmt.print_hex_fill(0xFF, 4, ' ');    //   ff
+    print("\n");
+}
+```
+```text output
+0000beef    -42 -00042
+0000000010100101   ff
+```
+
+| Appends to `s` | Prints | |
+|---|---|---|
+| `fmt.hex(&s, n, width)`, `fmt.hex_fill(&s, n, width, fill)` | `fmt.print_hex(n, width)`, `fmt.print_hex_fill(...)` | `n: u64`, zeros by default |
+| `fmt.bin(&s, n, width)`, `fmt.bin_fill(...)` | `fmt.print_bin(n, width)`, `fmt.print_bin_fill(...)` | `n: u64`, zeros by default |
+| `fmt.dec(&s, n, width)`, `fmt.dec_fill(...)` | `fmt.print_dec(n, width)`, `fmt.print_dec_fill(...)` | `n: i64`, spaces by default; zeros go after the sign |
+| `fmt.udec(&s, n, width)` | `fmt.print_udec(n, width)` | `n: u64`, spaces |
+| `fmt.fixed(&s, x, places, width)` | `fmt.print_fixed(x, places, width)` | `x: f64` with `places` digits after the point, as Rust's `{:.N}` (exactly rounded, a tie to even: `0.125` is `0.12`), spaces |
+| `fmt.sci(&s, x, width)` | `fmt.print_sci(x, width)` | `x: f64` in scientific notation with the shortest digits that read back, as Rust's `{:e}` (`1e3`, `1.5e-7`), spaces |
+| `fmt.sci_fixed(&s, x, places, width)` | `fmt.print_sci_fixed(x, places, width)` | `x: f64` in scientific notation with `places` digits after the point, as Rust's `{:.Ne}` (exactly rounded, a tie to even: `1234.5` to 2 is `1.23e3`), spaces |
+
+`fill` is a printable ASCII character (`' '`, `'0'`, `'.'`...).
+
+```kl
+use fmt;
+
+fn main() {
+    var s: String = [];
+    fmt.fixed(&s, 3.14159, 2, 0);
+    fmt.fixed(&s, -0.5, 3, 8);
+    print(s, "\n");
+    fmt.print_fixed(2.0 / 3.0, 4, 0);
+    print("\n");
+    free(s);
+}
+```
+```text output
+3.14  -0.500
+0.6667
+```
+
+### `text`: working with str
+
+`text.parse_int(s)` reads a decimal or `0x` hex integer, or says what
+went wrong: its result is a `Result<i64, text.ParseError>`. The other
+functions trim, compare ends, find, and split; what they return is a view
+of the str given (chapter 6's one-input rule), so it is used where it is
+made, or copied into a String to keep. A split remembers only where it
+is, in a `text.Split`, and takes the str again at each step
+(`words.next_word(s)`, a method of the split, is `text.next_word(&words,
+s)`; chapter 8), giving `None` when nothing is left:
+
+```kl
+use text;
+
+fn main() {
+    let line = "  set led 0x2A  ";
+    var words = text.split(' ');
+    while let Some(w) = words.next_word(text.trim(line)) {
+        match text.parse_int(w) {
+            Ok(n) => print("number ", n, "\n"),
+            Err(e) => print("word ", w, " (", e, ")\n"),
+        }
+    }
+    print(text.starts_with(line, "  set"), " ", text.find(line, "led").unwrap_or(-1), "\n");
+}
+```
+```text output
+word set (Bad)
+word led (Bad)
+number 42
+true 6
+```
+
+| Function | Gives |
+|---|---|
+| `text.parse_int(s) -> Result<i64, text.ParseError>` | `Ok(n)` for `42`, `-7`, `+7`, `0x1F`, `-0x10`; else `Err` of `ParseError.Empty` (no digits), `Bad` (a byte that isn't a digit; spaces too: trim first) or `TooBig` (outside i64) |
+| `text.parse_float(s) -> Result<f64, text.ParseError>` | as Rust's `parse::<f64>()`: `2.5`, `-1e-3`, `.5`, `2.`, `inf`, `NaN`; the nearest f64 (what `print` writes reads back exactly); `Empty` for `""`, else `Bad` (spaces too) |
+| `text.trim(s)`, `trim_start(s)`, `trim_end(s)` | `s` without spaces, tabs, CRs and LFs at the ends |
+| `text.starts_with(s, p)`, `ends_with(s, p)`, `contains(s, p)` | bool |
+| `text.find_char(s, c)`, `text.find(s, p) -> Option<i64>` | the index of the first, or `None` |
+| `text.split(c) -> text.Split`; `sp.next(s)`, `sp.next_word(s) -> Option<str>` (or `text.next(&sp, s)`, `text.next_word(&sp, s)`) | the next field between the `c`s (empty ones too; `sp.done` once the last is given), or the next non-empty one; `None` when there are no more |
+| `text.is_space(c)` | a space, tab, CR or LF |
+
+`==` compares strs (and Strings) already.
+
+### `random`: random numbers
+
+`random.seed(n)` makes a generator, a `random.Rng` (xorshift64\*): the same
+seed gives the same numbers on every target, which is what a test wants.
+`rng.below(n)` gives 0 to n - 1 and `rng.range(lo, hi)` lo to hi - 1, each
+value equally likely (no modulo bias), and `rng.next()` 64 bits. These
+methods are the functions `random.below(&rng, n)`, `random.range(&rng, lo,
+hi)` and `random.next(&rng)`:
+
+```kl
+use random;
+
+fn main() {
+    var rng = random.seed(2026);
+    var counts = [0; 6];
+    for _ in 0..600 {
+        let die = rng.range(1, 7);
+        counts[die - 1] += 1;
+    }
+    var all = true;
+    for c in counts {
+        all = all && c > 50;
+    }
+    print("every face came up: ", all, "\n");
+    print(rng.next() != random.next(&rng), "\n");
+}
+```
+```text output
+every face came up: true
+true
+```
+
+`random.hardware()` reads 64 bits from the board's true random number
+generator (turning it on, and reseeding it after a failed health test),
+and `random.from_hardware()` seeds a generator so, for different numbers
+each run. The TRNG's registers aren't ones Linux lets a program use, so
+those two are for bare metal: under `--target klausscpu-linux` a call of
+either is an error, while the generator works everywhere. On a CPU
+without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
+`hardware` panics.
+
+`klc lsp` (chapter 21) completes a module's items after `shapes.` with their
+signatures and doc comments, and module names after `use `; go to
+definition opens the module's file.
+
+## Traits across modules
+
+A trait is an item like any other: `pub trait Shape` in module `shapes`
+is `shapes.Shape` elsewhere, or `Shape` after `use shapes.{Shape};`. An
+`impl Trait for Type` must be written in the module that declares the
+trait or the module that declares the type (for a built-in type, which has
+no module, the trait's): the *orphan rule*. Two modules written apart can
+then never give one type the same trait, so combining them can't make a
+conflict, and the `impl` is always beside the trait or the type. And a
+trait's methods are found only where the trait is seen: in the file that
+declares it, and in files that `use` it. Adding a module to a program
+therefore never changes what a call in another file means.
+
+```kl module=shapes
+pub trait Shape {
+    fn area(self) -> i64;
+    fn describe(self) -> String {
+        format("area ", self.area())
+    }
+}
+
+/// A built-in type's `impl` is in the trait's module.
+impl Shape for i64 {
+    fn area(self) -> i64 {
+        *self * *self
+    }
+}
+
+pub fn twice<T: Shape>(x: *const T) -> i64 {
+    x.area() * 2
+}
+```
+
+```kl module=geo
+use shapes;
+
+pub struct Point { x: i64, y: i64 }
+
+/// A type's `impl` of another module's trait is in the type's module.
+impl shapes.Shape for Point {
+    fn area(self) -> i64 {
+        self.x * self.y
+    }
+}
+```
+
+```kl
+use shapes.{Shape};
+use geo;
+
+fn main() {
+    let p = geo.Point { x: 2, y: 3 };
+    let n = 4;
+    print(p.area(), " ", n.area(), " ", shapes.twice(&p), " ", Shape.area(&p), "\n");
+    let d = p.describe();
+    print(d, "\n");
+    free(d);
+}
+```
+```text output
+6 16 12 6
+area 6
+```
+
+An `impl` in a third module is an error, which says where it may be:
+
+```kl module=shapes
+pub trait Shape {
+    fn area(self) -> i64;
+}
+```
+
+```kl module=geo
+pub struct Point { x: i64, y: i64 }
+```
+
+```kl fail
+use shapes;
+use geo;
+
+impl shapes.Shape for geo.Point {
+    fn area(self) -> i64 {
+        0
+    }
+}
+
+fn main() {}
+```
+```text error
+`impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+```
+
+The prelude's traits belong to no module: an `impl PartialEq`, `Display`
+or `Clone` for a type is in the type's module, and a built-in type's are
+klc's. A file that calls `p.area()` without seeing `shapes.Shape` is told
+which trait has the method and to add `use shapes;`. A private trait is
+visible only in its module (and can't be a bound of a `pub` function).
+
+A file's own `drop`, `Formatter`, `Drop` or `cmp` (a function, a type, an
+import, a local) hides the prelude's of that name, in that file only: a
+module with `pub fn drop(c: box Cell)` keeps calling its own.
+
+## Names in the compiled program
+
+The program's own items keep their names. A module's are its name, a dot
+and the item's name: an error message says `shapes.Rect`, a panic in a
+module gives the module's file and line, and a debugger (chapter 21) shows a
+module's function as `shapes.area` in a backtrace and its types as
+`shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
+have an `area`, and so can the program.
+
+## Documenting a module: doc comments and `klc doc`
+
+A comment that starts with `///` documents the item just below it: a
+function, a struct or one of its fields, an enum or one of its variants, a
+constant, a method, a device or a register. `//!` lines at the top of a
+file, before its first item, introduce the whole module. Both are written
+in Markdown: paragraphs, `` `code` ``, `*emphasis*`, lists, and code
+blocks between ```` ``` ```` fences. A code span that names an item
+(`` `area` ``, `` `shapes.Rect` ``, `` `Option` ``) becomes a link to it.
+
+```kl module=geometry
+//! Plane geometry on a grid of integers.
+//!
+//! Points, and how far apart they are.
+
+/// A point on the grid.
+pub struct Point {
+    /// Across, from the left.
+    x: i64,
+    /// Down, from the top.
+    y: i64,
+}
+
+/// The Manhattan distance between `a` and `b`: the steps along the grid
+/// lines from one to the other. It is never negative.
+///
+/// ```kl
+/// let a = geometry.Point { x: 0, y: 0 };
+/// let b = geometry.Point { x: 3, y: -4 };
+/// assert_eq(geometry.manhattan(a, b), 7);
+/// ```
+pub fn manhattan(a: Point, b: Point) -> i64 {
+    abs(a.x - b.x) + abs(a.y - b.y)
+}
+
+fn abs(n: i64) -> i64 {
+    if n < 0 { -n } else { n }
+}
+```
+
+```kl
+use geometry;
+
+fn main() {
+    let home = geometry.Point { x: 1, y: 1 };
+    let shop = geometry.Point { x: 4, y: 5 };
+    print(geometry.manhattan(home, shop), "\n");
+}
+```
+```text output
+7
+```
+
+`klc doc main.kl` writes reference pages for the program and every module
+it uses, klc's libraries included, into the directory `kldoc` (`-o DIR`
+for another). Open `kldoc/index.html` in a browser: there is a page per
+module with each `pub` item's signature (its types link to theirs), its
+doc comment and a link to its line in a page of the source, a page of the
+built-ins (`print`, `alloc`, `Option` and the rest), a sidebar of the
+page's items, and a search box over all of them (press `/`). The pages
+are self-contained HTML, with nothing fetched from the network, so they
+can be copied anywhere. Items that aren't `pub` are left out (the page
+says how many); `--private` shows them too. A module's devices become
+tables of their registers: offsets, addresses, access modes, fields and
+attributes. A type's entry lists its trait implementations (its derives
+and `impl`s, from any module), a trait's entry the `impl`s of every module,
+and the built-ins page shows each prelude trait's declaration, with the
+methods an `impl` must write and those that are provided.
+
+```sh
+klc doc main.kl                  # kldoc/index.html, main.html, geometry.html, ...
+klc doc --lib -o libdocs         # klc's libraries and the built-ins
+klc test --doc geometry.kl       # run the doc comments' examples
+```
+
+`klc doc --lib` documents klc's own libraries: their pages are the
+guide's appendix D, and `board`'s page is the board's register map.
+
+### Examples are tests
+
+A fenced block with no language, or `kl`, is a Kl example, and `klc test
+--doc FILE.kl` compiles each example of FILE.kl and its own modules into a
+program and runs it: it passes if it exits with status 0, so an example
+that checks its results with `assert_eq` (as `manhattan`'s does) is a
+test. An example without `fn main` is the body of one, except its items:
+a line at column 0 that starts a `use`, `fn`, `struct`, `enum`, `impl`,
+`device` or `extern fn`, or a `let` or `var` after `pub` or `shared`,
+starts an item, which goes before the `fn main` with its other lines. (A
+plain `let` or `var` at column 0 is a statement, as in most examples.) A
+module's example gets `use MODULE;` when it doesn't write it. The info
+string can say more:
+
+| Fence | Means |
+|---|---|
+| ```` ```kl ```` or ```` ``` ```` | Kl: compiled and run |
+| ```` ```kl no_run ```` | compiled but not run (it needs the board, input or arguments) |
+| ```` ```kl fragment ```` or ```` ```kl ignore ```` | Kl, coloured, but not compiled |
+| ```` ```kl targets=x86,baremetal ```` | compiled and run only on the machines named (`x86`, `linux`: the board's Linux, `baremetal`); skipped on the others (an example of bare-metal-only code) |
+| ```` ```text ```` or another language | not Kl: shown as it is |
+
+The words can also be written rustdoc's way: ```` ```no_run ````,
+```` ```kl,no_run ````. `klc test --doc` warns about a fence it won't test
+that looks meant as Kl (```` ```norun ````, ```` ```kl norun ````).
+
+`klc test FILE.kl` runs the `test fn`s only (chapter 14); `--doc` is a
+separate run because every example is a program of its own, built with
+clang, which takes a while on the board. `klc test --doc` prints `ok` or
+`FAIL` per example, named after the item and the fence's line, and a
+summary; `--filter` and `--timeout` work as for `klc test`, and `klc test
+--doc --lib` runs the examples of klc's libraries.
+
+`klc lsp` shows the same doc comments when you hover over an item, and in
+completion (chapter 21).

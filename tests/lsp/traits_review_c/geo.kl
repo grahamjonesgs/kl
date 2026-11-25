@@ -1,0 +1,20 @@
+// A module for tests/lsp/traits_review_c.rs: a trait whose method names
+// the module's own types.
+
+pub struct Point { x: i64, y: i64 }
+
+pub enum Dir { N, S }
+
+/// Something near a point.
+pub trait Near {
+    fn near(self, p: *const Point, d: Dir) -> Option<Point>;
+}
+
+/// A thing with a perimeter.
+pub trait Perim {
+    fn perim(self) -> i64;
+}
+
+impl Perim for Point {
+    fn perim(self) -> i64 { self.x + self.y }
+}

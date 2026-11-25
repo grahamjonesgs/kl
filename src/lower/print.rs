@@ -46,6 +46,10 @@ pub(super) const PUT_DECLS: [&str; 6] = [
     "declare void @kl_put_hex(ptr, i64) #0",
 ];
 
+/// Around a call of the program's own `fmt` (milestone W's review, tools
+/// R2): the runtime then knows that a panic inside it is a nested one.
+const FMT_DECLS: [&str; 2] = ["declare void @kl_fmt_enter() #0", "declare void @kl_fmt_leave() #0"];
+
 /// `kl_put_f64(sink, bits, inside)` (milestone N): an f64 as Rust's `{}`
 /// prints it, or with `inside` as its `{:?}` (inside another value).
 pub(super) const PUT_F64_DECL: &str = "declare void @kl_put_f64(ptr, i64, i64) #0";
@@ -65,7 +69,8 @@ pub(super) enum PrintKind {
     Val(Type),
     /// `(ptr %v, ptr %k)`: a pointer or box at the top of a `print`, whose
     /// target (at the end of a chain of them) is a str or String: printed
-    /// as it is, unquoted.
+    /// as it is, unquoted; or (milestone W's review, core m-1) a type with
+    /// the program's own `Display`: printed by it, as Rust prints `&x`.
     Top(Type),
     /// `(ptr %d, i64 %n, ptr %k)`: `[...]` of `%n` elements of this type.
     Seq(Type),
@@ -139,6 +144,27 @@ impl Module<'_> {
         }
     }
 
+    /// Is `t` a pointer (or box) that leads, through a chain of them, to a
+    /// type with the program's own `Display`, which a `print` at the top
+    /// uses (milestone W's review, core m-1)?
+    pub(super) fn top_display(&self, t: &Type) -> bool {
+        match t {
+            Type::Ptr(x, View::Mut | View::Const | View::Own) => self.user_fn(crate::types::TraitId::Display, "fmt", x).is_some() || self.top_display(x),
+            _ => false,
+        }
+    }
+
+    /// A call of the program's own `fmt` (`call`), between the runtime's
+    /// `kl_fmt_enter` and `kl_fmt_leave` (milestone W's review, tools R2).
+    pub(super) fn fmt_call(&mut self, call: String) -> [String; 3] {
+        for d in FMT_DECLS {
+            if !self.decls.contains(&d) {
+                self.decls.push(d);
+            }
+        }
+        ["call void @kl_fmt_enter()".into(), call, "call void @kl_fmt_leave()".into()]
+    }
+
     /// The constant sink for standard output (1) or error (2).
     pub(super) fn sink(&mut self, fd: u32) -> String {
         let name = format!("@kl.sink.{fd}");
@@ -191,10 +217,18 @@ impl Module<'_> {
     /// another value.
     fn gen_put(&mut self, g: &mut Gen, t: &Type, pv: &str) {
         let lp = if self.checked { ", ptr %loc" } else { "" };
+        // The program's own `Debug` (milestone W): its `fmt` writes it.
+        if let Some(f) = self.user_fn(crate::types::TraitId::Debug, "fmt", t) {
+            for c in self.fmt_call(format!("call void {f}(ptr {pv}, ptr %k)")) {
+                g.emit(c);
+            }
+            return;
+        }
         match t {
             Type::Unit => self.put_lit(g, "()"),
             Type::Never | Type::Error => {}
             Type::Param(_) => unreachable!("a type parameter is printed"),
+            Type::Formatter => unreachable!("a `Formatter` is printed"),
             Type::Int(i) => {
                 let x = g.val(format!("load i{}, ptr {pv}", i.bits()));
                 let x = if i.bits() < 64 { g.val(format!("{} i{} {x} to i64", if i.signed() { "sext" } else { "zext" }, i.bits())) } else { x };
@@ -305,7 +339,7 @@ impl Module<'_> {
         let e = &self.prog.enums[id];
         let bits = e.tag.bits();
         let names: Vec<(String, u64)> = e.variants.iter().map(|v| (v.name.clone(), v.value as i64 as u64)).collect();
-        let invalid = format!("<invalid {}>", e.name);
+        let invalid = format!("<invalid {}>", crate::modules::shown_key(&e.name));
         let mut p = self.bytes(invalid.as_bytes());
         let mut l = invalid.len().to_string();
         for (name, value) in names {
@@ -399,7 +433,7 @@ impl Module<'_> {
                 let bits = e.tag.bits();
                 let builtin = e.generic.is_some();
                 let ename = short(&self.prog.enums[e.inst.as_ref().map_or(*id, |(t, _)| *t)].name).to_string();
-                let invalid = format!("<invalid {}>", e.name);
+                let invalid = format!("<invalid {}>", crate::modules::shown_key(&e.name));
                 let variants: Vec<(u64, String, Vec<Type>)> = e.variants.iter().map(|v| (v.value as i64 as u64, v.name.clone(), v.fields.clone())).collect();
                 let tp = g.val(format!("getelementptr inbounds {ell}, ptr %v, i32 0, i32 0"));
                 let tag = g.val(format!("load i{bits}, ptr {tp}"));
@@ -443,6 +477,11 @@ impl Module<'_> {
                 let n = self.gen_size(&mut g, target);
                 self.gen_check(&mut g, &p, &n);
                 match &**target {
+                    inner if let Some(f) = self.user_fn(crate::types::TraitId::Display, "fmt", inner) => {
+                        for c in self.fmt_call(format!("call void {f}(ptr {p}, ptr %k)")) {
+                            g.emit(c);
+                        }
+                    }
                     Type::Str | Type::String => {
                         let hty = if target.is_growable() { DYN_TY } else { "{ ptr, i64 }" };
                         let dp = g.val(format!("getelementptr inbounds {hty}, ptr {p}, i32 0, i32 0"));
@@ -553,6 +592,20 @@ impl<'a> FnLower<'a, '_> {
                 self.panic_call("call void @kl_panic_end()".into());
                 Val::None
             }
+            // `f.write(...)` and `f.write_debug(...)` (milestone W): the
+            // sink is the first value.
+            hir::PrintTo::Formatter(debug) => {
+                self.m.need_put();
+                let sink = self.expr(&args[0]).s();
+                for a in &args[1..] {
+                    let v = self.expr(a);
+                    if self.terminated {
+                        return Val::None;
+                    }
+                    self.put_val(a, v, &sink, debug);
+                }
+                Val::None
+            }
             _ => {
                 for a in args {
                     self.print(a, to);
@@ -560,6 +613,21 @@ impl<'a> FnLower<'a, '_> {
                 Val::None
             }
         }
+    }
+
+    /// A value whose type has the program's own `Display` (at the top) or
+    /// `Debug` (milestone W): its `fmt` called with the sink. False if it
+    /// has neither.
+    fn print_user(&mut self, a: &'a hir::Expr, v: &Val, sink: &str, quoted: bool) -> bool {
+        use crate::types::TraitId;
+        let f = if quoted { None } else { self.m.user_fn(TraitId::Display, "fmt", &a.ty) };
+        let Some(f) = f.or_else(|| self.m.user_fn(TraitId::Debug, "fmt", &a.ty)) else { return false };
+        self.m.need_put();
+        let addr = self.in_memory(&a.ty, v.clone());
+        for c in self.m.fmt_call(format!("call void {f}(ptr {addr}, ptr {sink})")) {
+            self.emit(c);
+        }
+        true
     }
 
     /// Evaluate the values in order, each aggregate copied (a later value
@@ -611,7 +679,7 @@ impl<'a> FnLower<'a, '_> {
             self.emit(format!("call void @kl_put_errno(ptr {sink}, i64 {code}, i64 0)"));
             return;
         }
-        let kind = if !quoted && top_sensitive(&a.ty) { PrintKind::Top(a.ty.clone()) } else { PrintKind::Val(a.ty.clone()) };
+        let kind = if !quoted && (top_sensitive(&a.ty) || self.m.top_display(&a.ty)) { PrintKind::Top(a.ty.clone()) } else { PrintKind::Val(a.ty.clone()) };
         let f = self.m.print_fn(kind);
         let lp = if self.m.checked { format!(", ptr {}", self.m.loc(a.span)) } else { String::new() };
         self.emit(format!("call void {f}(ptr {addr}, ptr {sink}{lp})"));
@@ -620,6 +688,9 @@ impl<'a> FnLower<'a, '_> {
     /// One value of `format` (or, `quoted`, of a panic as inside another
     /// value), already evaluated to `v`: written to `sink`.
     fn put_val(&mut self, a: &'a hir::Expr, v: Val, sink: &str, quoted: bool) {
+        if self.print_user(a, &v, sink, quoted) {
+            return;
+        }
         match &a.ty {
             Type::Str | Type::String => {
                 let (p, l) = self.ptr_len(&a.ty, v);
@@ -664,6 +735,12 @@ impl<'a> FnLower<'a, '_> {
 
     /// `print` of `a`'s value `v`, already evaluated.
     fn print_val(&mut self, a: &'a hir::Expr, v: Val, to: hir::PrintTo) {
+        if !self.terminated && (self.m.user_fn(crate::types::TraitId::Display, "fmt", &a.ty).is_some() || self.m.user_fn(crate::types::TraitId::Debug, "fmt", &a.ty).is_some()) {
+            let sink = self.sink_of(to);
+            if self.print_user(a, &v, &sink, false) {
+                return;
+            }
+        }
         let err = to != hir::PrintTo::Out;
         let pre = if err { "kl_eprint" } else { "kl_print" };
         match &a.ty {

@@ -1,0 +1,43 @@
+// Milestone W's review (core NIT 1, NIT 2): `Type.m(&x)` on a generic
+// type named bare (`Wrap.area(&w)`) infers `Self` from the arguments, as
+// `Wrap.get(&w)` infers its `impl`'s; and a view of a box as a receiver
+// calls the box's `impl` (`p.area()` with `p: *box Node`), as Rust does.
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Wrap<T> { v: T }
+impl<T> Wrap<T> {
+    fn get(self) -> i64 { 1 }
+}
+impl<T> Shape for Wrap<T> {
+    fn area(self) -> i64 { 2 }
+}
+
+struct Node { v: i64 }
+impl Shape for Node {
+    fn area(self) -> i64 { self.v }
+}
+impl<T: Shape> Shape for box T {
+    fn area(self) -> i64 { 100 + (**self).area() }
+}
+
+fn g<T: Shape>(x: *const T) -> i64 { x.area() }
+
+fn main() {
+    let w = Wrap { v: 5 };
+    let s = Wrap { v: format("s") };
+    print(Wrap.get(&w), " ", Wrap.area(&w), " ", Wrap.<i64>.area(&w), " ", Wrap.area(&s), "\n");
+    var b = alloc(Node);
+    b.v = 1;
+    let p = &b;
+    print(p.area(), " ", (*p).area(), " ", g(p), " ", Shape.area(p), " ");
+    let q: *const box Node = &b;
+    print(q.area(), " ", b.area(), "\n");
+    free(b);
+    free(s.v);
+}
+
+// out: 1 2 2 2
+// out: 101 101 101 101 101 101

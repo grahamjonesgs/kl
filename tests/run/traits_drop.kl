@@ -1,0 +1,138 @@
+// Milestone W: deep drop (plan §25.6): `drop(x)` frees everything `x`
+// owns, each part's `Drop` first, depth first in declaration order; a
+// `Drop` never runs on a value whose bytes are all zero (what `take` and
+// `alloc` leave); a type with a `Drop` is move-only; `drop` in generic code.
+// Every run is clean under the leak check.
+use cmp;
+
+var LOG: [dyn]i64 = [];
+
+struct Named { name: String, tags: [dyn]String, id: i64 }
+
+impl Drop for Named {
+    fn drop(var self) {
+        print("dropping ", self.name, " (", self.tags.len, " tags)\n");
+        append(&LOG, self.id);
+    }
+}
+
+/// Holds a raw pointer only: move-only by its `Drop`, which frees it.
+struct CBuf { p: *raw u8, n: i64 }
+
+impl Drop for CBuf {
+    fn drop(var self) {
+        unsafe {
+            free(self.p);
+        }
+        print("freed ", self.n, " bytes\n");
+    }
+}
+
+/// Counts its live values; zero values (`id: 0`) aren't live.
+struct Token { id: i64 }
+
+var LIVE: i64 = 0;
+
+impl Drop for Token {
+    fn drop(var self) {
+        LIVE -= 1;
+        print("token ", self.id, " dropped\n");
+    }
+}
+
+fn token(id: i64) -> Token {
+    LIVE += 1;
+    Token { id: id }
+}
+
+/// A `Drop` on a generic type: move-only for every `T`.
+struct Guard<T> { v: T }
+
+impl<T> Drop for Guard<T> {
+    fn drop(var self) {
+        print("guard\n");
+    }
+}
+
+/// A container that gives its elements back with `drop`.
+struct Stack<T> { items: [dyn]T }
+
+impl<T> Stack<T> {
+    fn clear(var self) {
+        while self.items.len > 0 {
+            let last = self.items.len - 1;
+            let x = take(&self.items[last]);
+            drop(x);
+            self.items = shrink(take(&self.items));
+        }
+    }
+}
+
+fn shrink<T>(xs: [dyn]T) -> [dyn]T {
+    var out: [dyn]T = [];
+    var v = xs;
+    for i in 0..v.len - 1 {
+        append(&out, take(&v[i]));
+    }
+    free(v);
+    out
+}
+
+enum Tree { Leaf(String), Node(box Tree, box Tree) }
+
+fn main() {
+    var n = Named { name: format("n"), tags: [], id: 1 };
+    append(&n.tags, format("x"), format("y"));
+    drop(n);
+    let pair = (format("a"), Named { name: format("inner"), tags: [], id: 2 });
+    drop(pair);
+    let arr = [Named { name: format("e0"), tags: [], id: 3 }, Named { name: format("e1"), tags: [], id: 4 }];
+    drop(arr);
+    let t = Tree.Node(alloc(Tree), alloc(Tree));
+    drop(t);
+    let leaf = Tree.Leaf(format("leaf"));
+    drop(leaf);
+    let o: Option<String> = Some(format("o"));
+    drop(o);
+    let b = alloc(String);
+    drop(b);
+    let raw: *raw u8 = alloc(u8) as *raw u8;
+    let buf = CBuf { p: raw, n: 1 };
+    let moved = buf;
+    drop(moved);
+    var toks: [dyn]Token = [];
+    append(&toks, token(1), token(2));
+    let first = take(&toks[0]);
+    drop(first);
+    drop(toks);
+    print("live ", LIVE, "\n");
+    let g = Guard { v: 5 };
+    drop(g);
+    {
+        let d = format("deferred");
+        defer drop(d);
+    }
+    var st: Stack<String> = Stack { items: [] };
+    append(&st.items, format("s1"), format("s2"));
+    st.clear();
+    drop(st);
+    let big = cmp.max(format("b"), format("c"));
+    print(big, "\n");
+    drop(big);
+    print(LOG[..], "\n");
+    drop(take(&LOG));
+}
+
+// flags: --leak-check
+// out: dropping n (2 tags)
+// out: dropping inner (0 tags)
+// out: dropping e0 (0 tags)
+// out: dropping e1 (0 tags)
+// out: freed 1 bytes
+// out: token 1 dropped
+// out: token 2 dropped
+// out: live 0
+// out: guard
+// out: c
+// out: [1, 2, 3, 4]
+// stderr: leak check: 0 allocations outstanding

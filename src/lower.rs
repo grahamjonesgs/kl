@@ -74,6 +74,7 @@ use crate::types::{IntTy, Type};
 mod cdata;
 mod float;
 mod print;
+mod traits;
 use print::PrintKind;
 
 /// The C symbol of an `extern fn` or `export fn` (names.rs `c_symbol`).
@@ -186,6 +187,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         eq_todo: Vec::new(),
         clone_fns: HashMap::new(),
         clone_todo: Vec::new(),
+        drop_todo: Vec::new(),
         print_fns: HashMap::new(),
         print_todo: Vec::new(),
         sinks: Vec::new(),
@@ -278,9 +280,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     while let Some((t, name)) = m.clone_todo.pop() {
         m.clone_helper(&t, &name);
     }
-    // The printing functions (milestone P), and those they use.
-    while let Some((kind, name)) = m.print_todo.pop() {
-        m.print_helper(kind, &name);
+    // The printing functions (milestone P), and those they use; the drop
+    // functions (milestone W), which may compare, clone or print.
+    loop {
+        if let Some((kind, name)) = m.print_todo.pop() {
+            m.print_helper(kind, &name);
+        } else if let Some((t, name)) = m.drop_todo.pop() {
+            m.drop_helper(&t, &name);
+        } else if let Some((kind, name)) = m.eq_todo.pop() {
+            m.eq_helper(kind, &name);
+        } else if let Some((t, name)) = m.clone_todo.pop() {
+            m.clone_helper(&t, &name);
+        } else {
+            break;
+        }
     }
 
     let mut out = String::new();
@@ -297,13 +310,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             continue;
         }
         let name = struct_ty_name(s);
-        let lazy = s.tuple && crate::types::has_f64(&Type::Struct(id), &d);
+        // (A type of the prelude's, milestone W, only when used.)
+        let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$');
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
     for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
         let name = enum_ty_name(&e.name);
-        let lazy = crate::types::has_f64(&Type::Tagged(id), &d);
+        let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$');
         if m.ll.enums[id] {
             // Explicit (milestone H): the tag, padding to the payload, the
             // payload's bytes, the tail.
@@ -778,6 +792,8 @@ struct Module<'a> {
     clone_fns: HashMap<String, String>,
     /// Those not generated yet.
     clone_todo: Vec<(Type, String)>,
+    /// The drop functions not generated yet (milestone W).
+    drop_todo: Vec<(Type, String)>,
     /// The printing functions asked for (milestone P), by kind and type.
     print_fns: HashMap<String, String>,
     /// Those not generated yet.
@@ -813,6 +829,11 @@ enum EqKind {
     /// of integers of this type compare in lexicographic order (milestone
     /// Q, `<` on strings).
     Ord(Type),
+    /// `i32 (ptr a, ptr b)`: -1, 0, 1 or 2 (unordered) as two structs or
+    /// tagged unions with a derived order compare (milestone W); with the
+    /// flag, the total order (`Ord`'s `cmp`: -1, 0 or 1), which compares
+    /// each part with its `cmp` (milestone W's review, core M-3).
+    Cmp(Type, bool),
 }
 
 /// Straight-line IR for a generated function: numbered values.
@@ -1077,6 +1098,8 @@ impl Module<'_> {
     fn llty(&self, t: &Type) -> String {
         match t {
             Type::Param(p) => unreachable!("a type parameter reached lowering: {:?}", self.prog.params.get(*p).map(|x| (&x.name, x.span))),
+            // Never a value (milestone W): only behind a pointer.
+            Type::Formatter => "i8".into(),
             Type::Int(i) => format!("i{}", i.bits()),
             Type::F64 => "double".into(),
             Type::Bool => "i1".into(),
@@ -1186,6 +1209,10 @@ impl Module<'_> {
     /// upper bits), padding, the contents behind slices and strings, and a
     /// tagged union's unused payload bytes.
     fn memcmp_size(&self, t: &Type) -> Option<u128> {
+        // The program's `eq` runs (milestone W): no shortcut.
+        if self.has_user_eq(t) {
+            return None;
+        }
         let d = self.prog.defs();
         match t {
             Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
@@ -1213,6 +1240,8 @@ impl Module<'_> {
             EqKind::Rec(t) => format!("Rec({:?})", t.erase_const()),
             EqKind::Seq(t) => format!("Seq({:?})", t.erase_const()),
             EqKind::Ord(t) => format!("Ord({:?})", t.erase_const()),
+            EqKind::Cmp(t, false) => format!("Cmp({:?})", t.erase_const()),
+            EqKind::Cmp(t, true) => format!("Cmp({:?}, total)", t.erase_const()),
         };
         if let Some(n) = self.eq_fns.get(&key) {
             return n.clone();
@@ -1234,6 +1263,10 @@ impl Module<'_> {
             Type::Dyn(_) | Type::String => Some(DYN_TY),
             _ => None,
         };
+        // The program's own `eq` (milestone W).
+        if let Some(f) = self.user_fn(crate::types::TraitId::PartialEq, "eq", t) {
+            return g.val(format!("call i1 {f}(ptr {pa}, ptr {pb})"));
+        }
         match t {
             // `Ok(())` (milestone S): one value, always equal.
             Type::Unit => "true".into(),
@@ -1305,12 +1338,15 @@ impl Module<'_> {
         if let EqKind::Ord(e) = &kind {
             return self.ord_helper(e, name);
         }
+        if let EqKind::Cmp(t, total) = &kind {
+            return self.cmp_helper(t, *total, name);
+        }
         let mut g = Gen { body: String::new(), tmp: 0 };
         let lp = if self.checked { ", ptr %loc" } else { "" };
         let header = match &kind {
             EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n"),
             EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb{lp}) #0 {{\nentry:\n"),
-            EqKind::Ord(_) => unreachable!("ord_helper"),
+            EqKind::Ord(_) | EqKind::Cmp(..) => unreachable!("ord_helper"),
         };
         match &kind {
             EqKind::Rec(t @ Type::Struct(id)) => {
@@ -1404,7 +1440,7 @@ impl Module<'_> {
                 // to itself, so `a == a` compares them.
                 let empty = g.val("icmp eq i64 %na, 0");
                 let d = self.prog.defs();
-                if crate::types::compares_f64(e, &d) {
+                if crate::types::compares_f64(e, &d) || self.has_user_eq(e) {
                     g.emit(format!("br i1 {empty}, label %yes, label %elems"));
                 } else {
                     let alias = g.val("icmp eq ptr %a, %b");
@@ -1446,7 +1482,7 @@ impl Module<'_> {
                 g.emit("ret i1 true");
             }
             EqKind::Rec(t) => unreachable!("no comparison function for {t:?}"),
-            EqKind::Ord(_) => unreachable!("ord_helper"),
+            EqKind::Ord(_) | EqKind::Cmp(..) => unreachable!("ord_helper"),
         }
         g.start("no");
         g.emit("ret i1 false");
@@ -1546,6 +1582,28 @@ impl Module<'_> {
     /// Generate the copying function `name` for type `t` (`clone_fn`).
     fn clone_helper(&mut self, t: &Type, name: &str) {
         let mut g = Gen { body: String::new(), tmp: 0 };
+        // The program's own `clone` (milestone W): it makes the copy from
+        // the bitwise one at `%p`, which then holds the result.
+        if let Some(f) = self.user_fn(crate::types::TraitId::Clone, "clone", t) {
+            let ll = self.llty(t);
+            if t.is_aggregate() {
+                g.emit(format!("%r = alloca {ll}"));
+                g.emit(format!("call void {f}(ptr %r, ptr %p)"));
+                let end = g.val(format!("getelementptr {ll}, ptr null, i64 1"));
+                let size = g.val(format!("ptrtoint ptr {end} to i64"));
+                g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %r, i64 {size}, i1 false)"));
+            } else {
+                let v = g.val(format!("call {ll} {f}(ptr %p)"));
+                g.emit(format!("store {ll} {v}, ptr %p"));
+            }
+            let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0 {{\nentry:\n{}  ret void\n}}\n\n", g.body);
+            return;
+        }
+        // A type with a `Drop` is `Clone` only by its own `impl` (the
+        // review's M-1): the checker refused copying its bytes.
+        if crate::types::has_drop(t, &self.prog.defs()) {
+            unreachable!("klc bug: a byte copy of {}, which has a `Drop` and no recorded `clone`", crate::types::type_name(t, self.prog.defs(), crate::types::Form::Shown));
+        }
         let defs = self.prog.defs();
         let owns = |t: &Type| crate::types::owns(t, &defs);
         let size_of = |g: &mut Gen, ll: &str| {
@@ -2083,6 +2141,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy an aggregate; a volatile memcpy when `volatile` (a `shared`
     /// array).
     fn copy_v(&mut self, t: &Type, dst: &str, src: &str, volatile: bool) {
+        assert!(*t != Type::Formatter, "internal error: a `Formatter` is copied: it is no value (the checker refuses this)");
         if volatile {
             return self.copy_elems(t, dst, src);
         }
@@ -2130,6 +2189,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// Store value `v` of type `t` at `dst`, volatile when `volatile`.
     fn store_v(&mut self, t: &Type, v: Val, dst: &str, volatile: bool) {
+        assert!(*t != Type::Formatter, "internal error: a `Formatter` is stored: it is no value (the checker refuses this)");
         match v {
             Val::None => {}
             Val::S(s) => {
@@ -2150,6 +2210,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Read a value of type `t` at `addr`. A volatile aggregate is copied
     /// (volatile) into a temporary right away.
     fn load_v(&mut self, t: &Type, addr: String, volatile: bool) -> Val {
+        assert!(*t != Type::Formatter, "internal error: a `Formatter` is read: it is no value (the checker refuses this)");
         if *t == Type::Unit {
             return Val::None; // `()` (milestone S) is nothing in memory
         }
@@ -3183,6 +3244,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 if self.terminated {
                     return Val::None;
                 }
+                assert!(e.ty != Type::Formatter, "internal error: a `Formatter` is taken: it is no value (the checker refuses this)");
                 self.null_check(&a, e.span);
                 self.check_ty(&a, &e.ty, e.span);
                 let v = match self.load(&e.ty, a.clone()) {
@@ -3240,6 +3302,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.load(&e.ty, a)
             }
             H::Alloc(n) => self.alloc(n.as_deref(), &e.ty, e.span),
+            // `drop` of what owns nothing and has no `Drop` (milestone W):
+            // the value, evaluated, is all.
+            H::Drop(x) if !crate::types::owns(&x.ty, &self.m.prog.defs()) => {
+                self.expr(x);
+                Val::None
+            }
+            H::Drop(x) => self.drop_value(x, e.span),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
@@ -3312,7 +3381,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::Equal(ne, l, r) => self.equal(*ne, l, r, e.span),
+            H::Order(op, l, r) if l.ty.elem().is_none() || matches!(l.ty, Type::Struct(_) | Type::Tagged(_)) => self.order_user(*op, l, r, e.span),
             H::Order(op, l, r) => self.order(*op, l, r, e.span),
+            H::Cmp(total, l, r) => self.cmp_values(*total, l, r, &e.ty, e.span),
         }
     }
 
@@ -3775,7 +3846,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 // are formatted into temporary Strings first, freed after.
                 let mut temps = Vec::new();
                 for (i, ((a, v), snap)) in vals.iter().zip(vs).zip(snaps).enumerate() {
-                    let (v, snap) = if crate::check::printable(&a.ty) || a.ty.is_flexible() {
+                    // A C-like enum with its own `Display` or `Debug` is
+                    // formatted by it (milestone W's review, core M-4).
+                    let user = matches!(a.ty, Type::Enum(_)) && (self.m.user_fn(crate::types::TraitId::Display, "fmt", &a.ty).is_some() || self.m.user_fn(crate::types::TraitId::Debug, "fmt", &a.ty).is_some());
+                    let (v, snap) = if (crate::check::printable(&a.ty) || a.ty.is_flexible()) && !user {
                         (v, snap)
                     } else {
                         let (t, p, l) = self.format_temp(a, v, span);
@@ -3795,7 +3869,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                         }
                         (Type::Bool, _) => (3, "null".into(), self.val(format!("zext i1 {} to i64", v.s()))),
                         (Type::Int(t), _) => (if t.signed() { 1 } else { 2 }, "null".into(), self.widen_i64(v.s(), &a.ty)),
-                        (Type::Enum(id), _) => {
+                        (Type::Enum(id), None) => {
                             let (p, l) = self.enum_name(*id, &v.s());
                             (0, p, l)
                         }
@@ -3838,7 +3912,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::Retype(x)
             | H::Take(x)
             | H::Clone(x)
-            | H::Free(x) => vec![x],
+            | H::Free(x)
+            | H::Drop(x) => vec![x],
             H::Swap(a, b) => vec![a, b],
             H::Atomic(_, p, args, _) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
@@ -3851,7 +3926,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
             H::Slice(b, lo, hi, _) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
             H::ForRange(_, lo, hi, _, _) => vec![lo, hi],
-            H::Equal(_, l, r) | H::Order(_, l, r) => vec![l, r],
+            H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => vec![l, r],
             H::ForEach(_, seq, _) => vec![seq],
             H::RegWait(w) => w.old.iter().chain(w.within.iter().map(|(t, _, _)| t)).collect(),
             _ => vec![],
@@ -3963,7 +4038,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             return Val::S(self.val(format!("fcmp {pred} double {a}, {b}")));
         }
         if op.is_comparison() {
-            let signed = l.ty.int().is_some_and(IntTy::signed);
+            // (A C-like enum's derived order is its value's, milestone W.)
+            let signed = l.ty.int().is_some_and(IntTy::signed) || matches!(l.ty, Type::Enum(id) if self.m.prog.enums[id].tag.signed());
             let pred = match (op, signed) {
                 (BinOp::Eq, _) => "eq",
                 (BinOp::Ne, _) => "ne",
@@ -4409,6 +4485,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// type. A `shared` operand was read element by element (volatile) as
     /// any read of it is.
     fn equal(&mut self, ne: bool, l: &'a hir::Expr, r: &'a hir::Expr, span: Span) -> Val {
+        // The program's own `eq` or `ne` at the top (milestone W).
+        if let Some(v) = self.equal_user(ne, l, r) {
+            return v;
+        }
         let mut a = self.expr(l);
         // The left value may be a variable's storage, which evaluating the
         // right one could change: take a copy first (of a header only, for
@@ -4589,7 +4669,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Type::Enum(id) | Type::Tagged(id) => {
                     // Only zeroed memory can hold a tag that is no variant's.
                     let e = &self.m.prog.enums[*id];
-                    let (name, signed) = (e.name.clone(), e.tag.signed());
+                    let (name, signed) = (crate::modules::shown_key(&e.name).into_owned(), e.tag.signed());
                     let wide = self.widen_i64(tag, &Type::Int(e.tag));
                     let np = self.m.bytes(name.as_bytes());
                     let loc = self.m.loc(span);
@@ -4700,7 +4780,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                         _ => v.clone().s(),
                     };
                     let e = &self.m.prog.enums[*id];
-                    let (name, signed) = (e.name.clone(), e.tag.signed());
+                    let (name, signed) = (crate::modules::shown_key(&e.name).into_owned(), e.tag.signed());
                     let wide = self.widen_i64(tag, &Type::Int(e.tag));
                     let np = self.m.bytes(name.as_bytes());
                     let loc = self.m.loc(span);
@@ -4956,7 +5036,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let e = &self.m.prog.enums[id];
         let bits = e.tag.bits();
         let names: Vec<(String, u64)> = e.variants.iter().map(|v| (v.name.clone(), v.value as i64 as u64)).collect();
-        let invalid = format!("<invalid {}>", e.name);
+        let invalid = format!("<invalid {}>", crate::modules::shown_key(&e.name));
         let mut p = self.m.bytes(invalid.as_bytes());
         let mut l = invalid.len().to_string();
         for (name, value) in names {

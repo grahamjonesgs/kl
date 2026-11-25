@@ -1,0 +1,45 @@
+// lldb through klc's helpers (tests/debug/mod.rs `lldb_traits_review_d`,
+// milestone W's review, T20): `drop(x)`'s drop function and a derived
+// order's comparison function have debug information, named for their
+// type (`drop<Holder>`, `cmp<Version>`), so `bt` from a `Drop`'s `drop` or
+// a field's `partial_cmp` shows them by name.
+use cmp;
+
+struct Holder {
+    name: String,
+}
+
+impl Drop for Holder {
+    fn drop(var self) {
+        print("drop ", self.name, "\n"); // in drop
+    }
+}
+
+struct Minor {
+    n: u32,
+}
+
+impl PartialEq for Minor {
+    fn eq(self, other: *const Self) -> bool {
+        self.n == other.n
+    }
+}
+
+impl PartialOrd for Minor {
+    fn partial_cmp(self, other: *const Self) -> Option<cmp.Ordering> {
+        self.n.partial_cmp(&other.n) // in partial_cmp
+    }
+}
+
+#[derive(PartialOrd)]
+struct Version {
+    major: u32,
+    minor: Minor,
+}
+
+fn main() {
+    let v = Version { major: 1, minor: Minor { n: 2 } };
+    let w = Version { major: 1, minor: Minor { n: 3 } };
+    print(v < w, "\n");
+    drop(Holder { name: format("h") });
+}

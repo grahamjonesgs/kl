@@ -1,0 +1,20 @@
+// Milestone W: a panic's values print with the program's `Debug`
+// (plan §25.5): `assert_eq`'s two values.
+
+struct Money { cents: i64 }
+
+impl Debug for Money {
+    fn fmt(self, f: *Formatter) {
+        f.write("$", self.cents);
+    }
+}
+
+fn main() {
+    let a = Money { cents: 150 };
+    let b = Money { cents: 151 };
+    assert_eq(a, b);
+}
+
+// exit: 101
+// stderr: left: $150
+// stderr: right: $151

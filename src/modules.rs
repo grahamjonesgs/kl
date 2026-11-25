@@ -111,12 +111,16 @@ impl Modules {
     /// `use m.{n}` brought in, else a device. The program's items aren't
     /// visible in its modules.
     pub fn key<'a>(&self, n: &'a str, pos: u32) -> Cow<'a, str> {
-        if n.contains('.') || self.list.len() < 2 {
+        if n.contains('.') {
             return Cow::Borrowed(n);
         }
         let m = self.at(pos);
         if m == 0 {
-            if self.keys.contains(n) {
+            // A program of one file takes its names as they are written, so
+            // a name its failed `use m.{n}` brought in is reported where it
+            // is used (U's); the prelude's modules don't make it two
+            // (milestone W's review, R1).
+            if self.keys.contains(n) || self.lone() {
                 return Cow::Borrowed(n);
             }
             return match self.list[0].imports.get(n) {
@@ -132,10 +136,25 @@ impl Modules {
             return Cow::Owned(k.clone());
         }
         if self.keys.contains(n) {
+            // The program's file is klc's `cmp` itself (`klc test
+            // lib/cmp.kl`, milestone W), which the prelude uses: its items
+            // are the module's, `cmp.x` written there.
+            if self.list[m].uses.iter().any(|(_, d, _)| *d == Some(0)) {
+                return Cow::Borrowed(n);
+            }
             // The program's item: not visible here.
             return Cow::Owned(own);
         }
         Cow::Borrowed(n)
+    }
+
+    /// Is the program's file its only module, the prelude's aside: no
+    /// module of its own, and lib/cmp.kl only as the prelude uses it
+    /// (milestone W's review, R1: U's "one module" stays one)?
+    pub fn lone(&self) -> bool {
+        self.list.iter().enumerate().skip(1).all(|(i, info)| {
+            internal(&info.name) && !self.list.iter().any(|x| !internal(&x.name) && x.uses.iter().any(|(_, d, _)| *d == Some(i)))
+        })
     }
 
     /// How the item `key` is written at position `pos`: its own name in its
@@ -146,6 +165,23 @@ impl Modules {
             Some(it) if it.module == m || self.list.get(m).is_some_and(|x| x.imports.get(&it.name).is_some_and(|(k, _)| k == key)) => it.name.clone(),
             _ => key.to_string(),
         }
+    }
+
+    /// The key of item `x` of module `dep`: `dep.x`, by the module's own
+    /// name (milestone W: `use cmp;` names the module `$cmp`), or `x` for
+    /// the program's file (`klc test lib/cmp.kl`).
+    pub fn item_key(&self, dep: usize, x: &str) -> String {
+        if dep == 0 { x.to_string() } else { format!("{}.{x}", self.list[dep].name) }
+    }
+
+    /// Does code in module `m` see something of its own named `n`: an item
+    /// of its module, a name its `use x.{n}` brings in, a device, or a
+    /// module it uses? Then the prelude's `n` is hidden there (milestone W:
+    /// the prelude's names come last, as in Rust).
+    pub fn hides_prelude(&self, m: usize, n: &str) -> bool {
+        let Some(info) = self.list.get(m) else { return false };
+        let own = if m == 0 { n.to_string() } else { format!("{}.{n}", info.name) };
+        self.keys.contains(&own) || info.imports.contains_key(n) || info.uses.iter().any(|(u, _, _)| u == n) || self.devices.contains(n)
     }
 
     /// The module used as `name` in module `m`, if it uses one so named
@@ -194,6 +230,11 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
     let info = ModInfo { name: stem(&root_path), path: root_path.clone(), disk: Some(PathBuf::from(&root_path)), builtin: false, own_library, base: 0, ..Default::default() };
     let mut l = Loader { files, src, diags, parsed: vec![root], infos: vec![info], ids: HashMap::new(), stack: Vec::new() };
     l.ids.insert(identity(Path::new(&root_path)), 0);
+    // `klc test lib/cmp.kl` in klc's checkout (milestone W): the file is
+    // klc's `cmp` itself, which the prelude uses: one copy.
+    if own_library && stem(&root_path) == "cmp" {
+        l.ids.insert(Identity::Lib(CMP.into()), 0);
+    }
     l.visit(0);
     // The context's modules: loaded, not used (their problems are the
     // program's).
@@ -206,8 +247,33 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
         l.find(0, &u);
         *l.diags = saved;
     }
+    // The prelude (milestone W): loaded with every program, after every
+    // other module, under an identity no file can name.
+    let u = ast::Use { name: ast::Ident { name: PRELUDE.into(), span: Span::default() }, names: Vec::new(), listed: false, span: Span::default() };
+    l.find(0, &u);
     let Loader { parsed, infos, diags, .. } = l;
     merge(parsed, infos, diags)
+}
+
+/// The prelude's and lib/cmp.kl's module names (milestone W): internal, so
+/// no file can name them and nothing of a program's clashes with them.
+pub const PRELUDE: &str = "$prelude";
+/// The libraries that yield to a program's own module of their name.
+const YIELDING: &[&str] = &["cmp"];
+pub const CMP: &str = "$cmp";
+
+/// Is module `name` one of the prelude's (milestone W)?
+pub fn internal(name: &str) -> bool {
+    name.starts_with('$')
+}
+
+/// A key as users see it (milestone W): the prelude's items bare
+/// (`$prelude.Ord` is `Ord`), lib/cmp.kl's as `cmp.x`.
+pub fn shown_key(k: &str) -> std::borrow::Cow<'_, str> {
+    if !k.contains('$') {
+        return std::borrow::Cow::Borrowed(k);
+    }
+    std::borrow::Cow::Owned(k.replace("$prelude.", "").replace("$cmp.", "cmp."))
 }
 
 impl Loader<'_> {
@@ -255,6 +321,41 @@ impl Loader<'_> {
     fn find(&mut self, from: usize, u: &ast::Use) -> Option<usize> {
         let name = &u.name.name;
         let lib = (self.files.library)(name);
+        // The prelude (milestone W), and lib/cmp.kl, which it uses: by
+        // their internal identities. A file's own `cmp.kl` comes first, with
+        // no ambiguity (libraries added from W on yield to a program's own
+        // module, plan §25.3).
+        let internal = if name == PRELUDE {
+            Some((PRELUDE.to_string(), crate::driver::PRELUDE_KL.to_string()))
+        } else if name == "cmp" {
+            let dir = self.infos[from].disk.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
+            let local = dir.join("cmp.kl");
+            match (self.infos[from].builtin, (self.files.read)(&local)) {
+                // (klc's own lib/cmp.kl, in klc's checkout, is klc's.)
+                (false, Some(Ok(t))) if t == crate::driver::CMP_KL => Some((CMP.to_string(), crate::driver::CMP_KL.to_string())),
+                (false, Some(_)) => None,
+                _ => Some((CMP.to_string(), crate::driver::CMP_KL.to_string())),
+            }
+        } else {
+            None
+        };
+        if let Some((iname, text)) = internal {
+            let ident = Identity::Lib(iname.clone());
+            if let Some(&id) = self.ids.get(&ident) {
+                return Some(id);
+            }
+            let path = format!("lib/{}.kl", &iname[1..]);
+            let base = self.src.add(path.clone(), text);
+            let tokens = lexer::lex(&self.src.files.last().unwrap().text, base, self.diags);
+            let parsed = parser::parse(tokens, self.diags);
+            let id = self.infos.len();
+            let via = if from == 0 { Some(u.span).filter(|sp| *sp != Span::default()) } else { self.infos[from].via };
+            self.infos.push(ModInfo { name: iname, path, disk: None, builtin: true, base: base as u32, via, ..Default::default() });
+            self.parsed.push(parsed);
+            self.ids.insert(ident, id);
+            self.visit(id);
+            return Some(id);
+        }
         let (ident, path, text, builtin) = if self.infos[from].builtin {
             match lib {
                 Some(t) => (Identity::Lib(name.clone()), format!("lib/{name}.kl"), t, true),
@@ -288,6 +389,9 @@ impl Loader<'_> {
             };
             match (local_text, lib) {
                 (Some(t), Some(l)) if own_library(&self.infos[from], &t, &l) => (Identity::Lib(name.clone()), format!("lib/{name}.kl"), l, true),
+                // A library added from milestone W on yields to the
+                // program's own module of its name (plan §25.3, WD24).
+                (Some(t), Some(_)) if YIELDING.contains(&name.as_str()) => (identity(&local), local.display().to_string(), t, false),
                 (Some(t), Some(_)) => {
                     self.diags.push(
                         Diag::error(u.name.span, format!("`use {name};` is ambiguous: there is a file `{}`, and klc has a built-in library `{name}`", local.display()))
@@ -345,7 +449,8 @@ fn item_name(item: &mut Item) -> Option<(&mut ast::Ident, &'static str, bool)> {
             let kind = if g.mutable { "variable" } else { "constant" };
             Some((&mut g.name, kind, g.public))
         }
-        Item::Device(_) | Item::Interrupt(_) | Item::Every(_) => None,
+        Item::Trait(t) => Some((&mut t.name, "trait", t.public)),
+        Item::Device(_) | Item::Interrupt(_) | Item::Every(_) | Item::Impl(_) => None,
     }
 }
 
@@ -385,8 +490,13 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
                     // module `m`. Not a module item: it is reached through
                     // its type.
                     let Item::Fn(f) = &mut item else { unreachable!() };
-                    let ty = &f.method.as_ref().unwrap().ty.name;
-                    f.name.name = format!("{}::{}", qualify(ty), f.name.name);
+                    let md = f.method.as_ref().unwrap();
+                    // A trait's `impl`'s (milestone W): an opaque key,
+                    // `impl#N::m`, never split (plan §25.11).
+                    f.name.name = match &md.trait_ {
+                        Some(ast::TraitPart::Impl { id }) => format!("impl#{id}::{}", f.name.name),
+                        _ => format!("{}::{}", qualify(&md.ty.name), f.name.name),
+                    };
                     out.items.push(item);
                     continue;
                 }
@@ -421,7 +531,10 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
         for u in uses {
             let Some((dep, _)) = mods.used(m, &u.name.name) else { continue };
             for a in &u.names {
-                let key = format!("{}.{}", u.name.name, a.name);
+                let key = match dep {
+                    Some(dep) => mods.item_key(dep, &a.name),
+                    None => format!("{}.{}", u.name.name, a.name),
+                };
                 let found = match dep {
                     Some(dep) => check_ref(&mods, dep, &u.name.name, &a.name, a.span, &mut out.broken, diags),
                     None => {
@@ -473,7 +586,10 @@ fn merge(parsed: Vec<ast::Module>, mut infos: Vec<ModInfo>, diags: &mut Diags) -
     }
     // Module names that clash, once the names brought in are known.
     for (m, uses) in uses_of.iter().enumerate() {
-        module_clashes(&mods, m, uses, diags);
+        // (Not the prelude's own `use cmp;`, milestone W.)
+        if !internal(&mods.list[m].name) {
+            module_clashes(&mods, m, uses, diags);
+        }
     }
     // Qualified names.
     let mut broken = std::mem::take(&mut out.broken);
@@ -557,7 +673,7 @@ fn reserved_module(n: &str) -> Option<&'static str> {
 pub const OS_BUILTINS: &[&str] = &["eprint"];
 
 fn check_ref(mods: &Modules, dep: usize, mname: &str, x: &str, span: Span, broken: &mut Vec<String>, diags: &mut Diags) -> bool {
-    let key = format!("{mname}.{x}");
+    let key = mods.item_key(dep, x);
     // A built-in of klc's library `os`, called like `print` (milestone S).
     if mods.list[dep].builtin && mods.list[dep].name == "os" && OS_BUILTINS.contains(&x) {
         return true;
@@ -618,6 +734,8 @@ fn item_span(item: &Item) -> Span {
         Item::Global(g) => g.name.span,
         Item::Interrupt(d) => d.span,
         Item::Every(e) => e.span,
+        Item::Trait(t) => t.name.span,
+        Item::Impl(i) => i.span,
     }
 }
 
@@ -633,6 +751,17 @@ impl Rewriter<'_> {
     fn item(&mut self, item: &mut Item) {
         match item {
             Item::Fn(f) => {
+                // Bounds name traits (milestone W): `m.Shape`.
+                let mut gps: Vec<&mut ast::GenericParam> = f.generics.iter_mut().collect();
+                if let Some(md) = &mut f.method {
+                    gps.extend(md.generics.iter_mut());
+                }
+                for gp in gps {
+                    for b in &mut gp.bounds {
+                        let sp = b.span;
+                        self.path(&mut b.name, sp, "trait");
+                    }
+                }
                 for p in &mut f.params {
                     self.ty(&mut p.ty);
                 }
@@ -664,17 +793,37 @@ impl Rewriter<'_> {
             }
             Item::Interrupt(d) => self.block(&mut d.body),
             Item::Every(e) => self.block(&mut e.body),
+            Item::Trait(t) => {
+                for b in &mut t.supers {
+                    let sp = b.span;
+                    self.path(&mut b.name, sp, "trait");
+                }
+            }
+            Item::Impl(i) => {
+                let sp = i.trait_.span;
+                self.path(&mut i.trait_.name, sp, "trait");
+                for gp in &mut i.generics {
+                    for b in &mut gp.bounds {
+                        let sp = b.span;
+                        self.path(&mut b.name, sp, "trait");
+                    }
+                }
+                self.ty(&mut i.head);
+            }
         }
     }
 
     /// A qualified name `m.x` written at `span` (in a type, a struct
     /// literal or a pattern, where it can be nothing else): checked; it
     /// stays as it is, the key.
-    fn path(&mut self, name: &str, span: Span, what: &str) {
+    fn path(&mut self, name: &mut String, span: Span, what: &str) {
         let Some((m, x)) = name.split_once('.') else { return };
         match self.mods.used(self.m, m) {
             Some((Some(dep), _)) => {
                 check_ref(self.mods, dep, m, x, span, self.broken, self.diags);
+                // The key, by the module's own name (milestone W's `cmp`).
+                let key = self.mods.item_key(dep, x);
+                *name = key;
             }
             Some((None, _)) => self.broken.push(name.to_string()),
             None => {
@@ -692,8 +841,7 @@ impl Rewriter<'_> {
     fn ty(&mut self, t: &mut TypeExpr) {
         match &mut t.kind {
             TypeExprKind::Name(n) => {
-                let n = n.clone();
-                self.path(&n, t.span, "type");
+                self.path(n, t.span, "type");
             }
             TypeExprKind::Array(n, e) => {
                 self.expr(n);
@@ -708,8 +856,8 @@ impl Rewriter<'_> {
             }
             // `m.Stack<i64>` (milestone U): the name is checked as a type's.
             TypeExprKind::Generic(n, args) => {
-                let (name, span) = (n.name.clone(), n.span);
-                self.path(&name, span, "type");
+                let span = n.span;
+                self.path(&mut n.name, span, "type");
                 args.iter_mut().for_each(|a| self.ty(a));
             }
             TypeExprKind::Tuple(args) => args.iter_mut().for_each(|a| self.ty(a)),
@@ -719,21 +867,21 @@ impl Rewriter<'_> {
 
     /// The enums and structs a pattern names (`m.E.V`, `m.P { .. }`), at
     /// any depth (milestone Q).
-    fn pat(&mut self, p: &Pattern) {
-        match &p.kind {
+    fn pat(&mut self, p: &mut Pattern) {
+        match &mut p.kind {
             PatKind::Variant { enum_name, fields, .. } => {
-                let (n, sp) = (enum_name.name.clone(), enum_name.span);
-                self.path(&n, sp, "enum");
-                fields.iter().flatten().for_each(|q| self.pat(q));
+                let sp = enum_name.span;
+                self.path(&mut enum_name.name, sp, "enum");
+                fields.iter_mut().flatten().for_each(|q| self.pat(q));
             }
-            PatKind::Builtin { fields, .. } => fields.iter().flatten().for_each(|q| self.pat(q)),
-            PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter().for_each(|q| self.pat(q)),
+            PatKind::Builtin { fields, .. } => fields.iter_mut().flatten().for_each(|q| self.pat(q)),
+            PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter_mut().for_each(|q| self.pat(q)),
             PatKind::Struct { name, fields, .. } => {
-                let (n, sp) = (name.name.clone(), name.span);
-                self.path(&n, sp, "struct");
-                fields.iter().for_each(|(_, q)| self.pat(q));
+                let sp = name.span;
+                self.path(&mut name.name, sp, "struct");
+                fields.iter_mut().for_each(|(_, q)| self.pat(q));
             }
-            PatKind::Range { lo, hi, .. } => lo.iter().chain(hi).for_each(|q| self.pat(q)),
+            PatKind::Range { lo, hi, .. } => lo.iter_mut().chain(hi.iter_mut()).for_each(|q| self.pat(q)),
             PatKind::At(_, q) => self.pat(q),
             PatKind::Wild | PatKind::Bind(_) | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) | PatKind::Rest => {}
         }
@@ -788,8 +936,8 @@ impl Rewriter<'_> {
                 }
             }
             ExprKind::StructLit { name, fields } => {
-                let (n, sp) = (name.name.clone(), name.span);
-                self.path(&n, sp, "struct");
+                let sp = name.span;
+                self.path(&mut name.name, sp, "struct");
                 fields.iter_mut().for_each(|(_, v)| self.expr(v));
             }
             ExprKind::ArrayLit(xs) | ExprKind::Tuple(xs) => xs.iter_mut().for_each(|x| self.expr(x)),
@@ -819,10 +967,11 @@ impl Rewriter<'_> {
                 if let ExprKind::Name(m) = &base.kind
                     && let Some((dep, _)) = self.mods.used(self.m, m)
                 {
-                    let key = format!("{m}.{}", f.name);
+                    let mut key = format!("{m}.{}", f.name);
                     match dep {
                         Some(dep) => {
                             check_ref(self.mods, dep, m, &f.name, f.span, self.broken, self.diags);
+                            key = self.mods.item_key(dep, &f.name);
                         }
                         None => self.broken.push(key.clone()),
                     }
@@ -872,7 +1021,7 @@ impl Rewriter<'_> {
             ExprKind::Match(x, arms, _) => {
                 self.expr(x);
                 for arm in arms {
-                    for p in &arm.pats {
+                    for p in &mut arm.pats {
                         self.pat(p);
                     }
                     if let Some(g) = &mut arm.guard {

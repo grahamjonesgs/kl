@@ -50,10 +50,13 @@ syn keyword klBuiltin     size_of align_of offset_of
 syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_\(add\|sub\|and\|or\|xor\|max\|min\)\)\ze\s*("
 " `#[unsafe(link_section = ".x")]`: an unsafe attribute, as Rust 2024's
 syn keyword klAttrUnsafe  unsafe contained
-syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttrUnsafe
+" `#[derive(PartialOrd, Ord)]` (milestone W): derive, and the traits it names
+syn keyword klAttrDerive  derive contained
+syn match   klAttrTrait   "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\|Drop\)\>" contained
+syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttrUnsafe,klAttrDerive,klAttrTrait
 syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\|Range\|RangeInclusive\)\>"
 " The bounds of type parameters (milestone U), coloured as types.
-syn match   klType        "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\)\>"
+syn match   klType        "\<\(Copy\|Clone\|PartialEq\|Eq\|PartialOrd\|Ord\|Debug\|Display\|Drop\|Formatter\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations
@@ -88,13 +91,20 @@ syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
-syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\)\>"
+syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\|trait\)\>"
 " impl Type { ... }: a type's methods; self, a method's receiver; a
 " generic impl<T> Type<T> (milestone U)
 syn match klContext "\<impl\ze\s\+\h"
 syn match klContext "\<impl\ze\s*<"
 syn match klTypeDecl "\<impl\>\s\+\zs\h\w*"
 syn match klTypeDecl "\(\<impl\s*<[^>]*>\s*\)\@<=\h\w*"
+" trait Name: A + B { ... } (milestone W): a contextual word, only before a
+" name; the trait's name is a type's declaration. `impl<T: Shape> Shape for
+" Stack<T>` and `impl Shape for i64` colour `impl` and `for` (a keyword) as
+" above; the trait named after `impl` is a declaration-coloured name too.
+" (Not a variable's `for trait in xs`, `trait as u8`.)
+syn match klContext "\<trait\ze\s\+\(\(in\|as\)\>\)\@!\h"
+syn match klTypeDecl "\<trait\>\s\+\zs\(\(in\|as\)\>\)\@!\h\w*"
 syn keyword klSelf self
 " extern fn (a C function), export fn (C calls it); test fn (`klc test`);
 " extern let and extern var (a C global)
@@ -138,6 +148,8 @@ hi def link klStorage       StorageClass
 hi def link klStorageMod    StorageClass
 hi def link klBuiltin       Function
 hi def link klType          Type
+hi def link klAttrDerive    Function
+hi def link klAttrTrait     Type
 hi def link klDeclKw        Structure
 hi def link klFnDecl        Function
 hi def link klTypeDecl      Type

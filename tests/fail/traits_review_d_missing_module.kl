@@ -1,0 +1,19 @@
+// `use m.{x}` with no module `m`, in a program of one file: the missing
+// module is reported at its `use`, and each name it would have brought in
+// where it is used, as U's klc does (the prelude's modules don't make the
+// program one of several modules: milestone W's review, R1).
+use shapes;
+use shapes.{area, Rect};
+
+fn main() {
+    let r = Rect { w: 2, h: 5 };
+    print(area(&r), "\n");
+    print(nothere(1), "\n");
+}
+
+// error: traits_review_d_missing_module.kl:5:5: error: no module `shapes`: there is no file `
+// error: shapes.kl`, and klc has no built-in library `shapes`
+// error: traits_review_d_missing_module.kl:9:13: error: unknown struct `Rect`
+// error: traits_review_d_missing_module.kl:10:11: error: unknown function `area`
+// error: traits_review_d_missing_module.kl:11:11: error: unknown function `nothere`
+// error: 4 errors found
