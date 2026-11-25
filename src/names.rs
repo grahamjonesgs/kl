@@ -1099,6 +1099,9 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
     for (span, n, what) in bad {
         let why = match builtin_variant(&n) {
             Some(b) => format!("it is a variant of the built-in `{}`, written bare (`{n}`)", b.name()),
+            // A trait's (milestone W's review, T19: U's words stay for
+            // what U refused, a struct, an enum, a function, a variable).
+            None if Bound::from_name(&n).is_some() && what == "a trait" => format!("the prelude has a trait `{n}`, which every file sees"),
             None if Bound::from_name(&n).is_some() => "it is the name of a bound (a trait from milestone W on)".to_string(),
             None if n == "self" => "it is a method's receiver".to_string(),
             None => "it names the type of an `impl` block".to_string(),
