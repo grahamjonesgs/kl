@@ -17,6 +17,7 @@ mod doc;
 mod doc_builtins;
 mod doc_html;
 mod driver;
+mod drops;
 mod fmt;
 mod gen_board;
 mod hir;

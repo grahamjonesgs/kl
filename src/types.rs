@@ -1354,12 +1354,15 @@ pub struct StructDef {
     /// Unnamed bitfields, `_: T bits N` (C's `T : N;`), which only move the
     /// fields after them: (the number of fields before it, T, N).
     pub pads: Vec<(usize, Type, u32)>,
+    /// `#[allow(all_zero_drop)]` (milestone A, plan §27.4.1): an all-zero
+    /// value of this type with a `Drop` is meant to be "not live".
+    pub allow_zero: bool,
 }
 
 impl StructDef {
     /// A struct (or tuple) of these fields, without attributes.
     pub fn plain(name: String, fields: Vec<(String, Type)>) -> StructDef {
-        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None }
+        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None, allow_zero: false }
     }
 
     /// Field `i`'s width if it is a bitfield (milestone Q2).
@@ -1550,6 +1553,8 @@ pub struct EnumDef {
     pub params: Vec<ParamId>,
     /// An instance of a generic enum, `Tree<i64>`, as `StructDef::inst`.
     pub inst: Option<(EnumId, Vec<Type>)>,
+    /// `#[allow(all_zero_drop)]` (milestone A), as `StructDef::allow_zero`.
+    pub allow_zero: bool,
 }
 
 /// The built-in generic enums (milestone O). Each instantiation is an
@@ -1742,7 +1747,7 @@ impl Enums {
             Builtin::Option => vec![v("None", 0, Vec::new()), v("Some", 1, vec![args[0].clone()])],
             Builtin::Result => vec![v("Ok", 0, vec![args[0].clone()]), v("Err", 1, vec![args[1].clone()])],
         };
-        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())), params: Vec::new(), inst: None });
+        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())), params: Vec::new(), inst: None, allow_zero: false });
         self.generic.borrow_mut().insert((b, args), id);
         id
     }
@@ -2170,7 +2175,8 @@ pub fn struct_instance(tmpl: StructId, args: Vec<Type>, d: Defs) -> StructId {
     let name = type_name(&Type::Struct(id), d, Form::Shown);
     let deferred = d.structs.deferred.borrow().is_some();
     let fields = if deferred { Vec::new() } else { struct_inst_fields(tmpl, &args, d) };
-    d.structs.seg.set(id, StructDef { inst: Some((tmpl, args)), ..StructDef::plain(name, fields) });
+    let allow_zero = d.structs[tmpl].allow_zero;
+    d.structs.seg.set(id, StructDef { inst: Some((tmpl, args)), allow_zero, ..StructDef::plain(name, fields) });
     d.structs.reserved.borrow_mut().remove(&id);
     if let Some(v) = d.structs.deferred.borrow_mut().as_mut() {
         v.push(id);
@@ -2209,7 +2215,7 @@ pub fn enum_instance(tmpl: EnumId, args: Vec<Type>, d: Defs) -> EnumId {
             v.fields = fs;
         }
     }
-    d.enums.seg.set(id, EnumDef { name, tag: t.tag, variants, tagged: t.tagged, generic: None, params: Vec::new(), inst: Some((tmpl, args)) });
+    d.enums.seg.set(id, EnumDef { name, tag: t.tag, variants, tagged: t.tagged, generic: None, params: Vec::new(), inst: Some((tmpl, args)), allow_zero: t.allow_zero });
     d.enums.reserved.borrow_mut().remove(&id);
     if let Some(v) = d.enums.deferred.borrow_mut().as_mut() {
         v.push(id);

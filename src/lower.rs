@@ -2465,7 +2465,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // With -g, a lexical block from its first statement.
             let first = b.stmts.iter().find_map(|s| match s {
                 Stmt::Let(id, _) => Some(self.f.locals[*id].span),
-                Stmt::Assign(p, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
+                Stmt::Assign(p, _, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
                 Stmt::Expr(e) => Some(e.span),
                 Stmt::Defer(_) => None,
             });
@@ -2532,7 +2532,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let saved = self.dbg.clone();
         let span = match s {
             Stmt::Let(id, _) => Some(self.f.locals[*id].span),
-            Stmt::Assign(p, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
+            Stmt::Assign(p, _, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
             Stmt::Expr(e) => Some(e.span),
             Stmt::Defer(_) => None,
         };
@@ -2564,7 +2564,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let t = self.f.locals[*id].ty.clone();
                 self.store(&t, v, &slot);
             }
-            Stmt::Assign(place, e) => {
+            Stmt::Assign(place, e, _) => {
                 // As in Rust, the value is evaluated before the place. An
                 // aggregate value may still be a variable's storage, which
                 // evaluating the place could change: take a copy first
@@ -2963,9 +2963,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     | H::Match(..)
                     | H::Loop(_)
                     | H::Block(_)
-                    | H::Return(_)
+                    | H::Return(..)
                     | H::Break(..)
-                    | H::Continue(_)
+                    | H::Continue(..)
                     | H::Local(_)
                     | H::Panic(_)
                     | H::Print(_, hir::PrintTo::Panic(_))
@@ -3228,7 +3228,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     _ => v,
                 }
             }
-            H::Return(v) => {
+            H::Return(v, _) => {
                 let val = match v {
                     Some(x) => self.expr(x),
                     None => Val::None,
@@ -3316,6 +3316,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::Drop(x) => self.drop_value(x, e.span),
+            // `forget(x)` (milestone A): the move is all.
+            H::Forget(x) => {
+                self.expr(x);
+                Val::None
+            }
+            H::Temp(x, _) | H::MoveOut(x) => self.expr(x),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
@@ -3360,7 +3366,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 Val::M(tmp)
             }
-            H::Break(depth, value) => {
+            H::Break(depth, value, _) => {
                 let k = self.loops.len() - 1 - depth;
                 // The value is computed (and stored) before the deferred
                 // statements of the scopes being left run, as for `return`.
@@ -3380,7 +3386,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 Val::None
             }
-            H::Continue(depth) => {
+            H::Continue(depth, _) => {
                 let k = self.loops.len() - 1 - depth;
                 let l = self.loops[k].continue_to.clone();
                 self.run_defers(self.loops[k].defer_depth);
@@ -4966,7 +4972,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             return;
         }
         let fv = match (mode, addr) {
-            (hir::BindMode::Value, _) | (_, None) => v.clone(),
+            (hir::BindMode::Value | hir::BindMode::Take, _) | (_, None) => v.clone(),
             (hir::BindMode::Address, Some(a)) => Val::S(a),
             (hir::BindMode::View, Some(a)) => self.load(&lt, a),
         };

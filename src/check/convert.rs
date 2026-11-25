@@ -55,7 +55,7 @@ impl FnChecker<'_> {
                 Some(oid) => hir::Expr { kind: H::Variant(oid, 1, vec![var]), ty: out_ty.clone(), span },
                 None => var,
             };
-            arms.push(hir::Arm { pats: vec![hir::Pat::Int(value as i64 as u64)], guard: None, body });
+            arms.push(hir::Arm { pats: vec![hir::Pat::Int(value as i64 as u64)], guard: None, body, drops: Vec::new(), rest: hir::Plan::None });
         }
         let other = match option {
             Some(oid) => hir::Expr { kind: H::Variant(oid, 0, Vec::new()), ty: out_ty.clone(), span },
@@ -65,9 +65,9 @@ impl FnChecker<'_> {
                 hir::Expr { kind: H::Print(vec![local(), text], hir::PrintTo::Panic(0)), ty: Type::Never, span }
             }
         };
-        arms.push(hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: other });
+        arms.push(hir::Arm { pats: vec![hir::Pat::Wild], guard: None, body: other, drops: Vec::new(), rest: hir::Plan::None });
         let m = hir::Expr { kind: H::Match(Box::new(local()), arms), ty: out_ty.clone(), span };
-        let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, v)], tail: Some(Box::new(m)), ty: out_ty.clone() };
+        let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, v)], tail: Some(Box::new(m)), ty: out_ty.clone(), end: Default::default(), drops: Vec::new() };
         hir::Expr { kind: H::Block(blk), ty: out_ty, span }
     }
 

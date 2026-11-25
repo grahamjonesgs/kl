@@ -114,7 +114,7 @@ fn condition_text(src: &str) -> String {
 impl FnChecker<'_> {
     /// `assert(...)`, `assert_eq(...)` or `assert_ne(...)`.
     pub(super) fn assert_call(&mut self, name: &str, args: &[ast::Expr], span: Span) -> hir::Expr {
-        let unit_block = || hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
+        let unit_block = || hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() };
         if name == "assert" {
             if args.is_empty() || args.len() > 2 {
                 self.diags.push(
@@ -179,7 +179,7 @@ impl FnChecker<'_> {
         // sides run in order, and the assertion never completes.
         if a.ty == Type::Never || b.ty == Type::Never {
             let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
-            return hir::Expr { kind: H::Block(hir::Block { stmts, tail: None, ty: Type::Unit }), ty: Type::Unit, span };
+            return hir::Expr { kind: H::Block(hir::Block { stmts, tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), ty: Type::Unit, span };
         }
         // The left side is read before the right side runs: when the right
         // side runs code (a call that may change the left place), the left
@@ -202,7 +202,7 @@ impl FnChecker<'_> {
         let fail = hir::Expr { kind: H::Print(values, hir::PrintTo::Panic(0b1010)), ty: Type::Never, span };
         let stmts: Vec<hir::Stmt> = sa.into_iter().chain(sb).collect();
         let tail = hir::Expr { kind: H::If(Box::new(cond), unit_block(), Some(Box::new(fail))), ty: Type::Unit, span };
-        hir::Expr { kind: H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Unit }), ty: Type::Unit, span }
+        hir::Expr { kind: H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Unit, end: Default::default(), drops: Vec::new() }), ty: Type::Unit, span }
     }
 
     /// One side of `assert_eq`: a statement that holds it, if one is

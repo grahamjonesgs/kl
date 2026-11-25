@@ -96,7 +96,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         prog.globals[g].init = init;
     }
     while let Some(id) = m.todo.pop_front() {
-        let mut body = std::mem::replace(&mut prog.funcs[id].body, Block { stmts: Vec::new(), tail: None, ty: Type::Unit });
+        let mut body = std::mem::replace(&mut prog.funcs[id].body, Block::new(Vec::new(), None, Type::Unit));
         m.calls_in(prog, &mut |f| walk_block_mut(&mut body, f), By::Func(id), diags);
         prog.funcs[id].body = body;
     }
@@ -206,7 +206,7 @@ fn check_modes(p: &crate::hir::Pat, t: &Type, f: &crate::hir::Func, d: &Defs, ba
     let local_ok = |id: usize, mode: BindMode, part: &Type, bad: &mut Vec<(Span, String)>| {
         let lt = &f.locals[id].ty;
         let ok = match mode {
-            BindMode::Value => lt == part || part.is_flexible() || matches!(lt, Type::Unit | Type::Error),
+            BindMode::Value | BindMode::Take => lt == part || part.is_flexible() || matches!(lt, Type::Unit | Type::Error),
             BindMode::Address => matches!(lt, Type::Ptr(x, _) if **x == *part),
             BindMode::View => part.is_owner(),
         };
@@ -556,7 +556,7 @@ pub fn walk_block_mut(b: &mut Block, f: &mut dyn FnMut(&mut Expr)) {
 fn walk_stmt_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr)) {
     match s {
         Stmt::Let(_, x) | Stmt::Expr(x) => walk_expr_mut(x, f),
-        Stmt::Assign(p, x) | Stmt::CompoundAssign(_, p, x) => {
+        Stmt::Assign(p, x, _) | Stmt::CompoundAssign(_, p, x) => {
             walk_expr_mut(p, f);
             walk_expr_mut(x, f);
         }
@@ -567,7 +567,7 @@ fn walk_stmt_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr)) {
 /// Visit an expression's children, then the expression (mutably).
 pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
     match &mut e.kind {
-        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(_) => {}
+        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(..) => {}
         H::IrqRestore(x)
         | H::WaitShared(x)
         | H::WaitPoll(x)
@@ -575,6 +575,9 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
         | H::Deref(x)
         | H::Free(x)
         | H::Drop(x)
+        | H::Forget(x)
+        | H::Temp(x, _)
+        | H::MoveOut(x)
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
@@ -658,7 +661,7 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
                 walk_expr_mut(&mut a.body, f);
             }
         }
-        H::Return(x) | H::Break(_, x) => {
+        H::Return(x, _) | H::Break(_, x, _) => {
             if let Some(x) = x {
                 walk_expr_mut(x, f);
             }

@@ -304,7 +304,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         })
         .collect();
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts };
+    // Each exit numbered (milestone A), for the drops' plans.
+    crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -375,7 +377,7 @@ fn stub(g: &Globals, f: &ast::FnDecl, id: usize) -> hir::Func {
         params: (0..locals.len()).collect(),
         ret: sig.ret.clone(),
         locals,
-        body: hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit },
+        body: hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() },
         span: f.name.span,
         end: block_end(&f.body),
         abi: ast::FnAbi::Intrinsic,
@@ -385,6 +387,7 @@ fn stub(g: &Globals, f: &ast::FnDecl, id: usize) -> hir::Func {
         inst: None,
         sym: None,
         trait_decl: None,
+        param_drops: Vec::new(),
     }
 }
 
@@ -1171,7 +1174,10 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Take(x)
         | H::Clone(x)
         | H::Free(x)
-        | H::Drop(x) => never(x),
+        | H::Drop(x)
+        | H::Forget(x)
+        | H::Temp(x, _)
+        | H::MoveOut(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
         H::Atomic(_, p, args, _) => never(p) || args.iter().any(never),
         H::Alloc(n) => n.as_deref().is_some_and(never),
@@ -1488,10 +1494,10 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         stmts.push(hir::Stmt::Expr(ex(H::Free(Box::new(ex(H::Local(e), ety.clone()))), Type::Unit)));
     }
     let i32t = Type::Int(IntTy::I32);
-    let err_body = ex(H::Block(hir::Block { stmts, tail: Some(Box::new(ex(H::Int(1), i32t.clone()))), ty: i32t.clone() }), i32t.clone());
+    let err_body = ex(H::Block(hir::Block { stmts, tail: Some(Box::new(ex(H::Int(1), i32t.clone()))), ty: i32t.clone(), end: Default::default(), drops: Vec::new() }), i32t.clone());
     let arms = vec![
-        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()) },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body },
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()), drops: Vec::new(), rest: hir::Plan::None },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body, drops: Vec::new(), rest: hir::Plan::None },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new()), rty)), arms), i32t.clone());
     hir::Func {
@@ -1499,7 +1505,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         params: Vec::new(),
         ret: i32t.clone(),
         locals,
-        body: hir::Block { stmts: Vec::new(), tail: Some(Box::new(m)), ty: i32t },
+        body: hir::Block { stmts: Vec::new(), tail: Some(Box::new(m)), ty: i32t, end: Default::default(), drops: Vec::new() },
         span,
         end: main.end,
         abi: ast::FnAbi::Kl,
@@ -1509,6 +1515,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         inst: None,
         sym: None,
         trait_decl: None,
+        param_drops: Vec::new(),
     }
 }
 
@@ -1536,8 +1543,8 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
     let values = vec![text("the test returned Err("), ex(H::Local(e), ety.clone()), text(")")];
     let fail = ex(H::Print(values, hir::PrintTo::Panic(0b010)), Type::Never);
     let arms = vec![
-        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit) },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail },
+        hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit), drops: Vec::new(), rest: hir::Plan::None },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail, drops: Vec::new(), rest: hir::Plan::None },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new()), rty)), arms), Type::Unit);
     hir::Func {
@@ -1545,7 +1552,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         params: Vec::new(),
         ret: Type::Unit,
         locals,
-        body: hir::Block { stmts: vec![hir::Stmt::Expr(m)], tail: None, ty: Type::Unit },
+        body: hir::Block { stmts: vec![hir::Stmt::Expr(m)], tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() },
         span,
         end: test.end,
         abi: ast::FnAbi::Kl,
@@ -1555,6 +1562,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         inst: None,
         sym: None,
         trait_decl: None,
+        param_drops: Vec::new(),
     }
 }
 
@@ -2065,8 +2073,8 @@ impl FnChecker<'_> {
         if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Intrinsic) {
             // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
-            let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
-            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None };
+            let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() };
         }
         self.fn_name = Some(crate::names::shown(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
@@ -2089,7 +2097,7 @@ impl FnChecker<'_> {
                 );
             }
             self.scopes.pop();
-            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None };
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() };
         }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -2125,6 +2133,7 @@ impl FnChecker<'_> {
             inst: None,
             sym: None,
             trait_decl: None,
+            param_drops: Vec::new(),
         }
     }
 
@@ -2138,7 +2147,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: Vec::new() }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
@@ -2579,7 +2588,7 @@ impl FnChecker<'_> {
             _ if diverges => Type::Never,
             _ => Type::Unit,
         };
-        hir::Block { stmts, tail, ty }
+        hir::Block { stmts, tail, ty, end: block_end(b), drops: Vec::new() }
     }
 
     /// Returns the statement and whether it never completes.
@@ -2587,7 +2596,7 @@ impl FnChecker<'_> {
         let (st, d) = self.stmt_inner(s);
         match &st {
             hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => self.warn_consuming(&[x]),
-            hir::Stmt::Assign(p, v) | hir::Stmt::CompoundAssign(_, p, v) => self.warn_consuming(&[v, p]),
+            hir::Stmt::Assign(p, v, _) | hir::Stmt::CompoundAssign(_, p, v) => self.warn_consuming(&[v, p]),
             hir::Stmt::Defer(_) => {} // the deferred statement was checked on its own
         }
         (st, d)
@@ -2613,6 +2622,21 @@ impl FnChecker<'_> {
                     }
                 };
                 let d = value.ty == Type::Never;
+                // `let _ = e` binds nothing (milestone A, plan §27.3.5,
+                // AD7, as Rust's): a place that owns stays where it is (its
+                // address is worked out, as its indexes may run code), any
+                // other value that owns is a temporary, dropped at the
+                // statement's end. A value that owns nothing is stored in a
+                // local named `_`, as before.
+                let defs = self.g.defs();
+                if name.name == "_" && !d && crate::types::owns(&value.ty, &defs) && !crate::types::view_like(&value.ty, &defs) {
+                    let span = value.span;
+                    if matches!(value.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_)) {
+                        let ty = Type::Ptr(Box::new(value.ty.clone()), View::Const);
+                        return (hir::Stmt::Expr(hir::Expr { kind: H::AddrOf(Box::new(value)), ty, span }), false);
+                    }
+                    return (hir::Stmt::Expr(value), false);
+                }
                 let id = self.declare(&name.name, ty, *mutable, name.span);
                 (hir::Stmt::Let(id, value), d)
             }
@@ -2637,7 +2661,7 @@ impl FnChecker<'_> {
                     // Not a place at all (reported): check the value alone.
                     _ if !place_ok => {
                         let v = self.expr(value, None);
-                        hir::Stmt::Assign(p, v)
+                        hir::Stmt::Assign(p, v, hir::Plan::None)
                     }
                     None => {
                         let v = if p.ty == Type::Never {
@@ -2649,7 +2673,7 @@ impl FnChecker<'_> {
                         if let Some((id, i)) = self.bitfield_of(&p) {
                             self.bit_fits(id, i, &v);
                         }
-                        hir::Stmt::Assign(p, v)
+                        hir::Stmt::Assign(p, v, hir::Plan::None)
                     }
                     Some(op) => {
                         let pt = p.ty.clone();
@@ -2658,7 +2682,7 @@ impl FnChecker<'_> {
                     }
                 };
                 let d = match &st {
-                    hir::Stmt::Assign(p, v) | hir::Stmt::CompoundAssign(_, p, v) => {
+                    hir::Stmt::Assign(p, v, _) | hir::Stmt::CompoundAssign(_, p, v) => {
                         p.ty == Type::Never || v.ty == Type::Never
                     }
                     _ => false,
@@ -2700,7 +2724,7 @@ impl FnChecker<'_> {
                     return (hir::Stmt::Expr(hir::Expr { kind: H::WaitPoll(Box::new(c)), ty: Type::Unit, span: *span }), false);
                 }
                 let not = hir::Expr { kind: H::Unary(UnOp::Not, Box::new(c)), ty: Type::Bool, span: cond.span };
-                let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
+                let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() };
                 (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
             }
             ast::Stmt::LetElse { pat, mutable, ty, init, els, span } => self.let_else(pat, *mutable, ty.as_ref(), init, els.as_ref(), *span),
@@ -3396,7 +3420,7 @@ impl FnChecker<'_> {
             A::Str(s) => mk(H::Str(s.clone()), Type::Str),
             // `()`: the empty block's value (milestone S), so everything
             // after the checker sees what `{}` gives.
-            A::Unit => mk(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit),
+            A::Unit => mk(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit, end: Default::default(), drops: Vec::new() }), Type::Unit),
             A::Name(n) => match self.lookup(n) {
                 Some(id) => mk(H::Local(id), self.locals[id].ty.clone()),
                 // `self` is only ever a receiver (even if, by mistake,
@@ -3499,6 +3523,9 @@ impl FnChecker<'_> {
                     } else if n == "drop" && !self.g.mods.hides_prelude(self.g.mods.at(span.lo), "drop") {
                         // The prelude's `drop` (milestone W).
                         self.diags.push(Diag::error(span, "`drop` takes a value of any type: call it, `drop(x)`").note(None, "it is a built-in, not a function value"));
+                    } else if n == "forget" && !self.g.mods.hides_prelude(self.g.mods.at(span.lo), "forget") {
+                        // The prelude's `forget` (milestone A).
+                        self.diags.push(Diag::error(span, "`forget` takes a value of any type: call it, `forget(x)`").note(None, "it is a built-in, not a function value"));
                     } else if self.g.struct_ids.contains_key(k) || self.g.enum_ids.contains_key(k) {
                         let hint = if self.g.enum_ids.contains_key(k) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
                         self.error(span, format!("`{n}` is a type, not a value{hint}"));
@@ -3960,7 +3987,7 @@ impl FnChecker<'_> {
                 let blk = hir::Block {
                     stmts: vec![hir::Stmt::Let(on, off), hir::Stmt::Defer(Box::new(hir::Stmt::Expr(restore)))],
                     tail: Some(Box::new(body)),
-                    ty: ty.clone(),
+                    ty: ty.clone(), end: Default::default(), drops: Vec::new() 
                 };
                 mk(H::Block(blk), ty)
             }
@@ -3976,7 +4003,7 @@ impl FnChecker<'_> {
                     if let Some(v) = v {
                         self.expr(v, None);
                     }
-                    return mk(H::Return(None), Type::Never);
+                    return mk(H::Return(None, 0), Type::Never);
                 }
                 let v = match v {
                     Some(v) => {
@@ -3999,7 +4026,7 @@ impl FnChecker<'_> {
                         None
                     }
                 };
-                mk(H::Return(v), Type::Never)
+                mk(H::Return(v, 0), Type::Never)
             }
             A::Break(label, value) => self.break_expr(label.as_ref(), value.as_deref(), span),
             A::Continue(label) => {
@@ -4008,7 +4035,7 @@ impl FnChecker<'_> {
                     self.no_jump_from_guard(Some(k), "continue", span);
                 }
                 let depth = target.map(|k| self.loops.len() - 1 - k);
-                mk(H::Continue(depth.unwrap_or(0)), Type::Never)
+                mk(H::Continue(depth.unwrap_or(0), 0), Type::Never)
             }
             A::Null => match expected {
                 Some(t @ (Type::Ptr(..) | Type::Fn(..) | Type::Slice(_, View::Own | View::Raw))) => mk(H::Null, t.clone()),
@@ -4243,7 +4270,7 @@ impl FnChecker<'_> {
             if let Some(v) = value {
                 self.expr(v, None);
             }
-            return mk(H::Break(0, None));
+            return mk(H::Break(0, None, 0));
         };
         let depth = self.loops.len() - 1 - k;
         self.loops[k].broke = true;
@@ -4256,7 +4283,7 @@ impl FnChecker<'_> {
                 );
                 self.expr(v, None);
             }
-            return mk(H::Break(depth, None));
+            return mk(H::Break(depth, None, 0));
         }
         // The value's type must be that of the loop's other `break`s; the
         // first one with a value sets it (or the context's type, for
@@ -4280,7 +4307,7 @@ impl FnChecker<'_> {
             if self.loops[k].retry.is_none() {
                 self.loops[k].retry = Some(vty);
             }
-            return mk(H::Break(depth, v.map(Box::new)));
+            return mk(H::Break(depth, v.map(Box::new), 0));
         }
         match self.loops[k].ty.clone() {
             _ if vty == Type::Never => {}
@@ -4303,7 +4330,7 @@ impl FnChecker<'_> {
                 self.loops[k].bad = true;
             }
         }
-        mk(H::Break(depth, v.map(Box::new)))
+        mk(H::Break(depth, v.map(Box::new), 0))
     }
 
     fn slice_bound(&mut self, x: &Option<Box<ast::Expr>>) -> Option<Box<hir::Expr>> {
@@ -4671,7 +4698,7 @@ impl FnChecker<'_> {
             // `()` has one value (milestone S): both sides run, and are equal.
             let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
             let tail = hir::Expr { kind: H::Bool(op == BinOp::Eq), ty: Type::Bool, span };
-            return mk(H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Bool }));
+            return mk(H::Block(hir::Block { stmts, tail: Some(Box::new(tail)), ty: Type::Bool, end: Default::default(), drops: Vec::new() }));
         }
         let scalar = a.ty.is_int() || matches!(a.ty, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_) | Type::F64);
         // A C-like enum with its own `PartialEq` (milestone W): its `eq`.
@@ -5512,7 +5539,7 @@ impl FnChecker<'_> {
             // A temporary receiver lives in a hidden local for the call:
             // `{ let tmp = r; T.f(&tmp, args) }`.
             Some((id, init)) => {
-                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone() };
+                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone(), end: Default::default(), drops: Vec::new() };
                 hir::Expr { kind: H::Block(blk), ty: ret, span }
             }
             None => call,
@@ -5820,6 +5847,11 @@ impl FnChecker<'_> {
             let e = self.drop_call(args, name_span, span);
             self.ide_op(name_span, &e);
             return e;
+        }
+        // The prelude's `forget` (milestone A, plan §27.6), resolved as
+        // `drop` is.
+        if name == "forget" && !self.g.func_ids.contains_key(key.as_ref()) && !self.g.mods.hides_prelude(self.g.mods.at(name_span.lo), "forget") {
+            return self.forget_call(args, name_span, span);
         }
         let Some(&id) = self.g.func_ids.get(key.as_ref()) else {
             if self.g.struct_ids.contains_key(key.as_ref()) || self.g.enum_ids.contains_key(key.as_ref()) {
@@ -6136,7 +6168,7 @@ impl FnChecker<'_> {
                     want = Some(body.ty.clone());
                 }
             }
-            out[k] = Some(hir::Arm { pats, guard, body });
+            out[k] = Some(hir::Arm { pats, guard, body, drops: Vec::new(), rest: hir::Plan::None });
         }
         let mut out: Vec<hir::Arm> = out.into_iter().map(Option::unwrap).collect();
         if let Some(t) = ty.clone().filter(Type::is_view) {
@@ -6819,6 +6851,9 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
         | H::Deref(x)
         | H::Free(x)
         | H::Drop(x)
+        | H::Forget(x)
+        | H::Temp(x, _)
+        | H::MoveOut(x)
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
@@ -6888,7 +6923,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             }
             out.extend(most_per_reg(ways));
         }
-        H::Return(Some(x)) | H::Break(_, Some(x)) => go(x),
+        H::Return(Some(x), _) | H::Break(_, Some(x), _) => go(x),
         H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => {
             go(l);
             go(r);
@@ -7904,7 +7939,7 @@ impl Facts<'_> {
     fn stmt(&mut self, s: &hir::Stmt) {
         match s {
             hir::Stmt::Let(_, x) | hir::Stmt::Expr(x) => self.expr(x),
-            hir::Stmt::Assign(p, v) => {
+            hir::Stmt::Assign(p, v, _) => {
                 self.expr(v);
                 self.place(p);
             }
@@ -7977,6 +8012,7 @@ impl Facts<'_> {
             // type parameter, per instance (plan §25.11, W2c). A `Drop`
             // alone frees nothing (the review's m-4): its `drop`'s body is
             // followed as the program's code.
+            H::Forget(x) | H::Temp(x, _) | H::MoveOut(x) => self.expr(x),
             H::Drop(x) => {
                 if crate::types::owns_heap(&x.ty, &self.defs) && !crate::types::has_param(&x.ty, &self.defs) {
                     self.heap.push(("`drop`", e.span));
@@ -8003,8 +8039,8 @@ impl Facts<'_> {
                 }
                 [lo, hi].into_iter().flatten().for_each(|x| self.expr(x));
             }
-            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Continue(_) | H::LayoutOf(..) => {}
-            H::Break(_, x) => x.iter().for_each(|x| self.expr(x)),
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Null | H::EmptyGrowable | H::IrqDisable | H::Continue(..) | H::LayoutOf(..) => {}
+            H::Break(_, x, _) => x.iter().for_each(|x| self.expr(x)),
             H::RegRead(_) => {}
             H::Deref(x)
             | H::Panic(x)
@@ -8075,7 +8111,7 @@ impl Facts<'_> {
                     self.expr(&a.body);
                 }
             }
-            H::Return(x) => x.iter().for_each(|x| self.expr(x)),
+            H::Return(x, _) => x.iter().for_each(|x| self.expr(x)),
             H::RegWait(w) => {
                 w.old.iter().for_each(|x| self.expr(x));
                 if let Some((t, _, b)) = &w.within {

@@ -182,7 +182,7 @@ impl Mono {
             params: (0..locals.len()).collect(),
             ret: ret.clone(),
             locals,
-            body: Block { stmts: Vec::new(), tail: Some(Box::new(body)), ty: ret },
+            body: Block::new(Vec::new(), Some(Box::new(body)), ret),
             span,
             end: tmpl.end,
             abi: crate::ast::FnAbi::Kl,
@@ -192,6 +192,7 @@ impl Mono {
             inst: Some((decl, targs.clone())),
             sym,
             trait_decl: None,
+            param_drops: Vec::new(),
         };
         let id = prog.funcs.len();
         prog.funcs.push(f);

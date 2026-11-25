@@ -317,7 +317,7 @@ fn body_end(f: &Func) -> Span {
 fn stmt_span(s: &Stmt) -> Span {
     match s {
         Stmt::Let(_, x) | Stmt::Expr(x) => x.span,
-        Stmt::Assign(p, x) | Stmt::CompoundAssign(_, p, x) => p.span.to(x.span),
+        Stmt::Assign(p, x, _) | Stmt::CompoundAssign(_, p, x) => p.span.to(x.span),
         Stmt::Defer(inner) => stmt_span(inner),
     }
 }
@@ -548,7 +548,7 @@ impl<'a> Builder<'a> {
                     None => self.bind_local(*id),
                 }
             }
-            Stmt::Assign(p, x) => {
+            Stmt::Assign(p, x, _) => {
                 if let H::Local(_) = p.kind {
                     self.mark(p.span);
                 }
@@ -719,6 +719,28 @@ impl<'a> Builder<'a> {
             self.errors.push(Diag::error(span, msg).note(None, note));
             return;
         }
+        // A part of a value whose type has a `Drop` (milestone A, plan
+        // §27.3.9, Rust's E0509): the `Drop` runs on the whole value.
+        if let Some(b) = drop_base(e, &self.prog.defs()) {
+            let t = self.prog_show(&b.ty);
+            let whole = place_text(b, self.f, self.prog).map_or(format!("this temporary `{t}`"), |n| format!("`{n}`"));
+            let field = match (&e.kind, &b.ty) {
+                (H::Field(_, i), Type::Struct(id)) => format!("the field `{}`", self.prog.structs[*id].fields[*i].0),
+                _ => "this part".to_string(),
+            };
+            let part = place_text(e, self.f, self.prog).map_or(field, |n| format!("`{n}`"));
+            let when = match place_text(b, self.f, self.prog) {
+                Some(n) => format!("when `{n}` is dropped"),
+                None => "when it is dropped".to_string(),
+            };
+            let what = if free { format!("free {part}, a part of {whole}") } else { format!("move {part} out of {whole}") };
+            let help = match place_text(e, self.f, self.prog) {
+                Some(n) => format!("take it out with `take(&{n})`, which leaves the empty value for the `Drop` to see, or `swap` it"),
+                None => "take it out with `take`, which leaves the empty value for the `Drop` to see, or `swap` it".to_string(),
+            };
+            self.errors.push(Diag::error(span, format!("cannot {what}: `{t}` has a `Drop`, which runs on the whole `{t}` {when}")).help(help));
+            return;
+        }
         if let Place::Path(path) = &p
             && let Root::Local(id) = path.root
             && self.guard_locals.contains(&id)
@@ -751,6 +773,11 @@ impl<'a> Builder<'a> {
     /// Build an expression. Returns the variable holding its value when
     /// that is a view.
     fn expr(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
+        // A tree the drops were written into (milestone A: a debug build's
+        // recheck of an instance) is the tree they were worked out on.
+        if let H::Temp(x, _) | H::MoveOut(x) = &e.kind {
+            return self.expr(x, mode);
+        }
         let reserved = std::mem::take(&mut self.reserve_next);
         let read_only = std::mem::take(&mut self.read_next);
         let is_view = self.view_like(&e.ty);
@@ -862,6 +889,12 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            // `forget(x)` (milestone A): `x` moves into it, and nothing runs.
+            H::Forget(x) => {
+                self.expr(x, Mode::Value);
+                None
+            }
+            H::Temp(..) | H::MoveOut(_) => unreachable!("unwrapped above"),
             H::Free(x) => {
                 // `free` is shallow (milestone D): what a box holds isn't
                 // freed. A generic body can't free a `T`, so freeing a box
@@ -1158,7 +1191,7 @@ impl<'a> Builder<'a> {
             }
             H::Block(b) => return self.block(b, mode),
             H::Match(s, arms) => return self.match_expr(e, s, arms, mode),
-            H::Return(x) => {
+            H::Return(x, _) => {
                 self.mark(e.span);
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
                 self.run_defers(0);
@@ -1172,7 +1205,7 @@ impl<'a> Builder<'a> {
                 self.goto(exit);
                 None
             }
-            H::Break(depth, x) => {
+            H::Break(depth, x, _) => {
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
                 let k = self.loops.len() - 1 - depth;
                 if let (Some(r), Some(v)) = (self.loops[k].result, v) {
@@ -1183,7 +1216,7 @@ impl<'a> Builder<'a> {
                 self.goto(exit);
                 None
             }
-            H::Continue(depth) => {
+            H::Continue(depth, _) => {
                 let k = self.loops.len() - 1 - depth;
                 let (depth, head) = (self.loops[k].defers, self.loops[k].head);
                 self.run_defers(depth);
@@ -1587,6 +1620,28 @@ impl<'a> Builder<'a> {
         // writable view copies n out before x views the whole (the review
         // of Q2, N2), as the lowered code does before x is used.
         ids.sort_by_key(|(id, _, _)| self.local_var[*id].is_some());
+        // A part bound by value out of a value whose type has a `Drop`
+        // (milestone A, plan §27.3.9, Rust's E0509), from a place or a
+        // temporary.
+        for (id, projs, pt) in &ids {
+            if projs.is_empty() || self.local_var[*id].is_some() || self.f.locals[*id].ty != *pt || !owns(pt, &defs) {
+                continue;
+            }
+            let mut t = s.ty.clone();
+            for pr in projs {
+                if crate::types::has_drop(&t, &defs) {
+                    let n = &self.f.locals[*id].name;
+                    let shown = self.prog_show(&t);
+                    let whole = place_text(s, self.f, self.prog).map_or("the value matched".to_string(), |w| format!("`{w}`"));
+                    self.errors.push(
+                        Diag::error(self.f.locals[*id].span, format!("cannot move `{n}` out of {whole}: `{shown}` has a `Drop`, which runs on the whole `{shown}` when it is dropped"))
+                            .help("match through a view (`match *(&x)`) to bind a view of it, or take it out with `take`, which leaves the empty value for the `Drop` to see"),
+                    );
+                    break;
+                }
+                t = step_ty(&t, *pr, self.prog);
+            }
+        }
         for (id, projs, pt) in ids {
             // The whole value (bound as a view of it when matched through a
             // view, by `x @ p`, milestone Q2: as a part below).
@@ -1732,6 +1787,27 @@ fn place_text(e: &hir::Expr, f: &Func, prog: &Program) -> Option<String> {
         H::Index(b, _) => Some(format!("{}[..]", place_text(b, f, prog)?)),
         H::Deref(p) => Some(format!("*{}", place_text(p, f, prog)?)),
         _ => None,
+    }
+}
+
+/// The value whose type has a `Drop` that moving the place `e` would take
+/// a part out of (milestone A, plan §27.3.9): a field of it, through boxes
+/// and fields.
+fn drop_base<'e>(e: &'e hir::Expr, d: &crate::types::Defs) -> Option<&'e hir::Expr> {
+    let mut x = e;
+    loop {
+        match &x.kind {
+            H::Field(b, _) => {
+                if crate::types::has_drop(&b.ty, d) {
+                    return Some(b);
+                }
+                x = b;
+            }
+            // `*b` moves what the box holds: the box itself has no `Drop`,
+            // but a box reached through a field of one is a part of it.
+            H::Deref(b) | H::Index(b, _) => x = b,
+            _ => return None,
+        }
     }
 }
 
@@ -2319,7 +2395,7 @@ impl<'a> DropSites<'a> {
                 self.expr(x, scope, Pos::Other);
                 scope.push(*id);
             }
-            Stmt::Assign(p, x) => {
+            Stmt::Assign(p, x, _) => {
                 if let H::Local(_) = p.kind {
                     self.assigns.push((p.span, x, pos, scope.clone()));
                 }
@@ -2344,7 +2420,7 @@ impl<'a> DropSites<'a> {
 
     fn expr(&mut self, e: &'a hir::Expr, scope: &mut Vec<LocalId>, pos: Pos) {
         match &e.kind {
-            H::Return(None) => self.returns.push((e.span, scope.clone(), pos)),
+            H::Return(None, _) => self.returns.push((e.span, scope.clone(), pos)),
             H::Match(x, arms) => {
                 self.expr(x, scope, Pos::Other);
                 for arm in arms {
@@ -2359,7 +2435,7 @@ impl<'a> DropSites<'a> {
                     // An assignment as an arm's body (`A => z = x,`) is a
                     // block the parser made around it, spanning it.
                     match &arm.body.kind {
-                        H::Block(b) if b.tail.is_none() && matches!(&b.stmts[..], [Stmt::Assign(p, x)] if p.span.to(x.span) == arm.body.span) => self.stmt(&b.stmts[0], scope, at),
+                        H::Block(b) if b.tail.is_none() && matches!(&b.stmts[..], [Stmt::Assign(p, x, _)] if p.span.to(x.span) == arm.body.span) => self.stmt(&b.stmts[0], scope, at),
                         _ => self.expr(&arm.body, scope, at),
                     }
                     scope.truncate(mark);

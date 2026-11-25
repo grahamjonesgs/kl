@@ -1,0 +1,33 @@
+// Milestone A (plan §27.6): `forget(x)` gives up an owner without dropping
+// it. Of a view, of a raw pointer and as a value it is an error; of a
+// value that owns nothing, a warning (it does nothing).
+
+struct P {
+    x: i64,
+}
+
+fn main() {
+    let n = 5;
+    forget(n);
+    forget(P { x: 1 });
+    let s = format("abc");
+    let v: str = s;
+    forget(v);
+    let r = &n;
+    forget(r);
+    let raw = &n as *raw i64;
+    forget(raw);
+    let f = forget;
+    forget(s, s);
+}
+
+// error: autodrop_forget.kl:11:5: warning: `forget` of an `i64` does nothing: it owns no memory and has no `Drop`
+// error: = note: a value that owns nothing is copied, and nothing drops it
+// error: = help: remove the call
+// error: autodrop_forget.kl:12:5: warning: `forget` of a `P` does nothing
+// error: autodrop_forget.kl:15:12: error: `forget` gives up an owner without dropping it, and a `str` is a view, which owns nothing
+// error: = note: forget the owner the view views, where it is owned
+// error: autodrop_forget.kl:17:12: error: `forget` gives up an owner without dropping it, and a `*const i64` is a view
+// error: autodrop_forget.kl:19:12: error: a raw pointer is never dropped: there is nothing to forget
+// error: autodrop_forget.kl:20:13: error: `forget` takes a value of any type: call it, `forget(x)`
+// error: autodrop_forget.kl:21:5: error: `forget` takes one argument, the value to forget, but 2 were given
