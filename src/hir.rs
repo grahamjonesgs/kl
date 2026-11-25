@@ -177,6 +177,8 @@ impl Program {
     /// none (plan §23.17, the review's B1).
     pub fn sources_of(&self, f: &Func) -> Vec<usize> {
         let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
+        // A trait `impl`'s method: the trait's declaration (milestone W).
+        let t = t.trait_decl.map_or(t, |d| &self.funcs[d]);
         let params: Vec<crate::types::Type> = t.params.iter().map(|&p| t.locals[p].ty.clone()).collect();
         crate::types::view_sources(&params, &t.ret, &self.defs()).unwrap_or_default()
     }
@@ -212,6 +214,10 @@ pub struct Func {
     /// (`max<i64>`), made by types.rs `type_name` (D16).
     pub inst: Option<(FuncId, Vec<Type>)>,
     pub sym: Option<(String, String)>,
+    /// A function of a trait's `impl` (milestone W): the trait's method it
+    /// implements (its declaration), whose signature gives its calls' view
+    /// sources (plan §25.10, invariant 4).
+    pub trait_decl: Option<FuncId>,
 }
 
 impl Func {
@@ -612,6 +618,9 @@ pub enum ExprKind {
     Alloc(Option<Box<Expr>>),
     /// `free(x)` of a `box T`, `box []T`, `[dyn]T` or String.
     Free(Box<Expr>),
+    /// `drop(x)` (milestone W, plan §25.6): `x` moved, its `Drop`s run and
+    /// everything it owns freed, deep.
+    Drop(Box<Expr>),
     /// `take(p)`: the value `p` points to, leaving the type's zero value
     /// there (null, `[]`, an empty String, zero).
     Take(Box<Expr>),

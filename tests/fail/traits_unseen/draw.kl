@@ -1,0 +1,6 @@
+use shapes;
+use geo;
+
+pub fn twice(p: *const geo.Point) -> i64 {
+    p.area() * 2
+}

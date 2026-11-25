@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{missing_methods, TraitFn};
+pub use traits::{head_args, missing_methods, TraitFn};
 
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
@@ -1531,6 +1531,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     traits::impl_heads(&mut g, module, diags);
 
     // 4. Function signatures (of the functions step 1b registered).
+    let mut later_one_input: Vec<(usize, Span, Vec<String>)> = Vec::new();
     for item in &module.items {
         if let Item::Fn(f) = item {
             let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
@@ -1568,11 +1569,21 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             let static_view = g.mods.list[g.mods.at(f.name.span.lo)].builtin
                 && matches!(ret, Type::Slice(_, View::Const) | Type::Ptr(_, View::Const))
                 && !params.iter().any(|p| crate::types::view_like(p, &defs));
+            // (A trait's methods once the traits' view targets are known;
+            // an `impl`'s have the trait's signature: milestone W.)
+            // A function whose type parameters have a program's trait as a
+            // bound, also once they are known (they may reach more).
+            let user_bounds = gens.iter().any(|&p| g.params[p].bounds.iter().any(|t| !t.prelude()));
             if let Some(rt) = &f.ret
                 && !static_view
+                && g.funcs[id].trait_fn.is_none()
             {
                 let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
-                g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
+                if user_bounds {
+                    later_one_input.push((id, rt.span, names));
+                } else {
+                    g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
+                }
             }
             if matches!(f.abi, ast::FnAbi::Extern(_) | ast::FnAbi::Export(_)) {
                 c_signature(&g, f, &params, &ret, diags);
@@ -1585,7 +1596,14 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     c_names(&g, module, diags);
-    // The `impl`s' methods against their traits' (milestone W).
+    // The traits' view targets, then their methods' one-input rule
+    // (milestone W, plan §25.10); the `impl`s' methods against their
+    // traits'.
+    traits::view_targets(&mut g, module, diags);
+    for (id, at, names) in later_one_input {
+        let (params, ret, key) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone(), g.funcs[id].key.clone());
+        g.one_input(&params, &ret, at, &format!("`{}`", shown(&key)), Some(&names), true, diags);
+    }
     traits::impl_signatures(&g, diags);
     traits::impl_clashes(&g, diags);
 

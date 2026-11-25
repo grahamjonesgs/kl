@@ -257,11 +257,19 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
         // moves, as a String does.
         Type::Param(p) => !d.params.get(*p).is_some_and(|p| p.bounds.has(Bound::Copy)),
         Type::Array(e, _) => owns(e, d),
+        // A type with a `Drop` (milestone W, plan §25.6) is move-only, as
+        // Rust's: it is never `Copy`, so its `Drop` can't run twice.
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if has_drop(t, d) => true,
         // (Each struct and enum once, `memo_layout`: nested instances.)
         Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
         Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
         _ => false,
     }
+}
+
+/// Does the struct or enum `t` have a user `Drop` (milestone W)?
+pub fn has_drop(t: &Type, d: &Defs) -> bool {
+    !d.traits.impls.is_empty() && d.traits.impl_for(TraitId::Drop, t, d).is_some()
 }
 
 /// What a value of type `t` views: the target type of each view it is or
@@ -330,6 +338,23 @@ fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
         Type::String => reaches(&Type::Int(IntTy::U8), to, d, seen),
         Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| reaches(f, to, d, seen)),
         Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| reaches(f, to, d, seen))),
+        // A type parameter (milestone W, plan §25.10): besides itself, the
+        // view targets of its bounds' view-returning methods (and what they
+        // hold); every type when such a target is another parameter. (U's
+        // parameters, bounded by the prelude's traits only, stay leaves.)
+        Type::Param(p) => {
+            let Some(pd) = d.params.get(*p) else { return false };
+            pd.bounds.iter().any(|t| {
+                let Some(td) = d.traits.defs.get(t.0) else { return false };
+                td.view_targets.iter().any(|vt| match vt {
+                    None => true,
+                    Some(x) => {
+                        let x = subst(x, &[(td.self_param, Type::Param(*p))], *d);
+                        x.erase_const() == to.erase_const() || reaches(&x, to, d, seen)
+                    }
+                })
+            })
+        }
         _ => false,
     }
 }

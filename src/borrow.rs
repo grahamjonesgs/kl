@@ -827,6 +827,11 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
+            // `drop(x)` (milestone W): `x` moves into it.
+            H::Drop(x) => {
+                self.expr(x, Mode::Value);
+                None
+            }
             H::Free(x) => {
                 // `free` is shallow (milestone D): what a box holds isn't
                 // freed. A generic body can't free a `T`, so freeing a box

@@ -1,0 +1,38 @@
+// Milestone W: a view a trait's method returns is a loan of its receiver
+// (plan §25.10, invariant 4; U's B1 through a trait call): the receiver
+// can't be changed or moved while the view is used, whether the call is a
+// method's, a qualified one or generic code's.
+
+trait Named {
+    fn name(self) -> str;
+}
+
+struct Labelled { v: i64, label: String }
+
+impl Named for Labelled {
+    fn name(self) -> str {
+        self.label
+    }
+}
+
+fn first<T: Named>(x: *const T) -> str {
+    x.name()
+}
+
+fn main() {
+    var b = Labelled { v: 1, label: format("b") };
+    let n = b.name();
+    b.label = format("c");
+    print(n, "\n");
+    let m = Named.name(&b);
+    let moved = b;
+    print(m, "\n");
+    var c = Labelled { v: 2, label: format("c") };
+    let f = first(&c);
+    free(c.label);
+    print(f, "\n");
+}
+
+// error: traits_loans.kl:25:5: error: cannot assign to `b.label` while a read-only view of `b` is in use
+// error: traits_loans.kl:28:17: error: cannot move `b` while a read-only view of `b` is in use
+// error: traits_loans.kl:32:10: error: cannot free `c.label` while a read-only view of `c` is in use

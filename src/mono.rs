@@ -540,6 +540,7 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
         | H::AddrOf(x)
         | H::Deref(x)
         | H::Free(x)
+        | H::Drop(x)
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)

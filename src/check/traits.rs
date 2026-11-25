@@ -1,0 +1,612 @@
+//! Calls of traits' methods in the checker (milestone W, plan §25.8,
+//! §25.10, §25.11): `x.m(...)` found through the traits the file sees
+//! (after inherent methods and fields), `Trait.m(...)`, `T.m(...)`,
+//! `Type.m(...)`, and their function values.
+//!
+//! Every such call is a call of the trait's method, its declaration's
+//! function (`Trait::m`, a template over `Self`), with `Self` as its first
+//! type argument: `H::Call(decl, [Self, own...], args)`. The checkers see a
+//! call with the trait's signature (its view sources, invariant 4);
+//! monomorphization resolves it, per type, to the `impl`'s method, the
+//! provided body's instance or the built-in operation (mono.rs
+//! `resolve_method`).
+
+use super::*;
+use crate::check::ops;
+use crate::names::TraitFn;
+use crate::types::{ParamId, TraitId};
+
+impl FnChecker<'_> {
+    /// The traits code at `at` sees (plan §25.8, WD12): the prelude's (but
+    /// those a name of the file's hides), its module's, and the `pub` ones
+    /// of the modules it uses.
+    pub(super) fn traits_visible(&self, at: Span) -> Vec<TraitId> {
+        let m = self.g.mods.at(at.lo);
+        let uses: Vec<usize> = self.g.mods.list.get(m).map(|x| x.uses.iter().filter_map(|(_, d, _)| *d).collect()).unwrap_or_default();
+        (0..self.g.traits.defs.len())
+            .map(TraitId)
+            .filter(|t| {
+                let d = &self.g.traits.defs[t.0];
+                if t.prelude() {
+                    return !self.g.mods.hides_prelude(m, t.name());
+                }
+                d.module == m || (d.public && uses.contains(&d.module))
+            })
+            .collect()
+    }
+
+    /// Does type `t` have trait `tr`: a type parameter by its bounds,
+    /// another type by the predicate (the prelude's) or an `impl` (a
+    /// program's trait)?
+    pub(super) fn trait_why(&self, t: &Type, tr: TraitId) -> Result<(), ops::Why> {
+        ops::satisfies(t, tr, &self.g.defs(), self.g.os_module().is_some())
+    }
+
+    /// The methods named `m` of the traits `traits` that type `st` has.
+    fn candidates(&self, st: &Type, m: &str, traits: &[TraitId]) -> Vec<(TraitId, usize)> {
+        let mut out = Vec::new();
+        for &t in traits {
+            let Some(mi) = self.g.traits.defs[t.0].methods.iter().position(|x| x.name == m) else { continue };
+            let has = match st {
+                Type::Param(p) => self.g.params[*p].bounds.has(t),
+                _ => self.trait_why(st, t).is_ok(),
+            };
+            if has {
+                out.push((t, mi));
+            }
+        }
+        out
+    }
+
+    /// The traits a type parameter's bounds bring (with their supertraits).
+    fn bound_traits(&self, p: ParamId) -> Vec<TraitId> {
+        self.g.params[p].bounds.iter().collect()
+    }
+
+    /// The types a receiver of type `t` may be the `Self` of, outer first
+    /// (plan §25.8, Rust's autoderef order): the value's own type, then
+    /// through a view or a box, then through a view of a box. (Raw pointers
+    /// aren't followed: an `impl` on `*raw _` is for the pointer.)
+    fn receiver_levels(t: &Type) -> Vec<(usize, Type)> {
+        let mut out = Vec::new();
+        if !matches!(t, Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str) {
+            out.push((0, t.clone()));
+        }
+        if let Type::Ptr(e, v @ (View::Mut | View::Const | View::Own)) = t {
+            out.push((1, (**e).clone()));
+            if let (Type::Ptr(x, View::Own), View::Mut | View::Const) = (&**e, v) {
+                out.push((2, (**x).clone()));
+            }
+        }
+        out
+    }
+
+    /// `b.m(args)` through a trait (plan §25.8 step 3), `b` checked (at
+    /// `bspan`). Err(b) when no trait the file sees gives `m` to the type
+    /// or what it reaches: the caller reports it as before W.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn trait_method_call(&mut self, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], own: Option<Vec<Type>>, expected: Option<&Type>, span: Span) -> Result<hir::Expr, hir::Expr> {
+        if b.ty.is_flexible() || b.ty.contains_error() {
+            return Err(b);
+        }
+        let visible = self.traits_visible(name.span);
+        for (level, st) in Self::receiver_levels(&b.ty) {
+            let traits = match &st {
+                Type::Param(p) => self.bound_traits(*p),
+                _ => visible.clone(),
+            };
+            let cands = self.candidates(&st, &name.name, &traits);
+            match cands.len() {
+                0 => continue,
+                1 => {
+                    let (t, mi) = cands[0];
+                    return Ok(self.trait_call_on(t, mi, st, level, b, bspan, name, args, own, expected, span));
+                }
+                _ => {
+                    self.ambiguous(&cands, &st, name, Some(bspan), span);
+                    for a in args {
+                        self.expr(a, None);
+                    }
+                    return Ok(err_expr(span));
+                }
+            }
+        }
+        // A type parameter whose bounds lack the trait that has `m`: U's
+        // missing-bound error, with the fix adding it (plan §25.8).
+        for (_, st) in Self::receiver_levels(&b.ty) {
+            if let Type::Param(p) = st
+                && let Some(&t) = visible.iter().find(|t| self.g.traits.defs[t.0].methods.iter().any(|x| x.name == name.name) && **t != TraitId::Drop)
+            {
+                self.require(&ops::Why::Bound(p, t), &format!("the method `{}`", name.name), name.span);
+                for a in args {
+                    self.expr(a, None);
+                }
+                return Ok(err_expr(span));
+            }
+        }
+        // A trait the file doesn't see would have it (plan §25.8).
+        if !matches!(b.ty, Type::Param(_)) {
+            let all: Vec<TraitId> = (0..self.g.traits.defs.len()).map(TraitId).filter(|t| !visible.contains(t)).collect();
+            for (_, st) in Self::receiver_levels(&b.ty) {
+                let cands = self.candidates(&st, &name.name, &all);
+                if let Some(&(t, _)) = cands.first() {
+                    let td = &self.g.traits.defs[t.0];
+                    let tname = self.g.trait_name(t);
+                    let shown = self.show(&st).to_string();
+                    let mut d = Diag::error(name.span, format!("{} has no method `{}` here", crate::names::a_code(&shown), name.name));
+                    let here = self.g.mods.at(name.span.lo);
+                    if td.public && td.module != 0 && td.module != here {
+                        let mname = self.g.mods.list[td.module].name.clone();
+                        let at = Span { lo: self.g.mods.list[here].base, hi: self.g.mods.list[here].base };
+                        d = d
+                            .note(None, format!("the trait `{tname}` has it, and a trait's methods are found only where the trait is seen"))
+                            .help(format!("add `use {mname};`"))
+                            .fix(format!("add `use {mname};`"), vec![(at, format!("use {mname};\n"))]);
+                    } else {
+                        d = d.note(Some(td.span), format!("the trait `{tname}` has it, but it is private to its module"));
+                    }
+                    self.diags.push(d);
+                    for a in args {
+                        self.expr(a, None);
+                    }
+                    return Ok(err_expr(span));
+                }
+            }
+        }
+        Err(b)
+    }
+
+    /// Two traits giving one method (Rust's E0034), with both qualified
+    /// forms as fixes.
+    fn ambiguous(&mut self, cands: &[(TraitId, usize)], st: &Type, name: &ast::Ident, recv: Option<Span>, span: Span) {
+        let names: Vec<String> = cands.iter().map(|(t, _)| self.g.trait_name(*t)).collect();
+        let shown = self.show(st).to_string();
+        let mut d = Diag::error(name.span, format!("`{}` is a method of both {} for {}: say which", name.name, names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(" and "), crate::names::a_code(&shown)));
+        // The qualified forms (Rust's E0034), with the receiver as written.
+        let recv_text = recv.and_then(|r| self.g.text_of(r));
+        let args_text = self.g.text_of(Span { lo: name.span.hi, hi: span.hi });
+        match (recv_text, args_text) {
+            (Some(r), Some(a)) if a.starts_with('(') && a.ends_with(')') => {
+                let inner = a[1..a.len() - 1].trim();
+                let mut forms = Vec::new();
+                for n in &names {
+                    let text = if inner.is_empty() { format!("{n}.{}(&{r})", name.name) } else { format!("{n}.{}(&{r}, {inner})", name.name) };
+                    forms.push(format!("`{text}`"));
+                    d = d.fix(format!("write `{text}`"), vec![(Span { lo: recv.unwrap().lo, hi: span.hi }, text)]);
+                }
+                d = d.help(format!("write {}", forms.join(" or ")));
+            }
+            _ => {
+                let forms: Vec<String> = names.iter().map(|n| format!("`{n}.{}(...)`", name.name)).collect();
+                d = d.help(format!("write {}", forms.join(" or ")));
+            }
+        }
+        self.diags.push(d);
+    }
+
+    /// The call of trait `t`'s method `mi` on `b`, whose type (or what it
+    /// reaches at `level`: 0 the value itself, 1 or more through views and
+    /// boxes) is `st`, `Self`.
+    #[allow(clippy::too_many_arguments)]
+    fn trait_call_on(&mut self, t: TraitId, mi: usize, st: Type, level: usize, b: hir::Expr, bspan: Span, name: &ast::Ident, args: &[ast::Expr], own: Option<Vec<Type>>, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let tm = self.g.traits.defs[t.0].methods[mi].clone();
+        let tname = self.g.trait_name(t);
+        let shown = format!("{tname}.{}", tm.name);
+        let check_rest = |c: &mut Self| {
+            for a in args {
+                c.expr(a, None);
+            }
+            err_expr(span)
+        };
+        // `x.drop()` (Rust's E0040): the cleanup without the freeing.
+        if t == TraitId::Drop {
+            let fix_text = self.g.text_of(bspan).map(|x| format!("drop({x})"));
+            let mut d = Diag::error(name.span, "`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns")
+                .note(None, "calling the cleanup alone would leave the value usable, and the next `drop` would run it again");
+            if let Some(fx) = fix_text {
+                d = d.help(format!("write `{fx}`")).fix(format!("write `{fx}`"), vec![(Span { lo: bspan.lo, hi: span.hi }, fx)]);
+            }
+            self.diags.push(d);
+            return check_rest(self);
+        }
+        let fid = tm.func;
+        let resolved = self.resolved_fn(t, mi, &st);
+        crate::ide::use_(name.span, crate::ide::Def::Func(resolved));
+        let sig = &self.g.funcs[fid];
+        let Some(kind) = sig.recv else {
+            self.diags.push(
+                Diag::error(name.span, format!("`{}` is an associated function of trait `{tname}` (it has no `self`), so it isn't called on a value", tm.name))
+                    .note(Some(sig.span), "it is declared here")
+                    .help(format!("call it `{}.{}(...)`", self.show(&st), tm.name)),
+            );
+            return check_rest(self);
+        };
+        let (params, ret, names) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone());
+        let gens = sig.generics.clone();
+        let mut known: Vec<Option<Type>> = vec![None; gens.len()];
+        known[0] = Some(st.clone());
+        if let Some(ts) = own {
+            if ts.len() != gens.len() - 1 {
+                self.diags.push(Diag::error(span, format!("`{shown}` takes {} type argument{} of its own, but {} {} given", gens.len() - 1, if gens.len() == 2 { "" } else { "s" }, ts.len(), if ts.len() == 1 { "was" } else { "were" })));
+                return check_rest(self);
+            }
+            for (i, x) in ts.into_iter().enumerate() {
+                known[1 + i] = Some(x);
+            }
+        }
+        let want = self.subst_known(&params[0], &gens, &known);
+        let (temp, recv) = self.trait_receiver(b, bspan, kind, &want, level, &shown);
+        let what = format!("the method `{shown}`");
+        let Some((targs, rest)) = self.generic_args(fid, &params[1..], &ret, args, known, expected, &what, Some((&shown, &names[1..])), span) else {
+            return err_expr(span);
+        };
+        let ret = self.subst_all(&ret, &gens, &targs);
+        self.call_edges(fid, &targs, span);
+        self.trait_edges(t, &targs[0], span);
+        crate::ide::inst(name.span, &gens, &targs);
+        let mut vals = vec![recv];
+        vals.extend(rest);
+        let call = hir::Expr { kind: H::Call(fid, targs, vals), ty: ret.clone(), span };
+        match temp {
+            Some((id, init)) => {
+                let blk = hir::Block { stmts: vec![hir::Stmt::Let(id, init)], tail: Some(Box::new(call)), ty: ret.clone() };
+                hir::Expr { kind: H::Block(blk), ty: ret, span }
+            }
+            None => call,
+        }
+    }
+
+    /// The receiver of a trait method of `kind` whose parameter type is
+    /// `want`, from `b`: at level 0 `b` is `Self` itself (its address for a
+    /// view receiver, even when `Self` is a box or a raw pointer); further
+    /// in, through views and boxes, as R's methods take it.
+    fn trait_receiver(&mut self, b: hir::Expr, bspan: Span, kind: ast::Recv, want: &Type, level: usize, shown: &str) -> (Option<(LocalId, hir::Expr)>, hir::Expr) {
+        if level == 0 && matches!(b.ty, Type::Ptr(..)) {
+            return self.receiver_place(b, bspan, kind, want, shown);
+        }
+        self.receiver(b, bspan, kind, want, shown)
+    }
+
+    /// The function a call of trait `t`'s method `mi` on `Self` = `st`
+    /// reaches, for the editor (go to definition): the `impl`'s method, or
+    /// the trait's.
+    pub(super) fn resolved_fn(&self, t: TraitId, mi: usize, st: &Type) -> usize {
+        let decl = self.g.traits.defs[t.0].methods[mi].func;
+        match self.g.traits.impl_for(t, st, &self.g.defs()) {
+            Some(im) => im.methods.get(mi).copied().flatten().unwrap_or(decl),
+            None => decl,
+        }
+    }
+
+    /// The trait named by `e` (not a local, a type or a type parameter),
+    /// if it names one: `Shape`, `m.Shape`, `Ord`.
+    pub(super) fn trait_name_expr(&self, e: &ast::Expr) -> Option<TraitId> {
+        let A::Name(n) = &e.kind else { return None };
+        if self.lookup(n).is_some() || self.param_named(n).is_some() {
+            return None;
+        }
+        self.g.trait_named(n, e.span)
+    }
+
+    /// The type parameter in scope named `n` (not `Self` of an `impl`).
+    pub(super) fn param_named(&self, n: &str) -> Option<ParamId> {
+        self.tparams.iter().copied().find(|&p| self.g.params[p].name == n)
+    }
+
+    /// The type named by `e` as the `Self` of `Type.m(...)`: a type
+    /// parameter (`T`, a trait's `Self`), `Self` of an `impl`, or a
+    /// built-in type's name (`i64`, `String`). (Structs and enums go
+    /// through `assoc_call`.)
+    pub(super) fn self_type_expr(&self, e: &ast::Expr) -> Option<Type> {
+        let A::Name(n) = &e.kind else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        if let Some(p) = self.param_named(n) {
+            return Some(Type::Param(p));
+        }
+        if n == "Self" {
+            return self.self_ty.clone();
+        }
+        if self.g.global_ids.contains_key(self.g.key(n, e.span).as_ref()) || self.g.func_ids.contains_key(self.g.key(n, e.span).as_ref()) {
+            return None;
+        }
+        match n.as_str() {
+            "bool" => Some(Type::Bool),
+            "f64" => Some(Type::F64),
+            "String" => Some(Type::String),
+            _ => IntTy::from_name(n).map(Type::Int),
+        }
+    }
+
+    /// `Trait.m(args)` (plan §25.2): the trait's method or associated
+    /// function, `Self` inferred from the arguments or the type expected.
+    pub(super) fn trait_path_call(&mut self, t: TraitId, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> hir::Expr {
+        let tname = self.g.trait_name(t);
+        let Some(mi) = self.trait_method_named(t, name, span) else {
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        };
+        if t == TraitId::Drop {
+            self.diags.push(Diag::error(name.span, "`Drop.drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns").help("write `drop(x)`"));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        crate::ide::use_(name.span, crate::ide::Def::Func(fid));
+        let sig = &self.g.funcs[fid];
+        let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
+        let shown = format!("{tname}.{}", name.name);
+        // `Self` from nothing (plan §25.2): the result's type must say it.
+        let sp = self.g.traits.defs[t.0].self_param;
+        let d = self.g.defs();
+        let mut in_params = Vec::new();
+        params.iter().for_each(|p| super::generic::params_of(p, &d, &mut in_params));
+        let from_ret = expected.is_some_and(|e| !e.is_flexible());
+        if !in_params.contains(&sp) && !from_ret {
+            self.diags.push(
+                Diag::error(span, format!("can't infer `Self` for `{shown}`: nothing here says which type it is for"))
+                    .note(None, format!("`{}` takes no value of its type, so only the type its result is given can say it", name.name))
+                    .help(format!("give the result a type (`let x: TYPE = {shown}(...)`), or call it on the type: `TYPE.{}(...)`", name.name)),
+            );
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, vec![None; n], expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+            return err_expr(span);
+        };
+        let gens = self.g.funcs[fid].generics.clone();
+        let ret = self.subst_all(&ret, &gens, &targs);
+        self.call_edges(fid, &targs, span);
+        self.trait_edges(t, &targs[0], span);
+        crate::ide::inst(name.span, &gens, &targs);
+        hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span }
+    }
+
+    /// The method `name` of trait `t`, reported if it has none.
+    fn trait_method_named(&mut self, t: TraitId, name: &ast::Ident, span: Span) -> Option<usize> {
+        let td = &self.g.traits.defs[t.0];
+        if let Some(mi) = td.methods.iter().position(|m| m.name == name.name) {
+            return Some(mi);
+        }
+        let tname = self.g.trait_name(t);
+        let names: Vec<&str> = td.methods.iter().map(|m| m.name.as_str()).collect();
+        let mut d = Diag::error(name.span, format!("trait `{tname}` has no method `{}`", name.name));
+        d = if names.is_empty() { d.note(None, format!("`{tname}` has no methods")) } else { d.note(None, format!("its methods are: {}", names.join(", "))) };
+        let _ = span;
+        self.diags.push(d.did_you_mean(&name.name, name.span, names.iter().copied()));
+        None
+    }
+
+    /// `Type.m(args)`, `Self` known (`T.unit()`, `Self.unit()`,
+    /// `Square.area(&s)`, `i64.unit()`): a method of a trait it has that
+    /// the file sees (a type parameter: of its bounds), with all its
+    /// arguments, a method's receiver first. None if none has `m`.
+    pub(super) fn type_trait_call(&mut self, st: &Type, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let traits = match st {
+            Type::Param(p) => self.bound_traits(*p),
+            _ => self.traits_visible(name.span),
+        };
+        let cands = self.candidates(st, &name.name, &traits);
+        let (t, mi) = match cands.len() {
+            0 => return None,
+            1 => cands[0],
+            _ => {
+                self.ambiguous(&cands, st, name, None, span);
+                for a in args {
+                    self.expr(a, None);
+                }
+                return Some(err_expr(span));
+            }
+        };
+        if t == TraitId::Drop {
+            self.diags.push(Diag::error(name.span, "`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns").help("write `drop(x)`"));
+            for a in args {
+                self.expr(a, None);
+            }
+            return Some(err_expr(span));
+        }
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, st)));
+        let sig = &self.g.funcs[fid];
+        let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
+        let shown = format!("{}.{}", self.show(st), name.name);
+        let mut known = vec![None; n];
+        known[0] = Some(st.clone());
+        let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+            return Some(err_expr(span));
+        };
+        let gens = self.g.funcs[fid].generics.clone();
+        let ret = self.subst_all(&ret, &gens, &targs);
+        self.call_edges(fid, &targs, span);
+        self.trait_edges(t, &targs[0], span);
+        crate::ide::inst(name.span, &gens, &targs);
+        Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
+    }
+
+    /// `Trait.m` or `Type.m` as a function value (plan §25.2): `Self` from
+    /// `st` when known, else from the function type expected.
+    pub(super) fn trait_fn_value(&mut self, t: TraitId, mi: usize, st: Option<Type>, name: &ast::Ident, expected: Option<&Type>, span: Span) -> hir::Expr {
+        if t == TraitId::Drop {
+            self.diags.push(Diag::error(span, "`drop` takes a value of any type: call it, `drop(x)`").note(None, "`Drop`'s `drop` isn't a function value"));
+            return err_expr(span);
+        }
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        crate::ide::use_(name.span, crate::ide::Def::Func(match &st {
+            Some(s) => self.resolved_fn(t, mi, s),
+            None => fid,
+        }));
+        let n = self.g.funcs[fid].generics.len();
+        let mut known = vec![None; n];
+        known[0] = st;
+        let v = self.generic_fn_value_known(fid, known, expected, span);
+        if let H::FuncRef(_, ts) = &v.kind
+            && let Some(s) = ts.first()
+        {
+            let s = s.clone();
+            self.trait_edges(t, &s, span);
+        }
+        v
+    }
+
+    /// `Type.m` (not called) through a trait, if one the file sees gives
+    /// `m` to `st`.
+    pub(super) fn type_trait_value(&mut self, st: &Type, name: &ast::Ident, expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let traits = match st {
+            Type::Param(p) => self.bound_traits(*p),
+            _ => self.traits_visible(name.span),
+        };
+        let cands = self.candidates(st, &name.name, &traits);
+        match cands.len() {
+            0 => None,
+            1 => Some(self.trait_fn_value(cands[0].0, cands[0].1, Some(st.clone()), name, expected, span)),
+            _ => {
+                self.ambiguous(&cands, st, name, None, span);
+                Some(err_expr(span))
+            }
+        }
+    }
+
+    /// `Trait.m` as a value.
+    pub(super) fn trait_path_value(&mut self, t: TraitId, name: &ast::Ident, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let Some(mi) = self.trait_method_named(t, name, span) else { return err_expr(span) };
+        self.trait_fn_value(t, mi, None, name, expected, span)
+    }
+
+    /// The expansive-cycle test's edges of a trait call (plan §25.11):
+    /// with `Self` of a known head, the `impl`'s parameters get the head's
+    /// arguments (growing where an argument isn't a bare parameter); on a
+    /// bare parameter `U`, non-growing edges from `U` to the provided
+    /// bodies' `Self` and to every `impl`'s parameters.
+    pub(super) fn trait_edges(&mut self, t: TraitId, st: &Type, span: Span) {
+        let d = self.g.defs();
+        let what = self.g.trait_name(t);
+        let mut edges = Vec::new();
+        match st {
+            Type::Param(u) => {
+                let sp = self.g.traits.defs[t.0].self_param;
+                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone() });
+                for im in self.g.traits.impls.iter().filter(|im| im.trait_ == t) {
+                    for &q in &im.params {
+                        edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone() });
+                    }
+                }
+            }
+            _ => {
+                if let Some(im) = self.g.traits.impl_for(t, st, &d) {
+                    let args = crate::names::head_args(st, &d);
+                    for (q, a) in im.params.iter().zip(&args) {
+                        let mut ps = Vec::new();
+                        super::generic::params_of(a, &d, &mut ps);
+                        for p in ps {
+                            edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone() });
+                        }
+                    }
+                }
+                // A provided body's `Self`, from the parameters `st` holds.
+                let sp = self.g.traits.defs[t.0].self_param;
+                let mut ps = Vec::new();
+                super::generic::params_of(st, &d, &mut ps);
+                for p in ps {
+                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone() });
+                }
+            }
+        }
+        self.g.expansion_edges.borrow_mut().extend(edges);
+    }
+
+    /// Is `fid` a trait's method or a function of a trait's `impl`?
+    pub(super) fn is_trait_fn(&self, fid: usize) -> Option<TraitFn> {
+        self.g.funcs.get(fid).and_then(|f| f.trait_fn)
+    }
+}
+
+impl FnChecker<'_> {
+    /// The type `Type.m` names for a struct or enum `o` written `base`
+    /// (milestone W): the type itself, an instance written with its
+    /// arguments (`Stack.<i64>`), or `Self` of an `impl`.
+    pub(super) fn assoc_self(&mut self, o: Owner, base: &ast::Expr) -> Option<Type> {
+        let (params, ty) = match o {
+            Owner::Struct(id) => (self.g.structs[id].params.clone(), Type::Struct(id)),
+            Owner::Enum(id) => (self.g.enums[id].params.clone(), self.g.enums[id].ty(id)),
+        };
+        if params.is_empty() {
+            return Some(ty);
+        }
+        match &base.kind {
+            A::Name(n) if n == "Self" => self.self_ty.clone(),
+            A::TypeArgs(_, tys) => {
+                let ts: Vec<Type> = tys.iter().map(|t| self.resolve_type(t)).collect();
+                if ts.len() != params.len() || ts.iter().any(Type::contains_error) {
+                    return None;
+                }
+                let d = self.g.defs();
+                Some(match o {
+                    Owner::Struct(id) => Type::Struct(crate::types::struct_instance(id, ts, d)),
+                    Owner::Enum(id) => {
+                        let inst = crate::types::enum_instance(id, ts, d);
+                        self.g.enums[id].ty(inst)
+                    }
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+impl FnChecker<'_> {
+    /// `drop(x)` (milestone W, plan §25.6): the prelude's, where no name
+    /// of the file's hides it. `x` moves; its `Drop`s run and what it owns
+    /// is freed, deep.
+    pub(super) fn drop_call(&mut self, args: &[ast::Expr], name_span: Span, span: Span) -> hir::Expr {
+        crate::ide::use_(name_span, crate::ide::Def::Builtin("drop"));
+        if args.len() != 1 {
+            self.diags.push(Diag::error(span, format!("`drop` takes one argument, the value to drop, but {} {} given", args.len(), if args.len() == 1 { "was" } else { "were" })));
+            for a in args {
+                self.expr(a, None);
+            }
+            return err_expr(span);
+        }
+        let x = self.expr(&args[0], None);
+        let d = self.g.defs();
+        match &x.ty {
+            t if t.is_flexible() => {}
+            Type::Ptr(_, View::Mut | View::Const) | Type::Slice(_, View::Mut | View::Const) | Type::Str => {
+                self.diags.push(
+                    Diag::error(args[0].span, format!("`drop` frees what an owner holds, and {} is a view, which owns nothing", crate::names::a_code(&self.show(&x.ty).to_string())))
+                        .note(None, "drop the owner the view views, where it is owned"),
+                );
+                return err_expr(span);
+            }
+            Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw) => {
+                self.diags.push(
+                    Diag::error(args[0].span, "`drop` frees what an owner holds, and a raw pointer is untracked: `free` it in `unsafe`")
+                        .note(None, "Kl doesn't know what a raw pointer points to, or whether anything else frees it"),
+                );
+                return err_expr(span);
+            }
+            t if !crate::types::has_param(t, &d) && !crate::types::owns(t, &d) && !self.in_internal() => {
+                let shown = self.show(t).to_string();
+                self.diags.push(
+                    Diag::warning(span, format!("`drop` of {} does nothing: it owns no memory and has no `Drop`", crate::names::a_code(&shown)))
+                        .note(None, "a value that owns nothing is copied, and nothing frees it")
+                        .help("remove the call"),
+                );
+            }
+            _ => {}
+        }
+        hir::Expr { kind: H::Drop(Box::new(x)), ty: Type::Unit, span }
+    }
+
+    /// Is the code being checked the prelude's (milestone W)?
+    pub(super) fn in_internal(&self) -> bool {
+        self.func_id.is_some_and(|f| crate::modules::internal(&self.g.mods.list[self.g.mods.at(self.g.funcs[f].span.lo)].name))
+    }
+}
+

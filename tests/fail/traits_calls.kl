@@ -1,0 +1,69 @@
+// Milestone W: mistakes in calling traits' methods (plan §25.8): a method
+// outside a type parameter's bounds (with the fix adding the bound), one
+// two traits give (with both qualified forms as fixes), `Drop`'s `drop`
+// called directly, `drop` as a value, `Self` with nothing to infer it from.
+
+trait Shape {
+    fn area(self) -> i64;
+    fn unit() -> Self;
+}
+
+trait Go {
+    fn go(self) -> i64;
+}
+
+trait Run {
+    fn go(self) -> i64;
+}
+
+struct Square { side: i64 }
+
+impl Shape for Square {
+    fn area(self) -> i64 {
+        self.side * self.side
+    }
+    fn unit() -> Square {
+        Square { side: 1 }
+    }
+}
+
+impl Go for Square {
+    fn go(self) -> i64 {
+        1
+    }
+}
+
+impl Run for Square {
+    fn go(self) -> i64 {
+        2
+    }
+}
+
+struct Res { n: i64 }
+
+impl Drop for Res {
+    fn drop(var self) {}
+}
+
+fn area_of<T: Clone>(x: T) -> i64 {
+    x.area()
+}
+
+fn main() {
+    let s = Square { side: 2 };
+    let a = s.go();
+    var r = Res { n: 1 };
+    r.drop();
+    Drop.drop(&r);
+    let f = drop;
+    let u = Shape.unit();
+    let n = Shape.perimeter(&s);
+}
+
+// error: traits_calls.kl:49:7: error: the method `area` needs `T: Shape`
+// error: traits_calls.kl:54:15: error: `go` is a method of both `Go` and `Run` for a `Square`: say which
+// error: traits_calls.kl:56:7: error: `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns
+// error: traits_calls.kl:57:10: error: `Drop.drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns
+// error: traits_calls.kl:58:13: error: `drop` takes a value of any type: call it, `drop(x)`
+// error: traits_calls.kl:59:13: error: can't infer `Self` for `Shape.unit`: nothing here says which type it is for
+// error: traits_calls.kl:60:19: error: trait `Shape` has no method `perimeter`

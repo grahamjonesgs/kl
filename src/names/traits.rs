@@ -764,3 +764,46 @@ pub(super) fn impl_clashes(g: &Globals, diags: &mut Diags) {
 fn impl_word(span: Span) -> Span {
     Span { lo: span.lo, hi: span.lo + 4 }
 }
+
+/// Each trait's view targets (plan §25.10): for each method with a view
+/// receiver whose result holds a view, the types that result views (a
+/// method's own type parameter there stands for every type); then each
+/// trait method's one-input rule, which a `Self` reaching those targets
+/// takes part in (`fn tag(self, s: str) -> str` is refused at the trait).
+pub(super) fn view_targets(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
+    for t in 0..g.traits.defs.len() {
+        let mut out: Vec<Option<Type>> = Vec::new();
+        let sp = g.traits.defs[t].self_param;
+        for m in g.traits.defs[t].methods.clone() {
+            let f = &g.funcs[m.func];
+            if !matches!(f.recv, Some(ast::Recv::Ref | ast::Recv::Mut)) {
+                continue;
+            }
+            let d = g.defs();
+            if !crate::types::view_like(&f.ret, &d) {
+                continue;
+            }
+            for target in crate::types::view_targets(&f.ret, &d) {
+                let mut ps = Vec::new();
+                collect_params(&target, &d, &mut ps);
+                let entry = if ps.iter().any(|&p| p != sp) { None } else { Some(target) };
+                if !out.contains(&entry) {
+                    out.push(entry);
+                }
+            }
+        }
+        g.traits.defs[t].view_targets = out;
+    }
+    // The one-input rule of each trait method, now that `Self` reaches
+    // what it does.
+    for item in &module.items {
+        let Item::Fn(f) = item else { continue };
+        let Some(ast::TraitPart::Decl { .. }) = f.method.as_ref().and_then(|m| m.trait_.as_ref()) else { continue };
+        let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
+        let Some(rt) = &f.ret else { continue };
+        let names: Vec<String> = f.params.iter().map(|p| p.name.name.clone()).collect();
+        let (params, ret) = (g.funcs[id].params.clone(), g.funcs[id].ret.clone());
+        g.one_input(&params, &ret, rt.span, &format!("`{}`", shown(&f.name.name)), Some(&names), true, diags);
+    }
+}
+

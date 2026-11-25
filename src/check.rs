@@ -31,6 +31,7 @@ mod ranges;
 mod c_globals;
 mod cdata;
 mod tuples;
+mod traits;
 mod varargs;
 
 /// What the checker needs to know about the target.
@@ -150,11 +151,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             if g.funcs[id].span != f.name.span {
                 continue;
             }
-            // Trait code (milestone W) is checked from W2 on: the prelude's
-            // bodies wait; each function stands in without its body.
-            let mi = &g.mods.list[g.mods.at(f.name.span.lo)];
-            let internal = crate::modules::internal(&mi.name) || (mi.own_library && mi.name == "cmp");
-            if g.funcs[id].trait_fn.is_some() || internal {
+            // A trait's required method (milestone W) has no body: it stands
+            // for the implementations, which calls reach through it.
+            if matches!(f.method.as_ref().and_then(|m| m.trait_.as_ref()), Some(ast::TraitPart::Decl { provided: false })) {
                 funcs.push((id, stub(&g, f, id)));
                 continue;
             }
@@ -162,6 +161,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             let mut hf = c.func(f, id);
             hf.tparams = g.funcs[id].generics.clone();
             hf.impl_tparams = g.funcs[id].impl_generics;
+            // A trait `impl`'s method: the trait's, for its view sources.
+            if let Some(crate::names::TraitFn::Impl(i, mi)) = g.funcs[id].trait_fn
+                && let Some(t) = g.traits.impls.get(i).map(|im| im.trait_).filter(|t| t.0 != usize::MAX)
+                && let Some(m) = g.traits.defs[t.0].methods.get(mi)
+            {
+                hf.trait_decl = Some(m.func);
+            }
             funcs.push((id, hf));
         }
     }
@@ -236,18 +242,6 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     linux_library_uses(&g, diags);
     // Polymorphic recursion and expanding types (milestone U, D11).
     generic::expansion(&g, diags);
-    // W1: the functions standing in for trait code and the prelude's can't
-    // be called yet.
-    let stubs: Vec<usize> = funcs.iter().filter(|(_, f)| f.abi == ast::FnAbi::Intrinsic && f.body.stmts.is_empty() && f.body.tail.is_none() && !f.tparams.is_empty() || g.funcs.get(f_id(f, &g)).is_some_and(|s| s.trait_fn.is_some())).map(|(id, _)| *id).collect();
-    for (_, f) in &funcs {
-        crate::own::walk_block(&f.body, &mut |e| {
-            if let H::Call(c, ..) | H::FuncRef(c, _) = &e.kind
-                && stubs.contains(c)
-            {
-                diags.push(Diag::error(e.span, "trait code is checked from W2 on: the prelude's functions and trait methods can't be called yet"));
-            }
-        }, &mut |_| {});
-    }
     if diags.has_errors() {
         return None;
     }
@@ -304,14 +298,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    // Traits of the program's own (milestone W) are compiled from W3 on.
-    if let Some(im) = g.traits.impls.iter().find(|im| {
-        let mi = &g.mods.list[im.module];
-        !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
-    }) {
-        diags.push(Diag::error(im.span, "trait code is checked from W2 on: an `impl` of a trait, or a derive, can't be used yet"));
-        return None;
-    }
+    let g_mods = g.mods.clone();
+    let trait_fns: Vec<usize> = (0..g.funcs.len()).filter(|&f| g.funcs[f].trait_fn.is_some()).collect();
     let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
@@ -319,6 +307,27 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     hidden_names(diags);
     if diags.has_errors() {
+        return None;
+    }
+    let mods = &g_mods;
+    let trait_fns = &trait_fns;
+    // Trait code (milestone W) is compiled from W3 on: the program's
+    // `impl`s, derives, and calls of trait methods or `drop`.
+    let user = |m: usize| {
+        let mi = &mods.list[m];
+        !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
+    };
+    let mut w3: Option<Span> = prog.traits.impls.iter().find(|im| user(im.module)).map(|im| im.span);
+    for f in prog.funcs.iter().filter(|f| f.tparams.is_empty() || user(mods.at(f.span.lo))) {
+        crate::own::walk_block(&f.body, &mut |e| {
+            let trait_call = matches!(&e.kind, H::Call(c, ..) | H::FuncRef(c, _) if prog.funcs.get(*c).is_some_and(|s| s.trait_decl.is_some() || trait_fns.contains(c) || !user(mods.at(s.span.lo)) && !s.tparams.is_empty()));
+            if w3.is_none() && (trait_call || matches!(e.kind, H::Drop(_))) {
+                w3 = Some(e.span);
+            }
+        }, &mut |_| {});
+    }
+    if let Some(at) = w3 {
+        diags.push(Diag::error(at, "trait code is compiled from W3 on: traits are checked, not yet built"));
         return None;
     }
     // The instances of generic code (milestone U, mono.rs).
@@ -356,6 +365,7 @@ fn stub(g: &Globals, f: &ast::FnDecl, id: usize) -> hir::Func {
         impl_tparams: sig.impl_generics,
         inst: None,
         sym: None,
+        trait_decl: None,
     }
 }
 
@@ -1105,7 +1115,8 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
-        | H::Free(x) => never(x),
+        | H::Free(x)
+        | H::Drop(x) => never(x),
         H::Swap(a, b) => never(a) || never(b),
         H::Atomic(_, p, args, _) => never(p) || args.iter().any(never),
         H::Alloc(n) => n.as_deref().is_some_and(never),
@@ -1442,6 +1453,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         impl_tparams: 0,
         inst: None,
         sym: None,
+        trait_decl: None,
     }
 }
 
@@ -1487,6 +1499,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         impl_tparams: 0,
         inst: None,
         sym: None,
+        trait_decl: None,
     }
 }
 
@@ -1998,7 +2011,7 @@ impl FnChecker<'_> {
             // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
-            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None };
         }
         self.fn_name = Some(crate::names::shown(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
@@ -2021,7 +2034,7 @@ impl FnChecker<'_> {
                 );
             }
             self.scopes.pop();
-            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None };
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None };
         }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -2056,6 +2069,7 @@ impl FnChecker<'_> {
             impl_tparams: 0,
             inst: None,
             sym: None,
+            trait_decl: None,
         }
     }
 
@@ -2069,7 +2083,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None, trait_decl: None }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),
@@ -3396,6 +3410,9 @@ impl FnChecker<'_> {
                     }
                     if crate::names::BUILTIN_FUNCS.contains(&n.as_str()) || (k == "os.eprint" && self.g.os_module().is_some()) {
                         self.error(span, format!("`{n}` is a built-in function; it can only be called, not used as a value"));
+                    } else if n == "drop" && !self.g.mods.hides_prelude(self.g.mods.at(span.lo), "drop") {
+                        // The prelude's `drop` (milestone W).
+                        self.diags.push(Diag::error(span, "`drop` takes a value of any type: call it, `drop(x)`").note(None, "it is a built-in, not a function value"));
                     } else if self.g.struct_ids.contains_key(k) || self.g.enum_ids.contains_key(k) {
                         let hint = if self.g.enum_ids.contains_key(k) { format!(" (a variant is written `{n}.Name`)") } else { String::new() };
                         self.error(span, format!("`{n}` is a type, not a value{hint}"));
@@ -3580,6 +3597,17 @@ impl FnChecker<'_> {
                     RegPath::Bad => return err_expr(span),
                     RegPath::Reg(r, f) => return self.reg_read(r, f, span),
                     RegPath::No => {}
+                }
+                // `Trait.m`, `T.m` as values (milestone W).
+                if let Some(t) = self.trait_name_expr(base) {
+                    crate::ide::use_(base.span, crate::ide::Def::Trait(t));
+                    return self.trait_path_value(t, field, expected, span);
+                }
+                if let Some(st) = self.self_type_expr(base)
+                    && (matches!(st, Type::Param(_)) || self.number_type(base).is_none() || !self.number_has(&st, &field.name))
+                    && let Some(x) = self.type_trait_value(&st, field, expected, span)
+                {
+                    return x;
                 }
                 // `f64.PI`, `u8.MAX` (milestone N).
                 if let Some(t) = self.number_type(base) {
@@ -4672,6 +4700,14 @@ impl FnChecker<'_> {
             if self.g.methods.contains_key(&(Owner::Enum(eid), variant.name.clone())) {
                 return self.assoc_call(Owner::Enum(eid), variant, args, base, expected, span);
             }
+            // A trait's function of the enum (milestone W), `Level.unit()`.
+            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name)
+                && !(variant.name == convert::FROM_INT && !self.g.enums[eid].tagged)
+                && self.g.enums[eid].params.is_empty()
+                && let Some(x) = self.type_trait_call(&self.g.enums[eid].ty(eid), variant, args, expected, span)
+            {
+                return x;
+            }
             // `E.from_int(n)` of a C-like enum (milestone Q).
             if variant.name == convert::FROM_INT && !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) {
                 if self.g.enums[eid].tagged {
@@ -4699,11 +4735,35 @@ impl FnChecker<'_> {
         if let A::TypeArgs(inner, tys) = &callee.kind {
             return self.call_with_type_args(inner, tys, callee.span, args, expected, span);
         }
-        // `f64.from_bits(b)` (milestone N).
+        // `f64.from_bits(b)` (milestone N); `i64.unit()` (milestone W).
         if let A::Field(base, name) = &callee.kind
             && let Some(t) = self.number_type(base)
         {
+            if !(t == Type::F64 && name.name == "from_bits")
+                && let Some(x) = self.type_trait_call(&t, name, args, expected, span)
+            {
+                return x;
+            }
             return self.number_call(&t, name, args, span);
+        }
+        // `Trait.m(...)`, and `T.m(...)` on a type parameter, `Self` or a
+        // built-in type (milestone W).
+        if let A::Field(base, name) = &callee.kind {
+            if let Some(t) = self.trait_name_expr(base) {
+                crate::ide::use_(base.span, crate::ide::Def::Trait(t));
+                return self.trait_path_call(t, name, args, expected, span);
+            }
+            if let Some(st) = self.self_type_expr(base) {
+                if let Some(x) = self.type_trait_call(&st, name, args, expected, span) {
+                    return x;
+                }
+                let shown = self.show(&st).to_string();
+                self.diags.push(Diag::error(name.span, format!("{} has no function `{}` here", crate::names::a_code(&shown), name.name)).note(None, "its functions here are those of the traits it has that this file sees"));
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
         }
         // `x.f(...)`: a method of x's value, or a function value in its
         // field `f` (not a device's register, which the code below reports).
@@ -4729,6 +4789,32 @@ impl FnChecker<'_> {
                 }
                 return err_expr(span);
             }
+            // Each built-in type's methods act as inherent ones; another
+            // name goes on to the traits (milestone W, plan §25.8).
+            let builtin = |c: &Self, ty: &Type| -> Option<u8> {
+                if let Some((bk, _)) = c.builtin_receiver(ty) {
+                    let ms: &[&str] = match bk {
+                        crate::types::Builtin::Option => &["is_some", "is_none", "unwrap", "expect", "unwrap_or"],
+                        crate::types::Builtin::Result => &["is_ok", "is_err", "unwrap", "unwrap_err", "expect", "unwrap_or"],
+                    };
+                    return Some(if ms.contains(&name.name.as_str()) { 1 } else { 0 });
+                }
+                if let Some((k, _)) = c.range_receiver(ty) {
+                    let own = k.methods().contains(&name.name.as_str()) || matches!(name.name.as_str(), "rev" | "step_by" | "start" | "end");
+                    return Some(if own { 2 } else { 0 });
+                }
+                if *ty == Type::F64 || matches!(ty, Type::Ptr(t, _) if **t == Type::F64) {
+                    return Some(if hir::FloatOp::method(&name.name).is_some() { 3 } else { 0 });
+                }
+                None
+            };
+            let b = match builtin(self, &b.ty) {
+                Some(0) => match self.trait_method_call(b, base.span, name, args, None, expected, span) {
+                    Ok(x) => return x,
+                    Err(b) => b,
+                },
+                _ => b,
+            };
             // A method of `Option` or `Result` (milestone O).
             if self.builtin_receiver(&b.ty).is_some() {
                 return self.builtin_method(b, base.span, name, args, span);
@@ -4747,6 +4833,17 @@ impl FnChecker<'_> {
             {
                 return self.method_call(b, base.span, fid, name, args, None, expected, span);
             }
+            // A field holding a function value comes before the traits'
+            // methods (milestone W); then a trait's method.
+            let field_fn = matches!(&auto_deref(b.clone()).ty, Type::Struct(id) if self.g.structs[*id].fields.iter().any(|(n, _)| *n == name.name));
+            let b = if field_fn {
+                b
+            } else {
+                match self.trait_method_call(b, base.span, name, args, None, expected, span) {
+                    Ok(x) => return x,
+                    Err(b) => b,
+                }
+            };
             let f = self.field_access(b, base.span, name, callee.span, true);
             crate::ide::expr(callee.span, &f.ty);
             return self.call_value(f, callee, args, span);
@@ -5013,6 +5110,13 @@ impl FnChecker<'_> {
     /// `T.f` without a call: function `f` of the struct or enum `o` as a
     /// function value (a method takes its receiver as the first argument).
     fn method_value(&mut self, o: Owner, name: &ast::Ident, base: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
+        // A trait's function of the type as a value (milestone W).
+        if !self.g.methods.contains_key(&(o, name.name.clone()))
+            && let Some(st) = self.assoc_self(o, base)
+            && let Some(x) = self.type_trait_value(&st, name, expected, span)
+        {
+            return x;
+        }
         let tn = self.g.owner_name(o).to_string();
         let Some(&fid) = self.g.methods.get(&(o, name.name.clone())) else {
             let fns: Vec<String> = self.method_names(o, false).into_iter().chain(self.method_names(o, true)).collect();
@@ -5062,6 +5166,14 @@ impl FnChecker<'_> {
     /// `T.f(args)`: function `f` of the struct or enum `o`, called with
     /// all its arguments (a method's receiver first, as written).
     fn assoc_call(&mut self, o: Owner, name: &ast::Ident, args: &[ast::Expr], base: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
+        // A trait's function of the type (milestone W): `Square.unit()`,
+        // `Square.area(&s)`.
+        if !self.g.methods.contains_key(&(o, name.name.clone()))
+            && let Some(st) = self.assoc_self(o, base)
+            && let Some(x) = self.type_trait_call(&st, name, args, expected, span)
+        {
+            return x;
+        }
         let Some(&fid) = self.g.methods.get(&(o, name.name.clone())) else {
             self.method_value(o, name, base, None, span); // reports it
             for a in args {
@@ -5266,6 +5378,16 @@ impl FnChecker<'_> {
                 }
             },
             // The value itself: a copy, or a move of an owner.
+            _ => self.receiver_place(r, rspan, kind, want, shown),
+        }
+    }
+
+    /// The receiver of a method of `kind` that takes the value `r` itself
+    /// (a copy or a move for `self: Self`), or its address (a temporary's,
+    /// in a hidden local, if need be).
+    fn receiver_place(&mut self, r: hir::Expr, rspan: Span, kind: ast::Recv, want: &Type, shown: &str) -> (Option<(LocalId, hir::Expr)>, hir::Expr) {
+        use ast::Recv;
+        match &r.ty {
             _ if kind == Recv::Value => (None, r),
             _ => {
                 if self.shared_root(&r).is_some() {
@@ -5471,6 +5593,11 @@ impl FnChecker<'_> {
         }
         if matches!(name, "free" | "append" | "panic" | "take" | "swap" | "clone") {
             return self.memory_builtin(name, args, span);
+        }
+        // The prelude's `drop` (milestone W), unless a name of the file's
+        // hides it (it resolves like any name: plan §25.6).
+        if name == "drop" && !self.g.func_ids.contains_key(key.as_ref()) && !self.g.mods.hides_prelude(self.g.mods.at(name_span.lo), "drop") {
+            return self.drop_call(args, name_span, span);
         }
         let Some(&id) = self.g.func_ids.get(key.as_ref()) else {
             if self.g.struct_ids.contains_key(key.as_ref()) || self.g.enum_ids.contains_key(key.as_ref()) {
@@ -6464,6 +6591,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
         | H::AddrOf(x)
         | H::Deref(x)
         | H::Free(x)
+        | H::Drop(x)
         | H::Retype(x)
         | H::Take(x)
         | H::Clone(x)
@@ -7440,6 +7568,8 @@ struct Facts<'a> {
     /// The functions named in each top-level variable's initial value:
     /// reading the variable may give one of them, to be called.
     init_refs: &'a [Vec<usize>],
+    /// The types (milestone W: `drop` frees per type).
+    defs: crate::types::Defs<'a>,
 }
 
 /// The top-level variable whose storage a place is part of: `g`, `g.f`,
@@ -7553,6 +7683,14 @@ impl Facts<'_> {
             }
             H::Free(x) => {
                 self.heap.push(("`free`", e.span));
+                self.expr(x);
+            }
+            // `drop(x)` (milestone W) frees when the type owns memory; of a
+            // type parameter, per instance (plan §25.11, W2c).
+            H::Drop(x) => {
+                if crate::types::owns(&x.ty, &self.defs) && !crate::types::has_param(&x.ty, &self.defs) {
+                    self.heap.push(("`drop`", e.span));
+                }
                 self.expr(x);
             }
             H::Append(p, args) => {
@@ -7695,6 +7833,7 @@ fn contexts(funcs: &[hir::Func], globals: &[hir::Global], g: &Globals, roots: &[
                 reads: Vec::new(),
                 writes: Vec::new(),
                 init_refs: &init_refs,
+                defs: g.defs(),
             };
             x.block(&f.body);
             x

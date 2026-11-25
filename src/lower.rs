@@ -3243,6 +3243,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.load(&e.ty, a)
             }
             H::Alloc(n) => self.alloc(n.as_deref(), &e.ty, e.span),
+            H::Drop(_) => unreachable!("`drop` is lowered from W3c on"),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
@@ -3841,7 +3842,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::Retype(x)
             | H::Take(x)
             | H::Clone(x)
-            | H::Free(x) => vec![x],
+            | H::Free(x)
+            | H::Drop(x) => vec![x],
             H::Swap(a, b) => vec![a, b],
             H::Atomic(_, p, args, _) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
