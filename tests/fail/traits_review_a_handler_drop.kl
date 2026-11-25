@@ -1,0 +1,39 @@
+// The review of milestone W (core m-4): `drop` in a handler is heap use
+// when the type owns memory, whether or not it has a `Drop` too; a `Drop`
+// that allocates or frees is refused as code the handler calls.
+
+struct Tok { id: i64 }
+
+impl Drop for Tok {
+    fn drop(var self) {
+        N += 1;
+    }
+}
+
+struct Named { t: Tok, s: String }
+
+struct Fmt { id: i64 }
+
+impl Drop for Fmt {
+    fn drop(var self) {
+        let s = format("x");
+        free(s);
+    }
+}
+
+shared var N: i64 = 0;
+
+every 10 ms {
+    drop(Named { t: Tok { id: 1 }, s: [] });
+}
+
+every 20 ms {
+    drop(Fmt { id: 1 });
+}
+
+fn main() {}
+
+// error: traits_review_a_handler_drop.kl:19:17: error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+// error: traits_review_a_handler_drop.kl:20:9: error: `free` can't be used in an interrupt or `every` handler, or in code it calls
+// error: traits_review_a_handler_drop.kl:27:5: error: `drop` can't be used in an interrupt or `every` handler, or in code it calls
+// no-error: traits_review_a_handler_drop.kl:31:5

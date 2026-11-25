@@ -1,0 +1,33 @@
+// The review of milestone W (core m-4): `drop` through generic code in a
+// handler is decided per instance as `drop` written by hand: a type that
+// owns memory is refused, with a `Drop` or without; one that only has a
+// `Drop` is fine.
+
+struct Tok { id: i64 }
+
+impl Drop for Tok {
+    fn drop(var self) {
+        N += 1;
+    }
+}
+
+struct Named { t: Tok, s: String }
+
+fn gdrop<T>(x: T) {
+    drop(x);
+}
+
+shared var N: i64 = 0;
+
+every 10 ms {
+    gdrop(Tok { id: 1 });
+}
+
+every 20 ms {
+    gdrop(Named { t: Tok { id: 1 }, s: [] });
+}
+
+fn main() {}
+
+// error: traits_review_a_handler_gdrop.kl:26:1: error: the `every 20 ms` handler drops a `Named` here, through generic code, and that frees memory
+// no-error: traits_review_a_handler_gdrop.kl:22:1

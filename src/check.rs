@@ -329,6 +329,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
 /// `drop` of a type that owns memory, reached from a handler through
 /// instances of generic code (milestone W, plan §25.11, the review's m10):
 /// the check of `contexts` decided per instance, after monomorphization.
+/// (A type that only has a `Drop` frees nothing: the review's
+/// m-4, as `contexts` decides.)
 fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags: &mut Diags) {
     let d = prog.defs();
     for (root, hspan, what) in handlers {
@@ -343,7 +345,7 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
             crate::own::walk_block(&prog.funcs[f].body, &mut |e| {
                 match &e.kind {
                     H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
-                    H::Drop(x) if generic && !reported && crate::types::owns(&x.ty, &d) => {
+                    H::Drop(x) if generic && !reported && crate::types::owns_heap(&x.ty, &d) => {
                         reported = true;
                         let shown = crate::types::type_name(&x.ty, d, crate::types::Form::Shown);
                         diags.push(
@@ -7848,9 +7850,11 @@ impl Facts<'_> {
                 self.expr(x);
             }
             // `drop(x)` (milestone W) frees when the type owns memory; of a
-            // type parameter, per instance (plan §25.11, W2c).
+            // type parameter, per instance (plan §25.11, W2c). A `Drop`
+            // alone frees nothing (the review's m-4): its `drop`'s body is
+            // followed as the program's code.
             H::Drop(x) => {
-                if crate::types::owns(&x.ty, &self.defs) && !crate::types::has_param(&x.ty, &self.defs) {
+                if crate::types::owns_heap(&x.ty, &self.defs) && !crate::types::has_param(&x.ty, &self.defs) {
                     self.heap.push(("`drop`", e.span));
                 }
                 self.user_op(&[crate::types::TraitId::Drop], &x.ty);
