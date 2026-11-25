@@ -443,7 +443,8 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
   (no views, owners, `Option`s, tuples, strs). Never a constant (no
   top-level value or array length from it); no attributes; not `errno` (C's
   is thread-local) nor a C function's or the runtime's name; one C global
-  may be declared in several modules with the same type.
+  may be declared in several modules with the same type. Reads and writes
+  are ordinary (not volatile), except a `wait until` condition's reads.
 - **A library for C** (`klc build --lib FILE.kl [FILE.c...] [-o libNAME.a]`):
   a static archive of the program's code, its C files and Kl's runtime,
   and a C header (`NAME.h`: the `export fn`s' prototypes and the structs

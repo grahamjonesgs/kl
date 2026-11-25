@@ -697,6 +697,28 @@ length. `pub extern var` in a module is used qualified (`m.counter`); its C
 name is still `counter`, and the same C global may be declared in several
 modules with the same type.
 
+A C global's reads and writes are ordinary loads and stores, not volatile
+(as a Rust `extern static`'s): the compiler may keep a value it read in a
+register while nothing it can see changes the variable. So a loop like
+`while flag == 0 {}` may never see C's signal handler set `flag`. In a
+`wait until`'s condition the C globals it reads are read afresh on every
+test (volatile loads), since waiting for something asynchronous is what
+`wait until` is for:
+
+```kl fragment
+extern var flag: i32;
+
+fn main() {
+    unsafe {
+        wait until flag == 1;          // C's signal handler sets it
+    }
+}
+```
+
+Elsewhere, read such a variable through a raw pointer as hardware
+registers are read, or with an atomic `load` (`(&flag).load()`, chapter
+16).
+
 Thread-local C variables (`errno`, which is a macro over a function in
 the C libraries) can't be declared: `errno` is an error with a hint; call
 C's `__errno_location()` instead, or Kl's `os` library. With `-g`, the

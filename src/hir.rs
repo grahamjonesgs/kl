@@ -564,6 +564,11 @@ pub enum ExprKind {
     /// until an interrupt (bare metal `WAIT`, Linux `sigsuspend`) between
     /// tests, without a lost-wakeup race.
     WaitShared(Box<Expr>),
+    /// `wait until cond`, polling, where `cond` reads a C global (`extern
+    /// var`/`extern let`, milestone Q2's review): `while !cond {}`, but
+    /// the condition's reads of C globals are volatile, since only C's code
+    /// (a signal handler, a callback) can change them while Kl waits.
+    WaitPoll(Box<Expr>),
     /// The null pointer (`ty` is the pointer type).
     Null,
     /// `&place`.

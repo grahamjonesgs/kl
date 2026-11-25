@@ -1,0 +1,30 @@
+// The review of milestone Q2 (m4): `wait until` on C globals a C signal
+// handler changes. A C global's ordinary reads aren't volatile (as Rust's
+// extern statics), so at -O2 `wait until ticks >= 3` was a load hoisted out
+// of the loop, which never ended; in a `wait until`'s condition they are
+// volatile. A struct's field too.
+struct Status {
+    ticks: i32,
+    done: i32,
+}
+
+extern var ticks: i32;
+extern let st: Status;
+extern fn start_ticks();
+extern fn stop_ticks();
+
+fn main() {
+    unsafe {
+        start_ticks();
+        wait until ticks >= 3;
+        print("ticks ", ticks >= 3, "\n");
+        wait until st.done == 1 && st.ticks >= 5;
+        stop_ticks();
+        print("done ", st.ticks >= 5, "\n");
+    }
+}
+
+// c: sig.c
+// targets: x86 linux
+// out: ticks true
+// out: done true

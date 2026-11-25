@@ -2462,7 +2462,12 @@ impl FnChecker<'_> {
                     }
                     return (hir::Stmt::Expr(hir::Expr { kind: H::WaitShared(Box::new(c)), ty: Type::Unit, span: *span }), false);
                 }
-                // A polling loop: `while !cond {}`.
+                // A polling loop: `while !cond {}`; with volatile reads of
+                // the C globals in cond (milestone Q2's review: at -O2 a
+                // plain load was hoisted out of the loop).
+                if !d && reads_c_global(&c, self.g) {
+                    return (hir::Stmt::Expr(hir::Expr { kind: H::WaitPoll(Box::new(c)), ty: Type::Unit, span: *span }), false);
+                }
                 let not = hir::Expr { kind: H::Unary(UnOp::Not, Box::new(c)), ty: Type::Bool, span: cond.span };
                 let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
                 (hir::Stmt::Expr(hir::Expr { kind: H::While(Box::new(not), body), ty: Type::Unit, span: *span }), d)
@@ -6105,6 +6110,22 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
     }
 }
 
+/// Does `e` read a C global (`extern var`/`extern let`) itself, outside
+/// the functions it calls?
+fn reads_c_global(e: &hir::Expr, g: &Globals) -> bool {
+    let mut found = false;
+    crate::own::walk_expr(
+        e,
+        &mut |x| {
+            if let H::Global(id) = x.kind {
+                found |= g.globals[id].extern_;
+            }
+        },
+        &mut |_| {},
+    );
+    found
+}
+
 /// Does a value of type `t` lead elsewhere in memory (a pointer, slice,
 /// string or `[dyn]`), so that comparing it reads memory other than its
 /// own? (A string literal's bytes never change, but a `str` variable may
@@ -7019,6 +7040,7 @@ impl Facts<'_> {
                 self.waits.push(e.span);
                 self.expr(x);
             }
+            H::WaitPoll(x) => self.expr(x),
             H::RegWrite(acc, x) | H::RegCompound(_, acc, x) => {
                 self.reg_write(acc, e.span);
                 self.expr(x);

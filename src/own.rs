@@ -377,6 +377,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::Continue(_) => vec![],
         H::IrqRestore(x)
         | H::WaitShared(x)
+        | H::WaitPoll(x)
         | H::AddrOf(x)
         | H::Deref(x)
         | H::Free(x)

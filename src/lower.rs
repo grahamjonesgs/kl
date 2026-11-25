@@ -1900,6 +1900,9 @@ struct FnLower<'a, 'm> {
     /// The names of the locals declared so far: a `let` of one of them
     /// again starts a lexical block, so the debugger shows the new one.
     names_seen: std::collections::HashSet<String>,
+    /// Lowering a `wait until`'s condition: its reads of C globals are
+    /// volatile (H::WaitPoll, milestone Q2's review).
+    c_volatile: bool,
 }
 
 impl<'a, 'm> FnLower<'a, 'm> {
@@ -1922,6 +1925,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             dbg: String::new(),
             declared: vec![false; f.locals.len()],
             names_seen: std::collections::HashSet::new(),
+            c_volatile: false,
         }
     }
 
@@ -2191,7 +2195,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// and stores are volatile?
     fn shared_place(&self, e: &hir::Expr) -> bool {
         match &e.kind {
-            H::Global(id) => self.m.prog.globals[*id].shared,
+            H::Global(id) => {
+                let gl = &self.m.prog.globals[*id];
+                gl.shared || (self.c_volatile && gl.extern_)
+            }
             H::Index(b, _) | H::Field(b, _) if matches!(b.ty, Type::Array(..) | Type::Struct(_)) => self.shared_place(b),
             _ => false,
         }
@@ -2923,7 +2930,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Global(id) => {
                 let gl = &self.m.prog.globals[*id];
-                let (addr, vol) = (global_addr(gl), gl.shared);
+                let (addr, vol) = (global_addr(gl), gl.shared || (self.c_volatile && gl.extern_));
                 self.load_v(&e.ty, addr, vol)
             }
             H::IrqDisable => Val::S(self.val("call i64 @kl_irq_disable()")),
@@ -2941,7 +2948,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let (head, sleep, done) = (self.new_label("wait.test"), self.new_label("wait.sleep"), self.new_label("wait.done"));
                 self.start(&head);
                 let tok = self.val("call i64 @kl_irq_disable()");
+                self.c_volatile = true;
                 let c = self.expr(cond).s();
+                self.c_volatile = false;
                 self.cond_br(&c, &done, &sleep);
                 self.start(&sleep);
                 self.emit(format!("call void @kl_irq_wait(i64 {tok})"));
@@ -3085,6 +3094,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::S(len)
             }
             H::If(cond, then, els) => self.if_expr(cond, then, els.as_deref(), &e.ty),
+            H::WaitPoll(cond) => {
+                // `while !cond {}`, the C globals in cond read volatile.
+                let (head, end) = (self.new_label("wait.poll"), self.new_label("wait.done"));
+                self.start(&head);
+                self.c_volatile = true;
+                let c = self.expr(cond).s();
+                self.c_volatile = false;
+                self.cond_br(&c, &end, &head);
+                self.start(&end);
+                Val::None
+            }
             H::While(cond, body) => {
                 let (head, bodyl, end) = (self.new_label("while.cond"), self.new_label("while.body"), self.new_label("while.end"));
                 self.start(&head);

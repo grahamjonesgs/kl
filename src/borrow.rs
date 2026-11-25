@@ -1060,7 +1060,7 @@ impl<'a> Builder<'a> {
                 self.goto(head);
                 None
             }
-            H::WaitShared(x) => {
+            H::WaitShared(x) | H::WaitPoll(x) => {
                 let (head, exit) = (self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
