@@ -1,0 +1,62 @@
+// An instance of a generic type has no C name (its name is `Wrap<i64>`):
+// it can't cross to C in an `export fn`'s or `extern fn`'s signature, a
+// struct C sees, or a C global (the review's M2: `klc build --lib` wrote
+// `struct Wrap<i64>` into the header). A non-generic struct with the same
+// fields can, and a raw pointer to an instance is opaque to C.
+struct Wrap<T> {
+    x: T,
+    y: T,
+}
+
+struct WrapI {
+    x: i64,
+    y: i64,
+}
+
+enum Mode<T> {
+    On,
+    Off,
+}
+
+#[repr(C)]
+struct Outer {
+    w: Wrap<i64>,
+}
+
+export fn give(w: *const Wrap<i64>) -> i64 {
+    w.x + w.y
+}
+
+export fn give2(w: Wrap<u8>) -> u8 {
+    w.x
+}
+
+export fn outer(o: *const Outer) -> i64 {
+    o.w.x
+}
+
+export fn mode(m: Mode<u8>) -> i64 {
+    0
+}
+
+export fn fine(w: *const WrapI, r: *raw Wrap<i64>) -> i64 {
+    w.x + w.y
+}
+
+extern fn take_wrap(w: *const Wrap<i64>);
+extern fn make_wrap() -> Wrap<i64>;
+extern var shared_wrap: Wrap<u8>;
+
+fn main() {}
+
+// error: generics_c_names.kl:26:19: error: the export fn `give` can't pass *const Wrap<i64> (parameter `w`) to or from C: C would read what it points to, and Wrap<i64> is an instance of the generic struct `Wrap`, which has no C name
+// error: help: declare a non-generic struct with the same fields: C sees it by its name
+// error: generics_c_names.kl:30:20: error: the export fn `give2` can't pass Wrap<u8> (parameter `w`) to or from C: Wrap<u8> is an instance of the generic struct `Wrap`
+// error: generics_c_names.kl:34:20: error: the export fn `outer` can't pass *const Outer
+// error: its field `w` is Wrap<i64>, and Wrap<i64> is an instance of the generic struct `Wrap`
+// error: generics_c_names.kl:38:19: error: the export fn `mode` can't pass Mode<u8> (parameter `m`) to or from C: Mode<u8> is an instance of the generic enum `Mode`
+// error: help: declare a non-generic enum with the same variants
+// error: generics_c_names.kl:46:24: error: the extern fn `take_wrap` can't pass *const Wrap<i64>
+// error: generics_c_names.kl:47:26: error: the extern fn `make_wrap` can't return Wrap<i64>
+// error: generics_c_names.kl:48:25: error: the C global `shared_wrap` can't have type Wrap<u8>
+// no-error: generics_c_names.kl:42
