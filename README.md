@@ -2489,6 +2489,23 @@ fn main() {
   tests/doc (a union page), klc fmt's `unions_bitfields_q2`; the grammars
   (extension 0.5.7).
 
+The review's fixes (plan §24, "The review's fixes"; Q2-21 to Q2-28):
+`use cpu;` and `use atomic;` together compile (intrinsics aren't C
+symbols; the suite now compiles README's programs); the `--lib` header
+puts `const` on the right level (`char *const *argv`), writes `pack(16)`
+for `packed(N)` above 16, works from C++ (`KL_NORETURN`, C++ keywords
+renamed) and is never written over a file klc didn't write; `wait until`
+reads C globals afresh (volatile) on every test; the mock's TLB registers
+keep the CPU's bits; a `RangeInclusive`'s `start()`/`end()` are values, not
+places; `x @ p`'s view of the whole value is read-only in the arm's guard
+(as Rust), and writable when p's names are only copies; clearer errors
+for range-pattern bounds (`n..=9`, `0..=(9)`, `a...b`), ranges as structs,
+literal expressions through `...` (`1 << 40` is an `int`, or an error),
+unions and bitfields; doc examples may say `targets=x86,baremetal`.
+**A compatibility note**: a program with a module file `atomic.kl`
+(`use atomic;`) now gets klc's error for a file named like a built-in
+library ("`use atomic;` is ambiguous"): rename the file.
+
 ### Not yet
 
 See the plan for: user-defined generics (not planned; `Option`
