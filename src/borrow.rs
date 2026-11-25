@@ -1339,6 +1339,8 @@ impl<'a> Builder<'a> {
         let mut held: Vec<Var> = Vec::new();
         for a in vals {
             if self.view_like(&a.ty) {
+                // (A view made here is read-only: the operation only reads.)
+                self.read_next = matches!(a.kind, H::AddrOf(_) | H::Slice(..) | H::Retype(_));
                 let v = self.view(a);
                 self.read(Place::View(v, Vec::new()), a.span, true);
                 held.push(v);

@@ -213,3 +213,78 @@ pub fn trait_fn_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(Stri
     };
     Some((sym, shown))
 }
+
+impl Mono {
+    /// The program's implementations a node's lowering helper calls
+    /// (milestone W, plan §25.11): for each part of the operand's type it
+    /// visits that has one, the function (made, if an instance), recorded
+    /// in `Program::impl_fns` for lower.rs.
+    pub(super) fn helper_impls(&mut self, prog: &mut Program, e: &Expr, at: By, diags: &mut Diags) {
+        if prog.traits.impls.is_empty() {
+            return;
+        }
+        let (t, methods, ty): (TraitId, &[&str], Type) = match &e.kind {
+            H::Equal(_, a, _) => (TraitId::PartialEq, &["eq", "ne"], a.ty.clone()),
+            H::Order(_, a, _) | H::Cmp(_, a, _) => (TraitId::PartialOrd, &["partial_cmp", "lt", "le", "gt", "ge"], a.ty.clone()),
+            H::Clone(x) => (TraitId::Clone, &["clone"], x.ty.clone()),
+            H::Drop(x) => (TraitId::Drop, &["drop"], x.ty.clone()),
+            H::Print(xs, to) => {
+                let skip = usize::from(matches!(to, crate::hir::PrintTo::Formatter(_)));
+                for x in &xs[skip..] {
+                    self.need(prog, TraitId::Debug, &["fmt"], &x.ty, e.span, at, diags);
+                    self.need(prog, TraitId::Display, &["fmt"], &x.ty, e.span, at, diags);
+                }
+                return;
+            }
+            H::Append(p, xs) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) => {
+                for x in xs {
+                    self.need(prog, TraitId::Debug, &["fmt"], &x.ty, e.span, at, diags);
+                    self.need(prog, TraitId::Display, &["fmt"], &x.ty, e.span, at, diags);
+                }
+                return;
+            }
+            _ => return,
+        };
+        self.need(prog, t, methods, &ty, e.span, at, diags);
+    }
+
+    /// The functions of trait `t`'s `methods` for each part of `ty` with
+    /// the program's implementation of `t` (a derive: its fields'), made
+    /// and recorded.
+    #[allow(clippy::too_many_arguments)]
+    fn need(&mut self, prog: &mut Program, t: TraitId, methods: &[&str], ty: &Type, span: Span, at: By, diags: &mut Diags) {
+        let mut todo = vec![ty.clone()];
+        let mut seen: Vec<Type> = Vec::new();
+        while let Some(x) = todo.pop() {
+            if seen.contains(&x) {
+                continue;
+            }
+            seen.push(x.clone());
+            let d = prog.defs();
+            let user = crate::types::user_impl_of(&x, t, &d);
+            match &x {
+                Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user.is_some_and(|i| !prog.traits.impls[i].derived) => {
+                    for m in methods {
+                        let Some(mi) = prog.traits.defs[t.0].methods.iter().position(|y| y.name == *m) else { continue };
+                        if prog.impl_fns.contains_key(&(t, mi, x.clone())) {
+                            continue;
+                        }
+                        let f = match resolve_method(prog, t, mi, std::slice::from_ref(&x)) {
+                            Resolved::Func(f, args) if args.is_empty() => Some(f),
+                            Resolved::Func(f, args) => self.instance(prog, f, args, at, span, diags),
+                            Resolved::Builtin => None,
+                        };
+                        if let Some(f) = f {
+                            prog.impl_fns.insert((t, mi, x.clone()), f);
+                        }
+                    }
+                    // A `Clone` of a `Copy` instance is a copy: nothing more.
+                }
+                Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+                Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+                Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => todo.push((**e).clone()),
+                _ => {}
+            }
+        }
+    }
+}

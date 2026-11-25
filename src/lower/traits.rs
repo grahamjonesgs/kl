@@ -1,0 +1,307 @@
+//! The program's implementations in the lowering's helpers (milestone W,
+//! plan §25.11): each helper asks, for the one type it handles, whether
+//! the program implements the operation's trait for it
+//! (`Program::impl_fns`, made by mono.rs), and calls that function where
+//! it does; else it does what it always did. And the comparison helper
+//! (`@kl.cmp.N`): -1, 0, 1, or 2 for "unordered", of derived orders and of
+//! the built-in `partial_cmp`/`cmp`.
+
+use super::*;
+use crate::types::TraitId;
+
+impl Module<'_> {
+    /// The symbol of the function the program's implementation of trait
+    /// `t`'s method `m` for type `ty` is, if it has one (a written `impl`).
+    pub(super) fn user_fn(&self, t: TraitId, m: &str, ty: &Type) -> Option<String> {
+        if self.prog.impl_fns.is_empty() {
+            return None;
+        }
+        let mi = self.prog.traits.defs.get(t.0)?.methods.iter().position(|x| x.name == m)?;
+        let f = *self.prog.impl_fns.get(&(t, mi, ty.clone()))?;
+        Some(format!("@{}", func_sym(&self.prog.funcs[f])))
+    }
+
+    /// Does `==` on a `t` run the program's `eq` anywhere (plan §25.4,
+    /// `has_user_eq`)? Then no shortcut skips comparing.
+    pub(super) fn has_user_eq(&self, t: &Type) -> bool {
+        if self.prog.impl_fns.is_empty() {
+            return false;
+        }
+        fn go(m: &Module, t: &Type, seen: &mut Vec<Type>) -> bool {
+            if seen.contains(t) {
+                return false;
+            }
+            seen.push(t.clone());
+            if m.user_fn(TraitId::PartialEq, "eq", t).is_some() {
+                return true;
+            }
+            match t {
+                Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) => go(m, e, seen),
+                Type::Struct(id) => m.prog.structs[*id].fields.iter().any(|(_, f)| go(m, f, seen)),
+                Type::Tagged(id) => m.prog.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(m, f, seen))),
+                _ => false,
+            }
+        }
+        go(self, t, &mut Vec::new())
+    }
+
+    /// The comparison function of type `t` (`i32 (ptr a, ptr b[, ptr
+    /// loc])`: -1, 0, 1, or 2 when the values are unordered), generated
+    /// later.
+    pub(super) fn cmp_fn(&mut self, t: &Type) -> String {
+        let key = format!("Cmp({:?})", t.erase_const());
+        if let Some(n) = self.eq_fns.get(&key) {
+            return n.clone();
+        }
+        let name = format!("@kl.cmp.{}", self.eq_fns.len());
+        self.eq_fns.insert(key, name.clone());
+        self.eq_todo.push((EqKind::Cmp(t.clone()), name.clone()));
+        name
+    }
+
+    /// An i32, -1, 0, 1 or 2 (unordered), as the values of type `t` at
+    /// `pa` and `pb` compare.
+    pub(super) fn gen_order(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str, loc: &str) -> String {
+        let lp = if self.checked { format!(", ptr {loc}") } else { String::new() };
+        // The program's own `partial_cmp`: its `Option<cmp.Ordering>`.
+        if let Some(f) = self.user_fn(TraitId::PartialOrd, "partial_cmp", t) {
+            let mi = self.prog.traits.defs[TraitId::PartialOrd.0].methods.iter().position(|m| m.name == "partial_cmp").unwrap();
+            let fid = self.prog.impl_fns[&(TraitId::PartialOrd, mi, t.clone())];
+            let ret = self.prog.funcs[fid].ret.clone();
+            let rll = self.llty(&ret);
+            let r = g.val(format!("alloca {rll}"));
+            g.emit(format!("call void {f}(ptr {r}, ptr {pa}, ptr {pb})"));
+            let Type::Tagged(oid) = ret else { unreachable!("partial_cmp returns an Option") };
+            let tag = g.val(format!("load i8, ptr {r}"));
+            let pi = self.payload_idx(oid);
+            let pp = g.val(format!("getelementptr inbounds {rll}, ptr {r}, i32 0, i32 {pi}"));
+            let o = g.val(format!("load i8, ptr {pp}"));
+            let o = g.val(format!("sext i8 {o} to i32"));
+            let none = g.val("icmp eq i8 {TAG}, 0".replace("{TAG}", &tag));
+            return g.val(format!("select i1 {none}, i32 2, i32 {o}"));
+        }
+        let three = |g: &mut Gen, lt: String, gt: String| {
+            let one = g.val(format!("select i1 {gt}, i32 1, i32 0"));
+            g.val(format!("select i1 {lt}, i32 -1, i32 {one}"))
+        };
+        match t {
+            Type::Int(_) | Type::Bool | Type::Enum(_) => {
+                let ll = self.llty(t);
+                let signed = match t {
+                    Type::Int(i) => i.signed(),
+                    Type::Enum(id) => self.prog.enums[*id].tag.signed(),
+                    _ => false,
+                };
+                let a = g.val(format!("load {ll}, ptr {pa}"));
+                let b = g.val(format!("load {ll}, ptr {pb}"));
+                let lt = g.val(format!("icmp {} {ll} {a}, {b}", if signed { "slt" } else { "ult" }));
+                let gt = g.val(format!("icmp {} {ll} {a}, {b}", if signed { "sgt" } else { "ugt" }));
+                three(g, lt, gt)
+            }
+            Type::F64 => {
+                let a = g.val(format!("load double, ptr {pa}"));
+                let b = g.val(format!("load double, ptr {pb}"));
+                let lt = g.val(format!("fcmp olt double {a}, {b}"));
+                let gt = g.val(format!("fcmp ogt double {a}, {b}"));
+                let c = three(g, lt, gt);
+                let uno = g.val(format!("fcmp uno double {a}, {b}"));
+                g.val(format!("select i1 {uno}, i32 2, i32 {c}"))
+            }
+            Type::Struct(_) | Type::Tagged(_) => {
+                let f = self.cmp_fn(t);
+                g.val(format!("call i32 {f}(ptr {pa}, ptr {pb}{lp})"))
+            }
+            Type::Array(e, n) => {
+                let f = self.eq_fn(EqKind::Ord((**e).clone()));
+                g.val(format!("call i32 {f}(ptr {pa}, i64 {n}, ptr {pb}, i64 {n}{lp})"))
+            }
+            _ => {
+                let hty = if t.is_growable() { DYN_TY } else { "{ ptr, i64 }" };
+                let hdr = |p: &str, g: &mut Gen| {
+                    let dp = g.val(format!("getelementptr inbounds {hty}, ptr {p}, i32 0, i32 0"));
+                    let d = g.val(format!("load ptr, ptr {dp}"));
+                    let lp = g.val(format!("getelementptr inbounds {hty}, ptr {p}, i32 0, i32 1"));
+                    let l = g.val(format!("load i64, ptr {lp}"));
+                    (d, l)
+                };
+                let (da, la) = hdr(pa, g);
+                let (db, lb) = hdr(pb, g);
+                let f = self.eq_fn(EqKind::Ord(t.elem().expect("an ordered sequence")));
+                g.val(format!("call i32 {f}(ptr {da}, i64 {la}, ptr {db}, i64 {lb}{lp})"))
+            }
+        }
+    }
+
+    /// Generate the comparison function `name` of a derived order on `t`
+    /// (plan §25.4): a struct's fields in order, the first pair that isn't
+    /// equal deciding (unordered included); a tagged enum's variants by
+    /// discriminant, then the payload's values.
+    pub(super) fn cmp_helper(&mut self, t: &Type, name: &str) {
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let lp = if self.checked { ", ptr %loc" } else { "" };
+        let header = format!("define internal i32 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n");
+        match t {
+            Type::Struct(id) => {
+                let st = self.llty(t);
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (i, ft) in fields.iter().enumerate() {
+                    let fi = self.field_idx_of(t, i);
+                    let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {fi}"));
+                    let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {fi}"));
+                    let c = self.gen_order(&mut g, ft, &pa, &pb, "%loc");
+                    let same = g.val(format!("icmp eq i32 {c}, 0"));
+                    let (next, diff) = (g.label("field"), g.label("diff"));
+                    g.emit(format!("br i1 {same}, label %{next}, label %{diff}"));
+                    g.start(&diff);
+                    g.emit(format!("ret i32 {c}"));
+                    g.start(&next);
+                }
+                g.emit("ret i32 0");
+            }
+            Type::Tagged(id) => {
+                let ell = self.llty(t);
+                let bits = self.prog.enums[*id].tag.bits();
+                let signed = self.prog.enums[*id].tag.signed();
+                let tpa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i32 0, i32 0"));
+                let ta = g.val(format!("load i{bits}, ptr {tpa}"));
+                let tpb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i32 0, i32 0"));
+                let tb = g.val(format!("load i{bits}, ptr {tpb}"));
+                let lt = g.val(format!("icmp {} i{bits} {ta}, {tb}", if signed { "slt" } else { "ult" }));
+                let gt = g.val(format!("icmp {} i{bits} {ta}, {tb}", if signed { "sgt" } else { "ugt" }));
+                let one = g.val(format!("select i1 {gt}, i32 1, i32 0"));
+                let c = g.val(format!("select i1 {lt}, i32 -1, i32 {one}"));
+                let same = g.val(format!("icmp eq i32 {c}, 0"));
+                g.emit(format!("br i1 {same}, label %tag.same, label %tag.diff"));
+                g.start("tag.diff");
+                g.emit(format!("ret i32 {c}"));
+                g.start("tag.same");
+                let pi = self.payload_idx(*id);
+                let pa = g.val(format!("getelementptr inbounds {ell}, ptr %a, i32 0, i32 {pi}"));
+                let pb = g.val(format!("getelementptr inbounds {ell}, ptr %b, i32 0, i32 {pi}"));
+                let variants: Vec<(u64, Vec<Type>)> = self.prog.enums[*id].variants.iter().map(|v| (v.value as i64 as u64, v.fields.clone())).filter(|(_, f)| !f.is_empty()).collect();
+                let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
+                g.emit(format!("switch i{bits} {ta}, label %equal [ {} ]", cases.join(" ")));
+                for (k, (_, fields)) in variants.iter().enumerate() {
+                    g.start(&format!("variant.{k}"));
+                    let vty = self.payload_ty_of(fields);
+                    for (i, ft) in fields.iter().enumerate() {
+                        let fi = self.payload_field_idx(fields, i);
+                        let fa = g.val(format!("getelementptr inbounds {vty}, ptr {pa}, i32 0, i32 {fi}"));
+                        let fb = g.val(format!("getelementptr inbounds {vty}, ptr {pb}, i32 0, i32 {fi}"));
+                        let c = self.gen_order(&mut g, ft, &fa, &fb, "%loc");
+                        let same = g.val(format!("icmp eq i32 {c}, 0"));
+                        let (next, diff) = (g.label("value"), g.label("diff"));
+                        g.emit(format!("br i1 {same}, label %{next}, label %{diff}"));
+                        g.start(&diff);
+                        g.emit(format!("ret i32 {c}"));
+                        g.start(&next);
+                    }
+                    g.emit("br label %equal");
+                }
+                g.start("equal");
+                g.emit("ret i32 0");
+            }
+            _ => unreachable!("no comparison function for {t:?}"),
+        }
+        let _ = write!(self.helpers, "{header}{}}}\n\n", g.body);
+    }
+}
+
+impl<'a> FnLower<'a, '_> {
+    /// `a < b` (`<=`, `>`, `>=`) on a struct or enum with a derived order or
+    /// the program's own (milestone W): its `lt` (...) or the comparison.
+    pub(super) fn order_user(&mut self, op: crate::ast::BinOp, l: &'a hir::Expr, r: &'a hir::Expr, span: Span) -> Val {
+        use crate::ast::BinOp;
+        let (pa, pb) = match self.two_in_memory(l, r) {
+            Some(x) => x,
+            None => return Val::None,
+        };
+        let m = match op {
+            BinOp::Lt => "lt",
+            BinOp::Le => "le",
+            BinOp::Gt => "gt",
+            _ => "ge",
+        };
+        if let Some(f) = self.m.user_fn(TraitId::PartialOrd, m, &l.ty) {
+            return Val::S(self.val(format!("call i1 {f}(ptr {pa}, ptr {pb})")));
+        }
+        let loc = if self.m.checked { self.m.loc(span) } else { String::new() };
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let c = self.m.gen_order(&mut g, &l.ty, &pa, &pb, &loc);
+        let c = self.splice(g, c);
+        let pred = match op {
+            BinOp::Lt => format!("icmp eq i32 {c}, -1"),
+            BinOp::Le => format!("icmp sle i32 {c}, 0"),
+            BinOp::Gt => format!("icmp eq i32 {c}, 1"),
+            _ => format!("icmp ule i32 {c}, 1"),
+        };
+        Val::S(self.val(pred))
+    }
+
+    /// Both operands of a comparison evaluated into memory, the left one
+    /// copied first when the right one could change it.
+    pub(super) fn two_in_memory(&mut self, l: &'a hir::Expr, r: &'a hir::Expr) -> Option<(String, String)> {
+        let a = self.expr(l);
+        let a = match a {
+            Val::M(src) if !pure(r) => {
+                let tmp = self.alloca(&l.ty, "cmp");
+                self.copy(&l.ty, &tmp, &src);
+                tmp
+            }
+            Val::M(src) => src,
+            v => {
+                if self.terminated {
+                    return None;
+                }
+                let tmp = self.alloca(&l.ty, "cmp");
+                self.store(&l.ty, v, &tmp);
+                tmp
+            }
+        };
+        let b = self.expr(r);
+        if self.terminated {
+            return None;
+        }
+        let b = match b {
+            Val::M(src) => src,
+            v => {
+                let tmp = self.alloca(&r.ty, "cmp");
+                self.store(&r.ty, v, &tmp);
+                tmp
+            }
+        };
+        Some((a, b))
+    }
+
+    /// `H::Cmp`: a `cmp.Ordering` (`total`) or an `Option<cmp.Ordering>`
+    /// of the two values (plan §25.11's table).
+    pub(super) fn cmp_values(&mut self, total: bool, l: &'a hir::Expr, r: &'a hir::Expr, ty: &Type, span: Span) -> Val {
+        let Some((pa, pb)) = self.two_in_memory(l, r) else { return Val::None };
+        let loc = if self.m.checked { self.m.loc(span) } else { String::new() };
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let c = self.m.gen_order(&mut g, &l.ty, &pa, &pb, &loc);
+        let c = self.splice(g, c);
+        let o = self.val(format!("trunc i32 {c} to i8"));
+        if total {
+            return Val::S(o);
+        }
+        let Type::Tagged(oid) = ty else { unreachable!("partial_cmp gives an Option") };
+        let ll = self.llty(ty);
+        let slot = self.alloca(ty, "pcmp");
+        let none = self.val(format!("icmp eq i32 {c}, 2"));
+        let tag = self.val(format!("select i1 {none}, i8 0, i8 1"));
+        self.emit(format!("store i8 {tag}, ptr {slot}"));
+        let pi = self.m.payload_idx(*oid);
+        let pp = self.val(format!("getelementptr inbounds {ll}, ptr {slot}, i32 0, i32 {pi}"));
+        self.emit(format!("store i8 {o}, ptr {pp}"));
+        Val::M(slot)
+    }
+
+    /// `!=` (or `==`) on a value with the program's own `PartialEq` at the
+    /// top (milestone W): its `ne` (or `eq`).
+    pub(super) fn equal_user(&mut self, ne: bool, l: &'a hir::Expr, r: &'a hir::Expr) -> Option<Val> {
+        let f = self.m.user_fn(TraitId::PartialEq, if ne { "ne" } else { "eq" }, &l.ty)?;
+        let Some((pa, pb)) = self.two_in_memory(l, r) else { return Some(Val::None) };
+        Some(Val::S(self.val(format!("call i1 {f}(ptr {pa}, ptr {pb})"))))
+    }
+}

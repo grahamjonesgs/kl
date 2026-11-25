@@ -1,0 +1,51 @@
+// Milestone W: trait code in an `every` handler (plan §25.11): generic code
+// over a trait whose `impl` doesn't allocate, a derived order, and `max`
+// and `cmp.max` on integers (their bodies drop a `Self`, which for an
+// integer frees nothing).
+use cmp;
+
+trait Weight {
+    fn weight(self) -> u64;
+}
+
+struct Box3 { a: u64, b: u64, c: u64 }
+
+impl Weight for Box3 {
+    fn weight(self) -> u64 {
+        self.a + self.b + self.c
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct Pt { x: i64, y: i64 }
+
+fn heaviest<T: Weight + Copy>(xs: []const T) -> u64 {
+    var m: u64 = 0;
+    for x in xs {
+        m = m.max(x.weight());
+    }
+    m
+}
+
+shared var ticks: u32 = 0;
+shared var total: u64 = 0;
+shared var ordered: u32 = 0;
+
+every 1 ms {
+    let bs = [Box3 { a: 1, b: 2, c: 3 }, Box3 { a: 4, b: 5, c: 6 }];
+    total += heaviest(bs[..]) + cmp.max(1, 2);
+    let p = Pt { x: 1, y: 2 };
+    let q = Pt { x: 1, y: 3 };
+    if p < q {
+        ordered += 1;
+    }
+    ticks += 1;
+}
+
+fn main() {
+    while ticks < 10 {}
+    let (k, t, o) = critical { (ticks, total, ordered) };
+    print("total: ", t == 17 * k as u64, ", ordered: ", o == k, "\n");
+}
+
+// out: total: true, ordered: true

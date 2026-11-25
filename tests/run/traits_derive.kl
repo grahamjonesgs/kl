@@ -1,0 +1,103 @@
+// Milestone W: orders derived and built in (plan §25.4, §25.11): structs
+// by their fields in order, enums by discriminant then values, generic
+// ones structurally; `bool` ordered; `partial_cmp`, `cmp`, `max`, `min`,
+// `clamp`; `cmp.Ordering`'s methods.
+use cmp;
+
+#[derive(PartialOrd, Ord)]
+struct Version { major: u32, minor: u32, patch: u32 }
+
+impl Display for Version {
+    fn fmt(self, f: *Formatter) {
+        f.write(self.major, ".", self.minor, ".", self.patch);
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+enum Level: i8 { Low = -1, Mid = 0, High = 5 }
+
+#[derive(PartialOrd)]
+struct P { a: i64, x: f64 }
+
+#[derive(PartialOrd, Ord)]
+enum Shape { Dot, Circle(i64), Rect(i64, i64) }
+
+#[derive(PartialOrd, Ord)]
+struct Wrap<T> { x: T }
+
+/// Unused `T`: ordered for every `T`.
+#[derive(PartialOrd, Ord)]
+struct Idx<T> { i: i64 }
+
+/// Fields named `min` and `max` hide `Ord`'s methods, reached qualified.
+#[derive(PartialOrd, Ord)]
+struct Bounds { min: i64, max: i64 }
+
+/// A field ordered by the program's own `impl`: by length.
+struct Word { s: str }
+
+impl PartialOrd for Word {
+    fn partial_cmp(self, other: *const Word) -> Option<cmp.Ordering> {
+        let n = other.s.len;
+        Some(self.s.len.cmp(&n))
+    }
+}
+
+#[derive(PartialOrd)]
+struct Entry { w: Word, n: i64 }
+
+fn main() {
+    let a = Version { major: 1, minor: 2, patch: 3 };
+    let b = Version { major: 1, minor: 10, patch: 0 };
+    print(a, " < ", b, ": ", a < b, "\n");
+    print(cmp.max(a, b), " ", cmp.min(a, b), " ", a.cmp(&b), "\n");
+    print(Some(a), "\n");
+    let mid = Level.Mid;
+    print(Level.Low < Level.High, " ", Level.High.cmp(&mid), "\n");
+    let nan = 0.0 / 0.0;
+    let p = P { a: 1, x: nan };
+    let q = P { a: 2, x: 0.0 };
+    print(p < q, " ", p.partial_cmp(&p), " ", q.partial_cmp(&p), " ", p <= p, "\n");
+    let dot = Shape.Dot;
+    print(Shape.Circle(3) < Shape.Rect(1, 1), " ", Shape.Circle(3) > Shape.Circle(2), " ", Shape.Dot.cmp(&dot), "\n");
+    let four = 4;
+    print(true > false, " ", 3.cmp(&four), " ", 2.5.partial_cmp(&nan), " ", 7.max(9), " ", 7.min(9), " ", 12.clamp(0, 10), "\n");
+    let s = format("abc");
+    let t = format("abd");
+    print(s.cmp(&t), " ", s < t, "\n");
+    let wa = Wrap { x: 2.5 };
+    let wb = Wrap { x: 1.5 };
+    let w2 = Wrap { x: 2 };
+    print(wa > wb, " ", Wrap { x: 1 }.cmp(&w2), "\n");
+    let i: Idx<String> = Idx { i: 1 };
+    let j: Idx<String> = Idx { i: 2 };
+    print(i < j, "\n");
+    let bx = Bounds { min: 1, max: 9 };
+    let by = Bounds { min: 1, max: 3 };
+    print(bx.max, " ", Ord.max(bx, by).max, "\n");
+    let e1 = Entry { w: Word { s: "aa" }, n: 1 };
+    let e2 = Entry { w: Word { s: "b" }, n: 2 };
+    print(e1 < e2, " ", e1 > e2, "\n");
+    let less = cmp.Ordering.Less;
+    print(less.reverse(), " ", less.then(cmp.Ordering.Greater), " ", cmp.Ordering.Equal.then(less), " ", less.is_lt(), " ", less < cmp.Ordering.Equal, "\n");
+    let bytes1: [3]u8 = [1, 2, 3];
+    let bytes2: [3]u8 = [1, 2, 4];
+    print(bytes1.cmp(&bytes2), "\n");
+    free(s);
+    free(t);
+}
+
+// out: 1.2.3 < 1.10.0: true
+// out: 1.10.0 1.2.3 Less
+// out: Some(Version { major: 1, minor: 2, patch: 3 })
+// out: true Greater
+// out: true None Some(Greater) false
+// out: true true Equal
+// out: true Less None 9 7 10
+// out: Less true
+// out: true Less
+// out: true
+// out: 9 9
+// out: false true
+// out: Greater Less Less true true
+// out: Less

@@ -74,6 +74,7 @@ use crate::types::{IntTy, Type};
 mod cdata;
 mod float;
 mod print;
+mod traits;
 use print::PrintKind;
 
 /// The C symbol of an `extern fn` or `export fn` (names.rs `c_symbol`).
@@ -814,6 +815,9 @@ enum EqKind {
     /// of integers of this type compare in lexicographic order (milestone
     /// Q, `<` on strings).
     Ord(Type),
+    /// `i32 (ptr a, ptr b)`: -1, 0, 1 or 2 (unordered) as two structs or
+    /// tagged unions with a derived order compare (milestone W).
+    Cmp(Type),
 }
 
 /// Straight-line IR for a generated function: numbered values.
@@ -1189,6 +1193,10 @@ impl Module<'_> {
     /// upper bits), padding, the contents behind slices and strings, and a
     /// tagged union's unused payload bytes.
     fn memcmp_size(&self, t: &Type) -> Option<u128> {
+        // The program's `eq` runs (milestone W): no shortcut.
+        if self.has_user_eq(t) {
+            return None;
+        }
         let d = self.prog.defs();
         match t {
             Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
@@ -1216,6 +1224,7 @@ impl Module<'_> {
             EqKind::Rec(t) => format!("Rec({:?})", t.erase_const()),
             EqKind::Seq(t) => format!("Seq({:?})", t.erase_const()),
             EqKind::Ord(t) => format!("Ord({:?})", t.erase_const()),
+            EqKind::Cmp(t) => format!("Cmp({:?})", t.erase_const()),
         };
         if let Some(n) = self.eq_fns.get(&key) {
             return n.clone();
@@ -1237,6 +1246,10 @@ impl Module<'_> {
             Type::Dyn(_) | Type::String => Some(DYN_TY),
             _ => None,
         };
+        // The program's own `eq` (milestone W).
+        if let Some(f) = self.user_fn(crate::types::TraitId::PartialEq, "eq", t) {
+            return g.val(format!("call i1 {f}(ptr {pa}, ptr {pb})"));
+        }
         match t {
             // `Ok(())` (milestone S): one value, always equal.
             Type::Unit => "true".into(),
@@ -1308,12 +1321,15 @@ impl Module<'_> {
         if let EqKind::Ord(e) = &kind {
             return self.ord_helper(e, name);
         }
+        if let EqKind::Cmp(t) = &kind {
+            return self.cmp_helper(t, name);
+        }
         let mut g = Gen { body: String::new(), tmp: 0 };
         let lp = if self.checked { ", ptr %loc" } else { "" };
         let header = match &kind {
             EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n"),
             EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb{lp}) #0 {{\nentry:\n"),
-            EqKind::Ord(_) => unreachable!("ord_helper"),
+            EqKind::Ord(_) | EqKind::Cmp(_) => unreachable!("ord_helper"),
         };
         match &kind {
             EqKind::Rec(t @ Type::Struct(id)) => {
@@ -1407,7 +1423,7 @@ impl Module<'_> {
                 // to itself, so `a == a` compares them.
                 let empty = g.val("icmp eq i64 %na, 0");
                 let d = self.prog.defs();
-                if crate::types::compares_f64(e, &d) {
+                if crate::types::compares_f64(e, &d) || self.has_user_eq(e) {
                     g.emit(format!("br i1 {empty}, label %yes, label %elems"));
                 } else {
                     let alias = g.val("icmp eq ptr %a, %b");
@@ -1449,7 +1465,7 @@ impl Module<'_> {
                 g.emit("ret i1 true");
             }
             EqKind::Rec(t) => unreachable!("no comparison function for {t:?}"),
-            EqKind::Ord(_) => unreachable!("ord_helper"),
+            EqKind::Ord(_) | EqKind::Cmp(_) => unreachable!("ord_helper"),
         }
         g.start("no");
         g.emit("ret i1 false");
@@ -1549,6 +1565,23 @@ impl Module<'_> {
     /// Generate the copying function `name` for type `t` (`clone_fn`).
     fn clone_helper(&mut self, t: &Type, name: &str) {
         let mut g = Gen { body: String::new(), tmp: 0 };
+        // The program's own `clone` (milestone W): it makes the copy from
+        // the bitwise one at `%p`, which then holds the result.
+        if let Some(f) = self.user_fn(crate::types::TraitId::Clone, "clone", t) {
+            let ll = self.llty(t);
+            if t.is_aggregate() {
+                g.emit(format!("%r = alloca {ll}"));
+                g.emit(format!("call void {f}(ptr %r, ptr %p)"));
+                let end = g.val(format!("getelementptr {ll}, ptr null, i64 1"));
+                let size = g.val(format!("ptrtoint ptr {end} to i64"));
+                g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %r, i64 {size}, i1 false)"));
+            } else {
+                let v = g.val(format!("call {ll} {f}(ptr %p)"));
+                g.emit(format!("store {ll} {v}, ptr %p"));
+            }
+            let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0 {{\nentry:\n{}  ret void\n}}\n\n", g.body);
+            return;
+        }
         let defs = self.prog.defs();
         let owns = |t: &Type| crate::types::owns(t, &defs);
         let size_of = |g: &mut Gen, ll: &str| {
@@ -3243,8 +3276,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.load(&e.ty, a)
             }
             H::Alloc(n) => self.alloc(n.as_deref(), &e.ty, e.span),
+            // `drop` of what owns nothing and has no `Drop` (milestone W):
+            // the value, evaluated, is all.
+            H::Drop(x) if !crate::types::owns(&x.ty, &self.m.prog.defs()) => {
+                self.expr(x);
+                Val::None
+            }
             H::Drop(_) => unreachable!("`drop` is lowered from W3c on"),
-            H::Cmp(..) => unreachable!("comparisons are lowered from W3b on"),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
@@ -3317,7 +3355,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::None
             }
             H::Equal(ne, l, r) => self.equal(*ne, l, r, e.span),
+            H::Order(op, l, r) if l.ty.elem().is_none() || matches!(l.ty, Type::Struct(_) | Type::Tagged(_)) => self.order_user(*op, l, r, e.span),
             H::Order(op, l, r) => self.order(*op, l, r, e.span),
+            H::Cmp(total, l, r) => self.cmp_values(*total, l, r, &e.ty, e.span),
         }
     }
 
@@ -3969,7 +4009,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
             return Val::S(self.val(format!("fcmp {pred} double {a}, {b}")));
         }
         if op.is_comparison() {
-            let signed = l.ty.int().is_some_and(IntTy::signed);
+            // (A C-like enum's derived order is its value's, milestone W.)
+            let signed = l.ty.int().is_some_and(IntTy::signed) || matches!(l.ty, Type::Enum(id) if self.m.prog.enums[id].tag.signed());
             let pred = match (op, signed) {
                 (BinOp::Eq, _) => "eq",
                 (BinOp::Ne, _) => "ne",
@@ -4415,6 +4456,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// type. A `shared` operand was read element by element (volatile) as
     /// any read of it is.
     fn equal(&mut self, ne: bool, l: &'a hir::Expr, r: &'a hir::Expr, span: Span) -> Val {
+        // The program's own `eq` or `ne` at the top (milestone W).
+        if let Some(v) = self.equal_user(ne, l, r) {
+            return v;
+        }
         let mut a = self.expr(l);
         // The left value may be a variable's storage, which evaluating the
         // right one could change: take a copy first (of a header only, for

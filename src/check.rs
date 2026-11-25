@@ -322,17 +322,17 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         let mi = &g_mods.list[m];
         !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
     };
-    let mut w3: Option<Span> = prog.traits.impls.iter().find(|im| user(im.module) && im.trait_.prelude()).map(|im| im.span);
+    let mut w3: Option<Span> = prog.traits.impls.iter().find(|im| user(im.module) && im.trait_ == crate::types::TraitId::Drop).map(|im| im.span);
     for (i, f) in prog.funcs.iter().enumerate().filter(|(i, _)| prog.reached[*i]) {
         let _ = i;
         crate::own::walk_block(&f.body, &mut |e| {
-            if w3.is_none() && matches!(e.kind, H::Drop(_) | H::Cmp(..) | H::Print(_, hir::PrintTo::Formatter(_))) {
+            if w3.is_none() && matches!(&e.kind, H::Drop(x) if crate::types::owns(&x.ty, &prog.defs())) {
                 w3 = Some(e.span);
             }
         }, &mut |_| {});
     }
     if let Some(at) = w3 {
-        diags.push(Diag::error(at, "this trait code is compiled from W3b on: the prelude's implementations, `drop` and `Formatter` aren't built yet"));
+        diags.push(Diag::error(at, "`drop` and `Drop` are compiled from W3c on"));
         return None;
     }
     Some(prog)

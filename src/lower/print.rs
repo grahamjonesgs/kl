@@ -191,6 +191,11 @@ impl Module<'_> {
     /// another value.
     fn gen_put(&mut self, g: &mut Gen, t: &Type, pv: &str) {
         let lp = if self.checked { ", ptr %loc" } else { "" };
+        // The program's own `Debug` (milestone W): its `fmt` writes it.
+        if let Some(f) = self.user_fn(crate::types::TraitId::Debug, "fmt", t) {
+            g.emit(format!("call void {f}(ptr {pv}, ptr %k)"));
+            return;
+        }
         match t {
             Type::Unit => self.put_lit(g, "()"),
             Type::Never | Type::Error => {}
@@ -554,6 +559,20 @@ impl<'a> FnLower<'a, '_> {
                 self.panic_call("call void @kl_panic_end()".into());
                 Val::None
             }
+            // `f.write(...)` and `f.write_debug(...)` (milestone W): the
+            // sink is the first value.
+            hir::PrintTo::Formatter(debug) => {
+                self.m.need_put();
+                let sink = self.expr(&args[0]).s();
+                for a in &args[1..] {
+                    let v = self.expr(a);
+                    if self.terminated {
+                        return Val::None;
+                    }
+                    self.put_val(a, v, &sink, debug);
+                }
+                Val::None
+            }
             _ => {
                 for a in args {
                     self.print(a, to);
@@ -561,6 +580,19 @@ impl<'a> FnLower<'a, '_> {
                 Val::None
             }
         }
+    }
+
+    /// A value whose type has the program's own `Display` (at the top) or
+    /// `Debug` (milestone W): its `fmt` called with the sink. False if it
+    /// has neither.
+    fn print_user(&mut self, a: &'a hir::Expr, v: &Val, sink: &str, quoted: bool) -> bool {
+        use crate::types::TraitId;
+        let f = if quoted { None } else { self.m.user_fn(TraitId::Display, "fmt", &a.ty) };
+        let Some(f) = f.or_else(|| self.m.user_fn(TraitId::Debug, "fmt", &a.ty)) else { return false };
+        self.m.need_put();
+        let addr = self.in_memory(&a.ty, v.clone());
+        self.emit(format!("call void {f}(ptr {addr}, ptr {sink})"));
+        true
     }
 
     /// Evaluate the values in order, each aggregate copied (a later value
@@ -621,6 +653,9 @@ impl<'a> FnLower<'a, '_> {
     /// One value of `format` (or, `quoted`, of a panic as inside another
     /// value), already evaluated to `v`: written to `sink`.
     fn put_val(&mut self, a: &'a hir::Expr, v: Val, sink: &str, quoted: bool) {
+        if self.print_user(a, &v, sink, quoted) {
+            return;
+        }
         match &a.ty {
             Type::Str | Type::String => {
                 let (p, l) = self.ptr_len(&a.ty, v);
@@ -665,6 +700,12 @@ impl<'a> FnLower<'a, '_> {
 
     /// `print` of `a`'s value `v`, already evaluated.
     fn print_val(&mut self, a: &'a hir::Expr, v: Val, to: hir::PrintTo) {
+        if !self.terminated && (self.m.user_fn(crate::types::TraitId::Display, "fmt", &a.ty).is_some() || self.m.user_fn(crate::types::TraitId::Debug, "fmt", &a.ty).is_some()) {
+            let sink = self.sink_of(to);
+            if self.print_user(a, &v, &sink, false) {
+                return;
+            }
+        }
         let err = to != hir::PrintTo::Out;
         let pre = if err { "kl_eprint" } else { "kl_print" };
         match &a.ty {

@@ -24,6 +24,10 @@ pub fn reached(prog: &Program, test: bool) -> Vec<bool> {
         keep[t.func] = test && !t.library;
         keep[t.run] = test && !t.library;
     }
+    // The functions the lowering's helpers call (milestone W).
+    for &f in prog.impl_fns.values() {
+        keep[f] = true;
+    }
     let mut todo: Vec<usize> = (0..prog.funcs.len()).filter(|&i| keep[i]).collect();
     let mut found: Vec<usize> = Vec::new();
     for gl in &prog.globals {
@@ -280,6 +284,8 @@ impl Mono {
                 }
                 _ => {}
             }
+            // The program's implementations its lowering calls.
+            self.helper_impls(prog, e, at, diags);
         };
         walk(&mut |e| f(e, prog, diags));
     }
