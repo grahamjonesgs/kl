@@ -356,7 +356,7 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             for (n, ft) in &def.fields {
                 if let Some((why, help)) = problem_in(ft, Pos::Memory, d, seen) {
                     seen.pop();
-                    return Some((format!("struct `{}` has no C layout: its field `{n}` is {}, and {why}", def.name, show(ft)), help));
+                    return Some((format!("{} `{}` has no C layout: its field `{n}` is {}, and {why}", if def.union { "union" } else { "struct" }, def.name, show(ft)), help));
                 }
             }
             seen.pop();

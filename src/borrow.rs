@@ -2009,7 +2009,8 @@ fn overwrites(cfg: &Cfg, order: &[usize], out: &mut Vec<Diag>) {
         // reached from it; any other write, or a call, may fill any.
         Ev::Write { place: Place::Path(Path { root: Root::Local(id), .. }), .. } => {
             let root = format!("l{id}");
-            st.retain(|k| k.trim_start_matches('*').split('.').next() != Some(root.as_str()));
+            // (Also a key indexed by that local.)
+            st.retain(|k| !k.split(|c: char| !c.is_ascii_alphanumeric()).any(|t| t == root));
         }
         Ev::Write { .. } | Ev::Call(..) => st.clear(),
         // A box's value moved out (`let v = *b;`): nothing left to drop.
@@ -2071,14 +2072,21 @@ fn dropped_param(t: &Type, prog: &Program) -> Option<usize> {
     }
 }
 
-/// A name for the place expression `e` (a local, its fields, and what
-/// views point to; no index, whose value may change), to tell that an
+/// A name for the place expression `e` (a local, its fields, what
+/// views point to, and elements at a constant or a local index), to tell that an
 /// assignment writes the place a `take` emptied.
 fn place_key(e: &hir::Expr) -> Option<String> {
     match &e.kind {
         H::Local(id) => Some(format!("l{id}")),
         H::Field(b, k) => place_key(b).map(|s| format!("{s}.{k}")),
         H::Deref(b) => place_key(b).map(|s| format!("*{s}")),
+        // An element at a constant or a local index (the review's V1): the
+        // same place until the local, or the array, is written.
+        H::Index(b, i) => match &i.kind {
+            H::Int(n) => place_key(b).map(|s| format!("{s}[c{n}]")),
+            H::Local(id) => place_key(b).map(|s| format!("{s}[l{id}]")),
+            _ => None,
+        },
         _ => None,
     }
 }

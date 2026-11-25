@@ -6240,6 +6240,22 @@ regression test from its repro):
   is a `T`, which may own memory", no "(with `T: Clone`)" when `T` has
   it (N2). tests/fail/generics_messages, generics_drop_take; lsp_tests.rs
   `quick_fix_drop_warning_copy`.
+- **V1-V3, U20** (the verification of the fixes: a MINOR, two NITs):
+  - V1: the take-then-assign idiom on an element,
+    `let old = take(&xs[i]); xs[i] = v;`, still warned. borrow.rs
+    `place_key` now names `xs[0]` and `xs[i]` (a constant or a local
+    index, nothing else), so `overwrites` treats them as it does fields;
+    a write of the index local drops the key (any token of it), and any
+    other write or a call clears all, as before. Sound because the key
+    is the same place only while neither the index nor the array can have
+    changed; `xs[j] = v` after `take(&xs[i])`, or `k = k + 1` between,
+    still warns. Chapter 10 says so. tests/fail/generics_drop_take.
+  - V2: cabi.rs `problem` says "union `U` has no C layout" for a union.
+    tests/fail/generics_c_names.
+  - V3: `memo_layout`'s depth is decremented by a drop guard, so a panic
+    (the language server catches them and keeps its thread) can't leave
+    it above 0 with the memo of a program that is gone; the guard clears
+    the memo when the outermost computation ends or unwinds.
 - **tools M1, U15 4e05541**: `klc fmt` put the second and later lines of a
   multi-line `<...>` list (a declaration's parameters, `impl<...>`,
   `.<...>`) at the enclosing level. fmt.rs `indents` takes a `<` whose
@@ -6292,12 +6308,12 @@ regression test from its repro):
   fmt` writes every other `=`, it doesn't arise.
 
 Status: built on branch `generics` (U1–U7), main merged in (with Q2),
-reviewed, and the review's findings fixed (U8–U19, above; every BLOCKER,
-MAJOR and MINOR, the NITs but tools N8): `cargo test` 5183/5183 and 99 unit
+reviewed, and the review's findings fixed (U8–U20, above; every BLOCKER,
+MAJOR and MINOR, the NITs but tools N8; U20 the verification's V1 to V3): `cargo test` 5183/5183 and 99 unit
 tests, debug and release (5157 and 97 before the fixes); editors/
 vscode-test 116/116 (54 + 13 unit, 49 end to end); tests/ir.sums: every hash recorded before U unchanged
 (main's 843 lines all present and equal), none of U's own changed by the
-fixes, 9 lines added (generics_globals, generics_nested, generics_views
+fixes (U20 too), 9 lines added (generics_globals, generics_nested, generics_views
 on the three targets). The board kits rebuilt from the clean tree after
 U19 (tests/board.sh normal and `KL_CHECKED=1`, tests/board-baremetal.sh
 normal and checked, target/kl-native.tar.gz). Next: the board and the

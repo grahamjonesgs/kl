@@ -49,6 +49,16 @@ extern var shared_wrap: Wrap<u8>;
 
 fn main() {}
 
+// A union is called a union (the review's V2).
+union Bits {
+    w: Wrap<i64>,
+    n: i64,
+}
+
+export fn bits(b: *const Bits) -> i64 {
+    b.n
+}
+
 // error: generics_c_names.kl:26:19: error: the export fn `give` can't pass *const Wrap<i64> (parameter `w`) to or from C: C would read what it points to, and Wrap<i64> is an instance of the generic struct `Wrap`, which has no C name
 // error: help: declare a non-generic struct with the same fields: C sees it by its name
 // error: generics_c_names.kl:30:20: error: the export fn `give2` can't pass Wrap<u8> (parameter `w`) to or from C: Wrap<u8> is an instance of the generic struct `Wrap`
