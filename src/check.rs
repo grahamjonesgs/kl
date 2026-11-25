@@ -2650,7 +2650,9 @@ impl FnChecker<'_> {
                     );
                     let mut d = Diag::error(args[0].span, msg);
                     // A type parameter (milestone U, D6, D23).
-                    if crate::types::has_param(&x.ty, &self.g.defs()) {
+                    // (A type parameter itself: an enum or struct holding one
+                    // is no owner either, the review's n4.)
+                    if matches!(x.ty, Type::Param(_)) {
                         d = d
                             .note(None, "a type parameter may stand for a type that owns nothing, and `free` is shallow: what a value owns is freed by the code that knows its type")
                             .help("give the value back to the caller (return it, or store it where the caller finds it), which can free it");
@@ -3449,6 +3451,12 @@ impl FnChecker<'_> {
                 mk(H::ArrayLit(out), Type::Array(Box::new(elem_ty), n))
             }
             A::ArrayRepeat(v, n) => {
+                // (Not "unknown type `T`": the review's n5.)
+                let names: Vec<String> = self.tparams.iter().map(|&p| self.g.params[p].name.clone()).collect();
+                if crate::names::expr_names_type(n, &names.iter().map(String::as_str).collect::<Vec<_>>()) {
+                    self.diags.push(crate::names::length_names_param(n.span));
+                    return err_expr(span);
+                }
                 let n = self.local_free(n).then(|| self.g.array_len(n, self.diags)).flatten();
                 let x = match expected {
                     Some(et @ Type::Array(t, _)) => self.expr_into(v, &t.clone(), &Dest::Elem(et.clone())),
@@ -4776,6 +4784,16 @@ impl FnChecker<'_> {
             && let Some(x) = self.range_field(b.clone(), field, call, span)
         {
             return x;
+        }
+        // A range of a type parameter (milestone U, D10): no methods, as
+        // no `for` (the review's m4).
+        if call
+            && let Type::Struct(id) = &b.ty
+            && self.g.structs[*id].generic.as_ref().is_some_and(|(_, a)| crate::types::has_param(a, &self.g.defs()))
+        {
+            let shown = self.show(&b.ty).to_string();
+            self.error(field.span, format!("`{}` of {} needs its ends to be of an integer type, and a type parameter can't promise that", field.name, crate::names::a_code(&shown)));
+            return err_expr(span);
         }
         match &b.ty {
             Type::Struct(id) => {
@@ -6319,10 +6337,19 @@ impl FnChecker<'_> {
                         Some(v) => format!("`{}`", v.name),
                         None => "the pattern".to_string(),
                     };
-                    let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is a {t}, which owns memory"))
-                        .note(None, "go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out");
                     // A type parameter without `Copy` may own memory (milestone U).
-                    if let Err(ops::Why::Bound(p, b)) = ops::copies(&elem, &self.g.defs()) {
+                    let bound = ops::copies(&elem, &self.g.defs());
+                    let owns = if matches!(bound, Err(ops::Why::Bound(..))) { "may own" } else { "owns" };
+                    // (Through a read-only view, an element can't be taken.)
+                    let read_only = matches!(&s.ty, Type::Slice(_, crate::types::View::Const) | Type::Ptr(_, crate::types::View::Const));
+                    let how = if read_only {
+                        "go through the indexes (`for i in 0..xs.len`) and use `&xs[i]`, a view of each"
+                    } else {
+                        "go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out"
+                    };
+                    let each = if owns == "owns" { crate::names::a_type(&t) } else { crate::names::a_code(&t) };
+                    let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is {each}, which {owns} memory")).note(None, how);
+                    if let Err(ops::Why::Bound(p, b)) = bound {
                         let (help, fix) = self.bound_fix(p, b);
                         d = d.note(None, format!("`{}` isn't `Copy`, so it may own memory", self.g.params[p].name)).help(help.clone()).fix(help, fix);
                     }

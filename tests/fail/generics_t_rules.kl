@@ -59,7 +59,7 @@ fn main() {}
 // error: generics_t_rules.kl:13:11: error: can't match on a value of type T (match works on integers, bools, enums, structs, tuples and strings)
 // error: generics_t_rules.kl:19:5: error: cannot cast T to i64 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
 // error: generics_t_rules.kl:23:7: error: type T has no field `len`
-// error: generics_t_rules.kl:27:9: error: `for` can't give `x` the elements by value: each is a T, which owns memory
+// error: generics_t_rules.kl:27:9: error: `for` can't give `x` the elements by value: each is a `T`, which may own memory
 // error: generics_t_rules.kl:35:14: error: `for` over a `Range<T>` needs its ends to be of an integer type, and a type parameter can't promise that
 // error: generics_t_rules.kl:40:21: error: a T can't be passed through `...` to the C function `printf`: a type parameter has no C type
 // error: generics_t_rules.kl:44:31: error: a `Result` can't hold both an owner (T) and a view (*i64)

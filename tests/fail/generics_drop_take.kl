@@ -1,0 +1,124 @@
+// The drop warning (D23) and `take`: `take` leaves the zero value, which
+// owns nothing, so assigning to the place it emptied drops nothing (the
+// review's m1: `let old = take(&p.a); p.a = v; old`, the idiom chapter 6
+// recommends, warned). The place must be emptied on every path to the
+// assignment, with no write through a view and no call in between.
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+fn replace<A>(p: *Pair<A, i64>, v: A) -> A {
+    let old = take(&p.a);
+    p.a = v;
+    old
+}
+
+fn replace2<A>(p: *A, v: A) -> A {
+    let old = take(p);
+    *p = v;
+    old
+}
+
+fn other_field<A>(p: *Pair<A, A>, v: A) -> A {
+    let old = take(&p.a);
+    p.b = v;
+    old
+}
+
+fn one_branch<A>(p: *Pair<A, i64>, v: A, c: bool) -> Option<A> {
+    let old = if c { Some(take(&p.a)) } else { None };
+    p.a = v;
+    old
+}
+
+fn refill<A>(p: *Pair<A, i64>, v: A, w: A) -> Pair<A, A> {
+    let old = take(&p.a);
+    let back = put(p, w);
+    p.a = v;
+    Pair { a: old, b: back }
+}
+
+fn put<A>(p: *Pair<A, i64>, w: A) -> A {
+    let old = take(&p.a);
+    p.a = w;
+    old
+}
+
+// `free` is shallow (milestone D): freeing a box of a `T` leaks it for an
+// owner (the review's m3), but not a box whose value was moved out or
+// taken. (An array isn't warned of: a generic container empties one with
+// `take` element by element, then frees it.)
+fn free_box<T>(b: box T) {
+    free(b);
+}
+
+fn free_all<T>(xs: [dyn]T) {
+    free(xs);
+}
+
+fn free_moved<T>(b: box T) -> T {
+    let v = *b;
+    free(b);
+    v
+}
+
+fn free_taken<T>(b: box T) -> T {
+    var c = b;
+    let v = take(&*c);
+    free(c);
+    v
+}
+
+// The drop warning at the `?` or `return` that drops the value (the
+// review's n2), with the parameter's article (n3); the use-after-move
+// help doesn't ask for a bound the parameter has (N2).
+fn parse<E>(ok: bool, e: E) -> Result<i64, E> {
+    if ok { Ok(1) } else { Err(e) }
+}
+
+fn chain<E>(a: bool, e1: E, e2: E) -> Result<i64, E> {
+    let x = parse(a, e1)?;
+    let y = parse(a, e2)?;
+    Ok(x + y)
+}
+
+fn first_some<T>(a: Option<T>, b: Option<T>) -> Option<T> {
+    if let Some(x) = a {
+        return Some(x);
+    }
+    b
+}
+
+fn twice<U: Clone>(x: U) -> (U, U) {
+    (x, x)
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    let r = &xs[0];
+    append(&xs, 2);
+    print(*r, "\n");
+}
+
+// no-error: generics_drop_take.kl:13
+// no-error: generics_drop_take.kl:19
+// no-error: generics_drop_take.kl:44
+// no-error: generics_drop_take.kl:57
+// no-error: generics_drop_take.kl:62
+// no-error: generics_drop_take.kl:69
+// no-error: generics_drop_take.kl:83:1
+// no-error: generics_drop_take.kl:90:1
+// no-error: (with `U: Clone`)
+// error: generics_drop_take.kl:25:5: warning: the `A` here is overwritten without being moved
+// error: generics_drop_take.kl:23:16: note: `A` isn't `Copy`, so for an `A` that owns memory (a String, a `[dyn]` array) this leaks
+// error: generics_drop_take.kl:31:5: warning: the `A` here is overwritten without being moved
+// error: generics_drop_take.kl:38:5: warning: the `A` here is overwritten without being moved
+// error: generics_drop_take.kl:53:5: warning: `free` frees the box, not the `T` in it
+// error: generics_drop_take.kl:78:1: warning: `e` (an `E`) is dropped here without being moved
+// error: generics_drop_take.kl:81:13: warning: `e2` (an `E`) is dropped here without being moved
+// error: generics_drop_take.kl:88:9: warning: `b` (an `Option<T>`) is dropped here without being moved
+// error: generics_drop_take.kl:93:10: note: `U` isn't `Copy`, so a `U` may own memory (a String, a `[dyn]` array), and using it moves it
+// error: help: require `U: Copy`, or copy it with `clone(x)`
+// error: generics_drop_take.kl:101:5: error: cannot append to `xs` while a view of `xs[..]` is in use

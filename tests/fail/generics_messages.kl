@@ -1,0 +1,65 @@
+// The messages of generic code (the reviews' n1, n3-n6, m4, N2): no
+// cascade of "can't infer" after an argument's own error; a mismatch of
+// generic types said as one; methods of a range of a type parameter
+// refused as `for` over one is; the parameter's own name and the right
+// article; `free`'s note only for a type parameter; an array length naming
+// one, in `[x; n]` too; no `take` suggested through a read-only slice.
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+fn f<T>(x: *const T) {}
+
+fn keep<T>(r: Range<T>) -> Range<T> {
+    r
+}
+
+fn has<T>(r: Range<T>, x: T) -> bool {
+    r.contains(x)
+}
+
+fn len<T>(r: Range<T>) -> i64 {
+    r.len()
+}
+
+fn eq_r<E>(r: Result<i64, E>) -> i64 {
+    r.unwrap()
+}
+
+fn each<T>(xs: []const T) -> i64 {
+    var n = 0;
+    for x in xs {
+        n += 1;
+    }
+    n
+}
+
+fn release<T>(p: Pair<T, i64>) {
+    free(p);
+}
+
+fn rep<T: Copy>(x: T) -> [4]T {
+    [x; size_of(T)]
+}
+
+fn main() {
+    let v: str = "a";
+    f(&v);
+    let r = keep(1 as u8..=9);
+}
+
+// error: generics_messages.kl:19:7: error: `contains` of a `Range<T>` needs its ends to be of an integer type, and a type parameter can't promise that
+// error: generics_messages.kl:23:7: error: `len` of a `Range<T>` needs its ends to be of an integer type
+// error: generics_messages.kl:27:7: error: `unwrap` of a `Result<i64, E>`
+// error: a generic function may do with an `E` only what its bounds allow
+// error: generics_messages.kl:32:9: error: `for` can't give `x` the elements by value: each is a `T`, which may own memory
+// error: note: go through the indexes (`for i in 0..xs.len`) and use `&xs[i]`, a view of each
+// error: generics_messages.kl:39:10: error: `free` takes an owner
+// error: generics_messages.kl:43:9: error: an array's length can't depend on a type parameter: Kl has no const generics
+// error: generics_messages.kl:48:8: error: can't take a pointer to `v`, a str variable
+// error: generics_messages.kl:49:18: error: mismatched types: expected Range<T>, found RangeInclusive<u8>
+// no-error: can't infer
+// no-error: unknown type `T`
+// no-error: may stand for a type that owns nothing
+// no-error: take(&xs[i])

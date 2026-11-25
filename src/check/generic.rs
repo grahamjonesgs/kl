@@ -295,12 +295,60 @@ impl FnChecker<'_> {
                 xs[i] = Some(x);
             }
         }
+        // An argument already reported (its type holds an error): the
+        // parameters it would have given aren't reported again (the
+        // review's n1 and N2).
+        if map.iter().any(Option::is_none) && xs.iter().flatten().any(|x| x.ty.contains_error()) {
+            return None;
+        }
+        // An argument of another generic type than its parameter's
+        // (`RangeInclusive<u8>` for a `Range<T>`) is a mismatch, not a
+        // parameter nothing says (the review's n1).
+        if map.iter().any(Option::is_none) {
+            for (i, x) in xs.iter().enumerate() {
+                let Some(x) = x else { continue };
+                if let (Some(want), Some(got)) = (self.generic_head(&params[i]), self.generic_head(&x.ty))
+                    && want != got
+                {
+                    let msg = format!("mismatched types: expected {}, found {}", self.show(&params[i]), self.show(&x.ty));
+                    self.diags.push(Diag::error(args[i].span, msg));
+                    return None;
+                }
+            }
+        }
         let targs = self.settle(gens, map, what, span)?;
         Some((targs, xs.into_iter().map(Option::unwrap).collect()))
     }
 
     /// The type arguments found, each known and storable; or the error
     /// "can't infer" (plan §23.2 step 4).
+    /// The generic type `t` is an instance of (a built-in's or the
+    /// program's), if it is one: which template, to tell two apart.
+    fn generic_head(&self, t: &Type) -> Option<(u8, usize)> {
+        let d = self.g.defs();
+        match t {
+            Type::Struct(id) => {
+                let s = &d.structs[*id];
+                match (&s.generic, &s.inst) {
+                    (Some((b, _)), _) => Some((0, *b as usize)),
+                    (_, Some((tm, _))) => Some((1, *tm)),
+                    _ if !s.params.is_empty() => Some((1, *id)),
+                    _ => None,
+                }
+            }
+            Type::Tagged(id) | Type::Enum(id) => {
+                let e = &d.enums[*id];
+                match (&e.generic, &e.inst) {
+                    (Some((b, _)), _) => Some((2, *b as usize)),
+                    (_, Some((tm, _))) => Some((3, *tm)),
+                    _ if !e.params.is_empty() => Some((3, *id)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn settle(&mut self, gens: &[ParamId], map: TArgs, what: &str, span: Span) -> Option<Vec<Type>> {
         let missing: Vec<&str> = gens.iter().zip(&map).filter(|(_, a)| a.is_none()).map(|(p, _)| self.g.params[*p].name.as_str()).collect();
         if !missing.is_empty() {
@@ -436,7 +484,7 @@ impl FnChecker<'_> {
         self.diags.push(
             Diag::error(span, format!("{what} needs `{n}: {}`", b.name()))
                 .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
-                .note(None, "a generic function may do with a `T` only what its bounds allow, so that every type its callers give works")
+                .note(None, format!("a generic function may do with {} only what its bounds allow, so that every type its callers give works", crate::names::a_code(&n)))
                 .help(help.clone())
                 .fix(help, fix),
         );

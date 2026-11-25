@@ -464,11 +464,7 @@ impl Globals {
                 // A length can't depend on a type parameter (milestone U).
                 let names: Vec<&str> = sc.params.iter().map(|&p| self.params[p].name.as_str()).collect();
                 if !names.is_empty() && expr_names_type(n, &names) {
-                    diags.push(
-                        Diag::error(n.span, "an array's length can't depend on a type parameter: Kl has no const generics")
-                            .note(None, "a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance")
-                            .help("use a `[dyn]T` (`alloc([]u8, size_of(T))` makes a `box []u8` of that length)"),
-                    );
+                    diags.push(length_names_param(n.span));
                     return Type::Error;
                 }
                 let len = self.array_len(n, diags);
@@ -931,6 +927,17 @@ pub fn a_type(t: &str) -> String {
     // (`u8` is said "you eight": a u8.)
     let an = t.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) && !t.strip_prefix('u').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
     format!("{} {t}", if an { "an" } else { "a" })
+}
+
+/// A type's name in backquotes with its article: "an `Option<T>`", "a
+/// `T`". A one-letter name (a type parameter's) is said as its letter: "an
+/// `E`", "an `S`", "a `U`".
+pub fn a_code(t: &str) -> String {
+    let an = match t.as_bytes() {
+        [c] if c.is_ascii_uppercase() => b"AEFHILMNORSX".contains(c),
+        _ => a_type(t).starts_with("an "),
+    };
+    format!("{} `{t}`", if an { "an" } else { "a" })
 }
 
 /// Is every view a value of type `t` holds a `str` (so that, from a
@@ -2522,9 +2529,17 @@ impl Globals {
     }
 }
 
+/// The error for an array length naming a type parameter (`[size_of(T)]u8`,
+/// `[x; size_of(T)]`).
+pub fn length_names_param(at: Span) -> Diag {
+    Diag::error(at, "an array's length can't depend on a type parameter: Kl has no const generics")
+        .note(None, "a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance")
+        .help("use a `[dyn]T` (`alloc([]u8, size_of(T))` makes a `box []u8` of that length)")
+}
+
 /// Does the expression `e` (an array's length) write one of the type
 /// names `names` (in `size_of(T)`, `align_of(T)`, `offset_of(T, f)`)?
-fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
+pub fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
     fn ty(t: &TypeExpr, names: &[&str]) -> bool {
         match &t.kind {
             TypeExprKind::Name(n) => names.contains(&n.as_str()),

@@ -57,7 +57,7 @@ fn main() {
 // warning: generics_drop.kl:9:1: warning: `b` (a `T`) is dropped here without being moved
 // warning: `T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks
 // warning: help: return or store it, give it back to the caller, or require `T: Copy`
-// warning: generics_drop.kl:20:5: warning: this value (a `Option<T>`) is discarded without being moved
+// warning: generics_drop.kl:20:5: warning: this value (an `Option<T>`) is discarded without being moved
 // warning: generics_drop.kl:24:5: warning: the `T` here is overwritten without being moved
 // warning: generics_drop.kl:33:5: warning: `z` (a `T`) is dropped here without being moved: it gets a new value
 // warning: generics_drop.kl:42:1: warning: `v` (a `T`) is dropped here without being moved
