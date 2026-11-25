@@ -8541,8 +8541,10 @@ first). At each type:
    seen gives "no method `area` on `Point`" with "the trait `shapes.Shape`
    has it: add `use shapes;`" and the fix.
 
-So with `impl Shape for box Node` and `impl Shape for Node`, `b.area()` on
-a `b: box Node` is the box's; `(*b).area()` is the node's. An `impl` on
+So with `impl<T: Shape> Shape for box T` and `impl Shape for Node`,
+`b.area()` on a `b: box Node` is the box's; `(*b).area()` is the node's.
+(The first version wrote `impl Shape for box Node`, which §25.7's rule
+refuses as one instance of `box _`: corrected in the build, B1 below.) An `impl` on
 `*raw _` takes the raw pointer itself as its receiver's target (`self` is
 a `*const *raw T`), so calling it needs no `unsafe`; only following the
 pointer inside the method does. A receiver that is an integer literal
@@ -9424,9 +9426,8 @@ finding.
   completion.
 
 Status: designed (W0, 4a317eb), reviewed (0 BLOCKER, 5 MAJOR, 21 MINOR, 13
-NIT) and revised (this version; §25.19), on branch `traits` (from
-`generics`, U as reviewed and fixed; `generics` has since gained U20,
-6ee1e98, to be merged before W6). Nothing is built.
+NIT) and revised (this version; §25.19), on branch `traits`; **built**
+(W1 to W6, §25.20), to be reviewed.
 
 ### 25.19 The design review
 
@@ -9574,3 +9575,137 @@ in WD3), WD4 (shadowable: followed), WD5 (followed: m1, m11, m12), WD6
 m16, m4), WD11 (followed: m4, m14), WD14 (followed: m7), WD15 (followed:
 M4, M5), WD16 (kept, with `drop` per instance: m10), WD17 (names kept, keys
 opaque: m8), WD22 (followed: nothing new reserved, `<` added).
+
+### 25.20 What was built
+
+On branch `traits` (from `generics`; `generics` merged, d3b6032, and main
+with U merged, d55e389), in the design's steps:
+
+- **W1** 3559d44: declarations and the prelude: `trait` (contextual),
+  trait `impl`s and `#[derive(...)]` parsed with every refusal of §25.2;
+  the trait table (the prelude's nine first), `Bounds` over `TraitId`s,
+  supertraits (no cycles); the `impl`s' heads, the orphan rule, overlap,
+  built-in methods' names, signatures against the trait's (the missing
+  methods with their fix); `Type::Formatter`; lib/prelude.kl and
+  lib/cmp.kl loaded with every program under `$prelude`/`$cmp`, a
+  program's own `cmp.kl` taken without ambiguity, prelude names hidden by
+  a program's own. tests: fail/traits_syntax, traits_decl, traits_orphan;
+  run/traits_shadow, traits_shadow_device; fmt round trips.
+- **W2a** 02ea039: method lookup (§25.8), `Trait.m`, `T.m`, `Self.m`,
+  `Type.m`, `i64.m`, function values; provided bodies and `impl`s checked;
+  view targets and the one-input rule in traits; `Func::trait_decl` for
+  the view sources; the expansive-cycle test's trait edges; `drop(x)`
+  (`H::Drop`) resolved like any name; `owns`'s `Drop` arm. tests:
+  fail/traits_calls, traits_views, traits_loans, traits_recursion,
+  traits_messages, traits_unseen.
+- **W2b, W2c** bb517bc (one commit): the predicates' stop at user
+  `impl`s in every walk (`Why::ImplBound`, `Why::UserEq`), `bool` ordered,
+  derived and implemented orders, a C-like enum's own `==`, the `impl` and
+  derive rules (§25.3, §25.4), operations running user code as calls for
+  the global-owner rule and the handler rules; `Formatter` only behind a
+  view, `f.write`/`f.write_debug`. tests: fail/traits_globals,
+  traits_handlers, traits_impls, traits_drop, traits_drop_moves,
+  traits_formatter; run/traits_wd15 (the review's t/wd15.kl, U's output).
+- **W3a** ed8ca3f: monomorphization of trait calls (mono_traits.rs
+  `resolve_method`, `builtin_op`), `Trait<Type>.m` names and symbols, DWARF;
+  D23's warning's `drop(x)` help. tests: run/traits_basic, traits_views,
+  traits_modules; tests/debug/traits.
+- **W3b** e1490fe: the helpers calling the program's implementations
+  (`Program::impl_fns`), the comparison helper `@kl.cmp.N`, the shortcuts
+  off. tests: run/traits_prelude, traits_panic, traits_derive,
+  traits_every; hw/traits_irq.
+- **W3c** 4c963ff: the drop helper `@kl.drop.N` with the zero test, the
+  formatter sink, the nested panic (klrt.c), `drop` in handlers per
+  instance. tests: run/traits_drop (clean under `--leak-check`),
+  traits_panic_fmt, traits_tour (§25.1's program); fail/traits_handler_drop.
+- **W4** 4d44d4e: the language server (go to implementation, completion
+  of trait methods and of traits as bounds, the outline, names of `impl`
+  methods), klc doc's "Traits" section and "The prelude" group;
+  tests/lsp/traits; run/traits_many and the cost (below).
+- **W5** 81643a2: Vim, VS Code (0.7.0), the guide's and klc doc's
+  highlighters.
+- **W6**: this section, OPEN_ITEMS, README, the guide (chapter 11
+  "Traits", the later chapters renumbered), board-native.sh.
+
+**Invariant 1 as built.** tests/ir.sums: every hash recorded before W is
+unchanged; the new programs' were added (traits_derive's moved once
+inside W, when lib/cmp.kl's doc comment moved the line numbers its IR
+holds). tests/fail outputs (every program's diagnostics diffed against
+U's klc at each step): D23's warning and `free`'s box warning gained the
+help line "`drop(x)` frees a value and everything it owns"; "klc's
+built-in libraries are:" lists `cmp`; `<` on bools is accepted
+(operator_errors' expectation changed to `// no-error:`); and, for
+programs U refused, two texts changed: the "unknown bound" error's note
+(now "a bound is a trait: one of the prelude's (...) or one this file
+declares or brings in", U's said "user traits come with milestone W"),
+`<` on an unordered struct or enum of the program's gains the help and
+fix `#[derive(PartialOrd)]`, and a method of a seen trait called on a
+type parameter without its bound is U's missing-bound error ("the method
+`clone` needs `T: Clone`") where U said "has no method". klc doc's
+built-ins page: "The prelude" for "Bounds", with `Drop`, `drop` and
+`Formatter`; `bool`'s entries in `PartialOrd`/`Ord`.
+
+**The cost** (§25.16, measured on the PC): tests/run/traits_many.kl (one
+trait, 30 types implementing it, a generic function at each, a derived
+order on each) against the same program written by hand (30 area
+functions, 30 comparisons by hand): IR 105,646 bytes against 165,082;
+`klc build` 0.09 s at -O0 and 0.50 s at -O2 both, peak memory 95 MB and
+103 MB both; `.text` on x86-64 52,472 bytes against 63,512 at -O0 (one
+comparison helper per type against the hand-written ones) and 55,626 both
+at -O2, on klausscpu-linux 68,724 both at -O2. The prelude's fixed cost:
+`klc build hello.kl --emit-ll`, best of 20, 1.2 ms before W and 4.4 ms
+with the prelude (a debug klc), 1.4 MB more peak memory; the IR is the
+same bytes.
+
+**Decided in the build** (decided by Claude, for Graham to review):
+
+- **B1.** §25.8's `impl Shape for box Node` contradicted §25.7's head rule
+  (it is one instance of `box _`): built as §25.7 says, written `impl<T:
+  Shape> Shape for box T`; §25.8 corrected.
+- **B2.** Every call of a trait's method is, in the typed tree, a call of
+  the trait's declaration with `Self` its first type argument, on a
+  concrete type as on a parameter; only mono.rs resolves it (one function,
+  `resolve_method`), the checker resolving only for the editor (hover and
+  go to definition reach the `impl`'s method). So no `H::TraitCall`: the
+  checkers see an ordinary call with the trait's signature.
+- **B3.** The symbol of an `impl`'s method or a provided body's instance
+  has the trait's module in front, not the `impl`'s (`"kl.shapes::Shape
+  <geo.Point>.area"`): one implementation per (trait, type) makes it
+  unique either way, and it needs no module table in the program.
+- **B4.** A built-in or derived `partial_cmp`/`cmp` and every derived
+  order are one comparison helper per type returning -1, 0, 1 or 2
+  (unordered); `lt` ... on a derived type are the provided bodies calling
+  it; `!=` at the top calls a user `ne`, inside other values a field's
+  `eq` (Rust's derived `PartialEq`).
+- **B5.** `drop` in a handler is decided per instance by a check after
+  monomorphization (`handler_drops`) rather than by `contexts`
+  substituting type arguments along the calls: the same answer, and
+  simpler; the error is at the handler, with a note at the `drop`.
+- **B6.** An inherent method reached through a view or a box comes before
+  a trait's method of the box itself (R's lookup kept); they differ only
+  with an `impl` for `box T`.
+- **B7.** A trait's method can't be called on a `str` or another view
+  (its `self` would be a view of a view): `"b".cmp(&s)` is refused; a
+  String's is fine.
+- **B8.** An operation's values held across a user implementation are
+  read-only views (`xs[..] == xs[..]` with a user `eq` is accepted).
+- **B9.** klc's own lib/cmp.kl, in klc's checkout, is the internal `$cmp`
+  when a file beside it uses `cmp` (its doc examples).
+- **B10.** The missing-methods error is reported by the checker (it needs
+  the source text for its fix), after the declarations' errors.
+- **B11.** W2b and W2c share a commit (their changes interleaved in
+  check.rs); W1 and W2 refused trait code with "checked from W2 on" /
+  "compiled from W3 on" errors until the step that builds it.
+
+**Not done, or done in part** (for the review): the language server's
+rename of a trait's method across `impl`s and of traits, references
+through generic calls and from `==`/`<`/`print` to the user's `impl`,
+signature help's receiver form on trait calls, completion of the missing
+methods inside an `impl`, hover on a derive's names and on `drop`; klc
+doc's per-type "Trait implementations" and "Automatic" sections and the
+`impl`s of other modules on a trait's page; the quick fix inserting
+`drop(x);` for D23's warning; the `private_in_public` check for a private
+trait as a `pub` function's bound or a `pub` trait's supertrait; the
+`traits_names` run test (the names are checked by tests/debug/traits and
+tests/ir.sums).
+
