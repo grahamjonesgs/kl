@@ -269,6 +269,9 @@ b296ebcd09f411e9 klausscpu-none tests/run/ffi_wait_c_global/main.kl
 a64179082912df22 x86_64-linux tests/run/fibonacci.kl
 2f27df7bb2c7b670 klausscpu-linux tests/run/fibonacci.kl
 a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
+39b99225dc6521e1 x86_64-linux tests/run/fixes_review_formatter_pass.kl
+c473b05ddcb5f37f klausscpu-linux tests/run/fixes_review_formatter_pass.kl
+4c19f095ec5e6c05 klausscpu-none tests/run/fixes_review_formatter_pass.kl
 7223563b60603127 x86_64-linux tests/run/fixes_review_trait_fns.kl
 fb022c258d537bed klausscpu-linux tests/run/fixes_review_trait_fns.kl
 3b97229592ca0b87 klausscpu-none tests/run/fixes_review_trait_fns.kl

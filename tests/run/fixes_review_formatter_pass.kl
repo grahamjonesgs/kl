@@ -1,0 +1,29 @@
+// Milestone X's review (MINOR 6): a function returning the `*Formatter`
+// it was given, and a function type doing so, work as before milestone X
+// (only a type holding a `*Formatter` inside another is refused).
+
+struct P { x: i64 }
+
+fn pass(f: *Formatter) -> *Formatter { f }
+
+fn twice(f: *Formatter, via: fn(*Formatter) -> *Formatter, x: i64) {
+    let g = via(f);
+    g.write(x, x);
+}
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        let g = pass(f);
+        g.write(self.x, " ");
+        twice(g, pass, self.x + 1);
+    }
+}
+
+fn main() {
+    print(P { x: 1 }, "\n");
+    let s = format(P { x: 4 });
+    print(s.len, " ", s, "\n");
+}
+
+// out: 1 22
+// out: 4 4 55
