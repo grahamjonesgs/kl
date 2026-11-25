@@ -150,6 +150,22 @@ impl Piece {
     fn is_close(&self) -> bool {
         matches!(self.tok, Some(Tok::RParen | Tok::RBracket | Tok::RBrace))
     }
+
+    /// The `<` of a generic parameter or argument list (M1: indented like
+    /// a bracket, though it isn't one for `mate`).
+    fn opens_angle(&self) -> bool {
+        self.tok == Some(Tok::Lt) && self.role == Role::AngleOpen
+    }
+
+    /// How many lists the token closes: a `>` (or `>=`) one, a `>>` (or
+    /// `>>=`) up to two.
+    fn angles_closed(&self) -> usize {
+        match self.tok {
+            Some(Tok::Gt | Tok::Ge) if self.role == Role::AngleClose => 1,
+            Some(Tok::Shr | Tok::ShrEq) if self.role == Role::AngleClose => 2,
+            _ => 0,
+        }
+    }
 }
 
 /// The column after `text` written from column `col`.
@@ -424,17 +440,23 @@ impl Layout {
     /// `;`, `,`, `{` or `}`) is one level deeper still, unless it starts
     /// with `{`.
     fn indents(&mut self) {
-        // (piece, level, is a brace)
-        let mut open: Vec<(usize, usize, bool)> = Vec::new();
+        // (piece, level, kind)
+        #[derive(PartialEq, Clone, Copy)]
+        enum Kind {
+            Paren,
+            Brace,
+            Angle,
+        }
+        let mut open: Vec<(usize, usize, Kind)> = Vec::new();
         let mut last_tok: Option<Tok> = None;
         self.indent = vec![0; self.lines.len()];
         for li in 0..self.lines.len() {
             let first = &self.pieces[self.lines[li].items[0]];
-            let level = if first.is_close() {
+            let level = if first.is_close() || first.angles_closed() > 0 {
                 open.last().map_or(0, |o| o.1)
             } else {
                 let base = open.last().map_or(0, |o| o.1 + 1);
-                let in_braces = open.last().is_none_or(|o| o.2);
+                let in_braces = open.last().is_none_or(|o| o.2 == Kind::Brace);
                 let cont = in_braces
                     && !first.is(&Tok::LBrace)
                     && last_tok.as_ref().is_some_and(|t| !matches!(t, Tok::Semi | Tok::Comma | Tok::LBrace | Tok::RBrace));
@@ -445,15 +467,23 @@ impl Layout {
                 let k = self.lines[li].items[idx];
                 let Some(t) = self.pieces[k].tok.clone() else { continue };
                 match t {
-                    Tok::LParen | Tok::LBracket => open.push((k, level, false)),
+                    Tok::LParen | Tok::LBracket => open.push((k, level, Kind::Paren)),
                     Tok::LBrace => {
                         let l = self.brace_level(k);
-                        open.push((k, l, true));
+                        open.push((k, l, Kind::Brace));
                     }
                     Tok::RParen | Tok::RBracket | Tok::RBrace => {
                         open.pop();
                     }
-                    _ => {}
+                    Tok::Lt if self.pieces[k].opens_angle() => open.push((k, level, Kind::Angle)),
+                    _ => {
+                        // A `>>` closes two lists when two are open.
+                        let mut n = self.pieces[k].angles_closed();
+                        while n > 0 && open.last().is_some_and(|o| o.2 == Kind::Angle) {
+                            open.pop();
+                            n -= 1;
+                        }
+                    }
                 }
                 // An attribute's `]` (milestone H) ends it as `;` ends a
                 // statement: the item after it isn't a continuation.
@@ -535,7 +565,7 @@ impl Layout {
         for (li, line) in self.lines.iter().enumerate() {
             let first = &self.pieces[line.items[0]];
             let mut blank = if li == 0 { 0 } else { line.blank.min(1) };
-            if first.is_close() {
+            if first.is_close() || first.angles_closed() > 0 {
                 blank = 0;
             }
             if li > 0 {
