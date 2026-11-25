@@ -101,7 +101,7 @@ A body may do with a `T` only what its bounds allow:
 | Bound | Lets the body, on a `T` | Which types have it |
 |---|---|---|
 | `Copy` | use a value and keep it (assignment, passing and returning copy; `xs[i]` and `*p` read by value; `for x in xs`; `[x; n]`) | those that own no memory and have no `Drop` (chapter 11) |
-| `Clone` | `clone(x)` | all but views and types holding an `os.File` |
+| `Clone` | `clone(x)` | all but views, types holding an `os.File`, and types with a `Drop` but no `impl Clone` of their own, or holding one (chapter 11) |
 | `PartialEq` | `==`, `!=` | all but types holding a union, and raw slices outside `unsafe` |
 | `Eq` | (nothing more: `==` is an equivalence) | `PartialEq` without f64 |
 | `PartialOrd` | `<`, `<=`, `>`, `>=` | integers, `bool`, f64, strings and sequences of integers, and structs and enums that `derive` it or implement it (chapter 11) |
@@ -371,7 +371,8 @@ fn main() {
 ```
 
 Give it back to the caller instead, `drop` it (the warning's help line:
-`drop(x)` frees a value and everything it owns, chapter 6), or require
+`drop(x)` frees a value and everything it owns, chapter 6; it is given
+only where `drop` is the prelude's, not in a module with its own), or require
 `T: Copy` (the warning's quick fix adds it). `take` leaves the empty value, so
 `let old = take(&p.a); p.a = v;` replaces a value without a warning, for an element too, at a constant
 index or at a local index not written in between
@@ -417,6 +418,13 @@ fn main() {}
 ```text error
 `deeper` gives `T` the type `[1]T` on a path that comes back to it
 ```
+
+The same holds when the cycle runs through an `impl` of yours: a call of
+its method, or an operation that runs it (`==`, `<`, `clone`, `drop`,
+printing) on a type holding a parameter, when that `impl` calls back with
+a bigger type (an `eq` that compares a `Wrap<Wrap<T>>`). The error is at
+the operation: `` `==` gives `T` the type `Wrap<T>` on a path that comes
+back to it ``.
 
 ## Not yet
 

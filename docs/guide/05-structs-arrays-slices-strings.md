@@ -463,7 +463,8 @@ binary, or padded to a width, there is the `fmt` library (chapter 12).
 A struct that should print differently says how, with an `impl Display`
 (a trait, chapter 11): its `fmt` is given a `*Formatter`, and `f.write`
 takes anything `print` does. `print`, `format` and `append` then use it
-for the struct at the top; inside another value (`Some(p)`, a field, an
+for the struct at the top, also through a view or a box of it (`print(&p)`,
+as Rust prints `&x`); inside another value (`Some(p)`, a field, an
 array) it prints as above, unless it also has an `impl Debug`:
 
 ```kl

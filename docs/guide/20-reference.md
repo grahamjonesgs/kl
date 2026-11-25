@@ -362,7 +362,8 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   has no C name); no `where`, default type arguments, const
   generics or generic constants; no `for` over a `Range<T>` of a type
   parameter. A call cycle that gives a type parameter ever bigger types
-  (`f<T>` calling `f<[1]T>`) is refused.
+  (`f<T>` calling `f<[1]T>`) is refused, also when it runs through an
+  `impl` of yours that `==`, `<`, `clone`, `drop` or printing calls.
 - Where Kl differs from Rust: every type is `Display`; `==` on a `box T`
   compares addresses; `Copy` is structural (a type that owns no memory and has no `Drop`).
 
@@ -399,8 +400,16 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
 - **Calls**: `x.m()` (the type's own methods, then a function-typed field,
   then the methods of the traits the file sees; two traits with `m`: write
   `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
-  `T.f()` and `Self.f()` on a type parameter, `Type.m(&x)`, and `Trait.m`
-  or `Type.m` as a function value. A trait's methods are found only in
+  `T.f()` and `Self.f()` on a type parameter, `Type.m(&x)` (`Type` may be a
+  generic type named bare, `Wrap.area(&w)`: `Self` is inferred from the
+  arguments), and `Trait.m` or `Type.m` as a function value. A view of a
+  box (`*box Node`) calls the box's `impl`. A trait method whose `impl`
+  has bounds the type's arguments lack is that bound's error (`` `i64`
+  isn't `Shape`, which `Stack<i64>.nm` needs of `T` ``), not "has no
+  method". On a built-in type, "has no method" says why when a trait the
+  file sees has a method of that name: a trait's method can't be called on
+  a `str`, a view; or `` `size` is a method of the trait `Size`, which a
+  `bool` doesn't implement ``. A trait's methods are found only in
   files that see it: its module, or one that `use`s it.
 - Dispatch is static: no `dyn Trait`, no trait objects, no vtables. An
   enum with a variant for each type and a `match` stands in.
@@ -414,9 +423,16 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   prelude's; the eight bounds' names can't be used for items.
 - **`Formatter`**: a built-in type, only behind a `*Formatter` (the
   parameter of `fmt`); `f.write(a, b, ...)` writes values as `print` shows
-  them at the top, `f.write_debug(a, b, ...)` as inside another value.
-  `print`, `format`, `append` show a value with `Display`, a value inside
-  another with `Debug`; a type's own `Display` is its `Debug`. A generic
+  them at the top, `f.write_debug(a, b, ...)` as inside another value. A
+  `Formatter` is used only through `*Formatter`: `f.write`,
+  `f.write_debug`, a local copy of the view and passing it on to a
+  `*Formatter` parameter; `*f`, `take(f)`, `swap`, `Some(f)`, a tuple
+  holding it, `==`, `<`, `clone`, `append` and a `Formatter` as or in a
+  type argument are errors. `print`, `format`, `append`, `os.eprint` and
+  `f.write` show a value with `Display`, a value inside another with
+  `Debug`; at the top, a view or box (or a chain of them) of a value with
+  its own `Display` shows that `Display`; a type's own `Display` is its
+  `Debug`. A generic
   type's `Debug`/`Display` `impl` may bound its parameters only by `Debug`
   and `Display`.
 - **Equality and order**: structs and enums are `PartialEq` by content
@@ -427,11 +443,22 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   variant, then fields) and `#[derive(Ord)]` (which needs `PartialOrd`), or
   an `impl PartialOrd`/`impl Ord`. `#[derive(Copy, Clone, PartialEq, Eq,
   Debug)]` only checks; `Display`, `Drop`, your traits and unions can't be
-  derived. `bool` is ordered.
+  derived. `bool` is ordered. A derived `cmp` calls each field's `cmp`;
+  `partial_cmp`, `<`, `lt`... use the fields' `partial_cmp`.
+- **`Clone`**: `clone(x)`, `x.clone()` and `Clone.clone(&x)` agree. A `Copy`
+  instance (also of a generic type with its own `impl Clone`) is copied,
+  and the `impl` never runs for it. A type with a `Drop`, or holding one
+  (a field, element, variant's value or box's target), is `Clone` only by
+  its own `impl Clone`: `clone`, `T: Clone` and `#[derive(Clone)]` refuse
+  it otherwise.
 - **`drop(x)`**: takes any value by move, runs its `Drop` (not on the zero
   value) and frees what it owns, depth first in declaration order; a view
   or a raw pointer is an error, a value that owns nothing a warning. A
-  type with a `Drop`, or holding one, is move-only (it owns). `x.drop()`
+  type with a `Drop`, or holding one, is move-only (it owns). An `impl
+  Drop` is for every instance and takes no bounds (`impl<T: Copy> Drop for
+  G<T>` and `impl Drop for G<i64>` are errors); a field's `Drop` runs after
+  the outer type's. In a handler `drop` is heap use only for a type that
+  owns memory. `x.drop()`
   and `Drop.drop(&x)` are errors, `drop` is not a function value, a user
   `fn drop` of the file or an import hides it. `free` stays shallow; no
   drop at the end of a scope.
@@ -786,7 +813,8 @@ DIR (default `kldoc`): `index.html`, a page per module (FILE.kl's, the
 modules it uses and klc's libraries it uses), `builtins.html` and a page of
 each module's source. It documents `pub` items (all with `--private`, never
 `test fn`s or handlers): functions, structs and fields, enums and
-variants, constants and variables, a type's methods under it, and every
+variants, constants and variables, a type's methods and trait
+implementations under it, a trait's `impl`s of every module, and every
 device as a table of registers. The program must parse and its modules be
 found, but it isn't type-checked: signatures are shown as written. The
 pages are self-contained (styles, script and logo inside; no network) and
@@ -1041,11 +1069,16 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` operator `<` can't be applied to Pt `` | `#[derive(PartialOrd)]` on `Pt`, or write `impl PartialOrd` |
 | `` `Named` can't be `Copy`: its field `name` owns memory `` | `Copy` is checked, not made: drop the derive |
 | `` `Dbg` implements `Debug` twice `` | a derive and an `impl` (or two of either) of one trait |
+| `` `impl Drop for G<T>` can't bound `T`: a `Drop` is for every `G<T>` `` | remove the bounds; cleanup that needs one goes in a method called before `drop` |
+| `` `clone` can't copy a `CBuf`: it has a `Drop`, and a copy of its bytes would run its `drop` twice `` | `impl Clone for CBuf`, or lend the value |
+| `` `D` can't be `Clone`: it has a `Drop` `` (`#[derive(Clone)]`) | remove the derive and write `impl Clone for D` |
+| `` `==` gives `T` the type `Wrap<T>` on a path that comes back to it `` | keep the type arguments the same around the cycle (also `<`, `clone`, `drop`, printing) |
 | `` `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns `` | write `drop(x)` |
 | `` `drop` frees what an owner holds, and a `str` is a view, which owns nothing `` | drop an owner; `free` a raw pointer in `unsafe` |
 | `` the `every` handler drops a `String` here, through generic code, and that frees memory `` | no `drop` of a type that owns memory in a handler |
 | `` a view of `L`, a top-level variable that owns memory, is in use across this call to the `impl Display for P` that `print` may run `` | finish with the view before printing a type with its own `impl` |
 | `` a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt` `` | write with `f.write(...)` in a `fmt` |
+| `` a `*Formatter` can't be held in another value ``, `` a `Formatter` can't be a type argument ``, `` `==` can't be applied to a `*Formatter` `` | use `f` only as above: write to it, or pass it to another `fmt` |
 | `` `f` is an os.File, which owns an open file `` | a File moves, and `close` takes it: open the file again, or lend it (`*os.File`) |
 | `` `clone` can't copy an os.File `` | a copy would close the file twice: lend the File instead |
 | `can't point to this u32: it is in the field `len` of the packed struct `H`, which may be misaligned` | copy the field into a local, and assign it back |
@@ -1093,12 +1126,21 @@ error: mismatched types: expected [3]i64, found [2]i64
   is skipped on an all-zero value (a live value that is all zero leaks:
   give the type a flag field, like `os.File`'s `open`), `x.drop()` and
   `drop` as a function value are errors, a long chain of `box`es is dropped
-  by recursion, `Drop` can't be a bound, and no trait method crosses to C.
+  by recursion, `Drop` can't be a bound, an `impl Drop` takes no bounds (it
+  is for every instance), a type with a `Drop` isn't `Clone` unless it has
+  an `impl Clone`, and no trait method crosses to C.
   `fmt` returns nothing and has no widths or flags; no view of a
   top-level owner may be in use across a `print`, `==` or `clone` of a type
   with its own `impl` of `Display`, `PartialEq` or `Clone` (the `impl` may
   free or grow it), and such an `impl` is code in any handler that prints,
   compares or clones its type.
+- **Traits** (chapter 11): `Wrap.area`, a generic type's bare name not
+  called, is refused as a function value (write `Wrap.area(&w)`, or name an
+  instance). `assert_ne` calls the type's `ne`, where Rust's `assert_ne!`
+  uses `==`: they differ only when a type's `eq` and `ne` disagree. `Ord`'s
+  `max`, `min` and `clamp` (`lib/prelude.kl`) compare with `<`, where
+  Rust's use `cmp`: they differ only when a type's own `PartialOrd` and
+  `Ord` disagree.
 - **`Option` and `Result`** (chapter 9): `?` converts no error type into
   another; they can't cross to C; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a

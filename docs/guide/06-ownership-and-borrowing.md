@@ -486,7 +486,8 @@ then the parts are freed. Two rules, both explained in chapter 11:
 a `Drop` is never run on the *zero value* (all bytes zero: what `take` and
 `alloc` leave behind, so an element emptied with `take` isn't cleaned up
 twice), and a type with a `Drop` is an owner, so it moves, and a copy can't
-be dropped twice:
+be dropped twice (nor is it `Clone` unless you write an `impl Clone`, which
+makes a copy its `drop` can clean up):
 
 ```kl fail
 struct Conn { id: i64 }

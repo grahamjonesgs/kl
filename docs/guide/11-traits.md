@@ -161,6 +161,7 @@ it up in. The calls above are, in Rust's spelling:
 | `T.unit()`, `Self.unit()` | a bound's associated function | `T::unit()` |
 | `Square.area(&s)`, `Square.unit()` | the type's function, found through its `impl` | `Square::area(&s)` |
 | `Shape.area(&s)` | the trait's method, `Self` from the receiver | `Shape::area(&s)` |
+| `Wrap.area(&w)` | the same for a generic type named bare (`Wrap<T>`), its arguments inferred from the arguments | `Wrap::area(&w)` |
 | `Shape.unit()` | `Self` from the type expected (`let s: Square = ...`) | `Shape::unit()` |
 | `Rect.area`, `Shape.area` | a function value, as for any method | the same |
 
@@ -193,6 +194,10 @@ add the bound: `fn twice<T: Shape>`
 `Blob` isn't `Shape`, which `total` needs of `T`
 a `Blob` has no `impl Shape`
 ```
+
+A method of a trait whose `impl` has bounds that the type's arguments
+lack is reported as that bound's error, at the call: `` `i64` isn't
+`Shape`, which `Stack<i64>.nm` needs of `T` ``, not "has no method".
 
 Bounds join with `+` (`T: Shape + Display`). A bound on `Drop` is refused
 (every type can be given to `drop`, below), and there is no `where`: bounds
@@ -354,7 +359,8 @@ allowed, with errors that say why:
 An `impl` for a `box` is written with its parameter, `impl<T: Shape> Shape
 for box T`; `impl Shape for box Node` is one instance of `box _`, which the
 rule above refuses. For `b: box Node`, `b.area()` calls the box's `impl`
-when there is one, and `(*b).area()` the node's.
+when there is one, and `(*b).area()` the node's. A view of a box (`p: *box
+Node`) calls the box's `impl` too.
 
 ## The prelude's traits
 
@@ -382,8 +388,10 @@ a function called `drop`) hide the prelude's, as in Rust.
 
 `print`, `format` and `append` show a value at the top with `Display`, and
 every value inside another one (a field, an element, `Some(...)`, the
-values of `assert_eq`) with `Debug`. A type's own `Display` is its
-`Debug`, which is the automatic Kl form of chapter 5. An `impl` changes one
+values of `assert_eq`) with `Debug`. A view or a box at the top of `print`
+(or a chain of them) shows its target, so it prints with the target's own
+`Display`, as Rust prints `&x`; inside another value it is `Debug` again.
+A type's own `Display` is its `Debug`, which is the automatic Kl form of chapter 5. An `impl` changes one
 or the other, and the method is handed a `*Formatter`, which is where the
 output goes: a built-in type with two methods, `write` and `write_debug`,
 that take any number of values of any type, as `print` does.
@@ -434,12 +442,21 @@ it is 21 C now
 - `fmt` returns nothing: printing can't fail. There are no widths or
   flags; `fmt.hex` and the like (chapter 12) give a String to write.
 - A `Formatter` is not a value. It can't be made, stored, compared or
-  printed, only used behind the `*Formatter` that `fmt` is given.
+  printed, only used behind the `*Formatter` that `fmt` is given: with
+  `f.write` and `f.write_debug`, in a local copy of the view (`let g =
+  f;`), and passed on to a `*Formatter` parameter (a helper, or another
+  value's `fmt`: `Display.fmt(&self.x, f)`). Refused, each with an error
+  that says so: `*f`, `take(f)`, `swap`, `Some(f)` or a tuple holding
+  it, `==`, `<`, `clone` and `append` on it, and a `Formatter` as or in a
+  type argument.
 - A generic type's `Debug` and `Display` may bound its parameters only by
   `Debug` and `Display` (`impl<T: Display> Display for Stack<T>`), so that
   every value still prints. Printing allocates nothing unless your `fmt`
   does, and a `fmt` that prints `self` with its own trait recurses without
-  end (klc warns where it sees that).
+  end (klc warns where it sees that, also for `f.write(self)` and
+  `f.write(*self)`). Only a panic inside your own `fmt` starts a new
+  line; a checked build's nested panic in klc's own printing (a `use after
+  free` found while a panic prints its values) continues the line.
 
 A program that has its own `Formatter` type can't write `*Formatter` in
 such an `impl` in that file, and klc says so.
@@ -495,8 +512,18 @@ never calls `eq`: a pattern tests the variant, so `match x { Level.Low =>
 ... }` and `x == Level.Low` can differ for a type whose `eq` isn't the
 variants'.
 
-An `impl Clone` makes `clone(x)` call yours. A type that is `Copy` is
-cloned by copying, so it can't have its own.
+An `impl Clone` makes `clone(x)` call yours; `x.clone()` and
+`Clone.clone(&x)` agree with it. A type that is `Copy` is cloned by
+copying, so a non-generic one can't have its own. A generic type's `impl`
+(`impl<T: Clone> Clone for Wrap<T>`) is not run for an instance that is
+`Copy` (`Wrap<i64>`): that is copied, in every form of the call.
+
+A type with a `Drop`, or holding one (a field, an element, a variant's
+value, a box's target), is `Clone` only by an `impl Clone` of its own, as
+in Rust, since a copy of its bytes would run its `drop` twice. `clone`,
+`x.clone()`, `T: Clone`, `#[derive(Clone)]` and an array, `Option` or box
+of such a type are refused otherwise, with the fix: `` `clone` can't copy a
+`CBuf`: it has a `Drop` `` and "implement `Clone` for `CBuf`".
 
 ### `PartialOrd` and `Ord`: ordering your types
 
@@ -543,7 +570,10 @@ true Some(Less)
 
 `#[derive(PartialOrd)]` orders a struct by its fields in order, the first
 that differs deciding, and an enum by its variants' order and then by what
-they hold. `#[derive(Ord)]` also needs `PartialOrd` (derive both: `Ord`
+they hold. As in Rust, a derived `cmp` calls each field's `cmp` (the
+field type's own `Ord`, else klc's total order), and `partial_cmp`, `<` and
+`lt` use the fields' `partial_cmp`; `cmp` never gives an invalid `Ordering`.
+`#[derive(Ord)]` also needs `PartialOrd` (derive both: `Ord`
 alone is an error with that fix) and a total order, so a struct with an
 `f64` field derives `PartialOrd` only, as `Reading` does: `x.partial_cmp(&y)`
 is an `Option<cmp.Ordering>`, `None` when a NaN is in the way.
@@ -640,7 +670,7 @@ closing 0
 closing 7
 ```
 
-Three rules to know:
+Four rules to know:
 
 - **A `Drop` never runs on the zero value** (a value whose bytes are all
   zero). `take` leaves one, `alloc` gives one and `[]` and `null` are zero,
@@ -652,11 +682,19 @@ Three rules to know:
   twice.)
 - **A type with a `Drop` is move-only**, as a type that owns memory is:
   `let b = a;` moves, and using `a` is an error. A struct holding one by
-  value is move-only too. So a handle can't be copied and dropped twice.
+  value is move-only too. It isn't `Clone` unless you implement it (above).
+  So a handle can't be copied and dropped twice.
 - **You can't call `drop` as a method**: `x.drop()` and `Drop.drop(&x)`
   are errors that say to write `drop(x)`, since the cleanup without the
   freeing would leave `x` usable, and the next `drop` would run it twice.
   `drop` isn't a function value either.
+- **An `impl Drop` is for every instance and takes no bounds.** `impl<T:
+  Copy> Drop for G<T>` is an error (`` `impl Drop for G<T>` can't bound
+  `T`: a `Drop` is for every `G<T>` ``), as is one for a single instance
+  (`impl Drop for G<i64>`): its `drop` could otherwise run on a `T` that
+  lacks what it assumes. Cleanup that needs a bound goes in a method of
+  an `impl` with the bound, called before `drop`. A field's `Drop` runs
+  after the outer type's `drop`, when both have one.
 
 `drop` is an ordinary name that a program may define itself (`pub fn
 drop(c: box Cell)`): a local, a parameter, the file's own items and
@@ -759,7 +797,10 @@ a `T` when the instance owns memory. An `impl` elsewhere in the program
 can thus make code that was fine before stop compiling. The error is
 where the heap is used, at the `format` or `free` inside the `impl`, with
 a note at the handler that reaches it (chapter 18); a generic `drop` is
-the exception, reported at the handler, with a note at the `drop`.
+the exception, reported at the handler, with a note at the `drop`. `drop`
+counts as heap use only when the type owns memory: a type with only a
+`Drop` may be dropped in a handler, by hand or in generic code, and its
+`drop` body is checked as code the handler calls.
 
 ## Not there
 
@@ -778,5 +819,10 @@ the exception, reported at the handler, with a note at the `drop`.
   naming the trait, `Trait.f()`, where the expected type says which `Self`
   is meant (`let x: Square = Zero.zero();`).
 
-The reference (chapter 20) has the grammar, and `klc doc` has a section for
-each trait in your program, and the prelude's on the built-ins page.
+The reference (chapter 20) has the grammar. `klc doc` has a section for
+each trait in your program, listing the `impl`s of every module, and
+the entry of each struct, union and enum lists its trait implementations
+(its derives and `impl`s, from any module); the built-ins page shows each
+prelude trait's declaration and which methods an `impl` must write and
+which are provided. Write `#[derive(...)]` on the line before its item:
+`klc fmt` moves it there.

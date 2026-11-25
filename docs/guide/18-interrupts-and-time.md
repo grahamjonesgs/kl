@@ -218,9 +218,12 @@ errors, so you find out early:
   when the program has an `impl Shape` that allocates or frees, even if
   that `impl` is in another module: it is the worst case over the program's
   `impl`s, and an `impl` added elsewhere can make a handler stop compiling.
-  `drop(x)` frees, so a handler can't use it either, but a generic `drop`
-  of a `T` counts only for instances that own memory or have a `Drop`
-  (`cmp.max` of two integers is fine in a handler, of two Strings it isn't).
+  `drop(x)` frees, so a handler can't use it either when the type owns
+  memory; a type with only a `Drop` can be dropped there, by hand or in
+  generic code, and its `drop` is checked as code the handler calls (it
+  may not allocate or free). A generic `drop` of a `T` counts only for
+  instances that own memory (`cmp.max` of two integers is fine in a
+  handler, of two Strings it isn't).
 
 ```kl fail
 struct Temp { deg: i64 }

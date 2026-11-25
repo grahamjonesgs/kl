@@ -567,7 +567,10 @@ are self-contained HTML, with nothing fetched from the network, so they
 can be copied anywhere. Items that aren't `pub` are left out (the page
 says how many); `--private` shows them too. A module's devices become
 tables of their registers: offsets, addresses, access modes, fields and
-attributes.
+attributes. A type's entry lists its trait implementations (its derives
+and `impl`s, from any module), a trait's entry the `impl`s of every module,
+and the built-ins page shows each prelude trait's declaration, with the
+methods an `impl` must write and those that are provided.
 
 ```sh
 klc doc main.kl                  # kldoc/index.html, main.html, geometry.html, ...

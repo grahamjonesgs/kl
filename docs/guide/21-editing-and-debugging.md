@@ -339,6 +339,10 @@ A file whose lines end with a lone CR (old Mac line endings, no LF) isn't
 formatted: convert it to LF or CR LF first. Files with CR LF become LF on
 disk; in the editor a CR LF document keeps CR LF.
 
+A `#[derive(...)]` goes on the line before its item: `#[derive(PartialOrd)]
+struct P { ... }` on one line becomes two (a comment after the attribute
+stays on its line). Other attributes (`#[repr(C)]`) stay where they are.
+
 From the command line:
 
 ```sh
@@ -469,8 +473,9 @@ doesn't work on KlaussCPU.
 A method is named as it is written after its type: `Point.len` in a
 backtrace (`shapes.Rect.area` for a module's type), and `b Point.len` or
 `breakpoint set --name Point.len` stops in it. As for any function, a
-breakpoint by name stops before the parameters are stored, so `self`
-shows its value from the first line on. A method nothing calls isn't in the
+breakpoint by name stops before the parameters are stored, so `frame
+variable *self` there can read garbage: use a line breakpoint
+(`b file.kl:12`) to see `self`. A method nothing calls isn't in the
 program, so there is nothing to stop in. One clash of names is possible:
 the program's `Counter.bump` (a method) and a function `bump` of a module
 named `Counter` (used by another module) are both `Counter.bump` to the
@@ -498,7 +503,11 @@ Shape<Square>.area` stops in `Square`'s `area` (also when it is reached
 through `total<Square>`), `b Shape<geo.Point>.area` in a module's type's,
 and a provided method has one for each type that uses it
 (`Shape<Square>.describe`). A breakpoint on a line of a provided body
-stops in each of those instances that has code there. The same rules of
+stops in each of those instances that has code there. klc's own drop and
+comparison functions are named for their type, `drop<Holder>` (what
+`drop(x)` runs for a `Holder`) and `cmp<Version>` (a derived or built-in
+order), with no source line: `bt` from a `Drop`'s `drop` or a field's
+`partial_cmp` shows them, and `b drop<Holder>` stops in one. The same rules of
 names as for generics apply (no spaces, `Pair<i64,bool>`), and `frame
 variable` in a `fmt` shows `self` and the values as elsewhere; a
 `Formatter` has nothing to show.

@@ -2656,11 +2656,18 @@ fn main() {
   the top with `Display` and inside another with `Debug`; a user `impl
   PartialEq` replaces the automatic `==` everywhere (including the `==`
   of types holding it); `bool` is ordered; structs and enums are ordered
-  by `#[derive(PartialOrd, Ord)]` or an `impl`, and not otherwise.
+  by `#[derive(PartialOrd, Ord)]` or an `impl`, and not otherwise (a
+  derived `cmp` calls each field's `cmp`, `partial_cmp` and `<` the
+  fields' `partial_cmp`). At the top, a view or box of a value with its own
+  `Display` prints with it. A `Formatter` is used only through a
+  `*Formatter`: `f.write`, a local copy, passing it on; nothing else.
+  `clone(x)`, `x.clone()` and `Clone.clone(&x)` agree, and a `Copy`
+  instance is copied whatever the generic `impl Clone` says.
 - **Deep drop**: `drop(x)` frees everything `x` owns, depth first, each
   `Drop` first; a `Drop` never runs on an all-zero value (what `take` and
-  `alloc` leave); a type with a `Drop` is move-only. `free` stays shallow
-  and nothing drops at the end of a scope. The drop warning (U) gained
+  `alloc` leave); a type with a `Drop` is move-only, and `Clone` only by
+  its own `impl Clone`; an `impl Drop` takes no bounds and is for every
+  instance. `free` stays shallow and nothing drops at the end of a scope. The drop warning (U) gained
   the help line "`drop(x)` frees a value and everything it owns".
 - **Not there**: generic traits, associated types and constants, `dyn`,
   `impl Trait` types, `where`, blanket impls, `unsafe trait`, a trait
@@ -2668,7 +2675,7 @@ fn main() {
 - **Handlers and globals**: a user `Display`, `PartialEq`, `Clone` or trait
   method runs where the operation does, so the handler (no heap) and
   global-owner (no view of a top-level owner across the call) rules follow
-  the program's `impl`s; `drop` in a handler is decided per instance.
+  the program's `impl`s; `drop` in a handler is heap use only for a type that owns memory.
 - **Tools**: the language server (hover, go to definition and
   implementation, completion, rename, references, quick fixes for missing
   methods, `use`, `derive`), `klc doc` (a section per trait, "The prelude"),
