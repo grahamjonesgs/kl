@@ -5768,7 +5768,11 @@ range_overlap (N5: the panic's text after a full integer cover) changed,
 17 lines of the new programs added. The board kits rebuilt from the clean
 tree after Q2-29 (tests/board.sh normal and `KL_CHECKED=1`,
 tests/board-baremetal.sh normal and checked, target/kl-native.tar.gz).
-Still to do: the board run, the merge.
+Merged 6add01a (2026-11-25). Board: before the review, Linux 540/540
+normal and checked and the board's klc 83/83; with the review's fixes,
+Linux 552/552 normal and checked, the board's klc 83/83 (`klc build --lib`
+included), /usr/bin/klc updated; bare metal 10/11 normal and checked
+(reaction waited for switch 0, which was up: it needs a person).
 
 The history before the review: Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
