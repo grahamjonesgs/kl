@@ -1,0 +1,86 @@
+// The review of milestone W (core m-5): an operation that runs the
+// program's `impl` (`==`, `<`, `clone`, `drop`, printing) on a type
+// holding a parameter makes instances as a trait call does, so a cycle
+// through one that makes each type bigger is D11's error, at the
+// operation, not the 32-level backstop.
+use cmp;
+
+struct Wrap<T> { t: T }
+
+impl<T: PartialEq + Copy> PartialEq for Wrap<T> {
+    fn eq(self, other: *const Wrap<T>) -> bool {
+        let a = Wrap { t: *self };
+        let b = Wrap { t: *other };
+        a == b
+    }
+}
+
+struct Ord1<T> { t: T }
+
+impl<T: PartialEq + Copy> PartialEq for Ord1<T> {
+    fn eq(self, other: *const Ord1<T>) -> bool {
+        true
+    }
+}
+
+impl<T: PartialOrd + Copy> PartialOrd for Ord1<T> {
+    fn partial_cmp(self, other: *const Ord1<T>) -> Option<cmp.Ordering> {
+        let a = Ord1 { t: *self };
+        if a < a {
+            return None;
+        }
+        None
+    }
+}
+
+struct Cl<T> { t: T, n: i64 }
+
+impl<T: Clone> Clone for Cl<T> {
+    fn clone(self) -> Cl<T> {
+        if self.n > 0 {
+            let w = Cl { t: Cl { t: clone(self.t), n: 0 }, n: self.n - 1 };
+            let c = clone(w);
+            let _ = c.n;
+        }
+        Cl { t: clone(self.t), n: self.n }
+    }
+}
+
+struct Dr<T> { t: T, n: i64 }
+
+impl<T> Drop for Dr<T> {
+    fn drop(var self) {
+        if self.n > 0 {
+            let w = Dr { t: Dr { t: take(&self.t), n: 0 }, n: self.n - 1 };
+            drop(w);
+        }
+    }
+}
+
+struct Pr<T> { t: T }
+
+impl<T: Debug> Debug for Pr<T> {
+    fn fmt(self, f: *Formatter) {
+        var v: [dyn]Pr<Pr<T>> = [];
+        f.write(v);
+        free(v);
+    }
+}
+
+fn main() {
+    let w = Wrap { t: 5 };
+    print(w == w, "\n");
+    let o = Ord1 { t: 1 };
+    print(o < o, "\n");
+    let c = Cl { t: format("x"), n: 3 };
+    let c2 = clone(c);
+    drop(Dr { t: format("x"), n: 3 });
+    print([Pr { t: 1 }], "\n");
+}
+
+// error: traits_review_a_operator_cycle.kl:14:9: error: `==` gives `T` the type `Wrap<T>` on a path that comes back to it: each instance would need a bigger one, without end
+// error: traits_review_a_operator_cycle.kl:29:12: error: `<` gives `T` the type `Ord1<T>` on a path that comes back to it
+// error: traits_review_a_operator_cycle.kl:42:21: error: `clone` gives `T` the type `Cl<T>` on a path that comes back to it
+// error: traits_review_a_operator_cycle.kl:55:13: error: `drop` gives `T` the type `Dr<T>` on a path that comes back to it
+// error: traits_review_a_operator_cycle.kl:65:9: error: `write` gives `T` the type `Pr<T>` on a path that comes back to it
+// no-error: nested too deeply

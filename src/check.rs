@@ -241,7 +241,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
     linux_library_uses(&g, diags);
-    // Polymorphic recursion and expanding types (milestone U, D11).
+    // Polymorphic recursion and expanding types (milestone U, D11), also
+    // through the operations that run the program's `impl`s (milestone W,
+    // the review's m-5).
+    traits::operation_edges(&g, &funcs);
     generic::expansion(&g, diags);
     if diags.has_errors() {
         return None;

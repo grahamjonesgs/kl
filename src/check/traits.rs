@@ -485,41 +485,142 @@ impl FnChecker<'_> {
     /// bare parameter `U`, non-growing edges from `U` to the provided
     /// bodies' `Self` and to every `impl`'s parameters.
     pub(super) fn trait_edges(&mut self, t: TraitId, st: &Type, span: Span) {
-        let d = self.g.defs();
-        let what = self.g.trait_name(t);
-        let mut edges = Vec::new();
-        match st {
-            Type::Param(u) => {
-                let sp = self.g.traits.defs[t.0].self_param;
-                edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone() });
-                for im in self.g.traits.impls.iter().filter(|im| im.trait_ == t) {
-                    for &q in &im.params {
-                        edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone() });
-                    }
-                }
-            }
-            _ => {
-                if let Some(im) = self.g.traits.impl_for(t, st, &d) {
-                    let args = crate::names::head_args(st, &d);
-                    for (q, a) in im.params.iter().zip(&args) {
-                        let mut ps = Vec::new();
-                        super::generic::params_of(a, &d, &mut ps);
-                        for p in ps {
-                            edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone() });
-                        }
-                    }
-                }
-                // A provided body's `Self`, from the parameters `st` holds.
-                let sp = self.g.traits.defs[t.0].self_param;
-                let mut ps = Vec::new();
-                super::generic::params_of(st, &d, &mut ps);
-                for p in ps {
-                    edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone() });
+        let edges = trait_edges_of(self.g, t, st, span, self.g.trait_name(t));
+        self.g.expansion_edges.borrow_mut().extend(edges);
+    }
+}
+
+/// `FnChecker::trait_edges`'s edges for a call of trait `t`'s method on
+/// `Self` = `st` at `span` (said as `what`).
+fn trait_edges_of(g: &Globals, t: TraitId, st: &Type, span: Span, what: String) -> Vec<crate::names::Edge> {
+    let d = g.defs();
+    let mut edges = Vec::new();
+    match st {
+        Type::Param(u) => {
+            let sp = g.traits.defs[t.0].self_param;
+            edges.push(crate::names::Edge { from: *u, to: sp, growing: false, span, what: what.clone(), arg: st.clone() });
+            for im in g.traits.impls.iter().filter(|im| im.trait_ == t) {
+                for &q in &im.params {
+                    edges.push(crate::names::Edge { from: *u, to: q, growing: false, span, what: what.clone(), arg: st.clone() });
                 }
             }
         }
-        self.g.expansion_edges.borrow_mut().extend(edges);
+        _ => {
+            if let Some(im) = g.traits.impl_for(t, st, &d) {
+                let args = crate::names::head_args(st, &d);
+                for (q, a) in im.params.iter().zip(&args) {
+                    let mut ps = Vec::new();
+                    super::generic::params_of(a, &d, &mut ps);
+                    for p in ps {
+                        edges.push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone() });
+                    }
+                }
+            }
+            // A provided body's `Self`, from the parameters `st` holds.
+            let sp = g.traits.defs[t.0].self_param;
+            let mut ps = Vec::new();
+            super::generic::params_of(st, &d, &mut ps);
+            for p in ps {
+                edges.push(crate::names::Edge { from: p, to: sp, growing: *st != Type::Param(p), span, what: what.clone(), arg: st.clone() });
+            }
+        }
     }
+    edges
+}
+
+/// The expansive-cycle test's edges of the operations that run the
+/// program's implementations (the review's m-5): `==`, `<`, `cmp`,
+/// `clone`, `drop`, printing and `append` on a value of a type holding a
+/// type parameter make instances as trait calls do, so they get the edges
+/// a trait call gets, at each part their helper visits (mono_traits.rs
+/// `need`): a part with the program's `impl` (a `Drop`'s parts too), and a
+/// part that is a bare parameter (every `impl` of the trait). A program
+/// without its own `impl`s of a trait gets none for it.
+pub(super) fn operation_edges(g: &Globals, funcs: &[(usize, hir::Func)]) {
+    use crate::ast::BinOp;
+    let d = g.defs();
+    let written = |t: TraitId| g.traits.impls.iter().any(|im| im.trait_ == t && !im.derived);
+    let mut edges = Vec::new();
+    for (_, f) in funcs {
+        crate::own::walk_block(&f.body, &mut |e| {
+            let mut ops: Vec<(TraitId, &str, &Type)> = Vec::new();
+            match &e.kind {
+                H::Equal(ne, a, _) => ops.push((TraitId::PartialEq, if *ne { "!=" } else { "==" }, &a.ty)),
+                H::Order(op, a, _) => {
+                    let w = match op {
+                        BinOp::Lt => "<",
+                        BinOp::Le => "<=",
+                        BinOp::Gt => ">",
+                        _ => ">=",
+                    };
+                    ops.push((TraitId::PartialOrd, w, &a.ty));
+                }
+                H::Cmp(total, a, _) => {
+                    ops.push((TraitId::PartialOrd, if *total { "cmp" } else { "partial_cmp" }, &a.ty));
+                    if *total {
+                        ops.push((TraitId::Ord, "cmp", &a.ty));
+                    }
+                }
+                H::Clone(x) => ops.push((TraitId::Clone, "clone", &x.ty)),
+                H::Drop(x) => ops.push((TraitId::Drop, "drop", &x.ty)),
+                H::Print(xs, to) => {
+                    let (skip, w) = match to {
+                        hir::PrintTo::Formatter(_) => (1, "write"),
+                        hir::PrintTo::Format => (0, "format"),
+                        hir::PrintTo::Err => (0, "os.eprint"),
+                        hir::PrintTo::Panic(_) => (0, "panic"),
+                        _ => (0, "print"),
+                    };
+                    for x in xs.iter().skip(skip) {
+                        ops.push((TraitId::Debug, w, &x.ty));
+                        ops.push((TraitId::Display, w, &x.ty));
+                    }
+                }
+                H::Append(p, xs) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) => {
+                    for x in xs {
+                        ops.push((TraitId::Debug, "append", &x.ty));
+                        ops.push((TraitId::Display, "append", &x.ty));
+                    }
+                }
+                _ => {}
+            }
+            for (t, w, ty) in ops {
+                if !written(t) || !crate::types::has_param(ty, &d) {
+                    continue;
+                }
+                // The parts the operation's helper visits.
+                let mut todo = vec![ty.clone()];
+                let mut seen: Vec<Type> = Vec::new();
+                while let Some(x) = todo.pop() {
+                    if seen.contains(&x) || !crate::types::has_param(&x, &d) {
+                        continue;
+                    }
+                    seen.push(x.clone());
+                    let user = crate::types::user_impl_of(&x, t, &d).filter(|&i| !g.traits.impls[i].derived);
+                    match &x {
+                        Type::Param(_) => {
+                            edges.extend(trait_edges_of(g, t, &x, e.span, w.to_string()));
+                            continue;
+                        }
+                        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user.is_some() => {
+                            edges.extend(trait_edges_of(g, t, &x, e.span, w.to_string()));
+                            if t != TraitId::Drop {
+                                continue;
+                            }
+                        }
+                        _ => {}
+                    }
+                    match &x {
+                        Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+                        Type::Tagged(id) => todo.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+                        Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, _) | Type::Ptr(e, _) => todo.push((**e).clone()),
+                        _ => {}
+                    }
+                }
+            }
+        }, &mut |_| {});
+    }
+    g.expansion_edges.borrow_mut().extend(edges);
 }
 
 impl FnChecker<'_> {
