@@ -353,8 +353,8 @@
           }
         },
         {
-          "comment": "Dev.reg.trigger() / x.method(): a call after a dot",
-          "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "comment": "Dev.reg.trigger() / x.method() / x.method.<T>(): a call after a dot",
+          "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\(|\\s*\\.\\s*<[^()]*>\\s*\\()",
           "captures": {
             "1": { "name": "punctuation.accessor.kl" },
             "2": { "name": "entity.name.function.kl" }
@@ -391,7 +391,7 @@
         },
         {
           "name": "entity.name.function.call.kl",
-          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*\\()"
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*\\(|\\s*\\.\\s*<[^()]*>\\s*\\()"
         }
       ]
     },

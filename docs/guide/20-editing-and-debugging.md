@@ -113,7 +113,9 @@ one target and wrong for another.
 - **The outline** (and Go to Symbol, Ctrl+Shift+O) lists the functions,
   methods (as `Point.len`), structs and their fields, enums and their
   variants, devices with their
-  registers, top-level variables and handlers.
+  registers, top-level variables and handlers. A generic function's or
+  type's entry shows its type parameters and bounds
+  (`fn<T: Copy, E: Debug>(r: Result<T, E>) -> ...`).
 
 The server rechecks the whole program on every change; for a thousand lines
 that takes a few milliseconds.
@@ -197,8 +199,11 @@ and never change klc's libraries.
 Generic code (chapter 10): hover on a generic function or
 type shows its type parameters and bounds, on a call the type arguments it
 gives (`T = i64`), on a type parameter its bounds and item; completion
-offers the bounds after `T:` or `+`, the type parameters as types, and
-after `s.` on an instance the methods whose `impl`'s bounds it meets; F2
+offers the bounds after `T:` or `+` in a declaration's list, the type
+parameters as types (also while a signature is being typed), after
+`Stack.<i64>.` the type's items, and after `s.` on an instance the
+methods whose `impl`'s bounds it meets; signature help works after
+`f.<T>(`; a method's hover names its bounded `impl`; F2
 renames a type parameter within its item; the light bulb adds a missing
 bound where the parameter is declared (`T` to `T: PartialEq`) and turns
 Rust's `f::<T>(...)` into `f.<T>(...)`.
@@ -403,10 +408,18 @@ by that name stops in both. Rename one, or break by file and line.
 An instance of generic code is named with its type arguments, without
 spaces: `max<i64>`, `Stack<i64>.push`, `coll.Stack<geo.Point>.push` in a
 backtrace, and `b max<i64>` stops in that instance (lldb takes the name as
-written). A breakpoint on a line of a generic body has a location in each
-instance, and stops in all of them. An instance's type shows as written,
-`(Stack<i64>) s = { items = len=1 ... }`, a generic enum's value as its
-variant, `Node(...)`.
+written). The function names are in a symbol's form: no space after a
+comma (`Pair<i64,bool>.swap_ab`, `id<(i64,i64)>`), `->` without spaces
+(`id<fn(i64)->i64>`), and a colon where a type has a word before it
+(`id<box:i64>` for `box i64`, `id<*raw:u8>`, `id<*const:u8>`). lldb shows
+the types of values with spaces, `(Pair<i64, bool>) p`, so a name copied
+from `frame variable` into `b` finds nothing: write the symbol's form,
+`b Pair<i64,bool>.swap_ab`. A breakpoint on a line of a generic body has
+a location in each instance that has code on that line (a function that
+only returns an aggregate may have none there: the copy is attributed to
+the closing `}`), and stops in all of them. An instance's type shows as
+written, `(Stack<i64>) s = { items = len=1 ... }`, a generic enum's value
+as its variant, `Node(...)`.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

@@ -2818,7 +2818,8 @@ src/ide.rs recording what the checker resolves. It gives:
   items;
 - document symbols: the document's own functions, structs and their
   fields, enums and their variants, devices with their registers,
-  top-level variables, handlers;
+  top-level variables, handlers (a generic item's detail has its type
+  parameters and bounds);
 - formatting (Z): `textDocument/formatting` and `rangeFormatting` give
   the edits `klc fmt` makes, one per changed run of lines (a range: the
   runs touching its lines, if those alone keep the document's tokens);

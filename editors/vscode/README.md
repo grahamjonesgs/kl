@@ -48,10 +48,12 @@ no npm, no build step.
   `Display`) as types; hover on a generic item shows its type parameters
   and bounds, on a call its type arguments (`T = i64`), on a type
   parameter its bounds; completion offers the bounds after `T:`, type
-  parameters as types, and after `s.` on an instance the methods whose
-  bounds it meets; F2 renames a type parameter; the light bulb adds a
-  missing bound. The debugger names instances as written
-  (`b max<i64>`, `Stack<i64>`).
+  parameters as types (also while a signature is being typed), after
+  `Stack.<i64>.` the type's items, and after `s.` on an instance the
+  methods whose bounds it meets; signature help works after `f.<T>(`;
+  `f.<T>(` is highlighted as a call; F2 renames a type parameter; the
+  light bulb adds a missing bound. The debugger names instances as
+  written (`b max<i64>`, `Stack<i64>`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

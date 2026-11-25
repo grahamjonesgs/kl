@@ -390,8 +390,8 @@ are two functions, with the code each would have written by hand, and a
 generic function no one calls costs nothing. The instances' names show
 their arguments: `max<i64>`, `Stack<i64>.push`, `coll.Stack<geo.Point>`,
 in messages and in the debugger (`b max<i64>` sets a breakpoint there; a
-breakpoint on a line of a generic body stops in every instance,
-chapter 20).
+breakpoint on a line of a generic body stops in every instance that has
+code on that line, chapter 20).
 
 A function that calls itself with ever bigger type arguments would need
 infinitely many instances, and is refused where it is written:

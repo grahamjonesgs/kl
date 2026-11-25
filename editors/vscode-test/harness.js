@@ -80,6 +80,7 @@ globalThis.check = (name, got, want) => {
   if (g === w) passes++; else { failures++; print('FAIL ' + name + '\n  got:  ' + g + '\n  want: ' + w); }
 };
 globalThis.requireExt = (rel) => load(normalize(dir + '/' + rel));
+globalThis.readText = readText;
 globalThis.Buffer = Buffer;
 const loop = new GLib.MainLoop(null, false);
 Promise.resolve(new Function(readText(ARGV[1]))()).then(() => {

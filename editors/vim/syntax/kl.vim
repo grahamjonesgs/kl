@@ -61,7 +61,9 @@ syn match klTypeName "\<[A-Z]\w*\>"
 " Option's and Result's variants, written bare; `x?` returns early
 syn keyword klVariant Some None Ok Err
 syn match klOperator "?"
-syn match klFnDecl   "\<fn\>\s\+\zs\h\w*"
+" (a lookbehind: `\zs` after `fn` lost to the keyword at the same place, so a
+" generic function's name `max` of `fn max<T>(` was never coloured)
+syn match klFnDecl   "\(\<fn\s\+\)\@<=\h\w*"
 syn keyword klDeclKw fn
 syn match klTypeDecl "\<\(struct\|enum\)\>\s\+\zs\h\w*"
 syn keyword klDeclKw struct enum
@@ -74,6 +76,9 @@ syn match klCall     "\<[a-z_]\w*\ze\s*("
 syn match klProp     "\.\s*\zs[a-z_]\w*"
 syn match klVariant  "\(\<[A-Z]\w*\.\)\@<=[A-Z]\w*\>"
 syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*("
+" `max.<i64>(1, 2)` and `s.map_a.<String>(f)`: a call with written type arguments
+syn match klCall     "\<[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
+syn match klCall     "\.\s*\zs[a-z_]\w*\ze\s*\.\s*<[^()]*>\s*("
 
 " Contextual words (only highlighted where they are syntax)
 syn match klContext "\<shared\ze\s\+var\>"

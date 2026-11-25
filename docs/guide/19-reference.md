@@ -330,7 +330,8 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   body with the types filled in). The bounds: `Copy`, `Clone`,
   `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`; their
   operations and which types have each are in chapter 10 and
-  on `klc doc`'s built-ins page. Their names can't name anything else.
+  on `klc doc`'s built-ins page. They can't name an item, a module or a type parameter (a local, a
+  parameter, a field or an enum variant may be called `Copy` or `Ord`).
 - Type arguments are found from a call's arguments, then the type its
   result must have, then the arguments that need a type to be told; or
   written: `max.<i64>(a, b)`, `Stack.<i64>.new()`, `Tree.<i64>.Leaf`,
