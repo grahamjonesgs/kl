@@ -307,13 +307,13 @@ fn is_place(e: &hir::Expr) -> bool {
     matches!(e.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_))
 }
 
-/// The span of a statement (for a `defer`'s notes).
 /// The span of a body's end that the drop warning reports at (its closing
 /// brace).
 fn body_end(f: &Func) -> Span {
     Span { lo: f.end.hi.saturating_sub(1), hi: f.end.hi }
 }
 
+/// The span of a statement (for a `defer`'s notes).
 fn stmt_span(s: &Stmt) -> Span {
     match s {
         Stmt::Let(_, x) | Stmt::Expr(x) => x.span,
