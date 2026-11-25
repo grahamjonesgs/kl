@@ -559,7 +559,7 @@ impl<'a> Builder<'a> {
                     && let Some(q) = dropped_param(&p.ty, self.prog)
                 {
                     let t = crate::types::TypeDisplay { ty: &p.ty, defs: self.prog.defs() }.to_string();
-                    let warn = drop_warning(self.prog, Diag::warning(p.span, format!("the `{t}` here is overwritten without being moved")), q);
+                    let warn = drop_warning(self.prog, Diag::warning(p.span, format!("the `{t}` here is overwritten without being moved")), q, None);
                     self.emit(Ev::Overwrite { key: place_key(p), warn });
                 }
                 self.write(pl.clone(), p.span, WriteKind::Assign);
@@ -582,7 +582,8 @@ impl<'a> Builder<'a> {
                     && let Some(p) = dropped_param(&x.ty, self.prog)
                 {
                     let t = crate::types::TypeDisplay { ty: &x.ty, defs: self.prog.defs() }.to_string();
-                    self.errors.push(drop_warning(self.prog, Diag::warning(x.span, format!("this value ({}) is discarded without being moved", crate::names::a_code(&t))), p));
+                    let fix = Some(("wrap it in `drop(...)`".to_string(), vec![(Span { lo: x.span.lo, hi: x.span.lo }, "drop(".to_string()), (Span { lo: x.span.hi, hi: x.span.hi }, ")".to_string())]));
+                    self.errors.push(drop_warning(self.prog, Diag::warning(x.span, format!("this value ({}) is discarded without being moved", crate::names::a_code(&t))), p, fix));
                 }
             }
         }
@@ -849,7 +850,8 @@ impl<'a> Builder<'a> {
                     && let Some(q) = dropped_param(t, self.prog)
                 {
                     let shown = crate::types::TypeDisplay { ty: t, defs: self.prog.defs() }.to_string();
-                    let warn = drop_warning(self.prog, Diag::warning(e.span, format!("`free` frees the box, not the `{shown}` in it")), q);
+                    let fix = self.prog.text_around(e.span.lo).1.starts_with("free").then(|| ("use `drop`, which frees the box and what it holds".to_string(), vec![(Span { lo: e.span.lo, hi: e.span.lo + 4 }, "drop".to_string())]));
+                    let warn = drop_warning(self.prog, Diag::warning(e.span, format!("`free` frees the box, not the `{shown}` in it")), q, fix);
                     let key = place_key(x).map(|k| format!("*{k}"));
                     self.emit(Ev::Overwrite { key, warn });
                 }
@@ -2202,8 +2204,49 @@ fn taken_key(p: &hir::Expr) -> Option<String> {
     }
 }
 
-/// The drop warning's notes, for parameter `p`.
-fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
+/// The drop warning's `drop(x);` fix (milestone X; the help says it):
+/// its title and edits, where `drop` is the prelude's.
+type DropFix = Option<(String, Vec<(Span, String)>)>;
+
+/// `drop(name);` inserted before the statement starting at `at` (on a
+/// line of its own when the statement starts its line).
+fn drop_before(prog: &Program, name: &str, at: u32) -> DropFix {
+    let (before, _) = prog.text_around(at);
+    let prefix = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
+    let text = if prefix.trim().is_empty() { format!("drop({name});\n{prefix}") } else { format!("drop({name}); ") };
+    Some((format!("insert `drop({name});`"), vec![(Span { lo: at, hi: at }, text)]))
+}
+
+/// `drop(name);` inserted as the last statement of a block whose closing
+/// brace is at `close`.
+fn drop_at_end(prog: &Program, name: &str, close: u32) -> DropFix {
+    let (before, _) = prog.text_around(close);
+    let start = before.rfind('\n').map_or(0, |i| i + 1);
+    let prefix = &before[start..];
+    let indent: String = prefix.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+    let (span, text) = if prefix.trim().is_empty() {
+        // The brace on a line of its own.
+        let lo = close - prefix.len() as u32;
+        (Span { lo, hi: lo }, format!("{indent}    drop({name});\n"))
+    } else if prefix.trim_end().ends_with('{') {
+        // An empty body, `{}`: the statement on a line between the braces.
+        let lo = close - (prefix.len() - prefix.trim_end().len()) as u32;
+        (Span { lo, hi: close }, format!("\n{indent}    drop({name});\n{indent}"))
+    } else {
+        let sp = if prefix.ends_with(char::is_whitespace) { "" } else { " " };
+        (Span { lo: close, hi: close }, format!("{sp}drop({name}); "))
+    };
+    Some((format!("insert `drop({name});`"), vec![(span, text)]))
+}
+
+/// Does `text` hold `name` as a word?
+fn has_word(text: &str, name: &str) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(name).any(|(i, _)| !text[..i].ends_with(ident) && !text[i + name.len()..].starts_with(ident))
+}
+
+/// The drop warning's notes, for parameter `p`, and its `drop` fix.
+fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
     let pd = &prog.params[p];
     let n = &pd.name;
     // (The quick fix the use-after-move error has, the review's N1.)
@@ -2215,7 +2258,14 @@ fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
         .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"));
     // Milestone W (plan §25.6): the deep drop, where `drop` is the
     // prelude's (its review, tools R3).
-    if prog.drop_is_prelude(at) { d.help("`drop(x)` frees a value and everything it owns") } else { d }
+    if !prog.drop_is_prelude(at) {
+        return d;
+    }
+    let d = d.help("`drop(x)` frees a value and everything it owns");
+    match fix {
+        Some((title, edits)) => d.fix(title, edits),
+        None => d,
+    }
 }
 
 /// The drop warning (milestone U, D23): the locals, parameters and
@@ -2251,14 +2301,18 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
         Ev::Consumed(id) => {
             st.remove(id);
         }
-        Ev::Write { place: Place::Path(p), span, what: WriteKind::Assign | WriteKind::Rebind, defer: None } => {
+        Ev::Write { place: Place::Path(p), span, what: what @ (WriteKind::Assign | WriteKind::Rebind), defer: None } => {
             let Some(w) = warn.as_deref_mut() else { return };
             match p.root {
                 Root::Local(id) if p.proj.is_empty() => {
                     if let (true, Some(q)) = (st.contains(&id), tracked[id]) {
                         let name = &f.locals[id].name;
                         let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
-                        w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` ({}) is dropped here without being moved: it gets a new value", crate::names::a_code(&t))), q));
+                        // `drop(x);` before `x = v;`, unless `v` names `x`.
+                        let rest = prog.text_around(span.hi).1;
+                        let stmt = &rest[..rest.find([';', '\n']).unwrap_or(rest.len())];
+                        let fix = if matches!(what, WriteKind::Assign) && !has_word(stmt, name) { drop_before(prog, name, span.lo) } else { None };
+                        w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` ({}) is dropped here without being moved: it gets a new value", crate::names::a_code(&t))), q, fix));
                     }
                 }
                 // (A part of a local may have been moved out first; a
@@ -2324,7 +2378,22 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
             let name = &f.locals[id].name;
             let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
             let d = Diag::warning(at, format!("`{name}` ({}) is dropped here without being moved", crate::names::a_code(&t))).note(Some(f.locals[id].span), format!("`{name}` is declared here"));
-            warned.push(drop_warning(prog, d, q));
+            // `drop(x);` at the end of a body without a value, or before a
+            // `return` without one, for a parameter or a local of the
+            // body's own (in scope there).
+            let top = f.locals[id].param || f.body.stmts.iter().any(|s| matches!(s, hir::Stmt::Let(l, _) if *l == id));
+            let fix = if !top {
+                None
+            } else if at == end {
+                if f.body.tail.is_none() { drop_at_end(prog, name, at.lo) } else { None }
+            } else {
+                let after = prog.text_around(at.lo).1;
+                match after.strip_prefix("return") {
+                    Some(r) if r.trim_start().starts_with([';', '}']) || r.trim_start().is_empty() => drop_before(prog, name, at.lo),
+                    _ => None,
+                }
+            };
+            warned.push(drop_warning(prog, d, q, fix));
         }
     }
     out.extend(warned);
