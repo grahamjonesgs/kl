@@ -423,7 +423,7 @@ fn generics(s: &mut Session) -> Result<(), String> {
 /// `+` outside a declaration's list, type parameters offered (once) while a
 /// signature is typed, the hover gaps (`Self`, a bound's name, an `impl`'s
 /// header, `max.<u8>` as a value, an `offset_of` field), no `T = T` on
-/// `Self`, the outline's type parameters.
+/// `Self`, the outline's type parameters, and workspace symbols.
 fn generics_review(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics_review");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
@@ -472,6 +472,12 @@ fn generics_review(s: &mut Session) -> Result<(), String> {
     // N4: the outline's details.
     let o = s.request(1090, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
     has("the outline's type parameters", &o, &[r#""detail":"fn<T: Copy, E: Debug>(r: Result<T, E>) -> Result<T, E>""#, r#""detail":"struct<A, B>""#, r#""detail":"enum<T>""#])?;
+    // N9: workspace symbols, the declarations and no instance.
+    let w = s.request(1091, "workspace/symbol", r#"{"query":"stack"}"#)?;
+    has("workspace symbols", &w, &[r#""name":"Stack""#, r#""name":"Stack.push""#, r#""containerName":"Stack""#])?;
+    lacks("workspace symbols", &w, &[r#""name":"max""#, "Stack<i64>"])?;
+    let w = s.request(1092, "workspace/symbol", r#"{"query":"FIRST"}"#)?;
+    has("workspace symbols match in any case", &w, &[r#""name":"first_ok""#])?;
     // M3: signature help after `.<...>`, also in an outer call.
     let mut version = 1;
     // The document with `from` replaced by `to`, sent as a change.

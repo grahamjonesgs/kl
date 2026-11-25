@@ -2820,6 +2820,10 @@ src/ide.rs recording what the checker resolves. It gives:
   fields, enums and their variants, devices with their registers,
   top-level variables, handlers (a generic item's detail has its type
   parameters and bounds);
+- workspace symbols (`workspace/symbol`, milestone U's review): the
+  functions, methods, structs, enums and variables of the open documents'
+  modules (not klc's libraries) whose name contains the query, a generic
+  item once, no instance;
 - formatting (Z): `textDocument/formatting` and `rangeFormatting` give
   the edits `klc fmt` makes, one per changed run of lines (a range: the
   runs touching its lines, if those alone keep the document's tokens);

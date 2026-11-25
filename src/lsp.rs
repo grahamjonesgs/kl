@@ -553,6 +553,7 @@ impl Server {
             "textDocument/completion" => Some(self.at(p, Self::completion)),
             "textDocument/formatting" => Some(self.formatting(p, false)),
             "textDocument/rangeFormatting" => Some(self.formatting(p, true)),
+            "workspace/symbol" => Some(self.workspace_symbols(p)),
             "textDocument/documentSymbol" => {
                 let uri = p.get("textDocument").get("uri").str().unwrap_or("").to_string();
                 Some(self.with_analysis(&uri, |a, _| symbols(a)).unwrap_or(Json::Arr(Vec::new())))
@@ -575,6 +576,7 @@ impl Server {
             ("referencesProvider", Json::Bool(true)),
             ("completionProvider", obj(vec![("triggerCharacters", Json::Arr(vec![s(".")]))])),
             ("documentSymbolProvider", Json::Bool(true)),
+            ("workspaceSymbolProvider", Json::Bool(true)),
             ("documentFormattingProvider", Json::Bool(true)),
             ("documentRangeFormattingProvider", Json::Bool(true)),
             ("renameProvider", obj(vec![("prepareProvider", Json::Bool(true))])),
@@ -634,6 +636,28 @@ impl Server {
             })
             .collect();
         Json::Arr(edits)
+    }
+
+    /// `workspace/symbol` (milestone U's review, N9): the declarations of
+    /// every module of the open documents' last analyses (the user's own
+    /// files, not klc's libraries) whose name contains the query, in any
+    /// case; a generic item once (never an instance).
+    fn workspace_symbols(&mut self, p: &Json) -> Json {
+        let query = p.get("query").str().unwrap_or("").to_lowercase();
+        let mut uris: Vec<String> = self.docs.keys().cloned().collect();
+        uris.sort();
+        let mut seen: Vec<String> = Vec::new();
+        let mut out = Vec::new();
+        for u in uris {
+            let found = self.with_analysis(&u, |a, _| workspace_items(a, &query)).unwrap_or_default();
+            for (key, sym) in found {
+                if !seen.contains(&key) {
+                    seen.push(key);
+                    out.push(sym);
+                }
+            }
+        }
+        Json::Arr(out)
     }
 
     fn notification(&mut self, method: &str, p: &Json) {
@@ -1367,6 +1391,57 @@ fn diagnostic(a: &Analysis, d: &crate::diag::Diag) -> (String, String, Json) {
 }
 
 // ---- document symbols ------------------------------------------------------
+
+/// The declarations of the user's modules in analysis `a` whose name
+/// contains `query` (lower case), as SymbolInformation, each with a key of
+/// where it is (`Server::workspace_symbols`).
+fn workspace_items(a: &Analysis, query: &str) -> Vec<(String, Json)> {
+    let ix = &a.index;
+    let mods = &a.module.mods;
+    // Not klc's libraries: they aren't the workspace's.
+    let mine = |sp: Span| a.in_main(sp.lo) || mods.list.get(mods.at(sp.lo)).is_some_and(|m| !m.builtin);
+    let mut out = Vec::new();
+    let mut add = |name: &str, kind: f64, sp: Span| {
+        let short = name.rsplit('.').next().unwrap_or(name);
+        if sp.hi <= sp.lo || !mine(sp) || !(name.to_lowercase().contains(query) || short.to_lowercase().contains(query)) {
+            return;
+        }
+        let loc = location(a, sp);
+        let key = loc.to_string();
+        let mut f = vec![("name", s(crate::names::shown(name))), ("kind", n(kind)), ("location", loc)];
+        let owner = name.rfind('.').map(|i| &name[..i]).filter(|o| !o.is_empty());
+        if let Some(o) = owner {
+            f.push(("containerName", s(crate::names::shown(o))));
+        }
+        out.push((key, obj(f)));
+    };
+    for f in &ix.funcs {
+        if f.name.is_empty() || f.test || matches!(f.abi, crate::ast::FnAbi::Intrinsic) {
+            continue;
+        }
+        add(&f.name, if f.method.is_some() { kind::SYM_METHOD } else { kind::SYM_FUNCTION }, f.span);
+    }
+    for (i, st) in ix.structs.iter().enumerate() {
+        if st.tuple || st.generic.is_some() || st.inst.is_some() {
+            continue;
+        }
+        if let Some(&sp) = ix.struct_spans.get(i) {
+            add(&st.name, kind::SYM_STRUCT, sp);
+        }
+    }
+    for (i, e) in ix.enums.iter().enumerate() {
+        if e.generic.is_some() || e.inst.is_some() {
+            continue;
+        }
+        if let Some(&sp) = ix.enum_spans.get(i) {
+            add(&e.name, kind::SYM_ENUM, sp);
+        }
+    }
+    for g in &ix.globals {
+        add(&g.name, if g.mutable { kind::SYM_VARIABLE } else { kind::SYM_CONSTANT }, g.span);
+    }
+    out
+}
 
 fn symbol(a: &Analysis, name: &str, detail: String, kind: f64, full: Span, sel: Span, children: Vec<Json>) -> Json {
     let mut f = vec![("name", s(name)), ("kind", n(kind)), ("range", range(a, full.to(sel))), ("selectionRange", range(a, sel))];

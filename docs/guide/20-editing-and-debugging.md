@@ -116,6 +116,11 @@ one target and wrong for another.
   registers, top-level variables and handlers. A generic function's or
   type's entry shows its type parameters and bounds
   (`fn<T: Copy, E: Debug>(r: Result<T, E>) -> ...`).
+- **Go to Symbol in Workspace** (Ctrl+T) lists the declarations of the
+  program's modules, as the outline does, whose name contains what you
+  type (in any case): functions, methods, structs, enums and variables, a
+  generic one once (never one of its instances). klc's own libraries
+  aren't listed.
 
 The server rechecks the whole program on every change; for a thousand lines
 that takes a few milliseconds.

@@ -52,7 +52,8 @@ no npm, no build step.
   `Stack.<i64>.` the type's items, and after `s.` on an instance the
   methods whose bounds it meets; signature help works after `f.<T>(`;
   `f.<T>(` is highlighted as a call; F2 renames a type parameter; the
-  light bulb adds a missing bound. The debugger names instances as
+  light bulb adds a missing bound; Go to Symbol in Workspace (Ctrl+T)
+  lists the program's declarations. The debugger names instances as
   written (`b max<i64>`, `Stack<i64>`).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
