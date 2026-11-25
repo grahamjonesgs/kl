@@ -9625,7 +9625,15 @@ with U merged, d55e389), in the design's steps:
 - **W5** 81643a2: Vim, VS Code (0.7.0), the guide's and klc doc's
   highlighters.
 - **W6**: this section, OPEN_ITEMS, README, the guide (chapter 11
-  "Traits", the later chapters renumbered), board-native.sh.
+  "Traits", the later chapters renumbered 12 to 21: c62bb80, c17cd7f),
+  board-native.sh (traits_basic, traits_derive, traits_many); a private
+  trait in a `pub` interface refused (9b0b853); a trait method's
+  references across its `impl`s (529e0f0); the zero test reading values,
+  not padding (c8c4a74, found by the guide's example).
+
+Counts on the final tree: `cargo test` 5498/5498 and 101 unit tests,
+debug and release; editors/vscode-test 59 + 13 + 49, all passing; the
+guide 264 tested programs.
 
 **Invariant 1 as built.** tests/ir.sums: every hash recorded before W is
 unchanged; the new programs' were added (traits_derive's moved once
