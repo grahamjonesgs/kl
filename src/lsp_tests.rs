@@ -870,6 +870,18 @@ fn quick_fix_drop_warning_applied() {
     }
 }
 
+/// `Self.clone` in an `impl<T>` whose `T` lacks `Clone` (the review's
+/// verification, N3): U's fix adds the bound.
+#[test]
+fn quick_fix_self_trait_fn_bound() {
+    let t = fix1(
+        "struct S<T> { v: T }\n\nimpl<T> S<T> {\n    fn dup(self) -> S<T> {\n        let c: fn(*const Self) -> Self = Self.clone;\n        c(self)\n    }\n}\n\nfn main() {\n    let s = S { v: 1 };\n    print(s.dup().v);\n}\n",
+        "isn't `Clone`, which `S<T>.clone` needs",
+        "add the bound",
+    );
+    assert!(t.contains("impl<T: Clone> S<T> {"), "{t}");
+}
+
 /// An f64 constant called as a function (milestone Q2): the `()` removed.
 #[test]
 fn quick_fix_f64_constant_called() {

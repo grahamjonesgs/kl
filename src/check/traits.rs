@@ -621,12 +621,24 @@ impl FnChecker<'_> {
             self.diags.push(Diag::error(span, format!("`{shown}` is `{}`'s method for {}, and this {} it for {}", self.g.trait_name(t), crate::names::a_code(tname), if call { "calls" } else { "takes" }, crate::names::a_code(&sshown))).help(format!("write `{}.{}{}`", self.g.trait_name(t), name.name, if call { "(...)" } else { "" })));
             return false;
         }
-        if self.trait_why(st, t).is_err() {
+        if let Err(w) = self.trait_why(st, t) {
             let sshown = self.show(st).to_string();
             let mut d = Diag::error(span, format!("`{sshown}` isn't `{}`, which `{sshown}.{}` needs", self.g.trait_name(t), name.name));
-            if let Err(ops::Why::ImplBound(i, q, b)) = self.trait_why(st, t) {
-                d = d.note(None, self.impl_bound_text(i, q, b, st));
-            }
+            // Why (the verification's N3): an `impl`'s bound; a type
+            // parameter without the bound, with U's fix adding it; or what
+            // the instance holds.
+            d = match &w {
+                ops::Why::ImplBound(i, q, b) => d.note(None, self.impl_bound_text(*i, *q, *b, st)),
+                ops::Why::Bound(q, qb) => {
+                    let (help, fix) = self.bound_fix(*q, *qb);
+                    let qn = self.g.params[*q].name.clone();
+                    d.note(None, format!("`{qn}` isn't `{}`", self.g.trait_name(*qb))).help(help.clone()).fix(help, fix)
+                }
+                w => {
+                    let text = self.why_text(w, st, t);
+                    if text.is_empty() { d } else { d.note(None, text) }
+                }
+            };
             self.diags.push(d);
             return false;
         }

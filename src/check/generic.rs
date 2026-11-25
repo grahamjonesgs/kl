@@ -419,7 +419,7 @@ impl FnChecker<'_> {
     }
 
     /// Why type `t` lacks bound `b`, in words (plan §23.8).
-    fn why_text(&self, w: &Why, t: &Type, b: Bound) -> String {
+    pub(super) fn why_text(&self, w: &Why, t: &Type, b: Bound) -> String {
         let shown = self.show(t);
         match w {
             Why::Owns => match crate::types::moves_for_drop(t, &self.g.defs()) {
