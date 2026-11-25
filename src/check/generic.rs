@@ -437,6 +437,11 @@ impl FnChecker<'_> {
                 Bound::Ord => "an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only".into(),
                 _ => "an f64 may be NaN, which isn't equal to itself: f64 is `PartialEq` only".into(),
             },
+            // Its own `PartialOrd` without an `impl Ord` (milestone W's
+            // review, core NIT 3).
+            Why::NotOrdered if b == Bound::Ord && crate::types::user_impl_of(t, crate::types::TraitId::PartialOrd, &self.g.defs()).is_some_and(|i| !self.g.traits.impls[i].derived) => {
+                format!("{} has its own `PartialOrd`, and no `impl Ord`", crate::names::a_code(&shown))
+            }
             Why::NotOrdered => "`<` orders integers, f64, and strings, arrays and slices of integers".into(),
             Why::Valueless => "it holds nothing".into(),
             Why::Bound(..) => String::new(),

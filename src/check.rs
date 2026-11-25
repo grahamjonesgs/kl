@@ -5312,6 +5312,13 @@ impl FnChecker<'_> {
         {
             return x;
         }
+        // A generic type named bare: `Self` inferred (milestone W's review,
+        // core NIT 1).
+        if !self.g.methods.contains_key(&(o, name.name.clone()))
+            && let Some(x) = self.bare_generic_trait_call(o, base, name, args, expected, span)
+        {
+            return x;
+        }
         let Some(&fid) = self.g.methods.get(&(o, name.name.clone())) else {
             self.method_value(o, name, base, None, span); // reports it
             for a in args {

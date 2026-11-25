@@ -115,6 +115,28 @@ impl FnChecker<'_> {
                 }
             }
         }
+        // A trait seen here whose `impl` for the type has bounds that its
+        // type arguments lack: U's "an `impl`'s bounds at a method call"
+        // (plan §25.8; milestone W's review, core NIT 3).
+        for (_, st) in Self::receiver_levels(&b.ty) {
+            if matches!(st, Type::Param(_)) {
+                continue;
+            }
+            for &t in &visible {
+                if !self.g.traits.defs[t.0].methods.iter().any(|x| x.name == name.name) {
+                    continue;
+                }
+                let Err(ops::Why::ImplBound(i, q, _)) = self.trait_why(&st, t) else { continue };
+                let targs = crate::names::head_args(&st, &self.g.defs());
+                let Some(arg) = self.g.traits.impls[i].params.iter().position(|&p| p == q).and_then(|k| targs.get(k)).cloned() else { continue };
+                let who = format!("{}.{}", self.show(&st), name.name);
+                self.arg_bounds(q, &arg, &who, span);
+                for a in args {
+                    self.expr(a, None);
+                }
+                return Ok(err_expr(span));
+            }
+        }
         // A type parameter whose bounds lack the trait that has `m`: U's
         // missing-bound error, with the fix adding it (plan §25.8).
         for (_, st) in Self::receiver_levels(&b.ty) {
@@ -267,6 +289,30 @@ impl FnChecker<'_> {
     fn trait_receiver(&mut self, b: hir::Expr, bspan: Span, kind: ast::Recv, want: &Type, level: usize, shown: &str) -> (Option<(LocalId, hir::Expr)>, hir::Expr) {
         if level == 0 && matches!(b.ty, Type::Ptr(..)) {
             return self.receiver_place(b, bspan, kind, want, shown);
+        }
+        // A view of a box whose `impl` is the box's (`impl<T: Shape> Shape
+        // for box T`, level 1): the view itself is the receiver, as in
+        // `Shape.area(p)` (milestone W's review, core NIT 2).
+        if level == 1
+            && let Type::Ptr(inner, v) = &b.ty
+            && matches!(v, View::Mut | View::Const)
+            && matches!(**inner, Type::Ptr(_, View::Own))
+        {
+            let v = *v;
+            return match kind {
+                ast::Recv::Ref => (None, hir::Expr { ty: want.clone(), ..b }),
+                ast::Recv::Mut if v == View::Mut => (None, b),
+                ast::Recv::Mut => {
+                    self.recv_read_only(&b, bspan, shown);
+                    (None, err_expr(bspan))
+                }
+                // `self` by value: the box, moved out of what the view
+                // points to (refused there, as `*p` would be).
+                ast::Recv::Value => {
+                    let ty = (**inner).clone();
+                    (None, hir::Expr { kind: H::Deref(Box::new(b)), ty, span: bspan })
+                }
+            };
         }
         self.receiver(b, bspan, kind, want, shown)
     }
@@ -426,6 +472,74 @@ impl FnChecker<'_> {
         let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
             return Some(err_expr(span));
         };
+        let gens = self.g.funcs[fid].generics.clone();
+        let ret = self.subst_all(&ret, &gens, &targs);
+        self.call_edges(fid, &targs, span);
+        self.trait_edges(t, &targs[0], span);
+        crate::ide::inst(name.span, &gens, &targs);
+        Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
+    }
+
+    /// `Type.m(args)` where `Type` names a generic struct or enum `o` bare
+    /// (`Wrap.area(&w)`, milestone W's review, core NIT 1): a method of a
+    /// trait the file sees with an `impl` for `Type<...>`, `Self` inferred
+    /// from the arguments, as the inherent path infers its `impl`'s type
+    /// arguments. None if no such trait has `m`.
+    pub(super) fn bare_generic_trait_call(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let A::Name(n) = &base.kind else { return None };
+        let (head, tname) = match o {
+            Owner::Struct(id) if !self.g.structs[id].params.is_empty() => (crate::types::Head::Struct(id), self.g.structs[id].name.clone()),
+            Owner::Enum(id) if !self.g.enums[id].params.is_empty() => (crate::types::Head::Enum(id), self.g.enums[id].name.clone()),
+            _ => return None,
+        };
+        if n == "Self" {
+            return None;
+        }
+        let cands: Vec<(TraitId, usize)> = self
+            .traits_visible(name.span)
+            .into_iter()
+            .filter(|t| self.g.traits.table.contains_key(&(*t, head)))
+            .filter_map(|t| self.g.traits.defs[t.0].methods.iter().position(|m| m.name == name.name).map(|mi| (t, mi)))
+            .collect();
+        let (t, mi) = match cands.as_slice() {
+            [] => return None,
+            [c] => *c,
+            _ => {
+                let names: Vec<String> = cands.iter().map(|(t, _)| format!("`{}.{}(...)`", self.g.trait_name(*t), name.name)).collect();
+                self.diags.push(Diag::error(name.span, format!("`{}` is a method of more than one trait `{tname}` implements: say which", name.name)).help(format!("write {}", names.join(" or "))));
+                for a in args {
+                    self.expr(a, None);
+                }
+                return Some(err_expr(span));
+            }
+        };
+        if t == TraitId::Drop {
+            return None;
+        }
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        let sig = &self.g.funcs[fid];
+        let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
+        let shown = format!("{tname}.{}", name.name);
+        let known = vec![None; n];
+        let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+            return Some(err_expr(span));
+        };
+        let st = targs[0].clone();
+        if crate::types::head_of(&st, &self.g.defs()) != Some(head) {
+            let sshown = self.show(&st).to_string();
+            self.diags.push(Diag::error(span, format!("`{shown}` is `{}`'s method for a `{tname}`, and this calls it for {}", self.g.trait_name(t), crate::names::a_code(&sshown))).help(format!("write `{}.{}(...)`", self.g.trait_name(t), name.name)));
+            return Some(err_expr(span));
+        }
+        if self.trait_why(&st, t).is_err() {
+            let sshown = self.show(&st).to_string();
+            let mut d = Diag::error(span, format!("`{sshown}` isn't `{}`, which `{sshown}.{}` needs", self.g.trait_name(t), name.name));
+            if let Err(ops::Why::ImplBound(i, q, b)) = self.trait_why(&st, t) {
+                d = d.note(None, self.impl_bound_text(i, q, b, &st));
+            }
+            self.diags.push(d);
+            return Some(err_expr(span));
+        }
+        crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, &st)));
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.subst_all(&ret, &gens, &targs);
         self.call_edges(fid, &targs, span);
