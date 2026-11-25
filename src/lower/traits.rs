@@ -339,22 +339,10 @@ impl Module<'_> {
         let d = self.prog.defs();
         let owns = |t: &Type| crate::types::owns(t, &d);
         if let Some(f) = self.user_fn(crate::types::TraitId::Drop, "drop", t) {
-            let ll = self.llty(t);
-            let end = g.val(format!("getelementptr {ll}, ptr null, i64 1"));
-            let size = g.val(format!("ptrtoint ptr {end} to i64"));
-            g.emit("br label %zero.loop");
-            g.start("zero.loop");
-            g.emit("%zi = phi i64 [ 0, %entry ], [ %zi.next, %zero.next ]");
-            let done = g.val(format!("icmp eq i64 %zi, {size}"));
-            g.emit(format!("br i1 {done}, label %parts, label %zero.byte"));
-            g.start("zero.byte");
-            let bp = g.val("getelementptr inbounds i8, ptr %p, i64 %zi");
-            let byte = g.val(format!("load i8, ptr {bp}"));
-            let nz = g.val(format!("icmp ne i8 {byte}, 0"));
-            g.emit(format!("br i1 {nz}, label %user, label %zero.next"));
-            g.start("zero.next");
-            g.emit("%zi.next = add i64 %zi, 1");
-            g.emit("br label %zero.loop");
+            // All zero, its values' bytes (padding aside, which `take`
+            // and a struct literal needn't write): no `Drop`.
+            let z = self.gen_zero(&mut g, t, "%p");
+            g.emit(format!("br i1 {z}, label %parts, label %user"));
             g.start("user");
             g.emit(format!("call void {f}(ptr %p)"));
             g.emit("br label %parts");
@@ -471,5 +459,86 @@ impl<'a> FnLower<'a, '_> {
         let loc = self.m.loc(span);
         self.emit(format!("call void {f}(ptr {addr}, ptr {loc})"));
         Val::None
+    }
+}
+
+impl Module<'_> {
+    /// An i1: are the values of type `t` at `p` all zero bytes, padding
+    /// aside (milestone W's zero test before a `Drop`)? A struct field by
+    /// field, a tagged enum's tag and its first variant's values, anything
+    /// else byte by byte.
+    fn gen_zero(&mut self, g: &mut Gen, t: &Type, p: &str) -> String {
+        match t {
+            Type::Int(_) | Type::Bool | Type::Enum(_) => {
+                let ll = self.llty(t);
+                let v = g.val(format!("load {ll}, ptr {p}"));
+                g.val(format!("icmp eq {ll} {v}, 0"))
+            }
+            Type::F64 => {
+                let v = g.val(format!("load i64, ptr {p}"));
+                g.val(format!("icmp eq i64 {v}, 0"))
+            }
+            Type::Ptr(..) | Type::Fn(..) => {
+                let v = g.val(format!("load ptr, ptr {p}"));
+                g.val(format!("icmp eq ptr {v}, null"))
+            }
+            Type::Struct(id) if !self.prog.structs[*id].c_laid() && self.prog.structs[*id].packed.is_none() => {
+                let st = self.llty(t);
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                let mut acc = "true".to_string();
+                for (i, ft) in fields.iter().enumerate() {
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr {p}, i32 0, i32 {fi}"));
+                    let z = self.gen_zero(g, ft, &fp);
+                    acc = g.val(format!("and i1 {acc}, {z}"));
+                }
+                acc
+            }
+            Type::Tagged(id) => {
+                let ell = self.llty(t);
+                let bits = self.prog.enums[*id].tag.bits();
+                let tp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 0"));
+                let tag = g.val(format!("load i{bits}, ptr {tp}"));
+                let mut acc = g.val(format!("icmp eq i{bits} {tag}, 0"));
+                if let Some(v) = self.prog.enums[*id].variants.iter().find(|v| v.value == 0).map(|v| v.fields.clone())
+                    && !v.is_empty()
+                {
+                    let pi = self.payload_idx(*id);
+                    let pp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 {pi}"));
+                    let vty = self.payload_ty_of(&v);
+                    for (i, ft) in v.iter().enumerate() {
+                        let fi = self.payload_field_idx(&v, i);
+                        let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
+                        let z = self.gen_zero(g, ft, &fp);
+                        acc = g.val(format!("and i1 {acc}, {z}"));
+                    }
+                }
+                acc
+            }
+            _ => {
+                // Byte by byte (headers, arrays): an OR of every byte.
+                let ll = self.llty(t);
+                let end = g.val(format!("getelementptr {ll}, ptr null, i64 1"));
+                let size = g.val(format!("ptrtoint ptr {end} to i64"));
+                let (head, body, done) = (g.label("zero.head"), g.label("zero.body"), g.label("zero.done"));
+                let from = g.label("zero.from");
+                g.emit(format!("br label %{from}"));
+                g.start(&from);
+                g.emit(format!("br label %{head}"));
+                g.start(&head);
+                let i = g.val(format!("phi i64 [ 0, %{from} ], [ %{body}.next, %{body} ]"));
+                let acc = g.val(format!("phi i8 [ 0, %{from} ], [ %{body}.acc, %{body} ]"));
+                let fin = g.val(format!("icmp eq i64 {i}, {size}"));
+                g.emit(format!("br i1 {fin}, label %{done}, label %{body}"));
+                g.start(&body);
+                let bp = g.val(format!("getelementptr inbounds i8, ptr {p}, i64 {i}"));
+                let byte = g.val(format!("load i8, ptr {bp}"));
+                g.emit(format!("%{body}.acc = or i8 {acc}, {byte}"));
+                g.emit(format!("%{body}.next = add i64 {i}, 1"));
+                g.emit(format!("br label %{head}"));
+                g.start(&done);
+                g.val(format!("icmp eq i8 {acc}, 0"))
+            }
+        }
     }
 }
