@@ -1,0 +1,88 @@
+// Milestone X's review (MINOR 4, NIT 7, NIT 10): where a trait's function
+// of a struct or an enum stays refused, the error says why and what to
+// write, never that the function doesn't exist: an instance without the
+// trait, type arguments on a type without parameters or of the wrong
+// number, a function type that doesn't fit, `Drop`'s `drop`.
+
+trait Tr {
+    fn m(self) -> i64;
+    fn count() -> i64;
+}
+trait Sz { fn size(self) -> i64; }
+
+struct S<T> { v: T }
+struct W<T> { v: T }
+enum Tree<T> { Leaf, One(T) }
+enum Level { Low, High }
+struct P { x: i64 }
+struct Q { x: i64 }
+enum E<T> { A(T), B }
+
+impl<T: Ord> Tr for S<T> {
+    fn m(self) -> i64 { 1 }
+    fn count() -> i64 { 2 }
+}
+impl<T: Ord> Sz for Tree<T> { fn size(self) -> i64 { 2 } }
+impl Sz for Level { fn size(self) -> i64 { 1 } }
+impl Sz for P { fn size(self) -> i64 { 3 } }
+impl Drop for Q { fn drop(var self) {} }
+impl<T> Drop for E<T> { fn drop(var self) {} }
+impl<T> Drop for S<T> { fn drop(var self) {} }
+
+fn main() {
+    let l = Level.High;
+    let p = P { x: 1 };
+    let t = Tree.One(1.5);
+    let sq = S { v: Q { x: 1 } };
+    let wq = W { v: Q { x: 1 } };
+    let e = E.A(1);
+    // An instance without the trait (MINOR 4).
+    let a = Tree.<f64>.size;
+    let b = Tree.<f64>.size(&t);
+    let c = W.clone(&wq);
+    // Type arguments that don't fit (NIT 7).
+    let d = Level.<i64>.size;
+    let f = Level.<i64>.size(&l);
+    let g = P.<i64>.size;
+    let h = P.<i64>.size(&p);
+    let i = Tree.<i64, bool>.size;
+    let j = Tree.<i64, bool>.size(&t);
+    // The words (NIT 10).
+    let k: fn(*const i64) -> i64 = S.m;
+    let m: fn(S<i64>) -> i64 = S.m;
+    let n: fn() -> i64 = S.count;
+    let o = E.drop;
+    E.drop(&e);
+    S.drop(&sq);
+    // No such function: as before.
+    let q = Tree.<i64>.nothing;
+    let r = S.nothing;
+}
+
+// error: fixes_review_trait_fns.kl:40:13: error: `Tree<f64>` isn't `Sz`, which `Tree<f64>.size` needs
+// error: = note: its `impl<T: Ord> Sz for Tree<T>` needs `f64: Ord`
+// error: fixes_review_trait_fns.kl:41:13: error: `Tree<f64>` isn't `Sz`, which `Tree<f64>.size` needs
+// error: fixes_review_trait_fns.kl:42:13: error: `W<Q>` isn't `Clone`, which `Clone.clone` needs of `Self`
+// error: = note: it holds a `Q`, which has a `Drop` and no `impl Clone`
+// error: fixes_review_trait_fns.kl:44:13: error: `Level` isn't generic, so it takes no type arguments
+// error: = help: leave out the `.<...>`
+// error: fixes_review_trait_fns.kl:45:13: error: `Level` isn't generic, so it takes no type arguments
+// error: fixes_review_trait_fns.kl:46:13: error: `P` isn't generic, so it takes no type arguments
+// error: fixes_review_trait_fns.kl:47:13: error: `P` isn't generic, so it takes no type arguments
+// error: fixes_review_trait_fns.kl:48:13: error: `Tree` takes 1 type argument (`T`), but 2 were given
+// error: fixes_review_trait_fns.kl:49:13: error: `Tree` takes 1 type argument (`T`), but 2 were given
+// error: fixes_review_trait_fns.kl:51:36: error: `S.m` is `Tr`'s method for an `S`, and this takes it for an `i64`
+// error: fixes_review_trait_fns.kl:52:32: error: mismatched types: expected fn(S<i64>) -> i64, found fn(*const S<T>) -> i64
+// error: = note: `S.m` is `Tr`'s method for an `S`
+// error: fixes_review_trait_fns.kl:53:26: error: can't infer `T` for `S.count`
+// error: = note: `count`'s function type doesn't say which `S` it is for
+// error: = help: give them on the type, `S.<TYPE>.count`
+// error: fixes_review_trait_fns.kl:54:13: error: `drop` takes a value of any type: call it, `drop(x)`
+// error: = note: `Drop`'s `drop` isn't a function value
+// error: fixes_review_trait_fns.kl:55:7: error: `Drop`'s `drop` isn't called directly
+// error: fixes_review_trait_fns.kl:56:7: error: `Drop`'s `drop` isn't called directly
+// error: fixes_review_trait_fns.kl:58:24: error: enum `Tree` has no variant `nothing`
+// error: fixes_review_trait_fns.kl:59:15: error: `S` has no function `nothing`
+// no-error: has no function `size`
+// no-error: has no function `clone`
+// no-error: has no function `drop`

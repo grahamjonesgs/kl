@@ -27,14 +27,15 @@ fn main() {
 
 // error: traits_bare_fn_value.kl:19:39: error: `S<f64>` isn't `Tr`, which `S<f64>.m` needs
 // error: = note: its `impl<T: Ord> Tr for S<T>` needs `f64: Ord`
-// error: traits_bare_fn_value.kl:20:36: error: `S.m` is `Tr`'s method for a `S`, and this takes it for an `i64`
+// error: traits_bare_fn_value.kl:20:36: error: `S.m` is `Tr`'s method for an `S`, and this takes it for an `i64`
 // error: = help: write `Tr.m`
 // error: traits_bare_fn_value.kl:21:41: error: `m` is a method of more than one trait `R` implements: say which
 // error: = help: write `Tr.m` or `Tr2.m`
 // error: traits_bare_fn_value.kl:22:13: error: can't infer `T` for `S.m`: nothing here says which type it stands for
 // error: = note: a function value's type arguments are inferred from the function type the context expects
 // error: = help: give them on the type, `S.<TYPE>.m`, or give the value a function type (`let f: fn(...) -> ... = S.m;`)
-// error: traits_bare_fn_value.kl:23:18: error: can't infer `T` for `E.m`
-// error: traits_bare_fn_value.kl:24:39: error: `E.m` is `Tr`'s method for a `E`, and this takes it for a `S<i64>`
+// error: traits_bare_fn_value.kl:23:18: error: mismatched types: expected i64, found fn(*const E<T>) -> i64
+// error: = note: `E.m` is `Tr`'s method for an `E`
+// error: traits_bare_fn_value.kl:24:39: error: `E.m` is `Tr`'s method for an `E`, and this takes it for a `S<i64>`
 // error: traits_bare_fn_value.kl:25:15: error: enum `E` has no variant `mm`
 // no-error: has no function

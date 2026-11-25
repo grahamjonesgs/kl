@@ -478,7 +478,8 @@ fn traits(s: &mut Session) -> Result<(), String> {
 /// Milestone X (tests/lsp/fixes_x): a trait's method as a function value
 /// on a generic type named bare (`S.m`) and on a generic enum
 /// (`Tree.m`): hover names the `impl`'s method, go to definition reaches
-/// it.
+/// it; and the prelude's (the review's MINOR 4): `Tree.<i64>.clone`,
+/// `D.eq(...)`.
 fn fixes_x(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/fixes_x");
     let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
@@ -494,6 +495,11 @@ fn fixes_x(s: &mut Session) -> Result<(), String> {
     let (tl, tc) = pos(&text, "fn m(self) -> i64 {", 1, 3);
     let def = s.request(1302, "textDocument/definition", &at(&uri, pos(&text, "= Tree.m;", 0, 7)))?;
     has("definition of `Tree.m` as a value: the impl's method", &def, &[&format!(r#""start":{{"line":{tl},"character":{tc}}}"#)])?;
+    // The prelude's (the review's MINOR 4).
+    let h = s.request(1303, "textDocument/hover", &at(&uri, pos(&text, "Tree.<i64>.clone", 1, 12)))?;
+    has("hover on `Tree.<i64>.clone` as a value", &h, &["fn Clone.clone(self) -> Self", "method of trait `Clone`"])?;
+    let h = s.request(1304, "textDocument/hover", &at(&uri, pos(&text, "D.eq(", 1, 2)))?;
+    has("hover on `D.eq(...)` (derived `PartialEq`, `Self` inferred)", &h, &["fn PartialEq.eq(self, other: *const Self) -> bool", "built into Kl for `D<i64>`"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

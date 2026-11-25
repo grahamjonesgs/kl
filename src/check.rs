@@ -3691,16 +3691,10 @@ impl FnChecker<'_> {
                         return self.method_value(Owner::Enum(eid), field, base, expected, span);
                     }
                     // A trait's function of the enum as a value (milestone
-                    // X), as a struct's: `Level.unit`, `Tree.size`.
-                    if !self.g.enums[eid].variants.iter().any(|v| v.name == field.name) && field.name != convert::FROM_INT {
-                        if self.g.enums[eid].params.is_empty() {
-                            let ty = self.g.enums[eid].ty(eid);
-                            if let Some(x) = self.type_trait_value(&ty, field, expected, span) {
-                                return x;
-                            }
-                        } else if self.has_trait_fn(Owner::Enum(eid), field) {
-                            return self.method_value(Owner::Enum(eid), field, base, expected, span);
-                        }
+                    // X and its review), as a struct's: `Level.unit`,
+                    // `Tree.size`, `Tree.<i64>.clone`.
+                    if !self.g.enums[eid].variants.iter().any(|v| v.name == field.name) && field.name != convert::FROM_INT && self.has_trait_fn(Owner::Enum(eid), field) {
+                        return self.method_value(Owner::Enum(eid), field, base, expected, span);
                     }
                     return self.variant(eid, field, None, base, expected, span);
                 }
@@ -4849,21 +4843,11 @@ impl FnChecker<'_> {
             if self.g.methods.contains_key(&(Owner::Enum(eid), variant.name.clone())) {
                 return self.assoc_call(Owner::Enum(eid), variant, args, base, expected, span);
             }
-            // A trait's function of the enum (milestone W), `Level.unit()`.
-            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name)
-                && !(variant.name == convert::FROM_INT && !self.g.enums[eid].tagged)
-                && self.g.enums[eid].params.is_empty()
-                && let Some(x) = self.type_trait_call(&self.g.enums[eid].ty(eid), variant, args, expected, span)
-            {
-                return x;
-            }
-            // A generic enum's (milestone X): `Tree.size(&t)`,
-            // `Tree.<i64>.size(&t)`, as a generic struct's.
-            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name)
-                && variant.name != convert::FROM_INT
-                && !self.g.enums[eid].params.is_empty()
-                && self.has_trait_fn(Owner::Enum(eid), variant)
-            {
+            // A trait's function of the enum (milestone W), `Level.unit()`;
+            // of a generic enum (milestone X and its review), as a generic
+            // struct's: `Tree.size(&t)`, `Tree.<i64>.eq(&t, &u)`.
+            let from_int = if self.g.enums[eid].params.is_empty() { variant.name == convert::FROM_INT && !self.g.enums[eid].tagged } else { variant.name == convert::FROM_INT };
+            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) && !from_int && self.has_trait_fn(Owner::Enum(eid), variant) {
                 return self.assoc_call(Owner::Enum(eid), variant, args, base, expected, span);
             }
             // `E.from_int(n)` of a C-like enum (milestone Q).
@@ -5281,12 +5265,27 @@ impl FnChecker<'_> {
     /// `T.f` without a call: function `f` of the struct or enum `o` as a
     /// function value (a method takes its receiver as the first argument).
     fn method_value(&mut self, o: Owner, name: &ast::Ident, base: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
-        // A trait's function of the type as a value (milestone W).
-        if !self.g.methods.contains_key(&(o, name.name.clone()))
-            && let Some(st) = self.assoc_self(o, base)
-            && let Some(x) = self.type_trait_value(&st, name, expected, span)
-        {
-            return x;
+        // A trait's function of the type as a value (milestone W); one
+        // the type has for other type arguments, or type arguments that
+        // don't fit, said so (milestone X's review).
+        if !self.g.methods.contains_key(&(o, name.name.clone())) {
+            match self.assoc_self(o, base) {
+                traits::Assoc::Type(st) => {
+                    if let Some(x) = self.type_trait_value(&st, name, expected, span) {
+                        return x;
+                    }
+                    if self.trait_fn_unmet(o, &st, name, false, span) {
+                        return err_expr(span);
+                    }
+                }
+                traits::Assoc::BadArgs(reported) if self.has_trait_fn(o, name) => {
+                    if !reported {
+                        self.assoc_args_error(o, base);
+                    }
+                    return err_expr(span);
+                }
+                _ => {}
+            }
         }
         // A generic type named bare: `Self` inferred from the function
         // type expected (milestone X).
@@ -5345,12 +5344,30 @@ impl FnChecker<'_> {
     /// all its arguments (a method's receiver first, as written).
     fn assoc_call(&mut self, o: Owner, name: &ast::Ident, args: &[ast::Expr], base: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
         // A trait's function of the type (milestone W): `Square.unit()`,
-        // `Square.area(&s)`.
-        if !self.g.methods.contains_key(&(o, name.name.clone()))
-            && let Some(st) = self.assoc_self(o, base)
-            && let Some(x) = self.type_trait_call(&st, name, args, expected, span)
-        {
-            return x;
+        // `Square.area(&s)`; one the type has for other type arguments,
+        // or type arguments that don't fit, said so (milestone X's review).
+        if !self.g.methods.contains_key(&(o, name.name.clone())) {
+            let refused = match self.assoc_self(o, base) {
+                traits::Assoc::Type(st) => {
+                    if let Some(x) = self.type_trait_call(&st, name, args, expected, span) {
+                        return x;
+                    }
+                    self.trait_fn_unmet(o, &st, name, true, span)
+                }
+                traits::Assoc::BadArgs(reported) if self.has_trait_fn(o, name) => {
+                    if !reported {
+                        self.assoc_args_error(o, base);
+                    }
+                    true
+                }
+                _ => false,
+            };
+            if refused {
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
         }
         // A generic type named bare: `Self` inferred (milestone W's review,
         // core NIT 1).

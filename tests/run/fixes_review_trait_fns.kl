@@ -1,0 +1,53 @@
+// Milestone X's review (MINOR 4): a generic enum's and a generic struct's
+// trait functions alike, the prelude's too (automatic, or by a checked
+// derive): with the type arguments written (`Tree.<i64>.clone`,
+// `Tree.<i64>.eq(&t, &u)`) and on the type named bare, `Self` inferred
+// (`Tree.eq`, `D.eq(&a, &b)`, `S.clone(&s)`).
+
+struct S<T> { v: T }
+
+#[derive(PartialEq, Debug)]
+enum Tree<T> { Leaf, One(T) }
+
+#[derive(PartialEq)]
+struct D<T> { v: T }
+
+#[derive(PartialOrd, PartialEq)]
+enum Lv<T> { Lo(T), Hi(T) }
+
+enum Level { Low, High }
+
+fn main() {
+    let s = S { v: 1 };
+    let t = Tree.One(2);
+    let u: Tree<i64> = Tree.Leaf;
+    let dd = D { v: 3 };
+    let l = Level.High;
+
+    // The type arguments written: an enum as a struct.
+    let a: fn(*const S<i64>) -> S<i64> = S.<i64>.clone;
+    let b: fn(*const Tree<i64>) -> Tree<i64> = Tree.<i64>.clone;
+    let c: fn(*const Level) -> Level = Level.clone;
+    print(a(&s).v, " ", b(&t), " ", c(&l), "\n");
+    print(S.<i64>.eq(&s, &s), " ", Tree.<i64>.eq(&t, &t), " ", Tree.<i64>.eq(&t, &u), " ", Level.eq(&l, &l), "\n");
+
+    // Named bare, `Self` inferred: from the function type expected, or
+    // from the arguments.
+    let e: fn(*const Tree<i64>, *const Tree<i64>) -> bool = Tree.eq;
+    let f = S.clone(&s);
+    let g = D.eq(&dd, &dd);
+    let h: fn(*const D<i64>, *const D<i64>) -> bool = D.eq;
+    let k: fn(*const Tree<i64>) -> Tree<i64> = Tree.clone;
+    print(e(&t, &u), " ", f.v, " ", g, " ", h(&dd, &dd), " ", k(&t), " ", Tree.ne(&t, &u), "\n");
+
+    // An order only by a derive: its methods, and equality beside it.
+    let lo = Lv.Lo(1);
+    let hi = Lv.Hi(0);
+    let lt: fn(*const Lv<i64>, *const Lv<i64>) -> bool = Lv.lt;
+    print(lt(&lo, &hi), " ", Lv.gt(&lo, &hi), " ", Lv.eq(&lo, &lo), " ", Lv.<i64>.le(&hi, &lo), "\n");
+}
+
+// out: 1 Tree.One(2) High
+// out: true true false true
+// out: false 1 true true Tree.One(2) true
+// out: true false true false
