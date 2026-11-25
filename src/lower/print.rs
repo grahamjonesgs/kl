@@ -46,6 +46,10 @@ pub(super) const PUT_DECLS: [&str; 6] = [
     "declare void @kl_put_hex(ptr, i64) #0",
 ];
 
+/// Around a call of the program's own `fmt` (milestone W's review, tools
+/// R2): the runtime then knows that a panic inside it is a nested one.
+const FMT_DECLS: [&str; 2] = ["declare void @kl_fmt_enter() #0", "declare void @kl_fmt_leave() #0"];
+
 /// `kl_put_f64(sink, bits, inside)` (milestone N): an f64 as Rust's `{}`
 /// prints it, or with `inside` as its `{:?}` (inside another value).
 pub(super) const PUT_F64_DECL: &str = "declare void @kl_put_f64(ptr, i64, i64) #0";
@@ -65,7 +69,8 @@ pub(super) enum PrintKind {
     Val(Type),
     /// `(ptr %v, ptr %k)`: a pointer or box at the top of a `print`, whose
     /// target (at the end of a chain of them) is a str or String: printed
-    /// as it is, unquoted.
+    /// as it is, unquoted; or (milestone W's review, core m-1) a type with
+    /// the program's own `Display`: printed by it, as Rust prints `&x`.
     Top(Type),
     /// `(ptr %d, i64 %n, ptr %k)`: `[...]` of `%n` elements of this type.
     Seq(Type),
@@ -139,6 +144,27 @@ impl Module<'_> {
         }
     }
 
+    /// Is `t` a pointer (or box) that leads, through a chain of them, to a
+    /// type with the program's own `Display`, which a `print` at the top
+    /// uses (milestone W's review, core m-1)?
+    pub(super) fn top_display(&self, t: &Type) -> bool {
+        match t {
+            Type::Ptr(x, View::Mut | View::Const | View::Own) => self.user_fn(crate::types::TraitId::Display, "fmt", x).is_some() || self.top_display(x),
+            _ => false,
+        }
+    }
+
+    /// A call of the program's own `fmt` (`call`), between the runtime's
+    /// `kl_fmt_enter` and `kl_fmt_leave` (milestone W's review, tools R2).
+    pub(super) fn fmt_call(&mut self, call: String) -> [String; 3] {
+        for d in FMT_DECLS {
+            if !self.decls.contains(&d) {
+                self.decls.push(d);
+            }
+        }
+        ["call void @kl_fmt_enter()".into(), call, "call void @kl_fmt_leave()".into()]
+    }
+
     /// The constant sink for standard output (1) or error (2).
     pub(super) fn sink(&mut self, fd: u32) -> String {
         let name = format!("@kl.sink.{fd}");
@@ -193,7 +219,9 @@ impl Module<'_> {
         let lp = if self.checked { ", ptr %loc" } else { "" };
         // The program's own `Debug` (milestone W): its `fmt` writes it.
         if let Some(f) = self.user_fn(crate::types::TraitId::Debug, "fmt", t) {
-            g.emit(format!("call void {f}(ptr {pv}, ptr %k)"));
+            for c in self.fmt_call(format!("call void {f}(ptr {pv}, ptr %k)")) {
+                g.emit(c);
+            }
             return;
         }
         match t {
@@ -449,6 +477,11 @@ impl Module<'_> {
                 let n = self.gen_size(&mut g, target);
                 self.gen_check(&mut g, &p, &n);
                 match &**target {
+                    inner if let Some(f) = self.user_fn(crate::types::TraitId::Display, "fmt", inner) => {
+                        for c in self.fmt_call(format!("call void {f}(ptr {p}, ptr %k)")) {
+                            g.emit(c);
+                        }
+                    }
                     Type::Str | Type::String => {
                         let hty = if target.is_growable() { DYN_TY } else { "{ ptr, i64 }" };
                         let dp = g.val(format!("getelementptr inbounds {hty}, ptr {p}, i32 0, i32 0"));
@@ -591,7 +624,9 @@ impl<'a> FnLower<'a, '_> {
         let Some(f) = f.or_else(|| self.m.user_fn(TraitId::Debug, "fmt", &a.ty)) else { return false };
         self.m.need_put();
         let addr = self.in_memory(&a.ty, v.clone());
-        self.emit(format!("call void {f}(ptr {addr}, ptr {sink})"));
+        for c in self.m.fmt_call(format!("call void {f}(ptr {addr}, ptr {sink})")) {
+            self.emit(c);
+        }
         true
     }
 
@@ -644,7 +679,7 @@ impl<'a> FnLower<'a, '_> {
             self.emit(format!("call void @kl_put_errno(ptr {sink}, i64 {code}, i64 0)"));
             return;
         }
-        let kind = if !quoted && top_sensitive(&a.ty) { PrintKind::Top(a.ty.clone()) } else { PrintKind::Val(a.ty.clone()) };
+        let kind = if !quoted && (top_sensitive(&a.ty) || self.m.top_display(&a.ty)) { PrintKind::Top(a.ty.clone()) } else { PrintKind::Val(a.ty.clone()) };
         let f = self.m.print_fn(kind);
         let lp = if self.m.checked { format!(", ptr {}", self.m.loc(a.span)) } else { String::new() };
         self.emit(format!("call void {f}(ptr {addr}, ptr {sink}{lp})"));

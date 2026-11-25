@@ -1,0 +1,75 @@
+// Milestone W's review (core m-1): `print`, `format`, `append` and
+// `f.write` at the top of a view or a box (or a chain of them) use what it
+// points to's own `Display`, as Rust prints `&x`; inside another value,
+// and with `f.write_debug`, its `Debug`. A view of a String or str at the
+// top still prints the text unquoted, as before.
+
+struct R { x: i64 }
+impl Display for R { fn fmt(self, f: *Formatter) { f.write("R-DISPLAY"); } }
+impl Debug for R { fn fmt(self, f: *Formatter) { f.write("R-DEBUG"); } }
+
+struct H { r: R }
+
+enum Lvl: u8 { Lo, Hi }
+impl Display for Lvl { fn fmt(self, f: *Formatter) { f.write("LVL"); } }
+
+// Only `Debug`: its automatic `Display` is that.
+struct D { x: i64 }
+impl Debug for D { fn fmt(self, f: *Formatter) { f.write("D-DEBUG"); } }
+
+struct W { r: R }
+impl Display for W {
+    fn fmt(self, f: *Formatter) {
+        let p = &self.r;
+        f.write("W(", p, " ");
+        f.write_debug(p);
+        f.write(")");
+    }
+}
+
+// Never printed: `f.write(self)` would call this `fmt` again, without end.
+struct Loop { x: i64 }
+impl Display for Loop { fn fmt(self, f: *Formatter) { f.write(self); } }
+
+fn main() {
+    let r = R { x: 1 };
+    let p = &r;
+    print(p, " ", *p, "\n");
+    let b = alloc(R);
+    print(b, " ", *b, " ", &b, "\n");
+    let h = H { r: r };
+    print(&h, " ", h, "\n");
+    var xs: [dyn]R = [];
+    append(&xs, r);
+    print(xs, " ", xs[..], " ", &xs[0], "\n");
+    let s = format(p, b);
+    var t = format("");
+    let hi = Lvl.Hi;
+    append(&t, p, b, &hi);
+    print(s, " ", t, "\n");
+    let l = Lvl.Lo;
+    let d = D { x: 1 };
+    print(&l, " ", &d, " ", Some(&l), "\n");
+    print(W { r: r }, "\n");
+    let ob = Some(b);
+    print(ob, "\n");
+    let st = format("hi");
+    let ps = &st;
+    print(ps, " ", &st, " ", Some(ps), "\n");
+    free(ob.unwrap());
+    free(xs);
+    free(s);
+    free(t);
+    free(st);
+}
+
+// warning: this prints `self` with the `Display` being written, which calls this `fmt` again, without end
+// out: R-DISPLAY R-DISPLAY
+// out: R-DISPLAY R-DISPLAY R-DISPLAY
+// out: H { r: R-DEBUG } H { r: R-DEBUG }
+// out: [R-DEBUG] [R-DEBUG] R-DISPLAY
+// out: R-DISPLAYR-DISPLAY R-DISPLAYR-DISPLAYLVL
+// out: LVL D-DEBUG Some(Lo)
+// out: W(R-DISPLAY R-DEBUG)
+// out: Some(R-DEBUG)
+// out: hi hi Some("hi")

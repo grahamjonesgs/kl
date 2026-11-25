@@ -817,10 +817,12 @@ impl FnChecker<'_> {
                 self.diags.push(Diag::error(a.span, "a `Formatter` isn't printed: it is where the printing goes"));
             }
             // `f.write(*self)` in `Display.fmt` (or `write_debug` in
-            // `Debug.fmt`) calls the same `fmt` again, without end.
+            // `Debug.fmt`) calls the same `fmt` again, without end; so
+            // does `f.write(self)`, which prints what the view points to
+            // (milestone W's review, core m-1).
+            let p = if let H::Deref(p) = &x.kind { &**p } else { &x };
             if let Some(TraitFn::Impl(i, _)) = self.func_id.and_then(|f| self.g.funcs[f].trait_fn)
                 && self.g.traits.impls.get(i).is_some_and(|im| im.trait_ == if debug { TraitId::Debug } else { TraitId::Display })
-                && let H::Deref(p) = &x.kind
                 && let H::Local(l) = p.kind
                 && self.locals[l].name == "self"
             {

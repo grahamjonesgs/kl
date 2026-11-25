@@ -1,0 +1,17 @@
+// Milestone W's review (tools R2): a checked build's panic found while
+// `unwrap` prints an `Err`'s value continues the line, as before W.
+
+fn main() {
+    var b = alloc(i64);
+    *b = 5;
+    let keep = b as *raw i64;
+    free(b);
+    let r: Result<i64, box i64> = Err(unsafe { keep as box i64 });
+    let v = r.unwrap();
+    print(v, "\n");
+}
+
+// flags: --checked
+// exit: 101
+// stderr: called `unwrap` on an `Err` value: panic at 
+// stderr: traits_review_b_checked_unwrap.kl:10:15: use after free
