@@ -447,7 +447,8 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
 - **A library for C** (`klc build --lib FILE.kl [FILE.c...] [-o libNAME.a]`):
   a static archive of the program's code, its C files and Kl's runtime,
   and a C header (`NAME.h`: the `export fn`s' prototypes and the structs
-  they use). No `fn main`, `every` or `interrupt` (errors); a constructor
+  they use; for C and C++; never written over a file klc didn't write,
+  an error). No `fn main`, `every` or `interrupt` (errors); a constructor
   sets the runtime up before C's `main`; `os.args()` is empty; a panic
   exits the C program (101); one Kl library per C program; not for bare
   metal, `klc run` or `klc test`.

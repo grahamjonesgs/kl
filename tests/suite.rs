@@ -1254,6 +1254,38 @@ fn c_files_cli() -> Result<(), String> {
     Ok(())
 }
 
+/// `klc build --lib X.kl X.c` beside the C helper's own `X.h` (the review
+/// of Q2, m3): klc doesn't replace a header it didn't write, and says so
+/// before building anything; with `-o` elsewhere it builds, and it
+/// replaces its own header on the next build.
+fn lib_header_cli() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/lib-header");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    let w = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let users = "#define SENSOR_SCALE 21\nint raw_read(void);\n";
+    w("sensor.kl", "extern fn raw_read() -> i32;\nexport fn sensor_value() -> i32 {\n    let v = unsafe { raw_read() };\n    v * 2\n}\n");
+    w("sensor.c", "#include \"sensor.h\"\nint raw_read(void) { return SENSOR_SCALE; }\n");
+    w("sensor.h", users);
+    let klc = |args: &[&str]| Command::new(KLC).current_dir(&dir).args(args).output().expect("can't run klc");
+    let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", "x86_64-linux"]);
+    let err = show(&o.stderr);
+    if o.status.code() != Some(1) || !err.contains("sensor.h is there and klc didn't write it") {
+        return Err(format!("expected a refusal to replace sensor.h, got {:?}:\n{err}", o.status.code()));
+    }
+    if std::fs::read_to_string(dir.join("sensor.h")).unwrap() != users || dir.join("libsensor.a").exists() {
+        return Err("the refused build wrote sensor.h or libsensor.a".into());
+    }
+    for k in 0..2 {
+        let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", "x86_64-linux", "-o", "out/libsensor.a"]);
+        let h = std::fs::read_to_string(dir.join("out/sensor.h")).unwrap_or_default();
+        if !o.status.success() || !h.contains("int32_t sensor_value(void);") {
+            return Err(format!("build {} with -o out/libsensor.a: {:?}\n{}\n{h}", k + 1, o.status.code(), show(&o.stderr)));
+        }
+    }
+    Ok(())
+}
+
 /// README.md's programs (its code blocks with a `fn main`) compile: for
 /// x86_64-linux, or for klausscpu-none when they have an `interrupt`
 /// handler. Blocks showing two files side by side (a first line `// a.kl
@@ -2119,6 +2151,7 @@ fn main() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
+        jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {
             jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }

@@ -1,0 +1,31 @@
+// The review of milestone Q2 (n1): the `--lib` header from C++. app.cpp is
+// a C++ program (compiled as C++ by clang, from its name, with -Wall
+// -Werror): a function that never returns is `[[noreturn]]` there
+// (`_Noreturn` in C), and names that are C++ keywords (`new`, `class`,
+// `this`, `delete`, `template`) get a `_` in the header, as C's do.
+
+struct Span {
+    new: i32,
+    class: i32,
+}
+
+/// The width of a span.
+export fn width(this: *const Span) -> i32 {
+    this.class - this.new
+}
+
+/// Moves a span by `delete`, and scales it by `template`.
+export fn shift(s: Span, delete: i32, template: i32) -> Span {
+    Span { new: (s.new + delete) * template, class: (s.class + delete) * template }
+}
+
+/// Never returns: C++ calls it only when it gives up.
+export fn give_up(code: i32) -> ! {
+    print("given up with ", code, "\n");
+    panic("given up")
+}
+
+// c-main: app.cpp
+// targets: x86 linux
+// out: width 5
+// out: shifted 4 14

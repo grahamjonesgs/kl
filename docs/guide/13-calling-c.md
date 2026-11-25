@@ -819,9 +819,21 @@ C: 3 values seen
 
 (The guide's tests build this library as `libkl.a` with the header `kl.h`.)
 The header gives the C types of the exports: `int8_t` .. `uint64_t`,
-`bool`, `double`, pointers (`const` for a `*const T`; a pointer to `u8` is
+`bool`, `double`, pointers (`const` for a `*const T`, on the level it
+qualifies: `*const *raw u8` is `char *const *`; a pointer to `u8` is
 `char *`), a C-like enum as its tag's integer, and each struct an `export
-fn` uses (a module's `shapes.Square` is `struct shapes_Square`).
+fn` uses (a module's `shapes.Square` is `struct shapes_Square`; a
+`#[repr(packed(N))]` one in `#pragma pack(N)`, N at most 16, which is the
+natural layout of anything larger). It works from C++ too: its
+declarations are in an `extern "C"` block, a function that never returns
+is `KL_NORETURN` (`[[noreturn]]` in C++, `_Noreturn` in C), and a name
+that is a C or C++ keyword gets a `_` (a field `new` is `new_`).
+
+klc writes the header only over a header it wrote before (the first line
+says so): if `NAME.h` is there and is yours, a C helper's own header beside
+`NAME.kl` and `NAME.c`, the build stops with an error, and `-o
+DIR/libNAME.a` (or another name) puts the library and its header
+elsewhere.
 
 The library sets Kl's runtime up itself, before C's `main` runs (a
 constructor), so the C program needs no call to start it: Kl's top-level

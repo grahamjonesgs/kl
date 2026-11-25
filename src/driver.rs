@@ -338,6 +338,9 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
             return Err(format!("klc: can't find the C file {}", c.display()));
         }
     }
+    if opts.lib {
+        header_replaceable(&header_path(&opts.output))?;
+    }
     // Check the toolchain before writing anything.
     let clang = if opts.target == Target::KlausscpuNone { None } else { Some(clang_for(opts.target)?) };
     let tmp = TempDir::new().map_err(|e| format!("klc: can't create a temporary directory: {e}"))?;
@@ -452,6 +455,24 @@ fn build_library(opts: &BuildOptions, clang: &Path, dir: &Path, ll: &Path, klrt:
     run(Command::new(archiver()).arg("rcs").arg(&opts.output).args(&objects))?;
     let h = header_path(&opts.output);
     std::fs::write(&h, header).map_err(|e| format!("klc: can't write {}: {e}", h.display()))
+}
+
+/// The words in the first line of every header klc writes.
+const HEADER_MARK: &str = "(made by klc build --lib)";
+
+/// `klc build --lib` replaces a header only if klc wrote it (its first line
+/// says so): a C helper's own `X.h` beside `X.kl` and `X.c` is the user's
+/// (the review of Q2, m3).
+fn header_replaceable(h: &Path) -> Result<(), String> {
+    let Ok(text) = std::fs::read(h) else { return Ok(()) };
+    let first = text.split(|&b| b == b'\n').next().unwrap_or(&[]);
+    if String::from_utf8_lossy(first).contains(HEADER_MARK) {
+        return Ok(());
+    }
+    Err(format!(
+        "klc: {} is there and klc didn't write it, so `klc build --lib` won't replace it with the library's header\n  = help: name the library with -o, and its header follows: `-o libNAME.a` writes NAME.h (or `-o DIR/libNAME.a`), or remove the file",
+        h.display()
+    ))
 }
 
 /// The library `out`'s C header: `NAME.h` beside `libNAME.a` (`out.h`
