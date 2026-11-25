@@ -422,8 +422,14 @@ impl FnChecker<'_> {
     fn why_text(&self, w: &Why, t: &Type, b: Bound) -> String {
         let shown = self.show(t);
         match w {
-            Why::Owns => format!("{} owns memory, so it moves", crate::names::a_type(&shown)),
+            Why::Owns => match crate::types::moves_for_drop(t, &self.g.defs()) {
+                // (Milestone W: a type that moves only for a `Drop`.)
+                Some(w) => format!("{} {w}, so it moves", crate::names::a_type(&shown)),
+                None => format!("{} owns memory, so it moves", crate::names::a_type(&shown)),
+            },
             Why::File => "a copy would have the same file descriptor, closed twice".into(),
+            Why::Drop(p) if p == t => format!("{} has a `Drop`, so it is `Clone` only by an `impl Clone` of its own: a copy of its bytes would run its `drop` twice", crate::names::a_code(&shown)),
+            Why::Drop(p) => format!("it holds {}, which has a `Drop` and no `impl Clone`: a copy of its bytes would run its `drop` twice", crate::names::a_code(&self.show(p).to_string())),
             Why::View => format!("{} is a view, which `clone` doesn't copy", crate::names::a_type(&shown)),
             Why::RawSlice => "comparing it reads through a raw slice, which needs `unsafe`".into(),
             Why::Union(u) => format!("it holds the union `{u}`, which has no `==`"),

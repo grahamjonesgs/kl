@@ -387,6 +387,52 @@ pub fn has_drop(t: &Type, d: &Defs) -> bool {
     !d.traits.impls.is_empty() && d.traits.impl_for(TraitId::Drop, t, d).is_some()
 }
 
+/// Does a value of type `t` own heap memory: `owns` without the `Drop`s
+/// (milestone W)? A type that moves only for a `Drop` owns none: `drop`
+/// of it frees nothing (the review's m-4), and messages say it "has a
+/// `Drop`" (NIT 5).
+pub fn owns_heap(t: &Type, d: &Defs) -> bool {
+    match t {
+        t if t.is_owner() => true,
+        Type::Param(_) => owns(t, d),
+        Type::Array(e, _) => owns_heap(e, d),
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| owns_heap(f, d)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns_heap(f, d))),
+        _ => false,
+    }
+}
+
+/// The first part of a value of type `t` held by value (itself, a field,
+/// an array's element, a variant's value) that has the program's `Drop`
+/// (milestone W).
+pub fn drop_part(t: &Type, d: &Defs) -> Option<Type> {
+    if d.traits.impls.is_empty() {
+        return None;
+    }
+    match t {
+        Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if has_drop(t, d) => Some(t.clone()),
+        Type::Array(e, _) => drop_part(e, d),
+        Type::Struct(id) => d.structs[*id].fields.iter().find_map(|(_, f)| drop_part(f, d)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| drop_part(f, d))),
+        _ => None,
+    }
+}
+
+/// Why a value of type `t`, which moves, can't be copied, in words
+/// (milestone W, the review's NIT 5): "owns memory", or for a type that
+/// moves only for a `Drop`, "has a `Drop`" or "holds a `Tok`, which has a
+/// `Drop`". None for a type that owns memory (the words it always had).
+pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
+    if owns_heap(t, d) {
+        return None;
+    }
+    let p = drop_part(t, d)?;
+    if p == *t {
+        return Some("has a `Drop`".into());
+    }
+    Some(format!("holds {}, which has a `Drop`", crate::names::a_code(&type_name(&p, *d, Form::Shown))))
+}
+
 /// What a value of type `t` views: the target type of each view it is or
 /// holds. A view (`*T`, `*const T`, `[]T`, `[]const T`: T; `str`: u8), or
 /// an `Option` or `Result` holding views (milestone O), which is a view

@@ -1,0 +1,57 @@
+// The review of milestone W (core NIT 5, tools D10; and M-1): the move
+// error's note for a type with a `Drop` says it has one (or holds one, or
+// owns memory), and offers `clone` only where the type is `Clone`: a type
+// with a `Drop` is `Clone` only by an `impl Clone` of its own.
+
+struct C { n: i64, open: bool }
+
+impl Drop for C {
+    fn drop(var self) {
+        print("bye ", self.n, "\n");
+    }
+}
+
+struct H { c: C }
+
+struct K { n: i64 }
+
+impl Drop for K {
+    fn drop(var self) {}
+}
+
+impl Clone for K {
+    fn clone(self) -> K {
+        K { n: self.n }
+    }
+}
+
+struct M { k: K, s: String }
+
+struct B { c: box C, s: String }
+
+fn main() {
+    let a = C { n: 1, open: true };
+    let b = a;
+    print(a.n, "\n");
+    let h = H { c: b };
+    let h2 = h;
+    print(h.c.n, "\n");
+    let k = K { n: 3 };
+    let k2 = k;
+    print(k.n, "\n");
+    let m = M { k: k2, s: format("m") };
+    let m2 = m;
+    print(m.s, "\n");
+    let x = B { c: alloc(C), s: format("b") };
+    let x2 = x;
+    print(x.s, "\n");
+}
+
+// error: = note: `a` is a C, which has a `Drop`: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value before using it again
+// error: = note: `h` is a H, which holds a `C`, which has a `Drop`: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value
+// error: = note: `k` is a K, which has a `Drop`: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(k)`, or give it a new value
+// error: = note: `m` is a M, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(m)`, or give it a new value
+// error: = note: `x` is a B, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), or give it a new value
+// no-error: copy it with `clone(a)`
+// no-error: copy it with `clone(h)`
+// no-error: copy it with `clone(x)`

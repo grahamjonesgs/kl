@@ -19,6 +19,10 @@ pub enum Why {
     /// It holds an `os.File` (milestone S): a copy would close its file
     /// descriptor twice.
     File,
+    /// It has the program's `Drop`, or holds a part that has one, with no
+    /// `impl Clone` of its own (milestone W, the review's M-1): a copy of
+    /// its bytes would run that `Drop` twice. The type with the `Drop`.
+    Drop(Type),
     /// Comparing it reads through a raw slice, which needs `unsafe`.
     RawSlice,
     /// It holds a union (milestone Q2), whose `==` has nothing to compare;
@@ -165,6 +169,9 @@ pub fn clonable(t: &Type, d: &Defs, os: bool) -> Result<(), Why> {
     if os && holds_file(t, d) {
         return Err(Why::File);
     }
+    if let Some(p) = drop_uncloned(t, d) {
+        return Err(Why::Drop(p));
+    }
     // Each type parameter held through owners needs `Clone`; a part with
     // its own `Clone` answers from its `impl` (milestone W).
     fn go(t: &Type, d: &Defs, os: bool, seen: &mut Vec<Type>) -> Result<(), Why> {
@@ -211,6 +218,38 @@ pub fn holds_file(t: &Type, d: &Defs) -> bool {
             }
             Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, seen),
             _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}
+
+/// The first part of a value of type `t` (itself, a field, an element, a
+/// variant's value, a box's target) that has the program's `Drop` and no
+/// `impl Clone` of its own, which `clone` would copy byte by byte
+/// (milestone W, the review's M-1: as Rust's, a type with a `Drop` is
+/// `Clone` only by its own `impl`). A part with its own `Clone` copies as
+/// it says.
+pub fn drop_uncloned(t: &Type, d: &Defs) -> Option<Type> {
+    if d.traits.impls.is_empty() {
+        return None;
+    }
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> Option<Type> {
+        if seen.contains(t) {
+            return None;
+        }
+        match t {
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if user_impl_of(t, TraitId::Clone, d).is_some() => None,
+            Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if crate::types::has_drop(t, d) => Some(t.clone()),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| go(f, d, seen)))
+            }
+            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => go(e, d, seen),
+            _ => None,
         }
     }
     go(t, d, &mut Vec::new())

@@ -2862,6 +2862,25 @@ impl FnChecker<'_> {
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
                     return err_expr(span);
                 }
+                // Milestone W (the review's M-1): a copy of a value with a
+                // `Drop` would run it twice; as in Rust, such a type is
+                // `Clone` only by its own `impl Clone`.
+                if let Err(ops::Why::Drop(p)) = &why {
+                    let what = self.show(&x.ty).to_string();
+                    let pn = self.show(p).to_string();
+                    let msg = if *p == x.ty {
+                        format!("`clone` can't copy {}: it has a `Drop`, and a copy of its bytes would run its `drop` twice", crate::names::a_code(&what))
+                    } else {
+                        format!("`clone` can't copy {}: it holds {}, which has a `Drop`, and a copy of its bytes would run its `drop` twice", crate::names::a_code(&what), crate::names::a_code(&pn))
+                    };
+                    let base = pn.split('<').next().unwrap_or(&pn).to_string();
+                    self.diags.push(
+                        Diag::error(args[0].span, msg)
+                            .note(None, "a type with a `Drop` is `Clone` only by an `impl Clone` of its own, which makes a copy its `drop` can clean up")
+                            .help(format!("implement `Clone` for `{base}`, or lend the value (a view, `*T`) instead of copying it")),
+                    );
+                    return err_expr(span);
+                }
                 if let Err(w @ ops::Why::Bound(..)) = why {
                     self.missing_bound(&w, "`clone`", &x.ty, args[0].span);
                     return err_expr(span);
@@ -3615,7 +3634,11 @@ impl FnChecker<'_> {
                 if crate::types::owns(&t, &self.g.defs()) && !empty_value(&x, &self.g.defs()) {
                     let ts = self.show(&t);
                     self.diags.push(
-                        Diag::error(v.span, format!("`[x; n]` can't repeat {}: it owns memory, and copies would own it too", crate::names::a_type(&ts)))
+                        Diag::error(v.span, match crate::types::moves_for_drop(&t, &self.g.defs()) {
+                            // (Milestone W: a `Drop` would run for each copy.)
+                            Some(w) => format!("`[x; n]` can't repeat {}: it {w}, and each copy would run it again", crate::names::a_type(&ts)),
+                            None => format!("`[x; n]` can't repeat {}: it owns memory, and copies would own it too", crate::names::a_type(&ts)),
+                        })
                             .note(None, "repeat the empty value (`null` or `[]`) and fill the elements in, or write each one"),
                     );
                     return err_expr(span);
@@ -6632,7 +6655,12 @@ impl FnChecker<'_> {
                         "go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out"
                     };
                     let each = if owns == "owns" { crate::names::a_type(&t) } else { crate::names::a_code(&t) };
-                    let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is {each}, which {owns} memory")).note(None, how);
+                    // (A type that moves only for a `Drop` has one, milestone W.)
+                    let why = match crate::types::moves_for_drop(&elem, &self.g.defs()) {
+                        Some(w) if owns == "owns" => w,
+                        _ => format!("{owns} memory"),
+                    };
+                    let mut d = Diag::error(pat.span, format!("`for` can't give {what} the elements by value: each is {each}, which {why}")).note(None, how);
                     if let Err(ops::Why::Bound(p, b)) = bound {
                         let (help, fix) = self.bound_fix(p, b);
                         d = d.note(None, format!("`{}` isn't `Copy`, so it may own memory", self.g.params[p].name)).help(help.clone()).fix(help, fix);

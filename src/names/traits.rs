@@ -964,12 +964,23 @@ pub fn impl_rules(g: &Globals, diags: &mut Diags) {
             };
             let culprit = fields.iter().find(|(_, f)| ops::satisfies(f, *tid, &da, os).is_err());
             let why = match (&w, culprit) {
-                (ops::Why::Owns, Some((n, _))) => format!("its field `{n}` owns memory"),
+                (ops::Why::Owns, Some((n, f))) => match crate::types::moves_for_drop(f, &da) {
+                    // (Milestone W: a field that moves only for a `Drop`.)
+                    Some(w) => format!("its field `{n}` is {}, which {w}", crate::names::a_code(&g.show(f).to_string())),
+                    None => format!("its field `{n}` owns memory"),
+                },
                 (_, Some((n, f))) => format!("its field `{n}` is {}, which isn't `{tname}`", crate::names::a_code(&g.show(f).to_string())),
-                (ops::Why::Owns, None) => "it owns memory".into(),
+                (ops::Why::Owns, None) => crate::types::moves_for_drop(ty, &da).map_or_else(|| "it owns memory".into(), |w| format!("it {w}")),
+                // Milestone W (the review's M-1): a `Drop` type's `Clone` is
+                // its own `impl`.
+                (ops::Why::Drop(_), None) => "it has a `Drop`".into(),
                 _ => format!("it isn't `{tname}`"),
             };
-            diags.push(Diag::error(*span, format!("`{base}` can't be `{tname}`: {why}")).note(None, format!("`#[derive({tname})]` checks that the type is `{tname}` already: Kl's `{tname}` is automatic")));
+            let mut e = Diag::error(*span, format!("`{base}` can't be `{tname}`: {why}")).note(None, format!("`#[derive({tname})]` checks that the type is `{tname}` already: Kl's `{tname}` is automatic"));
+            if let (ops::Why::Drop(_), None) = (&w, culprit) {
+                e = e.note(None, "but a type with a `Drop` is `Clone` only by an `impl Clone` of its own, which makes a copy its `drop` can clean up").help(format!("remove the derive and write `impl Clone for {base}`"));
+            }
+            diags.push(e);
         }
     }
 }

@@ -1936,6 +1936,16 @@ impl<'a> Moves<'a> {
             format!(
                 "`{qn}` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it. To use it without moving it, lend it (a function whose parameter is a `*os.File` borrows it), or give it a new value before using it again"
             )
+        } else if crate::types::drop_part(&ty, &self.prog.defs()).is_some() || crate::check::ops::drop_uncloned(&ty, &self.prog.defs()).is_some() {
+            // Milestone W: a type that moves for a `Drop` (the review's
+            // NIT 5), and is `Clone` only by its own `impl` (M-1).
+            let d = self.prog.defs();
+            let why = crate::types::moves_for_drop(&ty, &d).unwrap_or_else(|| "owns memory".into());
+            let copy = if crate::check::ops::drop_uncloned(&ty, &d).is_none() { format!(", copy it with `clone({qn})`") } else { String::new() };
+            format!(
+                "`{qn}` is {}, which {why}: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it){copy}, or give it a new value before using it again",
+                crate::names::a_type(&t)
+            )
         } else {
             format!(
                 "`{qn}` is {}, which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone({qn})`, or give it a new value before using it again",
