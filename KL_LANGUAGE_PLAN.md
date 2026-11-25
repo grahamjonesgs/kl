@@ -7742,12 +7742,19 @@ a prelude whose built-in implementations are exactly U's predicates
 IR hash changed**; ordering on structs and enums (Rust's `derive`;
 equality on them stays automatic); and a decision on deep drop.
 
-This section is the design, written before the build (W0), to be attacked
-by an independent review before W1. It builds on §23.13's sketch and
-corrects it where it is wrong (§25.3 lists each correction). The brief's
-eight questions are marked **Q1**–**Q8** where they are answered; every
-open choice is in "Decisions" (§25.18) as "decided by Claude, for Graham
-to review", with its reason. Nothing here is built yet.
+The governing rule, Graham's, as the coordinator put it after the design
+review: **no program written for U, or earlier, changes in behaviour, in
+the diagnostics that decide whether it is accepted, or in its IR.**
+Invariant 1 (§25.17) lists every observable difference that remains (help
+lines, suggestions, tool output), each chosen.
+
+This section is the design, written before the build (W0, 4a317eb) and
+revised after an independent review (§25.19 lists each finding and its
+answer, with the coordinator's rulings). It builds on §23.13's sketch and
+corrects it where it is wrong (§25.3). The brief's eight questions are
+marked **Q1**–**Q8** where they are answered; every open choice is in
+"Decisions" (§25.18) as "decided by Claude, for Graham to review", with its
+reason. Nothing here is built yet.
 
 ### 25.1 What W adds, in one program
 
@@ -7843,9 +7850,10 @@ its IR the same bytes.
 
 **Traits.** A trait is an item (`pub` or not), in the type namespace (one
 namespace with structs, enums, devices, functions and top-level
-variables); `trait` is a contextual word like `impl` (a keyword only
-before a name and `{` or `:`), so no program loses a name (none in the
-corpus uses it).
+variables); `trait` is a contextual word like `impl`: a keyword only when
+followed by a name and then `{`, `:` or `<` (the last so that `trait
+From<T> {` reaches the "generic traits aren't in W" error). No program
+loses a name; none in the corpus uses it.
 
 ```kl
 pub trait Shape: Display {          // supertraits after `:`, joined by `+`
@@ -7883,32 +7891,41 @@ impl Eq for Money {}                                // a trait without required 
 ```
 
 - `impl [<P, ...>] TRAIT for TYPE { fn ... }`: `for` (a keyword) after the
-  trait tells it from R's `impl Name {`. The methods are written as in
-  the trait, with `Self` meaning `TYPE` (R's token substitution for a
-  non-generic `impl`, U's resolution for a generic one); each required
-  method once, any provided one optionally, nothing else.
-- Each method's signature must be the trait's with `Self` replaced:
-  the same receiver, parameter and result types, the same type parameters
+  trait tells it from R's `impl Name {`. The methods are written as in the
+  trait; each required method once, any provided one optionally, nothing
+  else.
+- `Self` in an `impl` means `TYPE`: by R's token substitution only when
+  `TYPE` is a non-generic struct or enum (R's case); for a generic type
+  and for every built-in head (`i64`, `String`, `[dyn]T`, ...) it is
+  resolved, as U resolves `Self` in a generic `impl` (D7), because the
+  substituted text would be wrong (`[dyn]T.unit()` doesn't parse, and
+  `i64.unit()` would reach f64's associated-items path, not the trait's).
+  `i64.unit()`, `String.unit()` written by hand reach the seen traits'
+  associated functions after the type's own built-in items (§25.8).
+- Each method's signature must be the trait's with `Self` replaced: the
+  same receiver, parameter and result types, the same type parameters
   with the same bounds (§25.18 WD13).
 - The `impl`'s parameters follow U's D13 rule: `TYPE` is a head (a struct
   or enum, or a built-in type constructor: §25.7) applied to the `impl`'s
-  parameters, each once, in order; bounds as in U.
+  parameters, each once, in order; bounds as in U, with one restriction
+  for printing (§25.5).
 
 **Bounds.** Wherever U takes a bound, W takes any trait the file sees:
 `fn f<T: Shape + Display>`, `impl<T: shapes.Shape> ...`, `T: Ord`. The
-prelude's nine (§25.3) are seen everywhere, bare; a module's trait as
-`m.Shape` (or `Shape` after `use m.{Shape}`). A bound on `Drop` is refused
-("every type can be given to `drop`; `Drop` only adds cleanup, so a bound
-on it says nothing").
+prelude's traits (§25.3) are seen everywhere, bare, unless the file hides
+the name (U's eight can't be hidden, D24); a module's trait as `m.Shape`
+(or `Shape` after `use m.{Shape}`). A bound on `Drop` is refused ("every
+type can be given to `drop`; `Drop` only adds cleanup, so a bound on it
+says nothing"), and "did you mean" never offers `Drop` for a bound.
 
 **Calls** (Kl's `.` for Rust's `::`):
 
 | Written | Means | Rust |
 |---|---|---|
-| `x.area()`, `p.area()` (`p: *const Square`) | a method, the receiver built as R builds it (§13) | the same |
+| `x.area()`, `p.area()` (`p: *const Square`) | a method, the receiver built as R builds it (§13), looked up as §25.8 says | the same |
 | `t.area()` with `t: T`, `T: Shape` | the bound's method | the same |
 | `T.unit()`, `Self.unit()` | a bound's associated function on a type parameter | `T::unit()` |
-| `Square.area(&s)`, `Square.unit()` | R's form: the type's function, found through its `impl` | `Square::area(&s)` |
+| `Square.area(&s)`, `Square.unit()`, `i64.unit()` | R's form: the type's function, found through its `impl` | `Square::area(&s)` |
 | `Shape.area(&s)` | the trait's method, `Self` taken from the receiver's type | `Shape::area(&s)` |
 | `Shape.unit()` | `Self` from the expected type (`let s: Square = Shape.unit();`), as U infers | `Shape::unit()` |
 | `Shape.area`, `Square.area` without a call | a function value, `Self` from the expected function type (or the type written) | the same |
@@ -7916,7 +7933,9 @@ on it says nothing").
 Rust's `<T as Trait>::f` has no spelling in W: the ambiguity it settles
 (two traits of one type with an associated function of one name, no
 receiver to tell them apart) is reported, with the trait-qualified form
-where there is a receiver (§25.8).
+where there is a receiver (§25.8). `drop` is not a function value
+("`drop` takes a value of any type: call it"), nor is `Drop.drop`
+(§25.6).
 
 **Attributes.** `#[derive(NAME, ...)]` on a struct or an enum (enums gain
 `attrs`, as structs have since milestone H): `PartialOrd`, `Ord`, and,
@@ -7954,10 +7973,8 @@ each comma (as rustfmt).
 ### 25.3 The prelude: U's bounds become traits (Q4)
 
 **The prelude is Kl source**, lib/prelude.kl, compiled into klc like the
-libraries, loaded with every program (after every other module, so every
-id a program had stays), and seen in every file without `use`; it can't
-be `use`d, so a program's own `prelude.kl` stays its own module. It holds
-nine traits, Rust's, with Rust's methods where Kl can say them:
+libraries and loaded with every program, after every other module. It
+holds nine traits, Rust's, with Rust's methods where Kl can say them:
 
 ```kl
 //! The prelude: the traits every Kl file sees (milestone W).
@@ -7967,7 +7984,8 @@ pub trait Clone {
     fn clone(self) -> Self;
 }
 
-/// Kl's `Copy` is structural: a type is `Copy` when it owns no memory.
+/// Kl's `Copy` is structural: a type is `Copy` when it owns no memory and
+/// has no `Drop`.
 pub trait Copy: Clone {}
 
 pub trait PartialEq {
@@ -8007,10 +8025,10 @@ pub trait Drop {
 }
 ```
 
-and lib/cmp.kl (Rust's `std::cmp`), loaded by the prelude, named in a file
-after `use cmp;`:
+and lib/cmp.kl (Rust's `std::cmp`), loaded by the prelude:
 
 ```kl
+#[derive(PartialOrd, Ord)]
 pub enum Ordering: i8 { Less = -1, Equal = 0, Greater = 1 }
 
 impl Ordering {
@@ -8028,6 +8046,42 @@ pub fn min<T: Ord>(a: T, b: T) -> T { if b < a { drop(a); b } else { drop(b); a 
 Plus two names that aren't Kl source: `Formatter`, a built-in type (§25.5),
 and `drop`, a built-in function (§25.6).
 
+**Internal identities: the prelude can't clash with a program.** Both files
+are loaded as modules with internal names no file can write
+(`Identity::Lib("$prelude")`, `Identity::Lib("$cmp")`; keys `$prelude.X`,
+`$cmp.X`), never through `Files.library`'s lookup, and with no clash checks
+on the prelude's own `use cmp;` (modules.rs `module_clashes`,
+`reserved_module`, `find`). So:
+
+- a program's own `prelude.kl` is its own module, as before (`use
+  prelude;` finds it, or nothing, as in U; it never names klc's prelude);
+- a program's own `cmp.kl` (and a device named `cmp`) is its own: `use
+  cmp;` with a `cmp.kl` beside the file means that file, **with no
+  ambiguity error** (libraries added from W on yield to a program's own
+  module; the older libraries keep their rule); with none, `use cmp;` binds
+  the name `cmp` to the prelude's `$cmp`, one module, not a second copy.
+  A program whose own `cmp` hides klc's can't *name* `cmp.Ordering`, but
+  `a.cmp(&b)` still works: the compiler reaches `$cmp` by its identity;
+- `klc test lib/cmp.kl` loads one copy: module 0 has the identity `$cmp`,
+  and the prelude's `use cmp;` finds it (modules.rs `own_library`, extended
+  to the prelude's own uses);
+- messages, hover and klc doc show `$cmp`'s items as `cmp.Ordering`;
+  `$prelude`'s are bare (`PartialEq`), as the file sees them.
+
+**Prelude names are the lowest priority, as in Rust.** A file's own items,
+its imports (`use m.{X}`), its locals and parameters, its modules and
+devices all hide a prelude name of theirs: `Drop`, `Formatter`, `drop`,
+`cmp` (W's new names), so no program that named something so changes.
+U's eight trait names stay reserved, as D24 decided when they could still
+be reserved. A file whose own `Formatter` hides the prelude's can't write
+`*Formatter` in a `Debug`/`Display` impl in that file (its other modules
+can); the error says so, with the help to rename.
+
+**The traits have their own table.** `TraitId`s index `Program::traits`,
+not the struct, enum or function tables, and the prelude's nine are made
+first (ids 0–8, `TraitId::COPY` ... `TraitId::DROP`), whatever the module
+order; user traits follow.
+
 **Why loading it changes no program's IR.** Neither file has a plain
 function (lowered whether used or not); everything in them is a trait (no
 code), a method (lowered only when reached, R4), a generic function or a
@@ -8035,56 +8089,75 @@ provided body (a template, lowered only per instance), or a C-like enum
 (no type definition; printed only if printed). The one concrete tagged
 type they name, `Option<cmp.Ordering>`, is interned while the prelude's
 signatures are resolved, and is marked like milestone N's lazy types: its
-`%enum` definition is emitted only when lowered code uses it. The prelude
-is loaded last, so the program's structs, enums and functions keep their
-ids, and the type definitions keep their order. tests/ir.sums is the proof;
-if the build finds any hash changed by the prelude alone, the builder
-stops and reports (it is not worked around).
+`%enum` definition is emitted only when lowered code uses it (lower.rs
+names type definitions by name and numbers helpers by first use, so its id
+in the middle of the table changes nothing). The prelude is loaded last,
+so the program's structs, enums and functions keep their ids. The prelude's
+type parameters make `mono::instantiate` run for every program (it returned
+early when there were none); it rewrites only calls with type arguments, so
+nothing changes. A new runtime function (for `Formatter` or `drop`) is
+declared where it is first used, never added to lower.rs's `RUNTIME_DECLS`
+(which every program's IR holds). tests/ir.sums is the proof; if the build
+finds any hash changed by the prelude alone, the builder stops and
+reports.
 
 **U's bounds, one to one.** Each of U's eight bounds is the prelude trait
 of its name, with U's implications as supertraits (`Copy: Clone`, `Eq:
 PartialEq`, `PartialOrd: PartialEq`, `Ord: Eq + PartialOrd`). types.rs's
-`Bound` (a fixed set of eight) becomes `TraitId`, with the prelude's
-traits at fixed ids (`TraitId::COPY` ... `TraitId::DROP`), and `Bounds`
-(a bit set) a small set of `TraitId`s closed under supertraits; every
-place U asks `bounds.has(Bound::Ord)` asks the same of `TraitId::ORD`.
+`Bound` becomes `TraitId` and `Bounds` (a bit set) a small set of
+`TraitId`s closed under supertraits; every place U asks
+`bounds.has(Bound::Ord)` asks the same of `TraitId::ORD`. The places that
+list `Bound::ALL` (lsp.rs's completion after `T:`, lsp_rename.rs,
+modules.rs `reserved_module`, generics_tests.rs) list the traits a file
+sees instead (W1).
 
 **Which types have a prelude trait: still U's predicates** (D20, the brief:
 "built-in impls exactly U's predicates"). `satisfies(t, trait)` for a
-prelude trait is check/ops.rs's predicate, unchanged but for one new arm:
-at a struct or enum (template or instance) that has a **user
-implementation** of the trait (a written `impl`, or a `derive` of
-`PartialOrd`/`Ord`), the answer is the implementation's: yes when the
-instance's arguments meet the `impl`'s bounds (the derived ones: when its
-fields' types have the trait, §25.4), otherwise its reason. Elsewhere the
-walk goes on as in U. For a user trait, `satisfies` asks the impl table
-(user traits have no built-in implementations). So:
+prelude trait is check/ops.rs's predicate, with one new rule: **every walk
+stops at a struct or enum (template or instance) that has a user
+implementation of the trait** (a written `impl`, or a derive of
+`PartialOrd`/`Ord`), and answers from it: yes when the instance's
+arguments meet the `impl`'s bounds (the derived ones: when its fields'
+types have the trait, §25.4), otherwise `Why::ImplBound` with the `impl`.
+"Every walk" means each sub-walk a predicate is built from, not only the
+top of `satisfies`: `holds_union`, types.rs `compares_raw`,
+`compared_params` and `compares_f64` (for `PartialEq`/`Eq`),
+`params_in` and `holds_file` (for `Clone`), the `Debug` walk. So a
+`struct Raw { b: []raw u8 }` with its own `PartialEq` makes `struct Outer
+{ r: Raw }` comparable outside `unsafe`, and a user `PartialEq` plus
+`impl Eq` on a type holding an f64 makes the types holding it `Eq`. `Defs`
+carries the impl table so that ops.rs (which sees only `&Defs`) can ask.
+For a user trait, `satisfies` asks the impl table (user traits have no
+built-in implementations). So:
 
 - a program without `impl ... for` and `derive` (every program written for
   U) gets every answer U gave, from the same code;
 - a type that had a bound in U keeps it; one that hadn't (an `os.File`
   isn't `Clone`, a struct holding a raw slice isn't `PartialEq`) still
-  hasn't, unless its own module implements it (a struct holding a raw
-  slice may implement `PartialEq` with `unsafe` in its `eq`);
+  hasn't, unless its own module implements it;
 - an operation keeps its node (`==` an `H::Equal` or `H::Binary`, `<` an
   `H::Order` or `H::Binary`, `print` an `H::Print`, `clone` an
   `H::Clone`): the built-in implementation of a trait's method *is* the
   operation, lowered as U lowers it. A user implementation is called by
   the lowering of the same node (§25.11), so a program without one lowers
-  every node exactly as before.
+  every node exactly as before. Every operation that reports a predicate's
+  reason handles `Why::ImplBound` ("`Stack<f64>` isn't `PartialEq`: its
+  `impl<T: Eq> PartialEq for Stack<T>` needs `f64: Eq`"); the call sites
+  that assumed printing is total stay right, because printing `impl`s take
+  only printing bounds (§25.5).
 
 **Automatic, opt-in and structural.** For a user struct or enum:
 
 | Trait | Without an `impl` | A user `impl` | `#[derive]` |
 |---|---|---|---|
-| `Copy` | when it owns no memory (U's `copies`) | refused: "Kl's `Copy` is structural" (fix: `#[derive(Copy)]`) | checked assertion |
-| `Clone` | when `clone` accepts it (U's `clonable`) | allowed, unless the type is `Copy` (its clone is a copy) | checked assertion |
+| `Copy` | when it owns no memory and has no `Drop` at any part (U's `copies`, with M3's arm) | refused: "Kl's `Copy` is structural" (fix: `#[derive(Copy)]`) | checked assertion |
+| `Clone` | when `clone` accepts it (U's `clonable`) | allowed on a type that isn't `Copy`; `clone` of a `Copy` instance of a generic type is always a copy, never the `impl` | checked assertion |
 | `PartialEq` | U's `comparable` | allowed: replaces `==` for the type, everywhere (§25.4) | checked assertion |
 | `Eq` | U's `comparable_total`, unless the type has a user `PartialEq` | `impl Eq for T {}`, only after a user `PartialEq` | checked assertion |
 | `PartialOrd`, `Ord` | never (U: no struct or enum is ordered) | allowed | **generates** the order (§25.4) |
-| `Debug` | always (P prints any value) | allowed: replaces the automatic form, inside values and (if no `Display`) at the top | checked assertion |
-| `Display` | always: the type's `Debug` | allowed: replaces it at the top | refused |
-| `Drop` | no cleanup | allowed on a type that owns memory (§25.6) | refused |
+| `Debug` | always (P prints any value) | allowed, bounded only by `Debug`/`Display`: replaces the automatic form, inside values and (if no `Display`) at the top | checked assertion |
+| `Display` | always: the type's `Debug` | allowed, bounded only by `Debug`/`Display`: replaces it at the top | refused |
+| `Drop` | no cleanup | allowed on any struct or enum but a union; makes the type move-only (§25.6) | refused |
 
 **Where §23.13's sketch was wrong, and what W does instead:**
 
@@ -8100,18 +8173,20 @@ walk goes on as in U. For a user trait, `satisfies` asks the impl table
    every `==` into `PartialEq.eq` would have had to be undone for every
    program to keep its IR.
 4. "The built-in implementations are U's predicates' answers": plus the
-   new arm, which answers from the user implementation at a struct or
-   enum that has one.
+   new rule, in every walk, which answers from the user implementation at
+   a struct or enum that has one.
 5. "`#[derive(PartialEq)]` may be accepted as a no-op": a derive of an
    automatic trait is a *checked* assertion: `#[derive(Copy)]` on a type
    holding a String is an error, as Rust's is.
 6. "A deep drop (Rust's `Drop`) ... with it a generic body could dispose
    of a `T`": the disposal is a built-in `drop(x)` for every type, which
-   runs a user `Drop` first where there is one; `Drop` alone couldn't
-   dispose of a String (§25.6).
+   runs a user `Drop` where there is one; `Drop` alone couldn't dispose of
+   a String (§25.6). And a `Drop` type is never `Copy` (Rust's rule).
 7. "W may also allow a static `str` as a type argument": not in W
    (§25.18 WD19).
-8. The sketch didn't see three consequences of user code running inside
+8. "The names U reserved": W reserves no further name; its new prelude
+   names are hidden by a program's own (M1).
+9. The sketch didn't see three consequences of user code running inside
    operators: the one-input rule's leaf rule for type parameters (§25.10),
    the global-owner rule (§25.10) and the handler rules (§25.11).
 
@@ -8123,14 +8198,25 @@ struct and enum compares by content, as since 2026-11-21. A user
 `a != b` its `ne` (Rust's: `!=` calls `ne`, whose default is `!eq`), and
 so do `assert_eq`/`assert_ne`, generic code with `T: PartialEq`, and the
 automatic `==` of every type holding a `T` by value (a struct's field, an
-enum's payload, an array's element, a `[dyn]T`'s contents): each compares
-its `T` parts with `T`'s `eq`, as Rust's derived `PartialEq` calls its
-fields'. Why allow it: Kl's `==` on a `box` compares addresses (§23.3), so
-a tree of boxes can't be compared by content without it, and a type
-holding a raw slice gets `==` only this way. Patterns are unaffected: a
-literal pattern exists only for built-in types, which keep their
-built-in `==` (no user may implement a prelude trait for a built-in type,
-§25.7).
+enum's payload, an array's element, a tuple's element, a `[dyn]T`'s
+contents): each compares its `T` parts with `T`'s `eq`, as Rust's derived
+`PartialEq` calls its fields'. Why allow it: Kl's `==` on a `box` compares
+addresses (§23.3), so a tree of boxes can't be compared by content without
+it, and a type holding a raw slice gets `==` only this way.
+
+- Lowering shortcuts that skip comparing are off where a user `eq` would
+  run: `memcmp_size`'s fast path, and the sequence comparison's "same
+  memory, so equal" shortcut (lower.rs, today kept only for elements
+  without f64), both through one predicate, `has_user_eq(type)`.
+- **C-like enums** are honoured too: `==` on a C-like enum with a user
+  `PartialEq` is an `H::Equal` (check.rs), not today's scalar `H::Binary`,
+  and mono.rs's normalization of scalars asks `user_impl` before turning an
+  `H::Equal` or `H::Order` into an `H::Binary` (a question about one type).
+- **Patterns never call `eq`.** Kl has no constant patterns (a name in a
+  pattern binds; literals exist for integers, bools and strings, whose
+  `==` no user can replace, §25.7), so `match x { Level.Low => ... }`
+  tests the variant while `x == Level.Low` calls a user `eq`; the guide
+  says so.
 
 `Eq` after a user `PartialEq` is the user's promise, `impl Eq for T {}`
 (Rust's); without a user `PartialEq` it is automatic (U's: no f64 compared
@@ -8141,45 +8227,53 @@ with an f64), so it is refused with the reason.
 says so.
 
 - `#[derive(PartialOrd)]` on a struct: lexicographic, field by field in
-  declaration order, as Rust's; a field pair that isn't ordered (an f64
-  NaN) makes the whole comparison unordered (`partial_cmp` gives `None`,
-  every `<` false). On an enum: by discriminant (the tag value, signed
-  for a signed tag type, as Rust's derive uses the discriminant), then the
-  payloads lexicographically; a C-like enum by its value.
+  declaration order, as Rust's: the first field pair that isn't `Equal`
+  decides, and if that pair is unordered (an f64 NaN) the whole comparison
+  is unordered (`partial_cmp` gives `None`, every `<` false); so `{1, NaN}
+  < {2, 0}` is true. On an enum: by discriminant (the tag value, signed for
+  a signed tag type, as Rust's derive uses the discriminant), then the
+  payloads lexicographically; a C-like enum by its value (an `H::Binary`
+  on the tag, the built-in order of its integer).
+- `bool` is ordered from W on (`false < true`, Rust's), so that a struct
+  with a `bool` field can derive: `orderable` gains `bool`. A program U
+  refused (`<` on two bools) is now accepted; no accepted program changes.
 - `#[derive(Ord)]` needs `PartialOrd` derived or implemented
   (`#[derive(Ord)]` alone: "`Ord` needs `PartialOrd`: write
   `#[derive(PartialOrd, Ord)]`", with the fix) and `Eq` (automatic or
-  implemented), and every field's type `Ord` (an f64 field: the error
-  says why, as U's `Ord` errors do).
+  implemented).
 - **The derived bounds are structural**: a derived `Pair<A, B>` is
   `PartialOrd` exactly when its fields' types are, so `Pair<i64, f64>` is
   `PartialOrd` and not `Ord`, and `Idx<T>` (unused `T`, D27) is `Ord` for
   any `T`. Rust's derive bounds every parameter instead; Kl's automatic
   traits are already structural (U's predicates), and the derive follows
   them (§25.18 WD6).
-- A derive needs the trait of every field's type: a field of a struct
-  that isn't ordered gives "`Version` can't derive `PartialOrd`: its
-  field `tag` is a `Tag`, which isn't `PartialOrd`" with the fix adding
-  the derive to `Tag` when its file is the program's. Fields that are
-  sequences or tuples of non-integers, `Option`s, boxes or views aren't
-  ordered in W (§25.12), so a type holding one can't derive.
+- **What the derive checks at the declaration**: each field whose type
+  holds no parameter must have the trait (an f64 field and `Ord`: the
+  error says why, as U's `Ord` errors do; a field of an unordered struct:
+  "`Version` can't derive `PartialOrd`: its field `tag` is a `Tag`, which
+  isn't `PartialOrd`", with the fix adding the derive to `Tag` when its
+  file is the program's); a field holding a parameter is decided per
+  instance, structurally, so `#[derive(Ord)] struct Wrap<T> { x: T }` is
+  accepted and `Wrap<f64>` isn't `Ord`. Fields that are sequences or
+  tuples of non-integers, `Option`s, boxes or views aren't ordered in W
+  (§25.12), so a type holding one can't derive.
 - What a derive generates: no Kl function. The type is marked, so that
   `satisfies` answers from the fields, `<` on it is an `H::Order` (the
-  sequences' node, now also for derived types; a C-like enum's an
-  `H::Binary` on its value), and the lowering makes one comparison helper
-  per type (`kl.cmp.N`, from lower/print.rs's per-type machinery, made only
-  when used), returning -1, 0, 1 or "unordered". `x.partial_cmp(&y)` and
-  `x.cmp(&y)` on a derived type call that helper too.
+  sequences' node, now also for derived types), and the lowering makes one
+  comparison helper per type (`kl.cmp.N`, made only when used), returning
+  -1, 0, 1 or "unordered". `x.partial_cmp(&y)` and `x.cmp(&y)` on a derived
+  type call that helper too.
 - A user `impl PartialOrd`/`impl Ord` instead: `<`, `<=`, `>`, `>=` call
   its `lt`, `le`, `gt`, `ge` (its own or the provided ones), and a derived
   type holding it calls its `partial_cmp` for that field.
 - Derives of the automatic traits (`Copy`, `Clone`, `PartialEq`, `Eq`,
   `Debug`) are checked, not generated: an error when the type doesn't
-  have the trait automatically, with the reason (`#[derive(Copy)] struct
-  S { name: String }`: "`S` can't be `Copy`: its field `name` owns
-  memory"); a derive beside a user `impl` of the same trait is "`T`
-  implements `Debug` twice". On a union: refused (Q2's unions have no
-  `==` and no order).
+  have the trait automatically for every instance whose parameters have
+  it (U's `owns_without_params` for `Copy`, the same structural walk for
+  the others), with the reason (`#[derive(Copy)] struct S { name: String
+  }`: "`S` can't be `Copy`: its field `name` owns memory"); a derive beside
+  a user `impl` of the same trait is "`T` implements `Debug` twice". On a
+  union: refused (Q2's unions have no `==` and no order).
 
 ### 25.5 Printing: `Display`, `Debug` and the `Formatter`
 
@@ -8201,20 +8295,32 @@ impl Debug for Celsius {
 }
 ```
 
+**Printing stays total.** An `impl` of `Debug` or `Display` for a generic
+type may bound its parameters only by `Debug` and `Display`
+(`impl<T: Display> Display for Stack<T>`), so every type is still `Debug`
+and `Display` whenever its parameters are, as U's predicates say, and the
+call sites that assume printing is total (check/option.rs's `E: Debug`,
+P's printing of any value) stay right. Another bound is refused ("printing
+must work for every `Stack<T>` whose `T` prints").
+
 **`Formatter`** is a built-in type (the runtime's `struct kl_sink`: where
 the output goes, standard output or error, a String being built, a
-panic's message), seen bare in every file (Rust's `std::fmt::Formatter`;
-§25.18 WD4 says why not `fmt.Formatter`). It is opaque and never a value:
-it exists only behind a `*Formatter` (Rust's `&mut Formatter`), as a
-parameter. It has no fields, can't be made (no literal, `alloc`, `take`,
-`[x; n]`), stored, compared, printed or used as a type argument; it holds
-no loans. Its two methods take any number of values of any type, as
-`print` does:
+panic's message), a prelude name seen bare in every file unless hidden
+(Rust's `std::fmt::Formatter`; §25.18 WD4 says why not `fmt.Formatter`).
+It is opaque and never a value: it exists only behind a `*Formatter`
+(Rust's `&mut Formatter`), as a parameter. It has no fields, can't be made
+(no literal, `alloc`, `take`, `[x; n]`), stored, compared, printed or used
+as a type argument; it holds no loans. Its two methods take any number of
+values of any type, as `print` does:
 
 - `f.write(a, b, ...)`: each value as `print` shows it at the top
   (`Display`: a str unquoted);
 - `f.write_debug(a, b, ...)`: each value as inside another (`Debug`: a
   str quoted), Rust's `{:?}`.
+
+To delegate to a field, a `fmt` writes it (`f.write(self.inner)`); the
+guide shows that, not `Display.fmt(&self.inner, f)`, since `x.fmt(f)` is
+ambiguous on every type (every type is both `Debug` and `Display`).
 
 `fmt` returns nothing: a sink can't fail (`format` panics when memory runs
 out, as today), so Rust's `fmt::Result` has nothing to carry (§25.18
@@ -8225,10 +8331,13 @@ What it costs and what it may do: printing a value with a user
 implementation calls the `fmt` function with the sink in hand, from the
 per-type printing helper (lower/print.rs), so printing still never
 allocates unless the user's `fmt` does, which the handler rules check
-(§25.11). A `fmt` that prints `self` with its own trait (`f.write(*self)`
-in `Display.fmt`) recurses without end, as in Rust; klc warns where it
-sees that directly. A panic inside a `fmt` called to print a panic's
-message prints its own message and exits with 101.
+(§25.11). Every value of the print, and `append`'s target, is held across
+that call (§25.10). A `fmt` that prints `self` with its own trait
+(`f.write(*self)` in `Display.fmt`) recurses without end, as in Rust; klc
+warns where it sees that directly. A panic inside a `fmt` called to print
+a panic's message: the runtime's `kl_panic_begin` notes that a panic is
+being printed, prints the inner panic's message on a new line and exits
+with 101 (runtime/klrt.c).
 
 ### 25.6 Deep drop: `drop` and `Drop`
 
@@ -8248,54 +8357,83 @@ automatic free").
 
 1. `x` is moved (as any argument by value: a moved or partly moved `x`
    can't be given; `drop(p.name)` moves the field out, as `free(p.name)`
-   does).
-2. If the type has a user `Drop`, its `drop` runs with `*Self` pointing
-   at the value. It may change the value (`take` a field, `swap`), not
-   move out of it (the ordinary rule for a view); it is a method like any
-   other, so it can't be called directly (below).
-3. Then each part that owns memory, depth first, in declaration order
-   (Rust's order): a String and a `box` freed (a null box is nothing); a
-   `[dyn]X` or `box []X`: each element dropped, then the array; a `box X`:
-   its `X` dropped, then the box; a struct's fields, a tuple's elements,
-   an array's elements, the live variant's payload of an enum (`Option`,
-   `Result` and Q2's ranges included).
+   does). `defer drop(x)` is fine, as `defer free(x)` is (moving `x`
+   after it is the existing error).
+2. If the type has a user `Drop` and the value isn't the **zero value**
+   (below), its `drop` runs with `*Self` pointing at the value. It may
+   change the value (`take` a field, `swap`), not move out of it (the
+   ordinary rule for a view).
+3. Then each part, depth first, in declaration order (Rust's order): a
+   struct's fields, a tuple's elements, an array's elements, the live
+   variant's payload of an enum (`Option` and `Result` included), each
+   dropped the same way (its own `Drop` first, unless zero); a String
+   freed; a `[dyn]X` or `box []X`: each element dropped, then the array; a
+   `box X`: its `X` dropped, then the box (a null box is nothing).
 4. Nothing is followed through a view or a raw pointer: neither owns.
 
 So `drop(x)` frees exactly what Kl's ownership rules say `x` owns, which
 nothing else can reach (it was moved in); it is sound for every type, with
-no bound (Rust's `drop<T>` has none). A `T` with `take`n parts is fine:
-`take` left the zero value, and dropping null or `[]` does nothing.
+no bound (Rust's `drop<T>` has none).
+
+**The zero value, and what a `Drop` sees.** Kl makes zero values where
+Rust can't: `take` leaves one, `alloc` and `alloc([]T, n)` give them, and
+`[]`/`null` are zero. A container emptied with `take` element by element
+(chapter 10's `pop`) then dropped would run each element's `Drop` on a
+zero value: harmless for memory (dropping null or `[]` does nothing),
+wrong for a `Drop` that closes a descriptor (fd 0 is standard input) or
+counts. So: **a user `Drop` never runs on a value whose bytes are all
+zero**; the drop helper tests that first (one comparison with zero, of
+the value's size). The zero value is the "already given up" state; a type
+whose live values may be all zero (an `Fd { fd: 0 }`) gives itself a field
+that is true while live, as lib/os.kl's `File` has `open`. The failure
+this leaves is a leak (a live all-zero value's cleanup skipped), which is
+the failure Kl already accepts and `--leak-check` reports, never a cleanup
+run twice. The guide says it with the `open` example; traits_drop tests it.
+
+**A `Drop` type is move-only** (Rust's rule: a `Drop` type is never
+`Copy`). types.rs `owns` gains an arm: a struct or enum with a user
+`Drop`, or holding one by value (a field, an element, a payload, an
+`Option`), owns, so it moves, `copies` refuses it, `[x; n]` can't repeat
+it, and a generic `Guard<T>` with `impl<T> Drop for Guard<T>` moves for
+every `T` (`Guard<i64>` included). No U program has a `Drop`, so no answer
+of U's changes. This is the opt-out of `Copy` for handles: `struct CBuf {
+p: *raw u8, n: i64 }` with a `Drop` that frees `p` in `unsafe` is
+move-only, so it can't be dropped twice through a copy. `impl Drop` is
+allowed on any struct or enum (not a union, whose fields are plain data).
 
 - `drop` of a view or a raw pointer is an error ("`drop` frees what an
-  owner holds, and a view owns nothing" / "... a raw pointer: `free` it
-  in `unsafe`"). Of a type that owns nothing (an `i64`, a `Copy` struct)
-  in non-generic code: a warning, "does nothing" (Clippy's `drop_copy`);
-  in generic code, silently nothing for such an instance.
+  owner holds, and a view owns nothing" / "... a raw pointer: `free` it in
+  `unsafe`"). Of a type that owns nothing and has no `Drop` (an `i64`, a
+  `Copy` struct) in non-generic code: a warning, "does nothing" (Clippy's
+  `drop_copy`); in generic code, nothing for such an instance (no helper,
+  no call).
 - `x.drop()` and `Drop.drop(&x)` are errors (Rust's E0040): calling the
   cleanup without the freeing would leave `x` usable, and the next `drop`
   would run it twice. "use `drop(x)`", with the fix.
-- `impl Drop` only on a struct or enum that owns memory: a type that owns
-  nothing is `Copy`, so its copies would each be dropped ("`Fd` is
-  `Copy` (it owns no memory), so each copy would run its `Drop`"). An
-  opt-out of `Copy` for such handles (an `os.File`) is left (§25.12).
-- `free` of a box whose target has a user `Drop`, or holds an owner,
-  stays shallow; U's warning for `free` of a `box T` in generic code, and
-  the drop warning (D23), now add: "`drop(x)` frees it and everything it
-  owns", with a quick fix inserting `drop(x);` where the value is dropped
-  unmoved.
-- `drop` is heap use, refused in handlers as `free` is.
+- `free` stays shallow, also of a box whose target has a `Drop`. U's
+  warning for `free` of a `box T` in generic code, and the drop warning
+  (D23), gain a help line: "`drop(x)` frees it and everything it owns",
+  with a quick fix inserting `drop(x);` where the value is dropped unmoved.
+  Their wording ("is dropped here without being moved") is kept, so U's
+  expected warnings change by the help line only (invariant 1).
+- `drop` is heap use, refused in handlers as `free` is, when it frees:
+  `drop` of a type parameter counts only for instances whose type owns
+  memory or has a `Drop` (§25.11), so `a.max(b)` on integers, whose
+  provided body drops a `Self`, works in an `every` handler.
 - A long chain of boxes is dropped by recursion, one frame per box, as in
   Rust; a list long enough to exhaust the stack must be dropped in a loop
   (`take` each `next`), which the guide shows.
 
-**`drop` is a prelude function, not a reserved built-in.** `free`, `take`,
-`clone` and the others can't be redefined; `drop` can, because programs
-already did: tests/run/modules_checked/cells.kl and
-tests/fail/modules_borrow/store.kl define `pub fn drop(c: box Cell)`. As in
-Rust, where `drop` is a prelude name a program's own item hides: in a
-module that defines a function `drop`, `drop` means that function; in
-every other module the built-in, and the module's is `cells.drop(...)`.
-The language server's hover says which.
+**`drop` resolves like any name** (the coordinator's ruling on M2): a
+local, a parameter, the file's module's items, its imports (`use
+store.{drop}`), its devices and modules, in that order, and only when none
+is found the prelude's built-in. `free`, `take`, `clone` and the older
+built-ins can't be redefined; `drop` can, because programs already did:
+tests/run/modules_checked/cells.kl and tests/fail/modules_borrow/store.kl
+define `pub fn drop(c: box Cell)`, and a module importing one (the
+review's t/dropimp) calls it under U and keeps calling it under W. The
+language server's hover says which `drop` a call is; renaming a function to
+`drop` where the built-in is called is refused (§25.13).
 
 Why the trait at all, when `drop(x)` alone frees every owner: a type that
 holds what Kl's ownership doesn't see (memory behind a raw pointer, C's
@@ -8326,14 +8464,26 @@ didn't change.
 
 **Heads.** `TYPE` is a head applied to the `impl`'s parameters, each once,
 in order (D13's rule for inherent `impl`s): a struct or enum (template or
-not; a union too), an integer type, `bool`, `f64`, `String`, `[N]_` (per
-`N`), `[dyn]_`, `box _`, `box []_`, `Option<_>`, `Result<_, _>`, a tuple of
-`n` elements, `*raw _`, `[]raw _`, Q2's `Range<_>`/`RangeInclusive<_>`. Not:
-a view (`*T`, `*const T`, `[]T`, `[]const T`, `str`: a method's `self`
-would be a pointer to a view, which §9.2 forbids; "implement it for
-`String`, or for the type the view points to"), `()`, `!`, a function type,
-`Formatter`, a type parameter (a blanket impl), an instance written with
-concrete arguments (`impl Shape for Stack<i64>`).
+not; a union too, but not for `Drop`), an integer type, `bool`, `f64`,
+`String`, `[N]_` (per `N`), `[dyn]_`, `box _`, `box []_`, `Option<_>`,
+`Result<_, _>`, a tuple of `n` elements, `*raw _`, `[]raw _`, Q2's
+`Range<_>`/`RangeInclusive<_>`. Not: a view (`*T`, `*const T`, `[]T`,
+`[]const T`, `str`: a method's `self` would be a pointer to a view, which
+§9.2 forbids; "implement it for `String`, or for the type the view points
+to"), `()`, `!`, a function type, `Formatter`, a type parameter (a blanket
+impl), an instance written with concrete arguments (`impl Shape for
+Stack<i64>`).
+
+**Built-in methods can't be shadowed.** Several built-in types have
+methods of their own (`Option`'s and `Result`'s, check/option.rs; Q2's
+ranges', check/range_values.rs; f64's, check/float.rs; the atomic
+operations on integers and bools, `load`, `store`, `swap`, `fetch_add`
+...). A user trait implemented for such a head whose methods (required or
+provided) include one of those names is refused at the `impl`: "`f64` has
+a built-in method `max`, which `x.max(...)` would call instead of
+`Bounded.max`". klc's built-in implementations of the prelude's traits are
+checked against the same lists by a unit test (no prelude method is a
+built-in method's name on a type that has the prelude trait built in).
 
 **Overlap.** With one head per `impl` and every argument a parameter, two
 `impl`s of a trait overlap exactly when they have the same head: at most
@@ -8351,30 +8501,56 @@ supertrait; a per-instance `impl` by a method of an `impl` with bounds.
 
 ### 25.8 Method calls and name resolution
 
-**`x.m(...)`** looks for `m` in this order, on the value's type (through
-views and boxes, as R does):
+**`x.m(...)`** looks for `m` in this order, first on the receiver's own
+type, then (if nothing is found there) through each view or box to the
+type it reaches, as R follows them (Rust's autoderef order: the outer type
+first). At each type:
 
-1. an inherent method (R's `impl Name { ... }`);
+1. an inherent method: R's `impl Name { ... }`, and the built-in methods
+   of built-in types (`Option`'s, `Result`'s, ranges', f64's, the atomic
+   operations), which act as inherent; each of these paths falls through
+   to step 3 instead of ending with "has no method" (check/option.rs
+   `builtin_method`, range_values.rs, float.rs, the atomic path);
 2. a field of a function type, called (as before W);
-3. a method of a trait the value's type implements (a user `impl`, or a
-   built-in, automatic or derived one), among the traits **the file
-   sees**: the prelude's, the file's module's, and those of the modules
-   it uses (Rust's "the trait must be in scope", so that adding a module
-   elsewhere never changes what a call means). A trait `impl`'d by the type
-   but not seen gives "no method `area` on `Point`" with "the trait
-   `shapes.Shape` has it: add `use shapes;`" and the fix.
+3. a method of a trait the type implements (a user `impl`, or a built-in,
+   automatic or derived one), among the traits **the file sees**: the
+   prelude's, the file's module's, and those of the modules it uses
+   (Rust's "the trait must be in scope", so that adding a module elsewhere
+   never changes what a call means). A trait `impl`'d by the type but not
+   seen gives "no method `area` on `Point`" with "the trait `shapes.Shape`
+   has it: add `use shapes;`" and the fix.
 
-Two traits giving `m` is an error at the call, "`m` is a method of both
-`A` and `B`: write `A.m(&x)` or `B.m(&x)`", with both as fixes (Rust's
-E0034); `x.fmt(f)` on a type with both `Debug` and `Display` is the common
-case. Inherent methods first and fields before trait methods mean that
-**no program written before W changes meaning**: the prelude gives every
-struct new methods (`eq`, `ne`, `clone`, `fmt`, and `cmp`, `max`, ... on
-the ordered ones), and a struct with a field `max: fn(...)` or an inherent
-`eq` keeps calling what it called. For a *user* `impl`, R's rule stands:
-its method can't share a name with a field or (for an enum) a variant of
-`Self` ("`area` is a field of `Rect`: the trait's method would be hidden
-by it in `r.area(...)`; rename the field").
+So with `impl Shape for box Node` and `impl Shape for Node`, `b.area()` on
+a `b: box Node` is the box's; `(*b).area()` is the node's. An `impl` on
+`*raw _` takes the raw pointer itself as its receiver's target (`self` is
+a `*const *raw T`), so calling it needs no `unsafe`; only following the
+pointer inside the method does. A receiver that is an integer literal
+(`5.area()`) has the type a literal has with nothing to go by, `i64`, as
+`let n = 5`.
+
+Two traits giving `m` at the same type is an error at the call, "`m` is a
+method of both `A` and `B`: write `A.m(&x)` or `B.m(&x)`", with both as
+fixes (Rust's E0034); `x.fmt(f)` is the common case.
+
+**No call written before W changes meaning.** Inherent methods (built-in
+ones included) and fields come before trait methods, so the prelude's new
+methods on every type (`eq`, `ne`, `clone`, `fmt`, and `partial_cmp`,
+`cmp`, `max`, ... on the ordered ones) never change an existing call; a
+struct with a field `max: fn(...)` or an inherent `eq` keeps calling what
+it called. R's rule that a method can't share a name with a field or (for
+an enum) a variant applies to the methods a user `impl` **writes**
+("`area` is a field of `Rect`: the trait's method would be hidden by it in
+`r.area(...)`; rename the field"); a provided, derived or built-in method
+of that name is simply hidden by the field, and stays reachable
+qualified: `struct Bounds { min: i64, max: i64 }` may derive `Ord`, and
+its `Ord.max(a, b)` is written so.
+
+**Messages for types without a user `impl` stay U's.** "has no method"'s
+"did you mean" and "its methods are:" lists leave out the prelude's methods
+of a type that has no user implementation of a prelude trait (so `p.clne()`
+on a plain struct gets U's message, the review's t/eqm.kl); the note on a
+built-in type ("built-in types have none") is reworded only for a type
+that implements a trait the file sees.
 
 On a type parameter `t: T`, `t.m()` looks only at `T`'s bounds and their
 supertraits; a method none of them has is U's missing-bound error, with
@@ -8388,10 +8564,10 @@ the fix adding the one trait the file sees that has `m` ("`area` needs
 - `x` a type parameter (not a local): an associated function or method
   of its bounds (`T.unit()`, `T.area(&t)`).
 
-A trait shares the namespace of types, so at most one of the rules
-applies to a name. `Self` in a trait's provided body is the type
-parameter; in an `impl` it is the type (R's substitution, or U's
-resolution for a generic `impl`).
+And on a built-in type's name (`i64.y`, `String.y`, `f64.y`): its built-in
+associated items first (`u8.MAX`, `f64.from_bits`), then the seen traits'
+associated functions. A trait shares the namespace of types, so at most one
+of the rules applies to a name.
 
 **What a call checks.** A method of an `impl` with bounds (`impl<T:
 Shape> Shape for Stack<T>`) on `Stack<X>` checks `X: Shape` at the call
@@ -8450,41 +8626,68 @@ every provided body, own.rs's staticness, and the debug recheck all ask
 `sources_of`, so an `impl` can't return a view of a parameter the trait's
 callers don't hold as a loan, whatever its own `Self` could reach.
 
-**Which parameters `Self` and a bounded `T` can give a view of.** U made a
-type parameter a leaf for `reaches` (D18): "a `*const T` can't become a
-`*const i64` in safe code", true while a `T` had no methods. With traits
-it isn't: `fn name(self) -> str` makes a `str` out of a `*const Self`. So:
+**What `Self` and a bounded `T` can give a view of.** U made a type
+parameter a leaf for `reaches` (D18): "a `*const T` can't become a `*const
+i64` in safe code", true while a `T` had no methods. With traits it isn't:
+`fn name(self) -> str` makes a `str` out of a `*const Self`. So a type
+parameter (and a trait's `Self`) reaches, besides itself, the **targets of
+its view-returning methods**: for each method of its bounds (with
+supertraits) whose receiver is a view and whose result holds a view
+(`view_like`), the types that result views (`view_targets`: `u8` for a
+`str`, `i64` for a `*const i64`) and what they hold. Only when such a
+target is a type parameter other than the parameter itself (a method's own
+`fn get<U>(self) -> *const U`) does it reach every type. `reaches(X, T)`
+for a concrete `X` stays false.
 
-- a type parameter (and a trait's `Self`) is **open** when one of its
-  bounds, or their supertraits, has a method whose receiver is a view and
-  whose result holds a view (`view_like`): `reaches(T, X)` is then true
-  for every `X` (it may hold anything); otherwise it stays a leaf, as in U;
-- `reaches(X, T)` for a concrete `X` stays false (unchanged).
+- No prelude trait has a view-returning method (`eq`, `partial_cmp`,
+  `cmp`, `clone`, `fmt`, `drop` return none), so every type parameter of
+  every U program stays a leaf and every U program's sources stay as they
+  were.
+- With `trait Named { fn name(self) -> str; }`, a `T: Named` reaches `u8`:
+  `fn find<T: Named>(s: *const Stack<T>, k: *const i64) -> *const i64` has
+  one source (`k`; a `Stack<T>` can give a `u8`, not an `i64`), as D18
+  wants, while `fn label<T: Named>(x: *const T, s: str) -> str` has two and
+  is refused as the same function written for one type would be ("either
+  `x` or `s` could give the result"). In the trait itself `fn tag(self, s:
+  str) -> str` is refused the same way, at the trait.
+- This is sound because every `impl`'s body is checked against the
+  trait's sources: an `impl` can only return views of what the trait's
+  signature allows.
 
-No prelude trait has such a method (`eq`, `partial_cmp`, `cmp`, `clone`,
-`fmt`, `drop` return no view), so every type parameter of every U program
-stays a leaf and every U program's sources stay as they were. A trait like
-`trait Named { fn name(self) -> str; }` makes `fn label<T: Named>(x:
-*const T, s: str) -> str` have two sources, so it is refused by the
-one-input rule as the same function written for one type would be
-("either `x` or `s` could give the result"); in the trait itself, `fn
-tag(self, s: str) -> str` is refused the same way, at the trait.
+**Operations that run user code are calls.** In U, `==`, `<`, printing
+and `clone` ran only klc's code, which touches nothing but its operands. A
+user implementation may touch more: a top-level variable in particular.
+So an operation that may run user code is a call for borrow.rs, and
+§9.4's refined rule ("a view of a global owner can't be live across a
+call") applies to it. Precisely (the coordinator's rulings on M4 and M5):
 
-**Operators that run user code are calls.** In U, `==`, `<`, printing,
-`clone` and (W's) `drop` ran only klc's code, which touches nothing but
-its operands. A user implementation may touch more: a top-level variable
-in particular. So an operation whose operand's type may run user code (a
-user `impl` of the operation's trait at a part the operation visits; in
-generic code, any type holding a parameter) is a call for borrow.rs: its
-operands are view arguments, read-only, and §9.4's rule "a view of a
-global owner can't be live across a call" applies to it. Without this,
-`let v = &G.items[0]; if a == b { ... }; print(*v)` with a user `eq`
-that appends to `G` would read freed memory in safe code. For an operation
-on concrete types without user implementations, nothing changes. In
-generic code this is stricter than U, the one way W can refuse a program
-written for U: a generic body holding a view of a global owner across `==`,
-`<`, `print` or `clone` of a `T` (§25.18 WD15). None is expected in the
-corpus; the build lists any.
+- **Which operations**: `print`, `os.eprint`, `format`, `append` to a
+  String, `panic` with values, `assert_eq`/`assert_ne`, `unwrap`/`expect`
+  printing an `Err`, main's and a test's `Err` printed, `==`/`!=`,
+  `<`/`<=`/`>`/`>=`, `clone`, `drop`, and `Formatter.write`/`write_debug`.
+- **When**: in non-generic code, when a value's type has a user
+  implementation of the operation's trait (`PartialEq`, `PartialOrd`,
+  `Debug`/`Display`, `Clone`, `Drop`) at a part the operation visits; in
+  generic code, when a value's type holds a parameter **and the program
+  has at least one user implementation of that trait** (the program is
+  compiled whole, so this is known). A U program has none, so nothing of
+  U's changes (§25.18 WD15).
+- **What is held across the call**: every value the operation evaluates,
+  as a read-only view argument, and `append`'s target as a writable one.
+  This also covers the operations that evaluate every value first and
+  print after (lower/print.rs `eval_all` for `format`, `panic` and
+  `assert_eq`: a shallow copy of each value is taken before any `fmt`
+  runs): all of them are held across every user `fmt` of the operation.
+  So `let s = format(p, G);` with a global `G: String` and a `p` whose
+  `Display` appends to `G`, `append(&G, p)`, and `let v = &G.xs[0];
+  print(p); *v` are refused whenever any part of any value may run user
+  code (the review's t/globappend.kl shapes; U accepts them today, and
+  still does without a user `Display`).
+- **Non-locality**: an `impl` added in one module can refuse code in
+  another that holds a view of a global owner across such an operation
+  (and, §25.11, handler code). The error names the `impl` ("`print` of a
+  `Point` may run `impl Display for Point` (geo.kl:12), which could change
+  `G`"); the guide's traits chapter explains it.
 
 **`self: Self`, moves and the drop warning.** A provided body taking
 `self: Self` of a `Self` without `Copy` follows U's rules for a `T`: it
@@ -8495,14 +8698,24 @@ its fix. `Ord.max` (§25.3) drops the other value instead of leaking it.
 
 **Declarations** (names.rs): traits (`TraitDef`: name, key, module, `pub`,
 supertraits, methods with their signatures over `Self`, provided bodies,
-`open`), then `impl`s (`ImplDef`: trait, head, parameters and bounds, the
-methods by the trait's method index, `None` for a provided one, derived or
-written, module), each checked for the orphan rule, the head, overlap,
-missing and extra methods (with the "implement missing methods" fix), the
-signatures against the trait's, supertraits (an `impl Ord for X` needs `X:
-Eq + PartialOrd`, with the derive as a fix), and the rules of §25.3–§25.6.
-A trait's methods are keyed `Trait::m` (as R keys `Type::m`); an `impl`'s
-methods `Trait<Type>::m`, from which the symbol comes (below).
+the view targets of §25.10), then `impl`s (`ImplDef`: trait, head,
+parameters and bounds, the methods by the trait's method index, `None` for
+a provided one, derived or written, module), each checked for the orphan
+rule, the head, overlap, built-in method names (§25.7), missing and extra
+methods (with the "implement missing methods" fix), the signatures against
+the trait's, supertraits (an `impl Ord for X` needs `X: Eq + PartialOrd`,
+with the derive as a fix), and the rules of §25.3–§25.6.
+
+**Keys, never parsed** (the review's m8, U's m2 again). A trait's method
+declarations are keyed as R keys methods, `Shape::area`,
+`shapes.Shape::area` (a trait key has no `<`, so U's `func_symbol` reads
+them as it reads `geo.Point::len`). An `impl`'s methods are keyed by an
+opaque id, `impl#N::area`, with the trait, head and module kept as fields
+(`Func::of_impl: Some((ImplId, method index))`); nothing splits such a key:
+their symbol and debug name are made from those fields by `type_name`
+(`Func::sym`, as U's instances), and lower.rs `func_symbol`, mono.rs
+`instance_symbol`, gen_board.rs and the language server's and klc doc's
+module-from-key code take an `impl#` key's module from its `ImplDef`.
 
 **Bodies.** A provided body is a generic function whose first type
 parameter is `Self`, bounded by the trait (and so its supertraits), checked
@@ -8512,11 +8725,19 @@ once (U's way). An `impl`'s methods are checked as methods of their type
 - on a concrete type, or a type whose head is known (`Stack<T>`): through
   the table to the `impl`, then to its method (an `H::Call` of a function,
   with the `impl`'s parameters as type arguments when it is generic), to
-  the provided body (an `H::Call` of the template with `Self` and the
-  rest as type arguments), or, for a built-in, automatic or derived
-  implementation, to the operation itself (`x.eq(&y)` on an `i64` is `*x ==
-  *y`, an `H::Binary`; `x.clone()` an `H::Clone`; `x.fmt(f)` an `H::Print`
-  to `f`; `x.partial_cmp(&y)` and `x.cmp(&y)` on a derived type its helper);
+  the provided body (an `H::Call` of the template with `Self` and the rest
+  as type arguments), or, for a built-in, automatic or derived
+  implementation, to the operation:
+
+  | Method, built in | Becomes |
+  |---|---|
+  | `eq`, `ne` | `*x == *y`, `*x != *y` (`H::Binary` of scalars, else `H::Equal`) |
+  | `lt`, `le`, `gt`, `ge` | `<` ... on the values (`H::Binary` of integers, f64, bool and C-like enums; `H::Order` of sequences and derived types) |
+  | `partial_cmp`, `cmp` | the type's comparison helper (`kl.cmp.N`, as derived types have, made for any orderable type: integers, f64, bool, String, integer sequences), turned into `Option<cmp.Ordering>` or `cmp.Ordering` |
+  | `clone` | `H::Clone` |
+  | `fmt` | `H::Print` of the value to `f` (top for `Display`, inside for `Debug`) |
+  | `max`, `min`, `clamp`, `ne`, `lt` ... of a user `impl` that doesn't write them | the provided body's instance |
+
 - on a bare type parameter: `H::TraitCall(TraitId, method, Self, type
   arguments, arguments)` and, as a value, `H::TraitRef(...)`; borrow.rs and
   loans.rs see a call with the trait's signature and sources.
@@ -8524,11 +8745,13 @@ once (U's way). An `impl`'s methods are checked as methods of their type
 **Monomorphization** (mono.rs, U's worklist): in an instance, `subst`
 makes `Self` concrete and `normalize` resolves each `H::TraitCall` and
 `H::TraitRef` exactly as a concrete call resolves above (the same function,
-check/generic.rs `resolve_method`), so no `TraitCall` reaches lower.rs. A
-built-in implementation's method used as a function value gets a small
-generated function (`PartialEq<i64>.eq`), made only when used. An instance
-of an `impl`'s method or of a provided body is made, named and lowered as
-any of U's.
+check/generic.rs `resolve_method`), so no `TraitCall` reaches lower.rs. Its
+normalization of `H::Equal`/`H::Order` of scalars asks `user_impl` first
+(a C-like enum with a user `impl` keeps its node, §25.4). A built-in
+implementation's method used as a function value gets a small generated
+function (`PartialEq<i64>.eq`), made only when used. An instance of an
+`impl`'s method or of a provided body is made, named and lowered as any of
+U's.
 
 **Operations on types with user implementations.** `H::Equal`, `H::Order`,
 `H::Print`, `H::Clone` and the new `H::Drop` keep their nodes; their
@@ -8539,18 +8762,30 @@ U's rule "lowering branches on one type, never on how two relate" holds.
 Where the answer is an `impl`, it calls the function (`eq`/`ne`,
 `lt`/`le`/`gt`/`ge` or `partial_cmp` inside a derived order, `clone`,
 `fmt`, `drop`), spilling a value operand to a stack slot for its address;
-`memcmp_size`'s fast path is off for a type with a user `eq` at any part
-it compares. The reachability walk (mono.rs `reached`, U's one walk) adds,
-for each such node, the `impl` functions its helpers will call (walking
-the operand's type as the helper does) and makes the instances they need
-(a generic `impl`'s method at `Stack<i64>`, a provided `lt` at `Version`),
-so every function a helper calls is lowered.
+the shortcuts of §25.4 are off for such types. `clone` of a `Copy`
+instance is a copy, whatever `impl` its template has (§25.3). The
+reachability walk (mono.rs `reached`, U's one walk) adds, for each such
+node, the `impl` functions its helpers will call (walking the operand's
+type as the helper does) and makes the instances they need (a generic
+`impl`'s method at `Stack<i64>`, a provided `lt` at `Version`), so every
+function a helper calls is lowered.
 
-**The expansive-cycle test** (U's D11) gets edges from trait calls whose
-`Self` has a known head (the `impl`'s parameters get the head's arguments,
-as a method call of an instance does). A call on a bare parameter adds
-none: its `impl` is found by taking the parameter's type apart, which can't
-make a type grow. The backstop (32 levels) stays.
+**The expansive-cycle test** (U's D11) gets edges from trait calls:
+
+- a call whose `Self` has a known head gives the `impl`'s parameters the
+  head's arguments, as a method call of an instance does (growing edges
+  where an argument isn't a bare parameter);
+- a call on a bare parameter `U` (whose `impl` is found by taking `U`'s
+  type apart) adds non-growing edges from `U` to the provided body's `Self`
+  (when the method has a provided body) and to the parameters of every
+  `impl` of the trait. The first version said such a call adds no edge;
+  the review showed a cycle it missed (a provided body passing `Wrap<Self>`
+  to a generic function that calls the same method on its parameter, which
+  only the 32-level backstop stopped). These edges don't grow types, so
+  they refuse nothing finite, and the cycle is reported at its growing
+  edge as D11's error.
+
+The backstop (32 levels) stays.
 
 **The handler rules** (check.rs `contexts`): a function reached from a
 handler may not allocate, wait or write unshared variables, including what
@@ -8559,18 +8794,24 @@ on a concrete type with user implementations is followed to them; and in
 generic code, as U counts a `clone` of a `T` as heap use, an operation or
 trait call on a parameter counts as calling every user implementation of
 its trait in the program (the worst case, so that no error waits for an
-instance; §25.18 WD16). `print` of a `Point` whose `Display` uses `format`
-in an `every` handler is refused at the `print`, with a note at the
-`format`.
+instance; §25.18 WD16). One exception, `drop` of a type holding a
+parameter: it is heap use only for instances whose type owns memory or
+has a `Drop`, which `contexts` decides by substituting the type arguments
+along the calls it follows from the handler (the same arguments mono.rs
+uses), so `a.max(b)` and `cmp.max(a, b)` on integers are fine in a handler
+and on Strings refused, at the handler's call, with a note at the `drop`.
+`print` of a `Point` whose `Display` uses `format` in an `every` handler is
+refused at the `print`, with a note at the `format`.
 
 **The debug-build recheck** (U's D35) also checks that no `H::TraitCall`,
 `H::TraitRef` or `Self` is left in an instance, and that every
 `user_impl` a lowering helper will ask for has its function reached.
 
 **DWARF and symbols.** An `impl`'s method, and an instance of a provided
-body, is named `Trait<Type>.m` in the symbol form (U's `Form::Symbol`, the
-trait's module key in front): `"kl::Shape<Square>.area"`,
-`"kl.shapes::Shape<geo.Point>.describe"`, `"kl::Display<Stack<i64>>.fmt"`.
+body, is named `Trait<Type>.m` in the symbol form (U's `Form::Symbol`),
+with the `impl`'s module in front (for a provided body's instance, the
+module of the type's `impl`): `"kl::Shape<Square>.area"`,
+`"kl.geo::Shape<geo.Point>.describe"`, `"kl::Display<Stack<i64>>.fmt"`.
 No other symbol can have it: there is one `impl` per (trait, head), and a
 trait shares its name space with types, so `Shape<...>` is never a struct
 instance. lldb takes `b Shape<Square>.area` (U showed it takes `<` in
@@ -8582,21 +8823,23 @@ Formatter` with no members.
 `drop` (every program before W) has no user implementation: every
 predicate answers as U, no helper calls user code, no `TraitCall` exists,
 and the prelude adds nothing to the IR (§25.3). Every recorded hash stays
-(tests/ir.sums), which W1 (the prelude loaded) and W2 (the predicates'
-new arm) each check before anything new is lowered.
+(tests/ir.sums), which W1 (the prelude loaded) and each later step check
+before anything new is lowered.
 
 ### 25.12 What the library gains, and what is left (Q5)
 
 W keeps the library small:
 
 - **The prelude** (§25.3): the nine traits, their provided methods, and the
-  built-in implementations, which are the operations Kl already has; `drop`.
-- **lib/cmp.kl**: `cmp.Ordering` and its methods, `cmp.max` and `cmp.min`
-  (generic, so lowered only per instance).
+  built-in implementations, which are the operations Kl already has; `drop`
+  and `Formatter`.
+- **lib/cmp.kl**: `cmp.Ordering` (derived `PartialOrd`, `Ord`) and its
+  methods, `cmp.max` and `cmp.min` (generic, so lowered only per instance).
 - **`print`'s formatting is `Display`/`Debug`** (§25.5), `==` is
   `PartialEq`, `<` is `PartialOrd`, `clone` is `Clone`: each operation is
   its trait's built-in method, and a user type implementing the trait takes
   part in it everywhere the operation is used.
+- **`bool` is ordered** (§25.4).
 
 Left for later (OPEN_ITEMS §2 gets the list):
 
@@ -8609,15 +8852,17 @@ Left for later (OPEN_ITEMS §2 gets the list):
 - **`Default`** (Kl's zero values come from `take` and `alloc`), **`Hash`**
   (no maps), **`ToString`** (`format(x)` is it).
 - **Ordering of** sequences, tuples and `Option`s of ordered non-integer
-  elements, and `Option`/`Result`/tuples of ordered types: Rust orders
-  them; W orders only what U did plus derived and implemented types.
+  elements: Rust orders them; W orders only what U did, `bool`, and derived
+  and implemented types.
 - **Library generics** beyond cmp: a `sort<T: Ord>`, a growable `Vec`-like
   type (D12's follow-up).
-- **An opt-out of `Copy`** (Rust's types aren't `Copy` unless derived), so
-  that a handle like `os.File` could have a `Drop` that closes it.
+- **A `Drop` for `os.File`** that closes it: `os.File` already owns memory
+  (its `ahead: box []u8`) and has `open`, so W makes it possible; adding it
+  is a library change for later, with the guide's chapter 12.
 - **`dyn Trait`** (§25.9), blanket and per-instance `impl`s (§25.7),
   generic traits, associated types and constants, `where`, Rust's
-  `<T as Trait>::f`, `unsafe trait`.
+  `<T as Trait>::f`, `unsafe trait`; following each handler's instances
+  exactly instead of WD16's worst case.
 
 ### 25.13 Modules, the language server, `klc doc`, `klc fmt`, DWARF, the editors (Q7)
 
@@ -8627,7 +8872,8 @@ function or a supertrait of a `pub` trait (the existing
 `private_in_public`). modules.rs's walker rewrites qualified trait names in
 bounds, supertraits, `impl` headers and `Trait.m` calls. An `impl` is
 public as its trait and type are; it has no `pub`. Instances are made once
-per program whatever module asks (U).
+per program whatever module asks (U). The "klc's built-in libraries are:"
+note (driver.rs `LIBRARY_NAMES`) gains `cmp`, never `prelude`.
 
 **The language server** (src/lsp*.rs, src/ide.rs):
 
@@ -8635,27 +8881,36 @@ per program whatever module asks (U).
   provided methods) and doc comment; on a trait method's call, the
   method's signature, "method of trait `Shape`", and, where the type is
   known, "implemented by `impl Shape for Square`" (or "built in", "derived",
-  "provided"); on a type parameter, its bounds (U's); on `drop`, which one
-  (§25.6); on `#[derive(...)]`'s names, what each generates or asserts.
+  "provided"); on `==`, `<` and `print` of a type with a user `impl`, that
+  `impl`'s method; on a type parameter, its bounds (U's); on `drop`, which
+  one (§25.6); on `#[derive(...)]`'s names, what each generates or asserts.
 - Go to definition: from a call on a known type to the `impl`'s method (or
-  the provided body), on a bounded `T` to the trait's declaration; from a
-  bound or `impl` header to the trait. **Go to implementation** (LSP's
+  the provided body), on a bounded `T` to the trait's declaration; from
+  `==`/`<`/`print` of a type with a user `impl` to it; from a bound or
+  `impl` header to the trait. **Go to implementation** (LSP's
   `textDocument/implementation`, new): from a trait or one of its methods
   to every `impl` (and the derived types for `PartialOrd`/`Ord`).
 - References: of a trait (bounds, `impl` headers, supertraits, qualified
-  calls); of a trait method (the trait's declaration, every `impl`'s method,
-  every call that resolves to it, through generic code too).
+  calls); of a trait method (the trait's declaration, every `impl`'s
+  method, every concrete call that resolves to it, and every call in
+  generic code, which is a reference of the *trait's* method, since
+  instances aren't shown, D28); of a user `eq`, also the `==` sites on its
+  type (and likewise `<` for `partial_cmp`/`lt`, `print` for `fmt`) in
+  non-generic code.
 - Completion: after `x.` on a concrete type, inherent methods, fields, and
-  the methods of the traits it implements that the file sees; on a bounded
-  `T`, its bounds' methods (U offered nothing); after `T.`/`Shape.`, the
-  associated functions and methods; trait names after `T:`, `+`, `impl ` and
-  in `#[derive(` (the derivable ones); inside an `impl Trait for X {`, the
-  missing methods' signatures.
+  the methods of the traits it implements that the file sees (after the
+  others); on a bounded `T`, its bounds' methods (U offered nothing); after
+  `T.`/`Shape.`, the associated functions and methods; trait names after
+  `T:`, `+`, `impl ` and in `#[derive(` (the derivable ones); inside an
+  `impl Trait for X {`, the missing methods' signatures. After `use `,
+  `prelude` is never offered (it can't be used); `cmp` is.
 - Rename: a trait (everywhere it is named); a trait method, across the
   trait, every `impl` and every call, refused when the new name would clash
-  in any implementing type (an inherent method, a field, a variant, another
-  seen trait's method) or is one of the prelude's (the prelude's methods
-  can't be renamed).
+  in any implementing type (an inherent or built-in method, a field, a
+  variant, another seen trait's method) or is one of the prelude's (the
+  prelude's methods can't be renamed). Renaming anything to a prelude name
+  (`drop`, `Formatter`) where the file uses the prelude's is refused: the
+  new item would hide it and capture those uses.
 - Signature help on trait method calls, with the receiver as R shows it.
 - Quick fixes (all from the checker's `Diag::fix`): implement the missing
   methods (signatures from the trait, bodies `panic("not implemented")`);
@@ -8666,7 +8921,8 @@ per program whatever module asks (U).
   qualified forms for an ambiguous method.
 - Document symbols: traits with their methods; each `impl Trait for X`
   with its methods (named `impl Shape for Square`). Workspace symbols
-  (U18): traits too. No instance anywhere (U's D28).
+  (U18): the program's traits too; klc's libraries and the prelude stay
+  out, as U18 decided for libraries. No instance anywhere (U's D28).
 
 **`klc doc`**: a page per trait (signature with supertraits, required and
 provided methods with their docs, "Implementations": the `impl`s and
@@ -8676,51 +8932,59 @@ derives in the program and its modules, each linked); on each type's page,
 drift). The built-ins page's group "Bounds" (U) becomes "The prelude": the
 nine traits (their source, from lib/prelude.kl), `Formatter` and `drop`,
 with U's words on what has each and its unit test (`bound_docs_examples`)
-checking every example type against `satisfies`. cmp is a library page
-like the others.
+checking every example type against `satisfies`. cmp gets a library page
+only when the program uses it by name, like the other libraries.
 
 **`klc fmt`**: the forms of §25.2; fmt_tests.rs round-trips each.
 
 **DWARF and lldb**: §25.11's names; kl_lldb.py needs nothing (no new
 layouts; `Formatter` is opaque). tests/debug/traits checks `b
-Shape<Square>.area`, a breakpoint in a provided body hit by two instances,
-`bt` through a trait call, and `frame variable` in a `fmt`.
+Shape<Square>.area`, `b Shape<geo.Point>.area` (a module's type), a
+breakpoint in a provided body hit by two instances, `bt` through a trait
+call, and `frame variable` in a `fmt`.
 
 **Editors**: Vim and VS Code colour `trait` (before a name) as a keyword,
 `for` in an `impl` header, `derive` in an attribute, the prelude's trait
-names, `Formatter` and `Drop` as types, a trait's name after `trait` as a
-type's; the guide's HTML highlighter and klc doc's (markdown.rs) likewise.
-The extension goes to 0.7.0, its README's changelog says what traits
-bring; it registers the implementation provider.
+names and `Formatter` as types, a trait's name after `trait` as a type's;
+the guide's HTML highlighter and klc doc's (markdown.rs) likewise. The
+extension goes to 0.7.0, its README's changelog says what traits bring; it
+registers the implementation provider.
 
 ### 25.14 What changes, file by file
 
 | File | Change |
 |---|---|
-| lib/prelude.kl, lib/cmp.kl (new) | §25.3; driver.rs's library table; the prelude loaded with every program, last |
+| lib/prelude.kl, lib/cmp.kl (new) | §25.3; driver.rs's library table (`cmp` user-visible, the prelude not); both loaded with every program, last, under `$prelude`/`$cmp` |
 | src/ast.rs | `Item::Trait(TraitDecl { name, public, supers, methods: Vec<FnDecl>, doc })`; `MethodDecl::trait_` (the trait written in `impl TRAIT for`); `EnumDecl::attrs`; `FnDecl::provided` (a trait method's body or `;`) |
 | src/lexer.rs | nothing (`for`, `#[`, `+`, `:` exist) |
-| src/parser.rs | `trait` (contextual, `at_trait`), its methods with or without bodies; `impl [<...>] TRAIT for TYPE`; `#[derive(...)]` on structs and enums; trait names in bounds (`m.Shape`); the refusals of §25.2 with their notes (`dyn`, `impl Trait`, `type`/`const` in a trait, generic traits, `unsafe trait`) |
+| src/parser.rs | `trait` (contextual before a name and `{`, `:` or `<`), its methods with or without bodies; `impl [<...>] TRAIT for TYPE` (no `Self` substitution for built-in or generic heads); `#[derive(...)]` on structs and enums; trait names in bounds (`m.Shape`); the refusals of §25.2 with their notes |
 | src/attrs.rs | `derive` (known names, duplicates, on what) |
 | src/fmt.rs, src/fmt_tests.rs | the new forms; round trips |
-| src/modules.rs | the prelude and cmp loaded with every program; `use prelude` refused; the walker over trait headers, bounds, `impl` headers, `Trait.m`; `Trait<Type>::m` keys |
-| src/types.rs | `TraitId` (the prelude's fixed), `Bounds` over `TraitId`s; `TraitDef`, `ImplDef`, `Head` (from a type: `head_of`); `Type::Formatter`; `reaches` with open parameters (§25.10); `type_name` of `Trait<Type>.m`; lazy types interned for the prelude |
-| src/names.rs | traits and `impl`s collected (§25.11), the orphan rule, heads, overlap, signatures against the trait's, supertraits; `Globals::traits`, `Globals::impls`; trait names in bounds (unknown trait with "did you mean"); `Drop` reserved, `Formatter` a built-in type name; `drop` a prelude function a module's own `drop` hides; `Self` of a trait; derives recorded |
-| src/check.rs | method lookup (§25.8) with the ambiguity and unseen-trait errors and fixes; `Trait.m`, `T.f`, trait function values; `H::TraitCall`/`TraitRef` in generic code; built-in methods to operations; `drop` (`H::Drop`, its errors and warning); `x.drop()` refused; `<` on derived types (`H::Order`); `Formatter`'s `write`/`write_debug` (`H::Print` to a formatter); `contexts` following implementations (§25.11); provided bodies as templates over `Self` |
-| src/check/ops.rs | the predicates' new arm (a user `impl` or derive at a struct or enum), `orderable` for derived and implemented types, a predicate per user trait (`implements`), `runs_user(op, type)` (§25.10) |
-| src/check/generic.rs | `satisfies` over `TraitId`s; `require` naming any trait (and its fix); `resolve_method` (shared by the checker and mono.rs); inference of `Self` in `Shape.unit()`; the expansion edges of trait calls |
-| src/check/option.rs, assert.rs | nothing but through the predicates (`unwrap`'s `E: Debug`, `assert_eq`'s `Debug`) |
+| src/modules.rs | the prelude and cmp loaded with every program under internal identities; `use cmp;` with a program's own `cmp.kl` taking the program's (no ambiguity for libraries added from W on); `own_library` for `klc test lib/cmp.kl`; no `module_clashes`/`reserved_module` checks on the prelude's own `use`; `reserved_module`'s list of bound names from the trait table; the walker over trait headers, bounds, `impl` headers, `Trait.m`; `impl#N::m` keys |
+| src/driver.rs | the two files in the library table; `LIBRARY_NAMES` gains `cmp` |
+| src/types.rs | `TraitId` (a table of its own, the prelude's first), `Bounds` over `TraitId`s; `TraitDef`, `ImplDef`, `Head` (`head_of`); `Type::Formatter`; `owns` with the `Drop` arm (§25.6); `reaches` with view targets (§25.10); `compares_raw`, `compares_f64` stopping at user `impl`s; `type_name` of `Trait<Type>.m`; `Defs` carrying the impl table; lazy types interned for the prelude |
+| src/names.rs | traits and `impl`s collected (§25.11), the orphan rule, heads, overlap, built-in method names, signatures against the trait's, supertraits; `Globals::traits`, `Globals::impls`; trait names in bounds (unknown trait with "did you mean", never `Drop`); prelude names at the lowest priority (§25.3): `Drop`, `Formatter`, `drop`, `cmp` hidden by a module's own items, imports, locals, devices and modules; `Self` of a trait and of built-in heads resolved; derives recorded |
+| src/check.rs | method lookup (§25.8) with the ambiguity and unseen-trait errors and fixes; `Trait.m`, `T.f`, `i64.f`, trait function values; `H::TraitCall`/`TraitRef` in generic code; built-in methods to operations (§25.11's table); `drop` (`H::Drop`, its errors and warning) and its resolution as a name; `x.drop()` refused; `<` on derived types and bools; `==`/`<` of a C-like enum with a user `impl` as `H::Equal`/`H::Order`; `Formatter`'s `write`/`write_debug` (`H::Print` to a formatter); `contexts` following implementations, with `drop` per instance (§25.11); provided bodies as templates over `Self`; the "has no method" lists (§25.8) |
+| src/check/ops.rs | the stop at user `impl`s in every walk (§25.3), `Why::ImplBound`, `orderable` for derived and implemented types and `bool`, a predicate per user trait (`implements`), `runs_user(op, type, program)` (§25.10), `has_user_eq` |
+| src/check/generic.rs | `satisfies` over `TraitId`s; `require` naming any trait (and its fix); `resolve_method` (shared by the checker and mono.rs); inference of `Self` in `Shape.unit()`; the expansion edges of trait calls (§25.11) |
+| src/check/option.rs, range_values.rs, float.rs (and check.rs's atomic path) | their built-in methods fall through to trait lookup instead of ending with "has no method"; their lists checked against prelude methods (§25.7); `Why::ImplBound` where they report a predicate's reason |
+| src/check/tuples.rs | tuples' `==`, `clone` and printing reach their elements' user `impl`s (through the shared helpers) |
+| src/check/assert.rs | nothing but through the predicates (`assert_eq`'s `Debug`) |
+| src/check/coverage.rs | nothing: patterns never call `eq` (§25.4) |
 | src/hir.rs | `H::TraitCall`, `H::TraitRef`, `H::Drop`; `PrintTo::Formatter`; `Program::traits`, `Program::impls`, `Program::user_impl`; `Func::of_impl`; `sources_of`'s two cases |
-| src/own.rs, src/borrow.rs, src/loans.rs | `H::Drop` a move; `H::TraitCall` a call; operations with `runs_user` as calls for the global-owner rule (§25.10); sources through `sources_of`; D23's warning with `drop`'s fix |
-| src/mono.rs | `normalize` resolving trait calls and references; the reachability walk adding the `impl` functions operations call (§25.11); the recheck's checks |
-| src/lower.rs, src/lower/print.rs | equality, clone, printing asking `user_impl` per type; the comparison helper (`kl.cmp.N`) for derived orders and `partial_cmp`/`cmp`; the drop helper (`kl.drop.N`); `*Formatter` as the sink pointer; generated functions for built-in methods used as values; `Trait<Type>.m` symbols |
+| src/own.rs, src/borrow.rs, src/loans.rs | `H::Drop` a move; `H::TraitCall` a call; operations with `runs_user` as calls for the global-owner rule, every value held and `append`'s target writable (§25.10); sources through `sources_of`; D23's warning with `drop`'s help and fix |
+| src/mono.rs | `normalize` resolving trait calls and references, and asking `user_impl` before making scalars of `H::Equal`/`H::Order`; the reachability walk adding the `impl` functions operations call (§25.11); `instance_symbol` from fields for `impl#` keys; the recheck's checks |
+| src/lower.rs, src/lower/print.rs | equality, clone, printing asking `user_impl` per type; `has_user_eq` turning off `memcmp_size` and the same-memory shortcut; the comparison helper (`kl.cmp.N`) for derived orders and built-in `partial_cmp`/`cmp`; the drop helper (`kl.drop.N`, with the zero test before a user `Drop`); `*Formatter` as the sink pointer; generated functions for built-in methods used as values; `func_symbol` from `Func::sym` for `impl#` keys; new runtime declarations on first use only |
+| src/gen_board.rs | its key-splitting sites never meet an `impl#` key (board code has no `impl`s; asserted) |
+| runtime/klrt.c | a panic inside a `fmt` printing a panic (`kl_panic_begin` re-entered, §25.5) |
 | src/debuginfo.rs | the names of §25.11; `Formatter`'s type |
 | src/cabi.rs | a `Formatter` and a trait method never cross to C (as U10's instances) |
-| src/ide.rs, src/lsp.rs, src/lsp_sig.rs, src/lsp_rename.rs, src/lsp_fix.rs | §25.13; `textDocument/implementation` |
+| src/ide.rs, src/lsp.rs, src/lsp_sig.rs, src/lsp_rename.rs, src/lsp_fix.rs | §25.13; `textDocument/implementation`; `probe_context` and `use ` completion without `prelude`; completion after `T:` from the seen traits, not `Bound::ALL` |
 | src/doc.rs, src/doc_html.rs, src/doc_builtins.rs | trait pages, "Trait implementations", "Automatic", "The prelude" |
 | src/markdown.rs, tools/build-guide-html.py | highlighting |
 | editors/vim, editors/vscode (syntaxes, package.json 0.7.0, README, the implementation provider) | §25.13 |
-| docs | the guide's new chapter 11 "Traits" (chapters 11–20 renumbered 12–21 as the last commit, as U did); in today's numbering, chapters 5 (printing a struct with `Display`; ordering with `derive`), 6 (`drop`), 8 (trait methods, the call order of §25.8), 10 (bounds are traits; the drop warning's `drop` fix), 11 (traits across modules, the orphan rule; lib/cmp), 14 (no trait method crosses to C), 17 (`Display` in handlers), 19 (the reference: grammar, the prelude, the errors, Known limitations) and 20 (go to implementation, lldb's names); README "Traits (W)"; this section's status; OPEN_ITEMS |
+| tests/fail (expected outputs) | each change invariant 1 lists (D23's help line), diffed in each step |
+| docs | the guide's new chapter 11 "Traits" (chapters 11–20 renumbered 12–21 as the last commit, as U did); in today's numbering, chapters 5 (printing a struct with `Display`; ordering with `derive`; `bool` ordered), 6 (`drop`, the zero value), 8 (trait methods, the call order of §25.8), 10 (bounds are traits; the drop warning's `drop` help), 11 (traits across modules, the orphan rule; lib/cmp; a program's own `cmp.kl`), 14 (no trait method crosses to C), 17 (`Display` in handlers; an `impl` elsewhere refusing handler code), 19 (the reference: grammar, the prelude, the errors, Known limitations) and 20 (go to implementation, lldb's names); README "Traits (W)"; this section's status; OPEN_ITEMS |
 
 ### 25.15 Tests
 
@@ -8729,73 +8993,109 @@ klausscpu-linux (normal and checked) and on bare metal on klausscc where
 its targets allow; each fail test with its full messages.
 
 - tests/run: traits_basic (§25.1's program; a trait with required and
-  provided methods, associated functions, `T.f()`, `Self.f()`, `Trait.m(&x)`,
-  `Shape.unit()` from the expected type, function values of trait methods,
-  supertraits, a user trait on built-in types (`i64`, `String`, `[dyn]T`,
-  `Option<T>`), generic `impl`s with bounds, trait methods on bounded `T`
-  through views and boxes, the three receivers), traits_prelude (user
-  `PartialEq`, `Clone`, `Debug`, `Display` on user types, used directly and
-  inside automatic ones: `==` of a struct holding a user-`eq` field, `print`
-  of `Some(x)`, `assert_eq`, `unwrap`'s error, `format`, `append`, a panic's
-  values; `Formatter.write`/`write_debug`; `impl Eq` after a user `eq`;
-  `!=` through `ne`; a box tree compared by content), traits_derive
-  (`PartialOrd`/`Ord` on structs, tagged and C-like enums with explicit and
-  negative discriminants, generic structs, `Idx<T>`, f64 fields with NaN,
-  `partial_cmp`, `cmp`, `max`/`min`/`clamp`, `cmp.max`/`cmp.min` on owners,
-  `Ordering`'s methods, a derived type holding a user-ordered field),
-  traits_drop (every kind of owner dropped deep, a user `Drop` and its order,
-  `take` inside a `Drop`, `drop` in generic code (a `Stack<T>.clear`, the
-  drop warning gone), `cmp.max` of Strings; all clean under `--leak-check`),
-  traits_views (trait methods returning views of `self`, held as loans; an
-  open parameter's call), traits_modules/ (a trait in one module, `impl`s in
-  the trait's and the types' modules, used from a third; `use m.{Shape}`;
-  `drop` hidden by a module's own), traits_every (an `every` handler calling
-  generic code over a trait whose implementation doesn't allocate),
-  traits_names (symbols and printed names across modules, `Shape<geo.Point>`),
-  traits_many (the cost, below). tests/hw/traits_irq (bare metal).
-- tests/fail: traits_syntax (every refusal of §25.2 with its note),
-  traits_decl (unknown trait and "did you mean", a missing method with the
-  fix's text, an extra method, each kind of signature mismatch, the orphan
-  rule in each row of §25.7's table, overlap, each refused head, a blanket
-  `impl`, `impl Copy`, `Clone` on a `Copy` type, `impl Eq` without a user
-  `PartialEq`, `Drop` on a `Copy` type, a bound on `Drop`, derives of
-  `Display`/`Drop`/a user trait, `Ord` without `PartialOrd`, `Ord` with an
-  f64 field, a derive on a union, a derive beside an `impl`, a method named
-  like a field or variant, `pub` in a trait `impl`, items named `Drop` or
-  `Formatter`), traits_calls (a method outside the bounds with the fix, an
-  ambiguous method with both fixes, an unseen trait with `use`'s fix,
-  `x.drop()`, `Drop.drop(&x)`, `<` on an underived struct with the derive
-  fix, `Shape.unit()` with nothing to infer `Self` from, a bound unmet by an
-  `impl`'s bounds at a call), traits_views (the one-input rule through
-  open parameters and in a trait; an `impl` returning a view the trait's
-  sources don't allow; B1's repros through a trait call: a view a trait
-  method returns is a loan), traits_globals (a view of a global owner
-  across `==`, `print`, `clone` of a user-implementing type, and of a `T`),
-  traits_handlers (a `Display` that formats, printed from `every`; a trait
-  call on a `T` in a handler with an allocating `impl` in the program),
-  traits_drop (`drop` of a view, of a raw pointer, of a moved and a partly
-  moved value, use after `drop`; the warning on an `i64`),
+  provided methods, associated functions, `T.f()`, `Self.f()`, `i64.f()`,
+  `Trait.m(&x)`, `Shape.unit()` from the expected type, function values of
+  trait methods, supertraits, a user trait on built-in types (`i64`,
+  `String`, `[dyn]T`, `Option<T>`, `*raw T`) with `Self` resolved, generic
+  `impl`s with bounds, trait methods on bounded `T` through views and
+  boxes, the three receivers, `impl`s on `box Node` and `Node` both, a
+  literal receiver), traits_prelude (user `PartialEq`, `Clone`, `Debug`,
+  `Display` on user types, used directly and inside automatic ones: `==`
+  of a struct, a tuple and an array holding a user-`eq` field, `xs[..] ==
+  xs[..]` calling a counting `eq`, a raw-slice struct with its own `eq`
+  inside another struct outside `unsafe`, `print` of `Some(x)`,
+  `assert_eq`, `unwrap`'s error, `format`, `append`, a panic's values;
+  `Formatter.write`/`write_debug`; `impl Eq` after a user `eq`, and a type
+  holding it `Eq`; `!=` through `ne`; a box tree compared by content; a
+  C-like enum with a user `PartialEq` and `PartialOrd`; `clone` of a
+  `Copy` instance of a type with a generic user `Clone`), traits_derive
+  (`PartialOrd`/`Ord` on structs, tagged and C-like enums with explicit
+  and negative discriminants, generic structs (`Wrap<T>` with an `f64`
+  instance not `Ord`), `Idx<T>`, f64 fields with NaN (`{1, NaN} < {2, 0}`),
+  `bool` fields, `partial_cmp`, `cmp`, `max`/`min`/`clamp`, a struct with
+  `min`/`max` fields deriving `Ord` and calling `Ord.max`,
+  `cmp.max`/`cmp.min` on owners, `Ordering`'s methods and order, a derived
+  type holding a user-ordered field, built-in `partial_cmp`/`cmp` on
+  integers, f64, String and byte arrays), traits_drop (every kind of owner
+  dropped deep, a user `Drop` and its order, `take` inside a `Drop`, a
+  `Drop` on a type holding only a raw pointer (move-only; `unsafe` free),
+  a generic `Guard<T>` with a `Drop` at `i64`, a `Drop` not run on zero
+  values (`take` and `pop`, a counting `Drop`), `defer drop(x)`, `drop` in
+  generic code (a `Stack<T>.clear`, the drop warning gone), `cmp.max` of
+  Strings; all clean under `--leak-check`), traits_views (trait methods
+  returning views of `self`, held as loans; `find<T: Named>` accepted with
+  one source), traits_modules/ (a trait in one module, `impl`s in the
+  trait's and the types' modules, used from a third; `use m.{Shape}`;
+  `drop` hidden by a module's own), traits_shadow/ (U programs keep
+  working: the review's t/dropimp (`use store.{drop}` calls the module's),
+  t/modcmp (a program's own `cmp.kl`), a `device cmp`, items named `Drop`,
+  `Formatter`, `Ordering` and `drop` (a local, a parameter, a global of
+  function type), each with U's output), traits_every (an `every` handler
+  calling generic code over a trait whose implementation doesn't allocate;
+  `a.max(b)` and `cmp.max` on integers in a handler), traits_names (symbols
+  and printed names across modules, `Shape<geo.Point>`), traits_many (the
+  cost, below), and the review's t/wd15.kl (U's output, unchanged). tests/hw/traits_irq
+  (bare metal).
+- tests/fail: traits_syntax (every refusal of §25.2 with its note,
+  `trait From<T> {`), traits_decl (unknown trait and "did you mean" without
+  `Drop`, a missing method with the fix's text, an extra method, each kind
+  of signature mismatch, the orphan rule in each row of §25.7's table,
+  overlap, each refused head, a blanket `impl`, a user trait with `max`
+  for `f64` and with `load` for `i64` (built-in method names), `impl
+  Copy`, `Clone` on a `Copy` type, `impl Eq` without a user `PartialEq`,
+  `Drop` on a union, a bound on `Drop`, a `Display` `impl` with a non-printing
+  bound, derives of `Display`/`Drop`/a user trait, `Ord` without
+  `PartialOrd`, `Ord` with an f64 field, `#[derive(Copy)]` with a String
+  field, a derive on a union, a derive beside an `impl`, a written method
+  named like a field or variant, `pub` in a trait `impl`, an `impl Display`
+  in a file whose own `Formatter` hides the prelude's), traits_calls (a
+  method outside the bounds with the fix, an ambiguous method with both
+  fixes, an unseen trait with `use`'s fix, `x.drop()`, `Drop.drop(&x)`,
+  `drop` as a value, `<` on an underived struct with the derive fix,
+  `Shape.unit()` with nothing to infer `Self` from, a bound unmet by an
+  `impl`'s bounds at a call with `Why::ImplBound`), traits_views (the
+  one-input rule through view targets and in a trait; an `impl` returning a
+  view the trait's sources don't allow; B1's repros through a trait call: a
+  view a trait method returns is a loan), traits_globals (with a user
+  `Display`, `PartialEq` or `Clone` in the program: a view of a global
+  owner across `==`, `print`, `clone` of a user-implementing type and of a
+  `T`; the review's `format(p, G)`, `append(&G, p)` and `let v =
+  &G.xs[0]; print(p); *v`; each with a `// no-error` twin without the user
+  `impl`), traits_handlers (a `Display` that formats, printed from
+  `every`; a trait call on a `T` in a handler with an allocating `impl` in
+  the program; `cmp.max` of Strings in a handler), traits_drop (`drop` of a
+  view, of a raw pointer, of a moved and a partly moved value, use after
+  `drop`, a copy of a `Drop` type; the warning on an `i64`),
   traits_formatter (a `Formatter` stored, made, compared, printed, as a
   type argument), traits_recursion (an `impl` whose method grows its type
-  through a trait call).
-- tests/lsp/traits: hover (trait, method call with its `impl`, `drop`, a
-  derive), definition (call to `impl`, bounded call to trait), implementation,
-  references of a trait method across `impl`s, completion (methods on a
-  bounded `T` and on a concrete type, trait names after `:`, `impl `, `derive(`,
-  missing methods in an `impl`), rename of a trait method and its refusal,
+  through a trait call with a known head; the review's provided-body cycle
+  through a bare parameter, reported by D11's error rather than the
+  backstop), traits_messages (U's messages kept: the review's t/eqm.kl,
+  the "built-in types have none" note, an option method's list).
+- tests/lsp/traits: hover (trait, method call with its `impl`, `==` with a
+  user `eq`, `drop`, a derive), definition (call to `impl`, bounded call to
+  trait, `==` to `eq`), implementation, references of a trait method across
+  `impl`s and generic calls, completion (methods on a bounded `T` and on a
+  concrete type, trait names after `:`, `impl `, `derive(`, missing methods
+  in an `impl`, no `prelude` after `use `), rename of a trait method and
+  its refusals (a clash, a prelude name, renaming a function to `drop`),
   signature help, the quick fixes of §25.13, document symbols.
 - tests/debug/traits (lldb): §25.13.
 - src/fmt_tests.rs: every form of §25.2 (and `cargo test`'s check that every
-  .kl file and guide fence is formatted).
+  .kl file, lib/prelude.kl and lib/cmp.kl included, and every guide fence
+  is formatted).
 - klc doc: a trait's page with its implementations, a type's "Trait
   implementations" and "Automatic", the prelude group; a doc example using
-  a trait under `klc test --doc`.
+  a trait under `klc test --doc`; `klc test lib/cmp.kl` (one copy).
 - Unit tests: each predicate against its operation on types with and
-  without user implementations (U's 26 types, plus one with an `impl` of
-  each prelude trait and one derived); the impl table (heads, overlap, the
-  orphan rule); `reaches` with open and leaf parameters; `type_name` of
-  `Trait<Type>.m` in both forms; `resolve_method` against the checker's
-  resolution of the same calls.
+  without user implementations, nested (U's 26 types, plus one with an
+  `impl` of each prelude trait, the same inside a struct, an array and a
+  tuple, and one derived); the impl table (heads, overlap, the orphan
+  rule); the built-in method lists against the prelude's methods; `reaches`
+  with view targets, leaves and the every-type case; `owns` with `Drop`;
+  `type_name` of `Trait<Type>.m` in both forms; `resolve_method` against
+  the checker's resolution of the same calls; the expansion edges of trait
+  calls.
 - The prelude: a unit test that lib/prelude.kl and lib/cmp.kl check with no
   diagnostic, and that a program using neither loads both and lowers
   nothing of them (its IR equal to the IR built with the prelude's loading
@@ -8806,37 +9106,56 @@ its targets allow; each fail test with its full messages.
 
 ### 25.16 The steps, and the cost on the board (Q8)
 
-Each step builds and passes `cargo test` (debug and release) and
-editors/vscode-test.
+Each step builds and passes `cargo test` (debug and release, with the debug
+recheck) and editors/vscode-test, and checks tests/ir.sums unchanged for
+every recorded program and the tests/fail outputs changed only as
+invariant 1 allows.
 
 - **W1, declarations and the prelude**: ast, parser, attrs, fmt (every form
-  of §25.2, the refusals); types.rs (`TraitId`, `Bounds` over them, `TraitDef`,
-  `ImplDef`, `Head`, `Type::Formatter`); names.rs (traits, `impl`s,
-  coherence, signatures, derives, reserved names, `drop`'s hiding);
-  lib/prelude.kl and lib/cmp.kl loaded with every program, U's eight
-  bounds now its traits. Uses of a trait's method or a user implementation
-  in a body give "trait code is checked from W2 on". tests/ir.sums
-  unchanged (the prelude's neutrality, checked here first). Tests:
-  traits_syntax, traits_decl, fmt.
-- **W2, the checker**: method lookup, trait calls in concrete and generic
-  code, provided bodies, `Trait.m`, `T.f`, the predicates' new arm and
-  derives, `drop` and `Drop`, `Formatter`, `sources_of` and open parameters,
-  operations as calls, `contexts`, the errors and fixes. Programs using
-  traits check, and are refused with "trait code is compiled from W3 on".
-  tests/ir.sums unchanged. Tests: the other fail tests.
-- **W3, monomorphization and code**: `normalize` of trait calls, the
-  reachability of `impl` functions, the helpers (equality, clone, printing
-  calling `impl`s; comparison; drop), symbols and DWARF, the recheck's new
-  checks; the run tests on every target, tests/debug/traits, tests/ir.sums
-  (only additions).
+  of §25.2, the refusals); types.rs (`TraitId` and its table, `Bounds` over
+  them, `TraitDef`, `ImplDef`, `Head`, `Type::Formatter`); names.rs
+  (traits, `impl`s, coherence, signatures, derives, the prelude names'
+  priority, `drop`'s resolution); modules.rs (internal identities,
+  `own_library`, a program's own `cmp.kl`); lib/prelude.kl and lib/cmp.kl
+  loaded with every program, U's eight bounds now its traits, and every
+  consumer of `Bound::ALL` (lsp.rs, lsp_rename.rs, modules.rs,
+  generics_tests.rs) moved to the trait table. Uses of a trait's method or
+  a user implementation in a body give "trait code is checked from W2 on".
+  Tests: traits_syntax, traits_decl, traits_shadow (it must pass here: no
+  U program changed), fmt.
+- **W2a, traits and calls**: method lookup (§25.8, the built-in paths'
+  fall-through), trait calls in concrete and generic code, `Trait.m`,
+  `T.f`, `i64.f`, provided bodies, `sources_of` and view targets, the
+  expansion edges. Tests: traits_calls, traits_views, traits_recursion,
+  traits_messages.
+- **W2b, the prelude's implementations**: the predicates' stop in every
+  walk, `Why::ImplBound`, derives and `bool`, C-like enums, operations that
+  run user code as calls (§25.10), the handler rules. Tests:
+  traits_globals, traits_handlers.
+- **W2c, `drop`, `Drop`, `Formatter`**: `H::Drop`, `owns`'s `Drop` arm,
+  the zero value, `drop` per instance in handlers, `Formatter` and its
+  methods. Tests: traits_drop, traits_formatter. Programs using traits
+  check, and are refused with "trait code is compiled from W3 on".
+- **W3a, monomorphization of trait calls**: `normalize`, `resolve_method`
+  shared, `impl#` keys and `Trait<Type>.m` symbols, DWARF, the recheck's
+  checks; traits_basic, traits_views, traits_modules, traits_names on every
+  target; tests/debug/traits.
+- **W3b, helpers calling `impl`s**: equality, clone, printing, the
+  comparison helper (derived orders, built-in `partial_cmp`/`cmp`), the
+  shortcuts off, the reachability of `impl` functions; traits_prelude,
+  traits_derive, traits_every, tests/hw/traits_irq.
+- **W3c, the drop helper and the formatter sink**: `kl.drop.N` with the
+  zero test, `PrintTo::Formatter`, klrt.c's nested panic; traits_drop's run
+  test. tests/ir.sums: only additions from here on.
 - **W4, tools and the cost**: ide.rs, the language server (with
   `textDocument/implementation`), klc doc; tests/lsp/traits, the doc tests;
   the cost measurement.
 - **W5, editors**: the grammars, the highlighters, VS Code 0.7.0.
 - **W6, docs and kits**: the guide's chapters, then the new chapter 11
-  "Traits" and the renumbering as the last commit (after merging main if
-  it moved); README, this section's status, OPEN_ITEMS (W's row, §2's list
-  of what is left); board-native.sh; the five board kits from a clean tree.
+  "Traits" and the renumbering as the last commit (after merging `generics`
+  or main if they moved); README, this section's status, OPEN_ITEMS (W's
+  row, §2's list of what is left); board-native.sh; the five board kits
+  from a clean tree.
 
 Then the independent review of the built milestone and its fixes (W7 on).
 
@@ -8859,56 +9178,85 @@ in the status.
 
 ### 25.17 Invariants for a reviewer to attack
 
-1. **U unchanged.** A program without `trait`, `impl ... for`, `derive` or
-   `drop` gets the diagnostics it got under U and byte-identical IR
-   (tests/ir.sums), with the prelude loaded; the exceptions: §25.10's
-   global-owner rule in generic code, and "did you mean" suggestions that
-   may now name a prelude item (`drop`, `Formatter`); the status lists any
-   program or expected message either changes.
+1. **U unchanged.** A program written for U or earlier (one that compiles
+   under U) is accepted by W with the same behaviour and byte-identical IR
+   (tests/ir.sums), with the prelude loaded, and gets the same errors and
+   warnings, except exactly these observable differences, each chosen:
+   - D23's drop warning and U's `free` of a `box T` warning gain the help
+     line "`drop(x)` frees it and everything it owns" (and its quick fix);
+   - tool output: klc doc's built-ins page shows "The prelude" where it
+     showed "Bounds" (and `Formatter`, `drop`); the language server offers
+     the prelude's methods in completion after a value's own (they can be
+     called), hovers on the new names, and `cmp` after `use `; a debug klc
+     runs the (empty) instance recheck for every program.
+
+   For programs U refused, more changes, as any new feature does: some are
+   now accepted (one calling an undefined `drop`, naming `Formatter`, using
+   `use cmp;` without a `cmp.kl`, `<` on bools), and their errors may gain
+   suggestions (a "did you mean" naming `drop`, `Formatter` or `cmp`; "klc's
+   built-in libraries are:" listing `cmp`). The prelude's methods are left out of "has no method"
+   suggestions and lists for types without a user implementation (§25.8),
+   so those errors keep U's text. W1 and each later step diff every
+   tests/fail output against this list.
 2. **One answer per (type, trait).** Which types have a prelude trait is
-   decided by check/ops.rs's predicates, which consult the impl table only
-   at a struct or enum with a user implementation; a user trait by the
-   impl table; there is no second table, and the operation and `satisfies`
-   ask the same function.
+   decided by check/ops.rs's predicates, every walk of which stops at a
+   struct or enum with a user implementation and asks it; a user trait by
+   the impl table; there is no second table, and the operation and
+   `satisfies` ask the same function.
 3. **Coherence.** At most one implementation (written, derived, built-in or
    automatic) applies to each (trait, type); every written one is in the
-   trait's module or the head's; the lookup is (trait, head).
+   trait's module or the head's; the lookup is (trait, head); no user trait
+   method on a built-in head has a built-in method's name.
 4. **One signature for view sources.** For every call of a trait method
    (concrete, generic, qualified, through a value), for every `impl`'s body
    and provided body, and in the recheck, the view sources are the trait's
    declaration's (`sources_of`); a view a trait call returns is a loan of
    exactly those arguments.
-5. **Open parameters.** A type parameter or `Self` reaches every type
-   exactly when its bounds (with supertraits) have a method returning a
-   view through a view receiver; otherwise it is U's leaf. No safe body
-   makes a view of a `T`'s insides except through such a method.
-6. **User code inside operators.** Every operation that may run a user
-   implementation (at any part it visits, or on a type holding a parameter)
-   is a call for the global-owner rule and for the handler rules; an
-   operation that can't is checked as in U.
+5. **View targets.** A type parameter or `Self` reaches itself and the
+   view targets of its bounds' view-returning methods (and what they hold),
+   and every type only when such a target is another type parameter; no
+   safe body makes a view of a `T`'s insides except through such a method.
+   U's parameters (prelude bounds only) are leaves.
+6. **User code inside operators.** Every operation of §25.10's list that
+   may run a user implementation (at a part it visits; in generic code, on
+   a type holding a parameter when the program has a user implementation
+   of the trait) is a call for the global-owner rule, with every value it
+   evaluates held and `append`'s target writable, and for the handler
+   rules; an operation that can't is checked as in U.
 7. **Resolved before lowering.** No `H::TraitCall`, `H::TraitRef` or `Self`
    reaches lower.rs; each trait call of an instance resolves to exactly one
    implementation; every `impl` function a lowering helper calls is reached
    and lowered (one walk, U's D26).
 8. **Lowering decides on one type.** Whether a helper calls a user
-   implementation depends only on the type it is handling
-   (`Program::user_impl`), never on how two types relate (U's D22 rule).
+   implementation, or skips a shortcut, depends only on the type it is
+   handling (`Program::user_impl`, `has_user_eq`), never on how two types
+   relate (U's D22 rule).
 9. **Deep drop is exact.** `drop(x)` moves `x` and frees exactly what it
    owns, each owner once, never through a view or a raw pointer, after the
-   user `Drop` (if any) of each value that has one; no type that owns
-   nothing has a `Drop`; nothing is dropped without a call of `drop`.
+   user `Drop` (if any) of each non-zero value that has one; a type with a
+   `Drop` at any part is never `Copy`, so a `Drop` never runs twice for one
+   value; nothing is dropped without a call of `drop`.
 10. **Names.** `Trait<Type>.m` symbols and debug names are unique, made by
-    `type_name` from parts, never parsed back, and can't meet another
-    function's.
-11. **Calls mean what they meant.** Inherent methods and fields come before
-    trait methods, so no call written before W resolves differently; a
-    trait's methods are found only where the trait is seen.
+    `type_name` from an `impl`'s fields, never from parsing a key, and
+    can't meet another function's.
+11. **Calls mean what they meant.** Inherent methods (built-in ones
+    included) and fields come before trait methods, and every prelude name
+    is hidden by a program's own, so no name or call written before W
+    resolves differently; a trait's methods are found only where the trait
+    is seen.
 12. **Monomorphization ends** for every program the expansive-cycle test
-    accepts, trait calls included.
+    accepts, trait calls (on known heads and on bare parameters) included.
 13. **Templates only.** The language server and klc doc show traits,
     `impl`s and provided bodies as written, never instances (U's D28).
+14. **The prelude can't clash.** No program's module, device, item, import
+    or local conflicts with lib/prelude.kl or lib/cmp.kl; the prelude's
+    modules are reached by identity, and `klc test lib/cmp.kl` has one copy.
 
 ### 25.18 Decisions (decided by Claude, for Graham to review)
+
+Those changed after the review follow the coordinator's rulings, also
+recorded as decided by Claude, for Graham to review; §25.19 has each
+finding.
 
 - **WD1. Static dispatch only; no `dyn Trait` in W.** Trait objects in Kl
   are views (so not storable, which defeats them) or owners needing size,
@@ -8917,130 +9265,291 @@ in the status.
   over several types; an enum covers values of several types, checked for
   exhaustiveness (§25.9). §23.13 said the same.
 - **WD2. The prelude is Kl source (lib/prelude.kl), loaded with every
-  program, last, seen bare everywhere, not `use`able.** The brief's
-  "ordinary traits of a prelude": they are declared, documented and
-  checked as any trait, provided bodies included, and hover and go to
-  definition reach real source. Its built-in implementations are not
-  source but U's predicates (D20). It costs no IR because nothing in it is
-  lowered unless used, and its one concrete tagged type is lazy (§25.3).
+  program, last, under internal identities (`$prelude`, `$cmp`) no file can
+  name, with no clash checks on its own `use`.** The brief's "ordinary
+  traits of a prelude": they are declared, documented and checked as any
+  trait, provided bodies included, and hover and go to definition reach
+  real source. Its built-in implementations are U's predicates (D20). It
+  costs no IR because nothing in it is lowered unless used, and its one
+  concrete tagged type is lazy (§25.3). Internal identities (revised, M1)
+  because a program's own `prelude.kl`, `cmp.kl` or `device cmp` was legal
+  in U.
 - **WD3. `Ordering` is `cmp.Ordering`, in lib/cmp.kl, named after `use
-  cmp;`** (Rust's `std::cmp::Ordering`, which Rust's prelude doesn't
-  have either). A bare prelude `Ordering` would clash with `use
-  atomic.{Ordering}` (Q2's library, in the corpus and the guide). cmp is
-  loaded by the prelude, so `a.cmp(&b)` needs no `use`; naming the type
-  does, as in Rust.
-- **WD4. `Formatter` is a built-in opaque type, bare; `fmt(self, f:
-  *Formatter)` returns nothing; `f.write(...)` and `f.write_debug(...)`.**
-  Rust's `fmt::Formatter` would be `fmt.Formatter`, but lib/fmt.kl has
-  plain functions, which loading it for every program would lower (every
-  IR changed); the sink is the runtime's, which no Kl source can declare
-  safely (a struct users could build with a bad pointer). A sink can't
-  fail, so there is no `fmt::Result`. `write` and `write_debug` take any
-  values as `print` does, Kl's spelling of `write!` with `{}` and `{:?}`.
+  cmp;`** (Rust's `std::cmp::Ordering`, which Rust's prelude doesn't have
+  either). The first version's reason (a clash with `use
+  atomic.{Ordering}`) is gone now that prelude names are shadowable, so a
+  bare `Ordering` is possible; kept in cmp because it is Rust's place for
+  it, a program using atomics keeps the bare name for `atomic.Ordering`
+  without hiding anything, and `a.cmp(&b)` needs no `use` either way. A
+  program's own `cmp.kl` takes the name `cmp` (no ambiguity error); it then
+  can't name `cmp.Ordering`, only use it.
+- **WD4. `Formatter` is a built-in opaque type, a prelude name (hidden by a
+  program's own); `fmt(self, f: *Formatter)` returns nothing;
+  `f.write(...)` and `f.write_debug(...)`.** Rust's `fmt::Formatter` would
+  be `fmt.Formatter`, but lib/fmt.kl has plain functions, which loading it
+  for every program would lower (every IR changed); the sink is the
+  runtime's, which no Kl source can declare safely (a struct users could
+  build with a bad pointer). A sink can't fail, so there is no
+  `fmt::Result`. Shadowable (revised, M1): U allowed an item named
+  `Formatter`.
 - **WD5. Automatic traits stay automatic; users may replace `Clone`,
   `PartialEq`, `Debug` and `Display`, and the replacement is used inside
   other types' automatic operations.** Kl has compared and printed every
-  struct since 2026-11-21 (Graham's equality decision); a replacement is
-  what Rust's manual `impl` is, and without it a tree of boxes (compared by
-  address) or a type holding a raw slice couldn't have `==`. `Copy` stays
-  structural and can't be implemented; `Eq` is the user's promise only
-  after a user `PartialEq`; derives of automatic traits are checked
-  assertions (Rust's code ports, and a wrong assertion is an error, not
-  silence).
+  struct since 2026-11-21; a replacement is what Rust's manual `impl` is,
+  and without it a tree of boxes (compared by address) or a type holding a
+  raw slice couldn't have `==`. `Copy` stays structural and can't be
+  implemented; `Eq` is the user's promise only after a user `PartialEq`;
+  derives of automatic traits are checked assertions. Revised: the stop at
+  a user `impl` is in every predicate walk (m1); `clone` of a `Copy`
+  instance is a copy (m11); `Debug`/`Display` `impl`s take only printing
+  bounds, so printing stays total (m12).
 - **WD6. Ordering is opt-in, by `#[derive(PartialOrd, Ord)]` (Rust's
-  spelling) or an `impl`; derived orders are lexicographic by fields, by
-  discriminant for enums; derived bounds are structural.** Rust's order
-  and Rust's spelling; structural bounds because Kl's automatic traits
-  already are (U's predicates), so `Idx<T>` is ordered for every `T`, and
-  `satisfies` needs no second rule. A derive generates no Kl code, only a
-  per-type helper when used.
+  spelling) or an `impl`; derived orders are lexicographic by fields (the
+  first non-`Equal` pair decides), by discriminant for enums; derived
+  bounds are structural**, checked at the declaration for concrete fields
+  and per instance for fields holding parameters (m13). Rust's order and
+  spelling; structural because Kl's automatic traits already are, so
+  `Idx<T>` is ordered for every `T`.
 - **WD7. Deep drop: a built-in `drop(x)` for every type, and a `Drop` trait
-  that `drop` runs first; never automatic; `free` stays shallow.** The
+  that `drop` runs; never automatic; `free` stays shallow.** The
   alternatives: Rust's scope-end drop would free what every existing
-  program already frees (`free`, `defer free`), reversing milestone D's "no
-  automatic free" and changing every program; `Drop` without `drop(x)`
-  couldn't dispose of a String in generic code (the gap U's D23 warning
-  names). `drop` is Rust's name, and a prelude function a module's own
-  `drop` hides (two corpus modules define one), not a reserved built-in.
-  `Drop` only on types that own memory, since a type that owns nothing is
-  `Copy` and each copy would be dropped; `x.drop()` refused (Rust's
-  E0040).
+  program already frees, reversing milestone D's "no automatic free";
+  `Drop` without `drop(x)` couldn't dispose of a String in generic code.
+  Revised (M2, M3, m17): `drop` resolves like any name, so locals, items
+  and imports hide it; a `Drop` makes its type move-only (Rust's rule, and
+  the opt-out of `Copy` for handles), allowed on any struct or enum but a
+  union; a `Drop` never runs on an all-zero value, the state `take` and
+  `alloc` leave, so it can't run twice for one resource, at the cost of a
+  leak for a live value whose bytes are all zero (Kl's accepted failure).
 - **WD8. Coherence: Rust's orphan rule with modules for crates; one `impl`
   per (trait, head), covering all of the head; no blanket and no
   per-instance `impl`s; no views, `()`, `!` or function types as heads.**
   Combining modules can never conflict, overlap is a table lookup, and the
-  rule is U's D13 for inherent `impl`s. Blanket and per-instance `impl`s
-  need overlap reasoning (negative bounds or specialization) that W
-  doesn't need for its uses. Views can't be heads because a method's
-  `self` would point to a view (§9.2).
+  rule is U's D13 for inherent `impl`s. Revised: method lookup goes from
+  the outer type in (a `box _` `impl` before its target's), a `*raw _`
+  `impl` needs no `unsafe` (m15); `Self` of a built-in head is resolved
+  (m16); a user trait for a built-in head can't have a built-in method's
+  name (m4, the coordinator's ruling: refuse rather than shadow).
 - **WD9. No generic traits, associated types or associated constants in
   W; trait methods may be generic.** Their users (operators, `From`/`Into`,
-  `Iterator`, numeric constants) aren't in W, and each adds a trait solver
-  (choosing among `impl`s by trait arguments, normalizing `T.Item`). Kl has
-  no associated constants on types either; a function returning the value
-  is the same after monomorphization. All three can come together with
-  operators and iteration.
-- **WD10. `where` stays refused** (U's D3): without associated types or
-  generic traits, every W bound is on a parameter, and a bound on a type
-  built from parameters (`Pair<T, i64>: Ord`) follows structurally from
-  its parameters' bounds.
-- **WD11. A call looks for inherent methods, then fields, then the methods
-  of traits the file sees; two traits giving one name is an error with
-  qualified fixes; a user `impl`'s method can't share a field's or
-  variant's name.** Rust's order (inherent first) and Rust's ambiguity
-  error; fields before trait methods so that the prelude's new methods on
-  every struct (`eq`, `clone`, `fmt`, `max`, ...) never change an existing
-  call; R's field rule kept for what a user writes.
-- **WD12. A trait's methods are found only where the trait is seen** (the
-  prelude, the file's module, the modules it uses): Rust's rule, so that a
-  module added elsewhere never changes a call.
-- **WD13. An `impl`'s method has exactly the trait's signature** (with
-  `Self` replaced, the same bounds on its type parameters). Rust lets an
-  `impl` be more general; exactness is simpler to check and to explain,
-  and can be relaxed later without breaking a program.
+  `Iterator`, numeric constants) aren't in W, and each adds a trait solver.
+  Kl has no associated constants on types either.
+- **WD10. `where` stays refused** (U's D3): every W bound is on a
+  parameter.
+- **WD11. A call looks for inherent methods (built-in ones included), then
+  fields, then the methods of traits the file sees; two traits giving one
+  name is an error with qualified fixes; a method a user `impl` writes
+  can't share a field's or variant's name, while fields hide provided,
+  derived and built-in trait methods.** Rust's order and ambiguity error;
+  fields before trait methods so that the prelude's new methods never
+  change an existing call. Revised: built-in methods are inherent (m4); R's
+  field rule only for written methods (m14).
+- **WD12. A trait's methods are found only where the trait is seen**:
+  Rust's rule, so that a module added elsewhere never changes a call.
+- **WD13. An `impl`'s method has exactly the trait's signature.** Simpler
+  to check and explain; can be relaxed later without breaking a program.
 - **WD14. View sources come from the trait's signature; a parameter or
-  `Self` is open only when its traits have a method returning a view
-  through a view receiver.** U's B1 showed what two signatures cause. The
-  open rule is what soundness needs once `x.name()` can make a `str` out
-  of a `T`, and no stricter: every U program's parameters stay leaves (no
-  prelude method returns a view).
+  `Self` reaches the view targets of its traits' view-returning methods.**
+  U's B1 showed what two signatures cause. Revised (m7): the first version
+  made such a parameter reach every type, which refused lookups D18 was
+  written to allow; reaching the targets is what soundness needs, since
+  every `impl` is checked against the trait's sources.
 - **WD15. An operation that may run user code is a call for the
-  global-owner rule; in generic code, any operation on a type holding a
-  parameter.** Without it a user `eq` or `fmt` could free memory a caller
-  views (§25.10). It is the one place W may refuse a U program (a generic
-  body holding a view of a global owner across `==`, `<`, `print` or
-  `clone` of a `T`), deliberately: none is expected in the corpus, and the
-  build lists any. The alternative, an error found only at an instance,
-  is what U kept to two numeric cases (D25).
+  global-owner rule, every value it evaluates held across it and
+  `append`'s target writable; in generic code only when the program has a
+  user implementation of the operation's trait.** Without it a user `eq`
+  or `fmt` could free memory a caller views. Revised (M4, M5, the
+  coordinator's rulings): all the operation's values, not only the one
+  with the `impl` (`format` evaluates every value before printing), and the
+  generic case conditional on the program, so no U program is refused; the
+  cost is non-locality (an `impl` added in one module can refuse generic
+  code elsewhere), documented and named in the error.
 - **WD16. The handler rules count an operation or trait call on a type
   parameter as calling every user implementation of its trait in the
-  program** (U's worst case for `clone`, NIT 5, extended): no error waits
-  for an instance. Following each instance exactly would be more precise
-  and is left until a program needs it.
+  program** (U's worst case for `clone`, NIT 5, extended), except `drop`,
+  decided per instance along the handler's calls (m10), so integers' `max`
+  stays usable in handlers. Following every instance exactly is left until
+  a program needs it.
 - **WD17. `impl` methods and provided bodies' instances are named
   `Trait<Type>.m`** (`"kl::Shape<Square>.area"`): unique by coherence,
-  readable, in U's symbol form, and lldb takes them. `Square.area` would
-  meet an inherent method of the same name, which Rust allows beside a
-  trait's.
-- **WD18. No `unsafe fn` in traits and no `unsafe trait` in W**: no use
-  in W's library or tests; they can be added without breaking anything.
-- **WD19. No static `str` as a type argument in W** (§23.13 offered it):
-  it is about U's storable rule, not traits, and needs staticness tracked
-  through instantiation, as own.rs does for fields.
-- **WD20. W orders only what U ordered, plus derived and implemented
-  types**: sequences, tuples and `Option`s of other ordered types, which
-  Rust orders, are left (§25.12) to keep W's comparison helpers to one
-  shape (a struct's or enum's fields).
+  readable, in U's symbol form, and lldb takes them. Revised (m8): keyed by
+  an opaque `impl#N`, the name made from fields, never parsed; the symbol's
+  module is the `impl`'s.
+- **WD18. No `unsafe fn` in traits and no `unsafe trait` in W**.
+- **WD19. No static `str` as a type argument in W** (§23.13 offered it): it
+  is about U's storable rule, not traits.
+- **WD20. W orders only what U ordered, plus `bool` (NIT 11), derived and
+  implemented types**: sequences, tuples and `Option`s of other ordered
+  types are left (§25.12).
 - **WD21. The guide gets a chapter of its own** (11, "Traits", after
   Generics), the later chapters renumbered in the last docs commit, as U
   did (D17).
-- **WD22. `trait` is a contextual word**, as `impl` is (R): no name in any
-  program is lost. `Drop` joins U's eight reserved names (D24's reason: the
-  prelude's names can't be taken); `Formatter` is a built-in type's name
-  (none in the corpus).
+- **WD22. `trait` is a contextual word** (before a name and `{`, `:` or
+  `<`), as `impl` is. Revised (M1): W reserves no new name; `Drop`,
+  `Formatter`, `drop` and `cmp` are prelude names a program's own hide.
+  U's eight stay reserved (D24).
 - **WD23. Derive's assertions and generated traits share one attribute**,
   Rust's `#[derive(...)]`; `Display`, `Drop` and user traits can't be
-  derived (Rust can't either, and Kl has no macros).
+  derived.
+- **WD24. Libraries added from W on yield to a program's own module of
+  the same name** (`use cmp;` with a `cmp.kl` beside the file means the
+  file, without the ambiguity error older libraries give): no program
+  written before W can be broken by a library it never used. The older
+  libraries keep their rule (Q2 recorded `atomic`'s).
+- **WD25. Prelude methods stay out of "has no method" suggestions and
+  lists for types without a user implementation**, and the built-in-type
+  note is reworded only for types that implement a seen trait (m9): U's
+  error texts stay, the methods are still callable and offered by
+  completion.
 
-Status: designed (W0), on branch `traits` (from `generics`, U as reviewed
-and fixed); to be reviewed before W1. Nothing is built.
+Status: designed (W0, 4a317eb), reviewed (0 BLOCKER, 5 MAJOR, 21 MINOR, 13
+NIT) and revised (this version; §25.19), on branch `traits` (from
+`generics`, U as reviewed and fixed; `generics` has since gained U20,
+6ee1e98, to be merged before W6). Nothing is built.
+
+### 25.19 The design review
+
+An independent Opus review of the first version (4a317eb;
+~/.cache/kl-traits-review/design-review.md, test programs in its t/), run
+against the source and U's built klc, found 0 BLOCKER, 5 MAJOR, 21 MINOR and
+13 NIT. It confirmed, by trying to break them: the prelude's IR neutrality
+as described (type definitions named, helpers numbered by first use, the
+lazy filter), that constants and patterns never reach a user `eq`, that view
+sources through trait methods are sound, that the global-owner rule is the
+right shape, and that deep drop is memory-safe given Kl's ownership. Each
+finding, and how this version answers it (the coordinator's rulings where
+noted, recorded as decisions in §25.18):
+
+- **M1** (the prelude took names U programs may own: a program's `cmp.kl`
+  became ambiguous with the library, a `prelude.kl` likewise, a `device
+  cmp` clashed with the prelude's `use cmp;`, `Drop` and `Formatter` were
+  reserved, `klc test lib/cmp.kl` loaded two copies): ruling: internal
+  identities and shadowable prelude names. `$prelude`/`$cmp`, no clash
+  checks on the prelude's `use`, a program's own `cmp.kl` wins without
+  ambiguity (WD24), every new prelude name hidden by a program's own, U's
+  eight still reserved, one copy under `klc test lib/cmp.kl`
+  (§25.3, WD2, WD22, invariant 14; tests/run/traits_shadow with t/modcmp).
+- **M2** (`drop` hidden only by a module's own function, so `use
+  store.{drop}` silently became the built-in): ruling: `drop` resolves like
+  any name (locals, items, imports, devices, then the prelude) (§25.6, WD7;
+  traits_shadow with t/dropimp).
+- **M3** (`Drop` only on types owning memory excluded its own purpose, and
+  a generic `Guard<i64>` was `Copy` with a `Drop`): ruling: a `Drop` makes
+  its type move-only, through a new arm of `owns`, on any struct or enum
+  but a union; §25.12's `os.File` premise corrected (it already owns
+  memory). The zero value settled: a `Drop` never runs on an all-zero
+  value (§25.6, WD7, invariant 9).
+- **M4** (operations as calls covered only the operand with the `impl`;
+  `format` evaluates every value first, and `append`'s target is the sink,
+  so a user `fmt` could free what was being printed into): ruling: every
+  value the operation evaluates is held across the call, `append`'s target
+  as writable, over the full list of printing and comparing operations,
+  the implicit prints included (§25.10, WD15; traits_globals with the
+  review's three shapes).
+- **M5** (WD15 refused U programs on purpose, t/wd15.kl): ruling: in
+  generic code only when the program has a user implementation of the
+  operation's trait; the non-locality documented (§25.10, WD15; t/wd15.kl
+  in tests/run with U's output).
+- **m1** (the new arm only at the top of `satisfies`; the sub-walks
+  `compares_raw`, `compares_f64`, `holds_file`... went on into the type):
+  every walk stops at a user `impl`, `Defs` carries the table; nested unit
+  tests (§25.3).
+- **m2** (the same-memory shortcut skipped a user `eq`): off, with
+  `memcmp_size`, through `has_user_eq` (§25.4, §25.11).
+- **m3** (C-like enums' `==`/`<` are `H::Binary`, so a user `impl` was
+  ignored): honoured: `H::Equal`/`H::Order` for such an enum, mono asks
+  `user_impl` before normalizing (§25.4, §25.11; traits_prelude).
+- **m4** (built-in method paths ended before trait lookup and shadowed
+  user trait methods): ruling: they act as inherent methods and fall
+  through to trait lookup; a user trait for such a head with a built-in
+  method's name is refused at the `impl` (§25.7, §25.8, WD8, WD11).
+- **m5** (built-in `partial_cmp`, `cmp`, `lt`... unspecified): the table
+  of §25.11; the comparison helper for every orderable built-in type.
+- **m6** (the expansive-cycle claim was wrong for provided bodies reached
+  through a bare parameter): ruling: corrected; non-growing edges to the
+  provided body's `Self` and every `impl`'s parameters (§25.11;
+  traits_recursion).
+- **m7** ("open" refused lookups D18 allows): a parameter reaches its
+  view-returning methods' targets, every type only through a parameter
+  target (§25.10, WD14).
+- **m8** (`Trait<Type>::m` keys made of text that `func_symbol` parsed):
+  ruling: opaque `impl#N` keys, names from fields through `type_name`;
+  gen_board.rs and the module-from-key code audited (§25.11, WD17,
+  invariant 10).
+- **m9** (invariant 1's list was incomplete): ruling: completed (invariant
+  1); prelude methods kept out of U's "has no method" texts (WD25); each
+  step diffs tests/fail.
+- **m10** (`Ord.max` on integers refused in handlers because its body
+  drops a `Self`): ruling: `drop` of a parameter decided per instance along
+  the handler's calls (§25.6, §25.11, WD16; traits_every).
+- **m11** (a user `Clone` on a generic type with `Copy` instances): `clone`
+  of a `Copy` instance is a copy, never the `impl` (§25.3, §25.11).
+- **m12** (`Debug`/`Display` not total once `impl`s have bounds):
+  printing `impl`s take only printing bounds; `Why::ImplBound` reported
+  wherever the other predicates' reasons are (§25.3, §25.5).
+- **m13** (derives on generic structs with parameter fields): concrete
+  fields checked at the declaration, parameter fields per instance;
+  assertion derives through `owns_without_params` (§25.4, WD6).
+- **m14** (R's field rule against provided methods made `Bounds { min, max
+  }` unorderable): the rule covers written methods only; fields hide the
+  others, reachable qualified (§25.8, WD11).
+- **m15** (lookup order with `box _` and its target, `*raw _` receivers,
+  literal receivers): outer type first; a `*raw _` `impl` needs no
+  `unsafe`; a literal receiver is an `i64` (§25.8).
+- **m16** (`Self` by token substitution broke for built-in heads):
+  resolved for every built-in and generic head; `i64.f()` reaches the seen
+  traits (§25.2, §25.8).
+- **m17** (a `Drop` ran on zero values): it never does (§25.6).
+- **m18** (language server: references through generic code needed
+  instances; renaming to `drop` captured calls; `prelude` offered after
+  `use`): generic call sites are references of the trait's method; renames
+  to a used prelude name refused; `prelude` never offered (§25.13).
+- **m19** (the global and handler rules are non-local): documented in the
+  guide's chapter and named in the error; M5's fix keeps U programs out of
+  it (§25.10, §25.11).
+- **m20** (W2 held most of the risk; `Bound::ALL` consumers would fail W1):
+  ruling: W2 split into W2a (traits and calls), W2b (the prelude's
+  implementations and the operations' rules), W2c (`drop`, `Drop`,
+  `Formatter`), W3 likewise; W1 moves every `Bound::ALL` consumer and does
+  M1's `own_library` case (§25.16).
+- **m21** (§25.14 missed files): added: check/option.rs, range_values.rs,
+  float.rs, the atomic path, tuples.rs, coverage.rs (nothing), modules.rs's
+  checks, driver.rs `LIBRARY_NAMES`, gen_board.rs, `probe_context`,
+  runtime/klrt.c, the tests/fail outputs.
+- **NIT 1** (derived `partial_cmp`'s rule with NaN): Rust's, the first
+  non-`Equal` pair decides (§25.4).
+- **NIT 2** (`cmp.Ordering` unordered): `#[derive(PartialOrd, Ord)]` on it
+  (§25.3).
+- **NIT 3** (reword D23's "is dropped here" now that `drop` frees):
+  declined: rewording would change the text of U's expected warnings for
+  no change in meaning (the warning is about the value going unused); the
+  help line names `drop(x)` (§25.6).
+- **NIT 4** (`defer drop(x)`, `drop` as a value): `defer drop(x)` is fine;
+  neither `drop` nor `Drop.drop` is a value (§25.2, §25.6).
+- **NIT 5** (fixed prelude ids beside "loaded last"): traits have a table
+  of their own, the prelude's made first (§25.3).
+- **NIT 6** (`os.File` isn't `Copy`): corrected; a closing `Drop` for it is
+  now possible and left for later (§25.12).
+- **NIT 7** (`trait From<T> {` wouldn't reach its error): `<` added to
+  `trait`'s contextual rule (§25.2).
+- **NIT 8** (`x.fmt(f)` is ambiguous on every type): the guide delegates
+  with `f.write(self.inner)` (§25.5).
+- **NIT 9** (new runtime functions in `RUNTIME_DECLS` would change every
+  IR): declared on first use only (§25.3, §25.14).
+- **NIT 10** (the libraries note mustn't list `prelude`): it lists `cmp`
+  only (§25.13).
+- **NIT 11** (`bool` isn't ordered, so `bool` fields can't derive): `bool`
+  ordered, Rust's order; only programs U refused change (§25.4, WD20).
+- **NIT 12** (hover and definition on `==`, `<`, `print` of a type with a
+  user `impl`; references of `eq` at `==` sites): added (§25.13).
+- **NIT 13** ("did you mean" offering `Drop` for a bound; `match` versus
+  `==` on a user `eq`): `Drop` never offered; the guide states that a
+  pattern tests the variant and `==` calls `eq` (§25.2, §25.4).
+
+Decisions the review would have changed, and where this version stands:
+WD2 (internal identities: followed), WD3 (kept in cmp, with the new reason
+in WD3), WD4 (shadowable: followed), WD5 (followed: m1, m11, m12), WD6
+(followed: m13, NIT 11), WD7 (followed: M2, M3, m17), WD8 (followed: m15,
+m16, m4), WD11 (followed: m4, m14), WD14 (followed: m7), WD15 (followed:
+M4, M5), WD16 (kept, with `drop` per instance: m10), WD17 (names kept, keys
+opaque: m8), WD22 (followed: nothing new reserved, `<` added).
