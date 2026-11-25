@@ -540,7 +540,11 @@ impl Globals {
                 } else {
                     self.valueless(&e, elem.span, "what a pointer points to", diags);
                 }
-                Type::Ptr(Box::new(e), view(*k))
+                let t = Type::Ptr(Box::new(e), view(*k));
+                if *k == ViewKw::Raw && self.formatter_held(&t, std::slice::from_ref(elem_of(&t)), te.span, diags) {
+                    return Type::Error;
+                }
+                t
             }
             TypeExprKind::Box(inner) => match &inner.kind {
                 TypeExprKind::Slice(elem, ViewKw::Plain) => {
@@ -579,7 +583,14 @@ impl Globals {
                 if let Some(rt) = ret {
                     self.one_input(&ps, &r, rt.span, "a function of this type", None, false, diags);
                 }
-                Type::Fn(ps, Box::new(r))
+                let t = Type::Fn(ps, Box::new(r));
+                // Its parameters may be `*Formatter`s, not its result.
+                if let Type::Fn(_, r) = &t
+                    && self.formatter_held(&t, std::slice::from_ref(&**r), te.span, diags)
+                {
+                    return Type::Error;
+                }
+                t
             }
             // Milestone S. Where they may stand is checked by the type
             // around them (`valueless`) and by the declaration.
@@ -593,7 +604,11 @@ impl Globals {
                 if !ok || ts.iter().any(Type::contains_error) {
                     return Type::Error;
                 }
-                self.tuple(ts, te.span, diags)
+                let t = self.tuple(ts.clone(), te.span, diags);
+                if self.formatter_held(&t, &ts, te.span, diags) {
+                    return Type::Error;
+                }
+                t
             }
             TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
@@ -634,9 +649,27 @@ impl Globals {
                 if ts.iter().any(Type::contains_error) {
                     return Type::Error;
                 }
-                self.generic(b, ts, te.span, diags)
+                let t = self.generic(b, ts.clone(), te.span, diags);
+                if self.formatter_held(&t, &ts, te.span, diags) {
+                    return Type::Error;
+                }
+                t
             }
         }
+    }
+
+    /// Is one of `parts`, the types written inside type `outer` (at
+    /// `span`), a `*Formatter` (milestone X, the verification's NIT 2
+    /// after W)? A `*Formatter` is only ever a parameter's whole type, or
+    /// a local's: never held in another value, so a type holding one is
+    /// refused where it is written, as an expression of it is. Reported.
+    fn formatter_held(&self, outer: &Type, parts: &[Type], span: Span, diags: &mut Diags) -> bool {
+        if !parts.iter().any(formatter_view) {
+            return false;
+        }
+        let shown = self.show(outer).to_string();
+        diags.push(Diag::error(span, format!("a `*Formatter` can't be held in another value, and this is {}", a_code(&shown))).note(None, FORMATTER_USE));
+        true
     }
 
     /// `Name<A, B>` where `Name` isn't `Option` or `Result` (milestone U):
@@ -982,6 +1015,24 @@ pub fn a_type(t: &str) -> String {
 /// A type's name in backquotes with its article: "an `Option<T>`", "a
 /// `T`". A one-letter name (a type parameter's) is said as its letter: "an
 /// `E`", "an `S`", "a `U`".
+/// What a `*Formatter` is for (milestone W's review, core B-2), the note of
+/// every refusal of one held in another value.
+pub const FORMATTER_USE: &str = "a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)";
+
+/// Is `t` a view of the prelude's `Formatter`, `*Formatter` or `*const
+/// Formatter` (milestone X)?
+pub fn formatter_view(t: &Type) -> bool {
+    matches!(t, Type::Ptr(e, View::Mut | View::Const) if **e == Type::Formatter)
+}
+
+/// The type a pointer type points to.
+fn elem_of(t: &Type) -> &Type {
+    match t {
+        Type::Ptr(e, _) => e,
+        _ => t,
+    }
+}
+
 pub fn a_code(t: &str) -> String {
     let an = match t.as_bytes() {
         [c] if c.is_ascii_uppercase() => b"AEFHILMNORSX".contains(c),
@@ -1576,6 +1627,14 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             let ret = match &f.ret {
                 Some(t) => g.resolve_in(t, sc, diags),
                 None => Type::Unit,
+            };
+            // A `*Formatter` is a parameter's, never a result (milestone X).
+            let ret = match &f.ret {
+                Some(t) if formatter_view(&ret) => {
+                    diags.push(Diag::error(t.span, "a `*Formatter` can't be returned: it is only ever a parameter (or a local copy of one)").note(None, FORMATTER_USE));
+                    Type::Error
+                }
+                _ => ret,
             };
             // klc's libraries may return a read-only view of memory that
             // lives as long as the program, made in `unsafe` code, from a

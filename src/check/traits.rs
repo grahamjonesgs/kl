@@ -18,7 +18,7 @@ use crate::types::{ParamId, TraitId};
 
 /// What a `fmt` may do with its `*Formatter` (milestone W's review, core
 /// B-2).
-const FORMATTER_USE: &str = "a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)";
+use crate::names::FORMATTER_USE;
 
 impl FnChecker<'_> {
     /// The traits code at `at` sees (plan §25.8, WD12): the prelude's (but

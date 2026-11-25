@@ -1,0 +1,51 @@
+// Milestone X (the verification's NIT 2 after W): a `*Formatter` is only
+// ever a parameter's whole type, or a local's. A type holding one (an
+// `Option`, a `Result`, a tuple, a raw pointer, a function type's result,
+// a function's result) is refused where it is written, as an expression
+// of such a type always was; arrays, slices, boxes, views, fields and type
+// arguments refuse it as a view. A function type may take one.
+
+struct P { x: i64 }
+
+fn ok1(f: *Formatter, g: *const Formatter, h: fn(*Formatter) -> i64) {}
+fn bad1(b: Option<*Formatter>) {}
+fn bad2(b: (*Formatter, i64)) {}
+fn bad3(b: Result<i64, *const Formatter>) {}
+fn bad4(b: *raw *Formatter) {}
+fn bad5(b: fn(Option<*Formatter>)) {}
+fn bad6(b: fn(*Formatter) -> *Formatter) {}
+fn bad7(f: *Formatter) -> *Formatter { f }
+fn bad8(f: *Formatter) -> Option<*Formatter> { None }
+
+trait Tr { fn w(self, f: *Formatter) -> *Formatter; }
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        let g: *Formatter = f;
+        let k: fn(*Formatter) -> i64 = use_it;
+        let o: Option<(i64, *Formatter)> = None;
+        let n = size_of(Option<*Formatter>);
+        g.write(self.x);
+    }
+}
+
+fn use_it(f: *Formatter) -> i64 { 1 }
+
+fn main() { print(P { x: 1 }, "\n"); }
+
+// no-error: traits_formatter_held.kl:10:
+// error: traits_formatter_held.kl:11:12: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// error: = note: a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)
+// error: traits_formatter_held.kl:12:12: error: a `*Formatter` can't be held in another value, and this is a `(*Formatter, i64)`
+// error: traits_formatter_held.kl:13:12: error: a `*Formatter` can't be held in another value, and this is a `Result<i64, *const Formatter>`
+// error: traits_formatter_held.kl:14:12: error: a `*Formatter` can't be held in another value, and this is a `*raw *Formatter`
+// error: traits_formatter_held.kl:15:15: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// error: traits_formatter_held.kl:16:12: error: a `*Formatter` can't be held in another value, and this is a `fn(*Formatter) -> *Formatter`
+// error: traits_formatter_held.kl:17:27: error: a `*Formatter` can't be returned: it is only ever a parameter (or a local copy of one)
+// error: traits_formatter_held.kl:18:27: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// error: traits_formatter_held.kl:20:41: error: a `*Formatter` can't be returned
+// no-error: traits_formatter_held.kl:24:
+// no-error: traits_formatter_held.kl:25:
+// error: traits_formatter_held.kl:26:23: error: a `*Formatter` can't be held in another value, and this is a `(i64, *Formatter)`
+// error: traits_formatter_held.kl:27:25: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// no-error: traits_formatter_held.kl:32:
