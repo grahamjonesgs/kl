@@ -146,6 +146,11 @@ fn words(a: &Analysis, def: &Def) -> String {
             let shown = ix.globals.get(*id).map_or(name.clone(), |g| g.name.clone());
             format!("the top-level variable `{shown}`{at}")
         }
+        Def::Func(id) if traits::trait_fn(a, *id).is_some() => {
+            let (t, mi, _) = traits::trait_fn(a, *id).unwrap();
+            let m = ix.traits.defs.get(t.0).map_or(name.clone(), |td| td.methods[mi].name.clone());
+            format!("the method `{m}` of trait `{}`{at}", ix.traits.name(t))
+        }
         Def::Func(id) => {
             let f = &ix.funcs[*id];
             let what = match &f.method {
@@ -394,24 +399,10 @@ pub(super) fn target_at(a: &Analysis, off: usize) -> Result<Option<Target>, Stri
         _ => {}
     }
     // An entry of `use m.{x}`: the item it brings in.
-    if let Some(md) = a.module.mods.list.first()
-        && let Some((key, sp)) = md.imports.values().find(|(_, sp)| contains(*sp, off))
-    {
-        let ix = &a.index;
-        let def = if let Some(id) = ix.funcs.iter().position(|f| f.method.is_none() && f.name == *key) {
-            Def::Func(id)
-        } else if let Some(id) = ix.structs.iter().position(|x| x.name == *key) {
-            Def::Struct(id)
-        } else if let Some(id) = ix.enums.iter().position(|x| x.name == *key && x.generic.is_none()) {
-            Def::Enum(id)
-        } else if let Some(id) = ix.globals.iter().position(|x| x.name == *key) {
-            Def::Global(id)
-        } else {
-            return Ok(None);
-        };
-        let name = last_segment(key).to_string();
+    if let Some((sp, def)) = import_at(a, off) {
+        let Some(name) = def_name(a, &def) else { return Ok(None) };
         renamable(a, &def, &name)?;
-        return Ok(Some(Target { span: *sp, name, what: What::Def(def) }));
+        return Ok(Some(Target { span: sp, name, what: What::Def(def) }));
     }
     let Some((span, def)) = def_at(a, off) else {
         if !word.is_empty() && a.module.mods.used(a.module.mods.at(lo as u32), word).is_some() {
@@ -437,6 +428,26 @@ pub(super) fn target_at(a: &Analysis, off: usize) -> Result<Option<Target>, Stri
     let Some(&(id, _)) = ids.iter().rev().find(|(_, t)| *t == name) else { return Ok(None) };
     renamable(a, &def, &name)?;
     Ok(Some(Target { span: id, name, what: What::Def(def) }))
+}
+
+/// The entry of the document's `use m.{x}` at `off`, and the item it
+/// brings in.
+pub(super) fn import_at(a: &Analysis, off: usize) -> Option<(Span, Def)> {
+    let md = a.module.mods.list.first()?;
+    let (key, sp) = md.imports.values().find(|(_, sp)| contains(*sp, off))?;
+    let ix = &a.index;
+    let def = if let Some(id) = ix.funcs.iter().position(|f| f.method.is_none() && f.trait_fn.is_none() && f.name == *key) {
+        Def::Func(id)
+    } else if let Some(id) = ix.structs.iter().position(|x| x.name == *key) {
+        Def::Struct(id)
+    } else if let Some(id) = ix.enums.iter().position(|x| x.name == *key && x.generic.is_none()) {
+        Def::Enum(id)
+    } else if let Some(id) = ix.globals.iter().position(|x| x.name == *key) {
+        Def::Global(id)
+    } else {
+        Def::Trait(crate::types::TraitId(ix.traits.defs.iter().position(|x| x.name == *key)?))
+    };
+    Some((*sp, def))
 }
 
 fn module_refusal(m: &str) -> String {
@@ -473,6 +484,15 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
             });
         }
         _ => {}
+    }
+    // A method of the prelude's traits, or of a trait of klc's library
+    // (milestone W's review): its name is the library's.
+    if let Def::Func(id) = def
+        && let Some((t, _, _)) = traits::trait_fn(a, *id)
+        && let Some(td) = ix.traits.defs.get(t.0)
+        && a.module.mods.list.get(a.module.mods.at(td.span.lo)).is_some_and(|m| m.builtin)
+    {
+        return Err(format!("`{name}` is a method of {}trait `{}`, which klc's library declares: it can't be renamed", if t.prelude() { "the prelude's " } else { "" }, ix.traits.name(t)));
     }
     let Some(decl) = def_span(a, def) else { return Err(format!("klc can't find where `{name}` is declared")) };
     let m = a.module.mods.at(decl.lo);
@@ -518,8 +538,14 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
 /// files: the identifiers to replace, sorted.
 fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
     let ix = &a.index;
-    let mut spans: Vec<Span> = ix.uses.iter().chain(&a.decls).filter(|(_, d)| d == def).map(|(sp, _)| *sp).collect();
-    spans.extend(def_span(a, def));
+    // A trait's method (milestone W's review): the trait's declaration of
+    // it, every `impl`'s and every call of any of them.
+    let mut family: Vec<Def> = traits::family(a, def).into_iter().map(Def::Func).collect();
+    if family.is_empty() {
+        family.push(def.clone());
+    }
+    let mut spans: Vec<Span> = ix.uses.iter().chain(&a.decls).filter(|(_, d)| family.contains(d)).map(|(sp, _)| *sp).collect();
+    spans.extend(family.iter().filter_map(|d| def_span(a, d)));
     let mods = &a.module.mods;
     // `impl T`.
     let ty_key = match def {
@@ -533,8 +559,9 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
     }
     // `use m.{x}` of a module's item.
     let item_key = match def {
-        Def::Func(id) if ix.funcs[*id].method.is_none() => Some(ix.funcs[*id].name.clone()),
+        Def::Func(id) if ix.funcs[*id].method.is_none() && ix.funcs[*id].trait_fn.is_none() => Some(ix.funcs[*id].name.clone()),
         Def::Global(id) => Some(ix.globals[*id].name.clone()),
+        Def::Trait(t) => ix.traits.defs.get(t.0).map(|td| td.name.clone()),
         _ => ty_key.cloned(),
     };
     if let Some(k) = item_key.filter(|k| k.contains('.')) {
@@ -655,6 +682,42 @@ fn clash(a: &Analysis, def: &Def, old: &str, new: &str, occ: &[Span]) -> Result<
                 return Err(format!("{pre}: `{new}` already names {it}, which a local variable of that name would hide"));
             }
         }
+        // A trait's method (milestone W's review): no other method of the
+        // trait so named, and in each implementing type no inherent method,
+        // field or variant of the name, nor another trait's method it has.
+        Def::Func(id) if traits::trait_fn(a, *id).is_some() => {
+            let (t, mi, _) = traits::trait_fn(a, *id).unwrap();
+            let td = &ix.traits.defs[t.0];
+            let tname = ix.traits.name(t);
+            if let Some(o) = td.methods.iter().enumerate().find(|(k, m)| *k != mi && m.name == new) {
+                let at = ix.funcs.get(o.1.func).map_or(String::new(), |f| format!(" ({})", place(a, f.span.lo)));
+                return Err(format!("{pre}: trait `{tname}` already has a method `{new}`{at}"));
+            }
+            let d = ix.defs();
+            for im in ix.traits.impls.iter().filter(|im| im.trait_ == t) {
+                let shown = show(a, &im.ty);
+                if let Some(o) = crate::names::owner_of(&im.ty) {
+                    if let Some(g) = ix.funcs.iter().find(|g| g.method.as_ref().is_some_and(|gm| gm.owner == o && gm.name == new)) {
+                        return Err(format!("{pre}: `{shown}` already has a function `{new}` ({}), which a call `x.{new}()` would reach first", place(a, g.span.lo)));
+                    }
+                    match o {
+                        crate::names::Owner::Struct(sid) if ix.structs[sid].fields.iter().any(|(n, _)| n == new) => {
+                            return Err(format!("{pre}: `{shown}` has a field `{new}`, so `x.{new}` would mean two things"));
+                        }
+                        crate::names::Owner::Enum(eid) if ix.enums[eid].variants.iter().any(|v| v.name == new) => {
+                            return Err(format!("{pre}: `{shown}` has a variant `{new}`, so `{shown}.{new}` would mean two things"));
+                        }
+                        _ => {}
+                    }
+                }
+                for (k, other) in ix.traits.defs.iter().enumerate() {
+                    let ot = crate::types::TraitId(k);
+                    if ot != t && other.methods.iter().any(|m| m.name == new) && crate::check::ops::satisfies(&im.ty, ot, &d, true).is_ok() {
+                        return Err(format!("{pre}: `{shown}` also has trait `{}`'s method `{new}`, so `x.{new}()` would be ambiguous", ix.traits.name(ot)));
+                    }
+                }
+            }
+        }
         Def::Func(id) if ix.funcs[*id].method.is_some() => {
             let m = ix.funcs[*id].method.as_ref().unwrap();
             let owner = owner_name(a, m.owner).to_string();
@@ -717,6 +780,7 @@ fn clash(a: &Analysis, def: &Def, old: &str, new: &str, occ: &[Span]) -> Result<
             let m = mods.at(decl.lo);
             let key = |m: usize| if m == 0 { new.to_string() } else { format!("{}.{new}", mods.list[m].name) };
             let full_key = match def {
+                Def::Trait(t) => ix.traits.defs.get(t.0).map_or(String::new(), |td| td.name.clone()),
                 Def::Func(id) => ix.funcs[*id].name.clone(),
                 Def::Global(id) => ix.globals[*id].name.clone(),
                 Def::Struct(id) => ix.structs[*id].name.clone(),
@@ -941,9 +1005,23 @@ fn unchecked_names(a: &Analysis, edits: &[Edit], old: &str, new: &str) -> Result
         }
         let path = file_path(a, k);
         let mut d = crate::diag::Diags::default();
-        for t in lexer::lex(&f.text, f.base, &mut d) {
+        let toks = lexer::lex(&f.text, f.base, &mut d);
+        for (k, t) in toks.iter().enumerate() {
             let Tok::Ident(name) = &t.tok else { continue };
             if name != old && name != new || KEYWORDS.contains(&name.as_str()) {
+                continue;
+            }
+            // A word that is a keyword only where it stands (milestone W's
+            // review): `trait NAME`, `impl NAME`/`impl<`, `#[derive(`.
+            let next = toks.get(k + 1).map(|x| &x.tok);
+            let prev = k.checked_sub(1).map(|j| &toks[j].tok);
+            let contextual = match name.as_str() {
+                "trait" => matches!(next, Some(Tok::Ident(_))),
+                "impl" => matches!(next, Some(Tok::Ident(_) | Tok::Lt)),
+                "derive" => matches!(prev, Some(Tok::LBracket)) && k >= 2 && matches!(toks[k - 2].tok, Tok::Hash),
+                _ => false,
+            };
+            if contextual {
                 continue;
             }
             let (lo, hi) = (t.span.lo as usize - f.base, t.span.hi as usize - f.base);

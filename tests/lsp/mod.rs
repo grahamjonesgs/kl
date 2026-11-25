@@ -10,6 +10,9 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use super::KLC;
 
+/// Milestone W's review (agent c): the language server on trait code.
+mod traits_review_c;
+
 /// klc's JSON value, to read the answers of milestone L's requests.
 #[allow(dead_code, unused_imports)]
 #[path = "../../src/json.rs"]
@@ -218,7 +221,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     let d = s.request(13, "textDocument/definition", &at(&uri, pos(&text, "&origin", 0, 2)))?;
     has("definition of a local", &d, &[&format!(r#""start":{{"line":{ol},"character":{oc}}}"#)])?;
     let d = s.request(14, "textDocument/definition", &at(&uri, pos(&text, "Board.leds", 0, 7)))?;
-    has("definition of a register", &d, &["klc/lib/board.kl"])?;
+    has("definition of a register", &d, &["klc/lib/", "/board.kl"])?;
     let (ll, lc) = pos(&text, "LIMIT:", 0, 0);
     let d = s.request(15, "textDocument/definition", &at(&uri, pos(&text, "0..LIMIT", 0, 4)))?;
     has("definition of a constant", &d, &[&format!(r#""start":{{"line":{ll},"character":{lc}}}"#)])?;
@@ -298,9 +301,9 @@ fn script(s: &mut Session) -> Result<(), String> {
     let h = s.request(31, "textDocument/hover", &at(turi, pos(two, "SEG_DP", 0, 2)))?;
     has("hover on a library's constant", &h, &["display.SEG_DP: u8"])?;
     let d = s.request(32, "textDocument/definition", &at(turi, pos(two, "display.text", 0, 9)))?;
-    has("definition in the second library", &d, &["klc/lib/display.kl"])?;
+    has("definition in the second library", &d, &["klc/lib/", "/display.kl"])?;
     let d = s.request(33, "textDocument/definition", &at(turi, pos(two, "Seg7", 0, 1)))?;
-    has("definition in the first library", &d, &["klc/lib/board.kl"])?;
+    has("definition in the first library", &d, &["klc/lib/", "/board.kl"])?;
     let clash = two.replace("fn main", "struct Seg7 {}\nfn main");
     change(s, turi, 2, &clash);
     let d = s.diagnostics(turi)?;
@@ -308,7 +311,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     has(
         "a clash with a library",
         &d,
-        &["`Seg7` is already defined by `use board;`", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#), "klc/lib/board.kl"],
+        &["`Seg7` is already defined by `use board;`", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#), "klc/lib/", "/board.kl"],
     )?;
 
     modules(s)?;
@@ -333,6 +336,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     generics(s)?;
     generics_review(s)?;
     traits(s)?;
+    traits_review_c::traits_review_c(s)?;
     generics_instance(s)?;
 
     // An unknown request, then a clean exit.
@@ -1118,7 +1122,7 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
     let h = s.request(67, "textDocument/hover", &at(&uri, pos(text, "c.str(c.ptr", 0, 3)))?;
     has("hover on an unsafe fn", &h, &["unsafe fn c.str(p: *const u8) -> str"])?;
     let d = s.request(65, "textDocument/definition", &at(&uri, pos(text, "c.str", 0, 3)))?;
-    has("definition of a library's function", &d, &["klc/lib/c.kl"])?;
+    has("definition of a library's function", &d, &["klc/lib/", "/c.kl"])?;
     let typing = text.replace("    free(s);\n", "    free(s);\n    c.\n");
     change(s, &uri, 2, &typing);
     let c = s.request(66, "textDocument/completion", &at(&uri, pos(&typing, "    c.\n", 0, 6)))?;

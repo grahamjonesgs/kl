@@ -387,7 +387,6 @@ impl FnChecker<'_> {
             return err_expr(span);
         }
         let fid = self.g.traits.defs[t.0].methods[mi].func;
-        crate::ide::use_(name.span, crate::ide::Def::Func(fid));
         let sig = &self.g.funcs[fid];
         let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
         let shown = format!("{tname}.{}", name.name);
@@ -398,6 +397,7 @@ impl FnChecker<'_> {
         params.iter().for_each(|p| super::generic::params_of(p, &d, &mut in_params));
         let from_ret = expected.is_some_and(|e| !e.is_flexible());
         if !in_params.contains(&sp) && !from_ret {
+            crate::ide::use_(name.span, crate::ide::Def::Func(fid));
             self.diags.push(
                 Diag::error(span, format!("can't infer `Self` for `{shown}`: nothing here says which type it is for"))
                     .note(None, format!("`{}` takes no value of its type, so only the type its result is given can say it", name.name))
@@ -409,8 +409,12 @@ impl FnChecker<'_> {
             return err_expr(span);
         }
         let Some((targs, vals)) = self.generic_args(fid, &params, &ret, args, vec![None; n], expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+            crate::ide::use_(name.span, crate::ide::Def::Func(fid));
             return err_expr(span);
         };
+        // For the editor: the function that answers it, `Self` now known
+        // (the `impl`'s method, milestone W's review).
+        crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, &targs[0])));
         let gens = self.g.funcs[fid].generics.clone();
         let ret = self.subst_all(&ret, &gens, &targs);
         self.call_edges(fid, &targs, span);
@@ -947,6 +951,73 @@ impl FnChecker<'_> {
             }
             vals.push(x);
         }
-        hir::Expr { kind: H::Print(vals, hir::PrintTo::Formatter(debug)), ty: Type::Unit, span }
+        let e = hir::Expr { kind: H::Print(vals, hir::PrintTo::Formatter(debug)), ty: Type::Unit, span };
+        self.ide_op(name.span, &e);
+        e
+    }
+}
+
+impl FnChecker<'_> {
+    /// For the editor (milestone W's review, plan §25.13): the program's
+    /// implementations the operation `e` (named or written at `at`: `==`,
+    /// `<`, `print`, `f.write`, `clone`, `drop`...) runs on its values at
+    /// the top, recorded (`ide::op`). Nothing else changes.
+    pub(super) fn ide_op(&self, at: Span, e: &hir::Expr) {
+        if !crate::ide::on() {
+            return;
+        }
+        let mut out: Vec<(usize, Option<usize>)> = Vec::new();
+        let mut add = |x: Option<(usize, Option<usize>)>| {
+            if let Some(x) = x
+                && !out.contains(&x)
+            {
+                out.push(x);
+            }
+        };
+        match &e.kind {
+            H::Equal(ne, a, _) => add(self.ide_answer(TraitId::PartialEq, &a.ty, if *ne { &["ne", "eq"] } else { &["eq"] })),
+            H::Order(op, a, _) => {
+                let m = match op {
+                    ast::BinOp::Lt => "lt",
+                    ast::BinOp::Le => "le",
+                    ast::BinOp::Gt => "gt",
+                    _ => "ge",
+                };
+                add(self.ide_answer(TraitId::PartialOrd, &a.ty, &[m, "partial_cmp"]));
+            }
+            H::Clone(x) => add(self.ide_answer(TraitId::Clone, &x.ty, &["clone"])),
+            H::Drop(x) => add(self.ide_answer(TraitId::Drop, &x.ty, &["drop"])),
+            H::Print(xs, to) => {
+                let (skip, debug) = match to {
+                    hir::PrintTo::Formatter(d) => (1, *d),
+                    _ => (0, false),
+                };
+                for x in xs.iter().skip(skip) {
+                    let display = if debug { None } else { self.ide_answer(TraitId::Display, &x.ty, &["fmt"]) };
+                    add(display.or_else(|| self.ide_answer(TraitId::Debug, &x.ty, &["fmt"])));
+                }
+            }
+            H::Append(p, xs) if matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String) => {
+                for x in xs {
+                    add(self.ide_answer(TraitId::Display, &x.ty, &["fmt"]).or_else(|| self.ide_answer(TraitId::Debug, &x.ty, &["fmt"])));
+                }
+            }
+            _ => {}
+        }
+        crate::ide::op(at, out);
+    }
+
+    /// The program's `impl` of trait `t` for type `ty` (its struct or enum),
+    /// if it has one: its index, and the first of the methods `prefer` it
+    /// writes (None for a derive, whose code is klc's).
+    fn ide_answer(&self, t: TraitId, ty: &Type, prefer: &[&str]) -> Option<(usize, Option<usize>)> {
+        let i = crate::types::user_impl_of(ty, t, &self.g.defs())?;
+        let im = &self.g.traits.impls[i];
+        if im.derived {
+            return Some((i, None));
+        }
+        let td = &self.g.traits.defs[t.0];
+        let f = prefer.iter().find_map(|m| im.methods.get(td.methods.iter().position(|x| x.name == *m)?).copied().flatten());
+        Some((i, f))
     }
 }

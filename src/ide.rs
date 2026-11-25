@@ -74,6 +74,10 @@ pub struct Sig {
     /// (`impl_generics` of them), then its own.
     pub generics: Vec<usize>,
     pub impl_generics: usize,
+    /// A trait's method or a function of a trait's `impl` (milestone W),
+    /// and its receiver (`method` is None for them).
+    pub trait_fn: Option<crate::names::TraitFn>,
+    pub recv: Option<crate::ast::Recv>,
 }
 
 /// A top-level variable, for hovers.
@@ -114,7 +118,17 @@ pub struct Index {
     pub insts: Vec<(Span, Vec<(usize, Type)>)>,
     /// The traits and their implementations (milestone W).
     pub traits: crate::types::Traits,
+    /// The operations that run the program's implementations (milestone
+    /// W's review): `==`, `<` (the operator), `print`, `format`, `append`,
+    /// `f.write`, `clone`, `drop` (the name), each with what answers it
+    /// for each value: the `impl` (index into `traits.impls`) and its
+    /// written function, None for a derive.
+    pub ops: Vec<(Span, OpAnswers)>,
 }
+
+/// What answers an operation for each of its values (`Index::ops`): the
+/// `impl` and its function (None for a derive).
+pub type OpAnswers = Vec<(usize, Option<usize>)>;
 
 impl Index {
     pub fn defs(&self) -> Defs<'_> {
@@ -152,6 +166,19 @@ fn with(f: impl FnOnce(&mut Index)) {
 /// A name at `span` refers to `def`.
 pub fn use_(span: Span, def: Def) {
     with(|ix| ix.uses.push((span, def)));
+}
+
+/// Is the recorder on (an analysis for the language server)? Work done
+/// only to report to it is skipped otherwise.
+pub fn on() -> bool {
+    INDEX.with(|i| i.borrow().is_some())
+}
+
+/// The operation at `span` runs these implementations (`Index::ops`).
+pub fn op(span: Span, answers: OpAnswers) {
+    if !answers.is_empty() {
+        with(|ix| ix.ops.push((span, answers)));
+    }
 }
 
 /// The generic item named at `span` gets the type arguments `targs` for
@@ -250,6 +277,8 @@ pub fn top_level(g: &Globals) {
                 variadic: f.variadic,
                 generics: f.generics.clone(),
                 impl_generics: f.impl_generics,
+                trait_fn: f.trait_fn,
+                recv: f.recv,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {

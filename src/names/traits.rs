@@ -367,29 +367,136 @@ pub fn missing_methods(g: &Globals, diags: &mut Diags) {
         let tname = g.trait_name(tid);
         let names: Vec<String> = missing.iter().map(|&mi| format!("`{}`", g.traits.defs[tid.0].methods[mi].name)).collect();
         let s = if missing.len() == 1 { "" } else { "s" };
-        // The fix: the signatures, from the trait's text, with a body that
-        // panics, before the `impl`'s closing `}`.
-        let text: Vec<String> = missing.iter().map(|&mi| missing_text(g, tid, mi)).collect();
+        // The fix: the signatures, each type as the `impl`'s module names
+        // it, with a body that panics, before the `impl`'s closing `}` (on
+        // a line of their own); a `use` for a module the types need (klc's
+        // `cmp` for `cmp.Ordering`).
+        let m = g.mods.at(im.span.lo);
+        let mut needs: Vec<String> = Vec::new();
+        let text: Vec<String> = missing
+            .iter()
+            .map(|&mi| {
+                let f = &g.funcs[g.traits.defs[tid.0].methods[mi].func];
+                let (decl, more) = method_decl_in(&g.defs(), &g.mods, &MethodParts::of(f, &g.traits.defs[tid.0].methods[mi].name), m);
+                needs.extend(more);
+                format!("    {decl} {{\n        panic(\"not implemented\");\n    }}\n")
+            })
+            .collect();
         let close = Span { lo: im.span.hi - 1, hi: im.span.hi - 1 };
+        let line = g.text_before(close.lo).rsplit('\n').next().unwrap_or("");
+        let lead = if line.trim().is_empty() { "" } else { "\n" };
+        let mut edits = vec![(close, format!("{lead}{}", text.join("")))];
+        needs.sort();
+        needs.dedup();
+        for u in needs {
+            let at = Span { lo: g.mods.list[m].base, hi: g.mods.list[m].base };
+            edits.insert(0, (at, format!("use {u};\n")));
+        }
         let d = Diag::error(im.trait_span, format!("`impl {tname}` is missing the method{s} {}", names.join(", ")))
             .note(Some(g.traits.defs[tid.0].span), format!("trait `{tname}` is declared here"))
             .help(format!("implement the missing method{s}"))
-            .fix(format!("implement the missing method{s}"), vec![(close, text.join(""))]);
+            .fix(format!("implement the missing method{s}"), edits);
         diags.push(d);
     }
 }
 
-/// A missing method's text for the "implement missing methods" fix: its
-/// declaration from the trait's source, with a body that panics.
-fn missing_text(g: &Globals, tid: TraitId, mi: usize) -> String {
-    let f = g.traits.defs[tid.0].methods[mi].func;
-    let span = g.funcs[f].span;
-    // From `fn` to the end of the signature: the declaration's text after
-    // the name, up to its `;`.
-    let after = g.text_after(span.lo);
-    let sig_end = after.find(';').unwrap_or(after.len());
-    let sig = after[..sig_end].trim_end();
-    format!("    fn {sig} {{\n        panic(\"not implemented\");\n    }}\n")
+/// The parts of a trait method's declaration (`method_decl_in`).
+pub struct MethodParts<'a> {
+    pub name: &'a str,
+    pub recv: Option<ast::Recv>,
+    pub param_names: &'a [String],
+    pub params: &'a [Type],
+    pub ret: &'a Type,
+    /// Its own type parameters (not the trait's `Self`).
+    pub own: &'a [ParamId],
+}
+
+impl<'a> MethodParts<'a> {
+    /// A trait method's function's parts; `name` its own name.
+    pub fn of(f: &'a FnSig, name: &'a str) -> MethodParts<'a> {
+        MethodParts { name, recv: f.recv, param_names: &f.param_names, params: &f.params, ret: &f.ret, own: f.generics.get(1..).unwrap_or_default() }
+    }
+}
+
+/// A trait method's declaration as code in module `m` writes it (milestone
+/// W's review): `fn name<own>(receiver, params) -> ret`, each type and
+/// bound named as module `m` names it; and the modules `m` would have to
+/// `use` for that (klc's `cmp` for `cmp.Ordering`).
+pub fn method_decl_in(d: &Defs, mods: &crate::modules::Modules, f: &MethodParts, m: usize) -> (String, Vec<String>) {
+    let mut needs = Vec::new();
+    let ty = |t: &Type, needs: &mut Vec<String>| respell(&crate::types::type_name(t, *d, crate::types::Form::Shown), mods, m, needs);
+    let mut ps: Vec<String> = Vec::new();
+    for (i, t) in f.params.iter().enumerate() {
+        match (i, f.recv) {
+            (0, Some(r)) => ps.push(r.written().to_string()),
+            _ => {
+                let n = f.param_names.get(i).map_or("_", String::as_str);
+                ps.push(format!("{n}: {}", ty(t, &mut needs)));
+            }
+        }
+    }
+    let gens: Vec<String> = f
+        .own
+        .iter()
+        .filter_map(|&p| d.params.get(p))
+        .map(|pd| {
+            if pd.written.is_empty() {
+                pd.name.clone()
+            } else {
+                let bs: Vec<String> = pd.written.iter().map(|b| d.traits.defs.get(b.0).map_or_else(|| b.name().to_string(), |td| respell(&td.name, mods, m, &mut needs))).collect();
+                format!("{}: {}", pd.name, bs.join(" + "))
+            }
+        })
+        .collect();
+    let gens = if gens.is_empty() { String::new() } else { format!("<{}>", gens.join(", ")) };
+    let ret = if matches!(f.ret, Type::Unit) { String::new() } else { format!(" -> {}", ty(f.ret, &mut needs)) };
+    (format!("fn {}{gens}({}){ret}", f.name, ps.join(", ")), needs)
+}
+
+/// A type's or trait's name as shown (its items by their keys: `geo.Point`,
+/// `$cmp.Ordering`) with each key as module `m` writes it: bare for its own
+/// items, the prelude's and those its `use x.{...}` brings in, `x.Name` for
+/// a module it uses (or must use: added to `needs`).
+fn respell(text: &str, mods: &crate::modules::Modules, m: usize, needs: &mut Vec<String>) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '$') {
+        out.push_str(&rest[..i]);
+        let w = &rest[i..];
+        let mut end = 1;
+        let b = w.as_bytes();
+        while end < b.len() && (b[end].is_ascii_alphanumeric() || b[end] == b'_' || (b[end] == b'.' && b.get(end + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_'))) {
+            end += 1;
+        }
+        out.push_str(&key_in(&w[..end], mods, m, needs));
+        rest = &w[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// How module `m` writes the item keyed `key` (`respell`).
+fn key_in(key: &str, mods: &crate::modules::Modules, m: usize, needs: &mut Vec<String>) -> String {
+    let Some((modname, x)) = key.rsplit_once('.') else { return key.to_string() };
+    if modname == "$prelude" {
+        return x.to_string();
+    }
+    let Some(j) = mods.list.iter().position(|md| md.name == modname) else { return key.to_string() };
+    if j == m {
+        return x.to_string();
+    }
+    let Some(here) = mods.list.get(m) else { return key.to_string() };
+    if let Some((n, _)) = here.imports.iter().find(|(_, (k, _))| k == key) {
+        return n.clone();
+    }
+    if let Some((u, _, _)) = here.uses.iter().find(|(_, id, _)| *id == Some(j)) {
+        return format!("{u}.{x}");
+    }
+    let u = modname.trim_start_matches('$').to_string();
+    if !here.uses.iter().any(|(n, _, _)| *n == u) && !needs.contains(&u) {
+        needs.push(u.clone());
+    }
+    format!("{u}.{x}")
 }
 
 /// The `impl`s' types (step 4, before the signatures): resolved, then

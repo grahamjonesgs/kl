@@ -1,0 +1,8 @@
+//! My own comparison module.
+
+/// My own ordering.
+pub enum Ordering { Lt, Eq, Gt }
+/// My own max.
+pub fn max(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+/// My own min.
+pub fn min(a: i64, b: i64) -> i64 { if a < b { a } else { b } }

@@ -1,0 +1,100 @@
+// The language server on trait code, milestone W's review
+// (tests/lsp/traits_review_c.rs).
+
+use cmp;
+use geo;
+use geo.{Perim};
+
+/// Something with an area.
+trait Shape {
+    fn area(self) -> i64;
+    /// Twice the area.
+    fn twice(self) -> i64 {
+        self.area() * 2
+    }
+    fn scale(self, k: i64, j: i64) -> i64 {
+        self.area() * k * j
+    }
+}
+
+/// A shape with a name.
+trait Named: Shape {
+    fn name(self) -> str;
+}
+
+/// Something with a zero.
+trait Zero {
+    fn zero() -> Self;
+}
+
+#[derive(PartialOrd, Ord)]
+struct Square { side: i64 }
+
+impl Shape for Square {
+    fn area(self) -> i64 {
+        self.side * self.side
+    }
+}
+
+impl Named for Square {
+    fn name(self) -> str { "square" }
+}
+
+impl Zero for Square {
+    fn zero() -> Self { Square { side: 0 } }
+}
+
+struct Rect { w: i64, h: i64 }
+
+impl Shape for Rect {
+    fn area(self) -> i64 {
+        self.w * self.h
+    }
+}
+
+impl PartialEq for Rect {
+    fn eq(self, other: *const Rect) -> bool { self.w == other.w }
+}
+
+impl Display for Rect {
+    fn fmt(self, f: *Formatter) {
+        f.write(self.w, "x", self.h);
+    }
+}
+
+struct Holder { v: [dyn]i64 }
+
+impl Drop for Holder {
+    fn drop(var self) {
+        print("drop\n");
+    }
+}
+
+struct Plain { a: i64 }
+
+fn total<T: Named>(x: *const T) -> i64 {
+    x.twice() + x.area()
+}
+
+fn both<T: Shape + PartialEq>(a: *const T, b: *const T) -> bool {
+    a == b
+}
+
+fn origin<T: Zero>() -> T {
+    T.zero()
+}
+
+fn main() {
+    let s = Square { side: 2 };
+    let r = Rect { w: 2, h: 3 };
+    let z: Square = Zero.zero();
+    let o = s.cmp(&z);
+    let n = 7;
+    let p = Plain { a: 1 };
+    print(s.area(), total(&s), r.twice(), Shape.area(&r), s.scale(1, 2), "\n");
+    print(r == r, s < s, r, o, n, p.a, "\n");
+    print(both(&r, &r), origin.<Square>().side, geo.Point { x: 1, y: 2 }.perim(), "\n");
+    var h = Holder { v: [] };
+    append(&h.v, 1);
+    drop(h);
+}

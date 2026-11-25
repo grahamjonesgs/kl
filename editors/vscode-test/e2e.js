@@ -148,7 +148,8 @@ await waitFor(() => (collections.kl.get(d.uri) || []).length > 0, 10000, 'diagno
 const diag = collections.kl.get(d.uri)[0];
 check('diagnostics after typing', diag.severity === 0 && diag.message.length > 0, JSON.stringify(diag));
 const c = await providers.completion.provideCompletionItems(d2, posOf(typed, 'origin.\n', 7), tok, { triggerKind: 1, triggerCharacter: '.' });
-check('completion after .', c && c.map((i) => i.label).join(',') === 'x,y' && c[0].kind === 4 && c[0].detail === 'i32', JSON.stringify(c));
+// The fields, then the prelude's methods a struct has (milestone W's review).
+check('completion after .', c && c.map((i) => i.label).join(',') === 'x,y,clone,eq,ne' && c[0].kind === 4 && c[0].detail === 'i32', JSON.stringify(c));
 for (const f of listeners.change) f({ document: d, contentChanges: [{}] });
 await waitFor(() => (collections.kl.get(d.uri) || []).length === 0, 10000, 'diagnostics cleared');
 check('diagnostics cleared after undo', true);

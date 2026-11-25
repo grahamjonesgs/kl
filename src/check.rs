@@ -3662,7 +3662,19 @@ impl FnChecker<'_> {
                 mk(H::ArrayRepeat(Box::new(x), n), ty)
             }
             A::Unary(op, x) => self.unary(*op, x, expected, span),
-            A::Binary(op, l, r) => self.binary(*op, l, r, expected, span),
+            A::Binary(op, l, r) => {
+                let e = self.binary(*op, l, r, expected, span);
+                // The operator, for the editor: the `impl` it runs
+                // (milestone W's review).
+                if crate::ide::on()
+                    && let Some(gap) = self.g.text_of(Span { lo: l.span.hi, hi: r.span.lo })
+                    && let Some(i) = gap.find(op.symbol())
+                {
+                    let lo = l.span.hi + i as u32;
+                    self.ide_op(Span { lo, hi: lo + op.symbol().len() as u32 }, &e);
+                }
+                e
+            }
             A::Cast(x, te) => self.cast(x, te, span),
             // `Some(x)`, `Ok(x)`, `Err(e)`: they may take their type from
             // the context.
@@ -5735,7 +5747,9 @@ impl FnChecker<'_> {
                     self.diags.push(Diag::error(a.span, "a `Formatter` isn't printed: it is where printing goes, in a `fmt`").help("write to it: `f.write(...)`"));
                 }
             }
-            return hir::Expr { kind: H::Print(out, to), ty, span };
+            let e = hir::Expr { kind: H::Print(out, to), ty, span };
+            self.ide_op(name_span, &e);
+            return e;
         }
         if matches!(name, "assert" | "assert_eq" | "assert_ne") {
             return self.assert_call(name, args, span);
@@ -5752,12 +5766,15 @@ impl FnChecker<'_> {
             if self.formatter_operand(&ops, &format!("`{name}`"), span) {
                 return err_expr(span);
             }
+            self.ide_op(name_span, &x);
             return x;
         }
         // The prelude's `drop` (milestone W), unless a name of the file's
         // hides it (it resolves like any name: plan §25.6).
         if name == "drop" && !self.g.func_ids.contains_key(key.as_ref()) && !self.g.mods.hides_prelude(self.g.mods.at(name_span.lo), "drop") {
-            return self.drop_call(args, name_span, span);
+            let e = self.drop_call(args, name_span, span);
+            self.ide_op(name_span, &e);
+            return e;
         }
         let Some(&id) = self.g.func_ids.get(key.as_ref()) else {
             if self.g.struct_ids.contains_key(key.as_ref()) || self.g.enum_ids.contains_key(key.as_ref()) {

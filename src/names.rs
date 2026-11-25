@@ -17,7 +17,7 @@ use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
 mod traits;
-pub use traits::{head_args, impl_rules, missing_methods, TraitFn};
+pub use traits::{head_args, impl_rules, method_decl_in, missing_methods, MethodParts, TraitFn};
 
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
