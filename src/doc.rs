@@ -449,8 +449,12 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
     let mut set = Set { base_dir, pages, lib: opts.lib, private: opts.private, targets, mods };
     // The program's types as the checker sees them, for their "Automatic"
     // traits (milestone X): only the declarations are resolved, and their
-    // errors are left to `klc build`.
-    let g = crate::names::collect(&module, crate::check::CheckOptions::default(), &mut Diags::default());
+    // errors are left to `klc build`; a type with one in its declaration
+    // gets no "Automatic" (the verification's N4: klc refuses the type).
+    let mut decl_diags = Diags::default();
+    let g = crate::names::collect(&module, crate::check::CheckOptions::default(), &mut decl_diags);
+    let errs: Vec<Span> = decl_diags.list.iter().filter(|d| !d.warning).map(|d| d.span).collect();
+    let refused = |lo: u32, hi: u32| errs.iter().any(|e| e.lo >= lo && e.lo < hi);
     // Then the items.
     let mut methods: Vec<(String, Item)> = Vec::new();
     for it in &module.items {
@@ -625,7 +629,8 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 if !s.fields.is_empty() {
                     sig.push(piece("}", "", None));
                 }
-                let auto = automatic(&g, &s.name.name);
+                let hi = s.fields.iter().map(|f| f.ty.span.hi).max().unwrap_or(s.name.span.hi);
+                let auto = if refused(s.name.span.lo, hi) { Vec::new() } else { automatic(&g, &s.name.name) };
                 let item = Item {
                     kind: if s.union.is_some() { Kind::Union } else { Kind::Struct },
                     full: full(&name),
@@ -687,7 +692,8 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 if !e.variants.is_empty() {
                     sig.push(piece("}", "", None));
                 }
-                let auto = automatic(&g, &e.name.name);
+                let hi = e.variants.iter().flat_map(|v| v.fields.iter().flatten().map(|t| t.span.hi).chain([v.name.span.hi])).max().unwrap_or(e.name.span.hi);
+                let auto = if refused(e.name.span.lo, hi) { Vec::new() } else { automatic(&g, &e.name.name) };
                 let item = Item {
                     kind: Kind::Enum,
                     full: full(&name),
