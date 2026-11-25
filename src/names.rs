@@ -14,7 +14,30 @@ use crate::check::CheckOptions;
 use crate::device::{DeviceDef, RegDef};
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
-use crate::types::{Builtin, Defs, EnumDef, EnumId, Enums, IntTy, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
+use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
+
+
+/// An edge of the expansive-cycle test (milestone U, D11): the type
+/// argument `arg`, which holds parameter `from`, given to parameter `to`
+/// (growing unless `arg` is `from` itself), at `span` (a call or a type of
+/// `what`).
+#[derive(Clone, Debug)]
+pub struct Edge {
+    pub from: ParamId,
+    pub to: ParamId,
+    pub growing: bool,
+    pub span: Span,
+    pub what: String,
+    pub arg: Type,
+}
+
+/// The type parameters a type is resolved with (milestone U): those of
+/// the item it is written in, and `Self` of a generic `impl`.
+#[derive(Clone, Copy, Default)]
+pub struct Scope<'s> {
+    pub params: &'s [ParamId],
+    pub self_ty: Option<&'s Type>,
+}
 
 /// Names the language reserves for built-in functions.
 pub const BUILTIN_FUNCS: &[&str] = &[
@@ -41,6 +64,10 @@ pub struct FnSig {
     pub method: Option<MethodSig>,
     /// `test fn` (milestone P): only `klc test` calls it.
     pub test: bool,
+    /// Its type parameters (milestone U): a method's `impl`'s first
+    /// (`impl_generics` of them), then its own. Empty: not generic.
+    pub generics: Vec<ParamId>,
+    pub impl_generics: usize,
 }
 
 /// A struct or an enum, which may have methods (milestone R).
@@ -180,6 +207,14 @@ pub struct Globals {
     /// The names each module's code sees, by kind, for "did you mean"
     /// (`item_names`): made once per module, not per unknown name.
     pub names_cache: RefCell<HashMap<(usize, &'static str), NameList>>,
+    /// The type parameters of every generic item (milestone U).
+    pub params: Vec<ParamDef>,
+    /// Each generic `impl` block's parameters, by where its type is named
+    /// (`ImplHeader::ty`'s span); None after an error in its header.
+    pub impl_params: HashMap<u32, Option<Vec<ParamId>>>,
+    /// The type arguments generic code gives (calls, and types written in
+    /// signatures and bodies), for the expansive-cycle test (check.rs).
+    pub expansion_edges: RefCell<Vec<Edge>>,
 }
 
 /// A list of names, shared (Globals::item_names).
@@ -288,7 +323,7 @@ impl Globals {
     }
 
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
     }
 
     /// An unknown name `n` (a `what`, at `span`) that the modules explain:
@@ -332,10 +367,30 @@ impl Globals {
     /// Resolve a written type. Unknown names are reported and become
     /// `Type::Error`.
     pub fn resolve_type(&self, te: &TypeExpr, diags: &mut Diags) -> Type {
+        self.resolve_in(te, Scope::default(), diags)
+    }
+
+    /// Resolve a written type in a generic item's scope (milestone U): its
+    /// type parameters' names, and `Self` of a generic `impl`.
+    pub fn resolve_in(&self, te: &TypeExpr, sc: Scope, diags: &mut Diags) -> Type {
         match &te.kind {
             TypeExprKind::Name(n) => {
                 if let Some(t) = IntTy::from_name(n) {
                     return Type::Int(t);
+                }
+                if let Some(&p) = sc.params.iter().find(|&&p| self.params[p].name == *n) {
+                    crate::ide::use_(te.span, crate::ide::Def::Param(p));
+                    return Type::Param(p);
+                }
+                if let (Some(t), "Self") = (sc.self_ty, n.as_str()) {
+                    // `Self` of a generic `impl` is its template, for the
+                    // editor (hover, definition).
+                    match crate::types::generic_parts(t, &self.defs()) {
+                        Some((true, tm, _)) => crate::ide::use_(te.span, crate::ide::Def::Enum(tm)),
+                        Some((false, tm, _)) => crate::ide::use_(te.span, crate::ide::Def::Struct(tm)),
+                        None => {}
+                    }
+                    return t.clone();
                 }
                 let key = self.key(n, te.span);
                 let k = key.as_ref();
@@ -362,9 +417,22 @@ impl Globals {
                         Type::Error
                     }
                     _ => match self.struct_ids.get(k) {
+                        // A generic struct or enum without its arguments
+                        // (milestone U), as `Option` without them.
+                        Some(&id) if !self.structs[id].params.is_empty() => {
+                            crate::ide::use_(te.span, crate::ide::Def::Struct(id));
+                            self.needs_args(n, &self.structs[id].params, te.span, diags);
+                            Type::Error
+                        }
                         Some(&id) => {
                             crate::ide::use_(te.span, crate::ide::Def::Struct(id));
                             Type::Struct(id)
+                        }
+                        None if self.enum_ids.contains_key(k) && !self.enums[self.enum_ids[k]].params.is_empty() => {
+                            let id = self.enum_ids[k];
+                            crate::ide::use_(te.span, crate::ide::Def::Enum(id));
+                            self.needs_args(n, &self.enums[id].params, te.span, diags);
+                            Type::Error
                         }
                         None if self.enum_ids.contains_key(k) => {
                             let id = self.enum_ids[k];
@@ -400,8 +468,14 @@ impl Globals {
                 }
             }
             TypeExprKind::Array(n, elem_te) => {
+                // A length can't depend on a type parameter (milestone U).
+                let names: Vec<&str> = sc.params.iter().map(|&p| self.params[p].name.as_str()).collect();
+                if !names.is_empty() && expr_names_type(n, &names) {
+                    diags.push(length_names_param(n.span));
+                    return Type::Error;
+                }
                 let len = self.array_len(n, diags);
-                let elem = self.resolve_type(elem_te, diags);
+                let elem = self.resolve_in(elem_te, sc, diags);
                 self.no_view_in(&elem, elem_te.span, "an array's elements", diags);
                 match len {
                     Some(len) => Type::Array(Box::new(elem), len),
@@ -409,7 +483,7 @@ impl Globals {
                 }
             }
             TypeExprKind::Slice(elem, k) => {
-                let e = self.resolve_type(elem, diags);
+                let e = self.resolve_in(elem, sc, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "a slice's elements", diags);
                 } else {
@@ -418,7 +492,7 @@ impl Globals {
                 Type::Slice(Box::new(e), view(*k))
             }
             TypeExprKind::Ptr(elem, k) => {
-                let e = self.resolve_type(elem, diags);
+                let e = self.resolve_in(elem, sc, diags);
                 if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
                 } else {
@@ -428,7 +502,7 @@ impl Globals {
             }
             TypeExprKind::Box(inner) => match &inner.kind {
                 TypeExprKind::Slice(elem, ViewKw::Plain) => {
-                    let e = self.resolve_type(elem, diags);
+                    let e = self.resolve_in(elem, sc, diags);
                     self.no_view_in(&e, elem.span, "a `box []T`'s elements", diags);
                     Type::Slice(Box::new(e), View::Own)
                 }
@@ -441,23 +515,23 @@ impl Globals {
                     Type::Error
                 }
                 _ => {
-                    let e = self.resolve_type(inner, diags);
+                    let e = self.resolve_in(inner, sc, diags);
                     self.no_view_in(&e, inner.span, "what a `box` holds", diags);
                     Type::Ptr(Box::new(e), View::Own)
                 }
             },
             TypeExprKind::Dyn(elem) => {
-                let e = self.resolve_type(elem, diags);
+                let e = self.resolve_in(elem, sc, diags);
                 self.no_view_in(&e, elem.span, "a [dyn] array's elements", diags);
                 Type::Dyn(Box::new(e))
             }
             TypeExprKind::Fn(params, ret) => {
-                let ps: Vec<Type> = params.iter().map(|p| self.resolve_type(p, diags)).collect();
+                let ps: Vec<Type> = params.iter().map(|p| self.resolve_in(p, sc, diags)).collect();
                 for (p, t) in params.iter().zip(&ps) {
                     self.valueless(t, p.span, "a parameter", diags);
                 }
                 let r = match ret {
-                    Some(r) => self.resolve_type(r, diags),
+                    Some(r) => self.resolve_in(r, sc, diags),
                     None => Type::Unit,
                 };
                 if let Some(rt) = ret {
@@ -469,7 +543,7 @@ impl Globals {
             // around them (`valueless`) and by the declaration.
             TypeExprKind::Unit => Type::Unit,
             TypeExprKind::Tuple(elems) => {
-                let ts: Vec<Type> = elems.iter().map(|e| self.resolve_type(e, diags)).collect();
+                let ts: Vec<Type> = elems.iter().map(|e| self.resolve_in(e, sc, diags)).collect();
                 let mut ok = true;
                 for (e, t) in elems.iter().zip(&ts) {
                     ok &= self.valueless(t, e.span, "a tuple's element", diags);
@@ -481,7 +555,7 @@ impl Globals {
             }
             TypeExprKind::Never => Type::Never,
             TypeExprKind::Generic(name, args) => {
-                let ts: Vec<Type> = args.iter().map(|a| self.resolve_type(a, diags)).collect();
+                let ts: Vec<Type> = args.iter().map(|a| self.resolve_in(a, sc, diags)).collect();
                 // `Range<T>`, `RangeInclusive<T>` (milestone Q2), unless the
                 // program has a type of that name.
                 if let Some(b) = crate::types::BuiltinStruct::from_name(&name.name)
@@ -494,7 +568,9 @@ impl Globals {
                         return Type::Error;
                     }
                     return match &ts[0] {
-                        Type::Int(_) => Type::Struct(self.structs.range(b, ts[0].clone())),
+                        // A type parameter's range may be stored and passed
+                        // (milestone U), not iterated.
+                        Type::Int(_) | Type::Param(_) => Type::Struct(self.structs.range(b, ts[0].clone())),
                         Type::Error => Type::Error,
                         t => {
                             diags.push(
@@ -506,16 +582,7 @@ impl Globals {
                     };
                 }
                 let Some(b) = Builtin::from_name(&name.name) else {
-                    let n = &name.name;
-                    let known = is_builtin_type(n) || self.struct_ids.contains_key(self.key(n, name.span).as_ref()) || self.enum_ids.contains_key(self.key(n, name.span).as_ref());
-                    let msg = if known { format!("`{n}` takes no type arguments") } else { format!("unknown type `{n}`") };
-                    let mut d = Diag::error(te.span, msg).note(None, "only the built-in `Option<T>`, `Result<T, E>`, `Range<T>` and `RangeInclusive<T>` take type arguments: Kl has no generics of its own");
-                    // A program's own `Range` (milestone Q2).
-                    if known && crate::types::BuiltinStruct::from_name(n).is_some() {
-                        d = d.note(None, format!("this program's own type `{n}` takes the name of the built-in `{n}<T>`: rename it to write both"));
-                    }
-                    diags.push(d);
-                    return Type::Error;
+                    return self.user_generic(name, args, ts, te.span, sc, diags);
                 };
                 if ts.len() != b.arity() {
                     let want = if b == Builtin::Option { "one type argument, `Option<T>`" } else { "two type arguments, `Result<T, E>`" };
@@ -528,6 +595,120 @@ impl Globals {
                 self.generic(b, ts, te.span, diags)
             }
         }
+    }
+
+    /// `Name<A, B>` where `Name` isn't `Option` or `Result` (milestone U):
+    /// an instance of a generic struct or enum, its arguments `ts`
+    /// (resolved from `args`).
+    fn user_generic(&self, name: &ast::Ident, args: &[TypeExpr], ts: Vec<Type>, span: Span, sc: Scope, diags: &mut Diags) -> Type {
+        let n = &name.name;
+        let key = self.key(n, name.span);
+        let k = key.as_ref();
+        let (params, template) = if sc.params.iter().any(|&p| self.params[p].name == *n) {
+            diags.push(Diag::error(span, format!("`{n}` is a type parameter, and takes no type arguments")).note(None, "Kl's type parameters stand for types, not for generic types"));
+            return Type::Error;
+        } else if let Some(&id) = self.struct_ids.get(k) {
+            crate::ide::use_(name.span, crate::ide::Def::Struct(id));
+            (self.structs[id].params.clone(), (false, id))
+        } else if let Some(&id) = self.enum_ids.get(k) {
+            crate::ide::use_(name.span, crate::ide::Def::Enum(id));
+            (self.enums[id].params.clone(), (true, id))
+        } else if self.broken.iter().any(|b| b == k) {
+            return Type::Error;
+        } else if is_builtin_type(n) || n == "Self" {
+            diags.push(Diag::error(span, format!("`{n}` takes no type arguments")));
+            return Type::Error;
+        } else {
+            match self.module_note(n, name.span, "type") {
+                Some(d) => diags.push(d),
+                None => diags.push(Diag::error(name.span, format!("unknown type `{n}`"))),
+            }
+            return Type::Error;
+        };
+        if params.is_empty() {
+            let mut d = Diag::error(span, format!("`{n}` takes no type arguments")).note(None, format!("`{n}` isn't generic: it is declared without type parameters"));
+            // A program's own `Range` (milestone Q2).
+            if crate::types::BuiltinStruct::from_name(n).is_some() {
+                d = d.note(None, format!("this program's own type `{n}` takes the name of the built-in `{n}<T>`: rename it to write both"));
+            }
+            diags.push(d);
+            return Type::Error;
+        }
+        if ts.len() != params.len() {
+            let want: Vec<&str> = params.iter().map(|&p| self.params[p].name.as_str()).collect();
+            diags.push(Diag::error(
+                span,
+                format!(
+                    "`{n}` takes {} type argument{}, `{n}<{}>`, but {} {} given",
+                    params.len(),
+                    if params.len() == 1 { "" } else { "s" },
+                    want.join(", "),
+                    ts.len(),
+                    if ts.len() == 1 { "was" } else { "were" }
+                ),
+            ));
+            return Type::Error;
+        }
+        let mut ok = true;
+        for (t, a) in ts.iter().zip(args) {
+            ok &= self.type_arg_ok(t, a.span, diags);
+        }
+        if !ok || ts.iter().any(Type::contains_error) {
+            return Type::Error;
+        }
+        // Types written in generic signatures and bodies, for the
+        // expansive-cycle test (the templates' fields have their own).
+        if self.layouts_ready && !sc.params.is_empty() {
+            let d = self.defs();
+            for (q, a) in params.iter().zip(&ts) {
+                let mut ps = Vec::new();
+                collect_params(a, &d, &mut ps);
+                for p in ps {
+                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone() });
+                }
+            }
+        }
+        let d = self.defs();
+        match template {
+            (false, id) => Type::Struct(crate::types::struct_instance(id, ts, d)),
+            (true, id) => {
+                let inst = crate::types::enum_instance(id, ts, d);
+                self.enums[id].ty(inst)
+            }
+        }
+    }
+
+    /// Report a generic struct or enum `n` written without its type
+    /// arguments (milestone U).
+    fn needs_args(&self, n: &str, params: &[ParamId], span: Span, diags: &mut Diags) {
+        let names: Vec<&str> = params.iter().map(|&p| self.params[p].name.as_str()).collect();
+        let s = if params.len() == 1 { "" } else { "s" };
+        diags.push(Diag::error(span, format!("`{n}` needs its type argument{s}: `{n}<{}>`", names.join(", "))).note(None, format!("`{n}` is generic: each use of it names the type{s} it holds")));
+    }
+
+    /// Can `t` be a type argument (milestone U, plan §23.4): a storable
+    /// type (check/ops.rs `storable_arg`), never a view (or a type holding
+    /// one), `()` or `!`? Reports it if not (written at `span`). (A type
+    /// aligned beyond 8 is fine: the heap aligns it, milestone Q2.)
+    pub fn type_arg_ok(&self, t: &Type, span: Span, diags: &mut Diags) -> bool {
+        use crate::check::ops::{storable_arg, Why};
+        let d = match storable_arg(t, &self.defs()) {
+            Ok(()) => return true,
+            Err(Why::Valueless) if *t == Type::Unit => Diag::error(span, "`()` holds nothing, so it can't be a type argument")
+                .note(None, "a generic item may store, pass and box its type parameters, which `()` can't be")
+                .help("`Option<()>` and `Result<(), E>` accept it"),
+            Err(Why::Valueless) => Diag::error(span, "`!` has no value, so it can't be a type argument").note(None, "`!` is only a function's result type, for a function that never returns"),
+            Err(_) => {
+                let shown = self.show(t).to_string();
+                let what = if t.is_view() { format!("`{shown}` is a view") } else { format!("`{shown}` holds a view") };
+                let help = if *t == Type::Str { "use `String`, or write the function for `str`" } else { "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner" };
+                Diag::error(span, format!("{what}, and a type parameter stands for a type that can be stored"))
+                    .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries")
+                    .help(help)
+            }
+        };
+        diags.push(d);
+        false
     }
 
     /// The type `Option<T>` or `Result<T, E>` (written at `span`), made
@@ -547,7 +728,7 @@ impl Globals {
             diags.error(span, format!("`{}` can't hold {}", b.name(), self.show(t)));
             return Type::Error;
         }
-        Type::Tagged(self.enums.intern(b, args, &self.structs))
+        Type::Tagged(self.enums.intern(b, args, &self.structs, &self.params))
     }
 
     /// The tuple type of `elems` (milestone Q), made once per list of
@@ -559,7 +740,7 @@ impl Globals {
         } else if self.mixed(None, &elems, span, diags) {
             return Type::Error;
         }
-        Type::Struct(self.structs.tuple(elems, &self.enums))
+        Type::Struct(self.structs.tuple(elems, &self.enums, &self.params))
     }
 
     /// Report a `b<args>` (written at `span`) that holds both an owner and
@@ -755,6 +936,17 @@ pub fn a_type(t: &str) -> String {
     format!("{} {t}", if an { "an" } else { "a" })
 }
 
+/// A type's name in backquotes with its article: "an `Option<T>`", "a
+/// `T`". A one-letter name (a type parameter's) is said as its letter: "an
+/// `E`", "an `S`", "a `U`".
+pub fn a_code(t: &str) -> String {
+    let an = match t.as_bytes() {
+        [c] if c.is_ascii_uppercase() => b"AEFHILMNORSX".contains(c),
+        _ => a_type(t).starts_with("an "),
+    };
+    format!("{} `{t}`", if an { "an" } else { "a" })
+}
+
 /// Is every view a value of type `t` holds a `str` (so that, from a
 /// function with no view parameter, it may be static)?
 fn only_strs(t: &Type, d: &Defs) -> bool {
@@ -814,7 +1006,9 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
         // A variant or field named `None` is written qualified (`E.None`,
         // `p.None`), so it means one thing.
         let variant = builtin_variant(n).is_some() && !matches!(what, "a variant" | "a field" | "a method");
-        if n == "self" || n == "Self" || variant {
+        // The bounds' names are W's prelude traits' (milestone U, D24).
+        let bound = Bound::from_name(n).is_some() && !matches!(what, "a variant" | "a field" | "a method");
+        if n == "self" || n == "Self" || variant || bound {
             bad.push((id.span, n.to_string(), what));
         }
     };
@@ -840,6 +1034,7 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
     for (span, n, what) in bad {
         let why = match builtin_variant(&n) {
             Some(b) => format!("it is a variant of the built-in `{}`, written bare (`{n}`)", b.name()),
+            None if Bound::from_name(&n).is_some() => "it is the name of a bound (a trait from milestone W on)".to_string(),
             None if n == "self" => "it is a method's receiver".to_string(),
             None => "it names the type of an `impl` block".to_string(),
         };
@@ -881,7 +1076,14 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         pending_mixed: RefCell::new(Vec::new()),
         texts: Vec::new(),
         names_cache: RefCell::new(HashMap::new()),
+        params: Vec::new(),
+        impl_params: HashMap::new(),
+        expansion_edges: RefCell::new(Vec::new()),
     };
+    // Instances of generic types made before the templates' fields are
+    // known get theirs after step 2b (milestone U).
+    *g.structs.deferred.borrow_mut() = Some(Vec::new());
+    *g.enums.deferred.borrow_mut() = Some(Vec::new());
 
     // 0. klc's `os` library is for Linux (milestone S).
     if opts.baremetal
@@ -923,15 +1125,19 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
         match item {
             Item::Struct(s) => {
-                g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { union: s.union.is_some(), ..StructDef::plain(n.clone(), Vec::new()) });
+                let id = g.structs.len();
+                let params = declare_params(&mut g, &s.generics, ParamOf::Struct(id), Some(if s.union.is_some() { "a union's" } else { "a struct's" }), diags);
+                g.struct_ids.insert(n.clone(), id);
+                g.structs.push(StructDef { union: s.union.is_some(), params, ..StructDef::plain(n.clone(), Vec::new()) });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
             Item::Enum(e) => {
                 let tagged = e.variants.iter().any(|v| v.fields.is_some());
-                g.enum_ids.insert(n.clone(), g.enums.len());
-                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None });
+                let id = g.enums.len();
+                let params = declare_params(&mut g, &e.generics, ParamOf::Enum(id), Some("an enum's"), diags);
+                g.enum_ids.insert(n.clone(), id);
+                g.enums.push(EnumDef { name: n.clone(), tag: IntTy::I64, variants: Vec::new(), tagged, generic: None, params, inst: None });
                 g.enum_spans.push(e.name.span);
                 enum_decls.push(e);
             }
@@ -977,7 +1183,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if intrinsic && (f.abi != ast::FnAbi::Intrinsic || f.test.is_some() || !f.body.stmts.is_empty() || f.body.tail.is_some()) {
                 diags.error(f.name.span, "an `#[intrinsic]` fn is an ordinary `fn` (perhaps `unsafe`) declared without a body");
             }
-            g.func_ids.insert(n.clone(), g.funcs.len());
+            let id = g.funcs.len();
+            let generics = declare_params(&mut g, &f.generics, ParamOf::Func(id), None, diags);
+            g.func_ids.insert(n.clone(), id);
             g.funcs.push(FnSig {
                 key: n.clone(),
                 params: Vec::new(),
@@ -989,10 +1197,13 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 variadic: f.variadic.is_some(),
                 method: None,
                 test: f.test.is_some(),
+                generics,
+                impl_generics: 0,
             });
         }
     }
     globals_names(&mut g, module, diags);
+    param_names(&g, diags);
 
     // A module's type or variable can't take a device's name: devices are
     // visible in every module (the program's own are checked above).
@@ -1020,13 +1231,16 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 1c. Enums' tag types and values (their payloads come in step 2b), so
     //     that a constant can use a C-like enum's variant.
     for (id, e) in enum_decls.iter().enumerate() {
-        let def = enum_def(&g, e, diags);
+        let mut def = enum_def(&g, e, diags);
+        def.params = std::mem::take(&mut g.enums[id].params);
         g.enums[id] = def;
     }
 
     // 2. Field types.
     for (id, s) in struct_decls.iter().enumerate() {
         let mut fields: Vec<(String, Type)> = Vec::new();
+        let ps = g.structs[id].params.clone();
+        let sc = Scope { params: &ps, self_ty: None };
         // C bitfields (milestone Q2): each field's width, and the unnamed ones.
         let (mut bits, mut pads) = (Vec::new(), Vec::new());
         for f in &s.fields {
@@ -1041,7 +1255,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 diags.error(f.name.span, format!("field `{}` is declared twice", f.name.name));
                 continue;
             }
-            let ty = g.resolve_type(&f.ty, diags);
+            let ty = g.resolve_in(&f.ty, sc, diags);
             let ty = if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) { ty } else { Type::Error };
             let w = f.bits.and_then(|(n, _)| crate::cdata::bit_width(&g, &s.name.name, f, &ty, n, diags));
             bits.push(w);
@@ -1054,6 +1268,33 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         g.structs[id].pads = pads;
         g.structs[id].fields = fields;
         let repr = crate::attrs::struct_repr(&s.attrs, diags);
+        // A generic struct's layout depends on its arguments (milestone
+        // U, D14): no `#[repr]`, no bitfields, no generic union.
+        if !ps.is_empty() {
+            let generics = s.generics[0].name.span.to(s.generics[s.generics.len() - 1].span);
+            if let Some(at) = s.union {
+                diags.push(
+                    Diag::error(at.to(generics), format!("a union can't be generic: the layout of `{}` would depend on its type arguments", s.name.name))
+                        .note(None, "a union's fields are plain data laid out as C lays them out, fixed when it is declared; a non-generic union may be a type argument"),
+                );
+            }
+            if let Some(f) = s.fields.iter().find(|f| f.bits.is_some()) {
+                diags.push(
+                    Diag::error(f.bits.unwrap().1, format!("a generic struct can't have bitfields: the layout of `{}` depends on its type arguments", s.name.name))
+                        .note(None, "bitfields are laid out as C lays them out, fixed when the struct is declared; a non-generic struct with bitfields may be a type argument"),
+                );
+                g.structs[id].bits.clear();
+                g.structs[id].pads.clear();
+            }
+            if repr.packed.is_some() || repr.align.is_some() {
+                let at = s.attrs.iter().find(|a| a.name.name == "repr").map_or(s.name.span, |a| a.span);
+                diags.push(
+                    Diag::error(at, format!("a generic struct can't take `#[repr(...)]`: the layout of `{}` depends on its type arguments", s.name.name))
+                        .note(None, "a packed or aligned layout is fixed when the struct is declared; a non-generic `#[repr]` struct may be a type argument"),
+                );
+                continue;
+            }
+        }
         g.structs[id].packed = repr.packed;
         g.structs[id].align = repr.align;
     }
@@ -1062,6 +1303,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //     duplicate variants).
     for (id, e) in enum_decls.iter().enumerate() {
         let mut di = 0;
+        let ps = g.enums[id].params.clone();
+        let sc = Scope { params: &ps, self_ty: None };
         for (vi, v) in e.variants.iter().enumerate() {
             if e.variants[..vi].iter().any(|x| x.name.name == v.name.name) {
                 continue;
@@ -1071,7 +1314,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 .iter()
                 .flatten()
                 .map(|t| {
-                    let ty = g.resolve_type(t, diags);
+                    let ty = g.resolve_in(t, sc, diags);
                     if g.no_view_in(&ty, t.span, &format!("a value of `{}.{}`", e.name.name, v.name.name), diags) { ty } else { Type::Error }
                 })
                 .collect();
@@ -1079,6 +1322,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             di += 1;
         }
     }
+
+    // 2b'. Generic types (milestone U): none may give itself ever bigger
+    //      type arguments; then the instances made so far get their fields.
+    type_expansion(&mut g, &struct_decls, &enum_decls, diags);
+    fill_instances(&mut g);
 
     // 2c'. A method can't take a field's or a variant's name (milestone R):
     //     `p.x` and `E.V` must each mean one thing.
@@ -1116,19 +1364,27 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         {
             continue;
         }
-        let (what, name, span) = match node {
-            // A union is a struct in the table (milestone Q2).
-            Node::Struct(id) if g.structs[id].union => ("union", &g.structs[id].name, g.struct_spans[id]),
-            Node::Struct(id) => ("struct", &g.structs[id].name, g.struct_spans[id]),
-            Node::Enum(id) => ("enum", &g.enums[id].name, g.enum_spans[id]),
+        // An instance of a generic type holds itself only if its template
+        // does (milestone U), which is reported: the instance is cut.
+        let declared = match node {
+            Node::Struct(id) => id < g.struct_spans.len(),
+            Node::Enum(id) => id < g.enum_spans.len(),
         };
-        diags.push(
-            Diag::error(span, format!("{what} `{name}` contains itself, so its size would be infinite"))
-                .note(None, match what {
-                    "union" => format!("a union can't hold itself by value; refer to it through a raw pointer (`*raw {name}`: a union's fields are plain data)"),
-                    _ => format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" }),
-                }),
-        );
+        if declared {
+            let (what, name, span) = match node {
+                // A union is a struct in the table (milestone Q2).
+                Node::Struct(id) if g.structs[id].union => ("union", &g.structs[id].name, g.struct_spans[id]),
+                Node::Struct(id) => ("struct", &g.structs[id].name, g.struct_spans[id]),
+                Node::Enum(id) => ("enum", &g.enums[id].name, g.enum_spans[id]),
+            };
+            diags.push(
+                Diag::error(span, format!("{what} `{name}` contains itself, so its size would be infinite"))
+                    .note(None, match what {
+                        "union" => format!("a union can't hold itself by value; refer to it through a raw pointer (`*raw {name}`: a union's fields are plain data)"),
+                        _ => format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" }),
+                    }),
+            );
+        }
         match node {
             Node::Struct(id) => {
                 for i in 0..g.structs[id].fields.len() {
@@ -1152,6 +1408,10 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // A struct or enum can't be larger than any value may be.
     // (Tuples, milestone Q, are checked where they are used, as `Option`s.)
     for id in 0..g.struct_spans.len() {
+        // A generic struct's size is its instances' (milestone U).
+        if !g.structs[id].params.is_empty() {
+            continue;
+        }
         let (size, _) = crate::types::size_align(&Type::Struct(id), &g.defs());
         if size > crate::types::MAX_SIZE {
             let name = g.structs[id].name.clone();
@@ -1162,7 +1422,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     for id in 0..g.enums.len() {
         // An `Option` or `Result` too large is reported where it is used
         // (a variable's type is checked when it is declared).
-        if g.enums[id].generic.is_some() {
+        if g.enums[id].generic.is_some() || g.enums[id].inst.is_some() || !g.enums[id].params.is_empty() {
             continue;
         }
         let (size, _) = crate::types::size_align(&g.enums[id].ty(id), &g.defs());
@@ -1182,7 +1442,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             crate::cdata::packed_bits(&g, id, s, diags);
         }
         // A union's fields hold plain data (milestone Q2).
-        if g.structs[id].union {
+        if g.structs[id].union && g.structs[id].params.is_empty() {
             crate::cdata::union_fields(&g, id, s, diags);
         }
     }
@@ -1197,10 +1457,18 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if g.funcs[id].span != f.name.span {
                 continue;
             }
-            let params: Vec<Type> = f.params.iter().map(|p| g.resolve_type(&p.ty, diags)).collect();
+            // A generic function's parameters, and `Self` of a generic
+            // `impl` (milestone U).
+            let gens = g.funcs[id].generics.clone();
+            let self_ty = g.impl_self(id);
+            let sc = Scope { params: &gens, self_ty: self_ty.as_ref() };
+            if !f.generics.is_empty() {
+                generic_fn_refusals(f, diags);
+            }
+            let params: Vec<Type> = f.params.iter().map(|p| g.resolve_in(&p.ty, sc, diags)).collect();
             let params: Vec<Type> = f.params.iter().zip(params).map(|(p, t)| if g.valueless(&t, p.ty.span, &format!("the parameter `{}`", p.name.name), diags) { t } else { Type::Error }).collect();
             let ret = match &f.ret {
-                Some(t) => g.resolve_type(t, diags),
+                Some(t) => g.resolve_in(t, sc, diags),
                 None => Type::Unit,
             };
             // klc's libraries may return a read-only view of memory that
@@ -1260,6 +1528,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             if !sig.params.is_empty() {
                 diags.error(sig.span, "`main` takes no parameters");
             }
+            if !sig.generics.is_empty() {
+                diags.push(Diag::error(sig.span, "`main` can't be generic").note(None, "nothing could say which types its type parameters stand for: the program starts at `main` with none"));
+            }
             if sig.unsafe_ {
                 diags.error(sig.span, "`main` can't be an `unsafe fn`: nothing calls it from `unsafe` code (write an `unsafe` block inside it)");
             }
@@ -1283,6 +1554,8 @@ fn packed_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Diags)
     fn plain(t: &Type, g: &Globals, seen: &mut Vec<usize>) -> Result<(), String> {
         match t {
             Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Fn(..) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
+            // (A generic struct can't be packed, milestone U.)
+            Type::Param(_) => Err("a type parameter may stand for any type".into()),
             Type::Array(e, _) => plain(e, g, seen),
             Type::Struct(sid) => {
                 if seen.contains(sid) {
@@ -1723,7 +1996,7 @@ fn enum_def(g: &Globals, e: &ast::EnumDecl, diags: &mut Diags) -> EnumDef {
         variants.push(VariantDef { name: v.name.name.clone(), value, fields: Vec::new() });
         spans.push(v.name.span);
     }
-    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None }
+    EnumDef { name: e.name.name.clone(), tag, variants, tagged, generic: None, params: Vec::new(), inst: None }
 }
 
 /// A struct or an enum, for the containment check.
@@ -1747,15 +2020,17 @@ fn node_types(g: &Globals, n: Node) -> Vec<&Type> {
     }
 }
 
-/// Does `n` contain `target` by value, at any depth?
-fn contains_node(g: &Globals, n: Node, target: Node, path: &mut Vec<Node>) -> bool {
-    if path.contains(&n) {
-        return false; // a cycle not through `target`; reported for its own members
+/// Does `n` contain `target` by value, at any depth? `seen`: the nodes
+/// visited so far by this search, each searched once (a struct holding two
+/// fields of one type took time doubling with each level of nesting, the
+/// review's m5; a cycle not through `target` is reported for its own
+/// members).
+fn contains_node(g: &Globals, n: Node, target: Node, seen: &mut Vec<Node>) -> bool {
+    if seen.contains(&n) {
+        return false;
     }
-    path.push(n);
-    let found = node_types(g, n).into_iter().any(|t| type_contains(g, t, target, path));
-    path.pop();
-    found
+    seen.push(n);
+    node_types(g, n).into_iter().any(|t| type_contains(g, t, target, seen))
 }
 
 fn type_contains(g: &Globals, t: &Type, target: Node, path: &mut Vec<Node>) -> bool {
@@ -1846,7 +2121,14 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         );
         return;
     }
+    // A generic `impl`'s parameters, then the method's own (milestone U).
+    let Some(mut generics) = g.impl_generics(md, owner, diags) else {
+        g.broken.push(key);
+        return;
+    };
+    let impl_generics = generics.len();
     let id = g.funcs.len();
+    generics.extend(declare_params(g, &f.generics, ParamOf::Func(id), None, diags));
     g.func_ids.insert(key.clone(), id);
     g.methods.insert((owner, name.clone()), id);
     g.funcs.push(FnSig {
@@ -1860,6 +2142,8 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         variadic: false,
         method: Some(MethodSig { owner, name, recv: md.recv.map(|(r, _)| r), public: f.public }),
         test: false,
+        generics,
+        impl_generics,
     });
 }
 
@@ -1910,5 +2194,376 @@ fn method_clashes(g: &mut Globals, diags: &mut Diags) {
     // checked).
     for k in out {
         g.methods.remove(&k);
+    }
+}
+
+// ---- generics (milestone U) -------------------------------------------
+
+/// Register a list of type parameters (of what `of` says), with their
+/// bounds; `no_bounds` names the owner of a list whose parameters take
+/// none (a struct's or enum's, D4), whose bounds are reported.
+fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_bounds: Option<&str>, diags: &mut Diags) -> Vec<ParamId> {
+    let mut out = Vec::new();
+    for gp in list {
+        let mut written = Vec::new();
+        let mut bounds = Bounds::default();
+        if let (Some(whose), Some(last)) = (no_bounds, gp.bounds.last()) {
+            let at = Span { lo: gp.name.span.hi, hi: last.span.hi };
+            diags.push(
+                Diag::error(gp.name.span.to(last.span), format!("{whose} type parameters take no bounds: put them on the `impl` or function that needs them"))
+                    .note(None, "a bound on a type's parameter would have to be repeated wherever the type is named; Kl's bounds belong to the code that uses the operations (`impl<T: Ord> Stack<T>`)")
+                    .fix("remove the bounds", vec![(at, String::new())]),
+            );
+        } else {
+            for b in &gp.bounds {
+                match Bound::from_name(&b.name) {
+                    Some(x) => {
+                        // For the editor: hover on a bound's name.
+                        crate::ide::use_(b.span, crate::ide::Def::Builtin(x.name()));
+                        if !written.contains(&x) {
+                            written.push(x);
+                        }
+                        bounds = bounds.with(x);
+                    }
+                    None => diags.push(
+                        Diag::error(b.span, format!("unknown bound `{}`", b.name))
+                            .note(None, "a bound is one of `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` and `Display` (user traits come with milestone W)")
+                            .did_you_mean(&b.name, b.span, Bound::ALL.iter().map(|x| x.name())),
+                    ),
+                }
+            }
+        }
+        out.push(g.params.len());
+        // (A struct's bounds are refused, and removed by the fix.)
+        let decl = if no_bounds.is_some() { gp.name.span } else { gp.span };
+        g.params.push(ParamDef { name: gp.name.name.clone(), written, bounds, span: gp.name.span, decl, of });
+    }
+    out
+}
+
+/// The names of type parameters (milestone U): no built-in type's, `Self`
+/// or a bound's, nor the name of a type, device, function or top-level
+/// variable the item's module sees; and no two of one list, or of a method
+/// and its `impl`, alike.
+fn param_names(g: &Globals, diags: &mut Diags) {
+    for p in &g.params {
+        let n = p.name.as_str();
+        let why = if n == "Self" || n == "self" {
+            Some(("it names the type of an `impl` block".to_string(), None))
+        } else if is_builtin_type(n) || crate::types::BuiltinStruct::from_name(n).is_some() {
+            Some(("it is a built-in type".to_string(), None))
+        } else if Bound::from_name(n).is_some() {
+            Some(("it is the name of a bound (a trait from milestone W on)".to_string(), None))
+        } else {
+            let key = g.key(n, p.span);
+            let k = key.as_ref();
+            if let Some(&id) = g.struct_ids.get(k) {
+                Some((format!("the struct `{n}` has that name"), Some(g.struct_spans[id])))
+            } else if let Some(&id) = g.enum_ids.get(k) {
+                Some((format!("the enum `{n}` has that name"), Some(g.enum_spans[id])))
+            } else if let Some(&id) = g.device_ids.get(n) {
+                Some((format!("the device `{n}` has that name"), Some(g.device_spans[id])))
+            } else if let Some(&id) = g.func_ids.get(k) {
+                Some((format!("the function `{n}` has that name"), Some(g.funcs[id].span)))
+            } else {
+                g.global_ids.get(k).map(|&id| (format!("the top-level variable `{n}` has that name"), Some(g.globals[id].span)))
+            }
+        };
+        if let Some((why, at)) = why {
+            let mut d = Diag::error(p.span, format!("`{n}` can't name a type parameter: {why}")).help("pick another name (type parameters are usually single capitals: `T`, `U`, `K`, `V`)");
+            if let Some(at) = at {
+                d = d.note(Some(at), "it is declared here");
+            }
+            diags.push(d);
+        }
+    }
+    // Two parameters of one list, or of a method and its `impl`.
+    let mut lists: Vec<&[ParamId]> = Vec::new();
+    for s in g.structs.iter().take(g.struct_spans.len()) {
+        lists.push(&s.params);
+    }
+    for e in g.enums.iter().take(g.enum_spans.len()) {
+        lists.push(&e.params);
+    }
+    for f in &g.funcs {
+        lists.push(&f.generics);
+    }
+    let mut seen: Vec<Span> = Vec::new();
+    for list in lists {
+        for (i, &p) in list.iter().enumerate() {
+            let Some(&q) = list[..i].iter().find(|&&q| g.params[q].name == g.params[p].name) else { continue };
+            if seen.contains(&g.params[p].span) {
+                continue;
+            }
+            seen.push(g.params[p].span);
+            let of_impl = matches!(g.params[q].of, ParamOf::Impl(_)) && !matches!(g.params[p].of, ParamOf::Impl(_));
+            let msg = if of_impl {
+                format!("the type parameter `{}` is the `impl`'s already", g.params[p].name)
+            } else {
+                format!("the type parameter `{}` is declared twice", g.params[p].name)
+            };
+            diags.push(Diag::error(g.params[p].span, msg).note(Some(g.params[q].span), "it is declared here first").help("rename one of them"));
+        }
+    }
+}
+
+/// The refusals of plan §23.7 for a function with type parameters of its
+/// own: C knows nothing of them, and nothing could say which types a test
+/// or an intrinsic's would be.
+fn generic_fn_refusals(f: &ast::FnDecl, diags: &mut Diags) {
+    let at = f.generics[0].name.span.to(f.generics[f.generics.len() - 1].span);
+    let name = shown(&f.name.name);
+    match f.abi {
+        ast::FnAbi::Extern(_) => diags.push(Diag::error(at, "an `extern fn` can't be generic: C has no type parameters").help("declare the C function for the types it takes")),
+        ast::FnAbi::Export(_) => diags.push(
+            Diag::error(at, "an `export fn` can't be generic: C calls one function by one name")
+                .help(format!("export a wrapper per type, `export fn {}_i64(...) {{ {}.<i64>(...) }}`", bare(&name), bare(&name))),
+        ),
+        ast::FnAbi::Intrinsic => diags.push(Diag::error(at, "an `#[intrinsic]` fn can't be generic")),
+        ast::FnAbi::Kl => {}
+    }
+    if f.test.is_some() {
+        diags.push(Diag::error(at, "a `test fn` can't be generic: nothing could say which types it is for").help("write a test per type"));
+    }
+}
+
+/// The expansive-cycle test on the generic types' fields (milestone U,
+/// D11; ECMA-335's finite instantiation closure): a template whose fields
+/// give a type parameter ever bigger type arguments around a cycle
+/// (`struct N<T> { next: box N<[2]T> }`) would need infinitely many
+/// instances. Reported at the field, which is cut.
+fn type_expansion(g: &mut Globals, structs: &[&ast::StructDecl], enums: &[&ast::EnumDecl], diags: &mut Diags) {
+    // An edge `p -> q`: `p` occurs in the type argument given to `q`;
+    // growing when that argument isn't `p` itself. And where: the struct
+    // or enum (true), its id, and the field (a variant's index and value's
+    // index for an enum).
+    type Site = (bool, usize, usize, usize);
+    let mut edges: Vec<(ParamId, ParamId, bool, Site, Type)> = Vec::new();
+    fn walk(t: &Type, d: &Defs, site: Site, edges: &mut Vec<(ParamId, ParamId, bool, Site, Type)>, depth: u32) {
+        if depth > 64 {
+            return;
+        }
+        let params_in = |a: &Type, out: &mut Vec<ParamId>| collect_params(a, d, out);
+        match t {
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => walk(e, d, site, edges, depth + 1),
+            Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).for_each(|x| walk(x, d, site, edges, depth + 1)),
+            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].generic.is_some() => d.structs[*id].fields.iter().for_each(|(_, f)| walk(f, d, site, edges, depth + 1)),
+            Type::Tagged(id) if d.enums[*id].generic.is_some() => d.enums[*id].generic.as_ref().unwrap().1.iter().for_each(|a| walk(a, d, site, edges, depth + 1)),
+            _ => {
+                let Some((is_enum, tm, args)) = crate::types::generic_parts(t, d) else { return };
+                let qs = if is_enum { d.enums[tm].params.clone() } else { d.structs[tm].params.clone() };
+                for (a, &q) in args.iter().zip(&qs) {
+                    let mut ps = Vec::new();
+                    params_in(a, &mut ps);
+                    for p in ps {
+                        edges.push((p, q, *a != Type::Param(p), site, t.clone()));
+                    }
+                    walk(a, d, site, edges, depth + 1);
+                }
+            }
+        }
+    }
+    let d = g.defs();
+    for id in 0..g.struct_spans.len() {
+        if d.structs[id].params.is_empty() {
+            continue;
+        }
+        for (k, (_, f)) in d.structs[id].fields.iter().enumerate() {
+            walk(f, &d, (false, id, k, 0), &mut edges, 0);
+        }
+    }
+    for id in 0..g.enum_spans.len() {
+        if d.enums[id].params.is_empty() {
+            continue;
+        }
+        for (vi, v) in d.enums[id].variants.iter().enumerate() {
+            for (k, f) in v.fields.iter().enumerate() {
+                walk(f, &d, (true, id, vi, k), &mut edges, 0);
+            }
+        }
+    }
+    let reaches = |from: ParamId, to: ParamId| {
+        let mut stack = vec![from];
+        let mut seen = vec![from];
+        while let Some(x) = stack.pop() {
+            if x == to {
+                return true;
+            }
+            for e in edges.iter().filter(|e| e.0 == x) {
+                if !seen.contains(&e.1) {
+                    seen.push(e.1);
+                    stack.push(e.1);
+                }
+            }
+        }
+        false
+    };
+    let mut cut: Vec<Site> = Vec::new();
+    for (p, q, growing, site, t) in &edges {
+        if !*growing || cut.contains(site) || !reaches(*q, *p) {
+            continue;
+        }
+        cut.push(*site);
+        let (is_enum, id, a, b) = *site;
+        let (owner, span) = if is_enum {
+            let name = &d.enums[id].variants[a].name;
+            let span = enums[id].variants.iter().find(|v| v.name.name == *name).and_then(|v| v.fields.as_ref()?.get(b)).map_or(g.enum_spans[id], |t| t.span);
+            (d.enums[id].name.clone(), span)
+        } else {
+            let name = &d.structs[id].fields[a].0;
+            let span = structs[id].fields.iter().find(|f| f.name.name == *name).map_or(g.struct_spans[id], |f| f.ty.span);
+            (d.structs[id].name.clone(), span)
+        };
+        let qn = &g.params[*q].name;
+        diags.push(
+            Diag::error(span, format!("`{owner}` holds a `{}`, which gives `{qn}` a bigger type on a path that comes back to `{owner}`: each instance would need a bigger one, without end", g.show(t)))
+                .help("keep the type arguments the same around the cycle (`N<T>`), or make the part that changes a value"),
+        );
+    }
+    for (is_enum, id, a, b) in cut {
+        if is_enum {
+            g.enums[id].variants[a].fields[b] = Type::Error;
+        } else {
+            g.structs[id].fields[a].1 = Type::Error;
+        }
+    }
+}
+
+/// The type parameters occurring in `t`.
+fn collect_params(t: &Type, d: &Defs, out: &mut Vec<ParamId>) {
+    match t {
+        Type::Param(p) => {
+            if !out.contains(p) {
+                out.push(*p);
+            }
+        }
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => collect_params(e, d, out),
+        Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).for_each(|x| collect_params(x, d, out)),
+        Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].generic.is_some() => d.structs[*id].fields.iter().for_each(|(_, f)| collect_params(f, d, out)),
+        Type::Tagged(id) if d.enums[*id].generic.is_some() => d.enums[*id].generic.as_ref().unwrap().1.iter().for_each(|a| collect_params(a, d, out)),
+        _ => {
+            if let Some((_, _, args)) = crate::types::generic_parts(t, d) {
+                args.iter().for_each(|a| collect_params(a, d, out));
+            }
+        }
+    }
+}
+
+/// The instances of generic types made while the templates' fields
+/// weren't all known get their fields (milestone U); from here on an
+/// instance gets them when it is made.
+fn fill_instances(g: &mut Globals) {
+    let ss = g.structs.deferred.borrow_mut().take().unwrap_or_default();
+    let es = g.enums.deferred.borrow_mut().take().unwrap_or_default();
+    for id in ss {
+        let (tm, args) = g.structs[id].inst.clone().expect("an instance");
+        let fields = crate::types::struct_inst_fields(tm, &args, g.defs());
+        g.structs[id].fields = fields;
+    }
+    for id in es {
+        let (tm, args) = g.enums[id].inst.clone().expect("an instance");
+        let fields = crate::types::enum_inst_fields(tm, &args, g.defs());
+        for (v, fs) in g.enums[id].variants.iter_mut().zip(fields) {
+            v.fields = fs;
+        }
+    }
+}
+
+impl Globals {
+    /// The generic struct or enum whose instance `t` is (or holds through
+    /// a view, a box or a raw pointer, as `owner_of`), or the struct or
+    /// enum itself (milestone U): methods are found through templates.
+    #[allow(dead_code)] // the checker asks from U3 on
+    pub fn template_of(&self, t: &Type) -> Option<Owner> {
+        match owner_of(t)? {
+            Owner::Struct(id) => Some(Owner::Struct(self.structs[id].inst.as_ref().map_or(id, |(tm, _)| *tm))),
+            Owner::Enum(id) => Some(Owner::Enum(self.enums[id].inst.as_ref().map_or(id, |(tm, _)| *tm))),
+        }
+    }
+
+    /// `Self` in a function of a generic `impl` (milestone U): the type
+    /// with the `impl`'s parameters, `Stack<T>`. None elsewhere.
+    pub fn impl_self(&self, fid: FuncId) -> Option<Type> {
+        let f = &self.funcs[fid];
+        let m = f.method.as_ref().filter(|_| f.impl_generics > 0)?;
+        let args: Vec<Type> = f.generics[..f.impl_generics].iter().map(|p| Type::Param(*p)).collect();
+        let d = self.defs();
+        Some(match m.owner {
+            Owner::Struct(s) => Type::Struct(crate::types::struct_instance(s, args, d)),
+            Owner::Enum(e) => {
+                let id = crate::types::enum_instance(e, args, d);
+                self.enums[e].ty(id)
+            }
+        })
+    }
+
+    /// A generic `impl` block's parameters (milestone U), registered once
+    /// per block: it is written for all of its type, `impl<T> Stack<T>`,
+    /// each parameter once, in order, as the type's arguments (D13). None
+    /// after an error in the header (reported).
+    fn impl_generics(&mut self, md: &ast::MethodDecl, owner: Owner, diags: &mut Diags) -> Option<Vec<ParamId>> {
+        let key = md.ty.span.lo;
+        if let Some(r) = self.impl_params.get(&key) {
+            return r.clone();
+        }
+        let (tparams, tn) = match owner {
+            Owner::Struct(id) => (self.structs[id].params.clone(), self.structs[id].name.clone()),
+            Owner::Enum(id) => (self.enums[id].params.clone(), self.enums[id].name.clone()),
+        };
+        let header = md.args.last().map_or(md.ty.span, |a| md.ty.span.to(a.span));
+        let r = if tparams.is_empty() {
+            if md.generics.is_empty() && md.args.is_empty() {
+                Some(Vec::new())
+            } else {
+                diags.push(Diag::error(header, format!("`{tn}` isn't generic, so its `impl` takes no type parameters")).help(format!("write `impl {tn}`")));
+                None
+            }
+        } else {
+            let ok = md.args.len() == tparams.len() && md.generics.len() == md.args.len() && md.args.iter().zip(&md.generics).all(|(a, gp)| a.name == gp.name.name);
+            if ok {
+                Some(declare_params(self, &md.generics, ParamOf::Impl(md.ty.span), None, diags))
+            } else {
+                let names: Vec<&str> = tparams.iter().map(|&p| self.params[p].name.as_str()).collect();
+                let all = names.join(", ");
+                diags.push(
+                    Diag::error(header, format!("an `impl` of a generic type is written for all of it: `impl<{all}> {tn}<{all}>`"))
+                        .note(None, "each of the `impl`'s type parameters is one of the type's arguments, once and in order; methods belong to the whole generic type, never to one of its instances")
+                        .help("bounds on the parameters limit the methods to the types that have them: `impl<T: Ord> Stack<T>`"),
+                );
+                None
+            }
+        };
+        self.impl_params.insert(key, r.clone());
+        r
+    }
+}
+
+/// The error for an array length naming a type parameter (`[size_of(T)]u8`,
+/// `[x; size_of(T)]`).
+pub fn length_names_param(at: Span) -> Diag {
+    Diag::error(at, "an array's length can't depend on a type parameter: Kl has no const generics")
+        .note(None, "a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance")
+        .help("use a `[dyn]T` (`alloc([]u8, size_of(T))` makes a `box []u8` of that length)")
+}
+
+/// Does the expression `e` (an array's length) write one of the type
+/// names `names` (in `size_of(T)`, `align_of(T)`, `offset_of(T, f)`)?
+pub fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
+    fn ty(t: &TypeExpr, names: &[&str]) -> bool {
+        match &t.kind {
+            TypeExprKind::Name(n) => names.contains(&n.as_str()),
+            TypeExprKind::Array(n, e) => expr_names_type(n, names) || ty(e, names),
+            TypeExprKind::Slice(e, _) | TypeExprKind::Ptr(e, _) | TypeExprKind::Box(e) | TypeExprKind::Dyn(e) => ty(e, names),
+            TypeExprKind::Fn(ps, r) => ps.iter().any(|p| ty(p, names)) || r.as_ref().is_some_and(|r| ty(r, names)),
+            TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(|a| ty(a, names)),
+            TypeExprKind::Unit | TypeExprKind::Never => false,
+        }
+    }
+    use ast::ExprKind as E;
+    match &e.kind {
+        E::Layout(_, t, _) => ty(t, names),
+        E::Unary(_, x) | E::Cast(x, _) => expr_names_type(x, names),
+        E::Binary(_, a, b) => expr_names_type(a, names) || expr_names_type(b, names),
+        _ => false,
     }
 }

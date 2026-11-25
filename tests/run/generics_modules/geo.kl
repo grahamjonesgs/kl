@@ -1,0 +1,31 @@
+// A module whose type another module's generic code holds.
+use coll;
+
+pub struct Point {
+    x: i64,
+    y: i64,
+}
+
+/// A private type, as a type argument of `coll.Stack`.
+struct Secret {
+    code: u8,
+}
+
+pub fn corners() -> coll.Stack<Point> {
+    var s: coll.Stack<Point> = coll.Stack.new();
+    s.push(Point { x: 0, y: 0 });
+    s.push(Point { x: 2, y: 3 });
+    s
+}
+
+pub fn secrets() -> i64 {
+    var s = coll.Stack.<Secret>.new();
+    s.push(Secret { code: 7 });
+    let n = s.len() + s.at(0).code as i64;
+    free(s.items);
+    n
+}
+
+pub fn widest(xs: []const i64) -> i64 {
+    coll.largest(xs)
+}

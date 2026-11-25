@@ -1,0 +1,29 @@
+// Milestone U: an `every` handler calls generic code (the handlers'
+// check follows a generic call into its body, plan §23.4).
+
+shared var ticks: u32 = 0;
+shared var best: i64 = 0;
+
+fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if b > a { b } else { a }
+}
+
+fn bump<T: Copy>(x: T, f: fn(T) -> T) -> T {
+    f(x)
+}
+
+fn inc(x: u32) -> u32 {
+    x + 1
+}
+
+every 1 ms {
+    ticks = bump(ticks, inc);
+    best = max(best, ticks as i64);
+}
+
+fn main() {
+    while ticks < 20 {}
+    print(best >= 20, " ", max.<u8>(3, 7), "\n");
+}
+
+// out: true 7

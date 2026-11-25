@@ -39,4 +39,3 @@ fn param(Ok: i64) {}
 // error: option_types.kl:20:9: error: mismatched types: the value is i64, but this pattern is a variant of `Option`
 // error: option_types.kl:23:10: error: `Ok` can't name a variable: it is a variant of the built-in `Result`, written bare
 // error: help: its variants are written bare: `Some(x)` and `None`
-// error: note: only the built-in `Option<T>`, `Result<T, E>`, `Range<T>` and `RangeInclusive<T>` take type arguments: Kl has no generics of its own

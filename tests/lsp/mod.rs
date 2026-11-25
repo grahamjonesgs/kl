@@ -330,6 +330,9 @@ fn script(s: &mut Session) -> Result<(), String> {
     atomics_q2(s)?;
     c_interop_q2(s)?;
     unions_q2(s)?;
+    generics(s)?;
+    generics_review(s)?;
+    generics_instance(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -341,6 +344,213 @@ fn script(s: &mut Session) -> Result<(), String> {
         Ok(st) if st.success() => Ok(()),
         other => Err(format!("klc lsp didn't exit cleanly: {other:?}")),
     }
+}
+
+/// Generic code (milestone U, tests/lsp/generics): hover on a generic
+/// function, on a call (with `T = i64`), on a type parameter and on an
+/// instance's value; completion of the bounds, of type parameters as types,
+/// of an instance's fields and methods (those of an `impl` whose bounds its
+/// arguments don't meet left out), and no instance among the types;
+/// definition and references of a type parameter; its rename, and a
+/// refused one; signature help; the quick fix that adds a missing bound.
+fn generics(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a generic program", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(900, "textDocument/hover", &at(&uri, pos(&text, "fn max", 0, 4)))?;
+    has("hover on a generic function", &h, &["fn max<T: PartialOrd + Copy>(a: T, b: T) -> T", "The larger of two values."])?;
+    let h = s.request(901, "textDocument/hover", &at(&uri, pos(&text, "max(3, 4)", 0, 1)))?;
+    has("hover on a generic call", &h, &["fn max<T: PartialOrd + Copy>(a: T, b: T) -> T", "T = i64"])?;
+    let h = s.request(902, "textDocument/hover", &at(&uri, pos(&text, "(a: T", 0, 4)))?;
+    has("hover on a type parameter", &h, &["T: PartialOrd + Copy", "a type parameter of `max`"])?;
+    let h = s.request(903, "textDocument/hover", &at(&uri, pos(&text, "impl<T> Stack", 0, 5)))?;
+    has("hover on an impl's type parameter", &h, &["a type parameter of `impl<T> Stack<T>`"])?;
+    let h = s.request(904, "textDocument/hover", &at(&uri, pos(&text, "s.push", 0, 0)))?;
+    has("hover on an instance's value", &h, &["Stack<i64>"])?;
+    let h = s.request(905, "textDocument/hover", &at(&uri, pos(&text, "struct Stack", 0, 8)))?;
+    has("hover on a generic struct", &h, &["struct Stack<T> {", "items: [dyn]T"])?;
+    // References and definition of a type parameter.
+    let r = s.request(906, "textDocument/references", &at(&uri, pos(&text, "max<T", 0, 4)))?;
+    let (bl, bc) = pos(&text, "b: T)", 0, 3);
+    has("references of a type parameter", &r, &[&format!(r#""start":{{"line":{bl},"character":{bc}}}"#)])?;
+    let (tl, tc) = pos(&text, "max<T", 0, 4);
+    let d = s.request(907, "textDocument/definition", &at(&uri, pos(&text, "b: T)", 0, 3)))?;
+    has("definition of a type parameter", &d, &[&format!(r#""start":{{"line":{tl},"character":{tc}}}"#)])?;
+    // Completion.
+    let typing = text.replace("fn max<T: PartialOrd + Copy>", "fn max<T: ");
+    change(s, &uri, 2, &typing);
+    let c = s.request(908, "textDocument/completion", &at(&uri, pos(&typing, "fn max<T: ", 0, 10)))?;
+    has("completion of bounds", &c, &[r#""label":"Copy""#, r#""label":"PartialOrd""#, r#""label":"Display""#])?;
+    let typing = text.replace("    print(s.largest()", "    s.\n    w.\n    print(s.largest()");
+    change(s, &uri, 5, &typing);
+    let c = s.request(909, "textDocument/completion", &at(&uri, pos(&typing, "    s.\n", 0, 6)))?;
+    has("completion on an instance", &c, &[r#""label":"items""#, r#""label":"push""#, r#""label":"largest""#])?;
+    let c = s.request(910, "textDocument/completion", &at(&uri, pos(&typing, "    w.\n", 0, 6)))?;
+    has("completion on an instance without the impl's bounds", &c, &[r#""label":"items""#, r#""label":"push""#])?;
+    lacks("completion on an instance without the impl's bounds", &c, &[r#""label":"largest""#])?;
+    change(s, &uri, 3, &text);
+    let c = s.request(911, "textDocument/completion", &at(&uri, pos(&text, "(a: T", 0, 4)))?;
+    has("completion of a type parameter as a type", &c, &[r#""label":"T""#])?;
+    lacks("no instance among the types", &c, &[r#""label":"Stack<i64>""#, r#""label":"Stack<String>""#])?;
+    // Rename of a type parameter, and a refused one.
+    let r = result(s.request(912, "textDocument/rename", &rename_at(&uri, pos(&text, "max<T", 0, 4), "U")))?;
+    let renamed = apply_edits(&r, &uri, &text);
+    has("rename of a type parameter", &renamed, &["fn max<U: PartialOrd + Copy>(a: U, b: U) -> U {"])?;
+    refused(s, 913, "rename of a type parameter to a bound", &uri, pos(&text, "max<T", 0, 4), "Ord", &["is the name of a bound"])?;
+    refused(s, 914, "rename of a type parameter to a type", &uri, pos(&text, "max<T", 0, 4), "Stack", &["already names the struct `Stack`"])?;
+    // Signature help.
+    let r = result(s.request(915, "textDocument/signatureHelp", &at(&uri, pos(&text, "max(3, 4)", 0, 4))))?;
+    has("signature help of a generic function", &sig_label(&r), &["fn max<T: PartialOrd + Copy>(a: T, b: T) -> T [a: T]"])?;
+    // The quick fix adding a missing bound.
+    let missing = text.replace("fn max<T: PartialOrd + Copy>", "fn max<T: Copy>");
+    change(s, &uri, 4, &missing);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a missing bound", &d, &["`>` on two values of type `T` needs `T: PartialOrd`"])?;
+    let (ml, mc) = pos(&missing, "b > a", 0, 0);
+    let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{ml},"character":{mc}}},"end":{{"line":{ml},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), mc + 5);
+    let a = result(s.request(916, "textDocument/codeAction", &ca))?;
+    has("the fix adding a bound", &a.to_string(), &[r#""title":"add the bound: `fn max<T: Copy + PartialOrd>`""#, r#""newText":" + PartialOrd""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// The review's fixes of milestone U's tooling (tests/lsp/generics_review):
+/// a generic type's self-reference in hovers and signature help, signature
+/// help after `f.<T>(`, completion after `Type.<args>.`, no bounds after a
+/// `+` outside a declaration's list, type parameters offered (once) while a
+/// signature is typed, the hover gaps (`Self`, a bound's name, an `impl`'s
+/// header, `max.<u8>` as a value, an `offset_of` field), no `T = T` on
+/// `Self`, the outline's type parameters, and workspace symbols.
+fn generics_review(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics_review");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of the review's program", &d, &[r#""diagnostics":[]"#])?;
+    let mut id = 1100;
+    let mut ask = |s: &mut Session, method: &str, t: &str, pat: &str, delta: usize| -> Result<String, String> {
+        id += 1;
+        s.request(id, method, &at(&uri, pos(t, pat, 0, delta)))
+    };
+    // M2: a template's own name carries its parameters.
+    let h = ask(s, "textDocument/hover", &text, "enum Tree", 5)?;
+    has("hover on a generic enum", &h, &["Node(box Tree<T>, T, box Tree<T>) = 1"])?;
+    let h = ask(s, "textDocument/hover", &text, "Node(box", 1)?;
+    has("hover on a generic enum's variant", &h, &["Tree.Node(box Tree<T>, T, box Tree<T>) = 1"])?;
+    let h = ask(s, "textDocument/hover", &text, "struct L", 7)?;
+    has("hover on a generic struct's self-reference", &h, &["next: Option<box L<T>>"])?;
+    // M9: `Self` in a generic impl's types, a bound's name, an impl's
+    // header, a function value's type arguments, an `offset_of` field.
+    let h = ask(s, "textDocument/hover", &text, "-> Self", 3)?;
+    has("hover on Self in a generic impl", &h, &["struct Stack<T> {"])?;
+    let d = ask(s, "textDocument/definition", &text, "-> Self", 3)?;
+    let (sl, sc) = pos(&text, "struct Stack", 0, 7);
+    has("definition of Self in a generic impl", &d, &[&format!(r#""start":{{"line":{sl},"character":{sc}}}"#)])?;
+    let h = ask(s, "textDocument/hover", &text, "+ Copy>", 3)?;
+    has("hover on a bound's name", &h, &["T: Copy", "plain data"])?;
+    let h = ask(s, "textDocument/hover", &text, "fn same", 4)?;
+    has("hover on a method of a bounded impl", &h, &["in `impl<A: PartialEq, B: PartialEq> Pair<A, B>`"])?;
+    let h = ask(s, "textDocument/hover", &text, "A: PartialEq", 0)?;
+    has("hover on a bounded impl's type parameter", &h, &["a type parameter of `impl<A: PartialEq, B: PartialEq> Pair<A, B>`"])?;
+    let h = ask(s, "textDocument/hover", &text, "max.<u8>;", 0)?;
+    has("hover on a function value with type arguments", &h, &["T = u8"])?;
+    let h = ask(s, "textDocument/hover", &text, "u8>, b)", 5)?;
+    has("hover on offset_of's field in generic code", &h, &["b: B", "field of struct `Pair`"])?;
+    let d = ask(s, "textDocument/definition", &text, "u8>, b)", 5)?;
+    let (fl, fc) = pos(&text, "b: B,", 0, 0);
+    has("definition of offset_of's field in generic code", &d, &[&format!(r#""start":{{"line":{fl},"character":{fc}}}"#)])?;
+    // N3: no `T = T` on `Self`.
+    let h = ask(s, "textDocument/hover", &text, "Self { items", 1)?;
+    has("hover on Self { .. }", &h, &["struct Stack<T> {"])?;
+    lacks("hover on Self { .. }", &h, &["T = T"])?;
+    let h = ask(s, "textDocument/hover", &text, "Self.new", 1)?;
+    lacks("hover on Self.new()", &h, &["T = T"])?;
+    // N4: the outline's details.
+    let o = s.request(1090, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("the outline's type parameters", &o, &[r#""detail":"fn<T: Copy, E: Debug>(r: Result<T, E>) -> Result<T, E>""#, r#""detail":"struct<A, B>""#, r#""detail":"enum<T>""#])?;
+    // N9: workspace symbols, the declarations and no instance.
+    let w = s.request(1091, "workspace/symbol", r#"{"query":"stack"}"#)?;
+    has("workspace symbols", &w, &[r#""name":"Stack""#, r#""name":"Stack.push""#, r#""containerName":"Stack""#])?;
+    lacks("workspace symbols", &w, &[r#""name":"max""#, "Stack<i64>"])?;
+    let w = s.request(1092, "workspace/symbol", r#"{"query":"FIRST"}"#)?;
+    has("workspace symbols match in any case", &w, &[r#""name":"first_ok""#])?;
+    // M3: signature help after `.<...>`, also in an outer call.
+    let mut version = 1;
+    // The document with `from` replaced by `to`, sent as a change.
+    fn edit(s: &mut Session, uri: &str, version: &mut u32, text: &str, from: &str, to: &str) -> String {
+        *version += 1;
+        let t = text.replace(from, to);
+        change(s, uri, *version, &t);
+        t
+    }
+    let max_sig = "fn max<T: PartialOrd + Copy>(a: T, b: T) -> T";
+    for (k, (line, pat, delta, want)) in [
+        ("    let z = max.<u8>(", "max.<u8>(", 9, format!("{max_sig} [a: T]")),
+        ("    let z = max.<i64>(1, ", "max.<i64>(1, ", 13, format!("{max_sig} [b: T]")),
+        ("    print(max.<i64>(1, ", "max.<i64>(1, ", 13, format!("{max_sig} [b: T]")),
+        ("    let z = Tree.Node(", "Tree.Node(", 10, "Tree.Node(box Tree<T>, T, box Tree<T>) -> Tree<T> [box Tree<T>]".to_string()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = edit(s, &uri, &mut version, &text, "    // HERE\n", &format!("{line}\n"));
+        let r = result(s.request(1200 + k as u32, "textDocument/signatureHelp", &at(&uri, pos(&t, pat, 0, delta))))?;
+        has(&format!("signature help at `{pat}`"), &sig_label(&r), &[&want])?;
+    }
+    // M4: completion after `Type.<args>.`.
+    for (line, pat, wants) in [
+        ("    let z = Stack.<i64>.", "Stack.<i64>.", &["new", "fresh"][..]),
+        ("    let z = Tree.<i64>.", "Tree.<i64>.", &["Leaf", "Node"][..]),
+    ] {
+        let t = edit(s, &uri, &mut version, &text, "    // HERE\n", &format!("{line}\n"));
+        let c = ask(s, "textDocument/completion", &t, pat, pat.len())?;
+        for w in wants {
+            has(&format!("completion after `{pat}`"), &c, &[&format!(r#""label":"{w}""#)])?;
+        }
+        lacks(&format!("completion after `{pat}`"), &c, &[r#""label":"print""#])?;
+    }
+    // M5: a `+` in a body is no bound list.
+    let t = edit(s, &uri, &mut version, &text, "    a < b\n", "    a < b + \n");
+    let c = ask(s, "textDocument/completion", &t, "a < b + ", 8)?;
+    has("completion after + in a body", &c, &[r#""label":"a""#, r#""label":"b""#, r#""label":"print""#])?;
+    lacks("completion after + in a body", &c, &[r#""label":"Display""#])?;
+    // ... but is in a declaration's list, also over several lines.
+    let t = edit(s, &uri, &mut version, &text, "fn max<T: PartialOrd + Copy>(a: T, b: T)", "fn max<\n    T: PartialOrd + \n>(a: T, b: T)");
+    let c = ask(s, "textDocument/completion", &t, "PartialOrd + \n", 13)?;
+    has("completion of bounds in a list over lines", &c, &[r#""label":"Copy""#, r#""label":"Display""#])?;
+    // M6: type parameters while a signature is typed, once each.
+    let t = edit(s, &uri, &mut version, &text, "fn sz<T>() -> i64 {", "fn sz<T, U: Ord>(x: T, y: ");
+    let c = ask(s, "textDocument/completion", &t, "(x: T, y: ", 10)?;
+    has("type parameters while a signature is typed", &c, &[r#""label":"T""#, r#""label":"U""#, r#""label":"Stack""#])?;
+    let t = edit(s, &uri, &mut version, &text, "fn push(var self, x: T) {", "fn push(var self, x: T, y: ");
+    let c = ask(s, "textDocument/completion", &t, "x: T, y: ", 9)?;
+    has("an impl's type parameter while a method is typed", &c, &[r#""label":"T""#])?;
+    let t = edit(s, &uri, &mut version, &text, "        // IN\n", "        let z: \n");
+    let c = ask(s, "textDocument/completion", &t, "let z: ", 7)?;
+    let n = c.matches(r#""label":"T""#).count();
+    if n != 1 {
+        return Err(format!("a type parameter offered {n} times in a method body, not once:\n{c}"));
+    }
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// An instance's error in a generic module is shown at the call in the
+/// program's own file (tests/lsp/generics_instance), not at the `use`.
+fn generics_instance(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/generics_instance");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    let (cl, cc) = pos(&text, "util.fill", 0, 0);
+    has("an instance's error in a module", &d, &["util.kl:2:5:", "out of range for u8", &format!(r#""range":{{"start":{{"line":{cl},"character":{cc}}}"#)])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
 }
 
 /// Formatting (milestone Z): `textDocument/formatting` gives the edits

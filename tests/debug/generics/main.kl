@@ -1,0 +1,39 @@
+// lldb on generic code (tests/debug/mod.rs `lldb_generics`): an instance
+// by name (`b max<i64>`), a line of a generic body hit by two instances,
+// `bt`, and instances' values (`Stack<i64>`, `Tree<i64>`,
+// `Stack<geo.Point>`).
+use geo;
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+enum Tree<T> {
+    Leaf,
+    Node(box Tree<T>, T, box Tree<T>),
+}
+
+fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if b > a { b } else { a } // max body
+}
+
+fn depth<T>(t: *const Tree<T>, s: *const Stack<T>) -> i64 {
+    match *t {
+        Tree.Leaf => s.items.len, // depth leaf
+        Tree.Node(l, _, r) => 1 + depth(l, s) + depth(r, s),
+    }
+}
+
+fn main() {
+    let a = max(3, 4);
+    let b = max.<u8>(9, 2);
+    var s: Stack<i64> = Stack { items: [] };
+    append(&s.items, 5);
+    let t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
+    let d = depth(&t, &s);
+    var ps: Stack<geo.Point> = Stack { items: [] };
+    append(&ps.items, geo.Point { x: 1, y: 2 });
+    print(a, " ", b, " ", d, " ", ps.items.len, "\n"); // stop
+}
+
+// out: 4 9 3 1

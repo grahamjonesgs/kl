@@ -25,9 +25,33 @@ pub struct Module {
     /// name couldn't find. Uses of them aren't reported again as unknown
     /// names.
     pub broken: Vec<String>,
-    /// The type named by each `impl T` header, as written (an empty block's
-    /// too): the language server renames them with the type (milestone L).
-    pub impls: Vec<Ident>,
+    /// Each `impl T` header, as written (an empty block's too): the
+    /// language server renames the type with them (milestone L), and a
+    /// generic `impl`'s parameters (milestone U).
+    pub impls: Vec<ImplHeader>,
+}
+
+/// An `impl` block's header: `impl Name`, or `impl<T: Ord> Name<T>`
+/// (milestone U).
+#[derive(Clone, Debug)]
+#[allow(dead_code)] // the language server renames parameters from U5 on
+pub struct ImplHeader {
+    /// The type `impl` names, as written.
+    pub ty: Ident,
+    /// The `impl`'s own type parameters, `impl<T, U>`.
+    pub generics: Vec<GenericParam>,
+    /// The type's arguments as written, `Name<T, U>` (names only).
+    pub args: Vec<Ident>,
+}
+
+/// A type parameter, `T` or `T: Ord + Copy` (milestone U): its name and
+/// the bounds written after it.
+#[derive(Clone, Debug)]
+pub struct GenericParam {
+    pub name: Ident,
+    pub bounds: Vec<Ident>,
+    /// From the name to the last bound.
+    pub span: Span,
 }
 
 /// `use NAME;`, or `use NAME.{a, b};`, which also brings those of the
@@ -189,6 +213,9 @@ pub struct FnDecl {
     pub name: Ident,
     /// `pub`: other modules may use it.
     pub public: bool,
+    /// Its own type parameters, `fn max<T: Ord>` (milestone U); a method's
+    /// `impl`'s are in `method`.
+    pub generics: Vec<GenericParam>,
     /// `extern fn` (a C function, declared without a body) or `export fn`
     /// (a Kl function C can call by its plain name), milestone F.
     pub abi: FnAbi,
@@ -223,6 +250,11 @@ pub struct MethodDecl {
     /// The receiver and the span of its declaration (`self`, `var self`,
     /// `self: Self`); None for an associated function (`Point.new`).
     pub recv: Option<(Recv, Span)>,
+    /// The `impl`'s type parameters, `impl<T>` (milestone U), shared by
+    /// every function of the block (which `ty`'s span identifies).
+    pub generics: Vec<GenericParam>,
+    /// The type's arguments as written in the header, `Stack<T>`.
+    pub args: Vec<Ident>,
 }
 
 /// How a method takes the value it is called on (milestone R).
@@ -276,6 +308,8 @@ pub struct StructDecl {
     pub name: Ident,
     /// `pub`: other modules may use it (and all its fields).
     pub public: bool,
+    /// Its type parameters, `struct Pair<A, B>` (milestone U).
+    pub generics: Vec<GenericParam>,
     pub fields: Vec<FieldDecl>,
     /// `#[repr(...)]` (milestone H).
     pub attrs: Vec<Attr>,
@@ -290,6 +324,8 @@ pub struct EnumDecl {
     pub name: Ident,
     /// `pub`: other modules may use it (and all its variants).
     pub public: bool,
+    /// Its type parameters, `enum Tree<T>` (milestone U).
+    pub generics: Vec<GenericParam>,
     /// The tag type after `:`, if given.
     pub tag: Option<TypeExpr>,
     pub variants: Vec<VariantDecl>,
@@ -340,7 +376,9 @@ pub enum TypeExprKind {
     /// `fn(A, B) -> R`; no result type for `fn(A)`.
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>),
     /// `Name<A, B>`: a built-in generic type, `Option<T>` or `Result<T, E>`
-    /// (milestone O). The name and its span, and the arguments.
+    /// (milestone O), or an instance of a generic struct or enum,
+    /// `Stack<i64>`, `m.Pair<A, B>` (milestone U). The name and its span,
+    /// and the arguments.
     Generic(Ident, Vec<TypeExpr>),
     /// `()`, the unit type (milestone S): what a function without `-> T`
     /// returns.
@@ -518,6 +556,9 @@ pub enum ExprKind {
     /// variant with values (`Shape.Circle(5)`).
     Call(Box<Expr>, Vec<Expr>),
     Field(Box<Expr>, Ident),
+    /// `e.<A, B>` (milestone U): explicit type arguments of a generic
+    /// function, type or method, `max.<i64>`, `Stack.<i64>.new()`.
+    TypeArgs(Box<Expr>, Vec<TypeExpr>),
     Index(Box<Expr>, Box<Expr>),
     /// `base[lo..hi]`, either bound optional, or `base[lo..=hi]` (the flag
     /// set; `hi` is then present).

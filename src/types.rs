@@ -85,6 +85,8 @@ pub enum View {
 pub type StructId = usize;
 /// Index into `Program::enums`.
 pub type EnumId = usize;
+/// Index into `Defs::params`, the program's type parameters (milestone U).
+pub type ParamId = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -127,6 +129,10 @@ pub enum Type {
     /// Stands in after an error, and matches anything, so one mistake
     /// doesn't cascade into many messages.
     Error,
+    /// A type parameter, `T` in `fn max<T: Ord>(a: T, b: T) -> T`
+    /// (milestone U): in a generic item's signature and body, which are
+    /// checked once against its bounds; monomorphization replaces it.
+    Param(ParamId),
 }
 
 pub const I64: Type = Type::Int(IntTy::I64);
@@ -243,9 +249,13 @@ impl Type {
 pub fn owns(t: &Type, d: &Defs) -> bool {
     match t {
         t if t.is_owner() => true,
+        // A type parameter without `Copy` may own memory (milestone U): it
+        // moves, as a String does.
+        Type::Param(p) => !d.params.get(*p).is_some_and(|p| p.bounds.has(Bound::Copy)),
         Type::Array(e, _) => owns(e, d),
-        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)),
-        Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))),
+        // (Each struct and enum once, `memo_layout`: nested instances.)
+        Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
+        Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
         _ => false,
     }
 }
@@ -338,24 +348,73 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
             let (s, a) = size_align(e, d);
             ((s * *n as u128).min(HUGE), a)
         }
-        Type::Struct(id) => struct_layout(&d.structs[*id], d),
+        Type::Struct(id) => memo_layout(0, *id, || struct_layout(&d.structs[*id], d)),
         Type::Enum(id) => {
             let b = d.enums[*id].tag.bits() as u128 / 8;
             (b, b)
         }
-        Type::Tagged(id) => {
+        Type::Tagged(id) => memo_layout(1, *id, || {
             let e = &d.enums[*id];
             let tag = e.tag.bits() as u128 / 8;
             let (psize, palign) = e.payload_layout(d);
             let align = palign.max(tag);
             let size = (tag.div_ceil(palign) * palign + psize).min(HUGE);
             (size.div_ceil(align) * align, align)
-        }
-        Type::Unit | Type::Never | Type::Error => (0, 1),
+        }),
+        // A type parameter's layout is its instances' (milestone U): never
+        // asked of a generic type.
+        Type::Unit | Type::Never | Type::Error | Type::Param(_) => (0, 1),
     }
 }
 
 const HUGE: u128 = 1 << 100;
+
+thread_local! {
+    /// The layouts of the structs and tagged enums met while one layout is
+    /// computed (its nesting depth, and the layouts): a struct holding two
+    /// fields of one type would otherwise lay that type out twice, so
+    /// nested instances (`P<P<P<i64>>>`, each `{ a: T, b: T }`) took time
+    /// doubling with each level (the review's m5). Kept only during the
+    /// outermost computation, while `Defs` is borrowed and so can't change.
+    static LAYOUTS: RefCell<(u32, HashMap<(u8, usize), (u128, u128)>)> = RefCell::new((0, HashMap::new()));
+}
+
+/// What `f` computes of a struct's or enum's layout (`what`: 0 a struct's
+/// size and alignment, 1 a tagged enum's, 2 a struct's LLVM alignment; 3
+/// and 4 whether a struct or enum owns memory), memoised during the
+/// outermost such computation (`LAYOUTS`).
+fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, u128) {
+    if let Some(v) = LAYOUTS.with(|m| m.borrow().1.get(&(what, id)).copied()) {
+        return v;
+    }
+    /// Decrements the depth when the computation ends or unwinds (the
+    /// language server catches panics and keeps its thread), and clears the
+    /// memo when the outermost one is over.
+    struct Depth;
+    impl Drop for Depth {
+        fn drop(&mut self) {
+            LAYOUTS.with(|m| {
+                if let Ok(mut m) = m.try_borrow_mut() {
+                    m.0 = m.0.saturating_sub(1);
+                    if m.0 == 0 {
+                        m.1.clear();
+                    }
+                }
+            });
+        }
+    }
+    LAYOUTS.with(|m| m.borrow_mut().0 += 1);
+    let guard = Depth;
+    let v = f();
+    LAYOUTS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.0 > 1 {
+            m.1.insert((what, id), v);
+        }
+    });
+    drop(guard);
+    v
+}
 
 /// Size and alignment of a struct (or a variant's payload) with these
 /// fields in order, as LLVM lays out a non-packed struct type.
@@ -483,6 +542,34 @@ pub fn compares_f64(t: &Type, d: &Defs) -> bool {
     go(t, d, &mut Vec::new())
 }
 
+/// Does comparing two values of type `t` with `==` read through a raw
+/// slice (milestone U's M1, D29): is it one, or does it hold one by value
+/// at any depth, in a field, an element, a payload or the contents of a
+/// slice or `[dyn]`? `==` compares a raw slice by content, reading memory
+/// the program can't vouch for, so it needs `unsafe` wherever it is. (A
+/// pointer or `box` compares by address: what it points to doesn't count.)
+pub fn compares_raw(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
+        if seen.contains(t) {
+            return false;
+        }
+        match t {
+            Type::Slice(_, View::Raw) => true,
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(e, d, seen),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen)))
+            }
+            _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}
+
 /// Does `t`'s layout use `#[repr(packed)]` or `#[repr(align(N))]`
 /// anywhere (milestone H)? Such a value can't be passed to C by value
 /// (cabi.rs), only through a pointer.
@@ -598,7 +685,7 @@ fn ll_align(t: &Type, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<
             if d.structs[*id].packed.is_some() || struct_explicit(*id, d, ms, me) {
                 1
             } else {
-                d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1)
+                memo_layout(2, *id, || (d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1), 0)).0
             }
         }
         Type::Tagged(id) => {
@@ -715,12 +802,130 @@ pub fn struct_elems(s: &StructDef, d: &Defs) -> (Vec<Option<u128>>, Vec<usize>) 
 pub struct Defs<'a> {
     pub structs: &'a Structs,
     pub enums: &'a Enums,
+    /// The type parameters (milestone U).
+    pub params: &'a [ParamDef],
+}
+
+/// A bound on a type parameter (milestone U): Rust's name for an operation
+/// Kl's built-ins perform on values. A generic body may use the operation
+/// on a `T` only if `T`'s bounds have it (plan §23.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bound {
+    Copy,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Debug,
+    Display,
+}
+
+impl Bound {
+    pub const ALL: [Bound; 8] = [Bound::Copy, Bound::Clone, Bound::PartialEq, Bound::Eq, Bound::PartialOrd, Bound::Ord, Bound::Debug, Bound::Display];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Bound::Copy => "Copy",
+            Bound::Clone => "Clone",
+            Bound::PartialEq => "PartialEq",
+            Bound::Eq => "Eq",
+            Bound::PartialOrd => "PartialOrd",
+            Bound::Ord => "Ord",
+            Bound::Debug => "Debug",
+            Bound::Display => "Display",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Bound> {
+        Bound::ALL.into_iter().find(|b| b.name() == n)
+    }
+
+    /// The bounds this one implies directly (Rust's supertraits).
+    pub fn implies(self) -> &'static [Bound] {
+        match self {
+            Bound::Copy => &[Bound::Clone],
+            Bound::Eq | Bound::PartialOrd => &[Bound::PartialEq],
+            Bound::Ord => &[Bound::Eq, Bound::PartialOrd],
+            _ => &[],
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << Bound::ALL.iter().position(|b| *b == self).unwrap()
+    }
+}
+
+/// A set of bounds, closed under what they imply (`with`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Bounds(u8);
+
+impl Bounds {
+    /// The set with `b` and what it implies added.
+    pub fn with(self, b: Bound) -> Bounds {
+        let mut out = Bounds(self.0 | b.bit());
+        for &i in b.implies() {
+            out = out.with(i);
+        }
+        out
+    }
+
+    pub fn has(self, b: Bound) -> bool {
+        self.0 & b.bit() != 0
+    }
+
+    #[allow(dead_code)] // the checker asks from U3 on
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The bounds in the set, in `Bound::ALL`'s order.
+    #[allow(dead_code)] // the checker asks from U3 on
+    pub fn iter(self) -> impl Iterator<Item = Bound> {
+        Bound::ALL.into_iter().filter(move |b| self.has(*b))
+    }
+}
+
+/// What a type parameter belongs to (milestone U).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParamOf {
+    /// A function's own (a method's own too): `fn max<T>`.
+    Func(usize),
+    Struct(StructId),
+    Enum(EnumId),
+    /// An `impl` block's, `impl<T> Stack<T>`: the span of the type it names.
+    Impl(crate::diag::Span),
+}
+
+/// A type parameter (milestone U).
+#[derive(Clone, Debug)]
+pub struct ParamDef {
+    pub name: String,
+    /// The bounds as written, in order (klc doc and hover show them).
+    #[allow(dead_code)] // read from U5 on
+    pub written: Vec<Bound>,
+    /// The bounds with what they imply.
+    pub bounds: Bounds,
+    /// Its name where it is declared.
+    pub span: crate::diag::Span,
+    /// Its declaration, from the name to the last bound (a quick fix adds
+    /// a bound at its end).
+    pub decl: crate::diag::Span,
+    pub of: ParamOf,
 }
 
 #[derive(Clone, Debug)]
 pub struct StructDef {
     pub name: String,
     pub fields: Vec<(String, Type)>,
+    /// A generic struct's type parameters (milestone U): a *template*,
+    /// whose fields hold them. Empty for any other struct.
+    pub params: Vec<ParamId>,
+    /// An instance of a generic struct, `Stack<i64>` (milestone U): its
+    /// template and type arguments, with the template's fields
+    /// substituted. One whose arguments hold a parameter (`Stack<T>` in
+    /// another generic item) is *abstract*, never laid out or lowered.
+    pub inst: Option<(StructId, Vec<Type>)>,
     /// A tuple type (milestone Q), `(i64, str)`: an anonymous struct in the
     /// struct table (`Structs::tuple`) whose fields are named `0`, `1`, ...
     pub tuple: bool,
@@ -751,7 +956,7 @@ pub struct StructDef {
 impl StructDef {
     /// A struct (or tuple) of these fields, without attributes.
     pub fn plain(name: String, fields: Vec<(String, Type)>) -> StructDef {
-        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new() }
+        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None }
     }
 
     /// Field `i`'s width if it is a bitfield (milestone Q2).
@@ -937,6 +1142,11 @@ pub struct EnumDef {
     /// `Result<T, E>` (milestone O), with its type arguments; None for an
     /// enum the program declares.
     pub generic: Option<(Builtin, Vec<Type>)>,
+    /// A generic enum's type parameters (milestone U), as
+    /// `StructDef::params`.
+    pub params: Vec<ParamId>,
+    /// An instance of a generic enum, `Tree<i64>`, as `StructDef::inst`.
+    pub inst: Option<(EnumId, Vec<Type>)>,
 }
 
 /// The built-in generic enums (milestone O). Each instantiation is an
@@ -993,6 +1203,10 @@ pub const BUILTIN_VARIANTS: [(&str, Builtin, usize); 4] =
 pub struct Enums {
     seg: Seg<EnumDef>,
     generic: RefCell<HashMap<(Builtin, Vec<Type>), EnumId>>,
+    /// The instances of generic enums (milestone U), as `Structs::insts`.
+    insts: RefCell<HashMap<(EnumId, Vec<Type>), EnumId>>,
+    reserved: RefCell<HashMap<EnumId, (EnumId, Vec<Type>)>>,
+    pub deferred: RefCell<Option<Vec<EnumId>>>,
 }
 
 /// A segmented vector of `OnceCell`s that grows through a shared
@@ -1034,20 +1248,35 @@ impl<T> Seg<T> {
     }
 
     pub fn push(&self, def: T) -> usize {
+        let id = self.reserve();
+        self.set(id, def);
+        id
+    }
+
+    /// A new element's id, its value given later (`set`): an instance of
+    /// a recursive generic type is referred to while it is made
+    /// (milestone U). Until then `get` gives None.
+    pub fn reserve(&self) -> usize {
         let id = self.len();
+        let (k, _) = seg_of(id);
+        self.segs[k].get_or_init(|| (0..SEG0 << k).map(|_| OnceCell::new()).collect());
+        self.len.set(id + 1);
+        id
+    }
+
+    /// Give the reserved element `id` its value.
+    pub fn set(&self, id: usize, def: T) {
         let (k, off) = seg_of(id);
-        let seg = self.segs[k].get_or_init(|| (0..SEG0 << k).map(|_| OnceCell::new()).collect());
+        let seg = self.segs[k].get().expect("a reserved segment");
         if seg[off].set(def).is_err() {
             unreachable!("element {id} is set twice");
         }
-        self.len.set(id + 1);
-        id
     }
 }
 
 impl Default for Enums {
     fn default() -> Self {
-        Enums { seg: Seg::default(), generic: RefCell::new(HashMap::new()) }
+        Enums { seg: Seg::default(), generic: RefCell::new(HashMap::new()), insts: RefCell::new(HashMap::new()), reserved: RefCell::new(HashMap::new()), deferred: RefCell::new(None) }
     }
 }
 
@@ -1058,6 +1287,7 @@ impl Clone for Enums {
             e.push(d.clone());
         }
         *e.generic.borrow_mut() = self.generic.borrow().clone();
+        *e.insts.borrow_mut() = self.insts.borrow().clone();
         e
     }
 }
@@ -1096,20 +1326,20 @@ impl Enums {
     /// The instantiation `b<args>` (`Option<i64>`): the same id each time.
     /// Its variants hold the arguments as they are (an `Option` of a view
     /// is allowed: the option is then a view itself, check.rs).
-    pub fn intern(&self, b: Builtin, args: Vec<Type>, structs: &Structs) -> EnumId {
+    pub fn intern(&self, b: Builtin, args: Vec<Type>, structs: &Structs, params: &[ParamDef]) -> EnumId {
         let key = (b, args);
         if let Some(&id) = self.generic.borrow().get(&key) {
             return id;
         }
         let (b, args) = key;
-        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self } }.to_string()).collect();
+        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self, params } }.to_string()).collect();
         let name = format!("{}<{}>", b.name(), shown.join(", "));
         let v = |name: &str, value: i128, fields: Vec<Type>| VariantDef { name: name.to_string(), value, fields };
         let variants = match b {
             Builtin::Option => vec![v("None", 0, Vec::new()), v("Some", 1, vec![args[0].clone()])],
             Builtin::Result => vec![v("Ok", 0, vec![args[0].clone()]), v("Err", 1, vec![args[1].clone()])],
         };
-        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())) });
+        let id = self.push(EnumDef { name, tag: IntTy::U8, variants, tagged: true, generic: Some((b, args.clone())), params: Vec::new(), inst: None });
         self.generic.borrow_mut().insert((b, args), id);
         id
     }
@@ -1137,12 +1367,29 @@ impl std::ops::IndexMut<EnumId> for Enums {
 pub struct Structs {
     seg: Seg<StructDef>,
     tuples: RefCell<HashMap<Vec<Type>, StructId>>,
+    /// The instances of generic structs (milestone U): the same id for a
+    /// template and argument list each time.
+    insts: RefCell<HashMap<(StructId, Vec<Type>), StructId>>,
+    /// The template and arguments of each instance being made (reserved,
+    /// not yet set), for its name in the types of its own fields.
+    reserved: RefCell<HashMap<StructId, (StructId, Vec<Type>)>>,
+    /// While names.rs resolves the declarations, the templates' fields
+    /// aren't all known: the instances made then, filled in afterwards
+    /// (names.rs `fill_instances`). None once they are known.
+    pub deferred: RefCell<Option<Vec<StructId>>>,
     generic: RefCell<HashMap<(BuiltinStruct, Type), StructId>>,
 }
 
 impl Default for Structs {
     fn default() -> Self {
-        Structs { seg: Seg::default(), tuples: RefCell::new(HashMap::new()), generic: RefCell::new(HashMap::new()) }
+        Structs {
+            seg: Seg::default(),
+            tuples: RefCell::new(HashMap::new()),
+            generic: RefCell::new(HashMap::new()),
+            insts: RefCell::new(HashMap::new()),
+            reserved: RefCell::new(HashMap::new()),
+            deferred: RefCell::new(None),
+        }
     }
 }
 
@@ -1153,6 +1400,7 @@ impl Clone for Structs {
             s.push(d.clone());
         }
         *s.tuples.borrow_mut() = self.tuples.borrow().clone();
+        *s.insts.borrow_mut() = self.insts.borrow().clone();
         *s.generic.borrow_mut() = self.generic.borrow().clone();
         s
     }
@@ -1185,11 +1433,11 @@ impl Structs {
 
     /// The tuple type of these elements (milestone Q): the same id each
     /// time. Its name is as messages show it, `(i64, str)`.
-    pub fn tuple(&self, elems: Vec<Type>, enums: &Enums) -> StructId {
+    pub fn tuple(&self, elems: Vec<Type>, enums: &Enums, params: &[ParamDef]) -> StructId {
         if let Some(&id) = self.tuples.borrow().get(&elems) {
             return id;
         }
-        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums } }.to_string()).collect();
+        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums, params } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
         let id = self.push(StructDef { tuple: true, ..StructDef::plain(name, fields) });
@@ -1262,44 +1510,312 @@ pub struct TypeDisplay<'a> {
 
 impl fmt::Display for TypeDisplay<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sub = |ty| TypeDisplay { ty, defs: self.defs };
-        match self.ty {
-            Type::Int(t) => write!(f, "{}", t.name()),
-            Type::F64 => write!(f, "f64"),
-            Type::Bool => write!(f, "bool"),
-            Type::Str => write!(f, "str"),
-            Type::Array(t, n) => write!(f, "[{n}]{}", sub(t)),
-            Type::Slice(t, View::Mut) => write!(f, "[]{}", sub(t)),
-            Type::Slice(t, View::Const) => write!(f, "[]const {}", sub(t)),
-            Type::Slice(t, View::Own) => write!(f, "box []{}", sub(t)),
-            Type::Slice(t, View::Raw) => write!(f, "[]raw {}", sub(t)),
-            // (`get`: the language server may show a type from a table it
-            // hasn't refreshed yet.)
-            Type::Struct(id) => write!(f, "{}", self.defs.structs.get(*id).map_or("{struct}", |d| d.name.as_str())),
-            Type::Enum(id) | Type::Tagged(id) => write!(f, "{}", self.defs.enums.get(*id).map_or("{enum}", |d| d.name.as_str())),
-            Type::Fn(ps, r) => {
-                write!(f, "fn(")?;
-                for (i, p) in ps.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", sub(p))?;
+        f.write_str(&type_name(self.ty, self.defs, Form::Shown))
+    }
+}
+
+/// How `type_name` writes a type (milestone U).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// For messages, hover, klc doc and DWARF type names: `Pair<i64, str>`,
+    /// `*const Stack<i64>`, `fn(i64) -> i64`.
+    Shown,
+    /// For symbols and DWARF function names: no spaces, so tools that
+    /// split on white space take a name whole: a space after `const`,
+    /// `raw` or `box` written `:` (those words can't be names, so the form
+    /// stays one-to-one), `, ` as `,`, ` -> ` as `->`: `Pair<i64,str>`,
+    /// `*const:i64`, `fn(i64)->i64`.
+    Symbol,
+}
+
+/// A type's name, in either form: the one function every name of an
+/// instance comes from (milestone U, plan §23.6). An instance's name is
+/// made from its template and arguments, never parsed back.
+pub fn type_name(t: &Type, d: Defs, form: Form) -> String {
+    let mut out = String::new();
+    write_type(&mut out, t, d, form);
+    out
+}
+
+fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
+    use std::fmt::Write;
+    let sym = form == Form::Symbol;
+    // A word before a type: `const `, or `const:` in a symbol.
+    let word = |w: &str| if sym { format!("{w}:") } else { format!("{w} ") };
+    match t {
+        Type::Int(i) => out.push_str(i.name()),
+        Type::F64 => out.push_str("f64"),
+        Type::Bool => out.push_str("bool"),
+        Type::Str => out.push_str("str"),
+        Type::String => out.push_str("String"),
+        Type::Unit => out.push_str("()"),
+        Type::Never => out.push('!'),
+        Type::Error => out.push_str("{error}"),
+        Type::Param(p) => out.push_str(d.params.get(*p).map_or("{param}", |p| p.name.as_str())),
+        Type::Array(e, n) => {
+            let _ = write!(out, "[{n}]");
+            write_type(out, e, d, form);
+        }
+        Type::Slice(e, v) => {
+            out.push_str(&match v {
+                View::Mut => "[]".to_string(),
+                View::Const => format!("[]{}", word("const")),
+                View::Own => format!("{}[]", word("box")),
+                View::Raw => format!("[]{}", word("raw")),
+            });
+            write_type(out, e, d, form);
+        }
+        Type::Ptr(e, v) => {
+            out.push_str(&match v {
+                View::Mut => "*".to_string(),
+                View::Const => format!("*{}", word("const")),
+                View::Own => word("box"),
+                View::Raw => format!("*{}", word("raw")),
+            });
+            write_type(out, e, d, form);
+        }
+        Type::Dyn(e) => {
+            out.push_str("[dyn]");
+            write_type(out, e, d, form);
+        }
+        Type::Fn(ps, r) => {
+            out.push_str("fn(");
+            for (i, p) in ps.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(if sym { "," } else { ", " });
                 }
-                write!(f, ")")?;
-                if **r != Type::Unit {
-                    write!(f, " -> {}", sub(r))?;
-                }
-                Ok(())
+                write_type(out, p, d, form);
             }
-            Type::Ptr(t, View::Mut) => write!(f, "*{}", sub(t)),
-            Type::Ptr(t, View::Const) => write!(f, "*const {}", sub(t)),
-            Type::Ptr(t, View::Own) => write!(f, "box {}", sub(t)),
-            Type::Ptr(t, View::Raw) => write!(f, "*raw {}", sub(t)),
-            Type::Dyn(t) => write!(f, "[dyn]{}", sub(t)),
-            Type::String => write!(f, "String"),
-            Type::Unit => write!(f, "()"),
-            Type::Never => write!(f, "!"),
-            Type::Error => write!(f, "{{error}}"),
+            out.push(')');
+            if **r != Type::Unit {
+                out.push_str(if sym { "->" } else { " -> " });
+                write_type(out, r, d, form);
+            }
+        }
+        // (`get`: the language server may show a type from a table it
+        // hasn't refreshed yet; an instance being made isn't set yet.)
+        Type::Struct(id) => match d.structs.get(*id) {
+            // `Range<T>` (milestone Q2), of a type parameter too.
+            Some(s) if s.generic.is_some() => {
+                let (b, t) = s.generic.as_ref().unwrap();
+                write_inst(out, b.name(), std::slice::from_ref(t), d, form);
+            }
+            // A template (M2 of U's review) is written with its own
+            // parameters, as its fields name it: `Tree<T>`.
+            Some(s) if !sym && s.inst.is_none() && !s.params.is_empty() => {
+                let ps: Vec<Type> = s.params.iter().map(|&p| Type::Param(p)).collect();
+                write_inst(out, &s.name, &ps, d, form);
+            }
+            Some(s) if !sym => out.push_str(&s.name),
+            Some(s) if s.tuple => {
+                out.push('(');
+                for (i, (_, f)) in s.fields.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_type(out, f, d, form);
+                }
+                out.push_str(if s.fields.len() == 1 { ",)" } else { ")" });
+            }
+            Some(s) => match &s.inst {
+                Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
+                None => out.push_str(&s.name),
+            },
+            None => match d.structs.reserved.borrow().get(id) {
+                Some((tm, args)) => write_inst(out, &d.structs[*tm].name, args, d, form),
+                None => out.push_str("{struct}"),
+            },
+        },
+        Type::Enum(id) | Type::Tagged(id) => match d.enums.get(*id) {
+            Some(e) if !sym && e.generic.is_none() && e.inst.is_none() && !e.params.is_empty() => {
+                let ps: Vec<Type> = e.params.iter().map(|&p| Type::Param(p)).collect();
+                write_inst(out, &e.name, &ps, d, form);
+            }
+            Some(e) if !sym => out.push_str(&e.name),
+            Some(e) => match (&e.generic, &e.inst) {
+                (Some((b, args)), _) => write_inst(out, b.name(), args, d, form),
+                (_, Some((tm, args))) => write_inst(out, &d.enums[*tm].name, args, d, form),
+                _ => out.push_str(&e.name),
+            },
+            None => match d.enums.reserved.borrow().get(id) {
+                Some((tm, args)) => write_inst(out, &d.enums[*tm].name, args, d, form),
+                None => out.push_str("{enum}"),
+            },
+        },
+    }
+}
+
+/// `Name<A, B>` (`Name<A,B>` in a symbol).
+fn write_inst(out: &mut String, name: &str, args: &[Type], d: Defs, form: Form) {
+    out.push_str(name);
+    out.push('<');
+    for (i, a) in args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(if form == Form::Symbol { "," } else { ", " });
+        }
+        write_type(out, a, d, form);
+    }
+    out.push('>');
+}
+
+/// Does `t` hold a type parameter anywhere (milestone U): is it one, or
+/// made of one, or a template or abstract instance?
+pub fn has_param(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Param(_) => true,
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => has_param(e, d),
+        Type::Fn(ps, r) => ps.iter().any(|p| has_param(p, d)) || has_param(r, d),
+        Type::Struct(id) => match d.structs.get(*id) {
+            Some(s) if s.tuple => s.fields.iter().any(|(_, f)| has_param(f, d)),
+            Some(s) if s.generic.is_some() => has_param(&s.generic.as_ref().unwrap().1, d),
+            Some(s) => !s.params.is_empty() || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d))),
+            None => d.structs.reserved.borrow().get(id).is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d))),
+        },
+        Type::Enum(id) | Type::Tagged(id) => match d.enums.get(*id) {
+            Some(e) => {
+                !e.params.is_empty()
+                    || e.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d)))
+                    || e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d)))
+            }
+            None => d.enums.reserved.borrow().get(id).is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d))),
+        },
+        _ => false,
+    }
+}
+
+/// The template and type arguments of a struct or enum type (milestone
+/// U): an instance's, or a template's own parameters for the template;
+/// None for any other type.
+pub fn generic_parts(t: &Type, d: &Defs) -> Option<(bool, usize, Vec<Type>)> {
+    match t {
+        Type::Struct(id) => {
+            let s = d.structs.get(*id)?;
+            match &s.inst {
+                Some((tm, a)) => Some((false, *tm, a.clone())),
+                None if !s.params.is_empty() => Some((false, *id, s.params.iter().map(|p| Type::Param(*p)).collect())),
+                None => None,
+            }
+        }
+        Type::Enum(id) | Type::Tagged(id) => {
+            let e = d.enums.get(*id)?;
+            match &e.inst {
+                Some((tm, a)) => Some((true, *tm, a.clone())),
+                None if !e.params.is_empty() => Some((true, *id, e.params.iter().map(|p| Type::Param(*p)).collect())),
+                None => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `t` with each type parameter `p` of `map` replaced by its type
+/// (milestone U): through every type made of it, re-making the instances,
+/// tuples and `Option`s/`Result`s it holds with substituted arguments.
+pub fn subst(t: &Type, map: &[(ParamId, Type)], d: Defs) -> Type {
+    if map.is_empty() || !has_param(t, &d) {
+        return t.clone();
+    }
+    let s = |x: &Type| subst(x, map, d);
+    match t {
+        Type::Param(p) => map.iter().find(|(q, _)| q == p).map_or_else(|| t.clone(), |(_, x)| x.clone()),
+        Type::Array(e, n) => Type::Array(Box::new(s(e)), *n),
+        Type::Slice(e, v) => Type::Slice(Box::new(s(e)), *v),
+        Type::Ptr(e, v) => Type::Ptr(Box::new(s(e)), *v),
+        Type::Dyn(e) => Type::Dyn(Box::new(s(e))),
+        Type::Fn(ps, r) => Type::Fn(ps.iter().map(s).collect(), Box::new(s(r))),
+        Type::Struct(id) if d.structs[*id].tuple => {
+            let elems: Vec<Type> = d.structs[*id].fields.iter().map(|(_, f)| s(f)).collect();
+            Type::Struct(d.structs.tuple(elems, d.enums, d.params))
+        }
+        Type::Struct(id) if d.structs[*id].generic.is_some() => {
+            let (b, a) = d.structs[*id].generic.clone().unwrap();
+            Type::Struct(d.structs.range(b, s(&a)))
+        }
+        Type::Tagged(id) if d.enums[*id].generic.is_some() => {
+            let (b, args) = d.enums[*id].generic.clone().unwrap();
+            Type::Tagged(d.enums.intern(b, args.iter().map(s).collect(), d.structs, d.params))
+        }
+        _ => match generic_parts(t, &d) {
+            Some((false, tm, args)) => Type::Struct(struct_instance(tm, args.iter().map(s).collect(), d)),
+            Some((true, tm, args)) => {
+                let id = enum_instance(tm, args.iter().map(s).collect(), d);
+                d.enums[tm].ty(id)
+            }
+            None => t.clone(),
+        },
+    }
+}
+
+/// The instance `tmpl<args>` of a generic struct (milestone U): the same
+/// id for the same arguments, and the template itself for its own
+/// parameters. Its fields are the template's, substituted (later, while
+/// the templates' fields aren't all known: `Structs::deferred`).
+pub fn struct_instance(tmpl: StructId, args: Vec<Type>, d: Defs) -> StructId {
+    let t = &d.structs[tmpl];
+    if args.len() == t.params.len() && args.iter().zip(&t.params).all(|(a, p)| *a == Type::Param(*p)) {
+        return tmpl;
+    }
+    let key = (tmpl, args);
+    if let Some(&id) = d.structs.insts.borrow().get(&key) {
+        return id;
+    }
+    let (tmpl, args) = key;
+    let id = d.structs.seg.reserve();
+    d.structs.insts.borrow_mut().insert((tmpl, args.clone()), id);
+    d.structs.reserved.borrow_mut().insert(id, (tmpl, args.clone()));
+    let name = type_name(&Type::Struct(id), d, Form::Shown);
+    let deferred = d.structs.deferred.borrow().is_some();
+    let fields = if deferred { Vec::new() } else { struct_inst_fields(tmpl, &args, d) };
+    d.structs.seg.set(id, StructDef { inst: Some((tmpl, args)), ..StructDef::plain(name, fields) });
+    d.structs.reserved.borrow_mut().remove(&id);
+    if let Some(v) = d.structs.deferred.borrow_mut().as_mut() {
+        v.push(id);
+    }
+    id
+}
+
+/// The fields of the instance `tmpl<args>`: the template's, substituted.
+pub fn struct_inst_fields(tmpl: StructId, args: &[Type], d: Defs) -> Vec<(String, Type)> {
+    let map: Vec<(ParamId, Type)> = d.structs[tmpl].params.iter().copied().zip(args.iter().cloned()).collect();
+    d.structs[tmpl].fields.iter().map(|(n, f)| (n.clone(), subst(f, &map, d))).collect()
+}
+
+/// The instance `tmpl<args>` of a generic enum (milestone U), as
+/// `struct_instance`: the template's tag, variants and values, with its
+/// variants' values substituted.
+pub fn enum_instance(tmpl: EnumId, args: Vec<Type>, d: Defs) -> EnumId {
+    let t = &d.enums[tmpl];
+    if args.len() == t.params.len() && args.iter().zip(&t.params).all(|(a, p)| *a == Type::Param(*p)) {
+        return tmpl;
+    }
+    let key = (tmpl, args);
+    if let Some(&id) = d.enums.insts.borrow().get(&key) {
+        return id;
+    }
+    let (tmpl, args) = key;
+    let id = d.enums.seg.reserve();
+    d.enums.insts.borrow_mut().insert((tmpl, args.clone()), id);
+    d.enums.reserved.borrow_mut().insert(id, (tmpl, args.clone()));
+    let name = type_name(&Type::Tagged(id), d, Form::Shown);
+    let deferred = d.enums.deferred.borrow().is_some();
+    let t = &d.enums[tmpl];
+    let mut variants: Vec<VariantDef> = t.variants.iter().map(|v| VariantDef { name: v.name.clone(), value: v.value, fields: Vec::new() }).collect();
+    if !deferred {
+        for (v, fs) in variants.iter_mut().zip(enum_inst_fields(tmpl, &args, d)) {
+            v.fields = fs;
         }
     }
+    d.enums.seg.set(id, EnumDef { name, tag: t.tag, variants, tagged: t.tagged, generic: None, params: Vec::new(), inst: Some((tmpl, args)) });
+    d.enums.reserved.borrow_mut().remove(&id);
+    if let Some(v) = d.enums.deferred.borrow_mut().as_mut() {
+        v.push(id);
+    }
+    id
+}
+
+/// The values of each variant of the instance `tmpl<args>`: the
+/// template's, substituted.
+pub fn enum_inst_fields(tmpl: EnumId, args: &[Type], d: Defs) -> Vec<Vec<Type>> {
+    let map: Vec<(ParamId, Type)> = d.enums[tmpl].params.iter().copied().zip(args.iter().cloned()).collect();
+    d.enums[tmpl].variants.iter().map(|v| v.fields.iter().map(|f| subst(f, &map, d)).collect()).collect()
 }

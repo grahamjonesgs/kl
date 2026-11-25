@@ -61,6 +61,42 @@ pub enum Role {
     Reg,
 }
 
+/// The `impl` block a function is parsed in (milestone R): its type, and
+/// for a generic `impl` (milestone U) its parameters and the type's
+/// arguments as written.
+struct ImplCtx {
+    ty: Ident,
+    generics: Vec<GenericParam>,
+    args: Vec<Ident>,
+}
+
+impl ImplCtx {
+    /// `impl<T> Stack<T>`: `Self` isn't substituted, and the receiver's
+    /// type has arguments.
+    fn generic(&self) -> bool {
+        !self.generics.is_empty() || !self.args.is_empty()
+    }
+
+    /// The type the block is for, written at its name: `Stack`, or
+    /// `Stack<T>` with the `impl`'s parameters.
+    fn own_type(&self) -> TypeExpr {
+        if self.args.is_empty() {
+            return TypeExpr { kind: TypeExprKind::Name(self.ty.name.clone()), span: self.ty.span };
+        }
+        let args = self.args.iter().map(|a| TypeExpr { kind: TypeExprKind::Name(a.name.clone()), span: a.span }).collect();
+        TypeExpr { kind: TypeExprKind::Generic(self.ty.clone(), args), span: self.ty.span }
+    }
+
+    /// Is `t` the block's type, as `self: Self` writes it?
+    fn is_self(&self, t: &TypeExpr) -> bool {
+        match &t.kind {
+            TypeExprKind::Name(n) => *n == self.ty.name || (self.generic() && n == "Self"),
+            TypeExprKind::Generic(n, _) => self.generic() && n.name == self.ty.name,
+            _ => false,
+        }
+    }
+}
+
 /// How deeply expressions, blocks, types, prefix operators and `else if`s
 /// may nest. The parser, the checker and lowering recurse that deep, and
 /// a file of 100 000 nested parentheses would overflow klc's stack (64 MB,
@@ -79,14 +115,15 @@ pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<R
 struct Parser<'a> {
     toks: Vec<Token>,
     pos: usize,
-    /// Each `impl T` header's type (ast::Module::impls).
-    impls: Vec<Ident>,
+    /// Each `impl T` header (ast::Module::impls).
+    impls: Vec<ImplHeader>,
     diags: &'a mut Diags,
     /// Set while parsing the head of `if`, `while` and `for`, where `x {`
     /// starts the body rather than a struct literal (Rust's rule).
     no_struct: bool,
-    /// Parsing the type after `as`: `x as i8 < 0` compares, so only
-    /// `Option` and `Result` take `<` type arguments there.
+    /// Parsing the type after `as`: `x as i8 < 0` compares, so a built-in
+    /// type without parameters takes no `<` type arguments there (milestone
+    /// U; before, only `Option` and `Result` took them).
     in_cast: bool,
     /// Each token's role, for the formatter.
     roles: Vec<Role>,
@@ -228,6 +265,11 @@ impl Parser<'_> {
         matches!(self.peek(), Tok::Ident(k) if k == kw) && matches!(self.peek_at(1), Tok::Ident(_))
     }
 
+    /// `impl Name` or `impl<T> Name<T>` (milestone U).
+    fn at_impl(&self) -> bool {
+        self.at_contextual_item("impl") || (matches!(self.peek(), Tok::Ident(k) if k == "impl") && *self.peek_at(1) == Tok::Lt)
+    }
+
     /// `extern fn` or `export fn` (contextual words: `extern` and `export`
     /// stay ordinary names elsewhere).
     fn at_abi_fn(&self) -> bool {
@@ -260,7 +302,7 @@ impl Parser<'_> {
                 }
                 continue;
             }
-            if self.at_contextual_item("impl") {
+            if self.at_impl() {
                 self.impl_decl(&mut items, &mut broken);
                 continue;
             }
@@ -284,7 +326,7 @@ impl Parser<'_> {
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
-                    _ if self.at_contextual_item("impl") => Some("an `impl` block isn't exported itself: write `pub` before each method other modules may call"),
+                    _ if self.at_impl() => Some("an `impl` block isn't exported itself: write `pub` before each method other modules may call"),
                     _ if self.at_test_fn() => Some("a test belongs to its module and only `klc test` runs it, so it takes no `pub`"),
                     _ => {
                         self.error_here("`fn`, `struct`, `enum`, `let` or `var` after `pub`");
@@ -351,7 +393,7 @@ impl Parser<'_> {
                 _ if self.at_contextual_item("device") => self.device_decl().map(Item::Device),
                 _ if self.at_contextual_item("interrupt") => self.interrupt_decl().map(Item::Interrupt),
                 _ if self.at_every() => self.every_decl().map(Item::Every),
-                _ if self.at_contextual_item("impl") => {
+                _ if self.at_impl() => {
                     // After `pub` (reported).
                     self.impl_decl(&mut items, &mut broken);
                     continue;
@@ -544,7 +586,7 @@ impl Parser<'_> {
                 _ if depth <= 0
                     && (self.at_contextual_item("device")
                         || self.at_contextual_item("union")
-                        || self.at_contextual_item("impl")
+                        || self.at_impl()
                         || self.at_pub()
                         || self.at_contextual_item("use")
                         || self.at_contextual_item("interrupt")
@@ -590,6 +632,13 @@ impl Parser<'_> {
         let shared = if self.at_shared() { Some(self.bump().span) } else { None };
         let mutable = self.bump().tok == Tok::Var;
         let name = self.ident("a variable name")?;
+        if self.at(&Tok::Lt) {
+            self.diags.push(
+                crate::diag::Diag::error(self.span(), format!("a top-level variable can't be generic: `{}` has one type", name.name))
+                    .note(None, "Kl has no generic constants: only functions, structs, enums and `impl` blocks take type parameters"),
+            );
+            return Err(());
+        }
         let ty = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
         if !self.at(&Tok::Eq) {
             self.error_here("`=` and an initial value (variables must be initialised)");
@@ -675,7 +724,7 @@ impl Parser<'_> {
 
     /// A function, of the `impl` block for the type `of` if given (then
     /// its first parameter may be a receiver).
-    fn fn_decl_in(&mut self, of: Option<&Ident>) -> PResult<FnDecl> {
+    fn fn_decl_in(&mut self, of: Option<&ImplCtx>) -> PResult<FnDecl> {
         let unsafe_ = if self.at(&Tok::Unsafe) { Some(self.bump().span) } else { None };
         let abi = match self.peek() {
             Tok::Ident(k) if k == "extern" => FnAbi::Extern(self.bump().span),
@@ -685,6 +734,7 @@ impl Parser<'_> {
         };
         self.expect(&Tok::Fn, "`fn`")?;
         let name = self.ident("a function name")?;
+        let generics = if self.at(&Tok::Lt) { self.generic_params()? } else { Vec::new() };
         if let (Some(at), FnAbi::Extern(_) | FnAbi::Export(_)) = (unsafe_, abi) {
             let why = if matches!(abi, FnAbi::Extern(_)) {
                 "every call of an `extern fn` needs `unsafe` already"
@@ -726,6 +776,7 @@ impl Parser<'_> {
         }
         self.expect(&Tok::RParen, "`)` or `,`")?;
         let ret = if self.eat(&Tok::Arrow) { Some(self.type_expr()?) } else { None };
+        self.no_where()?;
         let body = match abi {
             FnAbi::Extern(at) => {
                 if self.at(&Tok::LBrace) {
@@ -756,8 +807,8 @@ impl Parser<'_> {
             }
             _ => self.block()?,
         };
-        let method = of.map(|t| MethodDecl { ty: t.clone(), recv });
-        Ok(FnDecl { name, public: false, abi, unsafe_, params, variadic, ret, body, method, test: None, attrs: Vec::new() })
+        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone() });
+        Ok(FnDecl { name, public: false, generics, abi, unsafe_, params, variadic, ret, body, method, test: None, attrs: Vec::new() })
     }
 
     /// The `...` of a variadic `extern fn` (milestone Q2), next: last, and
@@ -800,7 +851,7 @@ impl Parser<'_> {
     /// as the parameter `self` of the type it stands for, for a function
     /// of `impl of`. One anywhere else (`first` false, or not in an
     /// `impl`) is reported, and None given for its kind.
-    fn receiver(&mut self, of: Option<&Ident>, first: bool) -> PResult<Receiver> {
+    fn receiver(&mut self, of: Option<&ImplCtx>, first: bool) -> PResult<Receiver> {
         use crate::diag::Diag;
         let var = if self.at(&Tok::Var) { Some(self.bump().span) } else { None };
         let me = self.ident("`self`")?;
@@ -820,24 +871,28 @@ impl Parser<'_> {
             );
             return Ok((written.map(|ty| Param { name: me, ty }), None));
         };
+        // The type the receiver stands for is written nowhere: its name is
+        // the `impl`'s (so the language server's uses of the type are at
+        // `impl Name`, not at `self`), the pointer around it at `self`. A
+        // generic `impl`'s is the type with the `impl`'s parameters,
+        // `Stack<T>` (milestone U).
+        let own_ty = || of.own_type();
         if !first {
             self.diags.push(
                 Diag::error(span, "`self` can only be a method's first parameter")
                     .note(None, "the receiver comes first: `fn name(self, ...)`, `fn name(var self, ...)` or `fn name(self: Self, ...)`"),
             );
-            let ty = written.unwrap_or(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span });
+            let ty = written.unwrap_or(TypeExpr { span, ..own_ty() });
             return Ok((Some(Param { name: me, ty }), None));
         }
-        // The type the receiver stands for is written nowhere: its name is
-        // the `impl`'s (so the language server's uses of the type are at
-        // `impl Name`, not at `self`), the pointer around it at `self`.
         let named = |kind| TypeExpr { kind, span: me.span };
-        let own = || Box::new(TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span: of.span });
+        let own = || Box::new(own_ty());
+        let is_self = |t: &TypeExpr| of.is_self(t);
         let r = match (&var, &written) {
             (None, None) => Recv::Ref,
             (Some(_), None) => Recv::Mut,
-            (None, Some(t)) if matches!(&t.kind, TypeExprKind::Name(n) if *n == of.name) => Recv::Value,
-            (Some(at), Some(t)) if matches!(&t.kind, TypeExprKind::Name(n) if *n == of.name) => {
+            (None, Some(t)) if is_self(t) => Recv::Value,
+            (Some(at), Some(t)) if is_self(t) => {
                 self.diags.push(
                     Diag::error(*at, "a parameter can't be `var`, so neither can `self: Self`")
                         .note(None, "`self: Self` takes the value (a copy, or a move for owners); `var self` is a writable view of the caller's")
@@ -847,8 +902,8 @@ impl Parser<'_> {
             }
             (_, Some(t)) => {
                 let shown = match &t.kind {
-                    TypeExprKind::Ptr(e, ViewKw::Const) if matches!(&e.kind, TypeExprKind::Name(n) if *n == of.name) => Some("write `self` for a read-only view (`*const Self`)"),
-                    TypeExprKind::Ptr(e, ViewKw::Plain) if matches!(&e.kind, TypeExprKind::Name(n) if *n == of.name) => Some("write `var self` for a writable view (`*Self`)"),
+                    TypeExprKind::Ptr(e, ViewKw::Const) if is_self(e) => Some("write `self` for a read-only view (`*const Self`)"),
+                    TypeExprKind::Ptr(e, ViewKw::Plain) if is_self(e) => Some("write `var self` for a writable view (`*Self`)"),
                     _ => None,
                 };
                 let mut d = Diag::error(t.span, "a receiver is `self`, `var self` or `self: Self`")
@@ -863,9 +918,86 @@ impl Parser<'_> {
         let ty = match r {
             Recv::Ref => named(TypeExprKind::Ptr(own(), ViewKw::Const)),
             Recv::Mut => named(TypeExprKind::Ptr(own(), ViewKw::Plain)),
-            Recv::Value => TypeExpr { kind: TypeExprKind::Name(of.name.clone()), span: written.as_ref().map_or(of.span, |t| t.span) },
+            Recv::Value => TypeExpr { span: written.as_ref().map_or(of.ty.span, |t| t.span), ..own_ty() },
         };
         Ok((Some(Param { name: me, ty }), Some((r, span))))
+    }
+
+    /// A list of type parameters, `<T, U: Ord + Copy>` (`<` is next;
+    /// milestone U).
+    fn generic_params(&mut self) -> PResult<Vec<GenericParam>> {
+        use crate::diag::Diag;
+        self.mark(Role::AngleOpen);
+        let open = self.bump().span;
+        let mut out = Vec::new();
+        loop {
+            if self.at_close_angle() {
+                if out.is_empty() {
+                    self.diags.push(Diag::error(open.to(self.span()), "`<>` declares no type parameters").help("leave out `<>`, or name the parameters: `<T>`"));
+                }
+                break;
+            }
+            match self.peek().clone() {
+                Tok::Const => {
+                    self.diags.push(
+                        Diag::error(self.span(), "Kl has no const generics: a type parameter stands for a type, not a value")
+                            .note(None, "an array's length is a constant (`[16]T`); pass a length that varies as a slice, `[]T`"),
+                    );
+                    return Err(());
+                }
+                Tok::Ident(_) => {}
+                _ => {
+                    self.error_here("a type parameter's name");
+                    return Err(());
+                }
+            }
+            let name = self.ident("a type parameter's name")?;
+            let mut span = name.span;
+            let mut bounds = Vec::new();
+            if self.eat(&Tok::Colon) {
+                loop {
+                    let b = self.ident("a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`)")?;
+                    span = span.to(b.span);
+                    bounds.push(b);
+                    if !self.eat(&Tok::Plus) {
+                        break;
+                    }
+                }
+            }
+            if self.at(&Tok::Eq) {
+                self.diags.push(
+                    Diag::error(self.span(), format!("Kl has no default type arguments: `{}` is given at each use, or inferred", name.name))
+                        .note(None, "write the parameter alone, `<T>`; a call infers it from its arguments, and `f.<i64>(...)` names it"),
+                );
+                return Err(());
+            }
+            out.push(GenericParam { name, bounds, span });
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        if !self.at_close_angle() {
+            self.error_here("`>` or `,` after the type parameters");
+            return Err(());
+        }
+        self.close_angle()?;
+        Ok(out)
+    }
+
+    /// `where` after a signature: Kl writes bounds in the parameter list
+    /// (milestone U). Reported, and skipped to the `{` or `;`.
+    fn no_where(&mut self) -> PResult<()> {
+        if !matches!(self.peek(), Tok::Ident(w) if w == "where") {
+            return Ok(());
+        }
+        self.diags.push(
+            crate::diag::Diag::error(self.span(), "Kl has no `where` clauses: it writes bounds in the parameter list, `fn f<T: Ord>`")
+                .note(None, "each bound is on a type parameter, where the parameter is declared: `<T: PartialOrd + Copy>`"),
+        );
+        while !matches!(self.peek(), Tok::LBrace | Tok::Semi | Tok::Eof) {
+            self.bump();
+        }
+        Ok(())
     }
 
     /// `impl Type { fn ... }` (`impl` is next): each function becomes an
@@ -874,11 +1006,52 @@ impl Parser<'_> {
     fn impl_decl(&mut self, items: &mut Vec<Item>, broken: &mut Vec<String>) {
         use crate::diag::Diag;
         self.bump(); // `impl`
+        // `impl<T: Ord> Stack<T>` (milestone U).
+        let generics = if self.at(&Tok::Lt) {
+            match self.generic_params() {
+                Ok(g) => g,
+                Err(()) => {
+                    self.sync_item();
+                    return;
+                }
+            }
+        } else {
+            Vec::new()
+        };
         let Ok(ty) = self.ident("a type name") else {
             self.sync_item();
             return;
         };
-        self.impls.push(ty.clone());
+        let mut args = Vec::new();
+        if self.at(&Tok::Lt) {
+            self.mark(Role::AngleOpen);
+            self.bump();
+            loop {
+                match self.peek() {
+                    Tok::Ident(_) => {
+                        let a = self.ident("a type parameter").expect("at a name");
+                        args.push(a)
+                    },
+                    _ => {
+                        self.diags.push(
+                            Diag::error(self.span(), "an `impl` of a generic type names it with its own parameters: `impl<T> Stack<T>`")
+                                .note(None, "methods belong to the whole generic type, never to one of its instances"),
+                        );
+                        self.sync_item();
+                        return;
+                    }
+                }
+                if !self.eat(&Tok::Comma) || self.at_close_angle() {
+                    break;
+                }
+            }
+            if self.close_angle().is_err() {
+                self.sync_item();
+                return;
+            }
+        }
+        let header = ImplHeader { ty: ty.clone(), generics: generics.clone(), args: args.clone() };
+        self.impls.push(header);
         if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
             self.bump();
             let t = self.bump();
@@ -891,12 +1064,19 @@ impl Parser<'_> {
             self.sync_item();
             return;
         }
+        if self.no_where().is_err() {
+            self.sync_item();
+            return;
+        }
         if !self.at(&Tok::LBrace) {
             self.error_here("`{` and the `impl` block's functions");
             self.sync_item();
             return;
         }
-        // `Self` is the type, everywhere in the block.
+        let ctx = ImplCtx { ty: ty.clone(), generics, args };
+        // `Self` is the type, everywhere in the block; in a generic `impl`
+        // (milestone U), the resolver gives `Self` the type with the
+        // `impl`'s parameters, so the name stays.
         let mut depth = 0usize;
         let mut after_dot = false;
         for t in &mut self.toks[self.pos..] {
@@ -910,7 +1090,7 @@ impl Parser<'_> {
                 }
                 // Not after a `.`: `x.Self` would be a field (refused
                 // elsewhere), not the type.
-                Tok::Ident(n) if n == "Self" && !after_dot => t.tok = Tok::Ident(ty.name.clone()),
+                Tok::Ident(n) if n == "Self" && !after_dot && !ctx.generic() => t.tok = Tok::Ident(ty.name.clone()),
                 _ => {}
             }
             after_dot = t.tok == Tok::Dot;
@@ -931,7 +1111,7 @@ impl Parser<'_> {
                 Tok::Ident(n) => Some(n.clone()),
                 _ => None,
             };
-            match self.fn_decl_in(Some(&ty)) {
+            match self.fn_decl_in(Some(&ctx)) {
                 Ok(mut f) => {
                     f.public = public;
                     items.push(Item::Fn(f));
@@ -983,6 +1163,8 @@ impl Parser<'_> {
             None
         };
         let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
+        let generics = if self.at(&Tok::Lt) { self.generic_params()? } else { Vec::new() };
+        self.no_where()?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
         while !self.at(&Tok::RBrace) {
@@ -1002,12 +1184,13 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, public: false, fields, attrs: Vec::new(), union })
+        Ok(StructDecl { name, public: false, generics, fields, attrs: Vec::new(), union })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {
         self.expect(&Tok::Enum, "`enum`")?;
         let name = self.ident("an enum name")?;
+        let generics = if self.at(&Tok::Lt) { self.generic_params()? } else { Vec::new() };
         let tag = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
         self.expect(&Tok::LBrace, "`{`")?;
         let mut variants = Vec::new();
@@ -1055,7 +1238,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(EnumDecl { name, public: false, tag, variants })
+        Ok(EnumDecl { name, public: false, generics, tag, variants })
     }
 
     /// An integer literal (an address, offset or bit number) and its span.
@@ -1233,10 +1416,19 @@ impl Parser<'_> {
                 Ok(TypeExpr { kind: TypeExprKind::Fn(params, ret), span: start.to(end) })
             }
             Tok::Ident(_) => {
-                let id = self.ident("a type")?;
-                // `Option<T>`, `Result<T, E>`: a built-in generic type (any
-                // other name with `<` is reported by the checker).
-                if self.at(&Tok::Lt) && (!self.in_cast || matches!(id.name.as_str(), "Option" | "Result")) {
+                let mut id = self.ident("a type")?;
+                // `module.Type`: another module's.
+                if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
+                    self.bump();
+                    let t = self.ident("a type")?;
+                    id = Ident { name: format!("{}.{}", id.name, t.name), span: id.span.to(t.span) };
+                }
+                // `Option<T>`, `Result<T, E>`, `Stack<i64>`: a generic type
+                // and its arguments (any other name with `<` is reported by
+                // the checker). After `as`, a built-in type without
+                // parameters isn't one, so `n as i8 < 0` compares
+                // (milestone U).
+                if self.at(&Tok::Lt) && (!self.in_cast || !plain_builtin_type(&id.name)) {
                     self.mark(Role::AngleOpen);
                     self.bump();
                     let mut args = Vec::new();
@@ -1248,12 +1440,6 @@ impl Parser<'_> {
                     }
                     let end = self.close_angle()?;
                     return Ok(TypeExpr { kind: TypeExprKind::Generic(id.clone(), args), span: id.span.to(end) });
-                }
-                // `module.Type`: another module's.
-                if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
-                    self.bump();
-                    let t = self.ident("a type")?;
-                    return Ok(TypeExpr { kind: TypeExprKind::Name(format!("{}.{}", id.name, t.name)), span: id.span.to(t.span) });
                 }
                 Ok(TypeExpr { kind: TypeExprKind::Name(id.name), span: id.span })
             }
@@ -1713,6 +1899,23 @@ impl Parser<'_> {
                     let span = e.span.to(end);
                     e = Expr { kind: ExprKind::Call(Box::new(e), args), span };
                 }
+                // `f::<T>(...)`, Rust's turbofish: Kl's is `f.<T>(...)`
+                // (milestone U). Reported with the fix, and read as that.
+                Tok::Colon if *self.peek_at(1) == Tok::Colon && *self.peek_at(2) == Tok::Lt => {
+                    let colons = self.span().to(self.toks[self.pos + 1].span);
+                    self.diags.push(
+                        crate::diag::Diag::error(colons, "Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`")
+                            .note(None, "Kl writes Rust's `::` as `.` (`E.from_int`, `module.f`), and so Rust's `::<` as `.<`")
+                            .fix("write `.<`", vec![(colons, ".".into())]),
+                    );
+                    self.bump();
+                    self.bump();
+                    e = self.type_args(e)?;
+                }
+                Tok::Dot if *self.peek_at(1) == Tok::Lt => {
+                    self.bump();
+                    e = self.type_args(e)?;
+                }
                 Tok::Dot => {
                     self.bump();
                     // `t.0`: a tuple's element (milestone Q).
@@ -1746,6 +1949,34 @@ impl Parser<'_> {
                 _ => return Ok(e),
             }
         }
+    }
+
+    /// After `e.`: explicit type arguments `<A, B>` (`<` is next;
+    /// milestone U), `max.<i64>`, `Stack.<i64>.new()`.
+    fn type_args(&mut self, e: Expr) -> PResult<Expr> {
+        self.mark(Role::AngleOpen);
+        self.bump();
+        let mut args = Vec::new();
+        loop {
+            if self.at_close_angle() && args.is_empty() {
+                self.error_here("a type (`f.<i64>(...)` gives `f` its type arguments)");
+                return Err(());
+            }
+            args.push(self.type_expr()?);
+            if !self.eat(&Tok::Comma) || self.at_close_angle() {
+                break;
+            }
+        }
+        let end = self.close_angle()?;
+        let span = e.span.to(end);
+        if self.at(&Tok::LBrace) && !self.no_struct && matches!(e.kind, ExprKind::Name(_) | ExprKind::Field(..)) {
+            self.diags.push(
+                crate::diag::Diag::error(span, "a struct literal takes no type arguments: its type comes from its fields' values, or from the type expected")
+                    .help("write `Name { ... }`, and if nothing says its type, give it one: `let s: Stack<i64> = Stack { ... };`"),
+            );
+            return Err(());
+        }
+        Ok(Expr { kind: ExprKind::TypeArgs(Box::new(e), args), span })
     }
 
     /// After `base[`: an index `base[i]` or a slice `base[lo..hi]` or
@@ -2367,6 +2598,16 @@ impl Parser<'_> {
                 let t = self.ident("a struct name")?;
                 self.struct_pattern(Ident { name: format!("{}.{}", m.name, t.name), span: m.span.to(t.span) })?
             }
+            // `Tree.<i64>.Leaf` (milestone U): a pattern's types come from
+            // the value matched.
+            Tok::Ident(_) if *self.peek_at(1) == Tok::Dot && *self.peek_at(2) == Tok::Lt => {
+                let at = self.toks[self.pos + 1].span;
+                self.diags.push(
+                    crate::diag::Diag::error(at.to(self.toks[self.pos + 2].span), "a pattern takes no type arguments: its type is the matched value's")
+                        .help("write the variant without them: `Tree.Leaf`"),
+                );
+                return Err(());
+            }
             Tok::Ident(_) if *self.peek_at(1) == Tok::Dot => {
                 let mut enum_name = self.ident("an enum name")?;
                 self.bump();
@@ -2544,6 +2785,12 @@ fn range_chain(e: Expr) -> ForIter {
 
 /// `Some`, `None`, `Ok` or `Err`: the bare variants of the built-in
 /// generic enums (milestone O).
+/// A built-in type without type parameters (milestone U): after `as`,
+/// such a name followed by `<` is a comparison (`n as i8 < 0`).
+fn plain_builtin_type(n: &str) -> bool {
+    matches!(n, "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "bool" | "f64" | "str" | "String")
+}
+
 fn is_builtin_variant(n: &str) -> bool {
     crate::types::BUILTIN_VARIANTS.iter().any(|(v, _, _)| *v == n)
 }

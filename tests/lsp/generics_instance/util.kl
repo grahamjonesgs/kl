@@ -1,0 +1,3 @@
+pub fn fill<T>() -> u8 {
+    size_of(T)
+}

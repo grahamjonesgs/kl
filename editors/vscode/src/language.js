@@ -531,6 +531,11 @@ class KlLanguageClient {
           return toSymbols(r);
         },
       }),
+      // Go to Symbol in Workspace (Ctrl+T): the declarations of the
+      // program's modules (milestone U's review).
+      vscode.languages.registerWorkspaceSymbolProvider({
+        provideWorkspaceSymbols: async (query, token) => toSymbols(await this.send('workspace/symbol', { query }, token)),
+      }),
       // Format Document, Format Selection and editor.formatOnSave: klc fmt
       // (milestone Z). Edits made for an older version of the document
       // are dropped.

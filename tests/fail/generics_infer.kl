@@ -1,0 +1,58 @@
+// Milestone U: inference of type arguments (plan §23.2), and what may be
+// one (§23.4).
+
+fn id<T>(x: T) -> T {
+    x
+}
+
+fn make<T>() -> Option<T> {
+    None
+}
+
+fn pair<A, B>(a: A, b: B) -> (A, B) {
+    (a, b)
+}
+
+fn first<T>(xs: []const T) -> i64 {
+    xs.len
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+#[repr(align(16))]
+struct Wide {
+    x: i64,
+}
+
+fn main() {
+    let a = make();
+    let b = id(panic("no"));
+    let c = id.<i64, i64>(1);
+    let d = id("text");
+    let n = 1;
+    let e = id(&n);
+    let s: Option<str> = None;
+    let f = id(s);
+    let g = id(());
+    let h: Stack<()> = Stack { items: [] };
+    let i = id(Wide { x: 1 });
+    let j: Option<u8> = make();
+    let k = pair(make.<i64>(), 1);
+    let l = id.<u8>(300);
+}
+
+// error: generics_infer.kl:30:13: error: can't infer `T` for `make`: nothing here says which type it stands for
+// error: generics_infer.kl:31:13: error: can't infer `T` for `id`: nothing here says which type it stands for
+// error: generics_infer.kl:32:13: error: `id` takes 1 type argument (`T`), but 2 were given
+// error: generics_infer.kl:33:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: generics_infer.kl:35:13: error: `*const i64` is a view, and a type parameter stands for a type that can be stored
+// error: generics_infer.kl:37:13: error: `Option<str>` holds a view, and a type parameter stands for a type that can be stored
+// error: generics_infer.kl:38:13: error: `()` holds nothing, so it can't be a type argument
+// error: generics_infer.kl:39:18: error: `()` holds nothing, so it can't be a type argument
+// error: generics_infer.kl:43:21: error: literal 300 is out of range for u8 (0..=255)
+// error: help: give them: `.<TYPE>` after the name (`make` takes `<T>`), or give the result a type (`let x: ... = ...`)
+// no-error: generics_infer.kl:40
+// no-error: generics_infer.kl:41
+// no-error: generics_infer.kl:42

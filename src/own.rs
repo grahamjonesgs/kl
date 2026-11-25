@@ -16,6 +16,13 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     }
 }
 
+/// `check` of the functions `ids` only (milestone U: the instances).
+pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
+    for &id in ids {
+        StaticStrs::new(prog, &prog.funcs[id]).run(diags);
+    }
+}
+
 // ---- static strings --------------------------------------------------------
 
 /// The static-string rule for one function. A `str` local is static when
@@ -223,10 +230,9 @@ impl<'a> StaticStrs<'a> {
             H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) => Some(Why { what: format!("the str {} holds", crate::names::a_type(&crate::types::TypeDisplay { ty: &b.ty, defs: self.prog.defs() }.to_string())), at: None }),
             H::If(_, t, els) => t.tail.as_ref().and_then(|x| self.why(x)).or_else(|| els.as_ref().and_then(|x| self.why(x))),
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
-            H::Call(f, args) => {
+            H::Call(f, _, args) => {
                 let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
-                let ret = self.prog.funcs[*f].ret.clone();
-                let views = crate::types::view_sources(&ps, &ret, &self.prog.defs()).unwrap_or_default();
+                let views = self.prog.sources_of(&self.prog.funcs[*f]);
                 self.why_result(&ps, &views, args, &crate::names::shown(&self.prog.funcs[*f].name))
             }
             H::CallIndirect(fv, args) => match &fv.ty {
@@ -270,9 +276,9 @@ impl<'a> StaticStrs<'a> {
 fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out: &mut Vec<(usize, Option<Option<String>>)>) {
     let shown = |t: &Type| crate::names::a_type(&crate::types::TypeDisplay { ty: t, defs: prog.defs() }.to_string());
     match (p, t) {
-        (hir::Pat::Bind(id), _) => out.push((*id, None)),
+        (hir::Pat::Bind(id, _), _) => out.push((*id, None)),
         // `x @ q` (milestone Q2): x is the whole value too.
-        (hir::Pat::At(id, q), _) => {
+        (hir::Pat::At(id, _, q), _) => {
             out.push((*id, None));
             str_binds(prog, q, t, through, out);
         }
@@ -297,7 +303,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
     // A value at a part: a name there, or a pattern inside it.
     fn part(prog: &Program, q: &hir::Pat, ft: &Type, through: Option<&Type>, out: &mut Vec<(usize, Option<Option<String>>)>, shown: &dyn Fn(&Type) -> String) {
         match q {
-            hir::Pat::Bind(id) => {
+            hir::Pat::Bind(id, _) => {
                 let why = match through {
                     Some(h) => Some(format!("the str {} holds", shown(h))),
                     None if *ft != Type::Str => Some("a String's bytes".to_string()),
@@ -306,8 +312,8 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
                 out.push((*id, Some(why)));
             }
             // `x @ p` (milestone Q2): x as a name here, then p's.
-            hir::Pat::At(id, p) => {
-                part(prog, &hir::Pat::Bind(*id), ft, through, out, shown);
+            hir::Pat::At(id, _, p) => {
+                part(prog, &hir::Pat::Bind(*id, hir::BindMode::Value), ft, through, out, shown);
                 part(prog, p, ft, through, out, shown);
             }
             _ => {
@@ -365,6 +371,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
     match &e.kind {
         H::Int(_)
         | H::Float(_)
+        | H::LayoutOf(..)
         | H::Bool(_)
         | H::Str(_)
         | H::Local(_)
@@ -372,7 +379,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::IrqDisable
         | H::Null
         | H::EmptyGrowable
-        | H::FuncRef(_)
+        | H::FuncRef(..)
         | H::RegRead(_)
         | H::Continue(_) => vec![],
         H::IrqRestore(x)
@@ -396,7 +403,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::Alloc(n) => n.iter().map(|x| E(x)).collect(),
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
-        H::ArrayLit(xs) | H::Call(_, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter().map(E).collect(),
+        H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter().map(E).collect(),
         H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
         H::Atomic(_, p, args, _) => std::iter::once(E(p)).chain(args.iter().map(E)).collect(),
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),

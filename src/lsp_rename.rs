@@ -120,6 +120,7 @@ pub(super) fn def_name(a: &Analysis, def: &Def) -> Option<String> {
         Def::Reg(r) => ix.regs.get(*r)?.name.clone(),
         Def::RegField(r, i) => ix.regs.get(*r)?.fields.get(*i)?.name.clone(),
         Def::Builtin(b) => b.to_string(),
+        Def::Param(p) => ix.params.get(*p)?.name.clone(),
     })
 }
 
@@ -160,6 +161,7 @@ fn words(a: &Analysis, def: &Def) -> String {
         Def::Device(_) => format!("the device `{name}`{at}"),
         Def::Reg(_) | Def::RegField(..) => format!("the register `{name}`{at}"),
         Def::Builtin(b) => format!("the built-in `{b}`"),
+        Def::Param(_) => format!("the type parameter `{name}`{at}"),
     }
 }
 
@@ -249,7 +251,7 @@ fn label_expr(e: &ast::Expr, stack: &mut Vec<usize>, out: &mut Vec<LabelInfo>) {
     match &e.kind {
         E::Int(_) | E::Float(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Layout(..) => {}
         E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) => sub(x, stack, out),
-        E::Field(x, _) => sub(x, stack, out),
+        E::Field(x, _) | E::TypeArgs(x, _) => sub(x, stack, out),
         E::Alloc(_, n) => {
             if let Some(n) = n {
                 sub(n, stack, out);
@@ -525,7 +527,7 @@ fn occurrences(a: &Analysis, def: &Def, name: &str) -> Vec<Span> {
     };
     if let Some(k) = ty_key {
         // Every `impl T` header, an empty block's too.
-        spans.extend(a.module.impls.iter().filter(|t| mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span));
+        spans.extend(a.module.impls.iter().map(|h| &h.ty).filter(|t| mods.key(&t.name, t.span.lo) == k.as_str()).map(|t| t.span));
     }
     // `use m.{x}` of a module's item.
     let item_key = match def {
@@ -685,6 +687,28 @@ fn clash(a: &Analysis, def: &Def, old: &str, new: &str, occ: &[Span]) -> Result<
                 return Err(format!("{pre}: `{}` already has a function `{new}` ({}), so `{}.{new}` would mean two things", e.name, place(a, g.span.lo), e.name));
             }
         }
+        // A type parameter (milestone U): no other of its item's, no
+        // built-in type, bound or `Self`, no item its module sees.
+        Def::Param(p) => {
+            let pd = &ix.params[*p];
+            // Its list's, and a method's and its `impl`'s together.
+            let mut sibs: Vec<usize> = (0..ix.params.len()).filter(|&q| ix.params[q].of == pd.of).collect();
+            for f in ix.funcs.iter().filter(|f| f.generics.contains(p)) {
+                sibs.extend(f.generics.iter().copied());
+            }
+            if let Some(q) = sibs.iter().map(|&q| &ix.params[q]).find(|q| q.name == new) {
+                return Err(format!("{pre}: its item already has a type parameter `{new}` ({})", place(a, q.span.lo)));
+            }
+            if crate::types::Bound::from_name(new).is_some() {
+                return Err(format!("{pre}: `{new}` is the name of a bound (a trait from milestone W on)"));
+            }
+            if crate::types::IntTy::from_name(new).is_some() || matches!(new, "bool" | "f64" | "str" | "String" | "Option" | "Result" | "Range" | "RangeInclusive" | "Self") {
+                return Err(format!("{pre}: `{new}` is a built-in type"));
+            }
+            if let Some(it) = item_seen(pd.span.lo) {
+                return Err(format!("{pre}: `{new}` already names {it}"));
+            }
+        }
         // A module's item: a function, type or top-level variable.
         _ => {
             let Some(decl) = def_span(a, def) else { return Ok(()) };
@@ -741,7 +765,7 @@ fn parts(e: &ast::Expr) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
     let mut bs: Vec<&ast::Block> = Vec::new();
     match &e.kind {
         E::Int(_) | E::Float(_) | E::Char(_) | E::Bool(_) | E::Str(_) | E::Name(_) | E::Null | E::Unit | E::Continue(_) | E::Layout(..) => {}
-        E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) | E::Field(x, _) => xs.push(x),
+        E::AddrOf(x) | E::Deref(x) | E::Unary(_, x) | E::Try(x) | E::Cast(x, _) | E::Field(x, _) | E::TypeArgs(x, _) => xs.push(x),
         E::Alloc(_, n) => xs.extend(n.as_deref()),
         E::StructLit { fields, .. } => xs.extend(fields.iter().map(|(_, v)| v)),
         E::ArrayLit(v) | E::Tuple(v) => xs.extend(v.iter()),
@@ -827,7 +851,7 @@ fn block_parts(b: &ast::Block) -> (Vec<&ast::Expr>, Vec<&ast::Block>) {
 /// declarations, `impl T` headers, devices, handlers' headers and the
 /// units of `wait change ... within T ms`.
 fn syntax_spans(a: &Analysis) -> Vec<Span> {
-    let mut out: Vec<Span> = a.module.impls.iter().map(|t| t.span).collect();
+    let mut out: Vec<Span> = a.module.impls.iter().map(|h| h.ty.span).collect();
     for m in &a.module.mods.list {
         out.extend(m.uses.iter().map(|(_, _, sp)| *sp));
         out.extend(m.imports.values().map(|(_, sp)| *sp));

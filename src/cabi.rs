@@ -249,9 +249,23 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
     let show = |t: &Type| TypeDisplay { ty: t, defs: *d }.to_string();
     let no = |why: String, help: &str| Some((why, help.to_string()));
     match t {
+        // An instance of a generic type (milestone U) has no C name: its
+        // name is `Wrap<i64>` (the review's M2). C sees a type by a name
+        // it declares, so the program declares one (as a generic function
+        // has a wrapper per type, D14).
+        Type::Struct(id) if d.structs[*id].inst.is_some() && !d.structs[*id].tuple => {
+            let tmpl = &d.structs[d.structs[*id].inst.as_ref().unwrap().0].name;
+            no(format!("{} is an instance of the generic struct `{}`, which has no C name", show(t), crate::names::shown(tmpl)), "declare a non-generic struct with the same fields: C sees it by its name")
+        }
+        Type::Enum(id) | Type::Tagged(id) if d.enums[*id].inst.is_some() => {
+            let tmpl = &d.enums[d.enums[*id].inst.as_ref().unwrap().0].name;
+            no(format!("{} is an instance of the generic enum `{}`, which has no C name", show(t), crate::names::shown(tmpl)), "declare a non-generic enum with the same variants: C sees it by its name")
+        }
         Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Error | Type::Never => None,
         Type::Unit if pos == Pos::Result => None,
         Type::Unit => no("() has no C type".into(), "leave it out"),
+        // (A generic function can't be an `extern` or `export fn`.)
+        Type::Param(_) => no("a type parameter has no C type".into(), "write a function for each type"),
         // A raw pointer is opaque to C: whatever it points to.
         Type::Ptr(_, View::Raw) => None,
         Type::Ptr(e, View::Mut | View::Const) => problem_in(e, Pos::Memory, d, seen)
@@ -342,7 +356,7 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             for (n, ft) in &def.fields {
                 if let Some((why, help)) = problem_in(ft, Pos::Memory, d, seen) {
                     seen.pop();
-                    return Some((format!("struct `{}` has no C layout: its field `{n}` is {}, and {why}", def.name, show(ft)), help));
+                    return Some((format!("{} `{}` has no C layout: its field `{n}` is {}, and {why}", if def.union { "union" } else { "struct" }, def.name, show(ft)), help));
                 }
             }
             seen.pop();

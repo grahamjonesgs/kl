@@ -1,0 +1,157 @@
+//! Unit tests of generics (milestone U, plan §23.11): the shared
+//! predicates against the operations they stand for, type names in both
+//! forms, instances interned once, and the instances' order.
+
+use crate::check::ops;
+use crate::driver::{front_end, Front};
+use crate::modules::Files;
+use crate::target::{Mmio, Target};
+use crate::types::{type_name, Bound, Form, Type};
+
+fn compile(text: &str) -> Front {
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    front_end("t.kl".into(), text.to_string(), Target::X86_64Linux, Mmio::Mock, &files, false)
+}
+
+/// The declarations the probes use.
+const DECLS: &str = "use os;\nstruct Point { x: i64, y: i64 }\nstruct Named { s: String }\nstruct Raw { r: []raw u8 }\nunion U { a: u32, b: f64 }\nenum E { A, B }\nenum Tag { N(i64), S(String) }\nstruct File2 { f: os.File }\n";
+
+/// The types probed (storable ones: a type argument is never a view).
+const TYPES: &[&str] = &[
+    "i64", "u8", "f64", "bool", "String", "[2]u8", "[2]f64", "[dyn]i64", "box i64", "box []u8", "Point", "Named", "Raw", "U", "E", "Tag", "Option<i64>", "Option<f64>",
+    "Result<i64, String>", "(i64, String)", "(f64,)", "os.File", "File2", "*raw u8", "[]raw u8", "fn(i64) -> i64",
+];
+
+/// The type `ty` stands for, in a program with `DECLS`.
+fn probe_type(ty: &str) -> (Front, Type) {
+    let f = compile(&format!("{DECLS}fn probe(x: *const {ty}) {{}}\nfn main() {{}}\n"));
+    let prog = f.prog.as_ref().unwrap_or_else(|| panic!("{ty}: {}", f.diags.render_all(&f.src)));
+    let p = prog.funcs.iter().find(|g| g.name == "probe").unwrap();
+    let Type::Ptr(t, _) = p.locals[p.params[0]].ty.clone() else { unreachable!() };
+    (f, *t)
+}
+
+/// Does the operation compile on a `ty` (outside `unsafe`)?
+fn compiles(body: &str, ty: &str) -> bool {
+    let f = compile(&format!("{DECLS}fn op(a: *const {ty}, b: *const {ty}) {{ {body}; }}\nfn main() {{}}\n"));
+    !f.diags.has_errors()
+}
+
+/// `satisfies(t, B)` exactly when the operation `B` stands for compiles on
+/// a `t` (plan §23.11; D20: the bounds are the operations' own decisions).
+#[test]
+fn predicates_are_the_operations() {
+    let ops: &[(Bound, &str)] = &[(Bound::PartialEq, "let _ = *a == *b"), (Bound::PartialOrd, "let _ = *a < *b"), (Bound::Clone, "let c = clone(*a)"), (Bound::Display, "print(*a)"), (Bound::Debug, "assert(true)")];
+    let mut bad = Vec::new();
+    for ty in TYPES {
+        let (f, t) = probe_type(ty);
+        let prog = f.prog.as_ref().unwrap();
+        let d = prog.defs();
+        for (b, body) in ops {
+            let sat = ops::satisfies(&t, *b, &d, true).is_ok();
+            let ok = compiles(body, ty);
+            // `clone` makes an owner the operation must free: a leak, not
+            // an error; nothing else differs.
+            if sat != ok {
+                bad.push(format!("{ty}: {} says {sat}, the operation {ok}", b.name()));
+            }
+        }
+        // Copy: a value used twice.
+        let copies = ops::satisfies(&t, Bound::Copy, &d, true).is_ok();
+        let f2 = compile(&format!("{DECLS}fn op(a: {ty}) {{ let b = a; let c = a; }}\nfn main() {{}}\n"));
+        if copies == f2.diags.has_errors() {
+            bad.push(format!("{ty}: Copy says {copies}, using it twice {}", !f2.diags.has_errors()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// `Eq` and `Ord` are `PartialEq` and `PartialOrd` without f64.
+#[test]
+fn eq_and_ord_exclude_f64() {
+    for (ty, eq, ord) in [("i64", true, true), ("f64", false, false), ("String", true, true), ("[2]f64", false, false), ("Point", true, false), ("Option<f64>", false, false)] {
+        let (f, t) = probe_type(ty);
+        let d = f.prog.as_ref().unwrap().defs();
+        assert_eq!(ops::satisfies(&t, Bound::Eq, &d, true).is_ok(), eq, "{ty} Eq");
+        assert_eq!(ops::satisfies(&t, Bound::Ord, &d, true).is_ok(), ord, "{ty} Ord");
+    }
+}
+
+/// Type names: the symbol form has no spaces and tells types apart
+/// (one-to-one on a list of types), the shown form is the messages'.
+#[test]
+fn type_names_both_forms() {
+    let tys = ["*const i64", "*i64", "*raw i64", "box i64", "[]const u8", "[]u8", "[]raw u8", "box []u8", "fn(i64) -> i64", "fn(i64)", "(i64, u8)", "(i64,)", "Option<(i64, u8)>", "Point"];
+    let mut seen = Vec::new();
+    for ty in tys {
+        let f = compile(&format!("{DECLS}fn probe(x: {ty}) {{}}\nfn main() {{}}\n"));
+        let prog = f.prog.as_ref().unwrap_or_else(|| panic!("{ty}: {}", f.diags.render_all(&f.src)));
+        let p = prog.funcs.iter().find(|g| g.name == "probe").unwrap();
+        let t = p.locals[p.params[0]].ty.clone();
+        let d = prog.defs();
+        assert_eq!(type_name(&t, d, Form::Shown), ty);
+        let s = type_name(&t, d, Form::Symbol);
+        assert!(!s.contains(' '), "{s}");
+        assert!(!seen.contains(&s), "{s} twice");
+        seen.push(s);
+    }
+}
+
+/// An instance is made once per argument list (the same id for
+/// `Stack<i64>` written twice), a recursive one refers to itself, and a
+/// template with its own parameters is itself.
+#[test]
+fn instances_interned() {
+    let f = compile("struct Stack<T> { items: [dyn]T }\nenum Tree<T> { Leaf, Node(box Tree<T>, T) }\nfn a(s: Stack<i64>, t: Tree<i64>) {}\nfn b(s: Stack<i64>, t: Stack<u8>) {}\nfn main() {}\n");
+    let prog = f.prog.as_ref().unwrap_or_else(|| panic!("{}", f.diags.render_all(&f.src)));
+    let ty = |name: &str, k: usize| {
+        let g = prog.funcs.iter().find(|g| g.name == name).unwrap();
+        g.locals[g.params[k]].ty.clone()
+    };
+    assert_eq!(ty("a", 0), ty("b", 0));
+    assert_ne!(ty("b", 0), ty("b", 1));
+    let Type::Tagged(tree) = ty("a", 1) else { panic!() };
+    let node = &prog.enums[tree].variants[1].fields[0];
+    assert_eq!(*node, Type::Ptr(Box::new(Type::Tagged(tree)), crate::types::View::Own));
+    let tmpl = prog.structs.iter().position(|s| s.name == "Stack").unwrap();
+    assert_eq!(prog.structs[tmpl].inst, None);
+    assert_eq!(crate::types::struct_instance(tmpl, vec![Type::Param(prog.structs[tmpl].params[0])], prog.defs()), tmpl);
+}
+
+/// Instances are made in the order first reached, with symbols made of
+/// their parts, and the IR of a generic program is the same each time.
+#[test]
+fn instance_order_and_symbols() {
+    let text = "fn id<T>(x: T) -> T { x }\nstruct P<T> { v: T }\nimpl<T> P<T> { fn get<U: Copy>(self, u: U) -> U { u } }\nfn main() { let a = id(1); let b = id(true); let c = id(2); let p = P { v: 1 }; print(a, b, c, p.get(1.5), \"\\n\"); }\n";
+    let f = compile(text);
+    let prog = f.prog.as_ref().unwrap_or_else(|| panic!("{}", f.diags.render_all(&f.src)));
+    let syms: Vec<&str> = prog.funcs.iter().filter_map(|g| g.sym.as_ref().map(|s| s.0.as_str())).collect();
+    assert_eq!(syms, ["\"kl::id<i64>\"", "\"kl::id<bool>\"", "\"kl::P<i64>.get<f64>\""]);
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    let ll = |_: usize| crate::driver::compile_text("t.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files).unwrap().ll;
+    assert_eq!(ll(0), ll(1));
+}
+
+/// The built-ins page's "Bounds" group (doc_builtins.rs) names example
+/// types that have each bound and some that don't: each is what the
+/// bound's predicate says, so the text can't drift from the code.
+#[test]
+fn bound_docs_examples() {
+    let mut bad = Vec::new();
+    for b in Bound::ALL {
+        let entry = crate::doc_builtins::BUILTINS.iter().find(|x| x.id == format!("bound.{}", b.name())).unwrap_or_else(|| panic!("no entry for {}", b.name()));
+        let line = entry.doc.lines().find(|l| l.starts_with("Examples: ")).expect("an examples line");
+        let (has, hasnt) = line.split_once(" have it").unwrap();
+        let names = |s: &str| s.split('`').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>();
+        for (ty, want) in names(has).into_iter().map(|t| (t, true)).chain(names(hasnt).into_iter().map(|t| (t, false))) {
+            let (f, t) = probe_type(&ty);
+            let d = f.prog.as_ref().unwrap().defs();
+            if ops::satisfies(&t, b, &d, true).is_ok() != want {
+                bad.push(format!("{}: {ty} should {}have it", b.name(), if want { "" } else { "not " }));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

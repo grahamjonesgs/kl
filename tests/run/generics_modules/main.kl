@@ -1,0 +1,26 @@
+// Milestone U: a module's generic code used from the program and from
+// another module (the same instance from both: one `largest<i64>`); a
+// private type as a type argument; another module's type as one, in
+// what is printed, in a panic's message and in the instances' names.
+use coll;
+use geo;
+
+fn main() {
+    var ps = geo.corners();
+    print(ps.len(), " ", ps.at(1), " ", ps, "\n");
+    let xs = [3, 11, 4];
+    print(coll.largest(xs[..]), " ", geo.widest(xs[..]), " ", geo.secrets(), "\n");
+    var s: coll.Stack<coll.Stack<u8>> = coll.Stack.new();
+    s.push(coll.Stack.new());
+    print(s, "\n");
+    free(take(&s.items[0].items));
+    free(s.items);
+    let p = ps.at(5);
+    print(p, "\n");
+}
+
+// exit: 101
+// out: 2 Point { x: 2, y: 3 } Stack { items: [Point { x: 0, y: 0 }, Point { x: 2, y: 3 }] }
+// out: 11 11 8
+// out: Stack { items: [Stack { items: [] }] }
+// stderr: index 5 of a stack of 2

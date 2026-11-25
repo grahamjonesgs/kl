@@ -1,0 +1,31 @@
+// A module of generic items, some of them private.
+
+pub struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    pub fn new() -> Self {
+        Stack { items: [] }
+    }
+
+    fn secret(self) -> i64 {
+        self.items.len
+    }
+}
+
+fn hidden<T>(x: T) -> T {
+    x
+}
+
+pub fn shown<T>(x: T) -> T {
+    x
+}
+
+struct Private {
+    x: i64,
+}
+
+pub fn leak<T>(x: T) -> Private {
+    Private { x: 1 }
+}

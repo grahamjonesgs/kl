@@ -60,14 +60,21 @@ use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
 use crate::types::{owns, view_like, view_writes, Type, View};
 
 pub fn check(prog: &Program, diags: &mut Diags) {
+    let all: Vec<usize> = (0..prog.funcs.len()).collect();
+    check_funcs(prog, &all, diags);
+}
+
+/// `check` of the functions `ids` only (milestone U: the instances).
+pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
+    for f in ids.iter().map(|&i| &prog.funcs[i]).filter(|f| !f.bodiless()) {
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
         crate::loans::Loans::new(prog, f, &cfg).run(&mut out);
+        drops(prog, f, &cfg, &mut out);
     }
     // A deferred statement is in the graph once for each way out of its
     // block: report each problem once.
@@ -206,6 +213,19 @@ pub enum Ev {
     Args(Vec<(Var, bool)>, Span),
     /// The view in `Var` is returned.
     Ret(Var, Span),
+    /// A local whose value a `match` arm takes apart (milestone U's drop
+    /// warning: it holds nothing unmoved after).
+    Consumed(LocalId),
+    /// `take` left the zero value, which owns nothing, at the place this
+    /// key names (`place_key`): until a write or a call, assigning to it
+    /// drops nothing (milestone U's drop warning, the review's m1).
+    Emptied(String),
+    /// A value owning memory only through a type parameter is overwritten
+    /// at the place `key` names (if it has one): the drop warning `warn`,
+    /// unless `take` emptied the place.
+    Overwrite { key: Option<String>, warn: Diag },
+    /// A `return` (or `?`) leaves the function here.
+    Exit(Span),
 }
 
 pub struct Block {
@@ -531,6 +551,16 @@ impl<'a> Builder<'a> {
                     return;
                 }
                 let pl = self.place(p);
+                // A value owning memory only through a type parameter,
+                // overwritten in a place reached through a view or an index
+                // (milestone U, D23): the old one leaks for an owner.
+                if !matches!(pl, Place::Path(Path { root: Root::Local(_), .. }))
+                    && let Some(q) = dropped_param(&p.ty, self.prog)
+                {
+                    let t = crate::types::TypeDisplay { ty: &p.ty, defs: self.prog.defs() }.to_string();
+                    let warn = drop_warning(self.prog, Diag::warning(p.span, format!("the `{t}` here is overwritten without being moved")), q);
+                    self.emit(Ev::Overwrite { key: place_key(p), warn });
+                }
                 self.write(pl.clone(), p.span, WriteKind::Assign);
                 if let Some(v) = v {
                     self.emit(Ev::Use(v, x.span));
@@ -545,6 +575,14 @@ impl<'a> Builder<'a> {
             Stmt::Defer(inner) => self.defers.last_mut().unwrap().push(inner),
             Stmt::Expr(x) => {
                 self.expr(x, Mode::Value);
+                // A value owning memory only through a type parameter,
+                // discarded (milestone U, D23): it leaks for an owner.
+                if !is_place(x)
+                    && let Some(p) = dropped_param(&x.ty, self.prog)
+                {
+                    let t = crate::types::TypeDisplay { ty: &x.ty, defs: self.prog.defs() }.to_string();
+                    self.errors.push(drop_warning(self.prog, Diag::warning(x.span, format!("this value ({}) is discarded without being moved", crate::names::a_code(&t))), p));
+                }
             }
         }
     }
@@ -697,7 +735,7 @@ impl<'a> Builder<'a> {
         // evaluate the parts, and a view-typed result of theirs (a str
         // literal, null) views nothing: static.
         let _done: Option<()> = match &e.kind {
-            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(_) | H::IrqDisable | H::RegRead(_) => None,
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
                 let p = self.place(x);
@@ -790,6 +828,21 @@ impl<'a> Builder<'a> {
                 None
             }
             H::Free(x) => {
+                // `free` is shallow (milestone D): what a box holds isn't
+                // freed. A generic body can't free a `T`, so freeing a box
+                // of one, unless its value was moved out or taken, leaks
+                // for an owner (milestone U, D23; the review's m3). (Not
+                // for an array: emptying one by `take`ing every element,
+                // then freeing it, is how a generic container gives its
+                // elements back, and isn't tracked element by element.)
+                if let Type::Ptr(t, View::Own) = &x.ty
+                    && let Some(q) = dropped_param(t, self.prog)
+                {
+                    let shown = crate::types::TypeDisplay { ty: t, defs: self.prog.defs() }.to_string();
+                    let warn = drop_warning(self.prog, Diag::warning(e.span, format!("`free` frees the box, not the `{shown}` in it")), q);
+                    let key = place_key(x).map(|k| format!("*{k}"));
+                    self.emit(Ev::Overwrite { key, warn });
+                }
                 if is_place(x) && owns(&x.ty, &self.prog.defs()) && !matches!(&x.kind, H::Local(id) if self.local_var[*id].is_some()) {
                     let p = self.place(x);
                     self.mov(p, x, true);
@@ -898,10 +951,12 @@ impl<'a> Builder<'a> {
                 }
                 None
             }
-            H::Call(f, args) => {
+            H::Call(f, _, args) => {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
-                let sources = crate::types::view_sources(&params, &e.ty, &self.prog.defs()).unwrap_or_default();
+                // The callee's own signature, never its parameters with the
+                // call's substituted result (the review's B1).
+                let sources = self.prog.sources_of(fd);
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).
@@ -1038,6 +1093,9 @@ impl<'a> Builder<'a> {
                 if let (Some(v), true) = (v, self.view_like(&self.f.ret)) {
                     self.emit(Ev::Ret(v, x.as_ref().unwrap().span));
                 }
+                // (Where the function's locals are dropped, for the drop
+                // warning.)
+                self.emit(Ev::Exit(e.span));
                 let exit = self.exit;
                 self.goto(exit);
                 None
@@ -1072,6 +1130,9 @@ impl<'a> Builder<'a> {
             H::Take(p) => {
                 let v = self.view(p);
                 self.write(Place::View(v, Vec::new()), e.span, WriteKind::Take);
+                if let Some(k) = taken_key(p) {
+                    self.emit(Ev::Emptied(k));
+                }
                 self.emit(Ev::Use(v, e.span));
                 None
             }
@@ -1352,6 +1413,14 @@ impl<'a> Builder<'a> {
             for (p, x, _) in moves {
                 self.mov(p, x, false);
             }
+            // A local matched by value: what an arm doesn't bind is a part
+            // the variant doesn't hold, or one the arm drops; the drop
+            // warning (milestone U) takes the local as given up here.
+            if let H::Local(id) = s.kind
+                && sv.is_none()
+            {
+                self.emit(Ev::Consumed(id));
+            }
             let v = self.expr(&arm.body, mode);
             self.collect(r, v);
             self.goto(join);
@@ -1470,9 +1539,9 @@ impl<'a> Builder<'a> {
     /// type, in order.
     fn binds_at(&self, p: &Pat, t: &Type, projs: &mut Vec<Proj>, out: &mut Vec<(LocalId, Vec<Proj>, Type)>) {
         match (p, t) {
-            (Pat::Bind(id), _) => out.push((*id, projs.clone(), t.clone())),
+            (Pat::Bind(id, _), _) => out.push((*id, projs.clone(), t.clone())),
             // `x @ q` (milestone Q2): x at this place, then q's names.
-            (Pat::At(id, q), _) => {
+            (Pat::At(id, _, q), _) => {
                 out.push((*id, projs.clone(), t.clone()));
                 self.binds_at(q, t, projs, out);
             }
@@ -1517,7 +1586,7 @@ fn has_str(p: &Pat) -> bool {
     match p {
         Pat::Str(_) => true,
         Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().any(has_str),
-        Pat::At(_, q) => has_str(q),
+        Pat::At(_, _, q) => has_str(q),
         _ => false,
     }
 }
@@ -1742,11 +1811,37 @@ impl<'a> Moves<'a> {
         sites.dedup();
         for (s, f) in sites.iter().take(3) {
             let how = if *f { "freed" } else { "moved" };
-            let when = if s.lo >= span.lo { ", on an earlier pass through the loop" } else { "" };
+            // A move after the use in the source comes first in a loop, or
+            // in the order of evaluation (`a == id(a)`: the right side
+            // runs before the left one is read; the review's n6).
+            let when = match s.lo >= span.lo {
+                true if in_one_loop(&self.f.body, *s, span) => ", on an earlier pass through the loop",
+                true => ", before this use is evaluated",
+                false => "",
+            };
             d = d.note(Some(*s), format!("`{qn}` is {how} here{when}"));
         }
         let ty = self.path_ty(q);
         let t = crate::types::TypeDisplay { ty: &ty, defs: self.prog.defs() }.to_string();
+        // A type parameter without `Copy` (milestone U): it may own memory.
+        if !freed
+            && let Err(crate::check::ops::Why::Bound(p, b)) = crate::check::ops::copies(&ty, &self.prog.defs())
+        {
+            let pd = &self.prog.params[p];
+            let n = &pd.name;
+            let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
+            let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+            out.push(
+                d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so {} may own memory (a String, a `[dyn]` array), and using it moves it", crate::names::a_code(n)))
+                    .help(if pd.bounds.has(crate::types::Bound::Clone) {
+                        format!("require `{n}: Copy`, or copy it with `clone({qn})`")
+                    } else {
+                        format!("require `{n}: Copy`, or copy it with `clone({qn})` (with `{n}: Clone`)")
+                    })
+                    .fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]),
+            );
+            return;
+        }
         let help = if freed {
             format!("after `free`, `{qn}` has no value: give it a new one (`{qn} = ...`) before using it again")
         } else if self.prog.os && t == "os.File" {
@@ -1800,6 +1895,17 @@ pub fn rpo(cfg: &Cfg) -> Vec<usize> {
         *o = next;
     }
     order
+}
+
+/// Is there a loop in `b` holding both spans?
+fn in_one_loop(b: &hir::Block, x: Span, y: Span) -> bool {
+    let mut found = false;
+    crate::own::walk_block(b, &mut |e| {
+        if matches!(e.kind, H::While(..) | H::Loop(_) | H::ForRange(..) | H::ForEach(..)) && e.span.lo <= x.lo.min(y.lo) && e.span.hi >= x.hi.max(y.hi) {
+            found = true;
+        }
+    }, &mut |_| {});
+    found
 }
 
 /// The type of a part of a value of type `t`.
@@ -1883,4 +1989,235 @@ fn param_target(prog: &Program, t: &Type) -> Type {
         [ref one] => one.clone(),
         _ => Type::Error,
     }
+}
+
+// ---- values a generic body drops (milestone U) ---------------------------
+
+/// The overwrite warnings (`Ev::Overwrite`), but at a place `take` has
+/// emptied on every path to it, with no write or call since (a dataflow of
+/// "must be empty"; the review's m1: `let old = take(&p.a); p.a = v;` is
+/// the idiom chapter 6 recommends, and drops nothing).
+fn overwrites(cfg: &Cfg, order: &[usize], out: &mut Vec<Diag>) {
+    if !cfg.blocks.iter().any(|b| b.evs.iter().any(|e| matches!(e, Ev::Overwrite { .. }))) {
+        return;
+    }
+    let step = |st: &mut BTreeSet<String>, ev: &Ev, out: &mut Option<&mut Vec<Diag>>| match ev {
+        Ev::Emptied(k) => {
+            st.insert(k.clone());
+        }
+        // A local written (a `let`, an assignment) changes only the places
+        // reached from it; any other write, or a call, may fill any.
+        Ev::Write { place: Place::Path(Path { root: Root::Local(id), .. }), .. } => {
+            let root = format!("l{id}");
+            // (Also a key indexed by that local.)
+            st.retain(|k| !k.split(|c: char| !c.is_ascii_alphanumeric()).any(|t| t == root));
+        }
+        Ev::Write { .. } | Ev::Call(..) => st.clear(),
+        // A box's value moved out (`let v = *b;`): nothing left to drop.
+        Ev::Move { place: Place::Path(Path { root: Root::Local(id), proj }), .. } if proj[..] == [Proj::Deref] => {
+            st.insert(format!("*l{id}"));
+        }
+        Ev::Overwrite { key, warn } => {
+            if let Some(o) = out.as_deref_mut()
+                && !key.as_ref().is_some_and(|k| st.contains(k))
+            {
+                o.push(warn.clone());
+            }
+        }
+        _ => {}
+    };
+    let n = cfg.blocks.len();
+    let mut states: Vec<Option<BTreeSet<String>>> = vec![None; n];
+    states[0] = Some(BTreeSet::new());
+    let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
+    while let Some((_, b)) = work.pop_first() {
+        let mut st = states[b].clone().unwrap();
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut None);
+        }
+        for &s in &cfg.blocks[b].succ {
+            let changed = match &mut states[s] {
+                None => {
+                    states[s] = Some(st.clone());
+                    true
+                }
+                Some(old) => {
+                    let before = old.len();
+                    old.retain(|k| st.contains(k));
+                    old.len() != before
+                }
+            };
+            if changed {
+                work.insert((order[s], s));
+            }
+        }
+    }
+    for (b, st) in states.iter().enumerate() {
+        let Some(st) = st else { continue };
+        let mut st = st.clone();
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut Some(&mut *out));
+        }
+    }
+}
+
+/// The type parameter without `Copy` through which a value of type `t`
+/// owns memory, when it owns memory only through such parameters (a `T`,
+/// a `Pair<T, i64>`, an `Option<T>`): dropping one unmoved leaks for an
+/// owner instance, and a generic body can't free it (plan §23.4, D23).
+fn dropped_param(t: &Type, prog: &Program) -> Option<usize> {
+    match crate::check::ops::copies(t, &prog.defs()) {
+        Err(crate::check::ops::Why::Bound(p, _)) => Some(p),
+        _ => None,
+    }
+}
+
+/// A name for the place expression `e` (a local, its fields, what
+/// views point to, and elements at a constant or a local index), to tell that an
+/// assignment writes the place a `take` emptied.
+fn place_key(e: &hir::Expr) -> Option<String> {
+    match &e.kind {
+        H::Local(id) => Some(format!("l{id}")),
+        H::Field(b, k) => place_key(b).map(|s| format!("{s}.{k}")),
+        H::Deref(b) => place_key(b).map(|s| format!("*{s}")),
+        // An element at a constant or a local index (the review's V1): the
+        // same place until the local, or the array, is written.
+        H::Index(b, i) => match &i.kind {
+            H::Int(n) => place_key(b).map(|s| format!("{s}[c{n}]")),
+            H::Local(id) => place_key(b).map(|s| format!("{s}[l{id}]")),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The place `take(p)` empties: `&place`'s, or what the view `p` points to.
+fn taken_key(p: &hir::Expr) -> Option<String> {
+    match &p.kind {
+        H::AddrOf(x) => place_key(x),
+        _ => place_key(p).map(|s| format!("*{s}")),
+    }
+}
+
+/// The drop warning's notes, for parameter `p`.
+fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
+    let pd = &prog.params[p];
+    let n = &pd.name;
+    // (The quick fix the use-after-move error has, the review's N1.)
+    let edit = if pd.written.is_empty() { ": Copy".to_string() } else { " + Copy".to_string() };
+    let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(Span { lo: pd.decl.hi, hi: pd.decl.hi }, edit)]);
+    d.note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))
+        .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"))
+}
+
+/// The drop warning (milestone U, D23): the locals, parameters and
+/// bindings owning memory only through a type parameter without `Copy`
+/// that may hold an unmoved value where they are dropped (the function's
+/// end, a reassignment, a `let` run again), and such values overwritten
+/// in a place. A dataflow of "may hold an unmoved value" beside `Moves`.
+fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
+    overwrites(cfg, &rpo(cfg), out);
+    let tracked: Vec<Option<usize>> = f.locals.iter().map(|l| if l.name.contains('$') { None } else { dropped_param(&l.ty, prog) }).collect();
+    if tracked.iter().all(Option::is_none) && !f.locals.iter().any(|l| crate::types::has_param(&l.ty, &prog.defs())) {
+        return;
+    }
+    let n = cfg.blocks.len();
+    let mut states: Vec<Option<BTreeSet<LocalId>>> = vec![None; n];
+    states[0] = Some(f.params.iter().copied().filter(|&p| tracked[p].is_some()).collect());
+    let order = rpo(cfg);
+    let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
+    let mut warned: Vec<Diag> = Vec::new();
+    let step = |st: &mut BTreeSet<LocalId>, ev: &Ev, warn: &mut Option<&mut Vec<Diag>>| match ev {
+        Ev::Init(Place::Path(p)) => {
+            if let (Root::Local(id), true) = (p.root, p.proj.is_empty())
+                && tracked[id].is_some()
+            {
+                st.insert(id);
+            }
+        }
+        Ev::Move { place: Place::Path(p), .. } => {
+            if let Root::Local(id) = p.root {
+                st.remove(&id);
+            }
+        }
+        Ev::Consumed(id) => {
+            st.remove(id);
+        }
+        Ev::Write { place: Place::Path(p), span, what: WriteKind::Assign | WriteKind::Rebind, defer: None } => {
+            let Some(w) = warn.as_deref_mut() else { return };
+            match p.root {
+                Root::Local(id) if p.proj.is_empty() => {
+                    if let (true, Some(q)) = (st.contains(&id), tracked[id]) {
+                        let name = &f.locals[id].name;
+                        let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
+                        w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` ({}) is dropped here without being moved: it gets a new value", crate::names::a_code(&t))), q));
+                    }
+                }
+                // (A part of a local may have been moved out first; a
+                // place reached through a view is the builder's.)
+                _ => {}
+            }
+        }
+        _ => {}
+    };
+    while let Some((_, b)) = work.pop_first() {
+        let mut st = states[b].clone().unwrap();
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut None);
+        }
+        for &s in &cfg.blocks[b].succ {
+            let changed = match &mut states[s] {
+                None => {
+                    states[s] = Some(st.clone());
+                    true
+                }
+                Some(old) => {
+                    let before = old.len();
+                    old.extend(st.iter().copied());
+                    old.len() != before
+                }
+            };
+            if changed {
+                work.insert((order[s], s));
+            }
+        }
+    }
+    for (b, st) in states.iter().enumerate() {
+        let Some(st) = st else { continue };
+        let mut st = st.clone();
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut Some(&mut warned));
+        }
+    }
+    // At each way out (into block 1, where every way out goes): a
+    // `return` or `?` (its `Ev::Exit`), or the function's end (the
+    // review's n2: an early exit was reported at the end).
+    let end = Span { lo: f.end.hi.saturating_sub(1), hi: f.end.hi };
+    let mut reported: Vec<(LocalId, u32)> = Vec::new();
+    for (b, st) in states.iter().enumerate() {
+        let Some(st) = st else { continue };
+        if b == 1 || !cfg.blocks[b].succ.contains(&1) {
+            continue;
+        }
+        let mut st = st.clone();
+        let mut at = end;
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut None);
+            if let Ev::Exit(sp) = ev {
+                at = *sp;
+            }
+        }
+        for &id in &st {
+            let Some(q) = tracked[id] else { continue };
+            if reported.contains(&(id, at.lo)) {
+                continue;
+            }
+            reported.push((id, at.lo));
+            let name = &f.locals[id].name;
+            let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
+            let d = Diag::warning(at, format!("`{name}` ({}) is dropped here without being moved", crate::names::a_code(&t))).note(Some(f.locals[id].span), format!("`{name}` is declared here"));
+            warned.push(drop_warning(prog, d, q));
+        }
+    }
+    out.extend(warned);
 }

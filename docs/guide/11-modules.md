@@ -1,4 +1,4 @@
-# 10. Modules and libraries
+# 11. Modules and libraries
 
 A program can be split into files. Each file is a **module**, named after
 the file: `shapes.kl` is module `shapes`. The program's own file (the one
@@ -222,19 +222,19 @@ klc's libraries:
 
 | Library | What it has | |
 |---|---|---|
-| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 14 |
-| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 14 |
-| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 15 |
+| `board` | the board's devices: `Board`, `Seg7`, `Rgb`, `Timer`, `Uart`, ... | chapter 15 |
+| `display` | 7-segment patterns: `display.text("HELLO")`, `display.dec(n)`, `display.float(x, places)`; `display.bcd(n)` for the hex registers | chapter 15 |
+| `uart` | the UART byte by byte, and a line editor: `uart.getc()`, `uart.read_line(&line)` (bare metal only) | chapter 16 |
 | `fmt` | numbers padded to a width: hex, binary, decimal; an f64 to N places (`fmt.fixed`) or in scientific notation (`fmt.sci`) | below |
 | `text` | str helpers: `text.parse_int`, `text.parse_float`, `trim`, `starts_with`, `find`, splitting | below |
 | `random` | a seeded generator (`random.seed`, `next`, `below`, `range`) and the board's TRNG (`random.hardware`, bare metal) | below |
-| `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 11 |
-| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 13 |
-| `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 14 |
-| `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 16 |
+| `os` | a Linux program's surroundings: `os.args()`, `os.getenv`, `os.exit`, `os.read_line`, `os.eprint`, files (`os.open`, `os.File`), `os.read_file`, time (Linux only) | chapter 12 |
+| `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 14 |
+| `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 15 |
+| `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 17 |
 
 `text`, `fmt`, `random` and `display` end with tests of their own (`test
-fn`, chapter 12): a program's `klc test` doesn't run them, and `klc test
+fn`, chapter 13): a program's `klc test` doesn't run them, and `klc test
 lib/text.kl` in klc's checkout does.
 
 ### `fmt`: numbers padded to a width
@@ -385,7 +385,7 @@ either is an error, while the generator works everywhere. On a CPU
 without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
 `hardware` panics.
 
-`klc lsp` (chapter 19) completes a module's items after `shapes.` with their
+`klc lsp` (chapter 20) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
 definition opens the module's file.
 
@@ -393,7 +393,7 @@ definition opens the module's file.
 
 The program's own items keep their names. A module's are its name, a dot
 and the item's name: an error message says `shapes.Rect`, a panic in a
-module gives the module's file and line, and a debugger (chapter 19) shows a
+module gives the module's file and line, and a debugger (chapter 20) shows a
 module's function as `shapes.area` in a backtrace and its types as
 `shapes.Rect`, and a method as `shapes.Rect.area`. Two modules can each
 have an `area`, and so can the program.
@@ -499,7 +499,7 @@ The words can also be written rustdoc's way: ```` ```no_run ````,
 ```` ```kl,no_run ````. `klc test --doc` warns about a fence it won't test
 that looks meant as Kl (```` ```norun ````, ```` ```kl norun ````).
 
-`klc test FILE.kl` runs the `test fn`s only (chapter 12); `--doc` is a
+`klc test FILE.kl` runs the `test fn`s only (chapter 13); `--doc` is a
 separate run because every example is a program of its own, built with
 clang, which takes a while on the board. `klc test --doc` prints `ok` or
 `FAIL` per example, named after the item and the fence's line, and a
@@ -507,4 +507,4 @@ summary; `--filter` and `--timeout` work as for `klc test`, and `klc test
 --doc --lib` runs the examples of klc's libraries.
 
 `klc lsp` shows the same doc comments when you hover over an item, and in
-completion (chapter 19).
+completion (chapter 20).

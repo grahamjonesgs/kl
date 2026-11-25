@@ -1,4 +1,4 @@
-# 18. Reference
+# 19. Reference
 
 A compact summary. The chapters have the explanations.
 
@@ -17,7 +17,7 @@ impl Point {                                 // methods (chapter 8)
     fn sum(self) -> i32 { self.x + self.y }  // p.sum(): self is a *const Point
     fn shift(var self, d: i32) { self.x += d; }   // var self: a *Point
 }
-#[repr(C, packed)]                           // an attribute (chapter 14)
+#[repr(C, packed)]                           // an attribute (chapter 15)
 struct Wire { tag: u8, len: u32 }            // a packed struct: 5 bytes
 enum Dir { North, East }                     // a C-like enum
 enum Shape { Circle(i64), Empty }            // a tagged union
@@ -26,7 +26,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 13)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 14)
     reg ctl : RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -42,7 +42,7 @@ fn area(s: Shape) -> i64 {                   // a function
 
 fn apply(f: fn(i64) -> i64, v: i64) -> i64 { f(v) }   // a function value
 fn twice(x: i64) -> i64 { x * 2 }
-extern fn labs(x: i64) -> i64;               // a C function (chapter 13)
+extern fn labs(x: i64) -> i64;               // a C function (chapter 14)
 export fn kl_half(x: i64) -> i64 { x / 2 }   // C can call it by name
 
 fn main() {
@@ -79,7 +79,7 @@ fn main() {
     var q = Point.new(3, 4);                 // an associated function
     q.shift(1);                              // a method: Point.shift(&q, 1)
     print(q.sum(), " ", Point.new(1, 1).sum(), "\n");
-    let before = ticks.fetch_add(1);         // an atomic add (chapter 16)
+    let before = ticks.fetch_add(1);         // an atomic add (chapter 17)
     print(size_of(Wire), " ", ticks.load() > before, "\n");   // a layout query
 }
 ```
@@ -96,7 +96,7 @@ n=2 3 0 0 true 200
 
 - **Comments**: `// ...`, `/* ... */` (nests); `/// ...` documents the item
   below it and `//! ...` at a file's top its module (Markdown; `klc doc`,
-  chapter 10), and to the compiler they are ordinary comments.
+  chapter 11), and to the compiler they are ordinary comments.
 - **Names**: letters, digits and `_`, not starting with a digit.
 - **Integer literals**: `42`, `1_000`, `0xFF`, `0b1010`, `0o17`. Type from context
   (an integer type: never `f64`), else `i64`.
@@ -148,14 +148,14 @@ n=2 3 0 0 true 200
 | `*const T` | read-only pointer; a `*T` converts to it |
 | `box T` | the owner of a `T` on the heap (`alloc(T)`); `null`; moves |
 | `box []T` | the owner of a slice on the heap (`alloc([]T, n)`); moves |
-| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 13) |
+| `*raw T`, `[]raw T` | raw pointer and slice: not tracked, may be stored anywhere; followed only in `unsafe`. `p as *raw U` changes a raw pointer's type; `p[a..b]` (in `unsafe`) is the raw slice of p's elements a to b (chapter 14) |
 | `fn(A, B) -> R` | function value; `null` allowed |
 | `Option<T>` | `Some(x)` or `None` (chapter 9); an owner if T is one, a view if T is one |
 | `Result<T, E>` | `Ok(x)` or `Err(e)`; an owner if T or E is one, a view if T or E is one (not both) |
 | `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
 | `Range<T>`, `RangeInclusive<T>` | a range of integers (T an integer type): `a..b`, `a..=b`; plain data, copied; a `Range`'s fields `start` and `end`, a `RangeInclusive`'s methods `start()` and `end()`; printed `0..10`; not across C (chapter 3) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
-| `union` | a C union, `union U { a: i32, f: f64 }`: every field at offset 0, plain data; a literal names one field, reading one is `unsafe`, writing one isn't; no `==`; printed `U { .. }` (chapter 13) |
+| `union` | a C union, `union U { a: i32, f: f64 }`: every field at offset 0, plain data; a literal names one field, reading one is `unsafe`, writing one isn't; no `==`; printed `U { .. }` (chapter 14) |
 | `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
 | `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
 | `uN` (registers only) | an N-bit register or field value |
@@ -263,11 +263,13 @@ shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
-union Name { f: T, ... }                  (a C union: chapter 13; `union` is a word only before a name; also pub)
-struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 13)
+union Name { f: T, ... }                  (a C union: chapter 14; `union` is a word only before a name; also pub)
+struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 14)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
-test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
+fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
+impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
+test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 13)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
 ```
@@ -301,7 +303,8 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   its struct's fields' names, nor a function one of its enum's variants'.
 - No methods of your own on built-in types (`str`, slices, `[dyn]T`,
   String, integers, `Option`, `Result`; the last two have built-in ones),
-  no `impl` of another module's type, no traits or generics.
+  no `impl` of another module's type, no traits; an `impl` of a generic
+  type is written for all of it (`impl<T> Stack<T>`).
 - What `x.y` means, in order: a used module's item (`m.y`); a field or
   method of local `x`'s value; a variant or function of enum `x`; a function
   of struct `x`; a register of device `x`; a field or method of global `x`'s
@@ -309,6 +312,48 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   call, a method if `y` is one, else the function value in field `y`.
 - A method nothing calls (or refers to) isn't compiled into the program; it
   is still checked.
+
+## Generics
+
+```text
+generics   = "<" gparam { "," gparam } [ "," ] ">"
+gparam     = NAME [ ":" BOUND { "+" BOUND } ]
+fn_decl    = ... "fn" NAME [ generics ] "(" ...
+struct     = "struct" NAME [ generics ] "{" ...
+enum       = "enum" NAME [ generics ] [ ":" TYPE ] "{" ...
+impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] "{" ... "}"
+postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
+```
+
+- A generic body is checked once, against its type parameters' bounds;
+  each list of type arguments the program uses compiles an instance (the
+  body with the types filled in). The bounds: `Copy`, `Clone`,
+  `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`; their
+  operations and which types have each are in chapter 10 and
+  on `klc doc`'s built-ins page. They can't name an item, a module or a type parameter (a local, a
+  parameter, a field or an enum variant may be called `Copy` or `Ord`).
+- Type arguments are found from a call's arguments, then the type its
+  result must have, then the arguments that need a type to be told; or
+  written: `max.<i64>(a, b)`, `Stack.<i64>.new()`, `Tree.<i64>.Leaf`,
+  `x.map.<String>(f)` (all of them, or none). Rust's `::<` is `.<`.
+- A type argument is a type that can be stored: no view (`str`, `*T`,
+  `[]T`), `()` or `!`.
+- A `T` without `Copy` moves, as an owner; a body knows nothing else of a
+  `T` (no fields, methods, `match`, `as`, `free`). A body that drops a `T`
+  unmoved, or frees a `box T` without moving its value out, gets a warning
+  (it leaks for an owner); a place `take` emptied may be assigned.
+- A struct's or enum's parameters take no bounds (an `impl` or function
+  says what it needs); one may be unused. An `impl` of a generic type is
+  `impl<T, U> Name<T, U>` with each parameter once, in order; its bounds
+  make its methods exist only for the arguments that have them.
+- No generic `extern fn`, `export fn`, `main`, `test fn`, union, bitfield
+  struct or `#[repr]` struct, and no instance (`Wrap<i64>`) across C (it
+  has no C name); no `where`, default type arguments, const
+  generics or generic constants; no `for` over a `Range<T>` of a type
+  parameter. A call cycle that gives a type parameter ever bigger types
+  (`f<T>` calling `f<[1]T>`) is refused.
+- Where Kl differs from Rust: every type is `Display`; `==` on a `box T`
+  compares addresses; `Copy` is structural (a type that owns no memory).
 
 ## Option and Result
 
@@ -337,7 +382,7 @@ e?                                     the value; returns None, or Err(e) unchan
 ## Modules
 
 One file is one module, named after the file; the program's file is the
-root. Chapter 10.
+root. Chapter 11.
 
 ```text
 use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error)
@@ -356,9 +401,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 - A module's name can't be a local's, a function's, a global's, a type's or
   a device's that the file sees; a name brought in can't be the file's own
   item's, a device's, or come from two modules. No `use NAME.*`.
-- The built-in libraries: `board`, `display`, `cpu` (chapter 14), `uart`
-  (chapter 15), `fmt`, `text` and `random` (chapter 10), `os` (chapter 11,
-  Linux only), `c` (chapter 13), `atomic` (chapter 16).
+- The built-in libraries: `board`, `display`, `cpu` (chapter 15), `uart`
+  (chapter 16), `fmt`, `text` and `random` (chapter 11), `os` (chapter 12,
+  Linux only), `c` (chapter 14), `atomic` (chapter 17).
 
 ## Built-in functions
 
@@ -382,13 +427,13 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `(a..b).rev()`, `(a..b).step_by(k)`, `r.rev()` | in a `for` loop only (they make no value): the range backwards, or every k-th value (k above 0, else a panic); they chain |
 | `r.contains(x)`, `r.is_empty()`, `r.len()` | of a range value: is x in it, has it no values, how many it has (a `u64`; a `RangeInclusive` of all 2^64 values of a 64-bit type panics); `r.start()`, `r.end()` of a `RangeInclusive` (a `Range`'s are fields) |
 | `Dev.reg.trigger()` | writes a trigger register |
-| `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 14) |
-| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`, `_nand`) | atomic operations on a `shared` integer or bool (a bool: no arithmetic) or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent, or with an `atomic.Ordering` last (`x.load(Ordering.Acquire)`, `x.compare_exchange(c, n, success, failure)`) (chapter 16) |
+| `size_of(T)`, `align_of(T)`, `offset_of(T, field)` | T's size, alignment, or a field's offset, in bytes: compile-time integers that take the context's integer type (chapter 15) |
+| `x.load()`, `x.store(v)`, `x.swap(v)`, `x.compare_exchange(c, n)`, `x.fetch_add(v)` (`_sub`, `_and`, `_or`, `_xor`, `_max`, `_min`, `_nand`) | atomic operations on a `shared` integer or bool (a bool: no arithmetic) or through a pointer to one; `compare_exchange` gives `Ok(old)` or `Err(actual)`; sequentially consistent, or with an `atomic.Ordering` last (`x.load(Ordering.Acquire)`, `x.compare_exchange(c, n, success, failure)`) (chapter 17) |
 | `x.sqrt()`, `x.sin()`, ... `f64.from_bits(b)` | f64's methods, Rust's: `abs sqrt floor ceil round trunc fract min max clamp powi powf exp ln log10 log2 sin cos tan asin acos atan atan2 hypot signum copysign to_degrees to_radians is_nan is_finite is_infinite is_sign_negative is_sign_positive to_bits` (chapter 2) |
 
 ## C interop
 
-Chapter 13.
+Chapter 14.
 
 ```text
 extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's calling convention; calls need `unsafe`
@@ -486,7 +531,7 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
 
 ## Attributes and layout
 
-Chapter 14.
+Chapter 15.
 
 ```text
 #[repr(C)]                     on a struct: C's layout (every struct has it already)
@@ -504,7 +549,7 @@ p as u64                       a pointer's address (a view or raw pointer)
 a as *raw T                    a raw pointer from a u64 address
 ```
 
-- `#[repr(...)]` goes on a union too (chapter 13); `offset_of` of a union's
+- `#[repr(...)]` goes on a union too (chapter 14); `offset_of` of a union's
   field is 0, of a bitfield an error.
 - A packed struct holds plain data (integers, bools, C-like enums, raw
   pointers, function values, arrays and structs of those), nothing
@@ -519,7 +564,7 @@ a as *raw T                    a raw pointer from a u64 address
 
 ## The `cpu` library
 
-Chapter 14; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
+Chapter 15; `use cpu;` (lib/cpu.kl). Intrinsics: klc emits the instruction.
 
 | Function | Bare metal | Linux (user mode) | `unsafe` |
 |---|---|---|---|
@@ -540,7 +585,7 @@ its TLB has 32 entries; `syscall` does `read`, `write`, `getpid` and
 
 ## The `atomic` library
 
-Chapter 16; `use atomic;` or `use atomic.{Ordering};` (lib/atomic.kl), on
+Chapter 17; `use atomic;` or `use atomic.{Ordering};` (lib/atomic.kl), on
 every target.
 
 ```text
@@ -562,7 +607,7 @@ wait until cond;   wait change Dev.reg[.field] [from V] [within T ms|s else { ..
 
 Register modes `R W RW`; attributes `consuming trigger shadowed linux waitable`;
 fields `name: bit N` or `name: bits HI..LO [as Enum]`. The board's devices are
-`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 14
+`Rgb Seg7 Board Uart Timer Cache Perf Trng Blit Aes Gcm Vga`. See chapter 15
 and `lib/board.kl`.
 
 ## klc
@@ -572,35 +617,35 @@ klc build FILE.kl [FILE.c...] [-l NAME...] [-o OUT] [--target T] [--mmio linux|m
 klc run   FILE.kl [FILE.c...] [-l NAME...] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked] [-- ARGS...]
 klc test  FILE.kl [FILE.c...] [-l NAME...] [--target T] [--mmio linux|mock] [-g] [-O0..-O3] [--leak-check] [--checked]
           [--filter TEXT [--exact]] [--timeout SECONDS] [-- ARGS...]
-klc fmt   [--check | --diff] PATH...          (format in place; chapter 19)
+klc fmt   [--check | --diff] PATH...          (format in place; chapter 20)
 klc fmt   --stdin                              (standard input to standard output)
-klc doc   FILE.kl [-o DIR] [--private]         (reference pages from doc comments; chapter 10)
+klc doc   FILE.kl [-o DIR] [--private]         (reference pages from doc comments; chapter 11)
 klc doc   --lib [-o DIR] [--private]           (klc's libraries and the built-ins)
 klc test  --doc (FILE.kl | --lib) [--filter TEXT [--exact]] [--timeout SECONDS] [--leak-check] [--checked]
 klc gen-board MMIO_MAP.md OVERRIDES            (writes lib/board.kl to stdout)
-klc lsp                                        (a language server on stdin/stdout; chapter 19)
+klc lsp                                        (a language server on stdin/stdout; chapter 20)
 ```
 
 | Option | |
 |---|---|
-| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 13) |
+| `FILE.c` | a C file to compile with the target's clang and C library and link (chapter 14) |
 | `-l NAME`, `-lNAME` | link the library NAME (on bare metal, picolibc's) |
 | `-o OUT` | the output (default: the input without `.kl`, or `.ll` with `--emit-ll`; `-` writes IR to stdout) |
 | `--target` | `x86_64-linux`, `klausscpu-linux` (default), `klausscpu-none` |
 | `--mmio` | `linux` (the kernel driver; the default for `klausscpu-linux`) or `mock` (the default for `x86_64-linux`). Not for bare metal |
 | `--emit-ll` | write LLVM IR instead of an executable (C files and `-l` aren't used) |
-| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 19) |
+| `-g` | debug information (DWARF) for lldb and gdb; makes `-O0` the default level (chapter 20) |
 | `-O0`..`-O3` | clang's level (default `-O2`, or `-O0` with `-g`) |
 | `--leak-check` | count heap blocks and report what is left at exit, and the `os.File`s still open |
 | `--checked` | a checked build: panic on use after free, double free, a bad `free`, stale views of a `[dyn]` or String that grew, and pointers into returned frames (chapter 6), which only `unsafe` code can do; slower, never reuses freed memory, implies `--leak-check` |
-| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 13) |
+| `--lib` | `klc build` only: a static library for a C program (`libFILE.a`, with the C header `FILE.h` of its `export fn`s beside it) from a file without `fn main`; x86_64-linux and klausscpu-linux (chapter 14) |
 
 `klc run` builds for the machine klc runs on (x86_64 on the PC, the board's
 Linux on the board) into a private temporary directory, runs the program
 with the arguments after `--` (and klc's standard input), and exits with
 its status. It takes no `-o`, `--target` or `--emit-ll`.
 
-`klc test` (chapter 12) builds the `test fn`s of FILE.kl and the modules it
+`klc test` (chapter 13) builds the `test fn`s of FILE.kl and the modules it
 uses (not those of klc's libraries) into a test program, and runs each in
 a process of its own (`--target klausscpu-none`: a klausscc emulator run of
 its own), for this machine or bare metal only. It prints `ok    NAME` or
@@ -614,7 +659,7 @@ TEXT (`--exact`: is TEXT), `--timeout` sets each test's limit in seconds
 (default 10), and the arguments after `--` are each test's. FILE.kl needs
 no `main`; one it has isn't run.
 
-`klc fmt` (chapter 19) formats Kl files in Kl's one layout: 4-space
+`klc fmt` (chapter 20) formats Kl files in Kl's one layout: 4-space
 indentation, canonical spaces, at most one blank line in a row, a `{` on
 the line of what it opens; it keeps the line breaks, the comments and the
 text of strings. Each PATH is a file (any name), or a directory: its `.kl`
@@ -645,7 +690,7 @@ condition as written).
 | `--diff` | show what would change as a unified diff; exit status 1 if anything would |
 | `--stdin` | read standard input, write the formatted text to standard output (nothing on an error) |
 
-`klc doc` (chapter 10) writes HTML reference pages from doc comments into
+`klc doc` (chapter 11) writes HTML reference pages from doc comments into
 DIR (default `kldoc`): `index.html`, a page per module (FILE.kl's, the
 modules it uses and klc's libraries it uses), `builtins.html` and a page of
 each module's source. It documents `pub` items (all with `--private`, never
@@ -711,7 +756,7 @@ A panic prints `panic at FILE:LINE:COL: MESSAGE` on stderr (on the UART bare
 metal) and exits with status 101 (bare metal: halts with 101 in `r12`). A
 program that returns from `main` exits with `main`'s `i32`, or 0; a `main`
 returning `Result<(), E>` prints `error: ` and the error on stderr for an
-`Err` and exits with 1 (chapter 11); `os.exit(code)` exits with `code` (0
+`Err` and exits with 1 (chapter 12); `os.exit(code)` exits with `code` (0
 to 255; another panics). A call of an `extern fn ... -> !` that returns
 all the same stops the program (a trap: SIGILL on x86_64).
 
@@ -919,9 +964,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **No generics** (growable arrays, `String`, `Option` and `Result` are
-  built in) and **no closures**: functions are plain values with no
-  captured state. So `Option` and `Result` have no `map` or `and_then`.
+- **Generics without traits of your own** (milestone W): the bounds are
+  the eight built-in ones; no `where`, default type arguments, const
+  generics, generic constants or `str` type arguments; a generic body can't
+  free a `T` (no deep drop: give owners back to the caller); klc's
+  libraries have no generic code yet. **No closures**: functions are plain
+  values with no captured state, so `Option` and `Result` have no `map` or
+  `and_then`.
 - **`Option` and `Result`** (chapter 9): `?` converts no error type into
   another; they can't cross to C; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a
@@ -940,10 +989,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   Strings compare byte by byte, with no locale or Unicode collation.
 - **Nesting**: more than 512 levels of nested expressions, blocks, types,
   prefix operators or `else if`s is an error ("nested too deeply").
-- **`klc fmt`** (chapter 19) keeps your line breaks: it doesn't wrap long
+- **`klc fmt`** (chapter 20) keeps your line breaks: it doesn't wrap long
   lines or join short ones, and it doesn't reindent the later lines of a
   multi-line comment. It doesn't format a file with syntax errors.
-- **Tests** (chapter 12): no set-up or tear-down, no tests that must panic,
+- **Tests** (chapter 13): no set-up or tear-down, no tests that must panic,
   none in parallel; a module's tests run only when a program uses it; `klc
   test` runs tests on this machine and the emulator, not from the PC on
   the board's Linux.
@@ -987,18 +1036,18 @@ error: mismatched types: expected [3]i64, found [2]i64
   a returned frame whose memory a later call's frame has taken over.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only
   `every` (any number, woken by a one-shot timer for the next one due:
-  chapter 16). On bare metal several `every` share the timer at the gcd of
+  chapter 17). On bare metal several `every` share the timer at the gcd of
   their periods, ticking even when none is due; a run missed by more than
   a period is lost, not made up, on every target.
 - **The Linux register whitelist** is the kernel driver's; `wait change` there
   works only for `waitable` registers (the switches).
-- **The mock is a model of the devices programs wait on** (chapter 14):
+- **The mock is a model of the devices programs wait on** (chapter 15):
   the timer, the UART and the cache controller, with 100 cycles of mock
   time an access; it runs no interrupt handlers, types a byte every 2000
   cycles where klausscc counts instructions, and keeps a register
   `KL_MMIO_MOCK` names plain.
 - **Bare metal on the board** replaces Linux until the next boot.
-- **`os`** (chapter 11) is for Linux only: no directories, file
+- **`os`** (chapter 12) is for Linux only: no directories, file
   information, seeking, read-and-write files, processes or sockets; no
   File for standard output; an `os.Error` is the errno alone.
 - **`()`** is never stored or passed: no field, element, pointer target,

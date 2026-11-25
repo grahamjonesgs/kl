@@ -1,0 +1,15 @@
+// Milestone U: a module's private generic function and method, as any
+// private item; a pub generic function can't show a private type.
+use coll;
+
+fn main() {
+    let s: coll.Stack<i64> = coll.Stack.new();
+    print(s.secret(), "\n");
+    print(coll.hidden(1), "\n");
+    print(coll.shown.<i64>(1), "\n");
+}
+
+// error: main.kl:7:13: error: the method `secret` of `coll.Stack` is private to module `coll`
+// error: main.kl:8:16: error: the function `hidden` is private to module `coll`
+// error: coll.kl:29:8: error: the pub function `leak` shows the private struct `Private` in its result
+// no-error: main.kl:9

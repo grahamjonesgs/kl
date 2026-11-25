@@ -2,7 +2,7 @@
 //! built-ins page, what a doc comment's code span (`print`,
 //! `Option.unwrap`) links to, and what the language server shows on hover,
 //! in completion and in signature help (`lsp`). The descriptions follow the guide's
-//! reference chapter (docs/guide/18-reference.md); each is Markdown, and
+//! reference chapter (docs/guide/19-reference.md); each is Markdown, and
 //! its ```kl blocks are doc tests (`klc test --doc --lib`).
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -36,12 +36,12 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 15.",
     ),
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 16.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 17.",
     ),
     (
         "option",
@@ -65,6 +65,11 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the adapters `.rev()` and `.step_by(k)` in any order and number; the adapters make no value of their own (Kl has no iterator values). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
     ),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
+    (
+        "bounds",
+        "Bounds",
+        "A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works (milestone U; Rust's names). Which types have a bound is decided by the operation it stands for, the same code that checks the operation on a type written out. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), and `Copy` is structural (a type that owns no memory copies). The guide's chapter 10.",
+    ),
 ];
 
 pub const BUILTINS: &[Builtin] = &[
@@ -675,7 +680,7 @@ fn main() {
         id: "type.raw",
         names: &["*raw T", "[]raw T", "raw"],
         sig: "*raw T   []raw T",
-        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 13).",
+        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 14).",
     },
     Builtin { group: "types", id: "type.fn", names: &["fn(A) -> R"], sig: "fn(A, B) -> R", doc: "A function value: a function's name, or `T.method`; may be `null`." },
     Builtin {
@@ -764,6 +769,15 @@ fn main() {
 }
 ```",
     },
+    // ---- bounds (milestone U) --------------------------------------------
+    Builtin { group: "bounds", id: "bound.Copy", names: &["Copy"], sig: "T: Copy", doc: "A `T: Copy` is plain data: using it copies it (assignment, passing and returning, `xs[i]` and `*p` read by value, `for x in xs` by value, `[x; n]`). Without it a `T` moves, as a String does, and can't be moved out of an element or a view. A type is `Copy` when it owns no memory: Kl's `Copy` is structural, not declared. Implies `Clone`.\n\nExamples: `i64`, `f64`, `bool`, `[4]u8`, `(i64, bool)`, `*raw u8` have it; `String`, `[dyn]i64`, `box i64`, `Option<String>` don't." },
+    Builtin { group: "bounds", id: "bound.Clone", names: &["Clone"], sig: "T: Clone", doc: "`clone(x)` of a `T`: a deep copy, each owner in it copied too. Every type has it but a view (assignment copies one) and a type holding an `os.File` (a copy would have the same file descriptor, closed twice).\n\nExamples: `i64`, `String`, `[dyn]i64`, `box i64`, `Option<String>` have it; `os.File` doesn't." },
+    Builtin { group: "bounds", id: "bound.PartialEq", names: &["PartialEq"], sig: "T: PartialEq", doc: "`==` and `!=` on two `T`s, by content (strings, arrays, slices and `[dyn]` arrays element by element, structs field by field, enums by variant and values; pointers and boxes by address). Every type has it but those holding a union (nothing to compare) and those comparing a raw slice by value (which needs `unsafe`).\n\nExamples: `i64`, `f64`, `String`, `[2]f64`, `(i64, String)`, `box i64` have it; `[]raw u8` doesn't." },
+    Builtin { group: "bounds", id: "bound.Eq", names: &["Eq"], sig: "T: Eq", doc: "`PartialEq`, and `==` is an equivalence: no f64 compared by value (NaN isn't equal to itself). Adds no operation; sorting and searching ask for it. Implies `PartialEq`.\n\nExamples: `i64`, `String`, `[2]u8`, `bool` have it; `f64`, `[2]f64`, `(i64, f64)` don't." },
+    Builtin { group: "bounds", id: "bound.PartialOrd", names: &["PartialOrd"], sig: "T: PartialOrd", doc: "`<`, `<=`, `>` and `>=` on two `T`s: integers, f64, and strings, arrays, slices and `[dyn]` arrays of an integer type (in lexicographic order). Implies `PartialEq`.\n\nExamples: `i64`, `u8`, `f64`, `String`, `[4]u8`, `[dyn]i64` have it; `bool`, `(i64, i64)`, `Option<i64>`, `[2]f64` don't." },
+    Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `String`, `[4]u8` have it; `f64`, `bool` don't." },
+    Builtin { group: "bounds", id: "bound.Debug", names: &["Debug"], sig: "T: Debug", doc: "A `T` printed inside another value: `print(Some(x))`, a struct holding a `T`, `assert_eq`'s values, the `Err(e)` that `unwrap` prints. Every type has it (Kl prints any value).\n\nExamples: `i64`, `String`, `Option<String>`, `[dyn]i64` have it." },
+    Builtin { group: "bounds", id: "bound.Display", names: &["Display"], sig: "T: Display", doc: "A `T` printed at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String. Every type has it (Kl prints any value; Rust's `Option` and structs have no `Display`).\n\nExamples: `i64`, `String`, `Option<i64>` have it." },
 ];
 
 /// The built-in that a code span's text names, if any: its id.

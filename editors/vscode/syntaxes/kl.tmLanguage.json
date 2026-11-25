@@ -160,8 +160,8 @@
           "match": "\\bpub(?=\\s+(?:fn|struct|enum|union|let|var|shared|extern|export|unsafe)\\b)"
         },
         {
-          "comment": "impl Type { ... }: a type's methods (impl is a word only before a name)",
-          "match": "\\b(impl)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "comment": "impl Type { ... }: a type's methods (impl is a word only before a name), or a generic impl<T> Type<T> (milestone U)",
+          "match": "\\b(impl)(?:\\s*<[^>]*>)?\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "storage.type.impl.kl" },
             "2": { "name": "entity.name.type.kl" }
@@ -333,6 +333,11 @@
         {
           "name": "support.type.kl",
           "match": "\\b(?:i(?:8|16|32|64)|u(?:[1-9]|[1-5][0-9]|6[0-4])|f64|bool|str|String|Option|Result|Range|RangeInclusive)\\b"
+        },
+        {
+          "comment": "the bounds of type parameters (milestone U), as types",
+          "name": "support.type.kl",
+          "match": "\\b(?:Copy|Clone|PartialEq|Eq|PartialOrd|Ord|Debug|Display)\\b"
         }
       ]
     },
@@ -348,8 +353,8 @@
           }
         },
         {
-          "comment": "Dev.reg.trigger() / x.method(): a call after a dot",
-          "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "comment": "Dev.reg.trigger() / x.method() / x.method.<T>(): a call after a dot",
+          "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\(|\\s*\\.\\s*<[^()]*>\\s*\\()",
           "captures": {
             "1": { "name": "punctuation.accessor.kl" },
             "2": { "name": "entity.name.function.kl" }
@@ -386,7 +391,7 @@
         },
         {
           "name": "entity.name.function.call.kl",
-          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*\\()"
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*\\(|\\s*\\.\\s*<[^()]*>\\s*\\()"
         }
       ]
     },

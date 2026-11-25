@@ -1,0 +1,74 @@
+// The language server on generic code, the review's fixes
+// (tests/lsp/mod.rs generics_review).
+
+/// The larger of two values.
+fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if b > a { b } else { a }
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn new() -> Self {
+        Self { items: [] }
+    }
+    fn fresh() -> Self {
+        Self.new()
+    }
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+    fn len(self) -> i64 {
+        // IN
+        self.items.len
+    }
+}
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+impl<A: PartialEq, B: PartialEq> Pair<A, B> {
+    fn same(self, o: *const Pair<A, B>) -> bool {
+        self.a == o.a && self.b == o.b
+    }
+}
+
+enum Tree<T> {
+    Leaf,
+    Node(box Tree<T>, T, box Tree<T>),
+}
+
+struct L<T> {
+    next: Option<box L<T>>,
+    v: [dyn]Option<T>,
+}
+
+fn first_ok<T: Copy, E: Debug>(r: Result<T, E>) -> Result<T, E> {
+    let v = r?;
+    Ok(v)
+}
+
+fn sz<T>() -> i64 {
+    offset_of(Pair<T, u8>, b)
+}
+
+fn less(a: i64, b: i64) -> bool {
+    a < b
+}
+
+fn main() {
+    let t: Tree<i64> = Tree.Leaf;
+    let l: L<u8> = L { next: None, v: [] };
+    let g = max.<u8>;
+    var s = Stack.<i64>.fresh();
+    s.push(4);
+    let r: Result<i64, String> = Ok(3);
+    print(first_ok(r), g(1, 2), sz.<i64>(), less(1, 2), s.len(), "\n");
+    // HERE
+    free(s.items);
+    free(l.v);
+}

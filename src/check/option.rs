@@ -449,7 +449,7 @@ impl FnChecker<'_> {
                 };
                 let defs = self.g.defs();
                 let mixed = args.iter().any(|a| crate::types::owns(a, &defs)) && args.iter().any(|a| crate::types::view_like(a, &defs));
-                (!mixed && t != &Type::Unit).then(|| Type::Tagged(self.g.enums.intern(b, args, &self.g.structs)))
+                (!mixed && t != &Type::Unit).then(|| Type::Tagged(self.g.enums.intern(b, args, &self.g.structs, &self.g.params)))
             }
             _ => None,
         };
@@ -523,12 +523,12 @@ impl FnChecker<'_> {
             Builtin::Result => {
                 let et = self.g.enums[sid].variants[1].fields[0].clone();
                 let e = self.declare_hidden("error$", et.clone(), false, span);
-                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
+                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e, hir::BindMode::Value)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
             }
         };
         let back = hir::Expr { kind: H::Variant(rid, bad, back), ty: ret, span };
         let early = hir::Expr { kind: H::Return(Some(Box::new(back))), ty: Type::Never, span };
-        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v)])], guard: None, body: value }, hir::Arm { pats: vec![bad_pat], guard: None, body: early }];
+        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value }, hir::Arm { pats: vec![bad_pat], guard: None, body: early }];
         hir::Expr { kind: H::Match(Box::new(s), arms), ty: t, span }
     }
 
@@ -623,6 +623,17 @@ impl FnChecker<'_> {
         let print_other = b == Builtin::Result
             && m != "unwrap_or"
             && other_ty.as_ref().is_some_and(|ot| self.movable(&recv) || !crate::types::owns(ot, &self.g.defs()));
+        // It prints the error (milestone P): a type parameter there needs
+        // `Debug` (milestone U).
+        if print_other
+            && let Some(ot) = &other_ty
+            && let Err(w @ super::ops::Why::Bound(..)) = super::ops::printable_inside(ot, &self.g.defs())
+        {
+            let what = format!("`{m}` of {}, which prints the {} it holds when it panics,", crate::names::a_type(&format!("`{tname}`")), if good == 0 { "error" } else { "value" });
+            self.require(&w, &what, name.span);
+            check_all(self);
+            return err_expr(span);
+        }
         let mut other_pat = hir::Pat::Wild;
         let otherwise = match m {
             "unwrap_or" => self.expr_into(&args[0], &t, &Dest::Arg { func: Some(format!("{tname}.unwrap_or")), param: Some("default".into()) }),
@@ -634,7 +645,7 @@ impl FnChecker<'_> {
                 };
                 let ot = other_ty.clone().unwrap();
                 let id = self.declare_hidden("failed$", ot.clone(), false, span);
-                other_pat = hir::Pat::Variant(other, vec![hir::Pat::Bind(id)]);
+                other_pat = hir::Pat::Variant(other, vec![hir::Pat::Bind(id, hir::BindMode::Value)]);
                 let sep = hir::Expr { kind: H::Str(b": ".to_vec()), ty: Type::Str, span: name.span };
                 let val = hir::Expr { kind: H::Local(id), ty: ot, span: name.span };
                 hir::Expr { kind: H::Print(vec![msg, sep, val], hir::PrintTo::Panic(0b100)), ty: Type::Never, span: name.span }
@@ -657,7 +668,7 @@ impl FnChecker<'_> {
         let v = self.declare_hidden("value$", t.clone(), false, span);
         let value = hir::Expr { kind: H::Local(v), ty: t.clone(), span };
         let arms = vec![
-            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v)])], guard: None, body: value },
+            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value },
             hir::Arm { pats: vec![other_pat], guard: None, body: otherwise },
         ];
         hir::Expr { kind: H::Match(Box::new(recv), arms), ty: t, span }

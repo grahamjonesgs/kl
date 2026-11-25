@@ -72,6 +72,8 @@ pub fn union_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Dia
     fn plain(t: &Type, g: &Globals, seen: &mut Vec<usize>) -> Result<(), String> {
         match t {
             Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
+            // (A union can't be generic, milestone U.)
+            Type::Param(_) => Err("a type parameter may stand for any type".into()),
             Type::Array(e, _) => plain(e, g, seen),
             Type::Struct(sid) => {
                 if seen.contains(sid) {

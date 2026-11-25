@@ -170,6 +170,11 @@ impl FnChecker<'_> {
         if a.ty.contains_error() || b.ty.contains_error() {
             return err_expr(span);
         }
+        // Its values are printed inside a message (check/ops.rs, milestone U).
+        if let Err(w) = super::ops::printable_inside(&a.ty, &self.g.defs()) {
+            self.missing_bound(&w, &format!("`{name}`"), &a.ty, span);
+            return err_expr(span);
+        }
         // A side that never completes (`!`, milestone P's review m2): the
         // sides run in order, and the assertion never completes.
         if a.ty == Type::Never || b.ty == Type::Never {

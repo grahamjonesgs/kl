@@ -80,6 +80,7 @@ const vscode = {
     registerReferenceProvider: (sel, p) => { providers.references = p; return disposable; },
     registerCompletionItemProvider: (sel, p, ...trig) => { providers.completion = p; providers.trigger = trig; return disposable; },
     registerDocumentSymbolProvider: (sel, p) => { providers.symbols = p; return disposable; },
+    registerWorkspaceSymbolProvider: (p) => { providers.workspaceSymbols = p; return disposable; },
     registerCodeLensProvider: (sel, p) => { providers.lenses = p; return disposable; },
     registerDocumentFormattingEditProvider: (sel, p) => { providers.format = p; return disposable; },
     registerDocumentRangeFormattingEditProvider: (sel, p) => { providers.formatRange = p; return disposable; },
@@ -135,6 +136,9 @@ const refs = await providers.references.provideReferences(d, posOf(sampleText, '
 check('references', refs && refs.length === 2, JSON.stringify(refs));
 const syms = await providers.symbols.provideDocumentSymbols(d, tok);
 check('symbols', syms && syms.map((s) => s.name).join(',') === 'Point,Mode,LIMIT,scale,main' && syms[0].children.length === 2 && syms[0].kind === 22, syms && JSON.stringify(syms.map((s) => [s.name, s.kind])));
+
+const wsyms = await providers.workspaceSymbols.provideWorkspaceSymbols('scale', tok);
+check('workspace symbols', wsyms && wsyms.length === 1 && wsyms[0].name === 'scale' && wsyms[0].kind === 11 && wsyms[0].location.uri.toString() === d.uri.toString(), wsyms && JSON.stringify(wsyms.map((s) => [s.name, s.kind])));
 
 // Typing: a change, then completion after '.' and the new diagnostics.
 const typed = sampleText.replace('    let sw = Board.switches.sw3;\n', '    let sw = Board.switches.sw3;\n    origin.\n');

@@ -1,4 +1,4 @@
-# 13. Calling C
+# 14. Calling C
 
 Kl programs can call C, and C can call Kl. That opens the C library (glibc
 on the PC, musl on the board's Linux, picolibc on bare metal) and any C
@@ -146,7 +146,14 @@ should call `export fn`s only while the program runs, from within a C
 function Kl called (as here), and only from the program's own thread. An
 `export fn` can't take the name of a C library function klc's runtime
 calls (`malloc`, `write`, `memcpy`, ...): the runtime's calls would reach
-it.
+it. Nor can an `export fn` (or an `extern fn`) be generic: C calls one
+function by one name. Export a wrapper for each type instead,
+`export fn largest_i64(xs: *const i64, n: u64) -> i64 { ... largest.<i64>(...) }`.
+Likewise an instance of a generic type (`Wrap<i64>`) has no C name, so it
+can't cross to C, in a signature, a struct C sees or a C global: declare a
+non-generic struct with the same fields (`struct WrapI64 { x: i64, y: i64
+}`), which C sees by its name. A raw pointer to an instance is opaque to C
+(`void *`).
 
 ## What crosses
 
@@ -248,7 +255,7 @@ arrays by value (pass a pointer), and structs that hold any of these.
 ### Packed and aligned structs
 
 `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` (chapter
-14) give a struct the layout of C's `__attribute__((packed))`, `#pragma
+15) give a struct the layout of C's `__attribute__((packed))`, `#pragma
 pack(N)` and `_Alignas(N)`, checked against clang's `sizeof`, `_Alignof`
 and `offsetof` on every target. Such a struct
 crosses through a pointer (C's calling conventions treat packed and
@@ -631,7 +638,7 @@ a C string (`c.string` and `c.ptr`) for a `%s`, `e as i32` for an enum.
 
 Kl's `print` and C's `printf` write to the same standard output (C's
 `stdout`, buffered once), so what each prints comes out in order. One
-exception: while `every` handlers run under Linux (chapter 16), Kl writes
+exception: while `every` handlers run under Linux (chapter 17), Kl writes
 straight to the file, unbuffered, and C's `stdout` still buffers, so call
 C's `fflush` (`extern fn fflush(f: *raw u8) -> i32;`, `fflush(null)`)
 after a `printf` there.
@@ -717,7 +724,7 @@ fn main() {
 
 Elsewhere, read such a variable through a raw pointer as hardware
 registers are read, or with an atomic `load` (`(&flag).load()`, chapter
-16).
+17).
 
 Thread-local C variables (`errno`, which is a macro over a function in
 the C libraries) can't be declared: `errno` is an error with a hint; call
@@ -742,7 +749,7 @@ call is still checked as for a Kl call:
 
 - C can call back into Kl, so a call of C counts as a call of every
   `export fn` for the rules of interrupt and `every` handlers (chapter
-  16): a handler that calls C can't reach an export that uses the heap,
+  17): a handler that calls C can't reach an export that uses the heap,
   and a top-level variable an export uses must be `shared` if a handler
   uses it too.
 - An `extern fn` whose result is a writable view (`*T`) must take its view
@@ -890,7 +897,7 @@ time, as when Kl calls C and C calls back.
 The same program and C files build for all of them; `--emit-ll` writes the
 IR alone and doesn't compile the C files. In VS Code, the setting
 `kl.buildArgs` (`["helpers.c", "-l", "m"]`) adds the C files and libraries
-to every build (chapter 19). With `-g`, lldb steps from Kl into C and back
+to every build (chapter 20). With `-g`, lldb steps from Kl into C and back
 and shows both in a backtrace; an `export fn` shows as its Kl function and
 the C function klc made for it.
 

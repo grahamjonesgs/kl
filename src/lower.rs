@@ -97,8 +97,8 @@ fn enum_ty_name(name: &str) -> String {
 fn struct_ty_name(s: &crate::types::StructDef) -> String {
     if s.tuple {
         format!("%\"tuple.{}\"", escape_name(&s.name))
-    } else if s.generic.is_some() {
-        // `Range<i64>` (milestone Q2).
+    } else if s.generic.is_some() || s.inst.is_some() {
+        // `Range<i64>` (milestone Q2), `Stack<i64>` (milestone U).
         format!("%\"struct.{}\"", escape_name(&s.name))
     } else if s.union {
         // A union (milestone Q2), as clang names one.
@@ -158,43 +158,12 @@ fn func_symbol(name: &str) -> String {
     }
 }
 
-/// Which functions to lower: every function, handler and C declaration,
-/// and the methods and associated functions (milestone R, keyed with
-/// `::`) that they refer to, directly or through other methods, or that
-/// a top-level variable's value does. A library's methods a program
-/// doesn't use cost nothing, and the IR of a program that uses no
-/// methods is what it was before methods existed. The same for klc's
-/// libraries' functions that take or return an f64 (milestone N,
-/// `Program::lazy`): only when reached.
-fn lowered(prog: &Program, test: bool) -> Vec<bool> {
-    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !prog.lazy.get(i).copied().unwrap_or(false)).collect();
-    // The tests (milestone P) only in the test program (`klc test`).
-    for t in &prog.tests {
-        keep[t.func] = test && !t.library;
-        keep[t.run] = test && !t.library;
-    }
-    let mut todo: Vec<usize> = (0..prog.funcs.len()).filter(|&i| keep[i]).collect();
-    let mut found: Vec<usize> = Vec::new();
-    for gl in &prog.globals {
-        crate::own::walk_expr(&gl.init, &mut |e| called(e, &mut found), &mut |_| {});
-    }
-    loop {
-        for f in found.drain(..) {
-            if !keep[f] {
-                keep[f] = true;
-                todo.push(f);
-            }
-        }
-        let Some(id) = todo.pop() else { break };
-        crate::own::walk_block(&prog.funcs[id].body, &mut |e| called(e, &mut found), &mut |_| {});
-    }
-    keep
-}
-
-/// The function `e` calls or refers to, if any.
-fn called(e: &hir::Expr, out: &mut Vec<usize>) {
-    if let H::Call(f, _) | H::FuncRef(f) = &e.kind {
-        out.push(*f);
+/// The symbol of function `f`: an instance's (milestone U, made from its
+/// template and arguments, never parsed back), or `func_symbol` of its key.
+fn func_sym(f: &Func) -> String {
+    match &f.sym {
+        Some((s, _)) => s.clone(),
+        None => func_symbol(&f.name),
     }
 }
 
@@ -213,6 +182,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         locs: HashMap::new(),
         str_values: HashMap::new(),
         eq_fns: HashMap::new(),
+        memcmp_sizes: Default::default(),
         eq_todo: Vec::new(),
         clone_fns: HashMap::new(),
         clone_todo: Vec::new(),
@@ -261,7 +231,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{section}{al}{dbg}", gl.name);
     }
     let baremetal = target == Target::KlausscpuNone;
-    let keep = lowered(prog, test);
+    // What the build reaches (mono.rs, milestone U).
+    let keep = &prog.reached;
     let mut funcs = String::new();
     // C functions (`extern fn`), each declared once, and the C wrappers of
     // `export fn`s (milestone F).
@@ -271,6 +242,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         if !keep[id] {
             continue;
         }
+        // Monomorphization reaches instances, never templates (milestone U).
+        assert!(f.tparams.is_empty(), "the generic function `{}` reached lowering", f.name);
         if f.is_intrinsic() {
             continue; // each call is lowered in place (milestone H)
         }
@@ -319,11 +292,15 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     let mut types: Vec<(String, String, bool)> = Vec::new();
     let d = prog.defs();
     for (id, s) in prog.structs.iter().enumerate() {
+        // Templates and abstract instances are never laid out (milestone U).
+        if crate::types::has_param(&Type::Struct(id), &d) {
+            continue;
+        }
         let name = struct_ty_name(s);
         let lazy = s.tuple && crate::types::has_f64(&Type::Struct(id), &d);
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
-    for (id, e) in prog.enums.iter().enumerate().filter(|(_, e)| e.tagged) {
+    for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
         let name = enum_ty_name(&e.name);
         let lazy = crate::types::has_f64(&Type::Tagged(id), &d);
@@ -436,14 +413,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let cases: Vec<String> = run.iter().map(|(k, _)| format!("i64 {k}, label %test.{k}")).collect();
         let _ = writeln!(entry, "  switch i64 %test, label %test.none [ {} ]", cases.join(" "));
         for (k, t) in run {
-            let _ = writeln!(entry, "test.{k}:\n  call void @{}()\n  br label %test.done", func_symbol(&prog.funcs[t.run].name));
+            let _ = writeln!(entry, "test.{k}:\n  call void @{}()\n  br label %test.done", func_sym(&prog.funcs[t.run]));
         }
         entry.push_str("test.none:\n  call void @kl_test_none(i64 %test)\n  unreachable\ntest.done:\n  call void @kl_test_passed()\n");
     } else if main.ret == Type::Unit {
-        let _ = writeln!(entry, "  call void @{}()", func_symbol(&main.name));
+        let _ = writeln!(entry, "  call void @{}()", func_sym(main));
     } else {
         // `main`, or `main$` for a main returning a Result (milestone S).
-        let _ = writeln!(entry, "  %r = call i32 @{}()", func_symbol(&main.name));
+        let _ = writeln!(entry, "  %r = call i32 @{}()", func_sym(main));
     }
     let unit = test || main.ret == Type::Unit;
     let r = if unit { "0" } else { "%r" };
@@ -793,6 +770,8 @@ struct Module<'a> {
     str_values: HashMap<Vec<u8>, String>,
     /// The comparison functions asked for (`eq_fn`), by kind and type.
     eq_fns: HashMap<String, String>,
+    /// `memcmp_size` of each struct (milestone U: nested instances).
+    memcmp_sizes: std::cell::RefCell<HashMap<usize, Option<u128>>>,
     /// Those not generated yet.
     eq_todo: Vec<(EqKind, String)>,
     /// The copying functions of `clone` asked for, by type.
@@ -962,7 +941,7 @@ impl Module<'_> {
                 }
             }
         }
-        let callee = format!("@{}", func_symbol(&f.name));
+        let callee = format!("@{}", func_sym(f));
         let mut ops: Vec<String> = Vec::new();
         if let Some(r) = &kl_ret {
             ops.push(format!("ptr {r}"));
@@ -1097,6 +1076,7 @@ impl Module<'_> {
 
     fn llty(&self, t: &Type) -> String {
         match t {
+            Type::Param(p) => unreachable!("a type parameter reached lowering: {:?}", self.prog.params.get(*p).map(|x| (&x.name, x.span))),
             Type::Int(i) => format!("i{}", i.bits()),
             Type::F64 => "double".into(),
             Type::Bool => "i1".into(),
@@ -1122,7 +1102,7 @@ impl Module<'_> {
             H::Null if e.ty.is_aggregate() => "zeroinitializer".into(),
             H::Null => "null".into(),
             H::EmptyGrowable => "zeroinitializer".into(),
-            H::FuncRef(id) => format!("@{}", func_symbol(&self.prog.funcs[*id].name)),
+            H::FuncRef(id, _) => format!("@{}", func_sym(&self.prog.funcs[*id])),
             // An address as a raw pointer (milestone H).
             H::Cast(x) => format!("inttoptr (i64 {} to ptr)", self.const_val(x)),
             H::Str(bytes) => {
@@ -1212,10 +1192,15 @@ impl Module<'_> {
             Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
             // A union or bitfield struct (milestone Q2) isn't all bytes.
             Type::Struct(id) if self.prog.structs[*id].c_laid() => None,
+            // (Each struct once: nested instances, the review's m5.)
             Type::Struct(id) => {
+                if let Some(&v) = self.memcmp_sizes.borrow().get(id) {
+                    return v;
+                }
                 let fields = &self.prog.structs[*id].fields;
-                let sum = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>()?;
-                (sum == crate::types::size_align(t, &d).0).then_some(sum)
+                let v = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>().and_then(|sum| (sum == crate::types::size_align(t, &d).0).then_some(sum));
+                self.memcmp_sizes.borrow_mut().insert(*id, v);
+                v
             }
             _ => None,
         }
@@ -1806,7 +1791,7 @@ fn replace_name(s: &str, from: &str, to: &str) -> String {
 /// assignments)? Then an operand evaluated before it needn't be copied.
 fn pure(e: &hir::Expr) -> bool {
     match &e.kind {
-        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(_) | H::EmptyGrowable => true,
+        H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::Null | H::FuncRef(..) | H::EmptyGrowable => true,
         H::Field(x, _) | H::Len(x) | H::Cap(x) | H::Unary(_, x) | H::Cast(x) | H::Retype(x) => pure(x),
         H::Index(a, b) | H::Binary(_, a, b) => pure(a) && pure(b),
         H::ArrayLit(xs) => xs.iter().all(pure),
@@ -2272,7 +2257,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let (prog, src) = (self.m.prog, self.m.src);
             let (name, linkage, local) = match &self.handler {
                 Some((n, _)) => (f.name.clone(), n.clone(), false),
-                None => (crate::names::shown(&f.name), func_symbol(&f.name).trim_matches('"').to_string(), true),
+                // An instance (milestone U): its name in the symbol form,
+                // without a linkage name (as a module's function).
+                None if f.sym.is_some() => (f.sym.as_ref().unwrap().1.clone(), String::new(), true),
+                None => (crate::names::shown(&f.name), func_sym(f).trim_matches('"').to_string(), true),
             };
             let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
             let sp = self.m.di.as_mut().unwrap().subprogram(prog, src, f.span.lo, &name, &linkage, &params, &f.ret, local, false);
@@ -2342,7 +2330,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let header = match &self.handler {
             // Not internal: called from module asm or the runtime.
             Some((name, _)) => format!("define void @{name}() {attrs} {{\n"),
-            None => format!("define internal {} @{}({}) {attrs} {{\n", ret_ll, func_symbol(&f.name), params.join(", ")),
+            None => format!("define internal {} @{}({}) {attrs} {{\n", ret_ll, func_sym(f), params.join(", ")),
         };
         if let Some((_, Some((reg, value)))) = self.handler.clone() {
             // A level-triggered source's acknowledge, before the body: an
@@ -2730,7 +2718,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// S), rather than an expression whose operand diverges?
     fn never_returns(&self, e: &hir::Expr) -> bool {
         match &e.kind {
-            H::Call(id, _) => self.m.prog.funcs[*id].ret == Type::Never,
+            H::Call(id, _, _) => self.m.prog.funcs[*id].ret == Type::Never,
             H::CallIndirect(f, _) => matches!(&f.ty, Type::Fn(_, r) if **r == Type::Never),
             _ => false,
         }
@@ -2870,7 +2858,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // A call of a `-> !` function (milestone S): made, then
             // nothing after it runs.
             match &e.kind {
-                H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => {
+                H::Call(id, _, args) if self.m.prog.funcs[*id].is_extern() => {
                     self.c_call(*id, args, &e.ty);
                     // C's word that it never returns isn't checked: one
                     // that does stops here, not in whatever follows.
@@ -2882,8 +2870,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     }
                     Val::None
                 }
-                H::Call(id, args) => {
-                    let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
+                H::Call(id, _, args) => {
+                    let name = format!("@{}", func_sym(&self.m.prog.funcs[*id]));
                     self.call(false, &name, args, &e.ty, e.span)
                 }
                 H::CallIndirect(f, args) => {
@@ -2920,6 +2908,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         match &e.kind {
             H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
+            H::LayoutOf(op, t, k) => unreachable!("monomorphization makes `{}` of {t:?} ({k:?}) a constant", op.name()),
             H::Float(b) => Val::S(const_f64(*b)),
             H::Bool(b) => Val::S(b.to_string()),
             H::Str(bytes) => Val::M(self.m.str_value(bytes)),
@@ -3021,13 +3010,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 };
                 Val::S(self.cast(v, &from, &e.ty))
             }
-            H::Call(id, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
-            H::Call(id, args) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
-            H::Call(id, args) => {
-                let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
+            H::Call(id, _, args) if self.m.prog.funcs[*id].is_extern() => self.c_call(*id, args, &e.ty),
+            H::Call(id, _, args) if self.m.prog.funcs[*id].is_intrinsic() => self.intrinsic(*id, args),
+            H::Call(id, targs, args) => {
+                // Monomorphization leaves no type arguments (milestone U).
+                assert!(targs.is_empty(), "a generic call reached lowering");
+                let name = format!("@{}", func_sym(&self.m.prog.funcs[*id]));
                 self.call(false, &name, args, &e.ty, e.span)
             }
-            H::FuncRef(id) => Val::S(format!("@{}", func_symbol(&self.m.prog.funcs[*id].name))),
+            H::FuncRef(id, targs) => {
+                assert!(targs.is_empty(), "a generic function value reached lowering");
+                Val::S(format!("@{}", func_sym(&self.m.prog.funcs[*id])))
+            }
             H::CallIndirect(f, args) => {
                 let fp = self.expr(f).s();
                 self.call(true, &fp, args, &e.ty, e.span)
@@ -3851,7 +3845,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Binary(_, l, r) | H::Index(l, r) => vec![l, r],
-            H::Call(_, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
+            H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().collect(),
             H::CallIndirect(f, args) => std::iter::once(&**f).chain(args.iter()).collect(),
             H::Match(x, _) => vec![x],
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
@@ -4635,7 +4629,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let c = self.tag_const(id, *vi);
                 self.val(format!("icmp eq i{bits} {tag}, {c}"))
             }
-            hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
+            hir::Pat::Wild | hir::Pat::Bind(..) => "true".into(),
             hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) | hir::Pat::Range(..) | hir::Pat::At(..) => unreachable!("nested patterns are lowered by match_nested"),
         }
     }
@@ -4751,9 +4745,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             me.start(&ok);
         };
         match p {
-            hir::Pat::Wild | hir::Pat::Bind(_) => {}
+            hir::Pat::Wild | hir::Pat::Bind(..) => {}
             // `x @ q` (milestone Q2): q's test.
-            hir::Pat::At(_, q) => self.pat_branch(q, v, t, fail, span),
+            hir::Pat::At(_, _, q) => self.pat_branch(q, v, t, fail, span),
             // A range (milestone Q2): a compare at each end that isn't the
             // type's limit.
             hir::Pat::Range(lo, hi) => {
@@ -4819,7 +4813,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let k = self.tag_const(id, *vi);
                 let c = self.val(format!("icmp eq i{bits} {tag}, {k}"));
                 test(self, c);
-                if ps.iter().all(|q| matches!(q, hir::Pat::Wild | hir::Pat::Bind(_))) {
+                if ps.iter().all(|q| matches!(q, hir::Pat::Wild | hir::Pat::Bind(..))) {
                     return;
                 }
                 let ell = self.llty(t);
@@ -4829,7 +4823,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let vty = self.payload_ty(id, *vi);
                 let ftys = self.m.prog.enums[id].variants[*vi].fields.clone();
                 for (i, q) in ps.iter().enumerate() {
-                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
+                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(..)) {
                         continue;
                     }
                     let fi = self.m.payload_field_idx(&ftys, i);
@@ -4843,7 +4837,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let a = v.clone().m();
                 let ftys: Vec<Type> = self.m.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
                 for (i, q) in ps.iter().enumerate() {
-                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
+                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(..)) {
                         continue;
                     }
                     let fp = self.field_ptr(t, &a, i);
@@ -4857,15 +4851,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy the values a pattern binds into their locals.
     fn bind(&mut self, p: &hir::Pat, v: &Val, sty: &Type) {
         match p {
-            hir::Pat::Bind(id) => {
+            hir::Pat::Bind(id, _) => {
                 let slot = self.slots[*id].clone();
                 self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
             }
             // `x @ q` (milestone Q2): the whole value, as a name, then q's.
-            hir::Pat::At(id, q) => {
+            hir::Pat::At(id, mode, q) => {
                 let addr = if let Val::M(a) = v { Some(a.clone()) } else { None };
-                self.bind_whole(*id, v, sty, addr);
+                self.bind_whole(*id, *mode, v, addr);
                 self.bind(q, v, sty);
             }
             _ => self.bind_parts(p, v, sty),
@@ -4877,17 +4871,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// matched through a view, a view of it (as `bind_parts` binds a part:
     /// the address of an aggregate; a str of a String, a slice of a
     /// `[dyn]`, the pointer of a box).
-    fn bind_whole(&mut self, id: hir::LocalId, v: &Val, t: &Type, addr: Option<String>) {
+    /// The checker chose how (`mode`, milestone U): lowering never compares
+    /// the local's type with the value's.
+    fn bind_whole(&mut self, id: hir::LocalId, mode: hir::BindMode, v: &Val, addr: Option<String>) {
         let lt = self.f.locals[id].ty.clone();
         if lt == Type::Unit {
             return;
         }
-        let by_address = matches!(lt, Type::Ptr(..)) && !matches!(t, Type::Ptr(..));
-        let fv = match addr {
-            _ if lt == *t => v.clone(),
-            Some(a) if by_address => Val::S(a),
-            Some(a) => self.load(&lt, a),
-            None => v.clone(),
+        let fv = match (mode, addr) {
+            (hir::BindMode::Value, _) | (_, None) => v.clone(),
+            (hir::BindMode::Address, Some(a)) => Val::S(a),
+            (hir::BindMode::View, Some(a)) => self.load(&lt, a),
         };
         let slot = self.slots[id].clone();
         self.declare_var(id);
@@ -4924,22 +4918,24 @@ impl<'a, 'm> FnLower<'a, 'm> {
         for (i, q) in ps.iter().enumerate() {
             match q {
                 // `x @ p` (milestone Q2): x as a name here, then p's names.
-                hir::Pat::At(local, inner) => {
+                hir::Pat::At(local, mode, inner) => {
                     let fp = part(self, i);
                     let fv = self.load(&ftys[i], fp.clone());
-                    self.bind_whole(*local, &fv, &ftys[i], Some(fp));
+                    self.bind_whole(*local, *mode, &fv, Some(fp));
                     self.bind(inner, &fv, &ftys[i]);
                 }
-                hir::Pat::Bind(local) => {
+                hir::Pat::Bind(local, mode) => {
                     if self.f.locals[*local].ty == Type::Unit {
                         continue; // `Ok(x)` of a `()` (milestone S)
                     }
                     let fp = part(self, i);
                     let ft = self.f.locals[*local].ty.clone();
-                    // A value bound as a pointer to it (an aggregate holding
-                    // owners, matched through a view): its address.
-                    let by_address = matches!(ft, Type::Ptr(..)) && !matches!(ftys[i], Type::Ptr(..));
-                    let fv = if by_address { Val::S(fp) } else { self.load(&ft, fp) };
+                    // As the checker chose (milestone U): a value bound as
+                    // a pointer to it (an aggregate holding owners, matched
+                    // through a view) is its address; otherwise the
+                    // local's type is read there (the value, or the view an
+                    // owner lends).
+                    let fv = if *mode == hir::BindMode::Address { Val::S(fp) } else { self.load(&ft, fp) };
                     let slot = self.slots[*local].clone();
                     self.declare_var(*local);
                     self.store(&ft, fv, &slot);

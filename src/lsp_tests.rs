@@ -747,6 +747,16 @@ fn quick_fix_let_to_var() {
     assert!(t.contains("var xs: [dyn]i64"), "{t}");
 }
 
+/// The drop warning (milestone U, D23) has the use-after-move error's fix,
+/// `T: Copy` (the review's N1).
+#[test]
+fn quick_fix_drop_warning_copy() {
+    let t = fix1("fn keep<T>(x: T) {}\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "add the bound `T: Copy`");
+    assert!(t.contains("fn keep<T: Copy>(x: T)"), "{t}");
+    let t = fix1("fn gone<T: Clone>(b: box T) {\n    free(b);\n}\n\nfn main() {\n    gone(alloc(i64));\n}\n", "frees the box", "add the bound `T: Copy`");
+    assert!(t.contains("fn gone<T: Clone + Copy>(b: box T)"), "{t}");
+}
+
 /// An f64 constant called as a function (milestone Q2): the `()` removed.
 #[test]
 fn quick_fix_f64_constant_called() {

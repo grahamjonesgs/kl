@@ -542,6 +542,8 @@ fn reserved_module(n: &str) -> Option<&'static str> {
         "Option" | "Result" => Some("it is a built-in type"),
         "Some" | "None" => Some("it is a variant of the built-in `Option`"),
         "Ok" | "Err" => Some("it is a variant of the built-in `Result`"),
+        // Milestone U (D24): W's prelude traits.
+        _ if crate::types::Bound::from_name(n).is_some() => Some("it is the name of a bound (a trait from milestone W on)"),
         _ => None,
     }
 }
@@ -704,7 +706,13 @@ impl Rewriter<'_> {
                     self.ty(r);
                 }
             }
-            TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter_mut().for_each(|a| self.ty(a)),
+            // `m.Stack<i64>` (milestone U): the name is checked as a type's.
+            TypeExprKind::Generic(n, args) => {
+                let (name, span) = (n.name.clone(), n.span);
+                self.path(&name, span, "type");
+                args.iter_mut().for_each(|a| self.ty(a));
+            }
+            TypeExprKind::Tuple(args) => args.iter_mut().for_each(|a| self.ty(a)),
             TypeExprKind::Unit | TypeExprKind::Never => {}
         }
     }
@@ -796,6 +804,11 @@ impl Rewriter<'_> {
             ExprKind::Cast(x, t) => {
                 self.expr(x);
                 self.ty(t);
+            }
+            // `util.max.<i64>` (milestone U).
+            ExprKind::TypeArgs(x, ts) => {
+                self.expr(x);
+                ts.iter_mut().for_each(|t| self.ty(t));
             }
             ExprKind::Call(f, args) => {
                 self.expr(f);

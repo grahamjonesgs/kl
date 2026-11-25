@@ -116,7 +116,7 @@ impl Di {
         // A module's function (`display.text`) has no linkage name, so that
         // debuggers show it by its name rather than by its symbol
         // (`kl.display::text`).
-        let linkage = if name.contains('.') { String::new() } else { format!("linkageName: {}, ", mstr(linkage)) };
+        let linkage = if name.contains('.') || linkage.is_empty() { String::new() } else { format!("linkageName: {}, ", mstr(linkage)) };
         self.node(&format!(
             "distinct !DISubprogram(name: {}, {linkage}scope: !{file}, file: !{file}, line: {line}, type: !{st}, scopeLine: {line}, flags: {flags}, spFlags: {sp_flags}, unit: !{})",
             mstr(name),
@@ -194,6 +194,7 @@ impl Di {
         let id = self.reserve();
         self.types.insert(key, id);
         match t {
+            Type::Param(_) => unreachable!("a type parameter in debug information"),
             Type::Int(i) => {
                 // A typedef, named as in Kl: debuggers show a base type by
                 // its C name (`long`).

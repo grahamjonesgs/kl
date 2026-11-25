@@ -33,6 +33,8 @@ pub enum Def {
     RegField(usize, usize),
     /// A built-in: `print`, `alloc`, ..., `.len`, `.cap`, `.trigger()`.
     Builtin(&'static str),
+    /// A type parameter (milestone U).
+    Param(usize),
 }
 
 /// A local variable as declared.
@@ -66,6 +68,10 @@ pub struct Sig {
     pub test: bool,
     /// `...` (milestone Q2): a C variadic function.
     pub variadic: bool,
+    /// Its type parameters (milestone U): a method's `impl`'s first
+    /// (`impl_generics` of them), then its own.
+    pub generics: Vec<usize>,
+    pub impl_generics: usize,
 }
 
 /// A top-level variable, for hovers.
@@ -99,11 +105,16 @@ pub struct Index {
     pub regs: Vec<RegDef>,
     pub funcs: Vec<Sig>,
     pub globals: Vec<GlobalInfo>,
+    /// The type parameters (milestone U).
+    pub params: Vec<crate::types::ParamDef>,
+    /// The type arguments each use of a generic item gives (milestone U):
+    /// the name's span, and each parameter with its type.
+    pub insts: Vec<(Span, Vec<(usize, Type)>)>,
 }
 
 impl Index {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
     }
 
     /// The local declared at `decl`.
@@ -137,6 +148,12 @@ fn with(f: impl FnOnce(&mut Index)) {
 /// A name at `span` refers to `def`.
 pub fn use_(span: Span, def: Def) {
     with(|ix| ix.uses.push((span, def)));
+}
+
+/// The generic item named at `span` gets the type arguments `targs` for
+/// its parameters `gens` (milestone U): hover shows `T = i64`.
+pub fn inst(span: Span, gens: &[usize], targs: &[Type]) {
+    with(|ix| ix.insts.push((span, gens.iter().copied().zip(targs.iter().cloned()).collect())));
 }
 
 /// The expression at `span` has type `ty`.
@@ -211,6 +228,7 @@ pub fn top_level(g: &Globals) {
         ix.enum_spans = g.enum_spans.clone();
         ix.devices = g.devices.clone();
         ix.device_spans = g.device_spans.clone();
+        ix.params = g.params.clone();
         ix.regs = g.regs.clone();
         ix.funcs = g
             .funcs
@@ -225,6 +243,8 @@ pub fn top_level(g: &Globals) {
                 method: f.method.clone(),
                 test: f.test,
                 variadic: f.variadic,
+                generics: f.generics.clone(),
+                impl_generics: f.impl_generics,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {

@@ -1,0 +1,4 @@
+use util;
+fn main() {
+    print(util.fill.<[300]u8>(), "\n");
+}

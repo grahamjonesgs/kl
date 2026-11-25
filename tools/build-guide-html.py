@@ -200,7 +200,7 @@ def library_reference(letter):
     note = (f'<p class="appendix-note">Appendix {letter}: written by <code>klc doc --lib</code> from the '
             'doc comments of klc\'s libraries (<code>lib/*.kl</code>) and its table of built-ins; '
             'their examples are run by <code>klc test --doc --lib</code>. <code>klc doc</code> '
-            'writes the same as pages with a search box (chapter 10).</p>')
+            'writes the same as pages with a search box (chapter 11).</p>')
     return (f'<section class="chapter" id="x{letter}" aria-label="Library reference">'
             f'<h1>Library reference</h1>{note}{frag}</section>')
 
@@ -244,7 +244,8 @@ KEYWORDS = {
            "Self", "test"],
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
-             "Option", "Result"],
+             "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
+             "Display"],
     "builtin": ["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",

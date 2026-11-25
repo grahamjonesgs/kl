@@ -8,7 +8,8 @@
 //!   for this PC and, on the klausscc emulator's gdbserver, bare metal;
 //!   and tests/debug/ffi, a program that calls C and is called back;
 //!   and tests/debug/methods, methods by name (`b Counter.bump`);
-//!   and tests/debug/option, `Option` and `Result` values (`Some(3)`).
+//!   and tests/debug/option, `Option` and `Result` values (`Some(3)`);
+//!   and tests/debug/generics, instances by name (`b max<i64>`).
 //!
 //! The tools come from klausscpu-llvm's build/bin (KLAUSSCPU_LLVM_BIN); the
 //! tests are skipped (with a note) when it isn't there.
@@ -406,6 +407,68 @@ pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
     .map(|s| s.to_string())
     .collect();
     let out = lldb(&script, out_dir, "methods")?;
+    in_order(&out, &expect)
+}
+
+/// lldb on generic code (milestone U): tests/debug/generics has instances
+/// of generic functions and types: a breakpoint by an instance's name
+/// (`b max<i64>`, which lldb takes as written), a line of a generic body
+/// with a location per instance, `bt` naming instances, and the values of
+/// instance types (`Stack<i64>`, `Tree<i64>`, `Stack<geo.Point>`).
+pub fn lldb_generics(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/generics");
+    let exe = out_dir.join("generics.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "b max<i64>".into(),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "max body")),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "depth leaf")),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "continue".into(),
+        "bt".into(),
+        "continue".into(),
+        "frame variable a b".into(),
+        "continue".into(),
+        "frame variable *t *s".into(),
+        "bt".into(),
+        "breakpoint disable 3".into(),
+        "continue".into(),
+        "frame variable t ps".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "Breakpoint 1: where = generics.lldb-pc`max<i64>",
+        "Breakpoint 2: 2 locations.",
+        "Breakpoint 3: where = generics.lldb-pc`depth<i64>",
+        "stop reason = breakpoint 1.1",
+        "stop reason = breakpoint 2.1",
+        "`max<i64>(a=3, b=4) at main.kl:",
+        "`kl.main at main.kl:",
+        "stop reason = breakpoint 2.2",
+        "(u8) a = 9",
+        "(u8) b = 2",
+        "stop reason = breakpoint 3.1",
+        "(Tree<i64>) *t = Leaf",
+        "(Stack<i64>) *s = {",
+        "[0] = 5",
+        "`depth<i64>(t=Leaf",
+        "`depth<i64>(t=",
+        "stop reason = breakpoint 4.1",
+        "(Tree<i64>) t = Node(",
+        "(Stack<geo.Point>) ps = {",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "generics")?;
     in_order(&out, &expect)
 }
 

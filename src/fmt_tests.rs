@@ -55,6 +55,31 @@ fn comparisons_and_type_arguments() {
     is("fn f() -> Result<(),str>{Ok(())}\n", "fn f() -> Result<(), str> { Ok(()) }\n");
 }
 
+/// Milestone U: every form of plan §23.2.
+#[test]
+fn user_generics() {
+    kept("fn sort<T: Ord + Copy>(xs: []T) {}\nfn pair<A, B>(a: A, b: B) -> (A, B) { (a, b) }\nstruct Pair<A, B> { a: A, b: B }\nstruct Idx<T> { i: i64 }\n");
+    kept("enum Either<L, R> { Left(L), Right(R) }\nenum Slot<T>: u8 { Empty, Full(T) }\nimpl<T> Stack<T> {}\nimpl<T: Ord> Stack<T> {}\n");
+    kept("impl<A, B> Pair<A, B> {\n    fn map_a<C>(self: Self, f: fn(A) -> C) -> Pair<C, B> { Pair { a: f(self.a), b: self.b } }\n}\n");
+    kept("fn main() { let a = max.<i64>(1, 2); let f = max.<i64>; let b = util.max.<i64>(a, 1); var s = Stack.<i64>.new(); let t = Tree.<i64>.Leaf; let u = s.map_a.<String>(f); }\n");
+    kept("fn f(s: m.Stack<geo.Point>, p: *raw Stack<i64>) -> Option<Stack<Option<i64>>> { let n = x as i8 < 0; let q = r as *raw Stack<i64>; None }\n");
+    is(
+        "fn max < T : PartialOrd+Copy , U > ( a : T ) -> T { a }\nimpl < T : Ord > Stack < T > { fn f ( self ) { } }\n",
+        "fn max<T: PartialOrd + Copy, U>(a: T) -> T { a }\nimpl<T: Ord> Stack<T> { fn f(self) {} }\n",
+    );
+    is("enum Slot < T > : u8 { Empty , Full ( T ) }\nfn main() { max . < i64 > ( 1 , 2 ) ; Stack . < u8 > . new ( ) ; }\n", "enum Slot<T>: u8 { Empty, Full(T) }\nfn main() { max.<i64>(1, 2); Stack.<u8>.new(); }\n");
+}
+
+/// M1 (the review of U): a list in `<...>` that spans lines is indented as
+/// a `(...)` list is.
+#[test]
+fn user_generics_multiline() {
+    kept("fn g<\n    T: Ord + Copy,\n    U,\n    V,\n>(a: T, b: U, c: V) -> T {\n    a\n}\nstruct Pair<\n    A,\n    B,\n> {\n    a: A,\n    b: B,\n}\n");
+    kept("fn main() {\n    let p: Pair<\n        i64,\n        bool,\n    > = Pair { a: g.<\n        i64,\n        u8,\n        bool,\n    >(1, 2, true), b: true };\n}\n");
+    kept("fn main() {\n    let p: Option<Pair<\n        i64,\n        bool,\n    >> = None;\n}\n");
+    is("fn f<T, // c\nU: Copy>(a: T) {}\n", "fn f<T, // c\n    U: Copy>(a: T) {}\n");
+}
+
 #[test]
 fn unary_and_binary() {
     is(

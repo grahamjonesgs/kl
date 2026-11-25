@@ -1,0 +1,32 @@
+// The language server on generic code (tests/lsp/mod.rs `generics`).
+
+/// The larger of two values.
+fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if b > a { b } else { a }
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+}
+
+impl<T: PartialOrd + Copy> Stack<T> {
+    fn largest(self) -> Option<T> {
+        None
+    }
+}
+
+fn main() {
+    let m = max(3, 4);
+    var s: Stack<i64> = Stack { items: [] };
+    s.push(m);
+    var w: Stack<String> = Stack { items: [] };
+    print(s.largest(), w.items.len, "\n");
+    free(s.items);
+    free(w.items);
+}

@@ -1,0 +1,39 @@
+// A module of generic code: a stack and a function, used by the program
+// and by another module.
+
+pub struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    pub fn new() -> Self {
+        Stack { items: [] }
+    }
+
+    pub fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+
+    pub fn len(self) -> i64 {
+        self.items.len
+    }
+}
+
+impl<T: Copy> Stack<T> {
+    pub fn at(self, i: i64) -> T {
+        if i >= self.items.len {
+            panic(format("index ", i, " of a stack of ", self.items.len));
+        }
+        self.items[i]
+    }
+}
+
+pub fn largest<T: PartialOrd + Copy>(xs: []const T) -> T {
+    var best = xs[0];
+    for x in xs {
+        if x > best {
+            best = x;
+        }
+    }
+    best
+}

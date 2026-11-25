@@ -40,6 +40,10 @@ pub struct Program {
     /// (milestone N), lowered only when the program reaches it, so that
     /// the IR of a program using no f64 stays what it was before f64.
     pub lazy: Vec<bool>,
+    /// The type parameters of the generic items (milestone U).
+    pub params: Vec<crate::types::ParamDef>,
+    /// Per function: reached by the build (mono.rs `reached`), so lowered.
+    pub reached: Vec<bool>,
 }
 
 /// A `test fn` (milestone P).
@@ -158,10 +162,25 @@ pub struct RegWait {
 
 impl Program {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
+    }
+
+    /// The view sources of `f`'s calls (plan §9.5's one-input rule): the
+    /// parameters its result may view. For an instance they are its
+    /// template's (plan §23.14, invariant 9), computed from the template's
+    /// parameter and result types together: an instance's signature may
+    /// let more parameters reach the result (`get<i64>(s: *const
+    /// Stack<i64>, k: *const i64) -> *const i64`) than its body can view,
+    /// and mixing a template's parameters with an instance's result finds
+    /// none (plan §23.17, the review's B1).
+    pub fn sources_of(&self, f: &Func) -> Vec<usize> {
+        let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
+        let params: Vec<crate::types::Type> = t.params.iter().map(|&p| t.locals[p].ty.clone()).collect();
+        crate::types::view_sources(&params, &t.ret, &self.defs()).unwrap_or_default()
     }
 }
 
+#[derive(Clone)]
 pub struct Func {
     pub name: String,
     /// Locals of the parameters, in order.
@@ -181,6 +200,16 @@ pub struct Func {
     /// An `extern fn` declared with `...` (milestone Q2): its calls pass
     /// more arguments than `params`, promoted as C promotes them.
     pub variadic: bool,
+    /// A generic function's type parameters (milestone U): a *template*,
+    /// checked but never lowered (its instances are).
+    pub tparams: Vec<crate::types::ParamId>,
+    /// How many of `tparams` are its `impl`'s (a method's), first.
+    pub impl_tparams: usize,
+    /// An instance (mono.rs): its template and type arguments, its symbol
+    /// (quoted, `"kl::max<i64>"`) and its name in debug information
+    /// (`max<i64>`), made by types.rs `type_name` (D16).
+    pub inst: Option<(FuncId, Vec<Type>)>,
+    pub sym: Option<(String, String)>,
 }
 
 impl Func {
@@ -202,6 +231,7 @@ impl Func {
     }
 }
 
+#[derive(Clone)]
 pub struct Local {
     pub name: String,
     pub ty: Type,
@@ -616,10 +646,16 @@ pub enum ExprKind {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     /// `e as T` where `T` is `ty`.
     Cast(Box<Expr>),
-    /// A direct call of a top-level function.
-    Call(FuncId, Vec<Expr>),
-    /// A top-level function as a value (`ty` is its `Type::Fn`).
-    FuncRef(FuncId),
+    /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (the field's
+    /// index) of a type holding a type parameter (milestone U): a constant
+    /// only an instance knows (monomorphization makes it an `Int`).
+    LayoutOf(crate::ast::LayoutOp, Type, Option<usize>),
+    /// A direct call of a top-level function, with its type arguments
+    /// (milestone U; empty for a non-generic function).
+    Call(FuncId, Vec<Type>, Vec<Expr>),
+    /// A top-level function as a value (`ty` is its `Type::Fn`), with its
+    /// type arguments (milestone U).
+    FuncRef(FuncId, Vec<Type>),
     /// A call of a function value: the callee is evaluated first, then the
     /// arguments; a null callee panics.
     CallIndirect(Box<Expr>, Vec<Expr>),
@@ -715,8 +751,9 @@ pub struct Arm {
 pub enum Pat {
     /// `_`.
     Wild,
-    /// A name bound to the whole value (at its depth).
-    Bind(LocalId),
+    /// A name bound to the whole value (at its depth), in the way the
+    /// checker chose (milestone U: lowering follows it).
+    Bind(LocalId, BindMode),
     /// An integer literal, as the bit pattern for the value's type.
     Int(u64),
     Bool(bool),
@@ -735,17 +772,35 @@ pub enum Pat {
     Range(u64, u64),
     /// `name @ p` (milestone Q2): the whole value (at its depth) bound, if
     /// `p` matches.
-    At(LocalId, Box<Pat>),
+    At(LocalId, BindMode, Box<Pat>),
+}
+
+/// How a pattern binds a value to its local (milestone U, plan §23.4,
+/// D22): decided by the checker and written in the typed tree, so that
+/// lowering branches on one type at a time, never on how the local's type
+/// and the value's relate (an instance can relate types, `*const box X`
+/// and `box X`, that non-generic code never does).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindMode {
+    /// The value itself, copied (or moved) into the local, of its type.
+    Value,
+    /// The value's address: a part that owns memory, matched through a
+    /// view, bound as a view of it (`*const T`, `*T`).
+    Address,
+    /// A view read from the value's memory, of the local's type: a str of
+    /// a String, a slice of a `[dyn]T` or `box []T`, the pointer a
+    /// `box T` holds (an owner matched through a view, lent).
+    View,
 }
 
 impl Pat {
     /// Matches every value (at the top: no test is needed).
     pub fn irrefutable(&self) -> bool {
         match self {
-            Pat::Wild | Pat::Bind(_) => true,
+            Pat::Wild | Pat::Bind(..) => true,
             Pat::Struct(ps) => ps.iter().all(Pat::irrefutable),
             Pat::Or(ps) => ps.iter().any(Pat::irrefutable),
-            Pat::At(_, p) => p.irrefutable(),
+            Pat::At(_, _, p) => p.irrefutable(),
             _ => false,
         }
     }
@@ -759,9 +814,9 @@ impl Pat {
 
     fn each_bind(&self, f: &mut dyn FnMut(LocalId)) {
         match self {
-            Pat::Bind(id) => f(*id),
+            Pat::Bind(id, _) => f(*id),
             Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().for_each(|p| p.each_bind(f)),
-            Pat::At(id, p) => {
+            Pat::At(id, _, p) => {
                 f(*id);
                 p.each_bind(f);
             }
@@ -773,7 +828,7 @@ impl Pat {
     /// before milestone Q.
     pub fn flat(&self) -> bool {
         match self {
-            Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(_))),
+            Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(..))),
             Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) | Pat::Range(..) | Pat::At(..) => false,
             _ => true,
         }

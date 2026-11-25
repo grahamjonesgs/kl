@@ -837,7 +837,7 @@ fn main() {
 ```
 
 An `unsafe` block that needs none of this gets a warning. Calling C is
-`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 13).
+`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 14).
 
 ### `unsafe fn`
 
@@ -876,7 +876,7 @@ error: calling the unsafe fn `peek` needs an `unsafe` block
 ```
 
 `pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
-`c.str` is one (chapter 13).
+`c.str` is one (chapter 14).
 
 ## What is left to run time
 
@@ -971,6 +971,33 @@ How it works, and what it costs:
 
 Use it for tests and while developing, as with `--leak-check`.
 
+## Owners in generic code
+
+A generic function (chapter 10) checks its body once, for
+every type its callers may give: so a type parameter `T` without the
+bound `Copy` is treated as an owner. Using a `T` by value moves it, a
+moved `T` can't be used again, and a `T` can't be moved out of an element
+or a view (`take`, `swap` and views are the ways, as for a String):
+
+```kl fail
+fn twice<T>(x: T) -> (T, T) {
+    (x, x)
+}
+
+fn main() {}
+```
+```text error
+`x` is moved here after it was moved
+`T` isn't `Copy`, so a `T` may own memory
+require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
+```
+
+A generic body can't `free` a `T` (it may own nothing, and what it owns
+is freed by the code that knows the type), so one that drops a `T` it
+hasn't moved leaks it for an owner, as the same code written for a String
+would: klc warns where that happens ("`a` (a `T`) is dropped here without
+being moved"). Give it back to the caller, or require `T: Copy`.
+
 ## The rules in brief
 
 For code without `unsafe`, the compiler guarantees:
@@ -985,7 +1012,7 @@ Left to run time: leaks (`--leak-check`), null and bounds (every build),
 and `unsafe` code (`--checked`, which catches its use after free, double
 free, stale views and dead frames, except a pointer into a returned frame
 once a later call's frame has covered that memory again). Interrupt
-handlers can't use the heap at all, for a reason chapter 16 explains.
+handlers can't use the heap at all, for a reason chapter 17 explains.
 
 ## Exercises
 

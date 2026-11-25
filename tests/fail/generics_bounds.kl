@@ -1,0 +1,98 @@
+// Milestone U: a generic body may do with a `T` only what its bounds
+// allow (each operation without its bound, with the fix), and a call's type
+// arguments must have the bounds (unmet bounds at calls and method calls).
+
+use os;
+
+fn eq<T>(a: T, b: T) -> bool {
+    a == b
+}
+
+fn lt<T: Copy>(a: T, b: T) -> bool {
+    a < b
+}
+
+fn show<T>(x: *const T) {
+    print(*x, "\n");
+}
+
+fn dup<T>(x: *const T) -> T {
+    clone(*x)
+}
+
+fn same<T: Copy + PartialEq>(a: T, b: T) {
+    assert_eq(a, b);
+}
+
+fn sorted<T: Ord + Copy>(xs: []T) -> bool {
+    for i in 1..xs.len {
+        if xs[i] < xs[i - 1] {
+            return false;
+        }
+    }
+    true
+}
+
+fn twin<T: Clone>(x: *const T) -> T {
+    clone(*x)
+}
+
+fn equal<T: PartialEq>(a: *const T, b: *const T) -> bool {
+    *a == *b
+}
+
+struct Raw {
+    s: []raw u8,
+}
+
+fn caller<T: PartialOrd + Copy>(xs: []T) -> bool {
+    sorted(xs)
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T: PartialOrd + Copy> Stack<T> {
+    fn largest(self) -> Option<T> {
+        None
+    }
+}
+
+fn file_twin(f: *const os.File) -> os.File {
+    twin(f)
+}
+
+fn main() {
+    var fs: [2]f64 = [1.0, 2.0];
+    print(sorted(fs[..]), "\n");
+    var ss: [1]String = [format("a")];
+    print(sorted(ss[..]), "\n");
+    let r = Raw { s: "ab" as []raw u8 };
+    print(equal(&r, &r), "\n");
+    var st: Stack<String> = Stack { items: [] };
+    print(st.largest(), "\n");
+}
+
+// error: generics_bounds.kl:8:5: error: `==` on two values of type `T` needs `T: PartialEq`
+// error: help: add the bound: `fn eq<T: PartialEq>`
+// error: generics_bounds.kl:12:5: error: `<` on two values of type `T` needs `T: PartialOrd`
+// error: help: add the bound: `fn lt<T: Copy + PartialOrd>`
+// error: generics_bounds.kl:16:11: error: `print` of a `T` needs `T: Display`
+// error: help: add the bound: `fn show<T: Display>`
+// error: generics_bounds.kl:20:11: error: `clone` of a `T` needs `T: Clone`
+// error: help: add the bound: `fn dup<T: Clone>`
+// error: generics_bounds.kl:24:5: error: `assert_eq` on two values of type `T` needs `T: Debug`
+// error: help: add the bound: `fn same<T: Copy + PartialEq + Debug>`
+// error: generics_bounds.kl:49:5: error: `T` isn't `Ord`, which `sorted` needs: `T` has the bounds `PartialOrd + Copy`
+// error: help: add the bound: `fn caller<T: PartialOrd + Copy + Ord>`
+// error: generics_bounds.kl:63:5: error: `os.File` isn't `Clone`, which `twin` needs of `T`
+// error: note: a copy would have the same file descriptor, closed twice
+// error: generics_bounds.kl:68:11: error: `f64` isn't `Ord`, which `sorted` needs of `T`
+// error: note: an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only
+// error: generics_bounds.kl:70:11: error: `String` isn't `Copy`, which `sorted` needs of `T`
+// error: note: a String owns memory, so it moves
+// error: generics_bounds.kl:72:11: error: `Raw` isn't `PartialEq`, which `equal` needs of `T`
+// error: note: comparing it reads through a raw slice, which needs `unsafe`
+// error: generics_bounds.kl:74:11: error: `String` isn't `Copy`, which `Stack.largest` needs of `T`
+// error: note: a String owns memory, so it moves

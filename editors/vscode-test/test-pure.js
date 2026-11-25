@@ -144,4 +144,21 @@ check('klcChoice other profile dir', choose('klc', '/k/target/profile/klc'), { p
 check('klcPath is the choice', (mk(100, 200), choose('klc', REL), U.klcPath('klc')), DBG);
 delete process.env.KL_INSTALL_JSON; process.env.PATH = '/fake/bin:/usr/bin';
 
+// ---- the grammar: a call with written type arguments (U's review, M7) ----
+{
+  const grammar = JSON.parse(readText(ARGV[0] + '/syntaxes/kl.tmLanguage.json'));
+  const rules = [];
+  (function walk(x) { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') { if (x.match) rules.push(x); Object.values(x).forEach(walk); } })(grammar);
+  const call = new RegExp(rules.find((r) => r.name === 'entity.name.function.call.kl').match);
+  const dotCall = new RegExp(rules.find((r) => r.captures && r.captures['2'] && r.captures['2'].name === 'entity.name.function.kl' && /call after a dot/.test(r.comment || '')).match);
+  const word = (re, text) => { const m = re.exec(text); return m && (m[2] || m[0]); };
+  check('call: f(x)', word(call, 'f(x)'), 'f');
+  check('call: max.<i64>(1, 2)', word(call, 'max.<i64>(1, 2)'), 'max');
+  check('call: util.max.<Pair<i64, u8>>(a)', word(call, 'max.<Pair<i64, u8>>(a)'), 'max');
+  check('no call: a < b', word(call, 'let c = a < b;'), null);
+  check('dot call: s.map_a.<String>(f)', word(dotCall, '.map_a.<String>(f)'), 'map_a');
+  check('dot call: x.y(1)', word(dotCall, '.y(1)'), 'y');
+  check('no dot call: x.y', word(dotCall, '.y + 1'), null);
+}
+
 return pending;

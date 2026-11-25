@@ -28,6 +28,7 @@ mod modules;
 mod lexer;
 mod loans;
 mod lower;
+mod mono;
 mod names;
 mod own;
 mod parser;

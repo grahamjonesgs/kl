@@ -1,0 +1,36 @@
+// Milestone U (D29, the design review's M1): `==` on a value holding a
+// raw slice compares what the slice points to, so it needs `unsafe` at any
+// depth, as it does at the top.
+
+struct R {
+    s: []raw i64,
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    let r = R { s: xs as []raw i64 };
+    free(xs);
+    let r2 = r;
+    print(r == r2, "\n");
+    let o: Option<[]raw i64> = Some(r.s);
+    print(o != o, "\n");
+    let t = (1, r.s);
+    print(t == t, "\n");
+    let a = [r.s, r.s];
+    print(a == a, "\n");
+    print(r.s == r2.s, "\n");
+    // In `unsafe`, the program vouches for the memory.
+    let ok = unsafe { r == r2 };
+    // A raw pointer compares by address: no `unsafe`.
+    let p = &r as *raw R;
+    print(p == p, ok, "\n");
+}
+
+// error: raw_eq_nested.kl:15:11: error: can't compare a value holding a raw slice (it compares what the slice points to) outside an `unsafe` block
+// error: raw_eq_nested.kl:17:11: error: can't compare a value holding a raw slice
+// error: raw_eq_nested.kl:19:11: error: can't compare a value holding a raw slice
+// error: raw_eq_nested.kl:21:11: error: can't compare a value holding a raw slice
+// error: raw_eq_nested.kl:22:11: error: can't compare what a raw slice points to outside an `unsafe` block
+// no-error: raw_eq_nested.kl:24
+// no-error: raw_eq_nested.kl:27

@@ -1,0 +1,93 @@
+// A view returned by a generic function or method is a loan of what its
+// view argument views, as for a function written by hand (plan §9.5, the
+// one-input rule; §23.14's invariant 9: the template's view sources). The
+// review's B1: the call's sources were computed from the callee's generic
+// parameters and the call's substituted result, which found none.
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+
+    fn top(self) -> *const T {
+        &self.items[self.items.len - 1]
+    }
+}
+
+fn get<T>(s: *const Stack<T>, k: i64) -> *const T {
+    &s.items[k]
+}
+
+// From non-generic code.
+fn grows() {
+    var s: Stack<i64> = Stack { items: [] };
+    append(&s.items, 5);
+    let r = get(&s, 0);
+    append(&s.items, 6);
+    print(*r, "\n");
+    free(s.items);
+}
+
+// A method: the plan's own `Stack<T>.top`.
+fn method() {
+    var s: Stack<String> = Stack { items: [] };
+    s.push(format("first"));
+    let t = s.top();
+    s.push(format("more"));
+    print(*t, "\n");
+}
+
+// Inside a generic body (the callee's `T` is another parameter than `U`).
+fn grow_and_read<U: Copy + Display>(s: *Stack<U>, x: U) {
+    let r = get(s, 0);
+    append(&s.items, x);
+    print(*r, "\n");
+}
+
+// Through a generic pass-through.
+fn pass<U>(s: *const Stack<U>) -> *const U {
+    get(s, 0)
+}
+
+fn passed() {
+    var s: Stack<i64> = Stack { items: [] };
+    append(&s.items, 5);
+    let r = pass(&s);
+    append(&s.items, 1);
+    print(*r, "\n");
+    free(s.items);
+}
+
+// A view of a generic body's own local, returned through another generic
+// function.
+fn first<T>(xs: []const T) -> *const T {
+    &xs[0]
+}
+
+fn dangle<T: Copy>(s: *const Stack<T>, x: T) -> *const T {
+    let arr: [4]T = [x, x, x, x];
+    first(arr[..])
+}
+
+fn main() {
+    grows();
+    method();
+    var s: Stack<i64> = Stack { items: [] };
+    append(&s.items, 5);
+    grow_and_read(&s, 9);
+    passed();
+    let p = dangle(&s, 41);
+    print(*p, "\n");
+    free(s.items);
+}
+
+// error: generics_views.kl:29:5: error: cannot append to `s.items` while a read-only view of `s` is in use
+// error: generics_views.kl:28:13: note: the view is taken here
+// error: generics_views.kl:39:5: error: cannot lend a writable view of `s` to this call while a read-only view of `s` is in use
+// error: generics_views.kl:46:5: error: cannot append to `s.items` while a read-only view of `*s` is in use
+// error: generics_views.kl:59:5: error: cannot append to `s.items` while a read-only view of `s` is in use
+// error: generics_views.kl:72:5: error: `dangle` returns a view of `arr`, a local variable, which is gone when `dangle` returns
+// no-error: klc bug

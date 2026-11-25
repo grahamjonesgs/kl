@@ -1,0 +1,68 @@
+// Milestone U: what a generic body can't do with a `T` (plan §23.4,
+// §23.7): free it, match on it, convert it with `as`, reach a field of
+// it, take its elements by value without `Copy`, count through a
+// `Range<T>`, pass it to C's `...`, or hold it beside a view.
+
+extern fn printf(fmt: *const u8, ...) -> i32;
+
+fn fr<T>(x: T) {
+    free(x);
+}
+
+fn ma<T>(x: T) -> i64 {
+    match x {
+        _ => 1,
+    }
+}
+
+fn ca<T>(x: T) -> i64 {
+    x as i64
+}
+
+fn fi<T>(x: *const T) -> i64 {
+    x.len
+}
+
+fn each<T>(xs: []const T) {
+    for x in xs {}
+}
+
+fn each_copy<T: Copy>(xs: []const T) {
+    for x in xs {}
+}
+
+fn rng<T>(r: Range<T>) {
+    for i in r {}
+}
+
+fn va<T>(fmt: *const u8, x: T) {
+    unsafe {
+        printf(fmt, x);
+    }
+}
+
+fn mixed<T>(x: T, p: *i64) -> Result<T, *i64> {
+    Ok(x)
+}
+
+fn mixed_copy<T: Copy>(x: T, p: *i64) -> Result<T, *i64> {
+    Ok(x)
+}
+
+fn len<T>() -> [size_of(T)]u8 {
+    [0; 4]
+}
+
+fn main() {}
+
+// error: generics_t_rules.kl:9:10: error: `free` takes an owner (`box T`, `box []T`, a [dyn] array or a String), not T
+// error: generics_t_rules.kl:13:11: error: can't match on a value of type T (match works on integers, bools, enums, structs, tuples and strings)
+// error: generics_t_rules.kl:19:5: error: cannot cast T to i64 (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)
+// error: generics_t_rules.kl:23:7: error: type T has no field `len`
+// error: generics_t_rules.kl:27:9: error: `for` can't give `x` the elements by value: each is a `T`, which may own memory
+// error: generics_t_rules.kl:35:14: error: `for` over a `Range<T>` needs its ends to be of an integer type, and a type parameter can't promise that
+// error: generics_t_rules.kl:40:21: error: a T can't be passed through `...` to the C function `printf`: a type parameter has no C type
+// error: generics_t_rules.kl:44:31: error: a `Result` can't hold both an owner (T) and a view (*i64)
+// error: generics_t_rules.kl:52:17: error: an array's length can't depend on a type parameter: Kl has no const generics
+// no-error: generics_t_rules.kl:31
+// no-error: generics_t_rules.kl:48

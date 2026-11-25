@@ -217,6 +217,27 @@ pub struct Set {
 
 const PRIMITIVES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String"];
 
+/// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each
+/// bound linked to the built-ins page (milestone U); nothing for none.
+fn generics_pieces(list: &[ast::GenericParam]) -> Vec<Piece> {
+    if list.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![piece("<", "", None)];
+    for (k, gp) in list.iter().enumerate() {
+        if k > 0 {
+            out.push(piece(", ", "", None));
+        }
+        out.push(piece(&gp.name.name, "type", None));
+        for (j, b) in gp.bounds.iter().enumerate() {
+            out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+            out.push(piece(&b.name, "type", builtin_link(&b.name)));
+        }
+    }
+    out.push(piece(">", "", None));
+    out
+}
+
 fn builtin_link(name: &str) -> Option<Link> {
     doc_builtins::find(name).map(|b| Link { page: None, anchor: b.id.to_string() })
 }
@@ -455,12 +476,22 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 if f.unsafe_.is_some() {
                     badges.push("unsafe");
                 }
+                // A method of a generic `impl` with bounds (milestone U):
+                // the block's header above its signature.
+                let md = f.method.as_ref().unwrap();
+                let mut sig = Vec::new();
+                if md.generics.iter().any(|g| !g.bounds.is_empty()) {
+                    sig.push(piece("impl", "kw", None));
+                    sig.extend(generics_pieces(&md.generics));
+                    sig.push(piece(&format!(" {}<{}>\n", tyname, md.args.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")), "", None));
+                }
+                sig.extend(set.fn_sig(src, f, name, Some(ty)));
                 let item = Item {
                     kind: Kind::Method,
                     name: name.to_string(),
                     full: full(&format!("{tyname}.{name}")),
                     id: format!("method.{tyname}.{name}"),
-                    sig: set.fn_sig(src, f, name, Some(ty)),
+                    sig,
                     doc: doc_above(&lines, line),
                     line,
                     public: f.public,
@@ -513,6 +544,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let mut sig: Vec<Piece> = s.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
                 sig.extend(kw_pieces(s.public, &[if s.union.is_some() { "union" } else { "struct" }]));
                 sig.push(piece(&name, "dev", None));
+                sig.extend(generics_pieces(&s.generics));
                 let mut members = Vec::new();
                 if s.fields.is_empty() {
                     sig.push(piece(" {}", "", None));
@@ -565,6 +597,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let line = line_of(src, e.name.span);
                 let mut sig = kw_pieces(e.public, &["enum"]);
                 sig.push(piece(&name, "dev", None));
+                sig.extend(generics_pieces(&e.generics));
                 if let Some(t) = &e.tag {
                     sig.push(piece(": ", "", None));
                     set.ty_pieces(src, t, None, &mut sig);
@@ -993,7 +1026,10 @@ impl Set {
                 out.push(piece(if elems.len() == 1 { ",)" } else { ")" }, "", None));
             }
             TypeExprKind::Generic(id, args) => {
-                out.push(piece(&id.name, "type", builtin_link(&id.name)));
+                // `Option<T>`, or a generic type of the program's
+                // (milestone U).
+                let link = builtin_link(&id.name).or_else(|| self.lookup(&self.mods.key(&id.name, id.span.lo)));
+                out.push(piece(&id.name, "type", link));
                 out.push(piece("<", "", None));
                 for (k, a) in args.iter().enumerate() {
                     if k > 0 {
@@ -1022,6 +1058,8 @@ impl Set {
         words.push("fn");
         let mut head = kw_pieces(f.public, &words);
         head.push(piece(name, "fn", None));
+        // Its type parameters and their bounds (milestone U).
+        head.extend(generics_pieces(&f.generics));
         let recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         let mut params: Vec<Vec<Piece>> = Vec::new();
         for (k, p) in f.params.iter().enumerate() {

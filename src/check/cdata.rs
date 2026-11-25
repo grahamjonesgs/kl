@@ -76,25 +76,7 @@ impl FnChecker<'_> {
     /// Does a value of type `t` hold a union by value (in a field, an
     /// element or a variant)? Such values have no `==`.
     pub(super) fn holds_union(&self, t: &Type) -> Option<String> {
-        fn go(c: &FnChecker<'_>, t: &Type, seen: &mut Vec<Type>) -> Option<String> {
-            if seen.contains(t) {
-                return None;
-            }
-            match t {
-                Type::Struct(id) if c.g.structs[*id].union => Some(c.g.structs[*id].name.clone()),
-                Type::Struct(id) => {
-                    seen.push(t.clone());
-                    c.g.structs[*id].fields.iter().find_map(|(_, f)| go(c, f, seen))
-                }
-                Type::Tagged(id) => {
-                    seen.push(t.clone());
-                    c.g.enums[*id].variants.iter().find_map(|v| v.fields.iter().find_map(|f| go(c, f, seen)))
-                }
-                Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(c, e, seen),
-                _ => None,
-            }
-        }
-        go(self, t, &mut Vec::new())
+        super::ops::holds_union(t, &self.g.defs())
     }
 
     /// `==`, `!=` or an ordering of values of type `t` holding a union:

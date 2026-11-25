@@ -9,9 +9,11 @@ that Kl has two enums for them built in:
 
 They are tagged unions like chapter 7's, with `match`, exhaustiveness and
 `==`, but generic: `Option<i64>`, `Option<String>` and `Option<*const
-Point>` are three types. They are the only generic types besides the
-built-in containers; Kl has no generics of its own. Their variants are
-written bare, as in Rust: `Some(3)`, not `Option.Some(3)`.
+Point>` are three types. Their variants are written bare, as in Rust:
+`Some(3)`, not `Option.Some(3)`. They work in generic code too (the chapter
+on generics), where `Option<T>` is an `Option` of a type parameter;
+`unwrap` and `expect` of a `Result<T, E>` print the error, so they need
+`E: Debug` there.
 
 ## `Option`: a value or none
 
@@ -207,7 +209,7 @@ or `Err(Fault.Low)` is an error; bind the value and `match` it inside.
 `Result<T, E>` is for an operation that either gives a `T` or fails with an
 `E`. The error type is anything: a C-like enum (which `print` shows by
 name), a tagged union with details, a str, a String. `text.parse_int`
-(chapter 10) returns a `Result<i64, text.ParseError>`.
+(chapter 11) returns a `Result<i64, text.ParseError>`.
 
 `e?` takes the value out of an `Ok`, or returns the `Err` from the function
 at once. It needs a function returning a `Result` with the same error type
@@ -329,7 +331,7 @@ true 80
 ```
 
 `main` itself may return `Result<(), E>`: an `Err` is printed and the
-program exits with status 1 (chapter 11).
+program exits with status 1 (chapter 12).
 
 ## What they own, and what they view
 
@@ -419,7 +421,7 @@ call and free before returning, as in tests/run/result.kl's `joined`.
 
 `wait change REG within T ms` without an `else` block gives an `Option`:
 `Some(new value)`, or `None` when the time passes without a change
-(chapter 16). In a let-else, put the wait in parentheses, since an `else`
+(chapter 17). In a let-else, put the wait in parentheses, since an `else`
 right after it is the wait's own:
 
 ```kl fragment
@@ -431,11 +433,12 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 
 ## Not yet
 
-- Kl has no generics of its own, so no `Option`-like types of your own.
+- They stay built in: an enum of your own like them is a generic enum
+  (chapter 10), but its variants are written with its name.
 - No `map`, `and_then` or `ok_or`: they take functions, which need closures.
   `match` and `if let` do it.
 - `?` converts no error type into another.
-- They can't cross to C (chapter 13): pass a value and a flag, or an error
+- They can't cross to C (chapter 14): pass a value and a flag, or an error
   code.
 - A top-level variable may start as `None` (or another variant without a
   value), not as `Some(x)`; it may not hold an `Option` of a view.

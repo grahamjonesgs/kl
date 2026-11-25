@@ -1,0 +1,55 @@
+// Milestone U: one generic function and one generic struct used at 30
+// types: 30 instances of each (the cost of monomorphization, plan §23.9).
+
+struct Cell<T> {
+    v: T,
+    n: i64,
+}
+
+impl<T: Copy> Cell<T> {
+    fn get(self) -> T {
+        self.v
+    }
+}
+
+fn twice<T: Copy>(x: T) -> Cell<T> {
+    let c = Cell { v: x, n: 2 };
+    Cell { v: c.get(), n: c.n * size_of(T) }
+}
+
+fn main() {
+    var total: i64 = 0;
+    total += twice.<i8>(1).n;
+    total += twice.<i16>(2).n;
+    total += twice.<i32>(3).n;
+    total += twice.<i64>(4).n;
+    total += twice.<u8>(5).n;
+    total += twice.<u16>(6).n;
+    total += twice.<u32>(7).n;
+    total += twice.<u64>(8).n;
+    total += twice.<bool>(true).n;
+    total += twice.<f64>(1.5).n;
+    total += twice.<[1]u8>([7; 1]).n;
+    total += twice.<[2]u8>([7; 2]).n;
+    total += twice.<[3]u8>([7; 3]).n;
+    total += twice.<[4]u8>([7; 4]).n;
+    total += twice.<[5]u8>([7; 5]).n;
+    total += twice.<[6]u8>([7; 6]).n;
+    total += twice.<[7]u8>([7; 7]).n;
+    total += twice.<[8]u8>([7; 8]).n;
+    total += twice.<[9]u8>([7; 9]).n;
+    total += twice.<[10]u8>([7; 10]).n;
+    total += twice.<(u8, u8)>((5, 5)).n;
+    total += twice.<(u8, i64)>((5, 4)).n;
+    total += twice.<(i64, u8)>((4, 5)).n;
+    total += twice.<(i16, i32)>((2, 3)).n;
+    total += twice.<(bool, u8)>((true, 5)).n;
+    total += twice.<(u32, u32)>((7, 7)).n;
+    total += twice.<(f64, u8)>((1.5, 5)).n;
+    total += twice.<(u8, bool)>((5, true)).n;
+    total += twice.<(i8, i8)>((1, 1)).n;
+    total += twice.<(u16, u64)>((6, 8)).n;
+    print(total, "\n");
+}
+
+// out: 364

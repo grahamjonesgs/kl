@@ -1,0 +1,26 @@
+// Milestone U: `size_of(T)`, `align_of(T)` and `offset_of(...)` of types
+// holding a parameter: a constant per instance, of the integer type its
+// context gives it.
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+fn layout<T>() -> (i64, i64, i64) {
+    (size_of(T), align_of(T), offset_of(Pair<T, u8>, b))
+}
+
+fn small<T>() -> u8 {
+    size_of(Pair<T, T>)
+}
+
+fn main() {
+    print(layout.<u8>(), " ", layout.<i64>(), " ", layout.<(u8, u16)>(), "\n");
+    print(layout.<String>(), " ", layout.<[3]u32>(), "\n");
+    print(small.<u16>(), " ", small.<[10]i64>(), "\n");
+}
+
+// out: (1, 1, 1) (8, 8, 8) (4, 2, 4)
+// out: (24, 8, 24) (12, 4, 12)
+// out: 4 160

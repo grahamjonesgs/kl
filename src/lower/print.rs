@@ -194,6 +194,7 @@ impl Module<'_> {
         match t {
             Type::Unit => self.put_lit(g, "()"),
             Type::Never | Type::Error => {}
+            Type::Param(_) => unreachable!("a type parameter is printed"),
             Type::Int(i) => {
                 let x = g.val(format!("load i{}, ptr {pv}", i.bits()));
                 let x = if i.bits() < 64 { g.val(format!("{} i{} {x} to i64", if i.signed() { "sext" } else { "zext" }, i.bits())) } else { x };
@@ -365,7 +366,8 @@ impl Module<'_> {
             PrintKind::Val(t @ Type::Struct(id)) => {
                 let st = self.llty(t);
                 let def = &self.prog.structs[*id];
-                let sname = short(&def.name).to_string();
+                // An instance prints as its template (milestone U, D16).
+                let sname = short(&self.prog.structs[def.inst.as_ref().map_or(*id, |(t, _)| *t)].name).to_string();
                 let fields: Vec<(String, Type)> = def.fields.clone();
                 if fields.is_empty() {
                     self.put_lit(&mut g, &format!("{sname} {{}}"));
@@ -396,7 +398,7 @@ impl Module<'_> {
                 let e = &self.prog.enums[*id];
                 let bits = e.tag.bits();
                 let builtin = e.generic.is_some();
-                let ename = short(&e.name).to_string();
+                let ename = short(&self.prog.enums[e.inst.as_ref().map_or(*id, |(t, _)| *t)].name).to_string();
                 let invalid = format!("<invalid {}>", e.name);
                 let variants: Vec<(u64, String, Vec<Type>)> = e.variants.iter().map(|v| (v.value as i64 as u64, v.name.clone(), v.fields.clone())).collect();
                 let tp = g.val(format!("getelementptr inbounds {ell}, ptr %v, i32 0, i32 0"));

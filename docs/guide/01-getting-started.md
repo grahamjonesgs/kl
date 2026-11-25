@@ -39,10 +39,10 @@ klc run hello.kl
 On your PC that is x86_64 Linux. On the board it is the board's own Linux.
 The exit status is the program's: `klc run` passes it on, so a shell can test
 it. Arguments for the program go after `--` (`klc run hello.kl -- one
-two`); chapter 11 shows how a program reads them.
+two`); chapter 12 shows how a program reads them.
 
 `main` takes no parameters. It returns nothing, or an `i32`, which becomes
-the exit status (or a `Result`, chapter 11):
+the exit status (or a `Result`, chapter 12):
 
 ```kl exit=3
 fn main() -> i32 {
@@ -76,7 +76,7 @@ true 255 -7
 
 `format(...)` takes the same values and gives a String instead of printing
 it (chapter 5), and `assert_eq(a, b)` stops the program, printing both, if
-`a` and `b` differ (chapter 12, which also has `klc test`).
+`a` and `b` differ (chapter 13, which also has `klc test`).
 
 ## Building without running
 
@@ -90,7 +90,7 @@ klc build hello.kl --emit-ll -o -                    # print the LLVM IR
 ```
 
 C files after the program are compiled and linked with it (`klc build
-main.kl helpers.c -l m`; chapter 13). Other options are `-O0` to `-O3`
+main.kl helpers.c -l m`; chapter 14). Other options are `-O0` to `-O3`
 (clang's optimisation level; the default is `-O2`), `--leak-check` and
 `--checked`, which chapter 6 explains:
 `--checked` makes a slower build that panics on memory mistakes, such as
@@ -114,7 +114,7 @@ the hardware examples in this guide runnable by `cargo test`.
 
 Programs for the other two targets are cross-compiled on the PC. The ELF for
 bare metal is for the klausscc emulator or for loading onto the board
-(chapter 15).
+(chapter 16).
 
 ## Running on the board
 
@@ -131,7 +131,7 @@ the board.
 
 Programs that touch the hardware (`use board;`) must run **as root**. The
 registers are reached through the kernel driver `/dev/klausscpu-mmio`, which
-only root can open. Chapter 14 explains what the driver lets a program do.
+only root can open. Chapter 15 explains what the driver lets a program do.
 
 ## klc on the board itself
 
@@ -160,7 +160,7 @@ is under the mouse (and a register's access mode and width), goes to
 definitions, completes names and fields, formats the code, builds and runs
 programs on the PC, the emulator and the board, and debugs them with lldb;
 install it with `editors/install-vscode.sh`. Vim colours the code. Chapter
-19 covers both, `klc fmt`, which puts a file in Kl's one layout (`klc fmt
+20 covers both, `klc fmt`, which puts a file in Kl's one layout (`klc fmt
 hello.kl`), and `klc build -g`, which puts debug information in a program.
 
 ## What an error looks like
