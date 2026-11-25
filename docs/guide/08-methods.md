@@ -424,7 +424,7 @@ blocks, generic or not.
 ## Methods from traits
 
 An `impl` block isn't the only place a type's methods come from: `impl
-Shape for Square { ... }` (chapter 10a) gives `Square` the methods of the
+Shape for Square { ... }` (chapter 11) gives `Square` the methods of the
 trait `Shape`, and the prelude's traits give every type some (`clone`,
 `eq`, `cmp` on the ordered ones). `x.m()` looks for `m` in this order: the
 methods of the type's own `impl` blocks (and the built-in methods of
@@ -460,7 +460,7 @@ fn main() {
 a plain square square 9
 ```
 
-Chapter 10a has the rest.
+Chapter 11 has the rest.
 
 ## What `x.y` means
 
@@ -477,10 +477,10 @@ A dot has several meanings, and klc tries them in this order:
 3. `x` names an enum: its variant `y`, or its function `y`.
 4. `x` names a struct: its function `y`.
 5. `x` names a device: its register `y` (`Dev.reg.field` and
-   `Dev.reg.trigger()` as in chapter 15).
+   `Dev.reg.trigger()` as in chapter 16).
 6. `x` is a top-level variable: a field or method of its value.
 7. `x` names a trait (and no local): its method or associated function
-   `y` (`Shape.area(&s)`, `Shape.unit()`; chapter 10a). `x` names a type
+   `y` (`Shape.area(&s)`, `Shape.unit()`; chapter 11). `x` names a type
    parameter: a function or method of its bounds (`T.unit()`). `x` names a
    built-in type (`i64`, `String`): its built-in items (`u8.MAX`), then the
    associated functions of the traits the file sees.

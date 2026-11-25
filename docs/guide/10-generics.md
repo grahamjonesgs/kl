@@ -11,7 +11,7 @@ A generic body is checked once, where it is written, against what its
 type parameters' *bounds* allow (`T: PartialOrd + Copy`), so that every
 type a caller gives works: an error is never a caller's surprise. This is
 Rust's model, with Rust's names for the bounds, which are *traits*: the
-eight below are the prelude's, and chapter 10a writes your own.
+eight below are the prelude's, and chapter 11 writes your own.
 
 ## Generic functions
 
@@ -104,13 +104,13 @@ A body may do with a `T` only what its bounds allow:
 | `Clone` | `clone(x)` | all but views and types holding an `os.File` |
 | `PartialEq` | `==`, `!=` | all but types holding a union, and raw slices outside `unsafe` |
 | `Eq` | (nothing more: `==` is an equivalence) | `PartialEq` without f64 |
-| `PartialOrd` | `<`, `<=`, `>`, `>=` | integers, `bool`, f64, strings and sequences of integers, and structs and enums that `derive` it or implement it (chapter 10a) |
+| `PartialOrd` | `<`, `<=`, `>`, `>=` | integers, `bool`, f64, strings and sequences of integers, and structs and enums that `derive` it or implement it (chapter 11) |
 | `Ord` | (nothing more: the order is total) | `PartialOrd` without f64 |
 | `Debug` | print it inside a value, `assert_eq` | every type |
 | `Display` | `print(x)`, `format(x)`, `append(&s, x)` | every type |
 
 These are the *prelude's traits*, which every file sees: a bound is a
-trait, and your own types can have them (chapter 10a: `impl PartialEq`,
+trait, and your own types can have them (chapter 11: `impl PartialEq`,
 `#[derive(PartialOrd, Ord)]`, `impl Display`). `Copy` implies `Clone`,
 `Eq` and `PartialOrd` imply `PartialEq`, and `Ord` implies both `Eq` and
 `PartialOrd`. Which types have a bound isn't
@@ -399,7 +399,7 @@ generic function no one calls costs nothing. The instances' names show
 their arguments: `max<i64>`, `Stack<i64>.push`, `coll.Stack<geo.Point>`,
 in messages and in the debugger (`b max<i64>` sets a breakpoint there; a
 breakpoint on a line of a generic body stops in every instance that has
-code on that line, chapter 20).
+code on that line, chapter 21).
 
 A function that calls itself with ever bigger type arguments would need
 infinitely many instances, and is refused where it is written:
@@ -419,7 +419,7 @@ fn main() {}
 
 ## Not yet
 
-- Traits of your own and bounds naming them are chapter 10a's. The eight
+- Traits of your own and bounds naming them are chapter 11's. The eight
   bounds' names stay the prelude's: no type or trait of yours may be called
   `Copy` or `Ord` ("is the name of a bound").
 - `where` clauses, default type arguments, const generics (`[N]T` with a

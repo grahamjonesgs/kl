@@ -1,4 +1,4 @@
-# 20. Editing, building and debugging in VS Code
+# 21. Editing, building and debugging in VS Code
 
 The `editors/vscode` extension makes VS Code a Kl IDE: errors as you type,
 hovers that show types and registers, go to definition, completion, an
@@ -46,7 +46,7 @@ search "kl"):
 | `kl.klcPath` | `klc` | klc; `klc` means the one on PATH, else the installing checkout's (the newer of its `target/release/klc` and `target/debug/klc`) |
 | `kl.restartOnKlcChange` | `true` | restart the language server when klc is rebuilt (either build, with the default `kl.klcPath`) |
 | `kl.target` | `x86_64-linux` | the target for checking, building, running and debugging |
-| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 14) |
+| `kl.buildArgs` | `[]` | more klc arguments for every build: the program's C files and libraries (`["helpers.c", "-l", "m"]`; chapter 15) |
 | `kl.runArgs` | `[]` | the program's arguments |
 | `kl.board.host` | `root@192.168.68.59` | the board's ssh destination |
 | `kl.board.sshKey` | `~/.ssh/klausscpu_board_ed25519` | its key (ssh runs in batch mode: no password prompts) |
@@ -90,12 +90,12 @@ one target and wrong for another.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
   functions, methods (from a call `p.len()` or `Point.new(...)`), structs
   and fields, enums and variants, locals, constants,
-  devices, registers and register fields. A module's items (chapter 11) open
+  devices, registers and register fields. A module's items (chapter 12) open
   in the module's file, and the registers of `use board;` in a read-only
   copy of klc's built-in `lib/board.kl`.
 - **Go to implementation** (Ctrl+F12) on a trait, or on one of its
   methods (in the trait, or at a call), lists every `impl` of it, and for
-  `PartialOrd` and `Ord` the types that derive them (chapter 10a). Go to
+  `PartialOrd` and `Ord` the types that derive them (chapter 11). Go to
   definition on a call `p.area()` of a known type goes to the `impl`'s
   method (or the provided body), on a bounded `t.area()` in generic code
   to the trait's declaration, and on `==`, `<` or `print` of a type with
@@ -220,7 +220,7 @@ renames a type parameter within its item; the light bulb adds a missing
 bound where the parameter is declared (`T` to `T: PartialEq`) and turns
 Rust's `f::<T>(...)` into `f.<T>(...)`.
 
-Traits (chapter 10a): hover on a trait shows its declaration, on a method
+Traits (chapter 11): hover on a trait shows its declaration, on a method
 call the method's signature, the trait and which `impl` (or "built in",
 "derived", "provided") answers it, and on `drop` which `drop` a call is;
 completion after `x.` includes the methods of the traits the type has (the
@@ -330,7 +330,7 @@ the build land in the Problems view with a link to the line.
 | Kl: Run tests | `klc test` | `klc test --target klausscpu-none` (on the emulator) | `klc test` on the PC (the board's klc runs them there) |
 
 A run's terminal is the program's: `kl.runArgs` are its arguments, and
-what you type there is its standard input (`os.read_line`, chapter 12),
+what you type there is its standard input (`os.read_line`, chapter 13),
 on the board too (`ssh -t` gives it a terminal); the terminal takes the
 focus when the run starts. The programs go to `.kl-build/<target>/` next
 to the source (add `.kl-build/` to your `.gitignore`). The same tasks can go in `tasks.json`
@@ -338,7 +338,7 @@ with `"type": "kl"`; editors/vscode/README.md shows how.
 
 ### Tests
 
-"Kl: Run tests" runs the active file's tests (chapter 13) with `klc test`.
+"Kl: Run tests" runs the active file's tests (chapter 14) with `klc test`.
 Each failing test's line, `FAIL  NAME (FILE:LINE:COL: message)`, also goes
 to the Problems view, at the panic's line (an `assert_eq`, an `unwrap`) or,
 when nothing panicked, at the test. Above each `test fn` a **Run test**

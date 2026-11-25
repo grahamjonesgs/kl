@@ -482,7 +482,7 @@ that owns nothing, an `i64`, a warning that it does nothing.
 A type can add cleanup of its own, for what the language can't see (a
 handle, memory behind a raw pointer): `impl Drop for T` with `fn
 drop(var self)` runs first, when `drop(x)` reaches a value of `T`, and
-then the parts are freed. Two rules, both explained in chapter 10a:
+then the parts are freed. Two rules, both explained in chapter 11:
 a `Drop` is never run on the *zero value* (all bytes zero: what `take` and
 `alloc` leave behind, so an element emptied with `take` isn't cleaned up
 twice), and a type with a `Drop` is an owner, so it moves, and a copy can't
@@ -900,7 +900,7 @@ fn main() {
 ```
 
 An `unsafe` block that needs none of this gets a warning. Calling C is
-`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 14).
+`unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 15).
 
 ### `unsafe fn`
 
@@ -939,7 +939,7 @@ error: calling the unsafe fn `peek` needs an `unsafe` block
 ```
 
 `pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
-`c.str` is one (chapter 14).
+`c.str` is one (chapter 15).
 
 ## What is left to run time
 
@@ -1077,7 +1077,7 @@ Left to run time: leaks (`--leak-check`), null and bounds (every build),
 and `unsafe` code (`--checked`, which catches its use after free, double
 free, stale views and dead frames, except a pointer into a returned frame
 once a later call's frame has covered that memory again). Interrupt
-handlers can't use the heap at all, for a reason chapter 17 explains.
+handlers can't use the heap at all, for a reason chapter 18 explains.
 
 ## Exercises
 

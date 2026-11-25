@@ -1,4 +1,4 @@
-# 10a. Traits
+# 11. Traits
 
 A *trait* names what a type can do: a list of methods. `impl Shape for
 Square` says that a `Square` can, and a generic function with the bound
@@ -259,7 +259,7 @@ if there is none, on what a view or box of it points to:
 2. a field of a function type, called;
 3. a method of a trait the type implements, among the traits **the file
    sees**: the prelude's, those declared in the file, and those of the
-   modules it uses (`use shapes;`, chapter 11).
+   modules it uses (`use shapes;`, chapter 12).
 
 So a trait never changes what an existing call means: your own methods and
 fields come first. A trait's method written in an `impl` can't share a name
@@ -427,7 +427,7 @@ it is 21 C now
   (Rust's `self.inner.fmt(f)` is ambiguous here, since every type is both
   `Debug` and `Display`.)
 - `fmt` returns nothing: printing can't fail. There are no widths or
-  flags; `fmt.hex` and the like (chapter 11) give a String to write.
+  flags; `fmt.hex` and the like (chapter 12) give a String to write.
 - A `Formatter` is not a value. It can't be made, stored, compared or
   printed, only used behind the `*Formatter` that `fmt` is given.
 - A generic type's `Debug` and `Display` may bound its parameters only by
@@ -564,7 +564,7 @@ is a library (Rust's `std::cmp`), brought in with `use cmp;`. It has the
 `is_eq`, `is_lt` and the like, and the functions `cmp.max(a, b)` and
 `cmp.min(a, b)` of two values of any `Ord` type. They *drop* the one they
 don't give back (next section), which matters for a `String`, and does
-nothing for integers. Like the other libraries (chapter 11) `cmp` has tests
+nothing for integers. Like the other libraries (chapter 12) `cmp` has tests
 of its own. (A program that has its own file `cmp.kl` gets that file for
 `use cmp;`, with no ambiguity: klc's library gives way, and `a.cmp(&b)`
 still works.)
@@ -737,7 +737,7 @@ the trait or the one that declares the type (a built-in type has no
 module, so for it, the trait's). Modules written apart can then be
 combined without two of them giving one type one trait. A trait's methods
 are found only in files that see the trait: the file's own, and those of
-the modules it `use`s. Chapter 11 shows it.
+the modules it `use`s. Chapter 12 shows it.
 
 **Global owners.** An `impl` is code that may run wherever the program
 prints, compares or clones a value of its type: `print(p)` runs `p`'s
@@ -747,7 +747,7 @@ no view of such a variable may be in use across it. The rule applies to
 the types that have a user `impl`; the same code on a type without one is
 accepted.
 
-**Handlers.** A handler can't use the heap (chapter 17), and that follows
+**Handlers.** A handler can't use the heap (chapter 18), and that follows
 the code a call may run: `print` of a type whose `Display` allocates is
 refused in an `every` handler, as is a trait method called through a
 `T: Shape` when the program has an `impl Shape` that frees, and `drop` of
@@ -763,7 +763,7 @@ before stop compiling, and it names the call.
   instead.
 - **No drop at the end of a scope**: `drop` is called, as `free` is.
   `--leak-check` finds what wasn't.
-- A trait method can't be `extern` or `export` (chapter 14); an `impl` for
+- A trait method can't be `extern` or `export` (chapter 15); an `impl` for
   a view, `()` or a function type isn't allowed.
 - An `impl` of a prelude trait for a built-in type isn't yours to write:
   the built-in ones are klc's. `impl Display for i64` is an error.
@@ -771,5 +771,5 @@ before stop compiling, and it names the call.
   function of one name, klc says so and you call the one that has a
   receiver, `Trait.f(&x)`.
 
-The reference (chapter 19) has the grammar, and `klc doc` has a page for
+The reference (chapter 20) has the grammar, and `klc doc` has a page for
 each trait in your program, and the prelude's on the built-ins page.

@@ -432,11 +432,11 @@ Ada [-2, 7]
 | a pointer, view or box (chapter 6) | what it points to, or `null` |
 | a raw pointer (chapter 6) | its address, `0x7ffc5d10`; a raw slice `0x7ffc5d10 (len 3)` |
 | a function value (chapter 7) | its type, `<fn(i64) -> i64>`, or `null` |
-| an `os.Error` (chapter 12) | its message, `No such file or directory`; inside a value `os.Error("No such file or directory")` |
+| an `os.Error` (chapter 13) | its message, `No such file or directory`; inside a value `os.Error("No such file or directory")` |
 
 Values inside values follow the same rules, to any depth; a list of boxes
 (chapter 6) prints each box's target. Printing allocates nothing, so a
-handler may print any value (chapter 17).
+handler may print any value (chapter 18).
 
 `format(...)` takes what `print` takes and gives a new String of it (an
 owner, chapter 6, that you free); `append` to a String takes any value
@@ -456,12 +456,12 @@ p=P { x: 1 }, list=[1, 2] (25 bytes)
 ```
 
 `format` needs the heap, so a handler can't use it. For numbers in hex or
-binary, or padded to a width, there is the `fmt` library (chapter 11).
+binary, or padded to a width, there is the `fmt` library (chapter 12).
 
 ### Printing a struct your way
 
 A struct that should print differently says how, with an `impl Display`
-(a trait, chapter 10a): its `fmt` is given a `*Formatter`, and `f.write`
+(a trait, chapter 11): its `fmt` is given a `*Formatter`, and `f.write`
 takes anything `print` does. `print`, `format` and `append` then use it
 for the struct at the top; inside another value (`Some(p)`, a field, an
 array) it prints as above, unless it also has an `impl Debug`:
@@ -490,7 +490,7 @@ Some(Point { x: 3, y: -1 })
 at (3, -1)
 ```
 
-Chapter 10a has the rest (`write_debug`, and `Display` on generic types).
+Chapter 11 has the rest (`write_debug`, and `Display` on generic types).
 
 ## Comparing with ==
 
@@ -602,7 +602,7 @@ fn main() {
 true Less true true
 ```
 
-Chapter 10a says what `PartialOrd` and `Ord` are, and how to write your
+Chapter 11 says what `PartialOrd` and `Ord` are, and how to write your
 own order.
 
 ## Exercises

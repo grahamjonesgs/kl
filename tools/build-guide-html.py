@@ -200,7 +200,7 @@ def library_reference(letter):
     note = (f'<p class="appendix-note">Appendix {letter}: written by <code>klc doc --lib</code> from the '
             'doc comments of klc\'s libraries (<code>lib/*.kl</code>) and its table of built-ins; '
             'their examples are run by <code>klc test --doc --lib</code>. <code>klc doc</code> '
-            'writes the same as pages with a search box (chapter 11).</p>')
+            'writes the same as pages with a search box (chapter 12).</p>')
     return (f'<section class="chapter" id="x{letter}" aria-label="Library reference">'
             f'<h1>Library reference</h1>{note}{frag}</section>')
 

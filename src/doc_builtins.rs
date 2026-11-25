@@ -2,7 +2,7 @@
 //! built-ins page, what a doc comment's code span (`print`,
 //! `Option.unwrap`) links to, and what the language server shows on hover,
 //! in completion and in signature help (`lsp`). The descriptions follow the guide's
-//! reference chapter (docs/guide/19-reference.md); each is Markdown, and
+//! reference chapter (docs/guide/20-reference.md); each is Markdown, and
 //! its ```kl blocks are doc tests (`klc test --doc --lib`).
 
 /// One built-in: a function, a method of `Option` or `Result`, an
@@ -36,12 +36,12 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 15.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 16.",
     ),
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 17.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 18.",
     ),
     (
         "option",
@@ -68,7 +68,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "bounds",
         "The prelude",
-        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and nothing is dropped without `drop(x)`. The guide's chapters 10 and 11.",
+        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and nothing is dropped without `drop(x)`. The guide's chapters 10 and 12.",
     ),
 ];
 
@@ -680,7 +680,7 @@ fn main() {
         id: "type.raw",
         names: &["*raw T", "[]raw T", "raw"],
         sig: "*raw T   []raw T",
-        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 14).",
+        doc: "A raw pointer or slice: not tracked by the ownership checks, may be stored anywhere, followed only in `unsafe` code. For C's memory (the guide's chapter 15).",
     },
     Builtin { group: "types", id: "type.fn", names: &["fn(A) -> R"], sig: "fn(A, B) -> R", doc: "A function value: a function's name, or `T.method`; may be `null`." },
     Builtin {

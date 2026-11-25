@@ -1,4 +1,4 @@
-# 17. Interrupts and time
+# 18. Interrupts and time
 
 Many hardware programs have two threads of control: the main program, and
 something that happens on its own, such as a timer tick. Kl has a few tools
@@ -211,7 +211,7 @@ errors, so you find out early:
   allowed, because the interrupt may arrive while the main program is
   inside `malloc`. `print` is fine, of any value (a struct, an array, an
   `Option`): printing allocates nothing, and nor does `assert_eq`. A type
-  with its own `impl Display` (chapter 10a) prints by running that `fmt`,
+  with its own `impl Display` (chapter 11) prints by running that `fmt`,
   which must obey the rules too: `print` of a value whose `fmt` calls
   `format` or `free` is refused in a handler (the error is at the call in
   the `fmt`, and a note says the handler reaches it). So is a trait method called through a bound (`x.area()` with `T: Shape`)
@@ -451,7 +451,7 @@ is an exception that cancels the reservation; step over the call instead.
 
 ## wait until on shared variables sleeps
 
-In chapter 15, `wait until` polled a register. When the condition reads only
+In chapter 16, `wait until` polled a register. When the condition reads only
 `shared` variables and locals (no registers, calls or pointers), only a
 handler can make it true, so the wait doesn't poll. It tests the condition with
 interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's
