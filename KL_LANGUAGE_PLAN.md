@@ -7676,7 +7676,8 @@ each fix with a regression test from its repro):
   README's Q2 section. A program named `atomic.kl` itself (`klc run
   atomic.kl`) isn't affected.
   **Reversed by Graham (2026-11-25, OPEN_ITEMS §1d)**: `atomic` yields to
-  a program's own `atomic.kl` as WD24's libraries do; built in milestone X (§26).
+  a program's own `atomic.kl` as WD24's libraries do; built in milestone X (§26,
+  X6 9a85f67).
 
 Status: built on branch `quick2` (Q2-1 to Q2-20), reviewed, and the
 review's findings fixed (Q2-21 to Q2-29, above): `cargo test` 4937/4937
@@ -9419,7 +9420,8 @@ finding.
   the same name** (`use cmp;` with a `cmp.kl` beside the file means the
   file, without the ambiguity error older libraries give): no program
   written before W can be broken by a library it never used. The older
-  libraries keep their rule (Q2 recorded `atomic`'s).
+  libraries keep their rule (Q2 recorded `atomic`'s; milestone X made
+  `atomic` yield too, Graham's reversal of Q2's n6, §26).
 - **WD25. Prelude methods stay out of "has no method" suggestions and
   lists for types without a user implementation**, and the built-in-type
   note is reworded only for types that implement a seen trait (m9): U's
@@ -9954,7 +9956,7 @@ by Claude, approved by Graham on 2026-11-25.
   with parameters, U's included; left for a change of its own if Graham
   accepts that. Chapter 21 says to use a line breakpoint.
   **Graham (2026-11-25, OPEN_ITEMS §1d): fix it**, accepting the new `-g`
-  IR; built in milestone X (§26).
+  IR; built in milestone X (§26, X7 4571857).
 - **core NIT 1-3, W19 1a14fb6**: `Wrap.area(&w)` on a bare generic type
   name infers `Self` from the arguments (not as a function value, a
   limitation); a view of a box whose box has the `impl` is the receiver
@@ -10008,7 +10010,9 @@ implementation), signature help's receiver form, completion of an `impl`'s
 missing methods, and klc doc's per-type "Trait implementations" with the
 `impl`s of other modules on a trait's entry. Still not done: klc doc's
 "Automatic" list, the quick fix inserting `drop(x);` for D23's warning
-(its help line says it), and the `traits_names` run test.
+(its help line says it), and the `traits_names` run test. **All three
+built in milestone X** (§26: X3, X4, X5), with the verification's two
+NITs below (X1, X2) and T21 (X7).
 
 Status: built on branch `traits` (W1–W6), main with U merged in,
 reviewed, and the review's findings fixed (W7–W34, above, W35 this text; every
@@ -10028,4 +10032,159 @@ Board, before the review's fixes (09ca6d2): Linux 610/610 normal and
 checked, the board's klc 89/89, bare metal 10/11 normal and checked
 (reaction waits for a switch: it needs a person). The board kits rebuilt
 from the clean tree after the fixes (tests/board.sh normal and `KL_CHECKED=1`, tests/board-baremetal.sh normal and checked, target/kl-native.tar.gz) and run on the board (4320d59): Linux 636/636 normal and checked, the board's klc 89/89, bare metal 10/11 normal and checked (reaction needs a person), board-check --boot 17 PASS; /usr/bin/klc on the board updated.
-The core reviewer's verification of the fixes (W7–W35): no new BLOCKER, MAJOR or MINOR; two NITs left open: a trait method on a bare generic type can't be taken as a function value (`let h: fn(*const S<i64>) -> i64 = S.m;` says "`S` has no function `m`": the trait's form `Trait.m` and a call `S.m(&s)` work; fix: infer `Self` from the expected function type as the trait form does), and `Option<*Formatter>` is accepted as a parameter type (only `None` can be passed, so it is harmless). Merged 7b0c32a (2026-11-25).
+The core reviewer's verification of the fixes (W7–W35): no new BLOCKER, MAJOR or MINOR; two NITs left open: a trait method on a bare generic type can't be taken as a function value (`let h: fn(*const S<i64>) -> i64 = S.m;` says "`S` has no function `m`": the trait's form `Trait.m` and a call `S.m(&s)` work; fix: infer `Self` from the expected function type as the trait form does), and `Option<*Formatter>` is accepted as a parameter type (only `None` can be passed, so it is harmless). Merged 7b0c32a (2026-11-25). Both NITs fixed in milestone X (§26: X1, X2).
+
+## 26. Milestone X: the open items after W
+
+The brief (OPEN_ITEMS.md §1d, Graham's answers of 2026-11-25: "fix the
+open items"): what W left (§25.20's "Still not done" and the
+verification's two NITs), Q2's n6 reversed (§24) and W's T21 accepted
+for a fix (§25.20). Branch `fixes`, from main 62e6b4b (U, Q2 and W
+merged). The governing rule, as W's: no program written before X
+changes in behaviour, accepted diagnostics or IR without `-g`, except
+that programs with their own `atomic.kl` now build (X6) and programs
+with a `*Formatter` inside another type are now refused (X2); T21 (X7)
+changes the `-g` IR of every program with parameters, accepted.
+
+### 26.1 What was built
+
+- **X1** f08d4fb: a trait's method as a function value on a generic type
+  named bare. `let h: fn(*const S<i64>) -> i64 = S.m;` (`m` of `impl<T>
+  Tr for S<T>`) said "`S` has no function `m`"; it takes `Self` from the
+  function type expected, as `Tr.m` does (check/traits.rs
+  `bare_generic_trait_value`, sharing `bare_generic_trait` and
+  `bare_generic_self_ok` with W19's call form). Without an expected type
+  it is "can't infer `T` for `S.m`", the inherent `S.inh`'s words, with
+  the help `S.<TYPE>.m`; an expected type of another type is "`S.m` is
+  `Tr`'s method for a `S`, and this takes it for an `i64`"; two traits
+  with an `m`, "say which". A trait's function of an enum works as a
+  struct's: as a value (`Level.size`, `Tree.size`, `Tree.<i64>.size`) and
+  called on a generic enum (`Tree.size(&t)`, `Tree.<i64>.size(&t)`), all
+  "enum `E` has no variant" before. tests/run and tests/fail
+  traits_bare_fn_value; tests/lsp/fixes_x (X8 ac0fb1f: hover and go to
+  definition on `S.m` and `Tree.m` as values).
+- **X2** 0d7ef64: a `*Formatter` inside another type. `fn k(b:
+  Option<*Formatter>)` was accepted though every expression of the type
+  was refused. names.rs `formatter_held`: a type holding a `*Formatter`
+  (an `Option`, a `Result`, a tuple, a raw pointer, a function type's
+  result) is refused where it is written, "a `*Formatter` can't be held
+  in another value, and this is an `Option<*Formatter>`", with the note
+  the expression's error has; a function returning one is "a
+  `*Formatter` can't be returned: it is only ever a parameter (or a local
+  copy of one)". A function type may take one. Arrays, slices, boxes,
+  views, fields, globals and type arguments already refused it as a view.
+  tests/fail/traits_formatter_held.
+- **X3** a550888: klc doc's "Automatic" section. Each struct's, union's
+  and enum's entry lists, after its trait implementations, the prelude's
+  traits it has without an `impl` or a derive, linked to the built-ins
+  page: from U's eight, those `ops::satisfies` gives the type (klc doc
+  now runs names::collect on the loaded program, its errors ignored) and
+  that no `impl` or derive of the program gives: equality, `Clone`,
+  `Debug`, `Display`, and `Copy` where structural (`Eq` without f64s, no
+  `Clone` or `Copy` with a `Drop`, an order only by a derive). A generic
+  type's are its instance's at `i64`, "(for type arguments that have
+  them)". doc_tests.rs `automatic_traits`.
+- **X4** ba38f0f: the quick fix inserting `drop(x);` for D23's warning,
+  where `drop` is the prelude's: at the end of a body without a value
+  (on a line of its own, or inside `{}`), before a `return` without one,
+  for a parameter or a local of the body's own; `drop(z);` before `z = v`
+  when `v` doesn't name `z`; `drop(...)` around a discarded value;
+  `drop` for `free` of a box of a `T`. The fixes ride on the diagnostic
+  (borrow.rs `drop_before`, `drop_at_end`), so the language server offers
+  them as quick fixes, and the extension shows them as it shows every
+  code action (no extension change). hir::Program keeps the sources'
+  texts. lsp_tests.rs `quick_fix_drop_warning_drop` (each form applied:
+  no diagnostic left), `_no_drop` (none for a body with a value, a
+  `return 1`, an inner block's local, a value naming the old one, a
+  module's own `drop`).
+- **X5** 114dc00: tests/run/traits_names, planned in W (§25.15): three
+  types named `Point` (the program's, geo's, shapes'), each with
+  shapes.Shape, a provided body and a generic `impl` made at each, a
+  second trait with a method `area`, trait methods as values, `cmp.max`
+  and printing of the modules' types (by their bare names, as Rust's
+  `{:?}`), on the three targets. generics_tests.rs `traits_names_symbols`
+  checks each instance's own symbol in the IR (`kl.shapes::Shape<geo.
+  Point>.area`, `kl::Named<geo.Point>.area`, `kl.shapes::Shape<geo.
+  Wrap<shapes.Point>>.area`, ...).
+- **X6** 9a85f67: `atomic` yields to a program's own `atomic.kl` (n6
+  reversed): modules.rs `YIELDING` is `cmp` and `atomic`, so `use atomic;`
+  with a file `atomic.kl` beside the program takes the file, with no
+  error, and klc's library is hidden for that program. The atomic
+  operations are built in and stay; their optional ordering must be klc's
+  `atomic.Ordering` (check.rs `ordering_const`, now only when the module
+  `atomic` is klc's: `Globals::atomic_library`), so with the library
+  hidden an ordering is refused, saying why. Every older library's rule
+  is kept. tests/run/atomic_own_module, tests/fail/atomic_own_ordering,
+  modules_ambiguous_old (`text.kl`, `os.kl`: still ambiguous).
+- **X7** 4571857: T21. lower.rs `function`: the code storing the
+  parameters (their slots' stores, a checked build's stack save and
+  copies, the debugger's slots for aggregate parameters) is emitted with
+  no location, as clang's is, so LLVM's `prologue_end`, where `b name`
+  stops and where a step into a call stops, is the body's first statement,
+  with the parameters stored. tests/debug/entry (`lldb_entry`): `b
+  Counter.bump`, `b add`, `b big` (a struct by value), `b pick<i64>`, `b
+  Counter.eat` (`self: Self`), `b Shape<Square>.area`, each `frame
+  variable` right, `*self` included, on the PC (normal and checked) and on
+  the emulator's gdbserver (bare metal). tests/debug's locals, modules,
+  methods and generics expectations follow the new stop (a name's
+  breakpoint now shares its first line's; a step into `sum` stops at its
+  first statement). Chapter 21: no line breakpoint is needed to see
+  `self`.
+- **X8** ac0fb1f (above), **X9**: the guide (chapters 10, 11, 12, 20 and
+  its Known limitations, 21), README, this section, OPEN_ITEMS.
+
+### 26.2 Decisions (decided by Claude, for Graham to review)
+
+- **XD1.** X1 also covers enums (a trait's function of an enum as a value,
+  and calls on a generic enum), which the same NIT's code refused with
+  "has no variant": a struct and an enum should not differ. A bare `S.m`
+  given to a generic function (`apply(S.m, &s)`) is still refused, as
+  every generic function value is there (the arguments needing context
+  aren't inferred from a later argument; pre-existing, Known
+  limitations).
+- **XD2.** X2 refuses a function's result `*Formatter` too, not only a
+  type holding one: the brief allows only a parameter and a `let`, and a
+  function type returning one is refused, so a function returning one
+  would make a value of a type no one can write. A function type's
+  parameter `*Formatter` stays (`Display.fmt` as a value has one).
+- **XD3.** X3 resolves the declarations in klc doc (names::collect, errors
+  ignored) rather than giving klc doc its own table, so "Automatic" is
+  the checker's own answer, as §25.13 asked; a generic type's list is its
+  instance's at `i64` (which has every automatic trait), labelled "for
+  type arguments that have them", rather than a per-parameter condition
+  (Kl has no `where` to say it with). The section is on every type's
+  entry, the libraries' too.
+- **XD4.** X4 offers `drop(x);` only where it compiles as written: not in
+  a body with a value (the value may use `x`), not before `return v`, not
+  for a local of an inner block (out of scope at the end), not before `z
+  = v` when `v` names `z`, not for an overwritten place (`s.f = v` would
+  need `drop(take(&s.f))`) or a `?`. The bound's fix stays first.
+- **XD5.** X5's symbols are checked by a unit test on the IR, not by a
+  new kind of expectation in tests/suite.rs; tests/ir.sums holds the
+  hashes, tests/debug/traits the debugger's names.
+- **XD6.** X6: with the library hidden, the atomic operations keep
+  working (`SeqCst`), and an ordering argument is an error saying the
+  program's `atomic.kl` hides klc's orderings (rather than taking the
+  program's own `Ordering` enum, which would be a different type with
+  klc's meaning).
+- **XD7.** X7 strips the location from everything before the body
+  (including a checked build's `llvm.stacksave` and copies, so a checked
+  `-g` build stops after them too), and keeps the function's line for
+  code between them and the first statement (a handler's acknowledge).
+
+### 26.3 Status
+
+Built on branch `fixes` (X1–X9). The governing rule, checked after each
+step with main's klc (62e6b4b) against X's over main's programs
+(tests/run, tests/hw, tests/debug, examples, tests/doc, tests/checked
+and the guide's 264 extracted programs, on x86_64-linux, klausscpu-linux
+and klausscpu-none: 1947 builds, 1623 of them compiling): IR without `-g`
+0 differences; with `-g` after X7, 1044 builds differ, each only by the
+`!dbg` attachments the parameter stores lost (60 sampled: identical with
+the attachments removed), 579 are the same (no parameters with debug
+information). tests/fail, main's 277 programs: the same diagnostics but
+traits_review_b_formatter's (its `Option<*Formatter>` local is now
+refused at the type, 25:16, not at `None`, 25:37; its expectation
+updated). tests/ir.sums: non-`-g` hashes only, every recorded hash
+unchanged, the new programs' added (traits_bare_fn_value,
+traits_names, atomic_own_module).

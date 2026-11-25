@@ -164,6 +164,7 @@ it up in. The calls above are, in Rust's spelling:
 | `Wrap.area(&w)` | the same for a generic type named bare (`Wrap<T>`), its arguments inferred from the arguments | `Wrap::area(&w)` |
 | `Shape.unit()` | `Self` from the type expected (`let s: Square = ...`) | `Shape::unit()` |
 | `Rect.area`, `Shape.area` | a function value, as for any method | the same |
+| `Wrap.area` | a generic type's function as a value, `Self` from the function type expected (`let f: fn(*const Wrap<i64>) -> i64 = Wrap.area;`) | `Wrap::area` |
 
 A body knows of a `T` only what its bounds say, and a call of a type that
 lacks the bound is refused where it is made, with the reason:
@@ -448,7 +449,11 @@ it is 21 C now
   value's `fmt`: `Display.fmt(&self.x, f)`). Refused, each with an error
   that says so: `*f`, `take(f)`, `swap`, `Some(f)` or a tuple holding
   it, `==`, `<`, `clone` and `append` on it, and a `Formatter` as or in a
-  type argument.
+  type argument. A `*Formatter` is only ever a parameter's whole type (a
+  function type's parameter too) or a local's: a type holding one
+  (`Option<*Formatter>`, a tuple, a raw pointer to one, a function type
+  returning one) and a function returning one are refused where they are
+  written.
 - A generic type's `Debug` and `Display` may bound its parameters only by
   `Debug` and `Display` (`impl<T: Display> Display for Stack<T>`), so that
   every value still prints. Printing allocates nothing unless your `fmt`
@@ -822,7 +827,10 @@ counts as heap use only when the type owns memory: a type with only a
 The reference (chapter 20) has the grammar. `klc doc` has a section for
 each trait in your program, listing the `impl`s of every module, and
 the entry of each struct, union and enum lists its trait implementations
-(its derives and `impl`s, from any module); the built-ins page shows each
+(its derives and `impl`s, from any module) and, under "Automatic", the
+prelude's traits it has without one (equality, `Clone`, `Debug`,
+`Display`, and `Copy` where structural, as klc decides them; a generic
+type's for type arguments that have them); the built-ins page shows each
 prelude trait's declaration and which methods an `impl` must write and
 which are provided. Write `#[derive(...)]` on the line before its item:
 `klc fmt` moves it there.

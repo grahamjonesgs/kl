@@ -215,10 +215,13 @@ its program.
 
 `use NAME;` looks for `NAME.kl` in the directory of the file that says it,
 then for klc's built-in library `NAME`. If both exist, that is an error
-naming both (rename your file), except for `cmp`: a program's own `cmp.kl`
-is what `use cmp;` means, with no error (a program written before `cmp`
-existed keeps working). A built-in library can use only other built-in
-libraries.
+naming both (rename your file), except for `cmp` and `atomic`: a
+program's own `cmp.kl` or `atomic.kl` is what `use cmp;` or `use
+atomic;` means, with no error (a program written before the library
+existed keeps working), and klc's library of that name is hidden from
+the program (with its own `atomic.kl`, the atomic operations stay, but
+can't be given one of klc's orderings: they are all `SeqCst`). A
+built-in library can use only other built-in libraries.
 
 klc's libraries:
 
@@ -568,7 +571,9 @@ can be copied anywhere. Items that aren't `pub` are left out (the page
 says how many); `--private` shows them too. A module's devices become
 tables of their registers: offsets, addresses, access modes, fields and
 attributes. A type's entry lists its trait implementations (its derives
-and `impl`s, from any module), a trait's entry the `impl`s of every module,
+and `impl`s, from any module) and the prelude's traits it has without
+one ("Automatic": equality, `Clone`, `Debug`, `Display`, `Copy` where
+structural), a trait's entry the `impl`s of every module,
 and the built-ins page shows each prelude trait's declaration, with the
 methods an `impl` must write and those that are provided.
 

@@ -428,7 +428,10 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   `f.write_debug`, a local copy of the view and passing it on to a
   `*Formatter` parameter; `*f`, `take(f)`, `swap`, `Some(f)`, a tuple
   holding it, `==`, `<`, `clone`, `append` and a `Formatter` as or in a
-  type argument are errors. `print`, `format`, `append`, `os.eprint` and
+  type argument are errors, and so is a type holding a `*Formatter`
+  (`Option<*Formatter>`, a tuple, `*raw *Formatter`, a function type's
+  result) or a function returning one: it is only a parameter's (or a
+  local's) whole type. `print`, `format`, `append`, `os.eprint` and
   `f.write` show a value with `Display`, a value inside another with
   `Debug`; at the top, a view or box (or a chain of them) of a value with
   its own `Display` shows that `Display`; a type's own `Display` is its
@@ -500,7 +503,7 @@ One file is one module, named after the file; the program's file is the
 root. Chapter 12.
 
 ```text
-use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` wins)
+use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` or `atomic.kl` wins)
 use NAME.{a, b};     also: NAME's pub items a and b, written unqualified here
 NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAME.Enum.Variant
 ```
@@ -814,9 +817,11 @@ modules it uses and klc's libraries it uses), `builtins.html` and a page of
 each module's source. It documents `pub` items (all with `--private`, never
 `test fn`s or handlers): functions, structs and fields, enums and
 variants, constants and variables, a type's methods and trait
-implementations under it, a trait's `impl`s of every module, and every
-device as a table of registers. The program must parse and its modules be
-found, but it isn't type-checked: signatures are shown as written. The
+implementations under it (and "Automatic": the prelude's traits it has
+without an `impl`, as klc's checker decides them from the declarations),
+a trait's `impl`s of every module, and every device as a table of
+registers. The program must parse and its modules be found, but it isn't
+type-checked: signatures are shown as written. The
 pages are self-contained (styles, script and logo inside; no network) and
 have a search box. Only the files it writes are replaced in DIR.
 `--fragment F` writes one HTML fragment instead (the guide's appendix D);
@@ -1134,9 +1139,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   with its own `impl` of `Display`, `PartialEq` or `Clone` (the `impl` may
   free or grow it), and such an `impl` is code in any handler that prints,
   compares or clones its type.
-- **Traits** (chapter 11): `Wrap.area`, a generic type's bare name not
-  called, is refused as a function value (write `Wrap.area(&w)`, or name an
-  instance). `assert_ne` calls the type's `ne`, where Rust's `assert_ne!`
+- **Traits** (chapter 11): `Wrap.area`, a generic type's bare name as a
+  function value, takes its type arguments from the function type
+  expected only (`let f = Wrap.area;` needs `Wrap.<i64>.area`), and a
+  generic function given one as an argument (`apply(Wrap.area, &w)`) is
+  refused, as for any generic function value. `assert_ne` calls the type's `ne`, where Rust's `assert_ne!`
   uses `==`: they differ only when a type's `eq` and `ne` disagree. `Ord`'s
   `max`, `min` and `clamp` (`lib/prelude.kl`) compare with `<`, where
   Rust's use `cmp`: they differ only when a type's own `PartialOrd` and
