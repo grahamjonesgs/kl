@@ -364,7 +364,13 @@ fn main() {
 `T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks
 ```
 
-Give it back to the caller instead, or require `T: Copy`.
+Give it back to the caller instead, or require `T: Copy` (the warning's
+quick fix adds it). `take` leaves the empty value, so
+`let old = take(&p.a); p.a = v;` replaces a value without a warning. A
+`free` of a `box T` warns too, unless its value was moved out or taken
+first: `free` is shallow, so it frees the box, not the `T` in it. (An
+array of `T`s isn't warned of: empty it with `take`, element by element,
+as `pop` above does, and give the elements back.)
 
 ## Option, Result, and the size of a `T`
 

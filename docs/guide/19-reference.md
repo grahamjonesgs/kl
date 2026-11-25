@@ -339,13 +339,15 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   `[]T`), `()` or `!`.
 - A `T` without `Copy` moves, as an owner; a body knows nothing else of a
   `T` (no fields, methods, `match`, `as`, `free`). A body that drops a `T`
-  unmoved gets a warning (it leaks for an owner).
+  unmoved, or frees a `box T` without moving its value out, gets a warning
+  (it leaks for an owner); a place `take` emptied may be assigned.
 - A struct's or enum's parameters take no bounds (an `impl` or function
   says what it needs); one may be unused. An `impl` of a generic type is
   `impl<T, U> Name<T, U>` with each parameter once, in order; its bounds
   make its methods exist only for the arguments that have them.
 - No generic `extern fn`, `export fn`, `main`, `test fn`, union, bitfield
-  struct or `#[repr]` struct; no `where`, default type arguments, const
+  struct or `#[repr]` struct, and no instance (`Wrap<i64>`) across C (it
+  has no C name); no `where`, default type arguments, const
   generics or generic constants; no `for` over a `Range<T>` of a type
   parameter. A call cycle that gives a type parameter ever bigger types
   (`f<T>` calling `f<[1]T>`) is refused.

@@ -149,6 +149,11 @@ calls (`malloc`, `write`, `memcpy`, ...): the runtime's calls would reach
 it. Nor can an `export fn` (or an `extern fn`) be generic: C calls one
 function by one name. Export a wrapper for each type instead,
 `export fn largest_i64(xs: *const i64, n: u64) -> i64 { ... largest.<i64>(...) }`.
+Likewise an instance of a generic type (`Wrap<i64>`) has no C name, so it
+can't cross to C, in a signature, a struct C sees or a C global: declare a
+non-generic struct with the same fields (`struct WrapI64 { x: i64, y: i64
+}`), which C sees by its name. A raw pointer to an instance is opaque to C
+(`void *`).
 
 ## What crosses
 
