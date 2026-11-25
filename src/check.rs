@@ -7168,7 +7168,10 @@ impl FnChecker<'_> {
         {
             return hir::AtomicOrder::from_name(&self.g.enums[*eid].variants[*vi].name);
         }
-        let d = if !self.g.atomic_library() && self.g.mods.list.iter().any(|m| m.name == "atomic") {
+        // (A module `atomic` of the program's, not its own file, module 0:
+        // a program whose file is atomic.kl hides nothing, the review's
+        // NIT 8.)
+        let d = if !self.g.atomic_library() && self.g.mods.list.iter().skip(1).any(|m| m.name == "atomic") {
             Diag::error(a.span, format!("{what} is klc's `atomic.Ordering`, and this program's own module `atomic` hides klc's library `atomic`"))
                 .note(None, "a program's own `atomic.kl` takes the name `atomic`, so klc's orderings can't be named")
                 .help("leave the ordering out (every atomic operation is `SeqCst` without one), or rename the program's `atomic.kl`")
