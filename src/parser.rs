@@ -280,7 +280,7 @@ impl Parser<'_> {
                 let at = self.bump().span;
                 let what = match self.peek() {
                     Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var => None,
-                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() => None,
+                    _ if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() || self.at_contextual_item("union") => None,
                     _ if self.at_contextual_item("device") => Some("a device is visible in every module, so it takes no `pub`"),
                     _ if self.at_contextual_item("interrupt") || self.at_every() => Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`"),
                     _ if self.at_contextual_item("use") => Some("`use` brings a module in for this file only; it can't be `pub`"),
@@ -325,6 +325,10 @@ impl Parser<'_> {
                     })
                 }
                 Tok::Struct => self.struct_decl().map(|mut d| {
+                    d.public = public;
+                    Item::Struct(d)
+                }),
+                _ if self.at_contextual_item("union") => self.struct_decl().map(|mut d| {
                     d.public = public;
                     Item::Struct(d)
                 }),
@@ -473,7 +477,7 @@ impl Parser<'_> {
         let k = usize::from(matches!(self.peek(), Tok::Ident(p) if p == "pub"));
         match self.peek_at(k) {
             Tok::Fn | Tok::Struct | Tok::Let | Tok::Var | Tok::Unsafe => true,
-            Tok::Ident(n) => matches!(n.as_str(), "shared" | "extern" | "export"),
+            Tok::Ident(n) => matches!(n.as_str(), "shared" | "extern" | "export") || (n == "union" && matches!(self.peek_at(k + 1), Tok::Ident(_))),
             _ => false,
         }
     }
@@ -484,6 +488,7 @@ impl Parser<'_> {
             && match self.peek_at(1) {
                 Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var | Tok::Unsafe => true,
                 Tok::Ident(n) => matches!(n.as_str(), "shared" | "device" | "interrupt" | "every" | "use" | "extern" | "export" | "impl")
+                    || (n == "union" && matches!(self.peek_at(2), Tok::Ident(_)))
                     || (n == "test" && matches!(self.peek_at(2), Tok::Fn)),
                 _ => false,
             }
@@ -538,6 +543,7 @@ impl Parser<'_> {
                 Tok::Fn | Tok::Struct | Tok::Enum if depth <= 0 && matches!(self.peek_at(1), Tok::Ident(_)) => return,
                 _ if depth <= 0
                     && (self.at_contextual_item("device")
+                        || self.at_contextual_item("union")
                         || self.at_contextual_item("impl")
                         || self.at_pub()
                         || self.at_contextual_item("use")
@@ -965,22 +971,38 @@ impl Parser<'_> {
         }
     }
 
+    /// `struct Name { a: T, ... }`, or (milestone Q2) `union Name { ... }`
+    /// (`union` is a contextual word, as in Rust: an item only when a name
+    /// follows). A field may be a C bitfield, `name: T bits N`, or an
+    /// unnamed one, `_: T bits N`.
     fn struct_decl(&mut self) -> PResult<StructDecl> {
-        self.expect(&Tok::Struct, "`struct`")?;
-        let name = self.ident("a struct name")?;
+        let union = if self.at_contextual_item("union") {
+            Some(self.bump().span)
+        } else {
+            self.expect(&Tok::Struct, "`struct`")?;
+            None
+        };
+        let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
         self.expect(&Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
         while !self.at(&Tok::RBrace) {
             let fname = self.ident("a field name")?;
             self.expect(&Tok::Colon, "`:` and the field's type")?;
             let ty = self.type_expr()?;
-            fields.push(FieldDecl { name: fname, ty });
+            let bits = if matches!(self.peek(), Tok::Ident(b) if b == "bits") {
+                let at = self.bump().span;
+                let (n, end) = self.int_lit("the bitfield's width in bits (`bits 3`)")?;
+                Some((n, at.to(end)))
+            } else {
+                None
+            };
+            fields.push(FieldDecl { name: fname, ty, bits });
             if !self.eat(&Tok::Comma) {
                 break;
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(StructDecl { name, public: false, fields, attrs: Vec::new() })
+        Ok(StructDecl { name, public: false, fields, attrs: Vec::new(), union })
     }
 
     fn enum_decl(&mut self) -> PResult<EnumDecl> {

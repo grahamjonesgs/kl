@@ -194,6 +194,7 @@ impl R<'_> {
             (Kind::Const, "section.constants", "Constants"),
             (Kind::Var, "section.variables", "Variables"),
             (Kind::Struct, "section.structs", "Structs"),
+            (Kind::Union, "section.unions", "Unions"),
             (Kind::Enum, "section.enums", "Enums"),
             (Kind::Fn, "section.functions", "Functions"),
         ] {

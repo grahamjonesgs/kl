@@ -160,6 +160,8 @@ it.
 | `*raw T` | `T *` or `void *` | any T: C sees an opaque pointer |
 | a struct of those | the struct with the same fields | by value or by pointer |
 | `[N]T` in a struct | `T name[N]` | |
+| a union (`union U { ... }`) | the union with the same fields | by value or by pointer; below |
+| a bitfield (`name: u8 bits 3`) | `uint8_t name : 3;` | in a struct or union; below |
 | `()` (no result, or `-> ()`) | `void` | only as the result: no parameter is a `()` |
 | `!` (`-> !`) | `void`, for a `noreturn` function | `extern fn abort() -> !;` |
 
@@ -284,6 +286,185 @@ fn main() {
 
 An address crosses as a `u64`: `p as u64` from a pointer, `a as *raw T` back
 (the address of a buffer, for C or for a device's register).
+
+### Unions
+
+A C union is declared with Rust's word for it: `union Name { ... }`, the
+fields as a struct's. They all start at offset 0, so the union is as big as
+its largest field (rounded up to its alignment, the largest field's), and
+writing one field overwrites the others' bytes. A union holds plain data,
+as C's does: integers, `f64`, `bool`, C-like enums, raw pointers, and
+arrays, structs and unions of those (no owners, views, strings, `Option`s
+or function values).
+
+- A union literal names **exactly one field**: `Num { f: 1.5 }`. The bytes
+  that field doesn't cover are zero.
+- **Writing** a field is safe: `n.i = 3;`. **Reading** one is `unsafe`
+  (Rust's rule): the bytes may be another field's, so which field holds a
+  value is the program's to know. Pointing to a field, `&n.i`, is `unsafe`
+  too.
+- A union has no `==` (which field would it compare?), and no patterns of
+  its fields; it prints as `Num { .. }`. It is copied, passed and returned
+  as any plain value, and `size_of`, `align_of` and `offset_of` (0 for every
+  field) work.
+- A union crosses to C **by value** as well as through pointers, as clang
+  passes it on each target (on the PC a union of `f64`s alone goes in an
+  `xmm` register, one mixing an `f64` with integers in an integer register);
+  `#[repr(C)]` changes nothing, and `#[repr(packed)]` or `#[repr(align(N))]`
+  unions cross through pointers only, as such structs do.
+
+C structs often have **anonymous** unions (`union { int n; double d; };`
+inside a struct, its fields named as the struct's own). Kl has no anonymous
+members: declare the union and give the field a name, `body: Body`, and
+write `p.body.n` where C writes `p.n` (the layout is the same):
+
+```c file=packet.c
+#include <stdint.h>
+
+struct packet {
+	uint8_t kind;
+	union { int32_t n; double d; uint8_t bytes[8]; };
+};
+
+void fill(struct packet *p, int which)
+{
+	p->kind = (uint8_t)which;
+	if (which == 1)
+		p->n = -5;
+	else
+		p->d = 2.5;
+}
+
+union num { int64_t i; double f; };
+
+union num half(union num x) { x.f /= 2; return x; }
+```
+```kl targets=x86,linux,baremetal
+union Body { n: i32, d: f64, bytes: [8]u8 }
+
+struct Packet {
+    kind: u8,
+    body: Body,
+}
+
+union Num { i: i64, f: f64 }
+
+extern fn fill(p: *Packet, which: i32);
+extern fn half(x: Num) -> Num;
+
+fn main() {
+    var p = Packet { kind: 0, body: Body { n: 0 } };
+    unsafe {
+        fill(&p, 1);
+        print(p.kind, " ", p.body.n, "\n");
+        fill(&p, 2);
+        print(p.kind, " ", p.body.d, " ", p.body.bytes[7], "\n");
+    }
+    var x = Num { f: 3.0 };
+    print(size_of(Packet), " ", offset_of(Packet, body), " ", x, "\n");
+    x = unsafe { half(x) };
+    print(unsafe { x.f }, " ", unsafe { x.i }, "\n");
+    x.i = 1;                        // writing a field: safe
+}
+```
+```text output
+1 -5
+2 2.5 64
+16 8 Num { .. }
+1.5 4609434218613702656
+```
+
+Reading a field outside `unsafe` is an error:
+
+```kl fail
+union Num { i: i64, f: f64 }
+
+fn main() {
+    let x = Num { f: 1.0 };
+    print(x.i);
+}
+```
+```text error
+using the field `i` of the union `Num` needs an `unsafe` block
+```
+
+### Bitfields
+
+A C struct's bitfields (`unsigned mode : 3;`) are fields written with their
+width: **`name: T bits N`**, where T is C's declared type (an integer type,
+whose size is the storage unit and whose signedness is the field's; or
+`bool`, C's `_Bool`) and N from 1 to T's bits. An unnamed bitfield, C's
+`unsigned : 4;`, is `_: u32 bits 4`: padding that takes room; and C's
+zero-width one, `unsigned : 0;`, is `_: u32 bits 0`, which moves the next
+field to the start of the next `u32` unit. The fields are laid out as clang
+lays them out on every target (the System V rules: a bitfield goes in the
+current unit of its type if it fits there, else at the next one; an
+ordinary field after it at the next byte, aligned as usual), checked
+against clang's.
+
+- `s.mode` reads the bits as a T (a signed field sign-extended); `s.mode =
+  v` writes them, leaving the other fields' bits alone. A value too wide
+  for the field is cut to its bits, as in C (`as` cuts the same way); a
+  literal that doesn't fit is an error.
+- A bitfield has no address: `&s.mode` and `offset_of(T, mode)` are errors,
+  and patterns can't name one (`..` passes over it). Otherwise it is a
+  field: struct literals, `+=`, `==`, printing, lldb and the language server
+  see it, and a bitfield struct crosses to C by value or by pointer.
+- A `#[repr(packed)]` struct can't have bitfields (C compilers pack them
+  with rules of their own). A union may have them (each at bit 0).
+
+```c file=flags.c
+#include <stdbool.h>
+#include <stdint.h>
+
+struct flags {
+	bool ready : 1;
+	uint8_t mode : 3;
+	int8_t level : 4;
+	uint32_t count : 20;
+	uint32_t : 0;
+	uint16_t tail;
+};
+
+int check(const struct flags *f)
+{
+	return f->ready && f->mode == 5 && f->level == -3 && f->count == 1000 && f->tail == 7;
+}
+
+struct flags next(struct flags f) { f.mode++; f.count *= 2; return f; }
+```
+```kl targets=x86,linux,baremetal
+struct Flags {
+    ready: bool bits 1,
+    mode: u8 bits 3,
+    level: i8 bits 4,
+    count: u32 bits 20,
+    _: u32 bits 0,
+    tail: u16,
+}
+
+extern fn check(f: *const Flags) -> i32;
+extern fn next(f: Flags) -> Flags;
+
+fn main() {
+    var f = Flags { ready: true, mode: 5, level: -3, count: 1000, tail: 7 };
+    print(size_of(Flags), " ", unsafe { check(&f) }, "\n");
+    f = unsafe { next(f) };
+    print(f, "\n");
+    let wide: u8 = 13;
+    f.mode = wide;                  // 13 is 0b1101: 3 bits keep 0b101
+    f.level -= 6;                   // -3 - 6 = -9 wraps to 7 in 4 bits
+    print(f.mode, " ", f.level, "\n");
+}
+```
+```text output
+8 1
+Flags { ready: true, mode: 6, level: -3, count: 2000, tail: 7 }
+5 7
+```
+
+The header `klc build --lib` writes declares a union as `union U { ... };`
+and a bitfield as `uint8_t mode : 3;`.
 
 ## Pointers, and memory C owns
 
@@ -681,7 +862,8 @@ the C function klc made for it.
 
 ## Not there yet
 
-- C unions and bitfields.
+- Anonymous unions and structs inside a struct: name the field (above).
+- Bitfields of a `#[repr(packed)]` struct, or of a C-like enum type.
 - C's thread-local variables (`errno`, `_Thread_local`): declare a C
   function that returns the variable's address.
 - C calling Kl through function values: C calls Kl only by an `export

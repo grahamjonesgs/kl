@@ -375,7 +375,7 @@ mod kind {
 const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "loop", "for", "in", "break", "continue", "return", "struct", "as", "true", "false", "defer", "null", "const",
     "enum", "match", "box", "unsafe", "raw", "use", "pub", "device", "reg", "interrupt", "shared", "every", "critical", "wait", "until", "change", "from", "within",
-    "test",
+    "test", "union",
 ];
 const TYPES: &[&str] = &["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"];
 
@@ -994,7 +994,20 @@ fn describe(a: &Analysis, def: &Def) -> String {
         }
         Def::Struct(id) => {
             let st = &ix.structs[*id];
-            let fields: Vec<String> = st.fields.iter().map(|(n, t)| format!("    {n}: {},", show(a, t))).collect();
+            // Milestone Q2: bitfields with their width, the unnamed ones too.
+            let mut fields: Vec<String> = Vec::new();
+            for (k, (n, t)) in st.fields.iter().enumerate() {
+                for (_, pt, w) in st.pads.iter().filter(|p| p.0 == k) {
+                    fields.push(format!("    _: {} bits {w},", show(a, pt)));
+                }
+                match st.bit_width(k) {
+                    Some(w) => fields.push(format!("    {n}: {} bits {w},", show(a, t))),
+                    None => fields.push(format!("    {n}: {},", show(a, t))),
+                }
+            }
+            for (_, pt, w) in st.pads.iter().filter(|p| p.0 >= st.fields.len()) {
+                fields.push(format!("    _: {} bits {w},", show(a, pt)));
+            }
             let doc = ix.struct_spans.get(*id).map_or(String::new(), |sp| doc_comment(a, *sp));
             // Milestone H: its representation, and its size and alignment.
             let repr = match (st.packed, st.align) {
@@ -1004,7 +1017,8 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 _ => String::new(),
             };
             let (size, align) = crate::types::size_align(&Type::Struct(*id), &ix.defs());
-            let code = md_code(&format!("{repr}struct {} {{\n{}\n}}", st.name, fields.join("\n")));
+            let word = if st.union { "union" } else { "struct" };
+            let code = md_code(&format!("{repr}{word} {} {{\n{}\n}}", st.name, fields.join("\n")));
             with_doc(format!("{code}\n\nsize {size}, align {align}"), &doc)
         }
         // A range's `start` or `end` (milestone Q2).
@@ -1023,7 +1037,14 @@ fn describe(a: &Analysis, def: &Def) -> String {
         Def::Field(id, i) => {
             let st = &ix.structs[*id];
             let (n, t) = &st.fields[*i];
-            format!("{}\n\nfield of struct `{}`", md_code(&format!("{n}: {}", show(a, t))), st.name)
+            // Milestone Q2: a union's field, a bitfield's width.
+            let bits = st.bit_width(*i).map_or(String::new(), |w| format!(" bits {w}"));
+            let what = match (st.union, st.bit_width(*i).is_some()) {
+                (true, _) => "field of union",
+                (false, true) => "bitfield of struct",
+                (false, false) => "field of struct",
+            };
+            format!("{}\n\n{what} `{}`", md_code(&format!("{n}: {}{bits}", show(a, t))), st.name)
         }
         Def::Enum(id) => {
             let e = &ix.enums[*id];
@@ -1284,10 +1305,16 @@ fn symbols(a: &Analysis) -> Json {
                 out.push(symbol(a, &name, format!("fn({}){ret}", ps.join(", ")), k, f.body.span, at, Vec::new()));
             }
             Item::Struct(sd) if a.in_main(sd.name.span.lo) => {
-                let ch: Vec<Json> =
-                    sd.fields.iter().map(|f| symbol(a, &f.name.name, type_text(a, &f.ty), kind::SYM_FIELD, f.ty.span, f.name.span, Vec::new())).collect();
-                let end = sd.fields.last().map_or(sd.name.span, |f| f.ty.span);
-                out.push(symbol(a, &sd.name.name, "struct".into(), kind::SYM_STRUCT, end, sd.name.span, ch));
+                // Milestone Q2: no unnamed bitfields; a union is one.
+                let ch: Vec<Json> = sd
+                    .fields
+                    .iter()
+                    .filter(|f| f.name.name != "_" || f.bits.is_none())
+                    .map(|f| symbol(a, &f.name.name, type_text(a, &f.ty), kind::SYM_FIELD, f.ty.span, f.name.span, Vec::new()))
+                    .collect();
+                let end = sd.fields.last().map_or(sd.name.span, |f| f.bits.map_or(f.ty.span, |b| b.1));
+                let word = if sd.union.is_some() { "union" } else { "struct" };
+                out.push(symbol(a, &sd.name.name, word.into(), kind::SYM_STRUCT, end, sd.name.span, ch));
             }
             Item::Enum(ed) if a.in_main(ed.name.span.lo) => {
                 let ch: Vec<Json> = ed.variants.iter().map(|v| symbol(a, &v.name.name, String::new(), kind::SYM_ENUM_MEMBER, v.name.span, v.name.span, Vec::new())).collect();
@@ -1412,8 +1439,11 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
     };
     match t {
         Type::Struct(id) => {
-            for (name, ft) in &a.index.structs[*id].fields {
-                out.push(item(name, kind::CI_FIELD, show(a, ft), ""));
+            let st = &a.index.structs[*id];
+            for (k, (name, ft)) in st.fields.iter().enumerate() {
+                // A bitfield (milestone Q2) with its width.
+                let bits = st.bit_width(k).map_or(String::new(), |w| format!(" bits {w}"));
+                out.push(item(name, kind::CI_FIELD, format!("{}{bits}", show(a, ft)), ""));
             }
         }
         Type::Array(..) | Type::Slice(..) | Type::Str => out.push(item("len", kind::CI_PROPERTY, "i64".into(), &builtin_doc("len"))),
@@ -1476,7 +1506,8 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     }
     for (i, st) in ix.structs.iter().enumerate().filter(|(_, st)| !st.tuple && st.generic.is_none()) {
         let Some(l) = label(&st.name) else { continue };
-        out.push(item(&l, kind::CI_STRUCT, "struct".into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
+        let word = if st.union { "union" } else { "struct" };
+        out.push(item(&l, kind::CI_STRUCT, word.into(), &ix.struct_spans.get(i).map_or(String::new(), |sp| doc_comment(a, *sp))));
     }
     for (i, e) in ix.enums.iter().enumerate().filter(|(_, e)| e.generic.is_none()) {
         let Some(l) = label(&e.name) else { continue };

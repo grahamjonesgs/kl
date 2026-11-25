@@ -279,6 +279,9 @@ pub struct StructDecl {
     pub fields: Vec<FieldDecl>,
     /// `#[repr(...)]` (milestone H).
     pub attrs: Vec<Attr>,
+    /// `union Name { ... }` (milestone Q2): the word `union`'s span. A
+    /// union is a struct whose fields all start at offset 0.
+    pub union: Option<Span>,
 }
 
 /// `enum Name: T { A, B = 3, C(T1, T2) }`.
@@ -303,8 +306,12 @@ pub struct VariantDecl {
 
 #[derive(Clone, Debug)]
 pub struct FieldDecl {
+    /// `_` for an unnamed bitfield (`_: u32 bits 4`, milestone Q2).
     pub name: Ident,
     pub ty: TypeExpr,
+    /// `name: T bits N` (milestone Q2), C's bitfield `T name : N;`: the
+    /// width N and its span (from the word `bits`).
+    pub bits: Option<(u128, Span)>,
 }
 
 #[derive(Clone, Debug)]

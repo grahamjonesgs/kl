@@ -1,0 +1,70 @@
+// Milestone Q2: what a union may hold (plain data, as C's union) and
+// what a bitfield may be.
+
+union HoldsString { a: i32, s: String }
+
+union Empty {}
+
+union HoldsFn { f: fn(i64) }
+
+union HoldsView { p: *i32 }
+
+union HoldsOption { o: Option<i32> }
+
+union HoldsTuple { t: (i32, i32) }
+
+struct Inner { name: str }
+
+union HoldsStr { inner: Inner }
+
+struct Bits {
+    a: u8 bits 9,
+    b: f64 bits 3,
+    c: u8 bits 0,
+    d: bool bits 2,
+    e: [2]u8 bits 1,
+    _: i64 bits 65,
+    ok: u64 bits 64,
+}
+
+#[repr(packed)]
+struct Packed {
+    a: u8 bits 3,
+}
+
+// Fine: aligned and packed unions, bitfields in a union, a union in a union.
+#[repr(align(16))]
+union Aligned { a: u8 }
+
+#[repr(packed)]
+union PackedU { a: u64, b: u8 }
+
+union WithBits { raw: u32, low: u32 bits 4, _: u8 bits 0 }
+
+union Outer { inner: WithBits, n: i64, raw: *raw u8, e: Color, b: bool }
+
+enum Color { Red, Green }
+
+fn main() {}
+
+// error: union_decl_errors.kl:4:32: error: the union `HoldsString` can't hold the field `s` of type String: an owner of heap memory can't be in a union
+// error: note: a union's fields share their bytes, so they hold plain data: integers, f64, bools, C-like enums, raw pointers, and arrays, structs and unions of those
+// error: union_decl_errors.kl:6:7: error: the union `Empty` has no fields
+// error: union_decl_errors.kl:8:20: error: the union `HoldsFn` can't hold the field `f` of type fn(i64): a function value has no C type
+// error: union_decl_errors.kl:10:22: error: the field `HoldsView.p` can't be a view (*i32)
+// error: union_decl_errors.kl:12:24: error: the union `HoldsOption` can't hold the field `o` of type Option<i32>: an enum whose variants hold values (a tagged union, `Option`, `Result`) isn't plain data
+// error: union_decl_errors.kl:14:23: error: the union `HoldsTuple` can't hold the field `t` of type (i32, i32): a tuple has no C layout
+// error: union_decl_errors.kl:18:25: error: the union `HoldsStr` can't hold the field `inner` of type Inner: its field `name` is str: a str or slice can't be in a union
+// error: union_decl_errors.kl:21:11: error: the bitfield `Bits.a` is 9 bits wide, but its type u8 has only 8 bits
+// error: union_decl_errors.kl:22:8: error: the bitfield `Bits.b` must have an integer type or bool, not f64
+// error: union_decl_errors.kl:23:11: error: the bitfield `Bits.c` is 0 bits wide: only an unnamed bitfield can be
+// error: help: write `_: u8 bits 0`
+// error: union_decl_errors.kl:24:13: error: the bitfield `Bits.d` is 2 bits wide, but its type bool has only 1 bit
+// error: union_decl_errors.kl:25:8: error: the bitfield `Bits.e` must have an integer type or bool, not [2]u8
+// error: union_decl_errors.kl:26:12: error: an unnamed bitfield is 65 bits wide, but its type i64 has only 64 bits
+// error: union_decl_errors.kl:32:11: error: the packed struct `Packed` can't have bitfields
+// no-error: union_decl_errors.kl:27
+// no-error: union_decl_errors.kl:36
+// no-error: union_decl_errors.kl:39
+// no-error: union_decl_errors.kl:41
+// no-error: union_decl_errors.kl:43

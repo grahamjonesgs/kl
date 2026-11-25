@@ -1,0 +1,182 @@
+// Milestone Q2: C unions and bitfields with C's layout and calling
+// convention (cdata.c has the same types). C gives sizeof, _Alignof and
+// offsetof for Kl's to match; fills unions and bitfield structs for Kl to
+// read (signed fields sign-extended, a bitfield that doesn't fit the rest
+// of its unit moved to the next, a zero-width one, a C struct's anonymous
+// union as a named field); checks the values Kl made; and both pass them
+// by value, as arguments (more than the registers hold) and results.
+
+struct Two { x: f64 }
+
+union Num { i: i64, f: f64, b: [8]u8 }
+
+// Only f64s: x86_64 passes it in an SSE register.
+union Dbl { d: f64, pair: Two }
+
+union Small { a: u8, h: u16, c: [3]u8 }
+
+// More than 16 bytes: passed through memory.
+union Big { words: [5]u64, d: f64 }
+
+struct Flags {
+    ready: bool bits 1,
+    mode: u8 bits 3,
+    level: i8 bits 4,
+    count: u32 bits 20,
+    _: u32 bits 0,
+    wide: u64 bits 40,
+    tail: u16,
+}
+
+struct Cross {
+    a: u8 bits 6,
+    b: u8 bits 4,
+    c: u32 bits 30,
+    d: u32 bits 4,
+    e: i16 bits 9,
+    _: u8 bits 3,
+    f: i64 bits 33,
+}
+
+// C's `union { ... } body;` inside the struct, named.
+union Body { n: i32, d: f64, bytes: [8]u8 }
+
+struct Packet {
+    kind: u8,
+    body: Body,
+    flags: Flags,
+}
+
+union UBits { raw: u32, low: u32 bits 4, sign: i32 bits 12 }
+
+struct Tiny { a: u8 bits 2, b: i8 bits 3, c: bool bits 1 }
+
+extern fn c_layout(which: i64, what: i64) -> u64;
+extern fn c_fill_flags(f: *Flags);
+extern fn c_fill_cross(c: *Cross);
+extern fn c_fill_packet(p: *Packet, which: i32);
+extern fn c_check_flags(f: *const Flags, level: i64, wide: u64) -> i64;
+extern fn c_check_cross(c: *const Cross) -> i64;
+extern fn c_check_ubits(u: UBits) -> i64;
+extern fn c_num_f(n: *const Num) -> f64;
+extern fn c_num_neg(n: Num) -> Num;
+extern fn c_dbl_add(a: Dbl, x: f64, b: Dbl) -> Dbl;
+extern fn c_small_swap(s: Small) -> Small;
+extern fn c_big_sum(b: Big) -> Big;
+extern fn c_flags_next(f: Flags) -> Flags;
+extern fn c_cross_flip(c: Cross) -> Cross;
+extern fn c_tiny(t: Tiny, k: i64) -> Tiny;
+extern fn c_many(a: Num, b: Num, c: Small, d: Tiny, e: Num, f: Small, g: Tiny) -> i64;
+extern fn c_call_kl() -> i64;
+
+export fn kl_num_twice(n: Num) -> Num {
+    Num { f: unsafe { n.f } * 2.0 }
+}
+
+export fn kl_flags_bump(f: Flags) -> Flags {
+    var g = f;
+    g.mode += 1;
+    g.level += 1;
+    g.count += 1;
+    g.ready = !g.ready;
+    g
+}
+
+var bad = 0;
+
+fn same(name: str, which: i64, kl: [5]u64, n: i64) {
+    var k = 0;
+    while k < n {
+        let c = unsafe { c_layout(which, k) };
+        if c != kl[k] {
+            print(name, " ", k, ": C ", c, ", Kl ", kl[k], "\n");
+            bad += 1;
+        }
+        k += 1;
+    }
+}
+
+fn main() {
+    same("Num", 0, [size_of(Num), align_of(Num), offset_of(Num, i), offset_of(Num, f), offset_of(Num, b)], 5);
+    same("Dbl", 1, [size_of(Dbl), align_of(Dbl), offset_of(Dbl, d), offset_of(Dbl, pair), 0], 4);
+    same("Small", 2, [size_of(Small), align_of(Small), offset_of(Small, a), offset_of(Small, h), offset_of(Small, c)], 5);
+    same("Big", 3, [size_of(Big), align_of(Big), offset_of(Big, words), offset_of(Big, d), 0], 4);
+    same("Flags", 4, [size_of(Flags), align_of(Flags), offset_of(Flags, tail), 0, 0], 3);
+    same("Cross", 5, [size_of(Cross), align_of(Cross), 0, 0, 0], 2);
+    same("Packet", 6, [size_of(Packet), align_of(Packet), offset_of(Packet, kind), offset_of(Packet, body), offset_of(Packet, flags)], 5);
+    same("UBits", 7, [size_of(UBits), align_of(UBits), offset_of(UBits, raw), 0, 0], 3);
+    same("Tiny", 8, [size_of(Tiny), align_of(Tiny), 0, 0, 0], 2);
+    print("layouts: ", bad, " differ\n");
+    print("Flags ", size_of(Flags), " ", align_of(Flags), ", Cross ", size_of(Cross), " ", align_of(Cross), ", Packet ", size_of(Packet), " ", align_of(Packet), "\n");
+
+    // C writes, Kl reads.
+    var f = Flags { ready: false, mode: 0, level: 0, count: 0, wide: 0, tail: 0 };
+    unsafe { c_fill_flags(&f); }
+    print("from C ", f, "\n");
+    var c = Cross { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 };
+    unsafe { c_fill_cross(&c); }
+    print("from C ", c, "\n");
+    var p = Packet { kind: 0, body: Body { n: 0 }, flags: f };
+    unsafe { c_fill_packet(&p, 1); }
+    print("packet ", p.kind, " ", unsafe { p.body.n }, " ", p.flags.level, "\n");
+    unsafe { c_fill_packet(&p, 2); }
+    print("packet ", p.kind, " ", unsafe { p.body.d }, " ", p.flags.wide, "\n");
+
+    // Kl writes, C checks.
+    f.ready = true;
+    f.mode = 3;
+    f.level = -8;
+    f.count = 0xFFFFF;
+    f.wide = 0xFF_FFFF_FFFF;
+    f.tail = 300;
+    print("C checks Flags: ", unsafe { c_check_flags(&f, -8, 0xFF_FFFF_FFFF) }, " differ\n");
+    f.level = 7;
+    f.wide = 1;
+    print("C checks Flags: ", unsafe { c_check_flags(&f, 7, 1) }, " differ\n");
+    let c2 = Cross { a: 1, b: 15, c: 123456789, d: 15, e: -255, f: 4294967295 };
+    print("C checks Cross: ", unsafe { c_check_cross(&c2) }, " differ\n");
+    var u = UBits { raw: 0 };
+    u.low = 9;
+    u.sign = -1;
+    print("UBits ", unsafe { c_check_ubits(u) }, " ", unsafe { u.low }, " ", unsafe { u.sign }, " ", unsafe { u.raw }, "\n");
+    let n = Num { f: 0.1 };
+    print("C reads ", unsafe { c_num_f(&n) }, " bits ", unsafe { n.i }, "\n");
+
+    // By value.
+    let m = unsafe { c_num_neg(Num { f: 3.5 }) };
+    print("neg ", unsafe { m.f }, "\n");
+    let d = unsafe { c_dbl_add(Dbl { d: 1.0 }, 0.25, Dbl { pair: Two { x: 0.5 } }) };
+    print("add ", unsafe { d.d }, "\n");
+    let s = unsafe { c_small_swap(Small { c: [1, 2, 3] }) };
+    print("swap ", unsafe { s.c }, " ", unsafe { s.h }, "\n");
+    let b = unsafe { c_big_sum(Big { words: [1, 2, 3, 4, 5] }) };
+    print("sum ", unsafe { b.words }, "\n");
+    print("next ", unsafe { c_flags_next(f) }, "\n");
+    print("flip ", unsafe { c_cross_flip(c2) }, "\n");
+    let t = Tiny { a: 3, b: -4, c: false };
+    print("tiny ", unsafe { c_tiny(t, 1) }, " ", t, "\n");
+    print("many ", unsafe { c_many(Num { i: 1 }, Num { i: 20 }, Small { h: 300 }, t, Num { i: 4000 }, Small { a: 5 }, Tiny { a: 0, b: 3, c: true }) }, "\n");
+    print("C calls Kl ", unsafe { c_call_kl() }, "\n");
+}
+
+// c: cdata.c
+// out: layouts: 0 differ
+// out: Flags 16 8, Cross 16 8, Packet 32 8
+// out: from C Flags { ready: true, mode: 6, level: -7, count: 999999, wide: 737894400291, tail: 65535 }
+// out: from C Cross { a: 63, b: 9, c: 1073741822, d: 5, e: -256, f: -4294967296 }
+// out: packet 1 -12345 -7
+// out: packet 2 2.5 737894400291
+// out: C checks Flags: 0 differ
+// out: C checks Flags: 0 differ
+// out: C checks Cross: 0 differ
+// out: UBits 4095 15 -1 4095
+// out: C reads 0.1 bits 4591870180066957722
+// out: neg -3.5
+// out: add 1.75
+// out: swap [3, 2, 1] 515
+// out: sum [15, 0, 0, 0, 0]
+// out: next Flags { ready: true, mode: 4, level: -7, count: 0, wide: 2, tail: 299 }
+// out: flip Cross { a: 0, b: 15, c: 123456789, d: 15, e: 255, f: -4294967295 }
+// out: tiny Tiny { a: 1, b: -1, c: true } Tiny { a: 3, b: -4, c: false }
+// out: many 4328
+// out: C calls Kl 11111

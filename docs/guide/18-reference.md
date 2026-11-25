@@ -155,6 +155,7 @@ n=2 3 0 0 true 200
 | `(A, B)`, `(A,)` | a tuple: `(1, "a")`, its elements `t.0`, `t.1`; an owner if it holds one, a view if it holds one (not both); not across C (chapter 2) |
 | `Range<T>`, `RangeInclusive<T>` | a range of integers (T an integer type): `a..b`, `a..=b`; plain data, copied; a `Range`'s fields `start` and `end`, a `RangeInclusive`'s methods `start()` and `end()`; printed `0..10`; not across C (chapter 3) |
 | `struct`, `enum` | your own; enums are C-like or tagged unions |
+| `union` | a C union, `union U { a: i32, f: f64 }`: every field at offset 0, plain data; a literal names one field, reading one is `unsafe`, writing one isn't; no `==`; printed `U { .. }` (chapter 13) |
 | `()` | the unit type, of a function without `-> R`; its one value is `()`. A result, a local's type, or in `Option`/`Result` (`Result<(), E>`, `Ok(())`); never a field, element, pointer target, parameter or global (chapter 4) |
 | `!` | only as a function's result: the function never returns (`-> !`, `os.exit`); a call of one fits any type |
 | `uN` (registers only) | an N-bit register or field value |
@@ -201,7 +202,7 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values but unions (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 | `..` `..=` | a range value, `a..b` (`Range<T>`) or `a..=b` (`RangeInclusive<T>`), both ends needed; not chainable (chapter 3) |
@@ -262,6 +263,8 @@ shared var NAME: T = const;               use NAME;   use NAME.{a, b};
 pub fn ...   pub struct ...   pub enum ...   pub let|var ...   pub shared var ...   (visible to other modules)
 extern fn name(a: T, ...) [-> R];         export fn name(a: T, ...) [-> R] { }   (C interop; also pub)
 extern let|var NAME: T;                   (a C global: every use is `unsafe`; also pub)
+union Name { f: T, ... }                  (a C union: chapter 13; `union` is a word only before a name; also pub)
+struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 13)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
@@ -392,13 +395,16 @@ extern fn name(a: T, ...) [-> R];      a C function: called as `name` with C's c
 extern fn name(a: T, ...) [-> R];      with `...` written last: a C variadic function (`printf`), called with more values
 extern var NAME: T;                    a C global variable (`extern let`: Kl only reads it); every use needs `unsafe`
 export fn name(a: T, ...) [-> R] { }   a Kl function C can call as `name` (Kl calls it as usual)
+union U { a: T, b: U2 }                a C union: fields at offset 0; `U { a: x }` names one field
+name: T bits N                         a bitfield (C's `T name : N;`); `_: T bits N` unnamed, `_: T bits 0` zero-width
 klc build main.kl a.c b.c -l NAME      compile and link C files, and libNAME (also `klc run`)
 klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.a and lib.h (no `main`)
 ```
 
 - **What crosses**: integers (`int8_t` .. `uint64_t`), `f64` (C's
   `double`), `bool` (C's `bool`), C-like enums (their tag type), `*T`, `*const T` (T must cross), `*raw T`
-  (any T: opaque to C), and structs of those (arrays inside). Not: `str`,
+  (any T: opaque to C), and structs and unions of those (arrays and
+  bitfields inside). Not: `str`,
   slices, `[dyn]T`, String, `box`, tagged unions, function values, arrays
   by value, structs of size 0.
 - **Layout**: a struct's fields are in order, naturally aligned, padded as
@@ -455,6 +461,26 @@ klc build --lib lib.kl [a.c ...]       a static library for a C program: liblib.
 - **Packed and aligned structs** (`#[repr(packed)]`, `#[repr(packed(N))]`,
   `#[repr(align(N))]`) have the layout of C's `__attribute__((packed))`,
   `#pragma pack(N)` and `_Alignas(N)`, and cross only through pointers.
+- **Unions** (`union Num { i: i64, f: f64 }`): every field at offset 0, the
+  size the largest field's rounded up to the alignment (the largest
+  field's); fields of plain data (integers, `f64`, `bool`, C-like enums, raw
+  pointers, arrays, structs and unions of those: no owners, views, strings,
+  `Option`s, tuples or function values); at least one. A literal names
+  exactly one field (the other bytes zero). Writing a field (`u.f = v`) is
+  safe; reading one, `u.f += v`, `u.f.x = v` and `&u.f` are `unsafe`. No
+  `==` (nor of a struct holding one), no struct patterns; printed `U { ..
+  }`. `#[repr(C)]`, `packed` and `align(N)` as for structs. By value or
+  pointer to C, as clang passes it; the borrow checker takes all of a
+  union's fields as one place. C's anonymous unions are named fields in Kl.
+- **Bitfields** (`mode: u8 bits 3`, C's `uint8_t mode : 3;`), in a struct
+  or union: T an integer type or `bool`, N from 1 to T's bits; `_: T bits
+  N` is an unnamed one (padding), `_: T bits 0` C's zero-width one. Laid
+  out by the System V rules clang uses on every target (a bitfield in the
+  current unit of T if it fits, else the next; a named one aligns the
+  struct as T). Read as T (sign-extended when signed); a write keeps the
+  other fields' bits and cuts a value too wide to the field's bits, as C
+  does (a literal that doesn't fit is an error). No `&`, `offset_of`, or
+  pattern naming one; not in a packed struct.
 
 ## Attributes and layout
 
@@ -476,6 +502,8 @@ p as u64                       a pointer's address (a view or raw pointer)
 a as *raw T                    a raw pointer from a u64 address
 ```
 
+- `#[repr(...)]` goes on a union too (chapter 13); `offset_of` of a union's
+  field is 0, of a bitfield an error.
 - A packed struct holds plain data (integers, bools, C-like enums, raw
   pointers, function values, arrays and structs of those), nothing
   `align(N)`; a pointer or slice to a field of it that may be misaligned
@@ -972,8 +1000,9 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **`()`** is never stored or passed: no field, element, pointer target,
   parameter or global has that type.
 - **C interop** has no Kl variadic functions (C's are called: `...` on an
-  `extern fn`; structs, strs and the like can't go through `...`), no C
-  unions or bitfields, no thread-local C variables, `()` doesn't
+  `extern fn`; structs, strs and the like can't go through `...`), no
+  anonymous unions or structs (name the field), no bitfields in a packed
+  struct or of an enum type, no thread-local C variables, `()` doesn't
   cross (a `-> !` extern is C's `noreturn`), and C calls Kl only by an
   `export fn`'s name, not through
   Kl function values. A Kl library for C (`--lib`) isn't for bare metal,

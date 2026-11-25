@@ -924,7 +924,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         match item {
             Item::Struct(s) => {
                 g.struct_ids.insert(n.clone(), g.structs.len());
-                g.structs.push(StructDef { name: n.clone(), fields: Vec::new(), tuple: false, packed: None, align: None, generic: None });
+                g.structs.push(StructDef { union: s.union.is_some(), ..StructDef::plain(n.clone(), Vec::new()) });
                 g.struct_spans.push(s.name.span);
                 struct_decls.push(s);
             }
@@ -1027,15 +1027,31 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     // 2. Field types.
     for (id, s) in struct_decls.iter().enumerate() {
         let mut fields: Vec<(String, Type)> = Vec::new();
+        // C bitfields (milestone Q2): each field's width, and the unnamed ones.
+        let (mut bits, mut pads) = (Vec::new(), Vec::new());
         for f in &s.fields {
+            if let (Some((n, _)), "_") = (f.bits, f.name.name.as_str()) {
+                let ty = g.resolve_type(&f.ty, diags);
+                if let Some(w) = crate::cdata::bit_width(&g, &s.name.name, f, &ty, n, diags) {
+                    pads.push((fields.len(), ty, w));
+                }
+                continue;
+            }
             if fields.iter().any(|(n, _)| *n == f.name.name) {
                 diags.error(f.name.span, format!("field `{}` is declared twice", f.name.name));
                 continue;
             }
             let ty = g.resolve_type(&f.ty, diags);
             let ty = if g.no_view_in(&ty, f.ty.span, &format!("the field `{}.{}`", s.name.name, f.name.name), diags) { ty } else { Type::Error };
-            fields.push((f.name.name.clone(), ty));
+            let w = f.bits.and_then(|(n, _)| crate::cdata::bit_width(&g, &s.name.name, f, &ty, n, diags));
+            bits.push(w);
+            fields.push((f.name.name.clone(), if f.bits.is_some() && w.is_none() { Type::Error } else { ty }));
         }
+        if bits.iter().all(Option::is_none) {
+            bits.clear();
+        }
+        g.structs[id].bits = bits;
+        g.structs[id].pads = pads;
         g.structs[id].fields = fields;
         let repr = crate::attrs::struct_repr(&s.attrs, diags);
         g.structs[id].packed = repr.packed;
@@ -1158,6 +1174,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     for (id, s) in struct_decls.iter().enumerate() {
         if g.structs[id].packed.is_some() {
             packed_fields(&g, id, s, diags);
+            crate::cdata::packed_bits(&g, id, s, diags);
+        }
+        // A union's fields hold plain data (milestone Q2).
+        if g.structs[id].union {
+            crate::cdata::union_fields(&g, id, s, diags);
         }
     }
 

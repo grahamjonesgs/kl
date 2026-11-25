@@ -621,6 +621,48 @@ pub fn lldb_packed(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on C unions and bitfields (milestone Q2): tests/debug/unions/main.kl;
+/// a union's fields all read the same bytes, a bitfield its own bits.
+pub fn lldb_unions(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/unions");
+    let exe = out_dir.join("unions.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
+        "run".into(),
+        "frame variable n.f n.i fl.ready fl.mode fl.level fl.count fl.tail".into(),
+        "frame variable p.kind p.body.i p.flags.level".into(),
+        "expression -- sizeof(n) + sizeof(fl) * 100".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(f64) n.f = 2.5",
+        "(i64) n.i = 4612811918334230528",
+        "(bool:1) fl.ready = true",
+        "(u8:3) fl.mode = 5",
+        "(i8:4) fl.level = -3",
+        "(u32:20) fl.count = 1000",
+        "(u16) fl.tail = 9",
+        "(u8) p.kind = 2",
+        "(i64) p.body.i = 77",
+        "(i8:4) p.flags.level = -3",
+        "= 808",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "unions")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on f64 (milestone N): tests/debug/float/main.kl; f64 is a typedef
 /// of `double`, and kl_lldb.py's summary writes it as Kl does inside a
 /// value (`2.0`, `1e300`).

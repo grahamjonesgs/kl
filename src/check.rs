@@ -27,6 +27,7 @@ mod option;
 mod range_values;
 mod ranges;
 mod c_globals;
+mod cdata;
 mod tuples;
 mod varargs;
 
@@ -90,6 +91,7 @@ impl<'a> FnChecker<'a> {
             pending_stmts: Vec::new(),
             range_adapters: (Vec::new(), Vec::new()),
             cov_steps: std::cell::Cell::new(0),
+            union_store: false,
         }
     }
 }
@@ -637,6 +639,9 @@ struct FnChecker<'a> {
     unsafe_depth: usize,
     /// How many uses of raw pointers needed `unsafe` so far.
     unsafe_used: usize,
+    /// The field access about to be checked is the place `u.f = v` writes
+    /// (milestone Q2: writing a union's field is safe, reading it isn't).
+    union_store: bool,
     /// Declaring an `extern fn`'s parameters, which are only names (no
     /// code uses them, so a module's name may be one).
     in_extern: bool,
@@ -2049,6 +2054,15 @@ impl FnChecker<'_> {
                 if !def.tuple {
                     crate::ide::use_(f.span, crate::ide::Def::Field(sid, k));
                 }
+                // A bitfield has no offset in bytes (milestone Q2), as C's
+                // `offsetof` refuses one.
+                if def.bit_width(k).is_some() {
+                    self.diags.push(
+                        Diag::error(f.span, format!("`{}.{}` is a bitfield, which has no offset in bytes", def.name, f.name))
+                            .note(None, "a bitfield is some of the bits of a byte or more; C's `offsetof` refuses one too"),
+                    );
+                    return err_expr(span);
+                }
                 crate::types::field_offsets(def, &d)[k]
             }
         };
@@ -2384,7 +2398,9 @@ impl FnChecker<'_> {
                     }
                     RegPath::No => {}
                 }
+                self.union_store = op.is_none() && matches!(place.kind, A::Field(..));
                 let p = self.expr(place, None);
+                self.union_store = false;
                 let place_ok = self.check_assignable(&p, place.span);
                 let st = match op {
                     // Not a place at all (reported): check the value alone.
@@ -2399,6 +2415,9 @@ impl FnChecker<'_> {
                             let dest = self.dest_of(&p);
                             self.expr_into(value, &p.ty.clone(), &dest)
                         };
+                        if let Some((id, i)) = self.bitfield_of(&p) {
+                            self.bit_fits(id, i, &v);
+                        }
                         hir::Stmt::Assign(p, v)
                     }
                     Some(op) => {
@@ -3337,6 +3356,8 @@ impl FnChecker<'_> {
             }
             A::Call(callee, args) => self.call(callee, args, span),
             A::Field(base, field) => {
+                // Only this access is the place written (milestone Q2).
+                let store = std::mem::take(&mut self.union_store);
                 if let Some(eid) = self.enum_name(base) {
                     if self.g.methods.contains_key(&(Owner::Enum(eid), field.name.clone())) {
                         return self.method_value(Owner::Enum(eid), field, span);
@@ -3356,7 +3377,9 @@ impl FnChecker<'_> {
                     return self.number_const(&t, field, span);
                 }
                 let b = self.expr(base, None);
-                self.field_access(b, base.span, field, span, false)
+                let x = self.field_access(b, base.span, field, span, false);
+                self.union_access(&x, field, store);
+                x
             }
             A::Index(base, idx) => {
                 let b = self.expr(base, None);
@@ -3677,6 +3700,7 @@ impl FnChecker<'_> {
                         self.misaligned_no_view(&p, x.span, "point to");
                         err_expr(span)
                     }
+                    (_, _) if self.bitfield_no_view(&p, x.span, "point to") => err_expr(span),
                     // A view a tuple holds (milestone Q): the tuple's loans
                     // follow the variable; a pointer could store another.
                     (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
@@ -3998,7 +4022,9 @@ impl FnChecker<'_> {
                     seen[i] = true;
                     let t = def.fields[i].1.clone();
                     let dest = Dest::Field(def.name.clone(), f.name.clone());
-                    out.push((i, self.expr_into(v, &t, &dest)));
+                    let x = self.expr_into(v, &t, &dest);
+                    self.bit_fits(id, i, &x);
+                    out.push((i, x));
                 }
                 None => {
                     let msg = format!("struct `{}` has no field `{}`", def.name, f.name);
@@ -4007,6 +4033,20 @@ impl FnChecker<'_> {
                     self.expr(v, None);
                 }
             }
+        }
+        let def = &self.g.structs[id];
+        // A union literal names exactly one field (milestone Q2, Rust's
+        // E0784); the bytes past it are zero.
+        if def.union {
+            if out.len() != 1 && fields.len() != 1 {
+                let names: Vec<&str> = def.fields.iter().map(|(n, _)| n.as_str()).collect();
+                let given = if fields.is_empty() { "none".to_string() } else { fields.len().to_string() };
+                self.diags.push(
+                    Diag::error(span, format!("a union literal names exactly one field, and this `{}` literal names {given}", def.name))
+                        .note(None, format!("a union holds one of its fields at a time; `{}`'s are: {}", def.name, names.join(", "))),
+                );
+            }
+            return hir::Expr { kind: H::StructLit(out), ty: Type::Struct(id), span };
         }
         let missing: Vec<_> = def
             .fields
@@ -4177,6 +4217,9 @@ impl FnChecker<'_> {
                 _ => d,
             };
             self.diags.push(d);
+            return err_expr(span);
+        }
+        if self.union_compare(&a.ty, op.symbol(), span) {
             return err_expr(span);
         }
         if a.ty == Type::Unit {
@@ -5707,10 +5750,29 @@ impl FnChecker<'_> {
             return hir::Pat::Wild;
         }
         let def = self.g.structs[id].clone();
+        // Milestone Q2: no union patterns (which field would they read?).
+        if def.union {
+            self.diags.push(
+                Diag::error(pspan, format!("a union (`{}`) can't be matched by its fields", def.name))
+                    .note(None, "a union doesn't know which of its fields it holds")
+                    .help("bind it to a name (or `_`), and read the field you know it holds in `unsafe`"),
+            );
+            all(self, seen);
+            return hir::Pat::Wild;
+        }
         let mut out = vec![hir::Pat::Wild; def.fields.len()];
         let mut named = vec![false; def.fields.len()];
         for (f, p) in fields {
             match def.fields.iter().position(|(n, _)| *n == f.name) {
+                Some(i) if def.bit_width(i).is_some() => {
+                    crate::ide::use_(f.span, crate::ide::Def::Field(id, i));
+                    named[i] = true;
+                    self.diags.push(
+                        Diag::error(f.span, format!("`{}.{}` is a bitfield, which a pattern can't name", def.name, f.name))
+                            .help(format!("leave it to `..`, and read it as `x.{}`", f.name)),
+                    );
+                    self.patterns_as_error(std::iter::once(p), multi, seen);
+                }
                 Some(i) => {
                     crate::ide::use_(f.span, crate::ide::Def::Field(id, i));
                     if named[i] {
@@ -6159,6 +6221,9 @@ impl FnChecker<'_> {
                             .note(None, "atomic operations are for memory that interrupt handlers (or C, or a device) use too: `shared var` variables, and memory a pointer points to")
                             .help("declare it `shared var`, or use plain operations (`x += 1`) on a variable only this code uses"),
                     );
+                    return fail(self);
+                }
+                if self.bitfield_no_view(&b, bspan, "work atomically on") {
                     return fail(self);
                 }
                 let t = b.ty.clone();

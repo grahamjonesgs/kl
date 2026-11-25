@@ -314,7 +314,7 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.kl"), "use fmt;\nuse index;\nuse builtins;\n\n/// The screen width.\npub let width: i64 = 80;\n\n/// Where it starts.\npub fn start() -> i64 {\n    0\n}\n\nfn main() {\n    print(index.f(), builtins.g(), width, start(), \"\\n\");\n}\n").unwrap();
-    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n").unwrap();
+    std::fs::write(dir.join("index.kl"), "//! A module named index.\n\n/// F; see `width` and `start`.\npub fn f() -> i64 {\n    1\n}\n\n/// A header, packed (milestone H).\n#[repr(C, packed)]\npub struct Hdr {\n    kind: u8,\n    len: u32,\n}\n\n/// A DMA buffer.\n#[unsafe(link_section = \".kl_dma\")]\n#[align(64)]\npub var BUF: [8]u8 = [0; 8];\n\n/// C's printf (milestone Q2).\npub extern fn printf(fmt: *const u8, ...) -> i32;\n\n/// A counter C keeps (milestone Q2).\npub extern var counter: i32;\n\n/// A C union (milestone Q2).\npub union Word {\n    /// As a number.\n    n: u32,\n    bytes: [4]u8,\n}\n\n/// C bitfields (milestone Q2).\npub struct Mode {\n    /// On or off.\n    on: bool bits 1,\n    _: u8 bits 0,\n    speed: u8 bits 3,\n}\n").unwrap();
     std::fs::write(dir.join("builtins.kl"), "//! A module named builtins.\n\n/// G.\npub fn g() -> i64 {\n    2\n}\n").unwrap();
     let out = dir.join("out");
     let o = klc(&["doc", dir.join("main.kl").to_str().unwrap(), "-o", out.to_str().unwrap()]);
@@ -346,6 +346,14 @@ pub fn names(out_dir: &Path) -> Result<(), String> {
     expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"var.counter\"");
     expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-kw\">extern</span> <span class=\"tok-kw\">var</span>");
     expect(&mut p, "index-module.html", &read("index-module.html"), "C global");
+    // A union and bitfields (milestone Q2): the word `union`, its own
+    // group, fields with their widths.
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"struct.Word\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-kw\">union</span>");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"section.unions\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"field.Word.n\"");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "<span class=\"tok-kw\">bits</span> 3");
+    expect(&mut p, "index-module.html", &read("index-module.html"), "id=\"field.Mode.speed\"");
     if let Err(e) = check_links(&out) {
         p.push(e);
     }

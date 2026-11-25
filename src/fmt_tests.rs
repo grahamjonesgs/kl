@@ -628,3 +628,14 @@ fn c_interop_q2() {
     // C globals.
     is("extern  let  limit :i32 ;\npub extern var   counter: [ 4 ]i64;\n", "extern let limit: i32;\npub extern var counter: [4]i64;\n");
 }
+
+#[test]
+fn unions_bitfields_q2() {
+    // Milestone Q2: unions (a contextual word) and bitfields.
+    is("union  Num{i:i64,f :f64}\npub   union W { n: u32 }\n", "union Num { i: i64, f: f64 }\npub union W { n: u32 }\n");
+    kept("#[repr(C)]\nunion Num {\n    i: i64,\n    f: f64,\n}\n");
+    is("struct F { a: u8   bits  3, _ :u32 bits 0,b:bool bits 1 }\n", "struct F { a: u8 bits 3, _: u32 bits 0, b: bool bits 1 }\n");
+    kept("struct F {\n    a: u8 bits 3, // the mode\n    _: u32 bits 0,\n    level: i16 bits 9,\n}\n");
+    // `union` as a name stays one.
+    is("fn main() { let union=Num{i:1}; let u = union; }\n", "fn main() { let union = Num { i: 1 }; let u = union; }\n");
+}

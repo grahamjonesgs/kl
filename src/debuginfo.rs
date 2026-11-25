@@ -235,6 +235,29 @@ impl Di {
                 let sub = self.node(&format!("!{{!DISubrange(count: {n})}}"));
                 self.define(id, &format!("!DICompositeType(tag: DW_TAG_array_type, baseType: {et}, size: {}, align: {}, elements: !{sub})", size * 8, align * 8));
             }
+            // A union or a struct with bitfields (milestone Q2): every
+            // member at its own offset (0 in a union), a bitfield's in bits
+            // with its width, as clang writes them.
+            Type::Struct(sid) if prog.structs[*sid].c_laid() => {
+                let def = prog.structs[*sid].clone();
+                let (offs, _, _) = crate::types::c_layout(&def, &d);
+                let mut ids = Vec::new();
+                for (i, (n, ft)) in def.fields.iter().enumerate() {
+                    let ty = self.ty(prog, ft);
+                    let m = match def.bit_width(i) {
+                        Some(w) => {
+                            let unit = size_align(ft, &d).0 * 8;
+                            let storage = offs[i] / unit * unit;
+                            self.node(&format!("!DIDerivedType(tag: DW_TAG_member, name: {}, scope: !{id}, baseType: {ty}, size: {w}, offset: {}, flags: DIFlagBitField, extraData: i64 {storage})", mstr(n), offs[i]))
+                        }
+                        None => self.member(id, n, &ty, size_align(ft, &d).0 * 8, offs[i]),
+                    };
+                    ids.push(format!("!{m}"));
+                }
+                let elements = self.node(&format!("!{{{}}}", ids.join(", ")));
+                let tag = if def.union { "DW_TAG_union_type" } else { "DW_TAG_structure_type" };
+                self.define(id, &format!("!DICompositeType(tag: {tag}, name: {}, size: {}, align: {}, elements: !{elements})", mstr(&name), size * 8, align * 8));
+            }
             Type::Struct(sid) => {
                 let fields = prog.structs[*sid].fields.clone();
                 // A tuple's elements (milestone Q) are `_0`, `_1`, ..., as a

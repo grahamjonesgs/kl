@@ -71,6 +71,7 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
+mod cdata;
 mod float;
 mod print;
 use print::PrintKind;
@@ -99,6 +100,9 @@ fn struct_ty_name(s: &crate::types::StructDef) -> String {
     } else if s.generic.is_some() {
         // `Range<i64>` (milestone Q2).
         format!("%\"struct.{}\"", escape_name(&s.name))
+    } else if s.union {
+        // A union (milestone Q2), as clang names one.
+        format!("%union.{}", s.name)
     } else {
         format!("%struct.{}", s.name)
     }
@@ -1021,8 +1025,9 @@ impl Module<'_> {
             return format!("{{ {} }}", fields.join(", "));
         }
         let d = self.prog.defs();
-        let offsets = crate::types::field_offsets(s, &d);
-        let (elems, _) = crate::types::explicit_elems(s.fields.iter().map(|(_, t)| t), &offsets, crate::types::struct_layout(s, &d).0, &d);
+        let (elems, _) = crate::types::struct_elems(s, &d);
+        // A struct with bitfields (milestone Q2): its ordinary fields only.
+        let fields: Vec<String> = fields.into_iter().enumerate().filter(|(i, _)| s.bit_width(*i).is_none()).map(|(_, f)| f).collect();
         format!("<{{ {} }}>", self.explicit_parts(&elems, &fields))
     }
 
@@ -1168,6 +1173,10 @@ impl Module<'_> {
                 fs.sort_by_key(|(i, _)| *i);
                 let parts: Vec<String> = fs.iter().map(|(_, x)| format!("{} {}", self.llty(&x.ty), self.const_val(x))).collect();
                 let Type::Struct(sid) = e.ty else { return format!("{{ {} }}", parts.join(", ")) };
+                // A union or a struct with bitfields (milestone Q2).
+                if self.prog.structs[sid].c_laid() {
+                    return self.c_laid_const(sid, fields);
+                }
                 // Milestone H: a packed struct's constant is packed too, and
                 // an explicit one's has its padding written (zeroes).
                 if self.prog.structs[sid].packed == Some(1) {
@@ -1201,6 +1210,8 @@ impl Module<'_> {
         match t {
             Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
             Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
+            // A union or bitfield struct (milestone Q2) isn't all bytes.
+            Type::Struct(id) if self.prog.structs[*id].c_laid() => None,
             Type::Struct(id) => {
                 let fields = &self.prog.structs[*id].fields;
                 let sum = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>()?;
@@ -1333,6 +1344,17 @@ impl Module<'_> {
                     at.push(self.aligned_copies(&mut g, *id, ft, [pa, pb]));
                 }
                 for (i, ft) in fields.iter().enumerate() {
+                    // A bitfield (milestone Q2): its values.
+                    if let Some(acc) = self.bit_access(t, i, false) {
+                        let a = cdata::bit_read(&acc, "%a", false, &mut |x| g.val(x));
+                        let b = cdata::bit_read(&acc, "%b", false, &mut |x| g.val(x));
+                        let ll = self.llty(ft);
+                        let c = g.val(format!("icmp eq {ll} {a}, {b}"));
+                        let next = g.label("field");
+                        g.emit(format!("br i1 {c}, label %{next}, label %no"));
+                        g.start(&next);
+                        continue;
+                    }
                     let [pa, pb] = if packed {
                         at[i].clone()
                     } else {
@@ -2493,6 +2515,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 if self.terminated {
                     return;
                 }
+                // A bitfield (milestone Q2): masked into its bytes.
+                if let H::Field(base, i) = &place.kind
+                    && self.m.bit_access(&base.ty, *i, false).is_some()
+                {
+                    let b = self.base_addr(base);
+                    if self.terminated {
+                        return;
+                    }
+                    let vol = self.shared_place(place);
+                    self.bit_store(&base.ty, &b, *i, &v.s(), vol);
+                    return;
+                }
                 let addr = self.place(place);
                 if self.terminated {
                     return;
@@ -2503,6 +2537,20 @@ impl<'a, 'm> FnLower<'a, 'm> {
             Stmt::CompoundAssign(op, place, e) => {
                 let rhs = self.expr(e).s();
                 if self.terminated {
+                    return;
+                }
+                // A bitfield (milestone Q2): read, changed, written back.
+                if let H::Field(base, i) = &place.kind
+                    && self.m.bit_access(&base.ty, *i, false).is_some()
+                {
+                    let b = self.base_addr(base);
+                    if self.terminated {
+                        return;
+                    }
+                    let vol = self.shared_place(place);
+                    let cur = self.bit_load(&base.ty, &b, *i, vol).s();
+                    let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, place.span);
+                    self.bit_store(&base.ty, &b, *i, &r, vol);
                     return;
                 }
                 let addr = self.place(place);
@@ -2905,8 +2953,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::StructLit(fields) => {
                 let tmp = self.alloca(&e.ty, "lit");
+                // A union or bitfield struct (milestone Q2) starts zeroed:
+                // the bytes no field it is given covers are defined.
+                let c_laid = matches!(e.ty, Type::Struct(id) if self.m.prog.structs[id].c_laid());
+                if c_laid {
+                    self.zero(&e.ty, &tmp);
+                }
                 for (i, fe) in fields {
                     let v = self.expr(fe);
+                    if c_laid && self.m.bit_access(&e.ty, *i, false).is_some() {
+                        self.bit_store(&e.ty, &tmp, *i, &v.s(), false);
+                        continue;
+                    }
                     let fp = self.field_ptr(&e.ty, &tmp, *i);
                     self.store(&fe.ty, v, &fp);
                 }
@@ -3003,8 +3061,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Field(base, i) => {
                 let b = self.base_addr(base);
-                let p = self.field_ptr(&base.ty, &b, *i);
                 let vol = self.shared_place(e);
+                // A bitfield (milestone Q2): its bits, from the bytes holding them.
+                if self.m.bit_access(&base.ty, *i, false).is_some() {
+                    return self.bit_load(&base.ty, &b, *i, vol);
+                }
+                let p = self.field_ptr(&base.ty, &b, *i);
                 self.load_v(&e.ty, p, vol)
             }
             H::Index(base, idx) => {

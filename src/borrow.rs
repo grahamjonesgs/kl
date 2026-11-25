@@ -108,6 +108,10 @@ pub enum Proj {
     Deref,
     /// A value (the second number) of a tagged union's variant (the first).
     Payload(u32, u32),
+    /// Any field of a union (milestone Q2): its fields share their bytes,
+    /// so they are all one place, and nothing inside one is a place of its
+    /// own (a path ends here: further steps are left out).
+    Union,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -135,9 +139,9 @@ pub enum Place {
 impl Place {
     fn push(&mut self, p: Proj) {
         match self {
-            Place::Path(path) => path.proj.push(p),
-            Place::View(_, proj) => proj.push(p),
-            Place::Untracked => {}
+            Place::Path(path) if path.proj.last() != Some(&Proj::Union) => path.proj.push(p),
+            Place::View(_, proj) if proj.last() != Some(&Proj::Union) => proj.push(p),
+            Place::Path(_) | Place::View(..) | Place::Untracked => {}
         }
     }
 
@@ -553,6 +557,7 @@ impl<'a> Builder<'a> {
         match &e.kind {
             H::Local(id) => Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }),
             H::Global(g) => Place::Path(Path { root: Root::Global(*g), proj: Vec::new() }),
+            H::Field(b, _) if matches!(b.ty, Type::Struct(id) if self.prog.structs[id].union) => self.place_or_temp(b).with(Proj::Union),
             H::Field(b, i) => self.place_or_temp(b).with(Proj::Field(*i as u32)),
             H::Index(b, i) => {
                 let p = match &b.ty {
@@ -1800,6 +1805,7 @@ pub fn step_ty(t: &Type, p: Proj, prog: &Program) -> Type {
         (Type::Ptr(e, _), Proj::Deref) => (**e).clone(),
         (t, Proj::Deref | Proj::Index) => t.elem().unwrap_or(Type::Error),
         (Type::Tagged(id), Proj::Payload(vi, k)) => prog.enums[*id].variants[vi as usize].fields[k as usize].clone(),
+        (t, Proj::Union) => t.clone(),
         _ => Type::Error,
     }
 }
@@ -1835,6 +1841,7 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
                 }
             }
             Proj::Index => s = format!("{s}[..]"),
+            Proj::Union => {}
             Proj::Payload(vi, k) => {
                 if let Type::Tagged(eid) = ty {
                     s = format!("{s}.{}.{k}", prog.enums[eid].variants[vi as usize].name);

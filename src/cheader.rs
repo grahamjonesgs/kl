@@ -48,7 +48,8 @@ impl Gen<'_> {
             Type::Unit | Type::Never => join("void", decl),
             Type::Struct(id) => {
                 self.define(*id);
-                join(&format!("struct {}", c_name(&d.structs[*id].name)), decl)
+                let word = if d.structs[*id].union { "union" } else { "struct" };
+                join(&format!("{word} {}", c_name(&d.structs[*id].name)), decl)
             }
             Type::Array(e, n) => self.decl(e, &format!("{decl}[{n}]")),
             Type::Ptr(e, view) => {
@@ -74,14 +75,29 @@ impl Gen<'_> {
             return;
         }
         self.done.push(id);
-        let s = &self.prog.structs[id];
+        let s = self.prog.structs[id].clone();
         let (name, fields, packed, align) = (c_name(&s.name), s.fields.clone(), s.packed, s.align);
-        let lines: Vec<String> = fields.iter().map(|(f, t)| format!("\t{};\n", self.decl(t, &c_name(f)))).collect();
+        // Bitfields (milestone Q2): `T name : N;`, and the unnamed ones
+        // (`T : N;`) where they were declared.
+        let mut lines: Vec<String> = Vec::new();
+        for (k, (f, t)) in fields.iter().enumerate() {
+            for (_, pt, w) in s.pads.iter().filter(|p| p.0 == k) {
+                lines.push(format!("\t{} : {w};\n", self.decl(pt, "")));
+            }
+            match s.bit_width(k) {
+                Some(w) => lines.push(format!("\t{} : {w};\n", self.decl(t, &c_name(f)))),
+                None => lines.push(format!("\t{};\n", self.decl(t, &c_name(f)))),
+            }
+        }
+        for (_, pt, w) in s.pads.iter().filter(|p| p.0 >= fields.len()) {
+            lines.push(format!("\t{} : {w};\n", self.decl(pt, "")));
+        }
         let mut text = String::new();
         if let Some(n) = packed.filter(|&n| n > 1) {
             let _ = writeln!(text, "#pragma pack(push, {n})");
         }
-        let _ = write!(text, "struct {name} {{\n{}}}", lines.concat());
+        let word = if s.union { "union" } else { "struct" };
+        let _ = write!(text, "{word} {name} {{\n{}}}", lines.concat());
         if packed == Some(1) {
             text.push_str(" __attribute__((packed))");
         }

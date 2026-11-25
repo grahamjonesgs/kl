@@ -104,8 +104,8 @@ e44167ef88f0f886 klausscpu-linux tests/run/bytes_str.kl
 5a0ca97b9fe25253 x86_64-linux tests/run/bytes_str_loans.kl
 a3e718ea730e7525 klausscpu-linux tests/run/bytes_str_loans.kl
 4c1dc5c8e820c02b klausscpu-none tests/run/bytes_str_loans.kl
-df03056b8ac04e0e x86_64-linux tests/run/c_library/main.kl
-83f0dfdfc4ec0262 klausscpu-linux tests/run/c_library/main.kl
+e0af92a72c69f081 x86_64-linux tests/run/c_library/main.kl
+a2196b6e26c28625 klausscpu-linux tests/run/c_library/main.kl
 71814e1871ed5489 x86_64-linux tests/run/c_library_panic/main.kl
 c71d833f4c46d21b klausscpu-linux tests/run/c_library_panic/main.kl
 a69d5fc70d554096 x86_64-linux tests/run/callback_table.kl
@@ -240,6 +240,9 @@ d95a5f87c43ce0f9 klausscpu-none tests/run/ffi_repr/main.kl
 26e3a3ca3a61cffe x86_64-linux tests/run/ffi_same_c/main.kl
 db12f456c6a63580 klausscpu-linux tests/run/ffi_same_c/main.kl
 720f6ea6ddea15c4 klausscpu-none tests/run/ffi_same_c/main.kl
+316222ca6834017e x86_64-linux tests/run/ffi_unions/main.kl
+75e01f12c0e29687 klausscpu-linux tests/run/ffi_unions/main.kl
+f9045d9f04cd91c5 klausscpu-none tests/run/ffi_unions/main.kl
 115b42033eadafe9 x86_64-linux tests/run/ffi_varargs/main.kl
 280936fdeda836b7 klausscpu-linux tests/run/ffi_varargs/main.kl
 07fda3408b072421 klausscpu-none tests/run/ffi_varargs/main.kl
@@ -682,6 +685,9 @@ abfe62e13f0e18ad x86_64-linux tests/run/uart_poll.kl
 fcbc27cc1cd7f919 klausscpu-none tests/run/uart_poll.kl
 4bf84b1c2047f1e6 x86_64-linux tests/run/uart_shell.kl
 335303a65b093616 klausscpu-none tests/run/uart_shell.kl
+23093cadc88baf54 x86_64-linux tests/run/unions_bitfields.kl
+8e2e87c5367be93e klausscpu-linux tests/run/unions_bitfields.kl
+6b0c0663e2b4d7ce klausscpu-none tests/run/unions_bitfields.kl
 8b1333725b5d8500 x86_64-linux tests/run/unit.kl
 5d9437bb6e7addfa klausscpu-linux tests/run/unit.kl
 f733f4c5c3e6b0ca klausscpu-none tests/run/unit.kl

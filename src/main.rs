@@ -7,6 +7,7 @@ mod ast;
 mod attrs;
 mod borrow;
 mod cabi;
+mod cdata;
 mod cheader;
 mod check;
 mod debuginfo;

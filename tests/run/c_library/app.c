@@ -8,6 +8,8 @@ _Static_assert(sizeof(struct shapes_Rec) == 5, "packed");
 _Static_assert(offsetof(struct shapes_Rec, value) == 1, "packed");
 _Static_assert(sizeof(struct shapes_Grid) == 14, "grid");
 _Static_assert(offsetof(struct shapes_Grid, kind) == 12, "grid");
+_Static_assert(sizeof(union shapes_Value) == 8, "union");
+_Static_assert(sizeof(struct shapes_Mode) == 2, "bitfields");
 
 int main(void)
 {
@@ -28,6 +30,10 @@ int main(void)
 	struct shapes_Grid g = {{{1, 2, 3}, {4, 5, 6}}, 1};
 	int16_t row[3] = {100, 200, 300};
 	printf("rec %u grid %ld\n", rec_value(&rec), (long)grid_sum(&g, &row));
+	union shapes_Value v = {.d = 1.25};
+	struct shapes_Mode m = {.on = 1, .speed = 14, .trim = 100};
+	union shapes_Value w = value_twice(v, &m);
+	printf("value %.2f mode %d %d %d\n", w.d, m.on, m.speed, m.trim);
 	printf("args %ld\n", (long)arg_count());
 	printf("finished %ld\n", (long)finish());
 	return 0;

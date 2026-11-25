@@ -329,6 +329,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     hardware_q2(s)?;
     atomics_q2(s)?;
     c_interop_q2(s)?;
+    unions_q2(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -899,6 +900,50 @@ fn c_interop_q2(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 2, &no_unsafe);
     let d = s.latest_diagnostics(&uri)?;
     has("a C global outside `unsafe`", &d, &["using the C global `counter` needs an `unsafe` block"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2's C unions and bitfields: hover on a union (its fields,
+/// size and alignment), on a union's field and on a bitfield (`bits N`),
+/// on a struct with an unnamed bitfield; completion after `u.` and `f.`;
+/// rename of a union's field and of a bitfield, from a use, everywhere it
+/// is written (literal, assignment, read); document symbols; the
+/// diagnostic for reading a union's field outside `unsafe`.
+fn unions_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "/// A number, as bits or as an f64.\nunion Num { i: i64, f: f64 }\n\n/// A C struct's flags.\nstruct Flags {\n    ready: bool bits 1,\n    mode: u8 bits 3,\n    _: u32 bits 0,\n    level: i16 bits 9,\n}\n\nfn main() {\n    var n = Num { f: 1.5 };\n    n.i = 3;\n    var fl = Flags { ready: true, mode: 2, level: -4 };\n    fl.mode = 5;\n    print(unsafe { n.i }, fl.mode, fl.level);\n}\n";
+    let uri = format!("file://{}", dir.join("unions_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with a union and bitfields", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1801, "textDocument/hover", &at(&uri, pos(text, "Num { f", 0, 1)))?;
+    has("hover on a union", &h, &["union Num {", "i: i64,", "f: f64,", "size 8, align 8", "A number, as bits or as an f64."])?;
+    let h = s.request(1802, "textDocument/hover", &at(&uri, pos(text, "n.i = 3", 0, 2)))?;
+    has("hover on a union's field", &h, &["i: i64", "field of union `Num`"])?;
+    let h = s.request(1803, "textDocument/hover", &at(&uri, pos(text, "fl.mode = 5", 0, 4)))?;
+    has("hover on a bitfield", &h, &["mode: u8 bits 3", "bitfield of struct `Flags`"])?;
+    let h = s.request(1804, "textDocument/hover", &at(&uri, pos(text, "Flags { ready", 0, 1)))?;
+    has("hover on a struct with bitfields", &h, &["struct Flags {", "ready: bool bits 1,", "_: u32 bits 0,", "level: i16 bits 9,", "size 6, align 2"])?;
+    let e = result(s.request(1805, "textDocument/rename", &rename_at(&uri, pos(text, "n.i = 3", 0, 2), "bits")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a union's field", &got, &["union Num { bits: i64, f: f64 }", "n.bits = 3;", "print(unsafe { n.bits }, fl.mode"])?;
+    let e = result(s.request(1806, "textDocument/rename", &rename_at(&uri, pos(text, "fl.mode = 5", 0, 4), "kind")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a bitfield", &got, &["    kind: u8 bits 3,", "Flags { ready: true, kind: 2, level: -4 }", "fl.kind = 5;", "fl.kind, fl.level"])?;
+    let sy = s.request(1807, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("symbols of a union and bitfields", &sy, &[r#""name":"Num""#, r#""detail":"union""#, r#""name":"level""#])?;
+    lacks("symbols of a union and bitfields", &sy, &[r#""name":"_""#])?;
+    let typing = text.replace("    print(unsafe", "    n.\n    fl.\n    print(unsafe");
+    change(s, &uri, 2, &typing);
+    let c = s.request(1808, "textDocument/completion", &at(&uri, pos(&typing, "    n.\n", 0, 6)))?;
+    has("completion of a union's fields", &c, &[r#""label":"i""#, r#""label":"f""#])?;
+    let c = s.request(1809, "textDocument/completion", &at(&uri, pos(&typing, "    fl.\n", 0, 7)))?;
+    has("completion of bitfields", &c, &[r#""label":"mode""#, r#""detail":"u8 bits 3""#, r#""detail":"i16 bits 9""#])?;
+    let no_unsafe = text.replace("unsafe { n.i }", "n.i");
+    change(s, &uri, 3, &no_unsafe);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a union's field read outside `unsafe`", &d, &["using the field `i` of the union `Num` needs an `unsafe` block"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

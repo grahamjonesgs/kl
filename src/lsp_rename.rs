@@ -862,7 +862,18 @@ fn syntax_spans(a: &Analysis) -> Vec<Span> {
             }
             Item::Fn(f) => blocks.push(&f.body),
             Item::Global(g) => exprs.push(&g.init),
-            Item::Struct(_) | Item::Enum(_) => {}
+            // Milestone Q2: the words `union` and `bits N`, and the `_` of
+            // an unnamed bitfield.
+            Item::Struct(sd) => {
+                out.extend(sd.union);
+                for f in &sd.fields {
+                    out.extend(f.bits.map(|b| b.1));
+                    if f.bits.is_some() && f.name.name == "_" {
+                        out.push(f.name.span);
+                    }
+                }
+            }
+            Item::Enum(_) => {}
         }
     }
     loop {

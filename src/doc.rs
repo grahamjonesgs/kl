@@ -83,6 +83,8 @@ pub enum Kind {
     Const,
     Var,
     Struct,
+    /// A union (milestone Q2).
+    Union,
     Enum,
     Fn,
     Method,
@@ -94,6 +96,7 @@ impl Kind {
             Kind::Const => "constant",
             Kind::Var => "variable",
             Kind::Struct => "struct",
+            Kind::Union => "union",
             Kind::Enum => "enum",
             Kind::Fn => "function",
             Kind::Method => "method",
@@ -508,7 +511,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 let line = line_of(src, s.name.span);
                 // Milestone H: `#[repr(packed)]` and the like, as written.
                 let mut sig: Vec<Piece> = s.attrs.iter().map(|a| piece(&format!("{}\n", crate::attrs::shown(a)), "kw", None)).collect();
-                sig.extend(kw_pieces(s.public, &["struct"]));
+                sig.extend(kw_pieces(s.public, &[if s.union.is_some() { "union" } else { "struct" }]));
                 sig.push(piece(&name, "dev", None));
                 let mut members = Vec::new();
                 if s.fields.is_empty() {
@@ -519,9 +522,19 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 for f in &s.fields {
                     let mut ms = vec![piece(&f.name.name, "", None), piece(": ", "", None)];
                     set.ty_pieces(src, &f.ty, None, &mut ms);
+                    // A bitfield's width (milestone Q2); an unnamed one is
+                    // in the signature only.
+                    if let Some((n, _)) = f.bits {
+                        ms.push(piece(" ", "", None));
+                        ms.push(piece("bits", "kw", None));
+                        ms.push(piece(&format!(" {n}"), "", None));
+                    }
                     sig.push(piece("    ", "", None));
                     sig.extend(ms.iter().cloned());
                     sig.push(piece(",\n", "", None));
+                    if f.bits.is_some() && f.name.name == "_" {
+                        continue;
+                    }
                     let fl = line_of(src, f.name.span);
                     members.push(Member { name: f.name.name.clone(), id: format!("field.{name}.{}", f.name.name), sig: ms, doc: doc_above(&lines, fl), line: fl });
                 }
@@ -529,7 +542,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     sig.push(piece("}", "", None));
                 }
                 let item = Item {
-                    kind: Kind::Struct,
+                    kind: if s.union.is_some() { Kind::Union } else { Kind::Struct },
                     full: full(&name),
                     id: format!("struct.{name}"),
                     sig,

@@ -75,5 +75,6 @@ export fn arg_count() -> i64 {
 // out: mean 2.5
 // out: square 36 shape 3
 // out: rec 42 grid 6210
+// out: value 2.50 mode 1 15 -100
 // out: args 0
 // out: finished 2
