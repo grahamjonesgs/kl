@@ -1142,6 +1142,7 @@ pub struct ImplDef {
     /// (the provided body, or for a derive the built-in operation).
     pub methods: Vec<Option<usize>>,
     /// The module it is written in.
+    #[allow(dead_code)] // for the tools (klc doc's other modules' `impl`s)
     pub module: usize,
     /// From `impl` to its closing `}` (a derive's: the attribute).
     pub span: crate::diag::Span,
@@ -1151,6 +1152,7 @@ pub struct ImplDef {
     pub derived: bool,
     /// The `ast::ImplDecl::id` (0 for a derive): its methods' keys'
     /// `impl#N`.
+    #[allow(dead_code)] // for the tools
     pub key: u32,
 }
 
@@ -1178,11 +1180,6 @@ impl Traits {
         self.table.get(&(t, h)).map(|&i| &self.impls[i])
     }
 
-    /// Does the program have a user implementation (written or derived) of
-    /// trait `t` for any type?
-    pub fn any_impl(&self, t: TraitId) -> bool {
-        self.impls.iter().any(|i| i.trait_ == t)
-    }
 }
 
 /// The head of type `t` (milestone W): what an `impl` for it is for.

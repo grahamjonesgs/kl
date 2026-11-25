@@ -97,10 +97,6 @@ impl Globals {
         out
     }
 
-    /// The trait method `fid` declares or implements, if it is one.
-    pub fn trait_fn(&self, fid: FuncId) -> Option<TraitFn> {
-        self.funcs.get(fid)?.trait_fn
-    }
 }
 
 /// The traits (step 1t, before the functions' names): registered, the
