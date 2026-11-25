@@ -810,6 +810,65 @@ fn quick_fix_drop_warning_no_drop() {
     none("fn drop(x: i64) {}\n\nfn f<T>(x: T) {}\n\nfn main() {\n    f(1);\n    drop(2);\n}\n", "is dropped here");
 }
 
+/// Every `drop(x);` the drop warning offers (milestone X's review), each
+/// applied alone, over the review's programs (tests/lsp/drop_fixes) and
+/// the drop warning's own tests: the program then has one warning fewer
+/// and no diagnostic it didn't have (so a program that compiled still
+/// does). The number offered in each is pinned.
+#[test]
+fn quick_fix_drop_warning_applied() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cases = [
+        ("tests/lsp/drop_fixes/match_arm.kl", 3),
+        ("tests/lsp/drop_fixes/moved.kl", 1),
+        ("tests/lsp/drop_fixes/shadow.kl", 3),
+        ("tests/run/generics_drop.kl", 2),
+        ("tests/fail/generics_drop_take.kl", 1),
+        ("tests/fail/review5_g4.kl", 0),
+        ("tests/fail/review5_g5.kl", 0),
+        ("tests/fail/traits_review_b_own_drop.kl", 0),
+    ];
+    let messages = |h: &mut Harness, uri: &str| -> Vec<String> {
+        let mut m: Vec<String> = h.diagnostics(uri).iter().map(|d| d.get("message").str().unwrap().to_string()).collect();
+        m.sort();
+        m
+    };
+    for (file, want) in cases {
+        let path = root.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let uri = format!("file://{}", path.display());
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(&uri, &text);
+        let before = messages(&mut h, &uri);
+        // The fixes, each once (a code action answers for every
+        // diagnostic at its range).
+        let mut fixes: Vec<(String, Json)> = Vec::new();
+        for d in h.diagnostics(&uri) {
+            let params = obj(vec![("textDocument", obj(vec![("uri", s(&uri))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+            for a in h.request("textDocument/codeAction", params).unwrap().arr() {
+                let title = a.get("title").str().unwrap_or("").to_string();
+                if title.contains("drop") && !fixes.iter().any(|(_, e)| e.to_string() == a.get("edit").to_string()) {
+                    fixes.push((title, a.get("edit").clone()));
+                }
+            }
+        }
+        assert_eq!(fixes.len(), want, "{file}: {:?}", fixes.iter().map(|(t, e)| format!("{t}: {e}")).collect::<Vec<_>>());
+        for (title, edit) in fixes {
+            let mut texts = vec![(uri.clone(), text.clone())];
+            apply_uris(&edit, &mut texts);
+            let mut h2 = Harness::new(Target::X86_64Linux);
+            h2.open(&uri, &texts[0].1);
+            let after = messages(&mut h2, &uri);
+            let mut left = before.clone();
+            for m in &after {
+                let k = left.iter().position(|x| x == m).unwrap_or_else(|| panic!("{file}: `{title}` gives a new diagnostic: {m}\n{}", texts[0].1));
+                left.remove(k);
+            }
+            assert!(!left.is_empty(), "{file}: `{title}` leaves every warning\n{}", texts[0].1);
+        }
+    }
+}
+
 /// An f64 constant called as a function (milestone Q2): the `()` removed.
 #[test]
 fn quick_fix_f64_constant_called() {

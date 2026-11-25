@@ -2239,10 +2239,153 @@ fn drop_at_end(prog: &Program, name: &str, close: u32) -> DropFix {
     Some((format!("insert `drop({name});`"), vec![(span, text)]))
 }
 
-/// Does `text` hold `name` as a word?
-fn has_word(text: &str, name: &str) -> bool {
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
-    text.match_indices(name).any(|(i, _)| !text[..i].ends_with(ident) && !text[i + name.len()..].starts_with(ident))
+/// Where a `drop(x);` the drop warning's fix inserts can go (milestone
+/// X's review), from the typed tree: a statement of a block (or its last
+/// expression), or a `match` arm's body, which the fix wraps in braces.
+#[derive(Clone, Copy, PartialEq)]
+enum Pos {
+    Stmt,
+    /// A `match` arm's body, at this span (`None => return`, `A => z = x`).
+    Arm(Span),
+    Other,
+}
+
+/// The places the drop warning's fixes can use, found in the typed tree.
+#[derive(Default)]
+struct DropSites<'a> {
+    /// Each `return` without a value: its span, the locals in scope there
+    /// (innermost last) and its position.
+    returns: Vec<(Span, Vec<LocalId>, Pos)>,
+    /// Each `local = value`: the place's span, the value and its position.
+    assigns: Vec<(Span, &'a hir::Expr, Pos)>,
+    /// The locals in scope after the body's last statement.
+    end: Vec<LocalId>,
+    /// The locals a `defer` reads (dropping one before its block's end
+    /// would leave the deferred statement a moved value).
+    deferred: BTreeSet<LocalId>,
+}
+
+impl<'a> DropSites<'a> {
+    fn of(f: &'a Func) -> Self {
+        let mut out = DropSites::default();
+        let mut scope: Vec<LocalId> = f.params.clone();
+        out.block(&f.body, &mut scope, true);
+        out
+    }
+
+    fn block(&mut self, b: &'a hir::Block, scope: &mut Vec<LocalId>, top: bool) {
+        let mark = scope.len();
+        for s in &b.stmts {
+            self.stmt(s, scope, Pos::Stmt);
+        }
+        if top {
+            self.end = scope.clone();
+        }
+        if let Some(t) = &b.tail {
+            self.expr(t, scope, Pos::Stmt);
+        }
+        scope.truncate(mark);
+    }
+
+    fn stmt(&mut self, s: &'a Stmt, scope: &mut Vec<LocalId>, pos: Pos) {
+        match s {
+            Stmt::Let(id, x) => {
+                self.expr(x, scope, Pos::Other);
+                scope.push(*id);
+            }
+            Stmt::Assign(p, x) => {
+                if let H::Local(_) = p.kind {
+                    self.assigns.push((p.span, x, pos));
+                }
+                self.expr(p, scope, Pos::Other);
+                self.expr(x, scope, Pos::Other);
+            }
+            Stmt::CompoundAssign(_, p, x) => {
+                self.expr(p, scope, Pos::Other);
+                self.expr(x, scope, Pos::Other);
+            }
+            Stmt::Defer(inner) => {
+                crate::own::walk_stmt(inner, &mut |e| {
+                    if let H::Local(id) = e.kind {
+                        self.deferred.insert(id);
+                    }
+                }, &mut |_| {});
+                self.stmt(inner, scope, Pos::Other);
+            }
+            Stmt::Expr(x) => self.expr(x, scope, pos),
+        }
+    }
+
+    fn expr(&mut self, e: &'a hir::Expr, scope: &mut Vec<LocalId>, pos: Pos) {
+        match &e.kind {
+            H::Return(None) => self.returns.push((e.span, scope.clone(), pos)),
+            H::Match(x, arms) => {
+                self.expr(x, scope, Pos::Other);
+                for arm in arms {
+                    let mark = scope.len();
+                    for p in &arm.pats {
+                        scope.extend(p.binds());
+                    }
+                    if let Some(g) = &arm.guard {
+                        self.expr(g, scope, Pos::Other);
+                    }
+                    let at = Pos::Arm(arm.body.span);
+                    // An assignment as an arm's body (`A => z = x,`) is a
+                    // block the parser made around it, spanning it.
+                    match &arm.body.kind {
+                        H::Block(b) if b.tail.is_none() && matches!(&b.stmts[..], [Stmt::Assign(p, x)] if p.span.to(x.span) == arm.body.span) => self.stmt(&b.stmts[0], scope, at),
+                        _ => self.expr(&arm.body, scope, at),
+                    }
+                    scope.truncate(mark);
+                }
+            }
+            H::ForRange(id, lo, hi, _, b) => {
+                self.expr(lo, scope, Pos::Other);
+                self.expr(hi, scope, Pos::Other);
+                scope.push(*id);
+                self.block(b, scope, false);
+                scope.pop();
+            }
+            H::ForEach(id, s, b) => {
+                self.expr(s, scope, Pos::Other);
+                scope.push(*id);
+                self.block(b, scope, false);
+                scope.pop();
+            }
+            _ => {
+                for k in crate::own::children(e) {
+                    match k {
+                        crate::own::Child::E(x) => self.expr(x, scope, Pos::Other),
+                        crate::own::Child::B(b) => self.block(b, scope, false),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Does `drop(name)` written where `scope` is in scope name the local
+/// `id` and the prelude's `drop` (no local shadows either)?
+fn names_local(f: &Func, scope: &[LocalId], id: LocalId) -> bool {
+    let name = &f.locals[id].name;
+    scope.iter().rev().find(|&&l| f.locals[l].name == *name) == Some(&id) && !scope.iter().any(|&l| f.locals[l].name == "drop")
+}
+
+/// Does the expression read the local `id`?
+fn reads_local(e: &hir::Expr, id: LocalId) -> bool {
+    let mut found = false;
+    crate::own::walk_expr(e, &mut |x| found |= matches!(x.kind, H::Local(l) if l == id), &mut |_| {});
+    found
+}
+
+/// `drop(name);` before the statement starting at `at` (`Pos::Stmt`),
+/// or, for a `match` arm's body, in braces with it (`Pos::Arm`).
+fn drop_at(prog: &Program, name: &str, at: u32, pos: Pos) -> DropFix {
+    match pos {
+        Pos::Stmt => drop_before(prog, name, at),
+        Pos::Arm(body) => Some((format!("insert `drop({name});`"), vec![(Span { lo: body.lo, hi: body.lo }, format!("{{ drop({name}); ")), (Span { lo: body.hi, hi: body.hi }, " }".to_string())])),
+        Pos::Other => None,
+    }
 }
 
 /// The drop warning's notes, for parameter `p`, and its `drop` fix.
@@ -2283,9 +2426,11 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
     let mut states: Vec<Option<BTreeSet<LocalId>>> = vec![None; n];
     states[0] = Some(f.params.iter().copied().filter(|&p| tracked[p].is_some()).collect());
     let order = rpo(cfg);
-    let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
     let mut warned: Vec<Diag> = Vec::new();
-    let step = |st: &mut BTreeSet<LocalId>, ev: &Ev, warn: &mut Option<&mut Vec<Diag>>| match ev {
+    let sites = DropSites::of(f);
+    // `must`: the locals that surely hold an unmoved value before the
+    // event (only those can be given to `drop` there).
+    let step = |st: &mut BTreeSet<LocalId>, ev: &Ev, warn: &mut Option<&mut Vec<Diag>>, must: &BTreeSet<LocalId>| match ev {
         Ev::Init(Place::Path(p)) => {
             if let (Root::Local(id), true) = (p.root, p.proj.is_empty())
                 && tracked[id].is_some()
@@ -2308,10 +2453,13 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
                     if let (true, Some(q)) = (st.contains(&id), tracked[id]) {
                         let name = &f.locals[id].name;
                         let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
-                        // `drop(x);` before `x = v;`, unless `v` names `x`.
-                        let rest = prog.text_around(span.hi).1;
-                        let stmt = &rest[..rest.find([';', '\n']).unwrap_or(rest.len())];
-                        let fix = if matches!(what, WriteKind::Assign) && !has_word(stmt, name) { drop_before(prog, name, span.lo) } else { None };
+                        // `drop(x);` before `x = v;` (milestone X's review:
+                        // from the typed tree and the moves), where `x`
+                        // surely holds a value and `v` doesn't read it.
+                        let fix = match sites.assigns.iter().find(|(at, _, _)| at == span) {
+                            Some((_, v, pos)) if matches!(what, WriteKind::Assign) && must.contains(&id) && !reads_local(v, id) => drop_at(prog, name, span.lo, *pos),
+                            _ => None,
+                        };
                         w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` ({}) is dropped here without being moved: it gets a new value", crate::names::a_code(&t))), q, fix));
                     }
                 }
@@ -2322,54 +2470,75 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
         }
         _ => {}
     };
-    while let Some((_, b)) = work.pop_first() {
-        let mut st = states[b].clone().unwrap();
-        for ev in &cfg.blocks[b].evs {
-            step(&mut st, ev, &mut None);
-        }
-        for &s in &cfg.blocks[b].succ {
-            let changed = match &mut states[s] {
-                None => {
-                    states[s] = Some(st.clone());
-                    true
+    let none = BTreeSet::new();
+    // "May hold" (joined by union, for the warnings) and "surely holds"
+    // (by intersection, for the fixes), to a fixed point.
+    let mut musts: Vec<Option<BTreeSet<LocalId>>> = states.clone();
+    for (states, must) in [(&mut states, false), (&mut musts, true)] {
+        let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
+        while let Some((_, b)) = work.pop_first() {
+            let mut st = states[b].clone().unwrap();
+            for ev in &cfg.blocks[b].evs {
+                step(&mut st, ev, &mut None, &none);
+            }
+            for &s in &cfg.blocks[b].succ {
+                let changed = match &mut states[s] {
+                    None => {
+                        states[s] = Some(st.clone());
+                        true
+                    }
+                    Some(old) if must => {
+                        let before = old.len();
+                        old.retain(|l| st.contains(l));
+                        old.len() != before
+                    }
+                    Some(old) => {
+                        let before = old.len();
+                        old.extend(st.iter().copied());
+                        old.len() != before
+                    }
+                };
+                if changed {
+                    work.insert((order[s], s));
                 }
-                Some(old) => {
-                    let before = old.len();
-                    old.extend(st.iter().copied());
-                    old.len() != before
-                }
-            };
-            if changed {
-                work.insert((order[s], s));
             }
         }
     }
     for (b, st) in states.iter().enumerate() {
         let Some(st) = st else { continue };
         let mut st = st.clone();
+        let mut must = musts[b].clone().unwrap_or_default();
         for ev in &cfg.blocks[b].evs {
-            step(&mut st, ev, &mut Some(&mut warned));
+            step(&mut st, ev, &mut Some(&mut warned), &must);
+            step(&mut must, ev, &mut None, &none);
         }
     }
     // At each way out (into block 1, where every way out goes): a
     // `return` or `?` (its `Ev::Exit`), or the function's end (the
     // review's n2: an early exit was reported at the end).
     let end = Span { lo: f.end.hi.saturating_sub(1), hi: f.end.hi };
-    let mut reported: Vec<(LocalId, u32)> = Vec::new();
+    let mut exits: Vec<(Span, BTreeSet<LocalId>, BTreeSet<LocalId>)> = Vec::new();
     for (b, st) in states.iter().enumerate() {
         let Some(st) = st else { continue };
         if b == 1 || !cfg.blocks[b].succ.contains(&1) {
             continue;
         }
         let mut st = st.clone();
+        let mut must = musts[b].clone().unwrap_or_default();
         let mut at = end;
         for ev in &cfg.blocks[b].evs {
-            step(&mut st, ev, &mut None);
+            step(&mut st, ev, &mut None, &none);
+            step(&mut must, ev, &mut None, &none);
             if let Ev::Exit(sp) = ev {
                 at = *sp;
             }
         }
-        for &id in &st {
+        exits.push((at, st, must));
+    }
+    let mut reported: Vec<(LocalId, u32)> = Vec::new();
+    for (at, st, _) in &exits {
+        let at = *at;
+        for &id in st {
             let Some(q) = tracked[id] else { continue };
             if reported.contains(&(id, at.lo)) {
                 continue;
@@ -2379,17 +2548,18 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
             let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
             let d = Diag::warning(at, format!("`{name}` ({}) is dropped here without being moved", crate::names::a_code(&t))).note(Some(f.locals[id].span), format!("`{name}` is declared here"));
             // `drop(x);` at the end of a body without a value, or before a
-            // `return` without one, for a parameter or a local of the
-            // body's own (in scope there).
-            let top = f.locals[id].param || f.body.stmts.iter().any(|s| matches!(s, hir::Stmt::Let(l, _) if *l == id));
-            let fix = if !top {
+            // `return` without one (milestone X's review: from the typed
+            // tree and the moves), where `x` surely holds a value on every
+            // way there, the name is the local's (no other shadows it) and
+            // no `defer` reads it.
+            let surely = exits.iter().filter(|(a, _, _)| *a == at).all(|(_, _, must)| must.contains(&id));
+            let fix = if !surely || sites.deferred.contains(&id) {
                 None
             } else if at == end {
-                if f.body.tail.is_none() { drop_at_end(prog, name, at.lo) } else { None }
+                if f.body.tail.is_none() && names_local(f, &sites.end, id) { drop_at_end(prog, name, at.lo) } else { None }
             } else {
-                let after = prog.text_around(at.lo).1;
-                match after.strip_prefix("return") {
-                    Some(r) if r.trim_start().starts_with([';', '}']) || r.trim_start().is_empty() => drop_before(prog, name, at.lo),
+                match sites.returns.iter().find(|(sp, _, _)| *sp == at) {
+                    Some((_, scope, pos)) if names_local(f, scope, id) && prog.text_around(at.lo).1.starts_with("return") => drop_at(prog, name, at.lo, *pos),
                     _ => None,
                 }
             };
