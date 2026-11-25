@@ -734,6 +734,9 @@ f30ab45bf7ec777a klausscpu-linux tests/run/tagged_unions.kl
 b0ddb2cd013bd75d x86_64-linux tests/run/text_helpers.kl
 e6707fa7ee8a38c7 klausscpu-linux tests/run/text_helpers.kl
 91e41a0698b68c09 klausscpu-none tests/run/text_helpers.kl
+37a19e815a351c88 x86_64-linux tests/run/traits_bare_fn_value.kl
+56a7ee71073371fe klausscpu-linux tests/run/traits_bare_fn_value.kl
+754c0bac6657f8ea klausscpu-none tests/run/traits_bare_fn_value.kl
 b68e3174d7a7ba99 x86_64-linux tests/run/traits_basic.kl
 0086609dc1901c03 klausscpu-linux tests/run/traits_basic.kl
 161f9de78f26f385 klausscpu-none tests/run/traits_basic.kl

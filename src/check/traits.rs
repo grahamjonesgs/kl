@@ -484,12 +484,13 @@ impl FnChecker<'_> {
         Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
     }
 
-    /// `Type.m(args)` where `Type` names a generic struct or enum `o` bare
-    /// (`Wrap.area(&w)`, milestone W's review, core NIT 1): a method of a
-    /// trait the file sees with an `impl` for `Type<...>`, `Self` inferred
-    /// from the arguments, as the inherent path infers its `impl`'s type
-    /// arguments. None if no such trait has `m`.
-    pub(super) fn bare_generic_trait_call(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+    /// The trait method `m` that `Type.m` names where `Type` names a
+    /// generic struct or enum `o` bare (`Wrap.area`, milestone W's review,
+    /// core NIT 1, and milestone X): the one trait the file sees with an
+    /// `impl` for `Type<...>` and a method `m`, with that head and the
+    /// type's name. None if no such trait has `m` (or it is `Drop`'s);
+    /// `Some(Err(()))` when several do (reported).
+    fn bare_generic_trait(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, value: bool) -> Option<Result<(TraitId, usize, crate::types::Head, String), ()>> {
         let A::Name(n) = &base.kind else { return None };
         let (head, tname) = match o {
             Owner::Struct(id) if !self.g.structs[id].params.is_empty() => (crate::types::Head::Struct(id), self.g.structs[id].name.clone()),
@@ -509,17 +510,105 @@ impl FnChecker<'_> {
             [] => return None,
             [c] => *c,
             _ => {
-                let names: Vec<String> = cands.iter().map(|(t, _)| format!("`{}.{}(...)`", self.g.trait_name(*t), name.name)).collect();
+                let call = if value { "" } else { "(...)" };
+                let names: Vec<String> = cands.iter().map(|(t, _)| format!("`{}.{}{call}`", self.g.trait_name(*t), name.name)).collect();
                 self.diags.push(Diag::error(name.span, format!("`{}` is a method of more than one trait `{tname}` implements: say which", name.name)).help(format!("write {}", names.join(" or "))));
+                return Some(Err(()));
+            }
+        };
+        if t == TraitId::Drop {
+            return None;
+        }
+        Some(Ok((t, mi, head, tname)))
+    }
+
+    /// Does a trait the file sees, with an `impl` (or derive) for the
+    /// generic struct or enum `o`, have a function `name`?
+    pub(super) fn has_trait_fn(&self, o: Owner, name: &ast::Ident) -> bool {
+        let head = match o {
+            Owner::Struct(id) => crate::types::Head::Struct(id),
+            Owner::Enum(id) => crate::types::Head::Enum(id),
+        };
+        self.traits_visible(name.span).into_iter().any(|t| self.g.traits.table.contains_key(&(t, head)) && self.g.traits.defs[t.0].methods.iter().any(|m| m.name == name.name))
+    }
+
+    /// Is `st`, which `Type.m` (`shown`) inferred for the bare generic
+    /// type `tname`, an instance of it with trait `t`? Reported at `span`
+    /// if not.
+    #[allow(clippy::too_many_arguments)]
+    fn bare_generic_self_ok(&mut self, t: TraitId, st: &Type, head: crate::types::Head, tname: &str, shown: &str, name: &ast::Ident, call: bool, span: Span) -> bool {
+        if crate::types::head_of(st, &self.g.defs()) != Some(head) {
+            let sshown = self.show(st).to_string();
+            self.diags.push(Diag::error(span, format!("`{shown}` is `{}`'s method for a `{tname}`, and this {} it for {}", self.g.trait_name(t), if call { "calls" } else { "takes" }, crate::names::a_code(&sshown))).help(format!("write `{}.{}{}`", self.g.trait_name(t), name.name, if call { "(...)" } else { "" })));
+            return false;
+        }
+        if self.trait_why(st, t).is_err() {
+            let sshown = self.show(st).to_string();
+            let mut d = Diag::error(span, format!("`{sshown}` isn't `{}`, which `{sshown}.{}` needs", self.g.trait_name(t), name.name));
+            if let Err(ops::Why::ImplBound(i, q, b)) = self.trait_why(st, t) {
+                d = d.note(None, self.impl_bound_text(i, q, b, st));
+            }
+            self.diags.push(d);
+            return false;
+        }
+        true
+    }
+
+    /// `Type.m` as a function value where `Type` names a generic struct or
+    /// enum `o` bare (`let h: fn(*const S<i64>) -> i64 = S.m;`, milestone
+    /// X): a method of a trait the file sees with an `impl` for
+    /// `Type<...>`, `Self` inferred from the function type expected, as
+    /// `Trait.m` infers it. None if no such trait has `m`.
+    pub(super) fn bare_generic_trait_value(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let (t, mi, head, tname) = match self.bare_generic_trait(o, base, name, true)? {
+            Ok(c) => c,
+            Err(()) => return Some(err_expr(span)),
+        };
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        let sig = &self.g.funcs[fid];
+        let gens = sig.generics.clone();
+        let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+        let shown = format!("{tname}.{}", name.name);
+        let mut map: Vec<Option<Type>> = vec![None; gens.len()];
+        if let Some(e) = expected {
+            self.unify(&fty, e, &gens, &mut map);
+        }
+        let Some(st) = map[0].clone() else {
+            let ps: Vec<String> = match o {
+                Owner::Struct(id) => self.g.structs[id].params.iter().map(|p| self.g.params[*p].name.clone()).collect(),
+                Owner::Enum(id) => self.g.enums[id].params.iter().map(|p| self.g.params[*p].name.clone()).collect(),
+            };
+            let ts = vec!["TYPE"; ps.len()].join(", ");
+            let list = ps.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
+            let them = if ps.len() == 1 { "it stands" } else { "they stand" };
+            self.diags.push(
+                Diag::error(span, format!("can't infer {list} for `{shown}`: nothing here says which type {them} for"))
+                    .note(None, "a function value's type arguments are inferred from the function type the context expects")
+                    .help(format!("give them on the type, `{tname}.<{ts}>.{}`, or give the value a function type (`let f: fn(...) -> ... = {shown};`)", name.name)),
+            );
+            return Some(err_expr(span));
+        };
+        if st.contains_error() || !self.bare_generic_self_ok(t, &st, head, &tname, &shown, name, false, span) {
+            return Some(err_expr(span));
+        }
+        Some(self.trait_fn_value(t, mi, Some(st), name, expected, span))
+    }
+
+    /// `Type.m(args)` where `Type` names a generic struct or enum `o` bare
+    /// (`Wrap.area(&w)`, milestone W's review, core NIT 1): a method of a
+    /// trait the file sees with an `impl` for `Type<...>`, `Self` inferred
+    /// from the arguments, as the inherent path infers its `impl`'s type
+    /// arguments. None if no such trait has `m`.
+    pub(super) fn bare_generic_trait_call(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let (t, mi, head, tname) = match self.bare_generic_trait(o, base, name, false)? {
+            Ok(c) => c,
+            Err(()) => {
                 for a in args {
                     self.expr(a, None);
                 }
                 return Some(err_expr(span));
             }
         };
-        if t == TraitId::Drop {
-            return None;
-        }
         let fid = self.g.traits.defs[t.0].methods[mi].func;
         let sig = &self.g.funcs[fid];
         let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
@@ -529,18 +618,7 @@ impl FnChecker<'_> {
             return Some(err_expr(span));
         };
         let st = targs[0].clone();
-        if crate::types::head_of(&st, &self.g.defs()) != Some(head) {
-            let sshown = self.show(&st).to_string();
-            self.diags.push(Diag::error(span, format!("`{shown}` is `{}`'s method for a `{tname}`, and this calls it for {}", self.g.trait_name(t), crate::names::a_code(&sshown))).help(format!("write `{}.{}(...)`", self.g.trait_name(t), name.name)));
-            return Some(err_expr(span));
-        }
-        if self.trait_why(&st, t).is_err() {
-            let sshown = self.show(&st).to_string();
-            let mut d = Diag::error(span, format!("`{sshown}` isn't `{}`, which `{sshown}.{}` needs", self.g.trait_name(t), name.name));
-            if let Err(ops::Why::ImplBound(i, q, b)) = self.trait_why(&st, t) {
-                d = d.note(None, self.impl_bound_text(i, q, b, &st));
-            }
-            self.diags.push(d);
+        if !self.bare_generic_self_ok(t, &st, head, &tname, &shown, name, true, span) {
             return Some(err_expr(span));
         }
         crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, &st)));

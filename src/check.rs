@@ -3690,6 +3690,18 @@ impl FnChecker<'_> {
                     if self.g.methods.contains_key(&(Owner::Enum(eid), field.name.clone())) {
                         return self.method_value(Owner::Enum(eid), field, base, expected, span);
                     }
+                    // A trait's function of the enum as a value (milestone
+                    // X), as a struct's: `Level.unit`, `Tree.size`.
+                    if !self.g.enums[eid].variants.iter().any(|v| v.name == field.name) && field.name != convert::FROM_INT {
+                        if self.g.enums[eid].params.is_empty() {
+                            let ty = self.g.enums[eid].ty(eid);
+                            if let Some(x) = self.type_trait_value(&ty, field, expected, span) {
+                                return x;
+                            }
+                        } else if self.has_trait_fn(Owner::Enum(eid), field) {
+                            return self.method_value(Owner::Enum(eid), field, base, expected, span);
+                        }
+                    }
                     return self.variant(eid, field, None, base, expected, span);
                 }
                 if let Some(sid) = self.struct_name(base) {
@@ -4845,6 +4857,15 @@ impl FnChecker<'_> {
             {
                 return x;
             }
+            // A generic enum's (milestone X): `Tree.size(&t)`,
+            // `Tree.<i64>.size(&t)`, as a generic struct's.
+            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name)
+                && variant.name != convert::FROM_INT
+                && !self.g.enums[eid].params.is_empty()
+                && self.has_trait_fn(Owner::Enum(eid), variant)
+            {
+                return self.assoc_call(Owner::Enum(eid), variant, args, base, expected, span);
+            }
             // `E.from_int(n)` of a C-like enum (milestone Q).
             if variant.name == convert::FROM_INT && !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) {
                 if self.g.enums[eid].tagged {
@@ -5264,6 +5285,13 @@ impl FnChecker<'_> {
         if !self.g.methods.contains_key(&(o, name.name.clone()))
             && let Some(st) = self.assoc_self(o, base)
             && let Some(x) = self.type_trait_value(&st, name, expected, span)
+        {
+            return x;
+        }
+        // A generic type named bare: `Self` inferred from the function
+        // type expected (milestone X).
+        if !self.g.methods.contains_key(&(o, name.name.clone()))
+            && let Some(x) = self.bare_generic_trait_value(o, base, name, expected, span)
         {
             return x;
         }
