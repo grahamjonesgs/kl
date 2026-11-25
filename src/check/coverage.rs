@@ -5,11 +5,14 @@
 //! A value's type gives its constructors: a bool's `true` and `false`, an
 //! enum's variants, and a struct's, tuple's or `()`'s one constructor.
 //! Those types are finite: a column holding every constructor of its type
-//! needs no `_`. Integers and strings are infinite domains: their
-//! literals never cover the type, so only a `_` or a name does (a `u8`
-//! matched with all 256 values still needs a `_`, as before milestone Q).
-//! Any other type (pointers, slices, function values) can only be matched
-//! by `_` or a name.
+//! needs no `_`. Integers (since milestone Q2, with range patterns) are
+//! finite too, as in rustc: a literal is the range of one value, and a
+//! column of ranges is split at their ends into pieces each range holds
+//! whole or not at all (rustc's `IntRange` splitting), so ranges and
+//! literals covering every value of the type need no `_`, and what is
+//! missing is shown as ranges (`i64.MIN..=-1`). Strings are an infinite
+//! domain: only `_` or a name covers them. Any other type (pointers,
+//! slices, function values) can only be matched by `_` or a name.
 //!
 //! - An alternative is unreachable when it isn't useful against the rows
 //!   above it (the earlier arms without a guard, and the earlier
@@ -35,8 +38,53 @@ enum Ctor {
     Variant(usize),
     /// A struct's, a tuple's or `()`'s only constructor.
     Single,
-    Int(u64),
+    /// The integers from the first to the second, both included, as
+    /// values of the column's type (milestone Q2; before, `Int(u64)`, one
+    /// value): a literal is the range of one value.
+    Range(i128, i128),
     Str(Vec<u8>),
+}
+
+impl Ctor {
+    /// Does every value of `c` have this constructor? (For integers: is
+    /// the range `c` inside this one; after splitting, a piece is either
+    /// inside a range of the column or apart from it.)
+    fn covers(&self, c: &Ctor) -> bool {
+        match (self, c) {
+            (Ctor::Range(a, b), Ctor::Range(x, y)) => a <= x && y <= b,
+            _ => self == c,
+        }
+    }
+}
+
+/// The range of integers `lo..=hi` cut at the ends of the ranges `heads`
+/// (milestone Q2): pieces each of which is inside or apart from every
+/// head, in order.
+fn split(lo: i128, hi: i128, heads: &[(i128, i128)]) -> Vec<Ctor> {
+    let mut cuts: Vec<i128> = heads.iter().flat_map(|&(a, b)| [a, b + 1]).filter(|&c| c > lo && c <= hi).collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut out = Vec::with_capacity(cuts.len() + 1);
+    let mut start = lo;
+    for c in cuts {
+        out.push(Ctor::Range(start, c - 1));
+        start = c;
+    }
+    out.push(Ctor::Range(start, hi));
+    out
+}
+
+/// The integer ranges heading `rows` (expanded).
+fn int_heads(rows: &[Row]) -> Vec<(i128, i128)> {
+    rows.iter().filter_map(|r| if let P::C(Ctor::Range(a, b), _) = &r[0] { Some((*a, *b)) } else { None }).collect()
+}
+
+/// The value of an integer pattern's bit pattern `v` in type `t`.
+fn int_value(v: u64, t: &Type) -> i128 {
+    match t {
+        Type::Int(it) if !it.signed() => v as i128,
+        _ => v as i64 as i128,
+    }
 }
 
 /// A pattern as the algorithm sees it: `_` (also a name), or a
@@ -50,18 +98,6 @@ enum P {
 }
 
 impl P {
-    fn of(p: &hir::Pat) -> P {
-        match p {
-            hir::Pat::Wild | hir::Pat::Bind(_) => P::Wild,
-            hir::Pat::Int(v) => P::C(Ctor::Int(*v), Vec::new()),
-            hir::Pat::Bool(b) => P::C(Ctor::Bool(*b), Vec::new()),
-            hir::Pat::Str(b) => P::C(Ctor::Str(b.clone()), Vec::new()),
-            hir::Pat::Variant(vi, ps) => P::C(Ctor::Variant(*vi), ps.iter().map(P::of).collect()),
-            hir::Pat::Struct(ps) => P::C(Ctor::Single, ps.iter().map(P::of).collect()),
-            hir::Pat::Or(ps) => P::Or(ps.iter().map(P::of).collect()),
-        }
-    }
-
     /// Matches every value.
     fn total(&self) -> bool {
         match self {
@@ -81,6 +117,44 @@ type Row = Vec<P>;
 pub(super) const COVERAGE_LIMIT: u64 = 1_000_000;
 
 impl FnChecker<'_> {
+    /// A checked pattern matching a value of type `t` as the algorithm
+    /// sees it.
+    fn p_of(&self, p: &hir::Pat, t: &Type) -> P {
+        let parts = |ps: &[hir::Pat], c: &Ctor| -> Vec<P> {
+            let ts = self.ctor_tys(t, c);
+            ps.iter().enumerate().map(|(k, q)| self.p_of(q, ts.get(k).unwrap_or(&Type::Error))).collect()
+        };
+        match p {
+            hir::Pat::Wild | hir::Pat::Bind(_) => P::Wild,
+            // `x @ p` tests what p does.
+            hir::Pat::At(_, q) => self.p_of(q, t),
+            hir::Pat::Int(v) => {
+                let x = int_value(*v, t);
+                P::C(Ctor::Range(x, x), Vec::new())
+            }
+            hir::Pat::Range(a, b) => P::C(Ctor::Range(int_value(*a, t), int_value(*b, t)), Vec::new()),
+            hir::Pat::Bool(b) => P::C(Ctor::Bool(*b), Vec::new()),
+            hir::Pat::Str(b) => P::C(Ctor::Str(b.clone()), Vec::new()),
+            hir::Pat::Variant(vi, ps) => P::C(Ctor::Variant(*vi), parts(ps, &Ctor::Variant(*vi))),
+            hir::Pat::Struct(ps) => P::C(Ctor::Single, parts(ps, &Ctor::Single)),
+            hir::Pat::Or(ps) => P::Or(ps.iter().map(|q| self.p_of(q, t)).collect()),
+        }
+    }
+
+    /// The pieces of integer type `t`'s values cut at the ends of the
+    /// ranges heading `rows`, when `t` is an integer type and a row has
+    /// one (milestone Q2): the constructors to try, as an enum's variants
+    /// are. None otherwise (only `_` and names: the default rows).
+    fn int_pieces(t: &Type, rows: &[Row]) -> Option<Vec<Ctor>> {
+        let Type::Int(it) = t else { return None };
+        let heads = int_heads(rows);
+        if heads.is_empty() {
+            return None;
+        }
+        let (lo, hi) = it.range();
+        Some(split(lo, hi, &heads))
+    }
+
     /// Start counting the steps of a new check.
     fn cov_start(&self) {
         self.cov_steps.set(0);
@@ -110,7 +184,7 @@ impl FnChecker<'_> {
     /// is too complex to tell: the pattern is then taken as refutable.)
     pub(super) fn covers_all(&self, p: &hir::Pat, t: &Type) -> bool {
         self.cov_start();
-        let m = self.missing(&[vec![P::of(p)]], std::slice::from_ref(t));
+        let m = self.missing(&[vec![self.p_of(p, t)]], std::slice::from_ref(t));
         m.is_none() && !self.cov_gave_up()
     }
 
@@ -118,7 +192,7 @@ impl FnChecker<'_> {
     /// value (else reported, with one it misses).
     pub(super) fn irrefutable_let(&mut self, p: &hir::Pat, t: &Type, span: Span) {
         self.cov_start();
-        let m = self.missing(&[vec![P::of(p)]], std::slice::from_ref(t));
+        let m = self.missing(&[vec![self.p_of(p, t)]], std::slice::from_ref(t));
         if self.cov_gave_up() {
             return self.too_complex(span, "pattern");
         }
@@ -194,7 +268,7 @@ impl FnChecker<'_> {
                     v.extend(r[1..].iter().cloned());
                     out.push(v);
                 }
-                P::C(d, ps) if d == c => {
+                P::C(d, ps) if d.covers(c) => {
                     let mut v = ps.clone();
                     v.resize(n, P::Wild);
                     v.extend(r[1..].iter().cloned());
@@ -231,6 +305,12 @@ impl FnChecker<'_> {
                 let mut tried: Vec<(Vec<Row>, Vec<P>, Vec<Type>)> = Vec::new();
                 for a in Self::alternatives(alts) {
                     let sub = match a {
+                        // A range: tested in pieces, as a row's head.
+                        P::C(Ctor::Range(..), _) => {
+                            let mut q2 = vec![a.clone()];
+                            q2.extend(q[1..].iter().cloned());
+                            (rows.to_vec(), q2, tys.to_vec())
+                        }
                         P::C(c, ps) => self.specialized(rows, c, ps, q, tys),
                         _ => {
                             let mut q2 = vec![P::Wild];
@@ -251,14 +331,36 @@ impl FnChecker<'_> {
                 }
                 false
             }
+            // A range (milestone Q2): useful if one of its pieces is.
+            P::C(Ctor::Range(a, b), _) => {
+                let mut tried: Vec<(Vec<Row>, Vec<P>, Vec<Type>)> = Vec::new();
+                for c in split(*a, *b, &int_heads(rows)) {
+                    let sub = self.specialized(rows, &c, &[], q, tys);
+                    if tried.contains(&sub) {
+                        continue;
+                    }
+                    if self.useful(&sub.0, &sub.1, &sub.2) {
+                        return true;
+                    }
+                    if self.cov_gave_up() {
+                        return false;
+                    }
+                    tried.push(sub);
+                }
+                false
+            }
             P::C(c, ps) => {
                 let (rows, q2, ts) = self.specialized(rows, c, ps, q, tys);
                 self.useful(&rows, &q2, &ts)
             }
             P::Wild => {
                 let heads: Vec<&Ctor> = rows.iter().filter_map(|r| if let P::C(c, _) = &r[0] { Some(c) } else { None }).collect();
-                match self.ctors(t) {
-                    Some(all) if !all.is_empty() && all.iter().all(|c| heads.contains(&c)) => {
+                // A complete signature: every constructor (every piece of
+                // an integer's values, milestone Q2) has a row. Else `_`
+                // is useful iff it is against the default rows (a missing
+                // constructor leaves just them, and any other more).
+                match Self::int_pieces(t, rows).or_else(|| self.ctors(t)) {
+                    Some(all) if !all.is_empty() && all.iter().all(|c| heads.iter().any(|h| h.covers(c))) => {
                         let mut tried: Vec<(Vec<Row>, Vec<P>, Vec<Type>)> = Vec::new();
                         for c in &all {
                             let sub = self.specialized(rows, c, &[], q, tys);
@@ -310,8 +412,10 @@ impl FnChecker<'_> {
         let rows = &*Self::expand(rows);
         let t = &tys[0];
         let heads: Vec<&Ctor> = rows.iter().filter_map(|r| if let P::C(c, _) = &r[0] { Some(c) } else { None }).collect();
-        let all = self.ctors(t).filter(|a| !a.is_empty());
-        if let Some(all) = all.as_ref().filter(|a| a.iter().all(|c| heads.contains(&c))) {
+        // An integer's constructors are the pieces of its values (milestone
+        // Q2); a piece no row has is a witness itself (`6..=9`).
+        let all = Self::int_pieces(t, rows).or_else(|| self.ctors(t)).filter(|a| !a.is_empty());
+        if let Some(all) = all.as_ref().filter(|a| a.iter().all(|c| heads.iter().any(|h| h.covers(c)))) {
             // Constructors leaving the same rows (and types) have the same
             // answer: each is tried once.
             let mut tried: Vec<(Vec<Row>, Vec<Type>)> = Vec::new();
@@ -338,7 +442,7 @@ impl FnChecker<'_> {
         }
         let mut w = self.missing(&Self::default_rows(rows), &tys[1..])?;
         // A constructor no row has, if the type has a list of them.
-        let head = match all.and_then(|a| a.into_iter().find(|c| !heads.contains(&c))) {
+        let head = match all.and_then(|a| a.into_iter().find(|c| !heads.iter().any(|h| h.covers(c)))) {
             Some(c) if !heads.is_empty() => {
                 let n = self.ctor_tys(t, &c).len();
                 P::C(c, vec![P::Wild; n])
@@ -350,7 +454,7 @@ impl FnChecker<'_> {
     }
 
     /// The alternatives nested in pattern `ap` (checked as `hp`, of type
-    /// `t`), each as its path in `P::of(hp)` (the index of a value, or of
+    /// `t`), each as its path in `p_of(hp)` (the index of a value, or of
     /// an alternative, at each step) and its alternatives' spans.
     fn nested_ors(&self, ap: &ast::Pattern, hp: &hir::Pat, t: &Type, path: &mut Vec<usize>, out: &mut Vec<(Vec<usize>, Vec<Span>)>) {
         // The parts inside: (index, pattern, checked pattern, type).
@@ -360,10 +464,13 @@ impl FnChecker<'_> {
                 out.push((path.clone(), aps.iter().map(|a| a.span).collect()));
                 kids.extend(aps.iter().zip(hps).enumerate().map(|(k, (a, h))| (k, a, h, t.clone())));
             }
-            (ast::PatKind::Tuple(aps), hir::Pat::Struct(hps)) if aps.len() == hps.len() => {
+            (ast::PatKind::Tuple(aps), hir::Pat::Struct(hps)) => {
                 let ts = self.ctor_tys(t, &Ctor::Single);
-                kids.extend(aps.iter().zip(hps).enumerate().map(|(k, (a, h))| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error))));
+                let Ok(slots) = rest_slots(aps, hps.len()) else { return };
+                kids.extend(slots.iter().zip(hps).enumerate().filter_map(|(k, (a, h))| a.map(|a| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error)))));
             }
+            // `x @ p` (milestone Q2): p's, at the same place.
+            (ast::PatKind::At(_, a), hir::Pat::At(_, h)) => return self.nested_ors(a, h, t, path, out),
             (ast::PatKind::Struct { fields, .. }, hir::Pat::Struct(hps)) => {
                 let Type::Struct(id) = t else { return };
                 let def = &self.g.structs[*id];
@@ -373,9 +480,10 @@ impl FnChecker<'_> {
                     }
                 }
             }
-            (ast::PatKind::Variant { fields: Some(aps), .. } | ast::PatKind::Builtin { fields: Some(aps), .. }, hir::Pat::Variant(vi, hps)) if aps.len() == hps.len() => {
+            (ast::PatKind::Variant { fields: Some(aps), .. } | ast::PatKind::Builtin { fields: Some(aps), .. }, hir::Pat::Variant(vi, hps)) => {
                 let ts = self.ctor_tys(t, &Ctor::Variant(*vi));
-                kids.extend(aps.iter().zip(hps).enumerate().map(|(k, (a, h))| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error))));
+                let Ok(slots) = rest_slots(aps, hps.len()) else { return };
+                kids.extend(slots.iter().zip(hps).enumerate().filter_map(|(k, (a, h))| a.map(|a| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error)))));
             }
             _ => {}
         }
@@ -431,7 +539,15 @@ impl FnChecker<'_> {
         };
         match (c, t) {
             (Ctor::Bool(b), _) => b.to_string(),
-            (Ctor::Int(v), _) => v.to_string(),
+            (Ctor::Range(a, b), Type::Int(it)) => {
+                let (min, max) = it.range();
+                match () {
+                    _ if (*a, *b) == (min, max) => "_".into(),
+                    _ if a == b => int_text(*a, *it),
+                    _ => range_text(*a, *b, "..=", *it),
+                }
+            }
+            (Ctor::Range(a, b), _) => if a == b { a.to_string() } else { format!("{a}..={b}") },
             (Ctor::Str(b), _) => format!("{:?}", String::from_utf8_lossy(b)),
             (Ctor::Variant(vi), Type::Enum(id) | Type::Tagged(id)) => {
                 let name = self.variant_shown(*id, *vi);
@@ -460,10 +576,12 @@ impl FnChecker<'_> {
         let tys = [sty.clone()];
         self.cov_start();
         let mut rows: Vec<Row> = Vec::new();
+        // The ranges of the arms above, for the overlap warning.
+        let mut ranges: Vec<(i128, i128)> = Vec::new();
         for (a, h) in arms.iter().zip(out) {
             let mut mine: Vec<Row> = Vec::new();
             for (p, hp) in a.pats.iter().zip(&h.pats) {
-                let q = vec![P::of(hp)];
+                let q = vec![self.p_of(hp, sty)];
                 let above: Vec<Row> = rows.iter().chain(&mine).cloned().collect();
                 let useful = self.useful(&above, &q, &tys);
                 if self.cov_gave_up() {
@@ -478,12 +596,28 @@ impl FnChecker<'_> {
                                 format!("`{}` is already matched above", self.variant_shown(sty.enum_id().unwrap(), *i))
                             }
                             (P::C(Ctor::Bool(b), _), _) => format!("`{b}` is already matched above"),
-                            (P::C(Ctor::Int(_) | Ctor::Str(_), _), _) => "this value is already matched above".to_string(),
+                            (P::C(Ctor::Range(x, y), _), _) if x == y => "this value is already matched above".to_string(),
+                            (P::C(Ctor::Str(_), _), _) => "this value is already matched above".to_string(),
                             _ => "the patterns above match every value it does".to_string(),
                         }
                     };
                     self.error(p.span, format!("this pattern is never reached: {why}"));
                 } else {
+                    // Ranges meeting at an end (rustc's lint): `0..=10`
+                    // then `10..=20` share 10, likely by mistake.
+                    if let (P::C(Ctor::Range(x, y), _), Type::Int(it)) = (&q[0], sty)
+                        && x < y
+                    {
+                        let shared = ranges.iter().find_map(|&(a, b)| if a < b && b == *x { Some(b) } else if a < b && a == *y { Some(a) } else { None });
+                        if let Some(v) = shared {
+                            self.diags.push(
+                                Diag::warning(p.span, format!("multiple patterns overlap on their endpoints: this range and one above both match `{}`", int_text(v, *it)))
+                                    .note(None, "the value goes to the arm above")
+                                    .help("if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)"),
+                            );
+                        }
+                        ranges.push((*x, *y));
+                    }
                     // Each alternative inside, against the rows above and
                     // the alternatives before it (`Some(true | true)`).
                     let mut ors = Vec::new();
@@ -522,7 +656,7 @@ impl FnChecker<'_> {
         }
         // What isn't covered, per constructor at the top when the type has
         // a list of them.
-        let wits: Vec<P> = match self.ctors(sty) {
+        let wits: Vec<P> = match Self::int_pieces(sty, &Self::expand(&rows)).or_else(|| self.ctors(sty)) {
             Some(all) if !matches!(sty, Type::Struct(_) | Type::Unit) => all
                 .into_iter()
                 .filter_map(|c| {

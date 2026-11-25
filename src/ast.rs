@@ -92,9 +92,14 @@ pub struct GlobalDecl {
     /// program and interrupt handlers see each other's writes.
     pub shared: Option<Span>,
     pub ty: Option<TypeExpr>,
+    /// An `extern let`/`extern var`'s is `()` at its `;`: C defines it.
     pub init: Expr,
     /// `#[unsafe(link_section = ".name")]`, `#[align(N)]` (milestone H).
     pub attrs: Vec<Attr>,
+    /// `extern let NAME: T;` or `extern var NAME: T;` (milestone Q2): a
+    /// global variable C defines, under the C symbol NAME; the span is the
+    /// word `extern`.
+    pub extern_: Option<Span>,
 }
 
 /// An attribute before an item, `#[name]`, `#[name(args)]` or `#[name =
@@ -218,6 +223,9 @@ pub struct FnDecl {
     /// `unsafe` (milestone F's review). The span is the word `unsafe`.
     pub unsafe_: Option<Span>,
     pub params: Vec<Param>,
+    /// `...` after the parameters of an `extern fn` (milestone Q2): a C
+    /// variadic function, such as `printf`; the span is the `...`.
+    pub variadic: Option<Span>,
     pub ret: Option<TypeExpr>,
     /// An `extern fn`'s is empty (at its `;`).
     pub body: Block,
@@ -305,6 +313,9 @@ pub struct StructDecl {
     pub fields: Vec<FieldDecl>,
     /// `#[repr(...)]` (milestone H).
     pub attrs: Vec<Attr>,
+    /// `union Name { ... }` (milestone Q2): the word `union`'s span. A
+    /// union is a struct whose fields all start at offset 0.
+    pub union: Option<Span>,
 }
 
 /// `enum Name: T { A, B = 3, C(T1, T2) }`.
@@ -331,8 +342,12 @@ pub struct VariantDecl {
 
 #[derive(Clone, Debug)]
 pub struct FieldDecl {
+    /// `_` for an unnamed bitfield (`_: u32 bits 4`, milestone Q2).
     pub name: Ident,
     pub ty: TypeExpr,
+    /// `name: T bits N` (milestone Q2), C's bitfield `T name : N;`: the
+    /// width N and its span (from the word `bits`).
+    pub bits: Option<(u128, Span)>,
 }
 
 #[derive(Clone, Debug)]
@@ -562,9 +577,9 @@ pub enum ExprKind {
     LabeledBlock(Ident, Block),
     /// `(a, b)` or `(a,)`: a tuple (milestone Q).
     Tuple(Vec<Expr>),
-    /// `(lo..hi)` or `(lo..=hi)` (the flag): a range in parentheses, only
-    /// valid as a `for` loop's sequence (milestone Q), where `for` takes it
-    /// apart; anywhere else it is an error.
+    /// `lo..hi` or `lo..=hi` (the flag): a range, a `for` loop's sequence
+    /// (milestone Q, where `for` takes it apart) or (milestone Q2) a value
+    /// of type `Range<T>` or `RangeInclusive<T>`.
     Range(Box<Expr>, Box<Expr>, bool),
     /// `critical { ... }`: the block runs with interrupts (Linux: the timer
     /// signal) off, and the previous state comes back on every way out.
@@ -652,6 +667,17 @@ pub enum PatKind {
     /// `p1 | p2` inside a pattern, or in `if let`, `while let` and `let`
     /// (milestone Q); it can't bind names.
     Or(Vec<Pattern>),
+    /// A range of integers (milestone Q2): `a..=b`, `a..b`, `a..`, `..=b`,
+    /// `..b`. Each bound is an integer or character literal, maybe
+    /// negative (`PatKind::Int`), or `T.MIN`/`T.MAX` (a `Variant` with no
+    /// values); `inclusive`: `..=`.
+    Range { lo: Option<Box<Pattern>>, hi: Option<Box<Pattern>>, inclusive: bool },
+    /// `name @ p` (milestone Q2): the whole value bound to `name`, if `p`
+    /// matches it.
+    At(Ident, Box<Pattern>),
+    /// `..` among a tuple's or a variant's values (milestone Q2): the
+    /// values not matched by the others (zero or more).
+    Rest,
 }
 
 impl Pattern {
@@ -665,6 +691,10 @@ impl Pattern {
     fn collect_names(&self, out: &mut Vec<Ident>) {
         match &self.kind {
             PatKind::Bind(id) => out.push(id.clone()),
+            PatKind::At(id, p) => {
+                out.push(id.clone());
+                p.collect_names(out);
+            }
             PatKind::Variant { fields, .. } | PatKind::Builtin { fields, .. } => {
                 for p in fields.iter().flatten() {
                     p.collect_names(out);
@@ -686,7 +716,7 @@ impl Pattern {
                     p.collect_names(out);
                 }
             }
-            PatKind::Wild | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) => {}
+            PatKind::Wild | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) | PatKind::Range { .. } | PatKind::Rest => {}
         }
     }
 }

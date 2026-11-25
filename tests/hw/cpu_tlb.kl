@@ -1,0 +1,148 @@
+// Milestone Q2: the TLB's instructions (lib/cpu.kl) on bare metal, and on
+// the PC's mock, which models the board's 32 entries: TLBWI writes an
+// entry from TLB_HI and TLB_LO, TLBR reads it back, TLBP finds an entry by
+// VPN and ASID (a global entry matching every ASID) or sets TLB_INDEX's P,
+// TLBINV clears every entry's V. Translation stays off (STATUS TE = 0), so
+// the entries change no access.
+use cpu;
+
+let P: u64 = 0x8000_0000;
+
+fn write(index: u64, hi: u64, lo: u64) {
+    unsafe {
+        cpu.mtsr(cpu.Sr.TLB_HI, hi);
+        cpu.mtsr(cpu.Sr.TLB_LO, lo);
+        cpu.mtsr(cpu.Sr.TLB_INDEX, index);
+        cpu.tlbwi();
+    }
+}
+
+fn probe(hi: u64) -> u64 {
+    unsafe {
+        cpu.mtsr(cpu.Sr.TLB_INDEX, 0);
+        cpu.mtsr(cpu.Sr.TLB_HI, hi);
+        cpu.tlbp();
+    }
+    cpu.mfsr(cpu.Sr.TLB_INDEX)
+}
+
+fn read(index: u64) -> (u64, u64) {
+    unsafe {
+        cpu.mtsr(cpu.Sr.TLB_INDEX, index);
+        cpu.mtsr(cpu.Sr.TLB_HI, 0);
+        cpu.mtsr(cpu.Sr.TLB_LO, 0);
+        cpu.tlbr();
+    }
+    (cpu.mfsr(cpu.Sr.TLB_HI), cpu.mfsr(cpu.Sr.TLB_LO))
+}
+
+fn main() {
+    unsafe {
+        cpu.tlbinv();
+    }
+    // VPN 0x42 of ASID 5 at entry 3 (PFN 0x10, R W V); VPN 0x43, global,
+    // at entry 7 (PFN 0x11, R X V).
+    write(3, 0x0042_0005, 0x0010_0007);
+    write(7, 0x0043_0100, 0x0011_000b);
+    let (hi, lo) = read(3);
+    print("entry 3: ", hi == 0x0042_0005, " ", lo == 0x0010_0007, "\n");
+    let (hi, lo) = read(7);
+    print("entry 7: ", hi == 0x0043_0100, " ", lo == 0x0011_000b, "\n");
+    print("probe 0x42 asid 5: ", probe(0x0042_0005), "\n");
+    print("probe 0x42 asid 6 misses: ", probe(0x0042_0006) & P != 0, "\n");
+    print("probe 0x43 asid 9 (global): ", probe(0x0043_0009), "\n");
+    print("probe 0x44 misses: ", probe(0x0044_0005) & P != 0, "\n");
+    unsafe {
+        cpu.tlbinv();
+    }
+    let (hi, lo) = read(3);
+    print("after tlbinv: ", hi == 0x0042_0005, " ", lo == 0x0010_0006, "\n");
+    print("probe 0x42 misses: ", probe(0x0042_0005) & P != 0, "\n");
+    // The registers keep only their bits (the review of Q2, m5): TLB_HI
+    // VPN, G and ASID, TLB_LO PFN and X W R V, TLB_INDEX P and the index,
+    // ASID 8 bits, TLBVEC 4-aligned.
+    unsafe {
+        cpu.mtsr(cpu.Sr.TLB_HI, 0xffff_ffff);
+        cpu.mtsr(cpu.Sr.TLB_LO, 0xffff_ffff);
+        cpu.mtsr(cpu.Sr.TLB_INDEX, 0xffff_ffff);
+        cpu.mtsr(cpu.Sr.ASID, 0x1ff);
+        cpu.mtsr(cpu.Sr.TLBVEC, 0x8000_0503);
+    }
+    print("bits: ", cpu.mfsr(cpu.Sr.TLB_HI) == 0xffff_01ff, " ", cpu.mfsr(cpu.Sr.TLB_LO) == 0x07ff_000f, " ", cpu.mfsr(cpu.Sr.TLB_INDEX) == 0x8000_001f, " ");
+    print(cpu.mfsr(cpu.Sr.ASID) == 0xff, " ", cpu.mfsr(cpu.Sr.TLBVEC) == 0x8000_0500, "\n");
+    unsafe {
+        cpu.mtsr(cpu.Sr.ASID, 0);
+        cpu.mtsr(cpu.Sr.TLBVEC, 0);
+    }
+}
+
+// targets: x86 baremetal
+// out: entry 3: true true
+// out: entry 7: true true
+// out: probe 0x42 asid 5: 3
+// out: probe 0x42 asid 6 misses: true
+// out: probe 0x43 asid 9 (global): 7
+// out: probe 0x44 misses: true
+// out: after tlbinv: true true
+// out: probe 0x42 misses: true
+// out: bits: true true true true true
+// mmio: tlbinv cpu @0x0 entries 0x20
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x420005
+// mmio: mtsr  Sr.TLB_LO @0x31 = 0x100007
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x3
+// mmio: tlbwi cpu @0x3 = 0x42000500100007
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x430100
+// mmio: mtsr  Sr.TLB_LO @0x31 = 0x11000b
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x7
+// mmio: tlbwi cpu @0x7 = 0x4301000011000b
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x3
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x0
+// mmio: mtsr  Sr.TLB_LO @0x31 = 0x0
+// mmio: tlbr  cpu @0x3 -> 0x42000500100007
+// mmio: mfsr  Sr.TLB_HI @0x30 -> 0x420005
+// mmio: mfsr  Sr.TLB_LO @0x31 -> 0x100007
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x7
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x0
+// mmio: mtsr  Sr.TLB_LO @0x31 = 0x0
+// mmio: tlbr  cpu @0x7 -> 0x4301000011000b
+// mmio: mfsr  Sr.TLB_HI @0x30 -> 0x430100
+// mmio: mfsr  Sr.TLB_LO @0x31 -> 0x11000b
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x0
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x420005
+// mmio: tlbp  cpu @0x420005 -> 0x3
+// mmio: mfsr  Sr.TLB_INDEX @0x32 -> 0x3
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x0
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x420006
+// mmio: tlbp  cpu @0x420006 -> 0x80000000
+// mmio: mfsr  Sr.TLB_INDEX @0x32 -> 0x80000000
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x0
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x430009
+// mmio: tlbp  cpu @0x430009 -> 0x7
+// mmio: mfsr  Sr.TLB_INDEX @0x32 -> 0x7
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x0
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x440005
+// mmio: tlbp  cpu @0x440005 -> 0x80000000
+// mmio: mfsr  Sr.TLB_INDEX @0x32 -> 0x80000000
+// mmio: tlbinv cpu @0x0 entries 0x20
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x3
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x0
+// mmio: mtsr  Sr.TLB_LO @0x31 = 0x0
+// mmio: tlbr  cpu @0x3 -> 0x42000500100006
+// mmio: mfsr  Sr.TLB_HI @0x30 -> 0x420005
+// mmio: mfsr  Sr.TLB_LO @0x31 -> 0x100006
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0x0
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0x420005
+// mmio: tlbp  cpu @0x420005 -> 0x80000000
+// mmio: mfsr  Sr.TLB_INDEX @0x32 -> 0x80000000
+// mmio: mtsr  Sr.TLB_HI @0x30 = 0xffffffff
+// mmio: mtsr  Sr.TLB_LO @0x31 = 0xffffffff
+// mmio: mtsr  Sr.TLB_INDEX @0x32 = 0xffffffff
+// mmio: mtsr  Sr.ASID @0x33 = 0x1ff
+// mmio: mtsr  Sr.TLBVEC @0x34 = 0x80000503
+// mmio: mfsr  Sr.TLB_HI @0x30 -> 0xffff01ff
+// mmio: mfsr  Sr.TLB_LO @0x31 -> 0x7ff000f
+// mmio: mfsr  Sr.TLB_INDEX @0x32 -> 0x8000001f
+// mmio: mfsr  Sr.ASID @0x33 -> 0xff
+// mmio: mfsr  Sr.TLBVEC @0x34 -> 0x80000500
+// mmio: mtsr  Sr.ASID @0x33 = 0x0
+// mmio: mtsr  Sr.TLBVEC @0x34 = 0x0

@@ -1,0 +1,153 @@
+// Range patterns (milestone Q2): `a..=b`, `a..b`, `a..`, `..=b`, `..b` on
+// every integer type and on characters (u8), literals and `T.MIN`/`T.MAX`
+// as bounds, at any depth, in match, if let, while let and let-else; a match
+// whose literals and ranges cover every value of the type needs no `_`.
+
+fn sign(n: i64) -> str {
+    match n {
+        i64.MIN..=-1 => "-",
+        0 => "0",
+        1.. => "+",
+    }
+}
+
+fn kind(c: u8) -> str {
+    match c {
+        'a'..='z' => "lower",
+        'A'..='Z' => "upper",
+        '0'..='9' => "digit",
+        ..=31 | 127 => "control",
+        128.. => "high",
+        _ => "punct",
+    }
+}
+
+fn bucket(b: u8) -> i64 {
+    match b {
+        0..100 => 0,
+        100..200 => 1,
+        200..=254 => 2,
+        u8.MAX => 3,
+    }
+}
+
+fn i8s(x: i8) -> i64 {
+    match x {
+        ..-100 => 0,
+        -100..=-1 => 1,
+        0..=99 => 2,
+        100..=i8.MAX => 3,
+    }
+}
+
+fn u64s(x: u64) -> i64 {
+    match x {
+        0 => 0,
+        1..=0xffff_ffff => 1,
+        0x1_0000_0000..u64.MAX => 2,
+        u64.MAX => 3,
+    }
+}
+
+fn i16s(x: i16) -> i64 {
+    match x {
+        i16.MIN => -2,
+        -32767..0 => -1,
+        0..=i16.MAX => 1,
+    }
+}
+
+fn u16s(x: u16) -> i64 {
+    match x {
+        ..=255 => 0,
+        256.. => 1,
+    }
+}
+
+fn i32s(x: i32) -> i64 {
+    match x {
+        -5..=5 if x % 2 == 0 => 0,
+        -5..=5 => 1,
+        i32.MIN..-5 | 6..=i32.MAX => 2,
+    }
+}
+
+fn u32s(x: u32) -> i64 {
+    match x {
+        10..20 => 1,
+        20..=29 | 40..=49 => 2,
+        _ => 0,
+    }
+}
+
+fn pair(t: (u8, bool)) -> i64 {
+    match t {
+        (0..=9, true) => 1,
+        (0..=9, false) => 2,
+        (10.., _) => 3,
+    }
+}
+
+fn main() {
+    print(sign(i64.MIN), sign(-1), sign(0), sign(1), sign(i64.MAX), "\n");
+    for c in "aQ7\n\x7f\x80 ~" {
+        print(kind(c), " ");
+    }
+    print("\n");
+    print(bucket(0), bucket(99), bucket(100), bucket(199), bucket(200), bucket(254), bucket(255), "\n");
+    print(i8s(-128), i8s(-101), i8s(-100), i8s(-1), i8s(0), i8s(99), i8s(100), i8s(127), "\n");
+    print(u64s(0), u64s(1), u64s(0xffff_ffff), u64s(0x1_0000_0000), u64s(u64.MAX - 1), u64s(u64.MAX), "\n");
+    print(i16s(-32768), i16s(-32767), i16s(-1), i16s(0), i16s(32767), "\n");
+    print(u16s(0), u16s(255), u16s(256), u16s(65535), "\n");
+    print(i32s(-6), i32s(-5), i32s(-4), i32s(0), i32s(5), i32s(6), i32s(i32.MIN), "\n");
+    print(u32s(9), u32s(10), u32s(19), u32s(20), u32s(29), u32s(30), u32s(45), "\n");
+    print(pair((3, true)), pair((9, false)), pair((10, true)), pair((255, false)), "\n");
+    // Nested, in `if let`, `while let`, let-else, `let` and `for`.
+    let o: Option<i64> = Some(42);
+    if let Some(40..=49) = o {
+        print("forties ");
+    }
+    var n = 0;
+    while let 0..5 = n {
+        n += 1;
+    }
+    let Some(10..) = o else {
+        panic("small");
+    };
+    let (..=100, w) = (7 as u8, "w") else {
+        panic("big");
+    };
+    var hits = 0;
+    for (i, k) in [(1, 10), (2, 20), (5, 50)] {
+        if let 1..=3 = i {
+            hits += k;
+        }
+    }
+    print(n, " ", w, "\n");
+    // A match as a value, ranges at both ends of i64.
+    let big = match i64.MAX {
+        i64.MAX => "max",
+        _ => "other",
+    };
+    let r: Result<u8, i64> = Err(-3);
+    let e = match r {
+        Ok(0..=127) => "low",
+        Ok(128..) => "high",
+        Err(..0) => "negative",
+        Err(0..) => "error",
+    };
+    print(big, " ", e, " ", hits, "\n");
+}
+
+// out: --0++
+// out: lower upper digit control control high punct punct 
+// out: 0011223
+// out: 00112233
+// out: 011223
+// out: -2-1-111
+// out: 0011
+// out: 2100122
+// out: 0112202
+// out: 1233
+// out: forties 5 w
+// out: max negative 30

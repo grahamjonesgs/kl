@@ -93,6 +93,23 @@ struct Wrong {
 
 fn main<T>() {}
 
+union Either<A, B> {
+    a: A,
+    b: B,
+}
+
+struct Flags<T> {
+    x: T,
+    on: bool bits 1,
+}
+
+#[repr(packed(2))]
+struct Tight<T> {
+    x: T,
+}
+
+fn ranges<Range, RangeInclusive>(a: Range, b: RangeInclusive) {}
+
 // error: generics_decl.kl:3:16: error: a struct's type parameters take no bounds: put them on the `impl` or function that needs them
 // error: generics_decl.kl:7:10: error: an enum's type parameters take no bounds
 // error: generics_decl.kl:12:15: error: unknown bound `Ordd`
@@ -124,3 +141,8 @@ fn main<T>() {}
 // error: generics_decl.kl:90:14: error: `str` is a view, and a type parameter stands for a type that can be stored
 // error: generics_decl.kl:91:14: error: `()` holds nothing, so it can't be a type argument
 // error: generics_decl.kl:94:4: error: `main` can't be generic
+// error: generics_decl.kl:96:1: error: a union can't be generic: the layout of `Either` would depend on its type arguments
+// error: generics_decl.kl:103:14: error: a generic struct can't have bitfields: the layout of `Flags` depends on its type arguments
+// error: generics_decl.kl:106:1: error: a generic struct can't take `#[repr(...)]`: the layout of `Tight` depends on its type arguments
+// error: generics_decl.kl:111:11: error: `Range` can't name a type parameter: it is a built-in type
+// error: generics_decl.kl:111:18: error: `RangeInclusive` can't name a type parameter: it is a built-in type

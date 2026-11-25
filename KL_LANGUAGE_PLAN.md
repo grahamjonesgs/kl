@@ -3601,7 +3601,9 @@ on 2026-11-24**), and why:
   is counted in ticks, so a late or lost tick delays all alike. Messages
   name each of several by its period; each body's symbol is
   `kl_every_body.K` (`kl_irq_body_0.K`). Bare metal had the same
-  one-per-program rule; it gets the same dispatcher.
+  one-per-program rule; it gets the same dispatcher. (Milestone Q2
+  replaced the gcd tick under Linux by a one-shot timer for the next due
+  handler, dispatched by the runtime: §24, Q2-10.)
 - **The extension**: a tie of mtimes goes to release; a newer binary that
   is deleted causes no restart (its old stamp is kept) until something
   else changes.
@@ -5873,3 +5875,1424 @@ Decisions taken while building (decided by Claude, for Graham to review):
 
 Status: U1 built on branch `generics`. Next: the merge point (main with
 Q2 merged in), then U2–U7.
+
+## 24. Milestone Q2: quick wins 2
+
+(§23 is milestone U's, user generics, designed and built in parallel on
+branch `generics`.)
+
+The brief (~/.cache/kl-brief-q2.md, Graham's contents of 2026-11-24;
+OPEN_ITEMS.md §1c's Q2 row and §2/§3's "Left:" lists are their source),
+built in parts on branch `quick2`, one after another, in roughly this
+order; Rust's spelling wherever there is one:
+
+Patterns and ranges:
+1. Range patterns: `1..=5 =>`, `'a'..='z'`, and Rust's exclusive `a..b`
+   patterns; exhaustiveness (§20's usefulness algorithm treated integers
+   as infinite domains: decide whether ranges covering a whole `u8`
+   count; say why).
+2. `x @ pattern` bindings (with Rust's rules for what can be bound by
+   move).
+3. `..` in tuple and tuple-variant patterns (`(a, ..)`, `Some(..)`,
+   `V(x, .., z)`).
+4. Range values: `let r = 0..10;` stored, passed, returned, `for i in r`,
+   `r.contains(x)`, `r.len()`, `.step_by()`/`.rev()`, `is_empty`; a
+   built-in generic type named as Rust names it (`Range<T>`,
+   `RangeInclusive<T>`), like Option is built in, so it can become a
+   library type after U; further iterator adapters only where they fit
+   without capturing closures.
+
+Hardware (milestone H left these; §21):
+5. The TLB instructions (TLBWI, TLBR, TLBP, TLBINV) and SYSCALL as
+   `#[intrinsic]` functions of lib/cpu.kl, with H's privilege rules.
+6. `#[repr(packed(N))]`.
+7. Heap allocation of types aligned beyond 8 (runtime/klrt.c, every
+   target).
+8. Weaker atomic orderings (Rust's `Ordering` names; today's SeqCst forms
+   keep working) and atomics on `bool`.
+
+`every` under Linux:
+9. A one-shot timer for the next due handler instead of ticking at the
+   gcd of the periods (Q's review).
+
+Floating point (milestone N left these; §22):
+10. Exponent formatting, Rust's `{:e}` (spelled as N spelled `{:.N}`:
+    `fmt.fixed`), and more of `std::f64::consts` as `f64.NAME`.
+
+C interop extras (milestone F left these; §12):
+11. Calling C variadic functions (`printf`), with C's default argument
+    promotions, f64 included.
+12. C unions and bitfields (a bitfield spelling close to Kl's device
+    `bit`/`bits` fields).
+13. C globals: `extern let` / `extern var`.
+14. A Kl library without `main` for a C program to link.
+
+What was built:
+
+- **Q2-1, the patterns** (b497e14; items 1–3: the language, its tests
+  and the guide's chapters 3, 7 and 18):
+  - Syntax (parser.rs `pattern`, `pattern_atom`, `at_range_bound`):
+    `ast::PatKind::Range { lo, hi, inclusive }` with each bound an
+    integer or character literal, maybe negative, or `T.MIN`/`T.MAX`
+    (parsed as a `Variant` with no values), either left out (`a..`,
+    `..=b`, `..b`); `a..=` with no end is Rust's "inclusive range with
+    no end" (a quick fix to `..`), checked as `a..`.
+    `PatKind::At(name, p)` (`x @ p`, p without a top-level `|`, as in
+    Rust). `PatKind::Rest`: a `..` not followed by a bound, legal only
+    among a tuple's or variant's patterns; `(..)` is a tuple pattern.
+    `let x @ p = e`, `let (a, ..) = t` and `let ..=5 = n else` start a
+    pattern (`at_let_pattern`). klc fmt: roles `RangeTo`, `RangeFrom`
+    (the open side of a one-bound range is spaced as a pattern, the
+    bound side tight: `0 | ..=9`, `5.. =>`) and `Rest` (`(a, ..)`,
+    `Some(..)`).
+  - Checking (check.rs `sub_pattern`, `bind_name`, `range_pattern`,
+    `int_const`, `rest_slots`): `hir::Pat::Range(lo, hi)` (both ends
+    included, bit patterns; exclusive ends and left-out bounds resolved
+    to the type's limits), `hir::Pat::At(local, p)`; `..` expands to `_`
+    for the values it stands for, so the HIR of a tuple or variant
+    pattern is unchanged. `T.MIN`/`T.MAX` is also a pattern on its own
+    (`i64.MIN =>`), of its own type only.
+  - Coverage (check/coverage.rs): `Ctor::Int(u64)` became
+    `Ctor::Range(i128, i128)` (a literal is the range of one value), and
+    patterns are converted with their types (`p_of`). In a column of
+    integers headed by ranges, the type's values are split at every
+    range's ends (`split`, `int_heads`, `int_pieces`: rustc's
+    `IntRange` splitting) into pieces each range holds whole or not at
+    all; the pieces are the column's constructors, as an enum's variants
+    are: when a row has each (`Ctor::covers`), `useful` and `missing`
+    try each piece; when one has none, the default rows decide (Maranget's
+    incomplete signature: a missing piece leaves just them, any other
+    piece more), and the first such piece is the witness's head. A range
+    in the row tested (or in an alternative of it) is useful when one of
+    its pieces is. Columns with no range or literal keep the default rows
+    (the old answer, `_`). So a match of literals only costs what it did:
+    a 200-arm match on six integers is checked in 15 ms, as before.
+    Witnesses show ranges with the type's limits by name (`int_text`,
+    `range_text`: `i64.MIN..=-1`, `6..=u8.MAX`; an unsigned 0 as 0).
+    The overlapping-endpoints warning compares each reachable range at
+    the top of a match on an integer with the ranges above.
+  - Lowering (lower.rs): a match with a range or an `@` isn't flat
+    (`Pat::flat`), so it takes `match_nested`; `pat_branch` tests a
+    range with a signed or unsigned compare at each end that isn't the
+    type's limit, `x @ p` with p's tests; `bind`/`bind_parts` bind x by
+    `bind_whole` (a copy, or through a view the address of an
+    aggregate, the str of a String, the pointer of a box, as
+    `bind_parts` binds a part) before p's names. Programs without the
+    new patterns keep their IR.
+  - Ownership: the borrow graph's `binds_at` gives x the projections of
+    its place, then p's names theirs; a whole value bound as a view (x
+    at the top through a view) takes the part path (a borrow), not the
+    move or read of the whole (borrow.rs `bind`). own.rs `str_binds`:
+    x is the whole value at its depth.
+
+Decisions the brief left open (**decided by Claude, for Graham to
+review**), and why:
+
+- **Range patterns are Rust's**: `a..=b`, `a..b` (Rust 1.80), `a..`,
+  `..=b` and `..b` (1.80), on every integer type and on characters (u8 in
+  Kl). Bounds: literals, negative literals, and `T.MIN`/`T.MAX` (Kl has
+  no named constants in patterns; the witnesses use `u8.MAX`, so a
+  pattern can be written as the message shows it); a bound of another
+  integer type is an error, as in Rust. Empty ranges (`5..=1`, `5..5`,
+  `..i8.MIN`) are errors with rustc's words ("lower range bound must be
+  less than (or equal to) upper"). No ranges of f64 (N refused float
+  patterns) or of strings. (Coordinator's decision.)
+- **Exhaustiveness: integers are finite, as in rustc** (coordinator's
+  decision): with ranges a full cover is writable, so a match whose
+  literals and ranges cover every value of its type (`i64.MIN..=-1 | 0 |
+  1..`, a `u8`'s 0..=255) needs no `_`; strings stay infinite. What is
+  missing is shown as ranges, as rustc does, in Kl's spelling: `` `i64.MIN..=0`,
+  `2..=i64.MAX` not covered `` (rustc's `i64::MIN..=0_i64`); a match with
+  no literal or range on an integer keeps the old "add a `_` arm for the
+  other values". This changes the message of every non-exhaustive match
+  on integers with literals (tests/fail/match_errors and exhaustiveness,
+  the guide's chapters 3, 7 and 18 were updated: diagnostics only).
+- **A `_` after arms covering every integer is never reached**, an error
+  like every unreachable pattern in Kl. No existing test, example or
+  guide program covered a whole integer type with literals (it would
+  have needed 256 arms of a u8), so none broke, and no warning-only
+  special case was needed (the coordinator's fallback).
+- **Overlapping range endpoints warn** (rustc's lint
+  `overlapping_range_endpoints`: "multiple patterns overlap on their
+  endpoints"), cheaply: only ranges at the top of a match on an integer
+  (alternatives of an arm included), not inside tuples or variants as
+  rustc does.
+- **Lowering**: a match with a range takes the nested lowering (one or
+  two compares and branches per range) rather than a range test in the
+  flat chain: simplest, and the flat chain's IR, so every earlier
+  program's, is untouched.
+- **`x @ p` follows Rust 1.56**: x binds the whole value p matched. A
+  plain value: anything goes (`x @ y` too). An owner out of a place the
+  function owns moves into x, so p may not bind a part that owns memory
+  (Rust's E0007/E0382: "`x` can't be bound here: `s @` moves the whole
+  value ... into `s`, so a part of it that owns memory can't move into
+  `x` too"), but may bind parts that own nothing, which are copies — as
+  Rust's own example `let matrix @ Matrix { row_len, .. } =
+  get_matrix();` does. (The coordinator's text also said "or any part
+  at all"; Rust allows the copy parts, and they can't conflict with the
+  move, so Rust's rule was kept.) p binding nothing (`s @ Some(_)`, `n @
+  1..=5`) is always fine.
+- **Through a view, x is a view of the whole value**, even at the top,
+  where a plain name binding a whole owner through a view stays an
+  error (§20's rule, unchanged: "match its variants instead"); p's names
+  are views of the parts (Rust's `ref x @ Some(ref y)`). **Through a
+  writable view with names in p, all of them are read-only views**: Kl
+  derives the binding mode from the place and has no `ref`/`ref mut`, so
+  a writable x and a writable y would be Rust's `ref mut x @ Some(ref mut
+  y)`, refused there and unusable here (the borrow checker refuses using
+  both); x alone (p binding nothing) keeps the place's kind.
+- **Names in `|` alternatives** stay refused (§20's rule); `x @ (1 | 2)`
+  binds x outside the alternatives, the same on each.
+- **`..` in tuple and variant patterns**: at most one per pattern (Rust's
+  "`..` can only be used once per tuple pattern"), matching zero or more
+  values; `(..)` is a tuple pattern; `V(..)` of a variant with no values
+  is an error, as Rust's E0532 (`None(..)`); `..` anywhere else (at the
+  top, in `|` alternatives) is "`..` can't be a pattern here".
+- **"an u8"** in messages became "a u8" (names.rs `a_type`).
+
+Range values (item 4; the coordinator's decisions are marked so):
+
+- **Built-in generic types `Range<T>` and `RangeInclusive<T>`**, T an
+  integer type (coordinator's decision), each instantiation a struct in
+  the struct table as `Option<T>` is an enum in the enum table, so that
+  after milestone U they could become library types with no change to
+  their layout or names (in types, messages, hover and DWARF).
+- **Plain data, copied, not moved** (coordinator's decision): a Rust
+  `Range` is an iterator, deliberately not `Copy`, because a loop uses it
+  up (`for i in r` moves r, and `r.next()` changes it). Kl has no
+  iterator values: a range is only its two ends, and `for` makes its own
+  counter from them, so there is nothing to use up, and copying it is as
+  cheap and as safe as copying two integers. `for i in r` leaves r usable
+  and unchanged, and a change to r in the loop's body doesn't change the
+  loop (the range is read once, when the loop starts, as `a..b` is).
+- **No half-open values** (`a..`, `..b`, `..`: Rust's RangeFrom, RangeTo,
+  RangeFull): each would be a further type, `for` over `a..` an unbounded
+  loop with its own overflow rule, and their main use, slicing, already
+  has its own syntax (`a[i..]`). Each is a clear error naming Rust's type.
+- **Literal typing as elsewhere** (coordinator's decision): the ends'
+  types are a `for` loop's (`0..n` takes n's type, `0..10` is i64), and a
+  literal also takes an expected range's T (`let r: Range<u8> = 0..10;`).
+- **Rust's fields and methods** (coordinator's decision): a `Range`'s
+  public fields `start` and `end` (readable, assignable on a `var`); a
+  `RangeInclusive`'s methods `start()` and `end()` and no fields (the
+  field form is an error with a quick fix adding `()`; `r.start()` on a
+  `Range`, one removing it). `contains(x)` takes x by value, of type T
+  (Rust takes `&U`; Kl has no generic bounds), a literal typed as T.
+- **`len()` on every T, as a u64** (coordinator's decision), worked out
+  in u64 two's complement so `i64.MIN..i64.MAX` (2^64 - 1 values) is
+  right; a `RangeInclusive` of all 2^64 values of a 64-bit type panics in
+  every build with "the length of 0..=18446744073709551615 doesn't fit in
+  a u64 (`len()`)" (Rust's count would overflow). No other range has more
+  than u64.MAX values.
+- **`.rev()` and `.step_by(k)` stay `for`'s** (coordinator's decision):
+  `let s = r.rev();` is an error naming `for i in r.rev()`. In a `for`
+  loop they apply to any range value (a variable, a field, an element, a
+  call's result), with Q's semantics; the calls are recognised by their
+  shape and the receiver's type, so a struct's own method `rev` called
+  in a loop's head still is that method.
+- **No further adapters** (the brief allowed those that fit without
+  closures or iterator values; decided: none). `count()` is `len()`;
+  `min()`/`max()` would be `Some(start)`/`Some(end - 1)`, which the fields
+  give directly; `nth(n)` is `start + n`; `sum()` needs a decision about
+  overflow (Rust panics in debug builds only, Kl's arithmetic wraps) that
+  a loop makes explicit; `last()` is the end. Each is cheap but adds a
+  name with no new power, and after milestone W (traits) they belong to an
+  iterator library, not to built-ins. Those that need closures (`map`,
+  `filter`, `fold`, `any`, `all`, `for_each`, `find`) or iterator values
+  (`zip`, `enumerate`, `chain`, `take`, `skip`, `cycle`, `peekable`) are
+  left out; `enumerate`/`zip` in `for` are a loop's business, not a range
+  value's. Each gets a message saying which kind it is, and `sum`, `count`,
+  `min`, `max`, `nth` a help with the form that works.
+- **A program's own `Range` or `RangeInclusive`** (a struct or enum of
+  that name) takes the name, as Rust's ranges aren't in its prelude
+  (tests/run/recursion.kl declares `struct Range`); `a..b` is the built-in
+  type all the same, shown as `Range<i64>`. Not reserved as `Option` is.
+- **`..` is Rust's loosest operator** but assignment, and not
+  associative: `r == 0..10` is `(r == 0)..10` (an error), so a comparison
+  needs `r == (0..10)`, as in Rust.
+- **Through a pointer** a range's methods and `Range`'s fields work (as an
+  `Option`'s methods do); `for i in p` over a pointer doesn't (write
+  `*p`), as Rust's `for` over `&Range` doesn't.
+- **Not across C** (coordinator's decision), refused as a tuple is: a
+  range has no C type. Not in struct patterns (`Range { start, end }`):
+  `match` binds a whole range or compares it with `==`.
+- **Printing as Rust's `Debug`** (coordinator's decision): `0..10`,
+  `0..=10`, inside values too (`Some(1..2)`); `==`/`!=` compare both ends.
+
+Invariants for a reviewer to attack:
+
+1. The IR of every program not using Q2's patterns is byte-identical
+   (tests/ir.sums: only new programs added): `Pat::flat` is false only
+   for the new `Range` and `At`, and `..` expands to `_` in the HIR.
+2. Coverage: a piece of an integer column is inside or apart from every
+   range heading the rows (cuts at each `a` and `b + 1`, in i128, so
+   `u64.MAX + 1` and `i64.MIN` are no overflow); `Ctor::covers` is
+   containment, so `specialize` by a piece keeps exactly the rows whose
+   range holds it. A column with no range heading it is the old default
+   rows, so earlier verdicts on strings, enums and bools are unchanged,
+   and so are integers' (only the witness text changed).
+3. `hir::Pat::Range(lo, hi)` has `lo <= hi` in the type's signedness;
+   the lowering compares with `sge/sle` for signed types and `uge/ule`
+   for unsigned, and leaves out a compare at the type's limit.
+4. `x @ p` by move never moves an owner part as well as the whole: the
+   checker refuses any owning name in p when x owns and binds by move;
+   the borrow graph reads p's copy parts before the whole moves (moves
+   happen after the guard).
+5. A view x of the whole is a borrow of the scrutinee's place (through
+   the match's hold when it has one), never a move; lowering binds the
+   same address `bind_parts` would for a part.
+6. `rest_slots` gives exactly n slots or an error; coverage's
+   `nested_ors` maps a tuple's or variant's patterns with `..` to their
+   values the same way.
+
+Range values (Q2-3):
+
+7. The IR of every program without range values is byte-identical: the
+   range types are interned only when a range value or type is met, after
+   the program's structs; `for i in a..b` and `(a..b).rev()` still become
+   Q's `ForIter::Range` (the parser's `range_chain` takes the new
+   `ExprKind::Range` apart into the same AST); `a[i..j]` parses its bounds
+   without ranges.
+8. A range value is evaluated once wherever both ends are read: `for`
+   (`range$`), `contains`, `is_empty` and `len` (the receiver in a hidden
+   local before the argument).
+9. `len()` never overflows silently: the width `end - start` in u64 is
+   exact for every T (two's complement, |width| < 2^64), the `+ 1` of
+   `..=` is reached only when the width isn't u64.MAX, and only a 64-bit
+   T can have that width.
+10. A `RangeInclusive`'s fields are unreachable by name (field access,
+    assignment and `&r.start` all go through `field_access`, which refuses
+    them), so `start()`/`end()` are its only readers; they give values,
+    not places (the review's M1), so nothing writes or points into them.
+11. `.rev()` and `.step_by(k)` never make a value: `range_method` refuses
+    them unless the call is one of the current `for` loop's
+    `adapter_calls` (the outermost chain of its sequence; saved and
+    restored around nested loops), and then the loop takes them.
+
+Checked against brute force (~/.cache/kl-quick2-tmp/oracle, gen.py and
+wit.py): 4800 random matches on i8, u8 and (u8, bool) with literals,
+ranges of every form, alternatives and `_`: every arm's and alternative's
+reachability and every match's exhaustiveness as klc says, and 1200
+non-exhaustive ones whose listed ranges are exactly the values missed.
+
+Tests: tests/run/range_patterns (every integer type, near their limits,
+characters, exclusive and half-open ranges, `T.MIN`/`T.MAX`, full covers
+without `_`, nested, in if let, while let, let-else, let and match
+values), at_patterns (copies, owners by move with copy parts, views,
+through an index, in a tuple with a guard, let, let-else, while let;
+leak-checked), rest_patterns, range_overlap (the warning); tests/fail/
+range_pattern_errors, range_exhaustiveness, at_pattern_errors,
+rest_pattern_errors, and match_errors/exhaustiveness updated (the new
+witnesses); tests/lsp `patterns_q2` (hover on `@` bindings, a view one,
+`u8.MAX` as a bound; rename of an `@` binding from a use and from its
+declaration; completion after); tests/debug `lldb_patterns` (x and the
+names inside as locals); src/fmt_tests.rs `pattern_syntax_q2`; the
+guide's new examples (chapters 3 and 7).
+
+Range values' tests: tests/run/range_values (values of several types near
+the limits, fields, methods, copies, globals, structs, arrays, `Option`,
+tuples, pointers, `for` with adapters over variables, fields, elements and
+calls evaluated once, a struct's own `rev`, `format`/`assert_eq`; every
+target, checked), range_len_panic; tests/fail/range_value_errors,
+range_value_syntax, range_value_open, range_value_chain,
+range_value_shadow (a program's own `Range`), quick_errors (its
+range error is now `(0..10).rev()` as a value) and option_types (the
+note); tests/lsp `range_values` (hover, completion, signature help, no
+rename); tests/debug `lldb_range`; tests/doc (a range in a signature);
+src/fmt_tests.rs `range_values_q2`; doc_builtins.rs's doc tests; the
+guide's chapter 3 example.
+
+Known limitations (the guide's chapter 18): range bounds are literals and
+`T.MIN`/`T.MAX` only (Kl's `const`s can't be patterns); no ranges of f64
+or strings; strings infinite for exhaustiveness; the overlap warning only
+at the top of a match; no names in `|` alternatives; through a writable
+view, `x @ p` with views among p's names binds read-only views (since the
+review's N2: copies leave x writable), and x of the whole is read-only in
+the arm's guard (M2); a plain name still
+can't bind a whole owner through a view at the top (`x @ _` can). Range
+values: `.rev()`/`.step_by(k)` only in `for`, no other adapters, no
+half-open values, integers only, not across C, no struct patterns of a
+range, no `len()` of a `RangeInclusive` of 2^64 values (a panic).
+
+- **Q2-2** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's patterns).
+- **Q2-3, range values** (item 4: the language, its tools, tests and the
+  guide's chapters 3 and 18):
+  - Types (types.rs `BuiltinStruct`, `StructDef::generic`,
+    `Structs::range`, `range_of`): `Range<T>` and `RangeInclusive<T>`, T
+    an integer type, built in as `Option` is: each instantiation an
+    ordinary struct in the struct table, interned when first met (also
+    while bodies are checked), named as written (`Range<i64>`), with the
+    fields `start` and `end`. So layout, copies (it owns nothing and holds
+    no view: plain data), `==`, `clone`, DWARF (a structure type of that
+    name) and the language server's tables are a struct's. names.rs
+    resolves `Range<T>`/`RangeInclusive<T>` when the program has no type of
+    that name (one argument, an integer type), and records the name's use
+    for hover (`Def::Builtin("Range")`). LLVM names them
+    `%"struct.Range<i64>"` (lower.rs `struct_ty_name`).
+  - Syntax (parser.rs `range_expr`, `expr_no_range`): `a..b` and `a..=b`
+    are expressions anywhere, Rust's loosest operator but assignment
+    (`ExprKind::Range`, which Q had only in parentheses); not chainable;
+    `..b`, `..`, `a..` are errors naming Rust's RangeTo, RangeFull and
+    RangeFrom. An index's or slice's bounds (`a[i..j]`) are parsed without
+    ranges, so slices are unchanged. A `for` loop's head is parsed as an
+    expression and `range_chain` takes a range (with adapters, in
+    parentheses) apart as before, so `for i in a..b` and `(a..b).rev()`
+    give Q's `ForIter::Range`, unchanged.
+  - Checking (check/range_values.rs): `range_lit` is a `StructLit` of the
+    ends, typed by `range_bounds` (Q's typing of a `for` loop's bounds,
+    now shared: a literal takes the other end's type, else the expected
+    range's T, else i64). `range_field`: a `Range`'s `start`/`end` are
+    ordinary fields; a `RangeInclusive`'s are refused with a fix to
+    `.start()`. `range_method` (from check.rs `call`, as `Option`'s
+    methods are): `start()`/`end()` of a `RangeInclusive` are its fields;
+    `contains(x)`, `is_empty()` and `len()` are HIR over the receiver in a
+    hidden local (evaluated once, then x): `start <= x && x < end`
+    (`<=`), `start >= end` (`>`), and `if start < end { end as u64 -
+    start as u64 } else { 0 }` (`+ 1` for `..=`, after a panic when the
+    width is u64.MAX, only for 64-bit T). `.rev()`/`.step_by(k)` on a
+    range anywhere but a `for` loop's head, and any other method, are
+    errors with notes for the adapters that need closures or iterator
+    values and help for `sum`, `count`, `min`, `max`, `nth`.
+  - `for` (check.rs `for_loop`, `ForIter::Each`): `adapter_calls` lists
+    the `.rev()` and `.step_by(k)` calls at the top of the sequence
+    (`FnChecker::range_adapters`), and the sequence is checked as any
+    expression; `range_method` takes each of those calls on a range as an
+    adapter (noted in order, giving the range itself), while on anything
+    else they are its own methods (a struct's `rev`, an enum's or a
+    module's function). If the sequence is a range value,
+    `range_value_loop` stores it in a hidden local and makes the loop
+    `for` makes of a literal range on its ends (`ForRange` for a name
+    without adapters, else Q's `stepped_range`).
+  - Printing (lower/print.rs): `start..end` / `start..=end`, Rust's
+    `Debug`, at the top and inside values. kl_lldb.py `range_summary`
+    (`0..10`); cabi.rs refuses a range across C as a tuple is.
+  - Tools: completion after `r.` (a `Range`'s fields and methods, a
+    `RangeInclusive`'s methods), hover on the type, a field, a method;
+    signature help (lsp_sig.rs); no rename of a built-in field;
+    doc_builtins.rs's "Ranges" group (the two types, the fields, each
+    method, with doc tests); the grammars highlight `Range` and
+    `RangeInclusive` as built-in types (VS Code extension 0.5.5).
+  - A klc fmt bug the new files exposed (fmt_tests.rs `fuzz_mutations`
+    draws its mutants from the repository's files, so new files change
+    them): `0 .0`, a tuple field of an integer literal, was joined into
+    the float `0.0` (an internal error, nothing written). fmt.rs `space`
+    keeps the space when an integer not after a `.` is followed by `.`
+    and an integer (`t.0.1` stays tight).
+
+- **Q2-5, the TLB instructions and SYSCALL** (2853a1f; item 5):
+  - lib/cpu.kl: `unsafe fn tlbwi()`, `tlbr()`, `tlbp()`, `tlbinv()` and
+    `unsafe fn syscall(n, a0, a1, a2, a3, a4, a5) -> i64`, `#[intrinsic]`
+    as H's, with doc comments (tested examples) and the table.
+  - Checking (check.rs `intrinsic_ok`): the TLB ones are refused under
+    klausscpu-linux as H's privileged intrinsics ("the TLB instructions are
+    privileged: under Linux the TLB is the kernel's"); `syscall` is allowed
+    in user mode and refused on bare metal ("asks the kernel for a system
+    call, and a bare-metal program has no kernel").
+  - Lowering (lower.rs `intrinsic`): on KlaussCPU the TLB instructions are
+    inline asm (`tlbwi`, side-effecting, memory clobbered); on the PC a
+    call of the mock's `kl_cpu_tlb(op)`. `syscall` is a call of klrt.c's
+    `kl_cpu_syscall` on both targets that have it: under Linux it writes
+    Kl's buffered stdout out, then runs SYSCALL with musl's register
+    binding (n in r12, arguments r0–r5, result r12; checked in the
+    disassembly); on the PC (the mock) `read` 63, `write` 64, `getpid` 172
+    and `gettid` 178 become the PC's own calls, every other number gives
+    -38 (ENOSYS), each logged (`syscall write @0x40 -> 0x6`).
+  - The mock's TLB (klrt.c): 32 entries of {TLB_HI, TLB_LO} with the bits
+    klausscc keeps; TLBWI/TLBR at TLB_INDEX[4:0]; TLBP a valid entry of
+    TLB_HI's VPN, global or of TLB_HI's ASID (hit: the index; miss: P set,
+    the index kept); TLBINV clears every V; each logged.
+  - `syscall` joins cabi.rs's RUNTIME_LIBC (an `export fn syscall` would
+    take the C library's place).
+- **Q2-6, `#[repr(packed(N))]`** (2a38e1b; item 6):
+  - attrs.rs: `packed(N)` with N a power of two from 1 to 65536
+    (`align_arg`, with a note for packed); `attrs::Repr::packed` and
+    `StructDef::packed` are `Option<u128>` (Some(1) for `packed`); with
+    `align(N)` the same error as `packed` (Rust's E0587).
+  - Layout (types.rs `struct_layout`, `field_offsets`): each field at a
+    multiple of min(its alignment, N), the struct's alignment min(its
+    largest field's, N), its size a multiple of that (Rust's, C's `#pragma
+    pack(N)`). A `packed(N)` struct with N > 1 is an explicit LLVM layout
+    (`struct_explicit`: a packed LLVM struct with its padding written);
+    `packed(1)` keeps H's `<{ ... }>`.
+  - Misaligned fields: only a field aligned beyond N (check.rs
+    `misaligned`, lower.rs `field_ptr`, `aligned_copies`): its loads and
+    stores say `align 1`, a pointer or slice to it is refused (E0793);
+    a pointer to any other field is fine.
+  - DWARF members at most N-aligned (debuginfo.rs); hover shows
+    `#[repr(packed(N))]`; klc fmt keeps it.
+- **Q2-7, the heap for types aligned beyond 8** (29c2fcd; item 7):
+  - klrt.c: `heap_get(bytes, align)` is malloc for 8 or less, else the C
+    library's `posix_memalign` (glibc's, musl's, picolibc's); its blocks
+    go back with `free` as any other, so `free`, the leak count and the
+    checked allocator's table are unchanged. `kl_alloc_aligned(n, size,
+    align, loc)` (zeroed) and `kl_dyn_reserve_aligned(d, extra, size,
+    align, loc)`, whose growth takes a new aligned block, copies and frees
+    the old (realloc keeps only malloc's alignment); a checked build never
+    reallocs anyway (the old block stays, poisoned).
+  - Lowering: `alloc(T)`, `alloc([]T, n)` (lower.rs `alloc`), `append` to
+    a `[dyn]T` and `clone`'s copies of boxes, slices and `[dyn]`s
+    (`heap_alloc`) call the aligned functions only for a type aligned
+    beyond 8 (declared then), so every other program's IR is unchanged.
+  - H's refusals are gone: check.rs `heap_align`, names.rs
+    `dyn_overaligned`/`heap_overaligned`/`dyn_align_error` and
+    `Globals::dyn_align_reported`; tests/fail/dyn_overaligned became
+    tests/run/heap_aligned.
+  - `posix_memalign` joins cabi.rs's RUNTIME_LIBC.
+- **Q2-8, orderings and atomics on bool** (9e0784f; item 8):
+  - lib/atomic.kl (`use atomic;`, `use atomic.{Ordering};`): `pub enum
+    Ordering { Relaxed, Release, Acquire, AcqRel, SeqCst }` (Rust's order),
+    `#[intrinsic] fn fence(order)` and `compiler_fence(order)`, with doc
+    comments and a tested example.
+  - hir.rs: `AtomicOrder` (LLVM's names: monotonic, release, acquire,
+    acq_rel, seq_cst), `AtomicOrders` (the ordering, and a
+    `compare_exchange`'s on failure), `H::Atomic` gains them (`SEQ_CST`
+    when the program gives none); `AtomicOp::FetchNand`, `on_bool`.
+  - Checking (check.rs `atomic`, `atomic_orders`, `ordering_const`): an
+    operation takes its values, then optionally its ordering (one; a
+    `compare_exchange` both or neither); each a constant variant of
+    `atomic.Ordering` (checked with that type expected); Rust's
+    `invalid_atomic_ordering` rules in its words (a load not `Release` or
+    `AcqRel`, a store not `Acquire` or `AcqRel`, a failure ordering not
+    `Release` or `AcqRel`); `atomic.fence`/`compiler_fence` in
+    `intrinsic_ok` (a constant, not `Relaxed`). On a bool (a `shared var`,
+    an element of a shared array, `*bool`): `load`, `store`, `swap`,
+    `compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor`,
+    `fetch_nand`; the arithmetic is an error naming those.
+  - Lowering (lower.rs `atomic`): the ordering in each instruction
+    (`seq_cst` as before when none was given, so the IR of every earlier
+    program is byte-identical); a bool as an `i8` 0 or 1 (`zext` before,
+    `icmp ne 0` after); a bool's `fetch_nand` as Rust's AtomicBool does it,
+    `xor 1` when the value is true and `xchg 1` when false (LLVM's byte
+    `nand` would store 0xFE or 0xFF); `fetch_nand` on an integer is LLVM's
+    `nand`. The fences: `fence ORDER`, and `fence syncscope("singlethread")
+    ORDER` for `compiler_fence`.
+  - Tools: doc_builtins.rs's atomics entry and group (bool, `fetch_nand`,
+    the orderings), signature help for the atomic operations with and
+    without an ordering (lsp_sig.rs), the guide's chapters 10, 16 and 18.
+- **Q2-9** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §3's intrinsics, atomics and layout).
+
+Decisions for items 5–8 (**decided by Claude, for Graham to review**;
+the coordinator's are marked so), and why:
+
+- **Intrinsics named after the ISA, the TLB ones `unsafe` and bare metal
+  only** (coordinator's decision). All four are `unsafe`, TLBR and TLBP
+  too, though they only change TLB_HI/LO/INDEX: one rule for the TLB's
+  instructions, and they overwrite registers a TLB-miss handler relies
+  on. On the PC the mock models the TLB (32 entries, klausscc's
+  semantics), so `tlbp` and `tlbr` give real answers there and
+  tests/hw/cpu_tlb prints the same on the mock and klausscc.
+- **`syscall(n, a0, a1, a2, a3, a4, a5) -> i64`, all six arguments
+  always**: Kl has no variadic or optional arguments (Rust's
+  `libc::syscall` is variadic; the `syscalls` crate has `syscall0` to
+  `syscall6`); one function, as the instruction takes all six registers,
+  pass 0 for the rest. The **raw result** (a negative errno), as the
+  instruction (and the kernel ABI) gives it, not libc's -1 and `errno`.
+  `unsafe`: the kernel follows the pointers.
+- **`syscall` writes Kl's buffered stdout out first**, so a `write(1, ...)`
+  lands after what `print` wrote before it: output in order costs one
+  `fflush`, and the mock and the board then print alike.
+- **No `syscall` on bare metal**: SYSCALL raises an exception, Kl's
+  runtime installs no vector (the CPU parks), and Kl can't write an
+  exception handler; a program that installs its own vector from C can
+  raise it from C. A compile error is the safest; it can be lifted later
+  without breaking anything.
+- **On the PC the mock translates four calls**: `read`, `write`, `getpid`
+  and `gettid`, whose generic numbers (the board's table) differ from
+  x86-64's; every other number gives -38 (ENOSYS), what Linux gives for
+  an unknown one, so nothing unlisted reaches the PC's kernel; each call
+  is logged as a register access is. Passing numbers straight through
+  would run a different call on the PC; refusing would make such a program
+  untestable there.
+- **`packed(N)` as Rust and C** (coordinator's decision); N up to 65536,
+  H's largest alignment (Rust allows 2^29). A `packed(N)` struct holds
+  plain data only, as `packed` (one rule; generated code that assumes
+  alignment, `append`, slices' headers, tags, isn't reached through one),
+  and no `align(N)` type, as Rust's E0588. A possibly misaligned field is
+  accessed `align 1` (byte-wise), as H's, not `align N`: one mechanism,
+  always correct, at some cost for N > 1.
+- **The heap's alignment by `posix_memalign`** rather than over-allocating
+  inside klrt.c: all three C libraries have it, `free` takes its blocks,
+  so the free path, the leak count and the checked table needed no
+  change; the aligned functions are new symbols called only for
+  over-aligned types, so every other program's IR is byte-identical.
+  `String` needs nothing (its bytes are 1-aligned).
+- **Orderings in lib/atomic.kl** (coordinator's spelling and rules):
+  optional last arguments, constants, Rust's invalid combinations refused
+  in the words of rustc's `invalid_atomic_ordering` lint (Kl refuses at
+  compile time what Rust panics on at run time). A `compare_exchange`
+  takes both orderings or neither; a failure ordering stronger than the
+  success one is allowed (Rust 1.64). `use atomic.{Ordering};` works (the
+  checker expects the type, so `Ordering.X` resolves). `fence` and
+  `compiler_fence` are cheap and added; a `Relaxed` fence is an error
+  ("memory fences cannot have `Relaxed` ordering"); `cpu.fence()` stays.
+- **Atomic bools as Rust's AtomicBool**: `load`, `store`, `swap`,
+  `compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_nand`;
+  an `i8` holding 0 or 1, read back as `!= 0`; `fetch_nand` by a branch on
+  the value (as Rust does). `fetch_nand` was added to the integers too
+  (Rust has it; LLVM's `nand`). Not added: `fetch_not` (Rust 1.81;
+  `fetch_xor(true)` is the same), `fetch_update` (needs closures).
+- **The orderings change little on KlaussCPU, and the guide says so**:
+  one in-order core, `shared` accesses volatile, every read-modify-write
+  the same `__sync_*` call whatever its ordering (klausscpu-llvm, checked
+  with llc), fences only a compiler barrier (MEMBARRIER); an ordering
+  only lets the compiler move other memory accesses across a load or
+  store.
+
+Invariants for a reviewer to attack (items 5–8):
+
+12. Every recorded IR hash is unchanged: without an ordering an atomic
+    operation is `seq_cst` (and `seq_cst seq_cst` for `cmpxchg`) in the
+    same text; `kl_alloc`/`kl_dyn_reserve` are still what a type aligned
+    to 8 or less gets; `packed` (1) keeps `<{ ... }>`; the new intrinsics'
+    declarations appear only when used.
+13. A bool's atomic operation never stores anything but 0 or 1: stores,
+    swaps and `compare_exchange`'s new value are `zext i1`; `and`, `or`,
+    `xor` of 0/1 stay 0/1; `fetch_nand` is `xor 1` or `xchg 1`.
+14. A load never carries `release`/`acq_rel`, a store never
+    `acquire`/`acq_rel`, a `cmpxchg` failure never `release`/`acq_rel`; a
+    fence is never `monotonic` (LLVM rejects each).
+15. A field of a `packed(N)` struct is at a multiple of min(its alignment,
+    N); the struct's alignment is min(its largest field's, N); a field
+    aligned beyond N is the only one that may be misaligned, and is in
+    `under` (accessed `align 1`), refused as a view, copied in `==`.
+16. Every block from `posix_memalign` is given back by `free` (or kept,
+    poisoned, in a checked build); a `[dyn]` of an over-aligned type never
+    goes through `realloc`.
+17. SYSCALL is never emitted for bare metal, and the mock never passes a
+    number it didn't translate to the PC's kernel.
+
+Tests (items 5–8): tests/run/cpu_syscall (x86 and the board's Linux),
+packed_n, ffi_packed_n (with pack.c: `#pragma pack(2/4/8/16)`, nested,
+read and filled by C at odd addresses), heap_aligned (32- and
+4096-aligned: alloc, slices, `[dyn]` growth, clones in tuples, `Option`,
+variants; leak-checked), atomic_orderings (each operation with each valid
+ordering, both `compare_exchange` orderings, the fences), atomic_bool (the
+truth tables, the bytes in memory); tests/hw/cpu_tlb (the mock and
+klausscc), atomic_bool_irq (bare metal: a bool flipped and a `Relaxed`
+counter against a timer interrupt every 2003 cycles, an `Acquire` swap of
+a flag the handler sets with `Release`); tests/fail/cpu_tlb_linux,
+cpu_syscall_baremetal, packed_n_errors, atomic_order_errors, and
+layout_errors/atomic_errors updated (what is now allowed); tests/lsp
+`hardware_q2` and `atomics_q2`; tests/debug `lldb_packed`; tests/doc (the
+`cpu` page's new functions, the `atomic` page); fmt_tests
+`hardware_syntax`; lib/cpu.kl's and lib/atomic.kl's doc tests; the guide's
+new examples (chapters 14 and 16). Each on x86 (-O0, -O2, -g, checked),
+built for klausscpu-linux (normal and checked), and run bare metal on
+klausscc where its targets say.
+
+Known limitations (items 5–8): the TLB instructions are illegal on a
+bitstream without the TLB (the CPU stops), and no test turns translation
+on; `syscall` has no shorter forms, isn't on bare metal, and the mock
+knows four calls; a misaligned `packed(N)` field is accessed byte-wise even
+where N-wide accesses would do; an ordering must be a constant; no
+`fetch_not`; no atomics on f64 or C-like enums; the bare-metal board kit
+(tests/board-baremetal.sh) takes only examples, so the bare-metal TLB and
+atomic-bool tests run on klausscc, not the board.
+
+- **Q2-10, `every` under Linux: a one-shot timer for the next due
+  handler** (c5c6db5; item 9):
+  - Runtime (klrt.c `kl_every_start_several(n, ms, bodies, next)`,
+    `every_dispatch`, `every_arm`, `mono_ns`): a POSIX timer
+    (`timer_create(CLOCK_MONOTONIC)`, `SIGEV_SIGNAL` with SIGALRM, so
+    `critical`, `wait until`, the handler rules and `os.sleep_ms`'s
+    deadline loop are unchanged), armed one-shot with `TIMER_ABSTIME` for
+    the earliest deadline. The SIGALRM handler reads CLOCK_MONOTONIC once,
+    runs each due handler once (in deadline order, those due together in
+    declaration order), sets its next deadline to the last plus its period
+    (the first multiple after now when a whole period was missed), and
+    re-arms; a deadline already past fires again at once. `every_stop`
+    disarms it at exit. Deadlines are i64 nanoseconds.
+  - Lowering (lower.rs `every_dispatcher`, `start_handlers`): hosted,
+    several `every` give three tables, `@kl.every.ms` (the periods),
+    `@kl.every.bodies` (the bodies `kl_every_body.K`, in declaration order)
+    and `@kl.every.next` (room for the deadlines), and main calls
+    `kl_every_start_several`; no dispatcher in the IR, so no tick counters
+    and no artificial subprogram (the bodies, called through pointers, are
+    never inlined, so a breakpoint in one is hit at -O2 in its own frame,
+    under the runtime's `every_dispatch`). One `every` keeps
+    `kl_every_start` (setitimer), bare metal Q's gcd tick and dispatcher:
+    their IR is byte-identical.
+  - check.rs: the gcd warning (`every_tick_cost`) is gone. cabi.rs:
+    `timer_create` and `timer_settime` join RUNTIME_LIBC.
+  - Measured on x86 (tests/run/every_fast_tick's handlers, 7 ms and 11
+    ms, for 3003 ms): 663 SIGALRMs (strace), exactly 3003/7 = 429 and
+    3003/11 = 273 runs (429 + 273 less the 39 coincidences); 3003 signals
+    before. The same counts with 48 busy processes on the 24 CPUs.
+- **Q2-11, scientific notation** (4a1efb1; item 10's `{:e}`):
+  - klrt.c `kl_f64_sci(s, x, places, width)`, integer-only on N's exact
+    decimal: `places < 0` takes N's shortest digits (`dec_shortest`, as
+    `print`), otherwise the exact decimal rounded once at `places + 1`
+    significant digits (`dec_round`: to nearest, a tie to even, as
+    `kl_f64_fixed`; a carry to 10 moves the exponent); one digit, the
+    point and the rest, `e` and the exponent (`fmt_i64`: no `+`, no
+    leading zeros); zero is `0e0` (`-0e0`, `0.000e0`); NaN and the
+    infinities as `print`; right-aligned in `width` with spaces, into a
+    String or to stdout, as `kl_f64_fixed`. About 3.5 KiB of stack, no
+    allocation (handlers may use it); about 3500 instructions on
+    KlaussCPU (tools/float_cost.kl, on klausscc).
+  - lib/fmt.kl: `fmt.sci(&s, x, width)`, `fmt.print_sci(x, width)` (Rust's
+    `{:e}`), `fmt.sci_fixed(&s, x, places, width)`,
+    `fmt.print_sci_fixed(x, places, width)` (`{:.Ne}`; a panic above 65535
+    places, as `fixed`), with doc tests and a `klc test` test. As f64
+    functions of a library they are lowered only when used, so programs
+    using `fmt` keep their IR.
+  - Checked against rustc 1.99: every case of the brief, and 4000 random
+    f64s (random bits, short decimals, ties at the last place) with random
+    places 0..25, `{:e}`, `{:.Ne}` and `{:15e}`: identical
+    (~/.cache/kl-quick2-tmp/q2d/rs, gen.py).
+- **Q2-12, f64's constants** (c48c9e9; item 10's constants):
+  - check/float.rs: `F64_CONSTS` has all 19 of Rust's
+    `std::f64::consts` and f64's 7 float associated constants (26),
+    their values Rust's own (klc is Rust), so bit for bit Rust's;
+    `F64_INT_CONSTS` the 7 integer ones with Rust's types (`MANTISSA_DIGITS`,
+    `DIGITS`, `RADIX` u32; `MAX_EXP`, `MIN_EXP`, `MAX_10_EXP`, `MIN_10_EXP`
+    i32), each an `H::Int` of that type. `f64.TAU()` is "a constant, not a
+    function", with a quick fix removing the `()`.
+  - Tools: doc_builtins.rs has one entry per constant (`f64.PI: f64 =
+    3.141592653589793`, `f64.DIGITS: u32 = 15`, Rust's description), so
+    hover shows the one constant; completion after `f64.` lists them all
+    (the integer ones with their type as detail); klc doc's built-ins page
+    lists them in the f64 group, with doc tests.
+- **Q2-13** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's floating point, §3's interrupt handlers under Linux).
+
+Decisions for items 9 and 10 (**decided by Claude, for Graham to
+review**; the coordinator's are marked so), and why:
+
+- **A POSIX timer with absolute deadlines** (`timer_settime(...,
+  TIMER_ABSTIME, ...)` on CLOCK_MONOTONIC) rather than `setitimer`
+  re-armed with "deadline - now": no window between reading the clock and
+  arming, and the deadlines live on the clock the timer counts. It
+  signals the same SIGALRM, so nothing else in the runtime changed. Both
+  C libraries have it (glibc 2.34+ in libc; the board's musl: checked in
+  its libc.a), and the board's kernels are built with
+  CONFIG_POSIX_TIMERS=y (which `setitimer` needs too). If `timer_create`
+  fails the program says so and exits with 1.
+- **The dispatcher in the runtime**, not in klc's IR: the clock, the
+  deadline arithmetic and the timer are the runtime's business, and the
+  IR is only tables. A side effect: the bodies, called through pointers,
+  are never inlined, so Q's artificial debug subprogram isn't needed
+  under Linux (bare metal keeps it).
+- **Missed runs are lost, not made up** (the brief's first option): a
+  handler whose deadline passed a period or more ago runs once and moves
+  to the first multiple of its period after now. Catching up would run a
+  burst of back-to-back handlers after a stall (a debugger stop, a loaded
+  machine), repeating hardware actions and starving `main`, without
+  bound if a handler is slower than its period. It is also what one
+  `every` (an overrun SIGALRM is pending only once) and bare metal (a
+  latched interrupt) do, so all three behave alike.
+- **No drift**: each next deadline is the last plus the period, never
+  "now plus the period", so a late run doesn't move the later ones and the
+  handlers stay in step (the coordinator's requirement).
+- **Order: by deadline, ties in declaration order**. Handlers due at the
+  same time run in declaration order (the coordinator's, as before); a
+  late wake-up that finds handlers due at different times runs them in
+  the order of their deadlines, as a timely one would have, and as bare
+  metal's tick counting does after a late tick. (Declaration order there
+  would let a delay reorder them: tests/run/every_several's `ABAAB...`
+  would become `AAB...`.)
+- **One `every` stays periodic** (`setitimer`): Linux's interval timer
+  re-arms from its own expiry, not from when the signal was handled, so
+  it is already drift-free, one signal per period; its IR stays
+  byte-identical.
+- **The warning removed**: under Linux a signal comes only when a handler
+  is due, so the gcd no longer matters there; on bare metal a tick is an
+  interrupt and a few instructions, and it never warned there.
+- **Bare metal unchanged**: the timer has only TIMER_PERIOD, a period whose
+  write resets the counter (MMIO_MAP.md), no compare register and no
+  one-shot mode, so arming it for each next deadline would drift by the
+  cycles between the interrupt and the write, every time. The gcd tick
+  stays (an interrupt and a few instructions per tick).
+- **Names `fmt.sci` and `fmt.sci_fixed`** (with `print_` forms, as `fixed`):
+  `exp` would read as eˣ (`x.exp()` is f64's method), and "sci", for
+  scientific notation, is the form's usual name; `sci_fixed` is `sci` with a
+  fixed number of places, as `fixed` is. Two functions rather than one with
+  a sentinel `places` (a u64 in `fixed`): no hidden special value.
+- **No `{:E}`** (upper case): rare (C's `%E`), and it would add four more
+  functions; nor a `+` flag or another alignment (as `fixed` has none).
+- **The constants are Rust's stable ones**: all of `std::f64::consts` and
+  of f64's associated constants in Rust 1.99; the unstable ones
+  (`more_float_constants`: PHI, EGAMMA, SQRT_3, FRAC_1_SQRT_3,
+  FRAC_1_SQRT_PI, FRAC_1_SQRT_2PI) wait for Rust. The integer ones have
+  Rust's types, u32 and i32, so `let n: i64 = f64.DIGITS;` is an error as
+  in Rust (`as i64`). One reference entry per constant, so hover shows its
+  type and value.
+
+Invariants for a reviewer to attack (items 9 and 10):
+
+18. Every handler's deadline is always start + k × period for some k ≥ 1
+    (each change adds a positive multiple of the period); a handler never
+    runs before its deadline (the clock, monotonic, is read before the
+    comparison); in one wake-up each runs at most once (its new deadline is
+    after `now`).
+19. After `kl_every_start_several` and after every dispatch the timer is
+    armed for the minimum of the deadlines; at exit SIGALRM is blocked,
+    then the timer disarmed (the review's N1 reversed the two); nothing
+    else arms it.
+20. Only programs with several `every` change their IR, and only for the
+    two Linux targets; no program changes for the constants or for `fmt`
+    unless it uses the new names.
+21. `kl_f64_sci` pads by exactly the length it then writes (sign, one
+    digit, the point and `frac` digits when `frac > 0`, `e`, the
+    exponent's digits), for every value, special or not.
+22. `{:.Ne}` rounds the exact decimal of the f64 (at most 767 significant
+    digits, below DEC_MAX, so `trunc` is 0) once, at N + 1 digits, a tie to
+    even; `{:e}` prints exactly `print`'s digits.
+
+Tests (items 9 and 10): tests/run/every_fast_tick (no warning; a sleep
+with the signals coming), every_several (its comment), tests/debug
+`lldb_every` (the body's own frame under `every_dispatch`); tests/run/
+float_sci (the brief's cases and more, every target; each line rustc's
+output), float_sci_places (the 65535-places panic), float_consts (each
+constant printed, in scientific notation and as its bits, against Rust's;
+the integer ones' types; constants in a top-level `let`); tests/fail/
+float_const_errors; lib/fmt.kl's doc tests and `scientific` test; the
+language server's `floats` test (hover on a constant and an integer one,
+completion with types), the unit test `quick_fix_f64_constant_called`;
+the guide's chapter 2 example.
+
+Known limitations (items 9 and 10): under Linux several `every` need POSIX
+timers in the kernel (the board's have them); on bare metal they still
+tick at the gcd of their periods; a run missed by a period or more is
+lost on every target. No `{:E}`, no `+` flag or left alignment in `fmt`;
+f64's constants aren't patterns (Kl's `const`s aren't either); Rust's
+unstable constants are left out.
+
+- **Q2-14, calling C variadic functions** (91947be; item 11):
+  - Syntax: the token `...` (lexer.rs `DotDotDot`), last in an `extern fn`'s
+    parameters after at least one named one (parser.rs `variadic_dots`;
+    `ast::FnDecl::variadic`, `names::FnSig::variadic`, `hir::Func::variadic`);
+    on an `export fn` or a Kl function, first, or not last: errors.
+  - Checking (check/varargs.rs, from check.rs `named_call`): the named
+    parameters as before ("takes at least N arguments" when fewer), then
+    each further value checked without an expected type and promoted with
+    an `H::Cast` (bool, i8, i16, u8, u16 to i32); an untyped integer literal
+    checked as an i32 (an error naming `as i64`/`as u64` when it doesn't
+    fit), `null` as a `*raw u8`; every other type refused, with cabi.rs's
+    reason where it has one. borrow.rs `call` takes an argument beyond the
+    parameters as a parameter of its own type, so a view passed through
+    `...` is borrowed (and a `*T` may be written) for the call.
+  - names.rs `c_names`: C_VARIADIC's refusal only without `...` (a quick fix
+    adds `, ...`); two declarations of one C function agree on `...` too
+    (`show_sig` writes `fn(i32, ...) -> i64`).
+  - Lowering (lower.rs `c_call`): `declare RET @f(PARAMS, ...)`; the call
+    names the function type (`call signext i32 (ptr, ...) @printf(...)`,
+    the declaration's types without attributes), the named arguments as
+    before, then each value a scalar of its type with `cabi::vararg_ext`
+    (KlaussCPU: `signext` on every i32/u32; x86_64: none), as clang (checked
+    with x86_64 clang, klausscpu-clang and the bare-metal clang on
+    `printf("%d %f", i, d)` and a mixed `vf(n, ...)`); LLVM sets x86-64's
+    %al for the xmm arguments itself.
+  - Tools: hover and klc doc show `...`; signature help keeps `...` the
+    active parameter after the named ones; klc fmt spaces it as a
+    parameter.
+- **Q2-15, C globals** (996c2de; item 13):
+  - Syntax (parser.rs `extern_global_decl`, `at_extern_global`): `[pub]
+    extern let|var NAME: T;` (`extern` a word only before `fn`, `let`,
+    `var`); no type, or a value, is an error (the value's with a fix
+    removing it). `ast::GlobalDecl::extern_`, `names::GlobalSig::extern_`
+    (and `constant()`: a `let` that isn't extern), `hir::Global::extern_`.
+  - names.rs `c_globals`: the type plain C data (`cabi::problem` at
+    `Pos::Memory`, and no `*T`/`*const T`: "declare it `*raw u8`"); not
+    `errno` (thread-local; the hint names `__errno_location`), not a
+    runtime name, not a C function's symbol; two declarations of one C
+    global in different modules must have one C type. Attributes refused.
+  - check/c_globals.rs: the HIR declaration (an unused `()` value), and
+    `c_global` for every use of the name (check.rs's name lookup, also
+    `m.NAME`): `unsafe` needed (counted as a use of it), an error in a
+    top-level variable's value; `length_ok` refuses it as an array length,
+    the constant evaluator never sees one. An `extern let` is read-only by
+    the existing `let` rules (`&` gives `*const T`). The handler analysis
+    skips C globals (they can't be `shared`; `unsafe` is the promise).
+  - Lowering: `@NAME = external global T, align A`, once per C symbol;
+    `global_addr` gives `@NAME` for loads, stores and `&`. No debug
+    information (clang emits none for an `extern` declaration; lldb finds
+    the variable in C's DWARF: tests/debug `lldb_ffi`).
+  - Tools: hover `extern var counter: i32` and "C global `counter`: every
+    use needs `unsafe`"; rename refused (the name is C's symbol); klc doc
+    (`extern var`, a "C global" badge, no value); the grammars highlight
+    `extern` before `let`/`var` (VS Code extension 0.5.6).
+- **Q2-16, a Kl library for C** (3573c0e; item 14):
+  - `klc build --lib FILE.kl [FILE.c...] [-o OUT]` (main.rs; default
+    `libFILE.a` beside FILE.kl; `--emit-ll` gives its IR): driver.rs
+    `build_library` compiles the IR and runtime/klrt.c (the same `-D`
+    options as a program's, `runtime_defines`) and the C files, and
+    archives them (`archiver`: `KLC_AR`, else LLVM's `llvm-ar`, else `ar`);
+    the header goes beside it (`header_path`: `NAME.h` for `libNAME.a`).
+  - Checking (`CheckOptions::c_library`, `hir::Program::c_library`): no
+    `main` needed, and one is an error; `every` and `interrupt` are errors;
+    the handler and `wait until` analysis (`contexts`) takes the `export
+    fn`s as the entry points.
+  - Lowering: no C `main`; `@kl.lib.init`, which calls `kl_rt_init`, in
+    `@llvm.global_ctors` (an `.init_array` entry glibc and musl run before
+    `main`).
+  - src/cheader.rs: the header (include guard, `<stdbool.h>`,
+    `<stdint.h>`, `extern "C"` for C++), each export's prototype in C's
+    declarator syntax (`const int16_t (*row)[3]`), the structs used, before
+    their first use (a module's `shapes.Square` is `struct shapes_Square`;
+    `__attribute__((packed))`, `#pragma pack(N)`, `aligned(N)`), a pointer
+    to `u8` as `char *`, a raw pointer to what can't cross as `void *`, a
+    C-like enum as its tag's integer (commented), C keywords as names get a
+    `_`.
+  - Bare metal refused (`LIB_BAREMETAL`); `klc run --lib` and `klc test
+    --lib` (without `--doc`) are usage errors.
+  - tests/suite.rs `// c-main: FILE.c` (`link_c_main`): the library built
+    with `--lib` into its own directory (`libkl.a`, `kl.h`), the C program
+    compiled with `-Wall -Werror` and linked by the target's clang (with
+    `-lm`, `-static` for the board), then run (x86) or only built
+    (klausscpu-linux); `ir_unchanged` records the library's IR. The guide's
+    `c-main=NAME.c` blocks (tests/guide/mod.rs). tests/board.sh links them
+    with klausscpu-clang; board-native.sh builds tests/run/c_library with
+    the board's klc and clang.
+- **Q2-17** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's C interop).
+
+Decisions for items 11, 13 and 14 (**decided by Claude, for Graham to
+review**; the coordinator's are marked so), and why:
+
+- **`...` in Rust's place and C's promotions** (coordinator's decision):
+  Rust refuses narrow types through `...`; the brief asked for C's
+  promotions, which make `printf("%d", byte)` work as in C.
+- **An untyped integer literal is an `i32`** (the coordinator's
+  recommendation): C's `int`, what `%d` reads and Rust's literal fallback;
+  one that doesn't fit is an error asking for a type, never a silent `i64`
+  where C reads an `int` (the test's own `-3` read as a `long` showed what
+  that does: right at -O2, garbage at -O0).
+- **`null` is a `*raw u8`** (C's `NULL`, a `void *`): otherwise its type
+  would be unknown. A character literal is a `u8`, so an `int`, as C's
+  `'a'` is.
+- **C-like enums refused** through `...`, with a help `v as i64`: Kl's tags
+  are any integer type (`i64` by default), so a promotion rule would pass
+  an `int` or a `long` depending on the tag; an explicit cast says which.
+- **Structs refused through `...`** (C allows them): `va_arg` of a struct
+  follows ABI rules klc doesn't model; a pointer works everywhere.
+- **A view through `...` is borrowed for the call** as a parameter of its
+  type (a `*T` writable: C may write through it, as `%n` does).
+- **`print` and `printf` need no flush**: Kl's runtime writes `print`
+  through C's `stdout` (one buffer), so their order holds on every target
+  (bare metal: both unbuffered to the UART). Only while `every` handlers
+  run under Linux does Kl write straight to the file; the guide says to
+  `fflush(null)` after a `printf` then, rather than changing the runtime.
+- **`pub extern let/var` allowed**, as `pub extern fn`: a module's C
+  global used qualified (`m.counter`), its C name still bare; several
+  modules may declare one C global with one C type (one `declare`), as
+  with C functions.
+- **Plain data only, `*raw T` for pointers** (coordinator's list): a view
+  can't be stored in a global, and a C pointer may change under Kl; the
+  error suggests `*raw u8` for C's `const char *`.
+- **Every use `unsafe`, `extern let` read-only, LLVM `external global`
+  for both** (coordinator's decision for the first two): an `extern let`
+  may name a C variable C changes, so it isn't `constant` to LLVM, and
+  loads aren't volatile (Rust's extern statics aren't either).
+- **No `shared` C globals, and the handler analysis skips them**: a C
+  global can't be declared `shared` (C defines it; its accesses aren't
+  volatile), and since every use is `unsafe`, keeping it consistent
+  between a handler and `main` is the program's promise.
+- **`errno` refused** with a hint (`__errno_location`), other thread-local
+  C variables left to the documentation (klc can't see C's declaration).
+- **No DWARF for a C global from Kl**, as clang emits none for an `extern`
+  declaration: C's own debug information describes it, and lldb prints it
+  in a Kl frame (tests/debug `lldb_ffi`).
+- **`klc build --lib` makes a static archive** (coordinator's
+  recommendation; Rust's `staticlib`) with the runtime inside, so a C
+  program links one file (and `-lm` when Kl uses f64; the board's
+  `-static`).
+- **The runtime starts in a constructor** (the coordinator's "safest"
+  option): the C program needs no call; glibc and musl run `.init_array`
+  before `main`, and `kl_rt_init` (the checked stack bounds, the leak
+  report's `atexit`, the mock) is all Kl's `main` does before the
+  program, since Kl's top-level variables are constants in the data and
+  the board's MMIO file is opened on first use. `os.args()` is empty
+  (glibc passes argc/argv to constructors but musl doesn't).
+- **No handlers in a library** (`every`, `interrupt`: errors): the C
+  program owns the timer and signals; and **`fn main` is an error**
+  (rather than an ordinary function): `--lib` on a program is a mistake
+  worth catching, and renaming it is easy.
+- **A header is generated** (`NAME.h` beside `libNAME.a`): cheap, since
+  cabi.rs already decides each type's C shape; a pointer to `u8` is
+  `char *` (C's strings), a raw pointer to what can't cross `void *`.
+- **Bare metal refused**: klausscpu-runtime's crt0 runs no constructors
+  and halts when `main` returns (no leak report), and Kl's bare-metal
+  start-up (interrupt vectors) belongs to Kl's `main`.
+- **Panics exit the C program** with 101 after the message, as in a Kl
+  program; one Kl library per C program (each archive holds the runtime).
+
+Invariants for a reviewer to attack (items 11, 13 and 14):
+
+23. The IR of every program without `...`, `extern let/var` or `--lib` is
+    byte-identical (tests/ir.sums: only additions): a non-variadic extern's
+    `declare` and calls are unchanged (`call RET @f(...)`), the globals
+    loop and `@kl.g.` addresses are unchanged for Kl's globals, and `@main`
+    is emitted as before unless `c_library`.
+24. Every value past a variadic call's named parameters has a type
+    check/varargs.rs passed: an integer of 32 or 64 bits, an f64 or a
+    pointer, so `scalar_ll` and `vararg_ext` describe it as clang would
+    (an `i32`/`u32` `signext` on KlaussCPU, nothing on x86_64).
+25. A variadic call's named arguments are lowered by the same
+    `c_decl_parts` entries as a non-variadic call's, and its function type
+    is those entries' types without attributes, then `...`.
+26. A C global reaches the HIR only through `c_global`, which needs
+    `unsafe` and refuses a top-level variable's value; `constant()` is
+    false for it, so `const_global`, `const_deps_first` and `fold_const`
+    never evaluate one, and `length_ok` refuses it.
+27. Each C symbol has at most one `external global` in the IR, and none
+    equals a symbol the IR defines or declares otherwise (`reserved`, and
+    the extern/export fn check in `c_globals`).
+28. A library's IR has no `@main` and no handler tables, and exactly one
+    constructor, which calls `kl_rt_init` before any `export fn` can run
+    (C calls them after `.init_array`).
+29. The runtime in an archive is compiled with the `-D` options a program
+    with the same flags gets (`runtime_defines`, used by both), so a
+    `--checked` library's generated checks and its runtime agree.
+
+Tests (items 11, 13 and 14): tests/run/ffi_varargs (printf with each
+promoted type, snprintf, truncation, va.c's own `va_arg` readers of int,
+unsigned, long, double, pointers and strings, past the registers, a
+double named parameter, writable pointers; all three targets, checked),
+ffi_globals (integers, a `const char *`, f64, an array, structs, bool, a
+`const` C global as `extern let`, `&`, C's writes and Kl's, a module's
+`pub extern var` of the same C global; all three targets), c_library (a C
+program calling a library's exports and its module's: structs by value
+and pointer, a C string, f64 through a pointer, top-level state, the heap
+leak-checked, `os.args()` empty, the header's layouts checked by
+`_Static_assert` for a packed struct, nested arrays, an enum and a
+pointer to an array), c_library_panic; tests/fail/ffi_varargs_errors,
+ffi_varargs_syntax, ffi_variadic (now: declared without `...`),
+ffi_dup_names (`...` on one declaration only), ffi_globals_errors,
+lib_main, lib_every, lib_baremetal; tests/lsp `c_interop_q2`; tests/debug
+`lldb_ffi` (`target variable calls`); tests/doc (a `...` signature and a
+`pub extern var`); src/fmt_tests.rs `c_interop_q2`; src/lsp_tests.rs
+`quick_fix_variadic_dots`; the guide's chapter 13 examples (printf and a
+C variadic function, C globals, a library for C).
+
+Known limitations (items 11, 13 and 14): no structs, enums or strs
+through `...`, and Kl can't define a variadic function; `print` and
+`printf` interleave out of order while `every` handlers run under Linux
+(`fflush`); no thread-local C variables (`errno`), no `shared` C globals,
+their accesses aren't volatile (but in a `wait until`'s condition, since
+the review's m4); a library has no handlers or `os.args()`,
+isn't for bare metal, and a C program links one Kl library at most; the
+header gives a C-like enum as its tag's integer (no C `enum` of its
+variants).
+
+- **Q2-18, C unions and bitfields** (item 12: the language, its tools,
+  tests and the guide's chapters 13 and 18):
+  - Syntax (parser.rs `struct_decl`): `[pub] union Name { f: T, ... }`,
+    `union` a contextual word (an item only before a name, as Rust's; no
+    program, library or test used it as a name, and `let union = 3;` still
+    works); `ast::StructDecl::union` (the word's span). A field of a struct
+    or union may end in `bits N` (`ast::FieldDecl::bits`: C's `T name :
+    N;`), `bits` a word only there; `_: T bits N` is an unnamed bitfield.
+    Attributes before `union`; klc fmt needed nothing (its tokens).
+  - Declarations (src/cdata.rs, from names.rs's field step):
+    `StructDef::union`, `StructDef::bits` (each field's width, empty without
+    bitfields) and `StructDef::pads` (the unnamed ones: the number of fields
+    before each, T, N). `bit_width`: T an integer type or bool, N at most
+    T's bits (1 for bool), not 0 when named. `union_fields`: plain data (as
+    a packed struct's `plain`, aligned types allowed, no function values,
+    tuples or ranges), at least one field. `packed_bits`: no bitfields in a
+    packed struct or union.
+  - Layout (types.rs `c_layout`, used by `struct_layout` and
+    `field_offsets` for a union or a struct with bitfields, `c_laid`):
+    clang's Itanium/System V rules (RecordLayoutBuilder.cpp
+    `LayoutBitField`, the same on x86_64 and KlaussCPU, which sets no
+    bitfield options): a bitfield at the next free bit unless its bits
+    would leave the T-aligned unit of T's size holding that bit, then at
+    the next unit; zero-width aligns the next field to T; a named bitfield
+    aligns the struct as T, an unnamed one doesn't; an ordinary field at
+    the next byte, aligned; a union's fields all at 0 (a bitfield its whole
+    bytes). `bit_place`: a bitfield's first byte, shift, width and the 1 to
+    8 bytes holding it. Both kinds are explicit LLVM layouts (`LlLayouts`,
+    `struct_elems`): a union `%union.U = type <{ [N x i8] }>` with every
+    field at element 0 (so `field_ptr` gives the union's own address and
+    a field is loaded as its type), a bitfield struct its ordinary fields
+    as elements and the bitfields' bytes in the padding (their element
+    index `usize::MAX`, never used).
+  - Checking (check/cdata.rs): `union_access` (reading a union's field
+    needs `unsafe`, except as the place of `u.f = v`: check.rs sets
+    `union_store` for the outermost access of an assignment's place, taken
+    by the `A::Field` arm before its base is checked; `&u.f`, `u.f += 1`,
+    `u.f.x = 1` need `unsafe`); a union literal names exactly one field
+    (struct_lit); `union_compare` (no `==`/`!=` of a value holding a union;
+    orderings were already refused); struct patterns of a union refused,
+    and a pattern naming a bitfield; `bit_fits` (a literal written to a
+    bitfield, in a literal or an assignment, must fit its width and
+    signedness); `bitfield_no_view` (`&s.f`, and an atomic operation on
+    one); `offset_of` of a bitfield refused.
+  - Ownership: borrow.rs `Proj::Union`: a union's field is the union (a
+    path ends there, `Place::push` ignores further steps), so a view of
+    one field and a write of another conflict. Union fields own nothing
+    and hold no view, so own.rs needed nothing.
+  - Lowering (lower/cdata.rs): `bit_access`, `bit_read` (load `iK` of the
+    K/8 bytes at the first byte, align the largest power of two the
+    struct's alignment and the offset allow, 1 under `under`; `shl`/`ashr`
+    for a signed field, `lshr`/`and` for an unsigned one or bool; `trunc`,
+    `sext` or `zext` to the field's type), `bit_write` (the value cut to its
+    bits, shifted, merged into those bytes: `and` keep-mask, `or`), both
+    volatile in a `shared` place; lower.rs uses them for `H::Field` reads,
+    `Assign` and `CompoundAssign` to a bitfield and struct literals. A union
+    or bitfield struct literal is zeroed first (`llvm.memset`). Constants:
+    `c_laid_const` writes a union's bytes (`const_bytes` of its plain
+    data) and a bitfield struct's ordinary fields with the bitfields'
+    bytes in the padding. `memcmp_size` is None for both. The generated
+    `==` compares bitfields by value; printing reads them into a temporary
+    (print.rs) and prints a union `U { .. }`.
+  - C (cabi.rs needed nothing: `leaves` follows `field_offsets`, so a
+    union's eightbyte is SSE only when every scalar in it is an f64 and a
+    bitfield is an INTEGER leaf; KlaussCPU classifies by size alone):
+    unions and bitfield structs cross by value and pointer; cheader.rs
+    writes `union U { ... };`, `uint8_t mode : 3;`, `uint32_t : 0;`.
+  - DWARF (debuginfo.rs): a union is `DW_TAG_union_type` with members at
+    offset 0; a bitfield a member of its width at its bit offset,
+    `DIFlagBitField`, `extraData` its unit's offset (clang's form): lldb
+    shows `(u8:3) f.mode = 5`; kl_lldb.py needed nothing.
+  - Tools: hover (`union U { ... }`, `mode: u8 bits 3`, "bitfield of struct
+    `Flags`", unnamed ones in the struct's), completion (a bitfield's
+    detail `u8 bits 3`; `union` among the keywords), document symbols (a
+    union's detail `union`; no `_`), rename (`union` and `bits N` are
+    syntax, lsp_rename.rs `syntax_spans`), klc doc (`Kind::Union`, its own
+    "Unions" group, `bits N` in signatures and fields), the grammars (`union
+    Name`, `pub union`, `T bits N`; VS Code extension 0.5.7).
+- **Q2-19** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
+  §2's C interop).
+
+Decisions for item 12 (**decided by Claude, for Graham to review**; the
+coordinator's are marked so), and why:
+
+- **Rust's `union`, contextual** (coordinator's spelling and
+  recommendation): `union` is a keyword only before a name at item level,
+  as in Rust, so `union` stays usable as a name; nothing in the repository
+  used it as one.
+- **Union fields are plain data, without function values**: the packed
+  struct's rule (one rule for "C data"), but function values are refused
+  too: Kl's have no C type, and a union constant is written as its bytes,
+  which a function's address isn't. Tuples and ranges are refused (no C
+  layout). Aligned types are allowed (C allows them). **`bool` and C-like
+  enums are allowed, as Rust allows any `Copy` field**: reading one is
+  `unsafe` anyway, and the guide says a `bool` field must hold 0 or 1.
+- **Reading is `unsafe`, writing safe, `&u.f` `unsafe`** (coordinator's
+  rules; `&u.f` decided): Kl's `&` makes a view (Rust's reference), and a
+  reference to a union field is `unsafe` in Rust; Kl has no `&raw`. Only
+  the outermost `u.f = v` is a write: `u.f.x = v` and `u.f += 1` read the
+  field, `unsafe` (rustc's rule: only a store to exactly the union field is
+  safe).
+- **A union literal zeroes the bytes its field doesn't cover** (C leaves
+  them unspecified): reading a wider field after writing a narrow one then
+  gives defined bits, never LLVM's undef, and copies to C carry no
+  garbage. A bitfield struct's literal is zeroed too (its unnamed bits and
+  padding).
+- **No `match` on a union's fields** (coordinator's "simplest"): a union
+  can be bound by a name or `_`; `U { a }` is an error. No `==` and
+  ordering (coordinator's, as Rust), nor of a struct, tuple, array or
+  variant holding one.
+- **A union prints `U { .. }`**: Kl prints any value, but a union doesn't
+  know which field it holds, and its bytes may be another field's padding
+  (undefined in LLVM's terms); `{ .. }` is what Rust's hand-written
+  `Debug`s of unions print. lldb shows every field.
+- **The borrow checker takes a union as one place** (`Proj::Union`): its
+  fields alias, so a view of one conflicts with a write of another; nothing
+  inside a field is tracked separately (conservative, and plain data has
+  no owner inside to move).
+- **`#[repr(packed)]`, `packed(N)` and `align(N)` on a union**, as Rust
+  allows them: the layout is a few lines in `c_layout`, the misaligned
+  field rule (`under`) applies unchanged; such unions cross to C through
+  pointers only, as such structs do.
+- **Unions and bitfield structs cross to C by value** (coordinator's "if
+  cabi.rs can classify them correctly"): KlaussCPU's ABI classifies an
+  aggregate by its size alone, and x86_64's merge of a union's fields'
+  classes per eightbyte is what `sse_eightbytes` computes from `leaves`
+  (all fields at offset 0; a bitfield an integer leaf). Tested against
+  clang by tests/run/ffi_unions on all three targets (an SSE union, a
+  mixed one, a 3-byte one, a 40-byte one, bitfield structs, more arguments
+  than registers, C calling Kl's exports).
+- **C's anonymous unions are named fields** (coordinator's): Kl has no
+  anonymous members; the guide shows `p.body.n` for C's `p->n`.
+- **Bitfields are `name: T bits N`** (the coordinator's recommendation),
+  close to the device fields' `bit N`/`bits HI..LO` but with a width, not
+  positions: a C struct's bitfields get their places from the ABI, so the
+  spelling says only what C's declaration says (the type: C's storage
+  unit and signedness; the width). Zig spells a bit width with the type
+  (`u3`) in a `packed struct` laid out bit by bit, which isn't C's
+  layout; the `bitfield`/`modular-bitfield` crates use attributes or
+  `B3` types with explicit positions. `bits` after the type reads as C's
+  `: N` and is unambiguous (a field's type is followed by `,` or `}`).
+  **Unnamed ones are `_: T bits N`** (C's `T : N;`) and **zero-width `_:
+  T bits 0`** (C's `T : 0;`), Rust's `_` for "no name". A named zero-width
+  bitfield is an error (as in C), and so is one wider than its type.
+- **A value too wide for a bitfield is cut to its bits, as in C, in every
+  build** (the coordinator offered a checked-build panic): Kl's integer
+  arithmetic wraps and `as` cuts, so a narrowing assignment that cuts is
+  Kl's rule already; a panic only in checked builds would make one program
+  behave differently by build, and C writing the same struct cuts. **A
+  literal that doesn't fit is a compile error** (the coordinator's
+  recommendation): surely a mistake.
+- **Bitfields of `bool` and every integer type**, not of C-like enums (C
+  allows `enum E x : 3`; rare, and its signedness is the compiler's
+  choice): left out.
+- **A bitfield is read and written through only the bytes holding it**
+  (1 to 8, as one integer), never its whole declared unit: a neighbouring
+  ordinary field in the same unit is never rewritten (C11's memory model:
+  only adjacent bitfields share a memory location), which matters for a
+  `shared` struct an interrupt handler writes.
+- **No bitfields in packed structs** (refused): GCC and clang lay packed
+  bitfields out bit after bit with rules of their own, and a field could
+  then span 9 bytes; rare in C headers. **Bitfields in unions are
+  allowed** (each at bit 0; C allows them).
+- **No patterns naming a bitfield** (refused, `..` passes over one): a
+  pattern binds a part by its address when matched through a view, which
+  a bitfield hasn't; reading `s.f` is the way.
+
+Invariants for a reviewer to attack (item 12):
+
+30. The IR of every program without a union or bitfield is byte-identical
+    (tests/ir.sums only added to, but for the deliberate change of
+    tests/run/c_library, whose program gained a union and bitfields):
+    `c_laid()` is false for every other struct, so `struct_layout`,
+    `field_offsets`, `LlLayouts`, `struct_body`, constants, `==`, printing
+    and DWARF take their old paths.
+31. `c_layout` is clang's layout: every named bitfield's bits lie inside
+    one T-aligned unit of T's size, so `bit_place.bytes` is 1 to 8 and the
+    bytes are inside the struct; checked by a fuzzer (~/.cache/
+    kl-quick2-tmp/f/fuzz.py: random structs and unions of bitfields,
+    unnamed and zero-width ones, ordinary fields, arrays and nested
+    aggregates) against clang on the PC (sizes, alignments, each field's
+    bytes after a write of its extreme values, and its value read back)
+    at -O0, -O2 and checked, and clang's record layouts on x86_64 and
+    KlaussCPU (identical for all of them): 510 programs, no difference.
+32. A bitfield write changes only the field's bits (the keep-mask is the
+    complement of the field's bits within the K bits loaded), and a read
+    of a signed field sign-extends from its top bit.
+33. No `field_ptr` reaches a bitfield (its element index is `usize::MAX`):
+    reads, writes, literals, `==` and printing go through `bit_access`;
+    `&`, atomics, patterns and `offset_of` are refused in the checker.
+34. Reading a union's field outside `unsafe` is always an error: every
+    `H::Field` of a union made from source passes the `A::Field` arm's
+    `union_access` (assignment's outermost place excepted); patterns of a
+    union are refused.
+35. A union constant's bytes come from plain data only (`union_fields`
+    refuses everything `const_bytes` can't write).
+
+Tests (item 12): tests/run/ffi_unions (cdata.c: C's sizeof, _Alignof and
+offsetof against Kl's; C fills a bitfield struct, a struct with a field
+moved to the next unit, signed fields and a zero-width one, a struct with
+an anonymous union; C checks Kl's values; unions and bitfield structs by
+value both ways, an SSE union, past the registers, C calling Kl's
+exports; all three targets, checked), unions_bitfields (literals zeroed,
+reinterpretation, unions in structs, arrays, tuples, `Option`s, variants,
+constants, through pointers, packed and aligned, methods; bitfields of
+every width and signedness, cutting, compound assignment, `==`, in a
+packed struct (misaligned, byte-wise), in a union, constants; all three
+targets), c_library (a union by value and a bitfield struct through a
+pointer, the header's layouts checked by `_Static_assert`); tests/fail/
+union_decl_errors, union_errors; tests/lsp `unions_q2`; tests/debug
+`lldb_unions`; tests/doc (a `pub union` and a bitfield struct);
+src/fmt_tests.rs `unions_bitfields_q2`; the guide's chapter 13 examples
+(an anonymous C union, a union by value, bitfields, the `unsafe` error).
+
+Known limitations (item 12): no anonymous unions or structs (name the
+field); no bitfields in packed structs or of C-like enum types; no
+patterns of a union's fields or naming a bitfield; a union prints `U { ..
+}`; the borrow checker tracks a union as one place.
+
+**The review's fixes** (2026-11-25; two independent reviews,
+~/.cache/kl-quick2-review: lang.md, the patterns, ranges, `every` and
+floating point, 2 MINOR and 5 NIT; sys.md, the hardware and C interop
+items, 1 MAJOR, 5 MINOR and 6 NIT; each finding reproduced before fixing,
+each fix with a regression test from its repro):
+
+- **MAJOR (sys M1), Q2-21 1bc74c1**: `use cpu;` with `use atomic;` (even
+  `use atomic.{Ordering};` alone) didn't compile on any target: names.rs
+  `c_names` took `#[intrinsic]` functions as C symbols, so lib/cpu.kl's
+  `fence()` and lib/atomic.kl's `fence(order)` were "the C function
+  `fence` declared twice with different types", and Q2's `syscall`,
+  `tlbwi`, `tlbr`, `tlbp`, `tlbinv` clashed with a program's own `extern
+  fn` of the name. README's hardware example was such a program.
+  Intrinsics are skipped there now (they have no C symbol; `c_globals`
+  already skipped them). tests/run/cpu_atomic_names (both libraries, C
+  functions named `fence` and `tlbp`; x86 and bare metal),
+  cpu_syscall_extern (the C library's `syscall` beside `cpu.syscall`);
+  tests/suite.rs `readme_programs` compiles README.md's programs (its
+  blocks with `fn main`, but the side-by-side illustrations), so README
+  can't drift again.
+- **sys m1, m2, Q2-22 fca1928** (the `--lib` header): a `*const`'s
+  `const` went in front of the whole declarator, so `*const *raw u8` was
+  `const char **` (C needs `char *const *`) and `*const [4]*raw u8`
+  `const char *(*)[4]`: C callers failed under `-Wall -Werror`.
+  cheader.rs `decl_q` puts it on the level it qualifies. `packed(N)` with
+  N > 16 wrote `#pragma pack(push, N)`, which C compilers ignore (and
+  then `pack(pop)` fails): a packed struct holds no `align(N)` type, so
+  its fields are at most 8-aligned and `pack(16)` (written, with a
+  comment) is its layout. tests/run/c_library_header (app.c passes
+  `char **`, `char *(*)[4]`, `char *(*)[2]`, `int ***` without casts;
+  packed(32) and packed(2) checked by `_Static_assert`).
+- **sys m3, Q2-22**: `klc build --lib X.kl X.c` overwrote the C helper's
+  own `X.h`. Decided by Claude, for Graham to review: klc writes the
+  header only over a file whose first line is its own ("made by klc
+  build --lib"); otherwise it stops before building anything, naming the
+  file and `-o DIR/libNAME.a`. Refusing is the safe side (cargo and
+  rustc never write over a source file either); a flag to force it
+  wasn't added (rename or `-o`). tests/suite.rs `lib_header_cli`.
+- **sys n1, Q2-22**: the header from C++. Decided by Claude, for Graham
+  to review: it is C++-ready (it already had `extern "C"`): `_Noreturn`
+  became `KL_NORETURN`, defined as `[[noreturn]]` in C++ and `_Noreturn`
+  in C, and C++'s keywords (C++20's, with the alternative tokens) join
+  C's as names given a `_`, as cbindgen does; so a C program sees a field
+  `new` as `new_` too (one header for both languages). tests/run/
+  c_library_cpp (app.cpp, compiled as C++ by the target's clang).
+- **sys m4, Q2-23 5d98a08**: `wait until flag == 1` on an `extern var`
+  that a C signal handler sets never ended at -O2: a C global's loads are
+  plain (as a Rust extern static's) and LLVM hoisted it. Decided by
+  Claude, for Graham to review: in a `wait until`'s condition the reads of
+  C globals are volatile (`H::WaitPoll`, a polling `wait until` whose
+  condition reads one; lower.rs `c_volatile`, also in `H::WaitShared`'s
+  condition), since waiting for something asynchronous is what the
+  construct means; everywhere else they stay ordinary loads (Rust's
+  rule, and what `extern let` promised), which the guide's chapter 13 now
+  says, with the ways to read one afresh (a raw pointer, an atomic
+  `load`). The alternative, an error for a C global in `wait until`,
+  would refuse the one place where the meaning is unambiguous.
+  tests/run/ffi_wait_c_global (a SIGPROF handler in C sets an int and a
+  struct's fields; -O0 and -O2; x86 and the board's Linux).
+- **sys m5, Q2-24 5402f72**: the mock kept `mtsr` values whole, so
+  `mfsr` after `mtsr` of a TLB register (and TLBP's log) differed from
+  klausscc and the board. `kl_cpu_mtsr` keeps klausscc's bits: TLB_HI
+  0xFFFF01FF, TLB_LO 0x07FF000F, TLB_INDEX 0x8000001F, ASID 8 bits, TLBVEC
+  4-aligned (the walker registers aren't modelled). tests/hw/cpu_tlb
+  reads each back after writing all ones (its hashes change).
+- **lang M1, Q2-25 11ed95a**: a `RangeInclusive`'s `start()` and `end()`
+  were the fields themselves, places, so `r.end() = 5`, `r.start() += 7`,
+  `p.start() = 100` and `&r.end()` compiled, against invariant 10. They
+  give values now (a block whose tail is the field: the IR is unchanged),
+  so assignment is Rust's E0070 "invalid left-hand side of assignment"
+  and `&` a temporary's error, as for any call. tests/fail/
+  range_inclusive_ends.
+- **lang M2, Q2-26 2cda088**: through a writable view, `x @ Some(_) if
+  set(x)` could replace or empty the value in the guard and change the
+  variant the match was testing (a `Some` took the `None` arm), against
+  chapter 6's "no guard can change it". As Rust (E0594: "variables bound
+  in patterns are immutable until the end of the pattern guard"), an `@`
+  binding of the whole value is read-only while the guard is checked (its
+  local is `*const T` there, `*T` again for the body), with a note saying
+  why. Bindings of payloads keep their rule (a guard may change a payload
+  it bound). tests/fail/at_guard_read_only, tests/run/at_guard_views.
+- **lang N2, Q2-26**: through a writable view, x was read-only whenever p
+  bound any name, even a copy (`x @ Msg.Say(_, n)`, n: i64), which Rust
+  accepts (`ref mut x @ Msg::Say(_, n)`). x stays writable when none of
+  p's names is a view; the borrow graph's `bind` reads the copies before
+  it borrows the views, as the code does; ide.rs `retype` keeps hover
+  right. tests/run/at_guard_views.
+- **lang N1, Q2-27 8767714**: `every_stop` disarmed the timer before
+  blocking SIGALRM, so a signal pending at exit could run a body and
+  re-arm the timer; it blocks first now (invariant 19 corrected). A
+  narrow race the review didn't reproduce: no test.
+- **lang N3, Q2-27**: `n..=9` (a name as the lower bound) gets the
+  bounds' error, not "expected `=>`"; a bound in parentheses (`0..=(9)`,
+  `(10)..20`) is Rust's error with a fix removing them (was "inclusive
+  range with no end"); `a...b` is Rust's E0783 with a fix to `..=`.
+  tests/fail/range_pattern_bounds, lsp_tests.rs
+  `quick_fix_range_pattern_bounds`.
+- **lang N4, Q2-27**: `Range { .. }`/`RangeInclusive { .. }` as a struct
+  pattern or literal say what to write instead (was "unknown struct").
+  tests/fail/range_value_struct.
+- **lang N5, Q2-27**: `xs[r]` with a range value has a help
+  (`xs[r.start..r.end]`); the `if let` note names ranges (a full range
+  tests nothing); the panic block after arms covering every integer no
+  longer speaks of "a variant's tag" (kept as a panic, not LLVM's
+  `unreachable`: a safety net against a coverage bug costs a string).
+  tests/run/range_patterns and range_overlap change their IR (the text).
+- **sys n2, n3, Q2-28 ae40340**: an expression of integer literals only
+  through `...` (`1 + 2`, `1 << 40`) went as an i64, so `printf("%d", 1
+  << 40)` printed 0. Its value is computed exactly (varargs.rs
+  `const_int`): it is an i32 when it fits, as a literal is (Rust's
+  fallback types it i32), else the literal's error with `(1 << 40) as
+  i64`. A hex, octal or binary literal that fits in 32 unsigned bits gets
+  `as u32` in the help (C's `unsigned int`, `%u`/`%x`), a decimal one `as
+  i64` (C's `long`), the literal shown as written. tests/fail/
+  ffi_varargs_untyped, tests/run/ffi_varargs_exprs.
+- **sys n4, Q2-28**: "union `U` contains itself" (was "struct"), with a
+  raw pointer as the way out; "1 bit of i8"; a bitfield width too large
+  for 64 bits is the lexer's error only. tests/fail/union_decl_wording.
+- **sys n5, Q2-28**: lib/cpu.kl's TLB example failed `klc test --doc
+  --lib` on the board's Linux (the TLB instructions are compile errors
+  there). A doc example may now say ```` ```kl targets=x86,baremetal ````
+  (the guide's words); `klc test --doc` skips it on other machines
+  (`skip`, and `, K skipped` in the summary). tests/doc's `targets=` case.
+- **sys n6, recorded (decided by Claude, for Graham to review)**: a
+  program with its own module file `atomic.kl` (`use atomic;`) built
+  before Q2 and now gets "`use atomic;` is ambiguous: there is a file
+  `atomic.kl`, and klc has a built-in library `atomic`" (help: rename the
+  file). That is klc's rule for every built-in library since modules came
+  in (modules.rs: a program's file never silently shadows a library, nor
+  the reverse), so it stays: Q2's one compatibility break of this kind, listed here and in
+  README's Q2 section. A program named `atomic.kl` itself (`klc run
+  atomic.kl`) isn't affected.
+
+Status: built on branch `quick2` (Q2-1 to Q2-20), reviewed, and the
+review's findings fixed (Q2-21 to Q2-29, above): `cargo test` 4937/4937
+and 90 unit tests, debug and release (4866 and 89 before the fixes);
+editors/vscode-test 108/108 (47 + 13 unit, 48 end to end; the extension
+unchanged); tests/ir.sums: every hash recorded before Q2 unchanged but
+those listed below (Final); of the review's fixes, only Q2's own
+tests/hw/cpu_tlb (m5: its program grew), tests/run/range_patterns and
+range_overlap (N5: the panic's text after a full integer cover) changed,
+17 lines of the new programs added. The board kits rebuilt from the clean
+tree after Q2-29 (tests/board.sh normal and `KL_CHECKED=1`,
+tests/board-baremetal.sh normal and checked, target/kl-native.tar.gz).
+Still to do: the board run, the merge.
+
+The history before the review: Q2-1 and Q2-2 (items 1–3) built:
+`cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
+before Q2); editors unchanged (`@`, `..` and `..=` were already
+operators in both grammars), so no vscode-test run or extension bump;
+tests/ir.sums: every recorded hash unchanged, the 12 lines of the four
+new run programs added. Q2-3 and Q2-4 (item 4, range values) built:
+`cargo test` 4584/4584 and 85 unit tests, debug and release;
+editors/vscode-test 108/108 (extension 0.5.5: the grammars and
+kl_lldb.py); tests/ir.sums: every recorded hash unchanged, the 6 lines of
+the two new run programs (range_values, range_len_panic) added. Q2-5 to
+Q2-9 (items 5–8, the hardware items) built: `cargo test` 4702/4702 and 85
+unit tests, debug and release; editors unchanged (no new keywords; the
+extension not bumped), so no vscode-test run; tests/ir.sums: every
+recorded hash unchanged, 20 lines of the new run and hw programs
+added. Q2-10 to Q2-13 (items 9 and 10: `every` under Linux, `{:e}` and
+the f64 constants) built: `cargo test` 4744/4744 and 86 unit tests, debug
+and release; editors unchanged (no new keywords or types; the extension
+not bumped), so no vscode-test run; tests/ir.sums: deliberately changed,
+the two Linux lines of each program with several `every`
+(tests/run/every_several, and every_fast_tick, whose program also
+changed; its klausscpu-none line went, the program now using `os`); 9
+lines of the new run programs added; every other recorded hash
+unchanged. Q2-14 to Q2-17 (items 11, 13 and 14: C variadic
+functions, C globals, a Kl library for C) built: `cargo test` 4818/4818
+and 88 unit tests, debug and release; editors/vscode-test 108/108
+(extension 0.5.6: `extern` before `let`/`var` in both grammars);
+tests/ir.sums: every recorded hash unchanged, 10 lines of the new run
+programs added (ffi_varargs and ffi_globals on three targets, the two
+libraries on the two Linux targets). tests/board.sh (x86 variant, its
+check.sh run on the PC: c_library, c_library_panic, ffi_globals and
+ffi_varargs pass) builds the libraries' C programs; the board kits were
+not built by this part. Q2-18 and Q2-19 (item 12, C unions and
+bitfields) built: `cargo test` 4866/4866 and 89 unit tests, debug and
+release; editors/vscode-test 108/108 (extension 0.5.7: `union` and `bits`
+in both grammars); tests/ir.sums: every recorded hash unchanged but
+tests/run/c_library's two (deliberately: its program gained a union and a
+bitfield struct), 6 lines of the new run programs added (ffi_unions and
+unions_bitfields on three targets). With item 12 every item of the brief
+is built.
+
+Final (Q2-20, on the clean tree after Q2-19): `cargo test` 4866/4866 and
+89 unit tests, debug and release (4483 and 83 before Q2);
+editors/vscode-test 108/108 (47 + 13 unit, 48 end to end; extension
+0.5.7); tests/ir.sums: every hash recorded before Q2 unchanged but the
+Linux lines of tests/run/every_several and every_fast_tick (item 9's
+one-shot timer; every_fast_tick's program also changed and its bare-metal
+line went) and tests/run/c_library's two (a program of Q2's own, changed
+in Q2-18); the new programs added. The board kits built from the clean
+tree, not run: tests/board.sh 540 programs, normal and `KL_CHECKED=1`;
+tests/board-baremetal.sh 11 demos, normal and checked;
+tests/board-native.sh's target/kl-native.tar.gz (with the board's rustc;
+check.sh's counts are derived, and it builds and links tests/run/c_library
+with `--lib` on the board). Still to do: an independent review, the board
+run, the merge.

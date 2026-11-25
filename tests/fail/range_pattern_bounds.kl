@@ -1,0 +1,23 @@
+// The review of milestone Q2 (N3): a range pattern's bounds, written as
+// they can't be. A name as the lower bound gets the bounds' error (it was
+// "expected `=>`", the name taken as a binding); a bound in parentheses
+// is Rust's error, with a fix removing them (it was "inclusive range with
+// no end"); `a...b` is Rust's old spelling of `a..=b` (E0783), with a fix.
+fn main() {
+    let n: i64 = 5;
+    let lo = 1;
+    match n {
+        lo..=9 => {}
+        0..=(9) => {}
+        (10)..20 => {}
+        30...39 => {}
+        _ => {}
+    }
+}
+
+// error: range_pattern_bounds.kl:10:9: error: a range pattern's bounds are integer or character literals, or `T.MIN` and `T.MAX`
+// error: range_pattern_bounds.kl:11:13: error: a range pattern's bound can't be in parentheses
+// error: range_pattern_bounds.kl:12:9: error: a range pattern's bound can't be in parentheses
+// error: range_pattern_bounds.kl:13:11: error: `...` range patterns are written `..=`
+// no-error: expected `=>`
+// no-error: inclusive range with no end

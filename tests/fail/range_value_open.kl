@@ -1,0 +1,7 @@
+// A range value (milestone Q2) needs its end: Kl has no `a..` values
+// (Rust's RangeFrom); in a `for` loop's head as well.
+fn main() {
+    for i in 5.. {}
+}
+
+// error: range_value_open.kl:4:15: error: a range value needs its end: Kl has no `a..` values (Rust's `RangeFrom`)

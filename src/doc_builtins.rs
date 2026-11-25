@@ -36,12 +36,12 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "layout",
         "Memory layout",
-        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
+        "The size, alignment and field offsets klc gives a type, the same on every target and, for a struct that crosses to C, the same as C's: compile-time integers, usable in constants and array lengths (not in a struct's or enum's own array lengths, which are worked out before the layouts). `#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` change a struct's layout. The guide's chapter 14.",
     ),
     (
         "atomics",
         "Atomic operations",
-        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer variable (or an element of a shared array) or through a pointer to an integer: Rust's names, sequentially consistent (Kl has no weaker orderings). On KlaussCPU each is a call of `__sync_*`: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 16.",
+        "Read-modify-writes that no interrupt handler (or signal handler under Linux) can come between, on a `shared` integer or bool variable (or an element of a shared array) or through a pointer to one: Rust's names, sequentially consistent unless given one of `atomic.Ordering`'s weaker orderings (lib/atomic.kl). On KlaussCPU each read-modify-write is a call of `__sync_*`, whatever the ordering: musl's LR/SC loops under Linux, klausscpu-runtime's (interrupts off) on bare metal. The guide's chapter 16.",
     ),
     (
         "option",
@@ -59,7 +59,11 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
         "f64",
         "`f64` is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU, which has no FPU (compiler-rt's routines: an add or multiply costs about a hundred instructions). Its methods are Rust's. Those IEEE defines exactly (arithmetic, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `abs`, `min`, `max`, `powi`, the conversions) give the same bits on every target; the C library's (`sin`, `exp`, `ln`, `pow`, ...) may differ in the last bit between glibc, musl and picolibc, and between -O0 and -O2 (LLVM computes a call on constants with the PC's libm). The guide's chapter 2.",
     ),
-    ("loops", "Ranges in loops", "A `for` loop runs over a range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself). In parentheses, the range takes adapters in any order and number. A range is a `for` loop's sequence only: Kl has no range values. The guide's chapter 3."),
+    (
+        "loops",
+        "Ranges",
+        "A range of integers, `lo..hi` (to before `hi`) or `lo..=hi` (to `hi` itself), is a value of type `Range<T>` or `RangeInclusive<T>` (T the ends' integer type), plain data copied as an integer is. A `for` loop runs over one, also with the adapters `.rev()` and `.step_by(k)` in any order and number; the adapters make no value of their own (Kl has no iterator values). Printed as Rust's `Debug` does, `0..10`. The guide's chapter 3.",
+    ),
     ("types", "Types", "Kl's built-in types. The guide's chapter 2 and the reference chapter's table."),
 ];
 
@@ -400,8 +404,8 @@ assert_eq(s[1..=2], \"el\");
         group: "loops",
         id: "method.range.rev",
         names: &["rev", "range.rev"],
-        sig: "for i in (lo..hi).rev() { ... }",
-        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0.
+        sig: "for i in (lo..hi).rev() { ... }\nfor i in r.rev() { ... }",
+        doc: "The range the other way round: from its last value down to its first. `(0..5).rev()` gives 4, 3, 2, 1, 0. Only as a `for` loop's sequence, on a range in parentheses or a range value (`r.rev()`): it makes no value of its own.
 
 ```kl
 var sum = 0;
@@ -415,8 +419,8 @@ assert_eq(sum, 4321);
         group: "loops",
         id: "method.range.step_by",
         names: &["step_by", "range.step_by"],
-        sig: "for i in (lo..hi).step_by(k) { ... }",
-        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value.
+        sig: "for i in (lo..hi).step_by(k) { ... }\nfor i in r.step_by(k) { ... }",
+        doc: "Every k-th value of the range, starting with its first: `(0..10).step_by(3)` gives 0, 3, 6, 9. A step of 0 (or below) panics. The values never pass the range's end, even near an integer type's limits: `(250..=255).step_by(2)` on a u8 gives 250, 252, 254. After `.rev()` it steps down from the last value. Only as a `for` loop's sequence, as `.rev()`.
 
 ```kl
 var n = 0;
@@ -424,6 +428,90 @@ for i in (0..10).step_by(3) {
     n += i;
 }
 assert_eq(n, 18);
+```",
+    },
+    // ---- range values (milestone Q2) --------------------------------------
+    Builtin {
+        group: "loops",
+        id: "type.Range",
+        names: &["Range", "Range<T>"],
+        sig: "struct Range<T> { start: T, end: T }",
+        doc: "The values of `a..b`: from `start` up to before `end`, T an integer type (the ends' type: a literal takes the other end's, else i64). Its fields `start` and `end` are read and written as a struct's. Plain data: copied, never moved, so `for i in r` leaves `r` as it was. `==` compares both ends; `print` writes `0..10`. Not across C.
+
+```kl
+var r = 2..5;
+assert_eq(r.len(), 3);
+r.end = 10;
+assert(r.contains(9));
+assert_eq(format(r), \"2..10\");
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "type.RangeInclusive",
+        names: &["RangeInclusive", "RangeInclusive<T>"],
+        sig: "RangeInclusive<T>",
+        doc: "The values of `a..=b`: from its start up to its end, both included, so `0..=u8.MAX` holds every u8. As in Rust its ends are read by the methods `start()` and `end()` (it has no public fields). Plain data, compared with `==` and printed as `0..=10`, as a `Range` is.
+
+```kl
+let r = 1..=3;
+assert_eq(r.end(), 3);
+assert_eq(r.len(), 3);
+assert_eq(format(r), \"1..=3\");
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "field.Range.start",
+        names: &["Range.start", "Range.end"],
+        sig: "r.start: T\nr.end: T",
+        doc: "A `Range`'s first value and the value it stops before: fields, readable, and assignable in a `var`.",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.RangeInclusive.start",
+        names: &["RangeInclusive.start"],
+        sig: "fn start(self) -> T",
+        doc: "A `RangeInclusive`'s first value.",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.RangeInclusive.end",
+        names: &["RangeInclusive.end"],
+        sig: "fn end(self) -> T",
+        doc: "A `RangeInclusive`'s last value.",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.Range.contains",
+        names: &["Range.contains", "RangeInclusive.contains"],
+        sig: "fn contains(self, x: T) -> bool",
+        doc: "Is `x` in the range: `start <= x && x < end` (`x <= end` for `..=`)?
+
+```kl
+let digits = 0..=9;
+assert(digits.contains(9));
+assert(!(0..9).contains(9));
+```",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.Range.is_empty",
+        names: &["Range.is_empty", "RangeInclusive.is_empty"],
+        sig: "fn is_empty(self) -> bool",
+        doc: "Has the range no values: `start >= end` (`start > end` for `..=`)?",
+    },
+    Builtin {
+        group: "loops",
+        id: "method.Range.len",
+        names: &["Range.len", "RangeInclusive.len"],
+        sig: "fn len(self) -> u64",
+        doc: "How many values the range has, as a u64 whatever T is (0 when empty), worked out without overflow even for `i64.MIN..i64.MAX`. A `RangeInclusive` of every value of a 64-bit type (`0..=u64.MAX`) has 2^64, one more than a u64 holds: its `len()` panics, in every build.
+
+```kl
+assert_eq((-3..3).len(), 6);
+assert_eq((5..=5).len(), 1);
+assert_eq((i8.MIN..=i8.MAX).len(), 256);
 ```",
     },
     // ---- types -----------------------------------------------------------
@@ -483,13 +571,53 @@ assert_eq(n, 18);
         sig: "f64.from_bits(bits: u64) -> f64",
         doc: "The f64 with these IEEE 754 bits (`f64.from_bits(0x3FF0000000000000)` is `1.0`).",
     },
-    Builtin {
-        group: "float",
-        id: "const.f64",
-        names: &["f64.INFINITY", "f64.NEG_INFINITY", "f64.NAN", "f64.MAX", "f64.MIN", "f64.MIN_POSITIVE", "f64.EPSILON", "f64.PI", "f64.TAU", "f64.E", "f64.SQRT_2", "f64.LN_2", "f64.LN_10"],
-        sig: "f64.INFINITY f64.NEG_INFINITY f64.NAN f64.MAX f64.MIN f64.MIN_POSITIVE f64.EPSILON\nf64.PI f64.TAU f64.E f64.SQRT_2 f64.LN_2 f64.LN_10",
-        doc: "f64's constants, Rust's `f64::MAX` and `std::f64::consts::PI` as `f64.MAX` and `f64.PI`: infinity, NaN, the largest finite value and its negation, the smallest positive normal value, the gap between 1.0 and the next f64 above; π, 2π, e, √2, ln 2 and ln 10.",
-    },
+    Builtin { group: "float", id: "const.f64.INFINITY", names: &["f64.INFINITY"], sig: "f64.INFINITY: f64 = inf", doc: "Infinity (∞), Rust's `f64::INFINITY`: above every finite f64. `1.0 / 0.0` is one." },
+    Builtin { group: "float", id: "const.f64.NEG_INFINITY", names: &["f64.NEG_INFINITY"], sig: "f64.NEG_INFINITY: f64 = -inf", doc: "Negative infinity (−∞), Rust's `f64::NEG_INFINITY`." },
+    Builtin { group: "float", id: "const.f64.NAN", names: &["f64.NAN"], sig: "f64.NAN: f64 = NaN", doc: "Not a Number, Rust's `f64::NAN` (a quiet NaN). It equals nothing, not even itself: test for one with `x.is_nan()`." },
+    Builtin { group: "float", id: "const.f64.MAX", names: &["f64.MAX"], sig: "f64.MAX: f64 = 1.7976931348623157e308", doc: "The largest finite f64, (2 − 2⁻⁵²) × 2¹⁰²³, Rust's `f64::MAX`." },
+    Builtin { group: "float", id: "const.f64.MIN", names: &["f64.MIN"], sig: "f64.MIN: f64 = -1.7976931348623157e308", doc: "The smallest (most negative) finite f64, `-f64.MAX`, Rust's `f64::MIN`." },
+    Builtin { group: "float", id: "const.f64.MIN_POSITIVE", names: &["f64.MIN_POSITIVE"], sig: "f64.MIN_POSITIVE: f64 = 2.2250738585072014e-308", doc: "The smallest positive normal f64, 2⁻¹⁰²², Rust's `f64::MIN_POSITIVE` (the subnormals below it go down to `5e-324`)." },
+    Builtin { group: "float", id: "const.f64.EPSILON", names: &["f64.EPSILON"], sig: "f64.EPSILON: f64 = 2.220446049250313e-16", doc: "The gap between 1.0 and the next f64 above it, 2⁻⁵², Rust's `f64::EPSILON` (machine epsilon)." },
+    Builtin { group: "float", id: "const.f64.E", names: &["f64.E"], sig: "f64.E: f64 = 2.718281828459045", doc: "Euler's number, e, Rust's `std::f64::consts::E`." },
+    Builtin { group: "float", id: "const.f64.FRAC_1_PI", names: &["f64.FRAC_1_PI"], sig: "f64.FRAC_1_PI: f64 = 0.3183098861837907", doc: "1/π, Rust's `std::f64::consts::FRAC_1_PI`." },
+    Builtin { group: "float", id: "const.f64.FRAC_1_SQRT_2", names: &["f64.FRAC_1_SQRT_2"], sig: "f64.FRAC_1_SQRT_2: f64 = 0.7071067811865476", doc: "1/√2, Rust's `std::f64::consts::FRAC_1_SQRT_2`." },
+    Builtin { group: "float", id: "const.f64.FRAC_2_PI", names: &["f64.FRAC_2_PI"], sig: "f64.FRAC_2_PI: f64 = 0.6366197723675814", doc: "2/π, Rust's `std::f64::consts::FRAC_2_PI`." },
+    Builtin { group: "float", id: "const.f64.FRAC_2_SQRT_PI", names: &["f64.FRAC_2_SQRT_PI"], sig: "f64.FRAC_2_SQRT_PI: f64 = 1.1283791670955126", doc: "2/√π, Rust's `std::f64::consts::FRAC_2_SQRT_PI`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_2", names: &["f64.FRAC_PI_2"], sig: "f64.FRAC_PI_2: f64 = 1.5707963267948966", doc: "π/2, Rust's `std::f64::consts::FRAC_PI_2`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_3", names: &["f64.FRAC_PI_3"], sig: "f64.FRAC_PI_3: f64 = 1.0471975511965979", doc: "π/3, Rust's `std::f64::consts::FRAC_PI_3`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_4", names: &["f64.FRAC_PI_4"], sig: "f64.FRAC_PI_4: f64 = 0.7853981633974483", doc: "π/4, Rust's `std::f64::consts::FRAC_PI_4`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_6", names: &["f64.FRAC_PI_6"], sig: "f64.FRAC_PI_6: f64 = 0.5235987755982989", doc: "π/6, Rust's `std::f64::consts::FRAC_PI_6`." },
+    Builtin { group: "float", id: "const.f64.FRAC_PI_8", names: &["f64.FRAC_PI_8"], sig: "f64.FRAC_PI_8: f64 = 0.39269908169872414", doc: "π/8, Rust's `std::f64::consts::FRAC_PI_8`." },
+    Builtin { group: "float", id: "const.f64.LN_10", names: &["f64.LN_10"], sig: "f64.LN_10: f64 = 2.302585092994046", doc: "ln 10, Rust's `std::f64::consts::LN_10`." },
+    Builtin { group: "float", id: "const.f64.LN_2", names: &["f64.LN_2"], sig: "f64.LN_2: f64 = 0.6931471805599453", doc: "ln 2, Rust's `std::f64::consts::LN_2`." },
+    Builtin { group: "float", id: "const.f64.LOG10_2", names: &["f64.LOG10_2"], sig: "f64.LOG10_2: f64 = 0.3010299956639812", doc: "log₁₀ 2, Rust's `std::f64::consts::LOG10_2`." },
+    Builtin { group: "float", id: "const.f64.LOG10_E", names: &["f64.LOG10_E"], sig: "f64.LOG10_E: f64 = 0.4342944819032518", doc: "log₁₀ e, Rust's `std::f64::consts::LOG10_E`." },
+    Builtin { group: "float", id: "const.f64.LOG2_10", names: &["f64.LOG2_10"], sig: "f64.LOG2_10: f64 = 3.321928094887362", doc: "log₂ 10, Rust's `std::f64::consts::LOG2_10`." },
+    Builtin { group: "float", id: "const.f64.LOG2_E", names: &["f64.LOG2_E"], sig: "f64.LOG2_E: f64 = 1.4426950408889634", doc: "log₂ e, Rust's `std::f64::consts::LOG2_E`." },
+    Builtin { group: "float", id: "const.f64.PI", names: &["f64.PI"], sig: "f64.PI: f64 = 3.141592653589793", doc: "Archimedes' constant, π, Rust's `std::f64::consts::PI`.
+
+```kl
+fn main() {
+    let r = 2.0;
+    print(f64.PI * r * r, \" \", f64.TAU == 2.0 * f64.PI, \" \", f64.FRAC_PI_2.sin(), \"\\n\");
+}
+```" },
+    Builtin { group: "float", id: "const.f64.SQRT_2", names: &["f64.SQRT_2"], sig: "f64.SQRT_2: f64 = 1.4142135623730951", doc: "√2, Rust's `std::f64::consts::SQRT_2`." },
+    Builtin { group: "float", id: "const.f64.TAU", names: &["f64.TAU"], sig: "f64.TAU: f64 = 6.283185307179586", doc: "The full circle constant, τ = 2π, Rust's `std::f64::consts::TAU`." },
+    Builtin { group: "float", id: "const.f64.MANTISSA_DIGITS", names: &["f64.MANTISSA_DIGITS"], sig: "f64.MANTISSA_DIGITS: u32 = 53", doc: "The number of significant binary digits of an f64, the implicit leading bit included, Rust's `f64::MANTISSA_DIGITS`. A `u32`, as in Rust, like the other integer constants of f64.
+
+```kl
+fn main() {
+    let bits: u32 = f64.MANTISSA_DIGITS;
+    print(bits, \" \", f64.DIGITS, \" \", f64.MAX_EXP, \" \", f64.MIN_10_EXP, \"\\n\");
+}
+```" },
+    Builtin { group: "float", id: "const.f64.DIGITS", names: &["f64.DIGITS"], sig: "f64.DIGITS: u32 = 15", doc: "The number of decimal digits an f64 surely holds: a decimal of 15 significant digits reads back unchanged after going through an f64. Rust's `f64::DIGITS`." },
+    Builtin { group: "float", id: "const.f64.RADIX", names: &["f64.RADIX"], sig: "f64.RADIX: u32 = 2", doc: "The radix (base) of an f64's exponent, Rust's `f64::RADIX`." },
+    Builtin { group: "float", id: "const.f64.MAX_EXP", names: &["f64.MAX_EXP"], sig: "f64.MAX_EXP: i32 = 1024", doc: "One more than the largest power of two an f64's exponent reaches: every finite f64 is below 2^1024. Rust's `f64::MAX_EXP`." },
+    Builtin { group: "float", id: "const.f64.MIN_EXP", names: &["f64.MIN_EXP"], sig: "f64.MIN_EXP: i32 = -1021", doc: "One more than the smallest power of two a normal f64's exponent reaches: every normal f64 is at least 0.5 × 2^-1021 in size. Rust's `f64::MIN_EXP`." },
+    Builtin { group: "float", id: "const.f64.MAX_10_EXP", names: &["f64.MAX_10_EXP"], sig: "f64.MAX_10_EXP: i32 = 308", doc: "The largest n such that 10^n is a finite f64, Rust's `f64::MAX_10_EXP`." },
+    Builtin { group: "float", id: "const.f64.MIN_10_EXP", names: &["f64.MIN_10_EXP"], sig: "f64.MIN_10_EXP: i32 = -307", doc: "The smallest n such that 10^n is a normal f64, Rust's `f64::MIN_10_EXP`." },
     Builtin {
         group: "types",
         id: "const.int",
@@ -617,9 +745,11 @@ fn main() {
     Builtin {
         group: "atomics",
         id: "fn.atomics",
-        names: &["load", "store", "swap", "compare_exchange", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_max", "fetch_min"],
-        sig: "x.load() -> T\nx.store(v: T)\nx.swap(v: T) -> T\nx.compare_exchange(current: T, new: T) -> Result<T, T>\nx.fetch_add(v: T) -> T   (also fetch_sub, fetch_and, fetch_or, fetch_xor, fetch_max, fetch_min)",
-        doc: "Atomic operations on the integer `x`: a `shared var` (or an element of a shared array), or what a pointer `x` points to (`*T`; a `*raw T` in `unsafe`; only `load` through a `*const T`). Each `fetch_` operation stores the result of the operation on the old value and `v`, and gives the old value; `swap` stores `v` and gives the old value; `compare_exchange` stores `new` only if the value is `current`, giving `Ok(previous)` if it did and `Err(actual)` if it didn't. All are sequentially consistent.
+        names: &["load", "store", "swap", "compare_exchange", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor", "fetch_max", "fetch_min", "fetch_nand"],
+        sig: "x.load() -> T\nx.store(v: T)\nx.swap(v: T) -> T\nx.compare_exchange(current: T, new: T) -> Result<T, T>\nx.fetch_add(v: T) -> T   (also fetch_sub, fetch_and, fetch_or, fetch_xor, fetch_max, fetch_min, fetch_nand)\neach with an ordering last: x.load(order: Ordering), x.fetch_add(v: T, order: Ordering), x.compare_exchange(current: T, new: T, success: Ordering, failure: Ordering)",
+        doc: "Atomic operations on the integer or bool `x`: a `shared var` (or an element of a shared array), or what a pointer `x` points to (`*T`; a `*raw T` in `unsafe`; only `load` through a `*const T`). Each `fetch_` operation stores the result of the operation on the old value and `v`, and gives the old value (`fetch_nand`: `!(old & v)`); `swap` stores `v` and gives the old value; `compare_exchange` stores `new` only if the value is `current`, giving `Ok(previous)` if it did and `Err(actual)` if it didn't. A bool has Rust's `AtomicBool`'s: `load`, `store`, `swap`, `compare_exchange`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_nand`.
+
+Without an ordering each is sequentially consistent (`SeqCst`). With `use atomic.{Ordering};` an ordering may be given last, a constant: `x.load(Ordering.Acquire)`, `x.store(v, Ordering.Release)`, `x.fetch_add(1, Ordering.Relaxed)`, and a `compare_exchange`'s two, on success and on failure. As in Rust, a load can't be `Release` or `AcqRel`, a store can't be `Acquire` or `AcqRel`, and a failure ordering can't be `Release` or `AcqRel`.
 
 ```kl
 shared var hits: u32 = 0;

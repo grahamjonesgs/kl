@@ -1,0 +1,20 @@
+// The review of milestone Q2 (N4): the built-in `Range` and
+// `RangeInclusive` aren't made or taken apart as structs (it said
+// "unknown struct `Range`"): `a..b` makes one, its ends are read by
+// `r.start`/`r.end` (`r.start()`/`r.end()`).
+fn main() {
+    let r = 0..10;
+    let Range { start, .. } = r;
+    let q = RangeInclusive { start: 1, end: 2 };
+    match q {
+        RangeInclusive { start, end } => print(start, end),
+    }
+    print(start, q, "\n");
+}
+
+// error: range_value_struct.kl:7:9: error: the built-in `Range` can't be matched with a struct pattern
+// error: help: bind the whole range and read its ends, `r.start` and `r.end`, or compare it with `==`
+// error: range_value_struct.kl:8:13: error: the built-in `RangeInclusive` can't be built with a struct literal
+// error: help: write `a..=b`
+// error: range_value_struct.kl:10:9: error: the built-in `RangeInclusive` can't be matched with a struct pattern
+// no-error: unknown struct

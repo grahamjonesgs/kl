@@ -25,6 +25,13 @@
 //!   // flags: ARGS   extra klc options (e.g. --leak-check)
 //!   // c: FILE.c     a C file (next to the program) compiled and linked
 //!                    with it (`klc build prog.kl FILE.c`); C interop, F
+//!   // c-main: FILE.c  the program is a library for C (milestone Q2):
+//!                    built with `klc build --lib` (its `// c:` files go in
+//!                    the archive), then FILE.c, a C program with `main`
+//!                    that includes the library's header (`kl.h`), is linked with
+//!                    it by the target's clang (with -lm), and that runs
+//!                    (x86) or is built (klausscpu-linux); the IR recorded
+//!                    in tests/ir.sums is the library's
 //!   // warning: TEXT a substring of klc's warnings when building
 //!   // mmio: LINE    one line of the x86 mock's access log; with any, the
 //!                    log must match exactly
@@ -146,6 +153,8 @@ struct Expect {
     max_instructions: Option<String>,
     targets: Option<Vec<String>>,
     c_files: Vec<String>,
+    /// `// c-main:` (milestone Q2): the C program a library is linked into.
+    c_main: Option<String>,
     /// `// args:` (milestone S).
     args: Vec<String>,
     /// `// env:` K=V pairs.
@@ -259,6 +268,8 @@ fn parse_expect(src: &str) -> Expect {
             e.exit = rest.trim().parse().expect("bad `// exit:` line");
         } else if let Some(rest) = line.strip_prefix("// stderr:") {
             e.stderr.push(rest.trim().to_string());
+        } else if let Some(rest) = value(line, "// c-main:") {
+            e.c_main = Some(rest.trim().to_string());
         } else if let Some(rest) = value(line, "// c:") {
             e.c_files.push(rest.trim().to_string());
         } else if let Some(rest) = line.strip_prefix("// flags:") {
@@ -483,7 +494,18 @@ fn run_test(path: &Path, out_dir: &Path, opt: &str, build: Build) -> Result<(), 
     if build == Build::Debug {
         args.push("-g");
     }
-    let b = klc(&args);
+    let lib_build;
+    let b = match &exp.c_main {
+        // A library for C (milestone Q2): the archive, then the C program.
+        Some(main_c) => {
+            lib_build = link_c_main(path, main_c, &args, &exe, &host_clang(), "x86_64-linux", build == Build::Debug)?;
+            &lib_build
+        }
+        None => {
+            lib_build = klc(&args);
+            &lib_build
+        }
+    };
     if !b.status.success() {
         return Err(format!("build failed:\n{}", show(&b.stderr)));
     }
@@ -625,8 +647,59 @@ fn board_build(path: &Path, out_dir: &Path, checked: bool) -> Result<(), String>
     if checked {
         args.push("--checked");
     }
-    let b = klc(&args);
+    let b = match &exp.c_main {
+        Some(main_c) => link_c_main(path, main_c, &args, &exe, &klausscpu_clang(), "klausscpu-linux", false)?,
+        None => klc(&args),
+    };
     if b.status.success() { Ok(()) } else { Err(format!("klausscpu build failed:\n{}", show(&b.stderr))) }
+}
+
+/// The C compiler for x86_64-linux: KLC_CLANG, else `clang`.
+fn host_clang() -> PathBuf {
+    std::env::var_os("KLC_CLANG").map_or_else(|| PathBuf::from("clang"), PathBuf::from)
+}
+
+/// klausscpu-runtime's clang wrapper for the board's Linux.
+fn klausscpu_clang() -> PathBuf {
+    std::env::var_os("KLC_KLAUSSCPU_CLANG").map_or_else(|| sibling("klausscpu-runtime/linux/rustc/klausscpu-clang"), PathBuf::from)
+}
+
+/// A `// c-main:` test (milestone Q2): `klc build --lib` with the build's
+/// `args` (`-o` replaced by the archive `EXE.a`), then the C program
+/// `main_c` (next to the test) compiled and linked with it by `clang`
+/// into `exe`, the archive's directory on the include path for its header.
+/// Gives the output of the step that failed, or of the link.
+#[allow(clippy::too_many_arguments)]
+fn link_c_main(path: &Path, main_c: &str, args: &[&str], exe: &Path, clang: &Path, target: &str, debug: bool) -> Result<Output, String> {
+    // A directory of its own, so that the header is always `kl.h`.
+    let lib_dir = exe.with_file_name(format!("{}.lib", exe.file_name().unwrap().to_string_lossy()));
+    std::fs::create_dir_all(&lib_dir).map_err(|e| format!("{}: {e}", lib_dir.display()))?;
+    let lib = lib_dir.join("libkl.a");
+    let mut a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    if let Some(i) = a.iter().position(|x| x == "-o") {
+        a[i + 1] = lib.to_string_lossy().into_owned();
+    }
+    a.push("--lib".into());
+    let refs: Vec<&str> = a.iter().map(String::as_str).collect();
+    let b = klc(&refs);
+    if !b.status.success() {
+        return Ok(b);
+    }
+    let dir = path.parent().unwrap();
+    let mut cmd = Command::new(clang);
+    cmd.arg("-Wall").arg("-Werror").arg("-I").arg(lib.parent().unwrap()).arg(dir.join(main_c)).arg(&lib).arg("-lm").arg("-o").arg(exe);
+    if debug {
+        cmd.arg("-g");
+    }
+    if target == "klausscpu-linux" {
+        cmd.arg("-static");
+    }
+    let o = cmd.output().map_err(|e| format!("can't run {}: {e}", clang.display()))?;
+    if !o.status.success() {
+        return Err(format!("linking {main_c} with the library failed:\n{}", show(&o.stderr)));
+    }
+    // klc's warnings are the build's.
+    Ok(Output { status: o.status, stdout: Vec::new(), stderr: b.stderr })
 }
 
 fn klausscc() -> PathBuf {
@@ -1181,6 +1254,85 @@ fn c_files_cli() -> Result<(), String> {
     Ok(())
 }
 
+/// `klc build --lib X.kl X.c` beside the C helper's own `X.h` (the review
+/// of Q2, m3): klc doesn't replace a header it didn't write, and says so
+/// before building anything; with `-o` elsewhere it builds, and it
+/// replaces its own header on the next build.
+fn lib_header_cli() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/lib-header");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    let w = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let users = "#define SENSOR_SCALE 21\nint raw_read(void);\n";
+    w("sensor.kl", "extern fn raw_read() -> i32;\nexport fn sensor_value() -> i32 {\n    let v = unsafe { raw_read() };\n    v * 2\n}\n");
+    w("sensor.c", "#include \"sensor.h\"\nint raw_read(void) { return SENSOR_SCALE; }\n");
+    w("sensor.h", users);
+    let klc = |args: &[&str]| Command::new(KLC).current_dir(&dir).args(args).output().expect("can't run klc");
+    let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", "x86_64-linux"]);
+    let err = show(&o.stderr);
+    if o.status.code() != Some(1) || !err.contains("sensor.h is there and klc didn't write it") {
+        return Err(format!("expected a refusal to replace sensor.h, got {:?}:\n{err}", o.status.code()));
+    }
+    if std::fs::read_to_string(dir.join("sensor.h")).unwrap() != users || dir.join("libsensor.a").exists() {
+        return Err("the refused build wrote sensor.h or libsensor.a".into());
+    }
+    for k in 0..2 {
+        let o = klc(&["build", "--lib", "sensor.kl", "sensor.c", "--target", "x86_64-linux", "-o", "out/libsensor.a"]);
+        let h = std::fs::read_to_string(dir.join("out/sensor.h")).unwrap_or_default();
+        if !o.status.success() || !h.contains("int32_t sensor_value(void);") {
+            return Err(format!("build {} with -o out/libsensor.a: {:?}\n{}\n{h}", k + 1, o.status.code(), show(&o.stderr)));
+        }
+    }
+    Ok(())
+}
+
+/// README.md's programs (its code blocks with a `fn main`) compile: for
+/// x86_64-linux, or for klausscpu-none when they have an `interrupt`
+/// handler. Blocks showing two files side by side (a first line `// a.kl
+/// ... // b.c`) are illustrations, not programs, and are skipped. (The
+/// review of Q2 found README's hardware example not compiling.)
+fn readme_programs() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/readme");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let (mut blocks, mut cur, mut start) = (Vec::new(), None::<Vec<&str>>, 0);
+    for (i, line) in text.lines().enumerate() {
+        if line.starts_with("```") {
+            match cur.take() {
+                Some(b) => blocks.push((start, b.join("\n"))),
+                None => {
+                    cur = Some(Vec::new());
+                    start = i + 2;
+                }
+            }
+        } else if let Some(b) = cur.as_mut() {
+            b.push(line);
+        }
+    }
+    let mut problems = Vec::new();
+    let mut n = 0;
+    for (line, src) in blocks {
+        let first = src.lines().next().unwrap_or("");
+        if !src.contains("fn main") || (first.starts_with("// ") && first[3..].contains("// ")) {
+            continue;
+        }
+        n += 1;
+        let path = dir.join(format!("readme_{line}.kl"));
+        std::fs::write(&path, src.clone() + "\n").unwrap();
+        let target = if src.contains("\ninterrupt ") { "klausscpu-none" } else { "x86_64-linux" };
+        let o = klc(&["build", path.to_str().unwrap(), "--target", target, "--emit-ll", "-o", "-"]);
+        if !o.status.success() {
+            problems.push(format!("README.md:{line} ({target}):\n{}", show(&o.stderr)));
+        }
+    }
+    if n < 10 {
+        problems.push(format!("only {n} programs found in README.md"));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 /// Every C library function klc's runtime calls (the undefined symbols of
 /// runtime/klrt.c's object, in every configuration klc builds it: hosted
 /// with the mock and the Linux driver, checked or not, for x86_64 and
@@ -1306,7 +1458,12 @@ fn ir_unchanged() -> Result<(), String> {
     let mut lines = vec!["# FNV-1a hashes of klc's IR without --checked (tests/suite.rs ir_unchanged)".to_string()];
     let mut problems = Vec::new();
     for f in &files {
-        let flags: Vec<String> = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap()).flags.into_iter().filter(|x| x != "--leak-check").collect();
+        let e = parse_expect(&std::fs::read_to_string(root.join(f)).unwrap());
+        let mut flags: Vec<String> = e.flags.into_iter().filter(|x| x != "--leak-check").collect();
+        // A library for C (milestone Q2): its IR.
+        if e.c_main.is_some() {
+            flags.push("--lib".into());
+        }
         if flags.iter().any(|x| x == "--checked") {
             continue; // only ordinary builds are recorded
         }
@@ -1934,6 +2091,14 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on `x @ p` bindings (tests/debug/patterns)".into(), Box::new(move || debug::lldb_patterns(&d2))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb on range values (tests/debug/range)".into(), Box::new(move || debug::lldb_range(&d2))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb on packed(N) structs (tests/debug/packed)".into(), Box::new(move || debug::lldb_packed(&d2))));
+        let d2 = d.clone();
+        jobs.push(("debug: lldb on C unions and bitfields (tests/debug/unions)".into(), Box::new(move || debug::lldb_unions(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on f64 (tests/debug/float)".into(), Box::new(move || debug::lldb_float(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on several `every` at -O2 (tests/debug/every)".into(), Box::new(move || debug::lldb_every(&d2))));
@@ -1985,6 +2150,8 @@ fn main() {
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
+        jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
+        jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {
             jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }

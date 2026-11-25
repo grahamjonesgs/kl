@@ -384,11 +384,27 @@ pub fn record_layout<'t>(fields: impl Iterator<Item = &'t Type>, d: &Defs) -> (u
 /// `#[repr(packed)]` its fields one after the other at alignment 1, and
 /// with `#[repr(align(N))]` at least N-aligned, its size a multiple of
 /// that (milestone H, as Rust's and C's `__attribute__((packed))` /
-/// `alignas`).
+/// `alignas`). With `#[repr(packed(N))]` (milestone Q2) each field is
+/// aligned to the smaller of its own alignment and N, and so is the
+/// struct (Rust's, and C's `#pragma pack(N)`).
 pub fn struct_layout(s: &StructDef, d: &Defs) -> (u128, u128) {
-    if s.packed {
+    if s.c_laid() {
+        let (_, size, align) = c_layout(s, d);
+        return (size, align);
+    }
+    if s.packed == Some(1) {
         let size = s.fields.iter().map(|(_, t)| size_align(t, d).0).fold(0u128, |a, b| (a + b).min(HUGE));
         return (size, 1);
+    }
+    if let Some(n) = s.packed {
+        let (mut size, mut align) = (0u128, 1u128);
+        for (_, f) in &s.fields {
+            let (fs, fa) = size_align(f, d);
+            let fa = fa.min(n);
+            size = (size.div_ceil(fa) * fa + fs).min(HUGE);
+            align = align.max(fa);
+        }
+        return ((size.div_ceil(align) * align).min(HUGE), align);
     }
     let (size, align) = record_layout(s.fields.iter().map(|(_, t)| t), d);
     let align = align.max(s.align.unwrap_or(1));
@@ -398,13 +414,17 @@ pub fn struct_layout(s: &StructDef, d: &Defs) -> (u128, u128) {
 /// The offset of each field of a struct (or tuple) in bytes, as
 /// `struct_layout` lays them out.
 pub fn field_offsets(s: &StructDef, d: &Defs) -> Vec<u128> {
+    // A union's fields are all at 0; a bitfield's offset is the byte its
+    // first bit is in (milestone Q2).
+    if s.c_laid() {
+        return c_layout(s, d).0.into_iter().map(|b| b / 8).collect();
+    }
     let mut at = 0u128;
     let mut out = Vec::with_capacity(s.fields.len());
     for (_, t) in &s.fields {
         let (size, align) = size_align(t, d);
-        if !s.packed {
-            at = at.div_ceil(align) * align;
-        }
+        let align = s.packed.map_or(align, |n| align.min(n));
+        at = at.div_ceil(align) * align;
         out.push(at);
         at = (at + size).min(HUGE);
     }
@@ -486,7 +506,7 @@ pub fn has_repr(t: &Type, d: &Defs) -> bool {
                     return false;
                 }
                 let s = &d.structs[*id];
-                if s.packed || s.align.is_some() {
+                if s.packed.is_some() || s.align.is_some() {
                     return true;
                 }
                 seen.push(*id);
@@ -527,7 +547,7 @@ impl LlLayouts {
         let mut memo_e: Vec<Option<bool>> = vec![None; d.enums.len()];
         for id in 0..d.structs.len() {
             let explicit = struct_explicit(id, d, &mut memo_s, &mut memo_e);
-            let map = explicit.then(|| explicit_elems(d.structs[id].fields.iter().map(|(_, t)| t), &field_offsets(&d.structs[id], d), struct_layout(&d.structs[id], d).0, d).1);
+            let map = explicit.then(|| struct_elems(&d.structs[id], d).1);
             l.structs.push(map);
         }
         for id in 0..d.enums.len() {
@@ -548,7 +568,7 @@ impl LlLayouts {
             return a;
         }
         let s = &d.structs[id];
-        let a = if s.packed || self.structs[id].is_some() {
+        let a = if s.packed.is_some() || self.structs[id].is_some() {
             1
         } else {
             let mut a = 1;
@@ -586,7 +606,7 @@ impl LlLayouts {
 fn ll_align(t: &Type, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<bool>>) -> u128 {
     match t {
         Type::Struct(id) => {
-            if d.structs[*id].packed || struct_explicit(*id, d, ms, me) {
+            if d.structs[*id].packed.is_some() || struct_explicit(*id, d, ms, me) {
                 1
             } else {
                 d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1)
@@ -621,7 +641,14 @@ fn struct_explicit(id: StructId, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut 
         return *b;
     }
     let s = &d.structs[id];
-    let b = !s.packed && (s.align.is_some_and(|a| a > record_layout(s.fields.iter().map(|(_, t)| t), d).1) || fields_mismatch(s.fields.iter().map(|(_, t)| t), d, ms, me));
+    // A `packed(N)` struct (N > 1, milestone Q2) is always explicit: a
+    // packed LLVM struct with its padding written; so are a union (its
+    // bytes) and a struct with bitfields (their bytes as padding).
+    let b = match s.packed {
+        _ if s.c_laid() => true,
+        Some(n) => n > 1,
+        None => s.align.is_some_and(|a| a > record_layout(s.fields.iter().map(|(_, t)| t), d).1) || fields_mismatch(s.fields.iter().map(|(_, t)| t), d, ms, me),
+    };
     if id < ms.len() {
         ms[id] = Some(b);
     }
@@ -666,6 +693,30 @@ pub fn explicit_elems<'t>(fields: impl Iterator<Item = &'t Type>, offsets: &[u12
     }
     if size > at {
         elems.push(Some(size - at));
+    }
+    (elems, map)
+}
+
+/// The LLVM elements of an explicit struct (`explicit_elems`): a union
+/// (milestone Q2) is one byte array, every field at element 0; a struct
+/// with bitfields has its ordinary fields as elements and the bitfields'
+/// bytes in the padding (a bitfield's index is `usize::MAX`: it is reached
+/// by its byte offset, never as an element).
+pub fn struct_elems(s: &StructDef, d: &Defs) -> (Vec<Option<u128>>, Vec<usize>) {
+    let size = struct_layout(s, d).0;
+    if s.union {
+        return (vec![Some(size)], vec![0; s.fields.len()]);
+    }
+    let offsets = field_offsets(s, d);
+    if !s.has_bits() {
+        return explicit_elems(s.fields.iter().map(|(_, t)| t), &offsets, size, d);
+    }
+    let plain: Vec<usize> = (0..s.fields.len()).filter(|&i| s.bit_width(i).is_none()).collect();
+    let offs: Vec<u128> = plain.iter().map(|&i| offsets[i]).collect();
+    let (elems, sub) = explicit_elems(plain.iter().map(|&i| &s.fields[i].1), &offs, size, d);
+    let mut map = vec![usize::MAX; s.fields.len()];
+    for (k, &i) in plain.iter().enumerate() {
+        map[i] = sub[k];
     }
     (elems, map)
 }
@@ -799,10 +850,199 @@ pub struct StructDef {
     /// A tuple type (milestone Q), `(i64, str)`: an anonymous struct in the
     /// struct table (`Structs::tuple`) whose fields are named `0`, `1`, ...
     pub tuple: bool,
-    /// `#[repr(packed)]` (milestone H): no padding, alignment 1.
-    pub packed: bool,
+    /// `#[repr(packed)]` (milestone H): Some(1), no padding, alignment 1;
+    /// `#[repr(packed(N))]` (milestone Q2): Some(N), each field and the
+    /// struct aligned to at most N. A field more than N-aligned may be
+    /// misaligned.
+    pub packed: Option<u128>,
     /// `#[repr(align(N))]` (milestone H): at least N-aligned.
     pub align: Option<u128>,
+    /// An instantiation of a built-in generic struct, `Range<T>` or
+    /// `RangeInclusive<T>` (milestone Q2), with its type argument; None
+    /// for a struct the program declares and for a tuple.
+    pub generic: Option<(BuiltinStruct, Type)>,
+    /// `union Name { ... }` (milestone Q2): C's union, every field at
+    /// offset 0, its size the largest field's rounded up to its alignment,
+    /// the largest field's (`c_layout`).
+    pub union: bool,
+    /// C bitfields (milestone Q2): per field, its width N for `name: T bits
+    /// N` (T an integer type or bool), None for an ordinary field. Empty
+    /// when the struct has no named bitfield.
+    pub bits: Vec<Option<u32>>,
+    /// Unnamed bitfields, `_: T bits N` (C's `T : N;`), which only move the
+    /// fields after them: (the number of fields before it, T, N).
+    pub pads: Vec<(usize, Type, u32)>,
+}
+
+impl StructDef {
+    /// A struct (or tuple) of these fields, without attributes.
+    pub fn plain(name: String, fields: Vec<(String, Type)>) -> StructDef {
+        StructDef { name, fields, tuple: false, packed: None, align: None, generic: None, union: false, bits: Vec::new(), pads: Vec::new(), params: Vec::new(), inst: None }
+    }
+
+    /// Field `i`'s width if it is a bitfield (milestone Q2).
+    pub fn bit_width(&self, i: usize) -> Option<u32> {
+        self.bits.get(i).copied().flatten()
+    }
+
+    /// Does the struct have bitfields, named or not (milestone Q2)?
+    pub fn has_bits(&self) -> bool {
+        !self.bits.is_empty() || !self.pads.is_empty()
+    }
+
+    /// Is it laid out by `c_layout` (a union, or a struct with bitfields)?
+    pub fn c_laid(&self) -> bool {
+        self.union || self.has_bits()
+    }
+}
+
+/// The layout of a union or of a struct with bitfields (milestone Q2), as
+/// clang lays out the C type on both targets (the System V / Itanium
+/// rules, which x86_64 and KlaussCPU share): each field's offset in bits,
+/// the size and the alignment in bytes.
+///
+/// A bitfield of declared type T (size S, alignment A) and width N goes at
+/// the next free bit if the N bits fit in the A-aligned S-byte unit holding
+/// that bit, else at the start of the next such unit; a zero-width one
+/// (`_: T bits 0`) moves the next field to the next A-aligned unit. An
+/// ordinary field follows at the next byte, aligned as usual. A named
+/// bitfield aligns the struct as its declared type; an unnamed one doesn't
+/// (unless it is zero-width, it still takes room). In a union every field
+/// is at bit 0, a bitfield taking its whole bytes.
+pub fn c_layout(s: &StructDef, d: &Defs) -> (Vec<u128>, u128, u128) {
+    let mut offs = vec![0u128; s.fields.len()];
+    let (mut bits, mut align) = (0u128, 1u128);
+    let cap = |a: u128| s.packed.map_or(a, |n| a.min(n));
+    // A bitfield at the current position: its offset; the end and the
+    // alignment it brings.
+    let bitfield = |t: &Type, w: u128, named: bool, bits: &mut u128, align: &mut u128| -> u128 {
+        let (ts, ta) = size_align(t, d);
+        let (unit, ta8) = (ts * 8, ta * 8);
+        if s.union {
+            *bits = (*bits).max(w.div_ceil(8) * 8);
+            if named {
+                *align = (*align).max(ta);
+            }
+            return 0;
+        }
+        let mut fo = *bits;
+        if w == 0 || (fo % ta8) + w > unit {
+            fo = fo.div_ceil(ta8) * ta8;
+        }
+        *bits = fo + w;
+        if named {
+            *align = (*align).max(ta);
+        }
+        fo
+    };
+    let mut pads = s.pads.iter().peekable();
+    for (i, (_, t)) in s.fields.iter().enumerate() {
+        while let Some((_, pt, w)) = pads.next_if(|p| p.0 <= i) {
+            bitfield(pt, *w as u128, false, &mut bits, &mut align);
+        }
+        if let Some(w) = s.bit_width(i) {
+            offs[i] = bitfield(t, w as u128, true, &mut bits, &mut align);
+            continue;
+        }
+        let (fs, fa) = size_align(t, d);
+        let fa = cap(fa);
+        align = align.max(fa);
+        if s.union {
+            bits = bits.max((fs * 8).min(HUGE));
+            continue;
+        }
+        let at = bits.div_ceil(8).div_ceil(fa) * fa;
+        offs[i] = at * 8;
+        bits = ((at + fs) * 8).min(HUGE);
+    }
+    for (_, pt, w) in pads {
+        bitfield(pt, *w as u128, false, &mut bits, &mut align);
+    }
+    let align = align.max(s.align.unwrap_or(1));
+    let size = (bits.div_ceil(8).div_ceil(align) * align).min(HUGE);
+    (offs, size, align)
+}
+
+/// Where a bitfield lies (milestone Q2): the byte its first bit is in, the
+/// bit within that byte, its width, and the bytes to read (1 to 8: a
+/// bitfield never straddles an aligned unit of its declared type).
+#[derive(Clone, Copy, Debug)]
+pub struct BitPlace {
+    pub byte: u128,
+    pub shift: u32,
+    pub width: u32,
+    pub bytes: u32,
+}
+
+/// Field `i` of struct `s` if it is a bitfield (milestone Q2).
+pub fn bit_place(s: &StructDef, i: usize, d: &Defs) -> Option<BitPlace> {
+    let width = s.bit_width(i)?;
+    let off = c_layout(s, d).0[i];
+    let shift = (off % 8) as u32;
+    Some(BitPlace { byte: off / 8, shift, width, bytes: (shift + width).div_ceil(8) })
+}
+
+/// The built-in generic structs (milestone Q2): the range types, made by
+/// `a..b` and `a..=b`. Each instantiation is an ordinary struct in the
+/// struct table (`Structs::range`), fields `start` and `end` of the
+/// integer type T, as `Option<T>` is an ordinary enum in the enum table:
+/// layout, copies, `==` and debug information are a struct's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuiltinStruct {
+    /// `Range<T>` (`a..b`): `start` included, `end` excluded.
+    Range,
+    /// `RangeInclusive<T>` (`a..=b`): both included; its ends are read
+    /// by the methods `start()` and `end()`, as in Rust.
+    RangeInclusive,
+}
+
+impl BuiltinStruct {
+    pub fn name(self) -> &'static str {
+        match self {
+            BuiltinStruct::Range => "Range",
+            BuiltinStruct::RangeInclusive => "RangeInclusive",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<BuiltinStruct> {
+        match n {
+            "Range" => Some(BuiltinStruct::Range),
+            "RangeInclusive" => Some(BuiltinStruct::RangeInclusive),
+            _ => None,
+        }
+    }
+
+    pub fn inclusive(self) -> bool {
+        self == BuiltinStruct::RangeInclusive
+    }
+
+    /// Its built-in methods, for messages and completion (a `Range`'s
+    /// ends are its fields; a `RangeInclusive`'s are read by methods).
+    pub fn methods(self) -> &'static [&'static str] {
+        match self {
+            BuiltinStruct::Range => &["contains", "is_empty", "len"],
+            BuiltinStruct::RangeInclusive => &["start", "end", "contains", "is_empty", "len"],
+        }
+    }
+
+    /// The name doc_builtins.rs knows the range method `m` by.
+    pub fn doc_name(m: &str) -> &'static str {
+        match m {
+            "start" => "RangeInclusive.start",
+            "end" => "RangeInclusive.end",
+            "contains" => "Range.contains",
+            "is_empty" => "Range.is_empty",
+            _ => "Range.len",
+        }
+    }
+}
+
+/// The range type `t` is (milestone Q2): its kind and integer type.
+pub fn range_of(t: &Type, d: &Defs) -> Option<(BuiltinStruct, IntTy)> {
+    match t {
+        Type::Struct(id) => d.structs.get(*id).and_then(|s| s.generic.as_ref()).and_then(|(b, a)| Some((*b, a.int()?))),
+        _ => None,
+    }
 }
 
 /// Is `t` a tuple type (milestone Q)?
@@ -1058,11 +1298,19 @@ pub struct Structs {
     /// aren't all known: the instances made then, filled in afterwards
     /// (names.rs `fill_instances`). None once they are known.
     pub deferred: RefCell<Option<Vec<StructId>>>,
+    generic: RefCell<HashMap<(BuiltinStruct, Type), StructId>>,
 }
 
 impl Default for Structs {
     fn default() -> Self {
-        Structs { seg: Seg::default(), tuples: RefCell::new(HashMap::new()), insts: RefCell::new(HashMap::new()), reserved: RefCell::new(HashMap::new()), deferred: RefCell::new(None) }
+        Structs {
+            seg: Seg::default(),
+            tuples: RefCell::new(HashMap::new()),
+            generic: RefCell::new(HashMap::new()),
+            insts: RefCell::new(HashMap::new()),
+            reserved: RefCell::new(HashMap::new()),
+            deferred: RefCell::new(None),
+        }
     }
 }
 
@@ -1074,6 +1322,7 @@ impl Clone for Structs {
         }
         *s.tuples.borrow_mut() = self.tuples.borrow().clone();
         *s.insts.borrow_mut() = self.insts.borrow().clone();
+        *s.generic.borrow_mut() = self.generic.borrow().clone();
         s
     }
 }
@@ -1112,8 +1361,21 @@ impl Structs {
         let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums, params } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
-        let id = self.push(StructDef { name, fields, tuple: true, packed: false, align: None, params: Vec::new(), inst: None });
+        let id = self.push(StructDef { tuple: true, ..StructDef::plain(name, fields) });
         self.tuples.borrow_mut().insert(elems, id);
+        id
+    }
+
+    /// The range type `b<t>` (milestone Q2; `t` an integer type): the
+    /// same id each time. Its name is as messages show it, `Range<i64>`.
+    pub fn range(&self, b: BuiltinStruct, t: Type) -> StructId {
+        if let Some(&id) = self.generic.borrow().get(&(b, t.clone())) {
+            return id;
+        }
+        let name = format!("{}<{}>", b.name(), t.int().map_or("{error}", IntTy::name));
+        let fields = vec![("start".to_string(), t.clone()), ("end".to_string(), t.clone())];
+        let id = self.push(StructDef { generic: Some((b, t.clone())), ..StructDef::plain(name, fields) });
+        self.generic.borrow_mut().insert((b, t), id);
         id
     }
 }
@@ -1254,6 +1516,11 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
         // (`get`: the language server may show a type from a table it
         // hasn't refreshed yet; an instance being made isn't set yet.)
         Type::Struct(id) => match d.structs.get(*id) {
+            // `Range<T>` (milestone Q2), of a type parameter too.
+            Some(s) if s.generic.is_some() => {
+                let (b, t) = s.generic.as_ref().unwrap();
+                write_inst(out, b.name(), std::slice::from_ref(t), d, form);
+            }
             Some(s) if !sym => out.push_str(&s.name),
             Some(s) if s.tuple => {
                 out.push('(');
@@ -1311,6 +1578,7 @@ pub fn has_param(t: &Type, d: &Defs) -> bool {
         Type::Fn(ps, r) => ps.iter().any(|p| has_param(p, d)) || has_param(r, d),
         Type::Struct(id) => match d.structs.get(*id) {
             Some(s) if s.tuple => s.fields.iter().any(|(_, f)| has_param(f, d)),
+            Some(s) if s.generic.is_some() => has_param(&s.generic.as_ref().unwrap().1, d),
             Some(s) => !s.params.is_empty() || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d))),
             None => d.structs.reserved.borrow().get(id).is_some_and(|(_, a)| a.iter().any(|x| has_param(x, d))),
         },
@@ -1370,6 +1638,10 @@ pub fn subst(t: &Type, map: &[(ParamId, Type)], d: Defs) -> Type {
             let elems: Vec<Type> = d.structs[*id].fields.iter().map(|(_, f)| s(f)).collect();
             Type::Struct(d.structs.tuple(elems, d.enums, d.params))
         }
+        Type::Struct(id) if d.structs[*id].generic.is_some() => {
+            let (b, a) = d.structs[*id].generic.clone().unwrap();
+            Type::Struct(d.structs.range(b, s(&a)))
+        }
         Type::Tagged(id) if d.enums[*id].generic.is_some() => {
             let (b, args) = d.enums[*id].generic.clone().unwrap();
             Type::Tagged(d.enums.intern(b, args.iter().map(s).collect(), d.structs, d.params))
@@ -1405,7 +1677,7 @@ pub fn struct_instance(tmpl: StructId, args: Vec<Type>, d: Defs) -> StructId {
     let name = type_name(&Type::Struct(id), d, Form::Shown);
     let deferred = d.structs.deferred.borrow().is_some();
     let fields = if deferred { Vec::new() } else { struct_inst_fields(tmpl, &args, d) };
-    d.structs.seg.set(id, StructDef { name, fields, tuple: false, packed: false, align: None, params: Vec::new(), inst: Some((tmpl, args)) });
+    d.structs.seg.set(id, StructDef { inst: Some((tmpl, args)), ..StructDef::plain(name, fields) });
     d.structs.reserved.borrow_mut().remove(&id);
     if let Some(v) = d.structs.deferred.borrow_mut().as_mut() {
         v.push(id);

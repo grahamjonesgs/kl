@@ -1,0 +1,18 @@
+// A panic in a Kl library (milestone Q2) ends the C program as it ends a
+// Kl program: the message on stderr (after what both printed), exit
+// status 101.
+
+export fn checked_div(a: i64, b: i64) -> i64 {
+    if b == 0 {
+        panic("division by zero, from C");
+    }
+    a / b
+}
+
+// c-main: app.c
+// targets: x86 linux
+// out: 7
+// out: about to divide by zero
+// exit: 101
+// stderr: panic at
+// stderr: division by zero, from C

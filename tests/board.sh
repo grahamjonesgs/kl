@@ -6,7 +6,9 @@
 # and the hardware tests tests/hw/*.kl (as hw-NAME) and demos
 # examples/*.kl (as ex-NAME) whose `// targets:` line includes linux (the
 # default); a directory DIR/main.kl there is the program DIR, of modules
-# (and of the C files its `// c:` lines name). The hardware programs use /dev/klausscpu-mmio, so check.sh must
+# (and of the C files its `// c:` lines name), or with a `// c-main:
+# FILE.c` line a library for C (klc build --lib) and the C program FILE.c
+# linked with it (milestone Q2). The hardware programs use /dev/klausscpu-mmio, so check.sh must
 # run as root. A program with a `// board: manual` line needs someone at
 # the board (examples/switch_watch.kl): it is built (at -O2) but not in the
 # MANIFEST, and listed in MANUAL to run by hand. Each other one comes with:
@@ -55,6 +57,14 @@ case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
 
 cargo build -q --manifest-path "$ROOT/Cargo.toml"
 KLC=$ROOT/target/debug/klc
+# The C compiler for the `// c-main:` programs (a library's C program).
+if [ "$TARGET" = x86_64-linux ]; then
+	CC=${KLC_CLANG:-clang}
+	STATIC=
+else
+	CC=${KLC_KLAUSSCPU_CLANG:-$ROOT/../klausscpu-runtime/linux/rustc/klausscpu-clang}
+	STATIC=-static
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -94,11 +104,22 @@ for src in run/*.kl run/*/main.kl hw/*.kl hw/*/main.kl ../examples/*.kl ../examp
 		echo "$name: $what" >> "$OUT/MANUAL"
 		continue
 	fi
+	# A library for C (`// c-main: FILE.c`, milestone Q2): klc build --lib,
+	# then the C program linked with it by the target's clang.
+	c_main=$(sed -n 's|^[[:space:]]*// c-main:[[:space:]]*||p' "$src" | tail -n 1)
 	for variant in "$name:-O2" "$name-O0:-O0"; do
 		bin=${variant%%:*}
 		opt=${variant#*:}
+		if [ -n "$c_main" ]; then
+			mkdir -p "$OUT/$bin.lib"
+			# shellcheck disable=SC2086 # the flags are split on purpose
+			"$KLC" build "$src" --lib --target "$TARGET" "$opt" -o "$OUT/$bin.lib/libkl.a" $flags $CHECKED
+			"$CC" -Wall -Werror -I "$OUT/$bin.lib" "$(dirname "$src")/$c_main" "$OUT/$bin.lib/libkl.a" -lm -o "$OUT/$bin" $STATIC
+			rm -rf "$OUT/$bin.lib"
+		else
 		# shellcheck disable=SC2086 # the flags are split on purpose
 		"$KLC" build "$src" --target "$TARGET" "$opt" -o "$OUT/$bin" $flags $CHECKED
+		fi
 		sed -n 's|^[[:space:]]*// out: \{0,1\}||p' "$src" > "$OUT/$bin.out"
 		sed -n 's|^[[:space:]]*// stderr:[[:space:]]*||p' "$src" > "$OUT/$bin.stderr"
 		[ -s "$OUT/$bin.stderr" ] || rm "$OUT/$bin.stderr"

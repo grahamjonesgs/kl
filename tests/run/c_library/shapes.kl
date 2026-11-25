@@ -1,0 +1,70 @@
+//! The library's module: its `pub export fn`s are the library's too.
+
+pub struct Square {
+    side: i64,
+}
+
+pub export fn square_area(s: Square) -> i64 {
+    s.side * s.side
+}
+
+pub export fn kind_of(sides: u8) -> u8 {
+    if sides == 3 { 3 } else { 4 }
+}
+
+/// C's `#pragma pack`ed record (the header says `__attribute__((packed))`).
+#[repr(packed)]
+pub struct Rec {
+    tag: u8,
+    value: u32,
+}
+
+pub enum Kind: u8 {
+    Small,
+    Large,
+}
+
+/// An array of arrays and an enum, as C lays them out.
+pub struct Grid {
+    cells: [2][3]i16,
+    kind: Kind,
+}
+
+pub export fn rec_value(r: *const Rec) -> u32 {
+    r.value + r.tag as u32
+}
+
+/// The cells' sum, plus a row given by a pointer to an array.
+pub export fn grid_sum(g: *const Grid, row: *const [3]i16) -> i64 {
+    var s: i64 = 0;
+    for r in g.cells {
+        for c in r {
+            s += c as i64;
+        }
+    }
+    for c in *row {
+        s += c as i64;
+    }
+    if g.kind == Kind.Large { s * 10 } else { s }
+}
+
+/// A C union (milestone Q2): the header says `union shapes_Value`.
+pub union Value {
+    n: i64,
+    d: f64,
+}
+
+/// C bitfields (milestone Q2): `uint8_t on : 1;` and the like.
+pub struct Mode {
+    on: bool bits 1,
+    _: u8 bits 2,
+    speed: u8 bits 4,
+    trim: i16 bits 9,
+}
+
+/// A union by value, and a bitfield struct through a pointer.
+pub export fn value_twice(v: Value, m: *Mode) -> Value {
+    m.speed += 1;
+    m.trim = -m.trim;
+    Value { d: unsafe { v.d } * 2.0 }
+}

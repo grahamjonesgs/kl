@@ -51,7 +51,7 @@ syn match   klBuiltin     "\.\s*\zs\(load\|store\|swap\|compare_exchange\|fetch_
 " `#[unsafe(link_section = ".x")]`: an unsafe attribute, as Rust 2024's
 syn keyword klAttrUnsafe  unsafe contained
 syn region  klAttribute   start="#\[" end="\]" contains=klString,klNumber,klAttrUnsafe
-syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\)\>"
+syn match   klType        "\<\(i\(8\|16\|32\|64\)\|u\([1-9]\|[1-5][0-9]\|6[0-4]\)\|f64\|bool\|str\|String\|Option\|Result\|Range\|RangeInclusive\)\>"
 syn match   klType        "\[\s*dyn\s*\]"
 
 " Declarations
@@ -63,6 +63,9 @@ syn match klFnDecl   "\<fn\>\s\+\zs\h\w*"
 syn keyword klDeclKw fn
 syn match klTypeDecl "\<\(struct\|enum\)\>\s\+\zs\h\w*"
 syn keyword klDeclKw struct enum
+" union (a contextual word: only before a name)
+syn match klDeclKw "\<union\ze\s\+\h"
+syn match klTypeDecl "\<union\>\s\+\zs\h\w*"
 syn match klTypeDecl "\<device\>\s\+\zs\h\w*"
 syn keyword klDeclKw device
 syn match klCall     "\<[a-z_]\w*\ze\s*("
@@ -78,13 +81,15 @@ syn match klContext "\<every\ze\s\+[0-9]"
 syn match klContext "\<\(every\s\+[0-9][0-9_]*\s*\)\@<=m\?s\>"
 syn match klContext "\<critical\ze\s*{"
 syn match klContext "\<use\ze\s\+\h"
-syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|let\|var\|shared\|extern\|export\|unsafe\)\>"
+syn match klContext "\<pub\ze\s\+\(fn\|struct\|enum\|union\|let\|var\|shared\|extern\|export\|unsafe\)\>"
 " impl Type { ... }: a type's methods; self, a method's receiver
 syn match klContext "\<impl\ze\s\+\h"
 syn match klTypeDecl "\<impl\>\s\+\zs\h\w*"
 syn keyword klSelf self
-" extern fn (a C function), export fn (C calls it); test fn (`klc test`)
+" extern fn (a C function), export fn (C calls it); test fn (`klc test`);
+" extern let and extern var (a C global)
 syn match klContext "\<\(extern\|export\|test\)\ze\s\+fn\>"
+syn match klContext "\<extern\ze\s\+\(let\|var\)\>"
 syn match klContext "\<interrupt\ze\s\+\h"
 syn match klContext "\<at\ze\s\+0[xX]\|\<at\ze\s\+[0-9]"
 syn match klContext "\<ack\ze\s\+\h\w*\s*\."
@@ -98,6 +103,8 @@ syn match klAttr    "\(@\s*\(0[xX][0-9A-Fa-f_]\+\|[0-9][0-9_]*\)\s\+\)\@<=\(cons
 syn match klAttr    "\(\<\(consuming\|trigger\|shadowed\|linux\)\s\+\)\@<=\(consuming\|trigger\|shadowed\|linux\)\>"
 syn match klFieldKw "\(:\s*\)\@<=bits\?\ze\s\+[0-9]"
 syn match klField   "\<\h\w*\ze\s*:\s*bits\?\s\+[0-9]"
+" a C bitfield in a struct or union: `name: T bits N`
+syn match klFieldKw "\(\w\s\+\)\@<=bits\ze\s\+[0-9]"
 
 
 " Links

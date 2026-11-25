@@ -733,7 +733,9 @@ impl Rewriter<'_> {
                 self.path(&n, sp, "struct");
                 fields.iter().for_each(|(_, q)| self.pat(q));
             }
-            PatKind::Wild | PatKind::Bind(_) | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) => {}
+            PatKind::Range { lo, hi, .. } => lo.iter().chain(hi).for_each(|q| self.pat(q)),
+            PatKind::At(_, q) => self.pat(q),
+            PatKind::Wild | PatKind::Bind(_) | PatKind::Int(_) | PatKind::Bool(_) | PatKind::Unit | PatKind::Str(_) | PatKind::Rest => {}
         }
     }
 

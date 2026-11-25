@@ -1,0 +1,14 @@
+// lldb on `x @ p` bindings (tests/debug/mod.rs `lldb_patterns`, milestone
+// Q2): the whole value's name and the names inside are locals like any
+// other.
+fn main() {
+    let o: Option<(i64, i64)> = Some((3, 40));
+    match o {
+        whole @ Some((a, b @ 10..=99)) => {
+            print(a + b, " ", whole.is_some(), "\n"); // stop
+        }
+        _ => {}
+    }
+}
+
+// out: 43 true

@@ -1,6 +1,6 @@
 // Exhaustiveness and unreachable arms with nested patterns (milestone Q),
-// by usefulness: what isn't covered is shown as a pattern. Integers and
-// strings are infinite: only `_` or a name covers them.
+// by usefulness: what isn't covered is shown as a pattern. Strings are
+// infinite: only `_` or a name covers them (integers: range_exhaustiveness).
 struct Point { x: i64, y: bool }
 
 enum Shape { Circle(Point), Dot }
@@ -66,7 +66,7 @@ fn main() {
 // error: exhaustiveness.kl:19:5: error: non-exhaustive match: `Ok(None)`, `Err(true)` not covered
 // error: exhaustiveness.kl:23:5: error: non-exhaustive match: `(false, Some(_))` not covered
 // error: exhaustiveness.kl:27:5: error: non-exhaustive match: `Shape.Circle(Point { y: false, .. })` not covered
-// error: exhaustiveness.kl:31:5: error: non-exhaustive match: `(_, _)` not covered
+// error: exhaustiveness.kl:31:5: error: non-exhaustive match: `(1..=u8.MAX, _)` not covered
 // error: exhaustiveness.kl:38:9: error: this pattern is never reached: the patterns above match every value it does
 // error: exhaustiveness.kl:42:9: error: this pattern is never reached: the patterns above match every value it does
 // error: exhaustiveness.kl:48:9: error: this pattern is never reached: the patterns above match every value it does

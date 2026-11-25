@@ -1,0 +1,8 @@
+// Range values (milestone Q2) need both ends: Kl has no `a..`, `..b` or
+// `..` values (Rust's RangeFrom, RangeTo and RangeFull).
+fn main() {
+    let a = ..5;
+}
+
+// error: range_value_syntax.kl:4:13: error: a range value needs its start: Kl has no `..b` or `..` values (Rust's `RangeTo` and `RangeFull`)
+// error: help: write both ends, `0..b`

@@ -1,0 +1,74 @@
+//! Memory orderings for atomic operations (milestone Q2): `use atomic;`,
+//! Rust's `std::sync::atomic::Ordering`, `fence` and `compiler_fence`.
+//!
+//! Every atomic operation (`x.load()`, `x.store(v)`, `x.swap(v)`,
+//! `x.compare_exchange(current, new)`, `x.fetch_add(v)` and the other
+//! `fetch_`s, on a `shared` integer or bool, or through a pointer to one:
+//! the guide's chapter 16) is `SeqCst` unless it is given an ordering as
+//! its last argument: `x.load(Ordering.Acquire)`, `x.store(v,
+//! Ordering.Release)`, `x.fetch_add(1, Ordering.Relaxed)`, and
+//! `x.compare_exchange(current, new, Ordering.AcqRel, Ordering.Acquire)`
+//! (the orderings on success and on failure). The ordering is a constant,
+//! as in Rust; a load can't be `Release` or `AcqRel`, a store can't be
+//! `Acquire` or `AcqRel`, and a failure ordering can't be `Release` or
+//! `AcqRel`.
+//!
+//! KlaussCPU is one core running instructions in order, so the orderings
+//! differ only in what the compiler may move across the operation: a
+//! weaker one lets LLVM keep values in registers and reorder the plain
+//! accesses around it. The atomicity is the same whatever the ordering.
+//!
+//! ```kl
+//! use atomic.{Ordering};
+//!
+//! shared var ready: bool = false;
+//! shared var data: u32 = 0;
+//!
+//! fn main() {
+//!     data.store(42, Ordering.Relaxed);
+//!     ready.store(true, Ordering.Release);
+//!     if ready.load(Ordering.Acquire) {
+//!         print(data.load(Ordering.Relaxed), "\n");
+//!     }
+//! }
+//! ```
+
+/// How an atomic operation is ordered against the memory accesses around
+/// it (Rust's `std::sync::atomic::Ordering`, C++'s `memory_order`), from
+/// the weakest to the strongest.
+pub enum Ordering {
+    /// Atomic, and nothing more: no access before or after is ordered
+    /// against it. Enough for a counter only the end result of which
+    /// matters.
+    Relaxed,
+    /// For a store (or the store of a read-modify-write): no access before
+    /// it moves after it. Publishes what was written before, to whoever
+    /// reads the value with `Acquire`.
+    Release,
+    /// For a load (or the load of a read-modify-write): no access after it
+    /// moves before it. Sees what was written before a `Release` store of
+    /// the value it read.
+    Acquire,
+    /// Both `Acquire` and `Release`, for a read-modify-write.
+    AcqRel,
+    /// `AcqRel`, and one order of all `SeqCst` operations that every
+    /// thread (here: the program and its handlers) agrees on. The default
+    /// of every atomic operation.
+    SeqCst,
+}
+
+/// A memory fence (Rust's `std::sync::atomic::fence`): with `Acquire`, no
+/// access after it moves before it; with `Release`, none before it moves
+/// after it; `AcqRel` and `SeqCst` both. `Relaxed` is a compile error
+/// (there is no such thing as a relaxed fence). `cpu.fence()` is
+/// `fence(Ordering.SeqCst)`. On KlaussCPU (one in-order core) it costs no
+/// instruction: it stops the compiler.
+#[intrinsic]
+pub fn fence(order: Ordering);
+
+/// A fence for the compiler only (Rust's `compiler_fence`): orders the
+/// program's accesses against an interrupt or signal handler on the same
+/// core, as `fence` does, but asks the CPU for nothing on any target.
+/// `Relaxed` is a compile error.
+#[intrinsic]
+pub fn compiler_fence(order: Ordering);

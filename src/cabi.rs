@@ -103,6 +103,18 @@ fn ext(target: Target, t: &Type, d: &Defs) -> &'static str {
     }
 }
 
+/// The extension attribute of a value passed through a C function's `...`
+/// (milestone Q2), whose type the checker has promoted (check/varargs.rs:
+/// an `i32` at least, an f64 or a pointer): as `ext`, which is clang's
+/// (x86_64 extends nothing of 32 bits or more; KlaussCPU sign-extends an
+/// `i32` and a `u32` alike).
+pub fn vararg_ext(target: Target, t: &Type) -> &'static str {
+    match t {
+        Type::Int(i) if i.bits() == 32 && target != Target::X86_64Linux => "signext",
+        _ => "",
+    }
+}
+
 /// The bytes of an aggregate of `size` bytes (at most 16) in registers;
 /// `sse` says which of its eightbytes are one f64 each (x86_64's class
 /// SSE, a `double`).
@@ -308,6 +320,11 @@ fn problem_in(t: &Type, pos: Pos, d: &Defs, seen: &mut Vec<usize>) -> Option<(St
             format!("a tuple ({}) can't cross to C: Kl's tuples have no C layout", show(t)),
             "declare a struct with the same fields (C sees a struct), or pass the values one by one",
         ),
+        // A range (milestone Q2).
+        Type::Struct(id) if d.structs[*id].generic.is_some() => no(
+            format!("a range ({}) can't cross to C: Kl's ranges have no C type", show(t)),
+            "pass its two ends (`r.start`, `r.end`) one by one, or declare a struct of them",
+        ),
         // Milestone H: a packed or `#[repr(align(N))]` struct has C's
         // layout in memory, but C's calling conventions treat such structs
         // specially, which klc doesn't follow: pass a pointer.
@@ -366,7 +383,7 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv",
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
-    "stderr", "stdout", "strcmp", "strcspn", "strerror", "strlen", "strncmp", "strtoull", "write", "__heap_end", "_stack_top",
+    "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top",
 ];
 
 /// The C library's (libm's) functions klc's f64 code calls (milestone N's

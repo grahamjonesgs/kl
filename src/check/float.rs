@@ -10,10 +10,11 @@
 use super::*;
 use hir::{FloatArgs, FloatOp};
 
-/// f64's associated constants: Rust's (`f64::MAX`, ...) and those of
-/// `std::f64::consts` most used, by the name klc doc and the language
-/// server know them by.
-pub const F64_CONSTS: [(&str, f64); 13] = [
+/// f64's associated constants: Rust's (`f64::MAX`, ...) and all of
+/// `std::f64::consts` (milestone N had the most used; Q2 the rest), by the
+/// name klc doc and the language server know them by. The values are
+/// Rust's own, so bit for bit the same.
+pub const F64_CONSTS: [(&str, f64); 26] = [
     ("f64.INFINITY", f64::INFINITY),
     ("f64.NEG_INFINITY", f64::NEG_INFINITY),
     ("f64.NAN", f64::NAN),
@@ -21,12 +22,38 @@ pub const F64_CONSTS: [(&str, f64); 13] = [
     ("f64.MIN", f64::MIN),
     ("f64.MIN_POSITIVE", f64::MIN_POSITIVE),
     ("f64.EPSILON", f64::EPSILON),
-    ("f64.PI", std::f64::consts::PI),
-    ("f64.TAU", std::f64::consts::TAU),
     ("f64.E", std::f64::consts::E),
-    ("f64.SQRT_2", std::f64::consts::SQRT_2),
-    ("f64.LN_2", std::f64::consts::LN_2),
+    ("f64.FRAC_1_PI", std::f64::consts::FRAC_1_PI),
+    ("f64.FRAC_1_SQRT_2", std::f64::consts::FRAC_1_SQRT_2),
+    ("f64.FRAC_2_PI", std::f64::consts::FRAC_2_PI),
+    ("f64.FRAC_2_SQRT_PI", std::f64::consts::FRAC_2_SQRT_PI),
+    ("f64.FRAC_PI_2", std::f64::consts::FRAC_PI_2),
+    ("f64.FRAC_PI_3", std::f64::consts::FRAC_PI_3),
+    ("f64.FRAC_PI_4", std::f64::consts::FRAC_PI_4),
+    ("f64.FRAC_PI_6", std::f64::consts::FRAC_PI_6),
+    ("f64.FRAC_PI_8", std::f64::consts::FRAC_PI_8),
     ("f64.LN_10", std::f64::consts::LN_10),
+    ("f64.LN_2", std::f64::consts::LN_2),
+    ("f64.LOG10_2", std::f64::consts::LOG10_2),
+    ("f64.LOG10_E", std::f64::consts::LOG10_E),
+    ("f64.LOG2_10", std::f64::consts::LOG2_10),
+    ("f64.LOG2_E", std::f64::consts::LOG2_E),
+    ("f64.PI", std::f64::consts::PI),
+    ("f64.SQRT_2", std::f64::consts::SQRT_2),
+    ("f64.TAU", std::f64::consts::TAU),
+];
+
+/// f64's integer associated constants (milestone Q2), of Rust's types:
+/// the mantissa's bits, its decimal digits, the radix (u32), and the
+/// exponents' limits (i32).
+pub const F64_INT_CONSTS: [(&str, IntTy, i64); 7] = [
+    ("f64.MANTISSA_DIGITS", IntTy::U32, f64::MANTISSA_DIGITS as i64),
+    ("f64.DIGITS", IntTy::U32, f64::DIGITS as i64),
+    ("f64.RADIX", IntTy::U32, f64::RADIX as i64),
+    ("f64.MAX_EXP", IntTy::I32, f64::MAX_EXP as i64),
+    ("f64.MIN_EXP", IntTy::I32, f64::MIN_EXP as i64),
+    ("f64.MAX_10_EXP", IntTy::I32, f64::MAX_10_EXP as i64),
+    ("f64.MIN_10_EXP", IntTy::I32, f64::MIN_10_EXP as i64),
 ];
 
 /// The integer types' associated constants.
@@ -62,13 +89,17 @@ impl FnChecker<'_> {
                     crate::ide::use_(field.span, crate::ide::Def::Builtin(doc));
                     return hir::Expr { kind: H::Float(v.to_bits()), ty: Type::F64, span };
                 }
+                if let Some((doc, ty, v)) = F64_INT_CONSTS.iter().find(|(d, _, _)| &d[4..] == n) {
+                    crate::ide::use_(field.span, crate::ide::Def::Builtin(doc));
+                    return hir::Expr { kind: H::Int(*v as u64), ty: Type::Int(*ty), span };
+                }
                 if let Some(op) = FloatOp::method(n).or((n == "from_bits").then_some(FloatOp::FromBits)) {
                     let d = Diag::error(field.span, format!("`{n}` is a method of f64: it is called on a value, `x.{n}(...)`"));
                     let d = if op == FloatOp::FromBits { Diag::error(field.span, "`f64.from_bits` must be called: `f64.from_bits(bits)`") } else { d };
                     self.diags.push(d.note(None, "f64's methods aren't function values"));
                     return err_expr(span);
                 }
-                let names: Vec<&str> = F64_CONSTS.iter().map(|(d, _)| &d[4..]).collect();
+                let names: Vec<&str> = F64_CONSTS.iter().map(|(d, _)| &d[4..]).chain(F64_INT_CONSTS.iter().map(|(d, _, _)| &d[4..])).collect();
                 self.diags.push(
                     Diag::error(field.span, format!("f64 has no associated constant `{n}`"))
                         .note(None, format!("its constants are: {}; and `f64.from_bits(bits)`", names.join(", ")))
@@ -116,7 +147,13 @@ impl FnChecker<'_> {
             self.expr(a, None);
         }
         let shown = self.show(t);
+        let is_const = F64_CONSTS.iter().map(|(d, _)| &d[4..]).chain(F64_INT_CONSTS.iter().map(|(d, _, _)| &d[4..])).any(|c| c == name.name);
         let d = match t {
+            // (milestone Q2)
+            Type::F64 if is_const => {
+                let d = Diag::error(name.span, format!("`f64.{}` is a constant, not a function: write it without `(...)`", name.name));
+                if args.is_empty() { d.fix("remove the `()`", vec![(Span::new(name.span.hi as usize, span.hi as usize), String::new())]) } else { d }
+            }
             Type::F64 if FloatOp::method(&name.name).is_some() => Diag::error(name.span, format!("`{}` is a method of f64: call it on a value, `x.{}(...)`", name.name, name.name)),
             Type::F64 => Diag::error(name.span, format!("f64 has no associated function `{}`", name.name)).note(None, "its one associated function is `f64.from_bits(bits)`"),
             _ => Diag::error(name.span, format!("{shown} has no associated function `{}`", name.name)).note(None, format!("{shown}'s associated items are the constants `{shown}.MIN` and `{shown}.MAX`")),

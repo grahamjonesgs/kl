@@ -1,0 +1,141 @@
+// Milestone Q2: the heap takes types aligned beyond 8 (runtime/klrt.c:
+// posix_memalign): `alloc(T)`, `alloc([]T, n)`, `[dyn]T` growing by
+// `append` (each new block aligned, the old one copied and freed), and
+// `clone` of boxes, slices and `[dyn]`s, also inside tuples, `Option`,
+// `Result` and enum variants (where milestone H refused them). Every
+// element's address is checked; everything is freed (leak-checked).
+#[repr(align(32))]
+struct Line {
+    a: u64,
+}
+
+#[repr(align(4096))]
+struct Page {
+    first: u8,
+}
+
+struct Holder {
+    t: (u8, [dyn]Line),
+    o: Option<[dyn]Line>,
+}
+
+enum E {
+    A([dyn]Line),
+    B(u8),
+}
+
+var bad = 0;
+
+fn aligned(what: str, addr: u64, n: u64) {
+    if addr % n != 0 {
+        print(what, " at ", addr, " isn't ", n, "-aligned\n");
+        bad += 1;
+    }
+}
+
+fn all_aligned(what: str, v: []const Line) {
+    for i in 0..v.len {
+        aligned(what, &v[i] as u64, 32);
+    }
+}
+
+fn sum(v: []const Line) -> u64 {
+    var s: u64 = 0;
+    for l in v {
+        s += l.a;
+    }
+    s
+}
+
+fn show_holder(h: *const Holder) {
+    if let Some(v) = h.o {
+        all_aligned("option", v);
+        print("holder ", sum(h.t.1), " ", sum(v), "\n");
+    }
+    all_aligned("tuple", h.t.1);
+}
+
+fn show_e(e: *const E) {
+    match *e {
+        E.A(v) => {
+            all_aligned("variant", v);
+            print("variant ", sum(v), "\n");
+        }
+        E.B(_) => {}
+    }
+}
+
+fn drop_holder(h: Holder) {
+    free(h.t.1);
+    if let Some(v) = h.o {
+        free(v);
+    }
+}
+
+fn drop_e(e: E) {
+    if let E.A(v) = e {
+        free(v);
+    }
+}
+
+fn main() {
+    let b = alloc(Line);
+    defer free(b);
+    aligned("box", &*b as u64, 32);
+    let p = alloc(Page);
+    defer free(p);
+    aligned("page", &*p as u64, 4096);
+    print("zeroed: ", b.a, " ", p.first, "\n");
+
+    let s = alloc([]Line, 5);
+    defer free(s);
+    all_aligned("slice", s);
+
+    var d: [dyn]Line = [];
+    defer free(d);
+    for i in 0..100 {
+        append(&d, Line { a: i as u64 });
+        aligned("growing", &d[0] as u64, 32);
+    }
+    all_aligned("dyn", d);
+    print("dyn ", d.len, " ", sum(d), "\n");
+
+    let c = clone(d);
+    defer free(c);
+    all_aligned("clone", c);
+    let cb = clone(b);
+    defer free(cb);
+    aligned("box clone", &*cb as u64, 32);
+
+    var h = Holder { t: (1, []), o: Some([]) };
+    append(&h.t.1, Line { a: 5 }, Line { a: 6 });
+    if let Some(v) = h.o {
+        var w = v;
+        append(&w, Line { a: 7 });
+        h.o = Some(w);
+    }
+    let h2 = clone(h);
+    show_holder(&h2);
+    drop_holder(h);
+    drop_holder(h2);
+
+    var e = E.A([]);
+    if let E.A(v) = e {
+        var w = v;
+        append(&w, Line { a: 40 }, Line { a: 2 });
+        e = E.A(w);
+    }
+    let e2 = clone(e);
+    show_e(&e2);
+    drop_e(e);
+    drop_e(e2);
+    print("misaligned: ", bad, "\n");
+}
+
+// flags: --leak-check
+// out: zeroed: 0 0
+// out: dyn 100 4950
+// out: holder 11 7
+// out: variant 42
+// out: misaligned: 0
+// stderr: leak check: 0 allocations outstanding

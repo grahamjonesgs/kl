@@ -47,7 +47,8 @@
 //!   returns with `iret` (which restores the PC, the flags, INT_MASK and the
 //!   interrupt-enable bit). `main` stores each trampoline's address in
 //!   INT_VECn before the program starts. Hosted, the `every` body is
-//!   `@kl_every_body`, which the runtime runs from SIGALRM.
+//!   `@kl_every_body`, which the runtime runs from SIGALRM; several are
+//!   `@kl_every_body.K`, which the runtime's dispatcher runs (milestone Q2).
 //! - Checked builds (`klc --checked`, `checked`): every access through a
 //!   pointer, slice, `[dyn]`, String or str view calls `@kl.rt.check(addr,
 //!   size, sp, loc)` first, where `sp` is the function's stack pointer
@@ -70,6 +71,7 @@ use crate::hir::{self, ExprKind as H, Func, Program, Stmt};
 use crate::target::{Mmio, Target};
 use crate::types::{IntTy, Type};
 
+mod cdata;
 mod float;
 mod print;
 use print::PrintKind;
@@ -93,7 +95,17 @@ fn enum_ty_name(name: &str) -> String {
 /// The LLVM type of a struct: `%struct.NAME`, or for a tuple (milestone
 /// Q) `%"tuple.(i64, str)"`.
 fn struct_ty_name(s: &crate::types::StructDef) -> String {
-    if s.tuple { format!("%\"tuple.{}\"", escape_name(&s.name)) } else { format!("%struct.{}", s.name) }
+    if s.tuple {
+        format!("%\"tuple.{}\"", escape_name(&s.name))
+    } else if s.generic.is_some() {
+        // `Range<i64>` (milestone Q2).
+        format!("%\"struct.{}\"", escape_name(&s.name))
+    } else if s.union {
+        // A union (milestone Q2), as clang names one.
+        format!("%union.{}", s.name)
+    } else {
+        format!("%struct.{}", s.name)
+    }
 }
 
 /// The LLVM type of a struct passed in registers: the part's type, or a
@@ -216,7 +228,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     for r in prog.regs.iter().filter(|r| r.shadowed) {
         let _ = writeln!(m.globals, "@kl.shadow.{} = internal global i64 0, align 8", r.full_name);
     }
+    // C's globals (milestone Q2), each declared once (several modules may
+    // declare one), as clang declares an `extern` variable: no debug
+    // information (C's describes it).
+    let mut c_globals: Vec<&str> = Vec::new();
     for gl in &prog.globals {
+        if gl.extern_ {
+            let sym = c_symbol(&gl.name);
+            if !c_globals.contains(&sym) {
+                c_globals.push(sym);
+                let (_, a) = crate::types::size_align(&gl.ty, &prog.defs());
+                let _ = writeln!(m.globals, "@{sym} = external global {}, align {a}", m.llty(&gl.ty));
+            }
+            continue;
+        }
         let ll = m.llty(&gl.ty);
         let v = m.const_val(&gl.init);
         let kind = if gl.mutable { "global" } else { "constant" };
@@ -253,7 +278,10 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             let sym = c_symbol(&f.name);
             if !declared.iter().any(|d| d == sym) {
                 declared.push(sym.to_string());
-                let (ret, params) = m.c_decl_parts(f);
+                let (ret, mut params) = m.c_decl_parts(f);
+                if f.variadic {
+                    params.push("...".into()); // milestone Q2
+                }
                 let _ = writeln!(funcs, "declare {ret} @{sym}({}) #0\n", params.join(", "));
             }
             continue;
@@ -376,6 +404,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         out.push_str(CHECK_FN);
     }
 
+    // A library for C (milestone Q2, `klc build --lib`): no C `main`; a
+    // constructor sets the runtime up when the C program starts.
+    if prog.c_library {
+        out.push_str(LIB_INIT);
+        out.push_str("attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
+        if checked {
+            out.push_str("attributes #2 = { noinline nounwind }\n");
+        }
+        if let Some(di) = m.di.take() {
+            out.push_str(&di.finish(src));
+        }
+        return out;
+    }
+
     // The C entry point: calls Kl's main and returns its exit code.
     let main = &prog.funcs[prog.main];
     let mut entry = String::from("  call void @kl_rt_init()\n");
@@ -445,6 +487,28 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         out.push_str(&di.finish(src));
     }
     out
+}
+
+/// A library's start-up (milestone Q2): `kl.lib.init` runs before the C
+/// program's `main` (LLVM's `@llvm.global_ctors`, an ELF `.init_array`
+/// entry, which glibc and musl run) and does what Kl's `main` does first,
+/// `kl_rt_init`: the checked build's stack bounds, the leak report at exit,
+/// the mock's registers. What `print` buffers is C's `stdout`, flushed by
+/// C's `exit`.
+const LIB_INIT: &str = "define internal void @kl.lib.init() #0 {
+entry:
+  call void @kl_rt_init()
+  ret void
+}
+
+@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @kl.lib.init, ptr null }]
+
+";
+
+/// The address of a top-level variable: `@kl.g.NAME`, or a C global's
+/// symbol `@NAME` (milestone Q2).
+fn global_addr(gl: &hir::Global) -> String {
+    if gl.extern_ { format!("@{}", c_symbol(&gl.name)) } else { format!("@kl.g.{}", gl.name) }
 }
 
 /// The checked build's runtime (runtime/klrt.c, KL_CHECKED).
@@ -546,6 +610,12 @@ const CPU_WAIT_DECL: &str = "declare void @kl_cpu_wait() #0";
 const CPU_DELAY_DECL: &str = "declare void @kl_cpu_delay(i64) #0";
 const CPU_DCBZ_DECL: &str = "declare void @kl_cpu_dcbz(i64) #0";
 const CPU_CACHE_DECL: &str = "declare void @kl_cpu_cache(i64, i64, i64) #0";
+const CPU_TLB_DECL: &str = "declare void @kl_cpu_tlb(i64) #0";
+
+// The heap for types aligned beyond 8 (milestone Q2), declared when used.
+const ALLOC_ALIGNED_DECL: &str = "declare ptr @kl_alloc_aligned(i64, i64, i64, ptr) #0";
+const DYN_RESERVE_ALIGNED_DECL: &str = "declare void @kl_dyn_reserve_aligned(ptr, i64, i64, i64, ptr) #0";
+const CPU_SYSCALL_DECL: &str = "declare i64 @kl_cpu_syscall(i64, i64, i64, i64, i64, i64, i64) #0";
 
 /// `os.eprint`'s runtime functions (milestone S), declared when used.
 const EPRINT_DECLS: [&str; 4] = [
@@ -568,20 +638,34 @@ fn handler_body_name(prog: &Program, h: &hir::Handler, baremetal: bool) -> Strin
     }
 }
 
-/// With several `every` handlers (milestone Q), the function the timer
-/// runs (`@kl_every_body` hosted, `@kl_irq_body_0` on bare metal), every
+/// With several `every` handlers on bare metal (milestone Q), the function
+/// the timer interrupt runs, `@kl_irq_body_0`, every
 /// `hir::Program::every_ms` (the gcd of the periods): a counter per handler
 /// counts its ticks, and each handler whose period is up runs, one after
-/// another in declaration order. It runs with the timer's signal blocked
-/// (hosted) or interrupts off (bare metal), so no handler interrupts
-/// another. Empty with one handler or none.
+/// another in declaration order, with interrupts off, so no handler
+/// interrupts another. Hosted (milestone Q2) the runtime dispatches
+/// instead, from a one-shot timer for the next due handler
+/// (klrt.c `kl_every_start_several`): here, its tables, the periods and
+/// the bodies in declaration order and room for their deadlines. Empty
+/// with one handler or none.
 fn every_dispatcher(prog: &Program, baremetal: bool, di: Option<(&mut Di, &Source)>) -> String {
     let periods = prog.every_periods();
     if periods.len() < 2 {
         return String::new();
     }
+    if !baremetal {
+        let n = periods.len();
+        let ms: Vec<String> = periods.iter().map(|p| format!("i64 {p}")).collect();
+        let bodies: Vec<String> = (1..=n).map(|k| format!("ptr @kl_every_body.{k}")).collect();
+        let mut out = String::new();
+        let _ = writeln!(out, "@kl.every.ms = private unnamed_addr constant [{n} x i64] [{}]", ms.join(", "));
+        let _ = writeln!(out, "@kl.every.bodies = private unnamed_addr constant [{n} x ptr] [{}]", bodies.join(", "));
+        let _ = writeln!(out, "@kl.every.next = internal global [{n} x i64] zeroinitializer");
+        let _ = writeln!(out, "declare void @kl_every_start_several(i64, ptr, ptr, ptr) #0\n");
+        return out;
+    }
     let tick = prog.every_ms().unwrap_or(1).max(1);
-    let base = if baremetal { "kl_irq_body_0" } else { "kl_every_body" };
+    let base = "kl_irq_body_0";
     let mut out = String::new();
     for k in 1..=periods.len() {
         let _ = writeln!(out, "@kl.every.ticks.{k} = internal global i64 0");
@@ -659,7 +743,13 @@ fn start_handlers(prog: &Program, baremetal: bool) -> String {
     let mut out = String::new();
     let mmio = |a: u64| format!("ptr inttoptr (i64 {} to ptr)", const_int(64, a));
     if !baremetal {
-        if let Some(ms) = prog.every_ms() {
+        let periods = prog.every_periods();
+        if periods.len() > 1 {
+            // Several (milestone Q2): the runtime's dispatcher and its
+            // one-shot timer (every_dispatcher's tables).
+            let n = periods.len();
+            let _ = writeln!(out, "  call void @kl_every_start_several(i64 {n}, ptr @kl.every.ms, ptr @kl.every.bodies, ptr @kl.every.next)");
+        } else if let Some(ms) = prog.every_ms() {
             let _ = writeln!(out, "  call void @kl_every_start(i64 {ms}, ptr @kl_every_body)");
         }
         return out;
@@ -928,15 +1018,16 @@ impl Module<'_> {
     fn struct_body(&self, id: usize) -> String {
         let s = &self.prog.structs[id];
         let fields: Vec<String> = s.fields.iter().map(|(_, t)| self.llty(t)).collect();
-        if s.packed {
+        if s.packed == Some(1) {
             return format!("<{{ {} }}>", fields.join(", "));
         }
         if self.ll.structs[id].is_none() {
             return format!("{{ {} }}", fields.join(", "));
         }
         let d = self.prog.defs();
-        let offsets = crate::types::field_offsets(s, &d);
-        let (elems, _) = crate::types::explicit_elems(s.fields.iter().map(|(_, t)| t), &offsets, crate::types::struct_layout(s, &d).0, &d);
+        let (elems, _) = crate::types::struct_elems(s, &d);
+        // A struct with bitfields (milestone Q2): its ordinary fields only.
+        let fields: Vec<String> = fields.into_iter().enumerate().filter(|(i, _)| s.bit_width(*i).is_none()).map(|(_, f)| f).collect();
         format!("<{{ {} }}>", self.explicit_parts(&elems, &fields))
     }
 
@@ -1083,9 +1174,13 @@ impl Module<'_> {
                 fs.sort_by_key(|(i, _)| *i);
                 let parts: Vec<String> = fs.iter().map(|(_, x)| format!("{} {}", self.llty(&x.ty), self.const_val(x))).collect();
                 let Type::Struct(sid) = e.ty else { return format!("{{ {} }}", parts.join(", ")) };
+                // A union or a struct with bitfields (milestone Q2).
+                if self.prog.structs[sid].c_laid() {
+                    return self.c_laid_const(sid, fields);
+                }
                 // Milestone H: a packed struct's constant is packed too, and
                 // an explicit one's has its padding written (zeroes).
-                if self.prog.structs[sid].packed {
+                if self.prog.structs[sid].packed == Some(1) {
                     return format!("<{{ {} }}>", parts.join(", "));
                 }
                 if self.ll.structs[sid].is_some() {
@@ -1116,6 +1211,8 @@ impl Module<'_> {
         match t {
             Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
             Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
+            // A union or bitfield struct (milestone Q2) isn't all bytes.
+            Type::Struct(id) if self.prog.structs[*id].c_laid() => None,
             Type::Struct(id) => {
                 let fields = &self.prog.structs[*id].fields;
                 let sum = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>()?;
@@ -1208,7 +1305,7 @@ impl Module<'_> {
     fn aligned_copies<const N: usize>(&mut self, g: &mut Gen, sid: usize, ft: &Type, ps: [String; N]) -> [String; N] {
         let d = self.prog.defs();
         let (size, align) = crate::types::size_align(ft, &d);
-        if !self.prog.structs[sid].packed || align <= 1 {
+        if self.prog.structs[sid].packed.is_none_or(|n| align <= n) {
             return ps;
         }
         let ll = self.llty(ft);
@@ -1239,7 +1336,7 @@ impl Module<'_> {
                 // A packed struct's fields may be misaligned (milestone H):
                 // each is compared through aligned copies, made first.
                 // (Other structs keep the code they always had.)
-                let packed = self.prog.structs[*id].packed;
+                let packed = self.prog.structs[*id].packed.is_some();
                 let mut at = Vec::new();
                 for (i, ft) in fields.iter().enumerate().filter(|_| packed) {
                     let fi = self.field_idx_of(t, i);
@@ -1248,6 +1345,17 @@ impl Module<'_> {
                     at.push(self.aligned_copies(&mut g, *id, ft, [pa, pb]));
                 }
                 for (i, ft) in fields.iter().enumerate() {
+                    // A bitfield (milestone Q2): its values.
+                    if let Some(acc) = self.bit_access(t, i, false) {
+                        let a = cdata::bit_read(&acc, "%a", false, &mut |x| g.val(x));
+                        let b = cdata::bit_read(&acc, "%b", false, &mut |x| g.val(x));
+                        let ll = self.llty(ft);
+                        let c = g.val(format!("icmp eq {ll} {a}, {b}"));
+                        let next = g.label("field");
+                        g.emit(format!("br i1 {c}, label %{next}, label %no"));
+                        g.start(&next);
+                        continue;
+                    }
                     let [pa, pb] = if packed {
                         at[i].clone()
                     } else {
@@ -1437,6 +1545,20 @@ impl Module<'_> {
         name
     }
 
+    /// A call of the heap for `n` elements of type `e`, each `size` bytes
+    /// (zeroed): `kl_alloc`, or for a type aligned beyond 8 (milestone
+    /// Q2) `kl_alloc_aligned`, declared then.
+    fn heap_alloc(&mut self, g: &mut Gen, e: &Type, n: &str, size: &str, loc: &str) -> String {
+        let (_, a) = crate::types::size_align(e, &self.prog.defs());
+        if a <= 8 {
+            return g.val(format!("call ptr @kl_alloc(i64 {n}, i64 {size}, ptr {loc})"));
+        }
+        if !self.decls.contains(&ALLOC_ALIGNED_DECL) {
+            self.decls.push(ALLOC_ALIGNED_DECL);
+        }
+        g.val(format!("call ptr @kl_alloc_aligned(i64 {n}, i64 {size}, i64 {a}, ptr {loc})"))
+    }
+
     /// Generate the copying function `name` for type `t` (`clone_fn`).
     fn clone_helper(&mut self, t: &Type, name: &str) {
         let mut g = Gen { body: String::new(), tmp: 0 };
@@ -1462,7 +1584,7 @@ impl Module<'_> {
                 g.start("copy");
                 let size = size_of(&mut g, &ell);
                 check(&mut g, &src, &size);
-                let q = g.val(format!("call ptr @kl_alloc(i64 1, i64 {size}, ptr %loc)"));
+                let q = self.heap_alloc(&mut g, e, "1", &size, "%loc");
                 g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {q}, ptr {src}, i64 {size}, i1 false)"));
                 if owns(e) {
                     let f = self.clone_fn(e);
@@ -1485,7 +1607,7 @@ impl Module<'_> {
                 let size = size_of(&mut g, &ell);
                 let bytes = g.val(format!("mul i64 {n}, {size}"));
                 check(&mut g, &src, &bytes);
-                let q = g.val(format!("call ptr @kl_alloc(i64 {n}, i64 {size}, ptr %loc)"));
+                let q = self.heap_alloc(&mut g, &e, &n, &size, "%loc");
                 g.emit(format!("call void @llvm.memcpy.p0.p0.i64(ptr {q}, ptr {src}, i64 {bytes}, i1 false)"));
                 g.emit(format!("store ptr {q}, ptr {dp}"));
                 if t.is_growable() {
@@ -1779,6 +1901,9 @@ struct FnLower<'a, 'm> {
     /// The names of the locals declared so far: a `let` of one of them
     /// again starts a lexical block, so the debugger shows the new one.
     names_seen: std::collections::HashSet<String>,
+    /// Lowering a `wait until`'s condition: its reads of C globals are
+    /// volatile (H::WaitPoll, milestone Q2's review).
+    c_volatile: bool,
 }
 
 impl<'a, 'm> FnLower<'a, 'm> {
@@ -1801,6 +1926,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             dbg: String::new(),
             declared: vec![false; f.locals.len()],
             names_seen: std::collections::HashSet::new(),
+            c_volatile: false,
         }
     }
 
@@ -1958,7 +2084,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let packed = self.m.prog.structs[*sid].packed;
             let ft = &self.m.prog.structs[*sid].fields[i].1;
             let (_, fa) = crate::types::size_align(ft, &self.m.prog.defs());
-            if fa > 1 && (packed || self.under.contains(base)) {
+            if fa > 1 && (packed.is_some_and(|n| fa > n) || self.under.contains(base)) {
                 self.under.insert(p.clone());
             }
         }
@@ -2070,7 +2196,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// and stores are volatile?
     fn shared_place(&self, e: &hir::Expr) -> bool {
         match &e.kind {
-            H::Global(id) => self.m.prog.globals[*id].shared,
+            H::Global(id) => {
+                let gl = &self.m.prog.globals[*id];
+                gl.shared || (self.c_volatile && gl.extern_)
+            }
             H::Index(b, _) | H::Field(b, _) if matches!(b.ty, Type::Array(..) | Type::Struct(_)) => self.shared_place(b),
             _ => false,
         }
@@ -2394,6 +2523,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 if self.terminated {
                     return;
                 }
+                // A bitfield (milestone Q2): masked into its bytes.
+                if let H::Field(base, i) = &place.kind
+                    && self.m.bit_access(&base.ty, *i, false).is_some()
+                {
+                    let b = self.base_addr(base);
+                    if self.terminated {
+                        return;
+                    }
+                    let vol = self.shared_place(place);
+                    self.bit_store(&base.ty, &b, *i, &v.s(), vol);
+                    return;
+                }
                 let addr = self.place(place);
                 if self.terminated {
                     return;
@@ -2404,6 +2545,20 @@ impl<'a, 'm> FnLower<'a, 'm> {
             Stmt::CompoundAssign(op, place, e) => {
                 let rhs = self.expr(e).s();
                 if self.terminated {
+                    return;
+                }
+                // A bitfield (milestone Q2): read, changed, written back.
+                if let H::Field(base, i) = &place.kind
+                    && self.m.bit_access(&base.ty, *i, false).is_some()
+                {
+                    let b = self.base_addr(base);
+                    if self.terminated {
+                        return;
+                    }
+                    let vol = self.shared_place(place);
+                    let cur = self.bit_load(&base.ty, &b, *i, vol).s();
+                    let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, place.span);
+                    self.bit_store(&base.ty, &b, *i, &r, vol);
                     return;
                 }
                 let addr = self.place(place);
@@ -2435,7 +2590,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         match &e.kind {
             H::Local(id) => self.slots[*id].clone(),
-            H::Global(id) => format!("@kl.g.{}", self.m.prog.globals[*id].name),
+            H::Global(id) => global_addr(&self.m.prog.globals[*id]),
             H::Field(base, i) => {
                 let b = self.base_addr(base);
                 self.field_ptr(&base.ty, &b, *i)
@@ -2776,7 +2931,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Global(id) => {
                 let gl = &self.m.prog.globals[*id];
-                let (addr, vol) = (format!("@kl.g.{}", gl.name), gl.shared);
+                let (addr, vol) = (global_addr(gl), gl.shared || (self.c_volatile && gl.extern_));
                 self.load_v(&e.ty, addr, vol)
             }
             H::IrqDisable => Val::S(self.val("call i64 @kl_irq_disable()")),
@@ -2794,7 +2949,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let (head, sleep, done) = (self.new_label("wait.test"), self.new_label("wait.sleep"), self.new_label("wait.done"));
                 self.start(&head);
                 let tok = self.val("call i64 @kl_irq_disable()");
+                self.c_volatile = true;
                 let c = self.expr(cond).s();
+                self.c_volatile = false;
                 self.cond_br(&c, &done, &sleep);
                 self.start(&sleep);
                 self.emit(format!("call void @kl_irq_wait(i64 {tok})"));
@@ -2806,8 +2963,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::StructLit(fields) => {
                 let tmp = self.alloca(&e.ty, "lit");
+                // A union or bitfield struct (milestone Q2) starts zeroed:
+                // the bytes no field it is given covers are defined.
+                let c_laid = matches!(e.ty, Type::Struct(id) if self.m.prog.structs[id].c_laid());
+                if c_laid {
+                    self.zero(&e.ty, &tmp);
+                }
                 for (i, fe) in fields {
                     let v = self.expr(fe);
+                    if c_laid && self.m.bit_access(&e.ty, *i, false).is_some() {
+                        self.bit_store(&e.ty, &tmp, *i, &v.s(), false);
+                        continue;
+                    }
                     let fp = self.field_ptr(&e.ty, &tmp, *i);
                     self.store(&fe.ty, v, &fp);
                 }
@@ -2909,8 +3076,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Field(base, i) => {
                 let b = self.base_addr(base);
-                let p = self.field_ptr(&base.ty, &b, *i);
                 let vol = self.shared_place(e);
+                // A bitfield (milestone Q2): its bits, from the bytes holding them.
+                if self.m.bit_access(&base.ty, *i, false).is_some() {
+                    return self.bit_load(&base.ty, &b, *i, vol);
+                }
+                let p = self.field_ptr(&base.ty, &b, *i);
                 self.load_v(&e.ty, p, vol)
             }
             H::Index(base, idx) => {
@@ -2929,6 +3100,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 Val::S(len)
             }
             H::If(cond, then, els) => self.if_expr(cond, then, els.as_deref(), &e.ty),
+            H::WaitPoll(cond) => {
+                // `while !cond {}`, the C globals in cond read volatile.
+                let (head, end) = (self.new_label("wait.poll"), self.new_label("wait.done"));
+                self.start(&head);
+                self.c_volatile = true;
+                let c = self.expr(cond).s();
+                self.c_volatile = false;
+                self.cond_br(&c, &end, &head);
+                self.start(&end);
+                Val::None
+            }
             H::While(cond, body) => {
                 let (head, bodyl, end) = (self.new_label("while.cond"), self.new_label("while.body"), self.new_label("while.end"));
                 self.start(&head);
@@ -3027,7 +3209,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("store {ll} zeroinitializer, ptr {a}"));
                 v
             }
-            H::Atomic(op, p, args) => self.atomic(*op, p, args, &e.ty, e.span),
+            H::Atomic(op, p, args, ord) => self.atomic(*op, p, args, *ord, &e.ty, e.span),
             H::Swap(a, b) => {
                 let pa = self.expr(a).s();
                 let pb = self.expr(b).s();
@@ -3164,7 +3346,8 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// A call of one of lib/cpu.kl's intrinsics (milestone H). On
     /// KlaussCPU an instruction in inline assembly (MFSR, MTSR, WAIT,
-    /// DELAYR, DCBZ), side-effecting and a compiler barrier for memory;
+    /// DELAYR, DCBZ, TLBWI, TLBR, TLBP, TLBINV), side-effecting and a
+    /// compiler barrier for memory; SYSCALL a runtime function;
     /// the cache operations a runtime function writing the cache
     /// controller's registers (bare metal; the checker refuses them under
     /// Linux). On the PC the mock's functions, which log what they do.
@@ -3194,6 +3377,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
             "icache_invalidate_range" => Some(5),
             _ => None,
         };
+        // lib/atomic.kl's fences (milestone Q2), a constant ordering.
+        if key == "atomic.fence" || key == "atomic.compiler_fence" {
+            let H::Variant(eid, vi, _) = &args[0].kind else { unreachable!("the checker requires a constant ordering") };
+            let o = hir::AtomicOrder::from_name(&self.m.prog.enums[*eid].variants[*vi].name).expect("an atomic.Ordering");
+            let scope = if key == "atomic.compiler_fence" { "syncscope(\"singlethread\") " } else { "" };
+            self.emit(format!("fence {scope}{}", o.llvm()));
+            return Val::None;
+        }
         if let Some(op) = cache_op(&name) {
             self.need_decl(CPU_CACHE_DECL);
             let (a, l) = if vals.len() == 2 { (vals[0].clone(), vals[1].clone()) } else { ("0".into(), "0".into()) };
@@ -3255,6 +3446,25 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     self.emit(format!("call void asm sideeffect \"dcbz $0\", \"r,~{{memory}}\"(i64 {v})"));
                 }
                 Val::None
+            }
+            // Milestone Q2: the TLB's instructions, and SYSCALL (a runtime
+            // function on every target that has it: it writes Kl's
+            // buffered standard output out first; the checker refuses it
+            // on bare metal).
+            "tlbwi" | "tlbr" | "tlbp" | "tlbinv" => {
+                if mock {
+                    let op = ["tlbwi", "tlbr", "tlbp", "tlbinv"].iter().position(|n| *n == name).unwrap();
+                    self.need_decl(CPU_TLB_DECL);
+                    self.emit(format!("call void @kl_cpu_tlb(i64 {op})"));
+                } else {
+                    self.emit(format!("call void asm sideeffect \"{name}\", \"~{{memory}}\"()"));
+                }
+                Val::None
+            }
+            "syscall" => {
+                self.need_decl(CPU_SYSCALL_DECL);
+                let a: Vec<String> = vals.iter().map(|v| format!("i64 {v}")).collect();
+                Val::S(self.val(format!("call i64 @kl_cpu_syscall({})", a.join(", "))))
             }
             other => unreachable!("no intrinsic `{other}` in lib/cpu.kl"),
         }
@@ -3478,7 +3688,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let end = self.val(format!("getelementptr {ell}, ptr null, i64 1"));
         let size = self.val(format!("ptrtoint ptr {end} to i64"));
         let loc = self.m.loc(span);
-        let p = self.val(format!("call ptr @kl_alloc(i64 {count}, i64 {size}, ptr {loc})"));
+        let (_, a) = crate::types::size_align(&elem, &self.m.prog.defs());
+        let p = if a > 8 {
+            // Milestone Q2: a type aligned beyond the C heap's 8 bytes.
+            self.need_decl(ALLOC_ALIGNED_DECL);
+            self.val(format!("call ptr @kl_alloc_aligned(i64 {count}, i64 {size}, i64 {a}, ptr {loc})"))
+        } else {
+            self.val(format!("call ptr @kl_alloc(i64 {count}, i64 {size}, ptr {loc})"))
+        };
         if n.is_none() {
             return Val::S(p);
         }
@@ -3542,7 +3759,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let ell = self.llty(elem);
                 let end = self.val(format!("getelementptr {ell}, ptr null, i64 1"));
                 let size = self.val(format!("ptrtoint ptr {end} to i64"));
-                self.emit(format!("call void @kl_dyn_reserve(ptr {hdr}, i64 {}, i64 {size}, ptr {loc})", vs.len()));
+                let (_, a) = crate::types::size_align(elem, &self.m.prog.defs());
+                if a > 8 {
+                    // Milestone Q2: elements aligned beyond 8.
+                    self.need_decl(DYN_RESERVE_ALIGNED_DECL);
+                    self.emit(format!("call void @kl_dyn_reserve_aligned(ptr {hdr}, i64 {}, i64 {size}, i64 {a}, ptr {loc})", vs.len()));
+                } else {
+                    self.emit(format!("call void @kl_dyn_reserve(ptr {hdr}, i64 {}, i64 {size}, ptr {loc})", vs.len()));
+                }
                 let lp = self.val(format!("getelementptr inbounds {DYN_TY}, ptr {hdr}, i32 0, i32 1"));
                 for v in vs {
                     let data = self.header_field(target, &hdr, 0);
@@ -3628,7 +3852,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             | H::Clone(x)
             | H::Free(x) => vec![x],
             H::Swap(a, b) => vec![a, b],
-            H::Atomic(_, p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
+            H::Atomic(_, p, args, _) => std::iter::once(&**p).chain(args.iter()).collect(),
             H::Alloc(n) => n.iter().map(|x| &**x).collect(),
             H::RegWrite(_, v) | H::RegCompound(_, _, v) => vec![v],
             H::Append(p, args) => std::iter::once(&**p).chain(args.iter()).collect(),
@@ -3961,6 +4185,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let f: &Func = &self.m.prog.funcs[id];
         let sig = self.m.c_sig(f);
         let (ret_ll, decl) = self.m.c_decl_parts(f);
+        // A variadic function's type, for the call (milestone Q2): `i32
+        // (ptr, ...)`, the named parameters' LLVM types without attributes.
+        let fn_ty = f.variadic.then(|| {
+            let mut ts: Vec<String> = decl.iter().map(|p| if p.starts_with("ptr ") { "ptr".to_string() } else { p.trim_end_matches(" signext").trim_end_matches(" zeroext").to_string() }).collect();
+            ts.push("...".into());
+            format!("{ret_ll} ({})", ts.join(", "))
+        });
         let mut d = decl.into_iter();
         let mut ops = Vec::new();
         let result = match &sig.ret {
@@ -3997,23 +4228,39 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
             }
         }
+        // The values after a variadic function's named parameters, each
+        // a C scalar of its (promoted) type, as clang passes them.
+        for a in &args[sig.params.len().min(args.len())..] {
+            let v = self.expr(a).s();
+            let ll = crate::cabi::scalar_ll(&a.ty, &self.m.prog.defs());
+            let ext = crate::cabi::vararg_ext(self.m.target, &a.ty);
+            ops.push(if ext.is_empty() { format!("{ll} {v}") } else { format!("{ll} {ext} {v}") });
+        }
         if self.terminated {
             return Val::None; // an argument never completed
         }
         let sym = c_symbol(&f.name);
         let ops = ops.join(", ");
+        let callee = match &fn_ty {
+            Some(t) => format!("{t} @{sym}"),
+            None => format!("{ret_ll} @{sym}"),
+        };
+        let void_callee = match &fn_ty {
+            Some(t) => format!("{t} @{sym}"),
+            None => format!("void @{sym}"),
+        };
         match &sig.ret {
             Ret::Void => {
-                self.emit(format!("call void @{sym}({ops})"));
+                self.emit(format!("call {void_callee}({ops})"));
                 Val::None
             }
             Ret::Sret => {
-                self.emit(format!("call void @{sym}({ops})"));
+                self.emit(format!("call {void_callee}({ops})"));
                 Val::M(result.unwrap())
             }
-            Ret::Scalar(..) => Val::S(self.val(format!("call {ret_ll} @{sym}({ops})"))),
+            Ret::Scalar(..) => Val::S(self.val(format!("call {callee}({ops})"))),
             Ret::Direct(parts) => {
-                let r = self.val(format!("call {ret_ll} @{sym}({ops})"));
+                let r = self.val(format!("call {callee}({ops})"));
                 let tmp = self.alloca_ll("[2 x i64]", "cret");
                 if let [(t, _)] = &parts[..] {
                     self.emit(format!("store {t} {r}, ptr {tmp}"));
@@ -4070,10 +4317,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// compare-and-swap a call of `__sync_*`: musl's under Linux (LR/SC),
     /// klausscpu-runtime's src/atomic.c on bare metal (interrupts off in
     /// supervisor mode), which klc links when the IR has one.
-    fn atomic(&mut self, op: hir::AtomicOp, p: &'a hir::Expr, args: &'a [hir::Expr], ty: &Type, span: Span) -> Val {
+    fn atomic(&mut self, op: hir::AtomicOp, p: &'a hir::Expr, args: &'a [hir::Expr], ord: hir::AtomicOrders, ty: &Type, span: Span) -> Val {
         use hir::AtomicOp as O;
         let Type::Ptr(t, _) = &p.ty else { unreachable!("an atomic operation takes a pointer") };
-        let Type::Int(it) = **t else { unreachable!("an atomic operation on an integer") };
+        // A bool (milestone Q2) is a byte holding 0 or 1, as in memory:
+        // widened before the operation, compared with 0 after.
+        let boolean = **t == Type::Bool;
+        let (ll, al, signed) = match **t {
+            Type::Int(it) => (format!("i{}", it.bits()), it.bits() / 8, it.signed()),
+            Type::Bool => ("i8".to_string(), 1, false),
+            _ => unreachable!("an atomic operation on an integer or a bool"),
+        };
         let ptr = self.expr(p).s();
         // Through a pointer the program gave (not a `shared` variable's own
         // address): null-checked, and checked in a checked build.
@@ -4081,23 +4335,30 @@ impl<'a, 'm> FnLower<'a, 'm> {
             self.null_check(&ptr, span);
             self.check_ty(&ptr, t, span);
         }
-        let vals: Vec<String> = args.iter().map(|a| self.expr(a).s()).collect();
+        let given: Vec<String> = args.iter().map(|a| self.expr(a).s()).collect();
         if self.terminated {
             return Val::None;
         }
-        let ll = format!("i{}", it.bits());
-        let al = it.bits() / 8;
+        let vals: Vec<String> = if boolean { given.iter().map(|v| self.val(format!("zext i1 {v} to i8"))).collect() } else { given.clone() };
+        let back = |me: &mut Self, v: String| if boolean { me.val(format!("icmp ne i8 {v}, 0")) } else { v };
+        // The orderings (milestone Q2): seq_cst unless the program gave one.
+        let (o, f) = (ord[0].llvm(), ord[1].llvm());
         let rmw = |name: &str| name.to_string();
         let kind = match op {
-            O::Load => return Val::S(self.val(format!("load atomic volatile {ll}, ptr {ptr} seq_cst, align {al}"))),
+            O::Load => {
+                let v = self.val(format!("load atomic volatile {ll}, ptr {ptr} {o}, align {al}"));
+                return Val::S(back(self, v));
+            }
             O::Store => {
-                self.emit(format!("store atomic volatile {ll} {}, ptr {ptr} seq_cst, align {al}", vals[0]));
+                self.emit(format!("store atomic volatile {ll} {}, ptr {ptr} {o}, align {al}", vals[0]));
                 return Val::None;
             }
             O::CompareExchange => {
-                let r = self.val(format!("cmpxchg volatile ptr {ptr}, {ll} {}, {ll} {} seq_cst seq_cst, align {al}", vals[0], vals[1]));
+                let r = self.val(format!("cmpxchg volatile ptr {ptr}, {ll} {}, {ll} {} {o} {f}, align {al}", vals[0], vals[1]));
                 let old = self.val(format!("extractvalue {{ {ll}, i1 }} {r}, 0"));
                 let ok = self.val(format!("extractvalue {{ {ll}, i1 }} {r}, 1"));
+                let old = back(self, old);
+                let vll = if boolean { "i1".to_string() } else { ll.clone() };
                 // `Ok(old)` if it stored, else `Err(old)`: both hold the
                 // old value as their one value.
                 let Type::Tagged(eid) = ty else { unreachable!("compare_exchange gives a Result") };
@@ -4111,7 +4372,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let vty = self.payload_ty(eid, vok);
                 let fi = self.m.payload_field_idx(&self.m.prog.enums[eid].variants[vok].fields.clone(), 0);
                 let fp = self.val(format!("getelementptr inbounds {vty}, ptr {payload}, i32 0, i32 {fi}"));
-                self.emit(format!("store {ll} {old}, ptr {fp}"));
+                self.emit(format!("store {vll} {old}, ptr {fp}"));
                 let bits = self.m.prog.enums[eid].tag.bits();
                 let (tok, terr) = (self.tag_const(eid, vok), self.tag_const(eid, verr));
                 let tag = self.val(format!("select i1 {ok}, i{bits} {tok}, i{bits} {terr}"));
@@ -4119,16 +4380,34 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("store i{bits} {tag}, ptr {tp}"));
                 return Val::M(tmp);
             }
+            // A bool's `fetch_nand` (milestone Q2), as Rust's AtomicBool
+            // does it: LLVM's `nand` of a byte would store 0xFE or 0xFF,
+            // so `!(old & true)` is an `xor` with 1 and `!(old & false)`
+            // a swap of 1.
+            O::FetchNand if boolean => {
+                let (yes, no, join) = (self.new_label("nand.true"), self.new_label("nand.false"), self.new_label("nand.done"));
+                self.cond_br(&given[0], &yes, &no);
+                self.start(&yes);
+                let a = self.val(format!("atomicrmw volatile xor ptr {ptr}, i8 1 {o}, align 1"));
+                self.br(&join);
+                self.start(&no);
+                let b = self.val(format!("atomicrmw volatile xchg ptr {ptr}, i8 1 {o}, align 1"));
+                self.start(&join);
+                let r = self.val(format!("phi i8 [ {a}, %{yes} ], [ {b}, %{no} ]"));
+                return Val::S(back(self, r));
+            }
             O::Swap => rmw("xchg"),
             O::FetchAdd => rmw("add"),
             O::FetchSub => rmw("sub"),
             O::FetchAnd => rmw("and"),
             O::FetchOr => rmw("or"),
             O::FetchXor => rmw("xor"),
-            O::FetchMax => rmw(if it.signed() { "max" } else { "umax" }),
-            O::FetchMin => rmw(if it.signed() { "min" } else { "umin" }),
+            O::FetchNand => rmw("nand"),
+            O::FetchMax => rmw(if signed { "max" } else { "umax" }),
+            O::FetchMin => rmw(if signed { "min" } else { "umin" }),
         };
-        Val::S(self.val(format!("atomicrmw volatile {kind} ptr {ptr}, {ll} {} seq_cst, align {al}", vals[0])))
+        let v = self.val(format!("atomicrmw volatile {kind} ptr {ptr}, {ll} {} {o}, align {al}", vals[0]));
+        Val::S(back(self, v))
     }
 
     /// The LLVM type of variant `vi`'s values in the payload area.
@@ -4363,7 +4642,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.val(format!("icmp eq i{bits} {tag}, {c}"))
             }
             hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
-            hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) => unreachable!("nested patterns are lowered by match_nested"),
+            hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) | hir::Pat::Range(..) | hir::Pat::At(..) => unreachable!("nested patterns are lowered by match_nested"),
         }
     }
 
@@ -4444,7 +4723,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     ));
                 }
                 _ => {
-                    let msg: &[u8] = b"no arm of the match matches the value (a variant's tag in zeroed memory)";
+                    // An integer's arms cover all its values (milestone Q2's
+                    // ranges): never reached, but kept as a safety net (the
+                    // review of Q2, N5), with words that fit it.
+                    let msg: &[u8] = if scrut.ty.is_int() {
+                        b"no arm of the match matches the value"
+                    } else {
+                        b"no arm of the match matches the value (a variant's tag in zeroed memory)"
+                    };
                     let mp = self.m.bytes(msg);
                     let loc = self.m.loc(span);
                     self.panic_call(format!("call void @kl_panic(ptr {mp}, i64 {}, ptr {loc})", msg.len()));
@@ -4472,6 +4758,26 @@ impl<'a, 'm> FnLower<'a, 'm> {
         };
         match p {
             hir::Pat::Wild | hir::Pat::Bind(_) => {}
+            // `x @ q` (milestone Q2): q's test.
+            hir::Pat::At(_, q) => self.pat_branch(q, v, t, fail, span),
+            // A range (milestone Q2): a compare at each end that isn't the
+            // type's limit.
+            hir::Pat::Range(lo, hi) => {
+                let it = t.int().unwrap();
+                let bits = it.bits();
+                let (min, max) = it.range();
+                let val = |b: u64| if it.signed() { b as i64 as i128 } else { b as i128 };
+                let (sge, sle) = if it.signed() { ("sge", "sle") } else { ("uge", "ule") };
+                let x = v.clone().s();
+                if val(*lo) != min {
+                    let c = self.val(format!("icmp {sge} i{bits} {x}, {}", const_int(bits, *lo)));
+                    test(self, c);
+                }
+                if val(*hi) != max {
+                    let c = self.val(format!("icmp {sle} i{bits} {x}, {}", const_int(bits, *hi)));
+                    test(self, c);
+                }
+            }
             // Each alternative in turn; the first that matches goes on.
             hir::Pat::Or(alts) => {
                 let ok = self.new_label("pat.or");
@@ -4562,8 +4868,36 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
             }
+            // `x @ q` (milestone Q2): the whole value, as a name, then q's.
+            hir::Pat::At(id, q) => {
+                let addr = if let Val::M(a) = v { Some(a.clone()) } else { None };
+                self.bind_whole(*id, v, sty, addr);
+                self.bind(q, v, sty);
+            }
             _ => self.bind_parts(p, v, sty),
         }
+    }
+
+    /// Bind local `id` to the whole value `v` of type `t`, at `addr` if it
+    /// is in memory (the `x` of `x @ p`, milestone Q2): a copy, or, when
+    /// matched through a view, a view of it (as `bind_parts` binds a part:
+    /// the address of an aggregate; a str of a String, a slice of a
+    /// `[dyn]`, the pointer of a box).
+    fn bind_whole(&mut self, id: hir::LocalId, v: &Val, t: &Type, addr: Option<String>) {
+        let lt = self.f.locals[id].ty.clone();
+        if lt == Type::Unit {
+            return;
+        }
+        let by_address = matches!(lt, Type::Ptr(..)) && !matches!(t, Type::Ptr(..));
+        let fv = match addr {
+            _ if lt == *t => v.clone(),
+            Some(a) if by_address => Val::S(a),
+            Some(a) => self.load(&lt, a),
+            None => v.clone(),
+        };
+        let slot = self.slots[id].clone();
+        self.declare_var(id);
+        self.store(&lt, fv, &slot);
     }
 
     /// Copy the values bound inside the value `v` of type `t` (a variant's
@@ -4595,6 +4929,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         };
         for (i, q) in ps.iter().enumerate() {
             match q {
+                // `x @ p` (milestone Q2): x as a name here, then p's names.
+                hir::Pat::At(local, inner) => {
+                    let fp = part(self, i);
+                    let fv = self.load(&ftys[i], fp.clone());
+                    self.bind_whole(*local, &fv, &ftys[i], Some(fp));
+                    self.bind(inner, &fv, &ftys[i]);
+                }
                 hir::Pat::Bind(local) => {
                     if self.f.locals[*local].ty == Type::Unit {
                         continue; // `Ok(x)` of a `()` (milestone S)

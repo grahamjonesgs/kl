@@ -1,5 +1,5 @@
 // Milestone H: atomic operations need a `shared` integer or a pointer to
-// an integer; mistakes in their use.
+// an integer (or a bool since milestone Q2); mistakes in their use.
 shared var COUNT: u32 = 0;
 shared var ON: bool = false;
 var PLAIN: u32 = 0;
@@ -31,5 +31,5 @@ fn main() {
 // error: atomic_errors.kl:16:5: error: `store` writes, and this is a read-only pointer (*const u64)
 // error: atomic_errors.kl:18:5: error: can't call the atomic `fetch_add` through a raw pointer outside an `unsafe` block
 // error: atomic_errors.kl:21:5: error: an atomic operation takes a pointer, not a box (box u64)
-// error: atomic_errors.kl:22:8: error: `load` is an atomic operation on an integer, and this is bool
+// no-error: atomic_errors.kl:22
 // no-error: atomic_errors.kl:23

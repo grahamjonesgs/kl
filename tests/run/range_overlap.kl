@@ -1,0 +1,27 @@
+// Ranges meeting at an end (milestone Q2): rustc's lint
+// `overlapping_range_endpoints`, a warning; the shared value goes to the
+// first arm. Ranges meeting without sharing a value (`..10`, `10..`) are
+// fine.
+fn grade(n: u8) -> str {
+    match n {
+        0..=50 => "low",
+        50..=100 => "mid",
+        100..=u8.MAX => "high",
+    }
+}
+
+fn apart(n: u8) -> str {
+    match n {
+        0..10 => "a",
+        10..20 => "b",
+        _ => "c",
+    }
+}
+
+fn main() {
+    print(grade(50), " ", grade(51), " ", grade(100), " ", apart(10), "\n");
+}
+
+// warning: range_overlap.kl:8:9: warning: multiple patterns overlap on their endpoints: this range and one above both match `50`
+// warning: range_overlap.kl:9:9: warning: multiple patterns overlap on their endpoints: this range and one above both match `100`
+// out: low mid mid b

@@ -71,7 +71,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/layout.kl run/ffi_repr/main.kl run/atomic_every.kl run/cpu_user.kl \
 	run/link_section.kl run/dyn_align8.kl run/atomic_minmax.kl run/packed_agg.kl \
 	run/ffi_atomic/main.kl run/address_expr.kl \
-	run/float_basics.kl run/float_methods.kl run/float_text.kl run/ffi_float/main.kl; do
+	run/float_basics.kl run/float_methods.kl run/float_text.kl run/ffi_float/main.kl \
+	run/ffi_varargs/main.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;
@@ -98,6 +99,11 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 done
 # `klc run FILE.kl -- ARGS` and standard input (milestone S).
 printf 'use os;\n\nfn main() {\n    for a in os.args()[1..] {\n        print("[", a, "]");\n    }\n    var line: String = [];\n    while os.read_line(&line) {\n        print(" ", line);\n    }\n    free(line);\n    print("\\n");\n}\n' > "$OUT/run_args.kl"
+# A library for C (milestone Q2): tests/run/c_library, built by the board's
+# klc with --lib and linked into its C program by the board's clang.
+mkdir -p "$OUT/clib"
+cp run/c_library/main.kl run/c_library/shapes.kl run/c_library/app.c "$OUT/clib/"
+sed -n 's|^[[:space:]]*// out: \{0,1\}||p' run/c_library/main.kl > "$OUT/clib/expected"
 # `klc test` (milestone P): tests/klctest's samples (a program with a
 # module, and every way a test fails), and a library's own tests, each in a
 # directory of its own (lib/text.kl beside the programs would be their
@@ -281,6 +287,13 @@ if [ "$all" -eq 0 ]; then
 	"$KLC" run ffi_layout.kl ffi_layout-layout.c < /dev/null > "$T/run-c.out" 2>&1
 	cmp -s "$T/run-c.out" ffi_layout.out && ok "klc run with a C file" ||
 		{ bad "klc run with a C file" "output differs"; sed 's/^/  /' "$T/run-c.out"; }
+	# klc build --lib, and a C program linking the library (milestone Q2).
+	if (cd clib && "$KLC" build --lib main.kl -o libkl.a < /dev/null && clang -Wall -I . app.c libkl.a -lm -static -o app && ./app < /dev/null > "$T/clib.out" 2>&1); then
+		cmp -s "$T/clib.out" clib/expected && ok "klc build --lib and a C program" ||
+			{ bad "klc build --lib and a C program" "output differs"; sed 's/^/  /' "$T/clib.out"; }
+	else
+		bad "klc build --lib and a C program" "didn't build or run"
+	fi
 	# klc run with arguments and standard input (milestone S).
 	out=$(printf 'a line\nanother\n' | "$KLC" run run_args.kl -- one "two words" "" 2>&1)
 	[ "$out" = "[one][two words][] a line another" ] && ok "klc run with arguments and input" || bad "klc run with arguments and input" "got: $out"

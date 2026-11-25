@@ -1,0 +1,67 @@
+// C's global variables (milestone Q2): `extern var NAME: T;` declares one
+// C defines (globals.c) and `extern let` one Kl only reads; every read,
+// write and `&NAME` is `unsafe`, as a Rust extern static's, since C may
+// change it at any time. Integers, bool, f64, raw pointers, structs and
+// arrays; C's writes are seen by Kl and Kl's by C. A module's `pub extern
+// var` is used qualified, and declares the same C global as this file.
+use c;
+use shared_c;
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+extern var counter: i32;
+extern let greeting: *raw u8;
+extern var scale: f64;
+extern var table: [4]i64;
+extern var origin: Point;
+extern var ready: bool;
+extern var level: u8;
+extern let limit: i32;
+extern let path: [2]Point;
+
+extern fn c_bump() -> i64;
+extern fn c_greeting() -> *raw u8;
+
+fn bump_twice() -> i32 {
+    unsafe {
+        counter += 1;
+        counter += 1;
+        counter
+    }
+}
+
+fn main() {
+    unsafe {
+        print(counter, " ", c.str(greeting as *const u8), " ", scale, " ", table, " ", origin.x, ",", origin.y, " ", ready, " ", level, " ", limit, "\n");
+        print(path[1].x + path[1].y, "\n");
+        counter = 41;
+        scale = 0.25;
+        table[0] = 5;
+        origin = Point { x: 1, y: 2 };
+        ready = false;
+        level += 50;
+        print(c_bump(), "\n");
+        print(counter, " ", scale, " ", table, " ", origin.x, " ", level, "\n");
+        // A pointer to a C global, passed on.
+        let p = &counter;
+        *p = 9;
+        let q = &table[1];
+        print(*q, " ", counter, "\n");
+        print(c.str(c_greeting() as *const u8) == c.str(greeting as *const u8), "\n");
+        // The same C global through the module's declaration.
+        shared_c.counter = 100;
+    }
+    print(bump_twice(), " ", unsafe { shared_c.counter }, "\n");
+}
+
+// c: globals.c
+// out: 0 hello 1.5 [10, 20, 30, 40] 3,-4 true 200 7
+// out: 11
+// out: 297
+// out: 42 0.5 [5, 20, 30, -1] 101 250
+// out: 20 9
+// out: true
+// out: 102 102

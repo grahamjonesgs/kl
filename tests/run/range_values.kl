@@ -1,0 +1,178 @@
+// Range values (milestone Q2): `a..b` is a `Range<T>`, `a..=b` a
+// `RangeInclusive<T>`, stored, passed, returned, compared and printed;
+// `contains`, `is_empty`, `len`, a `Range`'s fields and a
+// `RangeInclusive`'s `start()`/`end()`; `for` over them, with `.rev()`
+// and `.step_by(k)`, as over a literal range.
+struct Window {
+    rows: Range<u8>,
+    cols: RangeInclusive<i16>,
+}
+
+struct Words { n: i64 }
+
+impl Words {
+    // A method named `rev` on a type of the program: `for x in w.rev()` is
+    // its call, not a range's adapter.
+    fn rev(self) -> [3]i64 {
+        [self.n, self.n - 1, self.n - 2]
+    }
+
+    fn span(self) -> Range<i64> {
+        0..self.n
+    }
+}
+
+enum Dir { Up, Down }
+
+impl Dir {
+    // An associated function named `rev`: `for x in Dir.rev()` calls it.
+    fn rev() -> [2]i64 {
+        [2, 1]
+    }
+}
+
+let DIGITS: RangeInclusive<u8> = '0'..='9';
+var LIMIT: Range<i64> = 0..3;
+
+var calls = 0;
+
+fn next_range() -> Range<i64> {
+    calls += 1;
+    print("[made] ");
+    10..13
+}
+
+fn half(r: Range<i64>) -> Range<i64> {
+    r.start..(r.start + r.end) / 2
+}
+
+fn grow(r: *Range<i64>) {
+    r.end += 1;
+}
+
+fn show(r: *const RangeInclusive<i16>) -> u64 {
+    r.len()
+}
+
+fn is_digit(c: u8) -> bool {
+    DIGITS.contains(c)
+}
+
+fn main() {
+    // Values: literals typed as elsewhere (`0..n` takes n's type).
+    let r = 0..10;
+    let n: u8 = 7;
+    let s = 2..n;
+    let q = (1..=5);
+    let e: Range<u16> = 5..5;
+    print(r, " ", s, " ", q, " ", e, "\n");
+    print(r.start, " ", r.end, " ", q.start(), " ", q.end(), "\n");
+    print(r.len(), " ", s.len(), " ", q.len(), " ", e.len(), " ", (5..=4).len(), " ", (9..2).len(), "\n");
+    print(r.contains(0), r.contains(9), r.contains(10), r.contains(-1), " ", q.contains(5), q.contains(6), " ", e.contains(5), "\n");
+    print(r.is_empty(), e.is_empty(), (3..=3).is_empty(), (4..=3).is_empty(), "\n");
+
+    // Copies: `for` leaves the range usable; a change to a copy is its own.
+    var a = 0..3;
+    let b = a;
+    a.end = 5;
+    a.start += 1;
+    for i in b {
+        print(i, " ");
+    }
+    print("| ", a, " ", b, " ", a == (1..5), " ", b != (0..3), "\n");
+
+    // Near the limits.
+    let all: RangeInclusive<u8> = 0..=255;
+    let big = i64.MIN..i64.MAX;
+    let top = 250..=u8.MAX;
+    print(all.len(), " ", big.len(), " ", (i64.MIN..=-1).len(), " ", (i8.MIN..=i8.MAX).len(), " ", (u64.MAX - 1..=u64.MAX).len(), "\n");
+    print(all.contains(255), big.contains(i64.MAX), big.contains(i64.MIN), (i32.MIN..=i32.MAX).contains(-1), "\n");
+    for i in top {
+        print(i, " ");
+    }
+    for i in top.rev().step_by(2) {
+        print(i, " ");
+    }
+    for i in (i8.MAX - 2..=i8.MAX).step_by(2).rev() {
+        print(i, " ");
+    }
+    print("\n");
+
+    // Passed, returned, through pointers, in structs, arrays, globals,
+    // Option and tuples.
+    var lim = LIMIT;
+    grow(&lim);
+    let w = Window { rows: 1..4, cols: -2..=2 };
+    print(half(0..10), " ", lim, " ", w, " ", show(&w.cols), " ", w.rows.len(), "\n");
+    let rs: [3]Range<i32> = [0..1, 5..10, -3..3];
+    let o = Some(1..2);
+    let t = (1..2, 3..=4);
+    print(rs, " ", o, " ", t, " ", DIGITS, " ", is_digit('7'), is_digit('a'), "\n");
+    LIMIT.start = 1;
+    for i in LIMIT {
+        print(i, " ");
+    }
+    for i in w.rows.rev() {
+        print(i, " ");
+    }
+    for i in w.cols.step_by(3) {
+        print(i, " ");
+    }
+    for i in rs[1].step_by(2).rev() {
+        print(i, " ");
+    }
+    print("\n");
+
+    // A call's range is made once; `contains` reads its receiver first.
+    for i in next_range() {
+        print(i, " ");
+    }
+    for i in next_range().rev().step_by(2) {
+        print(i, " ");
+    }
+    print(next_range().contains(11), " ", calls, "\n");
+
+    // Patterns over the elements, labels, `continue`.
+    let ws = Words { n: 6 };
+    let w9 = Words { n: 9 };
+    'outer: for (i) in ws.span().step_by(2) {
+        for j in 0..=i {
+            if j == 1 {
+                continue 'outer;
+            }
+            print(i, ":", j, " ");
+        }
+    }
+    for x in w9.rev() {
+        print(x, " ");
+    }
+    for x in Dir.rev() {
+        print(x, " ");
+    }
+    let pr = &rs[2];
+    for i in pr.rev().step_by(4) {
+        print(i, " ");
+    }
+    print("\n");
+
+    // `assert_eq` and `format` take them as any value.
+    assert_eq(format(0..=3), "0..=3");
+    assert_eq(half(4..8), 4..6);
+    print(format("{", -1..1, "}"), "\n");
+}
+
+// out: 0..10 2..7 1..=5 5..5
+// out: 0 10 1 5
+// out: 10 5 5 0 0 0
+// out: truetruefalsefalse truefalse false
+// out: falsetruefalsetrue
+// out: 0 1 2 | 1..5 0..3 true false
+// out: 256 18446744073709551615 9223372036854775808 256 2
+// out: truefalsetruetrue
+// out: 250 251 252 253 254 255 255 253 251 127 125 
+// out: 0..5 0..4 Window { rows: 1..4, cols: -2..=2 } 5 3
+// out: [0..1, 5..10, -3..3] Some(1..2) (1..2, 3..=4) 48..=57 truefalse
+// out: 1 2 3 2 1 -2 1 9 7 5 
+// out: [made] 10 11 12 [made] 12 10 [made] true 3
+// out: 0:0 2:0 4:0 9 8 7 2 1 2 -2 
+// out: {-1..1}

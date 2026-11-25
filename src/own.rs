@@ -271,6 +271,11 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
     let shown = |t: &Type| crate::names::a_type(&crate::types::TypeDisplay { ty: t, defs: prog.defs() }.to_string());
     match (p, t) {
         (hir::Pat::Bind(id), _) => out.push((*id, None)),
+        // `x @ q` (milestone Q2): x is the whole value too.
+        (hir::Pat::At(id, q), _) => {
+            out.push((*id, None));
+            str_binds(prog, q, t, through, out);
+        }
         (hir::Pat::Variant(vi, ps), Type::Tagged(eid)) => {
             let def = &prog.enums[*eid];
             let through = through.or(def.generic.is_some().then_some(t));
@@ -299,6 +304,11 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
                     None => None,
                 };
                 out.push((*id, Some(why)));
+            }
+            // `x @ p` (milestone Q2): x as a name here, then p's.
+            hir::Pat::At(id, p) => {
+                part(prog, &hir::Pat::Bind(*id), ft, through, out, shown);
+                part(prog, p, ft, through, out, shown);
             }
             _ => {
                 let mut inner = Vec::new();
@@ -367,6 +377,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         | H::Continue(_) => vec![],
         H::IrqRestore(x)
         | H::WaitShared(x)
+        | H::WaitPoll(x)
         | H::AddrOf(x)
         | H::Deref(x)
         | H::Free(x)
@@ -387,7 +398,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
         H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter().map(E).collect(),
         H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
-        H::Atomic(_, p, args) => std::iter::once(E(p)).chain(args.iter().map(E)).collect(),
+        H::Atomic(_, p, args, _) => std::iter::once(E(p)).chain(args.iter().map(E)).collect(),
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),
         H::RegWait(w) => {
             let mut v: Vec<Child> = w.old.iter().map(E).collect();

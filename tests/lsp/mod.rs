@@ -324,6 +324,12 @@ fn script(s: &mut Session) -> Result<(), String> {
     quick(s)?;
     hardware(s)?;
     floats(s)?;
+    patterns_q2(s)?;
+    range_values(s)?;
+    hardware_q2(s)?;
+    atomics_q2(s)?;
+    c_interop_q2(s)?;
+    unions_q2(s)?;
 
     // An unknown request, then a clean exit.
     let e = s.request(24, "kl/noSuchRequest", r#"{"textDocument":{"uri":"x"}}"#)?;
@@ -532,11 +538,135 @@ fn hardware(s: &mut Session) -> Result<(), String> {
     Ok(())
 }
 
+/// Milestone Q2: hover on an `x @ p` binding (a copy, and a view through
+/// a view), on `u8.MAX` as a range's bound; rename of an `@` binding from
+/// a use; completion unaffected inside a pattern's arm.
+fn patterns_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "fn show(p: *const Option<String>) {\n    match *p {\n        w @ Some(_) => print(*w),\n        None => {}\n    }\n}\n\nfn main() {\n    let o: Option<u8> = Some(7);\n    match o {\n        v @ Some(1..=9) => print(v),\n        Some(n @ 10..=u8.MAX) => print(n),\n        _ => {}\n    }\n    let (a, ..) = (1, true, 'c');\n    print(a);\n}\n";
+    let uri = format!("file://{}", dir.join("patterns_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with Q2's patterns", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(540, "textDocument/hover", &at(&uri, pos(text, "print(v)", 0, 6)))?;
+    has("hover on an `@` binding", &h, &["v: Option<u8>", "bound by a `match` arm"])?;
+    let h = s.request(541, "textDocument/hover", &at(&uri, pos(text, "w @", 0, 0)))?;
+    has("hover on an `@` binding through a view", &h, &["w: *const Option<String>"])?;
+    let h = s.request(542, "textDocument/hover", &at(&uri, pos(text, "print(n)", 0, 6)))?;
+    has("hover on an `@` binding inside", &h, &["n: u8"])?;
+    let h = s.request(543, "textDocument/hover", &at(&uri, pos(text, "MAX", 0, 1)))?;
+    has("hover on a range's bound", &h, &["u8.MAX"])?;
+    let h = s.request(544, "textDocument/hover", &at(&uri, pos(text, "print(a)", 0, 6)))?;
+    has("hover on a binding before `..`", &h, &["a: i64"])?;
+    let e = result(s.request(545, "textDocument/rename", &rename_at(&uri, pos(text, "print(v)", 0, 6), "whole")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of an `@` binding", &got, &["whole @ Some(1..=9) => print(whole),", "w @ Some(_) => print(*w),"])?;
+    let e = result(s.request(546, "textDocument/rename", &rename_at(&uri, pos(text, "n @", 0, 0), "m")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of an `@` binding inside, from its declaration", &got, &["Some(m @ 10..=u8.MAX) => print(m),"])?;
+    let typing = text.replace("    print(a);", "    print(a);\n    o.");
+    change(s, &uri, 2, &typing);
+    let c = s.request(547, "textDocument/completion", &at(&uri, pos(&typing, "    o.", 0, 6)))?;
+    has("completion after a match with Q2's patterns", &c, &[r#""label":"unwrap""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2: range values. Hover on a range local (`Range<i64>`), its
+/// type written out, a field and a method; completion after `r.` (a
+/// `Range`'s fields and methods, a `RangeInclusive`'s methods only);
+/// signature help for `contains`; no rename of a built-in field.
+fn range_values(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "fn span(n: u8) -> RangeInclusive<u8> {\n    0..=n\n}\n\nfn main() {\n    let r = 0..10;\n    let q = span(9);\n    print(r.start, r.contains(3), q.end(), q.len());\n    for i in r.rev() {\n        print(i);\n    }\n}\n";
+    let uri = format!("file://{}", dir.join("range_values.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with range values", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(550, "textDocument/hover", &at(&uri, pos(text, "let r", 0, 4)))?;
+    has("hover on a range local", &h, &["Range<i64>"])?;
+    let h = s.request(551, "textDocument/hover", &at(&uri, pos(text, "RangeInclusive<u8>", 0, 2)))?;
+    has("hover on a range type", &h, &["RangeInclusive<T>", "both included"])?;
+    let h = s.request(552, "textDocument/hover", &at(&uri, pos(text, "r.start", 0, 3)))?;
+    has("hover on a range's field", &h, &["start: i64", "field of the built-in `Range<i64>`"])?;
+    let h = s.request(553, "textDocument/hover", &at(&uri, pos(text, "contains", 0, 1)))?;
+    has("hover on a range's method", &h, &["fn contains(self, x: T) -> bool"])?;
+    let h = s.request(554, "textDocument/hover", &at(&uri, pos(text, "q.len", 0, 3)))?;
+    has("hover on a range's len", &h, &["fn len(self) -> u64", "2^64"])?;
+    let h = s.request(555, "textDocument/hover", &at(&uri, pos(text, "print(i)", 0, 6)))?;
+    has("hover on the loop variable over a range value", &h, &["i: i64"])?;
+    let sh = result(s.request(556, "textDocument/signatureHelp", &at(&uri, pos(text, "contains(3)", 0, 9))))?;
+    has("signature help for contains", &sig_label(&sh), &["contains(x: T) -> bool [x: T]"])?;
+    let r = s.request(557, "textDocument/prepareRename", &at(&uri, pos(text, "r.start", 0, 3)))?;
+    has("no rename of a range's field", &r, &["is a field of the built-in `Range<i64>`"])?;
+    let typing = text.replace("    for i in", "    r.\n    q.\n    for i in");
+    change(s, &uri, 2, &typing);
+    let c = s.request(558, "textDocument/completion", &at(&uri, pos(&typing, "    r.\n", 0, 6)))?;
+    has("completion of a Range's members", &c, &[r#""label":"start""#, r#""label":"end""#, r#""label":"contains""#, r#""label":"is_empty""#, r#""label":"len""#])?;
+    let c = s.request(559, "textDocument/completion", &at(&uri, pos(&typing, "    q.\n", 0, 6)))?;
+    has("completion of a RangeInclusive's methods", &c, &[r#""label":"start""#, r#""label":"end""#, r#""label":"contains""#, r#""kind":2"#])?;
+    lacks("completion of a RangeInclusive's methods", &c, &[r#""kind":5"#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2's hardware items: hover on the TLB intrinsics and
+/// `cpu.syscall`, signature help for `syscall`, completion after `cpu.`;
+/// hover on a `packed(N)` struct.
+fn hardware_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use cpu;\n\n#[repr(packed(4))]\nstruct Wire {\n    tag: u8,\n    big: u64,\n}\n\nfn main() {\n    let w = Wire { tag: 1, big: 2 };\n    print(w.big);\n    unsafe {\n        cpu.tlbwi();\n        let pid = cpu.syscall(172, 0, 0, 0, 0, 0, 0);\n        print(pid);\n    }\n}\n";
+    let uri = format!("file://{}", dir.join("hardware_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with Q2's intrinsics", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(560, "textDocument/hover", &at(&uri, pos(text, "tlbwi", 0, 1)))?;
+    has("hover on a TLB intrinsic", &h, &["unsafe fn cpu.tlbwi()", "TLB_INDEX", "an intrinsic"])?;
+    let h = s.request(561, "textDocument/hover", &at(&uri, pos(text, "syscall", 0, 1)))?;
+    has("hover on syscall", &h, &["unsafe fn cpu.syscall(n: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64", "ENOSYS"])?;
+    let h = s.request(564, "textDocument/hover", &at(&uri, pos(text, "Wire {\n", 0, 1)))?;
+    has("hover on a packed(N) struct", &h, &["#[repr(packed(4))]", "struct Wire", "size 12, align 4"])?;
+    let sh = result(s.request(562, "textDocument/signatureHelp", &at(&uri, pos(text, "172, 0", 0, 5))))?;
+    has("signature help for syscall", &sig_label(&sh), &["[a0: u64]"])?;
+    let typing = text.replace("        print(pid);", "        print(pid);\n        cpu.\n");
+    change(s, &uri, 2, &typing);
+    let c = s.request(563, "textDocument/completion", &at(&uri, pos(&typing, "cpu.\n", 0, 4)))?;
+    has("completion of the cpu module", &c, &[r#""label":"tlbwi""#, r#""label":"tlbr""#, r#""label":"tlbp""#, r#""label":"tlbinv""#, r#""label":"syscall""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2's atomics: hover on `atomic.Ordering` and a variant, on
+/// a bool's `fetch_nand`; signature help with an ordering; completion of
+/// the orderings after `Ordering.`.
+fn atomics_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use atomic.{Ordering};\n\nshared var on: bool = false;\n\nfn main() {\n    on.store(true, Ordering.Release);\n    let was = on.fetch_nand(true, Ordering.AcqRel);\n    print(was);\n}\n";
+    let uri = format!("file://{}", dir.join("atomics_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with orderings", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(570, "textDocument/hover", &at(&uri, pos(text, "Ordering.Release", 0, 2)))?;
+    has("hover on Ordering", &h, &["enum atomic.Ordering", "Relaxed"])?;
+    let h = s.request(571, "textDocument/hover", &at(&uri, pos(text, "Release)", 0, 2)))?;
+    has("hover on an ordering", &h, &["atomic.Ordering.Release = 1", "variant of enum `atomic.Ordering`"])?;
+    let h = s.request(572, "textDocument/hover", &at(&uri, pos(text, "fetch_nand", 0, 2)))?;
+    has("hover on a bool's fetch_nand", &h, &["fetch_nand", "AtomicBool"])?;
+    let sh = result(s.request(573, "textDocument/signatureHelp", &at(&uri, pos(text, "Ordering.Release", 0, 0))))?;
+    has("signature help with an ordering", &sig_label(&sh), &["[order: Ordering]"])?;
+    let typing = text.replace("    print(was);", "    print(was);\n    Ordering.\n");
+    change(s, &uri, 2, &typing);
+    let c = s.request(574, "textDocument/completion", &at(&uri, pos(&typing, "    Ordering.\n", 0, 13)))?;
+    has("completion of the orderings", &c, &[r#""label":"Relaxed""#, r#""label":"AcqRel""#, r#""label":"SeqCst""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
 /// f64 (milestone N): hover on its type, methods and constants; completion
 /// of its methods after `x.` and of its constants after `f64.`.
 fn floats(s: &mut Session) -> Result<(), String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let text = "fn main() {\n    let x: f64 = 2.5;\n    let r = x.sqrt() * f64.PI;\n    print(r, u8.MAX);\n}\n";
+    let text = "fn main() {\n    let x: f64 = 2.5;\n    let r = x.sqrt() * f64.PI;\n    print(r, u8.MAX, f64.DIGITS);\n}\n";
     let uri = format!("file://{}", dir.join("floats.kl").display());
     open(s, &uri, text);
     let d = s.latest_diagnostics(&uri)?;
@@ -544,18 +674,22 @@ fn floats(s: &mut Session) -> Result<(), String> {
     let h = s.request(530, "textDocument/hover", &at(&uri, pos(text, "sqrt", 0, 1)))?;
     has("hover on an f64 method", &h, &["fn sqrt(self) -> f64", "correctly rounded"])?;
     let h = s.request(531, "textDocument/hover", &at(&uri, pos(text, "PI", 0, 1)))?;
-    has("hover on an f64 constant", &h, &["f64.PI", "constants"])?;
+    has("hover on an f64 constant", &h, &["f64.PI: f64 = 3.141592653589793", "Archimedes"])?;
+    // An integer one (milestone Q2), of Rust's type.
+    let h = s.request(537, "textDocument/hover", &at(&uri, pos(text, "DIGITS", 0, 1)))?;
+    has("hover on an integer constant of f64", &h, &["f64.DIGITS: u32 = 15", "decimal digits"])?;
     let h = s.request(532, "textDocument/hover", &at(&uri, pos(text, "let r", 0, 4)))?;
     has("hover on an f64 local", &h, &["f64"])?;
     let h = s.request(533, "textDocument/hover", &at(&uri, pos(text, "MAX", 0, 1)))?;
     has("hover on an integer type's constant", &h, &["u8.MAX"])?;
-    let typing = text.replace("print(r, u8.MAX);", "print(r, u8.MAX);\n    x.\n    f64.\n    2.0.\n");
+    let typing = text.replace("print(r, u8.MAX, f64.DIGITS);", "print(r, u8.MAX, f64.DIGITS);\n    x.\n    f64.\n    2.0.\n");
     change(s, &uri, 2, &typing);
     let c = s.request(534, "textDocument/completion", &at(&uri, pos(&typing, "x.\n", 0, 2)))?;
     has("completion of f64's methods", &c, &[r#""label":"sqrt""#, r#""label":"atan2""#, r#""label":"to_bits""#])?;
     lacks("completion of f64's methods", &c, &[r#""label":"from_bits""#])?;
     let c = s.request(535, "textDocument/completion", &at(&uri, pos(&typing, "f64.\n", 0, 4)))?;
     has("completion of f64's constants", &c, &[r#""label":"PI""#, r#""label":"NAN""#, r#""label":"from_bits""#])?;
+    has("completion of f64's constants (milestone Q2)", &c, &[r#""label":"FRAC_PI_4""#, r#""label":"LOG2_E""#, r#""label":"MANTISSA_DIGITS""#, r#""detail":"u32""#, r#""detail":"i32""#])?;
     // After a float literal (milestone N's review): its methods.
     let c = s.request(536, "textDocument/completion", &at(&uri, pos(&typing, "2.0.\n", 0, 4)))?;
     has("completion after a float literal", &c, &[r#""label":"sqrt""#, r#""label":"powi""#])?;
@@ -731,6 +865,85 @@ fn c_interop(s: &mut Session) -> Result<(), String> {
     change(s, &uri, 3, &unsafe_missing);
     let d = s.latest_diagnostics(&uri)?;
     has("a C call outside `unsafe`", &d, &["calling the C function `strlen` needs an `unsafe` block"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// C interop extras (milestone Q2): hover and signature help of a variadic
+/// `extern fn` (`...` the active parameter for every value after the
+/// named ones); a C global's hover (at a use and its declaration),
+/// definition, rename refused, and its `unsafe` error.
+fn c_interop_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "use c;\n\n/// C's printf.\nextern fn printf(fmt: *const u8, ...) -> i32;\n\n/// What C counts.\nextern var counter: i32;\n\nfn main() {\n    let n = unsafe { printf(c.ptr(\"%d %d\\n\\0\"), 1, 2) };\n    print(n, unsafe { counter });\n}\n";
+    let uri = format!("file://{}", dir.join("ffi_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program calling printf", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1701, "textDocument/hover", &at(&uri, pos(text, "printf(c.ptr", 0, 2)))?;
+    has("hover on a variadic extern fn", &h, &["extern fn printf(fmt: *const u8, ...) -> i32", "C function `printf`: calls need `unsafe`", "C's printf."])?;
+    let h = s.request(1702, "textDocument/hover", &at(&uri, pos(text, "fn printf", 0, 4)))?;
+    has("hover on a variadic extern fn's declaration", &h, &["extern fn printf(fmt: *const u8, ...) -> i32"])?;
+    for (id, delta, want) in [(1703, 7, "[fmt: *const u8]"), (1704, 27, "[...]"), (1705, 30, "[...]")] {
+        let r = result(s.request(id, "textDocument/signatureHelp", &at(&uri, pos(text, "printf(c.ptr", 0, delta))))?;
+        has(&format!("signature help of printf at {delta}"), &sig_label(&r), &["extern fn printf(fmt: *const u8, ...) -> i32", want])?;
+    }
+    let h = s.request(1706, "textDocument/hover", &at(&uri, pos(text, "counter })", 0, 2)))?;
+    has("hover on a C global", &h, &["extern var counter: i32", "C global `counter`: every use needs `unsafe`", "What C counts."])?;
+    let h = s.request(1707, "textDocument/hover", &at(&uri, pos(text, "var counter", 0, 6)))?;
+    has("hover on a C global's declaration", &h, &["extern var counter: i32"])?;
+    let (dl, _) = pos(text, "extern var counter", 0, 0);
+    let d = s.request(1708, "textDocument/definition", &at(&uri, pos(text, "counter })", 0, 2)))?;
+    has("definition of a C global", &d, &[&uri, &format!(r#""start":{{"line":{dl},"character":11}}"#)])?;
+    refused(s, 1709, "a C global", &uri, pos(text, "counter })", 0, 2), "count", &["`counter` is an `extern var`", "C variable's symbol"])?;
+    let no_unsafe = text.replace("unsafe { counter }", "counter");
+    change(s, &uri, 2, &no_unsafe);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a C global outside `unsafe`", &d, &["using the C global `counter` needs an `unsafe` block"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone Q2's C unions and bitfields: hover on a union (its fields,
+/// size and alignment), on a union's field and on a bitfield (`bits N`),
+/// on a struct with an unnamed bitfield; completion after `u.` and `f.`;
+/// rename of a union's field and of a bitfield, from a use, everywhere it
+/// is written (literal, assignment, read); document symbols; the
+/// diagnostic for reading a union's field outside `unsafe`.
+fn unions_q2(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+    let text = "/// A number, as bits or as an f64.\nunion Num { i: i64, f: f64 }\n\n/// A C struct's flags.\nstruct Flags {\n    ready: bool bits 1,\n    mode: u8 bits 3,\n    _: u32 bits 0,\n    level: i16 bits 9,\n}\n\nfn main() {\n    var n = Num { f: 1.5 };\n    n.i = 3;\n    var fl = Flags { ready: true, mode: 2, level: -4 };\n    fl.mode = 5;\n    print(unsafe { n.i }, fl.mode, fl.level);\n}\n";
+    let uri = format!("file://{}", dir.join("unions_q2.kl").display());
+    open(s, &uri, text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a program with a union and bitfields", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1801, "textDocument/hover", &at(&uri, pos(text, "Num { f", 0, 1)))?;
+    has("hover on a union", &h, &["union Num {", "i: i64,", "f: f64,", "size 8, align 8", "A number, as bits or as an f64."])?;
+    let h = s.request(1802, "textDocument/hover", &at(&uri, pos(text, "n.i = 3", 0, 2)))?;
+    has("hover on a union's field", &h, &["i: i64", "field of union `Num`"])?;
+    let h = s.request(1803, "textDocument/hover", &at(&uri, pos(text, "fl.mode = 5", 0, 4)))?;
+    has("hover on a bitfield", &h, &["mode: u8 bits 3", "bitfield of struct `Flags`"])?;
+    let h = s.request(1804, "textDocument/hover", &at(&uri, pos(text, "Flags { ready", 0, 1)))?;
+    has("hover on a struct with bitfields", &h, &["struct Flags {", "ready: bool bits 1,", "_: u32 bits 0,", "level: i16 bits 9,", "size 6, align 2"])?;
+    let e = result(s.request(1805, "textDocument/rename", &rename_at(&uri, pos(text, "n.i = 3", 0, 2), "bits")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a union's field", &got, &["union Num { bits: i64, f: f64 }", "n.bits = 3;", "print(unsafe { n.bits }, fl.mode"])?;
+    let e = result(s.request(1806, "textDocument/rename", &rename_at(&uri, pos(text, "fl.mode = 5", 0, 4), "kind")))?;
+    let got = apply_edits(&e, &uri, text);
+    has("rename of a bitfield", &got, &["    kind: u8 bits 3,", "Flags { ready: true, kind: 2, level: -4 }", "fl.kind = 5;", "fl.kind, fl.level"])?;
+    let sy = s.request(1807, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("symbols of a union and bitfields", &sy, &[r#""name":"Num""#, r#""detail":"union""#, r#""name":"level""#])?;
+    lacks("symbols of a union and bitfields", &sy, &[r#""name":"_""#])?;
+    let typing = text.replace("    print(unsafe", "    n.\n    fl.\n    print(unsafe");
+    change(s, &uri, 2, &typing);
+    let c = s.request(1808, "textDocument/completion", &at(&uri, pos(&typing, "    n.\n", 0, 6)))?;
+    has("completion of a union's fields", &c, &[r#""label":"i""#, r#""label":"f""#])?;
+    let c = s.request(1809, "textDocument/completion", &at(&uri, pos(&typing, "    fl.\n", 0, 7)))?;
+    has("completion of bitfields", &c, &[r#""label":"mode""#, r#""detail":"u8 bits 3""#, r#""detail":"i16 bits 9""#])?;
+    let no_unsafe = text.replace("unsafe { n.i }", "n.i");
+    change(s, &uri, 3, &no_unsafe);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a union's field read outside `unsafe`", &d, &["using the field `i` of the union `Num` needs an `unsafe` block"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

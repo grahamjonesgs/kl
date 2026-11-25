@@ -1,0 +1,28 @@
+// The review of milestone Q2 (MAJOR): `#[intrinsic]` functions have no C
+// symbol, so lib/cpu.kl's `fence()` and lib/atomic.kl's `fence(order)` are
+// two functions, not one C function declared twice; and a program's own
+// `extern fn` may take an intrinsic's name (`fence`, `tlbp`).
+use cpu;
+use atomic;
+use atomic.{Ordering};
+
+extern fn fence(x: i32) -> i32;
+extern fn tlbp() -> i32;
+
+shared var X: u32 = 0;
+
+fn main() {
+    cpu.fence();
+    X.store(1, Ordering.Release);
+    atomic.fence(Ordering.SeqCst);
+    atomic.compiler_fence(Ordering.Acquire);
+    unsafe {
+        cpu.tlbinv();
+        cpu.tlbp();
+        print(X.load(Ordering.Acquire), " ", fence(6), " ", tlbp(), "\n");
+    }
+}
+
+// c: names.c
+// targets: x86 baremetal
+// out: 1 7 42

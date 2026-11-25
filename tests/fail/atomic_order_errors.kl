@@ -1,0 +1,54 @@
+// Milestone Q2: orderings Rust refuses (its `invalid_atomic_ordering`
+// lint, in its words), an ordering that isn't a constant or isn't an
+// `atomic.Ordering`, a wrong number of them, a relaxed fence, and
+// arithmetic on an atomic bool.
+use atomic;
+use atomic.{Ordering};
+
+shared var n: u32 = 0;
+shared var on: bool = false;
+
+fn main() {
+    let a = n.load(Ordering.Release);
+    let b = n.load(Ordering.AcqRel);
+    n.store(1, Ordering.Acquire);
+    n.store(1, Ordering.AcqRel);
+    let c = n.compare_exchange(1, 2, Ordering.SeqCst, Ordering.Release);
+    let d = n.compare_exchange(1, 2, Ordering.AcqRel, Ordering.AcqRel);
+    let o = if a == 0 { Ordering.Acquire } else { Ordering.Relaxed };
+    let e = n.load(o);
+    let f = n.load(3);
+    let g = n.compare_exchange(1, 2, Ordering.SeqCst);
+    let h = n.fetch_add(1, Ordering.Relaxed, Ordering.Relaxed);
+    atomic.fence(Ordering.Relaxed);
+    atomic.compiler_fence(Ordering.Relaxed);
+    atomic.fence(o);
+    on.fetch_add(true);
+    let ok = n.fetch_add(1, Ordering.Relaxed) + n.load(Ordering.Acquire) + n.swap(3, Ordering.AcqRel);
+    let ok2 = n.compare_exchange(1, 2, Ordering.Relaxed, Ordering.SeqCst);
+    atomic.fence(Ordering.Acquire);
+}
+
+// error: atomic_order_errors.kl:12:20: error: atomic loads cannot have `Release` or `AcqRel` ordering
+// error: help: consider using ordering modes `Acquire`, `SeqCst` or `Relaxed`
+// error: atomic_order_errors.kl:13:20: error: atomic loads cannot have `Release` or `AcqRel` ordering
+// error: atomic_order_errors.kl:14:16: error: atomic stores cannot have `Acquire` or `AcqRel` ordering
+// error: help: consider using ordering modes `Release`, `SeqCst` or `Relaxed`
+// error: atomic_order_errors.kl:15:16: error: atomic stores cannot have `Acquire` or `AcqRel` ordering
+// error: atomic_order_errors.kl:16:55: error: `compare_exchange`'s failure ordering may not be `Release` or `AcqRel`, since a failed `compare_exchange` does not result in a write
+// error: help: consider using `Acquire` or `Relaxed` failure ordering instead
+// error: atomic_order_errors.kl:17:55: error: `compare_exchange`'s failure ordering may not be `Release` or `AcqRel`
+// error: atomic_order_errors.kl:19:20: error: the ordering must be a constant, such as `Ordering.Acquire`
+// error: atomic_order_errors.kl:20:20: error: the ordering is an `atomic.Ordering`, not
+// error: atomic_order_errors.kl:21:13: error: `compare_exchange` takes two values, the current one and the new one, but 3 were given
+// error: note: then, if you give orderings, both: the one on success and the one on failure
+// error: atomic_order_errors.kl:22:13: error: `fetch_add` takes one value, but 3 were given
+// error: atomic_order_errors.kl:23:18: error: memory fences cannot have `Relaxed` ordering
+// error: help: consider using ordering modes `Acquire`, `Release`, `AcqRel` or `SeqCst`
+// error: atomic_order_errors.kl:24:27: error: memory fences cannot have `Relaxed` ordering
+// error: atomic_order_errors.kl:25:18: error: `atomic.fence` needs the ordering as a constant, such as `Ordering.Acquire`
+// error: atomic_order_errors.kl:26:8: error: `fetch_add` is an atomic operation on an integer, and this is bool
+// error: note: a bool's atomic operations are Rust's `AtomicBool`'s
+// no-error: atomic_order_errors.kl:27
+// no-error: atomic_order_errors.kl:28
+// no-error: atomic_order_errors.kl:29

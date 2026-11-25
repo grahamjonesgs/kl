@@ -453,6 +453,10 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
         Def::Field(id, _) if ix.structs.get(*id).is_some_and(|st| st.tuple) => {
             return Err(format!("`.{name}` is an element of a tuple, named by its position: it can't be renamed"));
         }
+        // A range's `start` or `end` (milestone Q2).
+        Def::Field(id, _) if ix.structs.get(*id).is_some_and(|st| st.generic.is_some()) => {
+            return Err(format!("`{name}` is a field of the built-in `{}`: it can't be renamed", ix.structs[*id].name));
+        }
         Def::Variant(id, _) if ix.enums[*id].generic.is_some() => {
             return Err(format!("`{name}` is a variant of the built-in `{}`: it can't be renamed", if name == "Some" || name == "None" { "Option" } else { "Result" }));
         }
@@ -490,6 +494,16 @@ fn renamable(a: &Analysis, def: &Def, name: &str) -> Result<(), String> {
         if f.method.is_none() && f.name == "main" {
             return Err("`main` is where the program starts: it can't be renamed".into());
         }
+    }
+    // A C global (milestone Q2): its name is C's symbol, as an extern fn's.
+    if let Def::Global(id) = def
+        && let Some(g) = ix.globals.get(*id).filter(|g| g.extern_)
+    {
+        let sym = crate::names::c_symbol(&g.name);
+        let word = if g.mutable { "var" } else { "let" };
+        return Err(format!(
+            "`{name}` is an `extern {word}`: its name is the C variable's symbol (`{sym}`), so renaming it would name another C variable; rename it in the C code and in the declaration by hand"
+        ));
     }
     Ok(())
 }
@@ -848,7 +862,18 @@ fn syntax_spans(a: &Analysis) -> Vec<Span> {
             }
             Item::Fn(f) => blocks.push(&f.body),
             Item::Global(g) => exprs.push(&g.init),
-            Item::Struct(_) | Item::Enum(_) => {}
+            // Milestone Q2: the words `union` and `bits N`, and the `_` of
+            // an unnamed bitfield.
+            Item::Struct(sd) => {
+                out.extend(sd.union);
+                for f in &sd.fields {
+                    out.extend(f.bits.map(|b| b.1));
+                    if f.bits.is_some() && f.name.name == "_" {
+                        out.push(f.name.span);
+                    }
+                }
+            }
+            Item::Enum(_) => {}
         }
     }
     loop {

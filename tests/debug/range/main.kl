@@ -1,0 +1,14 @@
+// lldb on range values (tests/debug/mod.rs `lldb_range`, milestone Q2):
+// a `Range<T>` and a `RangeInclusive<T>` are structs of their `start` and
+// `end`, which kl_lldb.py shows as Kl prints them.
+struct Span { at: Range<u8> }
+
+fn main() {
+    let r = 0..10;
+    let q: RangeInclusive<u8> = 1..=255;
+    let s = Span { at: 3..4 };
+    let o = Some(-5..=5);
+    print(r, " ", q, " ", s.at, " ", o, "\n"); // stop
+}
+
+// out: 0..10 1..=255 3..4 Some(-5..=5)

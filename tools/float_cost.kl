@@ -91,6 +91,13 @@ fn main() {
     print("fmt.fixed(x, 2) ", (cpu.cycle() - t) / 100, " cycles\n");
     t = cpu.cycle();
     for _ in 0..100 {
+        var s: String = [];
+        fmt.sci(&s, A, 0);
+        free(s);
+    }
+    print("fmt.sci(x) ", (cpu.cycle() - t) / 100, " cycles\n");
+    t = cpu.cycle();
+    for _ in 0..100 {
         SINK = text.parse_float("3.14159").unwrap();
     }
     print("parse_float ", (cpu.cycle() - t) / 100, " cycles\n");

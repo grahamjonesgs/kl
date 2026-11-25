@@ -602,7 +602,8 @@ The details:
   parts run: `xs[grow(&xs)]` and `xs == grow(&xs)` are errors, and a
   `match` with a guard holds what it matches until an arm is chosen, so
   no guard can change it (its variant, or a payload it hasn't bound), and
-  a guard can't keep a view of an owner it binds; and no guard, whatever
+  a guard can't keep a view of an owner it binds (and `x @ p`'s view `x`
+  of the whole value is read-only in the guard); and no guard, whatever
   it binds, may jump out of the `match` (`break`, `continue`, `return`).
   A guard may still change a payload through its own writable binding
   (`E.A(q) if { free(take(&q.b)); false }`): that changes only that

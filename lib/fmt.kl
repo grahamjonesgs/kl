@@ -1,4 +1,4 @@
-//! Numbers as text, padded to a width, and f64s to N places (`use fmt;`): what `print` can't.
+//! Numbers as text, padded to a width, and f64s to N places or in scientific notation (`use fmt;`): what `print` can't.
 //!
 //! Hex (lower case) and binary, padded with zeros; decimal, padded with spaces; each
 //! `_fill` form takes the padding character. The width is the least number of
@@ -214,6 +214,77 @@ pub fn print_fixed(x: f64, places: u64, width: i64) {
     }
 }
 
+// ---- f64 in scientific notation (milestone Q2) --------------------------------
+
+/// The runtime's exact formatting of an f64 in scientific notation
+/// (runtime/klrt.c): `places` digits after the point, or the shortest
+/// digits when `places` is negative; appended to the String, or printed
+/// when it is null.
+extern fn kl_f64_sci(s: *raw String, x: f64, places: i64, width: i64);
+
+/// Appends `x` in scientific notation, as Rust's `{:e}`: the shortest
+/// digits that read back as `x` (those `print` writes), one before the
+/// point, then `e` and the power of ten, with no `+` and no leading zeros
+/// ("1e3", "1.5e-7", "1.7976931348623157e308"; zero is "0e0", "-0e0");
+/// right-aligned, padded with spaces to `width`. NaN and the infinities as
+/// `print` writes them ("NaN", "inf", "-inf").
+///
+/// ```kl
+/// var s: String = [];
+/// fmt.sci(&s, 1234.5, 0);           // "1.2345e3"
+/// fmt.sci(&s, -0.00015, 9);         // "  -1.5e-4"
+/// assert_eq(s, "1.2345e3  -1.5e-4");
+/// free(s);
+/// ```
+pub fn sci(s: *String, x: f64, width: i64) {
+    unsafe {
+        kl_f64_sci(s as *raw String, x, -1, width);
+    }
+}
+
+/// Prints `x` in scientific notation (as `sci`), right-aligned, padded with
+/// spaces to `width`.
+pub fn print_sci(x: f64, width: i64) {
+    unsafe {
+        kl_f64_sci(null, x, -1, width);
+    }
+}
+
+/// Appends `x` in scientific notation with `places` digits after the point
+/// (none, and no point, for 0), as Rust's `{:.Ne}`: rounded to nearest from
+/// its exact value, a tie (exact in binary) to the even digit, as `fixed`
+/// rounds (1234.5 to two places is "1.23e3"; 2.5 to none is "2e0", 3.5
+/// "4e0"); right-aligned, padded with spaces to `width`. NaN and the
+/// infinities as `print` writes them. Panics if `places` is above 65535,
+/// as Rust's.
+///
+/// ```kl
+/// var s: String = [];
+/// fmt.sci_fixed(&s, 1234.5, 2, 0);   // "1.23e3"
+/// fmt.sci_fixed(&s, 1.0, 3, 9);      // "  1.000e0"
+/// assert_eq(s, "1.23e3  1.000e0");
+/// free(s);
+/// ```
+pub fn sci_fixed(s: *String, x: f64, places: u64, width: i64) {
+    if places > 65535 {
+        panic("fmt.sci_fixed: more than 65535 places");
+    }
+    unsafe {
+        kl_f64_sci(s as *raw String, x, places as i64, width);
+    }
+}
+
+/// Prints `x` in scientific notation with `places` digits after the point,
+/// right-aligned, padded with spaces to `width` (as `sci_fixed`).
+pub fn print_sci_fixed(x: f64, places: u64, width: i64) {
+    if places > 65535 {
+        panic("fmt.print_sci_fixed: more than 65535 places");
+    }
+    unsafe {
+        kl_f64_sci(null, x, places as i64, width);
+    }
+}
+
 // ---- tests (`klc test lib/fmt.kl`; milestone P) ----------------------------
 
 test fn hex_and_binary() {
@@ -260,5 +331,28 @@ test fn fixed_places() {
     append(&s, "|");
     fixed(&s, f64.NAN, 2, 5);
     assert_eq(s, "3.14|  -0.500|0.12|2|-0.00|1000000000000000000000.0|  NaN");
+    free(s);
+}
+
+test fn scientific() {
+    var s: String = [];
+    sci(&s, 1000.0, 0);
+    append(&s, "|");
+    sci(&s, 1.5e-7, 0);
+    append(&s, "|");
+    sci(&s, -0.0, 0);
+    append(&s, "|");
+    sci(&s, 5e-324, 8);
+    append(&s, "|");
+    sci_fixed(&s, 1234.5, 2, 0);
+    append(&s, "|");
+    sci_fixed(&s, 2.5, 0, 0);
+    append(&s, "|");
+    sci_fixed(&s, 3.5, 0, 0);
+    append(&s, "|");
+    sci_fixed(&s, 9.96, 1, 0);
+    append(&s, "|");
+    sci_fixed(&s, f64.NEG_INFINITY, 2, 5);
+    assert_eq(s, "1e3|1.5e-7|-0e0|  5e-324|1.23e3|2e0|4e0|1.0e1| -inf");
     free(s);
 }

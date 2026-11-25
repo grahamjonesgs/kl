@@ -160,6 +160,8 @@ it.
 | `*raw T` | `T *` or `void *` | any T: C sees an opaque pointer |
 | a struct of those | the struct with the same fields | by value or by pointer |
 | `[N]T` in a struct | `T name[N]` | |
+| a union (`union U { ... }`) | the union with the same fields | by value or by pointer; below |
+| a bitfield (`name: u8 bits 3`) | `uint8_t name : 3;` | in a struct or union; below |
 | `()` (no result, or `-> ()`) | `void` | only as the result: no parameter is a `()` |
 | `!` (`-> !`) | `void`, for a `noreturn` function | `extern fn abort() -> !;` |
 
@@ -245,9 +247,10 @@ arrays by value (pass a pointer), and structs that hold any of these.
 
 ### Packed and aligned structs
 
-`#[repr(packed)]` and `#[repr(align(N))]` (chapter 14) give a struct the
-layout of C's `__attribute__((packed))` and `_Alignas(N)`, checked against
-clang's `sizeof`, `_Alignof` and `offsetof` on every target. Such a struct
+`#[repr(packed)]`, `#[repr(packed(N))]` and `#[repr(align(N))]` (chapter
+14) give a struct the layout of C's `__attribute__((packed))`, `#pragma
+pack(N)` and `_Alignas(N)`, checked against clang's `sizeof`, `_Alignof`
+and `offsetof` on every target. Such a struct
 crosses through a pointer (C's calling conventions treat packed and
 over-aligned structs by value specially, and klc doesn't follow that):
 
@@ -283,6 +286,185 @@ fn main() {
 
 An address crosses as a `u64`: `p as u64` from a pointer, `a as *raw T` back
 (the address of a buffer, for C or for a device's register).
+
+### Unions
+
+A C union is declared with Rust's word for it: `union Name { ... }`, the
+fields as a struct's. They all start at offset 0, so the union is as big as
+its largest field (rounded up to its alignment, the largest field's), and
+writing one field overwrites the others' bytes. A union holds plain data,
+as C's does: integers, `f64`, `bool`, C-like enums, raw pointers, and
+arrays, structs and unions of those (no owners, views, strings, `Option`s
+or function values).
+
+- A union literal names **exactly one field**: `Num { f: 1.5 }`. The bytes
+  that field doesn't cover are zero.
+- **Writing** a field is safe: `n.i = 3;`. **Reading** one is `unsafe`
+  (Rust's rule): the bytes may be another field's, so which field holds a
+  value is the program's to know. Pointing to a field, `&n.i`, is `unsafe`
+  too.
+- A union has no `==` (which field would it compare?), and no patterns of
+  its fields; it prints as `Num { .. }`. It is copied, passed and returned
+  as any plain value, and `size_of`, `align_of` and `offset_of` (0 for every
+  field) work.
+- A union crosses to C **by value** as well as through pointers, as clang
+  passes it on each target (on the PC a union of `f64`s alone goes in an
+  `xmm` register, one mixing an `f64` with integers in an integer register);
+  `#[repr(C)]` changes nothing, and `#[repr(packed)]` or `#[repr(align(N))]`
+  unions cross through pointers only, as such structs do.
+
+C structs often have **anonymous** unions (`union { int n; double d; };`
+inside a struct, its fields named as the struct's own). Kl has no anonymous
+members: declare the union and give the field a name, `body: Body`, and
+write `p.body.n` where C writes `p.n` (the layout is the same):
+
+```c file=packet.c
+#include <stdint.h>
+
+struct packet {
+	uint8_t kind;
+	union { int32_t n; double d; uint8_t bytes[8]; };
+};
+
+void fill(struct packet *p, int which)
+{
+	p->kind = (uint8_t)which;
+	if (which == 1)
+		p->n = -5;
+	else
+		p->d = 2.5;
+}
+
+union num { int64_t i; double f; };
+
+union num half(union num x) { x.f /= 2; return x; }
+```
+```kl targets=x86,linux,baremetal
+union Body { n: i32, d: f64, bytes: [8]u8 }
+
+struct Packet {
+    kind: u8,
+    body: Body,
+}
+
+union Num { i: i64, f: f64 }
+
+extern fn fill(p: *Packet, which: i32);
+extern fn half(x: Num) -> Num;
+
+fn main() {
+    var p = Packet { kind: 0, body: Body { n: 0 } };
+    unsafe {
+        fill(&p, 1);
+        print(p.kind, " ", p.body.n, "\n");
+        fill(&p, 2);
+        print(p.kind, " ", p.body.d, " ", p.body.bytes[7], "\n");
+    }
+    var x = Num { f: 3.0 };
+    print(size_of(Packet), " ", offset_of(Packet, body), " ", x, "\n");
+    x = unsafe { half(x) };
+    print(unsafe { x.f }, " ", unsafe { x.i }, "\n");
+    x.i = 1;                        // writing a field: safe
+}
+```
+```text output
+1 -5
+2 2.5 64
+16 8 Num { .. }
+1.5 4609434218613702656
+```
+
+Reading a field outside `unsafe` is an error:
+
+```kl fail
+union Num { i: i64, f: f64 }
+
+fn main() {
+    let x = Num { f: 1.0 };
+    print(x.i);
+}
+```
+```text error
+using the field `i` of the union `Num` needs an `unsafe` block
+```
+
+### Bitfields
+
+A C struct's bitfields (`unsigned mode : 3;`) are fields written with their
+width: **`name: T bits N`**, where T is C's declared type (an integer type,
+whose size is the storage unit and whose signedness is the field's; or
+`bool`, C's `_Bool`) and N from 1 to T's bits. An unnamed bitfield, C's
+`unsigned : 4;`, is `_: u32 bits 4`: padding that takes room; and C's
+zero-width one, `unsigned : 0;`, is `_: u32 bits 0`, which moves the next
+field to the start of the next `u32` unit. The fields are laid out as clang
+lays them out on every target (the System V rules: a bitfield goes in the
+current unit of its type if it fits there, else at the next one; an
+ordinary field after it at the next byte, aligned as usual), checked
+against clang's.
+
+- `s.mode` reads the bits as a T (a signed field sign-extended); `s.mode =
+  v` writes them, leaving the other fields' bits alone. A value too wide
+  for the field is cut to its bits, as in C (`as` cuts the same way); a
+  literal that doesn't fit is an error.
+- A bitfield has no address: `&s.mode` and `offset_of(T, mode)` are errors,
+  and patterns can't name one (`..` passes over it). Otherwise it is a
+  field: struct literals, `+=`, `==`, printing, lldb and the language server
+  see it, and a bitfield struct crosses to C by value or by pointer.
+- A `#[repr(packed)]` struct can't have bitfields (C compilers pack them
+  with rules of their own). A union may have them (each at bit 0).
+
+```c file=flags.c
+#include <stdbool.h>
+#include <stdint.h>
+
+struct flags {
+	bool ready : 1;
+	uint8_t mode : 3;
+	int8_t level : 4;
+	uint32_t count : 20;
+	uint32_t : 0;
+	uint16_t tail;
+};
+
+int check(const struct flags *f)
+{
+	return f->ready && f->mode == 5 && f->level == -3 && f->count == 1000 && f->tail == 7;
+}
+
+struct flags next(struct flags f) { f.mode++; f.count *= 2; return f; }
+```
+```kl targets=x86,linux,baremetal
+struct Flags {
+    ready: bool bits 1,
+    mode: u8 bits 3,
+    level: i8 bits 4,
+    count: u32 bits 20,
+    _: u32 bits 0,
+    tail: u16,
+}
+
+extern fn check(f: *const Flags) -> i32;
+extern fn next(f: Flags) -> Flags;
+
+fn main() {
+    var f = Flags { ready: true, mode: 5, level: -3, count: 1000, tail: 7 };
+    print(size_of(Flags), " ", unsafe { check(&f) }, "\n");
+    f = unsafe { next(f) };
+    print(f, "\n");
+    let wide: u8 = 13;
+    f.mode = wide;                  // 13 is 0b1101: 3 bits keep 0b101
+    f.level -= 6;                   // -3 - 6 = -9 wraps to 7 in 4 bits
+    print(f.mode, " ", f.level, "\n");
+}
+```
+```text output
+8 1
+Flags { ready: true, mode: 6, level: -3, count: 2000, tail: 7 }
+5 7
+```
+
+The header `klc build --lib` writes declares a union as `union U { ... };`
+and a bitfield as `uint8_t mode : 3;`.
 
 ## Pointers, and memory C owns
 
@@ -377,6 +559,171 @@ fn main() {
 not set
 ```
 
+## C functions with `...`: `printf`
+
+A C function with a variable number of arguments (`printf`, `snprintf`, a
+logging function of your own) is declared with `...` after its named
+parameters, as in C and Rust, and called with any number of values after
+them:
+
+```c file=vsum.c
+#include <stdarg.h>
+
+/* The sum of n doubles. */
+double vsum(int n, ...)
+{
+	va_list ap;
+	va_start(ap, n);
+	double s = 0;
+	for (int i = 0; i < n; i++)
+		s += va_arg(ap, double);
+	va_end(ap);
+	return s;
+}
+```
+
+```kl targets=x86,linux,baremetal
+use c;
+
+extern fn printf(fmt: *const u8, ...) -> i32;
+extern fn snprintf(buf: *raw u8, n: u64, fmt: *const u8, ...) -> i32;
+extern fn vsum(n: i32, ...) -> f64;
+
+fn main() {
+    let small: u8 = 200;
+    let big: i64 = 5000000000;
+    print("from Kl\n");
+    unsafe {
+        printf(c.ptr("%d %u %ld %.2f %s\n\0"), -7, small, big, 2.5, c.ptr("C\0"));
+    }
+    var buf: [16]u8 = [0; 16];
+    let n = unsafe { snprintf(&buf[0] as *raw u8, 16, c.ptr("<%d>\0"), 42) };
+    print(c.str_in(buf[..]), " ", n, "\n");
+    print(unsafe { vsum(3, 1.5, 2.0, 0.25) }, "\n");
+}
+```
+```text output
+from Kl
+-7 200 5000000000 2.50 C
+<42> 4
+3.75
+```
+
+The values after the named parameters get C's *default argument
+promotions*, so the C function's `va_arg` finds what it expects:
+
+| Kl value | what C receives |
+|---|---|
+| `bool`, `i8`, `i16` | an `int`, sign-extended (a bool is 0 or 1) |
+| `u8`, `u16` | an `int`, zero-extended (as C promotes `unsigned char`) |
+| `i32`, `u32`, `i64`, `u64` | as they are: `int`, `unsigned`, `long`, `unsigned long` |
+| `f64` | a `double` |
+| `*T`, `*const T`, `*raw T`, `null` | a pointer (`null` is `NULL`) |
+| an integer literal without a type, or an expression of them only (`1 << 4`) | an `int` (an `i32`); one whose value doesn't fit is an error |
+
+The format string must agree with the types, as in C: `%d` reads an
+`int`, `%ld` a `long` (an `i64`), `%f` a `double`. An untyped literal is an
+`int`, so for `%ld` give it a type, `5 as i64`; a `%ld` that reads an
+`int` reads whatever the other half of the register holds. Anything else
+(a struct, a tuple, an array, a slice, a `str`, a `String`, an `Option`, an
+enum, a function value) is an error saying what to pass instead: a pointer,
+a C string (`c.string` and `c.ptr`) for a `%s`, `e as i32` for an enum.
+
+Kl's `print` and C's `printf` write to the same standard output (C's
+`stdout`, buffered once), so what each prints comes out in order. One
+exception: while `every` handlers run under Linux (chapter 16), Kl writes
+straight to the file, unbuffered, and C's `stdout` still buffers, so call
+C's `fflush` (`extern fn fflush(f: *raw u8) -> i32;`, `fflush(null)`)
+after a `printf` there.
+
+Declaring a well-known variadic function (`printf`, `scanf`, `open`,
+`ioctl`, ...) without `...` is an error, since a call through a fixed
+parameter list isn't a call of `...` (on x86-64 the `f64`s go astray).
+Kl itself can't define one: `...` on an `export fn` or a Kl function is an
+error (take a slice instead).
+
+## C's global variables: `extern let` and `extern var`
+
+A variable C defines is declared at the top level with `extern var` (or
+`extern let`, when Kl only reads it), with its type and without a value:
+its name is C's symbol, as an `extern fn`'s is.
+
+```c file=config.c
+#include <stdint.h>
+
+int32_t verbosity = 2;
+const char *app_name = "demo";
+double ratios[3] = {0.5, 0.25, 0.125};
+
+int32_t c_verbosity(void)
+{
+	return verbosity;
+}
+```
+
+```kl targets=x86,linux,baremetal
+use c;
+
+extern var verbosity: i32;
+extern let app_name: *raw u8;
+extern var ratios: [3]f64;
+extern fn c_verbosity() -> i32;
+
+fn main() {
+    unsafe {
+        print(c.str(app_name as *const u8), " ", verbosity, " ", ratios, "\n");
+        verbosity = 5;                 // C sees it
+        ratios[0] *= 4.0;
+        let p = &verbosity;            // a *i32 to C's variable
+        *p += 1;
+        print(c_verbosity(), " ", ratios[0], "\n");
+    }
+}
+```
+```text output
+demo 2 [0.5, 0.25, 0.125]
+6 2
+```
+
+Every read, write and `&` of a C global is `unsafe`, as a Rust `extern
+static` is: C may change it at any time, from code the compiler can't see,
+and a pointer to it may be anywhere. An `extern let` can't be written (`&`
+gives a `*const T`). Its type is plain data C can hold: integers, `bool`,
+`f64`, C-like enums, raw pointers (`*raw T`: a view can't be stored, and
+C's `const char *` is a `*raw u8`), and structs and arrays of those; not a
+`str`, a slice, an owner, an `Option` or a tuple. A C global isn't a
+constant: it can't give a top-level variable its value or an array its
+length. `pub extern var` in a module is used qualified (`m.counter`); its C
+name is still `counter`, and the same C global may be declared in several
+modules with the same type.
+
+A C global's reads and writes are ordinary loads and stores, not volatile
+(as a Rust `extern static`'s): the compiler may keep a value it read in a
+register while nothing it can see changes the variable. So a loop like
+`while flag == 0 {}` may never see C's signal handler set `flag`. In a
+`wait until`'s condition the C globals it reads are read afresh on every
+test (volatile loads), since waiting for something asynchronous is what
+`wait until` is for:
+
+```kl fragment
+extern var flag: i32;
+
+fn main() {
+    unsafe {
+        wait until flag == 1;          // C's signal handler sets it
+    }
+}
+```
+
+Elsewhere, read such a variable through a raw pointer as hardware
+registers are read, or with an atomic `load` (`(&flag).load()`, chapter
+16).
+
+Thread-local C variables (`errno`, which is a macro over a function in
+the C libraries) can't be declared: `errno` is an error with a hint; call
+C's `__errno_location()` instead, or Kl's `os` library. With `-g`, the
+debugger shows a C global from C's own debug information (`p verbosity`).
+
 ## What `unsafe` covers, and what is still checked
 
 Calling C is `unsafe` because C can do anything with what it is given: keep
@@ -421,6 +768,116 @@ after free, say). Kl's `free` of C's memory panics in a checked build,
 since only `alloc`'s blocks may be freed with it; C's code itself is never
 checked.
 
+## C calling a Kl library: `klc build --lib`
+
+A Kl file without `fn main` can be a library for a C program, as Rust's
+`staticlib`: `klc build --lib stats.kl` writes the static library
+`libstats.a` (the file's code and its modules', Kl's runtime, and any C
+files given) and the C header `stats.h` beside it, with a prototype for
+each `export fn` and the structs they take. The C program includes the
+header and links the library:
+
+```
+klc build --lib stats.kl                    # libstats.a and stats.h
+clang app.c libstats.a -lm -o app           # the board: klausscpu-clang ... -static
+```
+
+```c file=app.c
+#include <stdio.h>
+#include "kl.h"
+
+int main(void)
+{
+	double xs[] = {2, 4, 9};
+	struct Bounds r = stats_range(xs, 3);
+	printf("C: %.1f..%.1f, mean %.2f\n", r.lo, r.hi, mean(xs, 3));
+	printf("C: %ld values seen\n", (long)seen());
+	return 0;
+}
+```
+
+```kl c-main=app.c
+var count: i64 = 0;
+
+struct Bounds {
+    lo: f64,
+    hi: f64,
+}
+
+/// The smallest and the largest of the n values at xs.
+export fn stats_range(xs: *const f64, n: i32) -> Bounds {
+    let v = unsafe { (xs as *raw f64)[..n as i64] };
+    var r = Bounds { lo: f64.INFINITY, hi: f64.NEG_INFINITY };
+    unsafe {
+        for x in v {
+            r.lo = r.lo.min(x);
+            r.hi = r.hi.max(x);
+        }
+    }
+    count += n as i64;
+    r
+}
+
+export fn mean(xs: *const f64, n: i32) -> f64 {
+    var sum = 0.0;
+    unsafe {
+        for x in (xs as *raw f64)[..n as i64] {
+            sum += x;
+        }
+    }
+    print("Kl: summing ", n, " values\n");
+    sum / n as f64
+}
+
+export fn seen() -> i64 {
+    count
+}
+```
+```text output
+Kl: summing 3 values
+C: 2.0..9.0, mean 5.00
+C: 3 values seen
+```
+
+(The guide's tests build this library as `libkl.a` with the header `kl.h`.)
+The header gives the C types of the exports: `int8_t` .. `uint64_t`,
+`bool`, `double`, pointers (`const` for a `*const T`, on the level it
+qualifies: `*const *raw u8` is `char *const *`; a pointer to `u8` is
+`char *`), a C-like enum as its tag's integer, and each struct an `export
+fn` uses (a module's `shapes.Square` is `struct shapes_Square`; a
+`#[repr(packed(N))]` one in `#pragma pack(N)`, N at most 16, which is the
+natural layout of anything larger). It works from C++ too: its
+declarations are in an `extern "C"` block, a function that never returns
+is `KL_NORETURN` (`[[noreturn]]` in C++, `_Noreturn` in C), and a name
+that is a C or C++ keyword gets a `_` (a field `new` is `new_`).
+
+klc writes the header only over a header it wrote before (the first line
+says so): if `NAME.h` is there and is yours, a C helper's own header beside
+`NAME.kl` and `NAME.c`, the build stops with an error, and `-o
+DIR/libNAME.a` (or another name) puts the library and its header
+elsewhere.
+
+The library sets Kl's runtime up itself, before C's `main` runs (a
+constructor), so the C program needs no call to start it: Kl's top-level
+variables keep their values between calls, the heap works, `print` writes
+to C's `stdout` (in order with `printf`), and a `--checked` or
+`--leak-check` library reports when the program exits. A panic ends the C
+program as it ends a Kl program (the message, then exit status 101).
+What a library doesn't have:
+
+- `fn main` (an error: the C program has its own) and `every` or
+  interrupt handlers (an error: the C program owns the timer and signals);
+- the program's arguments: `os.args()` is empty (C's `main` has them);
+- bare metal: `--lib` is for `x86_64-linux` and `klausscpu-linux`, since
+  a bare-metal C program starts in crt0, which runs no constructors and
+  halts when `main` returns;
+- `klc run` and `klc test`: a library doesn't run on its own;
+- two Kl libraries in one C program: each holds Kl's runtime, so their
+  symbols clash. Put both in one library (modules).
+
+`export fn`s must be called on the C program's main thread, one call at a
+time, as when Kl calls C and C calls back.
+
 ## Where it runs
 
 | Target | C compiler and C library |
@@ -439,11 +896,9 @@ the C function klc made for it.
 
 ## Not there yet
 
-- C functions with a variable number of arguments (`printf`): calling one
-  as if it had fixed ones is wrong on some targets. Write a C function with
-  fixed arguments that calls it.
-- C unions and bitfields; C's global variables (write a C function that
-  returns the variable's address).
+- Anonymous unions and structs inside a struct: name the field (above).
+- Bitfields of a `#[repr(packed)]` struct, or of a C-like enum type.
+- C's thread-local variables (`errno`, `_Thread_local`): declare a C
+  function that returns the variable's address.
 - C calling Kl through function values: C calls Kl only by an `export
   fn`'s name (C can take its address, as `sort.c` does above).
-- A program without `fn main` as a library for C.

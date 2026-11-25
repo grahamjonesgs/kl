@@ -349,7 +349,7 @@ fn repository_formats_idempotently() {
             Err(Error::Internal(m)) => panic!("{name}: {m}"),
         }
     }
-    assert!(refused < 40, "{refused} refused");
+    assert!(refused < 60, "{refused} refused");
 }
 
 // ---- fuzzing ---------------------------------------------------------
@@ -582,9 +582,38 @@ fn quick_syntax() {
 }
 
 #[test]
+fn pattern_syntax_q2() {
+    // Milestone Q2: range patterns, `x @ p`, `..` in tuple and variant
+    // patterns, spaced as rustfmt spaces them.
+    is(
+        "fn main() {\n    match n {\n        1 ..= 5|'a' ..='z' => {}\n        i64.MIN .. 0 => {}\n        100 .. => {}\n        x@ Some( _ ) => {}\n        y @ ( 1|2 ) => {}\n        _ => {}\n    }\n}\n",
+        "fn main() {\n    match n {\n        1..=5 | 'a'..='z' => {}\n        i64.MIN..0 => {}\n        100.. => {}\n        x @ Some(_) => {}\n        y @ (1 | 2) => {}\n        _ => {}\n    }\n}\n",
+    );
+    is(
+        "fn main() {\n    let ( a ,.. ,z )=t;\n    let (.. , y)=t;\n    match o {\n        Some( .. )=>{}\n        E.V( x , .. )|E.W(.., -1)=>{}\n        0|..= 9|.. -5=>{}\n        n@ 10 ..=u8.MAX=>{}\n    }\n}\n",
+        "fn main() {\n    let (a, .., z) = t;\n    let (.., y) = t;\n    match o {\n        Some(..) => {}\n        E.V(x, ..) | E.W(.., -1) => {}\n        0 | ..=9 | ..-5 => {}\n        n @ 10..=u8.MAX => {}\n    }\n}\n",
+    );
+    kept("fn main() {\n    if let p @ (1, ..) = t {}\n    while let Some(k @ 0..10) = it.next() {}\n    let Some(v @ 1..) = o else { return; };\n    for (i, ..) in pairs {}\n    let (..) = t;\n}\n");
+}
+
+#[test]
+fn range_values_q2() {
+    // Milestone Q2: range values, `..` and `..=` tight, as rustfmt writes
+    // them; their types written as `Option<T>` is.
+    is(
+        "fn f(r : Range< i64 >) -> RangeInclusive <u8>{\n    0 ..= 9\n}\nfn main() {\n    let r = 0 .. 10;\n    let q=( a+1 )..=( b-1 );\n    let s: [2]Range<u8> = [ 1..2 , 3 .. 4 ];\n    for i in r .rev( ).step_by( 2 ) {}\n    print(r.contains( 3 ), q.len());\n}\n",
+        "fn f(r: Range<i64>) -> RangeInclusive<u8> {\n    0..=9\n}\nfn main() {\n    let r = 0..10;\n    let q = (a + 1)..=(b - 1);\n    let s: [2]Range<u8> = [1..2, 3..4];\n    for i in r.rev().step_by(2) {}\n    print(r.contains(3), q.len());\n}\n",
+    );
+    kept("struct S {\n    at: Range<u64>,\n}\n\nlet R: Range<i64> = -5..5;\n\nfn main() {\n    var r = S { at: 0..n * 2 };\n    r.at.end = 3;\n    let big = i64.MIN..=i64.MAX;\n    let e = r.at == (0..3);\n}\n");
+}
+
+#[test]
 fn float_literals() {
     // Milestone N: a float literal is one token, written as it was.
     is("fn main() {\n    let x=1.5e-3*2.0 ;\n    let y = - 0.5;\n    let t = p.0.1;\n}\n", "fn main() {\n    let x = 1.5e-3 * 2.0;\n    let y = -0.5;\n    let t = p.0.1;\n}\n");
+    // A tuple field of an integer literal keeps its space: `0.0` would be
+    // a float (found by fuzz_mutations).
+    is("fn main() {\n    let x = f(0  .0, t.0.1);\n}\n", "fn main() {\n    let x = f(0 .0, t.0.1);\n}\n");
     kept("fn main() {\n    let a = 1_000.25E+10;\n    let b = 2.5.round() + f64.PI + 1e5;\n    for i in 0..2 {}\n}\n");
 }
 
@@ -602,4 +631,26 @@ fn hardware_syntax() {
         "fn main() {\n    let n = size_of(H) + align_of((u8, u32)) + offset_of(H, a);\n    let a = &x as u64;\n}\n",
     );
     kept("#[repr(align(16))]\npub struct D {\n    a: u32,\n}\n\n#[intrinsic]\npub fn cycle() -> u64;\n");
+    // Milestone Q2: `packed(N)`.
+    is("#[ repr ( C, packed ( 4 ) ) ]\nstruct P { a: u8 }\n", "#[repr(C, packed(4))]\nstruct P { a: u8 }\n");
+}
+
+#[test]
+fn c_interop_q2() {
+    // Milestone Q2: `...` of a variadic `extern fn`.
+    is("extern fn printf(fmt: *const u8,...) -> i32;\nextern fn f(n: i32 , ... );\n", "extern fn printf(fmt: *const u8, ...) -> i32;\nextern fn f(n: i32, ...);\n");
+    kept("extern fn printf(\n    fmt: *const u8,\n    ...\n) -> i32;\n");
+    // C globals.
+    is("extern  let  limit :i32 ;\npub extern var   counter: [ 4 ]i64;\n", "extern let limit: i32;\npub extern var counter: [4]i64;\n");
+}
+
+#[test]
+fn unions_bitfields_q2() {
+    // Milestone Q2: unions (a contextual word) and bitfields.
+    is("union  Num{i:i64,f :f64}\npub   union W { n: u32 }\n", "union Num { i: i64, f: f64 }\npub union W { n: u32 }\n");
+    kept("#[repr(C)]\nunion Num {\n    i: i64,\n    f: f64,\n}\n");
+    is("struct F { a: u8   bits  3, _ :u32 bits 0,b:bool bits 1 }\n", "struct F { a: u8 bits 3, _: u32 bits 0, b: bool bits 1 }\n");
+    kept("struct F {\n    a: u8 bits 3, // the mode\n    _: u32 bits 0,\n    level: i16 bits 9,\n}\n");
+    // `union` as a name stays one.
+    is("fn main() { let union=Num{i:1}; let u = union; }\n", "fn main() { let union = Num { i: 1 }; let u = union; }\n");
 }

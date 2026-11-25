@@ -64,6 +64,8 @@ pub struct Sig {
     pub method: Option<crate::names::MethodSig>,
     /// `test fn` (milestone P).
     pub test: bool,
+    /// `...` (milestone Q2): a C variadic function.
+    pub variadic: bool,
 }
 
 /// A top-level variable, for hovers.
@@ -76,6 +78,8 @@ pub struct GlobalInfo {
     pub span: Span,
     /// Its attributes as written, `#[align(64)]` (milestone H review).
     pub attrs: Vec<String>,
+    /// `extern let` or `extern var` (milestone Q2): a C global.
+    pub extern_: bool,
 }
 
 #[derive(Default)]
@@ -151,6 +155,16 @@ pub fn local(name: &str, ty: &Type, decl: Span, mutable: bool, scope: Span) {
     });
 }
 
+/// The local declared at `decl` has the type `ty` after all (an `x @ p`
+/// binding, decided once p's names are known).
+pub fn retype(decl: Span, ty: &Type) {
+    with(|ix| {
+        if let Some(l) = ix.locals.iter_mut().rev().find(|l| l.decl == decl) {
+            l.ty = ty.clone();
+        }
+    });
+}
+
 /// How many locals have been declared (for `rescope`).
 pub fn mark() -> usize {
     let mut n = 0;
@@ -213,6 +227,7 @@ pub fn top_level(g: &Globals) {
                 unsafe_: f.unsafe_,
                 method: f.method.clone(),
                 test: f.test,
+                variadic: f.variadic,
             })
             .collect();
         ix.globals = g.globals.iter().map(|x| GlobalInfo {
@@ -222,6 +237,7 @@ pub fn top_level(g: &Globals) {
                 shared: x.shared,
                 span: x.span,
                 attrs: x.decl.attrs.iter().map(crate::attrs::shown).collect(),
+                extern_: x.extern_,
             }).collect();
     });
 }

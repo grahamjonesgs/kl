@@ -1,0 +1,28 @@
+// Milestone Q2: lldb shows a union (every field, at offset 0: DWARF's
+// union type) and a struct's bitfields (each its width at its bit offset,
+// signed ones sign-extended), here a union inside a struct too.
+union Num {
+    i: i64,
+    f: f64,
+}
+
+struct Flags {
+    ready: bool bits 1,
+    mode: u8 bits 3,
+    level: i8 bits 4,
+    count: u32 bits 20,
+    tail: u16,
+}
+
+struct Packet {
+    kind: u8,
+    body: Num,
+    flags: Flags,
+}
+
+fn main() {
+    let n = Num { f: 2.5 };
+    let fl = Flags { ready: true, mode: 5, level: -3, count: 1000, tail: 9 };
+    let p = Packet { kind: 2, body: Num { i: 77 }, flags: fl };
+    print(unsafe { n.i }, " ", fl.mode, " ", p.kind, "\n"); // stop
+}

@@ -1,0 +1,61 @@
+// Milestone Q2: atomic operations with Rust's orderings (lib/atomic.kl):
+// each operation with each ordering it may have, on shared integers and
+// through pointers, `compare_exchange` with both orderings, the fences;
+// and the forms without an ordering (SeqCst) alongside. The results are
+// the same whatever the ordering: it only says what may move around the
+// operation.
+use atomic;
+use atomic.{Ordering};
+
+shared var n: u32 = 0;
+shared var wide: i64 = -5;
+shared var arr: [3]u16 = [0; 3];
+
+fn add_through(p: *u64, v: u64) -> u64 {
+    p.fetch_add(v, Ordering.AcqRel)
+}
+
+fn main() {
+    n.store(1, Ordering.Relaxed);
+    n.store(2, Ordering.Release);
+    n.store(3, Ordering.SeqCst);
+    print(n.load(Ordering.Relaxed), " ", n.load(Ordering.Acquire), " ", n.load(Ordering.SeqCst), " ", n.load(), "\n");
+    print(n.fetch_add(10, Ordering.Relaxed), " ", n.fetch_sub(1, Ordering.Release), " ", n.fetch_or(0x100, Ordering.Acquire), " ", n.load(), "\n");
+    print(n.fetch_and(0xff, Ordering.AcqRel), " ", n.fetch_xor(1, Ordering.SeqCst), " ", n.fetch_nand(0xf0, Ordering.Relaxed), " ", n.load(), "\n");
+    print(n.swap(7, Ordering.Acquire), " ", n.fetch_max(9, Ordering.Release), " ", n.fetch_min(4, Ordering.Relaxed), " ", n.load(), "\n");
+    print(wide.fetch_min(-9, atomic.Ordering.AcqRel), " ", wide.fetch_max(3, Ordering.Relaxed), " ", wide.load(Ordering.Acquire), "\n");
+    match n.compare_exchange(4, 40, Ordering.AcqRel, Ordering.Acquire) {
+        Ok(v) => print("stored over ", v, "\n"),
+        Err(v) => print("failed, was ", v, "\n"),
+    }
+    match n.compare_exchange(4, 50, Ordering.Release, Ordering.Relaxed) {
+        Ok(v) => print("stored over ", v, "\n"),
+        Err(v) => print("failed, was ", v, "\n"),
+    }
+    // Failure may be stronger than success (Rust 1.64).
+    print(n.compare_exchange(40, 41, Ordering.Relaxed, Ordering.SeqCst), "\n");
+    arr[1].fetch_add(3, Ordering.Relaxed);
+    arr[1].fetch_add(4);
+    print(arr[1].load(Ordering.Acquire), "\n");
+    var x: u64 = 100;
+    print(add_through(&x, 5), " ", x, "\n");
+    atomic.fence(Ordering.Acquire);
+    atomic.fence(Ordering.Release);
+    atomic.fence(Ordering.AcqRel);
+    atomic.fence(Ordering.SeqCst);
+    atomic.compiler_fence(Ordering.SeqCst);
+    atomic.compiler_fence(Ordering.Release);
+    print("fenced\n");
+}
+
+// out: 3 3 3 3
+// out: 3 13 12 268
+// out: 268 12 13 4294967295
+// out: 4294967295 7 9 4
+// out: -5 -9 3
+// out: stored over 4
+// out: failed, was 40
+// out: Ok(40)
+// out: 7
+// out: 100 105
+// out: fenced

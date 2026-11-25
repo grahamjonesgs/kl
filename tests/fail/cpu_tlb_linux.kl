@@ -1,0 +1,25 @@
+// Milestone Q2: under the board's Linux the TLB is the kernel's, so its
+// instructions are compile errors (SYSCALL is fine); outside `unsafe`
+// they are errors on every target.
+use cpu;
+
+fn main() {
+    unsafe {
+        cpu.tlbwi();
+        cpu.tlbr();
+        cpu.tlbp();
+        cpu.tlbinv();
+        let pid = cpu.syscall(172, 0, 0, 0, 0, 0, 0);
+    }
+    cpu.tlbinv();
+}
+
+// flags: --target klausscpu-linux
+// error: cpu_tlb_linux.kl:8:9: error: `cpu.tlbwi` needs supervisor mode, and a klausscpu-linux program runs in user mode
+// error: note: the TLB instructions are privileged: under Linux the TLB is the kernel's
+// error: help: build it for bare metal (`--target klausscpu-none`), where the program runs in supervisor mode
+// error: cpu_tlb_linux.kl:9:9: error: `cpu.tlbr` needs supervisor mode
+// error: cpu_tlb_linux.kl:10:9: error: `cpu.tlbp` needs supervisor mode
+// error: cpu_tlb_linux.kl:11:9: error: `cpu.tlbinv` needs supervisor mode
+// error: cpu_tlb_linux.kl:14:5: error: calling the unsafe fn `cpu.tlbinv` needs an `unsafe` block
+// no-error: cpu_tlb_linux.kl:12

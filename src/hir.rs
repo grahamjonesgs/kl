@@ -24,6 +24,9 @@ pub struct Program {
     pub main: FuncId,
     /// Top-level variables (K5).
     pub globals: Vec<Global>,
+    /// `klc build --lib` (milestone Q2): a library for a C program, with no
+    /// `main`; a constructor initialises the runtime instead.
+    pub c_library: bool,
     /// Interrupt handlers and the `every` handler; each body is a function
     /// in `funcs` (with no parameters, returning nothing).
     pub handlers: Vec<Handler>,
@@ -87,6 +90,9 @@ pub struct Global {
     pub section: Option<String>,
     /// `#[align(N)]` (milestone H): at least N-aligned.
     pub align: Option<u128>,
+    /// `extern let` or `extern var` (milestone Q2): C defines it, under the
+    /// C symbol of its name; `init` is `()` and unused.
+    pub extern_: bool,
 }
 
 pub struct Handler {
@@ -110,7 +116,9 @@ impl Program {
     /// The timer's period in milliseconds for the `every` handlers, if the
     /// program has any: the one handler's period, or (milestone Q) the
     /// greatest common divisor of their periods, the tick from which a
-    /// dispatcher runs each when it is due (lower.rs `every_dispatcher`).
+    /// dispatcher runs each when it is due on bare metal (lower.rs
+    /// `every_dispatcher`; hosted, several are dispatched by the runtime
+    /// from a one-shot timer, milestone Q2).
     pub fn every_ms(&self) -> Option<u64> {
         self.every_periods().into_iter().reduce(gcd)
     }
@@ -172,6 +180,9 @@ pub struct Func {
     /// `extern fn` (a C function: no body, not lowered, only declared) or
     /// `export fn` (lowered as usual, plus a C wrapper), milestone F.
     pub abi: crate::ast::FnAbi,
+    /// An `extern fn` declared with `...` (milestone Q2): its calls pass
+    /// more arguments than `params`, promoted as C promotes them.
+    pub variadic: bool,
 }
 
 impl Func {
@@ -228,7 +239,8 @@ pub struct Expr {
     pub span: Span,
 }
 
-/// An atomic operation (milestone H): Rust's names on its atomic integers.
+/// An atomic operation (milestone H): Rust's names on its atomic integers
+/// (and, since milestone Q2, its `AtomicBool`'s).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtomicOp {
     Load,
@@ -242,10 +254,11 @@ pub enum AtomicOp {
     FetchXor,
     FetchMax,
     FetchMin,
+    FetchNand,
 }
 
 impl AtomicOp {
-    pub const ALL: [AtomicOp; 11] = [
+    pub const ALL: [AtomicOp; 12] = [
         AtomicOp::Load,
         AtomicOp::Store,
         AtomicOp::Swap,
@@ -257,6 +270,7 @@ impl AtomicOp {
         AtomicOp::FetchXor,
         AtomicOp::FetchMax,
         AtomicOp::FetchMin,
+        AtomicOp::FetchNand,
     ];
 
     pub fn name(self) -> &'static str {
@@ -272,6 +286,7 @@ impl AtomicOp {
             AtomicOp::FetchXor => "fetch_xor",
             AtomicOp::FetchMax => "fetch_max",
             AtomicOp::FetchMin => "fetch_min",
+            AtomicOp::FetchNand => "fetch_nand",
         }
     }
 
@@ -292,7 +307,56 @@ impl AtomicOp {
     pub fn writes(self) -> bool {
         self != AtomicOp::Load
     }
+
+    /// Is it one of Rust's `AtomicBool` (milestone Q2)? (Not the
+    /// arithmetic: `fetch_add`, `fetch_sub`, `fetch_max`, `fetch_min`.)
+    pub fn on_bool(self) -> bool {
+        !matches!(self, AtomicOp::FetchAdd | AtomicOp::FetchSub | AtomicOp::FetchMax | AtomicOp::FetchMin)
+    }
 }
+
+/// An atomic operation's memory ordering (milestone Q2): lib/atomic.kl's
+/// `Ordering`, Rust's `std::sync::atomic::Ordering`, in its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtomicOrder {
+    Relaxed,
+    Release,
+    Acquire,
+    AcqRel,
+    SeqCst,
+}
+
+impl AtomicOrder {
+    /// The variant of `Ordering` named `n`.
+    pub fn from_name(n: &str) -> Option<AtomicOrder> {
+        Some(match n {
+            "Relaxed" => AtomicOrder::Relaxed,
+            "Release" => AtomicOrder::Release,
+            "Acquire" => AtomicOrder::Acquire,
+            "AcqRel" => AtomicOrder::AcqRel,
+            "SeqCst" => AtomicOrder::SeqCst,
+            _ => return None,
+        })
+    }
+
+    /// LLVM's name of it.
+    pub fn llvm(self) -> &'static str {
+        match self {
+            AtomicOrder::Relaxed => "monotonic",
+            AtomicOrder::Release => "release",
+            AtomicOrder::Acquire => "acquire",
+            AtomicOrder::AcqRel => "acq_rel",
+            AtomicOrder::SeqCst => "seq_cst",
+        }
+    }
+}
+
+/// An atomic operation's orderings: the one it has (on success, for a
+/// `compare_exchange`), and a `compare_exchange`'s on failure.
+pub type AtomicOrders = [AtomicOrder; 2];
+
+/// What an atomic operation without an ordering has: SeqCst.
+pub const SEQ_CST: AtomicOrders = [AtomicOrder::SeqCst, AtomicOrder::SeqCst];
 
 /// A method of f64 (milestone N), or the associated `f64.from_bits`:
 /// Rust's names and meanings.
@@ -502,6 +566,11 @@ pub enum ExprKind {
     /// until an interrupt (bare metal `WAIT`, Linux `sigsuspend`) between
     /// tests, without a lost-wakeup race.
     WaitShared(Box<Expr>),
+    /// `wait until cond`, polling, where `cond` reads a C global (`extern
+    /// var`/`extern let`, milestone Q2's review): `while !cond {}`, but
+    /// the condition's reads of C globals are volatile, since only C's code
+    /// (a signal handler, a callback) can change them while Kl waits.
+    WaitPoll(Box<Expr>),
     /// The null pointer (`ty` is the pointer type).
     Null,
     /// `&place`.
@@ -518,11 +587,13 @@ pub enum ExprKind {
     Take(Box<Expr>),
     /// `swap(a, b)`: exchange the values two pointers point to.
     Swap(Box<Expr>, Box<Expr>),
-    /// An atomic operation (milestone H) on the integer the pointer (the
-    /// first operand) points to: `&G` for a `shared` variable `G` (or an
-    /// element of a shared array), or the pointer a method was called on
-    /// (`p.fetch_add(1)`); then the operation's values. SeqCst only.
-    Atomic(AtomicOp, Box<Expr>, Vec<Expr>),
+    /// An atomic operation (milestone H) on the integer (or, milestone
+    /// Q2, bool) the pointer (the first operand) points to: `&G` for a
+    /// `shared` variable `G` (or an element of a shared array), or the
+    /// pointer a method was called on (`p.fetch_add(1)`); then the
+    /// operation's values, and its orderings (milestone Q2; SeqCst when
+    /// the program gives none).
+    Atomic(AtomicOp, Box<Expr>, Vec<Expr>, AtomicOrders),
     /// `clone(x)`: a deep copy of an owner (each owner in it copied too).
     Clone(Box<Expr>),
     /// The operand's value as another type with the same representation:
@@ -663,6 +734,12 @@ pub enum Pat {
     Str(Vec<u8>),
     /// Alternatives inside a pattern (milestone Q), binding no names.
     Or(Vec<Pat>),
+    /// An integer range (milestone Q2), both ends included, as bit
+    /// patterns for the value's type (`lo <= hi` in its signedness).
+    Range(u64, u64),
+    /// `name @ p` (milestone Q2): the whole value (at its depth) bound, if
+    /// `p` matches.
+    At(LocalId, Box<Pat>),
 }
 
 impl Pat {
@@ -672,6 +749,7 @@ impl Pat {
             Pat::Wild | Pat::Bind(_) => true,
             Pat::Struct(ps) => ps.iter().all(Pat::irrefutable),
             Pat::Or(ps) => ps.iter().any(Pat::irrefutable),
+            Pat::At(_, p) => p.irrefutable(),
             _ => false,
         }
     }
@@ -687,7 +765,11 @@ impl Pat {
         match self {
             Pat::Bind(id) => f(*id),
             Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().for_each(|p| p.each_bind(f)),
-            Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) => {}
+            Pat::At(id, p) => {
+                f(*id);
+                p.each_bind(f);
+            }
+            Pat::Wild | Pat::Int(_) | Pat::Bool(_) | Pat::Str(_) | Pat::Range(..) => {}
         }
     }
 
@@ -696,7 +778,7 @@ impl Pat {
     pub fn flat(&self) -> bool {
         match self {
             Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(_))),
-            Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) => false,
+            Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) | Pat::Range(..) | Pat::At(..) => false,
             _ => true,
         }
     }

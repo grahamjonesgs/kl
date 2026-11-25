@@ -1,0 +1,34 @@
+// Milestone Q2: `cpu.syscall` under the board's Linux (a real system call,
+// klausscpu's ABI) and on the PC's mock (write, read, getpid and gettid as
+// the PC's own; every other number ENOSYS), alike: Kl's buffered output
+// is written out first, so the lines stay in order; a failure is a
+// negative errno (EBADF 9, ENOSYS 38). Bare metal has no kernel
+// (tests/fail/cpu_syscall_baremetal).
+use cpu;
+
+let SYS_WRITE: u64 = 64;
+let SYS_GETPID: u64 = 172;
+let SYS_GETTID: u64 = 178;
+
+fn write(fd: u64, s: str) -> i64 {
+    unsafe { cpu.syscall(SYS_WRITE, fd, &s[0] as u64, s.len as u64, 0, 0, 0) }
+}
+
+fn main() {
+    print("before\n");
+    let n = write(1, "written by SYSCALL\n");
+    print("after: ", n, "\n");
+    let pid = unsafe { cpu.syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0) };
+    let tid = unsafe { cpu.syscall(SYS_GETTID, 0, 0, 0, 0, 0, 0) };
+    print("pid ", pid > 0, ", the main thread's ", tid == pid, "\n");
+    print("bad fd: ", write(99, "x"), "\n");
+    print("no such call: ", unsafe { cpu.syscall(9999, 1, 2, 3, 4, 5, 6) }, "\n");
+}
+
+// targets: x86 linux
+// out: before
+// out: written by SYSCALL
+// out: after: 19
+// out: pid true, the main thread's true
+// out: bad fd: -9
+// out: no such call: -38

@@ -38,6 +38,9 @@
 //! args="..."       the program's arguments (tests/suite.rs's `// args:`;
 //!                  `{dir}` is the directory of the program and its files)
 //! env="K=V"        an environment variable for the program
+//! c-main=NAME.c    the program is a library for C (milestone Q2): the
+//!                  `c file=NAME.c` block before it is the C program
+//!                  linked with it (tests/suite.rs's `// c-main:`)
 //! module=NAME      not a program: module NAME (NAME.kl) of the next
 //!                  program in the chapter, which is then tested as a
 //!                  directory of files (main.kl and its modules)
@@ -213,7 +216,11 @@ pub fn extract(guide_dir: &Path, out_dir: &Path) -> Result<Extracted, String> {
                     }
                     for (name, body, _) in c_files.drain(..) {
                         std::fs::write(dir.join(&name), body).unwrap();
-                        src.push_str(&format!("// c: {name}\n"));
+                        // The C program of a library (`c-main=`) isn't
+                        // one of its C files.
+                        if !src.contains(&format!("// c-main: {name}\n")) {
+                            src.push_str(&format!("// c: {name}\n"));
+                        }
                     }
                     for (name, body, _) in data_files.drain(..) {
                         std::fs::write(dir.join(&name), body).unwrap();
@@ -274,6 +281,7 @@ fn program(b: &Block, results: &[&Block], attrs: &[String]) -> Result<Option<Str
                 "uart-in" => tail.push(format!("// uart-in: {v}")),
                 "args" => tail.push(format!("// args: {v}")),
                 "env" => tail.push(format!("// env: {v}")),
+                "c-main" => tail.push(format!("// c-main: {v}")),
                 "test" => {
                     if !v.ends_with(".kl") || v.contains('/') {
                         return Err("`test=` names the file of tests, `test=NAME.kl`".into());

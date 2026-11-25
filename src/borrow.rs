@@ -108,6 +108,10 @@ pub enum Proj {
     Deref,
     /// A value (the second number) of a tagged union's variant (the first).
     Payload(u32, u32),
+    /// Any field of a union (milestone Q2): its fields share their bytes,
+    /// so they are all one place, and nothing inside one is a place of its
+    /// own (a path ends here: further steps are left out).
+    Union,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -135,9 +139,9 @@ pub enum Place {
 impl Place {
     fn push(&mut self, p: Proj) {
         match self {
-            Place::Path(path) => path.proj.push(p),
-            Place::View(_, proj) => proj.push(p),
-            Place::Untracked => {}
+            Place::Path(path) if path.proj.last() != Some(&Proj::Union) => path.proj.push(p),
+            Place::View(_, proj) if proj.last() != Some(&Proj::Union) => proj.push(p),
+            Place::Path(_) | Place::View(..) | Place::Untracked => {}
         }
     }
 
@@ -553,6 +557,7 @@ impl<'a> Builder<'a> {
         match &e.kind {
             H::Local(id) => Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }),
             H::Global(g) => Place::Path(Path { root: Root::Global(*g), proj: Vec::new() }),
+            H::Field(b, _) if matches!(b.ty, Type::Struct(id) if self.prog.structs[id].union) => self.place_or_temp(b).with(Proj::Union),
             H::Field(b, i) => self.place_or_temp(b).with(Proj::Field(*i as u32)),
             H::Index(b, i) => {
                 let p = match &b.ty {
@@ -1055,7 +1060,7 @@ impl<'a> Builder<'a> {
                 self.goto(head);
                 None
             }
-            H::WaitShared(x) => {
+            H::WaitShared(x) | H::WaitPoll(x) => {
                 let (head, exit) = (self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
@@ -1072,7 +1077,7 @@ impl<'a> Builder<'a> {
             }
             // An atomic operation (milestone H): its values, then a read or
             // a write through the pointer, as `take` writes through one.
-            H::Atomic(op, p, args) => {
+            H::Atomic(op, p, args, _) => {
                 let v = self.arg_view(p);
                 for a in args {
                     self.expr(a, Mode::Value);
@@ -1222,7 +1227,9 @@ impl<'a> Builder<'a> {
         let mut from = Vec::new();
         let mut args_w = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            match params.get(i) {
+            // An argument beyond the parameters (a C variadic function's,
+            // milestone Q2) is one of its own type.
+            match params.get(i).or(Some(&a.ty)) {
                 Some(t) if self.view_like(t) => {
                     let v = self.arg_view(a);
                     views.push(v);
@@ -1387,9 +1394,14 @@ impl<'a> Builder<'a> {
         let defs = self.prog.defs();
         let mut ids = Vec::new();
         self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
+        // The copies first, then the views: `x @ Msg.Say(_, n)` through a
+        // writable view copies n out before x views the whole (the review
+        // of Q2, N2), as the lowered code does before x is used.
+        ids.sort_by_key(|(id, _, _)| self.local_var[*id].is_some());
         for (id, projs, pt) in ids {
-            // The whole value.
-            if projs.is_empty() {
+            // The whole value (bound as a view of it when matched through a
+            // view, by `x @ p`, milestone Q2: as a part below).
+            if projs.is_empty() && self.f.locals[id].ty == pt {
                 if let Some(pl) = sp {
                     if owns(&s.ty, &defs) {
                         moves.push((pl.clone(), s, id));
@@ -1459,6 +1471,11 @@ impl<'a> Builder<'a> {
     fn binds_at(&self, p: &Pat, t: &Type, projs: &mut Vec<Proj>, out: &mut Vec<(LocalId, Vec<Proj>, Type)>) {
         match (p, t) {
             (Pat::Bind(id), _) => out.push((*id, projs.clone(), t.clone())),
+            // `x @ q` (milestone Q2): x at this place, then q's names.
+            (Pat::At(id, q), _) => {
+                out.push((*id, projs.clone(), t.clone()));
+                self.binds_at(q, t, projs, out);
+            }
             (Pat::Variant(vi, ps), Type::Tagged(eid)) => {
                 for (k, q) in ps.iter().enumerate() {
                     let Some(ft) = self.prog.enums[*eid].variants[*vi].fields.get(k) else { continue };
@@ -1500,6 +1517,7 @@ fn has_str(p: &Pat) -> bool {
     match p {
         Pat::Str(_) => true,
         Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().any(has_str),
+        Pat::At(_, q) => has_str(q),
         _ => false,
     }
 }
@@ -1791,6 +1809,7 @@ pub fn step_ty(t: &Type, p: Proj, prog: &Program) -> Type {
         (Type::Ptr(e, _), Proj::Deref) => (**e).clone(),
         (t, Proj::Deref | Proj::Index) => t.elem().unwrap_or(Type::Error),
         (Type::Tagged(id), Proj::Payload(vi, k)) => prog.enums[*id].variants[vi as usize].fields[k as usize].clone(),
+        (t, Proj::Union) => t.clone(),
         _ => Type::Error,
     }
 }
@@ -1826,6 +1845,7 @@ pub fn path_text(prog: &Program, f: &Func, p: &Path) -> String {
                 }
             }
             Proj::Index => s = format!("{s}[..]"),
+            Proj::Union => {}
             Proj::Payload(vi, k) => {
                 if let Type::Tagged(eid) = ty {
                     s = format!("{s}.{}.{k}", prog.enums[eid].variants[vi as usize].name);
