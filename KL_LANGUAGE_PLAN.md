@@ -10188,3 +10188,12 @@ refused at the type, 25:16, not at `None`, 25:37; its expectation
 updated). tests/ir.sums: non-`-g` hashes only, every recorded hash
 unchanged, the new programs' added (traits_bare_fn_value,
 traits_names, atomic_own_module).
+
+Counts on the final tree (X9 d4c749a): `cargo test` 5698/5698 and 110
+unit tests, debug and release (5659 and 106 after W); editors/vscode-test
+62 + 13 unit, 53 end to end, all passing (the extension unchanged: still
+0.7.0). The board kits built from the clean tree, not run: tests/board.sh
+642 programs normal and `KL_CHECKED=1`, tests/board-baremetal.sh 11 demos
+normal and checked, target/kl-native.tar.gz (KLC_BOARD_RUSTC; check.sh's
+counts derived, 67 programs). Not reviewed yet; the board is the
+supervisor's.
