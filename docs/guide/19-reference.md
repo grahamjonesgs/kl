@@ -17,6 +17,10 @@ impl Point {                                 // methods (chapter 8)
     fn sum(self) -> i32 { self.x + self.y }  // p.sum(): self is a *const Point
     fn shift(var self, d: i32) { self.x += d; }   // var self: a *Point
 }
+trait Twice { fn twice(self) -> i32; }       // a trait (chapter 10a)
+impl Twice for Point {                       // its implementation for a type
+    fn twice(self) -> i32 { 2 * self.sum() }
+}
 #[repr(C, packed)]                           // an attribute (chapter 15)
 struct Wire { tag: u8, len: u32 }            // a packed struct: 5 bytes
 enum Dir { North, East }                     // a C-like enum
@@ -78,7 +82,7 @@ fn main() {
     print(unsafe { labs(-7) }, " ", kl_half(9), "\n");   // calling C needs unsafe
     var q = Point.new(3, 4);                 // an associated function
     q.shift(1);                              // a method: Point.shift(&q, 1)
-    print(q.sum(), " ", Point.new(1, 1).sum(), "\n");
+    print(q.sum(), " ", Point.new(1, 1).sum(), " ", q.twice(), "\n");
     let before = ticks.fetch_add(1);         // an atomic add (chapter 17)
     print(size_of(Wire), " ", ticks.load() > before, "\n");   // a layout query
 }
@@ -88,7 +92,7 @@ big East 201 12 8
 n=2 3 0 0 true 200
 4 true true
 7 4
-8 2
+8 2 16
 5 true
 ```
 
@@ -202,7 +206,7 @@ From the tightest to the loosest. Binary operators associate to the left.
 | `&` | bitwise and (also on bools, no short circuit) |
 | `^` | bitwise xor |
 | `\|` | bitwise or |
-| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values but unions (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers and f64 (false with a NaN), and on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length) |
+| `==` `!=` `<` `<=` `>` `>=` | not chainable; `==` and `!=` on any values but unions (strings, arrays, slices, structs, tuples and tagged unions by content, pointers and function values by address, f64 by IEEE: NaN equals nothing, `0.0 == -0.0`); the others on integers, `bool` (`false < true`) and f64 (false with a NaN), on strings and slices and arrays of integers in lexicographic order (the first differing element decides, by its type: bytes unsigned, other integers by their own signedness; then the length), and on structs and enums that `derive` or implement `PartialOrd` (chapter 10a); a user `impl PartialEq` or `PartialOrd` is what `==` and `<` call |
 | `&&` | short circuit |
 | `\|\|` | short circuit |
 | `..` `..=` | a range value, `a..b` (`Range<T>`) or `a..=b` (`RangeInclusive<T>`), both ends needed; not chainable (chapter 3) |
@@ -269,6 +273,7 @@ unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its b
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
 fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
 impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
+trait Name [: B + B] { fn ...; fn ... { } }   impl Trait for Type { fn ... }   #[derive(PartialOrd, Ord)]   (traits: below)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 13)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
@@ -301,15 +306,19 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   can't be viewed (it would move the owner into the temporary).
 - No two functions of one type may have one name; a method can't have one of
   its struct's fields' names, nor a function one of its enum's variants'.
-- No methods of your own on built-in types (`str`, slices, `[dyn]T`,
-  String, integers, `Option`, `Result`; the last two have built-in ones),
-  no `impl` of another module's type, no traits; an `impl` of a generic
+- No inherent methods of your own on built-in types (`str`, slices,
+  `[dyn]T`, String, integers, `Option`, `Result`; the last two have
+  built-in ones; a trait's methods can be implemented for them, below),
+  no `impl Type { }` of another module's type; an `impl` of a generic
   type is written for all of it (`impl<T> Stack<T>`).
 - What `x.y` means, in order: a used module's item (`m.y`); a field or
   method of local `x`'s value; a variant or function of enum `x`; a function
   of struct `x`; a register of device `x`; a field or method of global `x`'s
-  value; else a field or method of the value of the expression `x`. In a
-  call, a method if `y` is one, else the function value in field `y`.
+  value; a method or associated function of trait or type parameter `x`;
+  else a field or method of the value of the expression `x`. In a call, a
+  method if `y` is one, else the function value in field `y`; a method of
+  a trait comes after both (the order of `x.m()`: the type's own `impl`,
+  a function-typed field, the traits the file sees).
 - A method nothing calls (or refers to) isn't compiled into the program; it
   is still checked.
 
@@ -327,11 +336,13 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 
 - A generic body is checked once, against its type parameters' bounds;
   each list of type arguments the program uses compiles an instance (the
-  body with the types filled in). The bounds: `Copy`, `Clone`,
-  `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`; their
-  operations and which types have each are in chapter 10 and
-  on `klc doc`'s built-ins page. They can't name an item, a module or a type parameter (a local, a
-  parameter, a field or an enum variant may be called `Copy` or `Ord`).
+  body with the types filled in). A bound is a trait: the prelude's
+  `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`,
+  `Display` (their operations and which types have each are in chapter 10
+  and on `klc doc`'s built-ins page), or any trait the file sees, a
+  module's as `m.Shape`. A bound can't be `Drop`, a struct, a module or a
+  type parameter (a local, a parameter, a field or an enum variant may be
+  called `Copy` or `Ord`; a type, trait or function may not).
 - Type arguments are found from a call's arguments, then the type its
   result must have, then the arguments that need a type to be told; or
   written: `max.<i64>(a, b)`, `Stack.<i64>.new()`, `Tree.<i64>.Leaf`,
@@ -354,6 +365,83 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   (`f<T>` calling `f<[1]T>`) is refused.
 - Where Kl differs from Rust: every type is `Display`; `==` on a `box T`
   compares addresses; `Copy` is structural (a type that owns no memory).
+
+## Traits
+
+Chapter 10a.
+
+```text
+trait      = [ "pub" ] "trait" NAME [ ":" TRAITREF { "+" TRAITREF } ] "{" { tmethod } "}"
+tmethod    = "fn" NAME [ generics ] "(" [ receiver [ "," params ] | params ] ")" [ "->" TYPE ] ( ";" | block )
+impl_trait = "impl" [ generics ] TRAITREF "for" TYPE "{" { fn_decl } "}"
+TRAITREF   = NAME | NAME "." NAME
+gparam     = NAME [ ":" TRAITREF { "+" TRAITREF } ]
+attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a struct or an enum)
+```
+
+- A trait lists required methods (`;` for a body) and provided ones (a
+  body, which an `impl` may replace), and associated functions (no
+  receiver). Its receivers are `self`, `var self` and `self: Self`; `Self`
+  is the implementing type. A method takes no `pub`, `unsafe`, `extern` or
+  `export`. A type with `trait B: A` needs an `impl A` too.
+- An `impl Trait for TYPE` writes each required method once, with the
+  trait's signature (`Self` replaced), and nothing the trait doesn't list.
+  `TYPE` is a struct, enum or built-in type applied to the `impl`'s
+  parameters, each once and in order (`impl<T: Shape> Shape for Stack<T>`,
+  `impl<T> Shape for [dyn]T`, `impl<T: Shape> Shape for box T`). Not a
+  view (`*T`, `[]T`, `str`), `()`, a function type, a type parameter (a
+  blanket `impl`) or one instance (`Stack<i64>`). One `impl` of a trait
+  for a type; a method can't be named like a built-in method of the type
+  (`max` of an f64, `load` of an integer).
+- **Where**: an `impl` is in the module that declares the trait or the
+  module that declares the type (a built-in type: the trait's). The
+  prelude's traits are implemented for built-in types by klc only.
+- **Calls**: `x.m()` (the type's own methods, then a function-typed field,
+  then the methods of the traits the file sees; two traits with `m`: write
+  `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
+  `T.f()` and `Self.f()` on a type parameter, `Type.m(&x)`, and `Trait.m`
+  or `Type.m` as a function value. A trait's methods are found only in
+  files that see it: its module, or one that `use`s it.
+- Dispatch is static: no `dyn Trait`, no trait objects, no vtables. An
+  enum with a variant for each type and a `match` stands in.
+- **The prelude** (always in scope, `lib/prelude.kl`): `Clone` (`clone`),
+  `Copy`, `PartialEq` (`eq`, `ne`), `Eq`, `PartialOrd` (`partial_cmp`,
+  `lt`, `le`, `gt`, `ge`), `Ord` (`cmp`, `max`, `min`, `clamp`), `Debug`
+  and `Display` (`fmt(self, f: *Formatter)`), `Drop` (`drop(var self)`).
+  The built-in types have the ones that suit them, as chapter 10's table
+  says; `Copy` is structural and can't be implemented. A file's own item
+  of the same name (`Drop`, `Formatter`, `drop`, `cmp`) hides the
+  prelude's; the eight bounds' names can't be used for items.
+- **`Formatter`**: a built-in type, only behind a `*Formatter` (the
+  parameter of `fmt`); `f.write(a, b, ...)` writes values as `print` shows
+  them at the top, `f.write_debug(a, b, ...)` as inside another value.
+  `print`, `format`, `append` show a value with `Display`, a value inside
+  another with `Debug`; a type's own `Display` is its `Debug`. A generic
+  type's `Debug`/`Display` `impl` may bound its parameters only by `Debug`
+  and `Display`.
+- **Equality and order**: structs and enums are `PartialEq` by content
+  until an `impl PartialEq` (then `==`, `!=`, `assert_eq`, bounds and the
+  automatic `==` of types holding the type call it; `match` patterns
+  never do); `impl Eq for T {}` after a user `PartialEq` only. They are
+  not ordered until `#[derive(PartialOrd)]` (fields in order; an enum by
+  variant, then fields) and `#[derive(Ord)]` (which needs `PartialOrd`), or
+  an `impl PartialOrd`/`impl Ord`. `#[derive(Copy, Clone, PartialEq, Eq,
+  Debug)]` only checks; `Display`, `Drop`, your traits and unions can't be
+  derived. `bool` is ordered.
+- **`drop(x)`**: takes any value by move, runs its `Drop` (not on the zero
+  value) and frees what it owns, depth first in declaration order; a view
+  or a raw pointer is an error, a value that owns nothing a warning. A
+  type with a `Drop`, or holding one, is move-only (it owns). `x.drop()`
+  and `Drop.drop(&x)` are errors, `drop` is not a function value, a user
+  `fn drop` of the file or an import hides it. `free` stays shallow; no
+  drop at the end of a scope.
+- **`cmp`** (`use cmp;`, a library): `Ordering` (`Less`, `Equal`,
+  `Greater`: `reverse`, `then`, `is_eq`, `is_ne`, `is_lt`, `is_gt`,
+  `is_le`, `is_ge`), `cmp.max(a, b)`, `cmp.min(a, b)` for an `Ord` type,
+  which drop the one not returned.
+- Not there: generic traits (`trait From<T>`), associated types and
+  constants, `dyn Trait`, `impl Trait` in a type, `where`, `unsafe trait`,
+  `?Sized`, blanket and per-instance `impl`s, `<T as Trait>::f`.
 
 ## Option and Result
 
@@ -385,7 +473,7 @@ One file is one module, named after the file; the program's file is the
 root. Chapter 11.
 
 ```text
-use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error)
+use NAME;            NAME.kl next to this file, else klc's library lib/NAME.kl (both: an error, but a `cmp.kl` wins)
 use NAME.{a, b};     also: NAME's pub items a and b, written unqualified here
 NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAME.Enum.Variant
 ```
@@ -403,7 +491,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
   item's, a device's, or come from two modules. No `use NAME.*`.
 - The built-in libraries: `board`, `display`, `cpu` (chapter 15), `uart`
   (chapter 16), `fmt`, `text` and `random` (chapter 11), `os` (chapter 12,
-  Linux only), `c` (chapter 14), `atomic` (chapter 17).
+  Linux only), `c` (chapter 14), `atomic` (chapter 17), `cmp` (chapter 10a).
+  A trait is `NAME.Trait` from another module; its `impl`s are in its module
+  or its type's.
 
 ## Built-in functions
 
@@ -415,7 +505,8 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `assert_eq(a, b)`, `assert_ne(a, b)` | panics if `a != b` (`a == b`), printing both: `assertion failed: left == right`, `  left: ...`, ` right: ...`; each side evaluated once, nothing moved |
 | `alloc(T)` | a `box T`, the owner of a zeroed T |
 | `alloc([]T, n)` | a `box []T`, the owner of `n` zeroed elements |
-| `free(x)` | frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a String |
+| `free(x)` | frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a String (shallow: what it holds is not freed) |
+| `drop(x)` | moves any value and frees everything it owns, deeply, running each `Drop` first (chapter 10a) |
 | `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of any values (as `print` writes them) to a String |
 | `take(&x)` | moves the value out of `x`, leaving the empty value (null, `[]`, 0) |
 | `swap(&a, &b)` | exchanges two values of one type |
@@ -933,7 +1024,28 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `` module `os` is for programs under Linux, and this one is built for bare metal `` | `use uart;` for the UART, or build for `klausscpu-linux` |
 | `` `f` is a `test fn`: only `klc test` runs it `` | move what the test and the program share into an ordinary function |
 | `a `test fn` returns nothing or a `Result<(), E>`` | check the value with `assert_eq` in the test instead |
-| `` `format` can't be used in an interrupt or `every` handler `` | `format` allocates: `print` the values instead |
+| `` `format` can't be used in an interrupt or `every` handler `` | `format` allocates: `print` the values instead (also in a `fmt` or a trait method the handler reaches) |
+| `` `impl Shape` is missing the method `name` `` / `` `perimeter` isn't a method of trait `Shape` `` | write each required method once, and no others |
+| `` `area` doesn't have the signature of `Shape.area`: the trait's takes `self`, this one `var self` `` | the receiver, parameters and result must be the trait's, with `Self` replaced |
+| `` `Blob` isn't `Shape`, which `total` needs of `T` `` | write `impl Shape for Blob`, or call it with a type that has one |
+| `` the method `area` needs `T: Shape` `` | add the bound to the generic function, as the help says |
+| `` `go` is a method of both `Go` and `Run` for a `Square`: say which `` | `Go.go(&x)` or `Run.go(&x)` |
+| `` a `Blob` has no method `area` here `` (and the trait has it) | `use` the module that declares the trait |
+| `` `impl shapes.Shape for geo.Point` must be in the module of the trait or of the type `` | move the `impl` to `shapes` or to `geo` (the orphan rule) |
+| `` `impl Shape for box Node` is for one instance of a generic type `` | `impl<T: Shape> Shape for box T`: an `impl` is for all of a type |
+| `` `Bounded` can't be implemented for a `*const Square`: it is a view `` | implement it for the type the view points to, or for `String` |
+| `` Kl's traits aren't generic ``, `` ... have no associated types ``, `` Kl has no trait objects (`dyn Trait`) ``, `` Kl has no `where` clauses `` | not in Kl: bounds in the angle brackets, an enum for several types |
+| `` `Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]` `` | derive both, or implement `PartialOrd` |
+| `` `Version` can't derive `PartialOrd`: its field `tag` is a `Tag`, which isn't `PartialOrd` `` | derive it on `Tag` too, or implement the order by hand |
+| `` `Real` can't derive `Ord`: its field `r` is an `f64`, which isn't `Ord` `` | derive `PartialOrd` only |
+| `` operator `<` can't be applied to Pt `` | `#[derive(PartialOrd)]` on `Pt`, or write `impl PartialOrd` |
+| `` `Named` can't be `Copy`: its field `name` owns memory `` | `Copy` is checked, not made: drop the derive |
+| `` `Dbg` implements `Debug` twice `` | a derive and an `impl` (or two of either) of one trait |
+| `` `Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns `` | write `drop(x)` |
+| `` `drop` frees what an owner holds, and a `str` is a view, which owns nothing `` | drop an owner; `free` a raw pointer in `unsafe` |
+| `` the `every` handler drops a `String` here, through generic code, and that frees memory `` | no `drop` of a type that owns memory in a handler |
+| `` a view of `L`, a top-level variable that owns memory, is in use across this call to the `impl Display for P` that `print` may run `` | finish with the view before printing a type with its own `impl` |
+| `` a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt` `` | write with `f.write(...)` in a `fmt` |
 | `` `f` is an os.File, which owns an open file `` | a File moves, and `close` takes it: open the file again, or lend it (`*os.File`) |
 | `` `clone` can't copy an os.File `` | a copy would close the file twice: lend the File instead |
 | `can't point to this u32: it is in the field `len` of the packed struct `H`, which may be misaligned` | copy the field into a local, and assign it back |
@@ -964,29 +1076,49 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **Generics without traits of your own** (milestone W): the bounds are
-  the eight built-in ones; no `where`, default type arguments, const
-  generics, generic constants or `str` type arguments; a generic body can't
-  free a `T` (no deep drop: give owners back to the caller); klc's
-  libraries have no generic code yet. **No closures**: functions are plain
-  values with no captured state, so `Option` and `Result` have no `map` or
-  `and_then`.
+- **Generics and traits** (chapters 10 and 10a): no `where`, default type
+  arguments, const generics, generic constants or `str` type arguments; a
+  generic body can't `free` a `T` (it can `drop` one); klc's libraries
+  have little generic code. **No `dyn Trait`**: dispatch is static, an
+  enum stands in for values of several types. **No generic traits**
+  (`trait From<T>`), associated types or constants, blanket `impl`s
+  (`impl<T: A> B for T`) or `impl`s for one instance (`Stack<i64>`), no
+  `impl` for a view (`str`, `*T`, `[]T`: so no trait method on a `str`;
+  use a String) and none of a prelude trait for a built-in type. No
+  `<T as Trait>::f`, no `unsafe trait`, no `impl Trait` in a type. **No
+  closures**: functions are plain values with no captured state, so
+  `Option` and `Result` have no `map` or `and_then`.
+- **Deep drop** (chapter 10a): no `drop` at the end of a scope (call `drop`
+  or `free`; `--leak-check` finds what isn't), `free` is shallow, a `Drop`
+  is skipped on an all-zero value (a live value that is all zero leaks:
+  give the type a flag field, like `os.File`'s `open`), `x.drop()` and
+  `drop` as a function value are errors, a long chain of `box`es is dropped
+  by recursion, `drop` can't be a bound, and no trait method crosses to C.
+  `fmt` returns nothing and has no widths or flags; no view of a
+  top-level owner may be in use across a `print`, `==` or `clone` of a type
+  with its own `impl` of `Display`, `PartialEq` or `Clone` (the `impl` may
+  free or grow it), and such an `impl` is code in any handler that prints,
+  compares or clones its type.
 - **`Option` and `Result`** (chapter 9): `?` converts no error type into
   another; they can't cross to C; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a
   view); `unwrap_or` evaluates its default only when needed; a str taken out
   of an `Option<str>` counts as not static, even when it is.
-- **Methods** (chapter 8): no traits or interfaces, no methods on built-in
-  types (`str`, slices, `[dyn]T`, String, integers; f64 has Rust's own), no `impl` of another
-  module's type, no `var self: Self` (copy the value into a `var`). A
+- **Methods** (chapter 8): no inherent methods on built-in types (`str`,
+  slices, `[dyn]T`, String, integers; f64 has Rust's own; traits give them
+  methods), no `impl` of another module's type, no `var self: Self` (copy
+  the value into a `var`). A
   method called on a temporary that owns memory (`make_stack().len()`)
   leaks it, as passing such a temporary to any function does. A method
   nothing calls isn't in the compiled program, so a debugger can't stop in
   it.
 - **Printing has no format strings**, widths or bases (`fmt` has widths
-  and bases); `<` and the other orderings compare integers, strings, and
-  slices and arrays of integers only (`==` and `!=` compare any values).
-  Strings compare byte by byte, with no locale or Unicode collation.
+  and bases); `<` and the other orderings compare integers, `bool`,
+  strings, slices and arrays of integers, and the structs and enums that
+  derive or implement an order (`==` and `!=` compare any values; a
+  struct holding a tuple, an `Option`, a box or an array of non-integers
+  can't derive one: write `impl PartialOrd`). Strings compare byte by
+  byte, with no locale or Unicode collation.
 - **Nesting**: more than 512 levels of nested expressions, blocks, types,
   prefix operators or `else if`s is an error ("nested too deeply").
 - **`klc fmt`** (chapter 20) keeps your line breaks: it doesn't wrap long

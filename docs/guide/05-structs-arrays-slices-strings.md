@@ -423,7 +423,7 @@ Ada [-2, 7]
 | integers, bools | `42`, `-7`, `true` |
 | `f64` (chapter 2) | at the top the shortest text that reads back, without exponent: `1`, `0.1`, `-0`, `1000000000000000000000`; inside a value with a `.0` and an exponent below 1e-4 and from 1e16: `1.0`, `1e-7`; `NaN`, `inf`, `-inf` |
 | `str`, `String` | as they are at the top of a `print`; inside a value quoted, with `\"`, `\\`, `\n`, `\t`, `\r` and `\xNN` for other control bytes |
-| a struct | `Point { x: 1, y: 2 }`, `Empty {}`: its name without its module |
+| a struct | `Point { x: 1, y: 2 }`, `Empty {}`: its name without its module (or as its own `Display` or `Debug` says, below) |
 | arrays, slices, `[dyn]` arrays (chapter 6) | `[1, 2, 3]`, `[]` |
 | a C-like enum (chapter 7) | its variant's name: `Red` |
 | a tagged union (chapter 7) | `Shape.Circle(5)`, `Shape.Dot` |
@@ -457,6 +457,40 @@ p=P { x: 1 }, list=[1, 2] (25 bytes)
 
 `format` needs the heap, so a handler can't use it. For numbers in hex or
 binary, or padded to a width, there is the `fmt` library (chapter 11).
+
+### Printing a struct your way
+
+A struct that should print differently says how, with an `impl Display`
+(a trait, chapter 10a): its `fmt` is given a `*Formatter`, and `f.write`
+takes anything `print` does. `print`, `format` and `append` then use it
+for the struct at the top; inside another value (`Some(p)`, a field, an
+array) it prints as above, unless it also has an `impl Debug`:
+
+```kl
+struct Point { x: i32, y: i32 }
+
+impl Display for Point {
+    fn fmt(self, f: *Formatter) {
+        f.write("(", self.x, ", ", self.y, ")");
+    }
+}
+
+fn main() {
+    let p = Point { x: 3, y: -1 };
+    print(p, "\n");
+    print(Some(p), "\n");
+    let s = format("at ", p);
+    print(s, "\n");
+    free(s);
+}
+```
+```text output
+(3, -1)
+Some(Point { x: 3, y: -1 })
+at (3, -1)
+```
+
+Chapter 10a has the rest (`write_debug`, and `Display` on generic types).
 
 ## Comparing with ==
 
@@ -545,8 +579,31 @@ true true true
 true true true
 ```
 
-Other values (structs, enums, bools, arrays of other types) have no order:
-`<` on them is an error.
+`bool` is ordered too, `false < true`. Other values (structs, enums,
+arrays of other types) have no order until you ask for one: Rust's
+`#[derive(PartialOrd, Ord)]` on a struct orders it by its fields in
+order, the first that differs deciding, and on an enum by its variants'
+order, then by what they hold. Without it, `<` on them is an error.
+
+```kl
+#[derive(PartialOrd, Ord)]
+struct Version { major: u32, minor: u32 }
+
+#[derive(PartialOrd)]
+enum Level: u8 { Low, Mid, High }
+
+fn main() {
+    let a = Version { major: 1, minor: 2 };
+    let b = Version { major: 1, minor: 10 };
+    print(a < b, " ", a.cmp(&b), " ", Level.Low < Level.High, " ", false < true, "\n");
+}
+```
+```text output
+true Less true true
+```
+
+Chapter 10a says what `PartialOrd` and `Ord` are, and how to write your
+own order.
 
 ## Exercises
 

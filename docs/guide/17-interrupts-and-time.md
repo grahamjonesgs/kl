@@ -210,7 +210,42 @@ errors, so you find out early:
 - **No heap**: `alloc`, `free`, `append`, `clone` and `format` are not
   allowed, because the interrupt may arrive while the main program is
   inside `malloc`. `print` is fine, of any value (a struct, an array, an
-  `Option`): printing allocates nothing, and nor does `assert_eq`.
+  `Option`): printing allocates nothing, and nor does `assert_eq`. A type
+  with its own `impl Display` (chapter 10a) prints by running that `fmt`,
+  which must obey the rules too: `print` of a value whose `fmt` calls
+  `format` or `free` is refused in a handler (the error is at the call in
+  the `fmt`, and a note says the handler reaches it). So is a trait method called through a bound (`x.area()` with `T: Shape`)
+  when the program has an `impl Shape` that allocates or frees, even if
+  that `impl` is in another module: it is the worst case over the program's
+  `impl`s, and an `impl` added elsewhere can make a handler stop compiling.
+  `drop(x)` frees, so a handler can't use it either, but a generic `drop`
+  of a `T` counts only for instances that own memory or have a `Drop`
+  (`cmp.max` of two integers is fine in a handler, of two Strings it isn't).
+
+```kl fail
+struct Temp { deg: i64 }
+
+impl Display for Temp {
+    fn fmt(self, f: *Formatter) {
+        let s = format(self.deg, " C");
+        f.write(s);
+        free(s);
+    }
+}
+
+shared var n: i64 = 0;
+
+every 10 ms {
+    n += 1;
+    print(Temp { deg: n });
+}
+
+fn main() {}
+```
+```text error
+error: `format` can't be used in an interrupt or `every` handler, or in code it calls
+is called from the `every` handler
+```
 
 ```kl fail hw
 use board;

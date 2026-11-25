@@ -215,8 +215,10 @@ its program.
 
 `use NAME;` looks for `NAME.kl` in the directory of the file that says it,
 then for klc's built-in library `NAME`. If both exist, that is an error
-naming both (rename your file). A built-in library can use only other
-built-in libraries.
+naming both (rename your file), except for `cmp`: a program's own `cmp.kl`
+is what `use cmp;` means, with no error (a program written before `cmp`
+existed keeps working). A built-in library can use only other built-in
+libraries.
 
 klc's libraries:
 
@@ -232,6 +234,7 @@ klc's libraries:
 | `c` | C strings and C's heap, for calling C: `c.string(s)`, `c.ptr`, `c.str(p)` (unsafe), `c.str_in`, `c.malloc`, `c.free` | chapter 14 |
 | `cpu` | KlaussCPU's own instructions as intrinsics: system registers, the cycle counter, the caches, the TLB, `cpu.syscall` | chapter 15 |
 | `atomic` | the orderings of atomic operations (`Ordering.Acquire`, ...), `atomic.fence` | chapter 17 |
+| `cmp` | `cmp.Ordering` (what `a.cmp(&b)` gives) and `cmp.max`, `cmp.min` of any `Ord` type | chapter 10a |
 
 `text`, `fmt`, `random` and `display` end with tests of their own (`test
 fn`, chapter 13): a program's `klc test` doesn't run them, and `klc test
@@ -388,6 +391,108 @@ without a TRNG (CPU_FEATURES bit 20; klausscc's emulator has none),
 `klc lsp` (chapter 20) completes a module's items after `shapes.` with their
 signatures and doc comments, and module names after `use `; go to
 definition opens the module's file.
+
+## Traits across modules
+
+A trait is an item like any other: `pub trait Shape` in module `shapes`
+is `shapes.Shape` elsewhere, or `Shape` after `use shapes.{Shape};`. An
+`impl Trait for Type` must be written in the module that declares the
+trait or the module that declares the type (for a built-in type, which has
+no module, the trait's): the *orphan rule*. Two modules written apart can
+then never give one type the same trait, so combining them can't make a
+conflict, and the `impl` is always beside the trait or the type. And a
+trait's methods are found only where the trait is seen: in the file that
+declares it, and in files that `use` it. Adding a module to a program
+therefore never changes what a call in another file means.
+
+```kl module=shapes
+pub trait Shape {
+    fn area(self) -> i64;
+    fn describe(self) -> String {
+        format("area ", self.area())
+    }
+}
+
+/// A built-in type's `impl` is in the trait's module.
+impl Shape for i64 {
+    fn area(self) -> i64 {
+        *self * *self
+    }
+}
+
+pub fn twice<T: Shape>(x: *const T) -> i64 {
+    x.area() * 2
+}
+```
+
+```kl module=geo
+use shapes;
+
+pub struct Point { x: i64, y: i64 }
+
+/// A type's `impl` of another module's trait is in the type's module.
+impl shapes.Shape for Point {
+    fn area(self) -> i64 {
+        self.x * self.y
+    }
+}
+```
+
+```kl
+use shapes.{Shape};
+use geo;
+
+fn main() {
+    let p = geo.Point { x: 2, y: 3 };
+    let n = 4;
+    print(p.area(), " ", n.area(), " ", shapes.twice(&p), " ", Shape.area(&p), "\n");
+    let d = p.describe();
+    print(d, "\n");
+    free(d);
+}
+```
+```text output
+6 16 12 6
+area 6
+```
+
+An `impl` in a third module is an error, which says where it may be:
+
+```kl module=shapes
+pub trait Shape {
+    fn area(self) -> i64;
+}
+```
+
+```kl module=geo
+pub struct Point { x: i64, y: i64 }
+```
+
+```kl fail
+use shapes;
+use geo;
+
+impl shapes.Shape for geo.Point {
+    fn area(self) -> i64 {
+        0
+    }
+}
+
+fn main() {}
+```
+```text error
+`impl shapes.Shape for geo.Point` must be in the module of the trait or of the type
+```
+
+The prelude's traits belong to no module: an `impl PartialEq`, `Display`
+or `Clone` for a type is in the type's module, and a built-in type's are
+klc's. A file that calls `p.area()` without seeing `shapes.Shape` is told
+which trait has the method and to add `use shapes;`. A private trait is
+visible only in its module (and can't be a bound of a `pub` function).
+
+A file's own `drop`, `Formatter`, `Drop` or `cmp` (a function, a type, an
+import, a local) hides the prelude's of that name, in that file only: a
+module with `pub fn drop(c: box Cell)` keeps calling its own.
 
 ## Names in the compiled program
 

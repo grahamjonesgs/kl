@@ -93,6 +93,13 @@ one target and wrong for another.
   devices, registers and register fields. A module's items (chapter 11) open
   in the module's file, and the registers of `use board;` in a read-only
   copy of klc's built-in `lib/board.kl`.
+- **Go to implementation** (Ctrl+F12) on a trait, or on one of its
+  methods (in the trait, or at a call), lists every `impl` of it, and for
+  `PartialOrd` and `Ord` the types that derive them (chapter 10a). Go to
+  definition on a call `p.area()` of a known type goes to the `impl`'s
+  method (or the provided body), on a bounded `t.area()` in generic code
+  to the trait's declaration, and on `==`, `<` or `print` of a type with
+  its own `impl` to that `impl`.
 - **Completion** offers the names in scope (locals, functions, types,
   devices), the built-in functions, types (`Option`, `Result` too), the
   variants `Some`, `None`, `Ok`, `Err`, and keywords. After a `.` it
@@ -212,6 +219,21 @@ methods whose `impl`'s bounds it meets; signature help works after
 renames a type parameter within its item; the light bulb adds a missing
 bound where the parameter is declared (`T` to `T: PartialEq`) and turns
 Rust's `f::<T>(...)` into `f.<T>(...)`.
+
+Traits (chapter 10a): hover on a trait shows its declaration, on a method
+call the method's signature, the trait and which `impl` (or "built in",
+"derived", "provided") answers it, and on `drop` which `drop` a call is;
+completion after `x.` includes the methods of the traits the type has (the
+file sees), after `T.` or `Shape.` the associated functions, and offers
+trait names after `T:`, `+`, `impl ` and in `#[derive(`; inside `impl Shape
+for X {` it offers the missing methods' signatures; the outline lists each
+trait with its methods and each `impl Shape for Square` with its methods.
+Quick fixes implement the missing methods (bodies `panic("not
+implemented")`), add a bound, a `use` for a trait the file doesn't see, or
+`#[derive(PartialOrd)]` for a type compared with `<`, turn `x.drop()` into
+`drop(x)`, and remove a `pub` in an `impl`. Renaming a trait method
+renames it in the trait, every `impl` and every call, and is refused when
+the new name would clash in one of the types.
 
 ## Formatting
 
@@ -425,6 +447,16 @@ only returns an aggregate may have none there: the copy is attributed to
 the closing `}`), and stops in all of them. An instance's type shows as
 written, `(Stack<i64>) s = { items = len=1 ... }`, a generic enum's value
 as its variant, `Node(...)`.
+
+A trait's method for a type is named `Trait<Type>.method`: `b
+Shape<Square>.area` stops in `Square`'s `area` (also when it is reached
+through `total<Square>`), `b Shape<geo.Point>.area` in a module's type's,
+and a provided method has one for each type that uses it
+(`Shape<Square>.describe`). A breakpoint on a line of a provided body
+stops in each of those instances that has code there. The same rules of
+names as for generics apply (no spaces, `Pair<i64,bool>`), and `frame
+variable` in a `fmt` shows `self` and the values as elsewhere; a
+`Formatter` has nothing to show.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

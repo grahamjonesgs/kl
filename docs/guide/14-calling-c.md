@@ -155,6 +155,29 @@ non-generic struct with the same fields (`struct WrapI64 { x: i64, y: i64
 }`), which C sees by its name. A raw pointer to an instance is opaque to C
 (`void *`).
 
+A trait's method can't cross either: a trait holds no `extern fn` or
+`export fn` (`export fn` in a trait is a syntax error), and C knows
+nothing of the `impl` that a call would pick. Export a wrapper that calls
+the method on a type:
+
+```kl
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Sq { side: i64 }
+
+impl Shape for Sq {
+    fn area(self) -> i64 { self.side * self.side }
+}
+
+export fn square_area(s: *const Sq) -> i64 {
+    s.area()
+}
+
+fn main() {}
+```
+
 ## What crosses
 
 | Kl | C | |

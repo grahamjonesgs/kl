@@ -445,6 +445,69 @@ fn main() {
 error: cannot move this String out of an element of an array
 ```
 
+## drop: freeing everything an owner owns
+
+`free` is shallow: `free(s)` frees the one block `s` owns, and what the
+block points to stays (the loop in the linked list above frees each node
+for that reason). `drop(x)` is its deep form: it takes any value by move
+and frees everything the value owns, depth first, in declaration order: a
+struct's fields, a tuple's or an array's elements, the live variant of an
+enum, each String and `[dyn]` array, and the target of each `box`. Views
+and raw pointers own nothing and aren't followed.
+
+```kl flags="--leak-check"
+struct Slot { name: String, data: box []u8, tags: [dyn]String }
+
+fn main() {
+    var s = Slot { name: format("first"), data: alloc([]u8, 4), tags: [] };
+    append(&s.tags, format("a"), format("b"));
+    print(s.name, " ", s.tags.len, "\n");
+    drop(s);                     // the name, the data, each tag, the array
+}
+```
+```text output
+first 2
+```
+```text stderr
+leak check: 0 allocations outstanding (5 allocated, 5 freed)
+```
+
+`drop(x)` moves `x`, as `free` does, and `defer drop(x);` works as `defer
+free(x);` does. Nothing is dropped unless you call `drop`: there is no
+drop at the end of a scope, and `free` stays shallow, so every program
+above means what it did. `drop` of a view or a raw pointer is an error
+(a view owns nothing; `free` a raw pointer in `unsafe`), and of a value
+that owns nothing, an `i64`, a warning that it does nothing.
+
+A type can add cleanup of its own, for what the language can't see (a
+handle, memory behind a raw pointer): `impl Drop for T` with `fn
+drop(var self)` runs first, when `drop(x)` reaches a value of `T`, and
+then the parts are freed. Two rules, both explained in chapter 10a:
+a `Drop` is never run on the *zero value* (all bytes zero: what `take` and
+`alloc` leave behind, so an element emptied with `take` isn't cleaned up
+twice), and a type with a `Drop` is an owner, so it moves, and a copy can't
+be dropped twice:
+
+```kl fail
+struct Conn { id: i64 }
+
+impl Drop for Conn {
+    fn drop(var self) {
+        print("closing ", self.id, "\n");
+    }
+}
+
+fn main() {
+    let a = Conn { id: 1 };
+    let b = a;
+    print(a.id, "\n");
+    drop(b);
+}
+```
+```text error
+error: `a.id` is used here, but `a` was moved
+```
+
 ## Views
 
 `*T`, `*const T`, `[]T`, `[]const T` and `str` are **views**: they point at
@@ -993,10 +1056,12 @@ require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
 ```
 
 A generic body can't `free` a `T` (it may own nothing, and what it owns
-is freed by the code that knows the type), so one that drops a `T` it
-hasn't moved leaks it for an owner, as the same code written for a String
-would: klc warns where that happens ("`a` (a `T`) is dropped here without
-being moved"). Give it back to the caller, or require `T: Copy`.
+is freed by the code that knows the type), but it can `drop` one: `drop(x)`
+frees whatever this `T` owns (nothing, for an integer). A body that ends
+with a `T` it hasn't moved or dropped leaks it for an owner, as the same
+code written for a String would: klc warns where that happens ("`a` (a `T`)
+is dropped here without being moved"). Give it back to the caller, `drop`
+it, or require `T: Copy`.
 
 ## The rules in brief
 

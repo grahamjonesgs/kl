@@ -2569,7 +2569,7 @@ fn main() {
   no generic `extern`/`export fn`, `main`, `test fn`, union, bitfields or
   `#[repr]`; polymorphic recursion that grows its types is refused where
   written (the expansive-cycle test); the bounds' names are reserved for
-  milestone W's traits.
+  milestone W's traits (now built: see Traits (W)).
 - **Code**: instances are named `max<i64>`, `Stack<i64>.push` (symbols
   `"kl::max<i64>"`, `"kl.coll::Stack<geo.Point>.push"`), in messages, the
   debugger (`b max<i64>`) and backtraces; only what is reached is compiled.
@@ -2585,10 +2585,101 @@ fn main() {
   eight bound names can't name an item, a module or a type parameter. No
   program of the tests and examples was affected.
 
+### Traits (W)
+
+Milestone W (the plan's §25; the guide's chapter 10a): user `trait`s and
+`impl Trait for Type` (for user types and built-in ones), bounds naming
+them, Rust's `derive` for orderings, deep `drop`. U's eight bounds became
+ordinary traits of a prelude (lib/prelude.kl) whose built-in
+implementations are U's own checks; no program written for U changes in
+behaviour, accepted or refused, or in its IR (tests/ir.sums).
+
+```
+trait Shape {
+    fn area(self) -> i64;
+    fn describe(self) -> String { format("area ", self.area()) }   // provided
+}
+
+struct Square { side: i64 }
+impl Shape for Square {
+    fn area(self) -> i64 { self.side * self.side }
+}
+
+fn total<T: Shape>(xs: []const T) -> i64 {       // total<Square>: a plain call
+    var sum = 0;
+    for i in 0..xs.len { sum += xs[i].area(); }
+    sum
+}
+
+#[derive(PartialOrd, Ord)]
+struct Version { major: u32, minor: u32 }
+
+impl Display for Version {
+    fn fmt(self, f: *Formatter) { f.write(self.major, ".", self.minor); }
+}
+
+struct Conn { fd: i64, open: bool }
+impl Drop for Conn {
+    fn drop(var self) { print("closing ", self.fd, "\n"); }
+}
+
+fn main() {
+    let v = Version { major: 1, minor: 2 };
+    print(v, " ", v < Version { major: 1, minor: 10 }, " ", Some(v), "\n");
+    let c = Conn { fd: 3, open: true };
+    drop(c);                       // runs Conn's Drop, then frees what c owns
+}
+```
+
+- **Traits**: required and provided methods, associated functions, the
+  three receivers, `Self`, supertraits (`trait B: A`); `impl`s for structs,
+  enums and built-in heads (`i64`, `String`, `[dyn]T`, `Option<T>`, tuples,
+  `box T`, ...), written for all of a type (`impl<T: Shape> Shape for
+  Stack<T>`; a box as `impl<T: Shape> Shape for box T`). Calls: `x.m()`,
+  `Trait.m(&x)`, `T.f()`, `Self.f()`, `Type.m`, function values. `x.m()`
+  looks at the type's own methods, then a function-typed field, then the
+  traits the file sees, so no call written before W changes meaning.
+- **Static dispatch only**: every trait call is one function, found when
+  the instance is made (`Shape<Square>.area`); no `dyn Trait`, no vtables.
+  An enum with a variant per type and a `match` stands in for trait
+  objects.
+- **Coherence**: an `impl` is in the module of its trait or of its type
+  (built-in types: the trait's); the prelude's traits for built-in types
+  are klc's alone. At most one `impl` per trait and head; no blanket,
+  per-instance or view `impl`s.
+- **The prelude**: `Clone`, `Copy`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`,
+  `Debug`, `Display`, `Drop`, with `Formatter` (`f.write`,
+  `f.write_debug`) and `drop`; lib/cmp.kl (`use cmp;`) has `Ordering`,
+  `max` and `min`. A program's own `cmp.kl` wins; its own `Drop`,
+  `Formatter`, `drop` or `cmp` hides the prelude's name.
+- **Printing and equality**: `print`, `format`, `append` show a value at
+  the top with `Display` and inside another with `Debug`; a user `impl
+  PartialEq` replaces the automatic `==` everywhere (including the `==`
+  of types holding it); `bool` is ordered; structs and enums are ordered
+  by `#[derive(PartialOrd, Ord)]` or an `impl`, and not otherwise.
+- **Deep drop**: `drop(x)` frees everything `x` owns, depth first, each
+  `Drop` first; a `Drop` never runs on an all-zero value (what `take` and
+  `alloc` leave); a type with a `Drop` is move-only. `free` stays shallow
+  and nothing drops at the end of a scope. The drop warning (U) gained
+  the help line "`drop(x)` frees a value and everything it owns".
+- **Not there**: generic traits, associated types and constants, `dyn`,
+  `impl Trait` types, `where`, blanket impls, `unsafe trait`, a trait
+  method on a `str` or any view, `drop` as a function value or method.
+- **Handlers and globals**: a user `Display`, `PartialEq`, `Clone` or trait
+  method runs where the operation does, so the handler (no heap) and
+  global-owner (no view of a top-level owner across the call) rules follow
+  the program's `impl`s; `drop` in a handler is decided per instance.
+- **Tools**: the language server (hover, go to definition and
+  implementation, completion, rename, references, quick fixes for missing
+  methods, `use`, `derive`), `klc doc` (a page per trait, "The prelude"),
+  `klc fmt`, lldb names `Shape<Square>.area`, Vim and VS Code 0.7.0.
+- **Tests**: tests/run/traits_*.kl and traits_modules, traits_shadow;
+  tests/fail/traits_*; tests/debug/traits; tests/lsp/traits; the guide's
+  chapter 10a (every fence).
+
 ### Not yet
 
-See the plan for: user traits (milestone W, next), and
-capturing closures (§8). Interrupts under Linux are limited to `every`
+See the plan for: capturing closures (§8), and trait objects (§25.9). Interrupts under Linux are limited to `every`
 (any number of them; §5 of the plan).
 
 ## klc on the board (K6)

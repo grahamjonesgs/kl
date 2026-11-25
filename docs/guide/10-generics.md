@@ -10,7 +10,8 @@ chapter is about your own.
 A generic body is checked once, where it is written, against what its
 type parameters' *bounds* allow (`T: PartialOrd + Copy`), so that every
 type a caller gives works: an error is never a caller's surprise. This is
-Rust's model, with Rust's names for the bounds.
+Rust's model, with Rust's names for the bounds, which are *traits*: the
+eight below are the prelude's, and chapter 10a writes your own.
 
 ## Generic functions
 
@@ -103,13 +104,16 @@ A body may do with a `T` only what its bounds allow:
 | `Clone` | `clone(x)` | all but views and types holding an `os.File` |
 | `PartialEq` | `==`, `!=` | all but types holding a union, and raw slices outside `unsafe` |
 | `Eq` | (nothing more: `==` is an equivalence) | `PartialEq` without f64 |
-| `PartialOrd` | `<`, `<=`, `>`, `>=` | integers, f64, strings and sequences of integers |
+| `PartialOrd` | `<`, `<=`, `>`, `>=` | integers, `bool`, f64, strings and sequences of integers, and structs and enums that `derive` it or implement it (chapter 10a) |
 | `Ord` | (nothing more: the order is total) | `PartialOrd` without f64 |
 | `Debug` | print it inside a value, `assert_eq` | every type |
 | `Display` | `print(x)`, `format(x)`, `append(&s, x)` | every type |
 
-`Copy` implies `Clone`, `Eq` and `PartialOrd` imply `PartialEq`, and
-`Ord` implies both `Eq` and `PartialOrd`. Which types have a bound isn't
+These are the *prelude's traits*, which every file sees: a bound is a
+trait, and your own types can have them (chapter 10a: `impl PartialEq`,
+`#[derive(PartialOrd, Ord)]`, `impl Display`). `Copy` implies `Clone`,
+`Eq` and `PartialOrd` imply `PartialEq`, and `Ord` implies both `Eq` and
+`PartialOrd`. Which types have a bound isn't
 a list kept apart: it is the operation's own check, the one that checks
 `a == b` on two values of a type written out. The built-ins page of `klc
 doc` describes each bound.
@@ -345,7 +349,7 @@ leak check: 0 allocations outstanding
 ```
 
 A generic body that drops a `T` it hasn't moved would leak it for an
-owner, and it can't free it; klc warns:
+owner, and it can't `free` it; klc warns:
 
 ```kl
 fn pick<T>(a: T, b: T, first: bool) -> T {
@@ -362,10 +366,12 @@ fn main() {
 ```text warning
 `b` (a `T`) is dropped here without being moved
 `T` isn't `Copy`, so for a `T` that owns memory (a String, a `[dyn]` array) this leaks
+`drop(x)` frees a value and everything it owns
 ```
 
-Give it back to the caller instead, or require `T: Copy` (the warning's
-quick fix adds it). `take` leaves the empty value, so
+Give it back to the caller instead, `drop` it (the warning's help line:
+`drop(x)` frees a value and everything it owns, chapter 6), or require
+`T: Copy` (the warning's quick fix adds it). `take` leaves the empty value, so
 `let old = take(&p.a); p.a = v;` replaces a value without a warning, for an element too, at a constant
 index or at a local index not written in between
 (`let old = take(&xs[i]); xs[i] = v;`). A
@@ -413,8 +419,9 @@ fn main() {}
 
 ## Not yet
 
-- Traits of your own, `impl Trait for Type`, and bounds naming them: the
-  next milestone (W). The eight bounds' names are reserved for it.
+- Traits of your own and bounds naming them are chapter 10a's. The eight
+  bounds' names stay the prelude's: no type or trait of yours may be called
+  `Copy` or `Ord` ("is the name of a bound").
 - `where` clauses, default type arguments, const generics (`[N]T` with a
   parameter `N`), generic constants.
 - `extern fn` and `export fn` can't be generic (C knows nothing of type
