@@ -9630,7 +9630,8 @@ with U merged, d55e389), in the design's steps:
 **Invariant 1 as built.** tests/ir.sums: every hash recorded before W is
 unchanged; the new programs' were added (traits_derive's moved once
 inside W, when lib/cmp.kl's doc comment moved the line numbers its IR
-holds). tests/fail outputs (every program's diagnostics diffed against
+holds; traits_drop's and traits_tour's with W6's fix of the zero test,
+which had read padding bytes `take` needn't write). tests/fail outputs (every program's diagnostics diffed against
 U's klc at each step): D23's warning and `free`'s box warning gained the
 help line "`drop(x)` frees a value and everything it owns"; "klc's
 built-in libraries are:" lists `cmp`; `<` on bools is accepted
