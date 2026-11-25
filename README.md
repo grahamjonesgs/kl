@@ -2671,7 +2671,7 @@ fn main() {
   the program's `impl`s; `drop` in a handler is decided per instance.
 - **Tools**: the language server (hover, go to definition and
   implementation, completion, rename, references, quick fixes for missing
-  methods, `use`, `derive`), `klc doc` (a page per trait, "The prelude"),
+  methods, `use`, `derive`), `klc doc` (a section per trait, "The prelude"),
   `klc fmt`, lldb names `Shape<Square>.area`, Vim and VS Code 0.7.0.
 - **Tests**: tests/run/traits_*.kl and traits_modules, traits_shadow;
   tests/fail/traits_*; tests/debug/traits; tests/lsp/traits; the guide's

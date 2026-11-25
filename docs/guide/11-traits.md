@@ -268,6 +268,11 @@ that give the type a method of one name make the call ambiguous, and klc
 asks you to say which: `Run.go(&x)` or `Go.go(&x)`. (`x.fmt(f)` is the
 usual case: every type has `Display` and `Debug`.)
 
+One difference from Rust: with an `impl` for `box T` (below), a method of
+the pointee's own `impl` reached through the box comes before the trait's
+method of the box itself, since the type's own methods come first. Rust
+takes the box's trait method first. Write `Shape.area(&b)` for the box's.
+
 ## Implementations for built-in types
 
 A trait can be implemented for an integer, a `String`, a `[dyn]T`, an
@@ -564,8 +569,7 @@ is a library (Rust's `std::cmp`), brought in with `use cmp;`. It has the
 `is_eq`, `is_lt` and the like, and the functions `cmp.max(a, b)` and
 `cmp.min(a, b)` of two values of any `Ord` type. They *drop* the one they
 don't give back (next section), which matters for a `String`, and does
-nothing for integers. Like the other libraries (chapter 12) `cmp` has tests
-of its own. (A program that has its own file `cmp.kl` gets that file for
+nothing for integers. (A program that has its own file `cmp.kl` gets that file for
 `use cmp;`, with no ambiguity: klc's library gives way, and `a.cmp(&b)`
 still works.)
 
@@ -657,9 +661,9 @@ Three rules to know:
 `drop` is an ordinary name that a program may define itself (`pub fn
 drop(c: box Cell)`): a local, a parameter, the file's own items and
 `use m.{drop}` come first, and the prelude's `drop` only when none is
-found. A deep chain of boxes is dropped recursively, one frame for each; a
-list too long for the stack is taken apart in a loop, `take`-ing each
-`next`.
+found. A deep chain of boxes is dropped recursively, one frame for each, so a
+list too long for the stack overflows it: take such a list apart yourself,
+in a loop that `take`s each `next` before dropping the node.
 
 ## No trait objects
 
@@ -751,9 +755,11 @@ accepted.
 the code a call may run: `print` of a type whose `Display` allocates is
 refused in an `every` handler, as is a trait method called through a
 `T: Shape` when the program has an `impl Shape` that frees, and `drop` of
-a `T` when the instance owns memory. The error is at the handler, which
-is where the program's `impl` elsewhere can make code that was fine
-before stop compiling, and it names the call.
+a `T` when the instance owns memory. An `impl` elsewhere in the program
+can thus make code that was fine before stop compiling. The error is
+where the heap is used, at the `format` or `free` inside the `impl`, with
+a note at the handler that reaches it (chapter 18); a generic `drop` is
+the exception, reported at the handler, with a note at the `drop`.
 
 ## Not there
 
@@ -768,8 +774,9 @@ before stop compiling, and it names the call.
 - An `impl` of a prelude trait for a built-in type isn't yours to write:
   the built-in ones are klc's. `impl Display for i64` is an error.
 - No `<T as Trait>::f`: when two traits give one type an associated
-  function of one name, klc says so and you call the one that has a
-  receiver, `Trait.f(&x)`.
+  function of one name, `T.f()` is ambiguous; klc says so and suggests
+  naming the trait, `Trait.f()`, where the expected type says which `Self`
+  is meant (`let x: Square = Zero.zero();`).
 
-The reference (chapter 20) has the grammar, and `klc doc` has a page for
+The reference (chapter 20) has the grammar, and `klc doc` has a section for
 each trait in your program, and the prelude's on the built-ins page.

@@ -100,7 +100,7 @@ A body may do with a `T` only what its bounds allow:
 
 | Bound | Lets the body, on a `T` | Which types have it |
 |---|---|---|
-| `Copy` | use a value and keep it (assignment, passing and returning copy; `xs[i]` and `*p` read by value; `for x in xs`; `[x; n]`) | those that own no memory |
+| `Copy` | use a value and keep it (assignment, passing and returning copy; `xs[i]` and `*p` read by value; `for x in xs`; `[x; n]`) | those that own no memory and have no `Drop` (chapter 11) |
 | `Clone` | `clone(x)` | all but views and types holding an `os.File` |
 | `PartialEq` | `==`, `!=` | all but types holding a union, and raw slices outside `unsafe` |
 | `Eq` | (nothing more: `==` is an equivalence) | `PartialEq` without f64 |
@@ -164,7 +164,8 @@ an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` onl
 Where Kl's meanings differ from Rust's: every type is `Display` (Kl
 prints any value, chapter 5); `==` on a `box T` compares addresses, as on
 any pointer (Rust's `Box` compares contents); and `Copy` is structural: a
-type copies when it owns no memory, with nothing to declare.
+type copies when it owns no memory and has no `Drop` (chapter 11), with
+nothing to declare.
 
 ## Generic structs and their methods
 

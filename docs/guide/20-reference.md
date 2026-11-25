@@ -30,7 +30,7 @@ let LIMIT: u8 = 200;                         // a global constant
 let SIZE = LIMIT as i64 / 50;                // a constant from a constant: 4
 var calls = 0;                               // a global variable
 shared var ticks: u32 = 0;                   // shared with a handler
-device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 15)
+device Gadget at 0xF009_0000 {               // your own device (`linux`: see ch. 16)
     reg ctl : RW u8 @ 0x00 linux { on: bit 0 }
 }
 
@@ -364,7 +364,7 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
   parameter. A call cycle that gives a type parameter ever bigger types
   (`f<T>` calling `f<[1]T>`) is refused.
 - Where Kl differs from Rust: every type is `Display`; `==` on a `box T`
-  compares addresses; `Copy` is structural (a type that owns no memory).
+  compares addresses; `Copy` is structural (a type that owns no memory and has no `Drop`).
 
 ## Traits
 
@@ -1093,7 +1093,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   is skipped on an all-zero value (a live value that is all zero leaks:
   give the type a flag field, like `os.File`'s `open`), `x.drop()` and
   `drop` as a function value are errors, a long chain of `box`es is dropped
-  by recursion, `drop` can't be a bound, and no trait method crosses to C.
+  by recursion, `Drop` can't be a bound, and no trait method crosses to C.
   `fmt` returns nothing and has no widths or flags; no view of a
   top-level owner may be in use across a `print`, `==` or `clone` of a type
   with its own `impl` of `Display`, `PartialEq` or `Clone` (the `impl` may
