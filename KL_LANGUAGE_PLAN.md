@@ -9704,8 +9704,6 @@ signature help's receiver form on trait calls, completion of the missing
 methods inside an `impl`, hover on a derive's names and on `drop`; klc
 doc's per-type "Trait implementations" and "Automatic" sections and the
 `impl`s of other modules on a trait's page; the quick fix inserting
-`drop(x);` for D23's warning; the `private_in_public` check for a private
-trait as a `pub` function's bound or a `pub` trait's supertrait; the
-`traits_names` run test (the names are checked by tests/debug/traits and
+`drop(x);` for D23's warning; the `traits_names` run test (the names are checked by tests/debug/traits and
 tests/ir.sums).
 

@@ -502,6 +502,42 @@ fn named_types(t: &Type, g: &Globals, out: &mut Vec<(bool, usize)>) {
 /// pub global's type. Other modules couldn't name such a type, though
 /// they'd hold its values.
 fn private_in_public(g: &Globals, diags: &mut Diags) {
+    // A private trait (milestone W) as a `pub` function's bound or a `pub`
+    // trait's supertrait: other modules couldn't name what they must meet.
+    for f in &g.funcs {
+        let public = match &f.method {
+            Some(m) => m.public,
+            None => g.mods.items.get(&f.key).is_some_and(|it| it.public),
+        };
+        if !public || g.mods.at(f.span.lo) == 0 || f.trait_fn.is_some() {
+            continue;
+        }
+        for &p in &f.generics {
+            for &b in &g.params[p].written {
+                if !b.prelude() && !g.traits.defs[b.0].public {
+                    diags.push(
+                        Diag::error(g.params[p].decl, format!("`{}` is a `pub` function, but its bound `{}` is a private trait", crate::names::shown(&f.key), g.trait_name(b)))
+                            .note(Some(g.traits.defs[b.0].span), "the trait is declared here, without `pub`")
+                            .help("make the trait `pub`, or the function private"),
+                    );
+                }
+            }
+        }
+    }
+    for td in &g.traits.defs {
+        if !td.public || td.module == 0 {
+            continue;
+        }
+        for &sp in &td.supers {
+            if !sp.prelude() && !g.traits.defs[sp.0].public {
+                diags.push(
+                    Diag::error(td.span, format!("`{}` is a `pub` trait, but its supertrait `{}` is private", g.traits.name(crate::types::TraitId(g.trait_ids[&td.name].0)), g.trait_name(sp)))
+                        .note(Some(g.traits.defs[sp.0].span), "the supertrait is declared here, without `pub`")
+                        .help("make the supertrait `pub`"),
+                );
+            }
+        }
+    }
     let mods = &g.mods;
     let mut items: Vec<(String, crate::modules::ItemMeta)> = mods.items.iter().filter(|(_, it)| it.module != 0 && it.public).map(|(k, it)| (k.clone(), it.clone())).collect();
     // A pub method of a pub type is part of the module's interface too
