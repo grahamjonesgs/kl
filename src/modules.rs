@@ -318,6 +318,8 @@ impl Loader<'_> {
             let dir = self.infos[from].disk.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
             let local = dir.join("cmp.kl");
             match (self.infos[from].builtin, (self.files.read)(&local)) {
+                // (klc's own lib/cmp.kl, in klc's checkout, is klc's.)
+                (false, Some(Ok(t))) if t == crate::driver::CMP_KL => Some((CMP.to_string(), crate::driver::CMP_KL.to_string())),
                 (false, Some(_)) => None,
                 _ => Some((CMP.to_string(), crate::driver::CMP_KL.to_string())),
             }

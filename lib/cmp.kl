@@ -5,7 +5,11 @@
 //! use cmp;
 //!
 //! fn main() {
-//!     print(cmp.Ordering.Less, "\n");
+//!     assert(cmp.max(3, 7) == 7);
+//!     assert(cmp.min(3, 7) == 3);
+//!     let (a, b) = (5, 9);
+//!     assert(a.cmp(&b) == cmp.Ordering.Less);
+//!     assert(a.cmp(&b).reverse() == cmp.Ordering.Greater);
 //! }
 //! ```
 

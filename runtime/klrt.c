@@ -243,8 +243,15 @@ void kl_eprint_bool(int64_t b)
 static int kl_test_mode;
 
 /* "panic at file:line:col: " on stderr, after what was printed. */
+/* A panic is being printed (milestone W): a panic inside a `fmt` called
+   to print a panic's values starts on a line of its own, then exits. */
+static int panicking;
+
 static void panic_head(const struct kl_loc *loc)
 {
+	if (panicking)
+		out_str(2, "\n");
+	panicking = 1;
 	flush_stdout();
 	if (kl_test_mode)
 		out_str(2, "\001");

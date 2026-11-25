@@ -187,6 +187,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         eq_todo: Vec::new(),
         clone_fns: HashMap::new(),
         clone_todo: Vec::new(),
+        drop_todo: Vec::new(),
         print_fns: HashMap::new(),
         print_todo: Vec::new(),
         sinks: Vec::new(),
@@ -279,9 +280,20 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     while let Some((t, name)) = m.clone_todo.pop() {
         m.clone_helper(&t, &name);
     }
-    // The printing functions (milestone P), and those they use.
-    while let Some((kind, name)) = m.print_todo.pop() {
-        m.print_helper(kind, &name);
+    // The printing functions (milestone P), and those they use; the drop
+    // functions (milestone W), which may compare, clone or print.
+    loop {
+        if let Some((kind, name)) = m.print_todo.pop() {
+            m.print_helper(kind, &name);
+        } else if let Some((t, name)) = m.drop_todo.pop() {
+            m.drop_helper(&t, &name);
+        } else if let Some((kind, name)) = m.eq_todo.pop() {
+            m.eq_helper(kind, &name);
+        } else if let Some((t, name)) = m.clone_todo.pop() {
+            m.clone_helper(&t, &name);
+        } else {
+            break;
+        }
     }
 
     let mut out = String::new();
@@ -780,6 +792,8 @@ struct Module<'a> {
     clone_fns: HashMap<String, String>,
     /// Those not generated yet.
     clone_todo: Vec<(Type, String)>,
+    /// The drop functions not generated yet (milestone W).
+    drop_todo: Vec<(Type, String)>,
     /// The printing functions asked for (milestone P), by kind and type.
     print_fns: HashMap<String, String>,
     /// Those not generated yet.
@@ -3282,7 +3296,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.expr(x);
                 Val::None
             }
-            H::Drop(_) => unreachable!("`drop` is lowered from W3c on"),
+            H::Drop(x) => self.drop_value(x, e.span),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {

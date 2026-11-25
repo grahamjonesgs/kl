@@ -520,11 +520,6 @@ impl FnChecker<'_> {
         }
         self.g.expansion_edges.borrow_mut().extend(edges);
     }
-
-    /// Is `fid` a trait's method or a function of a trait's `impl`?
-    pub(super) fn is_trait_fn(&self, fid: usize) -> Option<TraitFn> {
-        self.g.funcs.get(fid).and_then(|f| f.trait_fn)
-    }
 }
 
 impl FnChecker<'_> {

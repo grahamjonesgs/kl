@@ -664,7 +664,6 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
 
 #[path = "mono_traits.rs"]
 mod traits;
-pub use traits::{builtin_op, resolve_method, Resolved};
 
 #[cfg(test)]
 #[path = "generics_tests.rs"]

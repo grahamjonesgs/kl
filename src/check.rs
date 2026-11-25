@@ -265,6 +265,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if diags.has_errors() {
         return None;
     }
+    let handler_info: Vec<(usize, Span, String)> = handlers.iter().map(|(h, sp, w)| (h.func, *sp, w.clone())).collect();
     let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
     let os = g.os_module().is_some();
     // `fn main() -> Result<(), E>` (milestone S): the C entry runs a wrapper
@@ -299,7 +300,6 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    let g_mods = g.mods.clone();
     let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default() };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
@@ -315,32 +315,48 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if diags.has_errors() {
         return None;
     }
-    // What the build reaches, which lower.rs lowers (milestone U).
-    prog.reached = crate::mono::reached(&prog, opts.test);
-    // Milestone W, W3a: what the lowering can't build yet is refused.
-    let user = |m: usize| {
-        let mi = &g_mods.list[m];
-        !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
-    };
-    let mut w3: Option<Span> = prog.traits.impls.iter().find(|im| user(im.module) && im.trait_ == crate::types::TraitId::Drop).map(|im| im.span);
-    for (i, f) in prog.funcs.iter().enumerate().filter(|(i, _)| prog.reached[*i]) {
-        let _ = i;
-        crate::own::walk_block(&f.body, &mut |e| {
-            if w3.is_none() && matches!(&e.kind, H::Drop(x) if crate::types::owns(&x.ty, &prog.defs())) {
-                w3 = Some(e.span);
-            }
-        }, &mut |_| {});
-    }
-    if let Some(at) = w3 {
-        diags.push(Diag::error(at, "`drop` and `Drop` are compiled from W3c on"));
+    // `drop` in a handler's instances (milestone W, plan §25.11): heap use
+    // only where the instance's type owns memory.
+    handler_drops(&prog, &handler_info, diags);
+    if diags.has_errors() {
         return None;
     }
+    // What the build reaches, which lower.rs lowers (milestone U).
+    prog.reached = crate::mono::reached(&prog, opts.test);
     Some(prog)
 }
 
-/// The id of the function `f` (by its declaration).
-fn f_id(f: &hir::Func, g: &Globals) -> usize {
-    g.func_ids.get(&f.name).copied().unwrap_or(usize::MAX)
+/// `drop` of a type that owns memory, reached from a handler through
+/// instances of generic code (milestone W, plan §25.11, the review's m10):
+/// the check of `contexts` decided per instance, after monomorphization.
+fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags: &mut Diags) {
+    let d = prog.defs();
+    for (root, hspan, what) in handlers {
+        let mut seen = vec![false; prog.funcs.len()];
+        let mut todo = vec![*root];
+        let mut reported = false;
+        while let Some(f) = todo.pop() {
+            if f >= seen.len() || std::mem::replace(&mut seen[f], true) {
+                continue;
+            }
+            let generic = prog.funcs[f].inst.is_some();
+            crate::own::walk_block(&prog.funcs[f].body, &mut |e| {
+                match &e.kind {
+                    H::Call(g, ..) | H::FuncRef(g, _) => todo.push(*g),
+                    H::Drop(x) if generic && !reported && crate::types::owns(&x.ty, &d) => {
+                        reported = true;
+                        let shown = crate::types::type_name(&x.ty, d, crate::types::Form::Shown);
+                        diags.push(
+                            Diag::error(*hspan, format!("{what} drops {} here, through generic code, and that frees memory", crate::names::a_code(&shown)))
+                                .note(Some(e.span), format!("`drop` of {} is in `{}`", crate::names::a_code(&shown), prog.funcs[f].sym.as_ref().map_or(prog.funcs[f].name.clone(), |s| s.1.clone())))
+                                .note(None, "the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc"),
+                        );
+                    }
+                    _ => {}
+                }
+            }, &mut |_| {});
+        }
+    }
 }
 
 /// A function standing in for one whose body isn't checked (milestone W's

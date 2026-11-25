@@ -305,3 +305,171 @@ impl<'a> FnLower<'a, '_> {
         Some(Val::S(self.val(format!("call i1 {f}(ptr {pa}, ptr {pb})"))))
     }
 }
+
+impl Module<'_> {
+    /// The function that drops the value of type `t` at its first argument
+    /// (milestone W, plan §25.6): `void (ptr p, ptr loc)`, generated later.
+    pub(super) fn drop_fn(&mut self, t: &Type) -> String {
+        let key = format!("Drop({:?})", t.erase_const());
+        if let Some(n) = self.eq_fns.get(&key) {
+            return n.clone();
+        }
+        let name = format!("@kl.drop.{}", self.eq_fns.len());
+        self.eq_fns.insert(key, name.clone());
+        self.drop_todo.push((t.clone(), name.clone()));
+        name
+    }
+
+    /// A call freeing heap block `p` in generated code.
+    fn gen_free(&mut self, g: &mut Gen, p: &str) {
+        if self.checked {
+            g.emit(format!("call void @kl_free_at(ptr {p}, ptr %loc)"));
+        } else {
+            g.emit(format!("call void @kl_free(ptr {p})"));
+        }
+    }
+
+    /// Generate the drop function `name` of type `t`: its `Drop`'s `drop`
+    /// first, unless its bytes are all zero (the state `take` and `alloc`
+    /// leave); then each part, depth first, in declaration order; a
+    /// String's, `[dyn]`'s or box's memory freed (nothing through a view or
+    /// a raw pointer).
+    pub(super) fn drop_helper(&mut self, t: &Type, name: &str) {
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let d = self.prog.defs();
+        let owns = |t: &Type| crate::types::owns(t, &d);
+        if let Some(f) = self.user_fn(crate::types::TraitId::Drop, "drop", t) {
+            let ll = self.llty(t);
+            let end = g.val(format!("getelementptr {ll}, ptr null, i64 1"));
+            let size = g.val(format!("ptrtoint ptr {end} to i64"));
+            g.emit("br label %zero.loop");
+            g.start("zero.loop");
+            g.emit("%zi = phi i64 [ 0, %entry ], [ %zi.next, %zero.next ]");
+            let done = g.val(format!("icmp eq i64 %zi, {size}"));
+            g.emit(format!("br i1 {done}, label %parts, label %zero.byte"));
+            g.start("zero.byte");
+            let bp = g.val("getelementptr inbounds i8, ptr %p, i64 %zi");
+            let byte = g.val(format!("load i8, ptr {bp}"));
+            let nz = g.val(format!("icmp ne i8 {byte}, 0"));
+            g.emit(format!("br i1 {nz}, label %user, label %zero.next"));
+            g.start("zero.next");
+            g.emit("%zi.next = add i64 %zi, 1");
+            g.emit("br label %zero.loop");
+            g.start("user");
+            g.emit(format!("call void {f}(ptr %p)"));
+            g.emit("br label %parts");
+            g.start("parts");
+        }
+        match t {
+            Type::String => {
+                let dp = g.val(format!("getelementptr inbounds {DYN_TY}, ptr %p, i32 0, i32 0"));
+                let data = g.val(format!("load ptr, ptr {dp}"));
+                self.gen_free(&mut g, &data);
+            }
+            Type::Dyn(e) | Type::Slice(e, crate::types::View::Own) => {
+                let hty = if t.is_growable() { DYN_TY } else { "{ ptr, i64 }" };
+                let dp = g.val(format!("getelementptr inbounds {hty}, ptr %p, i32 0, i32 0"));
+                let data = g.val(format!("load ptr, ptr {dp}"));
+                if owns(e) {
+                    let ell = self.llty(e);
+                    let lp = g.val(format!("getelementptr inbounds {hty}, ptr %p, i32 0, i32 1"));
+                    let n = g.val(format!("load i64, ptr {lp}"));
+                    let f = self.drop_fn(e);
+                    g.emit("br label %pre.loop");
+                    g.start("pre.loop");
+                    let empty = g.val(format!("icmp eq i64 {n}, 0"));
+                    g.emit(format!("br i1 {empty}, label %free, label %loop"));
+                    g.start("loop");
+                    g.emit("%i = phi i64 [ 0, %pre.loop ], [ %i.next, %loop ]");
+                    let ep = g.val(format!("getelementptr inbounds {ell}, ptr {data}, i64 %i"));
+                    g.emit(format!("call void {f}(ptr {ep}, ptr %loc)"));
+                    g.emit("%i.next = add i64 %i, 1");
+                    let end = g.val(format!("icmp eq i64 %i.next, {n}"));
+                    g.emit(format!("br i1 {end}, label %free, label %loop"));
+                    g.start("free");
+                }
+                self.gen_free(&mut g, &data);
+            }
+            Type::Ptr(e, crate::types::View::Own) => {
+                let q = g.val("load ptr, ptr %p");
+                let null = g.val(format!("icmp eq ptr {q}, null"));
+                g.emit(format!("br i1 {null}, label %done, label %some"));
+                g.start("some");
+                if owns(e) {
+                    let f = self.drop_fn(e);
+                    g.emit(format!("call void {f}(ptr {q}, ptr %loc)"));
+                }
+                self.gen_free(&mut g, &q);
+                g.emit("br label %done");
+                g.start("done");
+            }
+            Type::Array(e, n) if owns(e) => {
+                let ell = self.llty(e);
+                let f = self.drop_fn(e);
+                for i in 0..*n {
+                    let ep = g.val(format!("getelementptr inbounds {ell}, ptr %p, i64 {i}"));
+                    g.emit(format!("call void {f}(ptr {ep}, ptr %loc)"));
+                }
+            }
+            Type::Struct(id) => {
+                let st = self.llty(t);
+                let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                for (i, ft) in fields.iter().enumerate().filter(|(_, ft)| owns(ft)) {
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.val(format!("getelementptr inbounds {st}, ptr %p, i32 0, i32 {fi}"));
+                    let f = self.drop_fn(ft);
+                    g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
+                }
+            }
+            Type::Tagged(id) => {
+                let ell = self.llty(t);
+                let bits = self.prog.enums[*id].tag.bits();
+                let tp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 0"));
+                let tag = g.val(format!("load i{bits}, ptr {tp}"));
+                let pi = self.payload_idx(*id);
+                let pp = g.val(format!("getelementptr inbounds {ell}, ptr %p, i32 0, i32 {pi}"));
+                let variants: Vec<(u64, Vec<Type>)> = self.prog.enums[*id].variants.iter().map(|v| (v.value as i64 as u64, v.fields.clone())).filter(|(_, f)| f.iter().any(owns)).collect();
+                let cases: Vec<String> = (0..variants.len()).map(|k| format!("i{bits} {}, label %variant.{k}", const_int(bits, variants[k].0))).collect();
+                g.emit(format!("switch i{bits} {tag}, label %vdone [ {} ]", cases.join(" ")));
+                for (k, (_, fields)) in variants.iter().enumerate() {
+                    g.start(&format!("variant.{k}"));
+                    let vty = self.payload_ty_of(fields);
+                    for (i, ft) in fields.iter().enumerate().filter(|(_, ft)| owns(ft)) {
+                        let fi = self.payload_field_idx(fields, i);
+                        let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
+                        let f = self.drop_fn(ft);
+                        g.emit(format!("call void {f}(ptr {fp}, ptr %loc)"));
+                    }
+                    g.emit("br label %vdone");
+                }
+                g.start("vdone");
+            }
+            _ => {}
+        }
+        g.emit("ret void");
+        let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0 {{\nentry:\n{}}}\n\n", g.body);
+    }
+}
+
+impl<'a> FnLower<'a, '_> {
+    /// `drop(x)` of a value that owns memory or has a `Drop` (milestone W):
+    /// the value in memory, given to its type's drop function.
+    pub(super) fn drop_value(&mut self, x: &'a hir::Expr, span: Span) -> Val {
+        let v = self.expr(x);
+        if self.terminated {
+            return Val::None;
+        }
+        let addr = match v {
+            Val::M(a) => a,
+            v => {
+                let tmp = self.alloca(&x.ty, "drop");
+                self.store(&x.ty, v, &tmp);
+                tmp
+            }
+        };
+        let f = self.m.drop_fn(&x.ty);
+        let loc = self.m.loc(span);
+        self.emit(format!("call void {f}(ptr {addr}, ptr {loc})"));
+        Val::None
+    }
+}
