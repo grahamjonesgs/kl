@@ -1470,9 +1470,9 @@ impl<'a> Builder<'a> {
     /// type, in order.
     fn binds_at(&self, p: &Pat, t: &Type, projs: &mut Vec<Proj>, out: &mut Vec<(LocalId, Vec<Proj>, Type)>) {
         match (p, t) {
-            (Pat::Bind(id), _) => out.push((*id, projs.clone(), t.clone())),
+            (Pat::Bind(id, _), _) => out.push((*id, projs.clone(), t.clone())),
             // `x @ q` (milestone Q2): x at this place, then q's names.
-            (Pat::At(id, q), _) => {
+            (Pat::At(id, _, q), _) => {
                 out.push((*id, projs.clone(), t.clone()));
                 self.binds_at(q, t, projs, out);
             }
@@ -1517,7 +1517,7 @@ fn has_str(p: &Pat) -> bool {
     match p {
         Pat::Str(_) => true,
         Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().any(has_str),
-        Pat::At(_, q) => has_str(q),
+        Pat::At(_, _, q) => has_str(q),
         _ => false,
     }
 }

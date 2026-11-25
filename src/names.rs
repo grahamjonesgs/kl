@@ -202,9 +202,6 @@ pub struct Globals {
     /// Each generic `impl` block's parameters, by where its type is named
     /// (`ImplHeader::ty`'s span); None after an error in its header.
     pub impl_params: HashMap<u32, Option<Vec<ParamId>>>,
-    /// Type arguments whose alignment is checked once the layouts are
-    /// known (milestone U).
-    pub pending_args: RefCell<Vec<(Type, Span)>>,
 }
 
 /// A list of names, shared (Globals::item_names).
@@ -656,17 +653,18 @@ impl Globals {
     }
 
     /// Can `t` be a type argument (milestone U, plan §23.4): a storable
-    /// type, never a view (or a type holding one), `()`, `!`, or a type
-    /// aligned beyond the heap's 8 bytes? Reports it if not (written at
-    /// `span`).
+    /// type (check/ops.rs `storable_arg`), never a view (or a type holding
+    /// one), `()` or `!`? Reports it if not (written at `span`). (A type
+    /// aligned beyond 8 is fine: the heap aligns it, milestone Q2.)
     pub fn type_arg_ok(&self, t: &Type, span: Span, diags: &mut Diags) -> bool {
-        let defs = self.defs();
-        let d = match t {
-            Type::Unit => Diag::error(span, "`()` holds nothing, so it can't be a type argument")
+        use crate::check::ops::{storable_arg, Why};
+        let d = match storable_arg(t, &self.defs()) {
+            Ok(()) => return true,
+            Err(Why::Valueless) if *t == Type::Unit => Diag::error(span, "`()` holds nothing, so it can't be a type argument")
                 .note(None, "a generic item may store, pass and box its type parameters, which `()` can't be")
                 .help("`Option<()>` and `Result<(), E>` accept it"),
-            Type::Never => Diag::error(span, "`!` has no value, so it can't be a type argument").note(None, "`!` is only a function's result type, for a function that never returns"),
-            t if crate::types::view_like(t, &defs) => {
+            Err(Why::Valueless) => Diag::error(span, "`!` has no value, so it can't be a type argument").note(None, "`!` is only a function's result type, for a function that never returns"),
+            Err(_) => {
                 let shown = self.show(t).to_string();
                 let what = if t.is_view() { format!("`{shown}` is a view") } else { format!("`{shown}` holds a view") };
                 let help = if *t == Type::Str { "use `String`, or write the function for `str`" } else { "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner" };
@@ -674,32 +672,8 @@ impl Globals {
                     .note(None, "a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries")
                     .help(help)
             }
-            _ => {
-                if !crate::types::has_param(t, &defs) {
-                    if !self.layouts_ready {
-                        self.pending_args.borrow_mut().push((t.clone(), span));
-                    } else {
-                        return self.arg_align_ok(t, span, diags);
-                    }
-                }
-                return true;
-            }
         };
         diags.push(d);
-        false
-    }
-
-    /// A type argument aligned beyond the heap's 8 bytes (milestone U,
-    /// D15): a `[dyn]T` or `box T` of it would be misaligned.
-    fn arg_align_ok(&self, t: &Type, span: Span, diags: &mut Diags) -> bool {
-        let (_, a) = crate::types::size_align(t, &self.defs());
-        if a <= 8 {
-            return true;
-        }
-        diags.push(
-            Diag::error(span, format!("{} is {a}-aligned, and a type argument may be at most 8-aligned", self.show(t)))
-                .note(None, "a generic body may put its `T` in a `[dyn]T` or a `box T`, on the heap, which gives only 8-byte alignment"),
-        );
         false
     }
 
@@ -1059,7 +1033,6 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
         impl_params: HashMap::new(),
-        pending_args: RefCell::new(Vec::new()),
     };
     // Instances of generic types made before the templates' fields are
     // known get theirs after step 2b (milestone U).
@@ -1430,10 +1403,6 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
 
     g.layouts_ready = true;
     g.mixed_later(diags);
-    let pending = std::mem::take(&mut *g.pending_args.borrow_mut());
-    for (t, span) in pending {
-        g.arg_align_ok(&t, span, diags);
-    }
 
     // 4. Function signatures (of the functions step 1b registered).
     for item in &module.items {

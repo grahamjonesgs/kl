@@ -270,9 +270,9 @@ impl<'a> StaticStrs<'a> {
 fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out: &mut Vec<(usize, Option<Option<String>>)>) {
     let shown = |t: &Type| crate::names::a_type(&crate::types::TypeDisplay { ty: t, defs: prog.defs() }.to_string());
     match (p, t) {
-        (hir::Pat::Bind(id), _) => out.push((*id, None)),
+        (hir::Pat::Bind(id, _), _) => out.push((*id, None)),
         // `x @ q` (milestone Q2): x is the whole value too.
-        (hir::Pat::At(id, q), _) => {
+        (hir::Pat::At(id, _, q), _) => {
             out.push((*id, None));
             str_binds(prog, q, t, through, out);
         }
@@ -297,7 +297,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
     // A value at a part: a name there, or a pattern inside it.
     fn part(prog: &Program, q: &hir::Pat, ft: &Type, through: Option<&Type>, out: &mut Vec<(usize, Option<Option<String>>)>, shown: &dyn Fn(&Type) -> String) {
         match q {
-            hir::Pat::Bind(id) => {
+            hir::Pat::Bind(id, _) => {
                 let why = match through {
                     Some(h) => Some(format!("the str {} holds", shown(h))),
                     None if *ft != Type::Str => Some("a String's bytes".to_string()),
@@ -306,8 +306,8 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
                 out.push((*id, Some(why)));
             }
             // `x @ p` (milestone Q2): x as a name here, then p's.
-            hir::Pat::At(id, p) => {
-                part(prog, &hir::Pat::Bind(*id), ft, through, out, shown);
+            hir::Pat::At(id, _, p) => {
+                part(prog, &hir::Pat::Bind(*id, hir::BindMode::Value), ft, through, out, shown);
                 part(prog, p, ft, through, out, shown);
             }
             _ => {

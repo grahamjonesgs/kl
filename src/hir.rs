@@ -42,6 +42,8 @@ pub struct Program {
     pub lazy: Vec<bool>,
     /// The type parameters of the generic items (milestone U).
     pub params: Vec<crate::types::ParamDef>,
+    /// Per function: reached by the build (mono.rs `reached`), so lowered.
+    pub reached: Vec<bool>,
 }
 
 /// A `test fn` (milestone P).
@@ -719,8 +721,9 @@ pub struct Arm {
 pub enum Pat {
     /// `_`.
     Wild,
-    /// A name bound to the whole value (at its depth).
-    Bind(LocalId),
+    /// A name bound to the whole value (at its depth), in the way the
+    /// checker chose (milestone U: lowering follows it).
+    Bind(LocalId, BindMode),
     /// An integer literal, as the bit pattern for the value's type.
     Int(u64),
     Bool(bool),
@@ -739,17 +742,35 @@ pub enum Pat {
     Range(u64, u64),
     /// `name @ p` (milestone Q2): the whole value (at its depth) bound, if
     /// `p` matches.
-    At(LocalId, Box<Pat>),
+    At(LocalId, BindMode, Box<Pat>),
+}
+
+/// How a pattern binds a value to its local (milestone U, plan §23.4,
+/// D22): decided by the checker and written in the typed tree, so that
+/// lowering branches on one type at a time, never on how the local's type
+/// and the value's relate (an instance can relate types, `*const box X`
+/// and `box X`, that non-generic code never does).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindMode {
+    /// The value itself, copied (or moved) into the local, of its type.
+    Value,
+    /// The value's address: a part that owns memory, matched through a
+    /// view, bound as a view of it (`*const T`, `*T`).
+    Address,
+    /// A view read from the value's memory, of the local's type: a str of
+    /// a String, a slice of a `[dyn]T` or `box []T`, the pointer a
+    /// `box T` holds (an owner matched through a view, lent).
+    View,
 }
 
 impl Pat {
     /// Matches every value (at the top: no test is needed).
     pub fn irrefutable(&self) -> bool {
         match self {
-            Pat::Wild | Pat::Bind(_) => true,
+            Pat::Wild | Pat::Bind(..) => true,
             Pat::Struct(ps) => ps.iter().all(Pat::irrefutable),
             Pat::Or(ps) => ps.iter().any(Pat::irrefutable),
-            Pat::At(_, p) => p.irrefutable(),
+            Pat::At(_, _, p) => p.irrefutable(),
             _ => false,
         }
     }
@@ -763,9 +784,9 @@ impl Pat {
 
     fn each_bind(&self, f: &mut dyn FnMut(LocalId)) {
         match self {
-            Pat::Bind(id) => f(*id),
+            Pat::Bind(id, _) => f(*id),
             Pat::Variant(_, ps) | Pat::Struct(ps) | Pat::Or(ps) => ps.iter().for_each(|p| p.each_bind(f)),
-            Pat::At(id, p) => {
+            Pat::At(id, _, p) => {
                 f(*id);
                 p.each_bind(f);
             }
@@ -777,7 +798,7 @@ impl Pat {
     /// before milestone Q.
     pub fn flat(&self) -> bool {
         match self {
-            Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(_))),
+            Pat::Variant(_, ps) => ps.iter().all(|p| matches!(p, Pat::Wild | Pat::Bind(..))),
             Pat::Struct(_) | Pat::Str(_) | Pat::Or(_) | Pat::Range(..) | Pat::At(..) => false,
             _ => true,
         }

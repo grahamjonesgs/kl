@@ -125,9 +125,9 @@ impl FnChecker<'_> {
             ps.iter().enumerate().map(|(k, q)| self.p_of(q, ts.get(k).unwrap_or(&Type::Error))).collect()
         };
         match p {
-            hir::Pat::Wild | hir::Pat::Bind(_) => P::Wild,
+            hir::Pat::Wild | hir::Pat::Bind(..) => P::Wild,
             // `x @ p` tests what p does.
-            hir::Pat::At(_, q) => self.p_of(q, t),
+            hir::Pat::At(_, _, q) => self.p_of(q, t),
             hir::Pat::Int(v) => {
                 let x = int_value(*v, t);
                 P::C(Ctor::Range(x, x), Vec::new())
@@ -470,7 +470,7 @@ impl FnChecker<'_> {
                 kids.extend(slots.iter().zip(hps).enumerate().filter_map(|(k, (a, h))| a.map(|a| (k, a, h, ts.get(k).cloned().unwrap_or(Type::Error)))));
             }
             // `x @ p` (milestone Q2): p's, at the same place.
-            (ast::PatKind::At(_, a), hir::Pat::At(_, h)) => return self.nested_ors(a, h, t, path, out),
+            (ast::PatKind::At(_, a), hir::Pat::At(_, _, h)) => return self.nested_ors(a, h, t, path, out),
             (ast::PatKind::Struct { fields, .. }, hir::Pat::Struct(hps)) => {
                 let Type::Struct(id) = t else { return };
                 let def = &self.g.structs[*id];

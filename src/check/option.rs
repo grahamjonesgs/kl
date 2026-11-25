@@ -523,12 +523,12 @@ impl FnChecker<'_> {
             Builtin::Result => {
                 let et = self.g.enums[sid].variants[1].fields[0].clone();
                 let e = self.declare_hidden("error$", et.clone(), false, span);
-                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
+                (hir::Pat::Variant(bad, vec![hir::Pat::Bind(e, hir::BindMode::Value)]), vec![hir::Expr { kind: H::Local(e), ty: et, span }])
             }
         };
         let back = hir::Expr { kind: H::Variant(rid, bad, back), ty: ret, span };
         let early = hir::Expr { kind: H::Return(Some(Box::new(back))), ty: Type::Never, span };
-        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v)])], guard: None, body: value }, hir::Arm { pats: vec![bad_pat], guard: None, body: early }];
+        let arms = vec![hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value }, hir::Arm { pats: vec![bad_pat], guard: None, body: early }];
         hir::Expr { kind: H::Match(Box::new(s), arms), ty: t, span }
     }
 
@@ -634,7 +634,7 @@ impl FnChecker<'_> {
                 };
                 let ot = other_ty.clone().unwrap();
                 let id = self.declare_hidden("failed$", ot.clone(), false, span);
-                other_pat = hir::Pat::Variant(other, vec![hir::Pat::Bind(id)]);
+                other_pat = hir::Pat::Variant(other, vec![hir::Pat::Bind(id, hir::BindMode::Value)]);
                 let sep = hir::Expr { kind: H::Str(b": ".to_vec()), ty: Type::Str, span: name.span };
                 let val = hir::Expr { kind: H::Local(id), ty: ot, span: name.span };
                 hir::Expr { kind: H::Print(vec![msg, sep, val], hir::PrintTo::Panic(0b100)), ty: Type::Never, span: name.span }
@@ -657,7 +657,7 @@ impl FnChecker<'_> {
         let v = self.declare_hidden("value$", t.clone(), false, span);
         let value = hir::Expr { kind: H::Local(v), ty: t.clone(), span };
         let arms = vec![
-            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v)])], guard: None, body: value },
+            hir::Arm { pats: vec![hir::Pat::Variant(good, vec![hir::Pat::Bind(v, hir::BindMode::Value)])], guard: None, body: value },
             hir::Arm { pats: vec![other_pat], guard: None, body: otherwise },
         ];
         hir::Expr { kind: H::Match(Box::new(recv), arms), ty: t, span }

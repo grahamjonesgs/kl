@@ -5856,6 +5856,47 @@ What was built:
   - Tests: tests/fail/generics_syntax, generics_decl; fmt_tests.rs
     `user_generics`; tests/fail/option_types no longer expects "Kl has no
     generics of its own".
+- **The merge point**: quick2 (Q2, reviewed, 630a865) merged into
+  `generics` before U2, on the coordinator's word, before its board run
+  and its merge into main (main is merged again before U7). With it:
+  `Range` and `RangeInclusive` can't name a type parameter; a
+  `Range<T>` of a type parameter is a type (stored and passed; `subst`,
+  `type_name`, `has_param` and the expansion test see through it); D14's
+  refusals cover Q2's layouts: a generic union, bitfields on a generic
+  struct and `#[repr(packed(N))]` on one are refused.
+- **U2, explicit decisions and shared predicates** (no program's IR
+  changes; tests/ir.sums untouched):
+  - `hir::BindMode` in `Pat::Bind(local, mode)` and `Pat::At(local, mode,
+    p)`, written by check.rs `bind_name` (`Value`; `Address` for a part
+    owning memory through a view, bound as `*const T`; `View` for an
+    owner lent, a str of a String, a slice of a `[dyn]`, the pointer of a
+    box) and by the patterns check/option.rs and the main and test
+    wrappers make (`Value`); lower.rs `bind_parts` and `bind_whole` follow
+    it (D33).
+  - The audit of lower.rs for decisions taken from two types: the binding
+    modes were the only ones. Casts relate their two types, but both are
+    scalars and no `as` involves a type parameter (refused in U3); the
+    lending conversions (`H::Retype`, `H::Slice` of a growable) and the
+    choice of `H::Binary`/`H::Equal`/`H::Order` are the checker's,
+    written in the tree; everything else is lowered from one type.
+  - The reachability walk moved from lower.rs (`lowered`) into mono.rs
+    (`reached`), run at the end of `check` (`Program::reached`), which
+    lower.rs reads.
+  - check/ops.rs: the shared predicates `copies`, `clonable` (with
+    `holds_file`), `comparable` (with `holds_union`, types.rs
+    `compares_raw`), `comparable_total`, `orderable`, `orderable_total`,
+    `printable_top`, `printable_inside`, `storable_arg`, each giving why a
+    type fails and asking a parameter's bounds, and `satisfies` (a bound's
+    predicate). The operations call them for their operands: `==`/`!=`,
+    `<` and the sequence orders, `clone`, `print`/`format`/`os.eprint`,
+    `append` to a String, `assert_eq`/`assert_ne`, and names.rs
+    `type_arg_ok`; every message for a concrete type is unchanged.
+  - `==` on a value holding a raw slice by value, at any depth, needs
+    `unsafe` (M1, D29): "can't compare a value holding a raw slice (it
+    compares what the slice points to) outside an `unsafe` block". No
+    program of the corpus is refused. tests/fail/raw_eq_nested.
+  - D15 dropped: Q2's heap aligns types beyond 8 bytes, so an
+    over-aligned type argument is accepted.
 
 Decisions taken while building (decided by Claude, for Graham to review):
 
@@ -5872,9 +5913,18 @@ Decisions taken while building (decided by Claude, for Graham to review):
   names.rs** (`Globals::type_arg_ok`), where the type is resolved; U3's
   check/generic.rs calls the same function for inferred arguments, so one
   function decides it (§23.10 named it check/generic.rs `type_arg_ok`).
+  The predicate itself is check/ops.rs `storable_arg` (U2).
+- **D33. Three binding modes, not two**: `Value`, `Address` and `View`
+  (an owner matched through a view, bound as the view it lends: a str of
+  a String, a slice of a `[dyn]`, a `box`'s pointer). §23.4 named
+  `Value | Address`; but Q2's `x @ p` binds the whole value either as a
+  copy of the value already loaded or as the lent view read at its
+  address, and telling the two apart without a third mode means comparing
+  the local's type with the value's again, or changing the IR of `@`
+  patterns (an extra load).
 
-Status: U1 built on branch `generics`. Next: the merge point (main with
-Q2 merged in), then U2–U7.
+Status: U1 and U2 built on branch `generics`, quick2 merged in. Next:
+U3–U7 (main merged again before U7, once Q2 is on it).
 
 ## 24. Milestone Q2: quick wins 2
 

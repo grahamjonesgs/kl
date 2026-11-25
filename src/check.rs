@@ -23,6 +23,7 @@ mod convert;
 mod coverage;
 mod float;
 pub use float::{F64_CONSTS, F64_INT_CONSTS};
+pub mod ops;
 mod option;
 mod range_values;
 mod ranges;
@@ -289,7 +290,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new() };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -298,6 +299,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if diags.has_errors() {
         return None;
     }
+    // What the build reaches, which lower.rs lowers (milestone U).
+    let mut prog = prog;
+    prog.reached = crate::mono::reached(&prog, opts.test);
     Some(prog)
 }
 
@@ -1351,7 +1355,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
     let err_body = ex(H::Block(hir::Block { stmts, tail: Some(Box::new(ex(H::Int(1), i32t.clone()))), ty: i32t.clone() }), i32t.clone());
     let arms = vec![
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Int(0), i32t.clone()) },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e)])], guard: None, body: err_body },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: err_body },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(main_id, Vec::new(), Vec::new()), rty)), arms), i32t.clone());
     hir::Func {
@@ -1392,7 +1396,7 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
     let fail = ex(H::Print(values, hir::PrintTo::Panic(0b010)), Type::Never);
     let arms = vec![
         hir::Arm { pats: vec![hir::Pat::Variant(0, vec![hir::Pat::Wild])], guard: None, body: ex(H::Block(hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit }), Type::Unit) },
-        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e)])], guard: None, body: fail },
+        hir::Arm { pats: vec![hir::Pat::Variant(1, vec![hir::Pat::Bind(e, hir::BindMode::Value)])], guard: None, body: fail },
     ];
     let m = ex(H::Match(Box::new(ex(H::Call(id, Vec::new(), Vec::new()), rty)), arms), Type::Unit);
     hir::Func {
@@ -2623,15 +2627,17 @@ impl FnChecker<'_> {
             }
             "clone" => {
                 let x = self.expr(&args[0], None);
+                // What `clone` takes (check/ops.rs `clonable`).
+                let why = if x.ty.contains_error() { Ok(()) } else { ops::clonable(&x.ty, &self.g.defs(), self.g.os_module().is_some()) };
                 // (An `Option` or `Result` of a view is a view too.)
-                if crate::types::view_like(&x.ty, &self.g.defs()) {
+                if why == Err(ops::Why::View) {
                     let msg = format!("`clone` copies an owner, and {} is a view: assignment already copies it", crate::names::a_type(&self.show(&x.ty)));
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "to copy what a view points to, read it (`*p`), or append a str to a String"));
                     return err_expr(span);
                 }
                 // Milestone S: a copy of an os.File would close its
                 // descriptor a second time.
-                if self.g.os_module().is_some() && self.holds_file(&x.ty, &mut Vec::new()) {
+                if why == Err(ops::Why::File) {
                     let what = self.show(&x.ty).to_string();
                     let msg = if what == "os.File" {
                         "`clone` can't copy an os.File: the copy would have the same file descriptor, closed twice".to_string()
@@ -2639,6 +2645,10 @@ impl FnChecker<'_> {
                         format!("`clone` can't copy {}: it holds an os.File, whose copy would have the same file descriptor, closed twice", crate::names::a_type(&what))
                     };
                     self.diags.push(Diag::error(args[0].span, msg).note(None, "an os.File is the one owner of its open file; lend it (`*os.File`) instead, or open the file again"));
+                    return err_expr(span);
+                }
+                if let Err(w @ ops::Why::Bound(..)) = why {
+                    self.missing_bound(&w, "`clone`", args[0].span);
                     return err_expr(span);
                 }
                 let t = x.ty.clone();
@@ -2681,8 +2691,14 @@ impl FnChecker<'_> {
                             self.expr_as(a, &t)
                         }
                         // A String: values are formatted like `print`
-                        // (any value, milestone P).
-                        Some(_) => self.expr(a, None),
+                        // (any value, milestone P; check/ops.rs).
+                        Some(_) => {
+                            let x = self.expr(a, None);
+                            if let Err(w) = ops::printable_top(&x.ty, &self.g.defs()) {
+                                self.missing_bound(&w, "`append` to a String", a.span);
+                            }
+                            x
+                        }
                         None => self.expr(a, None),
                     });
                 }
@@ -4178,7 +4194,7 @@ impl FnChecker<'_> {
                     return err_expr(span);
                 }
                 let ok = match op {
-                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => t.is_int() || t == Type::F64,
+                    BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => ops::orderable(&t, &self.g.defs()).is_ok(),
                     BinOp::And | BinOp::Or | BinOp::Xor => t.is_int() || t == Type::Bool,
                     _ => t.is_int() || t == Type::F64,
                 };
@@ -4206,11 +4222,12 @@ impl FnChecker<'_> {
         if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
             return err_expr(span);
         }
-        if matches!(a.ty, Type::Slice(_, View::Raw)) || matches!(b.ty, Type::Slice(_, View::Raw)) {
+        let defs = self.g.defs();
+        if ops::orderable(&a.ty, &defs) == Err(ops::Why::RawSlice) || ops::orderable(&b.ty, &defs) == Err(ops::Why::RawSlice) {
             self.raw_needs_unsafe(span, "compare what a raw slice points to");
         }
         match seq_elem(&a.ty, &b.ty) {
-            Some(e) if e.is_int() => hir::Expr { kind: H::Order(op, Box::new(a), Box::new(b)), ty: Type::Bool, span },
+            Some(_) if ops::orderable(&a.ty, &self.g.defs()) != Err(ops::Why::NotOrdered) => hir::Expr { kind: H::Order(op, Box::new(a), Box::new(b)), ty: Type::Bool, span },
             Some(e) => {
                 let msg = format!("operator `{}` can't be applied to {} (its elements are {})", op.symbol(), self.show(&a.ty), self.show(&e));
                 self.diags.push(Diag::error(span, msg).note(None, ORDER_NOTE));
@@ -4248,8 +4265,17 @@ impl FnChecker<'_> {
         if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
-        if matches!(a.ty, Type::Slice(_, View::Raw)) || matches!(b.ty, Type::Slice(_, View::Raw)) {
-            self.raw_needs_unsafe(span, "compare what a raw slice points to");
+        // A raw slice compared by value, at any depth (milestone U, D29),
+        // reads memory the program can't vouch for (check/ops.rs).
+        let defs = self.g.defs();
+        let raw = |t: &Type| crate::types::compares_raw(t, &defs);
+        if raw(&a.ty) || raw(&b.ty) {
+            let what = if matches!(a.ty, Type::Slice(_, View::Raw)) || matches!(b.ty, Type::Slice(_, View::Raw)) {
+                "compare what a raw slice points to"
+            } else {
+                "compare a value holding a raw slice (it compares what the slice points to)"
+            };
+            self.raw_needs_unsafe(span, what);
         }
         let seq = seq_elem(&a.ty, &b.ty);
         // Comparing only reads: types that differ only in `const` compare.
@@ -4270,6 +4296,11 @@ impl FnChecker<'_> {
         if self.union_compare(&a.ty, op.symbol(), span) {
             return err_expr(span);
         }
+        // A type parameter compared needs `PartialEq` (milestone U).
+        if let Err(w @ ops::Why::Bound(..)) = ops::comparable(&a.ty, &self.g.defs()) {
+            self.missing_bound(&w, "`==`", span);
+            return err_expr(span);
+        }
         if a.ty == Type::Unit {
             // `()` has one value (milestone S): both sides run, and are equal.
             let stmts = vec![hir::Stmt::Expr(a), hir::Stmt::Expr(b)];
@@ -4283,24 +4314,16 @@ impl FnChecker<'_> {
         mk(H::Equal(op == BinOp::Ne, Box::new(a), Box::new(b)))
     }
 
-    /// Does a value of type `t` hold an os.File (milestone S), in a field,
-    /// an element, a variant or a box?
-    fn holds_file(&self, t: &Type, seen: &mut Vec<Type>) -> bool {
-        if seen.contains(t) {
-            return false;
-        }
-        match t {
-            Type::Struct(id) if self.g.structs[*id].name == "os.File" => true,
-            Type::Struct(id) => {
-                seen.push(t.clone());
-                self.g.structs[*id].fields.iter().any(|(_, f)| self.holds_file(f, seen))
-            }
-            Type::Tagged(id) => {
-                seen.push(t.clone());
-                self.g.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| self.holds_file(f, seen)))
-            }
-            Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => self.holds_file(e, seen),
-            _ => false,
+    /// A type parameter without the bound `what` needs (milestone U): the
+    /// error at `span`. (Check/generic.rs words it fully from U3 on.)
+    pub(super) fn missing_bound(&mut self, w: &ops::Why, what: &str, span: Span) {
+        if let ops::Why::Bound(p, b) = w {
+            let n = self.g.params[*p].name.clone();
+            self.diags.push(
+                Diag::error(span, format!("{what} on a `{n}` needs `{n}: {}`", b.name()))
+                    .note(Some(self.g.params[*p].span), format!("`{n}` is declared here"))
+                    .note(None, "a generic function may do with a `T` only what its bounds allow, so that every type its callers give works"),
+            );
         }
     }
 
@@ -5170,6 +5193,13 @@ impl FnChecker<'_> {
                 _ => (hir::PrintTo::Out, Type::Unit),
             };
             let out: Vec<hir::Expr> = args.iter().map(|a| self.expr(a, None)).collect();
+            // Any value prints (check/ops.rs `printable_top`).
+            let what = format!("`{name}`");
+            for (x, a) in out.iter().zip(args) {
+                if let Err(w) = ops::printable_top(&x.ty, &self.g.defs()) {
+                    self.missing_bound(&w, &what, a.span);
+                }
+            }
             return hir::Expr { kind: H::Print(out, to), ty, span };
         }
         if matches!(name, "assert" | "assert_eq" | "assert_ne") {
@@ -5414,7 +5444,7 @@ impl FnChecker<'_> {
             let whole: Vec<(LocalId, Type)> = if arm.guard.is_some() {
                 pats.iter()
                     .filter_map(|p| match p {
-                        hir::Pat::At(x, _) => Some(*x),
+                        hir::Pat::At(x, _, _) => Some(*x),
                         _ => None,
                     })
                     .filter_map(|x| {
@@ -5516,7 +5546,10 @@ impl FnChecker<'_> {
         };
         match &p.kind {
             ast::PatKind::Wild => hir::Pat::Wild,
-            ast::PatKind::Bind(id) => hir::Pat::Bind(self.bind_name(id, ty, skip, multi, top, seen, false)),
+            ast::PatKind::Bind(id) => {
+                let (x, mode) = self.bind_name(id, ty, skip, multi, top, seen, false);
+                hir::Pat::Bind(x, mode)
+            }
             // `x @ p` (milestone Q2): x is bound as a name there would be
             // (a view of the value when matched through a view, even the
             // whole one); p's names too, but not an owner part as well as
@@ -5533,7 +5566,7 @@ impl FnChecker<'_> {
                 if demoted {
                     self.bind_view = Some(View::Const);
                 }
-                let x = self.bind_name(id, ty, skip, multi, top, seen, true);
+                let (x, mode) = self.bind_name(id, ty, skip, multi, top, seen, true);
                 let inner = self.sub_pattern(q, ty, skip, multi, top, seen);
                 self.bind_view = saved;
                 let is_view = |t: &Type| matches!(t, Type::Ptr(_, View::Const | View::Mut) | Type::Slice(_, View::Const | View::Mut) | Type::Str);
@@ -5561,7 +5594,7 @@ impl FnChecker<'_> {
                         );
                     }
                 }
-                hir::Pat::At(x, Box::new(inner))
+                hir::Pat::At(x, mode, Box::new(inner))
             }
             // A range of integers (milestone Q2).
             ast::PatKind::Range { lo, hi, inclusive } => self.range_pattern(lo.as_deref(), hi.as_deref(), *inclusive, ty, skip, p.span),
@@ -5806,7 +5839,7 @@ impl FnChecker<'_> {
     /// A name bound by a pattern (a plain one, or the `x` of `x @ p`:
     /// `at`), declared in the current scope with the type it gets there.
     #[allow(clippy::too_many_arguments)]
-    fn bind_name(&mut self, id: &ast::Ident, ty: &Type, skip: bool, multi: bool, top: bool, seen: &mut Vec<String>, at: bool) -> LocalId {
+    fn bind_name(&mut self, id: &ast::Ident, ty: &Type, skip: bool, multi: bool, top: bool, seen: &mut Vec<String>, at: bool) -> (LocalId, hir::BindMode) {
         if multi {
             self.error(id.span, "a pattern with `|` alternatives can't bind names; use `_`");
         }
@@ -5825,6 +5858,8 @@ impl FnChecker<'_> {
             }
         }
         let owning = !skip && crate::types::owns(ty, &self.g.defs());
+        // How the value is bound (milestone U, D22): lowering follows this.
+        let mut mode = hir::BindMode::Value;
         let lty = match self.bind_view {
             _ if skip => Type::Error,
             Some(_) if top && owning && !at => {
@@ -5836,13 +5871,17 @@ impl FnChecker<'_> {
                 ty.clone()
             }
             // A part that owns memory, matched through a view: a
-            // view of it.
-            Some(v) if owning => view_of(ty, v),
+            // view of it: an owner's lent view (`view_of`), or the part's
+            // address.
+            Some(v) if owning => {
+                mode = if ty.is_owner() { hir::BindMode::View } else { hir::BindMode::Address };
+                view_of(ty, v)
+            }
             _ => ty.clone(),
         };
         let local = self.declare(&id.name, lty, false, id.span);
         self.local_info[local].kind = LocalKind::Pattern;
-        local
+        (local, mode)
     }
 
     /// The pattern `Name { a, b: p, .. }` against a value of type `ty`.

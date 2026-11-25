@@ -494,6 +494,34 @@ pub fn compares_f64(t: &Type, d: &Defs) -> bool {
     go(t, d, &mut Vec::new())
 }
 
+/// Does comparing two values of type `t` with `==` read through a raw
+/// slice (milestone U's M1, D29): is it one, or does it hold one by value
+/// at any depth, in a field, an element, a payload or the contents of a
+/// slice or `[dyn]`? `==` compares a raw slice by content, reading memory
+/// the program can't vouch for, so it needs `unsafe` wherever it is. (A
+/// pointer or `box` compares by address: what it points to doesn't count.)
+pub fn compares_raw(t: &Type, d: &Defs) -> bool {
+    fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
+        if seen.contains(t) {
+            return false;
+        }
+        match t {
+            Type::Slice(_, View::Raw) => true,
+            Type::Array(e, _) | Type::Slice(e, _) | Type::Dyn(e) => go(e, d, seen),
+            Type::Struct(id) => {
+                seen.push(t.clone());
+                d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen))
+            }
+            Type::Tagged(id) => {
+                seen.push(t.clone());
+                d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen)))
+            }
+            _ => false,
+        }
+    }
+    go(t, d, &mut Vec::new())
+}
+
 /// Does `t`'s layout use `#[repr(packed)]` or `#[repr(align(N))]`
 /// anywhere (milestone H)? Such a value can't be passed to C by value
 /// (cabi.rs), only through a pointer.

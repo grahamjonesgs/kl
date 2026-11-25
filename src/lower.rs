@@ -158,46 +158,6 @@ fn func_symbol(name: &str) -> String {
     }
 }
 
-/// Which functions to lower: every function, handler and C declaration,
-/// and the methods and associated functions (milestone R, keyed with
-/// `::`) that they refer to, directly or through other methods, or that
-/// a top-level variable's value does. A library's methods a program
-/// doesn't use cost nothing, and the IR of a program that uses no
-/// methods is what it was before methods existed. The same for klc's
-/// libraries' functions that take or return an f64 (milestone N,
-/// `Program::lazy`): only when reached.
-fn lowered(prog: &Program, test: bool) -> Vec<bool> {
-    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !prog.lazy.get(i).copied().unwrap_or(false)).collect();
-    // The tests (milestone P) only in the test program (`klc test`).
-    for t in &prog.tests {
-        keep[t.func] = test && !t.library;
-        keep[t.run] = test && !t.library;
-    }
-    let mut todo: Vec<usize> = (0..prog.funcs.len()).filter(|&i| keep[i]).collect();
-    let mut found: Vec<usize> = Vec::new();
-    for gl in &prog.globals {
-        crate::own::walk_expr(&gl.init, &mut |e| called(e, &mut found), &mut |_| {});
-    }
-    loop {
-        for f in found.drain(..) {
-            if !keep[f] {
-                keep[f] = true;
-                todo.push(f);
-            }
-        }
-        let Some(id) = todo.pop() else { break };
-        crate::own::walk_block(&prog.funcs[id].body, &mut |e| called(e, &mut found), &mut |_| {});
-    }
-    keep
-}
-
-/// The function `e` calls or refers to, if any.
-fn called(e: &hir::Expr, out: &mut Vec<usize>) {
-    if let H::Call(f, _, _) | H::FuncRef(f, _) = &e.kind {
-        out.push(*f);
-    }
-}
-
 /// With `test`, the test program of `klc test` (milestone P): its tests are
 /// lowered, and the C entry runs the one the runtime's `kl_test_index`
 /// names instead of `main`.
@@ -261,7 +221,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let _ = writeln!(m.globals, "@kl.g.{} = internal {kind} {ll} {v}{section}{al}{dbg}", gl.name);
     }
     let baremetal = target == Target::KlausscpuNone;
-    let keep = lowered(prog, test);
+    // What the build reaches (mono.rs, milestone U).
+    let keep = &prog.reached;
     let mut funcs = String::new();
     // C functions (`extern fn`), each declared once, and the C wrappers of
     // `export fn`s (milestone F).
@@ -4641,7 +4602,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let c = self.tag_const(id, *vi);
                 self.val(format!("icmp eq i{bits} {tag}, {c}"))
             }
-            hir::Pat::Wild | hir::Pat::Bind(_) => "true".into(),
+            hir::Pat::Wild | hir::Pat::Bind(..) => "true".into(),
             hir::Pat::Struct(_) | hir::Pat::Str(_) | hir::Pat::Or(_) | hir::Pat::Range(..) | hir::Pat::At(..) => unreachable!("nested patterns are lowered by match_nested"),
         }
     }
@@ -4757,9 +4718,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             me.start(&ok);
         };
         match p {
-            hir::Pat::Wild | hir::Pat::Bind(_) => {}
+            hir::Pat::Wild | hir::Pat::Bind(..) => {}
             // `x @ q` (milestone Q2): q's test.
-            hir::Pat::At(_, q) => self.pat_branch(q, v, t, fail, span),
+            hir::Pat::At(_, _, q) => self.pat_branch(q, v, t, fail, span),
             // A range (milestone Q2): a compare at each end that isn't the
             // type's limit.
             hir::Pat::Range(lo, hi) => {
@@ -4825,7 +4786,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let k = self.tag_const(id, *vi);
                 let c = self.val(format!("icmp eq i{bits} {tag}, {k}"));
                 test(self, c);
-                if ps.iter().all(|q| matches!(q, hir::Pat::Wild | hir::Pat::Bind(_))) {
+                if ps.iter().all(|q| matches!(q, hir::Pat::Wild | hir::Pat::Bind(..))) {
                     return;
                 }
                 let ell = self.llty(t);
@@ -4835,7 +4796,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let vty = self.payload_ty(id, *vi);
                 let ftys = self.m.prog.enums[id].variants[*vi].fields.clone();
                 for (i, q) in ps.iter().enumerate() {
-                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
+                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(..)) {
                         continue;
                     }
                     let fi = self.m.payload_field_idx(&ftys, i);
@@ -4849,7 +4810,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let a = v.clone().m();
                 let ftys: Vec<Type> = self.m.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
                 for (i, q) in ps.iter().enumerate() {
-                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(_)) {
+                    if matches!(q, hir::Pat::Wild | hir::Pat::Bind(..)) {
                         continue;
                     }
                     let fp = self.field_ptr(t, &a, i);
@@ -4863,15 +4824,15 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy the values a pattern binds into their locals.
     fn bind(&mut self, p: &hir::Pat, v: &Val, sty: &Type) {
         match p {
-            hir::Pat::Bind(id) => {
+            hir::Pat::Bind(id, _) => {
                 let slot = self.slots[*id].clone();
                 self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
             }
             // `x @ q` (milestone Q2): the whole value, as a name, then q's.
-            hir::Pat::At(id, q) => {
+            hir::Pat::At(id, mode, q) => {
                 let addr = if let Val::M(a) = v { Some(a.clone()) } else { None };
-                self.bind_whole(*id, v, sty, addr);
+                self.bind_whole(*id, *mode, v, addr);
                 self.bind(q, v, sty);
             }
             _ => self.bind_parts(p, v, sty),
@@ -4883,17 +4844,17 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// matched through a view, a view of it (as `bind_parts` binds a part:
     /// the address of an aggregate; a str of a String, a slice of a
     /// `[dyn]`, the pointer of a box).
-    fn bind_whole(&mut self, id: hir::LocalId, v: &Val, t: &Type, addr: Option<String>) {
+    /// The checker chose how (`mode`, milestone U): lowering never compares
+    /// the local's type with the value's.
+    fn bind_whole(&mut self, id: hir::LocalId, mode: hir::BindMode, v: &Val, addr: Option<String>) {
         let lt = self.f.locals[id].ty.clone();
         if lt == Type::Unit {
             return;
         }
-        let by_address = matches!(lt, Type::Ptr(..)) && !matches!(t, Type::Ptr(..));
-        let fv = match addr {
-            _ if lt == *t => v.clone(),
-            Some(a) if by_address => Val::S(a),
-            Some(a) => self.load(&lt, a),
-            None => v.clone(),
+        let fv = match (mode, addr) {
+            (hir::BindMode::Value, _) | (_, None) => v.clone(),
+            (hir::BindMode::Address, Some(a)) => Val::S(a),
+            (hir::BindMode::View, Some(a)) => self.load(&lt, a),
         };
         let slot = self.slots[id].clone();
         self.declare_var(id);
@@ -4930,22 +4891,24 @@ impl<'a, 'm> FnLower<'a, 'm> {
         for (i, q) in ps.iter().enumerate() {
             match q {
                 // `x @ p` (milestone Q2): x as a name here, then p's names.
-                hir::Pat::At(local, inner) => {
+                hir::Pat::At(local, mode, inner) => {
                     let fp = part(self, i);
                     let fv = self.load(&ftys[i], fp.clone());
-                    self.bind_whole(*local, &fv, &ftys[i], Some(fp));
+                    self.bind_whole(*local, *mode, &fv, Some(fp));
                     self.bind(inner, &fv, &ftys[i]);
                 }
-                hir::Pat::Bind(local) => {
+                hir::Pat::Bind(local, mode) => {
                     if self.f.locals[*local].ty == Type::Unit {
                         continue; // `Ok(x)` of a `()` (milestone S)
                     }
                     let fp = part(self, i);
                     let ft = self.f.locals[*local].ty.clone();
-                    // A value bound as a pointer to it (an aggregate holding
-                    // owners, matched through a view): its address.
-                    let by_address = matches!(ft, Type::Ptr(..)) && !matches!(ftys[i], Type::Ptr(..));
-                    let fv = if by_address { Val::S(fp) } else { self.load(&ft, fp) };
+                    // As the checker chose (milestone U): a value bound as
+                    // a pointer to it (an aggregate holding owners, matched
+                    // through a view) is its address; otherwise the
+                    // local's type is read there (the value, or the view an
+                    // owner lends).
+                    let fv = if *mode == hir::BindMode::Address { Val::S(fp) } else { self.load(&ft, fp) };
                     let slot = self.slots[*local].clone();
                     self.declare_var(*local);
                     self.store(&ft, fv, &slot);
