@@ -16,7 +16,9 @@ use crate::hir::{self, ExprKind as H, Program};
 /// `Program::lazy`): only when reached. With `test`, the test program of
 /// `klc test` (milestone P), whose tests are reached too.
 pub fn reached(prog: &Program, test: bool) -> Vec<bool> {
-    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !prog.lazy.get(i).copied().unwrap_or(false)).collect();
+    // (Never a template, nor an instance but where a call reaches it,
+    // milestone U.)
+    let mut keep: Vec<bool> = prog.funcs.iter().enumerate().map(|(i, f)| !f.name.contains("::") && !prog.lazy.get(i).copied().unwrap_or(false) && f.tparams.is_empty() && f.inst.is_none()).collect();
     // The tests (milestone P) only in the test program (`klc test`).
     for t in &prog.tests {
         keep[t.func] = test && !t.library;
@@ -46,3 +48,516 @@ fn called(e: &hir::Expr, out: &mut Vec<usize>) {
         out.push(*f);
     }
 }
+
+// ---- instances (milestone U) ---------------------------------------------
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::diag::{Diag, Diags, Span};
+use crate::hir::{Block, Expr, FuncId, Stmt};
+use crate::types::{Defs, Form, ParamId, Type};
+
+/// The deepest a type argument may nest, and its longest name (Rust's
+/// `type_length_limit`): a backstop for chains of calls the
+/// expansive-cycle test can't bound (plan §23.6).
+const MAX_DEPTH: usize = 32;
+const MAX_NAME: usize = 1024;
+
+/// Make the instances of the generic functions the program reaches from
+/// its roots (its tests too, so that every consumer of `check` gets the
+/// same diagnostics), each `(function, type arguments)` once, in the order
+/// first reached (plan §23.6): a copy of the template with its types
+/// substituted and the nodes that depend on them chosen again. Calls of
+/// generic functions become calls of instances.
+pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
+    if prog.params.is_empty() {
+        return;
+    }
+    let roots: Vec<FuncId> = (0..prog.funcs.len()).filter(|&i| prog.funcs[i].tparams.is_empty()).collect();
+    let first = prog.funcs.len();
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new() };
+    while let Some(id) = m.todo.pop_front() {
+        let mut body = std::mem::replace(&mut prog.funcs[id].body, Block { stmts: Vec::new(), tail: None, ty: Type::Unit });
+        m.calls_in_block(prog, &mut body, id, diags);
+        prog.funcs[id].body = body;
+    }
+    if cfg!(debug_assertions) && !diags.has_errors() {
+        recheck(prog, first, diags);
+    }
+}
+
+/// The differential recheck of the instances (milestone U, D19 as built,
+/// D35), in debug builds of klc only: each instance must pass own.rs and
+/// borrow.rs as code written by hand would, and its tree must be one
+/// lowering can take: no type parameter left, a binding by address only
+/// into a pointer to the value's type, `==`/`<` of scalars normalized. Any
+/// failure is a klc bug, reported as an internal error.
+fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
+    let ids: Vec<FuncId> = (first..prog.funcs.len()).collect();
+    let mut inner = Diags::default();
+    crate::own::check_funcs(prog, &ids, &mut inner);
+    crate::borrow::check_funcs(prog, &ids, &mut inner);
+    let d = prog.defs();
+    for &id in &ids {
+        let f = &prog.funcs[id];
+        let name = f.sym.as_ref().map_or_else(|| f.name.clone(), |s| s.1.clone());
+        let mut bad: Vec<(Span, String)> = Vec::new();
+        for l in &f.locals {
+            if crate::types::has_param(&l.ty, &d) || !laid_out(&l.ty, &d, &mut Vec::new()) {
+                bad.push((l.span, format!("the local `{}` ({}) still has a type parameter", l.name, crate::types::type_name(&l.ty, d, Form::Shown))));
+            }
+        }
+        crate::own::walk_block(&f.body, &mut |e| {
+            if crate::types::has_param(&e.ty, &d) || !laid_out(&e.ty, &d, &mut Vec::new()) {
+                bad.push((e.span, format!("an expression's type ({}) still has a type parameter", crate::types::type_name(&e.ty, d, Form::Shown))));
+            }
+            let block_ty = match &e.kind {
+                H::If(_, b, _) | H::While(_, b) | H::Loop(b) | H::Block(b) | H::ForRange(_, _, _, _, b) | H::ForEach(_, _, b) => Some(&b.ty),
+                _ => None,
+            };
+            if block_ty.is_some_and(|t| !laid_out(t, &d, &mut Vec::new())) {
+                bad.push((e.span, "a block's type still has a type parameter".into()));
+            }
+            match &e.kind {
+                H::Equal(_, a, _) if scalar(&a.ty) => bad.push((e.span, "an `H::Equal` of scalars".into())),
+                H::Order(_, a, _) if a.ty.is_int() || a.ty == Type::F64 => bad.push((e.span, "an `H::Order` of scalars".into())),
+                H::LayoutOf(..) => bad.push((e.span, "an `H::LayoutOf` left".into())),
+                H::Call(_, ts, _) | H::FuncRef(_, ts) if !ts.is_empty() => bad.push((e.span, "a call with type arguments left".into())),
+                H::Match(s, arms) => {
+                    for a in arms {
+                        for p in &a.pats {
+                            check_modes(p, &s.ty, f, &d, &mut bad);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }, &mut |_| {});
+        for (span, what) in bad {
+            diags.push(Diag::error(span, format!("klc bug: the instance `{name}` fails a check its generic body passed: {what}")));
+        }
+    }
+    for e in inner.list.iter().filter(|e| !e.warning) {
+        diags.push(Diag::error(e.span, format!("klc bug: an instance fails a check its generic body passed: {}", e.msg)));
+    }
+}
+
+/// Can type `t` be laid out: no type parameter in it, nor in the fields
+/// and payloads of the structs and enums it holds?
+fn laid_out(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
+    if seen.contains(t) {
+        return true;
+    }
+    seen.push(t.clone());
+    match t {
+        Type::Param(_) => false,
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => laid_out(e, d, seen),
+        Type::Fn(ps, r) => ps.iter().all(|p| laid_out(p, d, seen)) && laid_out(r, d, seen),
+        Type::Struct(id) => d.structs[*id].fields.iter().all(|(_, f)| laid_out(f, d, seen)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().all(|v| v.fields.iter().all(|f| laid_out(f, d, seen))),
+        _ => true,
+    }
+}
+
+/// A binding by address goes into a pointer to the value's own type; a
+/// binding by value into the value's type (pattern `p` on a value of
+/// type `t`).
+fn check_modes(p: &crate::hir::Pat, t: &Type, f: &crate::hir::Func, d: &Defs, bad: &mut Vec<(Span, String)>) {
+    use crate::hir::{BindMode, Pat};
+    let local_ok = |id: usize, mode: BindMode, part: &Type, bad: &mut Vec<(Span, String)>| {
+        let lt = &f.locals[id].ty;
+        let ok = match mode {
+            BindMode::Value => lt == part || part.is_flexible() || matches!(lt, Type::Unit | Type::Error),
+            BindMode::Address => matches!(lt, Type::Ptr(x, _) if **x == *part),
+            BindMode::View => part.is_owner(),
+        };
+        if !ok {
+            bad.push((f.locals[id].span, format!("`{}` is bound {mode:?} as {} from {}", f.locals[id].name, crate::types::type_name(lt, *d, Form::Shown), crate::types::type_name(part, *d, Form::Shown))));
+        }
+    };
+    match (p, t) {
+        (Pat::Bind(id, mode), t) => {
+            // (At the top, the scrutinee is bound whole: a copy.)
+            let _ = (id, mode, t);
+        }
+        (Pat::At(_, _, q), t) => check_modes(q, t, f, d, bad),
+        (Pat::Variant(vi, ps), Type::Tagged(eid)) => {
+            let fields = &d.enums[*eid].variants[*vi].fields;
+            for (q, ft) in ps.iter().zip(fields) {
+                part(q, ft, f, d, bad, &local_ok);
+            }
+        }
+        (Pat::Struct(ps), Type::Struct(sid)) => {
+            let fields: Vec<Type> = d.structs[*sid].fields.iter().map(|(_, t)| t.clone()).collect();
+            for (q, ft) in ps.iter().zip(&fields) {
+                part(q, ft, f, d, bad, &local_ok);
+            }
+        }
+        (Pat::Or(ps), t) => ps.iter().for_each(|q| check_modes(q, t, f, d, bad)),
+        _ => {}
+    }
+    fn part(q: &crate::hir::Pat, ft: &Type, f: &crate::hir::Func, d: &Defs, bad: &mut Vec<(Span, String)>, ok: &dyn Fn(usize, crate::hir::BindMode, &Type, &mut Vec<(Span, String)>)) {
+        match q {
+            crate::hir::Pat::Bind(id, mode) | crate::hir::Pat::At(id, mode, _) => {
+                ok(*id, *mode, ft, bad);
+                if let crate::hir::Pat::At(_, _, inner) = q {
+                    check_modes(inner, ft, f, d, bad);
+                }
+            }
+            _ => check_modes(q, ft, f, d, bad),
+        }
+    }
+}
+
+struct Mono {
+    insts: HashMap<(FuncId, Vec<Type>), FuncId>,
+    /// Functions whose calls of generic functions are still to be made
+    /// calls of instances, first in, first out.
+    todo: VecDeque<FuncId>,
+    /// Each instance: the function and the call that first made it.
+    made_by: HashMap<FuncId, (FuncId, Span)>,
+}
+
+impl Mono {
+    fn calls_in_block(&mut self, prog: &mut Program, b: &mut Block, at: FuncId, diags: &mut Diags) {
+        let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
+            let span = e.span;
+            match &mut e.kind {
+                H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
+                    let ts = std::mem::take(targs);
+                    if let Some(id) = self.instance(prog, *g, ts, at, span, diags) {
+                        *g = id;
+                    }
+                }
+                _ => {}
+            }
+        };
+        walk_block_mut(b, &mut |e| f(e, prog, diags));
+    }
+
+    /// The instance of function `g` for `targs`, made (and queued) when
+    /// new; None after an error (reported).
+    fn instance(&mut self, prog: &mut Program, g: FuncId, targs: Vec<Type>, at: FuncId, span: Span, diags: &mut Diags) -> Option<FuncId> {
+        if let Some(&id) = self.insts.get(&(g, targs.clone())) {
+            return Some(id);
+        }
+        let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params };
+        for t in &targs {
+            let name = crate::types::type_name(t, d, Form::Shown);
+            if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
+                let shown = if name.len() > 80 { format!("{}...", &name[..80]) } else { name };
+                diags.push(self.chain(prog, at, Diag::error(span, format!("this call would make an instance of `{}` with a type argument nested too deeply (`{shown}`)", crate::names::shown(&prog.funcs[g].name)))
+                    .note(None, format!("type arguments may nest {MAX_DEPTH} levels deep and be {MAX_NAME} characters long: a chain of generic calls that makes each type bigger never ends"))));
+                return None;
+            }
+        }
+        let mut f = prog.funcs[g].clone();
+        let map: Vec<(ParamId, Type)> = f.tparams.iter().copied().zip(targs.iter().cloned()).collect();
+        f.ret = crate::types::subst(&f.ret, &map, d);
+        for l in &mut f.locals {
+            l.ty = crate::types::subst(&l.ty, &map, d);
+        }
+        let mut errors: Vec<Diag> = Vec::new();
+        walk_block_mut(&mut f.body, &mut |e| subst_expr(e, &map, &d, &mut errors));
+        f.body.ty = crate::types::subst(&f.body.ty, &map, d);
+        // A value too large for any (1 TiB, plan §23.6): only an instance
+        // knows its size.
+        for l in &f.locals {
+            let (size, _) = crate::types::size_align(&l.ty, &d);
+            if size > crate::types::MAX_SIZE {
+                errors.push(Diag::error(l.span, format!("`{}` would be {} here, which is too large ({size} bytes; the limit is 1 TiB)", l.name, crate::types::type_name(&l.ty, d, Form::Shown))));
+            }
+        }
+        let shown = inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Shown);
+        let sym = (instance_symbol(&f.name, f.impl_tparams, &targs, &d), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol));
+        f.tparams = Vec::new();
+        f.inst = Some((g, targs.clone()));
+        f.sym = Some(sym);
+        let id = prog.funcs.len();
+        prog.funcs.push(f);
+        self.insts.insert((g, targs), id);
+        self.made_by.insert(id, (at, span));
+        self.todo.push_back(id);
+        for e in errors {
+            let e = e.note(None, format!("in the instance `{shown}`"));
+            diags.push(self.chain(prog, id, e));
+        }
+        Some(id)
+    }
+
+    /// Notes on `d` naming the chain of calls that made instance `id`
+    /// ("called from `main` at ..."), as Rust's post-monomorphization
+    /// errors.
+    fn chain(&self, prog: &Program, mut id: FuncId, mut d: Diag) -> Diag {
+        let mut n = 0;
+        while let Some(&(by, span)) = self.made_by.get(&id) {
+            let who = match &prog.funcs[by].sym {
+                Some((_, s)) => s.clone(),
+                None => crate::names::shown(&prog.funcs[by].name),
+            };
+            let what = match &prog.funcs[id].sym {
+                Some((_, s)) => s.clone(),
+                None => crate::names::shown(&prog.funcs[id].name),
+            };
+            d = d.note(Some(span), format!("`{what}` is made here, in `{who}`"));
+            id = by;
+            n += 1;
+            if n > 8 {
+                break;
+            }
+        }
+        d
+    }
+}
+
+/// How deeply type `t` nests.
+fn depth(t: &Type, d: &Defs) -> usize {
+    match t {
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => 1 + depth(e, d),
+        Type::Fn(ps, r) => 1 + ps.iter().chain(std::iter::once(&**r)).map(|x| depth(x, d)).max().unwrap_or(0),
+        Type::Struct(id) if d.structs[*id].tuple => 1 + d.structs[*id].fields.iter().map(|(_, f)| depth(f, d)).max().unwrap_or(0),
+        Type::Tagged(id) if d.enums[*id].generic.is_some() => 1 + d.enums[*id].generic.as_ref().unwrap().1.iter().map(|x| depth(x, d)).max().unwrap_or(0),
+        _ => match crate::types::generic_parts(t, d) {
+            Some((_, _, args)) => 1 + args.iter().map(|x| depth(x, d)).max().unwrap_or(0),
+            None => 0,
+        },
+    }
+}
+
+/// An instance's name: the template's key (`f`, `m.f`, `T::f`, `m.T::f`:
+/// no `<`, so splitting it is safe) with the `impl`'s arguments after the
+/// type and the function's own after its name: `max<i64>`,
+/// `Stack<i64>.push`, `util.max<geo.Point>`, `Pair<i64,str>.map_a<String>`.
+fn inst_name(key: &str, k: usize, targs: &[Type], d: &Defs, form: Form) -> String {
+    let args = |ts: &[Type]| {
+        if ts.is_empty() {
+            return String::new();
+        }
+        let sep = if form == Form::Symbol { "," } else { ", " };
+        format!("<{}>", ts.iter().map(|t| crate::types::type_name(t, *d, form)).collect::<Vec<_>>().join(sep))
+    };
+    match key.split_once("::") {
+        Some((ty, f)) => format!("{ty}{}.{f}{}", args(&targs[..k]), args(&targs[k..])),
+        None => format!("{key}{}", args(targs)),
+    }
+}
+
+/// An instance's symbol (quoted; D16): `"kl::max<i64>"`,
+/// `"kl.util::max<geo.Point>"`, `"kl::Stack<i64>.push"`,
+/// `"kl.coll::Stack<i64>.push"`. No other symbol has a `<`.
+fn instance_symbol(key: &str, k: usize, targs: &[Type], d: &Defs) -> String {
+    // `m.T::f` and `m.f`: the module, then the rest.
+    let head = key.split_once("::").map_or(key, |(ty, _)| ty);
+    let (module, local) = match head.split_once('.') {
+        Some((m, _)) => (Some(m), &key[m.len() + 1..]),
+        None => (None, key),
+    };
+    let name = inst_name(&local, k, targs, d, Form::Symbol);
+    match module {
+        Some(m) => format!("\"kl.{m}::{name}\""),
+        None => format!("\"kl::{name}\""),
+    }
+}
+
+/// Substitute the type arguments `map` in expression `e` (its children
+/// are walked by the caller), and choose again the nodes a generic body
+/// left to the instance (`normalize`, plan §23.6): `==` and `<` of
+/// scalars, `size_of(T)` and its kin.
+fn subst_expr(e: &mut Expr, map: &[(ParamId, Type)], d: &Defs, errors: &mut Vec<Diag>) {
+    e.ty = crate::types::subst(&e.ty, map, *d);
+    // The types of the blocks it holds (their expressions are walked).
+    for b in blocks_of(e) {
+        b.ty = crate::types::subst(&b.ty, map, *d);
+    }
+    match &mut e.kind {
+        H::Call(_, targs, _) | H::FuncRef(_, targs) => {
+            for t in targs.iter_mut() {
+                *t = crate::types::subst(t, map, *d);
+            }
+        }
+        H::Variant(eid, _, _) => {
+            if let Some(id) = crate::types::subst(&d.enums[*eid].ty(*eid), map, *d).enum_id() {
+                *eid = id;
+            }
+        }
+        H::LayoutOf(_, t, _) => *t = crate::types::subst(t, map, *d),
+        _ => {}
+    }
+    normalize(e, d, errors);
+}
+
+/// The blocks an expression holds directly.
+fn blocks_of(e: &mut Expr) -> Vec<&mut Block> {
+    match &mut e.kind {
+        H::If(_, t, _) => vec![t],
+        H::While(_, b) | H::Loop(b) | H::Block(b) | H::ForRange(_, _, _, _, b) | H::ForEach(_, _, b) => vec![b],
+        H::RegWait(w) => w.within.as_mut().map(|(_, _, b)| b).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Is a value of type `t` compared as a scalar (check.rs `equality`)?
+fn scalar(t: &Type) -> bool {
+    t.is_int() || matches!(t, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_) | Type::F64)
+}
+
+/// The nodes a generic body chooses for its instances (plan §23.6): an
+/// `H::Equal` of scalars becomes `H::Binary(Eq|Ne)`, an `H::Order` of
+/// integers or f64 `H::Binary`, an `H::LayoutOf` the integer, checked
+/// against its type's range (D25).
+fn normalize(e: &mut Expr, d: &Defs, errors: &mut Vec<Diag>) {
+    let span = e.span;
+    let kind = std::mem::replace(&mut e.kind, H::Bool(false));
+    e.kind = match kind {
+        H::Equal(ne, a, b) if scalar(&a.ty) => H::Binary(if ne { crate::ast::BinOp::Ne } else { crate::ast::BinOp::Eq }, a, b),
+        H::Order(op, a, b) if a.ty.is_int() || a.ty == Type::F64 => H::Binary(op, a, b),
+        H::LayoutOf(op, t, k) => {
+            let (size, align) = crate::types::size_align(&t, d);
+            let v = match (op, &t, k) {
+                (crate::ast::LayoutOp::SizeOf, ..) => size,
+                (crate::ast::LayoutOp::AlignOf, ..) => align,
+                (crate::ast::LayoutOp::OffsetOf, Type::Struct(sid), Some(k)) => crate::types::field_offsets(&d.structs[*sid], d)[k],
+                _ => 0,
+            };
+            let it = e.ty.int().unwrap_or(crate::types::IntTy::I64);
+            let (_, hi) = it.range();
+            if size > crate::types::MAX_SIZE {
+                errors.push(Diag::error(span, format!("`{}` of {} here: the type is too large ({size} bytes; the limit is 1 TiB)", op.name(), crate::types::type_name(&t, *d, Form::Shown))));
+            } else if v as i128 > hi {
+                errors.push(
+                    Diag::error(span, format!("`{}` of {} here is {v}, out of range for {} (0..={hi})", op.name(), crate::types::type_name(&t, *d, Form::Shown), it.name()))
+                        .note(None, "`size_of`, `align_of` and `offset_of` take the integer type the context gives them, as a literal does; only the instance knows the value"),
+                );
+            }
+            H::Int(v as u64)
+        }
+        k => k,
+    };
+}
+
+/// Visit every expression of a block, children first (mutably).
+pub fn walk_block_mut(b: &mut Block, f: &mut dyn FnMut(&mut Expr)) {
+    for s in &mut b.stmts {
+        walk_stmt_mut(s, f);
+    }
+    if let Some(t) = &mut b.tail {
+        walk_expr_mut(t, f);
+    }
+}
+
+fn walk_stmt_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr)) {
+    match s {
+        Stmt::Let(_, x) | Stmt::Expr(x) => walk_expr_mut(x, f),
+        Stmt::Assign(p, x) | Stmt::CompoundAssign(_, p, x) => {
+            walk_expr_mut(p, f);
+            walk_expr_mut(x, f);
+        }
+        Stmt::Defer(s) => walk_stmt_mut(s, f),
+    }
+}
+
+/// Visit an expression's children, then the expression (mutably).
+pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
+    match &mut e.kind {
+        H::Int(_) | H::Float(_) | H::LayoutOf(..) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::RegRead(_) | H::Continue(_) => {}
+        H::IrqRestore(x)
+        | H::WaitShared(x)
+        | H::WaitPoll(x)
+        | H::AddrOf(x)
+        | H::Deref(x)
+        | H::Free(x)
+        | H::Retype(x)
+        | H::Take(x)
+        | H::Clone(x)
+        | H::Panic(x)
+        | H::ArrayRepeat(x, _)
+        | H::Unary(_, x)
+        | H::Cast(x)
+        | H::Field(x, _)
+        | H::Len(x)
+        | H::Cap(x)
+        | H::RegWrite(_, x)
+        | H::RegCompound(_, _, x) => walk_expr_mut(x, f),
+        H::Alloc(n) => {
+            if let Some(x) = n {
+                walk_expr_mut(x, f);
+            }
+        }
+        H::Append(p, xs) => {
+            walk_expr_mut(p, f);
+            xs.iter_mut().for_each(|x| walk_expr_mut(x, f));
+        }
+        H::StructLit(fs) => fs.iter_mut().for_each(|(_, x)| walk_expr_mut(x, f)),
+        H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter_mut().for_each(|x| walk_expr_mut(x, f)),
+        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Swap(a, b) => {
+            walk_expr_mut(a, f);
+            walk_expr_mut(b, f);
+        }
+        H::Atomic(_, p, args, _) => {
+            walk_expr_mut(p, f);
+            args.iter_mut().for_each(|x| walk_expr_mut(x, f));
+        }
+        H::CallIndirect(c, xs) => {
+            walk_expr_mut(c, f);
+            xs.iter_mut().for_each(|x| walk_expr_mut(x, f));
+        }
+        H::RegWait(w) => {
+            if let Some(x) = &mut w.old {
+                walk_expr_mut(x, f);
+            }
+            if let Some((t, _, b)) = &mut w.within {
+                walk_expr_mut(t, f);
+                walk_block_mut(b, f);
+            }
+        }
+        H::Slice(b, lo, hi, _) => {
+            walk_expr_mut(b, f);
+            if let Some(x) = lo {
+                walk_expr_mut(x, f);
+            }
+            if let Some(x) = hi {
+                walk_expr_mut(x, f);
+            }
+        }
+        H::If(c, t, els) => {
+            walk_expr_mut(c, f);
+            walk_block_mut(t, f);
+            if let Some(x) = els {
+                walk_expr_mut(x, f);
+            }
+        }
+        H::While(c, b) => {
+            walk_expr_mut(c, f);
+            walk_block_mut(b, f);
+        }
+        H::Loop(b) | H::Block(b) => walk_block_mut(b, f),
+        H::ForRange(_, lo, hi, _, b) => {
+            walk_expr_mut(lo, f);
+            walk_expr_mut(hi, f);
+            walk_block_mut(b, f);
+        }
+        H::ForEach(_, s, b) => {
+            walk_expr_mut(s, f);
+            walk_block_mut(b, f);
+        }
+        H::Match(x, arms) => {
+            walk_expr_mut(x, f);
+            for a in arms {
+                if let Some(g) = &mut a.guard {
+                    walk_expr_mut(g, f);
+                }
+                walk_expr_mut(&mut a.body, f);
+            }
+        }
+        H::Return(x) | H::Break(_, x) => {
+            if let Some(x) = x {
+                walk_expr_mut(x, f);
+            }
+        }
+    }
+    f(e);
+}
+
+#[cfg(test)]
+#[path = "generics_tests.rs"]
+mod tests;

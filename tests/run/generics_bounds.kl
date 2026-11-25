@@ -1,0 +1,89 @@
+// Milestone U: each bound's operations at the types that have it: f64's
+// `PartialOrd`, String's `Ord`, arrays' `Eq`, structs' `PartialEq`, a
+// `Copy` struct; NaN under `PartialEq`, compared as a scalar and inside a
+// struct (`normalize` makes the instance's `==` the scalar or the
+// aggregate one).
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+struct Reading {
+    v: f64,
+}
+
+fn largest<T: PartialOrd + Copy>(xs: []const T) -> T {
+    var best = xs[0];
+    for x in xs {
+        if x > best {
+            best = x;
+        }
+    }
+    best
+}
+
+fn smallest<T: Ord>(xs: []const T) -> *const T {
+    var k = 0;
+    for i in 1..xs.len {
+        if xs[i] < xs[k] {
+            k = i;
+        }
+    }
+    &xs[k]
+}
+
+fn count<T: PartialEq>(xs: []const T, x: *const T) -> i64 {
+    var n = 0;
+    for i in 0..xs.len {
+        if xs[i] == *x {
+            n += 1;
+        }
+    }
+    n
+}
+
+fn same<T: Eq + Debug>(a: *const T, b: *const T) -> bool {
+    assert_eq(*a, *a);
+    *a == *b
+}
+
+fn show<T: Display>(x: *const T) -> String {
+    format("<", *x, ">")
+}
+
+fn twice<T: Copy>(x: T) -> (T, T) {
+    (x, x)
+}
+
+fn main() {
+    print(largest([1.5, -2.0, 3.25][..]), " ", largest([3, 9, 2][..]), "\n");
+    let words = [format("pear"), format("apple"), format("fig")];
+    print(*smallest(words[..]), "\n");
+    let ps = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }, Point { x: 1, y: 2 }];
+    let p12 = Point { x: 1, y: 2 };
+    print(count(ps[..], &p12), "\n");
+    let a: [2]u8 = [1, 2];
+    let b: [2]u8 = [1, 3];
+    print(same(&a, &a), " ", same(&a, &b), "\n");
+    let nan = 0.0 / 0.0;
+    let rn = Reading { v: nan };
+    print(count([nan, 1.0][..], &nan), " ", count([Reading { v: nan }][..], &rn), "\n");
+    let p56 = Point { x: 5, y: 6 };
+    let s = show(&p56);
+    print(s, " ", twice(Point { x: 7, y: 8 }), "\n");
+    free(s);
+    var ws = words;
+    for i in 0..ws.len {
+        free(take(&ws[i]));
+    }
+}
+
+// flags: --leak-check
+// out: 3.25 9
+// out: apple
+// out: 2
+// out: true false
+// out: 0 0
+// out: <Point { x: 5, y: 6 }> (Point { x: 7, y: 8 }, Point { x: 7, y: 8 })
+// stderr: leak check: 0 allocations outstanding

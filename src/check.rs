@@ -150,7 +150,10 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 continue;
             }
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
-            funcs.push((id, c.func(f, id)));
+            let mut hf = c.func(f, id);
+            hf.tparams = g.funcs[id].generics.clone();
+            hf.impl_tparams = g.funcs[id].impl_generics;
+            funcs.push((id, hf));
         }
     }
     // A library for C (milestone Q2) has no handlers: Kl's `main` starts
@@ -289,13 +292,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if diags.has_errors() {
         return None;
     }
-    // Until U4, generic code is checked but not compiled (milestone U).
-    if let Some(p) = prog.params.first() {
-        diags.error(p.span, "generic code is compiled from U4 on");
+    // The instances of generic code (milestone U, mono.rs).
+    let mut prog = prog;
+    crate::mono::instantiate(&mut prog, diags);
+    if diags.has_errors() {
         return None;
     }
     // What the build reaches, which lower.rs lowers (milestone U).
-    let mut prog = prog;
     prog.reached = crate::mono::reached(&prog, opts.test);
     Some(prog)
 }
@@ -1379,6 +1382,10 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
         end: main.end,
         abi: ast::FnAbi::Kl,
         variadic: false,
+        tparams: Vec::new(),
+        impl_tparams: 0,
+        inst: None,
+        sym: None,
     }
 }
 
@@ -1420,6 +1427,10 @@ fn test_wrapper(g: &Globals, test: &hir::Func, id: usize) -> hir::Func {
         end: test.end,
         abi: ast::FnAbi::Kl,
         variadic: false,
+        tparams: Vec::new(),
+        impl_tparams: 0,
+        inst: None,
+        sym: None,
     }
 }
 
@@ -1931,7 +1942,7 @@ impl FnChecker<'_> {
             // A C function or an intrinsic: its parameters are names only.
             self.scopes.pop();
             let body = hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit };
-            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some() };
+            return hir::Func { name: f.name.name.clone(), params, ret: self.ret.clone(), locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: f.body.span, abi: f.abi, variadic: f.variadic.is_some(), tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None };
         }
         self.fn_name = Some(crate::names::shown(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
@@ -1954,7 +1965,7 @@ impl FnChecker<'_> {
                 );
             }
             self.scopes.pop();
-            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false };
+            return hir::Func { name: f.name.name.clone(), params, ret, locals: std::mem::take(&mut self.locals), body, span: f.name.span, end: block_end(&f.body), abi: f.abi, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None };
         }
         let mut body = self.block(&f.body, Some(&ret));
         if lendable(&body.ty, &ret) {
@@ -1985,6 +1996,10 @@ impl FnChecker<'_> {
             end: block_end(&f.body),
             abi: f.abi,
             variadic: false,
+            tparams: Vec::new(),
+            impl_tparams: 0,
+            inst: None,
+            sym: None,
         }
     }
 
@@ -1998,7 +2013,7 @@ impl FnChecker<'_> {
             self.error(at, msg);
         }
         self.scopes.pop();
-        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false }
+        hir::Func { name: name.to_string(), params: Vec::new(), ret: Type::Unit, locals: std::mem::take(&mut self.locals), body: b, span, end: block_end(body), abi: ast::FnAbi::Kl, variadic: false, tparams: Vec::new(), impl_tparams: 0, inst: None, sym: None }
     }
 
     /// A top-level variable: its type (`written`, or its initial value's),

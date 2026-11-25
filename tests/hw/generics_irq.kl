@@ -1,0 +1,34 @@
+// Milestone U, bare metal: an interrupt handler calls generic code.
+use board;
+
+shared var ticks: u32 = 0;
+shared var total: u64 = 0;
+
+fn add<T: Copy>(xs: []const T, f: fn(T) -> u64) -> u64 {
+    var s: u64 = 0;
+    for x in xs {
+        s += f(x);
+    }
+    s
+}
+
+fn widen(x: u8) -> u64 {
+    x as u64
+}
+
+interrupt Timer.tick {
+    let xs: [3]u8 = [1, 2, 3];
+    total += add(xs[..], widen);
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2_003;
+    Timer.mask.timer = 1;
+    while ticks < 10 {}
+    Timer.mask.timer = 0;
+    print("total: ", total == 6 * ticks as u64, "\n");
+}
+
+// targets: baremetal
+// out: total: true

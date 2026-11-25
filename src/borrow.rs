@@ -60,10 +60,16 @@ use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
 use crate::types::{owns, view_like, view_writes, Type, View};
 
 pub fn check(prog: &Program, diags: &mut Diags) {
+    let all: Vec<usize> = (0..prog.funcs.len()).collect();
+    check_funcs(prog, &all, diags);
+}
+
+/// `check` of the functions `ids` only (milestone U: the instances).
+pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
     let mut out: Vec<Diag> = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    for f in prog.funcs.iter().filter(|f| !f.bodiless()) {
+    for f in ids.iter().map(|&i| &prog.funcs[i]).filter(|f| !f.bodiless()) {
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);

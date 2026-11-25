@@ -97,8 +97,8 @@ fn enum_ty_name(name: &str) -> String {
 fn struct_ty_name(s: &crate::types::StructDef) -> String {
     if s.tuple {
         format!("%\"tuple.{}\"", escape_name(&s.name))
-    } else if s.generic.is_some() {
-        // `Range<i64>` (milestone Q2).
+    } else if s.generic.is_some() || s.inst.is_some() {
+        // `Range<i64>` (milestone Q2), `Stack<i64>` (milestone U).
         format!("%\"struct.{}\"", escape_name(&s.name))
     } else if s.union {
         // A union (milestone Q2), as clang names one.
@@ -155,6 +155,15 @@ fn func_symbol(name: &str) -> String {
     match name.split_once('.') {
         Some((m, n)) => format!("\"kl.{m}::{n}\""),
         None => format!("kl.{name}"),
+    }
+}
+
+/// The symbol of function `f`: an instance's (milestone U, made from its
+/// template and arguments, never parsed back), or `func_symbol` of its key.
+fn func_sym(f: &Func) -> String {
+    match &f.sym {
+        Some((s, _)) => s.clone(),
+        None => func_symbol(&f.name),
     }
 }
 
@@ -232,6 +241,8 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         if !keep[id] {
             continue;
         }
+        // Monomorphization reaches instances, never templates (milestone U).
+        assert!(f.tparams.is_empty(), "the generic function `{}` reached lowering", f.name);
         if f.is_intrinsic() {
             continue; // each call is lowered in place (milestone H)
         }
@@ -280,11 +291,15 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
     let mut types: Vec<(String, String, bool)> = Vec::new();
     let d = prog.defs();
     for (id, s) in prog.structs.iter().enumerate() {
+        // Templates and abstract instances are never laid out (milestone U).
+        if crate::types::has_param(&Type::Struct(id), &d) {
+            continue;
+        }
         let name = struct_ty_name(s);
         let lazy = s.tuple && crate::types::has_f64(&Type::Struct(id), &d);
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
-    for (id, e) in prog.enums.iter().enumerate().filter(|(_, e)| e.tagged) {
+    for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
         let name = enum_ty_name(&e.name);
         let lazy = crate::types::has_f64(&Type::Tagged(id), &d);
@@ -397,14 +412,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         let cases: Vec<String> = run.iter().map(|(k, _)| format!("i64 {k}, label %test.{k}")).collect();
         let _ = writeln!(entry, "  switch i64 %test, label %test.none [ {} ]", cases.join(" "));
         for (k, t) in run {
-            let _ = writeln!(entry, "test.{k}:\n  call void @{}()\n  br label %test.done", func_symbol(&prog.funcs[t.run].name));
+            let _ = writeln!(entry, "test.{k}:\n  call void @{}()\n  br label %test.done", func_sym(&prog.funcs[t.run]));
         }
         entry.push_str("test.none:\n  call void @kl_test_none(i64 %test)\n  unreachable\ntest.done:\n  call void @kl_test_passed()\n");
     } else if main.ret == Type::Unit {
-        let _ = writeln!(entry, "  call void @{}()", func_symbol(&main.name));
+        let _ = writeln!(entry, "  call void @{}()", func_sym(main));
     } else {
         // `main`, or `main$` for a main returning a Result (milestone S).
-        let _ = writeln!(entry, "  %r = call i32 @{}()", func_symbol(&main.name));
+        let _ = writeln!(entry, "  %r = call i32 @{}()", func_sym(main));
     }
     let unit = test || main.ret == Type::Unit;
     let r = if unit { "0" } else { "%r" };
@@ -923,7 +938,7 @@ impl Module<'_> {
                 }
             }
         }
-        let callee = format!("@{}", func_symbol(&f.name));
+        let callee = format!("@{}", func_sym(f));
         let mut ops: Vec<String> = Vec::new();
         if let Some(r) = &kl_ret {
             ops.push(format!("ptr {r}"));
@@ -1058,7 +1073,7 @@ impl Module<'_> {
 
     fn llty(&self, t: &Type) -> String {
         match t {
-            Type::Param(_) => unreachable!("a type parameter reached lowering"),
+            Type::Param(p) => unreachable!("a type parameter reached lowering: {:?}", self.prog.params.get(*p).map(|x| (&x.name, x.span))),
             Type::Int(i) => format!("i{}", i.bits()),
             Type::F64 => "double".into(),
             Type::Bool => "i1".into(),
@@ -1084,7 +1099,7 @@ impl Module<'_> {
             H::Null if e.ty.is_aggregate() => "zeroinitializer".into(),
             H::Null => "null".into(),
             H::EmptyGrowable => "zeroinitializer".into(),
-            H::FuncRef(id, _) => format!("@{}", func_symbol(&self.prog.funcs[*id].name)),
+            H::FuncRef(id, _) => format!("@{}", func_sym(&self.prog.funcs[*id])),
             // An address as a raw pointer (milestone H).
             H::Cast(x) => format!("inttoptr (i64 {} to ptr)", self.const_val(x)),
             H::Str(bytes) => {
@@ -2234,7 +2249,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             let (prog, src) = (self.m.prog, self.m.src);
             let (name, linkage, local) = match &self.handler {
                 Some((n, _)) => (f.name.clone(), n.clone(), false),
-                None => (crate::names::shown(&f.name), func_symbol(&f.name).trim_matches('"').to_string(), true),
+                // An instance (milestone U): its name in the symbol form,
+                // without a linkage name (as a module's function).
+                None if f.sym.is_some() => (f.sym.as_ref().unwrap().1.clone(), String::new(), true),
+                None => (crate::names::shown(&f.name), func_sym(f).trim_matches('"').to_string(), true),
             };
             let params: Vec<Type> = f.params.iter().map(|&p| f.locals[p].ty.clone()).collect();
             let sp = self.m.di.as_mut().unwrap().subprogram(prog, src, f.span.lo, &name, &linkage, &params, &f.ret, local, false);
@@ -2304,7 +2322,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let header = match &self.handler {
             // Not internal: called from module asm or the runtime.
             Some((name, _)) => format!("define void @{name}() {attrs} {{\n"),
-            None => format!("define internal {} @{}({}) {attrs} {{\n", ret_ll, func_symbol(&f.name), params.join(", ")),
+            None => format!("define internal {} @{}({}) {attrs} {{\n", ret_ll, func_sym(f), params.join(", ")),
         };
         if let Some((_, Some((reg, value)))) = self.handler.clone() {
             // A level-triggered source's acknowledge, before the body: an
@@ -2845,7 +2863,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     Val::None
                 }
                 H::Call(id, _, args) => {
-                    let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
+                    let name = format!("@{}", func_sym(&self.m.prog.funcs[*id]));
                     self.call(false, &name, args, &e.ty, e.span)
                 }
                 H::CallIndirect(f, args) => {
@@ -2989,12 +3007,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Call(id, targs, args) => {
                 // Monomorphization leaves no type arguments (milestone U).
                 assert!(targs.is_empty(), "a generic call reached lowering");
-                let name = format!("@{}", func_symbol(&self.m.prog.funcs[*id].name));
+                let name = format!("@{}", func_sym(&self.m.prog.funcs[*id]));
                 self.call(false, &name, args, &e.ty, e.span)
             }
             H::FuncRef(id, targs) => {
                 assert!(targs.is_empty(), "a generic function value reached lowering");
-                Val::S(format!("@{}", func_symbol(&self.m.prog.funcs[*id].name)))
+                Val::S(format!("@{}", func_sym(&self.m.prog.funcs[*id])))
             }
             H::CallIndirect(f, args) => {
                 let fp = self.expr(f).s();

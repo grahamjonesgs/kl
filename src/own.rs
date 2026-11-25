@@ -16,6 +16,13 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     }
 }
 
+/// `check` of the functions `ids` only (milestone U: the instances).
+pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
+    for &id in ids {
+        StaticStrs::new(prog, &prog.funcs[id]).run(diags);
+    }
+}
+
 // ---- static strings --------------------------------------------------------
 
 /// The static-string rule for one function. A `str` local is static when

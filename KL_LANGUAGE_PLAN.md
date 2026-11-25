@@ -5944,6 +5944,63 @@ What was built:
   - Tests: tests/fail/generics_bounds, generics_ownership,
     generics_t_rules, generics_drop, generics_infer, generics_recursion,
     generics_private/.
+- **U4, monomorphization and code**:
+  - mono.rs `instantiate`, at the end of `check` (after own.rs and
+    borrow.rs): a first-in-first-out worklist from every non-generic
+    function (tests included, so every consumer gets the same
+    diagnostics); each `H::Call`/`H::FuncRef` with type arguments becomes
+    a call of the instance `(function, arguments)`, made once (a table),
+    appended in the order first reached: the template's `Func` cloned
+    (`hir::Func` now `Clone`), its locals', expressions' and blocks' types
+    substituted, `H::Variant`'s enum and `H::LayoutOf`'s type too, its
+    calls' type arguments substituted, and `normalize` (`H::Equal` and
+    `H::Order` of scalars become `H::Binary`; `H::LayoutOf` the integer,
+    range-checked). `hir::Func::tparams`/`impl_tparams`/`inst`/`sym`.
+  - The instance errors (D25): a type over 1 TiB and `size_of(T)` out of
+    its integer type's range, at the generic code, with a note per call
+    that made the instance ("`fill<[300]u8>` is made here, in
+    `outer<[300]u8>`"); the nesting/length backstop (32 levels, 1024
+    bytes) at the call.
+  - `reached` (mono.rs) roots no template and no instance; lower.rs
+    asserts that no template reaches it, skips templates and abstract
+    instances among the type definitions, quotes an instance struct's
+    type (`%"struct.Stack<i64>"`), names instance functions by their
+    symbol (`func_sym`: `"kl::max<i64>"`, `"kl.coll::Stack<geo.Point>.push"`,
+    `"kl::P<i64>.get<f64>"`, made from the template's key and the
+    arguments by `type_name`, never parsed back); lower/print.rs prints
+    an instance as its template (`Stack { items: [5, 9, 2] }`,
+    `Tree.Node(Tree.Leaf, 1, Tree.Leaf)`: P's form of any enum, the
+    variant qualified, rather than §23.6's `Node(Leaf, 3, Leaf)`).
+  - debuginfo.rs: an instance's subprogram is named in the symbol form
+    (`max<i64>`, `Stack<i64>.push`) without a linkage name; lldb takes
+    `b max<i64>` as written (no fallback needed), a line of a generic body
+    gets a location per instance, and `frame variable` shows
+    `(Stack<i64>) *s = { items = len=1 ... }` and `(Tree<i64>) t = Node(...)`
+    through kl_lldb.py unchanged.
+  - The debug-build recheck (D35, D19 as built): each instance through
+    own.rs and borrow.rs again (`check_funcs`), and its tree validated (no
+    type parameter in a local's, an expression's or a block's type, nor in
+    the fields and payloads of the types it holds; binding modes fitting
+    their locals' types; no `H::Equal`/`H::Order` of scalars, `H::LayoutOf`
+    or type arguments left); any failure is "klc bug: the instance `f<i64>`
+    fails a check its generic body passed: ...".
+  - The audit of the places that split names on `.`: they split keys
+    (function and item keys, which have no `<`), except lower/print.rs
+    `short`, which now takes an instance's template's name; the language
+    server's and klc doc's in U5.
+  - Tests: tests/run/generics_basic, generics_structs, generics_enums,
+    generics_bind (a `T` of every kind through a view, B1's `box i64`),
+    generics_owners, generics_bounds, generics_option, generics_layout,
+    generics_every, generics_many, generics_drop (moved from tests/fail:
+    its warnings, and it runs), generics_modules/ (a module's generic code
+    from the program and another module, one `largest<i64>`, a private type
+    and another module's type as arguments, in printing and a panic: what
+    §23.11's generics_names was for); tests/hw/generics_irq (bare metal);
+    tests/fail/generics_size; tests/debug/generics (lldb); unit tests
+    (src/generics_tests.rs: every bound's predicate against its operation
+    on 26 types, `Eq`/`Ord` without f64, `type_name` in both forms,
+    instances interned, instance order, symbols and deterministic IR).
+    tests/ir.sums: only added to (the new programs).
 
 Decisions taken while building (decided by Claude, for Graham to review):
 
@@ -5969,6 +6026,21 @@ Decisions taken while building (decided by Claude, for Graham to review):
   address, and telling the two apart without a third mode means comparing
   the local's type with the value's again, or changing the IR of `@`
   patterns (an extra load).
+- **D35. The debug-build recheck checks the instances' trees, not the
+  templates' syntax again**: §23.4 had check.rs re-check each template's
+  syntax tree with the parameters bound to their arguments, then compare
+  the trees. Building it showed the flaw: where the generic body binds a
+  `T` by address (`Some(v)` through a view gives `v: *const T`) and the
+  body uses it so (`print(*v)`), the concrete check binds an `i64` by
+  value and refuses `*v`, a false "klc bug" on a correct program; telling
+  it the generic choices to avoid that re-derives what substitution
+  already gives. So each instance is checked by own.rs and borrow.rs as
+  written by hand, and its tree is validated for what lowering needs (no
+  type parameter anywhere, binding modes that fit their locals,
+  normalized nodes): the errors D19 aimed at (a binding mode the lowering
+  can't honour, a parameter reaching lowering) are caught; drift between
+  check/ops.rs and check.rs is caught by the unit test that runs every
+  operation against its predicate instead.
 - **D34. The drop warning takes a local matched by value as given up in
   every arm**: `match o { Some(v) => ..., None => ... }` would otherwise
   warn that `o` may hold an unmoved value in the `None` arm, where it
@@ -5976,7 +6048,7 @@ Decisions taken while building (decided by Claude, for Graham to review):
   `_`. A local's value is dropped at the function's end in the warning's
   place (Kl's locals are the function's), with a note at its declaration.
 
-Status: U1–U3 built on branch `generics`, quick2 merged in. Next: U4–U7
+Status: U1–U4 built on branch `generics`, quick2 merged in. Next: U5–U7
 (main merged again before U7, once Q2 is on it).
 
 ## 24. Milestone Q2: quick wins 2

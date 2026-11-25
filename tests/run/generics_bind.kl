@@ -1,0 +1,93 @@
+// Milestone U: a generic body binds a `T` payload matched through a view
+// by address (`*const T`), and its instances follow the binding modes the
+// checker wrote (D22): at a `T` of every kind, a `box i64` among them (the
+// design review's B1, where a guess from two types loaded the box itself).
+
+enum Tree<T> {
+    Leaf,
+    Node(box Tree<T>, T, box Tree<T>),
+}
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+enum Shape {
+    Dot,
+    Circle(i64),
+}
+
+fn value<T>(t: *const Tree<T>) -> Option<*const T> {
+    match *t {
+        Tree.Leaf => None,
+        Tree.Node(_, x, _) => Some(x),
+    }
+}
+
+fn inner<T>(o: *const Option<T>) -> Option<*const T> {
+    if let Some(x) = *o { Some(x) } else { None }
+}
+
+fn tree<T>(x: T) -> Tree<T> {
+    Tree.Node(alloc(Tree<T>), x, alloc(Tree<T>))
+}
+
+fn release<T>(t: Tree<T>) -> T {
+    match t {
+        Tree.Leaf => panic("a leaf"),
+        Tree.Node(l, x, r) => {
+            free(l);
+            free(r);
+            x
+        }
+    }
+}
+
+fn main() {
+    let a = tree(7);
+    print(*value(&a).unwrap(), "\n");
+    var b0 = alloc(i64);
+    *b0 = 42;
+    let b = tree(b0);
+    print(**value(&b).unwrap(), "\n");
+    var d0: [dyn]i64 = [];
+    append(&d0, 1);
+    append(&d0, 2);
+    let d = tree(d0);
+    print(*value(&d).unwrap(), "\n");
+    let s = tree(format("text"));
+    print(*value(&s).unwrap(), "\n");
+    let bs = tree(alloc([]i64, 3));
+    print((*value(&bs).unwrap()).len, "\n");
+    let p = tree(Point { x: 1, y: 2 });
+    print(*value(&p).unwrap(), "\n");
+    let e = tree(Shape.Circle(5));
+    print(*value(&e).unwrap(), "\n");
+    let o: Option<box i64> = Some(release(b));
+    print(**inner(&o).unwrap(), "\n");
+    let os: Option<String> = Some(release(s));
+    print(*inner(&os).unwrap(), "\n");
+    print(release(a), " ", release(p), " ", release(e), "\n");
+    free(release(d));
+    free(release(bs));
+    if let Some(x) = o {
+        free(x);
+    }
+    if let Some(x) = os {
+        free(x);
+    }
+}
+
+// flags: --leak-check
+// out: 7
+// out: 42
+// out: [1, 2]
+// out: text
+// out: 3
+// out: Point { x: 1, y: 2 }
+// out: Shape.Circle(5)
+// out: 42
+// out: text
+// out: 7 Point { x: 1, y: 2 } Shape.Circle(5)
+// stderr: leak check: 0 allocations outstanding

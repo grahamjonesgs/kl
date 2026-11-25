@@ -166,6 +166,7 @@ impl Program {
     }
 }
 
+#[derive(Clone)]
 pub struct Func {
     pub name: String,
     /// Locals of the parameters, in order.
@@ -185,6 +186,16 @@ pub struct Func {
     /// An `extern fn` declared with `...` (milestone Q2): its calls pass
     /// more arguments than `params`, promoted as C promotes them.
     pub variadic: bool,
+    /// A generic function's type parameters (milestone U): a *template*,
+    /// checked but never lowered (its instances are).
+    pub tparams: Vec<crate::types::ParamId>,
+    /// How many of `tparams` are its `impl`'s (a method's), first.
+    pub impl_tparams: usize,
+    /// An instance (mono.rs): its template and type arguments, its symbol
+    /// (quoted, `"kl::max<i64>"`) and its name in debug information
+    /// (`max<i64>`), made by types.rs `type_name` (D16).
+    pub inst: Option<(FuncId, Vec<Type>)>,
+    pub sym: Option<(String, String)>,
 }
 
 impl Func {
@@ -206,6 +217,7 @@ impl Func {
     }
 }
 
+#[derive(Clone)]
 pub struct Local {
     pub name: String,
     pub ty: Type,

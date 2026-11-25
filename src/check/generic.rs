@@ -263,16 +263,28 @@ impl FnChecker<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn infer(&mut self, gens: &[ParamId], params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
         let mut map = known;
-        let deferred: Vec<bool> = args.iter().map(|a| self.needs_context_generic(a)).collect();
+        // Each argument's rank (plan §23.2): 0, it has a type of its own;
+        // 1, a literal's, unless its context says otherwise; 2, none
+        // (`None`, `Stack.new()`, a bare generic function). The arguments
+        // that need their context go after the expected type, by rank, so
+        // `apply(max, 4, 5)` learns `T` from the literals first.
+        let rank: Vec<u8> = args
+            .iter()
+            .map(|a| match (self.needs_context_generic(a), context_rank(a)) {
+                (false, _) => 0,
+                (true, 0) => 2,
+                (true, r) => r,
+            })
+            .collect();
         let mut xs: Vec<Option<hir::Expr>> = (0..args.len()).map(|_| None).collect();
-        for pass in [false, true] {
-            if pass
+        for pass in 0..3u8 {
+            if pass == 1
                 && let Some(e) = expected
                 && map.iter().any(Option::is_none)
             {
                 self.unify(ret, e, gens, &mut map);
             }
-            for (i, a) in args.iter().enumerate().filter(|(i, _)| deferred[*i] == pass) {
+            for (i, a) in args.iter().enumerate().filter(|(i, _)| rank[*i] == pass) {
                 let x = if self.unknown_in(&params[i], gens, &map) {
                     self.expr(a, None)
                 } else {

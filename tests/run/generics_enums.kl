@@ -1,0 +1,101 @@
+// Milestone U: generic enums: a tree through boxes, `Either`, `match` on
+// instances, a generic enum's `impl`.
+
+enum Tree<T> {
+    Leaf,
+    Node(box Tree<T>, T, box Tree<T>),
+}
+
+impl<T: PartialOrd + Copy> Tree<T> {
+    fn insert(var self, x: T) {
+        match *self {
+            Self.Leaf => {
+                var l = alloc(Tree<T>);
+                var r = alloc(Tree<T>);
+                *self = Tree.Node(l, x, r);
+            }
+            Self.Node(l, v, r) => {
+                if x < v {
+                    l.insert(x);
+                } else {
+                    r.insert(x);
+                }
+            }
+        }
+    }
+
+    fn walk(self, out: *[dyn]T) {
+        match *self {
+            Tree.Leaf => {}
+            Tree.Node(l, v, r) => {
+                l.walk(out);
+                append(out, v);
+                r.walk(out);
+            }
+        }
+    }
+}
+
+impl<T> Tree<T> {
+    fn size(self) -> i64 {
+        match *self {
+            Tree.Leaf => 0,
+            Tree.Node(l, _, r) => l.size() + 1 + r.size(),
+        }
+    }
+}
+
+/// Free the tree's boxes, its values given up (they are `Copy`).
+fn free_tree<T: Copy>(t: Tree<T>) {
+    match t {
+        Tree.Leaf => {}
+        Tree.Node(l, _, r) => {
+            free_box(l);
+            free_box(r);
+        }
+    }
+}
+
+fn free_box<T: Copy>(b: box Tree<T>) {
+    var b = b;
+    let t = take(&*b);
+    free(b);
+    free_tree(t);
+}
+
+enum Either<L, R> {
+    Left(L),
+    Right(R),
+}
+
+fn describe<L: Display, R: Display>(e: *const Either<L, R>) {
+    match *e {
+        Either.Left(l) => print("left ", l, "\n"),
+        Either.Right(r) => print("right ", r, "\n"),
+    }
+}
+
+fn main() {
+    var t: Tree<i64> = Tree.Leaf;
+    for x in [5, 2, 8, 1, 9, 3] {
+        t.insert(x);
+    }
+    var out: [dyn]i64 = [];
+    t.walk(&out);
+    print(t.size(), " ", out, "\n");
+    free_tree(take(&t));
+    free(out);
+    let a: Either<i64, bool> = Either.Left(3);
+    let b = Either.<i64, bool>.Right(true);
+    describe(&a);
+    describe(&b);
+    let c: Tree<u8> = Tree.Leaf;
+    print(c, " ", a, " ", a == Either.Left(3), "\n");
+}
+
+// flags: --leak-check
+// out: 6 [1, 2, 3, 5, 8, 9]
+// out: left 3
+// out: right true
+// out: Tree.Leaf Either.Left(3) true
+// stderr: leak check: 0 allocations outstanding

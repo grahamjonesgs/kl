@@ -1,0 +1,101 @@
+// Milestone U: generic structs and their `impl` blocks: two blocks, one
+// with bounds; `Self`; associated functions; a method with a type
+// parameter of its own; a parameter no field uses; printing and `==`.
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+impl<A, B> Pair<A, B> {
+    fn new(a: A, b: B) -> Self {
+        Self { a: a, b: b }
+    }
+
+    fn map_a<C>(self: Self, f: fn(A) -> C) -> Pair<C, B> {
+        Pair { a: f(self.a), b: self.b }
+    }
+
+    fn flip(self: Self) -> Pair<B, A> {
+        Pair { a: self.b, b: self.a }
+    }
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn new() -> Self {
+        Stack { items: [] }
+    }
+
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+
+    fn len(self) -> i64 {
+        self.items.len
+    }
+
+    fn top(self) -> *const T {
+        &self.items[self.items.len - 1]
+    }
+}
+
+impl<T: PartialOrd + Copy> Stack<T> {
+    fn largest(self) -> Option<T> {
+        if self.items.len == 0 {
+            return None;
+        }
+        var best = self.items[0];
+        for x in self.items {
+            if x > best {
+                best = x;
+            }
+        }
+        Some(best)
+    }
+}
+
+/// An index into a table of `T`s, typed by what it indexes.
+struct Idx<T> {
+    i: i64,
+}
+
+impl<T> Idx<T> {
+    fn get(self, xs: []const T) -> *const T {
+        &xs[self.i]
+    }
+}
+
+fn double(x: i64) -> i64 {
+    x * 2
+}
+
+fn main() {
+    let p = Pair.new(1, true);
+    let q = p.map_a(double);
+    print(p, " ", q, " ", q.flip(), "\n");
+    print(p == Pair { a: 1, b: true }, " ", p == Pair.<i64, bool>.new(2, true), "\n");
+    var s = Stack.<i64>.new();
+    s.push(5);
+    s.push(9);
+    s.push(2);
+    print(s.len(), " ", *s.top(), " ", s.largest(), " ", s, "\n");
+    var e: Stack<u8> = Stack.new();
+    print(e.largest(), "\n");
+    let names = [10, 20, 30];
+    let k: Idx<i64> = Idx { i: 1 };
+    print(*k.get(names[..]), "\n");
+    free(s.items);
+    free(e.items);
+}
+
+// flags: --leak-check
+// out: Pair { a: 1, b: true } Pair { a: 2, b: true } Pair { a: true, b: 2 }
+// out: true false
+// out: 3 2 Some(9) Stack { items: [5, 9, 2] }
+// out: None
+// out: 20
+// stderr: leak check: 0 allocations outstanding

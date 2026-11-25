@@ -1,0 +1,36 @@
+// Milestone U (D25): the two errors only an instance shows, each at the
+// generic code, with the chain of calls that made the instance: a value
+// too large (1 TiB), and `size_of(T)` out of range for the integer type
+// its context gives it.
+
+struct Big<T> {
+    a: [1000000]T,
+}
+
+fn make<T>() -> i64 {
+    let b: box Big<T> = alloc(Big<T>);
+    let n = size_of(Big<T>);
+    free(b);
+    n
+}
+
+fn fill<T>() -> u8 {
+    size_of(T)
+}
+
+fn outer<T>() -> u8 {
+    fill.<T>()
+}
+
+fn main() {
+    print(make.<u8>(), " ", fill.<i64>(), "\n");
+    print(make.<[1000000]i64>(), "\n");
+    print(outer.<[300]u8>(), "\n");
+}
+
+// error: generics_size.kl:12:13: error: `size_of` of Big<[1000000]i64> here: the type is too large
+// error: `make<[1000000]i64>` is made here, in `main`
+// error: generics_size.kl:18:5: error: `size_of` of [300]u8 here is 300, out of range for u8 (0..=255)
+// error: `fill<[300]u8>` is made here, in `outer<[300]u8>`
+// error: `outer<[300]u8>` is made here, in `main`
+// no-error: generics_size.kl:26

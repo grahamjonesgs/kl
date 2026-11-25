@@ -1,0 +1,100 @@
+// Milestone U: owners in generic code: a stack of Strings moved in and
+// out, `box T`, `take` and `swap` of a `T`, `clone` with `T: Clone`, the
+// elements freed by the code that knows their type (clean under
+// `--leak-check`).
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn new() -> Self {
+        Stack { items: [] }
+    }
+
+    fn push(var self, x: T) {
+        append(&self.items, x);
+    }
+
+    /// The top value, moved out; the elements below move into a new array.
+    fn pop(var self) -> Option<T> {
+        let n = self.items.len;
+        if n == 0 {
+            return None;
+        }
+        let top = take(&self.items[n - 1]);
+        var rest: [dyn]T = [];
+        for i in 0..n - 1 {
+            append(&rest, take(&self.items[i]));
+        }
+        free(take(&self.items));
+        self.items = rest;
+        Some(top)
+    }
+}
+
+impl<T: Clone> Stack<T> {
+    fn copy_top(self) -> Option<T> {
+        if self.items.len == 0 {
+            return None;
+        }
+        Some(clone(self.items[self.items.len - 1]))
+    }
+}
+
+fn boxed<T>(x: T) -> box T {
+    var b = alloc(T);
+    *b = x;
+    b
+}
+
+fn unbox<T>(b: box T) -> T {
+    var b = b;
+    let x = take(&*b);
+    free(b);
+    x
+}
+
+fn exchange<T>(a: *T, b: *T) {
+    swap(a, b);
+}
+
+fn main() {
+    var s: Stack<String> = Stack.new();
+    s.push(format("one"));
+    s.push(format("two"));
+    let c = s.copy_top().unwrap();
+    print(c, "\n");
+    free(c);
+    while let Some(w) = s.pop() {
+        print(w, "\n");
+        free(w);
+    }
+    free(s.items);
+    let b = boxed(format("boxed"));
+    var x = unbox(b);
+    var y = format("other");
+    exchange(&x, &y);
+    print(x, " ", y, "\n");
+    free(x);
+    free(y);
+    var d: Stack<[dyn]i64> = Stack.new();
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    d.push(xs);
+    let ys = d.copy_top().unwrap();
+    print(ys, "\n");
+    free(ys);
+    while let Some(v) = d.pop() {
+        free(v);
+    }
+    free(d.items);
+}
+
+// flags: --leak-check
+// out: two
+// out: two
+// out: one
+// out: other boxed
+// out: [1]
+// stderr: leak check: 0 allocations outstanding
