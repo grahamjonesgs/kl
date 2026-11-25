@@ -402,7 +402,12 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   `A.m(&x)`), `Trait.m(&x)`, `Trait.f()` (`Self` from the expected type),
   `T.f()` and `Self.f()` on a type parameter, `Type.m(&x)` (`Type` may be a
   generic type named bare, `Wrap.area(&w)`: `Self` is inferred from the
-  arguments), and `Trait.m` or `Type.m` as a function value. A view of a
+  arguments), and `Trait.m` or `Type.m` as a function value; `Type` may be
+  an enum as a struct (`Tree.<i64>.size`), and these forms reach the
+  prelude's traits the type has without an `impl` (`Tree.<i64>.clone`,
+  `D.eq(&a, &b)`; on a generic type named bare only when none of its
+  `impl`s' traits has the name). Type arguments on a type without
+  parameters, or of the wrong number, are an error there too. A view of a
   box (`*box Node`) calls the box's `impl`. A trait method whose `impl`
   has bounds the type's arguments lack is that bound's error (`` `i64`
   isn't `Shape`, which `Stack<i64>.nm` needs of `T` ``), not "has no
@@ -429,9 +434,9 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   `*Formatter` parameter; `*f`, `take(f)`, `swap`, `Some(f)`, a tuple
   holding it, `==`, `<`, `clone`, `append` and a `Formatter` as or in a
   type argument are errors, and so is a type holding a `*Formatter`
-  (`Option<*Formatter>`, a tuple, `*raw *Formatter`, a function type's
-  result) or a function returning one: it is only a parameter's (or a
-  local's) whole type. `print`, `format`, `append`, `os.eprint` and
+  (`Option<*Formatter>`, a tuple, `*raw *Formatter`, `[]raw *Formatter`):
+  it is never held in another value (a function may take one and return
+  it). `print`, `format`, `append`, `os.eprint` and
   `f.write` show a value with `Display`, a value inside another with
   `Debug`; at the top, a view or box (or a chain of them) of a value with
   its own `Display` shows that `Display`; a type's own `Display` is its

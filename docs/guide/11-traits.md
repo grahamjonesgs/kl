@@ -165,6 +165,17 @@ it up in. The calls above are, in Rust's spelling:
 | `Shape.unit()` | `Self` from the type expected (`let s: Square = ...`) | `Shape::unit()` |
 | `Rect.area`, `Shape.area` | a function value, as for any method | the same |
 | `Wrap.area` | a generic type's function as a value, `Self` from the function type expected (`let f: fn(*const Wrap<i64>) -> i64 = Wrap.area;`) | `Wrap::area` |
+| `Wrap.<i64>.area`, `Tree.<i64>.eq(&a, &b)` | an instance named with its type arguments, a struct's or an enum's | `Wrap::<i64>::area` |
+
+These forms reach the prelude's traits as well, those a type has without
+an `impl` (equality, `Clone`, `Debug`, `Display`, by themselves or by a
+derive): `Level.clone`, `Tree.<i64>.eq(&a, &b)`, and on a generic type
+named bare `D.eq(&a, &b)` or `S.clone(&s)`, where the traits of the
+type's `impl`s come first (a trait of yours with an `eq` wins over
+`PartialEq`'s there; with the type arguments written, both are found and
+you say which). Type arguments go only on a generic type, in its number:
+`P.<i64>.size` of a `P` without parameters is an error, as it is before
+an inherent function.
 
 A body knows of a `T` only what its bounds say, and a call of a type that
 lacks the bound is refused where it is made, with the reason:
@@ -449,11 +460,11 @@ it is 21 C now
   value's `fmt`: `Display.fmt(&self.x, f)`). Refused, each with an error
   that says so: `*f`, `take(f)`, `swap`, `Some(f)` or a tuple holding
   it, `==`, `<`, `clone` and `append` on it, and a `Formatter` as or in a
-  type argument. A `*Formatter` is only ever a parameter's whole type (a
-  function type's parameter too) or a local's: a type holding one
-  (`Option<*Formatter>`, a tuple, a raw pointer to one, a function type
-  returning one) and a function returning one are refused where they are
-  written.
+  type argument. A `*Formatter` is never held in another value: a type
+  holding one (`Option<*Formatter>`, a tuple, a raw pointer or a raw
+  slice of them) is refused where it is written. A function, or a
+  function type, may take one and return the one it was given (`fn
+  pass(f: *Formatter) -> *Formatter { f }`).
 - A generic type's `Debug` and `Display` may bound its parameters only by
   `Debug` and `Display` (`impl<T: Display> Display for Stack<T>`), so that
   every value still prints. Printing allocates nothing unless your `fmt`

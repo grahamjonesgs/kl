@@ -2695,19 +2695,24 @@ as listed here.
 - `S.m`, a trait's method on a generic type named bare, is a function
   value: `let h: fn(*const S<i64>) -> i64 = S.m;` takes `Self` from the
   function type expected, as `Tr.m` does. A trait's function of an enum
-  works as a struct's, as a value (`Level.rank`, `Tree.size`) and called
-  on a generic enum (`Tree.size(&t)`).
+  works as a struct's, as a value (`Level.rank`, `Tree.size`,
+  `Tree.<i64>.clone`) and called (`Tree.size(&t)`, `Tree.<i64>.eq(&t,
+  &u)`), and a generic type named bare reaches the prelude's traits it
+  has automatically or by a derive (`D.eq(&a, &b)`, `S.clone(&s)`).
+- Type arguments written on a type without parameters before a trait's
+  function (`P.<i64>.size(&p)`), which W ignored, are an error, as they
+  are before an inherent one: "`P` isn't generic".
 - A type holding a `*Formatter` (`Option<*Formatter>`, a tuple, `*raw
-  *Formatter`, a function type's result) and a function returning one are
-  refused where they are written: a `*Formatter` is only a parameter's (or
-  a local's) whole type. (One existing fail test's error moved to the
-  type.)
+  *Formatter`, `[]raw *Formatter`) is refused where it is written: a
+  `*Formatter` is never held in another value. (One existing fail test's
+  error moved to the type.)
 - `klc doc` lists under each struct and enum, "Automatic", the prelude's
   traits it has without an `impl` (equality, `Clone`, `Debug`, `Display`,
   `Copy` where structural), as the checker decides them.
 - The drop warning (U's D23) has the quick fix its help names: `drop(x);`
-  at the body's end, before a `return` or a new value, `drop(...)` around
-  a discarded value, `drop` for `free` of a box.
+  at the body's end, before a `return` or a new value (in braces with a
+  `match` arm's body), `drop(...)` around a discarded value, `drop` for
+  `free` of a box; only where the result compiles with the warning gone.
 - tests/run/traits_names: names across modules (three `Point`s, two traits
   with an `area`), each instance its own symbol (`Shape<geo.Point>.area`).
 - `use atomic;` with the program's own `atomic.kl` takes that file (Q2's

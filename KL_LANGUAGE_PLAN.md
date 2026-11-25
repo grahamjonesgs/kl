@@ -10044,7 +10044,12 @@ merged). The governing rule, as W's: no program written before X
 changes in behaviour, accepted diagnostics or IR without `-g`, except
 that programs with their own `atomic.kl` now build (X6) and programs
 with a `*Formatter` inside another type are now refused (X2); T21 (X7)
-changes the `-g` IR of every program with parameters, accepted.
+changes the `-g` IR of every program with parameters, accepted. After
+the review (X11–X15, "The review's fixes" below): a function returning a
+`*Formatter` builds again, as before X (XD2 reversed), and type arguments
+written on a type without parameters before a trait's function
+(`P.<i64>.size(&p)`, accepted since W with the arguments ignored) are
+refused (XD10).
 
 ### 26.1 What was built
 
@@ -10071,7 +10076,9 @@ changes the `-g` IR of every program with parameters, accepted.
   in another value, and this is an `Option<*Formatter>`", with the note
   the expression's error has; a function returning one is "a
   `*Formatter` can't be returned: it is only ever a parameter (or a local
-  copy of one)". A function type may take one. Arrays, slices, boxes,
+  copy of one)". A function type may take one. (The review: a function's
+  and a function type's `*Formatter` result accepted again, raw slices
+  refused, X13.) Arrays, slices, boxes,
   views, fields, globals and type arguments already refused it as a view.
   tests/fail/traits_formatter_held.
 - **X3** a550888: klc doc's "Automatic" section. Each struct's, union's
@@ -10133,6 +10140,111 @@ changes the `-g` IR of every program with parameters, accepted.
 - **X8** ac0fb1f (above), **X9**: the guide (chapters 10, 11, 12, 20 and
   its Known limitations, 21), README, this section, OPEN_ITEMS.
 
+**The review's fixes** (2026-11-25; an independent, adversarial review of
+the built milestone, ~/.cache/kl-fixes-review/review.md: 0 BLOCKER, 0
+MAJOR, 6 MINOR, 4 NIT; each finding reproduced from its repro program
+before fixing, each fix with a regression test). The supervisor's rulings
+are marked as such; the rest is decided by Claude, for Graham to review.
+
+- **MINOR 1-3 (X4), X11 78cca19**: the `drop(x);` quick fix broke a
+  `match` arm without braces (`None => drop(x); return`), was offered
+  before `z = v` where `z` was only maybe holding a value or `v` named
+  `z` beyond the text scanned (a later line, a `;` in a string), and
+  after a shadowing `let` named the wrong variable (dropping an `i64`,
+  "does nothing"). The supervisor's ruling: XD4's "only where it
+  compiles as written" made true, from the checker's facts, not the
+  text. borrow.rs `DropSites` walks the typed tree: each `return`
+  without a value and each `local = value`, with its position and the
+  locals in scope there. In a `match` arm's body the fix is written in
+  braces with it (`None => { drop(x); return }`, `Some(v) => { drop(z); z
+  = x }`); elsewhere only as a statement of a block (or before its last
+  expression). A second dataflow beside "may hold an unmoved value",
+  "surely holds one" (joined by intersection), allows the fix only where
+  the local surely holds a value on every way there (an exit reached
+  after a move on some path gets none). `drop(z);` before `z = v` only
+  where `v` doesn't read `z` (the tree: any layout, any literal); at an
+  exit only where the name is the local's (no `let` shadows it in scope
+  there; a local of an inner block gets it inside that block), no local
+  named `drop` hides the prelude's, and no `defer` reads it. lsp_tests.rs
+  `quick_fix_drop_warning_applied` applies every offered fix, one at a
+  time, over the review's programs (tests/lsp/drop_fixes: match_arm,
+  moved, shadow) and the drop warning's tests (tests/run/generics_drop,
+  tests/fail/generics_drop_take, review5_g4, review5_g5,
+  traits_review_b_own_drop): the program then has one warning fewer and
+  no diagnostic it didn't have; the number offered in each is pinned (3,
+  1, 3, 2, 1, 0, 0, 0).
+- **MINOR 4 (X1, XD1), X12 ae94227**: a generic enum with the type
+  arguments written went to the variant's error (`Tree.<i64>.clone`,
+  `Tree.<i64>.eq(&t, &t)`: "enum `Tree` has no variant") where a
+  struct's worked, and a generic type named bare missed the prelude's
+  traits it has automatically or by a checked derive (`D.eq`, `Tree.eq`,
+  `S.clone(&s)`: "has no function"). The supervisor's ruling: generic
+  enums and structs alike for X1's forms, derived and automatic traits
+  included; where something stays refused, say what to write, never
+  that the function doesn't exist. An enum's name followed by a name
+  that is no variant goes the struct's way (`method_value`,
+  `assoc_call`) whenever a trait the file sees gives the type that
+  function (check/traits.rs `has_trait_fn`), and to the variant's error
+  only when none does (`Tree.<i64>.nothing` keeps it). A generic type's
+  candidates (`generic_trait_cands`) are its `impl`s' traits (and derived
+  orders); failing those (XD9), the prelude's it has automatically or by
+  a checked derive, those its instance at `i64` has (klc doc's
+  "Automatic" rule). An instance without the trait says why
+  (`trait_fn_unmet`: "`Tree<f64>` isn't `Sz`, which `Tree<f64>.size`
+  needs", the `impl`'s bound). tests/run/fixes_review_trait_fns (an enum
+  as a struct with the arguments written, bare names with `Self` from the
+  expected type or the arguments, a derived order's methods), tests/fail/
+  fixes_review_trait_fns, tests/lsp/fixes_x (hover on `Tree.<i64>.clone`
+  and `D.eq(...)`).
+- **MINOR 5 (X2), X13 5ed1cf6**: `[]raw *Formatter` and `[]raw *const
+  Formatter` were accepted where written. The supervisor's ruling:
+  refused like `*raw *Formatter` ("... and this is a `[]raw
+  *Formatter`"). tests/fail/traits_formatter_held.
+- **MINOR 6 (X2, XD2), X13**: a function returning `*Formatter` was
+  refused, breaking a program main ran (`fn pass(f: *Formatter) ->
+  *Formatter { f }`). The supervisor's ruling: XD2 reversed. A function
+  returning a `*Formatter` (inherent methods, generic functions and
+  function values of one too) and a function type whose result is one
+  are accepted again, as on main, with main's words where main refused
+  (an `extern fn`: no C type; a trait method with two view parameters:
+  the one-input rule); only a type holding a `*Formatter` inside another
+  type is newly refused (a function type returning an
+  `Option<*Formatter>` is, by its `Option`). Checked form by form against
+  main's klc (eleven programs: identical diagnostics but that last one).
+  README's line for it taken out. tests/fail/traits_formatter_held
+  (rewritten for the rule), tests/run/fixes_review_formatter_pass.
+- **NIT 7 (X1), X12**: type arguments on a type without parameters
+  before a trait's function were ignored (`Level.<i64>.size`, new in X;
+  `P.<i64>.size`, `Level.<i64>.size(&l)` since W), and a wrong count was
+  "has no function". The supervisor's ruling: refused, the count as a
+  count error: the inherent path's words ("`Level` isn't generic, so it
+  takes no type arguments", "`Tree` takes 1 type argument (`T`), but 2
+  were given"; check/traits.rs `assoc_self`'s `Assoc::BadArgs`,
+  `assoc_args_error`), only where a trait gives the type that function
+  (else the old "no function"/"no variant"). tests/fail/
+  fixes_review_trait_fns.
+- **NIT 8 (X6), X14 1f932c0**: a program whose own file is `atomic.kl`
+  got "this program's own module `atomic` hides klc's library". The
+  supervisor's ruling: main's diagnostics exactly. That error is for a
+  module `atomic` other than the program's file (module 0).
+  generics_tests.rs `root_atomic_ordering`.
+- **NIT 9, X13**: `atomic_library`, `FORMATTER_USE`, `formatter_view` and
+  `elem_of` had been inserted between `os_module`'s and `a_code`'s doc
+  comments and their items; the comments are back on their items.
+- **NIT 10 (X1), X12**: "for a `S`" is "for an `S`" (`a_code`, the
+  call form's words too); a function type expected that `S.m`'s doesn't
+  fit is a mismatch with `Self` shown as the generic type ("mismatched
+  types: expected fn(S<i64>) -> i64, found fn(*const S<T>) -> i64", the
+  note "`S.m` is `Tr`'s method for an `S`"), and a function whose type
+  doesn't mention `Self` (`S.count`) says only the type arguments can
+  tell ("`count`'s function type doesn't say which `S` it is for", the
+  help `S.<TYPE>.count`); `E.drop` (and `S.drop`, older) of a generic
+  type with a `Drop` gets `Drop`'s words, as `F.drop`: "`drop` takes a
+  value of any type" as a value, "`Drop`'s `drop` isn't called directly"
+  called. tests/fail/fixes_review_trait_fns, traits_bare_fn_value's
+  expectations (three lines: the article twice, `let e: i64 = E.m;` now
+  the mismatch).
+
 ### 26.2 Decisions (decided by Claude, for Graham to review)
 
 - **XD1.** X1 also covers enums (a trait's function of an enum as a value,
@@ -10147,6 +10259,10 @@ changes the `-g` IR of every program with parameters, accepted.
   function type returning one is refused, so a function returning one
   would make a value of a type no one can write. A function type's
   parameter `*Formatter` stays (`Display.fmt` as a value has one).
+  **XD2 reversed by the review (decided by Claude, for Graham to
+  review): the governing rule allows only types holding a `*Formatter`
+  to be newly refused** (X13): a function, and a function type, may
+  return one again, as on main.
 - **XD3.** X3 resolves the declarations in klc doc (names::collect, errors
   ignored) rather than giving klc doc its own table, so "Automatic" is
   the checker's own answer, as §25.13 asked; a generic type's list is its
@@ -10158,7 +10274,8 @@ changes the `-g` IR of every program with parameters, accepted.
   a body with a value (the value may use `x`), not before `return v`, not
   for a local of an inner block (out of scope at the end), not before `z
   = v` when `v` names `z`, not for an overwritten place (`s.f = v` would
-  need `drop(take(&s.f))`) or a `?`. The bound's fix stays first.
+  need `drop(take(&s.f))`) or a `?`. The bound's fix stays first. (Made
+  true by the review, X11: from the typed tree and the moves; see XD8.)
 - **XD5.** X5's symbols are checked by a unit test on the IR, not by a
   new kind of expectation in tests/suite.rs; tests/ir.sums holds the
   hashes, tests/debug/traits the debugger's names.
@@ -10171,6 +10288,42 @@ changes the `-g` IR of every program with parameters, accepted.
   (including a checked build's `llvm.stacksave` and copies, so a checked
   `-g` build stops after them too), and keeps the function's line for
   code between them and the first statement (a handler's acknowledge).
+
+- **XD8.** (The review, X11.) In a `match` arm's body without braces the
+  `drop(x);` fix wraps the body, `{ drop(x); return }`, rather than
+  offering nothing (the brief allowed either): the arm is where the value
+  leaks. "May be moved already" is a second dataflow in the drop
+  warning's own pass ("surely holds", by intersection) rather than a
+  query of the borrow checker's moves: the same events, so the two can't
+  disagree. A local of an inner block now gets the fix before a `return`
+  inside that block (it is in scope there); XD4's "not for a local of an
+  inner block" stays true at the body's end. No fix where a `defer` reads
+  the local (it would read a moved value at the block's end).
+- **XD9.** (The review, X12.) On a generic type named bare, an `impl`'s
+  traits (and derived orders) are looked at first, the prelude's
+  automatic or checked-derive ones only when none of those has the name:
+  a program of W's with its own trait's `eq` on `S<T>` keeps calling it
+  with `S.eq(&s, ...)` (the governing rule), where the explicit
+  `S.<i64>.eq` says "a method of both ...: say which", as before. Whether
+  the generic type has an automatic trait is its instance at `i64`'s
+  answer (as klc doc's "Automatic"); the inferred instance is then
+  checked, so `W.clone(&w)` of a `W<Q>` whose `Q` has a `Drop` says
+  "`W<Q>` isn't `Clone`" with the reason.
+- **XD10.** (The review, X12; NIT 7, the supervisor's ruling "refuse type
+  arguments on a non-generic type's function".) Refused in every form,
+  including `P.<i64>.size`, `P.<i64>.size(&p)` and `Level.<i64>.size(&l)`,
+  which main accepted with the arguments ignored (since W): the one
+  change for programs written before X beyond the governing rule's
+  exceptions, since an argument silently ignored is a mistake the
+  program has (the inherent path, `P.<i64>.inh()`, and Rust refuse it).
+  None of main's programs or tests writes one (the comparison below).
+  Only where a trait gives the type the function; otherwise the error is
+  the old "no function"/"no variant".
+- **XD11.** (The review, X12.) A function type expected that `S.m`'s
+  doesn't fit is reported as the mismatch, `Self` shown as `S<T>`, also
+  where the expected type is no function type (`let e: i64 = E.m;`, which
+  said "can't infer `T`"); an expected type holding type parameters (a
+  generic function's argument) keeps "can't infer" (XD1).
 
 ### 26.3 Status
 
@@ -10197,3 +10350,25 @@ unit tests, debug and release (5659 and 106 after W); editors/vscode-test
 normal and checked, target/kl-native.tar.gz (KLC_BOARD_RUSTC; check.sh's
 counts derived, 67 programs). Not reviewed yet; the board is the
 supervisor's.
+
+**After the review's fixes** (X11–X15: X11 78cca19, X12 ae94227, X13
+5ed1cf6, X14 1f932c0, X15 this text and the docs; every MINOR and NIT
+fixed, "The review's fixes" above). The comparison rerun on the final
+tree, main's klc (62e6b4b) against X's over the same programs: IR
+without `-g` 0 differences in 1947 builds (1623 compiling; their
+diagnostics identical too); main's 277 tests/fail programs the same
+diagnostics but traits_review_b_formatter's, as above. The forms
+checked against main one by one: the eleven `*Formatter` programs of
+MINOR 6 (identical but the `Option<*Formatter>` function type, refused
+by the governing rule's exception) and the root `atomic.kl` (identical).
+tests/ir.sums: every recorded hash unchanged; added
+fixes_review_trait_fns, fixes_review_formatter_pass. tests/fail
+expectations changed: traits_bare_fn_value (the article, twice, and
+`let e: i64 = E.m;` now the mismatch), traits_formatter_held (rewritten:
+a function's and a function type's `*Formatter` result accepted again,
+raw slices refused). Counts: `cargo test` 5721/5721 and 112 unit tests,
+debug and release (5698 and 110 before the fixes); editors/vscode-test
+62 + 13 unit, 53 end to end, all passing (the extension unchanged:
+0.7.0; the language server's quick fixes changed). The board kits: not
+rebuilt yet after the fixes (the supervisor's board run was using this
+worktree's kits of X10).

@@ -210,7 +210,7 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours; not when `text` names something of the file) | add `use text;` |
 | a module's item used without its module (`area` for `shapes.area`) | write `shapes.area` |
 | another module's item that isn't `pub` | add `pub` in that module's file (not when it shows a type of its module that isn't `pub`) |
-| a generic value dropped without being moved (chapter 10's warning) | `T: Copy`, or `drop(x);` at the body's end, before a `return` or before the new value (`drop(...)` around a discarded value, `drop` for `free` of a box) |
+| a generic value dropped without being moved (chapter 10's warning) | `T: Copy`, or `drop(x);` at the body's end, before a `return` or before the new value, in braces with a `match` arm's body (`drop(...)` around a discarded value, `drop` for `free` of a box); offered only where the value surely holds one and its name is the variable's |
 
 "Did you mean" suggests only what fits there: a value where a value is
 needed (not a module or `print`), a constant in a constant's value, a
