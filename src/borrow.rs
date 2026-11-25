@@ -60,22 +60,29 @@ use crate::types::TraitId;
 use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
 use crate::types::{owns, view_like, view_writes, Type, View};
 
-pub fn check(prog: &Program, diags: &mut Diags) {
+pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
-    check_funcs(prog, &all, diags);
+    check_funcs(prog, &all, diags)
 }
 
-/// `check` of the functions `ids` only (milestone U: the instances).
-pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
+/// `check` of the functions `ids` only (milestone U: the instances); with
+/// what drops.rs decided for each (milestone A).
+pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let mut out: Vec<Diag> = Vec::new();
+    let mut plans = Vec::new();
     // A C function (`extern fn`) has no body to check; calls of it are
     // checked as calls of a Kl function with its signature.
-    for f in ids.iter().map(|&i| &prog.funcs[i]).filter(|f| !f.bodiless()) {
+    for &id in ids.iter().filter(|&&i| !prog.funcs[i].bodiless()) {
+        let f = &prog.funcs[id];
         let cfg = Builder::build(prog, f);
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
-        crate::loans::Loans::new(prog, f, &cfg).run(&mut out);
+        // The drops (milestone A), before the loans: a drop that drops
+        // nothing calls no `Drop`.
+        let fd = crate::drops::analyse(prog, f, &cfg);
+        crate::loans::Loans::new(prog, f, &cfg).with_drops(fd.live()).run(&mut out);
         drops(prog, f, &cfg, &mut out);
+        plans.push((id, fd));
     }
     // A deferred statement is in the graph once for each way out of its
     // block: report each problem once.
@@ -86,6 +93,7 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
             diags.push(d);
         }
     }
+    plans
 }
 
 // ---- the graph ---------------------------------------------------------------
@@ -176,6 +184,49 @@ pub enum WriteKind {
     /// A temporary value is made again (its expression runs again, in a
     /// loop).
     Remake,
+    /// An automatic drop (milestone A, plan §27.5): a deep write, as a
+    /// `free`'s, at the place said.
+    Drop(DropAt),
+}
+
+/// Where an automatic drop is (milestone A), for messages.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DropAt {
+    /// The end of the local's block.
+    Block,
+    Return,
+    Break,
+    Continue,
+    /// The end of a `match` arm (its bindings).
+    Arm,
+    /// The end of a temporary's statement, a block's last expression, a
+    /// condition, a guard or an arm's body.
+    Stmt,
+    Tail,
+    Cond,
+    Guard,
+    ArmBody,
+}
+
+/// Whose value an automatic drop drops (milestone A).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Owner {
+    Local(LocalId),
+    /// A temporary, by its root number (`Root::Temp`).
+    Temp(u32),
+    /// The old value of an assignment: the address of its place expression.
+    Assign(usize),
+}
+
+/// What a move moves out of, for its write-back (milestone A, plan §27.4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MoveSite {
+    /// The place expression at this address (`H::MoveOut`).
+    Expr(usize),
+    /// A `match` binding by value (`BindMode::Take`).
+    Bind(LocalId),
+    /// A temporary consumed: never written back.
+    Temp,
 }
 
 #[derive(Clone, Debug)]
@@ -232,6 +283,21 @@ pub enum Ev {
     /// `return` (its span), or the body's end (its closing brace). No
     /// analysis but the fixes' looks at it.
     Mark(Span),
+    /// An automatic drop point (milestone A, plan §27.5): `owner`'s value
+    /// at `path` (None: a place drops.rs doesn't follow, reached through a
+    /// view, a raw pointer or a global), at its scope's end (`exit` None)
+    /// or at an exit leaving the scope early.
+    /// `id` numbers the drop points; `call`: the user `Drop` it may run
+    /// (a call for the loans and the handler rules, where it drops
+    /// anything: drops.rs says).
+    Drop { id: u32, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, call: Option<String> },
+    /// A temporary consumed by what it is given to (milestone A): a move,
+    /// for drops.rs only.
+    Consume { path: Path, id: u32 },
+    /// The place holds the empty value (milestone A, plan §27.4's
+    /// refinements: `[]`, `null`, `take`, `alloc`'s zeroed target, a
+    /// variant an arm rules out, a null test).
+    Empty(Path),
 }
 
 pub struct Block {
@@ -252,13 +318,62 @@ pub struct Cfg {
     /// For each temporary view variable made from another view (`&p.f`,
     /// `s[1..]`, a call's result): that view.
     pub bases: Vec<Option<Var>>,
+    /// Milestone A: each temporary that owns, by its root number: its
+    /// expression's address, type and span.
+    pub temps: HashMap<u32, (usize, Type, Span)>,
+    /// What each move (by id) moves out of.
+    pub move_sites: HashMap<u32, MoveSite>,
+    /// Each arm (by address) of a `match` on a temporary that owns, with
+    /// what it drops of the temporary (the parts no binding takes).
+    pub rests: Vec<(usize, hir::Plan)>,
+    /// The method receivers' hidden locals, temporaries of their statement.
+    pub temp_locals: BTreeSet<LocalId>,
+}
+
+/// What runs at a scope's exits (milestone A): its deferred statements
+/// and its drops, in the order they were written.
+#[derive(Clone)]
+enum Item<'a> {
+    Defer(&'a Stmt),
+    Local(LocalId),
+    Temp(u32),
+    /// A matched temporary's remainder, of this type (only a call, for the
+    /// loans: its plan is the arm's).
+    Rest(Type, Span),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FrameKind {
+    /// The function's parameters.
+    Params,
+    Block,
+    /// A `match` arm's bindings.
+    Arm,
+    /// A temporary scope.
+    Temp(DropAt),
+}
+
+struct Frame<'a> {
+    items: Vec<Item<'a>>,
+    kind: FrameKind,
+}
+
+/// Which items of a frame run (milestone A): at a `return`, its deferred
+/// statements first, then (after the returned view's use) its drops, so
+/// that a returned view of a local is D4's error only.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    All,
+    Defers,
+    Drops,
 }
 
 /// One enclosing loop.
 struct LoopCtx {
     head: BlockId,
     exit: BlockId,
-    /// How many defer scopes were open outside the loop.
+    /// How many frames (milestone A; before, defer scopes) were open
+    /// outside the loop.
     defers: usize,
     /// The variable a `loop` with a view value collects it in.
     result: Option<Var>,
@@ -275,7 +390,19 @@ struct Builder<'a> {
     vars: Vec<Option<LocalId>>,
     local_var: Vec<Option<Var>>,
     loops: Vec<LoopCtx>,
-    defers: Vec<Vec<&'a Stmt>>,
+    /// What runs at each scope's exits (milestone A: the deferred
+    /// statements, the locals' and temporaries' drops), innermost last.
+    frames: Vec<Frame<'a>>,
+    /// The span of the statement being built (where its drops are told).
+    cur_span: Span,
+    /// The drop points so far (milestone A).
+    drop_ids: u32,
+    /// Each expression's temporary root number, by address.
+    temp_ids: HashMap<usize, u32>,
+    temps: HashMap<u32, (usize, Type, Span)>,
+    move_sites: HashMap<u32, MoveSite>,
+    rests: Vec<(usize, hir::Plan)>,
+    temp_locals: BTreeSet<LocalId>,
     /// Emitting a deferred statement: where it is.
     in_defer: Option<Span>,
     /// The owner bindings of a `match` arm whose guard is being built:
@@ -307,6 +434,122 @@ fn is_place(e: &hir::Expr) -> bool {
     matches!(e.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_))
 }
 
+/// The start of an `Ev::Call`'s name that is an automatic drop running a
+/// user `Drop` (milestone A): the message says so.
+pub const DROP_CALL: &str = "\u{1}";
+
+/// The expression a drop's wrapper (`H::Temp`, `H::MoveOut`, milestone A)
+/// holds, or `e`.
+pub fn strip(e: &hir::Expr) -> &hir::Expr {
+    match &e.kind {
+        H::Temp(x, _) | H::MoveOut(x) => strip(x),
+        _ => e,
+    }
+}
+
+/// Is the value of a block, `if` or `match` read in place (milestone A):
+/// a place's own storage (`print({ s })`), which isn't a temporary?
+fn aliases(e: &hir::Expr) -> bool {
+    let tail = |b: &hir::Block| b.tail.as_ref().is_some_and(|t| is_place(strip(t)) || aliases(t));
+    match &strip(e).kind {
+        H::Block(b) => tail(b),
+        H::If(_, t, els) => tail(t) || els.as_ref().is_some_and(|x| is_place(strip(x)) || aliases(x)),
+        H::Match(_, arms) => arms.iter().any(|a| is_place(strip(&a.body)) || aliases(&a.body)),
+        _ => false,
+    }
+}
+
+/// Does the value of `e` own nothing at run time, though its type may
+/// (milestone A): `[]`, `null`, a literal whose owning parts are such?
+fn empty_value(e: &hir::Expr, d: &crate::types::Defs) -> bool {
+    let part = |x: &hir::Expr| !owns(&x.ty, d) || empty_value(x, d);
+    match &strip(e).kind {
+        H::Null | H::EmptyGrowable => true,
+        H::Variant(_, _, xs) | H::ArrayLit(xs) => xs.iter().all(part),
+        H::StructLit(fs) => !crate::types::has_drop(&e.ty, d) && fs.iter().all(|(_, x)| part(x)),
+        H::ArrayRepeat(x, _) => part(x),
+        _ => false,
+    }
+}
+
+/// The parts (projections from the value) that the value of `x` leaves
+/// empty (milestone A, plan §27.4): all of an empty value, the target of
+/// `alloc` (zeroed), a literal's empty owners, the variants a variant
+/// literal isn't.
+fn empty_paths(x: &hir::Expr, d: &crate::types::Defs, at: &mut Vec<Proj>, out: &mut Vec<Vec<Proj>>) {
+    if !owns(&x.ty, d) {
+        return;
+    }
+    if empty_value(x, d) {
+        out.push(at.clone());
+        return;
+    }
+    match &x.kind {
+        H::Alloc(_) => {
+            at.push(Proj::Deref);
+            out.push(at.clone());
+            at.pop();
+        }
+        H::StructLit(fs) if !crate::types::has_drop(&x.ty, d) && matches!(&x.ty, Type::Struct(id) if !d.structs[*id].union) => {
+            for (i, f) in fs {
+                at.push(Proj::Field(*i as u32));
+                empty_paths(f, d, at, out);
+                at.pop();
+            }
+        }
+        H::Variant(eid, vi, xs) if !crate::types::has_drop(&x.ty, d) => {
+            for (v, vd) in d.enums[*eid].variants.iter().enumerate() {
+                for (k, ft) in vd.fields.iter().enumerate() {
+                    at.push(Proj::Payload(v as u32, k as u32));
+                    if v != *vi {
+                        if owns(ft, d) {
+                            out.push(at.clone());
+                        }
+                    } else if let Some(x) = xs.get(k) {
+                        empty_paths(x, d, at, out);
+                    }
+                    at.pop();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A test of a box for null (`p == null`, `p != null`, milestone A): its
+/// path, and whether it is null when the test is true.
+fn null_test(c: &hir::Expr) -> Option<(Path, bool)> {
+    let H::Binary(op @ (crate::ast::BinOp::Eq | crate::ast::BinOp::Ne), a, b) = &strip(c).kind else { return None };
+    let x = match (&strip(a).kind, &strip(b).kind) {
+        (_, H::Null) => a,
+        (H::Null, _) => b,
+        _ => return None,
+    };
+    if !matches!(x.ty, Type::Ptr(_, View::Own)) {
+        return None;
+    }
+    Some((static_path(x)?, *op == crate::ast::BinOp::Eq))
+}
+
+/// The path of a place made of a local, fields and boxes (no view, no
+/// index, no code): what a null test or `take(&p)` is about (milestone A).
+fn static_path(e: &hir::Expr) -> Option<Path> {
+    match &strip(e).kind {
+        H::Local(id) => Some(Path { root: Root::Local(*id), proj: Vec::new() }),
+        H::Field(b, i) => {
+            let mut p = static_path(b)?;
+            p.proj.push(Proj::Field(*i as u32));
+            Some(p)
+        }
+        H::Deref(b) if matches!(b.ty, Type::Ptr(_, View::Own)) => {
+            let mut p = static_path(b)?;
+            p.proj.push(Proj::Deref);
+            Some(p)
+        }
+        _ => None,
+    }
+}
+
 /// The span of a body's end that the drop warning reports at (its closing
 /// brace).
 fn body_end(f: &Func) -> Span {
@@ -333,7 +576,14 @@ impl<'a> Builder<'a> {
             vars: Vec::new(),
             local_var: vec![None; f.locals.len()],
             loops: Vec::new(),
-            defers: Vec::new(),
+            frames: Vec::new(),
+            cur_span: Span::default(),
+            drop_ids: 0,
+            temp_ids: HashMap::new(),
+            temps: HashMap::new(),
+            move_sites: HashMap::new(),
+            rests: Vec::new(),
+            temp_locals: BTreeSet::new(),
             in_defer: None,
             guard_locals: Vec::new(),
             reserve_next: false,
@@ -362,16 +612,39 @@ impl<'a> Builder<'a> {
                 b.emit(Ev::Param(v, p));
             }
         }
-        let v = b.block(&f.body, Mode::Value);
+        // The parameters that own are dropped after the body's locals, the
+        // last first (milestone A).
+        b.push_frame(FrameKind::Params);
+        for &p in &f.params {
+            if b.owner_local(p) {
+                b.frames[0].items.push(Item::Local(p));
+            }
+        }
+        let v = b.block_of(&f.body, Mode::Value, true);
         if let (Some(v), true) = (v, view_like(&f.ret, &prog.defs())) {
             let span = f.body.tail.as_ref().map_or(Span::default(), |t| t.span);
             b.emit(Ev::Ret(v, span));
         }
+        // The body's drops come after its value is used (the returned
+        // view: D4's error, not a drop's).
+        b.run_frames(0, None, None, Phase::Drops);
+        b.frames.clear();
         let exit = b.exit;
         b.goto(exit);
         let mut bases = b.bases;
         bases.resize(b.vars.len(), None);
-        Cfg { blocks: b.blocks, errors: b.errors, sites: b.site_spans, loop_sites: b.loop_sites, match_sites: b.match_sites, bases }
+        Cfg {
+            blocks: b.blocks,
+            errors: b.errors,
+            sites: b.site_spans,
+            loop_sites: b.loop_sites,
+            match_sites: b.match_sites,
+            bases,
+            temps: b.temps,
+            move_sites: b.move_sites,
+            rests: b.rests,
+            temp_locals: b.temp_locals,
+        }
     }
 
     // ---- blocks and events ---------------------------------------------
@@ -506,18 +779,37 @@ impl<'a> Builder<'a> {
     // ---- statements ------------------------------------------------------
 
     fn block(&mut self, b: &'a hir::Block, mode: Mode) -> Option<Var> {
-        self.defers.push(Vec::new());
+        self.block_of(b, mode, false)
+    }
+
+    /// A block; the function's body (`body`) keeps its frames (its
+    /// tail's temporaries, its locals) for `build` to drop after the
+    /// returned view's use, and runs only its deferred statements here.
+    fn block_of(&mut self, b: &'a hir::Block, mode: Mode, body: bool) -> Option<Var> {
+        self.push_frame(FrameKind::Block);
         for s in &b.stmts {
             self.stmt(s);
         }
+        // The last expression's temporaries are dropped after its value is
+        // taken, before the block's locals (Rust 2024, plan §27.3.5).
+        self.push_frame(FrameKind::Temp(DropAt::Tail));
         let v = b.tail.as_ref().and_then(|t| self.expr(t, mode));
-        if std::ptr::eq(b, &self.f.body) {
+        if let Some(t) = &b.tail {
+            self.consume(t);
+        }
+        let end = if b.end == Span::default() { b.tail.as_ref().map_or(self.cur_span, |t| t.span) } else { b.end };
+        if body {
             self.mark(body_end(self.f));
+            let depth = self.frames.len() - 2;
+            self.cur_span = end;
+            self.run_frames(depth, None, None, Phase::Defers);
+            self.cur_span = end;
+            return v;
         }
-        let ds = self.defers.pop().unwrap();
-        for s in ds.into_iter().rev() {
-            self.deferred(s);
-        }
+        self.cur_span = end;
+        self.pop_frame();
+        self.cur_span = end;
+        self.pop_frame();
         v
     }
 
@@ -527,25 +819,227 @@ impl<'a> Builder<'a> {
         self.in_defer = saved;
     }
 
-    /// The deferred statements of the scopes from `depth` out, innermost
-    /// first (for a jump out of them).
-    fn run_defers(&mut self, depth: usize) {
-        let list: Vec<&'a Stmt> = self.defers[depth..].iter().rev().flat_map(|v| v.iter().rev()).copied().collect();
-        for s in list {
-            self.deferred(s);
+    // ---- frames: deferred statements and drops (milestone A) -------------
+
+    fn push_frame(&mut self, kind: FrameKind) {
+        self.frames.push(Frame { items: Vec::new(), kind });
+    }
+
+    /// The innermost frame ends where it is: its items run, last first.
+    fn pop_frame(&mut self) {
+        let k = self.frames.len() - 1;
+        self.run_frames(k, None, None, Phase::All);
+        self.frames.pop();
+    }
+
+    /// The items of the frames from `depth` out, innermost first, each
+    /// frame's last first: for a jump out of them (`exit`, with `at` for
+    /// messages), or a frame's own end (`exit` None). The frames stay (code
+    /// after the jump in the same scope is built as well).
+    fn run_frames(&mut self, depth: usize, exit: Option<hir::ExitId>, at: Option<DropAt>, phase: Phase) {
+        for k in (depth..self.frames.len()).rev() {
+            let items = self.frames[k].items.clone();
+            let at = at.unwrap_or(match self.frames[k].kind {
+                FrameKind::Params | FrameKind::Block => DropAt::Block,
+                FrameKind::Arm => DropAt::Arm,
+                FrameKind::Temp(at) => at,
+            });
+            for it in items.iter().rev() {
+                match it {
+                    Item::Defer(s) if phase != Phase::Drops => self.deferred(s),
+                    Item::Local(id) if phase != Phase::Defers => {
+                        let p = Path { root: Root::Local(*id), proj: Vec::new() };
+                        let ty = self.f.locals[*id].ty.clone();
+                        let span = self.cur_span;
+                        let what = format!("`{}`", self.f.locals[*id].name);
+                        self.drop_point(Owner::Local(*id), Some(p), exit, span, at, &ty, &what);
+                    }
+                    Item::Temp(t) if phase != Phase::Defers => {
+                        let p = Path { root: Root::Temp(*t), proj: Vec::new() };
+                        let (ty, tspan) = self.temps.get(t).map(|(_, ty, s)| (ty.clone(), *s)).unwrap_or((Type::Error, Span::default()));
+                        self.drop_point(Owner::Temp(*t), Some(p), exit, tspan, at, &ty, "this temporary");
+                    }
+                    Item::Rest(ty, span) if phase != Phase::Defers => self.drop_call(ty, *span, "what the arm leaves of the value it matched", at),
+                    _ => {}
+                }
+            }
         }
     }
 
+    /// An automatic drop point (milestone A, plan §27.5): the analysis's
+    /// event, a deep write of the place for the loans, and, when the type
+    /// may run a user `Drop`, a call.
+    #[allow(clippy::too_many_arguments)]
+    fn drop_point(&mut self, owner: Owner, path: Option<Path>, exit: Option<hir::ExitId>, span: Span, at: DropAt, ty: &Type, what: &str) {
+        if self.cur.is_none() {
+            return;
+        }
+        if let Some(p) = &path {
+            self.write(Place::Path(p.clone()), span, WriteKind::Drop(at));
+        }
+        let call = self.drop_call_name(ty, what, at);
+        let id = self.drop_ids;
+        self.drop_ids += 1;
+        self.emit(Ev::Drop { id, owner, path, exit, span, call });
+    }
+
+    /// A drop of a value of type `ty` that may run a user `Drop` is a call
+    /// (milestone A, plan §27.5, the review's B1), where it drops anything.
+    fn drop_call(&mut self, ty: &Type, span: Span, what: &str, at: DropAt) {
+        if self.cur.is_none() {
+            return;
+        }
+        if let Some(name) = self.drop_call_name(ty, what, at) {
+            self.emit(Ev::Call(span, name));
+        }
+    }
+
+    /// The name of the call that dropping a `ty` is, if it may run a user
+    /// `Drop`, for messages.
+    fn drop_call_name(&self, ty: &Type, what: &str, at: DropAt) -> Option<String> {
+        let d = self.prog.defs();
+        if let Some(i) = crate::types::runs_user(&[TraitId::Drop], ty, &d) {
+            let i = if i.starts_with("the ") { i } else { format!("the {i}") };
+            let when = match at {
+                DropAt::Block => "at the end of its block",
+                DropAt::Return => "at the `return`",
+                DropAt::Break => "at the `break`",
+                DropAt::Continue => "at the `continue`",
+                DropAt::Arm | DropAt::ArmBody => "at the end of its `match` arm",
+                DropAt::Stmt => "at the end of the statement",
+                DropAt::Tail => "at the end of the block",
+                DropAt::Cond => "after the condition",
+                DropAt::Guard => "after the guard",
+            };
+            return Some(format!("{DROP_CALL}{i} that dropping {what} runs here, {when}"));
+        }
+        None
+    }
+
+    /// Does local `id` own something it is dropped for (milestone A)?
+    fn owner_local(&self, id: LocalId) -> bool {
+        self.owner_type(&self.f.locals[id].ty)
+    }
+
+    fn owner_type(&self, t: &Type) -> bool {
+        let d = self.prog.defs();
+        !matches!(t, Type::Never | Type::Error | Type::Unit) && owns(t, &d) && !view_like(t, &d)
+    }
+
+    /// The place `p` was given the value of `x`: the parts of it that are
+    /// empty (`[]`, `null`, a literal's empty owners) hold nothing
+    /// (milestone A, plan §27.4), and `alloc`'s target is zeroed.
+    fn empty_parts(&mut self, p: &Path, x: &hir::Expr) {
+        let d = self.prog.defs();
+        let mut out = Vec::new();
+        empty_paths(strip(x), &d, &mut Vec::new(), &mut out);
+        for proj in out {
+            let mut q = p.clone();
+            q.proj.extend(proj);
+            self.emit(Ev::Empty(q));
+        }
+    }
+
+    /// The temporary root of the expression `e` (by its address: each
+    /// expression of the tree is one temporary, made again each time it
+    /// runs).
+    fn temp_root(&mut self, e: &'a hir::Expr) -> u32 {
+        let key = e as *const hir::Expr as usize;
+        if let Some(&id) = self.temp_ids.get(&key) {
+            return id;
+        }
+        let id = self.site_spans.len() as u32;
+        self.site_spans.push(e.span);
+        self.temp_ids.insert(key, id);
+        id
+    }
+
+    /// Is the value of `e` (evaluated in `mode`) a temporary that owns
+    /// something and is dropped where its scope ends unless it is consumed
+    /// (milestone A, plan §27.3.5)? Not a place, an empty value, a view, or
+    /// (read only, `print({ s })`) a block whose value is a place's.
+    fn owning_temp(&self, e: &hir::Expr, mode: Mode) -> bool {
+        let d = self.prog.defs();
+        !is_place(e) && !matches!(e.ty, Type::Never | Type::Error | Type::Unit) && owns(&e.ty, &d) && !view_like(&e.ty, &d) && !empty_value(e, &d) && !(mode == Mode::Read && aliases(e))
+    }
+
+    /// `e` was evaluated: if it is an owning temporary, it is held from
+    /// here, in the innermost temporary scope.
+    fn made(&mut self, e: &'a hir::Expr, mode: Mode) {
+        if self.cur.is_none() || !self.owning_temp(e, mode) {
+            return;
+        }
+        let id = self.temp_root(e);
+        self.temps.insert(id, (e as *const hir::Expr as usize, e.ty.clone(), e.span));
+        self.emit(Ev::Init(Place::Path(Path { root: Root::Temp(id), proj: Vec::new() })));
+        let k = self.frames.iter().rposition(|f| matches!(f.kind, FrameKind::Temp(_))).unwrap_or(self.frames.len() - 1);
+        self.frames[k].items.push(Item::Temp(id));
+    }
+
+    /// The value of `e`, evaluated before, is consumed here (moved into a
+    /// `let`, an argument, a literal, ...): an owning temporary is no
+    /// longer the temporary scope's to drop.
+    fn consume(&mut self, e: &'a hir::Expr) {
+        let e = strip(e);
+        if is_place(e) {
+            return;
+        }
+        let key = e as *const hir::Expr as usize;
+        let Some(&id) = self.temp_ids.get(&key) else { return };
+        if !self.temps.contains_key(&id) {
+            return;
+        }
+        let mid = self.moves;
+        self.moves += 1;
+        self.move_sites.insert(mid, MoveSite::Temp);
+        self.emit(Ev::Consume { path: Path { root: Root::Temp(id), proj: Vec::new() }, id: mid });
+    }
+
     fn stmt(&mut self, s: &'a Stmt) {
+        if let Stmt::Defer(inner) = s {
+            let k = self.frames.iter().rposition(|f| f.kind == FrameKind::Block).unwrap();
+            self.frames[k].items.push(Item::Defer(inner));
+            return;
+        }
+        let span = stmt_span(s);
+        self.cur_span = span;
+        self.push_frame(FrameKind::Temp(DropAt::Stmt));
+        self.stmt_inner(s);
+        self.cur_span = span;
+        self.pop_frame();
+        // A local that owns is dropped where its block ends; a method's
+        // temporary receiver (`self$T.f$`) where its statement ends (plan
+        // §27.3.5, the review's M2).
+        if let Stmt::Let(id, _) = s
+            && self.owner_local(*id)
+        {
+            let at = if self.f.locals[*id].name.starts_with("self$") {
+                self.temp_locals.insert(*id);
+                // The temporary scope around the hidden block.
+                let top = self.frames.len() - 1;
+                self.frames[..top].iter().rposition(|f| matches!(f.kind, FrameKind::Temp(_))).unwrap_or(top)
+            } else {
+                self.frames.iter().rposition(|f| f.kind == FrameKind::Block).unwrap()
+            };
+            self.frames[at].items.push(Item::Local(*id));
+        }
+    }
+
+    fn stmt_inner(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Let(id, x) => {
                 let v = self.expr(x, Mode::Value);
+                self.consume(x);
                 match self.local_var[*id] {
                     Some(lv) => {
                         let srcs = v.into_iter().collect();
                         self.emit(Ev::Copy { dst: lv, srcs });
                     }
-                    None => self.bind_local(*id),
+                    None => {
+                        self.bind_local(*id);
+                        let p = Path { root: Root::Local(*id), proj: Vec::new() };
+                        self.empty_parts(&p, x);
+                    }
                 }
             }
             Stmt::Assign(p, x, _) => {
@@ -586,18 +1080,36 @@ impl<'a> Builder<'a> {
                     let warn = drop_warning(self.prog, Diag::warning(p.span, format!("the `{t}` here is overwritten without being moved")), q, None);
                     self.emit(Ev::Overwrite { key: place_key(p), warn });
                 }
+                // The value was in flight while the place was worked out
+                // (milestone A: dropped at an exit there).
+                self.consume(x);
                 self.write(pl.clone(), p.span, WriteKind::Assign);
                 if let Some(v) = v {
                     self.emit(Ev::Use(v, x.span));
                 }
-                self.emit(Ev::Init(pl));
+                // The old value is dropped (milestone A, plan §27.3.4): after
+                // the new one is stored, which the graph needn't tell apart.
+                if self.owner_type(&p.ty) && self.cur.is_some() {
+                    let path = match &pl {
+                        Place::Path(q) if matches!(q.root, Root::Local(_) | Root::Temp(_)) => Some(q.clone()),
+                        _ => None,
+                    };
+                    let call = self.drop_call_name(&p.ty, "the old value", DropAt::Stmt);
+                    let id = self.drop_ids;
+                    self.drop_ids += 1;
+                    self.emit(Ev::Drop { id, owner: Owner::Assign(p as *const hir::Expr as usize), path, exit: None, span: p.span, call });
+                }
+                self.emit(Ev::Init(pl.clone()));
+                if let Place::Path(q) = &pl {
+                    self.empty_parts(q, x);
+                }
             }
             Stmt::CompoundAssign(_, p, x) => {
                 self.expr(x, Mode::Value);
                 let pl = self.place(p);
                 self.write(pl, p.span, WriteKind::Assign);
             }
-            Stmt::Defer(inner) => self.defers.last_mut().unwrap().push(inner),
+            Stmt::Defer(_) => unreachable!("`stmt` keeps deferred statements"),
             Stmt::Expr(x) => {
                 self.expr(x, Mode::Value);
                 // A value owning memory only through a type parameter,
@@ -666,7 +1178,7 @@ impl<'a> Builder<'a> {
     /// runs.
     fn temp_place(&mut self, e: &'a hir::Expr) -> Place {
         self.expr(e, Mode::Value);
-        let site = self.site(e.span, 1);
+        let site = self.temp_root(e);
         let p = Place::Path(Path { root: Root::Temp(site), proj: Vec::new() });
         self.write(p.clone(), e.span, WriteKind::Remake);
         p
@@ -691,6 +1203,12 @@ impl<'a> Builder<'a> {
 
     /// Move the owner out of `p` (`free` when `free`).
     fn mov(&mut self, p: Place, e: &'a hir::Expr, free: bool) {
+        let site = MoveSite::Expr(e as *const hir::Expr as usize);
+        self.mov_from(p, e, free, site);
+    }
+
+    /// `mov`, the move's write-back (milestone A) at `site`.
+    fn mov_from(&mut self, p: Place, e: &'a hir::Expr, free: bool, site: MoveSite) {
         let span = e.span;
         let what = self.prog_show(&e.ty);
         let bad = match &p {
@@ -755,6 +1273,7 @@ impl<'a> Builder<'a> {
         }
         let id = self.moves;
         self.moves += 1;
+        self.move_sites.insert(id, site);
         let defer = self.defer();
         self.emit(Ev::Move { place: p, span, free, id, defer });
     }
@@ -778,6 +1297,13 @@ impl<'a> Builder<'a> {
         if let H::Temp(x, _) | H::MoveOut(x) = &e.kind {
             return self.expr(x, mode);
         }
+        let v = self.expr_kind(e, mode);
+        // An owning temporary is held from here (milestone A).
+        self.made(e, mode);
+        v
+    }
+
+    fn expr_kind(&mut self, e: &'a hir::Expr, mode: Mode) -> Option<Var> {
         let reserved = std::mem::take(&mut self.reserve_next);
         let read_only = std::mem::take(&mut self.read_next);
         let is_view = self.view_like(&e.ty);
@@ -846,12 +1372,15 @@ impl<'a> Builder<'a> {
                     return Some(self.borrow(p, &ty, e.span, reserved));
                 }
                 if x.ty.is_owner() {
-                    // A raw pointer made from an owner: no move.
+                    // A raw pointer made from an owner: no move. From an
+                    // owning temporary, it takes the ownership (milestone A,
+                    // AD9, Rust's `Box::into_raw`).
                     if is_place(x) {
                         let p = self.place(x);
                         self.read(p, x.span, false);
                     } else {
                         self.expr(x, Mode::Value);
+                        self.consume(x);
                     }
                     None
                 } else if e.ty == Type::Str && matches!(x.ty, Type::Slice(_, crate::types::View::Mut | crate::types::View::Const)) {
@@ -884,6 +1413,7 @@ impl<'a> Builder<'a> {
             // a call.
             H::Drop(x) => {
                 self.expr(x, Mode::Value);
+                self.consume(x);
                 if let Some(name) = self.runs_user(&[TraitId::Drop], [&**x].into_iter(), "`drop`") {
                     self.emit(Ev::Call(e.span, name));
                 }
@@ -892,6 +1422,7 @@ impl<'a> Builder<'a> {
             // `forget(x)` (milestone A): `x` moves into it, and nothing runs.
             H::Forget(x) => {
                 self.expr(x, Mode::Value);
+                self.consume(x);
                 None
             }
             H::Temp(..) | H::MoveOut(_) => unreachable!("unwrapped above"),
@@ -917,6 +1448,7 @@ impl<'a> Builder<'a> {
                     self.mov(p, x, true);
                 } else {
                     self.expr(x, Mode::Value);
+                    self.consume(x);
                 }
                 None
             }
@@ -936,6 +1468,11 @@ impl<'a> Builder<'a> {
                         }
                     } else {
                         self.expr(v, Mode::Value);
+                    }
+                }
+                if !to_string {
+                    for v in vals {
+                        self.consume(v);
                     }
                 }
                 self.emit(Ev::Activate(pv, e.span, false));
@@ -963,6 +1500,9 @@ impl<'a> Builder<'a> {
                 for (_, x) in fs {
                     self.expr(x, Mode::Value);
                 }
+                for (_, x) in fs {
+                    self.consume(x);
+                }
                 None
             }
             // An `Option` or `Result` holding a view (milestone O) is a view
@@ -977,10 +1517,16 @@ impl<'a> Builder<'a> {
                 for x in xs {
                     self.expr(x, Mode::Value);
                 }
+                for x in xs {
+                    self.consume(x);
+                }
                 None
             }
             H::ArrayRepeat(x, _) | H::Unary(_, x) | H::Cast(x) | H::IrqRestore(x) | H::RegWrite(_, x) | H::RegCompound(_, _, x) => {
                 self.expr(x, Mode::Value);
+                // (A cast of an owner is to a raw pointer, which takes it:
+                // AD9.)
+                self.consume(x);
                 None
             }
             H::Binary(crate::ast::BinOp::LogAnd | crate::ast::BinOp::LogOr, l, r) => {
@@ -988,7 +1534,10 @@ impl<'a> Builder<'a> {
                 let (rhs, join) = (self.new_block(), self.new_block());
                 self.branch(&[rhs, join]);
                 self.cur = Some(rhs);
+                // The right operand is a temporary scope (milestone A).
+                self.push_frame(FrameKind::Temp(DropAt::Cond));
                 self.expr(r, Mode::Value);
+                self.pop_frame();
                 self.goto(join);
                 self.cur = Some(join);
                 None
@@ -1118,17 +1667,33 @@ impl<'a> Builder<'a> {
                 None
             }
             H::If(c, t, els) => {
+                // The condition is a temporary scope (milestone A).
+                self.push_frame(FrameKind::Temp(DropAt::Cond));
                 self.expr(c, Mode::Value);
+                self.pop_frame();
                 let (tb, eb, join) = (self.new_block(), self.new_block(), self.new_block());
                 self.branch(&[tb, eb]);
                 let r = if is_view { Some(self.temp()) } else { None };
+                // A box tested for null holds nothing where it is null.
+                let null = null_test(c);
                 self.cur = Some(tb);
+                if let Some((p, true)) = &null {
+                    self.emit(Ev::Empty(p.clone()));
+                }
                 let tv = self.block(t, mode);
                 self.collect(r, tv);
                 self.goto(join);
                 self.cur = Some(eb);
+                if let Some((p, false)) = &null {
+                    self.emit(Ev::Empty(p.clone()));
+                }
                 if let Some(x) = els {
+                    // (The `else` block's value is made on this branch only:
+                    // a temporary scope of its own, which it leaves at once.)
+                    self.push_frame(FrameKind::Temp(DropAt::Tail));
                     let ev = self.expr(x, mode);
+                    self.consume(x);
+                    self.pop_frame();
                     self.collect(r, ev);
                 }
                 self.goto(join);
@@ -1139,8 +1704,30 @@ impl<'a> Builder<'a> {
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
+                self.push_frame(FrameKind::Temp(DropAt::Cond));
                 self.expr(c, Mode::Value);
-                self.branch(&[body, exit]);
+                self.pop_frame();
+                match null_test(c) {
+                    // `while p != null`: `p` is null where the loop ends
+                    // (not at a `break`).
+                    Some((p, true)) => {
+                        let (bb, ends) = (self.new_block(), self.new_block());
+                        self.branch(&[bb, ends]);
+                        self.cur = Some(bb);
+                        self.emit(Ev::Empty(p));
+                        self.goto(body);
+                        self.cur = Some(ends);
+                        self.goto(exit);
+                    }
+                    Some((p, false)) => {
+                        let ends = self.new_block();
+                        self.branch(&[body, ends]);
+                        self.cur = Some(ends);
+                        self.emit(Ev::Empty(p));
+                        self.goto(exit);
+                    }
+                    None => self.branch(&[body, exit]),
+                }
                 self.cur = Some(body);
                 self.loop_body(b, head, exit, None);
                 self.cur = Some(exit);
@@ -1191,13 +1778,22 @@ impl<'a> Builder<'a> {
             }
             H::Block(b) => return self.block(b, mode),
             H::Match(s, arms) => return self.match_expr(e, s, arms, mode),
-            H::Return(x, _) => {
+            H::Return(x, xid) => {
                 self.mark(e.span);
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
-                self.run_defers(0);
+                if let Some(x) = x {
+                    self.consume(x);
+                }
+                // The deferred statements, the returned view's use, then the
+                // drops (milestone A: a returned view of a local is D4's
+                // error, not also a drop's).
+                self.cur_span = e.span;
+                self.run_frames(0, Some(*xid), Some(DropAt::Return), Phase::Defers);
                 if let (Some(v), true) = (v, self.view_like(&self.f.ret)) {
                     self.emit(Ev::Ret(v, x.as_ref().unwrap().span));
                 }
+                self.cur_span = e.span;
+                self.run_frames(0, Some(*xid), Some(DropAt::Return), Phase::Drops);
                 // (Where the function's locals are dropped, for the drop
                 // warning.)
                 self.emit(Ev::Exit(e.span));
@@ -1205,21 +1801,26 @@ impl<'a> Builder<'a> {
                 self.goto(exit);
                 None
             }
-            H::Break(depth, x, _) => {
+            H::Break(depth, x, xid) => {
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
+                if let Some(x) = x {
+                    self.consume(x);
+                }
                 let k = self.loops.len() - 1 - depth;
                 if let (Some(r), Some(v)) = (self.loops[k].result, v) {
                     self.emit(Ev::Copy { dst: r, srcs: vec![v] });
                 }
                 let (depth, exit) = (self.loops[k].defers, self.loops[k].exit);
-                self.run_defers(depth);
+                self.cur_span = e.span;
+                self.run_frames(depth, Some(*xid), Some(DropAt::Break), Phase::All);
                 self.goto(exit);
                 None
             }
-            H::Continue(depth, _) => {
+            H::Continue(depth, xid) => {
                 let k = self.loops.len() - 1 - depth;
                 let (depth, head) = (self.loops[k].defers, self.loops[k].head);
-                self.run_defers(depth);
+                self.cur_span = e.span;
+                self.run_frames(depth, Some(*xid), Some(DropAt::Continue), Phase::All);
                 self.goto(head);
                 None
             }
@@ -1227,7 +1828,9 @@ impl<'a> Builder<'a> {
                 let (head, exit) = (self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
+                self.push_frame(FrameKind::Temp(DropAt::Cond));
                 self.expr(x, Mode::Value);
+                self.pop_frame();
                 self.branch(&[head, exit]);
                 self.cur = Some(exit);
                 None
@@ -1237,6 +1840,12 @@ impl<'a> Builder<'a> {
                 self.write(Place::View(v, Vec::new()), e.span, WriteKind::Take);
                 if let Some(k) = taken_key(p) {
                     self.emit(Ev::Emptied(k));
+                }
+                // The place holds the empty value (milestone A).
+                if let H::AddrOf(x) = &strip(p).kind
+                    && let Some(q) = static_path(x)
+                {
+                    self.emit(Ev::Empty(q));
                 }
                 self.emit(Ev::Use(v, e.span));
                 None
@@ -1295,7 +1904,7 @@ impl<'a> Builder<'a> {
     }
 
     fn loop_body(&mut self, b: &'a hir::Block, head: BlockId, exit: BlockId, result: Option<Var>) {
-        self.loops.push(LoopCtx { head, exit, defers: self.defers.len(), result });
+        self.loops.push(LoopCtx { head, exit, defers: self.frames.len(), result });
         self.block(b, Mode::Value);
         self.goto(head);
         self.loops.pop();
@@ -1440,6 +2049,7 @@ impl<'a> Builder<'a> {
         let mut views = Vec::new();
         let mut from = Vec::new();
         let mut args_w = Vec::new();
+        let mut owned: Vec<&'a hir::Expr> = Vec::new();
         for (i, a) in args.iter().enumerate() {
             // An argument beyond the parameters (a C variadic function's,
             // milestone Q2) is one of its own type.
@@ -1454,8 +2064,13 @@ impl<'a> Builder<'a> {
                 }
                 _ => {
                     self.expr(a, Mode::Value);
+                    owned.push(a);
                 }
             }
+        }
+        // The values in flight are the callee's now (milestone A).
+        for a in owned {
+            self.consume(a);
         }
         for &v in &views {
             self.emit(Ev::Activate(v, span, false));
@@ -1509,6 +2124,16 @@ impl<'a> Builder<'a> {
                 None
             }
         };
+        // A temporary that owns (milestone A): each arm takes it, and drops
+        // what its bindings leave at its end (plan §27.3.5).
+        let scrut_temp = sv.is_none() && !is_place(s) && self.owning_temp(s, Mode::Value);
+        // The variants the arms so far took without a guard (milestone A):
+        // a later arm knows the value isn't one of them.
+        let mut covered: BTreeSet<usize> = BTreeSet::new();
+        let nvariants = match &s.ty {
+            Type::Tagged(id) => self.prog.enums[*id].variants.len(),
+            _ => 0,
+        };
         if let Some(p) = &sp {
             // The tag and the values the patterns test are the place's own
             // bytes (a shallow read), but a string pattern (milestone Q)
@@ -1549,7 +2174,13 @@ impl<'a> Builder<'a> {
                 let defs = self.prog.defs();
                 let owned: Vec<LocalId> = arm.pats.iter().flat_map(Pat::binds).filter(|&id| owns(&self.f.locals[id].ty, &defs)).collect();
                 self.guard_locals = owned.clone();
+                // A guard is a temporary scope (milestone A, the review's
+                // B2): it runs only when its arm is tried.
+                self.cur_span = g.span;
+                self.push_frame(FrameKind::Temp(DropAt::Guard));
                 self.expr(g, Mode::Value);
+                self.cur_span = g.span;
+                self.pop_frame();
                 self.guard_locals.clear();
                 let (pass, fail) = (self.new_block(), self.new_block());
                 self.branch(&[pass, fail]);
@@ -1563,8 +2194,8 @@ impl<'a> Builder<'a> {
             }
             // The arm is chosen: the hold ends (before the values move).
             self.release(hold, arm.body.span);
-            for (p, x, _) in moves {
-                self.mov(p, x, false);
+            for (p, x, local) in moves {
+                self.mov_from(p, x, false, MoveSite::Bind(local));
             }
             // A local matched by value: what an arm doesn't bind is a part
             // the variant doesn't hold, or one the arm drops; the drop
@@ -1574,15 +2205,141 @@ impl<'a> Builder<'a> {
             {
                 self.emit(Ev::Consumed(id));
             }
+            // Milestone A: the arm's frame, with what it drops at its end
+            // (and at an exit from its body): a matched temporary's
+            // remainder, then its bindings that own, last first.
+            self.push_frame(FrameKind::Arm);
+            if scrut_temp {
+                self.consume(s);
+                let rest = if arm.pats.len() == 1 { self.rest_of(&arm.pats[0], &s.ty, &covered, nvariants) } else { self.rest_of(&Pat::Wild, &s.ty, &covered, nvariants) };
+                if !rest.is_none() {
+                    self.rests.push((arm as *const hir::Arm as usize, rest));
+                    let k = self.frames.len() - 1;
+                    self.frames[k].items.push(Item::Rest(s.ty.clone(), arm.body.span));
+                }
+            }
+            // A local matched in place: the variants this arm rules out
+            // hold nothing here (plan §27.4).
+            if let (Some(Place::Path(p)), Type::Tagged(eid)) = (&sp, &s.ty)
+                && matches!(p.root, Root::Local(_))
+            {
+                let live = self.live_variants(arm, &covered, nvariants);
+                let d = self.prog.defs();
+                for (vi, vd) in self.prog.enums[*eid].variants.iter().enumerate() {
+                    if live.contains(&vi) {
+                        continue;
+                    }
+                    for (k, ft) in vd.fields.iter().enumerate() {
+                        if owns(ft, &d) {
+                            let mut q = p.clone();
+                            q.proj.push(Proj::Payload(vi as u32, k as u32));
+                            self.emit(Ev::Empty(q));
+                        }
+                    }
+                }
+            }
+            for p in &arm.pats {
+                for id in p.binds() {
+                    if self.owner_local(id) && self.local_var[id].is_none() {
+                        let k = self.frames.len() - 1;
+                        self.frames[k].items.push(Item::Local(id));
+                    }
+                }
+            }
+            // The arm's body is a temporary scope.
+            self.push_frame(FrameKind::Temp(DropAt::ArmBody));
             let v = self.expr(&arm.body, mode);
+            self.consume(&arm.body);
+            let end = Span { lo: arm.body.span.hi.saturating_sub(1), hi: arm.body.span.hi };
+            self.cur_span = end;
+            self.pop_frame();
+            self.cur_span = end;
+            self.pop_frame();
             self.collect(r, v);
             self.goto(join);
             self.cur = Some(next);
+            if arm.guard.is_none() {
+                covered.extend(self.taken_variants(arm, nvariants));
+            }
         }
         // No arm matched: only a zeroed enum, which panics.
         self.cur = None;
         self.cur = Some(join);
         r
+    }
+
+    /// The variants an arm may see (milestone A): its patterns' variants,
+    /// or, for a pattern matching any, those no earlier unguarded arm took.
+    fn live_variants(&self, arm: &hir::Arm, covered: &BTreeSet<usize>, n: usize) -> BTreeSet<usize> {
+        let mut out = BTreeSet::new();
+        for p in &arm.pats {
+            match p {
+                Pat::Variant(vi, _) => {
+                    out.insert(*vi);
+                }
+                Pat::At(_, _, q) if matches!(**q, Pat::Variant(..)) => {
+                    if let Pat::Variant(vi, _) = **q {
+                        out.insert(vi);
+                    }
+                }
+                _ => out.extend((0..n).filter(|v| !covered.contains(v))),
+            }
+        }
+        out
+    }
+
+    /// The variants an unguarded arm takes whatever their values (a variant
+    /// pattern whose parts all match anything), for later arms.
+    fn taken_variants(&self, arm: &hir::Arm, n: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        for p in &arm.pats {
+            match p {
+                Pat::Variant(vi, ps) if ps.iter().all(Pat::irrefutable) => out.push(*vi),
+                p if p.irrefutable() => out.extend(0..n),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// What an arm with pattern `p` leaves of a matched temporary of type
+    /// `t` (milestone A, plan §27.3.5): the parts no binding takes, of the
+    /// variants it may be (`covered`: those earlier arms took).
+    fn rest_of(&self, p: &Pat, t: &Type, covered: &BTreeSet<usize>, n: usize) -> hir::Plan {
+        let d = self.prog.defs();
+        if !owns(t, &d) {
+            return hir::Plan::None;
+        }
+        let parts = |plans: Vec<(u32, hir::Plan)>| -> Vec<(u32, hir::Plan)> { plans.into_iter().filter(|(_, p)| !p.is_none()).collect() };
+        match (p, t) {
+            (Pat::Bind(..) | Pat::At(..), _) => hir::Plan::None,
+            (Pat::Variant(vi, ps), Type::Tagged(eid)) if !crate::types::has_drop(t, &d) => {
+                let fs = &self.prog.enums[*eid].variants[*vi].fields;
+                let v = parts(ps.iter().zip(fs).enumerate().map(|(k, (q, ft))| (k as u32, self.rest_of(q, ft, &BTreeSet::new(), 0))).collect());
+                if v.is_empty() { hir::Plan::None } else { hir::Plan::Variants(vec![(*vi as u32, v)]) }
+            }
+            (Pat::Struct(ps), Type::Struct(sid)) if !crate::types::has_drop(t, &d) && !self.prog.structs[*sid].union => {
+                let fs: Vec<Type> = self.prog.structs[*sid].fields.iter().map(|(_, f)| f.clone()).collect();
+                let v = parts(ps.iter().zip(&fs).enumerate().map(|(k, (q, ft))| (k as u32, self.rest_of(q, ft, &BTreeSet::new(), 0))).collect());
+                if v.is_empty() { hir::Plan::None } else { hir::Plan::Parts(v) }
+            }
+            // Anything else binds nothing here: what is left is the whole
+            // value, of the variants it may still be.
+            (_, Type::Tagged(eid)) if n > 0 && !covered.is_empty() && !crate::types::has_drop(t, &d) => {
+                let mut vs = Vec::new();
+                for (vi, vd) in self.prog.enums[*eid].variants.iter().enumerate() {
+                    if covered.contains(&vi) {
+                        continue;
+                    }
+                    let ps: Vec<(u32, hir::Plan)> = vd.fields.iter().enumerate().filter(|(_, ft)| owns(ft, &d)).map(|(k, _)| (k as u32, hir::Plan::Whole)).collect();
+                    if !ps.is_empty() {
+                        vs.push((vi as u32, ps));
+                    }
+                }
+                if vs.is_empty() { hir::Plan::None } else { hir::Plan::Variants(vs) }
+            }
+            _ => hir::Plan::Whole,
+        }
     }
 
     /// Bind a pattern's names from the matched place `sp` (None: a
@@ -1949,6 +2706,9 @@ impl<'a> Moves<'a> {
                 st.must.retain(|q| !p.prefix_of(q));
             }
             Ev::Read { place, span, deep, defer } => check(place, if *deep { Use::Deep("used") } else { Use::Shallow }, *span, *defer, &mut out),
+            // An automatic drop (milestone A) uses nothing: a moved path
+            // is just not dropped.
+            Ev::Write { what: WriteKind::Drop(_), .. } => {}
             Ev::Write { place, span, what, defer } => {
                 let u = if matches!(what, WriteKind::Assign | WriteKind::Rebind | WriteKind::GuardEnd | WriteKind::Remake) { Use::Write } else { Use::Deep("changed") };
                 check(place, u, *span, *defer, &mut out)
@@ -2213,6 +2973,8 @@ fn overwrites(cfg: &Cfg, order: &[usize], out: &mut Vec<Diag>) {
         }
         // A local written (a `let`, an assignment) changes only the places
         // reached from it; any other write, or a call, may fill any.
+        // An automatic drop (milestone A) fills nothing.
+        Ev::Write { what: WriteKind::Drop(_), .. } => {}
         Ev::Write { place: Place::Path(Path { root: Root::Local(id), .. }), .. } => {
             let root = format!("l{id}");
             // (Also a key indexed by that local.)

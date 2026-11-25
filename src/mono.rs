@@ -135,7 +135,7 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
     let all: Vec<FuncId> = callers.iter().chain(&ids).copied().collect();
     let mut inner = Diags::default();
     crate::own::check_funcs(prog, &all, &mut inner);
-    crate::borrow::check_funcs(prog, &all, &mut inner);
+    let _ = crate::borrow::check_funcs(prog, &all, &mut inner);
     let d = prog.defs();
     for &id in &ids {
         let f = &prog.funcs[id];

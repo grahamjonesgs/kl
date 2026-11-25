@@ -308,9 +308,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // Each exit numbered (milestone A), for the drops' plans.
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
-    if !diags.has_errors() {
-        crate::borrow::check(&prog, diags);
-    }
+    // (What drops.rs decided, milestone A: written into the tree in A3.)
+    let _drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
     hidden_names(diags);
     if diags.has_errors() {
         return None;
@@ -391,9 +390,31 @@ fn stub(g: &Globals, f: &ast::FnDecl, id: usize) -> hir::Func {
     }
 }
 
+/// The value a place made of fields, elements and boxes of it is in (not
+/// through a view): its root (milestone A's lifetime extension).
+fn lent_root(r: &mut hir::Expr) -> &mut hir::Expr {
+    let down = matches!(&r.kind, H::Field(b, _) | H::Index(b, _) | H::Deref(b) if !b.ty.is_view() && !matches!(b.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw)));
+    if !down {
+        return r;
+    }
+    match &mut r.kind {
+        H::Field(b, _) | H::Index(b, _) | H::Deref(b) => lent_root(b),
+        _ => unreachable!(),
+    }
+}
+
+/// The type of a block expression's value: its block's (milestone A's
+/// lifetime extension changes it).
+fn b_ty(e: &hir::Expr) -> Type {
+    match &e.kind {
+        H::Block(b) => b.ty.clone(),
+        _ => e.ty.clone(),
+    }
+}
+
 /// The hidden locals of check/option.rs (milestone O), and what messages
 /// call them instead.
-const HIDDEN_O: [(&str, &str); 8] = [
+const HIDDEN_O: [(&str, &str); 9] = [
     ("failed$", "the value `unwrap` or `expect` panics with"),
     ("left$", "`assert_eq`'s left value"),
     ("right$", "`assert_eq`'s right value"),
@@ -402,6 +423,7 @@ const HIDDEN_O: [(&str, &str); 8] = [
     ("let-else$", "the value the let-else matches"),
     ("timeout$", "the `wait change`'s timeout flag"),
     ("wait$", "the `wait change`'s new value"),
+    ("let$tmp", "the temporary the `let`'s view keeps alive"),
 ];
 
 /// A method call's temporary receiver is the hidden local `self$T.f$`
@@ -2637,7 +2659,24 @@ impl FnChecker<'_> {
                     }
                     return (hir::Stmt::Expr(value), false);
                 }
+                // A view `let` of a temporary that owns, lent directly (milestone
+                // A, plan §27.3.5, AD6: Rust's lifetime extension): the
+                // temporary lives to the block's end, in a hidden local
+                // declared just before.
+                let mut value = value;
+                let mut ext = Vec::new();
+                if !d && crate::types::view_like(&ty, &defs) {
+                    self.extend_temps(&mut value, &mut ext);
+                }
                 let id = self.declare(&name.name, ty, *mutable, name.span);
+                if !ext.is_empty() {
+                    let first = ext.remove(0);
+                    ext.push(hir::Stmt::Let(id, value));
+                    for (k, s) in ext.into_iter().enumerate() {
+                        self.pending_stmts.insert(k, s);
+                    }
+                    return (first, d);
+                }
                 (hir::Stmt::Let(id, value), d)
             }
             ast::Stmt::Assign { op, place, value, span } => {
@@ -5722,6 +5761,55 @@ impl FnChecker<'_> {
     /// A local the code needs and the program can't name (a method call's
     /// temporary receiver): no debug variable, nothing for the language
     /// server.
+    /// The temporaries that own which the view value `e` lends directly
+    /// (an implicit borrow, `&`, a slice, through fields, elements and
+    /// boxes; inside a tuple literal; as a block's last expression) go into
+    /// hidden locals `let$tmp` (milestone A, AD6), whose `let`s are added
+    /// to `out`; `e` views those locals instead.
+    fn extend_temps(&mut self, e: &mut hir::Expr, out: &mut Vec<hir::Stmt>) {
+        let d = self.g.defs();
+        match &mut e.kind {
+            H::Retype(x) | H::AddrOf(x) | H::Slice(x, ..) => {
+                // The place's root, through fields, elements and boxes.
+                let r = lent_root(x);
+                let place = matches!(r.kind, H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_));
+                if place || !crate::types::owns(&r.ty, &d) || crate::types::view_like(&r.ty, &d) || matches!(r.kind, H::Null | H::EmptyGrowable) {
+                    return;
+                }
+                let ty = r.ty.clone();
+                let span = r.span;
+                let id = self.declare_hidden("let$tmp", ty.clone(), false, span);
+                let tmp = std::mem::replace(r, hir::Expr { kind: H::Local(id), ty, span });
+                out.push(hir::Stmt::Let(id, tmp));
+            }
+            H::StructLit(fs) => {
+                for (_, x) in fs {
+                    self.extend_temps(x, out);
+                }
+            }
+            // `{ ...; &make() }`: the block's value becomes the temporary,
+            // kept in the hidden local, and the view is of that.
+            H::Block(b) if b.tail.as_ref().is_some_and(|t| matches!(t.kind, H::Retype(_) | H::AddrOf(_) | H::Slice(..))) => {
+                let mut inner = Vec::new();
+                let tail = b.tail.as_mut().unwrap();
+                self.extend_temps(tail, &mut inner);
+                if inner.len() == 1 {
+                    // `let$tmp = { ...; make() }`, and the view as the value.
+                    let hir::Stmt::Let(id, tmp) = inner.remove(0) else { unreachable!() };
+                    let view = std::mem::replace(&mut **tail, tmp);
+                    b.ty = tail.ty.clone();
+                    let blk = std::mem::replace(e, view);
+                    let blk = hir::Expr { ty: b_ty(&blk), ..blk };
+                    out.push(hir::Stmt::Let(id, blk));
+                } else {
+                    // (Several: they stay in the block.)
+                    b.stmts.extend(inner);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn declare_hidden(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {
         let id = self.locals.len();
         self.locals.push(hir::Local { name: name.to_string(), ty, span, param: false });
