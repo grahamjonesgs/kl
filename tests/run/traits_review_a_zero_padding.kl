@@ -1,0 +1,85 @@
+// The review of milestone W (core m-2): the zero test before a `Drop`
+// reads values, never padding: inside arrays (element by element), packed
+// structs (their fields, which may be misaligned) and structs with
+// bitfields (their values). The stack under each value is dirtied first,
+// so padding read would make a zero value look live. Each non-zero value
+// still runs its `Drop`.
+
+struct Pad { a: u8, b: i64 }
+
+#[repr(packed(4))]
+struct P4 { a: u8, b: i64 }
+
+struct Bits { a: u8 bits 3, b: i64 }
+
+enum E {
+    Z(u8, i64),
+    N(i64),
+}
+
+struct T { arr: [2]Pad, grid: [2][2]Pad, tup: (u8, i64), p: P4, q: Bits, es: [2]E, id: i64 }
+
+impl Drop for T {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn dirty() -> i64 {
+    var big: [128]i64 = [0; 128];
+    for i in 0..128 {
+        big[i] = -1;
+    }
+    var s = 0;
+    for i in 0..128 {
+        s += big[i];
+    }
+    s
+}
+
+fn zero() -> T {
+    T { arr: [Pad { a: 0, b: 0 }, Pad { a: 0, b: 0 }], grid: [[Pad { a: 0, b: 0 }, Pad { a: 0, b: 0 }], [Pad { a: 0, b: 0 }, Pad { a: 0, b: 0 }]], tup: (0, 0), p: P4 { a: 0, b: 0 }, q: Bits { a: 0, b: 0 }, es: [E.Z(0, 0), E.Z(0, 0)], id: 0 }
+}
+
+fn run(k: i64) {
+    var t = zero();
+    if k == 1 {
+        t.arr[1].b = 1;
+    } else if k == 2 {
+        t.grid[1][1].a = 2;
+    } else if k == 3 {
+        t.p.b = 3;
+    } else if k == 4 {
+        t.q.a = 4;
+    } else if k == 5 {
+        t.es[1] = E.N(0);
+    } else if k == 6 {
+        t.es[0] = E.Z(0, 6);
+    }
+    print("run ", k, "\n");
+    drop(t);
+}
+
+fn main() {
+    var s = 0;
+    for k in 0..7 {
+        s += dirty();
+        run(k);
+    }
+    print(s, "\n");
+}
+
+// out: run 0
+// out: run 1
+// out: drop 0
+// out: run 2
+// out: drop 0
+// out: run 3
+// out: drop 0
+// out: run 4
+// out: drop 0
+// out: run 5
+// out: drop 0
+// out: run 6
+// out: drop 0
+// out: -896

@@ -347,7 +347,7 @@ impl Module<'_> {
         if let Some(f) = user {
             // All zero, its values' bytes (padding aside, which `take`
             // and a struct literal needn't write): no `Drop`.
-            let z = self.gen_zero(&mut g, t, "%p");
+            let z = self.gen_zero(&mut g, t, "%p", false);
             g.emit(format!("br i1 {z}, label %parts, label %user"));
             g.start("user");
             g.emit(format!("call void {f}(ptr %p)"));
@@ -471,31 +471,43 @@ impl<'a> FnLower<'a, '_> {
 impl Module<'_> {
     /// An i1: are the values of type `t` at `p` all zero bytes, padding
     /// aside (milestone W's zero test before a `Drop`)? A struct field by
-    /// field, a tagged enum's tag and its first variant's values, anything
+    /// field (a packed one's fields as they may lie, misaligned: `under`;
+    /// a bitfield by its value), a tagged enum's tag and its first
+    /// variant's values, an array of structs or enums element by element
+    /// (the review's m-2: their padding aside too); a union and anything
     /// else byte by byte.
-    fn gen_zero(&mut self, g: &mut Gen, t: &Type, p: &str) -> String {
+    fn gen_zero(&mut self, g: &mut Gen, t: &Type, p: &str, under: bool) -> String {
+        let al = if under { ", align 1" } else { "" };
         match t {
             Type::Int(_) | Type::Bool | Type::Enum(_) => {
                 let ll = self.llty(t);
-                let v = g.val(format!("load {ll}, ptr {p}"));
+                let v = g.val(format!("load {ll}, ptr {p}{al}"));
                 g.val(format!("icmp eq {ll} {v}, 0"))
             }
             Type::F64 => {
-                let v = g.val(format!("load i64, ptr {p}"));
+                let v = g.val(format!("load i64, ptr {p}{al}"));
                 g.val(format!("icmp eq i64 {v}, 0"))
             }
             Type::Ptr(..) | Type::Fn(..) => {
-                let v = g.val(format!("load ptr, ptr {p}"));
+                let v = g.val(format!("load ptr, ptr {p}{al}"));
                 g.val(format!("icmp eq ptr {v}, null"))
             }
-            Type::Struct(id) if !self.prog.structs[*id].c_laid() && self.prog.structs[*id].packed.is_none() => {
+            Type::Struct(id) if !self.prog.structs[*id].union => {
                 let st = self.llty(t);
                 let fields: Vec<Type> = self.prog.structs[*id].fields.iter().map(|(_, f)| f.clone()).collect();
+                let packed = self.prog.structs[*id].packed.is_some();
                 let mut acc = "true".to_string();
                 for (i, ft) in fields.iter().enumerate() {
-                    let fi = self.field_idx_of(t, i);
-                    let fp = g.val(format!("getelementptr inbounds {st}, ptr {p}, i32 0, i32 {fi}"));
-                    let z = self.gen_zero(g, ft, &fp);
+                    // A bitfield (milestone Q2): its value.
+                    let z = if let Some(a) = self.bit_access(t, i, under) {
+                        let v = cdata::bit_read(&a, p, false, &mut |x| g.val(x));
+                        let ll = self.llty(ft);
+                        g.val(format!("icmp eq {ll} {v}, 0"))
+                    } else {
+                        let fi = self.field_idx_of(t, i);
+                        let fp = g.val(format!("getelementptr inbounds {st}, ptr {p}, i32 0, i32 {fi}"));
+                        self.gen_zero(g, ft, &fp, under || packed)
+                    };
                     acc = g.val(format!("and i1 {acc}, {z}"));
                 }
                 acc
@@ -504,7 +516,7 @@ impl Module<'_> {
                 let ell = self.llty(t);
                 let bits = self.prog.enums[*id].tag.bits();
                 let tp = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i32 0, i32 0"));
-                let tag = g.val(format!("load i{bits}, ptr {tp}"));
+                let tag = g.val(format!("load i{bits}, ptr {tp}{al}"));
                 let mut acc = g.val(format!("icmp eq i{bits} {tag}, 0"));
                 if let Some(v) = self.prog.enums[*id].variants.iter().find(|v| v.value == 0).map(|v| v.fields.clone())
                     && !v.is_empty()
@@ -515,10 +527,34 @@ impl Module<'_> {
                     for (i, ft) in v.iter().enumerate() {
                         let fi = self.payload_field_idx(&v, i);
                         let fp = g.val(format!("getelementptr inbounds {vty}, ptr {pp}, i32 0, i32 {fi}"));
-                        let z = self.gen_zero(g, ft, &fp);
+                        let z = self.gen_zero(g, ft, &fp, under);
                         acc = g.val(format!("and i1 {acc}, {z}"));
                     }
                 }
+                acc
+            }
+            // An array of structs or enums (the review's m-2): element by
+            // element, so that their padding isn't read.
+            Type::Array(e, n) if matches!(innermost(e), Type::Struct(_) | Type::Tagged(_)) => {
+                let ell = self.llty(e);
+                let (from, head, body, latch, done) = (g.label("zeros.from"), g.label("zeros.head"), g.label("zeros.body"), g.label("zeros.latch"), g.label("zeros.done"));
+                g.emit(format!("br label %{from}"));
+                g.start(&from);
+                g.emit(format!("br label %{head}"));
+                g.start(&head);
+                let i = g.val(format!("phi i64 [ 0, %{from} ], [ %{latch}.next, %{latch} ]"));
+                let acc = g.val(format!("phi i1 [ true, %{from} ], [ %{latch}.acc, %{latch} ]"));
+                let fin = g.val(format!("icmp eq i64 {i}, {n}"));
+                g.emit(format!("br i1 {fin}, label %{done}, label %{body}"));
+                g.start(&body);
+                let ep = g.val(format!("getelementptr inbounds {ell}, ptr {p}, i64 {i}"));
+                let z = self.gen_zero(g, e, &ep, under);
+                g.emit(format!("br label %{latch}"));
+                g.start(&latch);
+                g.emit(format!("%{latch}.acc = and i1 {acc}, {z}"));
+                g.emit(format!("%{latch}.next = add i64 {i}, 1"));
+                g.emit(format!("br label %{head}"));
+                g.start(&done);
                 acc
             }
             _ => {
@@ -546,5 +582,13 @@ impl Module<'_> {
                 g.val(format!("icmp eq i8 {acc}, 0"))
             }
         }
+    }
+}
+
+/// The element type under every array dimension of `t`.
+fn innermost(t: &Type) -> &Type {
+    match t {
+        Type::Array(e, _) => innermost(e),
+        t => t,
     }
 }

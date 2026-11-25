@@ -1596,6 +1596,11 @@ impl Module<'_> {
             let _ = write!(self.helpers, "define internal void {name}(ptr %p, ptr %loc) #0 {{\nentry:\n{}  ret void\n}}\n\n", g.body);
             return;
         }
+        // A type with a `Drop` is `Clone` only by its own `impl` (the
+        // review's M-1): the checker refused copying its bytes.
+        if crate::types::has_drop(t, &self.prog.defs()) {
+            unreachable!("klc bug: a byte copy of {}, which has a `Drop` and no recorded `clone`", crate::types::type_name(t, self.prog.defs(), crate::types::Form::Shown));
+        }
         let defs = self.prog.defs();
         let owns = |t: &Type| crate::types::owns(t, &defs);
         let size_of = |g: &mut Gen, ll: &str| {
