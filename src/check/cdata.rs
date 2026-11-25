@@ -57,7 +57,7 @@ impl FnChecker<'_> {
             let def = &self.g.structs[id];
             let (sname, fname) = (def.name.clone(), def.fields[i].0.clone());
             self.diags.push(
-                Diag::error(v.span, format!("{n} doesn't fit in the bitfield `{sname}.{fname}` ({w} bits of {}: {lo}..={hi})", t.name()))
+                Diag::error(v.span, format!("{n} doesn't fit in the bitfield `{sname}.{fname}` ({w} {} of {}: {lo}..={hi})", if w == 1 { "bit" } else { "bits" }, t.name()))
                     .note(None, "a value that doesn't fit is cut to the field's bits, as in C; a literal that doesn't is surely a mistake"),
             );
         }

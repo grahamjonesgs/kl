@@ -257,6 +257,9 @@ f9045d9f04cd91c5 klausscpu-none tests/run/ffi_unions/main.kl
 115b42033eadafe9 x86_64-linux tests/run/ffi_varargs/main.kl
 280936fdeda836b7 klausscpu-linux tests/run/ffi_varargs/main.kl
 07fda3408b072421 klausscpu-none tests/run/ffi_varargs/main.kl
+c7ba937b29e0c231 x86_64-linux tests/run/ffi_varargs_exprs/main.kl
+7761aab7b7964763 klausscpu-linux tests/run/ffi_varargs_exprs/main.kl
+56591b854c47ed15 klausscpu-none tests/run/ffi_varargs_exprs/main.kl
 88db3e69e71b498d x86_64-linux tests/run/ffi_wait_c_global/main.kl
 e55d8e2cf1dafe57 klausscpu-linux tests/run/ffi_wait_c_global/main.kl
 b296ebcd09f411e9 klausscpu-none tests/run/ffi_wait_c_global/main.kl

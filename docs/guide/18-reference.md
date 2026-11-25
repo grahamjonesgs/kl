@@ -668,9 +668,10 @@ a comment or string) is the body of one; its items at column 0 (`use`,
 `fn`, `struct`, `enum`, `impl`, `device`, `extern fn`, `pub`/`shared`
 `let` or `var`) go before it, and a module's gets `use MODULE;`.
 ` ```kl fragment `, ` ```kl ignore ` and ` ```text ` blocks aren't
-compiled; `no_run` and `kl,no_run` work as in rustdoc. It prints `ok`
-or `FAIL` per example and `N passed, M failed`, and exits with 0 only if
-all passed.
+compiled; `no_run` and `kl,no_run` work as in rustdoc; `targets=x86,baremetal`
+(`x86`, `linux`, `baremetal`) skips the example on other machines. It
+prints `ok`, `FAIL` or `skip` per example and `N passed, M failed` (and
+`, K skipped`), and exits with 0 only if none failed.
 
 Exit statuses of klc itself: 0 success, 1 a compile error or build failure
 (or, for `klc test`, a failed test; for `klc fmt`, a file that would
@@ -826,7 +827,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `the C function `f` is declared twice with different types` | C names are global: declare it the same way everywhere |
 | `` `printf` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so `` | add `, ...` after its named parameters |
 | `a str can't be passed through `...` to the C function `printf`` | integers, f64 and pointers go through `...`: the help says what to pass (`c.ptr` of a `c.string` for `%s`) |
-| `the integer literal N doesn't fit in C's `int`` | an untyped literal through `...` is an `i32`: `N as i64` for `%ld` |
+| `the integer literal N doesn't fit in C's `int`` | an untyped literal (or expression of literals) through `...` is an `i32`: `N as i64` for `%ld`, `0xN as u32` for `%x` |
 | `a library for C (`klc build --lib`) has no `main`` | the C program has its own: rename it, and `export fn` what C calls |
 | `using the C global `x` needs an `unsafe` block` | `unsafe { ... x ... }`: C may change it at any time |
 | `the C global `x` can't hold a view (*const u8)` | declare it a raw pointer, `*raw u8` |

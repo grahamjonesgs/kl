@@ -203,7 +203,7 @@ pub unsafe fn dcbz(addr: u64);
 /// translation is on (`Sr.STATUS` TE), a wrong entry maps memory Kl's
 /// checks know nothing of.
 ///
-/// ```kl
+/// ```kl targets=x86,baremetal
 /// use cpu;
 ///
 /// fn main() {

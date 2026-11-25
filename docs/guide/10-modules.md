@@ -492,6 +492,7 @@ string can say more:
 | ```` ```kl ```` or ```` ``` ```` | Kl: compiled and run |
 | ```` ```kl no_run ```` | compiled but not run (it needs the board, input or arguments) |
 | ```` ```kl fragment ```` or ```` ```kl ignore ```` | Kl, coloured, but not compiled |
+| ```` ```kl targets=x86,baremetal ```` | compiled and run only on the machines named (`x86`, `linux`: the board's Linux, `baremetal`); skipped on the others (an example of bare-metal-only code) |
 | ```` ```text ```` or another language | not Kl: shown as it is |
 
 The words can also be written rustdoc's way: ```` ```no_run ````,

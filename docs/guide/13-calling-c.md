@@ -619,7 +619,7 @@ promotions*, so the C function's `va_arg` finds what it expects:
 | `i32`, `u32`, `i64`, `u64` | as they are: `int`, `unsigned`, `long`, `unsigned long` |
 | `f64` | a `double` |
 | `*T`, `*const T`, `*raw T`, `null` | a pointer (`null` is `NULL`) |
-| an integer literal without a type | an `int` (an `i32`); one that doesn't fit is an error |
+| an integer literal without a type, or an expression of them only (`1 << 4`) | an `int` (an `i32`); one whose value doesn't fit is an error |
 
 The format string must agree with the types, as in C: `%d` reads an
 `int`, `%ld` a `long` (an `i64`), `%f` a `double`. An untyped literal is an

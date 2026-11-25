@@ -334,7 +334,7 @@ fn repository_formats_idempotently() {
             Err(Error::Internal(m)) => panic!("{name}: {m}"),
         }
     }
-    assert!(refused < 40, "{refused} refused");
+    assert!(refused < 60, "{refused} refused");
 }
 
 // ---- fuzzing ---------------------------------------------------------

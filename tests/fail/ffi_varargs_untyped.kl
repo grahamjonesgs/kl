@@ -1,0 +1,27 @@
+// The review of milestone Q2 (n2, n3): an expression of integer literals
+// only (`1 << 40`) passed through `...` is C's `int`, as a literal is
+// (Rust's fallback types it i32), so one whose value doesn't fit is an
+// error asking for a type (it went as an i64, which `%d` printed as 0);
+// a hex literal that fits in 32 unsigned bits is C's `unsigned int`, so
+// the help says `as u32`; a decimal one is C's `long`.
+use c;
+
+extern fn printf(fmt: *const u8, ...) -> i32;
+
+fn main() {
+    unsafe {
+        printf(c.ptr("%d %d %d\n\0"), 1 + 2, -(1 << 4), (7 * 6) >> 1);
+        printf(c.ptr("%d\n\0"), 1 << 40);
+        printf(c.ptr("%d\n\0"), -(1 << 33));
+        printf(c.ptr("%x\n\0"), 0xFFFF_FFFF);
+        printf(c.ptr("%u\n\0"), 4294967295);
+    }
+}
+
+// error: ffi_varargs_untyped.kl:14:33: error: this integer expression (1099511627776) doesn't fit in C's `int`
+// error: help: give it the type the C function reads: `(1 << 40) as i64` (C's `long`, `%ld`)
+// error: ffi_varargs_untyped.kl:15:33: error: this integer expression (-8589934592) doesn't fit in C's `int`
+// error: ffi_varargs_untyped.kl:16:33: error: the integer literal 4294967295 doesn't fit in C's `int`
+// error: help: give it the type the C function reads: `0xFFFF_FFFF as u32` (C's `unsigned int`, `%u` or `%x`)
+// error: help: give it the type the C function reads: `4294967295 as i64` (C's `long`, `%ld`)
+// no-error: ffi_varargs_untyped.kl:13

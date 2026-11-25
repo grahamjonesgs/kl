@@ -61,7 +61,7 @@ fn main() {
 // error: ffi_varargs_errors.kl:35:31: error: a []const i64 can't be passed through `...`
 // error: ffi_varargs_errors.kl:36:31: error: a box i32 can't be passed through `...`
 // error: ffi_varargs_errors.kl:37:31: error: a () can't be passed through `...` to the C function `printf`: () has no C value
-// error: ffi_varargs_errors.kl:38:31: error: the integer literal 3000000000 doesn't fit in C's `int`, the type of a literal passed through `...` to `printf`
+// error: ffi_varargs_errors.kl:38:31: error: the integer literal 3000000000 doesn't fit in C's `int`, the type of an untyped integer passed through `...` to `printf`
 // error: help: give it the type the C function reads: `3000000000 as i64` (C's `long`, `%ld`)
 // error: help: give it the type the C function reads: `10000000000000000000 as u64` (C's `unsigned long`, `%lu`)
 // error: ffi_varargs_errors.kl:40:31: error: a fn() can't be passed through `...`

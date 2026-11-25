@@ -1227,6 +1227,10 @@ pub struct DocTest {
     pub program: String,
     /// Build only (`no_run`).
     pub run: bool,
+    /// `targets=x86,baremetal`: the machines it is for; on another, it is
+    /// skipped (the review of Q2, n5: the TLB's example on the board's
+    /// Linux). None: every machine.
+    pub targets: Option<Vec<String>>,
 }
 
 /// Every doc comment of a page, with its owner's name.
@@ -1374,7 +1378,7 @@ pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> (
                 if !b.is_kl() || b.has("fragment") || b.has("ignore") {
                     continue;
                 }
-                out.push(DocTest { name: format!("{owner} ({}:{fence})", p.path), program: example_program(&b.text, module), run: !b.has("no_run") });
+                out.push(DocTest { name: format!("{owner} ({}:{fence})", p.path), program: example_program(&b.text, module), run: !b.has("no_run"), targets: b.targets() });
             }
         }
     }
@@ -1387,7 +1391,7 @@ pub fn doc_tests(set: &Set, chosen: &dyn Fn(&Page) -> bool, builtins: bool) -> (
                 if !c.is_kl() || c.has("fragment") || c.has("ignore") {
                     continue;
                 }
-                out.push(DocTest { name: format!("built-in {} (example {})", b.id, k + 1), program: example_program(&c.text, None), run: !c.has("no_run") });
+                out.push(DocTest { name: format!("built-in {} (example {})", b.id, k + 1), program: example_program(&c.text, None), run: !c.has("no_run"), targets: c.targets() });
             }
         }
     }
@@ -1457,8 +1461,14 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
         return ExitCode::from(1);
     }
     let host = crate::target::host();
-    let (mut passed, mut failed) = (0, 0);
+    let here = if host == crate::target::Target::KlausscpuLinux { "linux" } else { "x86" };
+    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
     for (k, t) in chosen.iter().enumerate() {
+        if let Some(ts) = t.targets.as_ref().filter(|ts| !ts.iter().any(|x| x == here)) {
+            skipped += 1;
+            println!("skip  {} (for {}, not {here})", t.name, ts.join(", "));
+            continue;
+        }
         let exe = dir.0.join(format!("doc{k}"));
         let build = crate::driver::BuildOptions {
             lib: false,
@@ -1522,7 +1532,11 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
             }
         }
     }
-    println!("{passed} passed, {failed} failed");
+    if skipped > 0 {
+        println!("{passed} passed, {failed} failed, {skipped} skipped");
+    } else {
+        println!("{passed} passed, {failed} failed");
+    }
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 

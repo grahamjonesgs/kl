@@ -494,6 +494,17 @@ pub fn doc_tests(out_dir: &Path) -> Result<(), String> {
     }
     let o = klc(&["test", "--doc", dir.join("t.kl").to_str().unwrap(), "--filter", "t.kl:9"]);
     expect(&mut p, "a leak without --leak-check", &text(&o.stdout), "1 passed, 0 failed");
+    // `targets=` (the review of Q2, n5): an example for other machines is
+    // skipped here, with no warning about the word.
+    std::fs::write(dir.join("tg.kl"), "/// For bare metal only:\n///\n/// ```kl targets=baremetal\n/// let x: bool = 1;\n/// ```\n///\n/// For the PC and bare metal:\n///\n/// ```kl targets=x86,baremetal\n/// assert_eq(1 + 1, 2);\n/// ```\npub fn tg() {}\n").unwrap();
+    let o = klc(&["test", "--doc", dir.join("tg.kl").to_str().unwrap()]);
+    let out = text(&o.stdout);
+    for l in ["skip  tg.tg (", "tg.kl:3) (for baremetal, not x86)", "ok    tg.tg (", "1 passed, 0 failed, 1 skipped"] {
+        expect(&mut p, "targets=", &out, l);
+    }
+    if o.status.code() != Some(0) || text(&o.stderr).contains("unknown word") {
+        p.push(format!("targets=: status {:?}, stderr {}", o.status.code(), text(&o.stderr)));
+    }
     let o = klc(&["test", "--doc", "--lib"]);
     let out = text(&o.stdout);
     if !o.status.success() || !out.contains(" passed, 0 failed") {

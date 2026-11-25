@@ -47,6 +47,11 @@ pub fn bit_width(g: &Globals, owner: &str, f: &ast::FieldDecl, t: &Type, n: u128
         );
         return None;
     }
+    // A literal too large for 64 bits was reported by the lexer, which
+    // gives 0 for it: not a zero width (the review of Q2, n4).
+    if n == 0 && diags.list.iter().any(|d| !d.warning && d.span.lo >= span.lo && d.span.hi <= span.hi) {
+        return None;
+    }
     if n == 0 && named {
         diags.push(
             Diag::error(span, format!("{what} is 0 bits wide: only an unnamed bitfield can be"))

@@ -1117,12 +1117,17 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             continue;
         }
         let (what, name, span) = match node {
+            // A union is a struct in the table (milestone Q2).
+            Node::Struct(id) if g.structs[id].union => ("union", &g.structs[id].name, g.struct_spans[id]),
             Node::Struct(id) => ("struct", &g.structs[id].name, g.struct_spans[id]),
             Node::Enum(id) => ("enum", &g.enums[id].name, g.enum_spans[id]),
         };
         diags.push(
             Diag::error(span, format!("{what} `{name}` contains itself, so its size would be infinite"))
-                .note(None, format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" })),
+                .note(None, match what {
+                    "union" => format!("a union can't hold itself by value; refer to it through a raw pointer (`*raw {name}`: a union's fields are plain data)"),
+                    _ => format!("{} can't hold itself by value; refer to it through a pointer (`*{name}`)", if what == "enum" { "an enum" } else { "a struct" }),
+                }),
         );
         match node {
             Node::Struct(id) => {

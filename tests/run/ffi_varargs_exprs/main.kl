@@ -1,0 +1,13 @@
+// The review of milestone Q2 (n2): an expression of integer literals only
+// passed through `...` is C's `int`, as a literal is (it went as an i64),
+// so `va_arg(ap, int)` reads what was passed; one that doesn't fit is an
+// error (tests/fail/ffi_varargs_untyped).
+extern fn sum_ints(n: i32, ...) -> i32;
+
+fn main() {
+    let s = unsafe { sum_ints(4, 1 + 2, 10 - 9, (2 * 3) >> 1, -(1 << 2) + 9) };
+    print(s, "\n");
+}
+
+// c: sum.c
+// out: 3135

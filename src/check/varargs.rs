@@ -36,15 +36,28 @@ impl FnChecker<'_> {
     fn vararg(&mut self, a: &ast::Expr, name: &str) -> hir::Expr {
         let span = a.span;
         let i32t = Type::Int(IntTy::I32);
-        // An integer literal is C's `int`.
-        if let Some(v) = literal_value(a) {
+        // An integer literal is C's `int`, and so is an expression of
+        // literals only (`1 + 2`, `1 << 4`: Rust's fallback types them all
+        // i32; the review of Q2, n2), when its value fits.
+        let lit = literal_value(a);
+        if let Some(v) = lit.or_else(|| const_int(a)) {
             let (lo, hi) = IntTy::I32.range();
             if v < lo || v > hi {
-                let (ty, c) = if v > i64::MAX as i128 { ("u64", "`unsigned long`, `%lu`") } else { ("i64", "`long`, `%ld`") };
+                let (ty, c) = if v > i64::MAX as i128 {
+                    ("u64", "`unsigned long`, `%lu`")
+                } else if (0..=u32::MAX as i128).contains(&v) && lit.is_some() && self.g.text_of(span).is_some_and(|t| t.len() > 1 && t.starts_with('0') && !t[1..].starts_with(|c: char| c.is_ascii_digit())) {
+                    // C types a hex, octal or binary literal of this value
+                    // `unsigned int` (a decimal one `long`; the review of
+                    // Q2, n3).
+                    ("u32", "`unsigned int`, `%u` or `%x`")
+                } else {
+                    ("i64", "`long`, `%ld`")
+                };
+                let (what, typed) = if lit.is_some() { (format!("the integer literal {v}"), format!("{} as {ty}", self.g.text_of(span).unwrap_or_else(|| v.to_string()))) } else { (format!("this integer expression ({v})"), format!("({}) as {ty}", self.g.text_of(span).unwrap_or_else(|| v.to_string()))) };
                 self.diags.push(
-                    Diag::error(span, format!("the integer literal {v} doesn't fit in C's `int`, the type of a literal passed through `...` to `{name}`"))
-                        .note(None, "an integer literal without a type is passed to a variadic C function as an i32 (C's `int`, what `%d` reads)")
-                        .help(format!("give it the type the C function reads: `{v} as {ty}` (C's {c})")),
+                    Diag::error(span, format!("{what} doesn't fit in C's `int`, the type of an untyped integer passed through `...` to `{name}`"))
+                        .note(None, "an integer literal without a type, or an expression of them, is passed to a variadic C function as an i32 (C's `int`, what `%d` reads)")
+                        .help(format!("give it the type the C function reads: `{typed}` (C's {c})")),
                 );
                 return err_expr(span);
             }
@@ -96,5 +109,32 @@ impl FnChecker<'_> {
                 refuse(self, why.into(), format!("pass a pointer to it (`&v`, a `*const {t}`)"))
             }
         }
+    }
+}
+
+/// The value of an integer expression of literals only (`1 + 2`, `-(1 <<
+/// 33)`), computed exactly; None for anything else, or when it can't be
+/// (a division by zero, a shift by 128 or more, beyond i128).
+fn const_int(e: &ast::Expr) -> Option<i128> {
+    match &e.kind {
+        A::Int(v) => Some(*v as i128),
+        A::Unary(UnOp::Neg, x) => const_int(x)?.checked_neg(),
+        A::Binary(op, l, r) => {
+            let (a, b) = (const_int(l)?, const_int(r)?);
+            match op {
+                BinOp::Add => a.checked_add(b),
+                BinOp::Sub => a.checked_sub(b),
+                BinOp::Mul => a.checked_mul(b),
+                BinOp::Div => a.checked_div(b),
+                BinOp::Rem => a.checked_rem(b),
+                BinOp::And => Some(a & b),
+                BinOp::Or => Some(a | b),
+                BinOp::Xor => Some(a ^ b),
+                BinOp::Shl => u32::try_from(b).ok().and_then(|b| a.checked_shl(b)).filter(|v| v >> u32::try_from(b).unwrap_or(0) == a),
+                BinOp::Shr => u32::try_from(b).ok().and_then(|b| a.checked_shr(b)),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
