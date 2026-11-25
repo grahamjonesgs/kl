@@ -1,0 +1,72 @@
+// lldb at a breakpoint on a function's name (tests/debug/mod.rs
+// `lldb_entry`, milestone X, T21): it stops after the parameters are
+// stored, so `frame variable` reads them: scalars, a struct passed by
+// value, a method's `self` (and `*self`), `var self`, `self: Self`, a
+// generic instance's and a trait `impl`'s.
+
+struct Counter {
+    n: i64,
+    step: i64,
+}
+
+impl Counter {
+    fn bump(var self, k: i64) {
+        self.n += k * self.step;
+    }
+
+    fn total(self) -> i64 {
+        self.n
+    }
+
+    fn eat(self: Self, extra: i64) -> i64 {
+        self.n + extra
+    }
+}
+
+struct Big {
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+}
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct Square {
+    side: i64,
+}
+
+impl Shape for Square {
+    fn area(self) -> i64 {
+        self.side * self.side
+    }
+}
+
+fn add(x: i64, y: i64) -> i64 {
+    let s = x + y;
+    s
+}
+
+fn big(v: Big, k: i32) -> i64 {
+    v.a + v.d + k as i64
+}
+
+fn pick<T: Copy>(a: T, b: T, first: bool) -> T {
+    if first { a } else { b }
+}
+
+fn main() {
+    var c = Counter { n: 5, step: 3 };
+    c.bump(7);
+    let t = c.total();
+    let s = add(40, 2);
+    let b = big(Big { a: 1, b: 2, c: 3, d: 4 }, 9);
+    let p = pick(11, 22, false);
+    let q = Square { side: 6 };
+    let e = c.eat(100);
+    print(t, " ", s, " ", b, " ", p, " ", q.area(), " ", e, "\n");
+}
+
+// out: 26 42 14 22 36 126

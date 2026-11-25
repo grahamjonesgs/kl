@@ -2333,6 +2333,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             params.push("ptr %ret".to_string());
             self.ret_ptr = Some("%ret".into());
         }
+        // The code storing the parameters carries no location (with `-g`;
+        // clang's way, milestone X, T21): LLVM's `prologue_end`, where a
+        // breakpoint on the function's name stops, is the first located
+        // instruction, so it lands after the parameters are stored, and
+        // the debugger reads them there.
+        let entry_loc = std::mem::take(&mut self.dbg);
         if self.m.checked {
             // The stack pointer, below every slot of this function: an
             // address under it is in a frame that has returned.
@@ -2382,6 +2388,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         for &p in &f.params {
             self.declare_var(p);
         }
+        self.dbg = entry_loc;
         let ret_ll = if f.ret.is_aggregate() { "void".into() } else { self.llty(&f.ret) };
         let attrs = if self.m.checked { "#2" } else { "#0" };
         let attrs = match self.scopes.first() {

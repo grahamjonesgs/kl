@@ -9,7 +9,10 @@
 //!   and tests/debug/ffi, a program that calls C and is called back;
 //!   and tests/debug/methods, methods by name (`b Counter.bump`);
 //!   and tests/debug/option, `Option` and `Result` values (`Some(3)`);
-//!   and tests/debug/generics, instances by name (`b max<i64>`).
+//!   and tests/debug/generics, instances by name (`b max<i64>`);
+//!   and tests/debug/entry, a breakpoint on a function's name stopping
+//!   after its parameters are stored (milestone X), on the PC and bare
+//!   metal.
 //!
 //! The tools come from klausscpu-llvm's build/bin (KLAUSSCPU_LLVM_BIN); the
 //! tests are skipped (with a note) when it isn't there.
@@ -131,7 +134,6 @@ fn session(src: &str) -> (Vec<String>, Vec<String>) {
         "step",
         "next",
         "next",
-        "next",
         "frame variable xs total x",
         "next",
         "next",
@@ -167,11 +169,11 @@ fn session(src: &str) -> (Vec<String>, Vec<String>) {
         "(String) s = {".into(),
         "len = 4".into(),
         "cap = ".into(),
-        // Into `sum`, then by line to the loop's body.
+        // Into `sum`, at its first statement (after the parameter is
+        // stored: milestone X, T21), then by line to the loop's body.
         "stop reason = step in".into(),
-        "kl.sum(".into(),
-        format!("at locals.kl:{func}"),
-        format!("locals.kl:{}", func + 1),
+        "kl.sum(xs=len=2".into(),
+        format!("at locals.kl:{}", func + 1),
         format!("locals.kl:{}", func + 2),
         format!("locals.kl:{step}"),
         "([]const i64) xs = len=2".into(),
@@ -245,11 +247,22 @@ pub fn lldb_emulator(out_dir: &Path) -> Result<(), String> {
     if !b.status.success() {
         return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
     }
+    let (cmds, expect) = session(&src);
+    let mut script = vec![format!("breakpoint set --file locals.kl --line {}", line_of(&src, "stop")), "continue".into()];
+    script.extend(cmds);
+    let out = on_emulator(&elf, script, out_dir, "emulator")?;
+    in_order(&out, &expect)
+}
+
+/// lldb's output for `script` run against the klausscc emulator's
+/// gdbserver debugging `elf` (the formatters loaded, the target created
+/// and connected first; the program killed after).
+fn on_emulator(elf: &Path, script: Vec<String>, out_dir: &Path, name: &str) -> Result<String, String> {
     // A free port (another test may take it before klausscc does: rare).
     let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| format!("no free port: {e}"))?.port();
     let mut server = Command::new(klausscc())
         .arg("--input")
-        .arg(&elf)
+        .arg(elf)
         .arg("--gdbserver")
         .arg(port.to_string())
         .stdin(Stdio::null())
@@ -280,24 +293,108 @@ pub fn lldb_emulator(out_dir: &Path) -> Result<(), String> {
     });
     let result = (|| {
         rx.recv_timeout(std::time::Duration::from_secs(30)).map_err(|_| "klausscc's gdbserver didn't start".to_string())?;
-        let (cmds, expect) = session(&src);
-        let mut script = vec![
-            format!("command script import {}", formatters().display()),
-            format!("target create {}", elf.display()),
-            format!("gdb-remote {port}"),
-            format!("breakpoint set --file locals.kl --line {}", line_of(&src, "stop")),
-            "continue".into(),
-        ];
-        script.extend(cmds);
-        script.push("kill".into());
-        let out = lldb(&script, out_dir, "emulator")?;
-        in_order(&out, &expect)
+        let mut all = vec![format!("command script import {}", formatters().display()), format!("target create {}", elf.display()), format!("gdb-remote {port}")];
+        all.extend(script);
+        all.push("kill".into());
+        lldb(&all, out_dir, name)
     })();
     let _ = server.kill();
     let _ = server.wait();
     let log = reader.join().unwrap_or_default();
     let uart = uart.join().unwrap_or_default();
     result.map_err(|e| format!("{e}\n--- klausscc:\n{log}--- UART:\n{uart}"))
+}
+
+/// A breakpoint on a function's name stops after its parameters are
+/// stored (milestone X, T21: the stores carry no location, as clang's,
+/// so LLVM's `prologue_end` follows them): `frame variable` there shows
+/// the parameters' values, a method's `*self` included, on the PC (also
+/// a checked build) and, on the emulator's gdbserver, bare metal
+/// (tests/debug/entry).
+pub fn lldb_entry(out_dir: &Path, baremetal: bool) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/entry");
+    let stops = vec![
+        "b Counter.bump".to_string(),
+        "b Counter.eat".into(),
+        "b add".into(),
+        "b big".into(),
+        "b pick<i64>".into(),
+        "b Shape<Square>.area".into(),
+    ];
+    // In the order main reaches them: bump, add, big, pick, eat, area.
+    let looks = [
+        "frame variable",
+        "frame variable *self",
+        "continue",
+        "frame variable x y",
+        "continue",
+        "frame variable",
+        "continue",
+        "frame variable",
+        "continue",
+        "frame variable self extra",
+        "continue",
+        "frame variable self",
+        "frame variable *self",
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1",
+        "(i64) k = 7",
+        "(Counter) *self = (n = 5, step = 3)",
+        "stop reason = breakpoint 3.1",
+        "(i64) x = 40",
+        "(i64) y = 2",
+        "stop reason = breakpoint 4.1",
+        "(Big) v = (a = 1, b = 2, c = 3, d = 4)",
+        "(i32) k = 9",
+        "stop reason = breakpoint 5.1",
+        "(i64) a = 11",
+        "(i64) b = 22",
+        "(bool) first = false",
+        "stop reason = breakpoint 2.1",
+        "(Counter) self = (n = 26, step = 3)",
+        "(i64) extra = 100",
+        "stop reason = breakpoint 6.1",
+        "(*const Square) self = 0x",
+        "(Square) *self = (side = 6)",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let looks: Vec<String> = looks.iter().map(|s| s.to_string()).collect();
+    if baremetal {
+        let elf = out_dir.join("entry.lldb-emu.elf");
+        let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "klausscpu-none", "-o"]).arg(&elf).output().unwrap();
+        if !b.status.success() {
+            return Err(format!("bare-metal build failed:\n{}", show(&b.stderr)));
+        }
+        let mut script = stops;
+        script.push("continue".into());
+        script.extend(looks);
+        let out = on_emulator(&elf, script, out_dir, "entry-emu")?;
+        return in_order(&out, &expect);
+    }
+    for checked in [false, true] {
+        let exe = out_dir.join(if checked { "entry-checked.lldb-pc" } else { "entry.lldb-pc" });
+        let mut b = Command::new(KLC);
+        b.arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe);
+        if checked {
+            b.arg("--checked");
+        }
+        let b = b.output().unwrap();
+        if !b.status.success() {
+            return Err(format!("build failed:\n{}", show(&b.stderr)));
+        }
+        let mut script = vec![format!("command script import {}", formatters().display()), format!("target create {}", exe.display())];
+        script.extend(stops.iter().cloned());
+        script.push("run".into());
+        script.extend(looks.iter().cloned());
+        script.push("continue".into());
+        let out = lldb(&script, out_dir, if checked { "entry-checked" } else { "entry" })?;
+        in_order(&out, &expect)?;
+        in_order(&out, &["exited with status = 0".to_string()])?;
+    }
+    Ok(())
 }
 
 /// lldb on the x86_64 `-g` build of tests/debug/modules: a module's
@@ -326,9 +423,11 @@ pub fn lldb_modules(out_dir: &Path) -> Result<(), String> {
         "continue".into(),
     ];
     let expect: Vec<String> = [
+        // At the name: the first statement, the parameters stored
+        // (milestone X, T21).
         "stop reason = breakpoint 1.1",
-        "`geo.norm1(",
-        "at geo.kl:6",
+        "`geo.norm1(p=0x",
+        "s=Rect(6, 7), ps=len=2) at geo.kl:7",
         "stop reason = breakpoint 2.1",
         "`geo.norm1(p=",
         "s=Rect(6, 7), ps=len=2) at geo.kl:",
@@ -380,7 +479,6 @@ pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
         "frame variable *self".into(),
         "continue".into(),
         "bt".into(),
-        "continue".into(),
         "frame variable *self k".into(),
         "continue".into(),
     ];
@@ -395,10 +493,12 @@ pub fn lldb_methods(out_dir: &Path) -> Result<(), String> {
         "(*const shapes.Rect) self = 0x",
         "(i64) a = 12",
         "(shapes.Rect) *self = (w = 3, h = 4)",
-        "stop reason = breakpoint 1.1",
-        "`Counter.bump(self=",
+        // The name's breakpoint is at the first statement, after the
+        // parameters are stored (milestone X, T21): the line's too.
+        "stop reason = breakpoint 1.1 4.1",
+        "`Counter.bump(self=0x",
+        "k=12) at main.kl:12",
         "`kl.main at main.kl:",
-        "stop reason = breakpoint 4.1",
         "(Counter) *self = (n = 1)",
         "(i64) k = 12",
         "exited with status = 0",
@@ -431,7 +531,6 @@ pub fn lldb_generics(out_dir: &Path) -> Result<(), String> {
         format!("breakpoint set --file main.kl --line {}", line_of(&main, "depth leaf")),
         format!("breakpoint set --file main.kl --line {}", line_of(&main, "stop")),
         "run".into(),
-        "continue".into(),
         "bt".into(),
         "continue".into(),
         "frame variable a b".into(),
@@ -447,8 +546,9 @@ pub fn lldb_generics(out_dir: &Path) -> Result<(), String> {
         "Breakpoint 1: where = generics.lldb-pc`max<i64>",
         "Breakpoint 2: 2 locations.",
         "Breakpoint 3: where = generics.lldb-pc`depth<i64>",
-        "stop reason = breakpoint 1.1",
-        "stop reason = breakpoint 2.1",
+        // The name's breakpoint is at the body's first line, after the
+        // parameters are stored (milestone X, T21): the line's too.
+        "stop reason = breakpoint 1.1 2.1",
         "`max<i64>(a=3, b=4) at main.kl:",
         "`kl.main at main.kl:",
         "stop reason = breakpoint 2.2",

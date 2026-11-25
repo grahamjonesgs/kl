@@ -473,9 +473,10 @@ doesn't work on KlaussCPU.
 A method is named as it is written after its type: `Point.len` in a
 backtrace (`shapes.Rect.area` for a module's type), and `b Point.len` or
 `breakpoint set --name Point.len` stops in it. As for any function, a
-breakpoint by name stops before the parameters are stored, so `frame
-variable *self` there can read garbage: use a line breakpoint
-(`b file.kl:12`) to see `self`. A method nothing calls isn't in the
+breakpoint by name stops at the body's first line, after the parameters
+are stored (as clang's code does), so `frame variable *self` there shows
+`self`, and the backtrace the parameters' values; stepping into a call
+stops there too. A method nothing calls isn't in the
 program, so there is nothing to stop in. One clash of names is possible:
 the program's `Counter.bump` (a method) and a function `bump` of a module
 named `Counter` (used by another module) are both `Counter.bump` to the
