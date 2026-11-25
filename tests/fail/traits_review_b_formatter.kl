@@ -61,7 +61,7 @@ fn main() {}
 // error: traits_review_b_formatter.kl:22:9: error: `swap` can't be applied to a `*Formatter`: a `Formatter` is no value
 // error: traits_review_b_formatter.kl:23:17: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
 // error: traits_review_b_formatter.kl:24:17: error: a `*Formatter` can't be held in another value, and this is a `(*Formatter, i64)`
-// error: traits_review_b_formatter.kl:25:37: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
+// error: traits_review_b_formatter.kl:25:16: error: a `*Formatter` can't be held in another value, and this is an `Option<*Formatter>`
 // error: traits_review_b_formatter.kl:31:12: error: `==` can't be applied to a `*Formatter`: a `Formatter` is no value
 // error: traits_review_b_formatter.kl:32:12: error: a `Formatter` is no value
 // error: traits_review_b_formatter.kl:32:18: error: a `Formatter` is no value

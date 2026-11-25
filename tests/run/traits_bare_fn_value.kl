@@ -1,0 +1,90 @@
+// Milestone X (the verification's NIT 1 after W): a trait's method as a
+// function value on a generic type named bare, `S.m`, `Self` inferred from
+// the function type expected, as `Tr.m` infers it; and a trait's function
+// of an enum as a value (`Level.rank`) or of a generic enum (`Tree.size`,
+// `Tree.<i64>.size`) as a value and called, as a struct's.
+
+trait Tr {
+    fn m(self) -> i64;
+    fn twice(self) -> i64 { self.m() * 2 }
+    fn total(self: Self) -> i64;
+    fn bump(var self, k: i64);
+}
+
+struct S<T> { v: T, n: i64 }
+
+impl<T: Copy> Tr for S<T> {
+    fn m(self) -> i64 { self.n }
+    fn total(self: Self) -> i64 { self.n + 100 }
+    fn bump(var self, k: i64) { self.n += k; }
+}
+
+impl<T> S<T> {
+    fn inh(self) -> i64 { self.n + 1000 }
+}
+
+trait Sized2 {
+    fn size(self) -> i64;
+    fn empty() -> Self;
+}
+
+enum Tree<T> { Leaf, One(T), Two(T, T) }
+
+impl<T> Sized2 for Tree<T> {
+    fn size(self) -> i64 {
+        match *self {
+            Tree.Leaf => 0,
+            Tree.One(_) => 1,
+            Tree.Two(_, _) => 2,
+        }
+    }
+    fn empty() -> Self { Tree.Leaf }
+}
+
+enum Level { Low, High }
+
+impl Sized2 for Level {
+    fn size(self) -> i64 {
+        match *self { Level.Low => 1, Level.High => 10 }
+    }
+    fn empty() -> Self { Level.Low }
+}
+
+fn apply(f: fn(*const S<i64>) -> i64, x: *const S<i64>) -> i64 { f(x) }
+
+fn in_generic<T: Copy>(s: S<T>) -> i64 {
+    let h: fn(*const S<T>) -> i64 = S.m;
+    let tw: fn(*const S<T>) -> i64 = S.twice;
+    h(&s) + tw(&s)
+}
+
+fn main() {
+    let s = S { v: true, n: 5 };
+    let inh: fn(*const S<bool>) -> i64 = S.inh;
+    let m: fn(*const S<bool>) -> i64 = S.m;
+    let tw: fn(*const S<bool>) -> i64 = S.twice;
+    let tot: fn(S<bool>) -> i64 = S.total;
+    print(inh(&s), " ", m(&s), " ", tw(&s), " ", tot(s), " ", S.m(&s), "\n");
+    var t = S { v: 1, n: 1 };
+    let bump: fn(*S<i64>, i64) = S.bump;
+    bump(&t, 41);
+    let u = S { v: 2, n: 9 };
+    print(t.n, " ", u.n, " ", in_generic(t), " ", apply(S.m, &u), "\n");
+
+    let tree = Tree.Two(3, 4);
+    let size: fn(*const Tree<i64>) -> i64 = Tree.size;
+    let size2 = Tree.<i64>.size;
+    let mk: fn() -> Tree<bool> = Tree.empty;
+    let leaf = mk();
+    print(size(&tree), " ", size2(&tree), " ", Tree.size(&tree), " ", Tree.<i64>.size(&tree), " ", Tree.size(&leaf), "\n");
+    let lv = Level.High;
+    let r = Level.size;
+    let e = Level.empty;
+    let low = e();
+    print(r(&lv), " ", Level.size(&lv), " ", r(&low), "\n");
+}
+
+// out: 1005 5 10 105 5
+// out: 42 9 126 9
+// out: 2 2 2 2 0
+// out: 10 10 1

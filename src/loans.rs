@@ -131,6 +131,40 @@ impl<'a> Loans<'a> {
     }
 
     pub fn run(&mut self, out: &mut Vec<Diag>) {
+        let states = self.fixpoint();
+        let mut found = Vec::new();
+        self.anc_cache.borrow_mut().clear();
+        for (b, st) in states.iter().enumerate() {
+            let Some(st) = st else { continue };
+            let mut st = st.clone();
+            for i in 0..self.cfg.blocks[b].evs.len() {
+                self.step(&mut st, b, i, Some(&mut found));
+            }
+        }
+        // One statement may make several accesses that conflict with one
+        // loan (`append(&xs, ...)` borrows `xs`, then writes it): report
+        // the most telling of them.
+        let keep: Vec<bool> = (0..found.len())
+            .map(|k| {
+                let (dk, lk, pk) = &found[k];
+                !found.iter().enumerate().any(|(j, (dj, lj, pj))| {
+                    let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && j < k));
+                    // Two views that conflict with each other (`swap(&x, &x)`).
+                    let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
+                    // One message per place: the most telling.
+                    let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
+                    // A view across several calls: the first.
+                    let calls = *pj == 6 && *pk == 6 && lj == lk && j < k;
+                    same || mutual || here || calls
+                })
+            })
+            .collect();
+        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
+    }
+
+    /// The loans each variable may hold when each block starts (the
+    /// forward dataflow, to a fixed point; None: unreachable).
+    fn fixpoint(&mut self) -> Vec<Option<State>> {
         let n = self.cfg.blocks.len();
         let mut states: Vec<Option<State>> = vec![None; n];
         states[0] = Some(State::default());
@@ -161,34 +195,47 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        let mut found = Vec::new();
-        self.anc_cache.borrow_mut().clear();
+        states
+    }
+
+    /// The places (`Ev::Mark`, by span: `lo`, `hi`) where moving each of `locals`
+    /// conflicts with no view in use (milestone X's review, N1): where the
+    /// drop warning's `drop(x);` may go as far as the loans go. A mark in
+    /// code no way reaches allows nothing; a mark made more than once (in
+    /// a deferred statement) only if every copy does.
+    pub fn allowed_moves(&mut self, locals: &[usize]) -> BTreeSet<(u32, u32, usize)> {
+        let states = self.fixpoint();
+        let mut ok: BTreeSet<(u32, u32, usize)> = BTreeSet::new();
+        let mut bad: BTreeSet<(u32, u32, usize)> = BTreeSet::new();
         for (b, st) in states.iter().enumerate() {
-            let Some(st) = st else { continue };
+            let marks: Vec<(usize, Span)> = self.cfg.blocks[b].evs.iter().enumerate().filter_map(|(i, e)| if let Ev::Mark(sp) = e { Some((i, *sp)) } else { None }).collect();
+            if marks.is_empty() {
+                continue;
+            }
+            let Some(st) = st else {
+                bad.extend(marks.iter().flat_map(|(_, sp)| locals.iter().map(move |&l| (sp.lo, sp.hi, l))));
+                continue;
+            };
             let mut st = st.clone();
-            for i in 0..self.cfg.blocks[b].evs.len() {
-                self.step(&mut st, b, i, Some(&mut found));
+            let mut next = 0;
+            for (i, sp) in marks {
+                while next <= i {
+                    self.step(&mut st, b, next, None);
+                    next += 1;
+                }
+                let live = self.live_loans(&st, b, i, None);
+                for &id in locals {
+                    let path = Path { root: Root::Local(id), proj: Vec::new() };
+                    let held = live.iter().any(|&l| {
+                        let ln = &self.loans[l as usize];
+                        ln.param.is_none() && overlap(&path, true, &ln.path, ln.approx)
+                    });
+                    if held { bad.insert((sp.lo, sp.hi, id)) } else { ok.insert((sp.lo, sp.hi, id)) };
+                }
             }
         }
-        // One statement may make several accesses that conflict with one
-        // loan (`append(&xs, ...)` borrows `xs`, then writes it): report
-        // the most telling of them.
-        let keep: Vec<bool> = (0..found.len())
-            .map(|k| {
-                let (dk, lk, pk) = &found[k];
-                !found.iter().enumerate().any(|(j, (dj, lj, pj))| {
-                    let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && j < k));
-                    // Two views that conflict with each other (`swap(&x, &x)`).
-                    let mutual = j < k && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
-                    // One message per place: the most telling.
-                    let here = dj.span == dk.span && (pj > pk || (pj == pk && j < k));
-                    // A view across several calls: the first.
-                    let calls = *pj == 6 && *pk == 6 && lj == lk && j < k;
-                    same || mutual || here || calls
-                })
-            })
-            .collect();
-        out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, _, _), _)| d));
+        ok.retain(|k| !bad.contains(k));
+        ok
     }
 
     /// The loan of `path` made at `site` (made once, then the same).

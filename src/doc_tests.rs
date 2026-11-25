@@ -600,3 +600,53 @@ fn traits_review_d_trait_word() {
     // A name that merely starts like `in`: still a trait.
     assert_eq!(kw("trait Index {}"), 1);
 }
+
+/// Each struct's and enum's "Automatic": the prelude's traits it has
+/// without an `impl` or a derive, as the checker's `satisfies` says
+/// (milestone X; plan §25.13): `Copy` only where structural, no `Clone`
+/// or `Copy` with a `Drop`, no `Eq` with an f64, none of what an `impl`
+/// or a derive gives (listed under "Trait implementations"), a generic
+/// type's for type arguments that have them; each linked to the
+/// built-ins page.
+#[test]
+fn automatic_traits() {
+    let prog = "use geo;\n\n/// A point.\npub struct P { x: i64, y: i64 }\n\n/// Owns.\npub struct S { s: String }\n\n/// Floats.\npub struct F { f: f64 }\n\n/// Drops.\npub struct D { s: String }\n\nimpl Drop for D {\n    fn drop(var self) {}\n}\n\n/// Its own equality.\npub struct E { x: i64 }\n\nimpl PartialEq for E {\n    fn eq(self, o: *const E) -> bool { true }\n}\n\n/// Generic.\npub struct W<T> { t: T }\n\n/// Ordered.\n#[derive(PartialOrd, Ord)]\npub enum L { Low, High }\n\n/// Tagged.\npub enum Tg { A(i64), B(String) }\n\nfn main() {}\n";
+    let geo = "/// A module's.\npub struct Q { x: i64 }\n";
+    let site = site_of(&[("main.kl", prog), ("geo.kl", geo)], false);
+    let main = page(&site, "main.html");
+    let auto = |id: &str| {
+        let s = plain(section(main, id));
+        let at = s.find("Automatic").unwrap_or_else(|| panic!("no Automatic in {id}: {s}"));
+        s[at + "Automatic".len()..].trim_start().lines().next().unwrap_or("").to_string()
+    };
+    assert_eq!(auto("struct.P"), "Copy, Clone, PartialEq, Eq, Debug, Display");
+    assert_eq!(auto("struct.S"), "Clone, PartialEq, Eq, Debug, Display");
+    assert_eq!(auto("struct.F"), "Copy, Clone, PartialEq, Debug, Display");
+    assert_eq!(auto("struct.D"), "PartialEq, Eq, Debug, Display");
+    assert_eq!(auto("struct.E"), "Copy, Clone, Debug, Display");
+    assert_eq!(auto("struct.W"), "Copy, Clone, PartialEq, Eq, Debug, Display (for type arguments that have them)");
+    assert_eq!(auto("enum.L"), "Copy, Clone, PartialEq, Eq, Debug, Display");
+    assert_eq!(auto("enum.Tg"), "Clone, PartialEq, Eq, Debug, Display");
+    // After "Trait implementations", which has the derives and `impl`s.
+    let l = plain(section(main, "enum.L"));
+    assert!(l.find("Trait implementations").unwrap() < l.find("Automatic").unwrap(), "{l}");
+    // Linked to the built-ins page's traits.
+    let p = section(main, "struct.P");
+    assert!(p.contains("href=\"builtins.html#bound.Copy\"") && p.contains("href=\"builtins.html#bound.Display\""), "{p}");
+    // A module's type too.
+    assert!(plain(section(page(&site, "geo.html"), "struct.Q")).contains("Automatic"));
+}
+
+/// A type klc refuses at its declaration (the review's verification, N4:
+/// a type that grows without end) gets no "Automatic" list: its traits
+/// would be about a type that doesn't exist. A sound type beside it keeps
+/// its list.
+#[test]
+fn automatic_traits_refused_type() {
+    let prog = "/// Grows.\npub enum Ex<T> { Nil, More(T, box Ex<Option<T>>) }\n\n/// Grows too.\npub struct W<T> { a: [dyn]W<[2]T> }\n\n/// Fine.\npub struct P<T> { t: T }\n\nfn main() {}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let main = page(&site, "main.html");
+    assert!(!plain(section(main, "enum.Ex")).contains("Automatic"), "{}", plain(section(main, "enum.Ex")));
+    assert!(!plain(section(main, "struct.W")).contains("Automatic"), "{}", plain(section(main, "struct.W")));
+    assert!(plain(section(main, "struct.P")).contains("Automatic"));
+}

@@ -210,6 +210,7 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours; not when `text` names something of the file) | add `use text;` |
 | a module's item used without its module (`area` for `shapes.area`) | write `shapes.area` |
 | another module's item that isn't `pub` | add `pub` in that module's file (not when it shows a type of its module that isn't `pub`) |
+| a generic value dropped without being moved (chapter 10's warning) | `T: Copy`, or `drop(x);` at the body's end, before a `return` or before the new value, in braces with a `match` arm's body (`drop(...)` around a discarded value, `drop` for `free` of a box); offered only where the value surely holds one, no view of it is still in use, and its name is the variable's |
 
 "Did you mean" suggests only what fits there: a value where a value is
 needed (not a module or `print`), a constant in a constant's value, a
@@ -473,9 +474,10 @@ doesn't work on KlaussCPU.
 A method is named as it is written after its type: `Point.len` in a
 backtrace (`shapes.Rect.area` for a module's type), and `b Point.len` or
 `breakpoint set --name Point.len` stops in it. As for any function, a
-breakpoint by name stops before the parameters are stored, so `frame
-variable *self` there can read garbage: use a line breakpoint
-(`b file.kl:12`) to see `self`. A method nothing calls isn't in the
+breakpoint by name stops at the body's first line, after the parameters
+are stored (as clang's code does), so `frame variable *self` there shows
+`self`, and the backtrace the parameters' values; stepping into a call
+stops there too. A method nothing calls isn't in the
 program, so there is nothing to stop in. One clash of names is possible:
 the program's `Counter.bump` (a method) and a function `bump` of a module
 named `Counter` (used by another module) are both `Counter.bump` to the

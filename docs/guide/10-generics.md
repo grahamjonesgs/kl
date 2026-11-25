@@ -373,7 +373,7 @@ fn main() {
 Give it back to the caller instead, `drop` it (the warning's help line:
 `drop(x)` frees a value and everything it owns, chapter 6; it is given
 only where `drop` is the prelude's, not in a module with its own), or require
-`T: Copy` (the warning's quick fix adds it). `take` leaves the empty value, so
+`T: Copy` (the warning's quick fixes add it, or `drop(b);` there). `take` leaves the empty value, so
 `let old = take(&p.a); p.a = v;` replaces a value without a warning, for an element too, at a constant
 index or at a local index not written in between
 (`let old = take(&xs[i]); xs[i] = v;`). A

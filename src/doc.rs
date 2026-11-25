@@ -142,6 +142,9 @@ pub struct Item {
     /// A type's trait implementations: its `impl`s, in any module, and its
     /// derives (milestone W's review, T12).
     pub impls: Vec<Member>,
+    /// A type's "Automatic" traits (milestone X): the prelude's it has
+    /// without an `impl`, as linked pieces (`automatic`); none for others.
+    pub auto: Vec<Piece>,
 }
 
 #[derive(Clone, Debug)]
@@ -444,6 +447,14 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         _ => String::new(),
     };
     let mut set = Set { base_dir, pages, lib: opts.lib, private: opts.private, targets, mods };
+    // The program's types as the checker sees them, for their "Automatic"
+    // traits (milestone X): only the declarations are resolved, and their
+    // errors are left to `klc build`; a type with one in its declaration
+    // gets no "Automatic" (the verification's N4: klc refuses the type).
+    let mut decl_diags = Diags::default();
+    let g = crate::names::collect(&module, crate::check::CheckOptions::default(), &mut decl_diags);
+    let errs: Vec<Span> = decl_diags.list.iter().filter(|d| !d.warning).map(|d| d.span).collect();
+    let refused = |lo: u32, hi: u32| errs.iter().any(|e| e.lo >= lo && e.lo < hi);
     // Then the items.
     let mut methods: Vec<(String, Item)> = Vec::new();
     for it in &module.items {
@@ -493,6 +504,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     methods: Vec::new(),
                     badges: Vec::new(),
                     impls: Vec::new(),
+                    auto: Vec::new(),
                     name,
                 });
             }
@@ -539,6 +551,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     methods: Vec::new(),
                     badges,
                     impls: Vec::new(),
+                    auto: Vec::new(),
                 };
                 methods.push((ty.to_string(), item));
             }
@@ -571,6 +584,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     methods: Vec::new(),
                     badges,
                     impls: Vec::new(),
+                    auto: Vec::new(),
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -615,6 +629,8 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 if !s.fields.is_empty() {
                     sig.push(piece("}", "", None));
                 }
+                let hi = s.fields.iter().map(|f| f.ty.span.hi).max().unwrap_or(s.name.span.hi);
+                let auto = if refused(s.name.span.lo, hi) { Vec::new() } else { automatic(&g, &s.name.name) };
                 let item = Item {
                     kind: if s.union.is_some() { Kind::Union } else { Kind::Struct },
                     full: full(&name),
@@ -627,6 +643,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     methods: Vec::new(),
                     badges: Vec::new(),
                     impls: Vec::new(),
+                    auto,
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -675,6 +692,8 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                 if !e.variants.is_empty() {
                     sig.push(piece("}", "", None));
                 }
+                let hi = e.variants.iter().flat_map(|v| v.fields.iter().flatten().map(|t| t.span.hi).chain([v.name.span.hi])).max().unwrap_or(e.name.span.hi);
+                let auto = if refused(e.name.span.lo, hi) { Vec::new() } else { automatic(&g, &e.name.name) };
                 let item = Item {
                     kind: Kind::Enum,
                     full: full(&name),
@@ -687,6 +706,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     methods: Vec::new(),
                     badges: Vec::new(),
                     impls: Vec::new(),
+                    auto,
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -733,6 +753,7 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
                     methods: Vec::new(),
                     badges: if g.extern_.is_some() { vec!["C global"] } else { Vec::new() },
                     impls: Vec::new(),
+                    auto: Vec::new(),
                     name,
                 };
                 set.pages[p].items.push(item);
@@ -845,6 +866,47 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         }
     }
     set
+}
+
+/// The prelude's traits the struct or enum `key` has without an `impl` or
+/// a derive (milestone X; plan §25.13's "Automatic"): equality, `Clone`,
+/// `Debug`, `Display`, `Copy` where structural (an order only by a derive
+/// or an `impl`, under "Trait implementations"), as the checker's own
+/// `satisfies` decides, so the list can't drift from it. A generic type's
+/// are those of its instance at `i64`, which has every one: what it has
+/// for type arguments that have them. Linked pieces, or none.
+fn automatic(g: &crate::names::Globals, key: &str) -> Vec<Piece> {
+    use crate::types::{TraitId, Type};
+    let d = g.defs();
+    let i64_ = || Type::Int(crate::types::IntTy::I64);
+    let (ty, generic) = if let Some(&id) = g.struct_ids.get(key) {
+        let n = g.structs[id].params.len();
+        let inst = if n == 0 { id } else { crate::types::struct_instance(id, vec![i64_(); n], g.defs()) };
+        (Type::Struct(inst), n > 0)
+    } else if let Some(&id) = g.enum_ids.get(key) {
+        let n = g.enums[id].params.len();
+        let inst = if n == 0 { id } else { crate::types::enum_instance(id, vec![i64_(); n], g.defs()) };
+        (g.enums[id].ty(inst), n > 0)
+    } else {
+        return Vec::new();
+    };
+    let os = g.os_module().is_some();
+    let has: Vec<TraitId> = TraitId::ALL
+        .into_iter()
+        .filter(|&t| crate::types::user_impl_of(&ty, t, &d).is_none() && crate::check::ops::satisfies(&ty, t, &d, os).is_ok())
+        .collect();
+    let mut out = Vec::new();
+    for (k, t) in has.iter().enumerate() {
+        if k > 0 {
+            out.push(piece(", ", "", None));
+        }
+        let name = g.trait_name(*t);
+        out.push(piece(&name, "type", builtin_link(&name).filter(|l| l.anchor.starts_with("bound."))));
+    }
+    if generic && !out.is_empty() {
+        out.push(piece(" (for type arguments that have them)", "", None));
+    }
+    out
 }
 
 /// A constant's initial value as signature pieces: its tokens up to the

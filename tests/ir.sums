@@ -68,6 +68,9 @@ d45c5d28c6985236 klausscpu-none tests/run/atomic_minmax.kl
 609eaaa8f265237f x86_64-linux tests/run/atomic_orderings.kl
 2fe3c119f81b56f9 klausscpu-linux tests/run/atomic_orderings.kl
 251353d5383b1d9f klausscpu-none tests/run/atomic_orderings.kl
+279330dd4b258456 x86_64-linux tests/run/atomic_own_module/main.kl
+2f6b07c64dfa037c klausscpu-linux tests/run/atomic_own_module/main.kl
+a86ce1919e88b69c klausscpu-none tests/run/atomic_own_module/main.kl
 e4a68e278ea45e70 x86_64-linux tests/run/base_first_bl1.kl
 0928f1f173db391a klausscpu-linux tests/run/base_first_bl1.kl
 f1250c5d9ac2e7ba klausscpu-none tests/run/base_first_bl1.kl
@@ -266,6 +269,12 @@ b296ebcd09f411e9 klausscpu-none tests/run/ffi_wait_c_global/main.kl
 a64179082912df22 x86_64-linux tests/run/fibonacci.kl
 2f27df7bb2c7b670 klausscpu-linux tests/run/fibonacci.kl
 a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
+39b99225dc6521e1 x86_64-linux tests/run/fixes_review_formatter_pass.kl
+c473b05ddcb5f37f klausscpu-linux tests/run/fixes_review_formatter_pass.kl
+4c19f095ec5e6c05 klausscpu-none tests/run/fixes_review_formatter_pass.kl
+7223563b60603127 x86_64-linux tests/run/fixes_review_trait_fns.kl
+fb022c258d537bed klausscpu-linux tests/run/fixes_review_trait_fns.kl
+3b97229592ca0b87 klausscpu-none tests/run/fixes_review_trait_fns.kl
 02de8ab79aee8510 x86_64-linux tests/run/float_basics.kl
 298ab69de35a4226 klausscpu-linux tests/run/float_basics.kl
 0ce21a5cc516e32a klausscpu-none tests/run/float_basics.kl
@@ -734,6 +743,9 @@ f30ab45bf7ec777a klausscpu-linux tests/run/tagged_unions.kl
 b0ddb2cd013bd75d x86_64-linux tests/run/text_helpers.kl
 e6707fa7ee8a38c7 klausscpu-linux tests/run/text_helpers.kl
 91e41a0698b68c09 klausscpu-none tests/run/text_helpers.kl
+37a19e815a351c88 x86_64-linux tests/run/traits_bare_fn_value.kl
+56a7ee71073371fe klausscpu-linux tests/run/traits_bare_fn_value.kl
+754c0bac6657f8ea klausscpu-none tests/run/traits_bare_fn_value.kl
 b68e3174d7a7ba99 x86_64-linux tests/run/traits_basic.kl
 0086609dc1901c03 klausscpu-linux tests/run/traits_basic.kl
 161f9de78f26f385 klausscpu-none tests/run/traits_basic.kl
@@ -755,6 +767,9 @@ f492af093c7040f3 klausscpu-none tests/run/traits_many.kl
 f2c56e68ce6038ba x86_64-linux tests/run/traits_modules/main.kl
 52cd571234d57a30 klausscpu-linux tests/run/traits_modules/main.kl
 cb9451b21a0b4538 klausscpu-none tests/run/traits_modules/main.kl
+983b73e1c730aa65 x86_64-linux tests/run/traits_names/main.kl
+65e736675a69b4cb klausscpu-linux tests/run/traits_names/main.kl
+addef1573a466de1 klausscpu-none tests/run/traits_names/main.kl
 7e61aaaafa1bbc70 x86_64-linux tests/run/traits_panic.kl
 2d0b9f16a84e22d2 klausscpu-linux tests/run/traits_panic.kl
 8c89a902da1356a2 klausscpu-none tests/run/traits_panic.kl

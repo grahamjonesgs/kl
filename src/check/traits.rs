@@ -18,7 +18,7 @@ use crate::types::{ParamId, TraitId};
 
 /// What a `fmt` may do with its `*Formatter` (milestone W's review, core
 /// B-2).
-const FORMATTER_USE: &str = "a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)";
+use crate::names::FORMATTER_USE;
 
 impl FnChecker<'_> {
     /// The traits code at `at` sees (plan §25.8, WD12): the prelude's (but
@@ -484,12 +484,13 @@ impl FnChecker<'_> {
         Some(hir::Expr { kind: H::Call(fid, targs, vals), ty: ret, span })
     }
 
-    /// `Type.m(args)` where `Type` names a generic struct or enum `o` bare
-    /// (`Wrap.area(&w)`, milestone W's review, core NIT 1): a method of a
-    /// trait the file sees with an `impl` for `Type<...>`, `Self` inferred
-    /// from the arguments, as the inherent path infers its `impl`'s type
-    /// arguments. None if no such trait has `m`.
-    pub(super) fn bare_generic_trait_call(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+    /// The trait method `m` that `Type.m` names where `Type` names a
+    /// generic struct or enum `o` bare (`Wrap.area`, milestone W's review,
+    /// core NIT 1, and milestone X): the one trait the file sees with an
+    /// `impl` for `Type<...>` and a method `m`, with that head and the
+    /// type's name. None if no such trait has `m` (or it is `Drop`'s);
+    /// `Some(Err(()))` when several do (reported).
+    fn bare_generic_trait(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, value: bool) -> Option<Result<(TraitId, usize, crate::types::Head, String), ()>> {
         let A::Name(n) = &base.kind else { return None };
         let (head, tname) = match o {
             Owner::Struct(id) if !self.g.structs[id].params.is_empty() => (crate::types::Head::Struct(id), self.g.structs[id].name.clone()),
@@ -499,27 +500,231 @@ impl FnChecker<'_> {
         if n == "Self" {
             return None;
         }
-        let cands: Vec<(TraitId, usize)> = self
-            .traits_visible(name.span)
-            .into_iter()
-            .filter(|t| self.g.traits.table.contains_key(&(*t, head)))
-            .filter_map(|t| self.g.traits.defs[t.0].methods.iter().position(|m| m.name == name.name).map(|mi| (t, mi)))
-            .collect();
+        let cands = self.generic_trait_cands(o, name);
         let (t, mi) = match cands.as_slice() {
             [] => return None,
             [c] => *c,
             _ => {
-                let names: Vec<String> = cands.iter().map(|(t, _)| format!("`{}.{}(...)`", self.g.trait_name(*t), name.name)).collect();
+                let call = if value { "" } else { "(...)" };
+                let names: Vec<String> = cands.iter().map(|(t, _)| format!("`{}.{}{call}`", self.g.trait_name(*t), name.name)).collect();
                 self.diags.push(Diag::error(name.span, format!("`{}` is a method of more than one trait `{tname}` implements: say which", name.name)).help(format!("write {}", names.join(" or "))));
+                return Some(Err(()));
+            }
+        };
+        // `Drop`'s `drop` (milestone X's review): what `Type.drop` says
+        // of every type.
+        if t == TraitId::Drop {
+            if value {
+                self.diags.push(Diag::error(base.span.to(name.span), "`drop` takes a value of any type: call it, `drop(x)`").note(None, "`Drop`'s `drop` isn't a function value"));
+            } else {
+                self.diags.push(Diag::error(name.span, "`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns").help("write `drop(x)`"));
+            }
+            return Some(Err(()));
+        }
+        Some(Ok((t, mi, head, tname)))
+    }
+
+    /// The methods named `name` of the traits the file sees that the
+    /// generic struct or enum `o` has for some type arguments: those with
+    /// an `impl` (or a derived order) for it; failing those (milestone X's
+    /// review), the prelude's it has automatically or by a checked derive
+    /// (equality, `Clone`, `Debug`, `Display`), as its instance at `i64`,
+    /// which has every one, has them (klc doc's "Automatic" decides so
+    /// too).
+    fn generic_trait_cands(&mut self, o: Owner, name: &ast::Ident) -> Vec<(TraitId, usize)> {
+        let head = match o {
+            Owner::Struct(id) => crate::types::Head::Struct(id),
+            Owner::Enum(id) => crate::types::Head::Enum(id),
+        };
+        let visible = self.traits_visible(name.span);
+        let method = |c: &Self, t: TraitId| c.g.traits.defs[t.0].methods.iter().position(|m| m.name == name.name);
+        let cands: Vec<(TraitId, usize)> = visible.iter().filter(|t| self.g.traits.table.contains_key(&(**t, head))).filter_map(|&t| method(self, t).map(|mi| (t, mi))).collect();
+        if !cands.is_empty() {
+            return cands;
+        }
+        let auto: Vec<(TraitId, usize)> = visible.iter().filter(|t| TraitId::ALL.contains(t)).filter_map(|&t| method(self, t).map(|mi| (t, mi))).collect();
+        if auto.is_empty() {
+            return auto;
+        }
+        let i64_ = || Type::Int(crate::types::IntTy::I64);
+        let d = self.g.defs();
+        let inst = match o {
+            Owner::Struct(id) => Type::Struct(crate::types::struct_instance(id, vec![i64_(); self.g.structs[id].params.len()], d)),
+            Owner::Enum(id) => {
+                let i = crate::types::enum_instance(id, vec![i64_(); self.g.enums[id].params.len()], d);
+                self.g.enums[id].ty(i)
+            }
+        };
+        auto.into_iter().filter(|(t, _)| self.trait_why(&inst, *t).is_ok()).collect()
+    }
+
+    /// Does a trait the file sees give the struct or enum `o` a function
+    /// `name` (for a generic one, for some type arguments)?
+    pub(super) fn has_trait_fn(&mut self, o: Owner, name: &ast::Ident) -> bool {
+        let (generic, ty) = match o {
+            Owner::Struct(id) => (!self.g.structs[id].params.is_empty(), Type::Struct(id)),
+            Owner::Enum(id) => (!self.g.enums[id].params.is_empty(), self.g.enums[id].ty(id)),
+        };
+        if generic {
+            !self.generic_trait_cands(o, name).is_empty()
+        } else {
+            !self.candidates(&ty, &name.name, &self.traits_visible(name.span)).is_empty()
+        }
+    }
+
+    /// `Type.m` or `Type.m(...)` for the instance `st` of the generic
+    /// struct or enum `o` (`Tree.<bool>.m`, `Self.m`) where no trait gives
+    /// it `m` but one gives it to other instances (milestone X's review):
+    /// reported (why `st` doesn't have the trait), true; false if none.
+    pub(super) fn trait_fn_unmet(&mut self, o: Owner, st: &Type, name: &ast::Ident, call: bool, span: Span) -> bool {
+        let (head, tname) = match o {
+            Owner::Struct(id) if !self.g.structs[id].params.is_empty() => (crate::types::Head::Struct(id), self.g.structs[id].name.clone()),
+            Owner::Enum(id) if !self.g.enums[id].params.is_empty() => (crate::types::Head::Enum(id), self.g.enums[id].name.clone()),
+            _ => return false,
+        };
+        let [(t, _)] = self.generic_trait_cands(o, name)[..] else { return false };
+        if self.trait_why(st, t).is_ok() {
+            return false;
+        }
+        let shown = format!("{tname}.{}", name.name);
+        !self.bare_generic_self_ok(t, st, head, &tname, &shown, name, call, span)
+    }
+
+    /// The error for type arguments written on the struct or enum `o`
+    /// (`base`, `Level.<i64>`) that don't fit it: it isn't generic, or
+    /// takes another number (the inherent path's words, `type_args`).
+    pub(super) fn assoc_args_error(&mut self, o: Owner, base: &ast::Expr) {
+        let A::TypeArgs(_, tys) = &base.kind else { return };
+        let tn = self.g.owner_name(o).to_string();
+        let params = match o {
+            Owner::Struct(id) => self.g.structs[id].params.clone(),
+            Owner::Enum(id) => self.g.enums[id].params.clone(),
+        };
+        if params.is_empty() {
+            self.diags.push(Diag::error(base.span, format!("`{tn}` isn't generic, so it takes no type arguments")).help("leave out the `.<...>`"));
+            return;
+        }
+        let names: Vec<&str> = params.iter().map(|&p| self.g.params[p].name.as_str()).collect();
+        self.diags.push(
+            Diag::error(base.span, format!("`{tn}` takes {} type argument{} (`{}`), but {} {} given", params.len(), if params.len() == 1 { "" } else { "s" }, names.join(", "), tys.len(), if tys.len() == 1 { "was" } else { "were" }))
+                .note(None, "all of them are given, or none (then they are inferred)"),
+        );
+    }
+
+    /// Is `st`, which `Type.m` (`shown`) inferred for the bare generic
+    /// type `tname`, an instance of it with trait `t`? Reported at `span`
+    /// if not.
+    #[allow(clippy::too_many_arguments)]
+    fn bare_generic_self_ok(&mut self, t: TraitId, st: &Type, head: crate::types::Head, tname: &str, shown: &str, name: &ast::Ident, call: bool, span: Span) -> bool {
+        if crate::types::head_of(st, &self.g.defs()) != Some(head) {
+            let sshown = self.show(st).to_string();
+            self.diags.push(Diag::error(span, format!("`{shown}` is `{}`'s method for {}, and this {} it for {}", self.g.trait_name(t), crate::names::a_code(tname), if call { "calls" } else { "takes" }, crate::names::a_code(&sshown))).help(format!("write `{}.{}{}`", self.g.trait_name(t), name.name, if call { "(...)" } else { "" })));
+            return false;
+        }
+        if let Err(w) = self.trait_why(st, t) {
+            let sshown = self.show(st).to_string();
+            let mut d = Diag::error(span, format!("`{sshown}` isn't `{}`, which `{sshown}.{}` needs", self.g.trait_name(t), name.name));
+            // Why (the verification's N3): an `impl`'s bound; a type
+            // parameter without the bound, with U's fix adding it; or what
+            // the instance holds.
+            d = match &w {
+                ops::Why::ImplBound(i, q, b) => d.note(None, self.impl_bound_text(*i, *q, *b, st)),
+                ops::Why::Bound(q, qb) => {
+                    let (help, fix) = self.bound_fix(*q, *qb);
+                    let qn = self.g.params[*q].name.clone();
+                    d.note(None, format!("`{qn}` isn't `{}`", self.g.trait_name(*qb))).help(help.clone()).fix(help, fix)
+                }
+                w => {
+                    let text = self.why_text(w, st, t);
+                    if text.is_empty() { d } else { d.note(None, text) }
+                }
+            };
+            self.diags.push(d);
+            return false;
+        }
+        true
+    }
+
+    /// `Type.m` as a function value where `Type` names a generic struct or
+    /// enum `o` bare (`let h: fn(*const S<i64>) -> i64 = S.m;`, milestone
+    /// X): a method of a trait the file sees with an `impl` for
+    /// `Type<...>`, `Self` inferred from the function type expected, as
+    /// `Trait.m` infers it. None if no such trait has `m`.
+    pub(super) fn bare_generic_trait_value(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let (t, mi, head, tname) = match self.bare_generic_trait(o, base, name, true)? {
+            Ok(c) => c,
+            Err(()) => return Some(err_expr(span)),
+        };
+        let fid = self.g.traits.defs[t.0].methods[mi].func;
+        let sig = &self.g.funcs[fid];
+        let gens = sig.generics.clone();
+        let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+        let shown = format!("{tname}.{}", name.name);
+        let mut map: Vec<Option<Type>> = vec![None; gens.len()];
+        if let Some(e) = expected {
+            self.unify(&fty, e, &gens, &mut map);
+        }
+        // `Self` in `Type.m`'s function type (milestone X's review): a
+        // function type expected that doesn't fit it is a mismatch (shown
+        // with `Self` the generic type); without `Self` in it, only the
+        // type arguments written can say which instance it is.
+        let mut ps = Vec::new();
+        super::generic::params_of(&fty, &self.g.defs(), &mut ps);
+        let has_self = ps.contains(&gens[0]);
+        if map[0].is_none()
+            && has_self
+            && let Some(e) = expected.filter(|e| !e.is_flexible() && !crate::types::has_param(e, &self.g.defs()))
+        {
+            let tmpl = match o {
+                Owner::Struct(id) => Type::Struct(id),
+                Owner::Enum(id) => self.g.enums[id].ty(id),
+            };
+            let found = self.subst_all(&fty, &gens[..1], &[tmpl]);
+            self.diags.push(
+                Diag::error(span, format!("mismatched types: expected {}, found {}", self.show(e), self.show(&found)))
+                    .note(None, format!("`{shown}` is `{}`'s method for {}", self.g.trait_name(t), crate::names::a_code(&tname))),
+            );
+            return Some(err_expr(span));
+        }
+        let Some(st) = map[0].clone() else {
+            let ps: Vec<String> = match o {
+                Owner::Struct(id) => self.g.structs[id].params.iter().map(|p| self.g.params[*p].name.clone()).collect(),
+                Owner::Enum(id) => self.g.enums[id].params.iter().map(|p| self.g.params[*p].name.clone()).collect(),
+            };
+            let ts = vec!["TYPE"; ps.len()].join(", ");
+            let list = ps.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", ");
+            let them = if ps.len() == 1 { "it stands" } else { "they stand" };
+            let d = Diag::error(span, format!("can't infer {list} for `{shown}`: nothing here says which type {them} for"));
+            self.diags.push(if has_self {
+                d.note(None, "a function value's type arguments are inferred from the function type the context expects")
+                    .help(format!("give them on the type, `{tname}.<{ts}>.{}`, or give the value a function type (`let f: fn(...) -> ... = {shown};`)", name.name))
+            } else {
+                d.note(None, format!("`{}`'s function type doesn't say which {} it is for", name.name, crate::names::a_code(&tname).split_once(' ').map_or("", |x| x.1)))
+                    .help(format!("give them on the type, `{tname}.<{ts}>.{}`", name.name))
+            });
+            return Some(err_expr(span));
+        };
+        if st.contains_error() || !self.bare_generic_self_ok(t, &st, head, &tname, &shown, name, false, span) {
+            return Some(err_expr(span));
+        }
+        Some(self.trait_fn_value(t, mi, Some(st), name, expected, span))
+    }
+
+    /// `Type.m(args)` where `Type` names a generic struct or enum `o` bare
+    /// (`Wrap.area(&w)`, milestone W's review, core NIT 1): a method of a
+    /// trait the file sees with an `impl` for `Type<...>`, `Self` inferred
+    /// from the arguments, as the inherent path infers its `impl`'s type
+    /// arguments. None if no such trait has `m`.
+    pub(super) fn bare_generic_trait_call(&mut self, o: Owner, base: &ast::Expr, name: &ast::Ident, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> Option<hir::Expr> {
+        let (t, mi, head, tname) = match self.bare_generic_trait(o, base, name, false)? {
+            Ok(c) => c,
+            Err(()) => {
                 for a in args {
                     self.expr(a, None);
                 }
                 return Some(err_expr(span));
             }
         };
-        if t == TraitId::Drop {
-            return None;
-        }
         let fid = self.g.traits.defs[t.0].methods[mi].func;
         let sig = &self.g.funcs[fid];
         let (params, ret, names, n) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len());
@@ -529,18 +734,7 @@ impl FnChecker<'_> {
             return Some(err_expr(span));
         };
         let st = targs[0].clone();
-        if crate::types::head_of(&st, &self.g.defs()) != Some(head) {
-            let sshown = self.show(&st).to_string();
-            self.diags.push(Diag::error(span, format!("`{shown}` is `{}`'s method for a `{tname}`, and this calls it for {}", self.g.trait_name(t), crate::names::a_code(&sshown))).help(format!("write `{}.{}(...)`", self.g.trait_name(t), name.name)));
-            return Some(err_expr(span));
-        }
-        if self.trait_why(&st, t).is_err() {
-            let sshown = self.show(&st).to_string();
-            let mut d = Diag::error(span, format!("`{sshown}` isn't `{}`, which `{sshown}.{}` needs", self.g.trait_name(t), name.name));
-            if let Err(ops::Why::ImplBound(i, q, b)) = self.trait_why(&st, t) {
-                d = d.note(None, self.impl_bound_text(i, q, b, &st));
-            }
-            self.diags.push(d);
+        if !self.bare_generic_self_ok(t, &st, head, &tname, &shown, name, true, span) {
             return Some(err_expr(span));
         }
         crate::ide::use_(name.span, crate::ide::Def::Func(self.resolved_fn(t, mi, &st)));
@@ -749,23 +943,31 @@ impl FnChecker<'_> {
     /// The type `Type.m` names for a struct or enum `o` written `base`
     /// (milestone W): the type itself, an instance written with its
     /// arguments (`Stack.<i64>`), or `Self` of an `impl`.
-    pub(super) fn assoc_self(&mut self, o: Owner, base: &ast::Expr) -> Option<Type> {
+    pub(super) fn assoc_self(&mut self, o: Owner, base: &ast::Expr) -> Assoc {
         let (params, ty) = match o {
             Owner::Struct(id) => (self.g.structs[id].params.clone(), Type::Struct(id)),
             Owner::Enum(id) => (self.g.enums[id].params.clone(), self.g.enums[id].ty(id)),
         };
         if params.is_empty() {
-            return Some(ty);
+            // Type arguments on a type without parameters (milestone X's
+            // review: they were ignored).
+            if let A::TypeArgs(..) = &base.kind {
+                return Assoc::BadArgs(false);
+            }
+            return Assoc::Type(ty);
         }
         match &base.kind {
-            A::Name(n) if n == "Self" => self.self_ty.clone(),
+            A::Name(n) if n == "Self" => self.self_ty.clone().map_or(Assoc::Bare, Assoc::Type),
             A::TypeArgs(_, tys) => {
                 let ts: Vec<Type> = tys.iter().map(|t| self.resolve_type(t)).collect();
-                if ts.len() != params.len() || ts.iter().any(Type::contains_error) {
-                    return None;
+                if ts.iter().any(Type::contains_error) {
+                    return Assoc::BadArgs(true);
+                }
+                if ts.len() != params.len() {
+                    return Assoc::BadArgs(false);
                 }
                 let d = self.g.defs();
-                Some(match o {
+                Assoc::Type(match o {
                     Owner::Struct(id) => Type::Struct(crate::types::struct_instance(id, ts, d)),
                     Owner::Enum(id) => {
                         let inst = crate::types::enum_instance(id, ts, d);
@@ -773,9 +975,20 @@ impl FnChecker<'_> {
                     }
                 })
             }
-            _ => None,
+            _ => Assoc::Bare,
         }
     }
+}
+
+/// The type `Type.m` names (`FnChecker::assoc_self`).
+pub(super) enum Assoc {
+    /// The type itself, an instance written with its arguments, or `Self`.
+    Type(Type),
+    /// A generic type named bare: its arguments are inferred.
+    Bare,
+    /// Type arguments that don't fit the type: an error in one (reported,
+    /// true), or the wrong number (not reported yet: `assoc_args_error`).
+    BadArgs(bool),
 }
 
 impl FnChecker<'_> {

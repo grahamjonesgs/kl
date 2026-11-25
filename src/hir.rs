@@ -53,6 +53,10 @@ pub struct Program {
     /// hides the prelude's `drop` (milestone W's review, tools R3): only
     /// where `drop` is the prelude's do messages suggest it.
     pub drop_hidden: Vec<(u32, bool)>,
+    /// The source files' texts, with their base positions (names.rs
+    /// `Globals::texts`): the drop warning's `drop(x);` fix looks at the
+    /// lines it edits (milestone X).
+    pub texts: Vec<(usize, String)>,
 }
 
 /// A `test fn` (milestone P).
@@ -217,6 +221,16 @@ impl Program {
     /// its name as before W (`names::shown`).
     pub fn msg_name(&self, f: FuncId) -> String {
         if self.is_trait_fn(f) { self.fn_shown(f) } else { crate::names::shown(&self.funcs[f].name) }
+    }
+
+    /// The text of `pos`'s file before it, and after it (empty if
+    /// unknown).
+    pub fn text_around(&self, pos: u32) -> (&str, &str) {
+        let pos = pos as usize;
+        match self.texts.iter().rev().find(|(b, _)| *b <= pos) {
+            Some((base, text)) if pos - base <= text.len() => text.split_at(pos - base),
+            _ => ("", ""),
+        }
     }
 
     /// Does `drop`, written at `pos`, mean the prelude's (no name of the

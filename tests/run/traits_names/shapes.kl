@@ -1,0 +1,20 @@
+// The trait, with a provided method, and a `Point` of this module's own.
+
+pub trait Shape {
+    fn area(self) -> i64;
+    fn describe(self) -> String {
+        format("area ", self.area())
+    }
+}
+
+pub struct Point { x: i64 }
+
+impl Shape for Point {
+    fn area(self) -> i64 {
+        self.x
+    }
+}
+
+pub fn twice<T: Shape>(x: *const T) -> i64 {
+    x.area() * 2
+}

@@ -1,0 +1,30 @@
+// The review's verification (N3): `Self.clone` inside `impl<T> S<T>`,
+// where `T` lacks the bound, says which bound is missing and offers to
+// add it, as a call of a bounded method on `T` does.
+
+struct S<T> { v: T }
+struct Q { x: i64 }
+impl Drop for Q { fn drop(var self) {} }
+
+impl<T> S<T> {
+    fn dup(self) -> S<T> {
+        let c: fn(*const Self) -> Self = Self.clone;
+        c(self)
+    }
+    fn same(self) -> bool {
+        S.<T>.eq(self, self)
+    }
+}
+
+fn main() {
+    let s = S { v: Q { x: 1 } };
+    let c: fn(*const S<Q>) -> S<Q> = S.<Q>.clone;
+}
+
+// error: fixes_review_self_bound.kl:11:42: error: `S<T>` isn't `Clone`, which `S<T>.clone` needs
+// error: = note: `T` isn't `Clone`
+// error: = help: add the bound: `impl<T: Clone> S<T>`
+// error: fixes_review_self_bound.kl:15:9: error: `S<T>` isn't `PartialEq`, which `S<T>.eq` needs
+// error: = help: add the bound: `impl<T: PartialEq> S<T>`
+// error: fixes_review_self_bound.kl:21:38: error: `S<Q>` isn't `Clone`, which `S<Q>.clone` needs
+// error: = note: it holds a `Q`, which has a `Drop` and no `impl Clone`

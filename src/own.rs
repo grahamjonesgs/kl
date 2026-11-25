@@ -337,7 +337,7 @@ pub fn walk_block<'a>(b: &'a hir::Block, fe: &mut dyn FnMut(&'a hir::Expr), fs: 
     }
 }
 
-fn walk_stmt<'a>(s: &'a Stmt, fe: &mut dyn FnMut(&'a hir::Expr), fs: &mut dyn FnMut(&'a Stmt)) {
+pub fn walk_stmt<'a>(s: &'a Stmt, fe: &mut dyn FnMut(&'a hir::Expr), fs: &mut dyn FnMut(&'a Stmt)) {
     fs(s);
     match s {
         Stmt::Let(_, x) | Stmt::Expr(x) => walk_expr(x, fe, fs),

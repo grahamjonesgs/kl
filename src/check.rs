@@ -304,7 +304,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         })
         .collect();
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -3690,6 +3690,12 @@ impl FnChecker<'_> {
                     if self.g.methods.contains_key(&(Owner::Enum(eid), field.name.clone())) {
                         return self.method_value(Owner::Enum(eid), field, base, expected, span);
                     }
+                    // A trait's function of the enum as a value (milestone
+                    // X and its review), as a struct's: `Level.unit`,
+                    // `Tree.size`, `Tree.<i64>.clone`.
+                    if !self.g.enums[eid].variants.iter().any(|v| v.name == field.name) && field.name != convert::FROM_INT && self.has_trait_fn(Owner::Enum(eid), field) {
+                        return self.method_value(Owner::Enum(eid), field, base, expected, span);
+                    }
                     return self.variant(eid, field, None, base, expected, span);
                 }
                 if let Some(sid) = self.struct_name(base) {
@@ -4837,13 +4843,12 @@ impl FnChecker<'_> {
             if self.g.methods.contains_key(&(Owner::Enum(eid), variant.name.clone())) {
                 return self.assoc_call(Owner::Enum(eid), variant, args, base, expected, span);
             }
-            // A trait's function of the enum (milestone W), `Level.unit()`.
-            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name)
-                && !(variant.name == convert::FROM_INT && !self.g.enums[eid].tagged)
-                && self.g.enums[eid].params.is_empty()
-                && let Some(x) = self.type_trait_call(&self.g.enums[eid].ty(eid), variant, args, expected, span)
-            {
-                return x;
+            // A trait's function of the enum (milestone W), `Level.unit()`;
+            // of a generic enum (milestone X and its review), as a generic
+            // struct's: `Tree.size(&t)`, `Tree.<i64>.eq(&t, &u)`.
+            let from_int = if self.g.enums[eid].params.is_empty() { variant.name == convert::FROM_INT && !self.g.enums[eid].tagged } else { variant.name == convert::FROM_INT };
+            if !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) && !from_int && self.has_trait_fn(Owner::Enum(eid), variant) {
+                return self.assoc_call(Owner::Enum(eid), variant, args, base, expected, span);
             }
             // `E.from_int(n)` of a C-like enum (milestone Q).
             if variant.name == convert::FROM_INT && !self.g.enums[eid].variants.iter().any(|v| v.name == variant.name) {
@@ -5260,10 +5265,32 @@ impl FnChecker<'_> {
     /// `T.f` without a call: function `f` of the struct or enum `o` as a
     /// function value (a method takes its receiver as the first argument).
     fn method_value(&mut self, o: Owner, name: &ast::Ident, base: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
-        // A trait's function of the type as a value (milestone W).
+        // A trait's function of the type as a value (milestone W); one
+        // the type has for other type arguments, or type arguments that
+        // don't fit, said so (milestone X's review).
+        if !self.g.methods.contains_key(&(o, name.name.clone())) {
+            match self.assoc_self(o, base) {
+                traits::Assoc::Type(st) => {
+                    if let Some(x) = self.type_trait_value(&st, name, expected, span) {
+                        return x;
+                    }
+                    if self.trait_fn_unmet(o, &st, name, false, span) {
+                        return err_expr(span);
+                    }
+                }
+                traits::Assoc::BadArgs(reported) if self.has_trait_fn(o, name) => {
+                    if !reported {
+                        self.assoc_args_error(o, base);
+                    }
+                    return err_expr(span);
+                }
+                _ => {}
+            }
+        }
+        // A generic type named bare: `Self` inferred from the function
+        // type expected (milestone X).
         if !self.g.methods.contains_key(&(o, name.name.clone()))
-            && let Some(st) = self.assoc_self(o, base)
-            && let Some(x) = self.type_trait_value(&st, name, expected, span)
+            && let Some(x) = self.bare_generic_trait_value(o, base, name, expected, span)
         {
             return x;
         }
@@ -5317,12 +5344,30 @@ impl FnChecker<'_> {
     /// all its arguments (a method's receiver first, as written).
     fn assoc_call(&mut self, o: Owner, name: &ast::Ident, args: &[ast::Expr], base: &ast::Expr, expected: Option<&Type>, span: Span) -> hir::Expr {
         // A trait's function of the type (milestone W): `Square.unit()`,
-        // `Square.area(&s)`.
-        if !self.g.methods.contains_key(&(o, name.name.clone()))
-            && let Some(st) = self.assoc_self(o, base)
-            && let Some(x) = self.type_trait_call(&st, name, args, expected, span)
-        {
-            return x;
+        // `Square.area(&s)`; one the type has for other type arguments,
+        // or type arguments that don't fit, said so (milestone X's review).
+        if !self.g.methods.contains_key(&(o, name.name.clone())) {
+            let refused = match self.assoc_self(o, base) {
+                traits::Assoc::Type(st) => {
+                    if let Some(x) = self.type_trait_call(&st, name, args, expected, span) {
+                        return x;
+                    }
+                    self.trait_fn_unmet(o, &st, name, true, span)
+                }
+                traits::Assoc::BadArgs(reported) if self.has_trait_fn(o, name) => {
+                    if !reported {
+                        self.assoc_args_error(o, base);
+                    }
+                    true
+                }
+                _ => false,
+            };
+            if refused {
+                for a in args {
+                    self.expr(a, None);
+                }
+                return err_expr(span);
+            }
         }
         // A generic type named bare: `Self` inferred (milestone W's review,
         // core NIT 1).
@@ -7111,7 +7156,9 @@ impl FnChecker<'_> {
     /// An `atomic.Ordering` given as a constant (milestone Q2): its
     /// variant, or None (reported). `what` names the argument.
     fn ordering_const(&mut self, a: &ast::Expr, what: &str) -> Option<hir::AtomicOrder> {
-        let want = self.g.enum_ids.get("atomic.Ordering").map(|&id| Type::Enum(id));
+        // klc's library's (milestone X: a program's own `atomic.kl` hides
+        // it, and its `Ordering`, if it has one, is no ordering here).
+        let want = self.g.enum_ids.get("atomic.Ordering").filter(|_| self.g.atomic_library()).map(|&id| Type::Enum(id));
         let e = self.expr(a, want.as_ref());
         if e.ty.contains_error() {
             return None;
@@ -7121,7 +7168,14 @@ impl FnChecker<'_> {
         {
             return hir::AtomicOrder::from_name(&self.g.enums[*eid].variants[*vi].name);
         }
-        let d = if want.as_ref() == Some(&e.ty) {
+        // (A module `atomic` of the program's, not its own file, module 0:
+        // a program whose file is atomic.kl hides nothing, the review's
+        // NIT 8.)
+        let d = if !self.g.atomic_library() && self.g.mods.list.iter().skip(1).any(|m| m.name == "atomic") {
+            Diag::error(a.span, format!("{what} is klc's `atomic.Ordering`, and this program's own module `atomic` hides klc's library `atomic`"))
+                .note(None, "a program's own `atomic.kl` takes the name `atomic`, so klc's orderings can't be named")
+                .help("leave the ordering out (every atomic operation is `SeqCst` without one), or rename the program's `atomic.kl`")
+        } else if want.as_ref() == Some(&e.ty) {
             Diag::error(a.span, format!("{what} must be a constant, such as `Ordering.Acquire`"))
                 .note(None, "it is part of the instruction klc makes, so it must be known when compiling (Rust also takes one chosen while the program runs, and branches on it; Kl doesn't)")
         } else {

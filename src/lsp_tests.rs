@@ -767,6 +767,121 @@ fn quick_fix_drop_warning_copy() {
     assert!(t.contains("fn gone<T: Clone + Copy>(b: box T)"), "{t}");
 }
 
+/// The drop warning's `drop(x);` (milestone X; D23's help says it): at
+/// the end of a body, before a `return`, before a new value, around a
+/// discarded value, and `drop` for `free` of a box. Applied, the program
+/// has no diagnostics left.
+#[test]
+fn quick_fix_drop_warning_drop() {
+    let t = fix1("fn keep<T>(x: T) {}\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
+    assert!(t.contains("fn keep<T>(x: T) {\n    drop(x);\n}\n"), "{t}");
+    let t = fix1("fn keep<T>(x: T) {\n    let y = 1;\n    print(y);\n}\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
+    assert!(t.contains("    print(y);\n    drop(x);\n}\n"), "{t}");
+    let t = fix1("fn keep<T>(x: T) { print(1); }\n\nfn main() {\n    keep(1);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
+    assert!(t.contains("fn keep<T>(x: T) { print(1); drop(x); }"), "{t}");
+    let t = fix1("fn early<T>(x: T, c: bool) {\n    if c {\n        return;\n    }\n    drop(x);\n}\n\nfn main() {\n    early(1, true);\n}\n", "is dropped here without being moved", "insert `drop(x);`");
+    assert!(t.contains("    if c {\n        drop(x);\n        return;\n    }\n"), "{t}");
+    let t = fix1("fn again<T>(x: T, y: T) {\n    var z = x;\n    z = y;\n    drop(z);\n}\n\nfn main() {\n    again(1, 2);\n}\n", "it gets a new value", "insert `drop(z);`");
+    assert!(t.contains("    var z = x;\n    drop(z);\n    z = y;\n"), "{t}");
+    let t = fix1("fn make<T>() -> T {\n    panic(\"no\")\n}\n\nfn disc<T>() {\n    make.<T>();\n}\n\nfn main() {\n    disc.<i64>();\n}\n", "is discarded without being moved", "wrap it in `drop(...)`");
+    assert!(t.contains("    drop(make.<T>());\n"), "{t}");
+    let t = fix1("fn gone<T>(b: box T) {\n    free(b);\n}\n\nfn main() {\n    gone(alloc(i64));\n}\n", "frees the box", "use `drop`");
+    assert!(t.contains("    drop(b);\n"), "{t}");
+}
+
+/// No `drop(x);` where it wouldn't compile or isn't the prelude's: a
+/// body with a value, a `return` with one, a local of an inner block, a
+/// value assigned from the old one, a module's own `drop`.
+#[test]
+fn quick_fix_drop_warning_no_drop() {
+    let none = |text: &str, problem: &str| {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, text);
+        let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains(problem))).unwrap_or_else(|| panic!("no `{problem}` in {text}"));
+        let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+        let actions = h.request("textDocument/codeAction", params).unwrap();
+        assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("drop("))), "{actions}\n{text}");
+        assert!(actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("Copy"))), "the bound's fix stays: {actions}");
+    };
+    none("fn f<T>(x: T) -> i64 {\n    5\n}\n\nfn main() {\n    print(f(1));\n}\n", "is dropped here");
+    none("fn f<T>(x: T, c: bool) -> i64 {\n    if c {\n        return 1;\n    }\n    drop(x);\n    2\n}\n\nfn main() {\n    print(f(1, true));\n}\n", "is dropped here");
+    none("fn f<T>(x: T) {\n    if true {\n        let y = x;\n    }\n}\n\nfn main() {\n    f(1);\n}\n", "is dropped here");
+    none("fn g<T>(a: *const T) -> T {\n    panic(\"no\")\n}\n\nfn f<T>(x: T) {\n    var z = x;\n    z = g(&z);\n    drop(z);\n}\n\nfn main() {\n    f(1);\n}\n", "it gets a new value");
+    none("fn drop(x: i64) {}\n\nfn f<T>(x: T) {}\n\nfn main() {\n    f(1);\n    drop(2);\n}\n", "is dropped here");
+}
+
+/// Every `drop(x);` the drop warning offers (milestone X's review), each
+/// applied alone, over the review's programs (tests/lsp/drop_fixes) and
+/// the drop warning's own tests: the program then has one warning fewer
+/// and no diagnostic it didn't have (so a program that compiled still
+/// does). The number offered in each is pinned.
+#[test]
+fn quick_fix_drop_warning_applied() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cases = [
+        ("tests/lsp/drop_fixes/match_arm.kl", 3),
+        ("tests/lsp/drop_fixes/moved.kl", 1),
+        ("tests/lsp/drop_fixes/shadow.kl", 3),
+        ("tests/lsp/drop_fixes/views.kl", 1),
+        ("tests/run/generics_drop.kl", 2),
+        ("tests/fail/generics_drop_take.kl", 1),
+        ("tests/fail/review5_g4.kl", 0),
+        ("tests/fail/review5_g5.kl", 0),
+        ("tests/fail/traits_review_b_own_drop.kl", 0),
+    ];
+    let messages = |h: &mut Harness, uri: &str| -> Vec<String> {
+        let mut m: Vec<String> = h.diagnostics(uri).iter().map(|d| d.get("message").str().unwrap().to_string()).collect();
+        m.sort();
+        m
+    };
+    for (file, want) in cases {
+        let path = root.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let uri = format!("file://{}", path.display());
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(&uri, &text);
+        let before = messages(&mut h, &uri);
+        // The fixes, each once (a code action answers for every
+        // diagnostic at its range).
+        let mut fixes: Vec<(String, Json)> = Vec::new();
+        for d in h.diagnostics(&uri) {
+            let params = obj(vec![("textDocument", obj(vec![("uri", s(&uri))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+            for a in h.request("textDocument/codeAction", params).unwrap().arr() {
+                let title = a.get("title").str().unwrap_or("").to_string();
+                if title.contains("drop") && !fixes.iter().any(|(_, e)| e.to_string() == a.get("edit").to_string()) {
+                    fixes.push((title, a.get("edit").clone()));
+                }
+            }
+        }
+        assert_eq!(fixes.len(), want, "{file}: {:?}", fixes.iter().map(|(t, e)| format!("{t}: {e}")).collect::<Vec<_>>());
+        for (title, edit) in fixes {
+            let mut texts = vec![(uri.clone(), text.clone())];
+            apply_uris(&edit, &mut texts);
+            let mut h2 = Harness::new(Target::X86_64Linux);
+            h2.open(&uri, &texts[0].1);
+            let after = messages(&mut h2, &uri);
+            let mut left = before.clone();
+            for m in &after {
+                let k = left.iter().position(|x| x == m).unwrap_or_else(|| panic!("{file}: `{title}` gives a new diagnostic: {m}\n{}", texts[0].1));
+                left.remove(k);
+            }
+            assert!(!left.is_empty(), "{file}: `{title}` leaves every warning\n{}", texts[0].1);
+        }
+    }
+}
+
+/// `Self.clone` in an `impl<T>` whose `T` lacks `Clone` (the review's
+/// verification, N3): U's fix adds the bound.
+#[test]
+fn quick_fix_self_trait_fn_bound() {
+    let t = fix1(
+        "struct S<T> { v: T }\n\nimpl<T> S<T> {\n    fn dup(self) -> S<T> {\n        let c: fn(*const Self) -> Self = Self.clone;\n        c(self)\n    }\n}\n\nfn main() {\n    let s = S { v: 1 };\n    print(s.dup().v);\n}\n",
+        "isn't `Clone`, which `S<T>.clone` needs",
+        "add the bound",
+    );
+    assert!(t.contains("impl<T: Clone> S<T> {"), "{t}");
+}
+
 /// An f64 constant called as a function (milestone Q2): the `()` removed.
 #[test]
 fn quick_fix_f64_constant_called() {

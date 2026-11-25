@@ -2087,6 +2087,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on methods (tests/debug/methods)".into(), Box::new(move || debug::lldb_methods(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb at a function's name, its parameters stored (tests/debug/entry)".into(), Box::new(move || debug::lldb_entry(&d2, false))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on Option and Result (tests/debug/option)".into(), Box::new(move || debug::lldb_option(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on generic code (tests/debug/generics)".into(), Box::new(move || debug::lldb_generics(&d2))));
@@ -2111,6 +2113,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb across C and Kl (tests/debug/ffi)".into(), Box::new(move || debug::lldb_ffi(&d2))));
         if baremetal {
+            let d2 = d.clone();
+            jobs.push(("debug: lldb at a function's name on the emulator's gdbserver (tests/debug/entry)".into(), Box::new(move || debug::lldb_entry(&d2, true))));
             jobs.push(("debug: lldb on the emulator's gdbserver (tests/debug/locals.kl)".into(), Box::new(move || debug::lldb_emulator(&d))));
         }
     }

@@ -1,0 +1,46 @@
+// The language server on milestone X's forms: a trait's method as a
+// function value on a generic type named bare (`S.m`) and on an enum
+// (`Tree.size`); the prelude's, with the type arguments written
+// (`Tree.<i64>.clone`) and named bare (`D.eq(...)`), from its review.
+
+trait Tr {
+    fn m(self) -> i64;
+}
+
+struct S<T> {
+    v: T,
+}
+
+impl<T> Tr for S<T> {
+    fn m(self) -> i64 {
+        7
+    }
+}
+
+enum Tree<T> {
+    Leaf,
+    One(T),
+}
+
+#[derive(PartialEq)]
+struct D<T> {
+    v: T,
+}
+
+impl<T> Tr for Tree<T> {
+    fn m(self) -> i64 {
+        1
+    }
+}
+
+fn main() {
+    let s = S { v: 1 };
+    let h: fn(*const S<i64>) -> i64 = S.m;
+    let t: Tree<i64> = Tree.Leaf;
+    let k: fn(*const Tree<i64>) -> i64 = Tree.m;
+    print(h(&s), k(&t), "\n");
+    let c: fn(*const Tree<i64>) -> Tree<i64> = Tree.<i64>.clone;
+    let u = c(&t);
+    let d = D { v: 2 };
+    print(D.eq(&d, &d), k(&u), "\n");
+}

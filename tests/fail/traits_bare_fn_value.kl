@@ -1,0 +1,41 @@
+// Milestone X: a trait's method as a function value on a generic type
+// named bare (`S.m`) takes `Self` from the function type expected; without
+// one, or with one that isn't an instance of the type with the trait, it
+// is refused.
+
+trait Tr { fn m(self) -> i64; }
+trait Tr2 { fn m(self) -> i64; }
+
+struct S<T> { v: T }
+struct R<T> { v: T }
+enum E<T> { A(T), B }
+
+impl<T: Ord> Tr for S<T> { fn m(self) -> i64 { 7 } }
+impl<T> Tr for R<T> { fn m(self) -> i64 { 7 } }
+impl<T> Tr2 for R<T> { fn m(self) -> i64 { 8 } }
+impl<T> Tr for E<T> { fn m(self) -> i64 { 9 } }
+
+fn main() {
+    let a: fn(*const S<f64>) -> i64 = S.m;
+    let b: fn(*const i64) -> i64 = S.m;
+    let c: fn(*const R<i64>) -> i64 = R.m;
+    let d = S.m;
+    let e: i64 = E.m;
+    let f: fn(*const S<i64>) -> i64 = E.m;
+    let g = E.mm;
+}
+
+// error: traits_bare_fn_value.kl:19:39: error: `S<f64>` isn't `Tr`, which `S<f64>.m` needs
+// error: = note: its `impl<T: Ord> Tr for S<T>` needs `f64: Ord`
+// error: traits_bare_fn_value.kl:20:36: error: `S.m` is `Tr`'s method for an `S`, and this takes it for an `i64`
+// error: = help: write `Tr.m`
+// error: traits_bare_fn_value.kl:21:41: error: `m` is a method of more than one trait `R` implements: say which
+// error: = help: write `Tr.m` or `Tr2.m`
+// error: traits_bare_fn_value.kl:22:13: error: can't infer `T` for `S.m`: nothing here says which type it stands for
+// error: = note: a function value's type arguments are inferred from the function type the context expects
+// error: = help: give them on the type, `S.<TYPE>.m`, or give the value a function type (`let f: fn(...) -> ... = S.m;`)
+// error: traits_bare_fn_value.kl:23:18: error: mismatched types: expected i64, found fn(*const E<T>) -> i64
+// error: = note: `E.m` is `Tr`'s method for an `E`
+// error: traits_bare_fn_value.kl:24:39: error: `E.m` is `Tr`'s method for an `E`, and this takes it for a `S<i64>`
+// error: traits_bare_fn_value.kl:25:15: error: enum `E` has no variant `mm`
+// no-error: has no function

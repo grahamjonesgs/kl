@@ -2502,9 +2502,11 @@ places; `x @ p`'s view of the whole value is read-only in the arm's guard
 for range-pattern bounds (`n..=9`, `0..=(9)`, `a...b`), ranges as structs,
 literal expressions through `...` (`1 << 40` is an `int`, or an error),
 unions and bitfields; doc examples may say `targets=x86,baremetal`.
-**A compatibility note**: a program with a module file `atomic.kl`
-(`use atomic;`) now gets klc's error for a file named like a built-in
-library ("`use atomic;` is ambiguous"): rename the file.
+**A compatibility note**, reversed in milestone X: Q2 gave a program with
+a module file `atomic.kl` (`use atomic;`) klc's error for a file named
+like a built-in library ("`use atomic;` is ambiguous"). Since X the
+program's own `atomic.kl` wins, as a `cmp.kl` does, and klc's library is
+hidden from that program.
 
 ### Generics (U)
 
@@ -2684,6 +2686,41 @@ fn main() {
   tests/fail/traits_*; tests/debug/traits; tests/lsp/traits; the guide's
   chapter 11 (every fence).
 
+### The open items after W (X)
+
+Milestone X (the plan's §26) finishes what W left: no program written
+before it changes in behaviour, diagnostics or IR without `-g`, except
+as listed here.
+
+- `S.m`, a trait's method on a generic type named bare, is a function
+  value: `let h: fn(*const S<i64>) -> i64 = S.m;` takes `Self` from the
+  function type expected, as `Tr.m` does. A trait's function of an enum
+  works as a struct's, as a value (`Level.rank`, `Tree.size`,
+  `Tree.<i64>.clone`) and called (`Tree.size(&t)`, `Tree.<i64>.eq(&t,
+  &u)`), and a generic type named bare reaches the prelude's traits it
+  has automatically or by a derive (`D.eq(&a, &b)`, `S.clone(&s)`).
+- Type arguments written on a type without parameters before a trait's
+  function (`P.<i64>.size(&p)`), which W ignored, are an error, as they
+  are before an inherent one: "`P` isn't generic".
+- A type holding a `*Formatter` (`Option<*Formatter>`, a tuple, `*raw
+  *Formatter`, `[]raw *Formatter`) is refused where it is written: a
+  `*Formatter` is never held in another value. (One existing fail test's
+  error moved to the type.)
+- `klc doc` lists under each struct and enum, "Automatic", the prelude's
+  traits it has without an `impl` (equality, `Clone`, `Debug`, `Display`,
+  `Copy` where structural), as the checker decides them.
+- The drop warning (U's D23) has the quick fix its help names: `drop(x);`
+  at the body's end, before a `return` or a new value (in braces with a
+  `match` arm's body), `drop(...)` around a discarded value, `drop` for
+  `free` of a box; only where the result compiles with the warning gone.
+- tests/run/traits_names: names across modules (three `Point`s, two traits
+  with an `area`), each instance its own symbol (`Shape<geo.Point>.area`).
+- `use atomic;` with the program's own `atomic.kl` takes that file (Q2's
+  n6 reversed); the older libraries' names stay ambiguous with a file's.
+- A breakpoint on a function's name stops after its parameters are stored
+  (the stores carry no location, as clang's): `frame variable *self`
+  there is right. Only `-g` IR changes.
+
 ### Not yet
 
 See the plan for: capturing closures (§8), and trait objects (§25.9). Interrupts under Linux are limited to `every`
@@ -2792,6 +2829,9 @@ $ lldb prog
 (lldb) frame variable
 ```
 
+A breakpoint on a function's name (`b Counter.bump`) stops at its first
+statement, after the parameters are stored (their stores carry no line,
+as clang's: milestone X), so `frame variable` shows them.
 Kl's `main` is the DWARF function `main` (symbol `kl.main`); the C `main`
 that calls it is marked artificial. Bare metal (`--target klausscpu-none`)
 debugs on klausscc's gdbserver (`klausscc --input prog.elf --gdbserver
@@ -2867,9 +2907,12 @@ klc test --doc (FILE.kl | --lib)           build and run the doc comments' Kl ex
 - It documents the `pub` items of FILE.kl and every module it uses, klc's
   libraries included (`--private`: every item; never `test fn`s or
   handlers), each with its signature (types linked), its doc comment and a
-  link to its line in a source page; a type's methods under it; devices
-  as register tables (lib/board.kl's page is the board's register map).
-  The program must parse and its modules be found; it isn't type-checked.
+  link to its line in a source page; a type's methods under it, its trait
+  implementations and (milestone X) "Automatic", the prelude's traits it
+  has without an `impl`, from the checker's own rules (the declarations
+  are resolved; the program isn't otherwise type-checked); devices as
+  register tables (lib/board.kl's page is the board's register map).
+  The program must parse and its modules be found.
 - Every page is self-contained (style sheet, script, logo inside; nothing
   fetched) and has a sidebar and a search box. The look is the guide's.
 - Examples: a fence with no language or `kl` is Kl. `klc test --doc`

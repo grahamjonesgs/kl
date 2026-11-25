@@ -1,0 +1,63 @@
+// The review's verification, N1 and N2: no `drop(x);` where a view of the
+// local is still in use (read by the value assigned, or by a `defer`), or
+// where a local or parameter named `drop` hides the prelude's; one where
+// the view is no longer used.
+fn mk<T>() -> T { panic("no") }
+fn consume<T>(x: T) { drop(x); }
+fn look<T>(p: *const T) -> T { panic("no") }
+fn peek<T>(p: *const T) {}
+
+fn via_view<T>(x: T) {
+    var z = mk.<T>();
+    let p = &z;
+    z = look(p);
+    drop(z);
+    drop(x);
+}
+
+fn defer_view<T>(x: T, c: bool) {
+    let p = &x;
+    defer peek(p);
+    if c {
+        return;
+    }
+    print(2);
+}
+
+fn defer_view_end<T>(x: T) {
+    let p = &x;
+    defer peek(p);
+    print(1);
+}
+
+fn local_drop<T>(x: T) {
+    let drop = 1;
+    var z = mk.<T>();
+    z = x;
+    consume(z);
+    print(drop);
+}
+
+fn param_drop<T>(x: T, drop: i64) {
+    var z = mk.<T>();
+    z = x;
+    consume(z);
+    print(drop);
+}
+
+fn dead_view<T>(x: T) {
+    var z = mk.<T>();
+    let p = &z;
+    peek(p);
+    z = x;
+    consume(z);
+}
+
+fn main() {
+    via_view(1);
+    defer_view(1, true);
+    defer_view_end(1);
+    local_drop(1);
+    param_drop(1, 2);
+    dead_view(1);
+}

@@ -1,0 +1,63 @@
+// Milestone X (planned in W, plan §25.15): names across modules. Three
+// types named `Point` (the program's, geo's and shapes'), each with
+// `shapes.Shape`, a provided body and a generic `impl` made for each, and
+// a second trait with a method of the same name: every instance its own
+// symbol (`Shape<geo.Point>.area`, `Named<geo.Point>.area`,
+// `Shape<geo.Wrap<Point>>.describe`; tests/ir.sums holds them), each
+// called where it should be (src/generics_tests.rs `traits_names_symbols`
+// checks the symbols); values of the modules' types printed by their own
+// names, as Rust's `{:?}` does.
+use shapes.{Shape};
+use geo;
+use cmp;
+
+struct Point { x: i64, y: i64, z: i64 }
+
+impl Shape for Point {
+    fn area(self) -> i64 {
+        self.x * self.y * self.z
+    }
+}
+
+trait Named {
+    fn area(self) -> i64;
+}
+
+impl Named for geo.Point {
+    fn area(self) -> i64 {
+        -1
+    }
+}
+
+fn both<T: Shape + Named>(x: *const T) -> i64 {
+    Shape.area(x) * 100 + Named.area(x)
+}
+
+fn main() {
+    let a = Point { x: 2, y: 3, z: 4 };
+    let b = geo.Point { x: 5, y: 6 };
+    let c = shapes.Point { x: 7 };
+    print(a.area(), " ", Shape.area(&b), " ", c.area(), " ", Named.area(&b), " ", both(&b), "\n");
+    let wa = geo.Wrap { t: a };
+    let wb = geo.Wrap { t: b };
+    let wc = geo.Wrap { t: c };
+    print(wa.area(), " ", wb.area(), " ", wc.area(), " ", shapes.twice(&wb), "\n");
+    let ds = [a.describe(), b.describe(), c.describe(), wa.describe(), wb.describe(), wc.describe()];
+    print(ds, "\n");
+    drop(ds);
+    let f: fn(*const geo.Point) -> i64 = Shape.area;
+    let g: fn(*const geo.Point) -> i64 = Named.area;
+    let h: fn(*const geo.Wrap<shapes.Point>) -> i64 = geo.Wrap.area;
+    print(f(&b), " ", g(&b), " ", h(&wc), "\n");
+    print(b, " ", Some(c), " ", wb, " ", geo.Kind.Tall(b), " ", [geo.Kind.Flat], "\n");
+    let b2 = geo.Point { x: 5, y: 7 };
+    let o: cmp.Ordering = b.cmp(&b2);
+    print(o, " ", cmp.max(b, geo.Point { x: 1, y: 1 }), "\n");
+}
+
+// out: 24 30 7 -1 2999
+// out: 1024 1030 1007 2060
+// out: ["area 24", "area 30", "area 7", "area 1024", "area 1030", "area 1007"]
+// out: 30 -1 1007
+// out: Point { x: 5, y: 6 } Some(Point { x: 7 }) Wrap { t: Point { x: 5, y: 6 } } Kind.Tall(Point { x: 5, y: 6 }) [Kind.Flat]
+// out: Less Point { x: 5, y: 6 }

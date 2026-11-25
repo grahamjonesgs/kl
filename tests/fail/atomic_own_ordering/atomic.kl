@@ -1,0 +1,15 @@
+// A program's own module `atomic`, as programs had before milestone Q2
+// added klc's library of that name.
+
+pub enum Ordering { Relaxed, Strict }
+
+pub fn bump(n: i64) -> i64 {
+    n + 1
+}
+
+pub fn fence(o: Ordering) -> i64 {
+    match o {
+        Ordering.Relaxed => 1,
+        Ordering.Strict => 2,
+    }
+}

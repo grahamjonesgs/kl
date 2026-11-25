@@ -155,3 +155,46 @@ fn bound_docs_examples() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// tests/run/traits_names (milestone X, planned in W, plan §25.15): every
+/// instance of a trait's method, of a provided body and of a generic
+/// function across modules has a symbol of its own, named by the trait's
+/// module, the trait and the type as written (`Shape<geo.Point>.area`):
+/// three types named `Point`, a second trait's method of the same name,
+/// and a generic `impl` made at each.
+#[test]
+fn traits_names_symbols() {
+    let main = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run/traits_names/main.kl");
+    let c = crate::driver::compile_to_ll(&main, None, Target::X86_64Linux, Mmio::Mock, false, false, false, false).unwrap_or_else(|e| panic!("{e}"));
+    let defined: Vec<&str> = c.ll.lines().filter_map(|l| l.strip_prefix("define ")).filter_map(|l| l.split('"').nth(1)).collect();
+    for want in [
+        "kl.shapes::Shape<Point>.area",
+        "kl.shapes::Shape<geo.Point>.area",
+        "kl.shapes::Shape<shapes.Point>.area",
+        "kl::Named<geo.Point>.area",
+        "kl.shapes::Shape<geo.Wrap<Point>>.area",
+        "kl.shapes::Shape<geo.Wrap<geo.Point>>.area",
+        "kl.shapes::Shape<geo.Wrap<shapes.Point>>.area",
+        "kl.shapes::Shape<Point>.describe",
+        "kl.shapes::Shape<geo.Point>.describe",
+        "kl.shapes::Shape<shapes.Point>.describe",
+        "kl.shapes::Shape<geo.Wrap<geo.Point>>.describe",
+        "kl.shapes::twice<geo.Wrap<geo.Point>>",
+    ] {
+        assert_eq!(defined.iter().filter(|d| **d == want).count(), 1, "{want} in {defined:?}");
+    }
+}
+
+/// A program whose own file is atomic.kl (milestone X's review, NIT 8)
+/// hides no library: an ordering of its own enum gets the words it got
+/// before milestone X, not "this program's own module `atomic` hides
+/// klc's library".
+#[test]
+fn root_atomic_ordering() {
+    let text = "pub enum Ordering { Relaxed, Acquire, Release, AcqRel, SeqCst }\nshared var count: i64 = 0;\nfn main() {\n    count.fetch_add(1, Ordering.Relaxed);\n}\n";
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    let Err(e) = crate::driver::compile_text("prog/atomic.kl".into(), text.into(), Target::X86_64Linux, Mmio::Mock, false, None, false, &files) else { panic!("atomic.kl compiled") };
+    assert!(e.contains("the ordering is an `atomic.Ordering`, not Ordering"), "{e}");
+    assert!(!e.contains("hides") && !e.contains("rename"), "{e}");
+}

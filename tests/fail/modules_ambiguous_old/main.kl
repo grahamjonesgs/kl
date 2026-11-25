@@ -1,0 +1,13 @@
+// Milestone X: only `atomic` (and the libraries added from W on, `cmp`)
+// yields to a program's own file; every older library's name is still
+// ambiguous with one (here `text` and `os`).
+use text;
+use os;
+
+fn main() {
+    print(text.upper("x"), os.args().len, "\n");
+}
+
+// error: main.kl:4:5: error: `use text;` is ambiguous: there is a file `
+// error: main.kl:5:5: error: `use os;` is ambiguous: there is a file `
+// error: 2 errors found

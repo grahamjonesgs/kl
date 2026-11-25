@@ -1,0 +1,54 @@
+// Milestone X's review, MINOR 3: no `drop(x);` where `x` names another
+// variable (a shadowing `let`); a local of an inner block gets it where
+// it is in scope.
+fn mk<T>() -> T { panic("no") }
+
+fn shadow<T>(x: T) {
+    let x = 5;
+    print(x);
+}
+
+fn shadow_local<T>(y: T) {
+    let s = mk.<T>();
+    let s = 1;
+    print(s);
+    drop(y);
+}
+
+fn shadow_return<T>(x: T, c: bool) {
+    var y = mk.<T>();
+    if c {
+        let y = 1;
+        print(y);
+        return;
+    }
+    drop(y);
+    drop(x);
+}
+
+fn inner<T>(c: bool) {
+    if c {
+        let y = mk.<T>();
+        print(2);
+        return;
+    }
+    print(3);
+}
+
+fn binding<T>(o: Option<T>) {
+    match o {
+        Some(v) => {
+            print(1);
+            return;
+        }
+        None => {}
+    }
+}
+
+fn main() {
+    shadow(1);
+    shadow_local(1);
+    shadow_return(1, false);
+    inner.<i64>(false);
+    binding(Some(1));
+}
