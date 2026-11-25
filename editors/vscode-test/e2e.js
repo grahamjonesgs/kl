@@ -78,6 +78,7 @@ const vscode = {
     registerHoverProvider: (sel, p) => { providers.hover = p; return disposable; },
     registerDefinitionProvider: (sel, p) => { providers.definition = p; return disposable; },
     registerReferenceProvider: (sel, p) => { providers.references = p; return disposable; },
+    registerImplementationProvider: (sel, p) => { providers.implementation = p; return disposable; },
     registerCompletionItemProvider: (sel, p, ...trig) => { providers.completion = p; providers.trigger = trig; return disposable; },
     registerDocumentSymbolProvider: (sel, p) => { providers.symbols = p; return disposable; },
     registerWorkspaceSymbolProvider: (p) => { providers.workspaceSymbols = p; return disposable; },
@@ -121,7 +122,7 @@ function posOf(text, pat, delta) { const off = text.indexOf(pat) + delta; const 
 const ext = requireExt('extension.js');
 const context = { subscriptions: [], extensionPath: EXT_DIR, extension: { packageJSON: { version: '0.2.7' } } };
 ext.activate(context);
-check('activate registered the providers', providers.hover && providers.definition && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider && providers.format && providers.formatRange && providers.rename && providers.signature && providers.codeActions, Object.keys(providers).join(' '));
+check('activate registered the providers', providers.hover && providers.definition && providers.implementation && providers.references && providers.completion && providers.symbols && providers.debug && providers.taskProvider && providers.format && providers.formatRange && providers.rename && providers.signature && providers.codeActions, Object.keys(providers).join(' '));
 check('completion triggers on .', JSON.stringify(providers.trigger) === '["."]');
 
 // The server starts and the open document's diagnostics arrive.
@@ -230,6 +231,24 @@ const acts = await providers.codeActions.provideCodeActions(dr, rd[0].range, { d
 const fixed = acts && acts[0] && applyEdits(renText, acts[0].edit.list);
 check('quick fixes: let to var', acts && acts.length === 1 && acts[0].title === 'declare `k` with `var`' && acts[0].kind === 'quickfix' && acts[0].isPreferred && acts[0].diagnostics.length === 1 && fixed.includes('    var k = 1;'), JSON.stringify(acts));
 for (const f of listeners.close || []) f(dr);
+
+// Traits (milestone W): Go to Implementation (Ctrl+F12) from a trait to
+// its `impl`s, from a call to the `impl`'s method, from an `impl`'s method
+// to the trait's declaration.
+const trPath = TMP + '/traits.kl';
+const trText = 'trait Shape {\n    fn area(self) -> i64;\n}\n\nstruct Sq { s: i64 }\n\nimpl Shape for Sq {\n    fn area(self) -> i64 { self.s * self.s }\n}\n\nstruct Re { w: i64, h: i64 }\n\nimpl Shape for Re {\n    fn area(self) -> i64 { self.w * self.h }\n}\n\nfn main() {\n    let q = Sq { s: 2 };\n    print(q.area(), Re { w: 1, h: 2 }.area());\n}\n';
+imports.gi.GLib.file_set_contents(trPath, trText);
+const trDoc = doc(trPath, trText);
+for (const f of listeners.open) f(trDoc);
+const impls = await providers.implementation.provideImplementation(trDoc, posOf(trText, 'trait Shape', 7), tok);
+check('Go to Implementation: a trait\'s impls', impls && impls.length === 2 && impls[0].range.start.line === 6 && impls[1].range.start.line === 12 && impls[0].uri.toString() === trDoc.uri.toString(), JSON.stringify(impls));
+const atCall = await providers.implementation.provideImplementation(trDoc, posOf(trText, 'q.area()', 3), tok);
+check('Go to Implementation: at a call, the impl\'s method', atCall && atCall.length === 1 && atCall[0].range.start.line === 7, JSON.stringify(atCall));
+const toTrait = await providers.implementation.provideImplementation(trDoc, posOf(trText, 'fn area(self) -> i64 { self.s', 4), tok);
+check('Go to Implementation: from an impl\'s method, the trait\'s declaration', toTrait && toTrait.length === 1 && toTrait[0].range.start.line === 1, JSON.stringify(toTrait));
+const th = await providers.hover.provideHover(trDoc, posOf(trText, 'q.area()', 3), tok);
+check('hover on a trait method\'s call: the impl answering it', th && th.contents.value.includes('method of trait `Shape`, answered here by `impl Shape for Sq`'), th && JSON.stringify(th.contents));
+for (const f of listeners.close || []) f(trDoc);
 
 // The target picker tells the server: Uart under Linux is an error.
 const uartPath = TMP + '/uart.kl';

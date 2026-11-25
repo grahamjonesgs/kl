@@ -506,6 +506,16 @@ class KlLanguageClient {
           return Array.isArray(r) ? r.map(toLocation) : toLocation(r);
         },
       }),
+      // Go to Implementation (Ctrl+F12, milestone W): from a trait or one
+      // of its methods to the `impl`s, from a call to the method that
+      // answers it, from an `impl`'s method to the trait's declaration.
+      vscode.languages.registerImplementationProvider(sel, {
+        provideImplementation: async (doc, pos, token) => {
+          const r = await this.send('textDocument/implementation', docPos(doc, pos), token);
+          if (!r) return undefined;
+          return Array.isArray(r) ? r.map(toLocation) : toLocation(r);
+        },
+      }),
       vscode.languages.registerReferenceProvider(sel, {
         provideReferences: async (doc, pos, ctx, token) => {
           const params = docPos(doc, pos);
