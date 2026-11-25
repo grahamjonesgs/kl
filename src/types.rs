@@ -253,8 +253,9 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
         // moves, as a String does.
         Type::Param(p) => !d.params.get(*p).is_some_and(|p| p.bounds.has(Bound::Copy)),
         Type::Array(e, _) => owns(e, d),
-        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)),
-        Type::Tagged(id) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))),
+        // (Each struct and enum once, `memo_layout`: nested instances.)
+        Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
+        Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
         _ => false,
     }
 }
@@ -347,19 +348,19 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
             let (s, a) = size_align(e, d);
             ((s * *n as u128).min(HUGE), a)
         }
-        Type::Struct(id) => struct_layout(&d.structs[*id], d),
+        Type::Struct(id) => memo_layout(0, *id, || struct_layout(&d.structs[*id], d)),
         Type::Enum(id) => {
             let b = d.enums[*id].tag.bits() as u128 / 8;
             (b, b)
         }
-        Type::Tagged(id) => {
+        Type::Tagged(id) => memo_layout(1, *id, || {
             let e = &d.enums[*id];
             let tag = e.tag.bits() as u128 / 8;
             let (psize, palign) = e.payload_layout(d);
             let align = palign.max(tag);
             let size = (tag.div_ceil(palign) * palign + psize).min(HUGE);
             (size.div_ceil(align) * align, align)
-        }
+        }),
         // A type parameter's layout is its instances' (milestone U): never
         // asked of a generic type.
         Type::Unit | Type::Never | Type::Error | Type::Param(_) => (0, 1),
@@ -367,6 +368,38 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
 }
 
 const HUGE: u128 = 1 << 100;
+
+thread_local! {
+    /// The layouts of the structs and tagged enums met while one layout is
+    /// computed (its nesting depth, and the layouts): a struct holding two
+    /// fields of one type would otherwise lay that type out twice, so
+    /// nested instances (`P<P<P<i64>>>`, each `{ a: T, b: T }`) took time
+    /// doubling with each level (the review's m5). Kept only during the
+    /// outermost computation, while `Defs` is borrowed and so can't change.
+    static LAYOUTS: RefCell<(u32, HashMap<(u8, usize), (u128, u128)>)> = RefCell::new((0, HashMap::new()));
+}
+
+/// What `f` computes of a struct's or enum's layout (`what`: 0 a struct's
+/// size and alignment, 1 a tagged enum's, 2 a struct's LLVM alignment; 3
+/// and 4 whether a struct or enum owns memory), memoised during the
+/// outermost such computation (`LAYOUTS`).
+fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, u128) {
+    if let Some(v) = LAYOUTS.with(|m| m.borrow().1.get(&(what, id)).copied()) {
+        return v;
+    }
+    LAYOUTS.with(|m| m.borrow_mut().0 += 1);
+    let v = f();
+    LAYOUTS.with(|m| {
+        let mut m = m.borrow_mut();
+        m.0 -= 1;
+        if m.0 == 0 {
+            m.1.clear();
+        } else {
+            m.1.insert((what, id), v);
+        }
+    });
+    v
+}
 
 /// Size and alignment of a struct (or a variant's payload) with these
 /// fields in order, as LLVM lays out a non-packed struct type.
@@ -637,7 +670,7 @@ fn ll_align(t: &Type, d: &Defs, ms: &mut Vec<Option<bool>>, me: &mut Vec<Option<
             if d.structs[*id].packed.is_some() || struct_explicit(*id, d, ms, me) {
                 1
             } else {
-                d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1)
+                memo_layout(2, *id, || (d.structs[*id].fields.iter().map(|(_, f)| ll_align(f, d, ms, me)).max().unwrap_or(1), 0)).0
             }
         }
         Type::Tagged(id) => {

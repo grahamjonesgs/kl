@@ -2006,15 +2006,17 @@ fn node_types(g: &Globals, n: Node) -> Vec<&Type> {
     }
 }
 
-/// Does `n` contain `target` by value, at any depth?
-fn contains_node(g: &Globals, n: Node, target: Node, path: &mut Vec<Node>) -> bool {
-    if path.contains(&n) {
-        return false; // a cycle not through `target`; reported for its own members
+/// Does `n` contain `target` by value, at any depth? `seen`: the nodes
+/// visited so far by this search, each searched once (a struct holding two
+/// fields of one type took time doubling with each level of nesting, the
+/// review's m5; a cycle not through `target` is reported for its own
+/// members).
+fn contains_node(g: &Globals, n: Node, target: Node, seen: &mut Vec<Node>) -> bool {
+    if seen.contains(&n) {
+        return false;
     }
-    path.push(n);
-    let found = node_types(g, n).into_iter().any(|t| type_contains(g, t, target, path));
-    path.pop();
-    found
+    seen.push(n);
+    node_types(g, n).into_iter().any(|t| type_contains(g, t, target, seen))
 }
 
 fn type_contains(g: &Globals, t: &Type, target: Node, path: &mut Vec<Node>) -> bool {

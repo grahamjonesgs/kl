@@ -1,0 +1,299 @@
+// Deeply nested instances compile in time linear in their depth (the
+// review's m5): a struct with two fields of one type, nested 31 levels
+// (`P<P<...<i64>...>>`, 16 GiB, within the 32-level backstop), the `==`
+// of the first 24 levels compiled (a function value, never called; deeper
+// ones would need frames over 4 GiB at -O0), and the same written by hand
+// (`H24`). Layouts, `owns`, LLVM alignments, memcmp sizes and the
+// containment check each visited a type once per path to it, doubling
+// the time with each level (31 levels would have taken hours).
+struct P<T> {
+    a: T,
+    b: T,
+}
+
+fn same<T: PartialEq>(x: *const T, y: *const T) -> bool {
+    *x == *y
+}
+
+fn a0<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a1.<P<T>>()
+}
+
+fn a1<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a2.<P<T>>()
+}
+
+fn a2<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a3.<P<T>>()
+}
+
+fn a3<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a4.<P<T>>()
+}
+
+fn a4<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a5.<P<T>>()
+}
+
+fn a5<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a6.<P<T>>()
+}
+
+fn a6<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a7.<P<T>>()
+}
+
+fn a7<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a8.<P<T>>()
+}
+
+fn a8<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a9.<P<T>>()
+}
+
+fn a9<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a10.<P<T>>()
+}
+
+fn a10<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a11.<P<T>>()
+}
+
+fn a11<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a12.<P<T>>()
+}
+
+fn a12<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a13.<P<T>>()
+}
+
+fn a13<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a14.<P<T>>()
+}
+
+fn a14<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a15.<P<T>>()
+}
+
+fn a15<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a16.<P<T>>()
+}
+
+fn a16<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a17.<P<T>>()
+}
+
+fn a17<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a18.<P<T>>()
+}
+
+fn a18<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a19.<P<T>>()
+}
+
+fn a19<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a20.<P<T>>()
+}
+
+fn a20<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a21.<P<T>>()
+}
+
+fn a21<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a22.<P<T>>()
+}
+
+fn a22<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a23.<P<T>>()
+}
+
+fn a23<T: Copy + PartialEq>() -> u64 {
+    let f: fn(*const T, *const T) -> bool = same;
+    a24.<P<T>>()
+}
+
+fn a24<T: Copy + PartialEq>() -> u64 {
+    a25.<P<T>>()
+}
+
+fn a25<T: Copy + PartialEq>() -> u64 {
+    a26.<P<T>>()
+}
+
+fn a26<T: Copy + PartialEq>() -> u64 {
+    a27.<P<T>>()
+}
+
+fn a27<T: Copy + PartialEq>() -> u64 {
+    a28.<P<T>>()
+}
+
+fn a28<T: Copy + PartialEq>() -> u64 {
+    a29.<P<T>>()
+}
+
+fn a29<T: Copy + PartialEq>() -> u64 {
+    a30.<P<T>>()
+}
+
+fn a30<T: Copy + PartialEq>() -> u64 {
+    size_of(T)
+}
+
+struct H0 {
+    a: i64,
+    b: i64,
+}
+
+struct H1 {
+    a: H0,
+    b: H0,
+}
+
+struct H2 {
+    a: H1,
+    b: H1,
+}
+
+struct H3 {
+    a: H2,
+    b: H2,
+}
+
+struct H4 {
+    a: H3,
+    b: H3,
+}
+
+struct H5 {
+    a: H4,
+    b: H4,
+}
+
+struct H6 {
+    a: H5,
+    b: H5,
+}
+
+struct H7 {
+    a: H6,
+    b: H6,
+}
+
+struct H8 {
+    a: H7,
+    b: H7,
+}
+
+struct H9 {
+    a: H8,
+    b: H8,
+}
+
+struct H10 {
+    a: H9,
+    b: H9,
+}
+
+struct H11 {
+    a: H10,
+    b: H10,
+}
+
+struct H12 {
+    a: H11,
+    b: H11,
+}
+
+struct H13 {
+    a: H12,
+    b: H12,
+}
+
+struct H14 {
+    a: H13,
+    b: H13,
+}
+
+struct H15 {
+    a: H14,
+    b: H14,
+}
+
+struct H16 {
+    a: H15,
+    b: H15,
+}
+
+struct H17 {
+    a: H16,
+    b: H16,
+}
+
+struct H18 {
+    a: H17,
+    b: H17,
+}
+
+struct H19 {
+    a: H18,
+    b: H18,
+}
+
+struct H20 {
+    a: H19,
+    b: H19,
+}
+
+struct H21 {
+    a: H20,
+    b: H20,
+}
+
+struct H22 {
+    a: H21,
+    b: H21,
+}
+
+struct H23 {
+    a: H22,
+    b: H22,
+}
+
+struct H24 {
+    a: H23,
+    b: H23,
+}
+
+fn eq_h(x: *const H24, y: *const H24) -> bool {
+    *x == *y
+}
+
+fn main() {
+    print(a0.<i64>(), " ", size_of(H24), "\n");
+}
+
+// out: 8589934592 268435456

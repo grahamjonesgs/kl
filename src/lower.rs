@@ -182,6 +182,7 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
         locs: HashMap::new(),
         str_values: HashMap::new(),
         eq_fns: HashMap::new(),
+        memcmp_sizes: Default::default(),
         eq_todo: Vec::new(),
         clone_fns: HashMap::new(),
         clone_todo: Vec::new(),
@@ -769,6 +770,8 @@ struct Module<'a> {
     str_values: HashMap<Vec<u8>, String>,
     /// The comparison functions asked for (`eq_fn`), by kind and type.
     eq_fns: HashMap<String, String>,
+    /// `memcmp_size` of each struct (milestone U: nested instances).
+    memcmp_sizes: std::cell::RefCell<HashMap<usize, Option<u128>>>,
     /// Those not generated yet.
     eq_todo: Vec<(EqKind, String)>,
     /// The copying functions of `clone` asked for, by type.
@@ -1189,10 +1192,15 @@ impl Module<'_> {
             Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
             // A union or bitfield struct (milestone Q2) isn't all bytes.
             Type::Struct(id) if self.prog.structs[*id].c_laid() => None,
+            // (Each struct once: nested instances, the review's m5.)
             Type::Struct(id) => {
+                if let Some(&v) = self.memcmp_sizes.borrow().get(id) {
+                    return v;
+                }
                 let fields = &self.prog.structs[*id].fields;
-                let sum = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>()?;
-                (sum == crate::types::size_align(t, &d).0).then_some(sum)
+                let v = fields.iter().map(|(_, f)| self.memcmp_size(f)).sum::<Option<u128>>().and_then(|sum| (sum == crate::types::size_align(t, &d).0).then_some(sum));
+                self.memcmp_sizes.borrow_mut().insert(*id, v);
+                v
             }
             _ => None,
         }
