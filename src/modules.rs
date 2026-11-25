@@ -111,12 +111,16 @@ impl Modules {
     /// `use m.{n}` brought in, else a device. The program's items aren't
     /// visible in its modules.
     pub fn key<'a>(&self, n: &'a str, pos: u32) -> Cow<'a, str> {
-        if n.contains('.') || self.list.len() < 2 {
+        if n.contains('.') {
             return Cow::Borrowed(n);
         }
         let m = self.at(pos);
         if m == 0 {
-            if self.keys.contains(n) {
+            // A program of one file takes its names as they are written, so
+            // a name its failed `use m.{n}` brought in is reported where it
+            // is used (U's); the prelude's modules don't make it two
+            // (milestone W's review, R1).
+            if self.keys.contains(n) || self.lone() {
                 return Cow::Borrowed(n);
             }
             return match self.list[0].imports.get(n) {
@@ -142,6 +146,15 @@ impl Modules {
             return Cow::Owned(own);
         }
         Cow::Borrowed(n)
+    }
+
+    /// Is the program's file its only module, the prelude's aside: no
+    /// module of its own, and lib/cmp.kl only as the prelude uses it
+    /// (milestone W's review, R1: U's "one module" stays one)?
+    pub fn lone(&self) -> bool {
+        self.list.iter().enumerate().skip(1).all(|(i, info)| {
+            internal(&info.name) && !self.list.iter().any(|x| !internal(&x.name) && x.uses.iter().any(|(_, d, _)| *d == Some(i)))
+        })
     }
 
     /// How the item `key` is written at position `pos`: its own name in its
