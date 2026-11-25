@@ -101,6 +101,9 @@ pub struct Index {
     pub globals: Vec<GlobalInfo>,
     /// The type parameters (milestone U).
     pub params: Vec<crate::types::ParamDef>,
+    /// The type arguments each use of a generic item gives (milestone U):
+    /// the name's span, and each parameter with its type.
+    pub insts: Vec<(Span, Vec<(usize, Type)>)>,
 }
 
 impl Index {
@@ -139,6 +142,12 @@ fn with(f: impl FnOnce(&mut Index)) {
 /// A name at `span` refers to `def`.
 pub fn use_(span: Span, def: Def) {
     with(|ix| ix.uses.push((span, def)));
+}
+
+/// The generic item named at `span` gets the type arguments `targs` for
+/// its parameters `gens` (milestone U): hover shows `T = i64`.
+pub fn inst(span: Span, gens: &[usize], targs: &[Type]) {
+    with(|ix| ix.insts.push((span, gens.iter().copied().zip(targs.iter().cloned()).collect())));
 }
 
 /// The expression at `span` has type `ty`.

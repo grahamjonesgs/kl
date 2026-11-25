@@ -860,6 +860,9 @@ pub struct ParamDef {
     pub bounds: Bounds,
     /// Its name where it is declared.
     pub span: crate::diag::Span,
+    /// Its declaration, from the name to the last bound (a quick fix adds
+    /// a bound at its end).
+    pub decl: crate::diag::Span,
     pub of: ParamOf,
 }
 

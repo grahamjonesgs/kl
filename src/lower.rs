@@ -2882,6 +2882,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
         }
         match &e.kind {
             H::Int(v) => Val::S(const_int(e.ty.int().map_or(64, IntTy::bits), *v)),
+            H::LayoutOf(op, t, k) => unreachable!("monomorphization makes `{}` of {t:?} ({k:?}) a constant", op.name()),
             H::Float(b) => Val::S(const_f64(*b)),
             H::Bool(b) => Val::S(b.to_string()),
             H::Str(bytes) => Val::M(self.m.str_value(bytes)),

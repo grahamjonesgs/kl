@@ -620,6 +620,10 @@ pub enum ExprKind {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     /// `e as T` where `T` is `ty`.
     Cast(Box<Expr>),
+    /// `size_of(T)`, `align_of(T)` or `offset_of(T, field)` (the field's
+    /// index) of a type holding a type parameter (milestone U): a constant
+    /// only an instance knows (monomorphization makes it an `Int`).
+    LayoutOf(crate::ast::LayoutOp, Type, Option<usize>),
     /// A direct call of a top-level function, with its type arguments
     /// (milestone U; empty for a non-generic function).
     Call(FuncId, Vec<Type>, Vec<Expr>),

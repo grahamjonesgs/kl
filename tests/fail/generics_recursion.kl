@@ -1,0 +1,59 @@
+// Milestone U (D11): polymorphic recursion that would need ever bigger
+// instances, refused at the definition; cycles that keep or reset their
+// type arguments are fine.
+
+fn direct<T>(x: T, n: i64) {
+    if n > 0 {
+        direct.<[1]T>([x], n - 1);
+    }
+}
+
+fn ping<T>(x: T, n: i64) {
+    if n > 0 {
+        pong(Some(x), n - 1);
+    }
+}
+
+fn pong<U>(x: U, n: i64) {
+    ping(x, n);
+}
+
+fn value<T>(n: i64) {
+    let f: fn(i64) = value.<Option<T>>;
+}
+
+struct Node<T> {
+    x: T,
+}
+
+impl<T> Node<T> {
+    fn grow(self: Self, n: i64) {
+        if n > 0 {
+            let m = Node { x: (self.x,) };
+            m.grow(n - 1);
+        }
+    }
+}
+
+fn same<T>(x: T, n: i64) -> T {
+    if n > 0 { same(x, n - 1) } else { x }
+}
+
+fn reset<T>(x: T) {
+    again.<Option<T>>(None);
+}
+
+fn again<U>(y: U) {
+    reset.<i64>(1);
+}
+
+fn main() {}
+
+// error: generics_recursion.kl:7:9: error: `direct` gives `T` the type `[1]T` on a path that comes back to it: each instance would need a bigger one, without end
+// error: help: keep the type arguments the same around the cycle, or make the part that changes a value
+// error: generics_recursion.kl:13:9: error: `pong` gives `U` the type `Option<T>` on a path that comes back to it
+// error: generics_recursion.kl:22:22: error: `value` gives `T` the type `Option<T>` on a path that comes back to it
+// error: generics_recursion.kl:33:13: error: `Node.grow` gives `T` the type `(T,)` on a path that comes back to it
+// no-error: generics_recursion.kl:38
+// no-error: generics_recursion.kl:42
+// no-error: generics_recursion.kl:46

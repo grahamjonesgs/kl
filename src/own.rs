@@ -365,6 +365,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
     match &e.kind {
         H::Int(_)
         | H::Float(_)
+        | H::LayoutOf(..)
         | H::Bool(_)
         | H::Str(_)
         | H::Local(_)

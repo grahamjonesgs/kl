@@ -623,6 +623,17 @@ impl FnChecker<'_> {
         let print_other = b == Builtin::Result
             && m != "unwrap_or"
             && other_ty.as_ref().is_some_and(|ot| self.movable(&recv) || !crate::types::owns(ot, &self.g.defs()));
+        // It prints the error (milestone P): a type parameter there needs
+        // `Debug` (milestone U).
+        if print_other
+            && let Some(ot) = &other_ty
+            && let Err(w @ super::ops::Why::Bound(..)) = super::ops::printable_inside(ot, &self.g.defs())
+        {
+            let what = format!("`{m}` of {}, which prints the {} it holds when it panics,", crate::names::a_type(&format!("`{tname}`")), if good == 0 { "error" } else { "value" });
+            self.require(&w, &what, name.span);
+            check_all(self);
+            return err_expr(span);
+        }
         let mut other_pat = hir::Pat::Wild;
         let otherwise = match m {
             "unwrap_or" => self.expr_into(&args[0], &t, &Dest::Arg { func: Some(format!("{tname}.unwrap_or")), param: Some("default".into()) }),

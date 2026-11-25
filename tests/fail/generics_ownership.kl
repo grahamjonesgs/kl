@@ -1,0 +1,38 @@
+// Milestone U: a `T` without `Copy` is treated as an owner: it moves, and
+// can't be moved out of an element or a view (each `_copy` twin, with
+// `T: Copy`, compiles).
+
+fn twice<T>(x: T) -> (T, T) {
+    (x, x)
+}
+
+fn twice_copy<T: Copy>(x: T) -> (T, T) {
+    (x, x)
+}
+
+fn first<T>(xs: []T) -> T {
+    xs[0]
+}
+
+fn first_copy<T: Copy>(xs: []T) -> T {
+    xs[0]
+}
+
+fn read<T>(p: *const T) -> T {
+    *p
+}
+
+fn read_copy<T: Copy>(p: *const T) -> T {
+    *p
+}
+
+fn main() {}
+
+// error: generics_ownership.kl:6:9: error: `x` is moved here after it was moved
+// error: `T` isn't `Copy`, so a `T` may own memory (a String, a `[dyn]` array), and using it moves it
+// error: help: require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
+// error: generics_ownership.kl:14:5: error: cannot move this T out of `xs[..]`: it is reached through `xs`, a view
+// error: generics_ownership.kl:22:5: error: cannot move this T out of `*p`: it is reached through `p`, a view
+// no-error: generics_ownership.kl:10
+// no-error: generics_ownership.kl:18
+// no-error: generics_ownership.kl:26

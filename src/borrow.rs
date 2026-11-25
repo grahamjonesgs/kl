@@ -68,6 +68,7 @@ pub fn check(prog: &Program, diags: &mut Diags) {
         out.extend(cfg.errors.iter().cloned());
         Moves::new(prog, f, &cfg).run(&mut out);
         crate::loans::Loans::new(prog, f, &cfg).run(&mut out);
+        drops(prog, f, &cfg, &mut out);
     }
     // A deferred statement is in the graph once for each way out of its
     // block: report each problem once.
@@ -206,6 +207,9 @@ pub enum Ev {
     Args(Vec<(Var, bool)>, Span),
     /// The view in `Var` is returned.
     Ret(Var, Span),
+    /// A local whose value a `match` arm takes apart (milestone U's drop
+    /// warning: it holds nothing unmoved after).
+    Consumed(LocalId),
 }
 
 pub struct Block {
@@ -531,6 +535,15 @@ impl<'a> Builder<'a> {
                     return;
                 }
                 let pl = self.place(p);
+                // A value owning memory only through a type parameter,
+                // overwritten in a place reached through a view or an index
+                // (milestone U, D23): the old one leaks for an owner.
+                if !matches!(pl, Place::Path(Path { root: Root::Local(_), .. }))
+                    && let Some(q) = dropped_param(&p.ty, self.prog)
+                {
+                    let t = crate::types::TypeDisplay { ty: &p.ty, defs: self.prog.defs() }.to_string();
+                    self.errors.push(drop_warning(self.prog, Diag::warning(p.span, format!("the `{t}` here is overwritten without being moved")), q));
+                }
                 self.write(pl.clone(), p.span, WriteKind::Assign);
                 if let Some(v) = v {
                     self.emit(Ev::Use(v, x.span));
@@ -545,6 +558,14 @@ impl<'a> Builder<'a> {
             Stmt::Defer(inner) => self.defers.last_mut().unwrap().push(inner),
             Stmt::Expr(x) => {
                 self.expr(x, Mode::Value);
+                // A value owning memory only through a type parameter,
+                // discarded (milestone U, D23): it leaks for an owner.
+                if !is_place(x)
+                    && let Some(p) = dropped_param(&x.ty, self.prog)
+                {
+                    let t = crate::types::TypeDisplay { ty: &x.ty, defs: self.prog.defs() }.to_string();
+                    self.errors.push(drop_warning(self.prog, Diag::warning(x.span, format!("this value (a `{t}`) is discarded without being moved")), p));
+                }
             }
         }
     }
@@ -697,7 +718,7 @@ impl<'a> Builder<'a> {
         // evaluate the parts, and a view-typed result of theirs (a str
         // literal, null) views nothing: static.
         let _done: Option<()> = match &e.kind {
-            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) => None,
+            H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::IrqDisable | H::RegRead(_) | H::LayoutOf(..) => None,
             H::Local(_) | H::Global(_) | H::Field(..) | H::Index(..) | H::Deref(_) => unreachable!("places are handled above"),
             H::AddrOf(x) => {
                 let p = self.place(x);
@@ -1352,6 +1373,14 @@ impl<'a> Builder<'a> {
             for (p, x, _) in moves {
                 self.mov(p, x, false);
             }
+            // A local matched by value: what an arm doesn't bind is a part
+            // the variant doesn't hold, or one the arm drops; the drop
+            // warning (milestone U) takes the local as given up here.
+            if let H::Local(id) = s.kind
+                && sv.is_none()
+            {
+                self.emit(Ev::Consumed(id));
+            }
             let v = self.expr(&arm.body, mode);
             self.collect(r, v);
             self.goto(join);
@@ -1747,6 +1776,21 @@ impl<'a> Moves<'a> {
         }
         let ty = self.path_ty(q);
         let t = crate::types::TypeDisplay { ty: &ty, defs: self.prog.defs() }.to_string();
+        // A type parameter without `Copy` (milestone U): it may own memory.
+        if !freed
+            && let Err(crate::check::ops::Why::Bound(p, b)) = crate::check::ops::copies(&ty, &self.prog.defs())
+        {
+            let pd = &self.prog.params[p];
+            let n = &pd.name;
+            let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
+            let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+            out.push(
+                d.note(Some(pd.span), format!("`{n}` isn't `Copy`, so a `{n}` may own memory (a String, a `[dyn]` array), and using it moves it"))
+                    .help(format!("require `{n}: Copy`, or copy it with `clone({qn})` (with `{n}: Clone`)"))
+                    .fix(format!("add the bound `{n}: Copy`"), vec![(at, edit)]),
+            );
+            return;
+        }
         let help = if freed {
             format!("after `free`, `{qn}` has no value: give it a new one (`{qn} = ...`) before using it again")
         } else if self.prog.os && t == "os.File" {
@@ -1883,4 +1927,116 @@ fn param_target(prog: &Program, t: &Type) -> Type {
         [ref one] => one.clone(),
         _ => Type::Error,
     }
+}
+
+// ---- values a generic body drops (milestone U) ---------------------------
+
+/// The type parameter without `Copy` through which a value of type `t`
+/// owns memory, when it owns memory only through such parameters (a `T`,
+/// a `Pair<T, i64>`, an `Option<T>`): dropping one unmoved leaks for an
+/// owner instance, and a generic body can't free it (plan §23.4, D23).
+fn dropped_param(t: &Type, prog: &Program) -> Option<usize> {
+    match crate::check::ops::copies(t, &prog.defs()) {
+        Err(crate::check::ops::Why::Bound(p, _)) => Some(p),
+        _ => None,
+    }
+}
+
+/// The drop warning's notes, for parameter `p`.
+fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
+    let n = &prog.params[p].name;
+    d.note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for a `{n}` that owns memory (a String, a `[dyn]` array) this leaks"))
+        .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"))
+}
+
+/// The drop warning (milestone U, D23): the locals, parameters and
+/// bindings owning memory only through a type parameter without `Copy`
+/// that may hold an unmoved value where they are dropped (the function's
+/// end, a reassignment, a `let` run again), and such values overwritten
+/// in a place. A dataflow of "may hold an unmoved value" beside `Moves`.
+fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
+    let tracked: Vec<Option<usize>> = f.locals.iter().map(|l| if l.name.contains('$') { None } else { dropped_param(&l.ty, prog) }).collect();
+    if tracked.iter().all(Option::is_none) && !f.locals.iter().any(|l| crate::types::has_param(&l.ty, &prog.defs())) {
+        return;
+    }
+    let n = cfg.blocks.len();
+    let mut states: Vec<Option<BTreeSet<LocalId>>> = vec![None; n];
+    states[0] = Some(f.params.iter().copied().filter(|&p| tracked[p].is_some()).collect());
+    let order = rpo(cfg);
+    let mut work: BTreeSet<(usize, BlockId)> = [(order[0], 0)].into_iter().collect();
+    let mut warned: Vec<Diag> = Vec::new();
+    let step = |st: &mut BTreeSet<LocalId>, ev: &Ev, warn: &mut Option<&mut Vec<Diag>>| match ev {
+        Ev::Init(Place::Path(p)) => {
+            if let (Root::Local(id), true) = (p.root, p.proj.is_empty())
+                && tracked[id].is_some()
+            {
+                st.insert(id);
+            }
+        }
+        Ev::Move { place: Place::Path(p), .. } => {
+            if let Root::Local(id) = p.root {
+                st.remove(&id);
+            }
+        }
+        Ev::Consumed(id) => {
+            st.remove(id);
+        }
+        Ev::Write { place: Place::Path(p), span, what: WriteKind::Assign | WriteKind::Rebind, defer: None } => {
+            let Some(w) = warn.as_deref_mut() else { return };
+            match p.root {
+                Root::Local(id) if p.proj.is_empty() => {
+                    if let (true, Some(q)) = (st.contains(&id), tracked[id]) {
+                        let name = &f.locals[id].name;
+                        let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
+                        w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` (a `{t}`) is dropped here without being moved: it gets a new value")), q));
+                    }
+                }
+                // (A part of a local may have been moved out first; a
+                // place reached through a view is the builder's.)
+                _ => {}
+            }
+        }
+        _ => {}
+    };
+    while let Some((_, b)) = work.pop_first() {
+        let mut st = states[b].clone().unwrap();
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut None);
+        }
+        for &s in &cfg.blocks[b].succ {
+            let changed = match &mut states[s] {
+                None => {
+                    states[s] = Some(st.clone());
+                    true
+                }
+                Some(old) => {
+                    let before = old.len();
+                    old.extend(st.iter().copied());
+                    old.len() != before
+                }
+            };
+            if changed {
+                work.insert((order[s], s));
+            }
+        }
+    }
+    for (b, st) in states.iter().enumerate() {
+        let Some(st) = st else { continue };
+        let mut st = st.clone();
+        for ev in &cfg.blocks[b].evs {
+            step(&mut st, ev, &mut Some(&mut warned));
+        }
+    }
+    // At the function's end (block 1, where every way out goes).
+    if let Some(st) = &states[1] {
+        let end = Span { lo: f.end.hi.saturating_sub(1), hi: f.end.hi };
+        for &id in st {
+            let Some(q) = tracked[id] else { continue };
+            let name = &f.locals[id].name;
+            let t = crate::types::TypeDisplay { ty: &f.locals[id].ty, defs: prog.defs() }.to_string();
+            let d = Diag::warning(end, format!("`{name}` (a `{t}`) is dropped here without being moved")).note(Some(f.locals[id].span), format!("`{name}` is declared here"));
+            warned.push(drop_warning(prog, d, q));
+        }
+    }
+    out.extend(warned);
 }

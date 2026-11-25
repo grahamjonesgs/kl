@@ -5897,6 +5897,53 @@ What was built:
     program of the corpus is refused. tests/fail/raw_eq_nested.
   - D15 dropped: Q2's heap aligns types beyond 8 bytes, so an
     over-aligned type argument is accepted.
+- **U3, the checker**:
+  - Generic bodies checked once in their scope (`FnChecker::tparams`,
+    `self_ty`: `Self` of a generic `impl` is the type with the `impl`'s
+    parameters, names.rs `impl_self`); every operation on a parameter asks
+    its check/ops.rs predicate, and a missing bound is reported at the
+    operation with the quick fix adding it (check/generic.rs `require`,
+    `bound_fix`): "`==` on two values of type `T` needs `T: PartialEq`",
+    with "add the bound: `fn eq<T: PartialEq>`". `<` on a type holding a
+    parameter is an `H::Order`, `==` an `H::Equal` (plan §23.4).
+  - Calls: check/generic.rs `infer` (the order of §23.2: the arguments
+    that don't need their context, the expected type, then those that do,
+    `needs_context_generic` extending `context_rank` to generic items whose
+    own arguments don't settle their type; `unify` through the
+    conversions; `!` gives nothing), `settle` ("can't infer `T` ...; give
+    them: `.<TYPE>` ..."), the storable rule, `check_bounds`/`arg_bounds`
+    with the predicates' reasons; `fit` split from `expr_into`. Generic
+    functions called, as values (from the expected function type) and with
+    `.<...>`, by name or a module's; generic types' functions
+    (`Stack.new()`, `Stack.<i64>.new()`, `Self.new()`), methods (the
+    `impl`'s arguments from the receiver's instance, found through
+    `template_of`, the `impl`'s bounds checked at the call, a method's own
+    `.<...>`), variants (`Tree.Leaf` from the expected type, `Tree.<i64>.Leaf`,
+    `Self.Leaf`), struct literals (`Stack { items: [] }`, `Self { ... }`,
+    each field checked once), patterns of a template matching its
+    instances (`instance_of`), `size_of(T)` as `H::LayoutOf`.
+  - Refusals: `for` over a `Range<T>`, a `T` through C's `...`, `free`,
+    `match`, `as` and fields of a `T` (their messages, `free`'s with a
+    note), `for` by value over `[]T` without `Copy` (with the fix), an
+    array length naming a parameter, `unwrap`/`expect` of a `Result<_, E>`
+    needing `E: Debug` (and of an `Option<T>`'s value likewise).
+  - The expansive-cycle test over calls, method calls and types written in
+    generic signatures and bodies (`Globals::expansion_edges`,
+    check/generic.rs `expansion`): "`f` gives `T` the type `[1]T` on a
+    path that comes back to it ..."; a cycle that keeps or resets its
+    arguments is fine.
+  - own.rs/borrow.rs/loans.rs on generic trees, unchanged but for the
+    use-after-move note on a `T` ("`T` isn't `Copy`, so a `T` may own
+    memory ...", with the fix adding `Copy`) and the drop warning (D23;
+    borrow.rs `drops`, a "may hold an unmoved value" dataflow beside
+    `Moves`; a discarded value and a value overwritten through a view are
+    the builder's). `private_in_public` sees through instances (their
+    template and arguments).
+  - Generic programs check, and are refused with "generic code is
+    compiled from U4 on" until U4.
+  - Tests: tests/fail/generics_bounds, generics_ownership,
+    generics_t_rules, generics_drop, generics_infer, generics_recursion,
+    generics_private/.
 
 Decisions taken while building (decided by Claude, for Graham to review):
 
@@ -5922,9 +5969,15 @@ Decisions taken while building (decided by Claude, for Graham to review):
   address, and telling the two apart without a third mode means comparing
   the local's type with the value's again, or changing the IR of `@`
   patterns (an extra load).
+- **D34. The drop warning takes a local matched by value as given up in
+  every arm**: `match o { Some(v) => ..., None => ... }` would otherwise
+  warn that `o` may hold an unmoved value in the `None` arm, where it
+  holds none; the cost is no warning when an arm ignores a payload with
+  `_`. A local's value is dropped at the function's end in the warning's
+  place (Kl's locals are the function's), with a note at its declaration.
 
-Status: U1 and U2 built on branch `generics`, quick2 merged in. Next:
-U3–U7 (main merged again before U7, once Q2 is on it).
+Status: U1–U3 built on branch `generics`, quick2 merged in. Next: U4–U7
+(main merged again before U7, once Q2 is on it).
 
 ## 24. Milestone Q2: quick wins 2
 

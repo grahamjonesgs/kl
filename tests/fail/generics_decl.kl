@@ -134,7 +134,7 @@ fn ranges<Range, RangeInclusive>(a: Range, b: RangeInclusive) {}
 // error: generics_decl.kl:70:11: error: `Grows` holds a `Grows<[2]T>`, which gives `T` a bigger type on a path that comes back to `Grows`
 // error: generics_decl.kl:75:10: error: `Deeper` holds a `Deeper<Option<T>>`
 // error: generics_decl.kl:78:8: error: struct `Itself` contains itself, so its size would be infinite
-// error: generics_decl.kl:83:8: error: generic code is checked from U3 on
+// no-error: generics_decl.kl:83
 // error: generics_decl.kl:87:8: error: `Stack` needs its type argument: `Stack<T>`
 // error: generics_decl.kl:88:8: error: `Stack` takes 1 type argument, `Stack<T>`, but 2 were given
 // error: generics_decl.kl:89:8: error: `Point` takes no type arguments

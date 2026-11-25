@@ -16,10 +16,20 @@ use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
-/// What U1 says of generic code (milestone U is built in steps): its
-/// declarations are resolved, but neither a generic body nor any use of a
-/// generic item is checked yet.
-pub const U1_GENERIC: &str = "generic code is checked from U3 on";
+
+/// An edge of the expansive-cycle test (milestone U, D11): the type
+/// argument `arg`, which holds parameter `from`, given to parameter `to`
+/// (growing unless `arg` is `from` itself), at `span` (a call or a type of
+/// `what`).
+#[derive(Clone, Debug)]
+pub struct Edge {
+    pub from: ParamId,
+    pub to: ParamId,
+    pub growing: bool,
+    pub span: Span,
+    pub what: String,
+    pub arg: Type,
+}
 
 /// The type parameters a type is resolved with (milestone U): those of
 /// the item it is written in, and `Self` of a generic `impl`.
@@ -202,6 +212,9 @@ pub struct Globals {
     /// Each generic `impl` block's parameters, by where its type is named
     /// (`ImplHeader::ty`'s span); None after an error in its header.
     pub impl_params: HashMap<u32, Option<Vec<ParamId>>>,
+    /// The type arguments generic code gives (calls, and types written in
+    /// signatures and bodies), for the expansive-cycle test (check.rs).
+    pub expansion_edges: RefCell<Vec<Edge>>,
 }
 
 /// A list of names, shared (Globals::item_names).
@@ -447,6 +460,16 @@ impl Globals {
                 }
             }
             TypeExprKind::Array(n, elem_te) => {
+                // A length can't depend on a type parameter (milestone U).
+                let names: Vec<&str> = sc.params.iter().map(|&p| self.params[p].name.as_str()).collect();
+                if !names.is_empty() && expr_names_type(n, &names) {
+                    diags.push(
+                        Diag::error(n.span, "an array's length can't depend on a type parameter: Kl has no const generics")
+                            .note(None, "a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance")
+                            .help("use a `[dyn]T` (`alloc([]u8, size_of(T))` makes a `box []u8` of that length)"),
+                    );
+                    return Type::Error;
+                }
                 let len = self.array_len(n, diags);
                 let elem = self.resolve_in(elem_te, sc, diags);
                 self.no_view_in(&elem, elem_te.span, "an array's elements", diags);
@@ -629,10 +652,17 @@ impl Globals {
         if !ok || ts.iter().any(Type::contains_error) {
             return Type::Error;
         }
-        // Until U3, a generic item is used only by generic declarations.
-        if sc.params.is_empty() && sc.self_ty.is_none() {
-            diags.error(span, U1_GENERIC);
-            return Type::Error;
+        // Types written in generic signatures and bodies, for the
+        // expansive-cycle test (the templates' fields have their own).
+        if self.layouts_ready && !sc.params.is_empty() {
+            let d = self.defs();
+            for (q, a) in params.iter().zip(&ts) {
+                let mut ps = Vec::new();
+                collect_params(a, &d, &mut ps);
+                for p in ps {
+                    self.expansion_edges.borrow_mut().push(Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: n.clone(), arg: a.clone() });
+                }
+            }
         }
         let d = self.defs();
         match template {
@@ -1033,6 +1063,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         names_cache: RefCell::new(HashMap::new()),
         params: Vec::new(),
         impl_params: HashMap::new(),
+        expansion_edges: RefCell::new(Vec::new()),
     };
     // Instances of generic types made before the templates' fields are
     // known get theirs after step 2b (milestone U).
@@ -1414,13 +1445,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // A generic function's parameters, and `Self` of a generic
             // `impl` (milestone U).
             let gens = g.funcs[id].generics.clone();
-            let self_ty = match &g.funcs[id].method {
-                Some(m) if g.funcs[id].impl_generics > 0 => Some(match m.owner {
-                    Owner::Struct(s) => Type::Struct(s),
-                    Owner::Enum(e) => g.enums[e].ty(e),
-                }),
-                _ => None,
-            };
+            let self_ty = g.impl_self(id);
             let sc = Scope { params: &gens, self_ty: self_ty.as_ref() };
             if !f.generics.is_empty() {
                 generic_fn_refusals(f, diags);
@@ -2190,7 +2215,9 @@ fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_b
             }
         }
         out.push(g.params.len());
-        g.params.push(ParamDef { name: gp.name.name.clone(), written, bounds, span: gp.name.span, of });
+        // (A struct's bounds are refused, and removed by the fix.)
+        let decl = if no_bounds.is_some() { gp.name.span } else { gp.span };
+        g.params.push(ParamDef { name: gp.name.name.clone(), written, bounds, span: gp.name.span, decl, of });
     }
     out
 }
@@ -2435,6 +2462,22 @@ impl Globals {
         }
     }
 
+    /// `Self` in a function of a generic `impl` (milestone U): the type
+    /// with the `impl`'s parameters, `Stack<T>`. None elsewhere.
+    pub fn impl_self(&self, fid: FuncId) -> Option<Type> {
+        let f = &self.funcs[fid];
+        let m = f.method.as_ref().filter(|_| f.impl_generics > 0)?;
+        let args: Vec<Type> = f.generics[..f.impl_generics].iter().map(|p| Type::Param(*p)).collect();
+        let d = self.defs();
+        Some(match m.owner {
+            Owner::Struct(s) => Type::Struct(crate::types::struct_instance(s, args, d)),
+            Owner::Enum(e) => {
+                let id = crate::types::enum_instance(e, args, d);
+                self.enums[e].ty(id)
+            }
+        })
+    }
+
     /// A generic `impl` block's parameters (milestone U), registered once
     /// per block: it is written for all of its type, `impl<T> Stack<T>`,
     /// each parameter once, in order, as the type's arguments (D13). None
@@ -2473,5 +2516,27 @@ impl Globals {
         };
         self.impl_params.insert(key, r.clone());
         r
+    }
+}
+
+/// Does the expression `e` (an array's length) write one of the type
+/// names `names` (in `size_of(T)`, `align_of(T)`, `offset_of(T, f)`)?
+fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
+    fn ty(t: &TypeExpr, names: &[&str]) -> bool {
+        match &t.kind {
+            TypeExprKind::Name(n) => names.contains(&n.as_str()),
+            TypeExprKind::Array(n, e) => expr_names_type(n, names) || ty(e, names),
+            TypeExprKind::Slice(e, _) | TypeExprKind::Ptr(e, _) | TypeExprKind::Box(e) | TypeExprKind::Dyn(e) => ty(e, names),
+            TypeExprKind::Fn(ps, r) => ps.iter().any(|p| ty(p, names)) || r.as_ref().is_some_and(|r| ty(r, names)),
+            TypeExprKind::Generic(_, args) | TypeExprKind::Tuple(args) => args.iter().any(|a| ty(a, names)),
+            TypeExprKind::Unit | TypeExprKind::Never => false,
+        }
+    }
+    use ast::ExprKind as E;
+    match &e.kind {
+        E::Layout(_, t, _) => ty(t, names),
+        E::Unary(_, x) | E::Cast(x, _) => expr_names_type(x, names),
+        E::Binary(_, a, b) => expr_names_type(a, names) || expr_names_type(b, names),
+        _ => false,
     }
 }

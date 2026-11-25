@@ -1,0 +1,686 @@
+//! Generic code in the checker (milestone U, plan §23.2–§23.8): calls of
+//! generic functions, methods and associated functions, generic structs'
+//! literals and enums' variants, their type arguments (explicit or
+//! inferred, `infer`), the storable rule and the bounds the arguments must
+//! have (`check_bounds`, through check/ops.rs's predicates), and the
+//! missing-bound errors with their quick fixes (`require`).
+
+use super::*;
+use crate::check::ops::{self, Why};
+use crate::types::{Bound, ParamId, ParamOf};
+
+/// Type arguments being found: one per parameter of the callee.
+pub(super) type TArgs = Vec<Option<Type>>;
+
+impl FnChecker<'_> {
+    /// `t` with the parameters of `gens` whose type is known substituted.
+    pub(super) fn subst_known(&self, t: &Type, gens: &[ParamId], map: &TArgs) -> Type {
+        let pairs: Vec<(ParamId, Type)> = gens.iter().zip(map).filter_map(|(p, a)| a.clone().map(|a| (*p, a))).collect();
+        crate::types::subst(t, &pairs, self.g.defs())
+    }
+
+    /// `t` with every parameter of `gens` substituted.
+    pub(super) fn subst_all(&self, t: &Type, gens: &[ParamId], targs: &[Type]) -> Type {
+        let pairs: Vec<(ParamId, Type)> = gens.iter().copied().zip(targs.iter().cloned()).collect();
+        crate::types::subst(t, &pairs, self.g.defs())
+    }
+
+    /// Does `t` hold a parameter of `gens` whose type isn't known yet?
+    fn unknown_in(&self, t: &Type, gens: &[ParamId], map: &TArgs) -> bool {
+        let mut ps = Vec::new();
+        params_of(t, &self.g.defs(), &mut ps);
+        ps.iter().any(|p| gens.iter().position(|g| g == p).is_some_and(|i| map[i].is_none()))
+    }
+
+    /// Learn the types of `gens`' parameters from a value of type `actual`
+    /// where one of type `pattern` is wanted (plan §23.2): the conversions
+    /// an argument gets (a `[dyn]X`, `box []X` or `[]X` for a `[]T`; a
+    /// String for a `[]const T` or a str; a `box X` or `*X` for a `*T`),
+    /// else the same shape. `!` and errors give nothing.
+    pub(super) fn unify(&self, pattern: &Type, actual: &Type, gens: &[ParamId], map: &mut TArgs) {
+        if actual.is_flexible() || actual.contains_error() {
+            return;
+        }
+        let d = self.g.defs();
+        match (pattern, actual) {
+            (Type::Param(p), a) => {
+                if let Some(i) = gens.iter().position(|g| g == p)
+                    && map[i].is_none()
+                {
+                    map[i] = Some(a.clone());
+                }
+            }
+            (Type::Slice(e, View::Mut | View::Const), Type::Dyn(x) | Type::Slice(x, _)) => self.unify(e, x, gens, map),
+            (Type::Slice(e, View::Const), Type::String | Type::Str) => self.unify(e, &Type::Int(IntTy::U8), gens, map),
+            (Type::Ptr(e, View::Mut | View::Const), Type::Ptr(x, _)) => self.unify(e, x, gens, map),
+            (Type::Array(e, _), Type::Array(x, _)) | (Type::Dyn(e), Type::Dyn(x)) => self.unify(e, x, gens, map),
+            (Type::Slice(e, v), Type::Slice(x, w)) if v == w => self.unify(e, x, gens, map),
+            (Type::Ptr(e, v), Type::Ptr(x, w)) if v == w => self.unify(e, x, gens, map),
+            (Type::Fn(ps, r), Type::Fn(qs, s)) if ps.len() == qs.len() => {
+                for (p, q) in ps.iter().zip(qs) {
+                    self.unify(p, q, gens, map);
+                }
+                self.unify(r, s, gens, map);
+            }
+            (Type::Struct(a), Type::Struct(b)) if d.structs[*a].tuple && d.structs[*b].tuple && d.structs[*a].fields.len() == d.structs[*b].fields.len() => {
+                let pairs: Vec<(Type, Type)> = d.structs[*a].fields.iter().zip(&d.structs[*b].fields).map(|((_, x), (_, y))| (x.clone(), y.clone())).collect();
+                for (x, y) in pairs {
+                    self.unify(&x, &y, gens, map);
+                }
+            }
+            (Type::Struct(a), Type::Struct(b)) if d.structs[*a].generic.is_some() && d.structs[*a].generic.as_ref().map(|g| g.0) == d.structs[*b].generic.as_ref().map(|g| g.0) => {
+                let (x, y) = (d.structs[*a].generic.clone().unwrap().1, d.structs[*b].generic.clone().unwrap().1);
+                self.unify(&x, &y, gens, map);
+            }
+            (Type::Tagged(a), Type::Tagged(b)) if d.enums[*a].generic.is_some() && d.enums[*a].generic.as_ref().map(|g| g.0) == d.enums[*b].generic.as_ref().map(|g| g.0) => {
+                let (xs, ys) = (d.enums[*a].generic.clone().unwrap().1, d.enums[*b].generic.clone().unwrap().1);
+                for (x, y) in xs.iter().zip(&ys) {
+                    self.unify(x, y, gens, map);
+                }
+            }
+            _ => {
+                if let (Some((ea, ta, xs)), Some((eb, tb, ys))) = (crate::types::generic_parts(pattern, &d), crate::types::generic_parts(actual, &d))
+                    && ea == eb
+                    && ta == tb
+                {
+                    for (x, y) in xs.iter().zip(&ys) {
+                        self.unify(x, y, gens, map);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Does `e` need the type its context gives before a generic call can
+    /// learn from it (plan §23.2's rank): a literal, `None`, `[]`, or a
+    /// generic item whose type its own arguments don't settle (`Stack.new()`,
+    /// `Tree.Leaf`, a bare generic function, a generic call of such
+    /// arguments only)?
+    pub(super) fn needs_context_generic(&self, e: &ast::Expr) -> bool {
+        if context_rank(e) > 0 {
+            return true;
+        }
+        match &e.kind {
+            A::Name(n) if self.lookup(n).is_none() => self.generic_fn(n, e.span).is_some(),
+            A::Field(base, v) if self.lookup_type_name(base).is_some() => {
+                let Some((true, eid)) = self.lookup_type_name(base) else { return false };
+                let def = &self.g.enums[eid];
+                !def.params.is_empty() && def.variants.iter().any(|x| x.name == v.name)
+            }
+            A::Call(callee, args) => {
+                let all_need = args.iter().all(|a| self.needs_context_generic(a));
+                let fid = match &callee.kind {
+                    A::Name(n) if self.lookup(n).is_none() => self.generic_fn(n, callee.span),
+                    A::Field(base, f) => match self.lookup_type_name(base) {
+                        Some((is_enum, id)) => {
+                            let o = if is_enum { Owner::Enum(id) } else { Owner::Struct(id) };
+                            match self.g.methods.get(&(o, f.name.clone())) {
+                                Some(&fid) if !self.g.funcs[fid].generics.is_empty() => Some(fid),
+                                // A generic enum's variant with values.
+                                None if is_enum && !self.g.enums[id].params.is_empty() => {
+                                    let def = &self.g.enums[id];
+                                    let Some(v) = def.variants.iter().find(|x| x.name == f.name) else { return false };
+                                    let d = self.g.defs();
+                                    let mut ps = Vec::new();
+                                    v.fields.iter().for_each(|t| params_of(t, &d, &mut ps));
+                                    return all_need || def.params.iter().any(|p| !ps.contains(p));
+                                }
+                                _ => None,
+                            }
+                        }
+                        None => None,
+                    },
+                    _ => None,
+                };
+                let Some(fid) = fid else { return false };
+                let sig = &self.g.funcs[fid];
+                let d = self.g.defs();
+                let mut ps = Vec::new();
+                sig.params.iter().for_each(|t| params_of(t, &d, &mut ps));
+                let mut rs = Vec::new();
+                params_of(&sig.ret, &d, &mut rs);
+                all_need || rs.iter().any(|p| sig.generics.contains(p) && !ps.contains(p))
+            }
+            A::StructLit { name, fields } => {
+                let key = self.g.key(&name.name, name.span);
+                let tmpl = if name.name == "Self" {
+                    self.self_ty.as_ref().and_then(|t| crate::types::generic_parts(t, &self.g.defs())).filter(|g| !g.0).map(|g| g.1)
+                } else {
+                    self.g.struct_ids.get(key.as_ref()).copied()
+                };
+                tmpl.is_some_and(|s| !self.g.structs[s].params.is_empty()) && fields.iter().all(|(_, x)| self.needs_context_generic(x))
+            }
+            _ => false,
+        }
+    }
+
+    /// The generic function named `n` (not a local), if it is one.
+    fn generic_fn(&self, n: &str, span: Span) -> Option<usize> {
+        let key = self.g.key(n, span);
+        self.g.func_ids.get(key.as_ref()).copied().filter(|&f| !self.g.funcs[f].generics.is_empty())
+    }
+
+    /// A struct or enum named by `e` (its name, `Self`, or either with
+    /// type arguments `Name.<A>`), not a local: (is an enum, its id).
+    pub(super) fn lookup_type_name(&self, e: &ast::Expr) -> Option<(bool, usize)> {
+        match &e.kind {
+            A::TypeArgs(inner, _) => self.lookup_type_name(inner),
+            // A generic `impl`'s `Self`: its template.
+            A::Name(n) if n == "Self" && self.lookup(n).is_none() && self.self_ty.is_some() => {
+                let (is_enum, tm, _) = crate::types::generic_parts(self.self_ty.as_ref()?, &self.g.defs())?;
+                Some((is_enum, tm))
+            }
+            A::Name(n) if self.lookup(n).is_none() => {
+                let key = self.g.key(n, e.span);
+                if let Some(&s) = self.g.struct_ids.get(key.as_ref()) {
+                    return Some((false, s));
+                }
+                self.g.enum_ids.get(key.as_ref()).map(|&id| (true, id))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type arguments written on a type's name (`Stack.<i64>`), for the
+    /// template with parameters `params`, or those `Self` gives; None when
+    /// there are none. Reported if they don't fit.
+    pub(super) fn written_type_args(&mut self, e: &ast::Expr, params: &[ParamId], what: &str) -> Option<Option<Vec<Type>>> {
+        match &e.kind {
+            A::TypeArgs(_, tys) => {
+                let ts = self.type_args(tys, params, what, e.span)?;
+                Some(Some(ts))
+            }
+            A::Name(n) if n == "Self" && self.self_ty.is_some() && !params.is_empty() => {
+                Some(crate::types::generic_parts(self.self_ty.as_ref().unwrap(), &self.g.defs()).map(|(_, _, args)| args))
+            }
+            _ => Some(None),
+        }
+    }
+
+    /// Explicit type arguments `.<A, B>` for parameters `params` of `what`:
+    /// resolved, as many as the parameters, each storable. None after an
+    /// error (reported).
+    pub(super) fn type_args(&mut self, tys: &[ast::TypeExpr], params: &[ParamId], what: &str, span: Span) -> Option<Vec<Type>> {
+        let ts: Vec<Type> = tys.iter().map(|t| self.resolve_type(t)).collect();
+        if params.is_empty() {
+            self.diags.push(Diag::error(span, format!("{what} isn't generic, so it takes no type arguments")).help("leave out the `.<...>`"));
+            return None;
+        }
+        if ts.len() != params.len() {
+            let names: Vec<&str> = params.iter().map(|&p| self.g.params[p].name.as_str()).collect();
+            self.diags.push(
+                Diag::error(span, format!("{what} takes {} type argument{} (`{}`), but {} {} given", params.len(), if params.len() == 1 { "" } else { "s" }, names.join(", "), ts.len(), if ts.len() == 1 { "was" } else { "were" }))
+                    .note(None, "all of them are given, or none (then they are inferred)"),
+            );
+            return None;
+        }
+        let mut ok = true;
+        for (t, te) in ts.iter().zip(tys) {
+            ok &= self.g.type_arg_ok(t, te.span, self.diags);
+        }
+        if !ok || ts.iter().any(Type::contains_error) {
+            return None;
+        }
+        Some(ts)
+    }
+
+    /// The arguments of a call of function `fid` whose parameter types are
+    /// `params` (all of them, or those after the receiver) and result type
+    /// `ret`, written `args`, and its type arguments (plan §23.2): those
+    /// known (`known`: written, or an `impl`'s from the receiver) and the
+    /// rest inferred (`infer`). Each argument is fitted to its parameter's
+    /// type, and the type arguments' bounds are checked. None after an
+    /// error (reported).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn generic_args(&mut self, fid: usize, params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, func: Option<(&str, &[String])>, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
+        let sig = &self.g.funcs[fid];
+        let gens = sig.generics.clone();
+        let decl = sig.span;
+        if args.len() != params.len() {
+            self.args(params, args, what, Some(decl), span, func);
+            return None;
+        }
+        let (targs, xs) = self.infer(&gens, params, ret, args, known, expected, what, span)?;
+        if !self.check_bounds(fid, &targs, span) {
+            return None;
+        }
+        let mut out = Vec::new();
+        for (i, x) in xs.into_iter().enumerate() {
+            let want = self.subst_all(&params[i], &gens, &targs);
+            let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()) };
+            out.push(self.fit(x, &want, args[i].span, &dest));
+        }
+        Some((targs, out))
+    }
+
+    /// The type arguments of the parameters `gens` (plan §23.2, D8), from
+    /// the values `args` given for values of types `params` (as many) and
+    /// the type `expected` of the result, of type `ret`: those `known`, then
+    /// from the arguments that don't need their context (each checked
+    /// with its parameter's type when that is known), then from `expected`,
+    /// then from those that do, each with its parameter's type as known so
+    /// far. The arguments checked, not yet fitted. None after an error.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn infer(&mut self, gens: &[ParamId], params: &[Type], ret: &Type, args: &[ast::Expr], known: TArgs, expected: Option<&Type>, what: &str, span: Span) -> Option<(Vec<Type>, Vec<hir::Expr>)> {
+        let mut map = known;
+        let deferred: Vec<bool> = args.iter().map(|a| self.needs_context_generic(a)).collect();
+        let mut xs: Vec<Option<hir::Expr>> = (0..args.len()).map(|_| None).collect();
+        for pass in [false, true] {
+            if pass
+                && let Some(e) = expected
+                && map.iter().any(Option::is_none)
+            {
+                self.unify(ret, e, gens, &mut map);
+            }
+            for (i, a) in args.iter().enumerate().filter(|(i, _)| deferred[*i] == pass) {
+                let x = if self.unknown_in(&params[i], gens, &map) {
+                    self.expr(a, None)
+                } else {
+                    let want = self.subst_known(&params[i], gens, &map);
+                    self.expr(a, Some(&want))
+                };
+                self.unify(&params[i], &x.ty, gens, &mut map);
+                xs[i] = Some(x);
+            }
+        }
+        let targs = self.settle(gens, map, what, span)?;
+        Some((targs, xs.into_iter().map(Option::unwrap).collect()))
+    }
+
+    /// The type arguments found, each known and storable; or the error
+    /// "can't infer" (plan §23.2 step 4).
+    pub(super) fn settle(&mut self, gens: &[ParamId], map: TArgs, what: &str, span: Span) -> Option<Vec<Type>> {
+        let missing: Vec<&str> = gens.iter().zip(&map).filter(|(_, a)| a.is_none()).map(|(p, _)| self.g.params[*p].name.as_str()).collect();
+        if !missing.is_empty() {
+            let all: Vec<&str> = gens.iter().map(|p| self.g.params[*p].name.as_str()).collect();
+            let ts = vec!["TYPE"; all.len()].join(", ");
+            let list = missing.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+            self.diags.push(
+                Diag::error(span, format!("can't infer {list} for {what}: nothing here says which type {} for", if missing.len() == 1 { "it stands" } else { "they stand" }))
+                    .note(None, "type arguments are inferred from the arguments, then from the type the context expects")
+                    .help(format!("give them: `.<{ts}>` after the name ({what} takes `<{}>`), or give the result a type (`let x: ... = ...`)", all.join(", "))),
+            );
+            return None;
+        }
+        let targs: Vec<Type> = map.into_iter().map(Option::unwrap).collect();
+        let mut ok = true;
+        for t in &targs {
+            ok &= self.g.type_arg_ok(t, span, self.diags);
+        }
+        if !ok || targs.iter().any(Type::contains_error) {
+            return None;
+        }
+        Some(targs)
+    }
+
+    /// Do the type arguments `targs` of function `fid` have the bounds its
+    /// parameters (its `impl`'s too) declare? Reported at `span` if not.
+    pub(super) fn check_bounds(&mut self, fid: usize, targs: &[Type], span: Span) -> bool {
+        let gens = self.g.funcs[fid].generics.clone();
+        let name = crate::names::shown(&self.g.funcs[fid].key);
+        let mut ok = true;
+        for (p, t) in gens.iter().zip(targs) {
+            ok &= self.arg_bounds(*p, t, &name, span);
+        }
+        ok
+    }
+
+    /// Does the type argument `t` of parameter `p` have `p`'s bounds (`who`
+    /// needs them)? Reported at `span`.
+    pub(super) fn arg_bounds(&mut self, p: ParamId, t: &Type, who: &str, span: Span) -> bool {
+        let written = self.g.params[p].written.clone();
+        let pn = self.g.params[p].name.clone();
+        let os = self.g.os_module().is_some();
+        for b in written {
+            let Err(w) = ops::satisfies(t, b, &self.g.defs(), os) else { continue };
+            let shown = self.show(t);
+            let mut d = match (&w, t) {
+                (Why::Bound(q, _), Type::Param(_)) => {
+                    let qd = &self.g.params[*q];
+                    let has = if qd.written.is_empty() { "no bounds".to_string() } else { format!("the bounds `{}`", qd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) };
+                    Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs: `{shown}` has {has}", b.name()))
+                }
+                _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", b.name())),
+            };
+            d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            d = match &w {
+                Why::Bound(q, qb) => {
+                    let (help, fix) = self.bound_fix(*q, *qb);
+                    let qn = &self.g.params[*q].name;
+                    let d = if matches!(t, Type::Param(_)) { d } else { d.note(None, format!("`{qn}` isn't `{}`", qb.name())) };
+                    d.help(help.clone()).fix(help, fix)
+                }
+                w => d.note(None, self.why_text(w, t, b)),
+            };
+            self.diags.push(d);
+            return false;
+        }
+        true
+    }
+
+    /// Why type `t` lacks bound `b`, in words (plan §23.8).
+    fn why_text(&self, w: &Why, t: &Type, b: Bound) -> String {
+        let shown = self.show(t);
+        match w {
+            Why::Owns => format!("{} owns memory, so it moves", crate::names::a_type(&shown)),
+            Why::File => "a copy would have the same file descriptor, closed twice".into(),
+            Why::View => format!("{} is a view, which `clone` doesn't copy", crate::names::a_type(&shown)),
+            Why::RawSlice => "comparing it reads through a raw slice, which needs `unsafe`".into(),
+            Why::Union(u) => format!("it holds the union `{u}`, which has no `==`"),
+            Why::NotOrdered if crate::types::has_f64(t, &self.g.defs()) || crate::types::compares_f64(t, &self.g.defs()) => match b {
+                Bound::Ord => "an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only".into(),
+                _ => "an f64 may be NaN, which isn't equal to itself: f64 is `PartialEq` only".into(),
+            },
+            Why::NotOrdered => "`<` orders integers, f64, and strings, arrays and slices of integers".into(),
+            Why::Valueless => "it holds nothing".into(),
+            Why::Bound(..) => String::new(),
+        }
+    }
+
+    /// The quick fix adding bound `b` to parameter `p` where it is declared
+    /// (plan §23.8): its help ("add the bound: `fn find<T: PartialEq>`")
+    /// and edit.
+    pub(super) fn bound_fix(&self, p: ParamId, b: Bound) -> (String, Vec<(Span, String)>) {
+        let pd = &self.g.params[p];
+        let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
+        let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
+        // The list the parameter is in, with the bound.
+        let list: Vec<String> = self
+            .g
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| q.of == pd.of)
+            .map(|(i, q)| {
+                let mut bs: Vec<&str> = q.written.iter().map(|b| b.name()).collect();
+                if i == p {
+                    bs.push(b.name());
+                }
+                if bs.is_empty() { q.name.clone() } else { format!("{}: {}", q.name, bs.join(" + ")) }
+            })
+            .collect();
+        let head = match pd.of {
+            ParamOf::Func(f) => format!("fn {}<{}>", crate::names::shown(&self.g.funcs[f].key).rsplit('.').next().unwrap_or(""), list.join(", ")),
+            ParamOf::Impl(sp) => {
+                let ty = self.g.text_of(sp).unwrap_or_default();
+                let names: Vec<&str> = self.g.params.iter().filter(|q| q.of == pd.of).map(|q| q.name.as_str()).collect();
+                format!("impl<{}> {ty}<{}>", list.join(", "), names.join(", "))
+            }
+            ParamOf::Struct(_) | ParamOf::Enum(_) => format!("<{}>", list.join(", ")),
+        };
+        (format!("add the bound: `{head}`"), vec![(at, edit)])
+    }
+
+    /// An operation on a value of a type holding a type parameter, which
+    /// needs a bound the parameter lacks (plan §23.8): reported at `span`
+    /// with the quick fix that adds it. `what` says the operation: "`==` on
+    /// two values of type `T`".
+    pub(super) fn require(&mut self, w: &Why, what: &str, span: Span) {
+        let Why::Bound(p, b) = w else { return };
+        let pd = &self.g.params[*p];
+        let n = pd.name.clone();
+        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", pd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) };
+        let (help, fix) = self.bound_fix(*p, *b);
+        self.diags.push(
+            Diag::error(span, format!("{what} needs `{n}: {}`", b.name()))
+                .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
+                .note(None, "a generic function may do with a `T` only what its bounds allow, so that every type its callers give works")
+                .help(help.clone())
+                .fix(help, fix),
+        );
+    }
+}
+
+impl FnChecker<'_> {
+    /// A call of the generic function `id` (written `name_span`), its type
+    /// arguments `explicit` or inferred (`expected`: the type the context
+    /// wants of the result).
+    pub(super) fn generic_fn_call(&mut self, id: usize, explicit: Option<Vec<Type>>, args: &[ast::Expr], expected: Option<&Type>, name_span: Span, span: Span) -> hir::Expr {
+        let sig = &self.g.funcs[id];
+        let (params, ret, names, n, decl, unsafe_) = (sig.params.clone(), sig.ret.clone(), sig.param_names.clone(), sig.generics.len(), sig.span, sig.unsafe_);
+        let shown = crate::names::shown(&sig.key);
+        if unsafe_ {
+            self.extern_needs_unsafe(&shown, name_span, decl, false, span);
+        }
+        let known: TArgs = explicit.map_or_else(|| vec![None; n], |ts| ts.into_iter().map(Some).collect());
+        let Some((targs, vals)) = self.generic_args(id, &params, &ret, args, known, expected, &format!("`{shown}`"), Some((&shown, &names)), span) else {
+            return err_expr(span);
+        };
+        if self.opts.linux_mmio {
+            self.g.linux_calls.borrow_mut().push((self.func_id, id, name_span));
+        }
+        self.call_edges(id, &targs, span);
+        let ty = self.subst_all(&ret, &self.g.funcs[id].generics.clone(), &targs);
+        crate::ide::inst(name_span, &self.g.funcs[id].generics, &targs);
+        hir::Expr { kind: H::Call(id, targs, vals), ty, span }
+    }
+
+    /// The generic function `id` as a value (`max`, `max.<i64>`): its type
+    /// arguments `explicit`, or inferred from the function type expected.
+    pub(super) fn generic_fn_value(&mut self, id: usize, explicit: Option<Vec<Type>>, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let sig = &self.g.funcs[id];
+        let gens = sig.generics.clone();
+        let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+        let what = format!("`{}`", crate::names::shown(&sig.key));
+        let mut map: TArgs = explicit.map_or_else(|| vec![None; gens.len()], |ts| ts.into_iter().map(Some).collect());
+        if let Some(e) = expected {
+            self.unify(&fty, e, &gens, &mut map);
+        }
+        let Some(targs) = self.settle(&gens, map, &what, span) else { return err_expr(span) };
+        if !self.check_bounds(id, &targs, span) {
+            return err_expr(span);
+        }
+        self.call_edges(id, &targs, span);
+        crate::ide::inst(span, &gens, &targs);
+        let ty = self.subst_all(&fty, &gens, &targs);
+        hir::Expr { kind: H::FuncRef(id, targs), ty, span }
+    }
+
+    /// Record, for the expansive-cycle test (D11), that a call at `span`
+    /// gives the parameters of function `id` the types `targs`.
+    pub(super) fn call_edges(&mut self, id: usize, targs: &[Type], span: Span) {
+        let gens = self.g.funcs[id].generics.clone();
+        let what = crate::names::shown(&self.g.funcs[id].key);
+        let d = self.g.defs();
+        for (q, a) in gens.iter().zip(targs) {
+            let mut ps = Vec::new();
+            params_of(a, &d, &mut ps);
+            for p in ps {
+                self.g.expansion_edges.borrow_mut().push(crate::names::Edge { from: p, to: *q, growing: *a != Type::Param(p), span, what: what.clone(), arg: a.clone() });
+            }
+        }
+    }
+}
+
+impl FnChecker<'_> {
+    /// The type arguments known for function `fid` of a generic type from
+    /// the type named before it (`base`: `Stack.<i64>`, or `Self`): its
+    /// `impl`'s parameters; the function's own are unknown. None after an
+    /// error (reported).
+    pub(super) fn impl_args_written(&mut self, fid: usize, base: &ast::Expr) -> Option<TArgs> {
+        let sig = &self.g.funcs[fid];
+        let (n, k) = (sig.generics.len(), sig.impl_generics);
+        let impl_ps = sig.generics[..k].to_vec();
+        let what = match &sig.method {
+            Some(m) => format!("`{}`", self.g.owner_name(m.owner)),
+            None => String::new(),
+        };
+        let mut known: TArgs = vec![None; n];
+        if let Some(ts) = self.written_type_args(base, &impl_ps, &what)? {
+            for (i, t) in ts.into_iter().enumerate().take(k) {
+                known[i] = Some(t);
+            }
+        }
+        Some(known)
+    }
+
+    /// A function as a value with some type arguments `known`, the rest
+    /// inferred from the function type expected.
+    pub(super) fn generic_fn_value_known(&mut self, id: usize, known: TArgs, expected: Option<&Type>, span: Span) -> hir::Expr {
+        let sig = &self.g.funcs[id];
+        let gens = sig.generics.clone();
+        let fty = Type::Fn(sig.params.clone(), Box::new(sig.ret.clone()));
+        let what = format!("`{}`", crate::names::shown(&sig.key));
+        let mut map = known;
+        if let Some(e) = expected {
+            self.unify(&fty, e, &gens, &mut map);
+        }
+        let Some(targs) = self.settle(&gens, map, &what, span) else { return err_expr(span) };
+        if !self.check_bounds(id, &targs, span) {
+            return err_expr(span);
+        }
+        self.call_edges(id, &targs, span);
+        crate::ide::inst(span, &gens, &targs);
+        let ty = self.subst_all(&fty, &gens, &targs);
+        hir::Expr { kind: H::FuncRef(id, targs), ty, span }
+    }
+
+    /// `f.<A>(...)` or `x.m.<A>(...)`: a call with explicit type
+    /// arguments (`inner` the callee without them, `tys` them).
+    pub(super) fn call_with_type_args(&mut self, inner: &ast::Expr, tys: &[ast::TypeExpr], cspan: Span, args: &[ast::Expr], expected: Option<&Type>, span: Span) -> hir::Expr {
+        let check_rest = |c: &mut Self| {
+            for a in args {
+                c.expr(a, None);
+            }
+            err_expr(span)
+        };
+        match &inner.kind {
+            A::Name(n) if self.lookup(n).is_none() => {
+                let key = self.g.key(n, inner.span);
+                let Some(&id) = self.g.func_ids.get(key.as_ref()) else {
+                    self.diags.push(Diag::error(inner.span, format!("`{n}` isn't a function, so it takes no type arguments here")).help("type arguments follow a generic function, `f.<i64>(...)`, or a generic type, `Stack.<i64>.new()`"));
+                    return check_rest(self);
+                };
+                crate::ide::use_(inner.span, crate::ide::Def::Func(id));
+                let gens = self.g.funcs[id].generics.clone();
+                let what = format!("`{}`", crate::names::shown(&self.g.funcs[id].key));
+                let Some(ts) = self.type_args(tys, &gens, &what, cspan) else { return check_rest(self) };
+                self.generic_fn_call(id, Some(ts), args, expected, inner.span, span)
+            }
+            // `x.m.<A>(...)`: a method's own type arguments.
+            A::Field(base, name) if self.lookup_type_name(base).is_none() => {
+                let b = self.expr(base, None);
+                if let Some(o) = self.g.template_of(&b.ty)
+                    && let Some(&fid) = self.g.methods.get(&(o, name.name.clone()))
+                {
+                    let sig = &self.g.funcs[fid];
+                    let own = sig.generics[sig.impl_generics..].to_vec();
+                    let what = format!("`{}`", crate::names::shown(&sig.key));
+                    let Some(ts) = self.type_args(tys, &own, &what, cspan) else { return check_rest(self) };
+                    return self.method_call(b, base.span, fid, name, args, Some(ts), expected, span);
+                }
+                self.diags.push(Diag::error(cspan, format!("`{}` isn't a method of {}, so it takes no type arguments", name.name, self.show(&b.ty))));
+                check_rest(self)
+            }
+            _ => {
+                self.diags.push(Diag::error(cspan, "type arguments `.<...>` follow a generic function, `f.<i64>(...)`, a generic type, `Stack.<i64>.new()`, or a method, `x.m.<i64>(...)`"));
+                check_rest(self)
+            }
+        }
+    }
+
+    /// `e.<A>` as a value: a generic function given its type arguments
+    /// (`max.<i64>`).
+    pub(super) fn type_args_value(&mut self, inner: &ast::Expr, tys: &[ast::TypeExpr], expected: Option<&Type>, span: Span) -> hir::Expr {
+        if let A::Name(n) = &inner.kind
+            && self.lookup(n).is_none()
+            && let Some(&id) = self.g.func_ids.get(self.g.key(n, inner.span).as_ref())
+            && !self.g.funcs[id].test
+        {
+            crate::ide::use_(inner.span, crate::ide::Def::Func(id));
+            let gens = self.g.funcs[id].generics.clone();
+            let what = format!("`{}`", crate::names::shown(&self.g.funcs[id].key));
+            let Some(ts) = self.type_args(tys, &gens, &what, span) else { return err_expr(span) };
+            if self.g.funcs[id].is_extern() || self.g.funcs[id].unsafe_ {
+                // As a non-generic one: called, not a value (reported there).
+                return err_expr(span);
+            }
+            return self.generic_fn_value_known(id, ts.into_iter().map(Some).collect(), expected, span);
+        }
+        if self.lookup_type_name(inner).is_some() {
+            self.diags.push(Diag::error(span, "this is a type with its type arguments, not a value").help("name one of its functions or variants: `Stack.<i64>.new()`, `Tree.<i64>.Leaf`"));
+        } else {
+            self.diags.push(Diag::error(span, "type arguments `.<...>` follow a generic function, a generic type or a method"));
+            self.expr(inner, None);
+        }
+        err_expr(span)
+    }
+}
+
+impl FnChecker<'_> {
+    /// The id of `t` when it is an instance of (or is) the generic struct
+    /// or enum `tmpl` (`is_enum`): a pattern naming the template matches
+    /// it (milestone U).
+    pub(super) fn instance_of(&self, t: &Type, is_enum: bool, tmpl: usize) -> Option<usize> {
+        let (e, tm, _) = crate::types::generic_parts(t, &self.g.defs())?;
+        if e != is_enum || tm != tmpl {
+            return None;
+        }
+        match t {
+            Type::Struct(id) | Type::Enum(id) | Type::Tagged(id) => Some(*id),
+            _ => None,
+        }
+    }
+}
+
+/// The type parameters occurring in `t` (at any depth).
+pub(super) fn params_of(t: &Type, d: &crate::types::Defs, out: &mut Vec<ParamId>) {
+    match t {
+        Type::Param(p) => {
+            if !out.contains(p) {
+                out.push(*p);
+            }
+        }
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => params_of(e, d, out),
+        Type::Fn(ps, r) => {
+            ps.iter().for_each(|x| params_of(x, d, out));
+            params_of(r, d, out);
+        }
+        Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].generic.is_some() => d.structs[*id].fields.iter().for_each(|(_, f)| params_of(f, d, out)),
+        Type::Tagged(id) if d.enums[*id].generic.is_some() => d.enums[*id].generic.as_ref().unwrap().1.iter().for_each(|a| params_of(a, d, out)),
+        _ => {
+            if let Some((_, _, args)) = crate::types::generic_parts(t, d) {
+                args.iter().for_each(|a| params_of(a, d, out));
+            }
+        }
+    }
+}
+
+/// The expansive-cycle test (milestone U, D11; ECMA-335's finite
+/// instantiation closure) over the type arguments generic code gives:
+/// a cycle of the graph of type parameters with a growing edge (an
+/// argument bigger than the parameter in it, `[1]T` for `T`) would need
+/// ever bigger instances. Reported at the growing edge's place.
+pub(super) fn expansion(g: &Globals, diags: &mut Diags) {
+    let edges = g.expansion_edges.borrow();
+    let reaches = |from: ParamId, to: ParamId| {
+        let mut stack = vec![from];
+        let mut seen = vec![from];
+        while let Some(x) = stack.pop() {
+            if x == to {
+                return true;
+            }
+            for e in edges.iter().filter(|e| e.from == x) {
+                if !seen.contains(&e.to) {
+                    seen.push(e.to);
+                    stack.push(e.to);
+                }
+            }
+        }
+        false
+    };
+    let mut reported: Vec<Span> = Vec::new();
+    for e in edges.iter() {
+        if !e.growing || reported.contains(&e.span) || !reaches(e.to, e.from) {
+            continue;
+        }
+        reported.push(e.span);
+        let q = &g.params[e.to].name;
+        let arg = g.show(&e.arg);
+        diags.push(
+            Diag::error(e.span, format!("`{}` gives `{q}` the type `{arg}` on a path that comes back to it: each instance would need a bigger one, without end", e.what))
+                .note(None, "generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same")
+                .help("keep the type arguments the same around the cycle, or make the part that changes a value"),
+        );
+    }
+}
