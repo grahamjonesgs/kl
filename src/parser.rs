@@ -2268,13 +2268,32 @@ impl Parser<'_> {
             let span = start.to(hi.span);
             return Ok(Pattern { kind: PatKind::Range { lo: None, hi: Some(Box::new(hi)), inclusive }, span });
         }
+        let paren_lo = self.at(&Tok::LParen);
         let lo = self.pattern_atom()?;
-        let bound = matches!(&lo.kind, PatKind::Int(_) | PatKind::Str(_) | PatKind::Bool(_) | PatKind::Variant { fields: None, .. });
-        if !bound || !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
+        // A name too (`n..=9`), for the checker's error on the bound
+        // (the review of Q2, N3).
+        let bound = matches!(&lo.kind, PatKind::Int(_) | PatKind::Str(_) | PatKind::Bool(_) | PatKind::Variant { fields: None, .. } | PatKind::Bind(_));
+        if !bound || !matches!(self.peek(), Tok::DotDot | Tok::DotDotEq | Tok::DotDotDot) {
             return Ok(lo);
         }
+        if paren_lo {
+            self.paren_bound(&lo);
+        }
+        // `a...b`, the old spelling (Rust 2021's E0783).
+        if self.at(&Tok::DotDotDot) {
+            let op = self.span();
+            self.diags.push(
+                crate::diag::Diag::error(op, "`...` range patterns are written `..=`")
+                    .note(None, "`a...b` was Rust's old spelling of the inclusive range `a..=b`")
+                    .fix("write `..=`", vec![(op, "..=".to_string())]),
+            );
+            self.bump();
+            let hi = self.pattern_atom()?;
+            let span = start.to(hi.span);
+            return Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: Some(Box::new(hi)), inclusive: true }, span });
+        }
         let inclusive = self.peek() == &Tok::DotDotEq;
-        if !self.at_range_bound(1) {
+        if !self.at_range_bound(1) && *self.peek_at(1) != Tok::LParen {
             let op = self.span();
             if inclusive {
                 // Reported; checked as `a..`.
@@ -2290,9 +2309,23 @@ impl Parser<'_> {
             return Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: None, inclusive: false }, span });
         }
         self.bump();
+        let paren_hi = self.at(&Tok::LParen);
         let hi = self.pattern_atom()?;
+        if paren_hi {
+            self.paren_bound(&hi);
+        }
         let span = start.to(hi.span);
         Ok(Pattern { kind: PatKind::Range { lo: Some(Box::new(lo)), hi: Some(Box::new(hi)), inclusive }, span })
+    }
+
+    /// A range pattern's bound in parentheses, `0..=(9)`: an error, as
+    /// Rust's, with a fix removing them (the review of Q2, N3).
+    fn paren_bound(&mut self, b: &Pattern) {
+        let (lo, hi) = (b.span.lo, b.span.hi);
+        self.diags.push(
+            crate::diag::Diag::error(b.span, "a range pattern's bound can't be in parentheses")
+                .fix("remove the parentheses", vec![(Span { lo, hi: lo + 1 }, String::new()), (Span { lo: hi - 1, hi }, String::new())]),
+        );
     }
 
     /// Does a range pattern's bound start `k` tokens ahead (a literal,

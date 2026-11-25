@@ -3033,7 +3033,16 @@ impl FnChecker<'_> {
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
         if !x.ty.is_int() && !x.ty.is_flexible() {
             let msg = format!("{what} must be an integer, found {}", self.show(&x.ty));
-            self.error(span, msg);
+            let mut d = Diag::error(span, msg);
+            // A range value as an index (the review of Q2, N5): slicing
+            // takes its ends.
+            if what == "an index"
+                && let Type::Struct(_) = x.ty
+                && let Some((k, _)) = self.range_receiver(&x.ty)
+            {
+                d = d.help(if k == crate::types::BuiltinStruct::Range { "slice with the range's ends: `xs[r.start..r.end]`" } else { "slice with the range's ends: `xs[r.start()..=r.end()]`" });
+            }
+            self.diags.push(d);
         }
     }
 
@@ -4004,6 +4013,8 @@ impl FnChecker<'_> {
                 self.error(name.span, format!("`{}` is an enum, not a struct; its values are variants such as `{ex}`", name.name));
             } else if name.name == "Self" {
                 self.diags.push(Diag::error(name.span, "`Self` names the type of an `impl` block, and this isn't in one").help("write the type's name"));
+            } else if let Some(d) = builtin_range_struct(name, false) {
+                self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 let names = self.g.names_seen(name.span, self.g.struct_ids.keys());
                 self.diags.push(Diag::error(name.span, format!("unknown struct `{}`", name.name)).did_you_mean(&name.name, name.span, names.iter().map(String::as_str)));
@@ -5781,6 +5792,8 @@ impl FnChecker<'_> {
         let Some(&id) = self.g.struct_ids.get(key.as_ref()) else {
             if self.g.enum_ids.contains_key(key.as_ref()) {
                 self.error(name.span, format!("`{}` is an enum, not a struct; match its variants (`{}.V(...)`)", name.name, name.name));
+            } else if let Some(d) = builtin_range_struct(name, true) {
+                self.diags.push(d);
             } else if !self.g.broken.iter().any(|b| b == key.as_ref()) {
                 let names = self.g.names_seen(name.span, self.g.struct_ids.keys());
                 self.diags.push(Diag::error(name.span, format!("unknown struct `{}`", name.name)).did_you_mean(&name.name, name.span, names.iter().map(String::as_str)));
@@ -6158,6 +6171,23 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::Atomic(hir::AtomicOp::Load, p, _, _) => matches!(&p.kind, H::AddrOf(x) if go(x)),
         _ => false,
     }
+}
+
+/// `Range { .. }` or `RangeInclusive { .. }` as a struct literal or
+/// pattern, when the program has no type of that name: the built-in
+/// ranges are made and taken apart otherwise (the review of Q2, N4).
+fn builtin_range_struct(name: &ast::Ident, pattern: bool) -> Option<Diag> {
+    let inclusive = match name.name.as_str() {
+        "Range" => false,
+        "RangeInclusive" => true,
+        _ => return None,
+    };
+    let (ends, make) = if inclusive { ("`r.start()` and `r.end()`", "`a..=b`") } else { ("`r.start` and `r.end`", "`a..b`") };
+    let what = if pattern { "matched with a struct pattern" } else { "built with a struct literal" };
+    Some(
+        Diag::error(name.span, format!("the built-in `{}` can't be {what}", name.name))
+            .help(if pattern { format!("bind the whole range and read its ends, {ends}, or compare it with `==`") } else { format!("write {make}") }),
+    )
 }
 
 /// Does `e` read a C global (`extern var`/`extern let`) itself, outside

@@ -762,6 +762,16 @@ fn quick_fix_variadic_dots() {
     assert!(t.contains("extern fn printf(fmt: *const u8, ...) -> i32;"), "{t}");
 }
 
+/// A range pattern's bound in parentheses, and Rust's old `a...b` (the
+/// review of Q2, N3): the parentheses removed, `...` made `..=`.
+#[test]
+fn quick_fix_range_pattern_bounds() {
+    let t = fix1("fn main() {\n    let n = 5;\n    match n {\n        0..=(9) => {}\n        _ => {}\n    }\n}\n", "can't be in parentheses", "remove the parentheses");
+    assert!(t.contains("        0..=9 => {}"), "{t}");
+    let t = fix1("fn main() {\n    let n = 5;\n    match n {\n        0...9 => {}\n        _ => {}\n    }\n}\n", "range patterns are written `..=`", "write `..=`");
+    assert!(t.contains("        0..=9 => {}"), "{t}");
+}
+
 #[test]
 fn quick_fix_unsafe_call() {
     let t = fix1("extern fn abs(x: i32) -> i32;\n\nfn main() {\n    let n = abs(-3);\n    print(n);\n}\n", "needs an `unsafe` block", "wrap the call in `unsafe { }`");

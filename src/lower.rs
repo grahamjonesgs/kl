@@ -4717,7 +4717,14 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     ));
                 }
                 _ => {
-                    let msg: &[u8] = b"no arm of the match matches the value (a variant's tag in zeroed memory)";
+                    // An integer's arms cover all its values (milestone Q2's
+                    // ranges): never reached, but kept as a safety net (the
+                    // review of Q2, N5), with words that fit it.
+                    let msg: &[u8] = if scrut.ty.is_int() {
+                        b"no arm of the match matches the value"
+                    } else {
+                        b"no arm of the match matches the value (a variant's tag in zeroed memory)"
+                    };
                     let mp = self.m.bytes(msg);
                     let loc = self.m.loc(span);
                     self.panic_call(format!("call void @kl_panic(ptr {mp}, i64 {}, ptr {loc})", msg.len()));

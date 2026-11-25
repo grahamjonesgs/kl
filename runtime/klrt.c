@@ -512,6 +512,12 @@ static void every_signal(int sig)
  * program ends). */
 static void every_stop(void)
 {
+	/* SIGALRM blocked first, then the timer disarmed: a signal pending
+	   or raised meanwhile stays pending, so no handler runs (and
+	   re-arms the timer) after the stop (the review of Q2, N1). */
+	sigset_t s;
+	alarm_set(&s);
+	sigprocmask(SIG_BLOCK, &s, NULL);
 	if (every_n) {
 		struct itimerspec off;
 		memset(&off, 0, sizeof off);
@@ -521,9 +527,6 @@ static void every_stop(void)
 		memset(&zero, 0, sizeof zero);
 		setitimer(ITIMER_REAL, &zero, NULL);
 	}
-	sigset_t s;
-	alarm_set(&s);
-	sigprocmask(SIG_BLOCK, &s, NULL);
 }
 
 /* `every MS ms { body }`: called by main before the program starts. The
