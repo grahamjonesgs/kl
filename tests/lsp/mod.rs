@@ -337,6 +337,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     generics_review(s)?;
     traits(s)?;
     traits_review_c::traits_review_c(s)?;
+    fixes_x(s)?;
     generics_instance(s)?;
 
     // An unknown request, then a clean exit.
@@ -470,6 +471,29 @@ fn traits(s: &mut Session) -> Result<(), String> {
     has("the outline", &o, &[r#""name":"Shape""#, r#""name":"impl Shape for Square""#, r#""name":"area""#])?;
     let init_caps = s.request(1209, "textDocument/hover", &at(&uri, pos(&text, "T: Shape", 0, 4)))?;
     has("hover on a trait as a bound", &init_caps, &["trait Shape"])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Milestone X (tests/lsp/fixes_x): a trait's method as a function value
+/// on a generic type named bare (`S.m`) and on a generic enum
+/// (`Tree.m`): hover names the `impl`'s method, go to definition reaches
+/// it.
+fn fixes_x(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/fixes_x");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of milestone X's program", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1300, "textDocument/hover", &at(&uri, pos(&text, "= S.m;", 0, 4)))?;
+    has("hover on `S.m` as a value", &h, &["fn S<T>.m(self) -> i64", "method of trait `Tr`, answered here by `impl Tr for S<T>`"])?;
+    let (il, ic) = pos(&text, "fn m(self) -> i64 {", 0, 3);
+    let def = s.request(1301, "textDocument/definition", &at(&uri, pos(&text, "= S.m;", 0, 4)))?;
+    has("definition of `S.m` as a value: the impl's method", &def, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#)])?;
+    let (tl, tc) = pos(&text, "fn m(self) -> i64 {", 1, 3);
+    let def = s.request(1302, "textDocument/definition", &at(&uri, pos(&text, "= Tree.m;", 0, 7)))?;
+    has("definition of `Tree.m` as a value: the impl's method", &def, &[&format!(r#""start":{{"line":{tl},"character":{tc}}}"#)])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }
