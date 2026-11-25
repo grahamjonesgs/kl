@@ -1,0 +1,12 @@
+// Milestone X: with a program's own `atomic.kl` (which hides klc's
+// library), an atomic operation's ordering can't be the program's
+// `atomic.Ordering`: only klc's library's is one.
+use atomic.{Ordering};
+
+shared var count: i64 = 0;
+
+fn main() {
+    print(count.load(Ordering.Relaxed), "\n");
+}
+
+// error: main.kl:9:22: error:

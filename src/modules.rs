@@ -258,8 +258,10 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
 /// The prelude's and lib/cmp.kl's module names (milestone W): internal, so
 /// no file can name them and nothing of a program's clashes with them.
 pub const PRELUDE: &str = "$prelude";
-/// The libraries that yield to a program's own module of their name.
-const YIELDING: &[&str] = &["cmp"];
+/// The libraries that yield to a program's own module of their name:
+/// those added from milestone W on (WD24), and `atomic` (milestone Q2's,
+/// Graham's reversal of its n6 in milestone X).
+const YIELDING: &[&str] = &["cmp", "atomic"];
 pub const CMP: &str = "$cmp";
 
 /// Is module `name` one of the prelude's (milestone W)?

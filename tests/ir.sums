@@ -68,6 +68,9 @@ d45c5d28c6985236 klausscpu-none tests/run/atomic_minmax.kl
 609eaaa8f265237f x86_64-linux tests/run/atomic_orderings.kl
 2fe3c119f81b56f9 klausscpu-linux tests/run/atomic_orderings.kl
 251353d5383b1d9f klausscpu-none tests/run/atomic_orderings.kl
+279330dd4b258456 x86_64-linux tests/run/atomic_own_module/main.kl
+2f6b07c64dfa037c klausscpu-linux tests/run/atomic_own_module/main.kl
+a86ce1919e88b69c klausscpu-none tests/run/atomic_own_module/main.kl
 e4a68e278ea45e70 x86_64-linux tests/run/base_first_bl1.kl
 0928f1f173db391a klausscpu-linux tests/run/base_first_bl1.kl
 f1250c5d9ac2e7ba klausscpu-none tests/run/base_first_bl1.kl

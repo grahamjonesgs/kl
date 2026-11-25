@@ -982,6 +982,12 @@ impl Globals {
 impl Globals {
     /// The module of klc's library `os` (milestone S), if the program uses
     /// it: a file os.kl of the program's own is another module.
+    /// Is module `atomic` klc's library (not a program's own `atomic.kl`,
+    /// which hides it from milestone X on)?
+    pub fn atomic_library(&self) -> bool {
+        self.mods.list.iter().any(|m| m.builtin && m.name == "atomic")
+    }
+
     pub fn os_module(&self) -> Option<usize> {
         self.mods.list.iter().position(|m| m.builtin && m.name == "os")
     }

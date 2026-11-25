@@ -1,0 +1,16 @@
+// Milestone X (Graham's reversal of Q2's n6): `use atomic;` with a file
+// `atomic.kl` beside the program takes the program's file, as the
+// libraries added from W on do (WD24), with no error; klc's library is
+// hidden for the program. The atomic operations stay (they are built
+// in), each `SeqCst`; their orderings are klc's library's only.
+use atomic;
+use atomic.{Ordering};
+
+shared var count: i64 = 0;
+
+fn main() {
+    count.fetch_add(atomic.bump(1));
+    print(count.load(), " ", atomic.fence(Ordering.Strict), " ", atomic.fence(atomic.Ordering.Relaxed), "\n");
+}
+
+// out: 2 2 1

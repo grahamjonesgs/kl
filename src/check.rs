@@ -7139,7 +7139,9 @@ impl FnChecker<'_> {
     /// An `atomic.Ordering` given as a constant (milestone Q2): its
     /// variant, or None (reported). `what` names the argument.
     fn ordering_const(&mut self, a: &ast::Expr, what: &str) -> Option<hir::AtomicOrder> {
-        let want = self.g.enum_ids.get("atomic.Ordering").map(|&id| Type::Enum(id));
+        // klc's library's (milestone X: a program's own `atomic.kl` hides
+        // it, and its `Ordering`, if it has one, is no ordering here).
+        let want = self.g.enum_ids.get("atomic.Ordering").filter(|_| self.g.atomic_library()).map(|&id| Type::Enum(id));
         let e = self.expr(a, want.as_ref());
         if e.ty.contains_error() {
             return None;
@@ -7149,7 +7151,11 @@ impl FnChecker<'_> {
         {
             return hir::AtomicOrder::from_name(&self.g.enums[*eid].variants[*vi].name);
         }
-        let d = if want.as_ref() == Some(&e.ty) {
+        let d = if !self.g.atomic_library() && self.g.mods.list.iter().any(|m| m.name == "atomic") {
+            Diag::error(a.span, format!("{what} is klc's `atomic.Ordering`, and this program's own module `atomic` hides klc's library `atomic`"))
+                .note(None, "a program's own `atomic.kl` takes the name `atomic`, so klc's orderings can't be named")
+                .help("leave the ordering out (every atomic operation is `SeqCst` without one), or rename the program's `atomic.kl`")
+        } else if want.as_ref() == Some(&e.ty) {
             Diag::error(a.span, format!("{what} must be a constant, such as `Ordering.Acquire`"))
                 .note(None, "it is part of the instruction klc makes, so it must be known when compiling (Rust also takes one chosen while the program runs, and branches on it; Kl doesn't)")
         } else {
