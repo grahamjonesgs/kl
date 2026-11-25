@@ -1,0 +1,42 @@
+// An item named after one of U's bounds is refused, and a bound of that
+// name is still the prelude's trait, as U's bound was: no cascade of "is
+// a struct, not a trait" or a missing bound (milestone W's review, R6; U's
+// diagnostics exactly).
+struct Clone {
+    n: i64,
+}
+
+enum Ord {
+    Lo,
+    Hi,
+}
+
+fn Display(x: i64) -> i64 {
+    x
+}
+
+fn twice<T: Clone + Copy>(x: T) -> (T, T) {
+    (x, x)
+}
+
+fn biggest<T: Ord + Copy>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+
+fn show<T: Display>(x: T) {
+    print(x, "\n");
+}
+
+fn main() {
+    let c = Clone { n: 2 };
+    let (a, b) = twice(4);
+    print(c.n, " ", a, " ", b, " ", biggest(3, 9), " ", Display(1), "\n");
+    show(Ord.Hi);
+}
+
+// error: traits_review_d_reserved_bound.kl:5:8: error: `Clone` can't name a struct: it is the name of a bound (a trait from milestone W on)
+// error: traits_review_d_reserved_bound.kl:9:6: error: `Ord` can't name an enum: it is the name of a bound (a trait from milestone W on)
+// error: traits_review_d_reserved_bound.kl:14:4: error: `Display` can't name a function: it is the name of a bound (a trait from milestone W on)
+// error: 3 errors found
+// no-error: not a trait
+// no-error: needs `T:

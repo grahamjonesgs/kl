@@ -29,7 +29,11 @@ impl Globals {
         if let Some(&t) = self.trait_ids.get(key.as_ref()) {
             return Some(t);
         }
-        if n.contains('.') || self.mods.hides_prelude(self.mods.at(at.lo), n) {
+        // A name of U's bounds is the prelude's trait even where the
+        // program has an item so named, which is refused (`reserved_names`),
+        // as U's bound was (milestone W's review, R6: no cascade).
+        let reserved = crate::types::Bound::from_name(n).is_some();
+        if n.contains('.') || (self.mods.hides_prelude(self.mods.at(at.lo), n) && !reserved) {
             return None;
         }
         self.trait_ids.get(&format!("{}.{n}", crate::modules::PRELUDE)).copied()
