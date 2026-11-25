@@ -1412,7 +1412,10 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
     let mut seen: Vec<(&str, &str, &ast::FnDecl)> = Vec::new();
     for item in &module.items {
         let Item::Fn(f) = item else { continue };
-        if f.abi == ast::FnAbi::Kl {
+        // An intrinsic (lib/cpu.kl's, lib/atomic.kl's) has no C symbol:
+        // `cpu.fence` and `atomic.fence`, or `cpu.syscall` and a program's
+        // `extern fn syscall`, don't clash.
+        if matches!(f.abi, ast::FnAbi::Kl | ast::FnAbi::Intrinsic) {
             continue;
         }
         let Some(&id) = g.func_ids.get(&f.name.name) else { continue };

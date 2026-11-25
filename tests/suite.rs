@@ -1254,6 +1254,53 @@ fn c_files_cli() -> Result<(), String> {
     Ok(())
 }
 
+/// README.md's programs (its code blocks with a `fn main`) compile: for
+/// x86_64-linux, or for klausscpu-none when they have an `interrupt`
+/// handler. Blocks showing two files side by side (a first line `// a.kl
+/// ... // b.c`) are illustrations, not programs, and are skipped. (The
+/// review of Q2 found README's hardware example not compiling.)
+fn readme_programs() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/readme");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let (mut blocks, mut cur, mut start) = (Vec::new(), None::<Vec<&str>>, 0);
+    for (i, line) in text.lines().enumerate() {
+        if line.starts_with("```") {
+            match cur.take() {
+                Some(b) => blocks.push((start, b.join("\n"))),
+                None => {
+                    cur = Some(Vec::new());
+                    start = i + 2;
+                }
+            }
+        } else if let Some(b) = cur.as_mut() {
+            b.push(line);
+        }
+    }
+    let mut problems = Vec::new();
+    let mut n = 0;
+    for (line, src) in blocks {
+        let first = src.lines().next().unwrap_or("");
+        if !src.contains("fn main") || (first.starts_with("// ") && first[3..].contains("// ")) {
+            continue;
+        }
+        n += 1;
+        let path = dir.join(format!("readme_{line}.kl"));
+        std::fs::write(&path, src.clone() + "\n").unwrap();
+        let target = if src.contains("\ninterrupt ") { "klausscpu-none" } else { "x86_64-linux" };
+        let o = klc(&["build", path.to_str().unwrap(), "--target", target, "--emit-ll", "-o", "-"]);
+        if !o.status.success() {
+            problems.push(format!("README.md:{line} ({target}):\n{}", show(&o.stderr)));
+        }
+    }
+    if n < 10 {
+        problems.push(format!("only {n} programs found in README.md"));
+    }
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
 /// Every C library function klc's runtime calls (the undefined symbols of
 /// runtime/klrt.c's object, in every configuration klc builds it: hosted
 /// with the mock and the Linux driver, checked or not, for x86_64 and
@@ -2071,6 +2118,7 @@ fn main() {
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
+        jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         if debug::available() {
             jobs.push(("export fn can't take a C library name the runtime or f64 code calls".into(), Box::new(runtime_symbols_reserved)));
         }

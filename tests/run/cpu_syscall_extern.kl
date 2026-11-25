@@ -1,0 +1,16 @@
+// The review of milestone Q2 (MAJOR): a program's own `extern fn syscall`
+// (the C library's) beside `use cpu;`, whose `cpu.syscall` is an
+// intrinsic with no C symbol. An unknown number fails both ways: the C
+// library's gives -1 (and sets errno), the instruction -38 (ENOSYS).
+use cpu;
+
+extern fn syscall(n: i64, ...) -> i64;
+
+fn main() {
+    let c = unsafe { syscall(100000 as i64) };
+    let k = unsafe { cpu.syscall(100000, 0, 0, 0, 0, 0, 0) };
+    print(c, " ", k, "\n");
+}
+
+// targets: x86 linux
+// out: -1 -38
