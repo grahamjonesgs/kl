@@ -387,17 +387,32 @@ fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, 
     if let Some(v) = LAYOUTS.with(|m| m.borrow().1.get(&(what, id)).copied()) {
         return v;
     }
+    /// Decrements the depth when the computation ends or unwinds (the
+    /// language server catches panics and keeps its thread), and clears the
+    /// memo when the outermost one is over.
+    struct Depth;
+    impl Drop for Depth {
+        fn drop(&mut self) {
+            LAYOUTS.with(|m| {
+                if let Ok(mut m) = m.try_borrow_mut() {
+                    m.0 = m.0.saturating_sub(1);
+                    if m.0 == 0 {
+                        m.1.clear();
+                    }
+                }
+            });
+        }
+    }
     LAYOUTS.with(|m| m.borrow_mut().0 += 1);
+    let guard = Depth;
     let v = f();
     LAYOUTS.with(|m| {
         let mut m = m.borrow_mut();
-        m.0 -= 1;
-        if m.0 == 0 {
-            m.1.clear();
-        } else {
+        if m.0 > 1 {
             m.1.insert((what, id), v);
         }
     });
+    drop(guard);
     v
 }
 

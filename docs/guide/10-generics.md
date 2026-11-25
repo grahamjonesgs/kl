@@ -366,7 +366,9 @@ fn main() {
 
 Give it back to the caller instead, or require `T: Copy` (the warning's
 quick fix adds it). `take` leaves the empty value, so
-`let old = take(&p.a); p.a = v;` replaces a value without a warning. A
+`let old = take(&p.a); p.a = v;` replaces a value without a warning, for an element too, at a constant
+index or at a local index not written in between
+(`let old = take(&xs[i]); xs[i] = v;`). A
 `free` of a `box T` warns too, unless its value was moved out or taken
 first: `free` is shallow, so it frees the box, not the `T` in it. (An
 array of `T`s isn't warned of: empty it with `take`, element by element,
