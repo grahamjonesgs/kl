@@ -383,6 +383,13 @@ impl Globals {
                     return Type::Param(p);
                 }
                 if let (Some(t), "Self") = (sc.self_ty, n.as_str()) {
+                    // `Self` of a generic `impl` is its template, for the
+                    // editor (hover, definition).
+                    match crate::types::generic_parts(t, &self.defs()) {
+                        Some((true, tm, _)) => crate::ide::use_(te.span, crate::ide::Def::Enum(tm)),
+                        Some((false, tm, _)) => crate::ide::use_(te.span, crate::ide::Def::Struct(tm)),
+                        None => {}
+                    }
                     return t.clone();
                 }
                 let key = self.key(n, te.span);
@@ -2211,6 +2218,8 @@ fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_b
             for b in &gp.bounds {
                 match Bound::from_name(&b.name) {
                     Some(x) => {
+                        // For the editor: hover on a bound's name.
+                        crate::ide::use_(b.span, crate::ide::Def::Builtin(x.name()));
                         if !written.contains(&x) {
                             written.push(x);
                         }

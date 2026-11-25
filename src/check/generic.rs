@@ -655,6 +655,7 @@ impl FnChecker<'_> {
                 // As a non-generic one: called, not a value (reported there).
                 return err_expr(span);
             }
+            crate::ide::inst(inner.span, &gens, &ts);
             return self.generic_fn_value_known(id, ts.into_iter().map(Some).collect(), expected, span);
         }
         if self.lookup_type_name(inner).is_some() {

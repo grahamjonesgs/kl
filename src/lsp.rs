@@ -54,6 +54,7 @@ use crate::diag::{Source, Span};
 use crate::driver;
 use crate::ide::{Def, Index};
 use crate::json::{n, obj, s, Json};
+use crate::lexer::{Tok, Token};
 use crate::target::Target;
 use crate::types::{Type, TypeDisplay, View};
 
@@ -800,7 +801,9 @@ impl Server {
             }
             // A use of a generic item: the type arguments it gives
             // (milestone U), `T = i64`.
-            if let Some((_, targs)) = a.index.insts.iter().find(|(sp, _)| *sp == span) {
+            // (Not on `Self`: its arguments are the `impl`'s own, `T = T`.)
+            let on_self = a.text().get(span.lo as usize..span.hi as usize) == Some("Self");
+            if let Some((_, targs)) = a.index.insts.iter().find(|(sp, _)| *sp == span).filter(|_| !on_self) {
                 let each: Vec<String> = targs.iter().map(|(p, ty)| format!("{} = {}", a.index.params.get(*p).map_or("?", |x| x.name.as_str()), show(a, ty))).collect();
                 t = format!("{t}\n\n{}", md_code(&each.join(", ")));
             }
@@ -1015,6 +1018,14 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 Some(m) => format!("{what}\n\nassociated function of `{}`", owner_name(a, m.owner)),
                 None => what,
             };
+            // A method of an `impl` with bounds exists only where they
+            // hold: the header says which (milestone U's review, M9).
+            let what = match &f.method {
+                Some(m) if f.impl_generics > 0 && f.generics[..f.impl_generics].iter().any(|&p| ix.params.get(p).is_some_and(|q| !q.written.is_empty())) => {
+                    format!("{what}\n\nin `{}`", impl_header(a, &f.generics[..f.impl_generics], owner_name(a, m.owner)))
+                }
+                _ => what,
+            };
             with_doc(md_code(&signature(a, f)) + &what, &doc_comment(a, f.span))
         }
         Def::Struct(id) => {
@@ -1167,12 +1178,19 @@ fn param_owner(a: &Analysis, pd: &crate::types::ParamDef) -> String {
         ParamOf::Struct(s) => format!("`{}`", ix.structs[s].name),
         ParamOf::Enum(e) => format!("`{}`", ix.enums[e].name),
         ParamOf::Impl(sp) => {
-            let names: Vec<&str> = ix.params.iter().filter(|q| q.of == pd.of).map(|q| q.name.as_str()).collect();
+            let ps: Vec<usize> = ix.params.iter().enumerate().filter(|(_, q)| q.of == pd.of).map(|(i, _)| i).collect();
             let f = a.src.file(sp.lo);
             let ty = f.text.get(sp.lo as usize - f.base..sp.hi as usize - f.base).unwrap_or("").to_string();
-            format!("`impl<{}> {ty}<{}>`", names.join(", "), names.join(", "))
+            format!("`{}`", impl_header(a, &ps, &ty))
         }
     }
+}
+
+/// An `impl` block's header as declared: `impl<A: PartialEq, B> Pair<A, B>`,
+/// from its type parameters `ps` and its type's name.
+fn impl_header(a: &Analysis, ps: &[usize], ty: &str) -> String {
+    let names: Vec<&str> = ps.iter().filter_map(|&p| a.index.params.get(p)).map(|q| q.name.as_str()).collect();
+    format!("impl{} {ty}<{}>", generics_text(a, ps), names.join(", "))
 }
 
 /// A type parameter list as declared: `<T: PartialOrd + Copy, U>`
@@ -1331,7 +1349,11 @@ fn diagnostic(a: &Analysis, d: &crate::diag::Diag) -> (String, String, Json) {
         msg = format!("{}:{line}:{col}: {msg}", f.path.rsplit('/').next().unwrap_or(&f.path));
         let m = a.module.mods.at(d.span.lo);
         let via = a.module.mods.list.get(m).and_then(|m| m.via).unwrap_or_default();
-        (a.uri.clone(), via)
+        // An error of a generic module's instance is caused by a call of
+        // this document's own: there (the outermost "is made here" in
+        // this document), not at the `use` (milestone U's review, M10).
+        let made = d.notes.iter().rev().find_map(|(sp, note)| sp.filter(|sp| note.contains("is made here") && a.in_main(sp.lo)));
+        (a.uri.clone(), made.unwrap_or(via))
     };
     let r = range(a, span);
     let severity = if d.warning { 2 } else { 1 };
@@ -1361,6 +1383,16 @@ fn type_text(a: &Analysis, te: &ast::TypeExpr) -> String {
     a.src.files[0].text.get(te.span.lo as usize..te.span.hi as usize).unwrap_or("").to_string()
 }
 
+/// A declared type parameter list, `<T: Copy, E>`; empty for none (the
+/// outline's details, milestone U's review, N4).
+fn written_generics(gs: &[ast::GenericParam]) -> String {
+    if gs.is_empty() {
+        return String::new();
+    }
+    let each: Vec<String> = gs.iter().map(|g| if g.bounds.is_empty() { g.name.name.clone() } else { format!("{}: {}", g.name.name, g.bounds.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(" + ")) }).collect();
+    format!("<{}>", each.join(", "))
+}
+
 fn symbols(a: &Analysis) -> Json {
     let mut out = Vec::new();
     for item in &a.module.items {
@@ -1380,7 +1412,7 @@ fn symbols(a: &Analysis) -> Json {
                     None => (f.name.name.clone(), kind::SYM_FUNCTION),
                 };
                 let at = f.test.map_or(f.name.span, |t| t.to(f.name.span));
-                out.push(symbol(a, &name, format!("fn({}){ret}", ps.join(", ")), k, f.body.span, at, Vec::new()));
+                out.push(symbol(a, &name, format!("fn{}({}){ret}", written_generics(&f.generics), ps.join(", ")), k, f.body.span, at, Vec::new()));
             }
             Item::Struct(sd) if a.in_main(sd.name.span.lo) => {
                 // Milestone Q2: no unnamed bitfields; a union is one.
@@ -1392,12 +1424,12 @@ fn symbols(a: &Analysis) -> Json {
                     .collect();
                 let end = sd.fields.last().map_or(sd.name.span, |f| f.bits.map_or(f.ty.span, |b| b.1));
                 let word = if sd.union.is_some() { "union" } else { "struct" };
-                out.push(symbol(a, &sd.name.name, word.into(), kind::SYM_STRUCT, end, sd.name.span, ch));
+                out.push(symbol(a, &sd.name.name, format!("{word}{}", written_generics(&sd.generics)), kind::SYM_STRUCT, end, sd.name.span, ch));
             }
             Item::Enum(ed) if a.in_main(ed.name.span.lo) => {
                 let ch: Vec<Json> = ed.variants.iter().map(|v| symbol(a, &v.name.name, String::new(), kind::SYM_ENUM_MEMBER, v.name.span, v.name.span, Vec::new())).collect();
                 let end = ed.variants.last().map_or(ed.name.span, |v| v.name.span);
-                out.push(symbol(a, &ed.name.name, "enum".into(), kind::SYM_ENUM, end, ed.name.span, ch));
+                out.push(symbol(a, &ed.name.name, format!("enum{}", written_generics(&ed.generics)), kind::SYM_ENUM, end, ed.name.span, ch));
             }
             Item::Device(dd) if a.in_main(dd.name.span.lo) => {
                 let mut regs = Vec::new();
@@ -1577,18 +1609,15 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     }
     // After `T:` or `+` in a declaration's type parameters (milestone U):
     // the bounds.
-    if in_bounds(line) {
+    let toks = sig::tokens(&text[..start]);
+    if in_bounds(&toks) {
         return crate::types::Bound::ALL.iter().map(|bd| item(bd.name(), kind::CI_INTERFACE, "bound".into(), &builtin_doc(bd.name()))).collect();
     }
     let mut out = Vec::new();
-    // The type parameters of the items around (milestone U), as types.
-    for (sp, def) in &a.decls {
-        if let Def::Param(p) = def
-            && let Some(pd) = a.index.params.get(*p)
-            && param_in_scope(a, pd, *sp, start)
-        {
-            out.push(item(&pd.name, kind::CI_TYPE_PARAMETER, "type parameter".into(), ""));
-        }
+    // The type parameters of the items around (milestone U), as types:
+    // from the tokens, so they are offered while a signature is typed.
+    for name in params_in_scope(&toks) {
+        out.push(item(&name, kind::CI_TYPE_PARAMETER, "type parameter".into(), ""));
     }
     for l in visible_locals(a, start) {
         out.push(item(&l.name, kind::CI_VARIABLE, show(a, &l.ty), ""));
@@ -1652,42 +1681,94 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     out
 }
 
-/// Is the text `line` before the cursor in a declaration's type parameter
-/// list, after a `:` or `+` (`fn max<T: `, `impl<T: Ord + `)? (Milestone
-/// U.)
-fn in_bounds(line: &str) -> bool {
-    let t = line.trim_start();
-    let decl = ["fn ", "pub fn ", "struct ", "pub struct ", "enum ", "pub enum ", "impl<", "unsafe fn ", "pub unsafe fn "].iter().any(|k| t.starts_with(k));
-    let Some(open) = t.find('<') else { return false };
-    let inside = &t[open + 1..];
-    decl && !inside.contains('>') && !inside.contains('(') && matches!(inside.trim_end().chars().last(), Some(':' | '+'))
+/// Is the cursor (after `toks`, the tokens before it) in a declaration's
+/// type parameter list, after a `:` or `+` (`fn max<T: `, `impl<T: Ord + `)?
+/// The list's tokens are names, `:`, `+` and `,`, back to a `<` that follows
+/// the declared name (`fn NAME<`, `struct NAME<`, `enum NAME<`) or `impl`.
+/// (Milestone U.)
+fn in_bounds(toks: &[Token]) -> bool {
+    if !matches!(toks.last().map(|t| &t.tok), Some(Tok::Colon | Tok::Plus)) {
+        return false;
+    }
+    let Some(lt) = toks.iter().rposition(|t| !matches!(t.tok, Tok::Ident(_) | Tok::Colon | Tok::Plus | Tok::Comma)) else { return false };
+    declares_generics(toks, lt)
 }
 
-/// Is type parameter `pd` (declared at `decl`) visible at `pos`: within
-/// the item that declares it (its function, or its `impl` block)?
-fn param_in_scope(a: &Analysis, pd: &crate::types::ParamDef, decl: Span, pos: usize) -> bool {
-    let pos = pos as u32;
-    let within = |lo: u32, hi: u32| lo <= pos && pos <= hi;
-    for it in &a.module.items {
-        let (lo, hi) = match it {
-            Item::Fn(f) => {
-                let own = f.generics.iter().any(|g| g.name.span == decl);
-                let of_impl = f.method.as_ref().is_some_and(|m| m.generics.iter().any(|g| g.name.span == decl));
-                if !own && !of_impl {
-                    continue;
+/// Is the `<` at `i` the start of a declaration's type parameter list?
+fn declares_generics(toks: &[Token], i: usize) -> bool {
+    if toks[i].tok != Tok::Lt {
+        return false;
+    }
+    match i.checked_sub(1).map(|j| &toks[j].tok) {
+        Some(Tok::Ident(w)) if w == "impl" => true,
+        Some(Tok::Ident(_)) => i >= 2 && matches!(toks[i - 2].tok, Tok::Fn | Tok::Struct | Tok::Enum),
+        _ => false,
+    }
+}
+
+/// The type parameters in scope at the end of `toks`, by name (once each):
+/// those of the `fn`, `struct`, `enum` and `impl` headers whose item hasn't
+/// ended (its body's `}`, or a `;`), found in the tokens so that they are
+/// there while the item doesn't parse (a signature being typed). Milestone
+/// U's review (M6).
+fn params_in_scope(toks: &[Token]) -> Vec<String> {
+    // (names, brace depth where it starts, its body has been opened)
+    let mut scopes: Vec<(Vec<String>, i64, bool)> = Vec::new();
+    let mut depth = 0i64;
+    for (i, t) in toks.iter().enumerate() {
+        match &t.tok {
+            Tok::Lt if declares_generics(toks, i) => {
+                // The names: after `<` and each `,`, up to the closing `>`.
+                let mut names = Vec::new();
+                let mut closed = false;
+                let mut want = true;
+                for t in &toks[i + 1..] {
+                    match &t.tok {
+                        Tok::Ident(n) if want => {
+                            names.push(n.clone());
+                            want = false;
+                        }
+                        Tok::Comma => want = true,
+                        Tok::Gt | Tok::Shr | Tok::Ge | Tok::ShrEq => {
+                            closed = true;
+                            break;
+                        }
+                        Tok::Colon | Tok::Plus | Tok::Ident(_) => {}
+                        _ => break,
+                    }
                 }
-                (f.name.span.lo, f.body.span.hi)
+                if closed {
+                    scopes.push((names, depth, false));
+                }
             }
-            Item::Struct(s) if s.generics.iter().any(|g| g.name.span == decl) => (s.name.span.lo, s.fields.last().map_or(s.name.span.hi, |f| f.ty.span.hi)),
-            Item::Enum(e) if e.generics.iter().any(|g| g.name.span == decl) => (e.name.span.lo, e.variants.last().map_or(e.name.span.hi, |v| v.name.span.hi + 200)),
-            _ => continue,
-        };
-        if within(lo, hi) {
-            return true;
+            Tok::LBrace => {
+                if let Some(s) = scopes.iter_mut().rev().find(|s| !s.2) {
+                    s.2 = true;
+                    s.1 = depth;
+                }
+                depth += 1;
+            }
+            Tok::RBrace => {
+                depth -= 1;
+                scopes.retain(|s| !(s.2 && s.1 >= depth));
+            }
+            Tok::Semi => {
+                if scopes.last().is_some_and(|s| !s.2 && s.1 == depth) {
+                    scopes.pop();
+                }
+            }
+            _ => {}
         }
     }
-    let _ = pd;
-    false
+    let mut out: Vec<String> = Vec::new();
+    for (names, ..) in scopes.iter().rev() {
+        for n in names {
+            if !out.contains(n) {
+                out.push(n.clone());
+            }
+        }
+    }
+    out
 }
 
 /// The modules a `use` can name: klc's built-in libraries and the .kl
@@ -1807,11 +1888,33 @@ fn complete_member(a: &Analysis, uri: &str, dot: usize, off: usize, target: Targ
     let text = a.text();
     let b = text.as_bytes();
     // The receiver as written, if it is a chain of names: `Board.switches`.
-    let mut cstart = dot;
+    // After written type arguments (`Stack.<i64>.`, milestone U's review,
+    // M4) the chain is the type's: they are skipped.
+    let mut cend = dot;
+    if dot > 0 && b[dot - 1] == b'>' {
+        let mut depth = 0;
+        for i in (0..dot).rev() {
+            match b[i] {
+                b'>' => depth += 1,
+                b'<' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        if i > 0 && b[i - 1] == b'.' {
+                            cend = i - 1;
+                        }
+                        break;
+                    }
+                }
+                b';' | b'{' | b'}' | b'(' | b')' | b'\n' => break,
+                _ => {}
+            }
+        }
+    }
+    let mut cstart = cend;
     while cstart > 0 && (is_ident(b[cstart - 1]) || b[cstart - 1] == b'.') {
         cstart -= 1;
     }
-    let mut chain: Vec<&str> = text[cstart..dot].split('.').collect();
+    let mut chain: Vec<&str> = text[cstart..cend].split('.').collect();
     // `Self.` in an `impl` block: its type's.
     let impl_ty = enclosing_impl(text, dot);
     if chain.first() == Some(&"Self")

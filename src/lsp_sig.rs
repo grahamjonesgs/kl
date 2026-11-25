@@ -141,7 +141,7 @@ fn fn_type_sig(a: &Analysis, name: &str, t: &Type) -> Option<SigInfo> {
 }
 
 /// The tokens of the text (comments left out), without the end.
-fn tokens(text: &str) -> Vec<Token> {
+pub(super) fn tokens(text: &str) -> Vec<Token> {
     let mut d = crate::diag::Diags::default();
     let mut t = lexer::lex(text, 0, &mut d);
     t.pop();
@@ -199,8 +199,40 @@ fn is_call(toks: &[Token], i: usize) -> bool {
     match i.checked_sub(1).map(|j| &toks[j].tok) {
         Some(Tok::Ident(_)) => !(i >= 2 && matches!(toks[i - 2].tok, Tok::Fn)),
         Some(Tok::RParen | Tok::RBracket) => true,
+        // `f.<T>(`: type arguments written (milestone U's review, M3).
+        Some(Tok::Gt | Tok::Shr) => type_args_dot(toks, i).is_some(),
         _ => false,
     }
+}
+
+/// For the `(` at `i` after `.<...>`: the index of that `.`, so that the
+/// callee's name is the token before it, as it is before a `(`.
+fn type_args_dot(toks: &[Token], i: usize) -> Option<usize> {
+    let mut depth = 0i64;
+    for j in (0..i).rev() {
+        match toks[j].tok {
+            Tok::Gt => depth += 1,
+            Tok::Shr => depth += 2,
+            Tok::Lt => {
+                depth -= 1;
+                if depth == 0 {
+                    return (j >= 2 && toks[j - 1].tok == Tok::Dot && matches!(toks[j - 2].tok, Tok::Ident(_))).then_some(j - 1);
+                }
+            }
+            Tok::Semi | Tok::LBrace | Tok::RBrace => return None,
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    None
+}
+
+/// Where the callee's tokens end for the call whose `(` is at `i`: `i`,
+/// or the `.` of `.<...>` before it.
+fn callee_open(toks: &[Token], i: usize) -> usize {
+    type_args_dot(toks, i).unwrap_or(i)
 }
 
 /// Probes of the text with the call at `open` closed, so that its item
@@ -270,7 +302,7 @@ fn sigs_in(a: &Analysis, toks: &[Token], open: usize, end: usize) -> Option<Vec<
                 let v = e.variants.get(i)?;
                 let ps: Vec<String> = v.fields.iter().map(|t| show(a, t)).collect();
                 let doc = a.index.enum_spans.get(eid).map_or(String::new(), |sp| doc_comment(a, *sp));
-                vec![build(&format!("{}.{}(", e.name, v.name), &ps, &format!(") -> {}", e.name), doc, None)]
+                vec![build(&format!("{}.{}(", e.name, v.name), &ps, &format!(") -> {}", show(a, &e.ty(eid))), doc, None)]
             }
             Def::Local(decl) => vec![fn_type_sig(a, name, &a.index.local(decl)?.ty)?],
             Def::Global(id) => vec![fn_type_sig(a, name, a.index.globals.get(id)?.ty.as_ref()?)?],
@@ -303,14 +335,15 @@ pub(super) fn signature_help(a: &Analysis, uri: &str, off: usize, target: &Targe
     }
     let Some((open, commas, closers)) = call_at(&toks, off) else { return Json::Null };
     // The callee: what ends just before the `(` (`is_call`).
-    let end = toks[open - 1].span.hi as usize;
-    let mut sigs = sigs_in(a, &toks, open, end);
+    let co = callee_open(&toks, open);
+    let end = toks[co - 1].span.hi as usize;
+    let mut sigs = sigs_in(a, &toks, co, end);
     if sigs.is_none() {
         for probe in probes(text, &toks, open, off, &closers) {
             let p = analyze(uri, &probe, *target, &a.open, &probe_context(a), a.program.clone());
             let ptoks = tokens(p.text());
             let Some(popen) = ptoks.iter().position(|t| t.span.lo == toks[open].span.lo && t.tok == Tok::LParen) else { continue };
-            sigs = sigs_in(&p, &ptoks, popen, end);
+            sigs = sigs_in(&p, &ptoks, callee_open(&ptoks, popen), end);
             if sigs.is_some() {
                 break;
             }

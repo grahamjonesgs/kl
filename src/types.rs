@@ -1585,6 +1585,12 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
                 let (b, t) = s.generic.as_ref().unwrap();
                 write_inst(out, b.name(), std::slice::from_ref(t), d, form);
             }
+            // A template (M2 of U's review) is written with its own
+            // parameters, as its fields name it: `Tree<T>`.
+            Some(s) if !sym && s.inst.is_none() && !s.params.is_empty() => {
+                let ps: Vec<Type> = s.params.iter().map(|&p| Type::Param(p)).collect();
+                write_inst(out, &s.name, &ps, d, form);
+            }
             Some(s) if !sym => out.push_str(&s.name),
             Some(s) if s.tuple => {
                 out.push('(');
@@ -1606,6 +1612,10 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
             },
         },
         Type::Enum(id) | Type::Tagged(id) => match d.enums.get(*id) {
+            Some(e) if !sym && e.generic.is_none() && e.inst.is_none() && !e.params.is_empty() => {
+                let ps: Vec<Type> = e.params.iter().map(|&p| Type::Param(p)).collect();
+                write_inst(out, &e.name, &ps, d, form);
+            }
             Some(e) if !sym => out.push_str(&e.name),
             Some(e) => match (&e.generic, &e.inst) {
                 (Some((b, args)), _) => write_inst(out, b.name(), args, d, form),

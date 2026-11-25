@@ -2103,7 +2103,15 @@ impl FnChecker<'_> {
         if crate::types::has_param(&t, &d) {
             let k = match (op, &t, field) {
                 (ast::LayoutOp::OffsetOf, Type::Struct(sid), Some(f)) => match self.g.structs[*sid].fields.iter().position(|(n, _)| *n == f.name) {
-                    Some(k) => Some(k),
+                    Some(k) => {
+                        // For the editor: hover and definition on the field,
+                        // the template's (an instance's isn't declared).
+                        if !self.g.structs[*sid].tuple {
+                            let tmpl = self.g.structs[*sid].inst.as_ref().map_or(*sid, |(tm, _)| *tm);
+                            crate::ide::use_(f.span, crate::ide::Def::Field(tmpl, k));
+                        }
+                        Some(k)
+                    }
                     None => {
                         self.diags.push(Diag::error(f.span, format!("struct `{}` has no field `{}`", self.g.structs[*sid].name, f.name)));
                         return err_expr(span);
