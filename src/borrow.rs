@@ -950,11 +950,11 @@ impl<'a> Builder<'a> {
                 self.user_op(&[l, r], None, e.span, &name);
                 None
             }
-            H::Order(_, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialOrd], [&**l].into_iter(), "`<`") => {
+            H::Order(_, l, r) | H::Cmp(_, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialOrd], [&**l].into_iter(), "`<`") => {
                 self.user_op(&[l, r], None, e.span, &name);
                 None
             }
-            H::Equal(_, l, r) | H::Order(_, l, r) => {
+            H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => {
                 // Both sides are read when they are compared, after the
                 // right one runs: the left one is held until then.
                 if self.view_like(&l.ty) {
@@ -2193,6 +2193,8 @@ fn drop_warning(prog: &Program, d: Diag, p: usize) -> Diag {
     let d = d.fix(format!("add the bound `{n}: Copy`"), vec![(Span { lo: pd.decl.hi, hi: pd.decl.hi }, edit)]);
     d.note(Some(prog.params[p].span), format!("`{n}` isn't `Copy`, so for {} that owns memory (a String, a `[dyn]` array) this leaks", crate::names::a_code(n)))
         .help(format!("return or store it, give it back to the caller, or require `{n}: Copy`"))
+        // Milestone W (plan §25.6): the deep drop.
+        .help("`drop(x)` frees a value and everything it owns")
 }
 
 /// The drop warning (milestone U, D23): the locals, parameters and

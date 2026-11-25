@@ -46,6 +46,9 @@ pub struct Program {
     pub reached: Vec<bool>,
     /// The traits and their implementations (milestone W).
     pub traits: crate::types::Traits,
+    /// The functions the lowering's helpers call for the program's
+    /// implementations (milestone W, mono.rs): (trait, method, type).
+    pub impl_fns: std::collections::HashMap<(crate::types::TraitId, usize, Type), FuncId>,
 }
 
 /// A `test fn` (milestone P).
@@ -621,6 +624,10 @@ pub enum ExprKind {
     /// `drop(x)` (milestone W, plan §25.6): `x` moved, its `Drop`s run and
     /// everything it owns freed, deep.
     Drop(Box<Expr>),
+    /// `a.partial_cmp(&b)` (false: an `Option<cmp.Ordering>`) or
+    /// `a.cmp(&b)` (true: a `cmp.Ordering`) of a built-in or derived
+    /// order (milestone W): the type's comparison function.
+    Cmp(bool, Box<Expr>, Box<Expr>),
     /// `take(p)`: the value `p` points to, leaving the type's zero value
     /// there (null, `[]`, an empty String, zero).
     Take(Box<Expr>),

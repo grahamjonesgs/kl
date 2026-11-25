@@ -1,0 +1,42 @@
+// lldb on trait code (tests/debug/mod.rs `lldb_traits`): an `impl`'s
+// method by name (`b Shape<Square>.area`), a module's type's
+// (`Shape<geo.Point>.area`), a line of a provided body hit by two
+// instances, `bt` through a trait call.
+use geo;
+
+trait Shape {
+    fn area(self) -> i64;
+    fn twice(self) -> i64 {
+        self.area() * 2 // provided body
+    }
+}
+
+struct Square {
+    side: i64,
+}
+
+impl Shape for Square {
+    fn area(self) -> i64 {
+        self.side * self.side
+    }
+}
+
+impl Shape for geo.Point {
+    fn area(self) -> i64 {
+        self.x * self.y
+    }
+}
+
+fn total<T: Shape>(x: *const T) -> i64 {
+    x.twice()
+}
+
+fn main() {
+    let s = Square { side: 3 };
+    let p = geo.Point { x: 2, y: 5 };
+    let a = total(&s);
+    let b = total(&p);
+    print(a, " ", b, "\n"); // stop
+}
+
+// out: 18 20

@@ -1,0 +1,54 @@
+// Milestone W: views through traits' methods (plan §25.10): a method may
+// return a view of its receiver, which the caller holds as a loan of it;
+// a type parameter reaches only what its bounds' methods can give, so
+// `find` may return a view of `k`, its one view parameter that can.
+
+trait Named {
+    fn name(self) -> str;
+}
+
+trait First {
+    fn first(self) -> *const i64;
+}
+
+struct Item { label: String, vals: [dyn]i64 }
+
+impl Named for Item {
+    fn name(self) -> str {
+        self.label
+    }
+}
+
+impl First for Item {
+    fn first(self) -> *const i64 {
+        &self.vals[0]
+    }
+}
+
+struct Stack<T> { items: [dyn]T }
+
+fn find<T: Named>(s: *const Stack<T>, k: *const i64) -> *const i64 {
+    if s.items.len == 0 { k } else { k }
+}
+
+fn label<T: Named>(x: *const T) -> str {
+    x.name()
+}
+
+fn main() {
+    var vals: [dyn]i64 = [];
+    append(&vals, 7, 8);
+    let it = Item { label: format("box"), vals: vals };
+    let n = it.name();
+    let f = it.first();
+    print(n, " ", *f, " ", label(&it), "\n");
+    let s: Stack<Item> = Stack { items: [] };
+    let k = 42;
+    print(*find(&s, &k), "\n");
+    free(it.label);
+    free(it.vals);
+    free(s.items);
+}
+
+// out: box 7 box
+// out: 42

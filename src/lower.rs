@@ -3244,6 +3244,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             }
             H::Alloc(n) => self.alloc(n.as_deref(), &e.ty, e.span),
             H::Drop(_) => unreachable!("`drop` is lowered from W3c on"),
+            H::Cmp(..) => unreachable!("comparisons are lowered from W3b on"),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
@@ -3856,7 +3857,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::StructLit(fields) => fields.iter().map(|(_, x)| x).collect(),
             H::Slice(b, lo, hi, _) => [Some(&**b), lo.as_deref(), hi.as_deref()].into_iter().flatten().collect(),
             H::ForRange(_, lo, hi, _, _) => vec![lo, hi],
-            H::Equal(_, l, r) | H::Order(_, l, r) => vec![l, r],
+            H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => vec![l, r],
             H::ForEach(_, seq, _) => vec![seq],
             H::RegWait(w) => w.old.iter().chain(w.within.iter().map(|(t, _, _)| t)).collect(),
             _ => vec![],

@@ -74,8 +74,15 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         return;
     }
     let roots: Vec<FuncId> = (0..prog.funcs.len()).filter(|&i| prog.funcs[i].tparams.is_empty()).collect();
+    // A non-generic trait `impl`'s methods (milestone W): named from the
+    // `impl`, `Trait<Type>.m`.
+    for id in 0..prog.funcs.len() {
+        if prog.funcs[id].trait_decl.is_some() && prog.funcs[id].tparams.is_empty() && prog.funcs[id].sym.is_none() {
+            prog.funcs[id].sym = traits::trait_fn_names(prog, id, &[]);
+        }
+    }
     let first = prog.funcs.len();
-    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new() };
+    let mut m = Mono { insts: HashMap::new(), todo: roots.into_iter().collect(), made_by: HashMap::new(), builtins: HashMap::new() };
     // The top-level variables' values first (a function's name is a
     // constant, `let F: fn(i64, i64) -> i64 = max;`): their instances are
     // made by the variable (the review's M1).
@@ -146,7 +153,7 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
                 bad.push((e.span, "a block's type still has a type parameter".into()));
             }
             match &e.kind {
-                H::Equal(_, a, _) if scalar(&a.ty) => bad.push((e.span, "an `H::Equal` of scalars".into())),
+                H::Equal(_, a, _) if scalar(&a.ty) && crate::types::user_impl_of(&a.ty, crate::types::TraitId::PartialEq, &d).is_none() => bad.push((e.span, "an `H::Equal` of scalars".into())),
                 H::Order(_, a, _) if a.ty.is_int() || a.ty == Type::F64 => bad.push((e.span, "an `H::Order` of scalars".into())),
                 H::LayoutOf(..) => bad.push((e.span, "an `H::LayoutOf` left".into())),
                 H::Call(_, ts, _) | H::FuncRef(_, ts) if !ts.is_empty() => bad.push((e.span, "a call with type arguments left".into())),
@@ -243,6 +250,9 @@ struct Mono {
     todo: VecDeque<FuncId>,
     /// Each instance: the function and the call that first made it.
     made_by: HashMap<FuncId, (By, Span)>,
+    /// The functions made for built-in implementations used as values
+    /// (milestone W): `PartialEq<i64>.eq`.
+    builtins: HashMap<(FuncId, Vec<Type>), FuncId>,
 }
 
 /// What made an instance: a function's body or a top-level variable's
@@ -259,6 +269,8 @@ impl Mono {
     fn calls_in(&mut self, prog: &mut Program, walk: &mut dyn FnMut(&mut dyn FnMut(&mut Expr)), at: By, diags: &mut Diags) {
         let mut f = |e: &mut Expr, prog: &mut Program, diags: &mut Diags| {
             let span = e.span;
+            // A trait's method (milestone W): resolved for its `Self`.
+            self.resolve_trait_call(prog, e);
             match &mut e.kind {
                 H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => {
                     let ts = std::mem::take(targs);
@@ -307,7 +319,13 @@ impl Mono {
         walk_block_mut(&mut f.body, &mut |e| subst_expr(e, &map, &d, &mut errors));
         f.body.ty = crate::types::subst(&f.body.ty, &map, d);
         let shown = inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Shown);
-        let sym = (instance_symbol(&f.name, f.impl_tparams, &targs, &d), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol));
+        // A trait `impl`'s method or a provided body (milestone W):
+        // `Trait<Type>.m`.
+        let sym = match traits::trait_fn_names(prog, g, &targs) {
+            Some(s) => s,
+            None => (instance_symbol(&f.name, f.impl_tparams, &targs, &d), inst_name(&f.name, f.impl_tparams, &targs, &d, Form::Symbol)),
+        };
+        let shown = if f.name.contains('#') || crate::types::trait_method_of(g, &d).is_some() { sym.1.clone() } else { shown };
         f.tparams = Vec::new();
         f.inst = Some((g, targs.clone()));
         f.sym = Some(sym);
@@ -470,6 +488,11 @@ fn blocks_of(e: &mut Expr) -> Vec<&mut Block> {
     }
 }
 
+/// A C-like enum whose order is derived (milestone W): its value's.
+fn derived_c_enum(t: &Type, d: &Defs) -> bool {
+    matches!(t, Type::Enum(_)) && crate::types::user_impl_of(t, crate::types::TraitId::PartialOrd, d).is_some_and(|i| d.traits.impls[i].derived)
+}
+
 /// Is a value of type `t` compared as a scalar (check.rs `equality`)?
 fn scalar(t: &Type) -> bool {
     t.is_int() || matches!(t, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::Enum(_) | Type::F64)
@@ -483,8 +506,8 @@ fn normalize(e: &mut Expr, d: &Defs, errors: &mut Vec<Diag>) {
     let span = e.span;
     let kind = std::mem::replace(&mut e.kind, H::Bool(false));
     e.kind = match kind {
-        H::Equal(ne, a, b) if scalar(&a.ty) => H::Binary(if ne { crate::ast::BinOp::Ne } else { crate::ast::BinOp::Eq }, a, b),
-        H::Order(op, a, b) if a.ty.is_int() || a.ty == Type::F64 => H::Binary(op, a, b),
+        H::Equal(ne, a, b) if scalar(&a.ty) && crate::types::user_impl_of(&a.ty, crate::types::TraitId::PartialEq, d).is_none() => H::Binary(if ne { crate::ast::BinOp::Ne } else { crate::ast::BinOp::Eq }, a, b),
+        H::Order(op, a, b) if a.ty.is_int() || a.ty == Type::F64 || a.ty == Type::Bool || derived_c_enum(&a.ty, d) => H::Binary(op, a, b),
         H::LayoutOf(op, t, k) => {
             let (size, align) = crate::types::size_align(&t, d);
             let v = match (op, &t, k) {
@@ -564,7 +587,7 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
         }
         H::StructLit(fs) => fs.iter_mut().for_each(|(_, x)| walk_expr_mut(x, f)),
         H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter_mut().for_each(|x| walk_expr_mut(x, f)),
-        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Swap(a, b) => {
+        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Cmp(_, a, b) | H::Swap(a, b) => {
             walk_expr_mut(a, f);
             walk_expr_mut(b, f);
         }
@@ -632,6 +655,10 @@ pub fn walk_expr_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
     }
     f(e);
 }
+
+#[path = "mono_traits.rs"]
+mod traits;
+pub use traits::{builtin_op, resolve_method, Resolved};
 
 #[cfg(test)]
 #[path = "generics_tests.rs"]

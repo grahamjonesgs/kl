@@ -1,0 +1,215 @@
+//! Trait calls in monomorphization (milestone W, plan §25.11): each call
+//! of a trait's method on a concrete `Self` resolves to one function (the
+//! `impl`'s method, the provided body's instance) or to the built-in
+//! operation; the functions the lowering's helpers call for the program's
+//! implementations (equality, ordering, printing, clone, drop) are made
+//! and recorded (`Program::impl_fns`).
+
+use super::*;
+use crate::types::{TraitId, Type};
+
+/// What a call of a trait's method on a concrete `Self` is.
+pub enum Resolved {
+    /// A function, with its type arguments (the `impl`'s, from `Self`'s
+    /// head, then the method's own), or the trait's own declaration (a
+    /// provided body) with the call's.
+    Func(FuncId, Vec<Type>),
+    /// klc's operation (the prelude's built-in implementation).
+    Builtin,
+}
+
+/// The method `mi` of trait `t` for `Self` = `targs[0]` (the one function
+/// the checker and mono.rs share, plan §25.11 `resolve_method`).
+pub fn resolve_method(prog: &Program, t: TraitId, mi: usize, targs: &[Type]) -> Resolved {
+    let d = prog.defs();
+    let st = &targs[0];
+    let decl = prog.traits.defs[t.0].methods[mi].func;
+    let own = &targs[1..];
+    if let Some(h) = crate::types::head_of(st, &d)
+        && let Some(&i) = prog.traits.table.get(&(t, h))
+    {
+        let im = &prog.traits.impls[i];
+        if let Some(f) = im.methods.get(mi).copied().flatten() {
+            let mut args = crate::names::head_args(st, &d);
+            args.truncate(im.params.len());
+            args.extend(own.iter().cloned());
+            return Resolved::Func(f, args);
+        }
+        // A derived order's `partial_cmp`/`cmp`: klc's comparison.
+        if im.derived && !prog.traits.defs[t.0].methods[mi].provided {
+            return Resolved::Builtin;
+        }
+        return Resolved::Func(decl, targs.to_vec());
+    }
+    let m = &prog.traits.defs[t.0].methods[mi];
+    // The prelude's built-in implementations: the operations; `max`,
+    // `min` and `clamp` their provided bodies.
+    if t.prelude() && (!m.provided || matches!(m.name.as_str(), "ne" | "lt" | "le" | "gt" | "ge")) {
+        return Resolved::Builtin;
+    }
+    Resolved::Func(decl, targs.to_vec())
+}
+
+/// The built-in operation a call of the prelude's method `name` of trait
+/// `t` on `Self` = `st` is, with the call's arguments (the receiver, a
+/// `*const Self`, first): `*a == *b`, `*a < *b`, the comparison, `clone`,
+/// printing to the formatter.
+pub fn builtin_op(prog: &Program, t: TraitId, name: &str, st: &Type, mut args: Vec<Expr>, ty: Type, span: Span) -> Expr {
+    use crate::ast::BinOp;
+    let ex = |kind, ty| Expr { kind, ty, span };
+    let deref = |x: Expr| Expr { kind: H::Deref(Box::new(x)), ty: st.clone(), span };
+    let d = prog.defs();
+    let scalar = st.is_int() || matches!(st, Type::Bool | Type::Ptr(..) | Type::Fn(..) | Type::F64) || (matches!(st, Type::Enum(_)) && crate::types::user_impl_of(st, TraitId::PartialEq, &d).is_none());
+    let ordered_scalar = st.is_int() || matches!(st, Type::Bool | Type::F64) || (matches!(st, Type::Enum(_)) && crate::types::user_impl_of(st, TraitId::PartialOrd, &d).is_some_and(|i| prog.traits.impls[i].derived));
+    match (t, name) {
+        (TraitId::PartialEq, "eq" | "ne") => {
+            let b = deref(args.pop().unwrap());
+            let a = deref(args.pop().unwrap());
+            let ne = name == "ne";
+            if scalar {
+                ex(H::Binary(if ne { BinOp::Ne } else { BinOp::Eq }, Box::new(a), Box::new(b)), Type::Bool)
+            } else {
+                ex(H::Equal(ne, Box::new(a), Box::new(b)), Type::Bool)
+            }
+        }
+        (_, "lt" | "le" | "gt" | "ge") => {
+            let op = match name {
+                "lt" => BinOp::Lt,
+                "le" => BinOp::Le,
+                "gt" => BinOp::Gt,
+                _ => BinOp::Ge,
+            };
+            let b = deref(args.pop().unwrap());
+            let a = deref(args.pop().unwrap());
+            if ordered_scalar { ex(H::Binary(op, Box::new(a), Box::new(b)), Type::Bool) } else { ex(H::Order(op, Box::new(a), Box::new(b)), Type::Bool) }
+        }
+        (_, "partial_cmp" | "cmp") => {
+            let b = deref(args.pop().unwrap());
+            let a = deref(args.pop().unwrap());
+            ex(H::Cmp(name == "cmp", Box::new(a), Box::new(b)), ty)
+        }
+        (TraitId::Clone, "clone") => {
+            let a = deref(args.pop().unwrap());
+            ex(H::Clone(Box::new(a)), st.clone())
+        }
+        (TraitId::Debug | TraitId::Display, "fmt") => {
+            let f = args.pop().unwrap();
+            let a = deref(args.pop().unwrap());
+            ex(H::Print(vec![f, a], crate::hir::PrintTo::Formatter(t == TraitId::Debug)), Type::Unit)
+        }
+        _ => unreachable!("no built-in `{name}` of trait {t:?}"),
+    }
+}
+
+impl Mono {
+    /// A call (or function value) of a trait's method in a body being
+    /// made concrete: the function its `Self` resolves to (with its type
+    /// arguments, made an instance by the caller), or the built-in
+    /// operation in its place (plan §25.11). No `Self` holds a parameter
+    /// here: templates are never walked, only their instances.
+    pub(super) fn resolve_trait_call(&mut self, prog: &mut Program, e: &mut Expr) {
+        let (g, targs) = match &e.kind {
+            H::Call(g, targs, _) | H::FuncRef(g, targs) if !targs.is_empty() => (*g, targs.clone()),
+            _ => return,
+        };
+        let Some((t, mi)) = crate::types::trait_method_of(g, &prog.defs()) else { return };
+        if crate::types::has_param(&targs[0], &prog.defs()) {
+            return;
+        }
+        match resolve_method(prog, t, mi, &targs) {
+            Resolved::Func(f, args) => match &mut e.kind {
+                H::Call(g, ts, _) | H::FuncRef(g, ts) => {
+                    *g = f;
+                    *ts = args;
+                }
+                _ => unreachable!(),
+            },
+            Resolved::Builtin => {
+                let name = prog.traits.defs[t.0].methods[mi].name.clone();
+                match std::mem::replace(&mut e.kind, H::Bool(false)) {
+                    H::Call(_, _, args) => *e = builtin_op(prog, t, &name, &targs[0], args, e.ty.clone(), e.span),
+                    H::FuncRef(..) => {
+                        let f = self.builtin_fn(prog, g, t, &name, targs.clone());
+                        e.kind = H::FuncRef(f, Vec::new());
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
+
+    /// A function for a built-in implementation's method used as a value
+    /// (`PartialEq.eq` at `i64`), made once (plan §25.11).
+    fn builtin_fn(&mut self, prog: &mut Program, decl: FuncId, t: TraitId, name: &str, targs: Vec<Type>) -> FuncId {
+        if let Some(&f) = self.builtins.get(&(decl, targs.clone())) {
+            return f;
+        }
+        let d = prog.defs();
+        let tmpl = &prog.funcs[decl];
+        let map: Vec<(crate::types::ParamId, Type)> = tmpl.tparams.iter().copied().zip(targs.iter().cloned()).collect();
+        let locals: Vec<crate::hir::Local> = tmpl.params.iter().map(|&p| crate::hir::Local { ty: crate::types::subst(&tmpl.locals[p].ty, &map, d), ..tmpl.locals[p].clone() }).collect();
+        let ret = crate::types::subst(&tmpl.ret, &map, d);
+        let span = tmpl.span;
+        let args: Vec<Expr> = locals.iter().enumerate().map(|(i, l)| Expr { kind: H::Local(i), ty: l.ty.clone(), span }).collect();
+        let body = builtin_op(prog, t, name, &targs[0], args, ret.clone(), span);
+        let sym = trait_fn_names(prog, decl, &targs);
+        let f = crate::hir::Func {
+            name: tmpl.name.clone(),
+            params: (0..locals.len()).collect(),
+            ret: ret.clone(),
+            locals,
+            body: Block { stmts: Vec::new(), tail: Some(Box::new(body)), ty: ret },
+            span,
+            end: tmpl.end,
+            abi: crate::ast::FnAbi::Kl,
+            variadic: false,
+            tparams: Vec::new(),
+            impl_tparams: 0,
+            inst: Some((decl, targs.clone())),
+            sym,
+            trait_decl: None,
+        };
+        let id = prog.funcs.len();
+        prog.funcs.push(f);
+        self.builtins.insert((decl, targs), id);
+        id
+    }
+}
+
+/// The names of a trait `impl`'s method (`g` its template) or of a provided
+/// body's instance (`g` the trait's declaration) for `targs` (milestone W,
+/// plan §25.11, WD17): its symbol, `"kl::Shape<Square>.area"` (the trait's
+/// module in front: one implementation per (trait, type) makes it
+/// unique), and its debug name, `Shape<Square>.area`.
+pub fn trait_fn_names(prog: &Program, g: FuncId, targs: &[Type]) -> Option<(String, String)> {
+    let d = prog.defs();
+    let f = &prog.funcs[g];
+    let (t, mi, st, own) = match f.trait_decl {
+        Some(decl) => {
+            let (t, mi) = crate::types::trait_method_of(decl, &d)?;
+            let im = prog.traits.impls.iter().find(|im| im.methods.get(mi).copied().flatten() == Some(g))?;
+            let map: Vec<(crate::types::ParamId, Type)> = im.params.iter().copied().zip(targs.iter().cloned()).collect();
+            let st = crate::types::subst(&im.ty, &map, d);
+            (t, mi, st, targs.get(im.params.len()..).unwrap_or(&[]).to_vec())
+        }
+        None => {
+            let (t, mi) = crate::types::trait_method_of(g, &d)?;
+            (t, mi, targs.first()?.clone(), targs[1..].to_vec())
+        }
+    };
+    let key = &prog.traits.defs[t.0].name;
+    let (module, local) = match key.split_once('.') {
+        Some((m, n)) if !crate::modules::internal(m) => (Some(m), n),
+        Some((_, n)) => (None, n),
+        None => (None, key.as_str()),
+    };
+    let m = &prog.traits.defs[t.0].methods[mi].name;
+    let ty = crate::types::type_name(&st, d, Form::Symbol);
+    let own = if own.is_empty() { String::new() } else { format!("<{}>", own.iter().map(|x| crate::types::type_name(x, d, Form::Symbol)).collect::<Vec<_>>().join(",")) };
+    let shown = format!("{}<{ty}>.{m}{own}", crate::modules::shown_key(key));
+    let sym = match module {
+        Some(md) => format!("\"kl.{md}::{local}<{ty}>.{m}{own}\""),
+        None => format!("\"kl::{local}<{ty}>.{m}{own}\""),
+    };
+    Some((sym, shown))
+}

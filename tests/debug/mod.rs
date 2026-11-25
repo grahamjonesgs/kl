@@ -472,6 +472,54 @@ pub fn lldb_generics(out_dir: &Path) -> Result<(), String> {
     in_order(&out, &expect)
 }
 
+/// lldb on trait code (milestone W, plan §25.13): an `impl`'s method by
+/// its name `Trait<Type>.m`, a module's type's, a provided body's line hit
+/// by two instances, `bt` through a trait call, a value in an `impl`.
+pub fn lldb_traits(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/traits");
+    let exe = out_dir.join("traits.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        "b Shape<Square>.area".into(),
+        "b Shape<geo.Point>.area".into(),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "provided body")),
+        "run".into(),
+        "bt".into(),
+        "frame variable *self".into(),
+        "continue".into(),
+        "continue".into(),
+        "bt".into(),
+        "continue".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "Breakpoint 1: where = traits.lldb-pc`Shape<Square>.area",
+        "Breakpoint 2: where = traits.lldb-pc`Shape<geo.Point>.area",
+        "Breakpoint 3: 2 locations.",
+        "stop reason = breakpoint 3.1",
+        "`Shape<Square>.twice(self=",
+        "`total<Square>(x=",
+        "`kl.main at main.kl:",
+        "(Square) *self = (side = 3)",
+        "stop reason = breakpoint 1.1",
+        "stop reason = breakpoint 3.2",
+        "`Shape<geo.Point>.twice(self=",
+        "stop reason = breakpoint 2.1",
+        "exited with status = 0",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let out = lldb(&script, out_dir, "traits")?;
+    in_order(&out, &expect)
+}
+
 /// lldb on `Option` and `Result` (milestone O): tests/debug/option/main.kl
 /// has some of each; kl_lldb.py's tagged-union formatter shows them as
 /// their variant and value (`Some(3)`, `None`, `Ok(42)`, `Err(Bad)`,

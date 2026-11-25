@@ -405,7 +405,7 @@ pub fn children(e: &hir::Expr) -> Vec<Child<'_>> {
         H::Append(p, xs) => std::iter::once(E(p)).chain(xs.iter().map(E)).collect(),
         H::StructLit(fs) => fs.iter().map(|(_, x)| E(x)).collect(),
         H::ArrayLit(xs) | H::Call(_, _, xs) | H::Variant(_, _, xs) | H::Print(xs, _) | H::FloatOp(_, xs) => xs.iter().map(E).collect(),
-        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
+        H::Binary(_, a, b) | H::Index(a, b) | H::Equal(_, a, b) | H::Order(_, a, b) | H::Cmp(_, a, b) | H::Swap(a, b) => vec![E(a), E(b)],
         H::Atomic(_, p, args, _) => std::iter::once(E(p)).chain(args.iter().map(E)).collect(),
         H::CallIndirect(f, xs) => std::iter::once(E(f)).chain(xs.iter().map(E)).collect(),
         H::RegWait(w) => {

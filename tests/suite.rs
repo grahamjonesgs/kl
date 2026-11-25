@@ -2091,6 +2091,8 @@ fn main() {
         let d2 = d.clone();
         jobs.push(("debug: lldb on generic code (tests/debug/generics)".into(), Box::new(move || debug::lldb_generics(&d2))));
         let d2 = d.clone();
+        jobs.push(("debug: lldb on trait code (tests/debug/traits)".into(), Box::new(move || debug::lldb_traits(&d2))));
+        let d2 = d.clone();
         jobs.push(("debug: lldb on tuples (tests/debug/tuple)".into(), Box::new(move || debug::lldb_tuple(&d2))));
         let d2 = d.clone();
         jobs.push(("debug: lldb on `x @ p` bindings (tests/debug/patterns)".into(), Box::new(move || debug::lldb_patterns(&d2))));

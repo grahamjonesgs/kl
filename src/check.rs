@@ -300,35 +300,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         })
         .collect();
     let g_mods = g.mods.clone();
-    let trait_fns: Vec<usize> = (0..g.funcs.len()).filter(|&f| g.funcs[f].trait_fn.is_some()).collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits };
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default() };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
     }
     hidden_names(diags);
     if diags.has_errors() {
-        return None;
-    }
-    let mods = &g_mods;
-    let trait_fns = &trait_fns;
-    // Trait code (milestone W) is compiled from W3 on: the program's
-    // `impl`s, derives, and calls of trait methods or `drop`.
-    let user = |m: usize| {
-        let mi = &mods.list[m];
-        !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
-    };
-    let mut w3: Option<Span> = prog.traits.impls.iter().find(|im| user(im.module)).map(|im| im.span);
-    for f in prog.funcs.iter().filter(|f| f.tparams.is_empty() || user(mods.at(f.span.lo))) {
-        crate::own::walk_block(&f.body, &mut |e| {
-            let trait_call = matches!(&e.kind, H::Call(c, ..) | H::FuncRef(c, _) if prog.funcs.get(*c).is_some_and(|s| s.trait_decl.is_some() || trait_fns.contains(c) || !user(mods.at(s.span.lo)) && !s.tparams.is_empty()));
-            if w3.is_none() && (trait_call || matches!(e.kind, H::Drop(_))) {
-                w3 = Some(e.span);
-            }
-        }, &mut |_| {});
-    }
-    if let Some(at) = w3 {
-        diags.push(Diag::error(at, "trait code is compiled from W3 on: traits are checked, not yet built"));
         return None;
     }
     // The instances of generic code (milestone U, mono.rs).
@@ -339,6 +317,24 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // What the build reaches, which lower.rs lowers (milestone U).
     prog.reached = crate::mono::reached(&prog, opts.test);
+    // Milestone W, W3a: what the lowering can't build yet is refused.
+    let user = |m: usize| {
+        let mi = &g_mods.list[m];
+        !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
+    };
+    let mut w3: Option<Span> = prog.traits.impls.iter().find(|im| user(im.module) && im.trait_.prelude()).map(|im| im.span);
+    for (i, f) in prog.funcs.iter().enumerate().filter(|(i, _)| prog.reached[*i]) {
+        let _ = i;
+        crate::own::walk_block(&f.body, &mut |e| {
+            if w3.is_none() && matches!(e.kind, H::Drop(_) | H::Cmp(..) | H::Print(_, hir::PrintTo::Formatter(_))) {
+                w3 = Some(e.span);
+            }
+        }, &mut |_| {});
+    }
+    if let Some(at) = w3 {
+        diags.push(Diag::error(at, "this trait code is compiled from W3b on: the prelude's implementations, `drop` and `Formatter` aren't built yet"));
+        return None;
+    }
     Some(prog)
 }
 
@@ -1125,7 +1121,7 @@ fn operands_diverge(e: &hir::Expr) -> bool {
         H::Append(p, args) => never(p) || args.iter().any(never),
         // Only the left operand of `&&` and `||` always runs.
         H::Binary(BinOp::LogAnd | BinOp::LogOr, l, _) => never(l),
-        H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) => never(l) || never(r),
+        H::Binary(_, l, r) | H::Index(l, r) | H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => never(l) || never(r),
         H::Call(_, _, args) | H::Print(args, _) | H::ArrayLit(args) | H::Variant(_, _, args) | H::FloatOp(_, args) => args.iter().any(never),
         H::CallIndirect(f, args) => never(f) || args.iter().any(never),
         H::Match(x, _) => never(x),
@@ -6707,7 +6703,7 @@ fn consuming_reads(e: &hir::Expr, g: &Globals, out: &mut Vec<(RegId, Span)>) {
             out.extend(most_per_reg(ways));
         }
         H::Return(Some(x)) | H::Break(_, Some(x)) => go(x),
-        H::Equal(_, l, r) | H::Order(_, l, r) => {
+        H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => {
             go(l);
             go(r);
         }
@@ -6757,7 +6753,7 @@ fn interrupt_only(e: &hir::Expr, g: &Globals, shared: &mut bool) -> bool {
         H::Binary(_, l, r) => go(l) && go(r),
         // `==` on values in variables (arrays and structs: no pointers
         // behind them) and literals.
-        H::Equal(_, l, r) | H::Order(_, l, r) => !has_view(&l.ty, g) && !has_view(&r.ty, g) && go(l) && go(r),
+        H::Equal(_, l, r) | H::Order(_, l, r) | H::Cmp(_, l, r) => !has_view(&l.ty, g) && !has_view(&r.ty, g) && go(l) && go(r),
         H::ArrayLit(xs) | H::FloatOp(_, xs) => xs.iter().all(go),
         H::StructLit(fs) => fs.iter().all(|(_, x)| go(x)),
         H::Str(_) => true,
@@ -7749,7 +7745,7 @@ impl Facts<'_> {
                 self.expr(a);
                 self.expr(b);
             }
-            H::Order(_, a, b) => {
+            H::Order(_, a, b) | H::Cmp(_, a, b) => {
                 self.user_op(&[crate::types::TraitId::PartialOrd], &a.ty);
                 self.expr(a);
                 self.expr(b);
