@@ -10434,5 +10434,13 @@ tests/lsp/drop_fixes/views.kl, tests/fail/fixes_review_self_bound,
 three unit tests (`quick_fix_self_trait_fn_bound`,
 `automatic_traits_refused_type`, the applied-fix test's new program).
 Counts: `cargo test` 5722/5722 and 114 unit tests, debug and release;
-editors/vscode-test 62 + 13 unit, 53 end to end, all passing. The board kits: still X10's, not rebuilt
-(the supervisor's board run holds them).
+editors/vscode-test 62 + 13 unit, 53 end to end, all passing. The board kits rebuilt from 891741f and run on the board: Linux 646/646
+normal and checked, the board's klc 89/89, bare metal 10/11 normal and
+checked (reaction needs a person), board-check --boot 17 PASS; /usr/bin/klc
+on the board updated. (An earlier run on X10's kits: Linux 642/642 normal
+and checked, the board's klc 89/89, bare metal 10/11.) The verification of
+X16-X18: N1-N3 fixed, N4 mostly; two NITs: R1 (a doc comment in borrow.rs)
+fixed in X20; **R2 open**: klc doc's "Automatic" list is still wrong for a
+type that holds a type klc refuses at its declaration (`struct A { e:
+Ex<i64> }`, `Ex` growing without end), only in programs `klc build`
+refuses. Merged 47933bd (2026-11-25).
