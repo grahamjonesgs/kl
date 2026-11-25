@@ -93,13 +93,27 @@ one target and wrong for another.
   devices, registers and register fields. A module's items (chapter 12) open
   in the module's file, and the registers of `use board;` in a read-only
   copy of klc's built-in `lib/board.kl`.
-- **Go to implementation** (Ctrl+F12) on a trait, or on one of its
-  methods (in the trait, or at a call), lists every `impl` of it, and for
-  `PartialOrd` and `Ord` the types that derive them (chapter 11). Go to
-  definition on a call `p.area()` of a known type goes to the `impl`'s
-  method (or the provided body), on a bounded `t.area()` in generic code
-  to the trait's declaration, and on `==`, `<` or `print` of a type with
-  its own `impl` to that `impl`.
+- **Go to implementation** (Ctrl+F12, chapter 11): on a trait (its
+  name, a bound, an `impl` header) it lists every `impl` of it, and the
+  `#[derive(...)]` of each type that derives it (`PartialOrd`, `Ord`); on
+  one of a trait's methods (in the trait, or at a call `t.area()` in
+  generic code) each `impl`'s method; at a call on a known type
+  (`s.area()`, `Shape.area(&r)`) the method that answers it: the
+  `impl`'s, the trait's provided body, or the derive; on a method's name
+  in an `impl`, the trait's declaration of it. Go to definition on a call
+  of a known type goes to the `impl`'s method (or to the trait's
+  declaration when its provided body answers, or Kl itself, as for
+  `x.max(y)` on an `i64`), on a bounded `t.area()` in generic code to the
+  trait's declaration, and on a prelude trait (`T: PartialEq`, `impl
+  Display`) to its declaration in a copy of klc's `lib/prelude.kl`. On an
+  operation that runs a type's own `impl` (the operator of `==`, `!=`,
+  `<`, `<=`, `>`, `>=`; the name of `print`, `format`, `append` to a
+  String, `f.write`, `f.write_debug`, `clone`, `drop`), go to definition
+  and go to implementation open the function it runs (`eq`, `lt` or
+  `partial_cmp`, `fmt`, `clone`, `drop`), or the `#[derive(PartialOrd)]`
+  of a derived order; this is for a value whose own type has the `impl`
+  (not a field of it), outside generic code. Find references on such a
+  function (an `impl`'s `eq` or `fmt`) lists those operations too.
 - **Completion** offers the names in scope (locals, functions, types,
   devices), the built-in functions, types (`Option`, `Result` too), the
   variants `Some`, `None`, `Ok`, `Err`, and keywords. After a `.` it
@@ -220,20 +234,51 @@ renames a type parameter within its item; the light bulb adds a missing
 bound where the parameter is declared (`T` to `T: PartialEq`) and turns
 Rust's `f::<T>(...)` into `f.<T>(...)`.
 
-Traits (chapter 11): hover on a trait shows its declaration, on a method
-call the method's signature, the trait and which `impl` (or "built in",
-"derived", "provided") answers it, and on `drop` which `drop` a call is;
-completion after `x.` includes the methods of the traits the type has (the
-file sees), after `T.` or `Shape.` the associated functions, and offers
-trait names after `T:`, `+`, `impl ` and in `#[derive(`; inside `impl Shape
-for X {` it offers the missing methods' signatures; the outline lists each
-trait with its methods and each `impl Shape for Square` with its methods.
-Quick fixes implement the missing methods (bodies `panic("not
-implemented")`), add a bound, a `use` for a trait the file doesn't see, or
-`#[derive(PartialOrd)]` for a type compared with `<`, turn `x.drop()` into
-`drop(x)`, and remove a `pub` in an `impl`. Renaming a trait method
-renames it in the trait, every `impl` and every call, and is refused when
-the new name would clash in one of the types.
+Traits (chapter 11): hover on a trait (or a prelude trait's name, as a
+bound) shows its declaration, with its supertraits and each method's
+signature (a provided one with `{ ... }`), and its doc comment; on a
+call of a trait's method its signature, its trait, and what answers the
+call there: "answered here by `impl Shape for Square`", "by the trait's
+provided body", "derived", "built into Kl for `i64`", or in generic code
+"the implementation of each type `T` is made for"; on a trait method's
+declaration whether it is required or provided; on `Self` in a trait,
+`Self: Shape`; on an operation that runs a type's own `impl` (`==`, `<`,
+`print`, `drop`, ... as above) the function it runs. A program's trait
+in a bound is shown by name (`fn total<T: Named>`), and klc's `cmp` as
+`cmp.Ordering`. Completion after `x.` lists, after the type's own
+methods and fields, the methods of the traits it has: the program's it
+implements and the prelude's (`eq` and `ne` on a struct, `max` and
+`cmp` on an `i64`, `clone`; not `drop`, and `fmt` only where the type
+writes it); on a bounded `T` its bounds' methods, supertraits' included;
+after `f.` on a `*Formatter`, `write` and `write_debug`. After `Shape.`,
+`m.Shape.`, `T.` (a type parameter: its bounds') or `Self.` in a trait
+it lists the trait's methods and associated functions; after a type
+(`Square.`), its own associated functions and its traits' functions.
+Trait names are offered after `T:` or `+` in a declaration's type
+parameters, after `trait Named: `, and after `impl ` (with the program's
+types, for an `impl` of a type's own); in `#[derive(` the derivable ones
+(`PartialOrd`, `Ord`, `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug`). On an
+empty line inside `impl Shape for X {` (or after `fn ` there) it offers
+the trait's methods the `impl` doesn't write, each inserted whole with
+the body `panic("not implemented")`. At a statement it offers the
+program's traits (for `Shape.area(&s)`) and `drop`. Signature help on a
+trait's method called on a value (`s.scale(1, 2)`) leaves the receiver
+out, as for any method. The outline lists each trait with its methods
+(its supertraits in the detail) and each `impl Shape for Square` with
+its methods; Go to Symbol in Workspace lists the program's traits too.
+Quick fixes implement the missing methods (each type written as the
+`impl`'s file names it, `use cmp;` added when the signatures need
+`cmp.Ordering`; bodies `panic("not implemented")`), add a bound, a
+`use` for a trait the file doesn't see, or `#[derive(PartialOrd)]` for a
+type compared with `<`, turn `x.drop()` into `drop(x)`, and remove a
+`pub` in an `impl`. F2 on a trait renames it everywhere it is named
+(bounds, `impl` headers, supertraits, `Shape.area(...)` calls, `use
+m.{Shape}`); on a trait's method (in the trait, in an `impl`, or at a
+call) it renames the method in the trait, every `impl` and every call,
+and is refused when another method of the trait has the new name, when
+an implementing type has a function, field or variant of that name or
+another trait's method of it (`eq`: the prelude's `PartialEq`), and for
+the prelude's methods themselves.
 
 ## Formatting
 

@@ -61,8 +61,18 @@ no npm, no build step.
   highlighted inside `#[derive(...)]`, and the prelude's trait names
   (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`,
   `Display`, `Drop`) and `Formatter` as types. Go to Implementation
-  (Ctrl+F12) goes through the language server, from a trait or its method
-  to the impls and from an impl's method to the trait's declaration.
+  (Ctrl+F12, the extension's provider for the language server's
+  `textDocument/implementation`): from a trait (or a bound, an `impl`
+  header) to its `impl`s and derives, from a trait's method (or a call in
+  generic code) to each `impl`'s, from a call on a known type to the
+  method that answers it, from an `impl`'s method to the trait's
+  declaration, and from `==`, `<`, `print`, `drop`... of a type with its
+  own `impl` to the function it runs. The language server also shows a
+  trait's methods and what answers a call in hovers, completes trait
+  methods after `x.`, `Shape.` and `T.`, traits after `impl ` and in
+  `#[derive(`, and an `impl`'s missing methods, renames a trait's method
+  in the trait, every `impl` and every call, and lists traits and
+  `impl`s in the outline (the guide's chapter 21).
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the
