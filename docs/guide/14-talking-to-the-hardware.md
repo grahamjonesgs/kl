@@ -767,7 +767,9 @@ The TLB's instructions work on the registers `Sr.TLB_HI`, `Sr.TLB_LO` and
 looks `TLB_HI`'s page and address space up (setting `TLB_INDEX` to the
 entry, or its bit 31 on a miss), and `tlbinv` clears every entry. They are
 bare metal's, `unsafe` (with translation on, an entry decides what memory
-an address reaches), and on the PC the mock's TLB of 32 entries:
+an address reaches), and on the PC the mock's TLB of 32 entries (whose
+registers, as the CPU's, keep only their bits: `mfsr` after `mtsr` of
+0xFFFF_FFFF to `Sr.TLB_INDEX` reads 0x8000_001F):
 
 ```kl hw targets=x86,baremetal
 use cpu;

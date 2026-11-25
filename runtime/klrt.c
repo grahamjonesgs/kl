@@ -3035,12 +3035,30 @@ uint64_t kl_cpu_mfsr(int64_t sr, const char *name, int64_t name_len)
 	return v;
 }
 
+/* The bits of a TLB register an MTSR keeps (klausscc's system.rs and
+   mmu.rs, as the CPU's): TLB_HI VPN, G and ASID; TLB_LO PFN and X W R V;
+   TLB_INDEX P and the index of one of 32 entries; ASID 8 bits; TLBVEC
+   4-aligned. Other registers keep what is written. */
+#define MOCK_TLB_HI_BITS 0xffff01ffu
+#define MOCK_TLB_LO_BITS 0x07ff000fu
+static uint64_t mock_sr_bits(int64_t sr, uint64_t v)
+{
+	switch (sr) {
+	case 0x30: return v & MOCK_TLB_HI_BITS;
+	case 0x31: return v & MOCK_TLB_LO_BITS;
+	case 0x32: return v & 0x8000001fu;
+	case 0x33: return v & 0xffu;
+	case 0x34: return v & 0xfffffffcu;
+	default: return v;
+	}
+}
+
 void kl_cpu_mtsr(int64_t sr, uint64_t v, const char *name, int64_t name_len)
 {
 	int64_t on = kl_irq_disable();
 	int e = errno;
 	if (sr >= 0 && sr < 0x44 && sr != 8)
-		mock_sr[sr] = v;
+		mock_sr[sr] = mock_sr_bits(sr, v);
 	mock_log("mtsr ", name, name_len, (uint64_t)sr, " = ", v);
 	mock_advance(MOCK_ACCESS);
 	errno = e;
@@ -3103,8 +3121,6 @@ void kl_cpu_dcbz(uint64_t addr)
  * the index is TLB_INDEX's [4:0]. kl_cpu_tlb(op): 0 TLBWI, 1 TLBR, 2 TLBP,
  * 3 TLBINV, as CPU_ARCHITECTURE.md §13.4 (and klausscc's mmu.rs) say. */
 #define MOCK_TLB 32
-#define MOCK_TLB_HI_BITS 0xffff01ffu
-#define MOCK_TLB_LO_BITS 0x07ff000fu
 static struct {
 	uint32_t hi, lo;
 } mock_tlb[MOCK_TLB];

@@ -106,6 +106,10 @@ a3e718ea730e7525 klausscpu-linux tests/run/bytes_str_loans.kl
 4c1dc5c8e820c02b klausscpu-none tests/run/bytes_str_loans.kl
 e0af92a72c69f081 x86_64-linux tests/run/c_library/main.kl
 a2196b6e26c28625 klausscpu-linux tests/run/c_library/main.kl
+655bee21737d316f x86_64-linux tests/run/c_library_cpp/main.kl
+9944750abb1be3b9 klausscpu-linux tests/run/c_library_cpp/main.kl
+bbc3e20f6810e510 x86_64-linux tests/run/c_library_header/main.kl
+81db5e955d4777de klausscpu-linux tests/run/c_library_header/main.kl
 71814e1871ed5489 x86_64-linux tests/run/c_library_panic/main.kl
 c71d833f4c46d21b klausscpu-linux tests/run/c_library_panic/main.kl
 a69d5fc70d554096 x86_64-linux tests/run/callback_table.kl
@@ -132,8 +136,12 @@ d77fe2362ce62e6b klausscpu-none tests/run/const_lengths.kl
 aca2d2cadfcc6566 x86_64-linux tests/run/control_flow.kl
 bbbcefe7677f806c klausscpu-linux tests/run/control_flow.kl
 30d8ab3f1612d955 klausscpu-none tests/run/control_flow.kl
+d222464f70083691 x86_64-linux tests/run/cpu_atomic_names/main.kl
+14f815fe7c901e0b klausscpu-none tests/run/cpu_atomic_names/main.kl
 4e1c613f002505a1 x86_64-linux tests/run/cpu_syscall.kl
 fb82bbcbd6dae18b klausscpu-linux tests/run/cpu_syscall.kl
+3c3102945df4046f x86_64-linux tests/run/cpu_syscall_extern.kl
+83b8d1a767458e65 klausscpu-linux tests/run/cpu_syscall_extern.kl
 37820daf1a1ca020 x86_64-linux tests/run/cpu_user.kl
 e585c19519a01cc0 klausscpu-linux tests/run/cpu_user.kl
 73b019aa14b1f290 klausscpu-none tests/run/cpu_user.kl
@@ -246,6 +254,9 @@ f9045d9f04cd91c5 klausscpu-none tests/run/ffi_unions/main.kl
 115b42033eadafe9 x86_64-linux tests/run/ffi_varargs/main.kl
 280936fdeda836b7 klausscpu-linux tests/run/ffi_varargs/main.kl
 07fda3408b072421 klausscpu-none tests/run/ffi_varargs/main.kl
+88db3e69e71b498d x86_64-linux tests/run/ffi_wait_c_global/main.kl
+e55d8e2cf1dafe57 klausscpu-linux tests/run/ffi_wait_c_global/main.kl
+b296ebcd09f411e9 klausscpu-none tests/run/ffi_wait_c_global/main.kl
 a64179082912df22 x86_64-linux tests/run/fibonacci.kl
 2f27df7bb2c7b670 klausscpu-linux tests/run/fibonacci.kl
 a068c010e981d250 klausscpu-none tests/run/fibonacci.kl
@@ -723,8 +734,8 @@ a2e4bd10956107c4 x86_64-linux tests/hw/consuming_warning.kl
 f107359aa5611c96 klausscpu-none tests/hw/cpu_baremetal.kl
 d40fbbc3c655bc0c x86_64-linux tests/hw/cpu_mock.kl
 8299592a27bd9187 klausscpu-none tests/hw/cpu_mock.kl
-6b440016342ef136 x86_64-linux tests/hw/cpu_tlb.kl
-72b86d4d8daa0bd8 klausscpu-none tests/hw/cpu_tlb.kl
+22e2d85d16c9d20c x86_64-linux tests/hw/cpu_tlb.kl
+98748bb585062adc klausscpu-none tests/hw/cpu_tlb.kl
 b452ea3e545df752 x86_64-linux tests/hw/fields.kl
 fd24bfb7af2ed5d3 klausscpu-none tests/hw/fields.kl
 b9980768e7e25a40 klausscpu-none tests/hw/irq_ack.kl
