@@ -5619,7 +5619,7 @@ field); no bitfields in packed structs or of C-like enum types; no
 patterns of a union's fields or naming a bitfield; a union prints `U { ..
 }`; the borrow checker tracks a union as one place.
 
-Status: in progress on branch `quick2`. Q2-1 and Q2-2 (items 1–3) built:
+Status: built on branch `quick2` (Q2-1 to Q2-20). Q2-1 and Q2-2 (items 1–3) built:
 `cargo test` 4548/4548 and 84 unit tests, debug and release (4483 and 83
 before Q2); editors unchanged (`@`, `..` and `..=` were already
 operators in both grammars), so no vscode-test run or extension bump;
@@ -5658,3 +5658,18 @@ tests/run/c_library's two (deliberately: its program gained a union and a
 bitfield struct), 6 lines of the new run programs added (ffi_unions and
 unions_bitfields on three targets). With item 12 every item of the brief
 is built.
+
+Final (Q2-20, on the clean tree after Q2-19): `cargo test` 4866/4866 and
+89 unit tests, debug and release (4483 and 83 before Q2);
+editors/vscode-test 108/108 (47 + 13 unit, 48 end to end; extension
+0.5.7); tests/ir.sums: every hash recorded before Q2 unchanged but the
+Linux lines of tests/run/every_several and every_fast_tick (item 9's
+one-shot timer; every_fast_tick's program also changed and its bare-metal
+line went) and tests/run/c_library's two (a program of Q2's own, changed
+in Q2-18); the new programs added. The board kits built from the clean
+tree, not run: tests/board.sh 540 programs, normal and `KL_CHECKED=1`;
+tests/board-baremetal.sh 11 demos, normal and checked;
+tests/board-native.sh's target/kl-native.tar.gz (with the board's rustc;
+check.sh's counts are derived, and it builds and links tests/run/c_library
+with `--lib` on the board). Still to do: an independent review, the board
+run, the merge.
