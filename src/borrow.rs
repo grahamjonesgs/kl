@@ -928,7 +928,9 @@ impl<'a> Builder<'a> {
             H::Call(f, _, args) => {
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
-                let sources = crate::types::view_sources(&params, &e.ty, &self.prog.defs()).unwrap_or_default();
+                // The callee's own signature, never its parameters with the
+                // call's substituted result (the review's B1).
+                let sources = self.prog.sources_of(fd);
                 // A C function is checked as a Kl call of its signature:
                 // C may call back into Kl (an `export fn`), so it reaches
                 // what any Kl function can (loans.rs `across_call`).

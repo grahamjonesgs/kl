@@ -232,8 +232,7 @@ impl<'a> StaticStrs<'a> {
             H::Match(_, arms) => arms.iter().find_map(|a| self.why(&a.body)),
             H::Call(f, _, args) => {
                 let ps: Vec<Type> = self.prog.funcs[*f].params.iter().map(|&p| self.prog.funcs[*f].locals[p].ty.clone()).collect();
-                let ret = self.prog.funcs[*f].ret.clone();
-                let views = crate::types::view_sources(&ps, &ret, &self.prog.defs()).unwrap_or_default();
+                let views = self.prog.sources_of(&self.prog.funcs[*f]);
                 self.why_result(&ps, &views, args, &crate::names::shown(&self.prog.funcs[*f].name))
             }
             H::CallIndirect(fv, args) => match &fv.ty {

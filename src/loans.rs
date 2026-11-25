@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::borrow::{path_text, path_ty, Cfg, Ev, Path, Place, Proj, Root, Var, WriteKind};
 use crate::diag::{Diag, Span};
 use crate::hir::{Func, Program};
-use crate::types::{owns, Type};
+use crate::types::owns;
 
 /// The longest path a loan keeps; longer ones (a view that follows a list
 /// in a loop) are cut here and cover everything below.
@@ -460,9 +460,8 @@ impl<'a> Loans<'a> {
     /// The one-input rule in the body: a returned view must view what
     /// the view parameter views (or be static).
     fn returned(&self, st: &State, v: Var, span: Span, errs: &mut Vec<Found>) {
-        let ptys: Vec<Type> = self.f.params.iter().map(|&p| self.f.locals[p].ty.clone()).collect();
-        let views: Vec<usize> =
-            crate::types::view_sources(&ptys, &self.f.ret, &self.prog.defs()).unwrap_or_default().into_iter().map(|i| self.f.params[i]).collect();
+        // An instance's are its template's (invariant 9).
+        let views: Vec<usize> = self.prog.sources_of(self.f).into_iter().map(|i| self.f.params[i]).collect();
         if views.len() > 1 {
             return; // the signature is reported
         }

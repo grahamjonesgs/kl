@@ -164,6 +164,20 @@ impl Program {
     pub fn defs(&self) -> Defs<'_> {
         Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
     }
+
+    /// The view sources of `f`'s calls (plan §9.5's one-input rule): the
+    /// parameters its result may view. For an instance they are its
+    /// template's (plan §23.14, invariant 9), computed from the template's
+    /// parameter and result types together: an instance's signature may
+    /// let more parameters reach the result (`get<i64>(s: *const
+    /// Stack<i64>, k: *const i64) -> *const i64`) than its body can view,
+    /// and mixing a template's parameters with an instance's result finds
+    /// none (plan §23.17, the review's B1).
+    pub fn sources_of(&self, f: &Func) -> Vec<usize> {
+        let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
+        let params: Vec<crate::types::Type> = t.params.iter().map(|&p| t.locals[p].ty.clone()).collect();
+        crate::types::view_sources(&params, &t.ret, &self.defs()).unwrap_or_default()
+    }
 }
 
 #[derive(Clone)]

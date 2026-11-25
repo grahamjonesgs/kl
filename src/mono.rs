@@ -87,16 +87,35 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
 }
 
 /// The differential recheck of the instances (milestone U, D19 as built,
-/// D35), in debug builds of klc only: each instance must pass own.rs and
+/// D35), in debug builds of klc only: each instance (and each function
+/// calling one, the review's B1) must pass own.rs and
 /// borrow.rs as code written by hand would, and its tree must be one
 /// lowering can take: no type parameter left, a binding by address only
 /// into a pointer to the value's type, `==`/`<` of scalars normalized. Any
 /// failure is a klc bug, reported as an internal error.
 fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
     let ids: Vec<FuncId> = (first..prog.funcs.len()).collect();
+    // The non-generic functions calling instances are checked again too,
+    // now against the instances rather than the templates: their calls'
+    // view sources and the moves of their arguments must come out the
+    // same (invariant 9; a caller mixing a template's parameters with the
+    // call's types, the review's B1, fails here).
+    let callers: Vec<FuncId> = (0..first)
+        .filter(|&i| prog.funcs[i].tparams.is_empty() && !prog.funcs[i].bodiless())
+        .filter(|&i| {
+            let mut calls = false;
+            crate::own::walk_block(&prog.funcs[i].body, &mut |e| {
+                if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
+                    calls |= *g >= first;
+                }
+            }, &mut |_| {});
+            calls
+        })
+        .collect();
+    let all: Vec<FuncId> = callers.iter().chain(&ids).copied().collect();
     let mut inner = Diags::default();
-    crate::own::check_funcs(prog, &ids, &mut inner);
-    crate::borrow::check_funcs(prog, &ids, &mut inner);
+    crate::own::check_funcs(prog, &all, &mut inner);
+    crate::borrow::check_funcs(prog, &all, &mut inner);
     let d = prog.defs();
     for &id in &ids {
         let f = &prog.funcs[id];
@@ -138,7 +157,7 @@ fn recheck(prog: &Program, first: FuncId, diags: &mut Diags) {
         }
     }
     for e in inner.list.iter().filter(|e| !e.warning) {
-        diags.push(Diag::error(e.span, format!("klc bug: an instance fails a check its generic body passed: {}", e.msg)));
+        diags.push(Diag::error(e.span, format!("klc bug: an instance, or a function calling one, fails a check its generic code passed: {}", e.msg)));
     }
 }
 

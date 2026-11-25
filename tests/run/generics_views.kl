@@ -1,0 +1,51 @@
+// Views returned by generic functions and methods (plan §9.5, §23.14's
+// invariant 9): the result views what the template's one view source
+// views, in every instance. `get<i64>`'s concrete signature would let `k`
+// reach the result too; the template's doesn't, so writing `k` while `r`
+// is in use is fine (the review's m2: the debug build's recheck took the
+// instance's sources and called this a klc bug).
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn top(self) -> *const T {
+        &self.items[self.items.len - 1]
+    }
+}
+
+fn get<T>(s: *const Stack<T>, k: *const i64) -> *const T {
+    &s.items[*k]
+}
+
+fn use_it<T: Display>(s: *const Stack<T>) {
+    var k = 0;
+    let r = get(s, &k);
+    k = 1;
+    print(*r, " ", k, "\n");
+}
+
+fn pass<U>(s: *const Stack<U>) -> *const U {
+    s.top()
+}
+
+fn main() {
+    var s: Stack<i64> = Stack { items: [] };
+    append(&s.items, 5);
+    use_it(&s);
+    var k = 0;
+    let r = get(&s, &k);
+    k = 7;
+    print(*r, " ", k, "\n");
+    append(&s.items, 6);
+    let t = pass(&s);
+    print(*t, "\n");
+    append(&s.items, 8);
+    print(*s.top(), "\n");
+    free(s.items);
+}
+
+// out: 5 1
+// out: 5 7
+// out: 6
+// out: 8
