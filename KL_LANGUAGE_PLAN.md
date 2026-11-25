@@ -4421,7 +4421,7 @@ This section is the design, written before the build (U0) and revised
 after an independent review (§23.16 lists each finding and its answer).
 It answers the brief's seven questions (marked **Q1**–**Q7** where they
 are answered); every open choice is in "Decisions" (§23.15) as "decided
-by Claude, for Graham to review", with its reason. Nothing here is built
+by Claude, approved by Graham on 2026-11-25", with its reason. Nothing here is built
 yet.
 
 ### 23.1 What U adds, in one program
@@ -5522,7 +5522,7 @@ wrong: §25.3 lists each correction.)
     errors of §23.6 at an instance.
 11. The language server and klc doc never list an instance as an item.
 
-### 23.15 Decisions (decided by Claude, for Graham to review)
+### 23.15 Decisions (decided by Claude, approved by Graham on 2026-11-25)
 
 - **D1. The eight bounds, each required for its operation**, even those
   almost every type has (`Clone`, `PartialEq`, `Debug`, `Display`).
@@ -6080,7 +6080,7 @@ What was built:
   The board kits built from the clean tree (the final report has their
   counts).
 
-Decisions taken while building (decided by Claude, for Graham to review):
+Decisions taken while building (decided by Claude, approved by Graham on 2026-11-25):
 
 - **D31. The expansive-cycle test runs on the generic types' fields in
   names.rs, before any instance gets its fields** (`type_expansion`),
@@ -6163,8 +6163,8 @@ regression test from its repro):
 - **core m2, U8**: the debug recheck took an instance's view sources
   from its concrete signature, where more parameters may reach the result
   (`get<i64>(s: *const Stack<i64>, k: *const i64) -> *const i64`: `k`
-  too), and called a valid program a klc bug. Decided by Claude, for
-  Graham to review: the recheck follows invariant 9, the template's
+  too), and called a valid program a klc bug. Decided by Claude, approved
+  by Graham on 2026-11-25: the recheck follows invariant 9, the template's
   sources (`sources_of`), as the call in the template does; the instance's
   own signature is never asked. tests/run/generics_views.
 - **MAJOR (core M1), U9 0ddf6c3**: a generic function as a top-level
@@ -6185,7 +6185,7 @@ regression test from its repro):
 - **MAJOR (core M2), U10 d391eba**: an instance in an `export fn`'s
   signature put `struct Wrap<i64>` into `klc build --lib`'s header, which
   isn't C; `extern fn`s, C globals and structs C sees took instances too.
-  Decided by Claude, for Graham to review: an instance can't cross to C
+  Decided by Claude, approved by Graham on 2026-11-25: an instance can't cross to C
   (cabi.rs `problem`: "Wrap<i64> is an instance of the generic struct
   `Wrap`, which has no C name", help: a non-generic struct with the same
   fields), as D14 refuses a generic `export fn`; a raw pointer to one
@@ -6196,7 +6196,7 @@ regression test from its repro):
 - **core m5, U11 0aee0a1**: a struct with two fields of one type, nested
   (`P<P<P<...>>>` through generic calls, or 22 structs by hand), compiled
   in time doubling per level (22 levels: 2.5 s; 30, within the 32-level
-  backstop, about 20 minutes). Decided by Claude, for Graham to review:
+  backstop, about 20 minutes). Decided by Claude, approved by Graham on 2026-11-25:
   fixed rather than documented or the backstop lowered (a lower backstop
   wouldn't have bounded the hand-written twin, which was as slow).
   `size_align`, `owns` and the LLVM alignment walked a type once per path
@@ -6218,7 +6218,7 @@ regression test from its repro):
   another field, one branch, a call in between).
 - **core m3, U12**: `free` of a `box T` in a generic body frees the box,
   not the `T` (free is shallow, milestone D), with no warning. Decided by
-  Claude, for Graham to review: a drop warning ("`free` frees the box, not
+  Claude, approved by Graham on 2026-11-25: a drop warning ("`free` frees the box, not
   the `T` in it"), unless the box's value was moved out (`let v = *b;`)
   or taken; not for `[dyn]T`/`box []T`, because emptying an array with
   `take` element by element and then freeing it is how a generic
@@ -6295,14 +6295,14 @@ regression test from its repro):
   a line breakpoint stops "in every instance that has code on that line"
   (N5, N6); examples/reaction.kl's stale chapter reference (N7; the sweep
   found no other).
-- **tools N9, U18 744434c**: decided by Claude, for Graham to review:
+- **tools N9, U18 744434c**: decided by Claude, approved by Graham on 2026-11-25:
   `workspace/symbol` implemented, as §23.8 promised, rather than the
   plan corrected: the functions, methods, structs, enums and globals of
   every open document's analysis, matched by a case-insensitive substring,
   each generic item once and no instance; klc's built-in libraries left
   out (they aren't the user's workspace). The extension registers it.
   tests/lsp/mod.rs `generics_review`, the extension's end-to-end test.
-- **Declined, tools N8** (decided by Claude, for Graham to review):
+- **Declined, tools N8** (decided by Claude, approved by Graham on 2026-11-25):
   `klc fmt` keeps `Stack<u8>=Stack.new()` as `Stack<u8>= Stack.new()`.
   The lexer makes `>=` one token there, as it does for
   `Option<i64>=None` on main before U; splitting it in the formatter
@@ -6436,8 +6436,7 @@ What was built:
     move or read of the whole (borrow.rs `bind`). own.rs `str_binds`:
     x is the whole value at its depth.
 
-Decisions the brief left open (**decided by Claude, for Graham to
-review**), and why:
+Decisions the brief left open (**decided by Claude, approved by Graham on 2026-11-25**), and why:
 
 - **Range patterns are Rust's**: `a..=b`, `a..b` (Rust 1.80), `a..`,
   `..=b` and `..b` (1.80), on every integer type and on characters (u8 in
@@ -6824,7 +6823,7 @@ range, no `len()` of a `RangeInclusive` of 2^64 values (a panic).
 - **Q2-9** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
   §3's intrinsics, atomics and layout).
 
-Decisions for items 5–8 (**decided by Claude, for Graham to review**;
+Decisions for items 5–8 (**decided by Claude, approved by Graham on 2026-11-25**;
 the coordinator's are marked so), and why:
 
 - **Intrinsics named after the ISA, the TLB ones `unsafe` and bare metal
@@ -7009,8 +7008,7 @@ atomic-bool tests run on klausscc, not the board.
 - **Q2-13** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
   §2's floating point, §3's interrupt handlers under Linux).
 
-Decisions for items 9 and 10 (**decided by Claude, for Graham to
-review**; the coordinator's are marked so), and why:
+Decisions for items 9 and 10 (**decided by Claude, approved by Graham on 2026-11-25**; the coordinator's are marked so), and why:
 
 - **A POSIX timer with absolute deadlines** (`timer_settime(...,
   TIMER_ABSTIME, ...)` on CLOCK_MONOTONIC) rather than `setitimer`
@@ -7200,8 +7198,7 @@ unstable constants are left out.
 - **Q2-17** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
   §2's C interop).
 
-Decisions for items 11, 13 and 14 (**decided by Claude, for Graham to
-review**; the coordinator's are marked so), and why:
+Decisions for items 11, 13 and 14 (**decided by Claude, approved by Graham on 2026-11-25**; the coordinator's are marked so), and why:
 
 - **`...` in Rust's place and C's promotions** (coordinator's decision):
   Rust refuses narrow types through `...`; the brief asked for C's
@@ -7409,7 +7406,7 @@ variants).
 - **Q2-19** (README's Q2 section, this section, OPEN_ITEMS: §1c's Q2 row,
   §2's C interop).
 
-Decisions for item 12 (**decided by Claude, for Graham to review**; the
+Decisions for item 12 (**decided by Claude, approved by Graham on 2026-11-25**; the
 coordinator's are marked so), and why:
 
 - **Rust's `union`, contextual** (coordinator's spelling and
@@ -7579,14 +7576,13 @@ each fix with a regression test from its repro):
   `char **`, `char *(*)[4]`, `char *(*)[2]`, `int ***` without casts;
   packed(32) and packed(2) checked by `_Static_assert`).
 - **sys m3, Q2-22**: `klc build --lib X.kl X.c` overwrote the C helper's
-  own `X.h`. Decided by Claude, for Graham to review: klc writes the
+  own `X.h`. Decided by Claude, approved by Graham on 2026-11-25: klc writes the
   header only over a file whose first line is its own ("made by klc
   build --lib"); otherwise it stops before building anything, naming the
   file and `-o DIR/libNAME.a`. Refusing is the safe side (cargo and
   rustc never write over a source file either); a flag to force it
   wasn't added (rename or `-o`). tests/suite.rs `lib_header_cli`.
-- **sys n1, Q2-22**: the header from C++. Decided by Claude, for Graham
-  to review: it is C++-ready (it already had `extern "C"`): `_Noreturn`
+- **sys n1, Q2-22**: the header from C++. Decided by Claude, approved by Graham on 2026-11-25: it is C++-ready (it already had `extern "C"`): `_Noreturn`
   became `KL_NORETURN`, defined as `[[noreturn]]` in C++ and `_Noreturn`
   in C, and C++'s keywords (C++20's, with the alternative tokens) join
   C's as names given a `_`, as cbindgen does; so a C program sees a field
@@ -7595,7 +7591,7 @@ each fix with a regression test from its repro):
 - **sys m4, Q2-23 5d98a08**: `wait until flag == 1` on an `extern var`
   that a C signal handler sets never ended at -O2: a C global's loads are
   plain (as a Rust extern static's) and LLVM hoisted it. Decided by
-  Claude, for Graham to review: in a `wait until`'s condition the reads of
+  Claude, approved by Graham on 2026-11-25: in a `wait until`'s condition the reads of
   C globals are volatile (`H::WaitPoll`, a polling `wait until` whose
   condition reads one; lower.rs `c_volatile`, also in `H::WaitShared`'s
   condition), since waiting for something asynchronous is what the
@@ -7670,7 +7666,7 @@ each fix with a regression test from its repro):
   there). A doc example may now say ```` ```kl targets=x86,baremetal ````
   (the guide's words); `klc test --doc` skips it on other machines
   (`skip`, and `, K skipped` in the summary). tests/doc's `targets=` case.
-- **sys n6, recorded (decided by Claude, for Graham to review)**: a
+- **sys n6, recorded (decided by Claude, approved by Graham on 2026-11-25)**: a
   program with its own module file `atomic.kl` (`use atomic;`) built
   before Q2 and now gets "`use atomic;` is ambiguous: there is a file
   `atomic.kl`, and klc has a built-in library `atomic`" (help: rename the
@@ -7679,6 +7675,8 @@ each fix with a regression test from its repro):
   the reverse), so it stays: Q2's one compatibility break of this kind, listed here and in
   README's Q2 section. A program named `atomic.kl` itself (`klc run
   atomic.kl`) isn't affected.
+  **Reversed by Graham (2026-11-25, OPEN_ITEMS §1d)**: `atomic` yields to
+  a program's own `atomic.kl` as WD24's libraries do; built in milestone X (§26).
 
 Status: built on branch `quick2` (Q2-1 to Q2-20), reviewed, and the
 review's findings fixed (Q2-21 to Q2-29, above): `cargo test` 4937/4937
@@ -7774,7 +7772,7 @@ revised after an independent review (§25.19 lists each finding and its
 answer, with the coordinator's rulings). It builds on §23.13's sketch and
 corrects it where it is wrong (§25.3). The brief's eight questions are
 marked **Q1**–**Q8** where they are answered; every open choice is in
-"Decisions" (§25.18) as "decided by Claude, for Graham to review", with its
+"Decisions" (§25.18) as "decided by Claude, approved by Graham on 2026-11-25", with its
 reason. Nothing here is built yet.
 
 ### 25.1 What W adds, in one program
@@ -9275,10 +9273,10 @@ in the status.
     or local conflicts with lib/prelude.kl or lib/cmp.kl; the prelude's
     modules are reached by identity, and `klc test lib/cmp.kl` has one copy.
 
-### 25.18 Decisions (decided by Claude, for Graham to review)
+### 25.18 Decisions (decided by Claude, approved by Graham on 2026-11-25)
 
 Those changed after the review follow the coordinator's rulings, also
-recorded as decided by Claude, for Graham to review; §25.19 has each
+recorded as decided by Claude, approved by Graham on 2026-11-25; §25.19 has each
 finding.
 
 - **WD1. Static dispatch only; no `dyn Trait` in W.** Trait objects in Kl
@@ -9344,6 +9342,9 @@ finding.
   union; a `Drop` never runs on an all-zero value, the state `take` and
   `alloc` leave, so it can't run twice for one resource, at the cost of a
   leak for a live value whose bytes are all zero (Kl's accepted failure).
+  Approved for W; Graham (2026-11-25, OPEN_ITEMS §1d, §2) wants automatic
+  drop at scope end (RAII) planned as a later milestone, which will revisit
+  "never automatic".
 - **WD8. Coherence: Rust's orphan rule with modules for crates; one `impl`
   per (trait, head), covering all of the head; no blanket and no
   per-instance `impl`s; no views, `()`, `!` or function types as heads.**
@@ -9667,7 +9668,7 @@ at -O2, on klausscpu-linux 68,724 both at -O2. The prelude's fixed cost:
 with the prelude (a debug klc), 1.4 MB more peak memory; the IR is the
 same bytes.
 
-**Decided in the build** (decided by Claude, for Graham to review):
+**Decided in the build** (decided by Claude, approved by Graham on 2026-11-25):
 
 - **B1.** §25.8's `impl Shape for box Node` contradicted §25.7's head rule
   (it is one instance of `box _`): built as §25.7 says, written `impl<T:
@@ -9727,7 +9728,7 @@ NIT; each finding reproduced before fixing, each fix with a regression
 test from its repro, in tests/{run,fail}/traits_review_*, tests/lsp/
 traits_review_c*, tests/debug/traits_review_d, doc_tests.rs and
 fmt_tests.rs). Graham's rulings are marked as such; the rest is decided
-by Claude, for Graham to review.
+by Claude, approved by Graham on 2026-11-25.
 
 - **BLOCKER (core B-1), W7 95fa9fa**: a `Drop` impl's bounds were never
   checked, so an instance not meeting them ran a `drop` written for them
@@ -9952,6 +9953,8 @@ by Claude, for Graham to review.
   location on those stores) would change the `-g` IR of every program
   with parameters, U's included; left for a change of its own if Graham
   accepts that. Chapter 21 says to use a line breakpoint.
+  **Graham (2026-11-25, OPEN_ITEMS §1d): fix it**, accepting the new `-g`
+  IR; built in milestone X (§26).
 - **core NIT 1-3, W19 1a14fb6**: `Wrap.area(&w)` on a bare generic type
   name infers `Self` from the arguments (not as a function value, a
   limitation); a view of a box whose box has the `impl` is the receiver
