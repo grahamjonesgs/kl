@@ -88,6 +88,8 @@ pub enum Kind {
     Enum,
     Fn,
     Method,
+    /// A trait (milestone W).
+    Trait,
 }
 
 impl Kind {
@@ -100,6 +102,7 @@ impl Kind {
             Kind::Enum => "enum",
             Kind::Fn => "function",
             Kind::Method => "method",
+            Kind::Trait => "trait",
         }
     }
 }
@@ -465,7 +468,54 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
             AstItem::Fn(f) if f.test.is_some() => {}
             // Traits and their `impl`s (milestone W): W4.
             AstItem::Fn(f) if f.method.as_ref().is_some_and(|m| m.trait_.is_some()) => {}
-            AstItem::Trait(_) | AstItem::Impl(_) => {}
+            // A trait (milestone W): its signature, its methods (members:
+            // each declaration as written), and its implementations in the
+            // program and its modules.
+            AstItem::Trait(t) => {
+                if !shown(t.public) {
+                    set.pages[p].hidden += 1;
+                    continue;
+                }
+                let name = bare(&t.name.name).to_string();
+                let line = line_of(src, t.name.span);
+                let mut sig = kw_pieces(t.public, &["trait"]);
+                sig.push(piece(&name, "dev", None));
+                if !t.supers.is_empty() {
+                    let ss: Vec<String> = t.supers.iter().map(|x| crate::modules::shown_key(&x.name).into_owned()).collect();
+                    sig.push(piece(&format!(": {}", ss.join(" + ")), "", None));
+                }
+                let mut members = Vec::new();
+                for m in &t.methods {
+                    let ml = line_of(src, m.span);
+                    let text = lines.get(ml.saturating_sub(1)).map(|l| l.trim().trim_end_matches('{').trim().to_string()).unwrap_or_default();
+                    members.push(Member { name: m.name.clone(), id: format!("method.{name}.{}", m.name), sig: vec![piece(&text, "", None)], doc: doc_above(&lines, ml), line: ml });
+                }
+                for it2 in &module.items {
+                    // (Those in this module: a member links to this page's
+                    // source.)
+                    if let AstItem::Impl(i) = it2
+                        && set.mods.at(i.span.lo) == m
+                        && (i.trait_.name == t.name.name || bare(&i.trait_.name) == bare(&t.name.name))
+                    {
+                        let head = format!("impl {} for {}", name, type_shown(src, &i.head));
+                        members.push(Member { name: head.clone(), id: format!("impl.{name}.{}", i.id), sig: vec![piece(&head, "kw", None)], doc: Doc::default(), line: line_of(src, i.span) });
+                    }
+                }
+                set.pages[p].items.push(Item {
+                    kind: Kind::Trait,
+                    full: full(&name),
+                    id: format!("trait.{name}"),
+                    sig,
+                    doc: doc_above(&lines, line),
+                    line,
+                    public: t.public,
+                    members,
+                    methods: Vec::new(),
+                    badges: Vec::new(),
+                    name,
+                });
+            }
+            AstItem::Impl(_) => {}
             AstItem::Fn(f) if f.method.is_some() => {
                 // Its type's targets hold it if it is shown (pub, or
                 // --private) and its type is documented.
@@ -1592,3 +1642,9 @@ pub fn test_main(opts: TestOptions) -> ExitCode {
 #[cfg(test)]
 #[path = "doc_tests.rs"]
 mod tests;
+
+/// A written type's text, as in the source (milestone W's `impl` headers).
+fn type_shown(src: &Source, t: &ast::TypeExpr) -> String {
+    let f = src.file(t.span.lo);
+    f.text.get(t.span.lo as usize - f.base..t.span.hi as usize - f.base).unwrap_or("?").to_string()
+}

@@ -278,7 +278,18 @@ fn declarations(a: &Analysis) -> Vec<(Span, Def)> {
     let mut out = Vec::new();
     for item in &a.module.items {
         match item {
-            Item::Trait(_) | Item::Impl(_) => {}
+            Item::Trait(t) => {
+                if let Some(id) = ix.traits.defs.iter().position(|d| d.span == t.name.span) {
+                    out.push((t.name.span, Def::Trait(crate::types::TraitId(id))));
+                }
+            }
+            Item::Impl(i) => {
+                for gp in &i.generics {
+                    if let Some(p) = ix.params.iter().position(|x| x.span == gp.name.span) {
+                        out.push((gp.name.span, Def::Param(p)));
+                    }
+                }
+            }
             Item::Fn(f) => {
                 if let Some(id) = ix.funcs.iter().position(|g| g.span == f.name.span) {
                     out.push((f.name.span, Def::Func(id)));
@@ -371,6 +382,8 @@ mod kind {
     pub const SYM_FIELD: f64 = 8.0;
     pub const SYM_ENUM: f64 = 10.0;
     pub const SYM_METHOD: f64 = 6.0;
+    pub const SYM_CLASS: f64 = 5.0;
+    pub const SYM_INTERFACE: f64 = 11.0;
     pub const SYM_FUNCTION: f64 = 12.0;
     pub const SYM_VARIABLE: f64 = 13.0;
     pub const SYM_CONSTANT: f64 = 14.0;
@@ -550,6 +563,7 @@ impl Server {
             }
             "textDocument/hover" => Some(self.at(p, Self::hover)),
             "textDocument/definition" => Some(self.at(p, Self::definition)),
+            "textDocument/implementation" => Some(self.at(p, Self::implementation)),
             "textDocument/references" => Some(self.at(p, Self::references)),
             "textDocument/completion" => Some(self.at(p, Self::completion)),
             "textDocument/formatting" => Some(self.formatting(p, false)),
@@ -574,6 +588,7 @@ impl Server {
             ("textDocumentSync", sync),
             ("hoverProvider", Json::Bool(true)),
             ("definitionProvider", Json::Bool(true)),
+            ("implementationProvider", Json::Bool(true)),
             ("referencesProvider", Json::Bool(true)),
             ("completionProvider", obj(vec![("triggerCharacters", Json::Arr(vec![s(".")]))])),
             ("documentSymbolProvider", Json::Bool(true)),
@@ -847,6 +862,36 @@ impl Server {
             Some(sp) => location(a, sp),
             None => Json::Null,
         }
+    }
+
+    /// Go to implementation (milestone W, plan §25.13): from a trait, its
+    /// `impl`s and derives; from a trait's method, each `impl`'s.
+    fn implementation(a: &Analysis, _uri: &str, off: usize, _: &Target) -> Json {
+        let Some((_, def)) = def_at(a, off) else { return Json::Null };
+        let ix = &a.index;
+        let mut spans: Vec<Span> = Vec::new();
+        let tr = match &def {
+            Def::Trait(t) => Some(*t),
+            Def::Builtin(n) => crate::types::TraitId::prelude_named(n),
+            _ => None,
+        };
+        if let Some(t) = tr {
+            spans.extend(ix.traits.impls.iter().filter(|im| im.trait_ == t).map(|im| im.trait_span));
+        }
+        if let Def::Func(f) = &def
+            && let Some((t, mi)) = crate::types::trait_method_of(*f, &ix.defs())
+        {
+            for im in ix.traits.impls.iter().filter(|im| im.trait_ == t) {
+                if let Some(g) = im.methods.get(mi).copied().flatten()
+                    && let Some(sig) = ix.funcs.get(g)
+                {
+                    spans.push(sig.span);
+                }
+            }
+        }
+        spans.sort_by_key(|s| (s.lo, s.hi));
+        spans.dedup();
+        Json::Arr(spans.into_iter().map(|sp| location(a, sp)).collect())
     }
 
     fn references(a: &Analysis, _uri: &str, off: usize, _: &Target) -> Json {
@@ -1542,6 +1587,16 @@ fn symbols(a: &Analysis) -> Json {
             Item::Every(e) if a.in_main(e.span.lo) => {
                 out.push(symbol(a, &format!("every {} {}", e.period.0, e.unit.name), String::new(), kind::SYM_EVENT, e.body.span, e.span, Vec::new()));
             }
+            // Milestone W: a trait with its methods; an `impl` with its.
+            Item::Trait(t) if a.in_main(t.name.span.lo) => {
+                let ch: Vec<Json> = t.methods.iter().map(|m| symbol(a, &m.name, String::new(), kind::SYM_METHOD, m.span, m.span, Vec::new())).collect();
+                out.push(symbol(a, &t.name.name, "trait".into(), kind::SYM_INTERFACE, t.span, t.name.span, ch));
+            }
+            Item::Impl(i) if a.in_main(i.span.lo) => {
+                let ch: Vec<Json> = i.methods.iter().map(|m| symbol(a, &m.name, String::new(), kind::SYM_METHOD, m.span, m.span, Vec::new())).collect();
+                let name = format!("impl {} for {}", i.trait_.name, type_text(a, &i.head));
+                out.push(symbol(a, &name, String::new(), kind::SYM_CLASS, i.span, i.trait_.span, ch));
+            }
             _ => {}
         }
     }
@@ -1669,6 +1724,36 @@ fn members(a: &Analysis, t: &Type, pos: u32) -> Vec<Json> {
         }
         _ => {}
     }
+    out.extend(trait_members(a, t));
+    out
+}
+
+/// The methods of the traits a value of type `t` has (milestone W, plan
+/// §25.13), after its own: a type parameter's bounds', or the program's
+/// traits (and the prelude's it implements itself) for another type.
+fn trait_members(a: &Analysis, t: &Type) -> Vec<Json> {
+    let ix = &a.index;
+    let d = ix.defs();
+    let mut out = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let traits: Vec<crate::types::TraitId> = match t {
+        Type::Param(p) => ix.params.get(*p).map(|pd| pd.bounds.iter().collect()).unwrap_or_default(),
+        _ => (0..ix.traits.defs.len())
+            .map(crate::types::TraitId)
+            .filter(|&tr| if tr.prelude() { crate::types::user_impl_of(t, tr, &d).is_some() } else { crate::check::ops::satisfies(t, tr, &d, true).is_ok() })
+            .collect(),
+    };
+    for tr in traits {
+        let Some(td) = ix.traits.defs.get(tr.0) else { continue };
+        for m in td.methods.iter().filter(|m| m.recv && m.name != "drop") {
+            if seen.contains(&m.name) {
+                continue;
+            }
+            seen.push(m.name.clone());
+            let detail = ix.funcs.get(m.func).map_or_else(String::new, |f| f.name.clone());
+            out.push(item(&m.name, kind::CI_METHOD, format!("{detail} (trait {})", ix.traits.name(tr)), ""));
+        }
+    }
     out
 }
 
@@ -1699,7 +1784,14 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     // the bounds.
     let toks = sig::tokens(&text[..start]);
     if in_bounds(&toks) {
-        return crate::types::Bound::ALL.iter().map(|bd| item(bd.name(), kind::CI_INTERFACE, "bound".into(), &builtin_doc(bd.name()))).collect();
+        // U's eight, then the program's traits (milestone W).
+        let mut out: Vec<Json> = crate::types::Bound::ALL.iter().map(|bd| item(bd.name(), kind::CI_INTERFACE, "bound".into(), &builtin_doc(bd.name()))).collect();
+        for td in a.index.traits.defs.iter().skip(crate::types::TraitId::PRELUDE.len()) {
+            if !crate::modules::internal(td.name.split('.').next().unwrap_or("")) {
+                out.push(item(&crate::modules::shown_key(&td.name), kind::CI_INTERFACE, "trait".into(), ""));
+            }
+        }
+        return out;
     }
     let mut out = Vec::new();
     // The type parameters of the items around (milestone U), as types:

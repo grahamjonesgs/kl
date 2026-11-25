@@ -746,6 +746,9 @@ bb8b3b9efb41d2fd klausscpu-none tests/run/traits_drop.kl
 199c639b37992e5b x86_64-linux tests/run/traits_every.kl
 3dd08f88e3abb351 klausscpu-linux tests/run/traits_every.kl
 428a35ad9da72924 klausscpu-none tests/run/traits_every.kl
+2ec415fb9a3e8ebb x86_64-linux tests/run/traits_many.kl
+033663c174951469 klausscpu-linux tests/run/traits_many.kl
+f492af093c7040f3 klausscpu-none tests/run/traits_many.kl
 f2c56e68ce6038ba x86_64-linux tests/run/traits_modules/main.kl
 52cd571234d57a30 klausscpu-linux tests/run/traits_modules/main.kl
 cb9451b21a0b4538 klausscpu-none tests/run/traits_modules/main.kl

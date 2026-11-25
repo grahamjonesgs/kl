@@ -179,7 +179,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     let uri = format!("file://{}", path.display());
 
     let init = s.request(1, "initialize", r#"{"processId":null,"capabilities":{},"initializationOptions":{"target":"x86_64-linux"}}"#)?;
-    has("initialize", &init, &[r#""renameProvider":{"prepareProvider":true}"#, r#""signatureHelpProvider":{"triggerCharacters":["(",","]"#, r#""codeActionProvider":{"codeActionKinds":["quickfix"]}"#, r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
+    has("initialize", &init, &[r#""renameProvider":{"prepareProvider":true}"#, r#""signatureHelpProvider":{"triggerCharacters":["(",","]"#, r#""codeActionProvider":{"codeActionKinds":["quickfix"]}"#, r#""hoverProvider":true"#, r#""definitionProvider":true"#, r#""implementationProvider":true"#, r#""referencesProvider":true"#, r#""triggerCharacters":["."]"#, r#""documentSymbolProvider":true"#, r#""change":1"#, r#""documentFormattingProvider":true"#, r#""documentRangeFormattingProvider":true"#])?;
     s.notify("initialized", "{}");
     open(s, &uri, &text);
     let d = s.diagnostics(&uri)?;
@@ -332,6 +332,7 @@ fn script(s: &mut Session) -> Result<(), String> {
     unions_q2(s)?;
     generics(s)?;
     generics_review(s)?;
+    traits(s)?;
     generics_instance(s)?;
 
     // An unknown request, then a clean exit.
@@ -413,6 +414,54 @@ fn generics(s: &mut Session) -> Result<(), String> {
     let ca = format!(r#"{{"textDocument":{{"uri":{}}},"range":{{"start":{{"line":{ml},"character":{mc}}},"end":{{"line":{ml},"character":{}}}}},"context":{{"diagnostics":[]}}}}"#, q(&uri), mc + 5);
     let a = result(s.request(916, "textDocument/codeAction", &ca))?;
     has("the fix adding a bound", &a.to_string(), &[r#""title":"add the bound: `fn max<T: Copy + PartialOrd>`""#, r#""newText":" + PartialOrd""#])?;
+    s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
+    Ok(())
+}
+
+/// Trait code (milestone W, plan §25.13): hover on a trait and on a call
+/// of an `impl`'s method, go to definition (to the `impl`'s method) and to
+/// implementation (from the trait and from its method), completion of a
+/// trait's methods (on a value, on a bounded `T`) and of traits as bounds,
+/// the outline.
+fn traits(s: &mut Session) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp/traits");
+    let text = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let uri = format!("file://{}", dir.join("main.kl").display());
+    open(s, &uri, &text);
+    let d = s.latest_diagnostics(&uri)?;
+    has("diagnostics of a trait program", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(1200, "textDocument/hover", &at(&uri, pos(&text, "trait Shape", 0, 7)))?;
+    has("hover on a trait", &h, &["trait Shape", "Something with an area."])?;
+    let h = s.request(1201, "textDocument/hover", &at(&uri, pos(&text, "s.area()", 0, 3)))?;
+    has("hover on an impl's method", &h, &["Square.area"])?;
+    let d = s.request(1202, "textDocument/definition", &at(&uri, pos(&text, "s.area()", 0, 3)))?;
+    let (il, ic) = pos(&text, "fn area(self) -> i64 {", 0, 3);
+    has("definition of a call: the impl's method", &d, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#)])?;
+    let i = s.request(1203, "textDocument/implementation", &at(&uri, pos(&text, "trait Shape", 0, 7)))?;
+    let (sl, sc) = pos(&text, "impl Shape for Square", 0, 5);
+    let (rl, rc) = pos(&text, "impl Shape for Rect", 0, 5);
+    has("implementations of a trait", &i, &[&format!(r#""start":{{"line":{sl},"character":{sc}}}"#), &format!(r#""start":{{"line":{rl},"character":{rc}}}"#)])?;
+    let i = s.request(1204, "textDocument/implementation", &at(&uri, pos(&text, "fn area(self) -> i64;", 0, 3)))?;
+    let (r2, c2) = pos(&text, "fn area(self) -> i64 {", 1, 3);
+    has("implementations of a trait's method", &i, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#), &format!(r#""start":{{"line":{r2},"character":{c2}}}"#)])?;
+    let typing = text.replace("    print(s.area()", "    s.
+    print(s.area()");
+    change(s, &uri, 2, &typing);
+    let c = s.request(1205, "textDocument/completion", &at(&uri, pos(&typing, "    s.\n", 0, 6)))?;
+    has("completion of a trait's methods", &c, &[r#""label":"side""#, r#""label":"area""#, r#""label":"twice""#])?;
+    let typing = text.replace("    x.twice()", "    x.\n    x.twice()");
+    change(s, &uri, 3, &typing);
+    let c = s.request(1206, "textDocument/completion", &at(&uri, pos(&typing, "    x.\n", 0, 6)))?;
+    has("completion on a bounded type parameter", &c, &[r#""label":"area""#, r#""label":"twice""#])?;
+    let typing = text.replace("fn total<T: Shape>", "fn total<T: ");
+    change(s, &uri, 4, &typing);
+    let c = s.request(1207, "textDocument/completion", &at(&uri, pos(&typing, "fn total<T: ", 0, 12)))?;
+    has("completion of traits as bounds", &c, &[r#""label":"Shape""#, r#""label":"Ord""#])?;
+    change(s, &uri, 5, &text);
+    let o = s.request(1208, "textDocument/documentSymbol", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)))?;
+    has("the outline", &o, &[r#""name":"Shape""#, r#""name":"impl Shape for Square""#, r#""name":"area""#])?;
+    let init_caps = s.request(1209, "textDocument/hover", &at(&uri, pos(&text, "T: Shape", 0, 4)))?;
+    has("hover on a trait as a bound", &init_caps, &["trait Shape"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

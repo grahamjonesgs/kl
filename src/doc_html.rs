@@ -158,7 +158,11 @@ impl R<'_> {
         let _ = write!(out, "<pre class=\"sig\"><code>{}</code></pre>\n", self.sig(here, &it.sig));
         out.push_str(&self.doc_div(here, m, &it.doc, h + 1));
         if !it.members.is_empty() {
-            let what = if it.kind == Kind::Enum { "Variants" } else { "Fields" };
+            let what = match it.kind {
+                Kind::Enum => "Variants",
+                Kind::Trait => "Methods and implementations",
+                _ => "Fields",
+            };
             let _ = write!(out, "<p class=\"members-head\">{what}</p>\n<dl class=\"members\">\n");
             for mb in &it.members {
                 let mid = self.id(Some(p), &mb.id);
@@ -196,6 +200,7 @@ impl R<'_> {
             (Kind::Struct, "section.structs", "Structs"),
             (Kind::Union, "section.unions", "Unions"),
             (Kind::Enum, "section.enums", "Enums"),
+            (Kind::Trait, "section.traits", "Traits"),
             (Kind::Fn, "section.functions", "Functions"),
         ] {
             let items: Vec<&Item> = page.items.iter().filter(|i| i.kind == k).collect();
@@ -408,7 +413,11 @@ fn search_index(set: &Set) -> Vec<Entry> {
                 out.push((m.full.clone(), m.kind.word(), page.name.clone(), format!("{}#{}", page.file, m.id), markdown::summary(&m.doc.text)));
             }
             for m in &it.members {
-                let kind = if it.kind == Kind::Enum { "variant" } else { "field" };
+                let kind = match it.kind {
+                    Kind::Enum => "variant",
+                    Kind::Trait => "method",
+                    _ => "field",
+                };
                 out.push((format!("{}.{}", it.full, m.name), kind, page.name.clone(), format!("{}#{}", page.file, m.id), markdown::summary(&m.doc.text)));
             }
         }

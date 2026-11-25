@@ -239,7 +239,7 @@ pub fn top_level(g: &Globals) {
             .funcs
             .iter()
             .map(|f| Sig {
-                name: crate::names::shown(&f.key),
+                name: fn_shown(g, f),
                 params: f.param_names.iter().cloned().zip(f.params.iter().cloned()).collect(),
                 ret: f.ret.clone(),
                 span: f.span,
@@ -262,4 +262,19 @@ pub fn top_level(g: &Globals) {
                 extern_: x.extern_,
             }).collect();
     });
+}
+
+/// The name users see for a function (milestone W: a trait `impl`'s
+/// method is `Square.area`, a trait's `Shape.area`; the prelude's bare).
+pub fn fn_shown(g: &Globals, f: &crate::names::FnSig) -> String {
+    match f.trait_fn {
+        Some(crate::names::TraitFn::Impl(i, mi)) => match g.traits.impls.get(i) {
+            Some(im) if im.trait_.0 != usize::MAX => {
+                let m = g.traits.defs[im.trait_.0].methods.get(mi).map_or("?", |m| m.name.as_str());
+                format!("{}.{m}", g.show(&im.ty))
+            }
+            _ => f.key.rsplit("::").next().unwrap_or("").to_string(),
+        },
+        _ => crate::modules::shown_key(&crate::names::shown(&f.key)).into_owned(),
+    }
 }
