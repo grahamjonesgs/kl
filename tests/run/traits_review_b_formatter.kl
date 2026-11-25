@@ -1,0 +1,38 @@
+// Milestone W's review (core B-2): what a `fmt` may do with its
+// `*Formatter`: write to it, keep it in a local view, and pass it on to a
+// `*Formatter` parameter (a helper, another value's `fmt`).
+
+struct Inner { n: i64 }
+struct Outer { a: Inner, b: Inner }
+
+fn bracket(f: *Formatter, n: i64) {
+    f.write("[", n, "]");
+}
+
+impl Display for Inner {
+    fn fmt(self, f: *Formatter) {
+        bracket(f, self.n);
+    }
+}
+
+impl Display for Outer {
+    fn fmt(self, f: *Formatter) {
+        let g = f;
+        g.write("<");
+        Display.fmt(&self.a, f);
+        f.write(" ");
+        Display.fmt(&self.b, g);
+        f.write_debug(">");
+    }
+}
+
+fn main() {
+    let o = Outer { a: Inner { n: 1 }, b: Inner { n: 2 } };
+    print(o, "\n");
+    let s = format(o, "!");
+    print(s, "\n");
+    free(s);
+}
+
+// out: <[1] [2]">"
+// out: <[1] [2]">"!

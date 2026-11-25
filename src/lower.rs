@@ -2138,6 +2138,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy an aggregate; a volatile memcpy when `volatile` (a `shared`
     /// array).
     fn copy_v(&mut self, t: &Type, dst: &str, src: &str, volatile: bool) {
+        assert!(*t != Type::Formatter, "internal error: a `Formatter` is copied: it is no value (the checker refuses this)");
         if volatile {
             return self.copy_elems(t, dst, src);
         }
@@ -2185,6 +2186,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
 
     /// Store value `v` of type `t` at `dst`, volatile when `volatile`.
     fn store_v(&mut self, t: &Type, v: Val, dst: &str, volatile: bool) {
+        assert!(*t != Type::Formatter, "internal error: a `Formatter` is stored: it is no value (the checker refuses this)");
         match v {
             Val::None => {}
             Val::S(s) => {
@@ -2205,6 +2207,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Read a value of type `t` at `addr`. A volatile aggregate is copied
     /// (volatile) into a temporary right away.
     fn load_v(&mut self, t: &Type, addr: String, volatile: bool) -> Val {
+        assert!(*t != Type::Formatter, "internal error: a `Formatter` is read: it is no value (the checker refuses this)");
         if *t == Type::Unit {
             return Val::None; // `()` (milestone S) is nothing in memory
         }
@@ -3238,6 +3241,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 if self.terminated {
                     return Val::None;
                 }
+                assert!(e.ty != Type::Formatter, "internal error: a `Formatter` is taken: it is no value (the checker refuses this)");
                 self.null_check(&a, e.span);
                 self.check_ty(&a, &e.ty, e.span);
                 let v = match self.load(&e.ty, a.clone()) {

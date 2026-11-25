@@ -3333,6 +3333,11 @@ impl FnChecker<'_> {
         if x.ty != Type::Never && operands_diverge(&x) {
             x.ty = Type::Never;
         }
+        // A `Formatter` is used only through a `*Formatter` (milestone W's
+        // review, core B-2).
+        if self.formatter_value(&x) {
+            x = err_expr(x.span);
+        }
         // For the language server: the type, and what a name refers to.
         crate::ide::expr(e.span, &x.ty);
         if let A::Name(_) = &e.kind {
@@ -4476,6 +4481,9 @@ impl FnChecker<'_> {
                     let b = self.operand_like(r, &a, hint);
                     (a, b)
                 };
+                if self.formatter_operand(&[&a, &b], &format!("`{}`", op.symbol()), span) {
+                    return err_expr(span);
+                }
                 // Strings, slices and arrays of integers in order
                 // (milestone Q).
                 if cmp && (ordered_seq(&a.ty) || ordered_seq(&b.ty)) {
@@ -4591,6 +4599,9 @@ impl FnChecker<'_> {
             let b = self.expr(r, hint.as_ref());
             (a, b)
         };
+        if self.formatter_operand(&[&a, &b], &format!("`{}`", op.symbol()), span) {
+            return err_expr(span);
+        }
         if a.ty.is_flexible() || b.ty.is_flexible() || a.ty.contains_error() || b.ty.contains_error() {
             return mk(H::Binary(op, Box::new(a), Box::new(b)));
         }
@@ -5713,7 +5724,18 @@ impl FnChecker<'_> {
             return self.assert_call(name, args, span);
         }
         if matches!(name, "free" | "append" | "panic" | "take" | "swap" | "clone") {
-            return self.memory_builtin(name, args, span);
+            let x = self.memory_builtin(name, args, span);
+            // Not through a `*Formatter` (milestone W's review, core B-2).
+            let ops: Vec<&hir::Expr> = match &x.kind {
+                H::Swap(a, b) => vec![a, b],
+                H::Clone(a) | H::Free(a) | H::Panic(a) => vec![a],
+                H::Append(a, vals) => std::iter::once(&**a).chain(vals).collect(),
+                _ => Vec::new(),
+            };
+            if self.formatter_operand(&ops, &format!("`{name}`"), span) {
+                return err_expr(span);
+            }
+            return x;
         }
         // The prelude's `drop` (milestone W), unless a name of the file's
         // hides it (it resolves like any name: plan §25.6).

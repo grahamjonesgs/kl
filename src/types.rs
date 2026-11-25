@@ -459,6 +459,27 @@ pub fn view_like(t: &Type, d: &Defs) -> bool {
     t.is_view() || !view_targets(t, d).is_empty()
 }
 
+/// Does type `t` mention the prelude's `Formatter` (milestone W's review,
+/// core B-2): `Formatter` itself, a pointer to one, or an element, a
+/// tuple's element or a generic instance's type argument holding one. A
+/// function type's parameters don't count: a function value makes no
+/// `Formatter` (a `fmt` as a value takes the `*Formatter` it passes on).
+pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Formatter => true,
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => holds_formatter(e, d),
+        Type::Struct(id) => {
+            let s = &d.structs[*id];
+            (s.tuple && s.fields.iter().any(|(_, f)| holds_formatter(f, d))) || s.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d)))
+        }
+        Type::Tagged(id) | Type::Enum(id) => {
+            let e = &d.enums[*id];
+            e.generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d))) || e.inst.as_ref().is_some_and(|(_, args)| args.iter().any(|a| holds_formatter(a, d)))
+        }
+        _ => false,
+    }
+}
+
 /// Does a value of type `t` hold a writable view (`*T`, `[]T`), itself
 /// or in an `Option` or `Result`?
 pub fn view_writes(t: &Type, d: &Defs) -> bool {

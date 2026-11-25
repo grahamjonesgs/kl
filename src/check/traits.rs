@@ -16,6 +16,10 @@ use crate::check::ops;
 use crate::names::TraitFn;
 use crate::types::{ParamId, TraitId};
 
+/// What a `fmt` may do with its `*Formatter` (milestone W's review, core
+/// B-2).
+const FORMATTER_USE: &str = "a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)";
+
 impl FnChecker<'_> {
     /// The traits code at `at` sees (plan §25.8, WD12): the prelude's (but
     /// those a name of the file's hides), its module's, and the `pub` ones
@@ -733,6 +737,47 @@ impl FnChecker<'_> {
 }
 
 impl FnChecker<'_> {
+    /// A `Formatter` used as a value (milestone W's review, core B-2): it
+    /// is used only through a `*Formatter`, by its methods or passed on to
+    /// a `*Formatter` parameter. Reports an expression `x` whose type is
+    /// `Formatter` or holds one other than as a `*Formatter` (`*f`,
+    /// `take(f)`, `Some(f)`, `&f`), and a call whose type argument is or
+    /// holds one (`keep(*f)`, `Clone.clone(f)`). True if reported.
+    pub(super) fn formatter_value(&mut self, x: &hir::Expr) -> bool {
+        let defs = self.g.defs();
+        let targ = match &x.kind {
+            H::Call(_, targs, _) | H::FuncRef(_, targs) => targs.iter().find(|t| crate::types::holds_formatter(t, &defs)).cloned(),
+            _ => None,
+        };
+        let d = if let Some(t) = targ {
+            let shown = self.show(&t).to_string();
+            Diag::error(x.span, format!("a `Formatter` can't be a type argument, and here one is `{shown}`"))
+        } else if x.ty == Type::Formatter {
+            Diag::error(x.span, "a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`")
+        } else if crate::types::holds_formatter(&x.ty, &defs) && !matches!(&x.ty, Type::Ptr(t, View::Mut | View::Const) if **t == Type::Formatter) {
+            let shown = self.show(&x.ty).to_string();
+            Diag::error(x.span, format!("a `*Formatter` can't be held in another value, and this is {}", crate::names::a_code(&shown)))
+        } else {
+            return false;
+        };
+        self.diags.push(d.note(None, FORMATTER_USE));
+        true
+    }
+
+    /// An operation on a value holding a `*Formatter` (milestone W's
+    /// review, core B-2): `==`, `<`, `swap`, `clone`, `append`... would read
+    /// or copy the `Formatter` it points to, which is no value. Reports
+    /// the first such operand of `op` (as written: "`==`"); true if so.
+    pub(super) fn formatter_operand(&mut self, xs: &[&hir::Expr], op: &str, span: Span) -> bool {
+        let defs = self.g.defs();
+        let Some(x) = xs.iter().find(|x| crate::types::holds_formatter(&x.ty, &defs)) else {
+            return false;
+        };
+        let shown = self.show(&x.ty).to_string();
+        self.diags.push(Diag::error(span, format!("{op} can't be applied to a `{shown}`: a `Formatter` is no value")).note(None, FORMATTER_USE));
+        true
+    }
+
     /// `f.write(values)` or `f.write_debug(values)` on a `*Formatter`
     /// (milestone W, plan §25.5): each value printed to the sink, as `print`
     /// shows it at the top or (`write_debug`) inside another value.
