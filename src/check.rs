@@ -7852,8 +7852,15 @@ impl Facts<'_> {
                 self.expr(a);
                 self.expr(b);
             }
-            H::Order(_, a, b) | H::Cmp(_, a, b) => {
+            H::Order(_, a, b) | H::Cmp(false, a, b) => {
                 self.user_op(&[crate::types::TraitId::PartialOrd], &a.ty);
+                self.expr(a);
+                self.expr(b);
+            }
+            // A total comparison runs the parts' `cmp`s (milestone W's
+            // review, core M-3).
+            H::Cmp(true, a, b) => {
+                self.user_op(&[crate::types::TraitId::Ord], &a.ty);
                 self.expr(a);
                 self.expr(b);
             }

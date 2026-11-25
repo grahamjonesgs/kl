@@ -46,25 +46,37 @@ impl Module<'_> {
     }
 
     /// The comparison function of type `t` (`i32 (ptr a, ptr b[, ptr
-    /// loc])`: -1, 0, 1, or 2 when the values are unordered), generated
-    /// later.
-    pub(super) fn cmp_fn(&mut self, t: &Type) -> String {
-        let key = format!("Cmp({:?})", t.erase_const());
+    /// loc])`: -1, 0, 1, or 2 when the values are unordered; with `total`,
+    /// `Ord`'s order, never 2), generated later.
+    pub(super) fn cmp_fn(&mut self, t: &Type, total: bool) -> String {
+        let key = if total { format!("Cmp({:?}, total)", t.erase_const()) } else { format!("Cmp({:?})", t.erase_const()) };
         if let Some(n) = self.eq_fns.get(&key) {
             return n.clone();
         }
         let name = format!("@kl.cmp.{}", self.eq_fns.len());
         self.eq_fns.insert(key, name.clone());
-        self.eq_todo.push((EqKind::Cmp(t.clone()), name.clone()));
+        self.eq_todo.push((EqKind::Cmp(t.clone(), total), name.clone()));
         name
     }
 
     /// An i32, -1, 0, 1 or 2 (unordered), as the values of type `t` at
-    /// `pa` and `pb` compare.
-    pub(super) fn gen_order(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str, loc: &str) -> String {
+    /// `pa` and `pb` compare: by `PartialOrd`'s `partial_cmp`, or, with
+    /// `total`, by `Ord`'s `cmp` (-1, 0 or 1), which a derived `cmp` uses
+    /// for each part, as Rust's derive does (milestone W's review, core
+    /// M-3).
+    pub(super) fn gen_order(&mut self, g: &mut Gen, t: &Type, pa: &str, pb: &str, loc: &str, total: bool) -> String {
         let lp = if self.checked { format!(", ptr {loc}") } else { String::new() };
-        // The program's own `partial_cmp`: its `Option<cmp.Ordering>`.
-        if let Some(f) = self.user_fn(TraitId::PartialOrd, "partial_cmp", t) {
+        // The program's own `cmp`: its `cmp.Ordering`, -1, 0 or 1.
+        if total && let Some(f) = self.user_fn(TraitId::Ord, "cmp", t) {
+            let mi = self.prog.traits.defs[TraitId::Ord.0].methods.iter().position(|m| m.name == "cmp").unwrap();
+            let fid = self.prog.impl_fns[&(TraitId::Ord, mi, t.clone())];
+            let rll = self.llty(&self.prog.funcs[fid].ret.clone());
+            let o = g.val(format!("call {rll} {f}(ptr {pa}, ptr {pb})"));
+            return g.val(format!("sext {rll} {o} to i32"));
+        }
+        // The program's own `partial_cmp`: its `Option<cmp.Ordering>` (a
+        // derived `Ord` doesn't use it: its parts' `cmp`s decide).
+        if !total && let Some(f) = self.user_fn(TraitId::PartialOrd, "partial_cmp", t) {
             let mi = self.prog.traits.defs[TraitId::PartialOrd.0].methods.iter().position(|m| m.name == "partial_cmp").unwrap();
             let fid = self.prog.impl_fns[&(TraitId::PartialOrd, mi, t.clone())];
             let ret = self.prog.funcs[fid].ret.clone();
@@ -108,7 +120,7 @@ impl Module<'_> {
                 g.val(format!("select i1 {uno}, i32 2, i32 {c}"))
             }
             Type::Struct(_) | Type::Tagged(_) => {
-                let f = self.cmp_fn(t);
+                let f = self.cmp_fn(t, total);
                 g.val(format!("call i32 {f}(ptr {pa}, ptr {pb}{lp})"))
             }
             Type::Array(e, n) => {
@@ -136,7 +148,7 @@ impl Module<'_> {
     /// (plan §25.4): a struct's fields in order, the first pair that isn't
     /// equal deciding (unordered included); a tagged enum's variants by
     /// discriminant, then the payload's values.
-    pub(super) fn cmp_helper(&mut self, t: &Type, name: &str) {
+    pub(super) fn cmp_helper(&mut self, t: &Type, total: bool, name: &str) {
         let mut g = Gen { body: String::new(), tmp: 0 };
         let lp = if self.checked { ", ptr %loc" } else { "" };
         let header = format!("define internal i32 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n");
@@ -148,7 +160,7 @@ impl Module<'_> {
                     let fi = self.field_idx_of(t, i);
                     let pa = g.val(format!("getelementptr inbounds {st}, ptr %a, i32 0, i32 {fi}"));
                     let pb = g.val(format!("getelementptr inbounds {st}, ptr %b, i32 0, i32 {fi}"));
-                    let c = self.gen_order(&mut g, ft, &pa, &pb, "%loc");
+                    let c = self.gen_order(&mut g, ft, &pa, &pb, "%loc", total);
                     let same = g.val(format!("icmp eq i32 {c}, 0"));
                     let (next, diff) = (g.label("field"), g.label("diff"));
                     g.emit(format!("br i1 {same}, label %{next}, label %{diff}"));
@@ -188,7 +200,7 @@ impl Module<'_> {
                         let fi = self.payload_field_idx(fields, i);
                         let fa = g.val(format!("getelementptr inbounds {vty}, ptr {pa}, i32 0, i32 {fi}"));
                         let fb = g.val(format!("getelementptr inbounds {vty}, ptr {pb}, i32 0, i32 {fi}"));
-                        let c = self.gen_order(&mut g, ft, &fa, &fb, "%loc");
+                        let c = self.gen_order(&mut g, ft, &fa, &fb, "%loc", total);
                         let same = g.val(format!("icmp eq i32 {c}, 0"));
                         let (next, diff) = (g.label("value"), g.label("diff"));
                         g.emit(format!("br i1 {same}, label %{next}, label %{diff}"));
@@ -227,7 +239,7 @@ impl<'a> FnLower<'a, '_> {
         }
         let loc = if self.m.checked { self.m.loc(span) } else { String::new() };
         let mut g = Gen { body: String::new(), tmp: 0 };
-        let c = self.m.gen_order(&mut g, &l.ty, &pa, &pb, &loc);
+        let c = self.m.gen_order(&mut g, &l.ty, &pa, &pb, &loc, false);
         let c = self.splice(g, c);
         let pred = match op {
             BinOp::Lt => format!("icmp eq i32 {c}, -1"),
@@ -279,7 +291,7 @@ impl<'a> FnLower<'a, '_> {
         let Some((pa, pb)) = self.two_in_memory(l, r) else { return Val::None };
         let loc = if self.m.checked { self.m.loc(span) } else { String::new() };
         let mut g = Gen { body: String::new(), tmp: 0 };
-        let c = self.m.gen_order(&mut g, &l.ty, &pa, &pb, &loc);
+        let c = self.m.gen_order(&mut g, &l.ty, &pa, &pb, &loc, total);
         let c = self.splice(g, c);
         let o = self.val(format!("trunc i32 {c} to i8"));
         if total {

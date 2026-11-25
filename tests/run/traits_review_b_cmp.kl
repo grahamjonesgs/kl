@@ -1,0 +1,71 @@
+// Milestone W's review (core M-3): a derived `cmp` compares each part with
+// its `cmp`, as Rust's derive does: a part's own `Ord.cmp` where it has
+// one, klc's total order otherwise. It never gives an invalid
+// `cmp.Ordering`, even when a part's `partial_cmp` says "unordered".
+// (Rust's version of the first case prints `O.cmp`, `Less`, `2`.)
+
+use cmp;
+
+struct O { x: i64 }
+impl PartialEq for O { fn eq(self, other: *const O) -> bool { true } }
+impl Eq for O {}
+impl PartialOrd for O { fn partial_cmp(self, other: *const O) -> Option<cmp.Ordering> { None } }
+impl Ord for O {
+    fn cmp(self, other: *const O) -> cmp.Ordering {
+        print("O.cmp\n");
+        cmp.Ordering.Less
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct DO { o: O }
+
+// A C-like enum whose own orders disagree.
+enum L: u8 { A, B }
+impl PartialEq for L { fn eq(self, other: *const L) -> bool { true } }
+impl Eq for L {}
+impl PartialOrd for L { fn partial_cmp(self, other: *const L) -> Option<cmp.Ordering> { Some(cmp.Ordering.Less) } }
+impl Ord for L { fn cmp(self, other: *const L) -> cmp.Ordering { cmp.Ordering.Greater } }
+
+#[derive(PartialOrd, Ord)]
+struct S { n: i64, l: L }
+
+#[derive(PartialOrd, Ord)]
+enum E { Leaf(i64), Node(S) }
+
+fn order<T: Ord>(a: *const T, b: *const T) -> cmp.Ordering {
+    a.cmp(b)
+}
+
+fn main() {
+    let a = DO { o: O { x: 1 } };
+    let b = DO { o: O { x: 2 } };
+    let c = a.cmp(&b);
+    print(c, "\n");
+    match c {
+        cmp.Ordering.Less => print("less\n"),
+        cmp.Ordering.Equal => print("equal\n"),
+        cmp.Ordering.Greater => print("greater\n"),
+    }
+    print(c as i8, " ", c.is_eq(), " ", c.reverse(), "\n");
+    print(a.partial_cmp(&b), " ", a < b, "\n");
+    print(order(&a, &b), "\n");
+
+    let s = S { n: 1, l: L.A };
+    let t = S { n: 1, l: L.B };
+    // `partial_cmp` and `<` use the parts' `partial_cmp`; `cmp` their `cmp`.
+    print(s.partial_cmp(&t), " ", s < t, " ", s.cmp(&t), " ", order(&s, &t), "\n");
+    let x = E.Node(s);
+    let y = E.Node(t);
+    print(x.partial_cmp(&y), " ", x.cmp(&y), " ", E.Leaf(5).cmp(&x), "\n");
+}
+
+// out: O.cmp
+// out: Less
+// out: less
+// out: -1 false Greater
+// out: None false
+// out: O.cmp
+// out: Less
+// out: Some(Less) true Greater Greater
+// out: Some(Less) Greater Less

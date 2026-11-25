@@ -830,8 +830,10 @@ enum EqKind {
     /// Q, `<` on strings).
     Ord(Type),
     /// `i32 (ptr a, ptr b)`: -1, 0, 1 or 2 (unordered) as two structs or
-    /// tagged unions with a derived order compare (milestone W).
-    Cmp(Type),
+    /// tagged unions with a derived order compare (milestone W); with the
+    /// flag, the total order (`Ord`'s `cmp`: -1, 0 or 1), which compares
+    /// each part with its `cmp` (milestone W's review, core M-3).
+    Cmp(Type, bool),
 }
 
 /// Straight-line IR for a generated function: numbered values.
@@ -1238,7 +1240,8 @@ impl Module<'_> {
             EqKind::Rec(t) => format!("Rec({:?})", t.erase_const()),
             EqKind::Seq(t) => format!("Seq({:?})", t.erase_const()),
             EqKind::Ord(t) => format!("Ord({:?})", t.erase_const()),
-            EqKind::Cmp(t) => format!("Cmp({:?})", t.erase_const()),
+            EqKind::Cmp(t, false) => format!("Cmp({:?})", t.erase_const()),
+            EqKind::Cmp(t, true) => format!("Cmp({:?}, total)", t.erase_const()),
         };
         if let Some(n) = self.eq_fns.get(&key) {
             return n.clone();
@@ -1335,15 +1338,15 @@ impl Module<'_> {
         if let EqKind::Ord(e) = &kind {
             return self.ord_helper(e, name);
         }
-        if let EqKind::Cmp(t) = &kind {
-            return self.cmp_helper(t, name);
+        if let EqKind::Cmp(t, total) = &kind {
+            return self.cmp_helper(t, *total, name);
         }
         let mut g = Gen { body: String::new(), tmp: 0 };
         let lp = if self.checked { ", ptr %loc" } else { "" };
         let header = match &kind {
             EqKind::Rec(_) => format!("define internal i1 {name}(ptr %a, ptr %b{lp}) #0 {{\nentry:\n"),
             EqKind::Seq(_) => format!("define internal i1 {name}(ptr %a, i64 %na, ptr %b, i64 %nb{lp}) #0 {{\nentry:\n"),
-            EqKind::Ord(_) | EqKind::Cmp(_) => unreachable!("ord_helper"),
+            EqKind::Ord(_) | EqKind::Cmp(..) => unreachable!("ord_helper"),
         };
         match &kind {
             EqKind::Rec(t @ Type::Struct(id)) => {
@@ -1479,7 +1482,7 @@ impl Module<'_> {
                 g.emit("ret i1 true");
             }
             EqKind::Rec(t) => unreachable!("no comparison function for {t:?}"),
-            EqKind::Ord(_) | EqKind::Cmp(_) => unreachable!("ord_helper"),
+            EqKind::Ord(_) | EqKind::Cmp(..) => unreachable!("ord_helper"),
         }
         g.start("no");
         g.emit("ret i1 false");

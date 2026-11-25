@@ -243,7 +243,10 @@ impl Mono {
         }
         let (t, methods, ty): (TraitId, &[&str], Type) = match &e.kind {
             H::Equal(_, a, _) => (TraitId::PartialEq, &["eq", "ne"], a.ty.clone()),
-            H::Order(_, a, _) | H::Cmp(_, a, _) => (TraitId::PartialOrd, &["partial_cmp", "lt", "le", "gt", "ge"], a.ty.clone()),
+            H::Order(_, a, _) | H::Cmp(false, a, _) => (TraitId::PartialOrd, &["partial_cmp", "lt", "le", "gt", "ge"], a.ty.clone()),
+            // A total comparison: the parts' `cmp`s (milestone W's review,
+            // core M-3).
+            H::Cmp(true, a, _) => (TraitId::Ord, &["cmp"], a.ty.clone()),
             H::Clone(x) => (TraitId::Clone, &["clone"], x.ty.clone()),
             H::Drop(x) => (TraitId::Drop, &["drop"], x.ty.clone()),
             H::Print(xs, to) => {

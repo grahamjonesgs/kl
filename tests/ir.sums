@@ -737,9 +737,9 @@ e6707fa7ee8a38c7 klausscpu-linux tests/run/text_helpers.kl
 b68e3174d7a7ba99 x86_64-linux tests/run/traits_basic.kl
 0086609dc1901c03 klausscpu-linux tests/run/traits_basic.kl
 161f9de78f26f385 klausscpu-none tests/run/traits_basic.kl
-38c0f5bf71f89367 x86_64-linux tests/run/traits_derive.kl
-8638f0e13203c285 klausscpu-linux tests/run/traits_derive.kl
-c9393c05d59ff667 klausscpu-none tests/run/traits_derive.kl
+ea0d41240c5c7fe3 x86_64-linux tests/run/traits_derive.kl
+05ed7e68321411e1 klausscpu-linux tests/run/traits_derive.kl
+5849890a73a9ef6b klausscpu-none tests/run/traits_derive.kl
 ba9bb40f5ff98aea x86_64-linux tests/run/traits_drop.kl
 3e03312b44b525f0 klausscpu-linux tests/run/traits_drop.kl
 42e4782c5e332e38 klausscpu-none tests/run/traits_drop.kl
@@ -776,6 +776,9 @@ ce6b166dee513826 klausscpu-linux tests/run/traits_review_a_nested_drop.kl
 09f5c985a7aa2dce x86_64-linux tests/run/traits_review_a_zero_padding.kl
 3354d4c7a1683c80 klausscpu-linux tests/run/traits_review_a_zero_padding.kl
 b5e16a8fd8384234 klausscpu-none tests/run/traits_review_a_zero_padding.kl
+48da3b2a52ebd6ab x86_64-linux tests/run/traits_review_b_cmp.kl
+c7e0bcf3166918e9 klausscpu-linux tests/run/traits_review_b_cmp.kl
+b2114c0d8ac014b3 klausscpu-none tests/run/traits_review_b_cmp.kl
 3fd17d72df9d7975 x86_64-linux tests/run/traits_review_b_formatter.kl
 d846ff80e3a9e00f klausscpu-linux tests/run/traits_review_b_formatter.kl
 82e0b2d1e5ef76e1 klausscpu-none tests/run/traits_review_b_formatter.kl
@@ -785,9 +788,9 @@ d846ff80e3a9e00f klausscpu-linux tests/run/traits_review_b_formatter.kl
 a3d839fe9b0eca43 x86_64-linux tests/run/traits_shadow_device.kl
 0309532f6c8d5e2d klausscpu-linux tests/run/traits_shadow_device.kl
 f66c2b34bfa47aeb klausscpu-none tests/run/traits_shadow_device.kl
-a075f6d3f4eae92c x86_64-linux tests/run/traits_tour.kl
-4a34cf36bad6a5d6 klausscpu-linux tests/run/traits_tour.kl
-e51eced4be81d3f6 klausscpu-none tests/run/traits_tour.kl
+0f508c75831ff66b x86_64-linux tests/run/traits_tour.kl
+624845fe51d19a59 klausscpu-linux tests/run/traits_tour.kl
+06da5bfb85df7e23 klausscpu-none tests/run/traits_tour.kl
 da4c60889b206ddd x86_64-linux tests/run/traits_views.kl
 368c06512b33c9c7 klausscpu-linux tests/run/traits_views.kl
 c57d498cf8974d51 klausscpu-none tests/run/traits_views.kl

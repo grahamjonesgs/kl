@@ -950,7 +950,13 @@ impl<'a> Builder<'a> {
                 self.user_op(&[l, r], None, e.span, &name);
                 None
             }
-            H::Order(_, l, r) | H::Cmp(_, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialOrd], [&**l].into_iter(), "`<`") => {
+            H::Order(_, l, r) | H::Cmp(false, l, r) if let Some(name) = self.runs_user(&[TraitId::PartialOrd], [&**l].into_iter(), "`<`") => {
+                self.user_op(&[l, r], None, e.span, &name);
+                None
+            }
+            // A total comparison (`cmp`) runs the parts' `cmp`s (milestone
+            // W's review, core M-3).
+            H::Cmp(true, l, r) if let Some(name) = self.runs_user(&[TraitId::Ord], [&**l].into_iter(), "`cmp`") => {
                 self.user_op(&[l, r], None, e.span, &name);
                 None
             }
