@@ -44,6 +44,8 @@ pub struct Program {
     pub params: Vec<crate::types::ParamDef>,
     /// Per function: reached by the build (mono.rs `reached`), so lowered.
     pub reached: Vec<bool>,
+    /// The traits and their implementations (milestone W).
+    pub traits: crate::types::Traits,
 }
 
 /// A `test fn` (milestone P).
@@ -162,7 +164,7 @@ pub struct RegWait {
 
 impl Program {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
 
     /// The view sources of `f`'s calls (plan §9.5's one-input rule): the

@@ -141,12 +141,21 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     crate::ide::top_level(&g);
     private_in_public(&g, diags);
+    crate::names::missing_methods(&g, diags);
     let mut funcs = Vec::new();
     for item in &module.items {
         if let ast::Item::Fn(f) = item {
             // Skip duplicates and built-in names that `names` rejected.
             let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
             if g.funcs[id].span != f.name.span {
+                continue;
+            }
+            // Trait code (milestone W) is checked from W2 on: the prelude's
+            // bodies wait; each function stands in without its body.
+            let mi = &g.mods.list[g.mods.at(f.name.span.lo)];
+            let internal = crate::modules::internal(&mi.name) || (mi.own_library && mi.name == "cmp");
+            if g.funcs[id].trait_fn.is_some() || internal {
+                funcs.push((id, stub(&g, f, id)));
                 continue;
             }
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
@@ -227,6 +236,18 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     linux_library_uses(&g, diags);
     // Polymorphic recursion and expanding types (milestone U, D11).
     generic::expansion(&g, diags);
+    // W1: the functions standing in for trait code and the prelude's can't
+    // be called yet.
+    let stubs: Vec<usize> = funcs.iter().filter(|(_, f)| f.abi == ast::FnAbi::Intrinsic && f.body.stmts.is_empty() && f.body.tail.is_none() && !f.tparams.is_empty() || g.funcs.get(f_id(f, &g)).is_some_and(|s| s.trait_fn.is_some())).map(|(id, _)| *id).collect();
+    for (_, f) in &funcs {
+        crate::own::walk_block(&f.body, &mut |e| {
+            if let H::Call(c, ..) | H::FuncRef(c, _) = &e.kind
+                && stubs.contains(c)
+            {
+                diags.push(Diag::error(e.span, "trait code is checked from W2 on: the prelude's functions and trait methods can't be called yet"));
+            }
+        }, &mut |_| {});
+    }
     if diags.has_errors() {
         return None;
     }
@@ -283,7 +304,15 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         })
         .collect();
-    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new() };
+    // Traits of the program's own (milestone W) are compiled from W3 on.
+    if let Some(im) = g.traits.impls.iter().find(|im| {
+        let mi = &g.mods.list[im.module];
+        !crate::modules::internal(&mi.name) && !(mi.own_library && mi.name == "cmp")
+    }) {
+        diags.push(Diag::error(im.span, "trait code is checked from W2 on: an `impl` of a trait, or a derive, can't be used yet"));
+        return None;
+    }
+    let prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits };
     crate::own::check(&prog, diags);
     if !diags.has_errors() {
         crate::borrow::check(&prog, diags);
@@ -301,6 +330,33 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // What the build reaches, which lower.rs lowers (milestone U).
     prog.reached = crate::mono::reached(&prog, opts.test);
     Some(prog)
+}
+
+/// The id of the function `f` (by its declaration).
+fn f_id(f: &hir::Func, g: &Globals) -> usize {
+    g.func_ids.get(&f.name).copied().unwrap_or(usize::MAX)
+}
+
+/// A function standing in for one whose body isn't checked (milestone W's
+/// W1: trait code), with its parameters and no body.
+fn stub(g: &Globals, f: &ast::FnDecl, id: usize) -> hir::Func {
+    let sig = &g.funcs[id];
+    let locals: Vec<hir::Local> = f.params.iter().zip(&sig.params).map(|(p, t)| hir::Local { name: p.name.name.clone(), ty: t.clone(), span: p.name.span, param: true }).collect();
+    hir::Func {
+        name: f.name.name.clone(),
+        params: (0..locals.len()).collect(),
+        ret: sig.ret.clone(),
+        locals,
+        body: hir::Block { stmts: Vec::new(), tail: None, ty: Type::Unit },
+        span: f.name.span,
+        end: block_end(&f.body),
+        abi: ast::FnAbi::Intrinsic,
+        variadic: false,
+        tparams: sig.generics.clone(),
+        impl_tparams: sig.impl_generics,
+        inst: None,
+        sym: None,
+    }
 }
 
 /// The hidden locals of check/option.rs (milestone O), and what messages

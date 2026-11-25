@@ -72,6 +72,17 @@ fn user_generics() {
 
 /// M1 (the review of U): a list in `<...>` that spans lines is indented as
 /// a `(...)` list is.
+/// Milestone W's forms (plan §25.2): traits with supertraits, required
+/// and provided methods, trait `impl`s for user, built-in and generic
+/// types, `#[derive(...)]` and qualified bounds.
+#[test]
+fn traits() {
+    kept("pub trait Shape: Display + m.Named {\n    fn area(self) -> i64;\n    fn scale(var self, k: i64);\n    fn unit() -> Self;\n    fn fold<A: Copy>(self, a: A) -> A;\n    fn describe(self) -> String {\n        format(self.area())\n    }\n}\ntrait Marker {}\n");
+    kept("impl Shape for Square {\n    fn area(self) -> i64 { self.side * self.side }\n}\nimpl<T: Shape> Shape for Stack<T> {}\nimpl<T> Shape for [dyn]T {}\nimpl shapes.Shape for Point {}\nimpl Eq for Money {}\n");
+    kept("#[derive(PartialOrd, Ord)]\nstruct Version { major: u32, minor: u32 }\n#[derive(PartialOrd, Ord)]\nenum Level: u8 { Low, Mid, High }\nfn f<T: m.Shape + Ord>(x: T) {}\n");
+    is("trait Shape:Display+Clone{fn area(self)->i64 ;}\nimpl<T:Shape>Shape for Stack<T>{}\n#[derive( PartialOrd,Ord )]\nenum E{A}\n", "trait Shape: Display + Clone { fn area(self) -> i64; }\nimpl<T: Shape> Shape for Stack<T> {}\n#[derive(PartialOrd, Ord)]\nenum E { A }\n");
+}
+
 #[test]
 fn user_generics_multiline() {
     kept("fn g<\n    T: Ord + Copy,\n    U,\n    V,\n>(a: T, b: U, c: V) -> T {\n    a\n}\nstruct Pair<\n    A,\n    B,\n> {\n    a: A,\n    b: B,\n}\n");

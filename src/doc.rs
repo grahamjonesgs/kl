@@ -363,6 +363,12 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
     let mut pages: Vec<Page> = Vec::new();
     let mut used_files: Vec<String> = vec!["index".into(), "builtins".into()];
     for (m, info) in mods.list.iter().enumerate().skip(first) {
+        // The prelude (milestone W) has no page of its own (the built-ins
+        // page shows it); lib/cmp.kl has one when the program uses it.
+        if crate::modules::internal(&info.name) && !(info.name == crate::modules::CMP && mods.list.iter().any(|x| x.uses.iter().any(|(_, d, _)| *d == Some(m)) && !crate::modules::internal(&x.name))) {
+            continue;
+        }
+        let info = &crate::modules::ModInfo { name: crate::modules::shown_key(&format!("{}.", info.name)).trim_end_matches('.').to_string(), ..info.clone() };
         let mut base = file_safe(&info.name);
         while used_files.contains(&base) {
             base.push_str("-module");
@@ -457,6 +463,9 @@ fn build(module: ast::Module, src: &Source, opts: &Options) -> Set {
         let full = |n: &str| if program { n.to_string() } else { format!("{modname}.{n}") };
         match it {
             AstItem::Fn(f) if f.test.is_some() => {}
+            // Traits and their `impl`s (milestone W): W4.
+            AstItem::Fn(f) if f.method.as_ref().is_some_and(|m| m.trait_.is_some()) => {}
+            AstItem::Trait(_) | AstItem::Impl(_) => {}
             AstItem::Fn(f) if f.method.is_some() => {
                 // Its type's targets hold it if it is shown (pub, or
                 // --private) and its type is documented.
@@ -830,6 +839,8 @@ fn item_span(it: &AstItem) -> Span {
         AstItem::Global(g) => g.name.span,
         AstItem::Interrupt(d) => d.span,
         AstItem::Every(e) => e.span,
+        AstItem::Trait(t) => t.name.span,
+        AstItem::Impl(i) => i.span,
     }
 }
 

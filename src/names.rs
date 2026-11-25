@@ -16,6 +16,9 @@ use crate::diag::{Diag, Diags, Span};
 use crate::hir::FuncId;
 use crate::types::{Bound, Bounds, Builtin, Defs, EnumDef, EnumId, Enums, IntTy, ParamDef, ParamId, ParamOf, StructDef, StructId, Structs, Type, TypeDisplay, VariantDef, View};
 
+mod traits;
+pub use traits::{missing_methods, TraitFn};
+
 
 /// An edge of the expansive-cycle test (milestone U, D11): the type
 /// argument `arg`, which holds parameter `from`, given to parameter `to`
@@ -68,6 +71,11 @@ pub struct FnSig {
     /// (`impl_generics` of them), then its own. Empty: not generic.
     pub generics: Vec<ParamId>,
     pub impl_generics: usize,
+    /// A trait's method or a function of a trait's `impl` (milestone W;
+    /// `method` is None for them).
+    pub trait_fn: Option<TraitFn>,
+    /// A trait function's receiver (milestone W).
+    pub recv: Option<ast::Recv>,
 }
 
 /// A struct or an enum, which may have methods (milestone R).
@@ -215,6 +223,18 @@ pub struct Globals {
     /// The type arguments generic code gives (calls, and types written in
     /// signatures and bodies), for the expansive-cycle test (check.rs).
     pub expansion_edges: RefCell<Vec<Edge>>,
+    /// The traits and their implementations (milestone W), and the traits
+    /// by key.
+    pub traits: crate::types::Traits,
+    pub trait_ids: HashMap<String, crate::types::TraitId>,
+    /// Each trait `impl` by its `ast::ImplDecl::id`: its index.
+    pub impl_ids: HashMap<u32, usize>,
+    /// The derives of automatic traits (checked assertions, W2b): the
+    /// type's head, the trait, where, the type.
+    pub asserted: Vec<(crate::types::Head, crate::types::TraitId, Span, Type)>,
+    /// The `impl`s missing required methods (reported by check.rs, which
+    /// has the source text for the fix): the `impl`, the methods' indexes.
+    pub missing: Vec<(usize, Vec<usize>)>,
 }
 
 /// A list of names, shared (Globals::item_names).
@@ -323,7 +343,7 @@ impl Globals {
     }
 
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
 
     /// An unknown name `n` (a `what`, at `span`) that the modules explain:
@@ -379,7 +399,12 @@ impl Globals {
                     return Type::Int(t);
                 }
                 if let Some(&p) = sc.params.iter().find(|&&p| self.params[p].name == *n) {
-                    crate::ide::use_(te.span, crate::ide::Def::Param(p));
+                    // A trait's `Self` (milestone W) stands for the trait.
+                    let def = match self.params[p].of {
+                        ParamOf::Trait(t) => crate::ide::Def::Trait(t),
+                        _ => crate::ide::Def::Param(p),
+                    };
+                    crate::ide::use_(te.span, def);
                     return Type::Param(p);
                 }
                 if let (Some(t), "Self") = (sc.self_ty, n.as_str()) {
@@ -440,6 +465,12 @@ impl Globals {
                             self.enums[id].ty(id)
                         }
                         None if self.broken.iter().any(|b| b == k) => Type::Error,
+                        // The prelude's `Formatter` (milestone W), unless the
+                        // file has something of its own so named.
+                        None if n == "Formatter" && !self.mods.hides_prelude(self.mods.at(te.span.lo), n) => {
+                            crate::ide::use_(te.span, crate::ide::Def::Builtin("Formatter"));
+                            Type::Formatter
+                        }
                         // The built-in range types (milestone Q2), unless
                         // the program has a type of that name.
                         None if crate::types::BuiltinStruct::from_name(n).is_some() => {
@@ -795,7 +826,8 @@ impl Globals {
             (Some(&id), _, _) => Some(self.struct_spans[id]),
             (_, Some(&id), _) => Some(self.enum_spans[id]),
             (_, _, Some(&id)) => Some(self.device_spans[id]),
-            _ => None,
+            // A trait (milestone W) shares the namespace of types.
+            _ => self.trait_ids.get(n).map(|t| self.traits.defs[t.0].span),
         }
     }
 }
@@ -997,6 +1029,18 @@ pub fn builtin_variant(n: &str) -> Option<Builtin> {
     crate::types::BUILTIN_VARIANTS.iter().find(|(v, _, _)| *v == n).map(|(_, b, _)| *b)
 }
 
+/// An item's key, if it has one.
+fn item_key(item: &Item) -> Option<&str> {
+    Some(match item {
+        Item::Fn(f) => &f.name.name,
+        Item::Struct(s) => &s.name.name,
+        Item::Enum(e) => &e.name.name,
+        Item::Global(g) => &g.name.name,
+        Item::Trait(t) => &t.name.name,
+        _ => return None,
+    })
+}
+
 /// `self` and `Self` name nothing but a method's receiver and an `impl`
 /// block's type (milestone R): no item, field, variant or method may take
 /// them, so `self.x` in a method and `Self { ... }` mean one thing.
@@ -1013,7 +1057,15 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
         }
     };
     for item in &module.items {
+        // The prelude's own (milestone W) declares the bounds' traits.
+        if let Some((m, _)) = item_key(item).and_then(|k| k.split_once('.'))
+            && crate::modules::internal(m)
+        {
+            continue;
+        }
         match item {
+            Item::Trait(t) => check(&t.name, "a trait", bare(&t.name.name)),
+            Item::Impl(_) => {}
             Item::Fn(f) => {
                 let n = f.name.name.rsplit("::").next().unwrap_or(&f.name.name);
                 check(&f.name, if f.method.is_some() { "a method" } else { "a function" }, bare(n));
@@ -1079,6 +1131,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         params: Vec::new(),
         impl_params: HashMap::new(),
         expansion_edges: RefCell::new(Vec::new()),
+        traits: crate::types::Traits::default(),
+        trait_ids: HashMap::new(),
+        impl_ids: HashMap::new(),
+        asserted: Vec::new(),
+        missing: Vec::new(),
     };
     // Instances of generic types made before the templates' fields are
     // known get theirs after step 2b (milestone U).
@@ -1111,7 +1168,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             Item::Struct(s) => (&s.name, "struct"),
             Item::Enum(e) => (&e.name, "enum"),
             Item::Device(d) => (&d.name, "device"),
-            Item::Fn(_) | Item::Global(_) | Item::Interrupt(_) | Item::Every(_) => continue,
+            Item::Fn(_) | Item::Global(_) | Item::Interrupt(_) | Item::Every(_) | Item::Trait(_) | Item::Impl(_) => continue,
         };
         let n = &name.name;
         if is_builtin_type(bare(n)) {
@@ -1151,13 +1208,22 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
 
+    // 1t. Traits (milestone W): before the functions, whose bounds name
+    //     them; then the trait `impl`s, whose functions come next.
+    traits::collect_traits(&mut g, module, diags);
+    traits::collect_impls(&mut g, module, diags);
+
     // 1b. Function names (their signatures come in step 4) and top-level
     //     variables, so that the array lengths in types can use constants.
     for item in &module.items {
         if let Item::Fn(f) = item
             && let Some(md) = &f.method
         {
-            method_name(&mut g, module, f, md, diags);
+            match &md.trait_ {
+                Some(ast::TraitPart::Decl { provided }) => traits::trait_method(&mut g, f, md, *provided, diags),
+                Some(ast::TraitPart::Impl { id }) => traits::impl_method(&mut g, f, md, *id, diags),
+                None => method_name(&mut g, module, f, md, diags),
+            }
             continue;
         }
         if let Item::Fn(f) = item {
@@ -1176,6 +1242,10 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             }
             if let Some(&prev) = g.func_ids.get(n) {
                 diags.push(twice(module, f.name.span, g.funcs[prev].span, n, format!("function `{n}` is defined twice"), "first defined here"));
+                continue;
+            }
+            if let Some(&t) = g.trait_ids.get(n) {
+                diags.push(twice(module, f.name.span, g.traits.defs[t.0].span, n, format!("`{n}` is already the name of a trait"), "the trait is defined here"));
                 continue;
             }
             let library = g.mods.list[g.mods.at(f.name.span.lo)].builtin;
@@ -1199,9 +1269,12 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 test: f.test.is_some(),
                 generics,
                 impl_generics: 0,
+                trait_fn: None,
+                recv: None,
             });
         }
     }
+    traits::impl_methods(&mut g, module, diags);
     globals_names(&mut g, module, diags);
     param_names(&g, diags);
 
@@ -1332,6 +1405,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     //     `p.x` and `E.V` must each mean one thing.
     method_clashes(&mut g, diags);
 
+    // 2c''. Derives (milestone W).
+    g.asserted = traits::collect_derives(&mut g, module, diags);
+
     // 2c. Devices: registers and fields (a field's `as E` names an enum).
     let enum_type = |te: &TypeExpr, diags: &mut Diags| match g.resolve_type(te, diags) {
         Type::Enum(id) => {
@@ -1450,11 +1526,24 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     g.layouts_ready = true;
     g.mixed_later(diags);
 
+    // 4t. The trait `impl`s' types (milestone W), which their functions'
+    //     `Self` is.
+    traits::impl_heads(&mut g, module, diags);
+
     // 4. Function signatures (of the functions step 1b registered).
     for item in &module.items {
         if let Item::Fn(f) = item {
             let Some(&id) = g.func_ids.get(&f.name.name) else { continue };
             if g.funcs[id].span != f.name.span {
+                continue;
+            }
+            // A function of an `impl` refused at its header (milestone W):
+            // its signature isn't looked at.
+            if let Some(TraitFn::Impl(idx, _)) = g.funcs[id].trait_fn
+                && g.traits.impls[idx].trait_.0 == usize::MAX
+            {
+                g.funcs[id].params = vec![Type::Error; f.params.len()];
+                g.funcs[id].ret = Type::Error;
                 continue;
             }
             // A generic function's parameters, and `Self` of a generic
@@ -1496,6 +1585,9 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
     c_names(&g, module, diags);
+    // The `impl`s' methods against their traits' (milestone W).
+    traits::impl_signatures(&g, diags);
+    traits::impl_clashes(&g, diags);
 
     // 4b. The written types of top-level `var`s. A `let`'s type is known
     //     when it is evaluated (check.rs).
@@ -1556,6 +1648,7 @@ fn packed_fields(g: &Globals, id: usize, s: &ast::StructDecl, diags: &mut Diags)
             Type::Int(_) | Type::F64 | Type::Bool | Type::Enum(_) | Type::Fn(..) | Type::Ptr(_, View::Raw) | Type::Error => Ok(()),
             // (A generic struct can't be packed, milestone U.)
             Type::Param(_) => Err("a type parameter may stand for any type".into()),
+            Type::Formatter => Err("a `Formatter` is no value".into()),
             Type::Array(e, _) => plain(e, g, seen),
             Type::Struct(sid) => {
                 if seen.contains(sid) {
@@ -2144,6 +2237,8 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         test: false,
         generics,
         impl_generics,
+        trait_fn: None,
+        recv: md.recv.map(|(r, _)| r),
     });
 }
 
@@ -2216,21 +2311,16 @@ fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_b
             );
         } else {
             for b in &gp.bounds {
-                match Bound::from_name(&b.name) {
-                    Some(x) => {
-                        // For the editor: hover on a bound's name.
-                        crate::ide::use_(b.span, crate::ide::Def::Builtin(x.name()));
-                        if !written.contains(&x) {
-                            written.push(x);
-                        }
-                        bounds = bounds.with(x);
-                    }
-                    None => diags.push(
-                        Diag::error(b.span, format!("unknown bound `{}`", b.name))
-                            .note(None, "a bound is one of `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` and `Display` (user traits come with milestone W)")
-                            .did_you_mean(&b.name, b.span, Bound::ALL.iter().map(|x| x.name())),
-                    ),
+                // A bound is a trait the file sees (milestone W).
+                let Some(x) = g.trait_ref(b, "bound", diags) else { continue };
+                if x == crate::types::TraitId::Drop {
+                    diags.push(traits::drop_bound(b.span, "a bound"));
+                    continue;
                 }
+                if !written.contains(&x) {
+                    written.push(x);
+                }
+                bounds = bounds.with_supers(x, &g.traits);
             }
         }
         out.push(g.params.len());
@@ -2248,6 +2338,10 @@ fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_b
 fn param_names(g: &Globals, diags: &mut Diags) {
     for p in &g.params {
         let n = p.name.as_str();
+        // A trait's `Self` (milestone W) is the compiler's.
+        if matches!(p.of, ParamOf::Trait(_)) {
+            continue;
+        }
         let why = if n == "Self" || n == "self" {
             Some(("it names the type of an `impl` block".to_string(), None))
         } else if is_builtin_type(n) || crate::types::BuiltinStruct::from_name(n).is_some() {
@@ -2482,9 +2576,16 @@ impl Globals {
     }
 
     /// `Self` in a function of a generic `impl` (milestone U): the type
-    /// with the `impl`'s parameters, `Stack<T>`. None elsewhere.
+    /// with the `impl`'s parameters, `Stack<T>`. None elsewhere. In a
+    /// trait (milestone W), its `Self` parameter; in a trait's `impl`, the
+    /// `impl`'s type.
     pub fn impl_self(&self, fid: FuncId) -> Option<Type> {
         let f = &self.funcs[fid];
+        match f.trait_fn {
+            Some(TraitFn::Decl(t, _)) => return Some(Type::Param(self.traits.defs[t.0].self_param)),
+            Some(TraitFn::Impl(i, _)) => return Some(self.traits.impls[i].ty.clone()),
+            None => {}
+        }
         let m = f.method.as_ref().filter(|_| f.impl_generics > 0)?;
         let args: Vec<Type> = f.generics[..f.impl_generics].iter().map(|p| Type::Param(*p)).collect();
         let d = self.defs();

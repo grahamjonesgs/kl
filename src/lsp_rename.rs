@@ -121,6 +121,7 @@ pub(super) fn def_name(a: &Analysis, def: &Def) -> Option<String> {
         Def::RegField(r, i) => ix.regs.get(*r)?.fields.get(*i)?.name.clone(),
         Def::Builtin(b) => b.to_string(),
         Def::Param(p) => ix.params.get(*p)?.name.clone(),
+        Def::Trait(t) => last_segment(&ix.traits.name(*t)).to_string(),
     })
 }
 
@@ -162,6 +163,7 @@ fn words(a: &Analysis, def: &Def) -> String {
         Def::Reg(_) | Def::RegField(..) => format!("the register `{name}`{at}"),
         Def::Builtin(b) => format!("the built-in `{b}`"),
         Def::Param(_) => format!("the type parameter `{name}`{at}"),
+        Def::Trait(t) => format!("the trait `{}`{at}", ix.traits.name(*t)),
     }
 }
 
@@ -860,6 +862,7 @@ fn syntax_spans(a: &Analysis) -> Vec<Span> {
     let mut exprs: Vec<&ast::Expr> = Vec::new();
     for item in &a.module.items {
         match item {
+            Item::Trait(_) | Item::Impl(_) => {}
             Item::Device(d) => {
                 let mut sp = d.name.span.to(d.base.1);
                 for r in &d.regs {

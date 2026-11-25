@@ -35,6 +35,8 @@ pub enum Def {
     Builtin(&'static str),
     /// A type parameter (milestone U).
     Param(usize),
+    /// A trait (milestone W).
+    Trait(crate::types::TraitId),
 }
 
 /// A local variable as declared.
@@ -110,11 +112,13 @@ pub struct Index {
     /// The type arguments each use of a generic item gives (milestone U):
     /// the name's span, and each parameter with its type.
     pub insts: Vec<(Span, Vec<(usize, Type)>)>,
+    /// The traits and their implementations (milestone W).
+    pub traits: crate::types::Traits,
 }
 
 impl Index {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
     }
 
     /// The local declared at `decl`.
@@ -229,6 +233,7 @@ pub fn top_level(g: &Globals) {
         ix.devices = g.devices.clone();
         ix.device_spans = g.device_spans.clone();
         ix.params = g.params.clone();
+        ix.traits = g.traits.clone();
         ix.regs = g.regs.clone();
         ix.funcs = g
             .funcs

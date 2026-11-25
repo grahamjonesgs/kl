@@ -195,6 +195,8 @@ impl Di {
         self.types.insert(key, id);
         match t {
             Type::Param(_) => unreachable!("a type parameter in debug information"),
+            // Opaque (milestone W): a structure with no members.
+            Type::Formatter => self.define(id, "!DICompositeType(tag: DW_TAG_structure_type, name: \"Formatter\", size: 0, flags: DIFlagFwdDecl)"),
             Type::Int(i) => {
                 // A typedef, named as in Kl: debuggers show a base type by
                 // its C name (`long`).

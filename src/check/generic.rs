@@ -397,17 +397,17 @@ impl FnChecker<'_> {
             let mut d = match (&w, t) {
                 (Why::Bound(q, _), Type::Param(_)) => {
                     let qd = &self.g.params[*q];
-                    let has = if qd.written.is_empty() { "no bounds".to_string() } else { format!("the bounds `{}`", qd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) };
-                    Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs: `{shown}` has {has}", b.name()))
+                    let has = if qd.written.is_empty() { "no bounds".to_string() } else { format!("the bounds `{}`", qd.written.iter().map(|b| self.g.trait_name(*b)).collect::<Vec<_>>().join(" + ")) };
+                    Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs: `{shown}` has {has}", self.g.trait_name(b)))
                 }
-                _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", b.name())),
+                _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", self.g.trait_name(b))),
             };
             d = d.note(Some(self.g.params[p].decl), "the bound is here");
             d = match &w {
                 Why::Bound(q, qb) => {
                     let (help, fix) = self.bound_fix(*q, *qb);
                     let qn = &self.g.params[*q].name;
-                    let d = if matches!(t, Type::Param(_)) { d } else { d.note(None, format!("`{qn}` isn't `{}`", qb.name())) };
+                    let d = if matches!(t, Type::Param(_)) { d } else { d.note(None, format!("`{qn}` isn't `{}`", self.g.trait_name(*qb))) };
                     d.help(help.clone()).fix(help, fix)
                 }
                 w => d.note(None, self.why_text(w, t, b)),
@@ -434,6 +434,7 @@ impl FnChecker<'_> {
             Why::NotOrdered => "`<` orders integers, f64, and strings, arrays and slices of integers".into(),
             Why::Valueless => "it holds nothing".into(),
             Why::Bound(..) => String::new(),
+            Why::NoImpl => format!("{} has no `impl {}`", crate::names::a_code(&shown), self.g.trait_name(b)),
         }
     }
 
@@ -443,7 +444,8 @@ impl FnChecker<'_> {
     pub(super) fn bound_fix(&self, p: ParamId, b: Bound) -> (String, Vec<(Span, String)>) {
         let pd = &self.g.params[p];
         let at = Span { lo: pd.decl.hi, hi: pd.decl.hi };
-        let edit = if pd.written.is_empty() { format!(": {}", b.name()) } else { format!(" + {}", b.name()) };
+        let bn = self.g.trait_name(b);
+        let edit = if pd.written.is_empty() { format!(": {bn}") } else { format!(" + {bn}") };
         // The list the parameter is in, with the bound.
         let list: Vec<String> = self
             .g
@@ -452,9 +454,9 @@ impl FnChecker<'_> {
             .enumerate()
             .filter(|(_, q)| q.of == pd.of)
             .map(|(i, q)| {
-                let mut bs: Vec<&str> = q.written.iter().map(|b| b.name()).collect();
+                let mut bs: Vec<String> = q.written.iter().map(|b| self.g.trait_name(*b)).collect();
                 if i == p {
-                    bs.push(b.name());
+                    bs.push(bn.clone());
                 }
                 if bs.is_empty() { q.name.clone() } else { format!("{}: {}", q.name, bs.join(" + ")) }
             })
@@ -467,6 +469,14 @@ impl FnChecker<'_> {
                 format!("impl<{}> {ty}<{}>", list.join(", "), names.join(", "))
             }
             ParamOf::Struct(_) | ParamOf::Enum(_) => format!("<{}>", list.join(", ")),
+            // Milestone W.
+            ParamOf::Trait(t) => format!("trait {}", self.g.trait_name(t)),
+            ParamOf::TraitImpl(i) => {
+                let im = &self.g.traits.impls[i];
+                let names: Vec<&str> = im.params.iter().map(|&q| self.g.params[q].name.as_str()).collect();
+                let _ = names;
+                format!("impl<{}> {} for {}", list.join(", "), self.g.trait_name(im.trait_), self.show(&im.ty))
+            }
         };
         (format!("add the bound: `{head}`"), vec![(at, edit)])
     }
@@ -479,10 +489,10 @@ impl FnChecker<'_> {
         let Why::Bound(p, b) = w else { return };
         let pd = &self.g.params[*p];
         let n = pd.name.clone();
-        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", pd.written.iter().map(|b| b.name()).collect::<Vec<_>>().join(" + ")) };
+        let has = if pd.written.is_empty() { "with no bounds".to_string() } else { format!("with the bounds `{}`", pd.written.iter().map(|b| self.g.trait_name(*b)).collect::<Vec<_>>().join(" + ")) };
         let (help, fix) = self.bound_fix(*p, *b);
         self.diags.push(
-            Diag::error(span, format!("{what} needs `{n}: {}`", b.name()))
+            Diag::error(span, format!("{what} needs `{n}: {}`", self.g.trait_name(*b)))
                 .note(Some(pd.span), format!("`{n}` is declared here, {has}"))
                 .note(None, format!("a generic function may do with {} only what its bounds allow, so that every type its callers give works", crate::names::a_code(&n)))
                 .help(help.clone())

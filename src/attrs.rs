@@ -148,6 +148,10 @@ pub fn struct_repr(attrs: &[Attr], diags: &mut Diags) -> Repr {
     let mut packed_at: Option<Span> = None;
     let mut align_at: Option<Span> = None;
     for a in attrs {
+        // `#[derive(...)]` (milestone W): `derives`.
+        if a.name.name == "derive" {
+            continue;
+        }
         not_unsafe(a, diags);
         if a.name.name != "repr" {
             unknown(a, "a struct", &["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]"], diags);
@@ -363,4 +367,41 @@ pub fn shown(a: &Attr) -> String {
         s = format!("unsafe({s})");
     }
     format!("#[{s}]")
+}
+
+/// The traits `#[derive(A, B)]` names on a struct or an enum (milestone W,
+/// plan §25.4), in order, once each; the other attributes of an enum
+/// (`on`) are reported (a struct's are `struct_repr`'s).
+pub fn derives(attrs: &[Attr], on: &str, diags: &mut Diags) -> Vec<crate::ast::Ident> {
+    let mut out: Vec<crate::ast::Ident> = Vec::new();
+    for a in attrs {
+        if a.name.name != "derive" {
+            if on == "an enum" {
+                not_unsafe(a, diags);
+                unknown(a, on, &["#[derive(...)]"], diags);
+            }
+            continue;
+        }
+        not_unsafe(a, diags);
+        let Some(args) = &a.args else {
+            diags.push(Diag::error(a.span, "`#[derive]` needs the traits to derive: `#[derive(PartialOrd, Ord)]`"));
+            continue;
+        };
+        if a.value.is_some() {
+            diags.error(a.span, "`#[derive(...)]` takes no `=`");
+        }
+        for arg in args {
+            match arg {
+                AttrArg::Word(w) => {
+                    if let Some(prev) = out.iter().find(|x| x.name == w.name) {
+                        diags.push(Diag::error(w.span, format!("`{}` is derived twice", w.name)).note(Some(prev.span), "the first is here"));
+                        continue;
+                    }
+                    out.push(w.clone());
+                }
+                AttrArg::Int(_, sp) | AttrArg::Call(_, _, sp) => diags.push(Diag::error(*sp, "`#[derive(...)]` takes the names of traits: `#[derive(PartialOrd, Ord)]`")),
+            }
+        }
+    }
+    out
 }

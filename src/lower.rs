@@ -297,13 +297,14 @@ pub fn lower(prog: &Program, src: &Source, target: Target, mmio: Mmio, checked: 
             continue;
         }
         let name = struct_ty_name(s);
-        let lazy = s.tuple && crate::types::has_f64(&Type::Struct(id), &d);
+        // (A type of the prelude's, milestone W, only when used.)
+        let lazy = (s.tuple && crate::types::has_f64(&Type::Struct(id), &d)) || s.name.contains('$');
         types.push((name.clone(), format!("{name} = type {}", m.struct_body(id)), lazy));
     }
     for (id, e) in prog.enums.iter().enumerate().filter(|(id, e)| e.tagged && !crate::types::has_param(&Type::Tagged(*id), &d)) {
         let (size, align) = e.payload_layout(&d);
         let name = enum_ty_name(&e.name);
-        let lazy = crate::types::has_f64(&Type::Tagged(id), &d);
+        let lazy = crate::types::has_f64(&Type::Tagged(id), &d) || e.name.contains('$');
         if m.ll.enums[id] {
             // Explicit (milestone H): the tag, padding to the payload, the
             // payload's bytes, the tail.
@@ -1077,6 +1078,8 @@ impl Module<'_> {
     fn llty(&self, t: &Type) -> String {
         match t {
             Type::Param(p) => unreachable!("a type parameter reached lowering: {:?}", self.prog.params.get(*p).map(|x| (&x.name, x.span))),
+            // Never a value (milestone W): only behind a pointer.
+            Type::Formatter => "i8".into(),
             Type::Int(i) => format!("i{}", i.bits()),
             Type::F64 => "double".into(),
             Type::Bool => "i1".into(),

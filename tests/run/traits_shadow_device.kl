@@ -1,0 +1,26 @@
+// Milestone W: a device named `cmp` and a top-level function value named
+// `drop`, as U allowed them, are untouched by the prelude (whose `use cmp;`
+// can't clash: plan §25.3, M1).
+device cmp at 0xF00A_0000 {
+    reg level : RW u32 @ 0x00;
+}
+
+var drop: fn(i64) -> i64 = half;
+
+fn half(x: i64) -> i64 {
+    x / 2
+}
+
+fn main() {
+    print(drop(10), "\n");
+    drop = double;
+    print(drop(10), "\n");
+}
+
+fn double(x: i64) -> i64 {
+    x * 2
+}
+
+// targets: x86
+// out: 5
+// out: 20

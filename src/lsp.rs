@@ -278,6 +278,7 @@ fn declarations(a: &Analysis) -> Vec<(Span, Def)> {
     let mut out = Vec::new();
     for item in &a.module.items {
         match item {
+            Item::Trait(_) | Item::Impl(_) => {}
             Item::Fn(f) => {
                 if let Some(id) = ix.funcs.iter().position(|g| g.span == f.name.span) {
                     out.push((f.name.span, Def::Func(id)));
@@ -996,6 +997,14 @@ fn field_bits(f: &crate::device::FieldDef) -> String {
 fn describe(a: &Analysis, def: &Def) -> String {
     let ix = &a.index;
     match def {
+        // Milestone W: the trait's declaration and doc comment.
+        Def::Trait(t) => {
+            let Some(td) = ix.traits.defs.get(t.0) else { return String::new() };
+            let supers: Vec<String> = td.supers.iter().map(|s| ix.traits.name(*s)).collect();
+            let head = if supers.is_empty() { format!("trait {}", ix.traits.name(*t)) } else { format!("trait {}: {}", ix.traits.name(*t), supers.join(" + ")) };
+            let doc = doc_comment(a, td.span);
+            if doc.is_empty() { format!("```kl\n{head}\n```") } else { format!("```kl\n{head}\n```\n\n{doc}") }
+        }
         Def::Local(decl) => {
             let Some(l) = ix.local(*decl) else { return String::new() };
             let ty = show(a, &l.ty);
@@ -1207,6 +1216,9 @@ fn param_owner(a: &Analysis, pd: &crate::types::ParamDef) -> String {
             let ty = f.text.get(sp.lo as usize - f.base..sp.hi as usize - f.base).unwrap_or("").to_string();
             format!("`{}`", impl_header(a, &ps, &ty))
         }
+        // Milestone W.
+        ParamOf::Trait(t) => format!("trait `{}`", ix.traits.name(t)),
+        ParamOf::TraitImpl(i) => ix.traits.impls.get(i).map_or("an `impl`".into(), |im| format!("`impl {} for {}`", ix.traits.name(im.trait_), crate::types::type_name(&im.ty, ix.defs(), crate::types::Form::Shown))),
     }
 }
 
@@ -1331,6 +1343,7 @@ fn def_span(a: &Analysis, def: &Def) -> Option<Span> {
         Def::Field(..) | Def::Variant(..) | Def::Reg(_) | Def::RegField(..) => a.decls.iter().find(|(_, d)| d == def).map(|(sp, _)| *sp),
         Def::Builtin(_) => None,
         Def::Param(p) => ix.params.get(*p).map(|x| x.span),
+        Def::Trait(t) => ix.traits.defs.get(t.0).map(|x| x.span),
     }
 }
 

@@ -68,18 +68,30 @@ struct ImplCtx {
     ty: Ident,
     generics: Vec<GenericParam>,
     args: Vec<Ident>,
+    /// A `trait`'s or a trait's `impl`'s (milestone W): the type the
+    /// receiver stands for as written (`Self` in a trait, the `impl`'s
+    /// type), and what the functions are to the trait.
+    head: Option<TypeExpr>,
+    trait_: Option<TraitPart>,
+    /// `Self` was replaced by the type's name in the block's tokens (R's
+    /// way, for a non-generic struct or enum); else the resolver gives it.
+    subst: bool,
 }
 
 impl ImplCtx {
     /// `impl<T> Stack<T>`: `Self` isn't substituted, and the receiver's
-    /// type has arguments.
+    /// type has arguments (also a `trait`, and a trait's `impl` for a
+    /// built-in or generic type, milestone W).
     fn generic(&self) -> bool {
-        !self.generics.is_empty() || !self.args.is_empty()
+        !self.subst
     }
 
     /// The type the block is for, written at its name: `Stack`, or
     /// `Stack<T>` with the `impl`'s parameters.
     fn own_type(&self) -> TypeExpr {
+        if let Some(h) = &self.head {
+            return h.clone();
+        }
         if self.args.is_empty() {
             return TypeExpr { kind: TypeExprKind::Name(self.ty.name.clone()), span: self.ty.span };
         }
@@ -89,8 +101,14 @@ impl ImplCtx {
 
     /// Is `t` the block's type, as `self: Self` writes it?
     fn is_self(&self, t: &TypeExpr) -> bool {
+        if self.generic() && matches!(&t.kind, TypeExprKind::Name(n) if n == "Self") {
+            return true;
+        }
+        if let Some(h) = &self.head {
+            return same_type_expr(h, t);
+        }
         match &t.kind {
-            TypeExprKind::Name(n) => *n == self.ty.name || (self.generic() && n == "Self"),
+            TypeExprKind::Name(n) => *n == self.ty.name,
             TypeExprKind::Generic(n, _) => self.generic() && n.name == self.ty.name,
             _ => false,
         }
@@ -149,6 +167,10 @@ impl Parser<'_> {
 
     fn span(&self) -> Span {
         self.toks[self.pos].span
+    }
+
+    fn peek_span_at(&self, k: usize) -> Span {
+        self.toks[(self.pos + k).min(self.toks.len() - 1)].span
     }
 
     /// Span of the most recently consumed token.
@@ -306,8 +328,47 @@ impl Parser<'_> {
                 self.impl_decl(&mut items, &mut broken);
                 continue;
             }
+            // `trait Name { ... }` (milestone W).
+            if self.at_trait() {
+                self.trait_decl(false, &mut items, &mut broken);
+                continue;
+            }
+            if matches!(self.peek(), Tok::Ident(p) if p == "pub") && {
+                let save = self.pos;
+                self.pos += 1;
+                let t = self.at_trait();
+                self.pos = save;
+                t
+            } {
+                self.bump();
+                self.trait_decl(true, &mut items, &mut broken);
+                continue;
+            }
+            if self.at(&Tok::Unsafe) && matches!(self.peek_at(1), Tok::Ident(t) if t == "trait") && matches!(self.peek_at(2), Tok::Ident(_)) {
+                self.diags.push(
+                    crate::diag::Diag::error(self.span(), "Kl has no `unsafe trait`")
+                        .note(None, "an `unsafe trait` makes its implementations promise what the compiler can't check; Kl's traits are all safe"),
+                );
+                self.bump();
+                self.trait_decl(false, &mut items, &mut broken);
+                continue;
+            }
             // `#[...]` attributes (milestone H), before `pub`.
-            let attrs = self.attrs();
+            let mut attrs = self.attrs();
+            // An enum takes `#[derive(...)]` only (milestone W): any other
+            // attribute is refused as before.
+            let on_enum = {
+                let k = usize::from(matches!(self.peek(), Tok::Ident(p) if p == "pub"));
+                *self.peek_at(k) == Tok::Enum
+            };
+            if on_enum && attrs.iter().any(|a| a.name.name != "derive") {
+                let span = attrs[0].span.to(attrs[attrs.len() - 1].span);
+                self.diags.push(
+                    crate::diag::Diag::error(span, "an attribute must come before a struct, a top-level variable or a function")
+                        .note(None, "`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable"),
+                );
+                attrs.retain(|a| a.name.name == "derive");
+            }
             if !attrs.is_empty() && !self.at_attr_target() {
                 let span = attrs[0].span.to(attrs[attrs.len() - 1].span);
                 self.diags.push(
@@ -420,6 +481,7 @@ impl Parser<'_> {
                     match &mut item {
                         Item::Fn(f) => f.attrs = attrs,
                         Item::Struct(d) => d.attrs = attrs,
+                        Item::Enum(d) => d.attrs = attrs,
                         Item::Global(g) => g.attrs = attrs,
                         _ => {}
                     }
@@ -518,7 +580,7 @@ impl Parser<'_> {
     fn at_attr_target(&self) -> bool {
         let k = usize::from(matches!(self.peek(), Tok::Ident(p) if p == "pub"));
         match self.peek_at(k) {
-            Tok::Fn | Tok::Struct | Tok::Let | Tok::Var | Tok::Unsafe => true,
+            Tok::Fn | Tok::Struct | Tok::Enum | Tok::Let | Tok::Var | Tok::Unsafe => true,
             Tok::Ident(n) => matches!(n.as_str(), "shared" | "extern" | "export") || (n == "union" && matches!(self.peek_at(k + 1), Tok::Ident(_))),
             _ => false,
         }
@@ -587,6 +649,7 @@ impl Parser<'_> {
                     && (self.at_contextual_item("device")
                         || self.at_contextual_item("union")
                         || self.at_impl()
+                        || self.at_trait()
                         || self.at_pub()
                         || self.at_contextual_item("use")
                         || self.at_contextual_item("interrupt")
@@ -798,6 +861,13 @@ impl Parser<'_> {
                 let at = self.bump().span;
                 Block { stmts: Vec::new(), tail: None, span: at }
             }
+            // A trait's required method (milestone W).
+            _ if self.at(&Tok::Semi) && matches!(of.and_then(|c| c.trait_.as_ref()), Some(TraitPart::Decl { .. })) => {
+                let at = self.bump().span;
+                let mut f = FnDecl { name, public: false, generics, abi, unsafe_, params, variadic, ret, body: Block { stmts: Vec::new(), tail: None, span: at }, method: None, test: None, attrs: Vec::new() };
+                f.method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), trait_: Some(TraitPart::Decl { provided: false }) });
+                return Ok(f);
+            }
             _ if self.at(&Tok::Semi) => {
                 self.diags.push(
                     crate::diag::Diag::error(self.span(), "expected `{` and the function's body")
@@ -807,7 +877,7 @@ impl Parser<'_> {
             }
             _ => self.block()?,
         };
-        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone() });
+        let method = of.map(|c| MethodDecl { ty: c.ty.clone(), recv, generics: c.generics.clone(), args: c.args.clone(), trait_: c.trait_.clone() });
         Ok(FnDecl { name, public: false, generics, abi, unsafe_, params, variadic, ret, body, method, test: None, attrs: Vec::new() })
     }
 
@@ -956,7 +1026,11 @@ impl Parser<'_> {
             let mut bounds = Vec::new();
             if self.eat(&Tok::Colon) {
                 loop {
-                    let b = self.ident("a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`)")?;
+                    if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
+                        self.diags.push(no_sized_or_lifetime(self.span()));
+                        return Err(());
+                    }
+                    let b = self.trait_ref("a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`)")?;
                     span = span.to(b.span);
                     bounds.push(b);
                     if !self.eat(&Tok::Plus) {
@@ -1005,7 +1079,7 @@ impl Parser<'_> {
     /// (milestone R). `Self` inside stands for `Type`.
     fn impl_decl(&mut self, items: &mut Vec<Item>, broken: &mut Vec<String>) {
         use crate::diag::Diag;
-        self.bump(); // `impl`
+        let start = self.bump().span; // `impl`
         // `impl<T: Ord> Stack<T>` (milestone U).
         let generics = if self.at(&Tok::Lt) {
             match self.generic_params() {
@@ -1018,6 +1092,12 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        // `impl Trait for Type` and `impl m.Trait for Type` (milestone W).
+        let trait_next = matches!(self.peek(), Tok::Ident(_)) && (*self.peek_at(1) == Tok::For || (*self.peek_at(1) == Tok::Dot && matches!(self.peek_at(2), Tok::Ident(_)) && *self.peek_at(3) == Tok::For));
+        if trait_next {
+            self.trait_impl(start, generics, items, broken);
+            return;
+        }
         let Ok(ty) = self.ident("a type name") else {
             self.sync_item();
             return;
@@ -1049,6 +1129,11 @@ impl Parser<'_> {
                 self.sync_item();
                 return;
             }
+            if self.at(&Tok::For) {
+                self.diags.push(generic_trait(ty.span.to(self.prev_span())));
+                self.sync_item();
+                return;
+            }
         }
         let header = ImplHeader { ty: ty.clone(), generics: generics.clone(), args: args.clone() };
         self.impls.push(header);
@@ -1073,7 +1158,8 @@ impl Parser<'_> {
             self.sync_item();
             return;
         }
-        let ctx = ImplCtx { ty: ty.clone(), generics, args };
+        let subst = generics.is_empty() && args.is_empty();
+        let ctx = ImplCtx { ty: ty.clone(), generics, args, head: None, trait_: None, subst };
         // `Self` is the type, everywhere in the block; in a generic `impl`
         // (milestone U), the resolver gives `Self` the type with the
         // `impl`'s parameters, so the name stays.
@@ -1090,7 +1176,7 @@ impl Parser<'_> {
                 }
                 // Not after a `.`: `x.Self` would be a field (refused
                 // elsewhere), not the type.
-                Tok::Ident(n) if n == "Self" && !after_dot && !ctx.generic() => t.tok = Tok::Ident(ty.name.clone()),
+                Tok::Ident(n) if n == "Self" && !after_dot && ctx.subst => t.tok = Tok::Ident(ty.name.clone()),
                 _ => {}
             }
             after_dot = t.tok == Tok::Dot;
@@ -1123,6 +1209,247 @@ impl Parser<'_> {
             }
         }
         let _ = self.expect(&Tok::RBrace, "`}`");
+    }
+
+    /// `trait Name`, `trait Name:` or `trait Name<` (milestone W): `trait`
+    /// is a contextual word, a keyword only there.
+    fn at_trait(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(k) if k == "trait") && matches!(self.peek_at(1), Tok::Ident(_)) && matches!(self.peek_at(2), Tok::LBrace | Tok::Colon | Tok::Lt)
+    }
+
+    /// A trait's name where one is written (milestone W): `Shape` or
+    /// `m.Shape` (one name, the key of a qualified one).
+    fn trait_ref(&mut self, what: &str) -> PResult<Ident> {
+        let mut id = self.ident(what)?;
+        if self.at(&Tok::Dot) && matches!(self.peek_at(1), Tok::Ident(_)) {
+            self.bump();
+            let t = self.ident(what)?;
+            id = Ident { name: format!("{}.{}", id.name, t.name), span: id.span.to(t.span) };
+        }
+        if self.at(&Tok::Lt) {
+            let open = self.span();
+            self.diags.push(generic_trait(id.span.to(open)));
+            return Err(());
+        }
+        Ok(id)
+    }
+
+    /// `[pub] trait Name: A + B { fn ...; fn ... { } }` (`trait` is next;
+    /// milestone W): the trait, then each method as an item of its own.
+    fn trait_decl(&mut self, public: bool, items: &mut Vec<Item>, broken: &mut Vec<String>) {
+        use crate::diag::Diag;
+        let start = self.bump().span; // `trait`
+        let Ok(name) = self.ident("a trait's name") else {
+            self.sync_item();
+            return;
+        };
+        if self.at(&Tok::Lt) {
+            self.diags.push(generic_trait(name.span.to(self.span())));
+            broken.push(name.name.clone());
+            self.sync_item();
+            return;
+        }
+        let mut supers = Vec::new();
+        if self.eat(&Tok::Colon) {
+            loop {
+                if self.at(&Tok::Question) || matches!(self.peek(), Tok::Label(_)) {
+                    self.diags.push(no_sized_or_lifetime(self.span()));
+                    broken.push(name.name.clone());
+                    self.sync_item();
+                    return;
+                }
+                match self.trait_ref("a supertrait's name") {
+                    Ok(t) => supers.push(t),
+                    Err(()) => {
+                        broken.push(name.name.clone());
+                        self.sync_item();
+                        return;
+                    }
+                }
+                if !self.eat(&Tok::Plus) {
+                    break;
+                }
+            }
+        }
+        if self.no_where().is_err() || !self.at(&Tok::LBrace) {
+            if !self.at(&Tok::LBrace) {
+                self.error_here("`{` and the trait's methods");
+            }
+            broken.push(name.name.clone());
+            self.sync_item();
+            return;
+        }
+        self.bump(); // `{`
+        let ctx = ImplCtx {
+            ty: name.clone(),
+            generics: Vec::new(),
+            args: Vec::new(),
+            head: Some(TypeExpr { kind: TypeExprKind::Name("Self".into()), span: name.span }),
+            trait_: Some(TraitPart::Decl { provided: true }),
+            subst: false,
+        };
+        let mut methods = Vec::new();
+        while !self.at(&Tok::RBrace) && !self.at(&Tok::Eof) {
+            if matches!(self.peek(), Tok::Ident(k) if k == "pub") && matches!(self.peek_at(1), Tok::Fn | Tok::Unsafe) {
+                let at = self.bump().span;
+                self.diags.push(
+                    Diag::error(at, "a trait's method takes no `pub`: it is as visible as its trait")
+                        .fix("remove `pub`", vec![(Span { lo: at.lo, hi: self.span().lo }, String::new())]),
+                );
+            }
+            if self.at_unsafe_fn() {
+                let at = self.span();
+                self.diags.push(
+                    Diag::error(at, "a trait's method can't be `unsafe` (Kl has no `unsafe fn` in traits)")
+                        .note(None, "a trait method may be called from generic code, which can't know it needs `unsafe`")
+                        .help("make the method safe, with an `unsafe` block inside its implementations"),
+                );
+                self.sync_method();
+                continue;
+            }
+            match self.peek() {
+                Tok::Ident(k) if k == "type" => {
+                    self.diags.push(
+                        Diag::error(self.span(), "Kl's traits have no associated types (`type Item;`)")
+                            .note(None, "a trait's methods use `Self` and their own type parameters; associated types may come in a later milestone"),
+                    );
+                    self.skip_past_semi();
+                    continue;
+                }
+                Tok::Const => {
+                    self.diags.push(
+                        Diag::error(self.span(), "Kl's traits have no associated constants (`const N: i64;`)")
+                            .help("declare a method returning the value instead: `fn n() -> i64;`"),
+                    );
+                    self.skip_past_semi();
+                    continue;
+                }
+                Tok::Fn => {}
+                _ => {
+                    self.error_here("`fn` (a trait holds methods) or `}`");
+                    self.sync_method();
+                    continue;
+                }
+            }
+            let mname = match self.peek_at(1) {
+                Tok::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
+            match self.fn_decl_in(Some(&ctx)) {
+                Ok(f) => {
+                    methods.push(f.name.clone());
+                    items.push(Item::Fn(f));
+                }
+                Err(()) => {
+                    broken.extend(mname.map(|n| format!("{}::{n}", name.name)));
+                    self.sync_method();
+                }
+            }
+        }
+        let end = self.span();
+        let _ = self.expect(&Tok::RBrace, "`}`");
+        items.push(Item::Trait(TraitDecl { name, public, supers, methods, span: start.to(end) }));
+    }
+
+    /// `impl[<P>] Trait for Type { fn ... }` (milestone W), after `impl`
+    /// and its parameters (`start` is the word `impl`): each function an
+    /// item of its own, and the `impl` itself.
+    fn trait_impl(&mut self, start: Span, generics: Vec<GenericParam>, items: &mut Vec<Item>, broken: &mut Vec<String>) {
+        use crate::diag::Diag;
+        let Ok(trait_) = self.trait_ref("a trait's name") else {
+            self.sync_item();
+            return;
+        };
+        let _ = self.expect(&Tok::For, "`for`");
+        let head = match self.type_expr() {
+            Ok(t) => t,
+            Err(()) => {
+                self.sync_item();
+                return;
+            }
+        };
+        if self.no_where().is_err() {
+            self.sync_item();
+            return;
+        }
+        if !self.at(&Tok::LBrace) {
+            self.error_here("`{` and the `impl`'s functions");
+            self.sync_item();
+            return;
+        }
+        let id = start.lo;
+        // `Self` is replaced by the type's name for a struct or enum named
+        // alone (R's way); for a built-in or generic type it is resolved.
+        let subst_name = match &head.kind {
+            TypeExprKind::Name(n) if generics.is_empty() && !n.contains('.') && !plain_builtin_type(n) && n != "Self" => Some(n.clone()),
+            _ => None,
+        };
+        let tyname = match &head.kind {
+            TypeExprKind::Name(n) => Ident { name: n.clone(), span: head.span },
+            TypeExprKind::Generic(n, _) => n.clone(),
+            _ => Ident { name: "Self".into(), span: head.span },
+        };
+        let ctx = ImplCtx { ty: tyname, generics: generics.clone(), args: Vec::new(), head: Some(head.clone()), trait_: Some(TraitPart::Impl { id }), subst: subst_name.is_some() };
+        if let Some(n) = &subst_name {
+            let mut depth = 0usize;
+            let mut after_dot = false;
+            for t in &mut self.toks[self.pos..] {
+                match &t.tok {
+                    Tok::LBrace => depth += 1,
+                    Tok::RBrace => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    Tok::Ident(x) if x == "Self" && !after_dot => t.tok = Tok::Ident(n.clone()),
+                    _ => {}
+                }
+                after_dot = t.tok == Tok::Dot;
+            }
+        }
+        self.bump(); // `{`
+        let mut methods = Vec::new();
+        while !self.at(&Tok::RBrace) && !self.at(&Tok::Eof) {
+            if matches!(self.peek(), Tok::Ident(k) if k == "pub") && matches!(self.peek_at(1), Tok::Fn | Tok::Unsafe | Tok::Ident(_)) {
+                let at = self.bump().span;
+                self.diags.push(
+                    Diag::error(at, "a function of a trait's `impl` takes no `pub`: it is as visible as its trait")
+                        .fix("remove `pub`", vec![(Span { lo: at.lo, hi: self.span().lo }, String::new())]),
+                );
+            }
+            if !(self.at(&Tok::Fn) || self.at_unsafe_fn() || self.at_abi_fn()) {
+                self.error_here("`fn` (an `impl` block holds functions) or `}`");
+                self.sync_method();
+                continue;
+            }
+            let at = if self.at_unsafe_fn() || self.at_abi_fn() { 2 } else { 1 };
+            let name = match self.peek_at(at) {
+                Tok::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
+            match self.fn_decl_in(Some(&ctx)) {
+                Ok(f) => {
+                    methods.push(f.name.clone());
+                    items.push(Item::Fn(f));
+                }
+                Err(()) => {
+                    broken.extend(name.map(|n| format!("impl#{id}::{n}")));
+                    self.sync_method();
+                }
+            }
+        }
+        let end = self.span();
+        let _ = self.expect(&Tok::RBrace, "`}`");
+        items.push(Item::Impl(ImplDecl { id, generics, trait_, head, methods, span: start.to(end) }));
+    }
+
+    /// Skip to after the next `;` at this level (or to a `}`).
+    fn skip_past_semi(&mut self) {
+        while !matches!(self.peek(), Tok::Semi | Tok::RBrace | Tok::Eof) {
+            self.bump();
+        }
+        self.eat(&Tok::Semi);
     }
 
     /// After an error in an `impl` block: skip to its next function or
@@ -1238,7 +1565,7 @@ impl Parser<'_> {
             }
         }
         self.expect(&Tok::RBrace, "`}` or `,`")?;
-        Ok(EnumDecl { name, public: false, generics, tag, variants })
+        Ok(EnumDecl { name, public: false, generics, tag, variants, attrs: Vec::new() })
     }
 
     /// An integer literal (an address, offset or bit number) and its span.
@@ -1414,6 +1741,19 @@ impl Parser<'_> {
                     None
                 };
                 Ok(TypeExpr { kind: TypeExprKind::Fn(params, ret), span: start.to(end) })
+            }
+            // `dyn Trait` and `impl Trait` (milestone W): not in Kl.
+            Tok::Ident(k) if (k == "dyn" || k == "impl") && matches!(self.peek_at(1), Tok::Ident(_)) => {
+                let at = self.span().to(self.peek_span_at(1));
+                let d = if k == "dyn" {
+                    crate::diag::Diag::error(at, "Kl has no trait objects (`dyn Trait`): a function is compiled per type")
+                        .note(None, "for values of several types in one place use an enum with a variant per type; for code over several types, a type parameter: `fn f<T: Shape>(x: T)`")
+                } else {
+                    crate::diag::Diag::error(at, "Kl has no `impl Trait` types")
+                        .help("write a type parameter: `fn f<T: Shape>(x: T)`")
+                };
+                self.diags.push(d);
+                Err(())
             }
             Tok::Ident(_) => {
                 let mut id = self.ident("a type")?;
@@ -2787,6 +3127,37 @@ fn range_chain(e: Expr) -> ForIter {
 /// generic enums (milestone O).
 /// A built-in type without type parameters (milestone U): after `as`,
 /// such a name followed by `<` is a comparison (`n as i8 < 0`).
+/// Two written types alike (`self: Self` in an `impl` for a built-in type
+/// written by its name, milestone W).
+fn same_type_expr(a: &TypeExpr, b: &TypeExpr) -> bool {
+    format!("{:?}", strip_spans(a)) == format!("{:?}", strip_spans(b))
+}
+
+fn strip_spans(t: &TypeExpr) -> String {
+    match &t.kind {
+        TypeExprKind::Name(n) => n.clone(),
+        TypeExprKind::Generic(n, args) => format!("{}<{}>", n.name, args.iter().map(strip_spans).collect::<Vec<_>>().join(",")),
+        TypeExprKind::Slice(e, k) => format!("[]{k:?} {}", strip_spans(e)),
+        TypeExprKind::Ptr(e, k) => format!("*{k:?} {}", strip_spans(e)),
+        TypeExprKind::Box(e) => format!("box {}", strip_spans(e)),
+        TypeExprKind::Dyn(e) => format!("[dyn]{}", strip_spans(e)),
+        TypeExprKind::Tuple(es) => format!("({})", es.iter().map(strip_spans).collect::<Vec<_>>().join(",")),
+        other => format!("{other:?}"),
+    }
+}
+
+/// `trait From<T>` or `impl From<T> for X` (milestone W).
+fn generic_trait(at: Span) -> crate::diag::Diag {
+    crate::diag::Diag::error(at, "Kl's traits aren't generic: a trait has no type parameters of its own")
+        .note(None, "a trait's methods may be generic (`fn fold<A>(self, a: A) -> A;`); generic traits (`From<T>`) and associated types may come in a later milestone")
+}
+
+/// `?Sized` or a lifetime as a bound (milestone W).
+fn no_sized_or_lifetime(at: Span) -> crate::diag::Diag {
+    crate::diag::Diag::error(at, "Kl has no `?Sized` or lifetime bounds: a bound is a trait")
+        .note(None, "every Kl type has a size, and views are second-class instead of carrying lifetimes")
+}
+
 fn plain_builtin_type(n: &str) -> bool {
     matches!(n, "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "bool" | "f64" | "str" | "String")
 }

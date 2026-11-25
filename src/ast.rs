@@ -79,6 +79,57 @@ pub enum Item {
     Interrupt(InterruptDecl),
     /// `every N ms { ... }`: a periodic handler (K5).
     Every(EveryDecl),
+    /// `trait Name: Supers { ... }` (milestone W): its methods are items of
+    /// their own (`Item::Fn`, keyed `Name::m`, `MethodDecl::trait_` a
+    /// `TraitPart::Decl`).
+    Trait(TraitDecl),
+    /// `impl<P> Trait for Type { ... }` (milestone W): its methods are items
+    /// of their own (`Item::Fn`, keyed `impl#N::m`, `MethodDecl::trait_` a
+    /// `TraitPart::Impl`).
+    Impl(ImplDecl),
+}
+
+/// `[pub] trait Name: A + B { fn ...; fn ... { } }` (milestone W).
+#[derive(Clone, Debug)]
+pub struct TraitDecl {
+    pub name: Ident,
+    pub public: bool,
+    /// The supertraits after `:`, as written (`m.Shape` qualified).
+    pub supers: Vec<Ident>,
+    /// Its methods' names, in order (the functions are items of their own).
+    pub methods: Vec<Ident>,
+    /// From `trait` to the closing `}`.
+    pub span: Span,
+}
+
+/// `impl<P> Trait for Type { ... }` (milestone W).
+#[derive(Clone, Debug)]
+pub struct ImplDecl {
+    /// The `impl`'s identity: its key's `N` (`impl#N::m`), the position of
+    /// the word `impl`, unique in the program (all files share one
+    /// position space).
+    pub id: u32,
+    pub generics: Vec<GenericParam>,
+    /// The trait, as written (`Shape`, `m.Shape`).
+    pub trait_: Ident,
+    /// The type it is for, as written.
+    pub head: TypeExpr,
+    /// The functions it writes, in order (items of their own).
+    pub methods: Vec<Ident>,
+    /// `pub` written before a method (refused): where.
+    pub span: Span,
+}
+
+/// How a function of a `trait` or a trait's `impl` belongs to it
+/// (milestone W).
+#[derive(Clone, Debug)]
+pub enum TraitPart {
+    /// A method declared in `trait T { ... }`: with a body (provided) or
+    /// without (`;`, required). `MethodDecl::ty` is the trait's name.
+    Decl { provided: bool },
+    /// A function of `impl Trait for Type { ... }`: the `impl`'s id
+    /// (`ImplDecl::id`).
+    Impl { id: u32 },
 }
 
 /// A top-level variable. The initial value must be a constant.
@@ -255,6 +306,8 @@ pub struct MethodDecl {
     pub generics: Vec<GenericParam>,
     /// The type's arguments as written in the header, `Stack<T>`.
     pub args: Vec<Ident>,
+    /// A function of a `trait` or of a trait's `impl` (milestone W).
+    pub trait_: Option<TraitPart>,
 }
 
 /// How a method takes the value it is called on (milestone R).
@@ -329,6 +382,8 @@ pub struct EnumDecl {
     /// The tag type after `:`, if given.
     pub tag: Option<TypeExpr>,
     pub variants: Vec<VariantDecl>,
+    /// `#[derive(...)]` (milestone W).
+    pub attrs: Vec<Attr>,
 }
 
 #[derive(Clone, Debug)]

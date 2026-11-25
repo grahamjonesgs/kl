@@ -26,7 +26,14 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("os", include_str!("../lib/os.kl")),
     ("cpu", include_str!("../lib/cpu.kl")),
     ("atomic", include_str!("../lib/atomic.kl")),
+    ("cmp", include_str!("../lib/cmp.kl")),
 ];
+
+/// The prelude (milestone W): the traits every file sees, loaded with every
+/// program under an internal identity (modules.rs), never `use`d.
+pub const PRELUDE_KL: &str = include_str!("../lib/prelude.kl");
+/// lib/cmp.kl, which the prelude uses (and `use cmp;` names).
+pub const CMP_KL: &str = LIBRARIES[LIBRARIES.len() - 1].1;
 
 /// The built-in libraries' names.
 pub const LIBRARY_NAMES: [&str; LIBRARIES.len()] = {

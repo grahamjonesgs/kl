@@ -30,6 +30,9 @@ pub enum Why {
     Valueless,
     /// A type parameter without the bound the operation needs.
     Bound(ParamId, Bound),
+    /// A type without an implementation of a program's trait (milestone
+    /// W: they have no built-in ones).
+    NoImpl,
 }
 
 /// The bound `b` on parameter `p`, or the reason it is missing.
@@ -328,5 +331,17 @@ pub fn satisfies(t: &Type, b: Bound, d: &Defs, os: bool) -> Result<(), Why> {
         (_, Bound::Ord) => orderable_total(t, d),
         (_, Bound::Debug) => printable_inside(t, d),
         (_, Bound::Display) => printable_top(t, d),
+        // A program's trait (milestone W): its `impl`s only.
+        (_, b) => implements(t, b, d),
+    }
+}
+
+/// Does type `t` have an implementation of the program's trait `b`
+/// (milestone W): an `impl` for its head (whose bounds its arguments must
+/// meet).
+pub fn implements(t: &Type, b: Bound, d: &Defs) -> Result<(), Why> {
+    match d.traits.impl_for(b, t, d) {
+        Some(_) => Ok(()),
+        None => Err(Why::NoImpl),
     }
 }

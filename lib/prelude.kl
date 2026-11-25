@@ -1,0 +1,127 @@
+//! The prelude: the traits every Kl file sees, bare (milestone W).
+//!
+//! Each of Kl's operations on values is the built-in method of one of these
+//! traits: `clone` is `Clone`'s, `==` `PartialEq`'s, `<` `PartialOrd`'s,
+//! `print` `Display`'s (and, inside a value, `Debug`'s). The types that
+//! have each are what the operation accepts; a struct or enum may give
+//! itself its own (`impl PartialEq for Money { ... }`), which the operation
+//! then calls, or derive an order (`#[derive(PartialOrd, Ord)]`). `drop(x)`
+//! frees everything `x` owns, after its `Drop`'s `drop`, if it has one.
+use cmp;
+
+/// A value that can be copied deeply: `clone(x)` and `x.clone()` give a new
+/// value owning copies of everything `x` owns.
+pub trait Clone {
+    fn clone(self) -> Self;
+}
+
+/// Plain data, copied by assignment: Kl's `Copy` is structural, a type is
+/// `Copy` when it owns no memory and has no `Drop`.
+pub trait Copy: Clone {}
+
+/// Equality, `==` and `!=`.
+pub trait PartialEq {
+    fn eq(self, other: *const Self) -> bool;
+    fn ne(self, other: *const Self) -> bool {
+        !self.eq(other)
+    }
+}
+
+/// Equality that is an equivalence: every value is equal to itself (no
+/// f64 inside, which may be NaN).
+pub trait Eq: PartialEq {}
+
+/// An order, `<`, `<=`, `>` and `>=`, which may leave two values unordered
+/// (an f64 NaN).
+pub trait PartialOrd: PartialEq {
+    fn partial_cmp(self, other: *const Self) -> Option<cmp.Ordering>;
+    fn lt(self, other: *const Self) -> bool {
+        match self.partial_cmp(other) {
+            Some(cmp.Ordering.Less) => true,
+            _ => false,
+        }
+    }
+    fn le(self, other: *const Self) -> bool {
+        match self.partial_cmp(other) {
+            Some(cmp.Ordering.Less) | Some(cmp.Ordering.Equal) => true,
+            _ => false,
+        }
+    }
+    fn gt(self, other: *const Self) -> bool {
+        match self.partial_cmp(other) {
+            Some(cmp.Ordering.Greater) => true,
+            _ => false,
+        }
+    }
+    fn ge(self, other: *const Self) -> bool {
+        match self.partial_cmp(other) {
+            Some(cmp.Ordering.Greater) | Some(cmp.Ordering.Equal) => true,
+            _ => false,
+        }
+    }
+}
+
+/// A total order: any two values are ordered.
+pub trait Ord: Eq + PartialOrd {
+    fn cmp(self, other: *const Self) -> cmp.Ordering;
+    /// The larger of the two (`other` when they are equal, as Rust's); the
+    /// other is dropped.
+    fn max(self: Self, other: Self) -> Self {
+        if other < self {
+            drop(other);
+            self
+        } else {
+            drop(self);
+            other
+        }
+    }
+    /// The smaller of the two (`self` when they are equal); the other is
+    /// dropped.
+    fn min(self: Self, other: Self) -> Self {
+        if other < self {
+            drop(self);
+            other
+        } else {
+            drop(other);
+            self
+        }
+    }
+    /// The value, or `lo` if it is less, or `hi` if it is greater; panics
+    /// unless `lo <= hi`. The values not given back are dropped.
+    fn clamp(self: Self, lo: Self, hi: Self) -> Self {
+        if hi < lo {
+            panic("clamp: the lower bound is greater than the upper");
+        }
+        if self < lo {
+            drop(self);
+            drop(hi);
+            lo
+        } else if hi < self {
+            drop(self);
+            drop(lo);
+            hi
+        } else {
+            drop(lo);
+            drop(hi);
+            self
+        }
+    }
+}
+
+/// How a value is printed inside another (a field, an element, `assert_eq`'s
+/// values): Rust's `{:?}`.
+pub trait Debug {
+    fn fmt(self, f: *Formatter);
+}
+
+/// How `print`, `format` and `append` show a value: Rust's `{}`. A type
+/// without its own `Display` is shown as its `Debug`.
+pub trait Display {
+    fn fmt(self, f: *Formatter);
+}
+
+/// Cleanup that `drop(x)` runs first, before freeing what `x` owns. Never
+/// run on a value whose bytes are all zero (what `take` leaves).
+pub trait Drop {
+    fn drop(var self);
+}

@@ -1,0 +1,146 @@
+// Milestone W: mistakes in declaring traits and their `impl`s (plan §25.2,
+// §25.4, §25.7): each refused where it is written.
+
+use cmp;
+
+trait Shape {
+    fn area(self) -> i64;
+    fn name(self) -> str;
+    fn scale(var self, k: i64);
+    fn unit() -> Self;
+    fn describe(self) -> i64 {
+        0
+    }
+}
+
+trait Bounded {
+    fn max(self) -> i64;
+}
+
+trait Loads {
+    fn load(self) -> i64;
+}
+
+struct Square { side: i64 }
+struct Rect { w: i64, h: i64 }
+struct Field { area: i64 }
+struct Stack<T> { items: [dyn]T }
+union Bits { i: i64, f: f64 }
+
+// Unknown traits, and things that aren't traits.
+fn f1<T: Shap>(x: T) {}
+fn f2<T: Square>(x: T) {}
+fn f3<T: Drop>(x: T) {}
+fn f4<T: Dro>(x: T) {}
+
+// A missing method, an extra one, wrong signatures.
+impl Shape for Square {
+    fn area(self) -> i64 { 0 }
+    fn perimeter(self) -> i64 { 0 }
+}
+
+impl Shape for Rect {
+    fn area(var self) -> i64 { 0 }
+    fn name(self) -> String { format("r") }
+    fn scale(var self, k: i32) {}
+    fn unit() -> Rect { Rect { w: 1, h: 1 } }
+}
+
+// What an `impl` can't be for.
+impl Bounded for *const Square {
+    fn max(self) -> i64 { 0 }
+}
+impl<T> Bounded for T {
+    fn max(self) -> i64 { 0 }
+}
+impl Bounded for Stack<i64> {
+    fn max(self) -> i64 { 0 }
+}
+impl Bounded for () {
+    fn max(self) -> i64 { 0 }
+}
+
+// Built-in methods' names on built-in types.
+impl Bounded for f64 {
+    fn max(self) -> i64 { 0 }
+}
+impl Loads for i64 {
+    fn load(self) -> i64 { 0 }
+}
+
+// The prelude's traits: only for the program's types, `Copy` never.
+impl Display for i64 {
+    fn fmt(self, f: *Formatter) {}
+}
+impl Copy for Square {}
+impl Drop for Bits {
+    fn drop(var self) {}
+}
+
+// Twice.
+impl Loads for Square {
+    fn load(self) -> i64 { 0 }
+}
+impl Loads for Square {
+    fn load(self) -> i64 { 1 }
+}
+
+// A written method named like a field.
+trait Area {
+    fn area(self) -> i64;
+}
+impl Area for Field {
+    fn area(self) -> i64 { 0 }
+}
+
+// Derives.
+#[derive(Display, Drop, Shape, Hash)]
+struct D1 { x: i64 }
+#[derive(Ord)]
+struct D2 { x: i64 }
+#[derive(PartialOrd)]
+union D3 { i: i64 }
+#[derive(PartialOrd)]
+struct D4 { x: i64 }
+impl PartialOrd for D4 {
+    fn partial_cmp(self, other: *const D4) -> Option<cmp.Ordering> { None }
+}
+
+// A file whose own `Formatter` hides the prelude's can't write `fmt`'s
+// parameter.
+struct Formatter { width: i64 }
+struct P { x: i64 }
+impl Debug for P {
+    fn fmt(self, f: *Formatter) {}
+}
+
+fn main() {}
+
+// error: traits_decl.kl:31:10: error: unknown bound `Shap`
+// error: traits_decl.kl:32:10: error: `Square` is a struct, not a trait
+// error: traits_decl.kl:33:10: error: `Drop` can't be a bound
+// error: traits_decl.kl:34:10: error: unknown bound `Dro`
+// error: traits_decl.kl:37:6: error: `impl Shape` is missing the methods `name`, `scale`, `unit`
+// error: traits_decl.kl:39:8: error: `perimeter` isn't a method of trait `Shape`
+// error: traits_decl.kl:43:8: error: `area` doesn't have the signature of `Shape.area`: the trait's takes `self`, this one `var self`
+// error: traits_decl.kl:44:8: error: `name` doesn't have the signature of `Shape.name`: it returns String here, but str in the trait
+// error: traits_decl.kl:45:8: error: `scale` doesn't have the signature of `Shape.scale`: `k` is i32 here, but i64 in the trait
+// error: traits_decl.kl:50:18: error: `Bounded` can't be implemented for a `*const Square`: it is a view, and a method's `self` would be a view of a view
+// error: traits_decl.kl:53:21: error: `Bounded` can't be implemented for a `T`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have
+// error: traits_decl.kl:56:18: error: `impl Bounded for Stack<i64>` is for one instance of a generic type, which Kl doesn't have
+// error: traits_decl.kl:59:18: error: `Bounded` can't be implemented for a `()`: it holds no value
+// error: traits_decl.kl:64:18: error: a `f64` has a built-in method `max`, which `x.max(...)` would call instead of `Bounded.max`
+// error: traits_decl.kl:67:16: error: an `i64` has a built-in method `load`, which `x.load(...)` would call instead of `Loads.load`
+// error: traits_decl.kl:72:1: error: `impl Display for i64` must be in the module of the trait or of the type
+// error: traits_decl.kl:75:1: error: `Copy` can't be implemented: Kl's `Copy` is structural
+// error: traits_decl.kl:76:15: error: a union can't have a `Drop`: `Bits`'s fields are plain data, which nothing frees
+// error: traits_decl.kl:84:1: error: a `Square` implements `Loads` twice
+// error: traits_decl.kl:93:8: error: `area` is a field of `Field`: the trait's method would be hidden by it in `x.area(...)`
+// error: traits_decl.kl:97:10: error: `Display` can't be derived
+// error: traits_decl.kl:97:19: error: `Drop` can't be derived
+// error: traits_decl.kl:97:25: error: `Shape` can't be derived
+// error: traits_decl.kl:97:32: error: `Hash` can't be derived
+// error: traits_decl.kl:99:10: error: `Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]`
+// error: traits_decl.kl:101:10: error: a union can't derive `PartialOrd`
+// error: traits_decl.kl:105:1: error: a `D4` implements `PartialOrd` twice
+// error: traits_decl.kl:114:8: error: `fmt` takes the prelude's `*Formatter`, but in this file `Formatter` names its own type

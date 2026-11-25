@@ -1,0 +1,92 @@
+//! Comparing and ordering values (`use cmp;`, Rust's `std::cmp`): the
+//! `Ordering` that `a.cmp(&b)` gives, and `cmp.max` and `cmp.min`.
+//!
+//! ```kl
+//! use cmp;
+//!
+//! fn main() {
+//!     print(cmp.Ordering.Less, "\n");
+//! }
+//! ```
+
+/// The result of comparing two values: less, equal or greater, in that
+/// order.
+#[derive(PartialOrd, Ord)]
+pub enum Ordering: i8 {
+    /// The first value is less than the second.
+    Less = -1,
+    /// They are equal.
+    Equal = 0,
+    /// The first value is greater.
+    Greater = 1,
+}
+
+impl Ordering {
+    /// The opposite: `Less` for `Greater` and the other way round.
+    pub fn reverse(self: Self) -> Ordering {
+        match self {
+            Ordering.Less => Ordering.Greater,
+            Ordering.Equal => Ordering.Equal,
+            Ordering.Greater => Ordering.Less,
+        }
+    }
+
+    /// This, unless it is `Equal`: then `other` (to compare by a second key).
+    pub fn then(self: Self, other: Ordering) -> Ordering {
+        if self == Ordering.Equal { other } else { self }
+    }
+
+    /// Is it `Equal`?
+    pub fn is_eq(self: Self) -> bool {
+        self == Ordering.Equal
+    }
+
+    /// Is it `Less` or `Greater`?
+    pub fn is_ne(self: Self) -> bool {
+        self != Ordering.Equal
+    }
+
+    /// Is it `Less`?
+    pub fn is_lt(self: Self) -> bool {
+        self == Ordering.Less
+    }
+
+    /// Is it `Greater`?
+    pub fn is_gt(self: Self) -> bool {
+        self == Ordering.Greater
+    }
+
+    /// Is it `Less` or `Equal`?
+    pub fn is_le(self: Self) -> bool {
+        self != Ordering.Greater
+    }
+
+    /// Is it `Greater` or `Equal`?
+    pub fn is_ge(self: Self) -> bool {
+        self != Ordering.Less
+    }
+}
+
+/// The larger of two values (the second when they are equal, as Rust's);
+/// the other is dropped.
+pub fn max<T: Ord>(a: T, b: T) -> T {
+    if b < a {
+        drop(b);
+        a
+    } else {
+        drop(a);
+        b
+    }
+}
+
+/// The smaller of two values (the first when they are equal); the other is
+/// dropped.
+pub fn min<T: Ord>(a: T, b: T) -> T {
+    if b < a {
+        drop(a);
+        b
+    } else {
+        drop(b);
+        a
+    }
+}

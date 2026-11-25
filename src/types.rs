@@ -129,6 +129,10 @@ pub enum Type {
     /// Stands in after an error, and matches anything, so one mistake
     /// doesn't cascade into many messages.
     Error,
+    /// The prelude's `Formatter` (milestone W, plan §25.5): where printed
+    /// text goes (the runtime's `struct kl_sink`). Opaque, never a value:
+    /// only behind a `*Formatter`, a parameter of `fmt`.
+    Formatter,
     /// A type parameter, `T` in `fn max<T: Ord>(a: T, b: T) -> T`
     /// (milestone U): in a generic item's signature and body, which are
     /// checked once against its bounds; monomorphization replaces it.
@@ -363,7 +367,7 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
         }),
         // A type parameter's layout is its instances' (milestone U): never
         // asked of a generic type.
-        Type::Unit | Type::Never | Type::Error | Type::Param(_) => (0, 1),
+        Type::Unit | Type::Never | Type::Error | Type::Param(_) | Type::Formatter => (0, 1),
     }
 }
 
@@ -804,86 +808,271 @@ pub struct Defs<'a> {
     pub enums: &'a Enums,
     /// The type parameters (milestone U).
     pub params: &'a [ParamDef],
+    /// The traits and their implementations (milestone W).
+    pub traits: &'a Traits,
 }
 
-/// A bound on a type parameter (milestone U): Rust's name for an operation
-/// Kl's built-ins perform on values. A generic body may use the operation
-/// on a `T` only if `T`'s bounds have it (plan §23.3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Bound {
-    Copy,
-    Clone,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Debug,
-    Display,
+/// No traits: for showing a type's name where the table isn't at hand.
+pub fn no_traits() -> &'static Traits {
+    static NONE: std::sync::OnceLock<Traits> = std::sync::OnceLock::new();
+    NONE.get_or_init(Traits::default)
 }
 
-impl Bound {
-    pub const ALL: [Bound; 8] = [Bound::Copy, Bound::Clone, Bound::PartialEq, Bound::Eq, Bound::PartialOrd, Bound::Ord, Bound::Debug, Bound::Display];
+/// A trait (milestone W): an index into the trait table
+/// (`Traits::defs`), whose first nine are the prelude's (lib/prelude.kl),
+/// made first whatever the module order: U's eight bounds (Rust's names
+/// for the operations Kl's built-ins perform on values, plan §23.3, now
+/// traits) and `Drop`. A generic body may use an operation on a `T` only if
+/// `T`'s bounds have its trait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TraitId(pub usize);
 
+/// A bound is a trait (milestone W; U's `Bound` was the prelude's eight).
+pub type Bound = TraitId;
+
+#[allow(non_upper_case_globals)]
+impl TraitId {
+    pub const Copy: TraitId = TraitId(0);
+    pub const Clone: TraitId = TraitId(1);
+    pub const PartialEq: TraitId = TraitId(2);
+    pub const Eq: TraitId = TraitId(3);
+    pub const PartialOrd: TraitId = TraitId(4);
+    pub const Ord: TraitId = TraitId(5);
+    pub const Debug: TraitId = TraitId(6);
+    pub const Display: TraitId = TraitId(7);
+    pub const Drop: TraitId = TraitId(8);
+
+    /// U's eight bounds, the prelude's traits but `Drop`.
+    pub const ALL: [TraitId; 8] = [TraitId::Copy, TraitId::Clone, TraitId::PartialEq, TraitId::Eq, TraitId::PartialOrd, TraitId::Ord, TraitId::Debug, TraitId::Display];
+    /// The prelude's nine traits, in their ids' order.
+    pub const PRELUDE: [TraitId; 9] = [TraitId::Copy, TraitId::Clone, TraitId::PartialEq, TraitId::Eq, TraitId::PartialOrd, TraitId::Ord, TraitId::Debug, TraitId::Display, TraitId::Drop];
+    const NAMES: [&'static str; 9] = ["Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display", "Drop"];
+
+    /// Is it one of the prelude's?
+    pub fn prelude(self) -> bool {
+        self.0 < TraitId::NAMES.len()
+    }
+
+    /// A prelude trait's name ("?" for a program's trait: ask
+    /// `Traits::name`).
     pub fn name(self) -> &'static str {
-        match self {
-            Bound::Copy => "Copy",
-            Bound::Clone => "Clone",
-            Bound::PartialEq => "PartialEq",
-            Bound::Eq => "Eq",
-            Bound::PartialOrd => "PartialOrd",
-            Bound::Ord => "Ord",
-            Bound::Debug => "Debug",
-            Bound::Display => "Display",
-        }
+        TraitId::NAMES.get(self.0).copied().unwrap_or("?")
     }
 
-    pub fn from_name(n: &str) -> Option<Bound> {
-        Bound::ALL.into_iter().find(|b| b.name() == n)
+    /// U's bound of this name (not `Drop`, which is no bound).
+    pub fn from_name(n: &str) -> Option<TraitId> {
+        TraitId::ALL.into_iter().find(|b| b.name() == n)
     }
 
-    /// The bounds this one implies directly (Rust's supertraits).
-    pub fn implies(self) -> &'static [Bound] {
+    /// The prelude trait of this name (`Drop` included).
+    pub fn prelude_named(n: &str) -> Option<TraitId> {
+        TraitId::PRELUDE.into_iter().find(|b| b.name() == n)
+    }
+
+    /// The prelude traits this one implies directly (Rust's supertraits).
+    pub fn implies(self) -> &'static [TraitId] {
         match self {
-            Bound::Copy => &[Bound::Clone],
-            Bound::Eq | Bound::PartialOrd => &[Bound::PartialEq],
-            Bound::Ord => &[Bound::Eq, Bound::PartialOrd],
+            TraitId::Copy => &[TraitId::Clone],
+            TraitId::Eq | TraitId::PartialOrd => &[TraitId::PartialEq],
+            TraitId::Ord => &[TraitId::Eq, TraitId::PartialOrd],
             _ => &[],
         }
     }
+}
 
-    fn bit(self) -> u8 {
-        1 << Bound::ALL.iter().position(|b| *b == self).unwrap()
+/// A set of traits, closed under their supertraits (`with`): a type
+/// parameter's bounds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Bounds(Vec<TraitId>);
+
+impl Bounds {
+    /// The set with prelude trait `b` and what it implies added.
+    pub fn with(mut self, b: TraitId) -> Bounds {
+        if !self.0.contains(&b) {
+            self.0.push(b);
+            self.0.sort();
+        }
+        for &i in b.implies() {
+            self = self.with(i);
+        }
+        self
+    }
+
+    /// The set with trait `b` and its supertraits (from the table) added.
+    pub fn with_supers(mut self, b: TraitId, traits: &Traits) -> Bounds {
+        if self.0.contains(&b) {
+            return self;
+        }
+        self.0.push(b);
+        self.0.sort();
+        let supers: Vec<TraitId> = if b.prelude() { b.implies().to_vec() } else { traits.defs.get(b.0).map(|t| t.supers.clone()).unwrap_or_default() };
+        for s in supers {
+            self = self.with_supers(s, traits);
+        }
+        self
+    }
+
+    pub fn has(&self, b: TraitId) -> bool {
+        self.0.contains(&b)
+    }
+
+    #[allow(dead_code)] // the checker asks from U3 on
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The traits in the set, in their ids' order.
+    #[allow(dead_code)] // the checker asks from U3 on
+    pub fn iter(&self) -> impl Iterator<Item = TraitId> + '_ {
+        self.0.iter().copied()
     }
 }
 
-/// A set of bounds, closed under what they imply (`with`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Bounds(u8);
+/// A method of a trait (milestone W): its function (the declaration,
+/// keyed `Trait::m`: a template over `Self`, with the provided body if it
+/// has one).
+#[derive(Clone, Debug)]
+pub struct TraitMethod {
+    pub name: String,
+    pub func: usize,
+    pub provided: bool,
+    /// It has a receiver (else an associated function).
+    pub recv: bool,
+}
 
-impl Bounds {
-    /// The set with `b` and what it implies added.
-    pub fn with(self, b: Bound) -> Bounds {
-        let mut out = Bounds(self.0 | b.bit());
-        for &i in b.implies() {
-            out = out.with(i);
+/// A trait (milestone W).
+#[derive(Clone, Debug)]
+pub struct TraitDef {
+    /// Its key: `Shape`, `m.Shape`, `$prelude.Ord`.
+    pub name: String,
+    pub public: bool,
+    /// Its name where it is declared.
+    pub span: crate::diag::Span,
+    /// The module it is declared in.
+    pub module: usize,
+    /// Its supertraits, as written (their own follow from them).
+    pub supers: Vec<TraitId>,
+    pub methods: Vec<TraitMethod>,
+    /// `Self` inside it: a type parameter bounded by the trait.
+    pub self_param: ParamId,
+    /// The types its view-returning methods may give views of (plan
+    /// §25.10): `u8` for a `str`, ...; `None` in the list stands for
+    /// "every type" (a method's own parameter as the target).
+    pub view_targets: Vec<Option<Type>>,
+}
+
+/// What an `impl` is for (milestone W, plan §25.7): a struct or enum
+/// (its template), or a built-in type constructor. One `impl` per (trait,
+/// head).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Head {
+    Struct(StructId),
+    Enum(EnumId),
+    Int(IntTy),
+    Bool,
+    F64,
+    String,
+    Array(u64),
+    Dyn,
+    Box,
+    BoxSlice,
+    Option,
+    Result,
+    Tuple(usize),
+    RawPtr,
+    RawSlice,
+    Range(BuiltinStruct),
+}
+
+/// An implementation of a trait (milestone W): written (`impl Trait for
+/// T { ... }`) or derived (`#[derive(PartialOrd)]`).
+#[derive(Clone, Debug)]
+pub struct ImplDef {
+    pub trait_: TraitId,
+    pub head: Head,
+    /// The type it is for, with the `impl`'s parameters: `Self`.
+    pub ty: Type,
+    pub params: Vec<ParamId>,
+    /// Per method of the trait: the function the `impl` writes, or None
+    /// (the provided body, or for a derive the built-in operation).
+    pub methods: Vec<Option<usize>>,
+    /// The module it is written in.
+    pub module: usize,
+    /// From `impl` to its closing `}` (a derive's: the attribute).
+    pub span: crate::diag::Span,
+    /// The trait's name as written in its header.
+    pub trait_span: crate::diag::Span,
+    /// `#[derive(...)]` rather than written.
+    pub derived: bool,
+    /// The `ast::ImplDecl::id` (0 for a derive): its methods' keys'
+    /// `impl#N`.
+    pub key: u32,
+}
+
+/// The traits and their implementations (milestone W).
+#[derive(Clone, Debug, Default)]
+pub struct Traits {
+    pub defs: Vec<TraitDef>,
+    pub impls: Vec<ImplDef>,
+    /// (trait, head) -> index into `impls`.
+    pub table: std::collections::HashMap<(TraitId, Head), usize>,
+}
+
+impl Traits {
+    /// The trait's name as users see it (`Ord`, `m.Shape`).
+    pub fn name(&self, t: TraitId) -> String {
+        match self.defs.get(t.0) {
+            Some(d) => crate::modules::shown_key(&d.name).into_owned(),
+            None => t.name().to_string(),
         }
-        out
     }
 
-    pub fn has(self, b: Bound) -> bool {
-        self.0 & b.bit() != 0
+    /// The `impl` of trait `t` for the head of type `ty`, if any.
+    pub fn impl_for(&self, t: TraitId, ty: &Type, d: &Defs) -> Option<&ImplDef> {
+        let h = head_of(ty, d)?;
+        self.table.get(&(t, h)).map(|&i| &self.impls[i])
     }
 
-    #[allow(dead_code)] // the checker asks from U3 on
-    pub fn is_empty(self) -> bool {
-        self.0 == 0
+    /// Does the program have a user implementation (written or derived) of
+    /// trait `t` for any type?
+    pub fn any_impl(&self, t: TraitId) -> bool {
+        self.impls.iter().any(|i| i.trait_ == t)
     }
+}
 
-    /// The bounds in the set, in `Bound::ALL`'s order.
-    #[allow(dead_code)] // the checker asks from U3 on
-    pub fn iter(self) -> impl Iterator<Item = Bound> {
-        Bound::ALL.into_iter().filter(move |b| self.has(*b))
-    }
+/// The head of type `t` (milestone W): what an `impl` for it is for.
+pub fn head_of(t: &Type, d: &Defs) -> Option<Head> {
+    Some(match t {
+        Type::Struct(id) => {
+            let s = d.structs.get(*id)?;
+            match (&s.inst, &s.generic) {
+                (Some((tm, _)), _) => Head::Struct(*tm),
+                (_, Some((b, _))) => Head::Range(*b),
+                _ if s.tuple => Head::Tuple(s.fields.len()),
+                _ => Head::Struct(*id),
+            }
+        }
+        Type::Enum(id) | Type::Tagged(id) => {
+            let e = d.enums.get(*id)?;
+            match (&e.inst, &e.generic) {
+                (Some((tm, _)), _) => Head::Enum(*tm),
+                (_, Some((Builtin::Option, _))) => Head::Option,
+                (_, Some((Builtin::Result, _))) => Head::Result,
+                _ => Head::Enum(*id),
+            }
+        }
+        Type::Int(i) => Head::Int(*i),
+        Type::Bool => Head::Bool,
+        Type::F64 => Head::F64,
+        Type::String => Head::String,
+        Type::Array(_, n) => Head::Array(*n),
+        Type::Dyn(_) => Head::Dyn,
+        Type::Ptr(_, View::Own) => Head::Box,
+        Type::Slice(_, View::Own) => Head::BoxSlice,
+        Type::Ptr(_, View::Raw) => Head::RawPtr,
+        Type::Slice(_, View::Raw) => Head::RawSlice,
+        _ => return None,
+    })
 }
 
 /// What a type parameter belongs to (milestone U).
@@ -895,6 +1084,11 @@ pub enum ParamOf {
     Enum(EnumId),
     /// An `impl` block's, `impl<T> Stack<T>`: the span of the type it names.
     Impl(crate::diag::Span),
+    /// A trait's `Self` (milestone W).
+    Trait(TraitId),
+    /// A trait `impl`'s, `impl<T> Shape for Stack<T>` (milestone W): its
+    /// index in `Traits::impls`.
+    TraitImpl(usize),
 }
 
 /// A type parameter (milestone U).
@@ -1332,7 +1526,7 @@ impl Enums {
             return id;
         }
         let (b, args) = key;
-        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self, params } }.to_string()).collect();
+        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self, params, traits: no_traits() } }.to_string()).collect();
         let name = format!("{}<{}>", b.name(), shown.join(", "));
         let v = |name: &str, value: i128, fields: Vec<Type>| VariantDef { name: name.to_string(), value, fields };
         let variants = match b {
@@ -1437,7 +1631,7 @@ impl Structs {
         if let Some(&id) = self.tuples.borrow().get(&elems) {
             return id;
         }
-        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums, params } }.to_string()).collect();
+        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums, params, traits: no_traits() } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
         let id = self.push(StructDef { tuple: true, ..StructDef::plain(name, fields) });
@@ -1551,6 +1745,7 @@ fn write_type(out: &mut String, t: &Type, d: Defs, form: Form) {
         Type::Unit => out.push_str("()"),
         Type::Never => out.push('!'),
         Type::Error => out.push_str("{error}"),
+        Type::Formatter => out.push_str("Formatter"),
         Type::Param(p) => out.push_str(d.params.get(*p).map_or("{param}", |p| p.name.as_str())),
         Type::Array(e, n) => {
             let _ = write!(out, "[{n}]");

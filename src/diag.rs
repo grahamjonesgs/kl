@@ -217,7 +217,23 @@ pub struct Diags {
 }
 
 impl Diags {
-    pub fn push(&mut self, d: Diag) {
+    pub fn push(&mut self, mut d: Diag) {
+        // The prelude's items as users see them (milestone W): `$cmp.x` is
+        // `cmp.x`, `$prelude.X` is `X`.
+        if d.msg.contains('$') || d.notes.iter().any(|(_, n)| n.contains('$')) || d.helps.iter().any(|h| h.contains('$')) || d.fixes.iter().any(|f| f.title.contains('$') || f.edits.iter().any(|(_, t)| t.contains('$'))) {
+            let fix = |s: &mut String| {
+                if s.contains("$prelude.") || s.contains("$cmp.") {
+                    *s = crate::modules::shown_key(s).into_owned();
+                }
+            };
+            fix(&mut d.msg);
+            d.notes.iter_mut().for_each(|(_, n)| fix(n));
+            d.helps.iter_mut().for_each(fix);
+            for f in &mut d.fixes {
+                fix(&mut f.title);
+                f.edits.iter_mut().for_each(|(_, t)| fix(t));
+            }
+        }
         self.list.push(d);
     }
 

@@ -278,7 +278,7 @@ impl Mono {
         if let Some(&id) = self.insts.get(&(g, targs.clone())) {
             return Some(id);
         }
-        let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params };
+        let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params, traits: &prog.traits };
         for t in &targs {
             let name = crate::types::type_name(t, d, Form::Shown);
             if depth(t, &d) > MAX_DEPTH || name.len() > MAX_NAME {
