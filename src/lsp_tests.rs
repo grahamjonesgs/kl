@@ -822,6 +822,7 @@ fn quick_fix_drop_warning_applied() {
         ("tests/lsp/drop_fixes/match_arm.kl", 3),
         ("tests/lsp/drop_fixes/moved.kl", 1),
         ("tests/lsp/drop_fixes/shadow.kl", 3),
+        ("tests/lsp/drop_fixes/views.kl", 1),
         ("tests/run/generics_drop.kl", 2),
         ("tests/fail/generics_drop_take.kl", 1),
         ("tests/fail/review5_g4.kl", 0),

@@ -227,6 +227,11 @@ pub enum Ev {
     Overwrite { key: Option<String>, warn: Diag },
     /// A `return` (or `?`) leaves the function here.
     Exit(Span),
+    /// Where the drop warning's `drop(x);` fix would go (milestone X's
+    /// review, N1): before an assignment to a local (the place's span), a
+    /// `return` (its span), or the body's end (its closing brace). No
+    /// analysis but the fixes' looks at it.
+    Mark(Span),
 }
 
 pub struct Block {
@@ -303,6 +308,12 @@ fn is_place(e: &hir::Expr) -> bool {
 }
 
 /// The span of a statement (for a `defer`'s notes).
+/// The span of a body's end that the drop warning reports at (its closing
+/// brace).
+fn body_end(f: &Func) -> Span {
+    Span { lo: f.end.hi.saturating_sub(1), hi: f.end.hi }
+}
+
 fn stmt_span(s: &Stmt) -> Span {
     match s {
         Stmt::Let(_, x) | Stmt::Expr(x) => x.span,
@@ -385,6 +396,13 @@ impl<'a> Builder<'a> {
     fn emit(&mut self, ev: Ev) {
         let b = self.here();
         self.blocks[b].evs.push(ev);
+    }
+
+    /// An `Ev::Mark`, where code is reachable (no block is made for it).
+    fn mark(&mut self, span: Span) {
+        if let Some(b) = self.cur {
+            self.blocks[b].evs.push(Ev::Mark(span));
+        }
     }
 
     /// End the block with a jump to `to`.
@@ -493,6 +511,9 @@ impl<'a> Builder<'a> {
             self.stmt(s);
         }
         let v = b.tail.as_ref().and_then(|t| self.expr(t, mode));
+        if std::ptr::eq(b, &self.f.body) {
+            self.mark(body_end(self.f));
+        }
         let ds = self.defers.pop().unwrap();
         for s in ds.into_iter().rev() {
             self.deferred(s);
@@ -528,6 +549,9 @@ impl<'a> Builder<'a> {
                 }
             }
             Stmt::Assign(p, x) => {
+                if let H::Local(_) = p.kind {
+                    self.mark(p.span);
+                }
                 let v = self.expr(x, Mode::Value);
                 if let H::Local(id) = p.kind
                     && let Some(lv) = self.local_var[id]
@@ -1135,6 +1159,7 @@ impl<'a> Builder<'a> {
             H::Block(b) => return self.block(b, mode),
             H::Match(s, arms) => return self.match_expr(e, s, arms, mode),
             H::Return(x) => {
+                self.mark(e.span);
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
                 self.run_defers(0);
                 if let (Some(v), true) = (v, self.view_like(&self.f.ret)) {
@@ -2256,8 +2281,9 @@ struct DropSites<'a> {
     /// Each `return` without a value: its span, the locals in scope there
     /// (innermost last) and its position.
     returns: Vec<(Span, Vec<LocalId>, Pos)>,
-    /// Each `local = value`: the place's span, the value and its position.
-    assigns: Vec<(Span, &'a hir::Expr, Pos)>,
+    /// Each `local = value`: the place's span, the value, its position
+    /// and the locals in scope there.
+    assigns: Vec<(Span, &'a hir::Expr, Pos, Vec<LocalId>)>,
     /// The locals in scope after the body's last statement.
     end: Vec<LocalId>,
     /// The locals a `defer` reads (dropping one before its block's end
@@ -2295,7 +2321,7 @@ impl<'a> DropSites<'a> {
             }
             Stmt::Assign(p, x) => {
                 if let H::Local(_) = p.kind {
-                    self.assigns.push((p.span, x, pos));
+                    self.assigns.push((p.span, x, pos, scope.clone()));
                 }
                 self.expr(p, scope, Pos::Other);
                 self.expr(x, scope, Pos::Other);
@@ -2428,6 +2454,18 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
     let order = rpo(cfg);
     let mut warned: Vec<Diag> = Vec::new();
     let sites = DropSites::of(f);
+    // Where a move of each tracked local conflicts with no view of it in
+    // use (the loans' own answer, the review's N1), asked once, if a fix
+    // needs it.
+    let allowed: std::cell::OnceCell<BTreeSet<(u32, u32, LocalId)>> = std::cell::OnceCell::new();
+    let movable = |at: Span, id: LocalId| {
+        allowed
+            .get_or_init(|| {
+                let ids: Vec<LocalId> = (0..f.locals.len()).filter(|&l| tracked[l].is_some()).collect();
+                crate::loans::Loans::new(prog, f, cfg).allowed_moves(&ids)
+            })
+            .contains(&(at.lo, at.hi, id))
+    };
     // `must`: the locals that surely hold an unmoved value before the
     // event (only those can be given to `drop` there).
     let step = |st: &mut BTreeSet<LocalId>, ev: &Ev, warn: &mut Option<&mut Vec<Diag>>, must: &BTreeSet<LocalId>| match ev {
@@ -2456,8 +2494,8 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
                         // `drop(x);` before `x = v;` (milestone X's review:
                         // from the typed tree and the moves), where `x`
                         // surely holds a value and `v` doesn't read it.
-                        let fix = match sites.assigns.iter().find(|(at, _, _)| at == span) {
-                            Some((_, v, pos)) if matches!(what, WriteKind::Assign) && must.contains(&id) && !reads_local(v, id) => drop_at(prog, name, span.lo, *pos),
+                        let fix = match sites.assigns.iter().find(|(at, _, _, _)| at == span) {
+                            Some((_, v, pos, scope)) if matches!(what, WriteKind::Assign) && must.contains(&id) && !reads_local(v, id) && names_local(f, scope, id) && movable(*span, id) => drop_at(prog, name, span.lo, *pos),
                             _ => None,
                         };
                         w.push(drop_warning(prog, Diag::warning(*span, format!("`{name}` ({}) is dropped here without being moved: it gets a new value", crate::names::a_code(&t))), q, fix));
@@ -2516,7 +2554,7 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
     // At each way out (into block 1, where every way out goes): a
     // `return` or `?` (its `Ev::Exit`), or the function's end (the
     // review's n2: an early exit was reported at the end).
-    let end = Span { lo: f.end.hi.saturating_sub(1), hi: f.end.hi };
+    let end = body_end(f);
     let mut exits: Vec<(Span, BTreeSet<LocalId>, BTreeSet<LocalId>)> = Vec::new();
     for (b, st) in states.iter().enumerate() {
         let Some(st) = st else { continue };
@@ -2553,7 +2591,7 @@ fn drops(prog: &Program, f: &Func, cfg: &Cfg, out: &mut Vec<Diag>) {
             // way there, the name is the local's (no other shadows it) and
             // no `defer` reads it.
             let surely = exits.iter().filter(|(a, _, _)| *a == at).all(|(_, _, must)| must.contains(&id));
-            let fix = if !surely || sites.deferred.contains(&id) {
+            let fix = if !surely || sites.deferred.contains(&id) || !movable(at, id) {
                 None
             } else if at == end {
                 if f.body.tail.is_none() && names_local(f, &sites.end, id) { drop_at_end(prog, name, at.lo) } else { None }
