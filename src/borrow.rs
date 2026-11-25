@@ -1394,6 +1394,10 @@ impl<'a> Builder<'a> {
         let defs = self.prog.defs();
         let mut ids = Vec::new();
         self.binds_at(p, &s.ty, &mut Vec::new(), &mut ids);
+        // The copies first, then the views: `x @ Msg.Say(_, n)` through a
+        // writable view copies n out before x views the whole (the review
+        // of Q2, N2), as the lowered code does before x is used.
+        ids.sort_by_key(|(id, _, _)| self.local_var[*id].is_some());
         for (id, projs, pt) in ids {
             // The whole value (bound as a view of it when matched through a
             // view, by `x @ p`, milestone Q2: as a part below).

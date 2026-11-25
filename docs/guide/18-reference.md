@@ -965,7 +965,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   2)` binds outside them); range bounds are literals and `T.MIN`/`T.MAX`
   only (Kl's `const`s can't be patterns); no ranges of f64 or strings.
   Strings count as infinite for exhaustiveness. Through a writable view,
-  `x @ p` with names in p binds read-only views (Kl has no `ref mut`).
+  `x @ p` with views among p's names binds them and x read-only (Kl has
+  no `ref mut`); x is read-only in the arm's guard.
 - **Tuples** (chapter 2) can't cross to C, can't hold `()`, and one holding
   a view is a view: it can't be stored, and a `str` taken out of one counts
   as not static, even a literal's. Like `Option`, a function with no view

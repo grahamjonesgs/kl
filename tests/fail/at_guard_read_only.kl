@@ -1,0 +1,34 @@
+// The review of milestone Q2 (M2): through a writable view, `x @ p` binds
+// x as a writable view of the whole value matched, but in the arm's guard
+// x is read-only (Rust's E0594, "immutable for the pattern guard"): the
+// guard could otherwise replace or empty the value and change the variant
+// the match is testing (a value that was `Some` took the `None` arm). In
+// the body x is writable.
+fn set(p: *Option<String>) -> bool {
+    if let Some(s) = take(p) {
+        free(s);
+    }
+    false
+}
+
+fn empty(p: *Option<String>) -> bool {
+    *p = None;
+    true
+}
+
+fn main() {
+    var o: Option<String> = None;
+    let pv = &o;
+    match *pv {
+        x @ Some(_) if set(x) => print("x\n"),
+        x @ Some(_) if empty(x) => print("y\n"),
+        x @ Some(_) if take(x).is_none() => print("z\n"),
+        Some(s) => print(s, "\n"),
+        None => print("none\n"),
+    }
+}
+
+// error: at_guard_read_only.kl:23:28: error: `x` is a read-only pointer, but `set` takes a writable pointer
+// error: note: in a `match` guard, `x` (an `@` binding of the whole value matched) is read-only
+// error: at_guard_read_only.kl:24:30: error: `x` is a read-only pointer, but `empty` takes a writable pointer
+// error: at_guard_read_only.kl:25:29: error: cannot write through `x`, a read-only pointer

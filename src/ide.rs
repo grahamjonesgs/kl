@@ -153,6 +153,16 @@ pub fn local(name: &str, ty: &Type, decl: Span, mutable: bool, scope: Span) {
     });
 }
 
+/// The local declared at `decl` has the type `ty` after all (an `x @ p`
+/// binding, decided once p's names are known).
+pub fn retype(decl: Span, ty: &Type) {
+    with(|ix| {
+        if let Some(l) = ix.locals.iter_mut().rev().find(|l| l.decl == decl) {
+            l.ty = ty.clone();
+        }
+    });
+}
+
 /// How many locals have been declared (for `rescope`).
 pub fn mark() -> usize {
     let mut n = 0;

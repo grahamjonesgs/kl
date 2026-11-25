@@ -331,8 +331,11 @@ own nothing (copies): `whole @ Entry { n, .. }` is fine, `s @ Some(text)`
 on an `Option<String>` is an error (the String would move twice), and
 `s @ Some(_)` binds nothing inside. Matched through a view, `name` is a
 view of the whole value and `p`'s names views of its parts (read-only
-views, when `p` binds any: two writable views of one value could never
-both be used):
+views, when `p` binds a view of a part: two writable views of one value
+could never both be used; parts that own nothing are copies, and leave
+`name` writable). In the arm's guard, a `name` viewing the whole value is
+read-only: the guard may test the value but not replace or empty it,
+which would change the variant the match is testing (the body may):
 
 ```kl
 enum Msg { Say(String), Move(i64, i64), Quit }

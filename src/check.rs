@@ -5334,7 +5334,42 @@ impl FnChecker<'_> {
             self.bind_view = None;
             pat_errors |= self.diags.list.len() > before;
             let saved = self.guard_floor.replace(self.loops.len());
+            // In the guard, an `x @ p` binding of the whole value through a
+            // writable view is read-only (the review of Q2, M2): through it
+            // the guard could replace or empty the value it is matching,
+            // changing its variant (Rust: "variables bound in patterns are
+            // immutable until the end of the pattern guard", E0594).
+            let whole: Vec<(LocalId, Type)> = if arm.guard.is_some() {
+                pats.iter()
+                    .filter_map(|p| match p {
+                        hir::Pat::At(x, _) => Some(*x),
+                        _ => None,
+                    })
+                    .filter_map(|x| {
+                        let t = self.locals[x].ty.clone();
+                        let ro = match &t {
+                            Type::Ptr(e, View::Mut) => Type::Ptr(e.clone(), View::Const),
+                            Type::Slice(e, View::Mut) => Type::Slice(e.clone(), View::Const),
+                            _ => return None,
+                        };
+                        self.locals[x].ty = ro;
+                        Some((x, t))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let in_guard = self.diags.list.len();
             let guard = arm.guard.as_ref().map(|g| self.expr_as(g, &Type::Bool));
+            for (x, _) in &whole {
+                let n = format!("`{}`", self.locals[*x].name);
+                for d in self.diags.list[in_guard..].iter_mut().filter(|d| !d.warning && d.msg.contains(&n)) {
+                    d.notes.push((None, format!("in a `match` guard, {n} (an `@` binding of the whole value matched) is read-only: writing through it could replace or empty the value, changing the variant the match is testing; write through it in the arm's body")));
+                }
+            }
+            for (x, t) in whole {
+                self.locals[x].ty = t;
+            }
             self.guard_floor = saved;
             let mut body = self.expr(&arm.body, want.as_ref());
             if let Some(w) = want.clone().filter(|w| lendable(&body.ty, w)) {
@@ -5415,17 +5450,32 @@ impl FnChecker<'_> {
             // whole one); p's names too, but not an owner part as well as
             // the owner it is part of (moved twice).
             ast::PatKind::At(id, q) => {
-                // Through a writable view, with names inside: all of them
-                // read-only views (two writable views of one value, as
-                // Rust's `ref mut x @ Some(ref mut y)`, could never both be
-                // used).
+                // Through a writable view, with names inside that are views
+                // too: all of them read-only views (two writable views of
+                // one value, as Rust's `ref mut x @ Some(ref mut y)`, could
+                // never both be used). Names that are copies (parts owning
+                // nothing) leave x writable, as Rust's `ref mut x @
+                // Msg::Say(_, n)` (the review of Q2, N2).
                 let saved = self.bind_view;
-                if saved == Some(View::Mut) && !q.names().is_empty() {
+                let demoted = saved == Some(View::Mut) && !q.names().is_empty();
+                if demoted {
                     self.bind_view = Some(View::Const);
                 }
                 let x = self.bind_name(id, ty, skip, multi, top, seen, true);
                 let inner = self.sub_pattern(q, ty, skip, multi, top, seen);
                 self.bind_view = saved;
+                let is_view = |t: &Type| matches!(t, Type::Ptr(_, View::Const | View::Mut) | Type::Slice(_, View::Const | View::Mut) | Type::Str);
+                if demoted && !inner.binds().iter().any(|&l| is_view(&self.locals[l].ty)) {
+                    let w = match &self.locals[x].ty {
+                        Type::Ptr(e, View::Const) => Some(Type::Ptr(e.clone(), View::Mut)),
+                        Type::Slice(e, View::Const) => Some(Type::Slice(e.clone(), View::Mut)),
+                        _ => None,
+                    };
+                    if let Some(w) = w {
+                        crate::ide::retype(self.local_info[x].span, &w);
+                        self.locals[x].ty = w;
+                    }
+                }
                 if !skip && self.bind_view.is_none() && crate::types::owns(ty, &self.g.defs()) {
                     let defs = self.g.defs();
                     let moved: Vec<LocalId> = inner.binds().into_iter().filter(|&l| crate::types::owns(&self.locals[l].ty, &defs)).collect();
