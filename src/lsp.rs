@@ -896,9 +896,14 @@ impl Server {
 
     fn references(a: &Analysis, _uri: &str, off: usize, _: &Target) -> Json {
         let Some((_, def)) = def_at(a, off) else { return Json::Null };
-        let mut spans: Vec<Span> = a.index.uses.iter().chain(&a.decls).filter(|(_, d)| *d == def).map(|(sp, _)| *sp).collect();
-        if let Some(sp) = def_span(a, &def) {
-            spans.push(sp);
+        // A trait's method (milestone W): the trait's declaration, each
+        // `impl`'s method, and every call of any of them.
+        let family = trait_method_family(a, &def);
+        let mut spans: Vec<Span> = a.index.uses.iter().chain(&a.decls).filter(|(_, d)| *d == def || family.contains(d)).map(|(sp, _)| *sp).collect();
+        for d in family.iter().chain(std::iter::once(&def)) {
+            if let Some(sp) = def_span(a, d) {
+                spans.push(sp);
+            }
         }
         spans.sort_by_key(|s| (s.lo, s.hi));
         spans.dedup();
@@ -908,6 +913,27 @@ impl Server {
     fn completion(a: &Analysis, uri: &str, off: usize, target: &Target) -> Json {
         Json::Arr(complete(a, uri, off, *target))
     }
+}
+
+/// The functions of one trait method (milestone W): its declaration and
+/// each `impl`'s, for `def` one of them; empty for anything else.
+fn trait_method_family(a: &Analysis, def: &Def) -> Vec<Def> {
+    let Def::Func(f) = def else { return Vec::new() };
+    let ix = &a.index;
+    let d = ix.defs();
+    let decl = match crate::types::trait_method_of(*f, &d) {
+        Some(x) => Some(x),
+        None => ix.traits.impls.iter().find_map(|im| im.methods.iter().position(|m| *m == Some(*f)).map(|mi| (im.trait_, mi))),
+    };
+    let Some((t, mi)) = decl else { return Vec::new() };
+    let Some(td) = ix.traits.defs.get(t.0) else { return Vec::new() };
+    let mut out = vec![Def::Func(td.methods[mi].func)];
+    for im in ix.traits.impls.iter().filter(|im| im.trait_ == t) {
+        if let Some(g) = im.methods.get(mi).copied().flatten() {
+            out.push(Def::Func(g));
+        }
+    }
+    out
 }
 
 // ---- positions ---------------------------------------------------------------

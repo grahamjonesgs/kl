@@ -9699,7 +9699,8 @@ same bytes.
 
 **Not done, or done in part** (for the review): the language server's
 rename of a trait's method across `impl`s and of traits, references
-through generic calls and from `==`/`<`/`print` to the user's `impl`,
+from `==`/`<`/`print` to the user's `impl` (a trait method's references
+are its declaration, each `impl`'s method and every call),
 signature help's receiver form on trait calls, completion of the missing
 methods inside an `impl`, hover on a derive's names and on `drop`; klc
 doc's per-type "Trait implementations" and "Automatic" sections and the

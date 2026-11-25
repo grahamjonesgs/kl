@@ -444,6 +444,10 @@ fn traits(s: &mut Session) -> Result<(), String> {
     let i = s.request(1204, "textDocument/implementation", &at(&uri, pos(&text, "fn area(self) -> i64;", 0, 3)))?;
     let (r2, c2) = pos(&text, "fn area(self) -> i64 {", 1, 3);
     has("implementations of a trait's method", &i, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#), &format!(r#""start":{{"line":{r2},"character":{c2}}}"#)])?;
+    let r = s.request(1210, "textDocument/references", &at(&uri, pos(&text, "fn area(self) -> i64;", 0, 3)))?;
+    let (cl, cc) = pos(&text, "s.area()", 0, 2);
+    let (tl, tc) = pos(&text, "self.area()", 0, 5);
+    has("references of a trait's method", &r, &[&format!(r#""start":{{"line":{il},"character":{ic}}}"#), &format!(r#""start":{{"line":{r2},"character":{c2}}}"#), &format!(r#""start":{{"line":{cl},"character":{cc}}}"#), &format!(r#""start":{{"line":{tl},"character":{tc}}}"#)])?;
     let typing = text.replace("    print(s.area()", "    s.
     print(s.area()");
     change(s, &uri, 2, &typing);
