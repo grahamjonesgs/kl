@@ -367,7 +367,8 @@ Later the same evening, before an unattended night:
 - **Generics:** "Built-in containers only". Growable arrays and strings
   (perhaps a map) are built in; no user-defined generics.
   **Reversed 2026-11-24** (OPEN_ITEMS §1c): user generics with Rust-style
-  bounds (milestone U, §23), then traits (milestone W).
+  bounds (milestone U, §23), then traits (milestone W). Built in U
+  (2026-11-25, branch `generics`).
 - **GitHub:** "Yes, private repo": grahamjonesgs/kl.
 
 ## 3. The language (target design; the milestones add it in stages)
@@ -6059,6 +6060,22 @@ What was built:
   (tools/build-guide-html.py) and klc doc's (markdown.rs) colour the
   bounds as types. The extension is 0.6.0, its README's list of what each
   version added says what generics bring.
+- **U7, docs and kits**: main (with Q2 merged, 6add01a, and its board
+  notes) merged again (only docs differed). The guide: chapter 6 (owners
+  in generic code: a `T` without `Copy` moves, the drop warning), 8
+  (methods of generic types, an `impl` with bounds), 9 (`Option` and
+  `Result` in generic code, `E: Debug`), 13 (no generic `extern`/`export
+  fn`: a wrapper per type), 18 (the items, a section "Generics" with the
+  grammar, the rules and where Kl differs from Rust, the Known
+  limitations), 19 (the editor on generic code; lldb's names of
+  instances); then, as the last commit (D17), the new chapter 10
+  "Generics" and the chapters after it renumbered (10–19 to 11–20), with
+  every cross-reference in the guide, README.md, the extension's README,
+  klc's messages and doc_builtins.rs (and its `18-reference.md` path)
+  updated; the plan's and OPEN_ITEMS's dated records keep the numbers they
+  had. README.md: a section "Generics (U)" (and the compiler's layout).
+  The board kits built from the clean tree (the final report has their
+  counts).
 
 Decisions taken while building (decided by Claude, for Graham to review):
 
@@ -6106,8 +6123,9 @@ Decisions taken while building (decided by Claude, for Graham to review):
   `_`. A local's value is dropped at the function's end in the warning's
   place (Kl's locals are the function's), with a note at its declaration.
 
-Status: U1–U6 built on branch `generics`, quick2 merged in. Next: U7
-(main merged again before it, once Q2 is on it).
+Status: built on branch `generics` (U1–U7), main merged in (with Q2).
+Next: the independent review of the built milestone, and its fixes (U8
+on); then the board and the merge.
 
 ## 24. Milestone Q2: quick wins 2
 

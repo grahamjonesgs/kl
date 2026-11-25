@@ -9,9 +9,11 @@ that Kl has two enums for them built in:
 
 They are tagged unions like chapter 7's, with `match`, exhaustiveness and
 `==`, but generic: `Option<i64>`, `Option<String>` and `Option<*const
-Point>` are three types. They are the only generic types besides the
-built-in containers; Kl has no generics of its own. Their variants are
-written bare, as in Rust: `Some(3)`, not `Option.Some(3)`.
+Point>` are three types. Their variants are written bare, as in Rust:
+`Some(3)`, not `Option.Some(3)`. They work in generic code too (the chapter
+on generics), where `Option<T>` is an `Option` of a type parameter;
+`unwrap` and `expect` of a `Result<T, E>` print the error, so they need
+`E: Debug` there.
 
 ## `Option`: a value or none
 
@@ -431,7 +433,8 @@ let Some(v) = (wait change Board.switches within 500 ms) else {
 
 ## Not yet
 
-- Kl has no generics of its own, so no `Option`-like types of your own.
+- They stay built in: an enum of your own like them is a generic enum
+  (the chapter on generics), but its variants are written with its name.
 - No `map`, `and_then` or `ok_or`: they take functions, which need closures.
   `match` and `if let` do it.
 - `?` converts no error type into another.

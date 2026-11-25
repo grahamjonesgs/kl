@@ -2506,10 +2506,88 @@ unions and bitfields; doc examples may say `targets=x86,baremetal`.
 (`use atomic;`) now gets klc's error for a file named like a built-in
 library ("`use atomic;` is ambiguous"): rename the file.
 
+### Generics (U)
+
+Milestone U (the plan's §23; the guide's chapter on generics): generic
+functions, structs, enums and `impl` blocks, with Rust's bounds. A generic
+body is checked once, against its type parameters' bounds, so no caller
+can break it; each list of type arguments the program uses compiles an
+instance (monomorphization), as if written by hand.
+
+```
+fn max<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if b > a { b } else { a }
+}
+
+struct Stack<T> {
+    items: [dyn]T,
+}
+
+impl<T> Stack<T> {
+    fn new() -> Self { Stack { items: [] } }
+    fn push(var self, x: T) { append(&self.items, x); }
+}
+
+impl<T: PartialOrd + Copy> Stack<T> {
+    fn largest(self) -> Option<T> {           // only for a T that orders and copies
+        if self.items.len == 0 { return None; }
+        var best = self.items[0];
+        for x in self.items { best = max(best, x); }
+        Some(best)
+    }
+}
+
+enum Tree<T> { Leaf, Node(box Tree<T>, T, box Tree<T>) }
+
+fn main() {
+    print(max(3, 4), " ", max.<u8>(200, 100), "\n");   // max<i64>, max<u8>
+    var s = Stack.<i64>.new();                         // or: var s: Stack<i64> = Stack.new();
+    s.push(5);
+    print(s.largest(), "\n");                          // Some(5)
+    let t: Tree<i64> = Tree.Leaf;
+    free(s.items);
+}
+```
+
+- **Bounds**: `Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`,
+  `Debug`, `Display`, each required for its operation on a `T` (`==` needs
+  `PartialEq`, `print` `Display`, using a `T` twice `Copy`); which types
+  have each is the operation's own check (src/check/ops.rs, shared by the
+  operation and the bound), and `klc doc`'s built-ins page describes them.
+  A missing bound is an error at the operation, with a quick fix adding
+  it; a call whose types lack one, an error at the call with the reason
+  ("`f64` isn't `Ord`: an f64 may be NaN").
+- **Inference** from the arguments, then the expected type, then the
+  arguments needing a type (literals, `None`, `Stack.new()`); or written,
+  `f.<i64>(...)` (Rust's `::<`).
+- **Ownership**: a `T` without `Copy` moves like an owner; a type argument
+  is a storable type (no view, `()` or `!`); a body that drops a `T`
+  unmoved gets a warning (it leaks for an owner, and a generic body can't
+  free it). `match` through a view binds a `T` by address; the binding
+  modes are written in the typed tree, so lowering never guesses them.
+- **Limits**: no `where`, defaults, const generics or generic constants;
+  no generic `extern`/`export fn`, `main`, `test fn`, union, bitfields or
+  `#[repr]`; polymorphic recursion that grows its types is refused where
+  written (the expansive-cycle test); the bounds' names are reserved for
+  milestone W's traits.
+- **Code**: instances are named `max<i64>`, `Stack<i64>.push` (symbols
+  `"kl::max<i64>"`, `"kl.coll::Stack<geo.Point>.push"`), in messages, the
+  debugger (`b max<i64>`) and backtraces; only what is reached is compiled.
+  A generic program's code costs what the same code written by hand does
+  (the plan's §23.17 has the measurement).
+- **Tools**: hover shows parameters, bounds and a call's `T = i64`;
+  completion of bounds and of an instance's methods; rename of a type
+  parameter; signature help; `klc doc` shows templates, never instances;
+  Vim and VS Code (0.6.0) colour the bounds.
+- **Compatibility**: `==` on a value holding a raw slice by value (a
+  struct's field, an `Option`'s payload) now needs `unsafe` at any depth,
+  as on a raw slice itself (it reads what the slice points to); and the
+  eight bound names can't name an item, a module or a type parameter. No
+  program of the tests and examples was affected.
+
 ### Not yet
 
-See the plan for: user-defined generics (not planned; `Option`
-and `Result` are built in) and
+See the plan for: user traits (milestone W, next), and
 capturing closures (§8). Interrupts under Linux are limited to `every`
 (any number of them; §5 of the plan).
 
@@ -2839,14 +2917,17 @@ src/ast.rs      the syntax tree
 src/modules.rs  modules: finding and loading the files `use` names, merging their
                 items under their keys, `pub`, `use m.{a}`, qualified names
 src/names.rs    top-level name resolution: structs, enums, devices, function signatures,
-                the methods of each type (R)
+                the methods of each type (R); type parameters, templates and instances (U)
 src/device.rs   device declarations: registers, access modes, fields
 src/check.rs    type checking and local name resolution: ast -> hir; the constant
                 evaluator (top-level `let`s, array lengths)
 src/check/      the checker's parts: option.rs (Option, Result, let-else; O), assert.rs (P),
                 coverage.rs (exhaustiveness by usefulness), convert.rs (`as` to enums and
                 bool), ranges.rs (`for` patterns, stepped ranges), tuples.rs (tuples,
-                labelled blocks; Q), float.rs (f64's methods and constants; N)
+                labelled blocks; Q), float.rs (f64's methods and constants; N),
+                generic.rs (generic calls, inference, bounds; U), ops.rs (the shared
+                predicates of the operations and the bounds; U)
+src/mono.rs     monomorphization: instances of generic code, what a build reaches (U)
 src/own.rs      the static-str rule (D)
 src/borrow.rs   the ownership checker's control flow graph, and moves (D)
 src/loans.rs    loans of views: liveness, conflicts, the one-input rule (D)

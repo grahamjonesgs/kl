@@ -194,6 +194,15 @@ Each fix only gets past its own problem: making `x` a `var` can't decide
 whether changing it was right. Fixes are offered on a module's file too,
 and never change klc's libraries.
 
+Generic code (the chapter on generics): hover on a generic function or
+type shows its type parameters and bounds, on a call the type arguments it
+gives (`T = i64`), on a type parameter its bounds and item; completion
+offers the bounds after `T:` or `+`, the type parameters as types, and
+after `s.` on an instance the methods whose `impl`'s bounds it meets; F2
+renames a type parameter within its item; the light bulb adds a missing
+bound where the parameter is declared (`T` to `T: PartialEq`) and turns
+Rust's `f::<T>(...)` into `f.<T>(...)`.
+
 ## Formatting
 
 Kl has one layout, and `klc fmt` puts code in it, the way `gofmt` does for
@@ -390,6 +399,14 @@ the program's `Counter.bump` (a method) and a function `bump` of a module
 named `Counter` (used by another module) are both `Counter.bump` to the
 debugger; their symbols differ, so the program is right, but a breakpoint
 by that name stops in both. Rename one, or break by file and line.
+
+An instance of generic code is named with its type arguments, without
+spaces: `max<i64>`, `Stack<i64>.push`, `coll.Stack<geo.Point>.push` in a
+backtrace, and `b max<i64>` stops in that instance (lldb takes the name as
+written). A breakpoint on a line of a generic body has a location in each
+instance, and stops in all of them. An instance's type shows as written,
+`(Stack<i64>) s = { items = len=1 ... }`, a generic enum's value as its
+variant, `Node(...)`.
 
 Kl's `main` is the debug information's `main`; the C `main` that calls it
 (klc's start-up) is there too, marked artificial, so a breakpoint on the

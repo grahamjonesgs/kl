@@ -146,7 +146,9 @@ should call `export fn`s only while the program runs, from within a C
 function Kl called (as here), and only from the program's own thread. An
 `export fn` can't take the name of a C library function klc's runtime
 calls (`malloc`, `write`, `memcpy`, ...): the runtime's calls would reach
-it.
+it. Nor can an `export fn` (or an `extern fn`) be generic: C calls one
+function by one name. Export a wrapper for each type instead,
+`export fn largest_i64(xs: *const i64, n: u64) -> i64 { ... largest.<i64>(...) }`.
 
 ## What crosses
 

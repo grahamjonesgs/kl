@@ -267,6 +267,8 @@ union Name { f: T, ... }                  (a C union: chapter 13; `union` is a w
 struct Name { f: T bits N, _: T bits N }  (C bitfields in a struct or union: chapter 13)
 unsafe fn name(a: T, ...) [-> R] { }      (called only from `unsafe` code; its body is `unsafe`; also pub)
 impl Type { [pub] [unsafe] fn ...  ... }  (functions of a struct or enum of this module: below)
+fn name<T: B + B, U>(...) { }             struct Name<T, U> { }   enum Name<T>[: int] { }   (generics: below)
+impl<T: B, U> Name<T, U> { ... }          (an `impl` of a generic type, for all of it)
 test fn name() [-> Result<(), E>] { }     (a test: checked always, built and run only by `klc test`; chapter 12)
 device Name at ADDR { reg r : MODE [T] @ OFF [attrs] [{ fields }] interrupt s = N [ack Dev.reg = V]; }
 interrupt Dev.source { }   (bare metal)   every N ms|s { }   (any number; due at once: declaration order)
@@ -301,7 +303,8 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   its struct's fields' names, nor a function one of its enum's variants'.
 - No methods of your own on built-in types (`str`, slices, `[dyn]T`,
   String, integers, `Option`, `Result`; the last two have built-in ones),
-  no `impl` of another module's type, no traits or generics.
+  no `impl` of another module's type, no traits; an `impl` of a generic
+  type is written for all of it (`impl<T> Stack<T>`).
 - What `x.y` means, in order: a used module's item (`m.y`); a field or
   method of local `x`'s value; a variant or function of enum `x`; a function
   of struct `x`; a register of device `x`; a field or method of global `x`'s
@@ -309,6 +312,45 @@ m.Point.new(1)   p.len()                   another module's type: its pub functi
   call, a method if `y` is one, else the function value in field `y`.
 - A method nothing calls (or refers to) isn't compiled into the program; it
   is still checked.
+
+## Generics
+
+```text
+generics   = "<" gparam { "," gparam } [ "," ] ">"
+gparam     = NAME [ ":" BOUND { "+" BOUND } ]
+fn_decl    = ... "fn" NAME [ generics ] "(" ...
+struct     = "struct" NAME [ generics ] "{" ...
+enum       = "enum" NAME [ generics ] [ ":" TYPE ] "{" ...
+impl       = "impl" [ generics ] NAME [ "<" NAME { "," NAME } ">" ] "{" ... "}"
+postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
+```
+
+- A generic body is checked once, against its type parameters' bounds;
+  each list of type arguments the program uses compiles an instance (the
+  body with the types filled in). The bounds: `Copy`, `Clone`,
+  `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`; their
+  operations and which types have each are in the chapter on generics and
+  on `klc doc`'s built-ins page. Their names can't name anything else.
+- Type arguments are found from a call's arguments, then the type its
+  result must have, then the arguments that need a type to be told; or
+  written: `max.<i64>(a, b)`, `Stack.<i64>.new()`, `Tree.<i64>.Leaf`,
+  `x.map.<String>(f)` (all of them, or none). Rust's `::<` is `.<`.
+- A type argument is a type that can be stored: no view (`str`, `*T`,
+  `[]T`), `()` or `!`.
+- A `T` without `Copy` moves, as an owner; a body knows nothing else of a
+  `T` (no fields, methods, `match`, `as`, `free`). A body that drops a `T`
+  unmoved gets a warning (it leaks for an owner).
+- A struct's or enum's parameters take no bounds (an `impl` or function
+  says what it needs); one may be unused. An `impl` of a generic type is
+  `impl<T, U> Name<T, U>` with each parameter once, in order; its bounds
+  make its methods exist only for the arguments that have them.
+- No generic `extern fn`, `export fn`, `main`, `test fn`, union, bitfield
+  struct or `#[repr]` struct; no `where`, default type arguments, const
+  generics or generic constants; no `for` over a `Range<T>` of a type
+  parameter. A call cycle that gives a type parameter ever bigger types
+  (`f<T>` calling `f<[1]T>`) is refused.
+- Where Kl differs from Rust: every type is `Display`; `==` on a `box T`
+  compares addresses; `Copy` is structural (a type that owns no memory).
 
 ## Option and Result
 
@@ -919,9 +961,13 @@ error: mismatched types: expected [3]i64, found [2]i64
   time); a module's files sit next to each other (no directories of
   modules, no `use a.b`); no glob imports, no re-exports (`pub use`), no
   private fields.
-- **No generics** (growable arrays, `String`, `Option` and `Result` are
-  built in) and **no closures**: functions are plain values with no
-  captured state. So `Option` and `Result` have no `map` or `and_then`.
+- **Generics without traits of your own** (milestone W): the bounds are
+  the eight built-in ones; no `where`, default type arguments, const
+  generics, generic constants or `str` type arguments; a generic body can't
+  free a `T` (no deep drop: give owners back to the caller); klc's
+  libraries have no generic code yet. **No closures**: functions are plain
+  values with no captured state, so `Option` and `Result` have no `map` or
+  `and_then`.
 - **`Option` and `Result`** (chapter 9): `?` converts no error type into
   another; they can't cross to C; a global may start as
   `None`, not `Some(x)`; an `Option` of a view can't be stored (it is a

@@ -382,6 +382,45 @@ called on the value (`rng.range(1, 7)` is `random.range(&rng, 1, 7)`).
 `random.Rng.seed(n)` and `text.Split.new(c)` are `random.seed(n)` and
 `text.split(c)` as associated functions.
 
+## Methods of generic types
+
+A generic struct or enum (the chapter on generics) has its methods in an
+`impl` written for all of it, with the type's parameters: `impl<T>
+Stack<T> { ... }`, never `impl Stack<i64>`. Inside, `Self` is `Stack<T>`.
+An `impl` may put bounds on them, and its methods are then there only for
+the types that have the bounds:
+
+```kl
+struct Pair<T> {
+    a: T,
+    b: T,
+}
+
+impl<T> Pair<T> {
+    fn swap(self: Self) -> Self {
+        Self { a: self.b, b: self.a }
+    }
+}
+
+impl<T: PartialOrd + Copy> Pair<T> {
+    fn larger(self) -> T {
+        if self.b > self.a { self.b } else { self.a }
+    }
+}
+
+fn main() {
+    let p = Pair { a: 3, b: 8 };
+    print(p.swap(), " ", p.larger(), "\n");
+}
+```
+```text output
+Pair { a: 8, b: 3 } 8
+```
+
+`p.larger()` on a `Pair<String>` would be an error at the call: String
+isn't `Copy`. A method's name is unique across all of a type's `impl`
+blocks, generic or not.
+
 ## What `x.y` means
 
 A dot has several meanings, and klc tries them in this order:
