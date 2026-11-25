@@ -7,7 +7,7 @@
 //! errors and to say what a few tokens are (parser::Role: a prefix `-`, the
 //! `<` of type arguments, ...), which spelling alone can't.
 //!
-//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 19):
+//! What it changes (KL_LANGUAGE_PLAN.md §17, the guide's chapter 20):
 //! - indentation: 4 spaces per level (`Layout::indents`): a line inside an
 //!   open bracket is one level in from the bracket's line, and a
 //!   statement's continuation lines one more;

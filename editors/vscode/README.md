@@ -17,7 +17,7 @@ no npm, no build step.
   `cargo build` is noticed too (the output channel says which was chosen).
 - **Formatting** (0.4.0): Format Document, Format Selection and
   `editor.formatOnSave` run `klc fmt` through the language server (Kl's
-  one layout: the guide's chapter 19). A file with syntax errors isn't
+  one layout: the guide's chapter 20). A file with syntax errors isn't
   formatted; edits computed for an older version of the file are dropped.
 - **Rename, signature help and quick fixes** (0.5.0): F2 renames what the
   name refers to in every file of the program (files not open included);
@@ -26,7 +26,7 @@ no npm, no build step.
   changes was edited while klc worked. Signature help appears on `(` and `,`. The light bulb
   (Ctrl+.) offers the checker's mechanical fixes: `unsafe { }` around a
   call, `let` to `var`, a misspelled name, `use m;`, `pub` in a module, and
-  more (the guide's chapter 19).
+  more (the guide's chapter 20).
 - **f64** (0.5.4): `f64` and float literals (`1.5`, `2.5e-3`) are
   highlighted; completion after `x.` on an f64 lists its methods, after
   `f64.` its constants; the debugger shows an f64 as Kl prints it inside a

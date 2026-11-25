@@ -167,7 +167,7 @@ found 12
 
 When a labelled `break` or `continue` leaves several scopes, the deferred
 statements of each run, innermost first, and every `critical` block it leaves
-turns interrupts back on (chapter 16):
+turns interrupts back on (chapter 17):
 
 ```kl
 fn say(s: str) { print(s, " "); }

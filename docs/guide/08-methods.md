@@ -384,7 +384,7 @@ called on the value (`rng.range(1, 7)` is `random.range(&rng, 1, 7)`).
 
 ## Methods of generic types
 
-A generic struct or enum (the chapter on generics) has its methods in an
+A generic struct or enum (chapter 10) has its methods in an
 `impl` written for all of it, with the type's parameters: `impl<T>
 Stack<T> { ... }`, never `impl Stack<i64>`. Inside, `Self` is `Stack<T>`.
 An `impl` may put bounds on them, and its methods are then there only for
@@ -435,7 +435,7 @@ A dot has several meanings, and klc tries them in this order:
 3. `x` names an enum: its variant `y`, or its function `y`.
 4. `x` names a struct: its function `y`.
 5. `x` names a device: its register `y` (`Dev.reg.field` and
-   `Dev.reg.trigger()` as in chapter 14).
+   `Dev.reg.trigger()` as in chapter 15).
 6. `x` is a top-level variable: a field or method of its value.
 7. Anything else (`f().y`, `xs[i].y`, `(*p).y`): a field or method of the
    value.

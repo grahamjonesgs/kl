@@ -1,4 +1,4 @@
-# 16. Interrupts and time
+# 17. Interrupts and time
 
 Many hardware programs have two threads of control: the main program, and
 something that happens on its own, such as a timer tick. Kl has a few tools
@@ -416,7 +416,7 @@ is an exception that cancels the reservation; step over the call instead.
 
 ## wait until on shared variables sleeps
 
-In chapter 14, `wait until` polled a register. When the condition reads only
+In chapter 15, `wait until` polled a register. When the condition reads only
 `shared` variables and locals (no registers, calls or pointers), only a
 handler can make it true, so the wait doesn't poll. It tests the condition with
 interrupts off. If it is false it sleeps until an interrupt is pending (the CPU's
