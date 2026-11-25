@@ -7785,6 +7785,10 @@ impl Facts<'_> {
         let Some((t, mi)) = crate::types::trait_method_of(f, &self.defs) else { return };
         let Some(st) = targs.first() else { return };
         let d = self.defs;
+        // `Clone.clone` of a `Copy` instance is a copy (core m-3).
+        if t == crate::types::TraitId::Clone && !crate::types::has_param(st, &d) && !crate::types::owns(st, &d) {
+            return;
+        }
         let fns: Vec<usize> = if crate::types::has_param(st, &d) {
             d.traits.impls.iter().filter(|im| im.trait_ == t).filter_map(|im| im.methods.get(mi).copied().flatten()).collect()
         } else {

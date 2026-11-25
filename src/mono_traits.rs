@@ -25,6 +25,12 @@ pub fn resolve_method(prog: &Program, t: TraitId, mi: usize, targs: &[Type]) -> 
     let st = &targs[0];
     let decl = prog.traits.defs[t.0].methods[mi].func;
     let own = &targs[1..];
+    // `Clone.clone` of a `Copy` instance is a copy, never the `impl`, as
+    // `clone(x)` is (plan §25.19's m11; milestone W's review, core m-3):
+    // `x.clone()` and `Clone.clone(&x)` agree with it.
+    if t == TraitId::Clone && !crate::types::has_param(st, &d) && !crate::types::owns(st, &d) {
+        return Resolved::Builtin;
+    }
     if let Some(h) = crate::types::head_of(st, &d)
         && let Some(&i) = prog.traits.table.get(&(t, h))
     {
