@@ -55,6 +55,14 @@ no npm, no build step.
   light bulb adds a missing bound; Go to Symbol in Workspace (Ctrl+T)
   lists the program's declarations. The debugger names instances as
   written (`b max<i64>`, `Stack<i64>`).
+- **Traits** (0.7.0): `trait` (only before a name) is highlighted as a
+  keyword with the trait's name as a type's declaration, `impl ... for`
+  headers colour `impl` and `for`, `derive` and the traits it names are
+  highlighted inside `#[derive(...)]`, and the prelude's trait names
+  (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`,
+  `Display`, `Drop`) and `Formatter` as types. Go to Implementation
+  (Ctrl+F12) goes through the language server, from a trait or its method
+  to the impls and from an impl's method to the trait's declaration.
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

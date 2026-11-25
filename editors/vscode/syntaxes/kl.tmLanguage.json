@@ -35,7 +35,8 @@
       "patterns": [
         { "include": "#strings" },
         { "include": "#numbers" },
-        { "name": "entity.name.function.attribute.kl", "match": "\\b(?:C|packed|align)\\b" },
+        { "name": "entity.name.function.attribute.kl", "match": "\\b(?:C|packed|align|derive)\\b" },
+        { "comment": "#[derive(PartialOrd, Ord)] (milestone W)", "name": "support.type.kl", "match": "\\b(?:Copy|Clone|PartialEq|Eq|PartialOrd|Ord|Debug|Display|Drop)\\b" },
         { "name": "keyword.operator.assignment.kl", "match": "=" }
       ]
     },
@@ -164,6 +165,14 @@
           "match": "\\b(impl)(?:\\s*<[^>]*>)?\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "storage.type.impl.kl" },
+            "2": { "name": "entity.name.type.kl" }
+          }
+        },
+        {
+          "comment": "trait Name: A + B { ... } (milestone W): trait is a word only before a name; the name is a type's declaration (the supertraits are the prelude's, coloured as types). `for` in `impl Shape for i64` is the loop keyword already",
+          "match": "\\b(trait)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.trait.kl" },
             "2": { "name": "entity.name.type.kl" }
           }
         },
@@ -337,7 +346,7 @@
         {
           "comment": "the bounds of type parameters (milestone U), as types",
           "name": "support.type.kl",
-          "match": "\\b(?:Copy|Clone|PartialEq|Eq|PartialOrd|Ord|Debug|Display)\\b"
+          "match": "\\b(?:Copy|Clone|PartialEq|Eq|PartialOrd|Ord|Debug|Display|Drop|Formatter)\\b"
         }
       ]
     },

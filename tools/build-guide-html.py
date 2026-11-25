@@ -245,7 +245,7 @@ KEYWORDS = {
     "const": ["true", "false", "null", "Some", "None", "Ok", "Err"],
     "type": ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "bool", "str", "String", "dyn",
              "Option", "Result", "Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug",
-             "Display"],
+             "Display", "Drop", "Formatter"],
     "builtin": ["print", "eprint", "alloc", "free", "append", "panic", "take", "swap", "clone",
                 "format", "assert", "assert_eq", "assert_ne"],
     "attr": ["R", "W", "RW", "consuming", "trigger", "shadowed", "linux", "waitable", "bit",
@@ -377,6 +377,9 @@ blockquote { margin: 16px 0; padding: 4px 16px; border-left: 3px solid var(--acc
       if (m[1]) cls = "com"; else if (m[2] || m[3]) cls = "str"; else if (m[4]) cls = "attr"; else if (m[5]) cls = "num";
       else {
         var kind = sets[t];
+        // trait is a word only before a name, derive only in `#[`
+        if (t === "trait") kind = /^\s+[A-Za-z_]/.test(src.slice(re.lastIndex)) ? "kw" : "";
+        else if (t === "derive") kind = /#\[\s*$/.test(src.slice(Math.max(0, m.index - 4), m.index)) ? "kw" : "";
         if (kind === "kw") cls = "kw"; else if (kind === "type" || /^[ui]\d+$/.test(t)) cls = "type";
         else if (kind === "const") cls = "const"; else if (kind === "builtin") cls = "fn";
         else if (kind === "attr" && /\b(reg|device|bit|bits)\b|[@:]/.test(src.slice(Math.max(0, m.index - 40), m.index))) cls = "attr";
