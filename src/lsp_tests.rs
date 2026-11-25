@@ -608,6 +608,16 @@ fn fuzz_every_position() {
 /// positions around the change.
 #[test]
 fn fuzz_broken_text() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // a broken tests/run/const_chain.kl evaluates its 2000 constants depth
+    // first, too deep for a test thread's 2 MB.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_broken_text_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn fuzz_broken_text_on_klc_stack() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");
     let mut rng = Rng(0x5eed_1234_abcd_0001);
     let rounds = std::env::var("KL_FUZZ_BROKEN").ok().and_then(|v| v.parse().ok()).unwrap_or(if cfg!(debug_assertions) { 150 } else { 600 });
