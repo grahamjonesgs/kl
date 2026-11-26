@@ -1066,14 +1066,26 @@ impl<'a> Builder<'a> {
         self.frames[k].items.push(Item::Temp(id));
     }
 
-    /// The value of `e`, evaluated before, is consumed here (moved into a
-    /// `let`, an argument, a literal, ...): an owning temporary is no
-    /// longer the temporary scope's to drop.
-    fn consume(&mut self, e: &'a hir::Expr) {
-        let e = strip(e);
-        if is_place(e) {
+    /// The value of the place `e` (of a local) was moved out: it is held
+    /// from here as a temporary, in the innermost temporary scope, until
+    /// it is consumed (milestone A, AD34, the core review's M4).
+    fn in_flight(&mut self, e: &'a hir::Expr) {
+        if self.cur.is_none() || self.view_like(&e.ty) || !self.owner_type(&e.ty) {
             return;
         }
+        let id = self.temp_root(e);
+        self.temps.insert(id, (e as *const hir::Expr as usize, e.ty.clone(), e.span));
+        self.emit(Ev::Init(Place::Path(Path { root: Root::Temp(id), proj: Vec::new() })));
+        let k = self.frames.iter().rposition(|f| matches!(f.kind, FrameKind::Temp(_))).unwrap_or(self.frames.len() - 1);
+        self.frames[k].items.push(Item::Temp(id));
+    }
+
+    /// The value of `e`, evaluated before, is consumed here (moved into a
+    /// `let`, an argument, a literal, ...): an owning temporary (or a
+    /// local's value in flight) is no longer the temporary scope's to
+    /// drop.
+    fn consume(&mut self, e: &'a hir::Expr) {
+        let e = strip(e);
         let key = e as *const hir::Expr as usize;
         let Some(&id) = self.temp_ids.get(&key) else { return };
         if !self.temps.contains_key(&id) {
@@ -2036,7 +2048,16 @@ impl<'a> Builder<'a> {
         }
         let p = self.place(e);
         if mode == Mode::Value && owns(&e.ty, &self.prog.defs()) {
+            let tracked = matches!(&p, Place::Path(q) if matches!(q.root, Root::Local(_)));
+            let before = self.moves;
             self.mov(p, e, false);
+            // The moved value is in flight until what it is given to takes
+            // it (milestone A, AD34; the core review's M4): a temporary of
+            // the statement, dropped at an exit taken before that
+            // (`f(x, g()?)`), as in Rust.
+            if tracked && self.moves != before {
+                self.in_flight(e);
+            }
         } else {
             self.read(p, e.span, true);
         }

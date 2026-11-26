@@ -797,6 +797,13 @@ impl<'a> FnLower<'a, '_> {
             return v;
         }
         let addr = match &v {
+            // A local's value in flight (milestone A, AD34): a copy, since
+            // the local may get a new value before the exit.
+            Val::M(a) if super::is_place(x) => {
+                let tmp = self.alloca(&x.ty, "moved");
+                self.copy(&x.ty, &tmp, &a.clone());
+                tmp
+            }
             Val::M(a) => a.clone(),
             Val::S(s) => {
                 let tmp = self.alloca(&x.ty, "temp");

@@ -501,7 +501,10 @@ fn apply_expr(e: &mut Expr, d: &Decided) {
     }
     if d.move_out.contains(&key) {
         wrap(e, |x| H::MoveOut(Box::new(x)));
-    } else if let Some(plans) = d.temps.get(&key).filter(|p| !p.is_none()) {
+    }
+    // (A local's value in flight may be written back too: the temporary
+    // holds the moved value, the place the empty one.)
+    if let Some(plans) = d.temps.get(&key).filter(|p| !p.is_none()) {
         let plans = plans.clone();
         wrap(e, |x| H::Temp(Box::new(x), Box::new(plans)));
     }
