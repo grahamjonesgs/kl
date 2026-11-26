@@ -306,6 +306,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let drop_hidden: Vec<(u32, bool)> = (0..g.mods.list.len()).map(|m| (g.mods.list[m].base, g.mods.hides_prelude(m, "drop"))).collect();
     let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts };
     // Each exit numbered (milestone A), for the drops' plans.
+    crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
     crate::own::check(&prog, diags);
     let drop_plans = if diags.has_errors() { Vec::new() } else { crate::borrow::check(&prog, diags) };
@@ -506,7 +507,7 @@ fn b_ty(e: &hir::Expr) -> Type {
 
 /// The hidden locals of check/option.rs (milestone O), and what messages
 /// call them instead.
-const HIDDEN_O: [(&str, &str); 9] = [
+const HIDDEN_O: [(&str, &str); 10] = [
     ("failed$", "the value `unwrap` or `expect` panics with"),
     ("left$", "`assert_eq`'s left value"),
     ("right$", "`assert_eq`'s right value"),
@@ -516,6 +517,7 @@ const HIDDEN_O: [(&str, &str); 9] = [
     ("timeout$", "the `wait change`'s timeout flag"),
     ("wait$", "the `wait change`'s new value"),
     ("let$tmp", "the temporary the `let`'s view keeps alive"),
+    ("lent$", "the temporary an `if`, `match` or block lends its value from"),
 ];
 
 /// A method call's temporary receiver is the hidden local `self$T.f$`

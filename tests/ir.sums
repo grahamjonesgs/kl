@@ -95,6 +95,9 @@ f1eb3ce956fbc581 klausscpu-none tests/run/autodrop_iflet.kl
 0ca3d794fe98f45d x86_64-linux tests/run/autodrop_in_flight.kl
 5ced643b441a4877 klausscpu-linux tests/run/autodrop_in_flight.kl
 50bc48377abbb919 klausscpu-none tests/run/autodrop_in_flight.kl
+798a47d79da181c5 x86_64-linux tests/run/autodrop_lent_branches.kl
+896ab572e8d8317f klausscpu-linux tests/run/autodrop_lent_branches.kl
+76c457076ecdc931 klausscpu-none tests/run/autodrop_lent_branches.kl
 bcaed238d78675e1 x86_64-linux tests/run/autodrop_list_long.kl
 ebb1ad8e03647a5b klausscpu-linux tests/run/autodrop_list_long.kl
 c994693eed6cd34d klausscpu-none tests/run/autodrop_list_long.kl

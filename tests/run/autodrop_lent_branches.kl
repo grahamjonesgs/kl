@@ -1,0 +1,122 @@
+// Milestone A, the core review's M3: an owner made as the value of an
+// `if`, a `match` or a block (at any depth) and lent where a view is
+// wanted lives as long as the construct's value would in Rust: to the end
+// of the enclosing statement, or, for a `let`, of the block (lifetime
+// extension through `if`/`else` branches, `match` arms and block tails,
+// Rust 2024's). A local the branch declares, lent as its value, is moved
+// out as Rust's block moves it. The output is rustc's for the Rust twin
+// of this program.
+
+struct N {
+    id: i64,
+}
+
+impl Drop for N {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn nb(id: i64) -> box N {
+    var b = alloc(N);
+    b.id = id;
+    b
+}
+
+fn peek(p: *const N) -> i64 {
+    print("peek ", p.id, "\n");
+    p.id
+}
+
+fn show(a: str) {
+    print("show ", a, "\n");
+}
+
+fn len_of(a: str) -> i64 {
+    a.len
+}
+
+fn pick(c: bool) -> String {
+    if c { format("yes") } else { format("no") }
+}
+
+fn args(c: bool) {
+    show(if c { format("aaaa") } else { format("bbbb") });
+    show(match 1 { 1 => format("cccc"), _ => format("dddd") });
+    print(len_of({ format("eeee") }), "\n");
+    let n = len_of(if c { format("ffff") } else { format("gggg") });
+    print(n, "\n");
+    // Nested, and mixed with a view.
+    show(if c { if !c { format("x") } else { pick(c) } } else { "lit" });
+    show(match c { true => { { format("deep") } }, false => "no" });
+    // In a loop: made each pass.
+    for i in 0..2 {
+        show(if i == 0 { format("pass ", i) } else { format("again ", i) });
+    }
+}
+
+fn boxes(c: bool) {
+    peek(if c { nb(1) } else { nb(2) });
+    print("after statement\n");
+    let k = peek(match c { true => nb(3), false => nb(4) }) + 1;
+    print("k ", k, "\n");
+}
+
+fn extended(c: bool) {
+    let a: str = if c { format("ext-if") } else { format("no") };
+    let b: str = match c { true => format("ext-match"), false => format("no") };
+    let k: str = { { pick(true) } };
+    let l: str = if c { pick(true) } else { "lit" };
+    let p: *const N = if c { nb(5) } else { nb(6) };
+    print(a, " ", b, " ", k, " ", l, " ", p.id, "\n");
+    print("end of block\n");
+}
+
+fn moved_out(o: Option<String>) {
+    show({
+        let s = format("block local");
+        s
+    });
+    show(match o {
+        Some(s) => s,
+        None => format("none"),
+    });
+    let q: *const N = {
+        let b = nb(7);
+        b
+    };
+    print("q ", q.id, "\n");
+}
+
+fn main() {
+    args(true);
+    boxes(true);
+    extended(true);
+    moved_out(Some(format("binding")));
+    print("done\n");
+}
+
+// out: show aaaa
+// out: show cccc
+// out: 4
+// out: 4
+// out: show yes
+// out: show deep
+// out: show pass 0
+// out: show again 1
+// out: peek 1
+// out: drop 1
+// out: after statement
+// out: peek 3
+// out: drop 3
+// out: k 4
+// out: ext-if ext-match yes yes 5
+// out: end of block
+// out: drop 5
+// out: show block local
+// out: show binding
+// out: q 7
+// out: drop 7
+// out: done
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

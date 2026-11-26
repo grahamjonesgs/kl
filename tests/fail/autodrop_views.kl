@@ -148,6 +148,28 @@ fn defer_across_drop() {
     let g = Guard { id: 7 };
 }
 
+fn first(s: str) -> Option<str> {
+    var n = 0;
+    while n < s.len && s[n] != ' ' {
+        n += 1;
+    }
+    Some(s[..n])
+}
+
+// An `if let`'s scrutinee's temporaries end with it (Rust 2024's
+// rescope, the core review's T1): its value can't view them.
+fn iflet_value() {
+    print(if let Some(w) = first(format("a b")) { w } else { "" }, "\n");
+}
+
+// An owner an `if` lends lives to the end of its statement (the core
+// review's M3), not to the variable's next use.
+fn branch_assigned(c: bool) {
+    var out: str = "";
+    out = if c { format("x") } else { "y" };
+    print(out, "\n");
+}
+
 fn main() {
     inner_block();
     through_call();
@@ -160,6 +182,8 @@ fn main() {
     print(defer_return(true), "\n");
     defer_return_inner(true);
     defer_across_drop();
+    iflet_value();
+    branch_assigned(true);
 }
 
 // error: autodrop_views.kl:39:5: error: `s` is dropped here, at the end of its block, while a view of it is in use
@@ -185,3 +209,8 @@ fn main() {
 // error: autodrop_views.kl:132:39: note: and used here, later
 // error: autodrop_views.kl:149:1: error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
 // error: autodrop_views.kl:147:30: note: and used here, after the call
+// error: autodrop_views.kl:162:34: error: this temporary (a `String`) is dropped at the end of the `if let` while a view of it is in use
+// error: autodrop_views.kl:162:11: note: and used here, later
+// error: autodrop_views.kl:169:5: error: this temporary (a `String`) is dropped at the end of the statement while a view of it is in use
+// error: autodrop_views.kl:169:18: note: the view is taken here
+// error: autodrop_views.kl:170:11: note: and used here, later

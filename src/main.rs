@@ -21,6 +21,7 @@ mod drops;
 mod fmt;
 mod gen_board;
 mod hir;
+mod hoist;
 mod ide;
 mod json;
 mod lsp;

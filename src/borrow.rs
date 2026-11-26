@@ -1122,11 +1122,12 @@ impl<'a> Builder<'a> {
         self.pop_frame();
         // A local that owns is dropped where its block ends; a method's
         // temporary receiver (`self$T.f$`) where its statement ends (plan
-        // §27.3.5, the review's M2).
+        // §27.3.5, the review's M2), and so is an owner lent out of a
+        // branch (`lent$`, hoist.rs, the core review's M3).
         if let Stmt::Let(id, _) = s
             && self.owner_local(*id)
         {
-            let at = if self.f.locals[*id].name.starts_with("self$") {
+            let at = if self.f.locals[*id].name.starts_with("self$") || self.f.locals[*id].name == "lent$" {
                 self.temp_locals.insert(*id);
                 // The temporary scope around the hidden block.
                 let top = self.frames.len() - 1;
