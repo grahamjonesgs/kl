@@ -74,7 +74,8 @@ for src in run/hello.kl run/structs.kl run/enums.kl run/tagged_unions.kl \
 	run/float_basics.kl run/float_methods.kl run/float_text.kl run/ffi_float/main.kl \
 	run/ffi_varargs/main.kl \
 	run/generics_basic.kl run/generics_structs.kl run/generics_many.kl \
-	run/traits_basic.kl run/traits_derive.kl run/traits_many.kl; do
+	run/traits_basic.kl run/traits_derive.kl run/traits_many.kl \
+	run/autodrop_basic.kl run/autodrop_temps.kl; do
 	case $src in
 	hw/*) name=hw-$(basename "$src" .kl) ;;
 	*/main.kl) name=$(basename "$(dirname "$src")") ;;

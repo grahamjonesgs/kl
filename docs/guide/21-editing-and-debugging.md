@@ -87,6 +87,11 @@ one target and wrong for another.
   with their bits and types; over a field (`Board.switches.sw3`), its bits,
   its type and whether it can be written. Over any other expression, its
   type. An item's `///` doc comment comes with it.
+- **Drops** (chapter 6): hover on a local that owns memory says where it is
+  dropped: "dropped at the end of its block (line 14) and at the `return` on
+  line 9", or "moved on every path: never dropped automatically". `forget`
+  has hover, signature help and completion as `drop` has, and the editor
+  extension (0.8.0) highlights both as built-ins.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
   functions, methods (from a call `p.len()` or `Point.new(...)`), structs
   and fields, enums and variants, locals, constants,
@@ -210,7 +215,8 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours; not when `text` names something of the file) | add `use text;` |
 | a module's item used without its module (`area` for `shapes.area`) | write `shapes.area` |
 | another module's item that isn't `pub` | add `pub` in that module's file (not when it shows a type of its module that isn't `pub`) |
-| a generic value dropped without being moved (chapter 10's warning) | `T: Copy`, or `drop(x);` at the body's end, before a `return` or before the new value, in braces with a `match` arm's body (`drop(...)` around a discarded value, `drop` for `free` of a box); offered only where the value surely holds one, no view of it is still in use, and its name is the variable's |
+| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (chapter 6) | ``insert `forget(buf);` `` (the memory must stay alive: something keeps the pointer) or ``insert `drop(buf);` `` (nothing does), before the closing brace, the `return`, `break` or `continue`; offered only where `buf` surely holds a value there, no `defer` reads it, its name is the variable's and the program still compiles with it |
+| `free` of a `box T` in generic code, which frees the box and not the `T` in it (chapter 10) | ``use `drop` ``, or add the bound `T: Copy` |
 
 "Did you mean" suggests only what fits there: a value where a value is
 needed (not a module or `print`), a constant in a constant's value, a
@@ -509,7 +515,14 @@ stops in each of those instances that has code there. klc's own drop and
 comparison functions are named for their type, `drop<Holder>` (what
 `drop(x)` runs for a `Holder`) and `cmp<Version>` (a derived or built-in
 order), with no source line: `bt` from a `Drop`'s `drop` or a field's
-`partial_cmp` shows them, and `b drop<Holder>` stops in one. The same rules of
+`partial_cmp` shows them, and `b drop<Holder>` stops in one. An automatic
+drop has no line of its own: it is attributed to the closing brace of its
+block (or to the `return`, `break` or `continue` that leaves it). So `next`
+at the end of a block stops on its closing brace when something is dropped
+there, and `step` on that line goes over klc's `drop<T>` helper (kl_lldb.py
+tells lldb to avoid stepping into those) and into the program's own `Drop`,
+if the type has one; `bt` there shows the `Drop` called from the helper at
+the brace. A block that drops nothing has no stop on its closing brace. The same rules of
 names as for generics apply (no spaces, `Pair<i64,bool>`), and `frame
 variable` in a `fmt` shows `self` and the values as elsewhere; a
 `Formatter` has nothing to show.

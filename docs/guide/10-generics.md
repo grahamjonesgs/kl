@@ -211,8 +211,6 @@ fn main() {
     var w: Stack<u8> = Stack.new();
     w.push(1);
     print(s.len(), " ", s.largest(), " ", s, " ", w, "\n");
-    free(s.items);
-    free(w.items);
 }
 ```
 ```text output
@@ -251,13 +249,6 @@ fn size<T>(t: *const Tree<T>) -> i64 {
 fn main() {
     var t: Tree<i64> = Tree.Node(alloc(Tree<i64>), 7, alloc(Tree<i64>));
     print(size(&t), " ", t, "\n");
-    match take(&t) {
-        Tree.Node(l, _, r) => {
-            free(l);
-            free(r);
-        }
-        Tree.Leaf => {}
-    }
 }
 ```
 ```text output
@@ -301,7 +292,8 @@ methods, no `match` on it, no `as`, no `free` (`free` is shallow, and a
 `T` may own nothing; the code that knows the type frees what it owns).
 
 So a generic container of owners moves them in and out, and the caller,
-who knows the type, frees them:
+who knows the type, gets them back; the ones left in the container are
+dropped with it:
 
 ```kl flags="--leak-check"
 struct Stack<T> {
@@ -324,8 +316,7 @@ impl<T> Stack<T> {
         for i in 0..n - 1 {
             append(&rest, take(&self.items[i]));
         }
-        free(take(&self.items));
-        self.items = rest;
+        self.items = rest;            // the old array holds only empty values
         Some(top)
     }
 }
@@ -336,9 +327,7 @@ fn main() {
     s.push(format("two"));
     while let Some(w) = s.pop() {
         print(w, "\n");
-        free(w);
     }
-    free(s.items);
 }
 ```
 ```text output

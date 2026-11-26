@@ -19,7 +19,6 @@ extern fn strlen(s: *const u8) -> u64;
 
 fn main() {
     let s = c.string("hello, C");
-    defer free(s);
     let n = unsafe { strlen(c.ptr(s)) };
     print("strlen says ", n, "\n");
 }
@@ -31,8 +30,9 @@ strlen says 8
 A Kl `str` is a pointer and a length; a C string is a pointer to bytes
 that end at a NUL byte. `c.string(s)` (from klc's library `c`, below) makes
 an owned copy with the NUL, and `c.ptr` gives the pointer to its first byte.
-The copy is a `box []u8`, so it is freed like any owner. (With `use c;`,
-`c` is the module's name in that file, so no local can be called `c`.)
+The copy is a `box []u8`, so it is dropped like any owner, at the end of its
+scope. (With `use c;`, `c` is the module's name in that file, so no local can
+be called `c`.)
 
 `extern fn name(params) -> R;` declares a C function: Kl calls it with C's
 calling convention, under its plain C name (`strlen` here). Every call needs
@@ -519,6 +519,9 @@ to use there:
 
 Memory C allocated goes back to C: `c.free(p)` is C's `free` (Kl's own
 `free` takes only what `alloc` made), and `c.malloc(n)` is C's `malloc`.
+Keep it a raw pointer, and **never turn it into a Kl owner** (`c.malloc(n)
+as box T`, in `unsafe`): a Kl owner is dropped at its scope's end, which
+gives the memory to Kl's `free`, and that isn't C's.
 
 ```kl targets=x86,linux,baremetal
 use c;
@@ -527,7 +530,6 @@ extern fn strdup(s: *const u8) -> *raw u8;
 
 fn main() {
     let name = c.string("kl");
-    defer free(name);
     unsafe {
         let copy = strdup(c.ptr(name));       // C's memory
         let bytes = copy[..2];                // []raw u8, two bytes
@@ -556,7 +558,7 @@ klc's library `c` (lib/c.kl) has what C strings need:
 
 | | |
 |---|---|
-| `c.string(s: str) -> box []u8` | an owned copy of `s` with a NUL after it; `free` it when done. A NUL inside `s` ends the string as C sees it |
+| `c.string(s: str) -> box []u8` | an owned copy of `s` with a NUL after it, dropped at its scope's end. A NUL inside `s` ends the string as C sees it |
 | `c.ptr(b: []const u8) -> *const u8` | the first byte, for a `const char *` parameter (it panics unless `b` ends in a NUL) |
 | `unsafe fn c.str(p: *const u8) -> str` | the C string at `p` as a str, its length found by `strlen`: a view of what `p` views, valid while C keeps it there (`append` it to a String to keep it). Unsafe: you make sure there is a NUL there, and `p` isn't null |
 | `c.str_in(b: []const u8) -> str` | the C string in bytes Kl holds (a buffer C filled): up to the first NUL in `b`, or all of `b`. Safe: it never reads past `b` |
@@ -576,7 +578,6 @@ extern fn getenv(name: *const u8) -> *raw u8;
 
 fn main() {
     let key = c.string("KL_GUIDE_NO_SUCH_VARIABLE");
-    defer free(key);
     let v = unsafe { getenv(c.ptr(key)) };
     if v == null {
         print("not set\n");
@@ -778,6 +779,26 @@ call is still checked as for a Kl call:
 - An `extern fn` whose result is a writable view (`*T`) must take its view
   argument writable too: `extern fn strchr(s: *const u8, ch: i32) -> *u8`
   is an error (declare the result `*const u8`, or `*raw u8`).
+
+The other direction needs care too. A raw pointer to a Kl owner (`buf as
+*raw u8`, `&buf[0] as *raw u8`) that C keeps past the call doesn't keep the
+owner alive: `buf` is dropped at its scope's end, and C is left with freed
+memory. klc warns where that drop is ("`buf` is dropped here, freeing the
+memory a raw pointer was made from"). Memory that C keeps a raw pointer to
+is given up with `forget(buf);`, and then it is yours to give back when C
+is done (a raw `free` in `unsafe`), or `drop(buf)` before that point if
+nothing keeps it. A view given to C, for the length of the call, needs
+none of this.
+
+```kl fragment
+extern fn register_buffer(p: *raw u8, n: u64);
+
+fn start() {
+    let buf = alloc([]u8, 256);
+    unsafe { register_buffer(&buf[0] as *raw u8, 256); }
+    forget(buf);                 // C keeps the pointer: don't give it back
+}
+```
 
 In return, C must keep to Kl's side of the deal: a `*T` it gets is valid
 only during the call, two `*T` parameters of an `export fn` must not

@@ -173,9 +173,10 @@ true true
 ```
 
 An enum may refer to itself through a box or a `[dyn]` array. Here is a
-small expression tree, with the heap and `defer` from chapter 6: each node
-owns its operands (`box Expr`), and `eval` only looks, through a read-only
-pointer:
+small expression tree, with the heap from chapter 6: each node owns its
+operands (`box Expr`), and `eval` only looks, through a read-only pointer.
+Dropping the tree at the end of `main` drops every node, so there is nothing
+to release by hand:
 
 ```kl flags="--leak-check"
 enum Expr {
@@ -204,18 +205,8 @@ fn eval(e: *const Expr) -> i64 {
     }
 }
 
-fn release(e: box Expr) {
-    match *e {
-        Expr.Add(a, b) => { release(a); release(b); }
-        Expr.Mul(a, b) => { release(a); release(b); }
-        Expr.Num(_) => {}
-    }
-    free(e);
-}
-
 fn main() {
     let e = bin(true, num(2), bin(false, num(3), num(4)));    // 2 + 3 * 4
-    defer release(e);
     print(eval(e), "\n");
 }
 ```
@@ -369,7 +360,7 @@ fn main() {
     let forward = Msg.Move(3, 4);
     describe(&forward);
     if let Some(Msg.Say(t)) = keep(m) {
-        free(t);
+        print("kept ", t, "\n");
     }
     let _ = keep(Msg.Move(-1, 0));
 }
@@ -377,6 +368,7 @@ fn main() {
 ```text output
 say hi in Msg.Say("hi")
 forward Msg.Move(3, 4)
+kept hi
 dropped Msg.Move(-1, 0)
 ```
 
@@ -473,8 +465,8 @@ operation that may fail. Chapter 9 is about them.
 
 1. Make a `[4]fn(i64) -> i64` table indexed by a `Dir`'s value. Use
    `Dir.South as i64` to index it.
-2. Add a `Neg(box Expr)` variant to the expression tree, evaluate it, and keep
-   `release` free of leaks. Run with `--leak-check`.
+2. Add a `Neg(box Expr)` variant to the expression tree and evaluate it.
+   Check with `--leak-check` that the tree is still given back.
 3. Write `enum Cmd { Led(u16), Wait(i64), Stop }` and a `run(c: Cmd) -> bool`
    that prints what each does and returns false for `Stop`. What error do you
    get if you leave out the `Stop` arm?

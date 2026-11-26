@@ -11970,7 +11970,62 @@ changed; AD30–AD39 are new.
 - **AD39. lldb steps over the drop helpers** (kl_lldb.py's
   step-avoid-regexp, the review's n3) rather than marking them artificial,
   which would change the `-g` IR of W's programs and the backtraces W's
-  debug test expects.
+  debug test expects. Built: `step` at a dropping `}` goes over klc's
+  `drop<T>` helper into the program's `Drop` when the type has one (its
+  code has lines, as a call's callee), and to the next line otherwise.
+
+Decided while building (A1–A8), by Claude, for Graham to review (each
+where the design was incomplete or the build showed a better choice):
+
+- **AD40. A `let` pattern with several names** keeps the value in the
+  hidden local check.rs already made (`let$`), so the parts its `_` and
+  `..` leave are dropped at the end of the block, not of the `let` (Rust
+  drops them at the `let`'s end): the desugaring matches the place once
+  per name, and moving the remainder's drop would change it; observable
+  only through a `Drop`'s order.
+- **AD41. One error per loan** (AD15, broadened): a drop's conflict is
+  told only when its loan has no other error (D4's, GuardEnd's, a
+  `free`'s, another drop's). So none of the eight tests/fail programs of
+  §27.5 changes: six are D4's or GuardEnd's duplicates, methods_hidden_names
+  is valid by lifetime extension, and review2_dr3's loan is already
+  reported by its `free`.
+- **AD42. Drops at a `return` come after the returned view's use** in
+  borrow.rs's graph (the deferred statements before it, as the code
+  runs): a returned view of a local or temporary is D4's error alone.
+  Only the order of the graph's events, not of the code, which runs each
+  scope's deferred statements and drops interleaved.
+- **AD43. The escape warning follows views by their form**: a raw pointer
+  made from a place rooted at a local (through `&`, fields, elements,
+  boxes, slices), from a view local whose `let` borrowed one so, or from
+  an argument of a function in `raw_sources_of`; not through the loans
+  (a view passed around in other ways isn't followed). Its fixes are
+  offered at a block's end (when the block gives no value) and before a
+  `return`, `break` or `continue`, where the local surely holds its value,
+  its name is the function's only local of that name (none named `drop`
+  or `forget`) and no `defer` reads it; not before an assignment.
+- **AD44. The all-zero warning (AD30) takes `alloc(...)`** (and a raw
+  pointer cast from it) as non-zero: `alloc` never gives null.
+- **AD45. The checked report (AD31)** respects `#[allow(all_zero_drop)]`
+  (an all-zero value is then meant not live) and is told once per place
+  and value; a type whose zero test needs a loop (an array of structs)
+  isn't tested. Live flags are set at a `let`, a parameter's entry, a
+  binding, an assignment of the whole local; cleared at a write-back
+  move, `take(&x)` and `forget(x)`.
+- **AD46. A list's loop (AD37) also takes `Option<box T>`** (the
+  `Option`'s `Some` holding the next node) and an enum's payload
+  (`Cons(i64, box List)`).
+- **AD47. `drop` and `forget` are highlighted as built-ins** (the
+  grammars, the guide's highlighter): `drop` wasn't before; both are the
+  prelude's (a program's own hides them, which the grammars can't see).
+- **AD48. `#[allow(all_zero_drop)]` on an enum**: the parser took only
+  `#[derive(...)]` on enums; it takes `#[allow(...)]` too.
+- **AD49. A binding by value of a part that holds nothing** (a `match` on
+  a place known empty, `None` assigned) holds nothing (drops.rs's
+  `Ev::Bound`): a handler matching an empty `Option<String>` drops
+  nothing (§27.3.7's example), as the design wanted.
+- **AD50. A literal of a type with a `Drop` is never an empty value**
+  (`Slot.Full(1)` of a `Drop` enum whose payload owns nothing): its
+  `Drop` must run.
 
 ### 27.17 The design review
 
@@ -12059,5 +12114,121 @@ and where the design changed:
 
 ### 27.18 Status
 
-Design written (A0, 58939f1) and revised after its review (A0b); not
-built yet.
+Design written (A0, 58939f1) and revised after its review (A0b, e237454).
+**Built** on branch `autodrop`, in the design's steps:
+
+- **A1** d178414: `forget`, E0509, `let _ = e` (AD7), exit ids,
+  `#[allow(all_zero_drop)]`; tests/fail/autodrop_drop_type.kl,
+  autodrop_forget.kl.
+- **A2** c9eb874: the drop events, the frames of what runs at each exit,
+  owning temporaries and their consumption, the refinements' events, the
+  analysis (drops.rs, run before the loans so that only a drop that drops
+  something is a call), the loans' drop access and messages, lifetime
+  extension (AD6); tests/fail/autodrop_views.kl.
+- **A3** 281421f: `apply` into the tree, `KLC_DUMP_DROPS`, D23's warnings
+  and fixes gone (their tests updated, tests/lsp/drop_fixes removed), the
+  plans' unit tests (src/drops_tests.rs).
+- **A4–A6** 3f01a61: the lowering (scope lists, plans per exit, temporaries,
+  write-backs, the assignment's old value, an arm's remainder, the list
+  loop, checked builds' `kl_dropping` and live flags), mono's `Drop`s for
+  the plans, the handler rule, the all-zero warning, the escape warning and
+  its fixes, the repository's programs fixed with `forget`, the tools
+  (hover, `forget` in the language server and klc doc, the grammars,
+  extension 0.8.0, kl_lldb.py), the tests of §27.12.
+- **A7**: the guide (chapter 6 rewritten around RAII), README, this
+  section, OPEN_ITEMS. **A8**: the check below, the kits.
+
+What the build showed that the design didn't say is in §27.16 (AD40–AD50,
+for Graham to review) and below.
+
+**Tests.** `cargo test` 5841/5841 and 129 unit tests, debug and release (A4);
+editors/vscode-test 53/53. New: tests/run/autodrop_basic (every exit form;
+its output is rustc's for the Rust twin of the program, compared when
+written), autodrop_moves (likewise rustc's), autodrop_assign,
+autodrop_temps, autodrop_generic, autodrop_forget, autodrop_review (the
+review's probes: gd, h1's first two lines, m2, m1), autodrop_handlers,
+autodrop_cost (100,000-node lists of three shapes dropped in a loop on
+every target), autodrop_zero (AD30, AD31), tests/hw/autodrop_irq,
+tests/fail/autodrop_{drop_type,forget,views,escape,handlers},
+tests/debug/autodrop, the language server's escape-fix and hover tests.
+Every run test on x86 (-O0, -O2, `-g`, checked), klausscpu-linux (built,
+normal and checked) and bare metal on klausscc, with `--leak-check` and 0
+outstanding.
+
+**tests/fail outputs.** None of the eight programs §27.5 listed changes
+(AD41: six duplicates of D4's or GuardEnd's error, methods_hidden_names
+valid by lifetime extension, review2_dr3's loan already reported by its
+`free`). Changed deliberately: D23's warnings gone from
+generics_drop_take.kl and traits_review_b_own_drop.kl (their expectations
+now say `no-error: without being moved`), layout_errors.kl's list of a
+struct's attributes gains `#[allow(all_zero_drop)]` (a substring test).
+
+**The governing-rule check** (A8; main's klc, e237454's source, against
+A's, every program of main: tests/run, tests/hw, examples, tests/debug,
+tests/checked and the guide's 264 programs, 654 in all, each built for
+its first target with `--emit-ll`): 565 identical IR and diagnostics; 0
+refused; 8 with new warnings only (D23's gone from generics_drop and the
+guide's chapter 10 example; the all-zero warning on traits_drop,
+traits_review_a_clone_drop, traits_review_a_nested_drop,
+traits_review_a_zero_padding, traits_tour, tests/debug/traits_review_d:
+six of the seven §27.4.1 predicted, tests/lsp/traits_review_c got the
+attribute instead); 16 that main can't build (8 of the new tests, and
+the 8 programs given `forget`: leak_report, methods_receiver_forms,
+checked_free_middle, checked_print_freed, checked_print_seq,
+checked_print_top_string, traits_review_b_checked_panic, tests/checked/paths,
+whose main versions get drops and escape warnings under A, as §27.6 said);
+and 76 whose IR changes, each by inserted drops (`KLC_DUMP_DROPS=1`):
+
+- *Through the library only* (26 programs): os.File's `read_line` and
+  `read_rest` drop the old value of `self.ahead` when they `alloc` the
+  buffer (null there at run time; §27.7 said only the programs reading
+  files by lines, but every program whose build reaches either function
+  includes them): c_library, every_fast_tick, extern_never_returns,
+  main_result_errno, os_args, os_eprint, os_exit, os_exit_range,
+  os_prompt, os_stdin, os_stdin_big, os_stdin_empty, os_stdin_end,
+  os_time, print_eprint, print_os_error, ten of the guide's chapter 13
+  programs; and the programs below that use `os` change through it too.
+- *Leaks fixed* (the program's own owners never freed): block_value_ap1,
+  block_value_fb2, fb3, fb4 (these with a write-back: a block's value
+  moved on some passes), fixes_review_formatter_pass, ranges_step,
+  range_values, traits_prelude (11 drops), generics_bounds, dyn_sort,
+  dyn_align8, at_patterns, at_guard_views, nested_owners, option_review,
+  tagged_unions, traits_basic, assert_fail_msg (a value alive at a panic
+  in a checked run), panic_builtin, checked_print_nested_str, format_early_return
+  (a matched temporary's remainder), os_path_nul (four remainders),
+  tests/debug/generics, generics_modules, the guide's chapter 6 (L869,
+  L957), 7 (L340: AD7's `let _`), 10 (L306) and 13 (L392) examples.
+- *On error paths the tests don't take* (each `return`/`?` exit drops what
+  it leaves): os_files (8 locals over 32 exits), os_file_empty,
+  os_leak_file, os_permission, os_pipe, option_owners.
+- *Empty at run time* (a place emptied where the analysis doesn't see, or
+  a top-level variable's first value): the assignments in generics_enums
+  (`Tree.insert`), generics_owners and methods_owners (`Stack.pop`, a field
+  set after its items were taken through `self`), methods_owners
+  (`Node.push`), linked_list (`remove_odd`, through a raw pointer),
+  let_patterns, globals (`next = alloc(Point)`: null the first time),
+  traits_drop (`Stack.clear`: `self.items = shrink(take(&self.items))`).
+- *Only after a panic that comes first*: alloc_len_panic, oom_panic,
+  null_deref_panic, dyn_index_panic, review5_nested_null.
+
+**Behaviour** (A8; each tests/run and examples program for x86 that needs
+no input, built `--leak-check` by both and run): 272 same output and exit
+status; 10 with a lower leak report; none higher; the 5 that differ are
+checked-only programs (checked_print_freed, checked_print_seq,
+checked_stale_slice, checked_stale_str, checked_use_after_free) whose non-checked
+builds read freed memory, by design, in both. The checked runs, bare metal
+and the board's builds are the suite's (all pass).
+
+**The cost** (A8; autodrop_cost.kl against the same program freeing by
+hand, ~/.cache/kl-autodrop-tmp/twins/cost_by_hand.kl): IR 5509 lines
+against 5743 (-O2); `.text` 56306 bytes against 56386 on x86-64 and 74156
+against 74316 on klausscpu-linux; 16,704,122 instructions against
+16,905,739 on klausscc (bare metal, -O2: the list's drop loop is
+shorter than the hand-written `take`/`free` loop). Compile time: 400
+programs' front ends and lowering in 2.51 s against main's 2.41 s.
+
+**Not done, or done differently**: the escape warning follows views by
+their form, not the loans (AD43); its fixes aren't offered before an
+assignment; the checked report doesn't test a type whose zero test needs
+a loop (AD45); a `let` pattern of several names drops its `_` parts at
+the block's end (AD40). Every other item of §27.12 is built.

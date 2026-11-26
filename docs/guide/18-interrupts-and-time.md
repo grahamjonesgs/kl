@@ -224,6 +224,33 @@ errors, so you find out early:
   may not allocate or free). A generic `drop` of a `T` counts only for
   instances that own memory (`cmp.max` of two integers is fine in a
   handler, of two Strings it isn't).
+- **No automatic drop that frees memory**: an owner is dropped where its
+  scope ends (chapter 6), and that is `drop(x)` too, so a handler, or a
+  function it calls, can't end a scope holding a value that owns heap
+  memory (a String, a `box`, a `[dyn]` array, a struct holding one). Only
+  drops that still happen count: a value moved on every path, or known to
+  be empty, is not dropped, so a handler may match an `Option<String>` that
+  is `None`. A type with only a `Drop` (it frees nothing) can be dropped in
+  a handler, as by hand. The error names the place of the drop:
+
+```kl fail
+shared var n: i64 = 0;
+
+fn note(s: String) {
+    n += s.len;
+}
+
+every 10 ms {
+    note([]);
+}
+
+fn main() {}
+```
+```text error
+error: the `every` handler drops `s` when the function returns (a `String`), and that frees memory
+note: `note` is called from the `every` handler
+help: give the value up with `forget(...)`, or keep it out of the handler
+```
 
 ```kl fail
 struct Temp { deg: i64 }
@@ -232,7 +259,6 @@ impl Display for Temp {
     fn fmt(self, f: *Formatter) {
         let s = format(self.deg, " C");
         f.write(s);
-        free(s);
     }
 }
 

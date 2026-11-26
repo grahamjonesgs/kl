@@ -1,26 +1,29 @@
 # 6. Ownership and borrowing
 
-Kl manages memory by hand: `alloc` and `free`, with `defer` to make sure the
-`free` happens, and no garbage collector. The compiler checks the rules that
-make that safe, when it compiles the program, with nothing to write but the
-types:
+Kl has no garbage collector, and you rarely write a `free`. The compiler
+works out where each piece of heap memory is given back, and checks the
+rules that make that safe, when it compiles the program, with nothing to
+write but the types:
 
 - every piece of heap memory has one **owner** (a `box`, a `[dyn]` array,
   a String), and ownership **moves**: from a variable to another, into a
-  function, out of it;
+  function, out of it. An owner is **dropped** where its scope ends: the
+  memory it owns is given back, as in Rust (this is often called RAII);
 - everything else that points at memory is a **view** (a pointer, a slice,
   a `str`), which *borrows* it: a view can't outlive what it views, and
   nothing may grow, free or write what it views while the view is in use.
 
-So a program can't use memory after freeing it, free it twice, keep a
+So a program can't use memory after giving it back, free it twice, keep a
 pointer into a function that has returned, or keep a slice of an array that
-grew and moved its elements. What is left to run time: leaks (the leak
-checker), null pointers and indexes out of range (every build), and code
-written in `unsafe` blocks with raw pointers, for what the rules can't
-express (a checked build).
+grew and moved its elements. What is left to run time: leaks of what the
+rules can't see or you gave up on purpose (the leak checker), null pointers
+and indexes out of range (every build), and code written in `unsafe` blocks
+with raw pointers, for what the rules can't express (a checked build).
 
 The chapter starts with pointers, the heap and the growable types, then
-the rules.
+the rules: moves, the automatic drop, the early release (`free`, `drop`,
+`defer`), views, and raw pointers and `forget`.
+
 
 ## Pointers
 
@@ -141,11 +144,12 @@ null pointer dereference
 ## The heap
 
 `alloc(T)` returns a `box T`, the **owner** of a zeroed `T` on the heap.
-`alloc([]T, n)` returns a `box []T`, the owner of `n` zeroed elements.
-`free(x)` gives the memory back. A box is a pointer: `b.field`, `*b` and
-`b[i]` look through it, and it can be `null`. What a box holds is as
-writable as the variable holding the box (as for a `[dyn]` array's
-elements), so a box you fill in is a `var`.
+`alloc([]T, n)` returns a `box []T`, the owner of `n` zeroed elements. A box
+is a pointer: `b.field`, `*b` and `b[i]` look through it, and it can be
+`null`. What a box holds is as writable as the variable holding the box (as
+for a `[dyn]` array's elements), so a box you fill in is a `var`. When the
+box goes out of scope, its memory is given back: there is nothing to write
+for that.
 
 Zero means `0`, `false`, `null`, empty slices and strings, so every type has
 a valid zero value, and nothing starts uninitialised.
@@ -160,21 +164,23 @@ fn push(head: box Node, v: i64) -> box Node {
     n
 }
 
+fn sum(head: *const Node) -> i64 {
+    var total = 0;
+    var p = head;
+    while p != null {
+        total += p.value;
+        p = p.next;
+    }
+    total
+}
+
 fn main() {
     var head: box Node = null;
     for i in 0..4 {
         head = push(head, i * 10);
     }
-    var total = 0;
-    var p = head;
-    while p != null {
-        total += p.value;
-        let next = p.next;
-        free(p);
-        p = next;
-    }
-    print("total ", total, "\n");
-}
+    print("total ", sum(head), "\n");
+}                                  // head is dropped: all four nodes
 ```
 ```text output
 total 60
@@ -184,42 +190,10 @@ leak check: 0 allocations outstanding (4 allocated, 4 freed)
 ```
 
 A struct may refer to itself through a box, as `Node` does: each node owns
-the next. `free(null)` does nothing. Running out of memory panics with `out of memory`.
-
-## defer
-
-`defer stmt;` runs `stmt` when the enclosing block is left, last deferred
-first. That includes `return`, `break` and `continue`:
-
-```kl
-fn main() {
-    defer print("last\n");
-    for i in 0..2 {
-        defer print("end of iteration ", i, "\n");
-        print("iteration ", i, "\n");
-    }
-    let v = { defer print("block done\n"); 5 };
-    print("v = ", v, "\n");
-}
-```
-```text output
-iteration 0
-end of iteration 0
-iteration 1
-end of iteration 1
-block done
-v = 5
-last
-```
-
-A `return` value or a block's value is worked out *before* the deferred
-statements run. A panic doesn't run them: the process exits. The usual use is
-right after an allocation:
-
-```kl fragment
-let buf = alloc([]u8, 4096);
-defer free(buf);
-```
+the next, so dropping the first node gives back the whole list. `push` takes
+the old list, so it moves into the new node's `next`; `sum` only borrows it,
+as a `*const Node` (a box lends itself as a pointer). Running out of memory
+panics with `out of memory`.
 
 ## Growable arrays
 
@@ -237,7 +211,6 @@ fn fill(xs: *[dyn]i64, n: i64) {
 
 fn main() {
     var squares: [dyn]i64 = [];
-    defer free(squares);
     fill(&squares, 10);
     append(&squares, 100, 121);
     print(squares.len, " elements, first ", squares[0], ", last ", squares[squares.len - 1], "\n");
@@ -247,7 +220,7 @@ fn main() {
     print("total ", total, ", capacity ", squares.cap, "\n");
     let tail = squares[10..];            // a []i64 slice
     print(tail.len, "\n");
-}
+}                                        // squares is dropped here
 ```
 ```text output
 12 elements, first 0, last 121
@@ -282,7 +255,6 @@ strings, enums) and adds their text:
 ```kl flags="--leak-check"
 fn main() {
     var s: String = [];
-    defer free(s);
     append(&s, "temperature ", 21, " C, ok = ", true);
     print(s, "\n");
     print(s.len, " bytes; ", s[..11], "|\n");   // s[..] is a str view
@@ -305,22 +277,21 @@ Temperature
 Why a separate type, not `[dyn]u8`? `append` on a `[dyn]u8` adds one byte per
 `u8`, while a builder should write `42` as the characters `4` and `2`. One
 type can't do both without a second function name.
-
 ## Owners move
 
 The **owners** are `box T`, `box []T`, `[dyn]T` and `String`, and so is any
-struct, enum or array that holds one. `let`, assignment, passing one to a
-function, returning it, and putting it in a struct or an array **move** it:
-the place it came from is empty until it gets a new value. Types without
-owners (numbers, plain structs and arrays, views) are copied, as before.
+struct, enum or array that holds one, and any type with a `Drop` (chapter
+11). `let`, assignment, passing one to a function, returning it, and
+putting it in a struct or an array **move** it: the place it came from is
+empty until it gets a new value. Types without owners (numbers, plain
+structs and arrays, views) are copied.
 
 ```kl flags="--leak-check"
-fn total(xs: [dyn]i64) -> i64 {          // takes the array, so frees it
+fn total(xs: [dyn]i64) -> i64 {          // takes the array
     var t = 0;
     for x in xs { t += x; }
-    free(xs);
     t
-}
+}                                        // and drops it here
 
 fn main() {
     var xs: [dyn]i64 = [];
@@ -330,8 +301,7 @@ fn main() {
     xs = [];                             // xs can have a new value
     append(&xs, 4);
     print(xs[0], "\n");
-    free(xs);
-}
+}                                        // the new xs is dropped here
 ```
 ```text output
 6
@@ -349,7 +319,6 @@ fn main() {
     append(&xs, 1, 2, 3);
     let ys = xs;
     print(xs.len, "\n");
-    free(ys);
 }
 ```
 ```text error
@@ -357,47 +326,252 @@ error: `xs` is used here after it was moved
 note: `xs` is moved here
 ```
 
-`free` moves too, so a second `free` is an error, and so is one that might
-happen twice: the compiler follows every way through `if`, `match`, loops,
-`break` and `return`.
-
-```kl fail
-fn main() {
-    var buf = alloc([]u8, 16);
-    if buf.len > 8 { free(buf); }
-    free(buf);
-}
-```
-```text error
-error: `buf` is freed here, but it may have been freed
-```
-
 Moves are followed into fields, and into what a box holds: `let next =
-p.next;` moves the rest of a list out of the node `p` owns, and `free(p)`
-then frees the node alone (it is shallow: what was moved out of it is
-fine). That is the loop in the linked list above.
+p.next;` moves the rest of a list out of the node `p` owns, and the node
+`p` is then dropped alone, without what was moved out of it.
 
-A `defer` that uses a value uses it when its block ends, so moving the value
-before that is an error:
+## Automatic drop
 
-```kl fail
-fn consume(xs: [dyn]i64) { free(xs); }
+An owner is **dropped** where its scope ends: the memory it owns is given
+back, and so is everything that memory owns, depth first, in declaration
+order (a struct's fields, an array's elements, the live variant of an enum,
+each String, `[dyn]` array and box). A type's own `Drop` (chapter 11) runs
+first, then its parts are dropped. You write nothing for this: a program
+that only allocates, moves and returns owners has no `free` in it, and
+`--leak-check` finds nothing outstanding.
+
+The drop happens on **every way out of the scope**: the end of a block (a
+loop body's, each time round), the end of a `match` arm, `return`, `break`,
+`continue`, the `?` operator, and the `else` block of a `let ... else`. The
+owners are dropped in **reverse order of declaration**, and a `defer` is
+run in the same order, by position: one written after a `let` runs before
+that variable is dropped, one written before it runs after. A function's
+parameters are dropped after its locals, the last parameter first (they
+belong to a scope outside the body).
+
+```kl
+struct Noisy { id: i64 }
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
 
 fn main() {
-    var xs: [dyn]i64 = [];
-    defer free(xs);
-    consume(xs);
+    let a = Noisy { id: 1 };
+    let b = Noisy { id: 2 };
+    defer print("deferred\n");
+    let c = Noisy { id: 3 };
+    print("end of main\n");
+}
+```
+```text output
+end of main
+drop 3
+deferred
+drop 2
+drop 1
+```
+
+(`Noisy` has a `Drop` only to show when a drop happens; its `id` is never
+zero, for a reason chapter 11 explains.) A function with several ways out
+drops what is live at each:
+
+```kl
+struct Noisy { id: i64 }
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn find(n: i64) -> i64 {
+    let guard = Noisy { id: 1 };
+    for i in 0..5 {
+        let item = Noisy { id: 2 };
+        if i == n { return i; }
+        if i == 1 { continue; }
+        print("pass ", i, "\n");
+    }
+    -1
+}
+
+fn main() {
+    print(find(2), "\n");
+}
+```
+```text output
+pass 0
+drop 2
+drop 2
+drop 2
+drop 1
+2
+```
+
+The `item` of each pass is dropped at the end of the pass, at the
+`continue`, and at the `return`, where `guard` follows it.
+
+### Moves cancel the drop
+
+What a scope's end drops is what is still there. An owner that was moved
+is not dropped (the new owner drops it), and after a **partial move**, such
+as `let first = p.a;`, the rest of `p` is dropped, field by field. Assigning
+to a place stores the new value, then drops the old one. A value moved on
+only some paths is dropped on the others.
+
+```kl
+struct Noisy { id: i64 }
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+struct Pair { a: Noisy, b: Noisy }
+
+fn eat(n: Noisy) {
+    print("eat ", n.id, "\n");
+}                                        // n is dropped here
+
+fn main() {
+    let x = Noisy { id: 1 };
+    eat(x);                              // x moved: no drop at the end of main
+    let p = Pair { a: Noisy { id: 2 }, b: Noisy { id: 3 } };
+    let first = p.a;                     // a partial move: p.b is left
+    print("moved ", first.id, "\n");
+    var v = Noisy { id: 4 };
+    v = Noisy { id: 5 };                 // 5 is stored, then 4 is dropped
+    print("assigned\n");
+}
+```
+```text output
+eat 1
+drop 1
+moved 2
+drop 4
+assigned
+drop 5
+drop 2
+drop 3
+```
+
+At the end of `main`: `v` (5), then `first` (2), then what is left of `p`,
+its `b` (3); `x` and `p.a` were moved.
+
+### Temporaries
+
+A **temporary** is a value that isn't in a variable: a call's result, a
+`format(...)`, a literal. One that owns memory and isn't moved anywhere
+(into a variable, an argument, a field, a `return`) is dropped at the end of
+its statement, in reverse order of creation:
+
+```kl
+struct Noisy { id: i64 }
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn make() -> Noisy {
+    Noisy { id: 9 }
+}
+
+fn main() {
+    print(make().id, "\n");              // dropped after the `;`
+    print("next\n");
+    let _ = make();                      // binds nothing: dropped at once
+    print("end\n");
+}
+```
+```text output
+9
+drop 9
+next
+drop 9
+end
+```
+
+Some temporaries end sooner, as in Rust 2024: the condition of an `if` or
+`while`, the right operand of `&&` or `||`, a block's last expression, a
+`match` arm's body and a `match` guard each end their own temporaries (a
+condition's, right after it is worked out). `let _ = e` binds nothing: `e`
+is worked out, and a temporary is dropped at once, while a place (`let _ =
+x;`) stays where it is and isn't moved.
+
+A view of a temporary can't be used after its statement:
+
+```kl fail
+fn first_word(s: str) -> str {
+    var n = 0;
+    while n < s.len && s[n] != ' ' { n += 1; }
+    s[..n]
+}
+
+fn main() {
+    let w = first_word(format("good ", "day"));
+    print(w, "\n");
 }
 ```
 ```text error
-error: cannot move `xs` here: a deferred statement uses it when the block ends
+error: this temporary (a `String`) is dropped at the end of the statement while a view of it is in use
+note: the view is taken here
+note: and used here, later
+help: keep it in a variable (`let s = ...;`) and use a view of that
 ```
+
+One case is made to work. When a `let` takes a view straight from a
+temporary, the temporary lives to the end of the block (Rust's **lifetime
+extension**), as if it were a hidden variable declared just before:
+
+```kl flags="--leak-check"
+fn main() {
+    let w: str = format("hello ", 42);   // the String lives to the end of main
+    let part = format("abcdef")[..3];    // so does this one
+    print(w, " ", part, "\n");
+}
+```
+```text output
+hello 42 abc
+```
+```text stderr
+0 allocations outstanding
+```
+
+That holds for a `str` made from the String by the `let`'s type, a slice of
+it, or a field or an element of a temporary (directly, in a tuple or as a
+block's last expression), but not through a call, as `first_word` above
+shows.
+
+### What isn't dropped
+
+- **Views and raw pointers** own nothing.
+- **Top-level variables** are never dropped, since they live as long as the
+  program (assigning one drops its old value, as for any place).
+- **A value given to `forget`**, below.
+- **Anything alive when the program ends by a panic or `os.exit`**: Kl
+  doesn't unwind, so nothing runs at a panic.
+- **An `os.File`**: it has no `Drop` yet, so `close` it (chapter 13).
+
+### Lists and trees
+
+Dropping a list, a type with one `box` of its own type (`Node`'s `next`), is
+a loop, so a long list needs no stack. A tree, with more than one, is
+dropped by recursion: one call for each level, so its depth is the tree's
+height. That is a long chain only for a very unbalanced tree, but on bare
+metal, whose stack is small (chapter 17), it is worth knowing.
 
 ## take, swap and clone
 
 An owner can't move out of an element of an array, out of what a view
-points to, or out of a top-level variable: that would leave a hole the
-compiler can't follow. Three built-ins do what is needed instead:
+points to, out of a top-level variable, or out of a value whose type has a
+`Drop`: that would leave a hole the compiler can't follow. Three built-ins
+do what is needed instead:
 
 - `take(&place)` moves the value out and leaves the empty value in its
   place (`null`, `[]`, an empty String, zero);
@@ -419,12 +593,7 @@ fn main() {
     append(&b, "second");
     swap(&a, &b);
     print(a, " ", b, "\n");
-    free(a);
-    free(b);
-    free(s.name);
-    free(s.data);
-    free(slots);
-}
+}                                        // b, a, s, slots are dropped
 ```
 ```text output
 first 0
@@ -445,14 +614,34 @@ fn main() {
 error: cannot move this String out of an element of an array
 ```
 
-## drop: freeing everything an owner owns
+## Releasing early: free, drop and defer
 
-`free` is shallow: `free(s)` frees the one block `s` owns, and what the
-block points to stays (the loop in the linked list above frees each node
-for that reason). `drop(x)` is its deep form: it takes any value by move
-and frees everything the value owns, depth first, in declaration order: a
-struct's fields, a tuple's or an array's elements, the live variant of an
-enum, each String and `[dyn]` array, and the target of each `box`. Views
+The automatic drop is at the end of a scope. When memory should go back
+sooner (a big buffer before a long computation, a loop that runs for the
+whole program), release it by hand. Each of these *moves* the owner, so the
+automatic drop then finds nothing to do.
+
+**`free(x)`** gives back the one block `x` owns, and nothing it points to
+(it is shallow): the loop over a linked list that frees each node, and
+leaves the rest of the list to the next turn, is its use. `free(null)` does
+nothing. `free` moves, so a second `free` is an error, and so is one that
+might happen twice: the compiler follows every way through `if`, `match`,
+loops, `break` and `return`.
+
+```kl fail
+fn main() {
+    var buf = alloc([]u8, 16);
+    if buf.len > 8 { free(buf); }
+    free(buf);
+}
+```
+```text error
+error: `buf` is freed here, but it may have been freed
+```
+
+**`drop(x)`** is the deep form, the same drop a scope's end does, at a place
+of your choosing: it takes any value by move and frees everything the value
+owns, depth first, in declaration order, running each `Drop` first. Views
 and raw pointers own nothing and aren't followed.
 
 ```kl flags="--leak-check"
@@ -463,31 +652,77 @@ fn main() {
     append(&s.tags, format("a"), format("b"));
     print(s.name, " ", s.tags.len, "\n");
     drop(s);                     // the name, the data, each tag, the array
+    print("released\n");
 }
 ```
 ```text output
 first 2
+released
 ```
 ```text stderr
 leak check: 0 allocations outstanding (5 allocated, 5 freed)
 ```
 
-`drop(x)` moves `x`, as `free` does, and `defer drop(x);` works as `defer
-free(x);` does. Nothing is dropped unless you call `drop`: there is no
-drop at the end of a scope, and `free` stays shallow, so every program
-above means what it did. `drop` of a view or a raw pointer is an error
-(a view owns nothing; `free` a raw pointer in `unsafe`), and of a value
-that owns nothing, an `i64`, a warning that it does nothing.
+`drop` of a view or a raw pointer is an error (a view owns nothing; `free` a
+raw pointer in `unsafe`), and of a value that owns nothing, an `i64`, a
+warning that it does nothing.
+
+**`defer stmt;`** runs `stmt` when the enclosing block is left, last
+deferred first. That includes `return`, `break` and `continue`. It is for
+what no drop does for you: printing, restoring a register, closing an
+`os.File` (chapter 13), and `defer free(x);` or `defer drop(x);` is fine
+too:
+
+```kl
+fn main() {
+    defer print("last\n");
+    for i in 0..2 {
+        defer print("end of iteration ", i, "\n");
+        print("iteration ", i, "\n");
+    }
+    let v = { defer print("block done\n"); 5 };
+    print("v = ", v, "\n");
+}
+```
+```text output
+iteration 0
+end of iteration 0
+iteration 1
+end of iteration 1
+block done
+v = 5
+last
+```
+
+A `return` value or a block's value is worked out *before* the deferred
+statements run. A panic doesn't run them: the process exits. A `defer` that
+uses a value uses it when its block ends, so moving the value before that
+is an error:
+
+```kl fail
+fn consume(xs: [dyn]i64) {}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    defer free(xs);
+    consume(xs);
+}
+```
+```text error
+error: cannot move `xs` here: a deferred statement uses it when the block ends
+```
+
+### Drop: cleanup of your own
 
 A type can add cleanup of its own, for what the language can't see (a
 handle, memory behind a raw pointer): `impl Drop for T` with `fn
-drop(var self)` runs first, when `drop(x)` reaches a value of `T`, and
-then the parts are freed. Two rules, both explained in chapter 11:
-a `Drop` is never run on the *zero value* (all bytes zero: what `take` and
-`alloc` leave behind, so an element emptied with `take` isn't cleaned up
-twice), and a type with a `Drop` is an owner, so it moves, and a copy can't
-be dropped twice (nor is it `Clone` unless you write an `impl Clone`, which
-makes a copy its `drop` can clean up):
+drop(var self)` runs first, when a value of `T` is dropped (by a scope's
+end, an assignment or `drop(x)`), and then the parts are freed. Two rules,
+both explained in chapter 11: a `Drop` is never run on the *zero value* (all
+bytes zero: what `take` and `alloc` leave behind, so an element emptied with
+`take` isn't cleaned up twice), and a type with a `Drop` is an owner, so it
+moves, and a copy can't be dropped twice (nor is it `Clone` unless you write
+an `impl Clone`, which makes a copy its `drop` can clean up):
 
 ```kl fail
 struct Conn { id: i64 }
@@ -502,11 +737,34 @@ fn main() {
     let a = Conn { id: 1 };
     let b = a;
     print(a.id, "\n");
-    drop(b);
 }
 ```
 ```text error
 error: `a.id` is used here, but `a` was moved
+```
+
+The `Drop` runs on the whole value, so a part of it can't be moved out
+first (Rust's E0509). Take it with `take` or `swap`, which leave the empty
+value for the `Drop` to see:
+
+```kl fail
+struct Log { name: String }
+
+impl Drop for Log {
+    fn drop(var self) {
+        print("closing ", self.name, "\n");
+    }
+}
+
+fn main() {
+    let g = Log { name: format("x") };
+    let n = g.name;
+    print(n, "\n");
+}
+```
+```text error
+error: cannot move `g.name` out of `g`: `Log` has a `Drop`, which runs on the whole `Log` when `g` is dropped
+help: take it out with `take(&g.name)`, which leaves the empty value for the `Drop` to see, or `swap` it
 ```
 
 ## Views
@@ -588,8 +846,6 @@ fn main() {
     append(&s, "hey");
     print(total(xs), "\n");              // lends a []const i64
     shout(s);                            // lends a str
-    free(xs);
-    free(s);
 }
 ```
 ```text output
@@ -608,7 +864,6 @@ and a pointer to one of them would point into freed memory.
 ```kl fail
 fn main() {
     var xs: [dyn]i64 = [];
-    defer free(xs);
     append(&xs, 1, 2, 3);
     let first = &xs[0];
     append(&xs, 4, 5);                   // may move the elements
@@ -635,7 +890,6 @@ fn main() {
     append(&xs, xs.len);                 // reads xs before writing it
     let at = 0;                          // an index
     print(xs[at], " ", xs.len, "\n");
-    free(xs);
 }
 ```
 ```text output
@@ -674,6 +928,66 @@ The details:
   payload's data, and later arms see it as it now is.
 - An index or a slice reads what it indexes first: `v[{ v = w; 0 }..]`
   slices the value `v` had before the bound ran.
+
+### Views and drops
+
+A drop frees what a variable owns, so it is a write like `free`: a view of
+the variable can't be in use after it. This is the same rule, at the end of
+a block, and it refuses a view that would outlive what it views:
+
+```kl fail
+fn main() {
+    var kept: str = "";
+    {
+        let s = format("inner ", 1);
+        kept = s[..];
+    }
+    print(kept, "\n");
+}
+```
+```text error
+error: `s` is dropped here, at the end of its block, while a view of it is in use
+note: the view is taken here
+note: and used here, later
+help: a view can't outlive what it views: declare `s` in the block where the view is used, or copy out what you need
+```
+
+The same goes for the end of a `match` arm (a binding's view used after the
+arm), and for a temporary (above): "this temporary (a `String`) is dropped
+at the end of the statement while a view of it is in use", whose help is to
+keep it in a variable.
+
+A drop that runs a user `Drop` is also a call, and a `Drop` can do
+anything, even grow what a top-level variable owns. So a view of a top-level
+variable's heap memory can't be in use across a drop of a value whose type
+has a `Drop`, as it can't across a call:
+
+```kl fail
+var LOG: [dyn]i64 = [];
+
+struct Guard { id: i64 }
+
+impl Drop for Guard {
+    fn drop(var self) {
+        append(&LOG, self.id);
+    }
+}
+
+fn main() {
+    append(&LOG, 1);
+    let first = &LOG[0];
+    {
+        let g = Guard { id: 7 };
+    }
+    print(*first, "\n");
+}
+```
+```text error
+error: a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here, at the end of its block
+note: the view is taken here
+note: and used here, after the call
+```
+
 
 ## Returning views: the one-input rule
 
@@ -737,9 +1051,15 @@ error: `first` returns a view of `copy`, a local variable, which is gone when `f
 
 `match` on a value the function owns moves its owners into the bindings;
 on one reached through a view (`match *e`) it binds views of them. Chapter
-7's expression tree does both: `eval(e: *const Expr)` reads a tree through
-a view (its `box Expr` values are bound as `*const Expr`), and `release(e:
-box Expr)` takes the tree and frees it, moving each operand out.
+7's expression tree reads a tree through a view: `eval(e: *const Expr)`
+binds its `box Expr` values as `*const Expr`, and nothing moves.
+
+A binding by value is a variable of its arm: it is dropped at the arm's end
+unless the arm moves it. What the pattern leaves unbound is still the
+matched place's, and is dropped with it (a matched temporary, `match
+make() { ... }` or `f()?`, drops the rest at the arm's end). So `match opt
+{ Some(s) => free(s), None => {} }` and `match opt { Some(s) => print(s),
+None => {} }` both leave nothing behind.
 
 The same holds at any depth of a nested pattern (chapter 7): each name
 inside moves or borrows exactly what the explicit access to that part
@@ -779,8 +1099,6 @@ fn main() {
     let u = t;                      // t moves into u
     let (name, n) = u;              // u's String moves into name
     print(name, " ", n, "\n");
-    free(name);
-    free(text);
 }
 ```
 ```text output
@@ -814,7 +1132,6 @@ error: cannot free `text` while a read-only view of `text[..]` is in use
 A `str` a tuple holds is never static, even a literal's: it can't be stored
 in a struct's field or a global. And `&t.0` of a tuple holding views is an
 error, as `&` of a view is.
-
 ## Linked structures: indexes, then `unsafe`
 
 A list or tree whose nodes own their children is a `box` per child, as
@@ -843,7 +1160,6 @@ fn main() {
         i = l.nodes[i].prev;
     }
     print("\n");
-    free(l.nodes);
 }
 ```
 ```text output
@@ -886,12 +1202,7 @@ fn main() {
         p = unsafe { p.prev };
     }
     print("\n");
-    while head != null {                     // each node owns the next
-        let next = head.next;
-        free(head);
-        head = next;
-    }
-}
+}                                            // head is dropped: each node owns the next
 ```
 ```text output
 40 30 20 10 
@@ -902,6 +1213,80 @@ fn main() {
 
 An `unsafe` block that needs none of this gets a warning. Calling C is
 `unsafe` too, and raw pointers are how Kl holds memory C owns (chapter 15).
+
+### Raw pointers and `forget`
+
+A raw pointer is never dropped, and it doesn't stop its owner from being
+dropped. If a raw pointer is made from a local owner, and the owner is
+dropped at its scope's end, the pointer is left pointing at freed memory.
+klc can see the usual forms of this, and warns where the drop is:
+
+```kl
+fn main() {
+    let buf = alloc([]u8, 16);
+    let raw = buf as []raw u8;
+    print(raw.len, "\n");
+}
+```
+```text output
+16
+```
+```text warning
+warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+note: the raw pointer is made here
+help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+```
+
+Here nothing uses `raw` afterwards, so the warning is only a hint. When
+something does (a global holds the pointer, C keeps it), say that the
+memory is not to be given back, with **`forget(x)`**: it takes any owner by
+move and does nothing with it, so it is never dropped (Rust's
+`mem::forget`). Whatever holds the raw pointer is then the one to give it
+back, in `unsafe`:
+
+```kl flags="--leak-check"
+struct Slot { data: *raw u8, len: i64 }
+
+var KEPT: Slot = Slot { data: null, len: 0 };
+
+fn keep(buf: box []u8) {
+    KEPT = Slot { data: &buf[0] as *raw u8, len: buf.len };
+    forget(buf);                 // KEPT points at it, so it must stay alive
+}
+
+fn release() {
+    unsafe { free(KEPT.data); }
+    KEPT = Slot { data: null, len: 0 };
+}
+
+fn main() {
+    keep(alloc([]u8, 8));
+    print(KEPT.len, "\n");
+    release();
+}
+```
+```text output
+8
+```
+```text stderr
+leak check: 0 allocations outstanding (1 allocated, 1 freed)
+```
+
+The warning has two quick fixes in the editor ("insert `forget(buf);`" and
+"insert `drop(buf);`", chapter 21). It follows a raw pointer by how it is
+made, from the owner or a view of it; a pointer passed around some other way
+isn't followed, so the warning is a lint, and a checked build is what finds
+the use of freed memory. A raw pointer kept from a temporary (`let p =
+format("abc")[..] as []raw u8;`) is a warning too: the temporary is dropped
+at the end of the statement.
+
+The reverse conversion, `r as box T`, makes an owner, which is dropped at
+its scope's end like any other: it means "this memory is Kl's now". So a
+copy of an owner read through a raw pointer, which doesn't own its memory,
+must be given to `forget`. And **memory C allocated must never become a Kl
+owner**: dropping it would give it to Kl's `free`, which doesn't know it (a
+checked build panics, "free of memory that was not allocated"). Keep it raw
+and give it back with `c.free` (chapter 15).
 
 ### `unsafe fn`
 
@@ -941,32 +1326,48 @@ error: calling the unsafe fn `peek` needs an `unsafe` block
 
 `pub unsafe fn` works in a module like any `pub fn`. Library `c`'s
 `c.str` is one (chapter 15).
-
 ## What is left to run time
 
-The compiler doesn't make you free what you allocate: an owner that goes
-out of scope without being moved or freed is a leak, not an error. The leak
-checker finds them. Null pointers and indexes out of range are checked in
-every build (they panic). And `unsafe` code is checked by a checked build.
+The compiler doesn't check that memory goes back to the heap: it makes it
+go back, by dropping owners, and what it can't see is left to run time.
+That is leaks, null pointers and indexes out of range (checked in every
+build: they panic), and `unsafe` code (a checked build).
 
 ### The leak checker
 
 `klc run --leak-check` (also `klc build --leak-check`) counts every heap block
-allocated and freed, and reports at exit on stderr:
+allocated and freed, and reports at exit on stderr. A program that drops
+everything it owns reports nothing outstanding. What it still finds:
+
+- a value given to `forget`, which is never dropped;
+- what a shallow `free` left behind: `free(e)` of a struct gives back its
+  block, and not the Strings inside it;
+- what top-level variables hold at exit (they are never dropped);
+- whatever is alive when the program ends with a panic or `os.exit`;
+- memory behind raw pointers, and owners that point at each other (a cycle
+  through boxes: nothing can drop it first);
+- files that were opened and not `close`d (chapter 13).
 
 ```kl flags="--leak-check"
+struct Entry { key: String, tags: [dyn]String }
+
+var LAST: String = [];
+
 fn main() {
-    var p = alloc(i64);
-    *p = 5;
-    print(*p, "\n");
-    forget(p); // given up without being dropped: never freed
-}
+    var e = Entry { key: format("a"), tags: [] };
+    append(&e.tags, format("b"));
+    free(e.tags);                 // shallow: the String "b" inside leaks
+    LAST = format("kept");        // a top-level variable is never dropped
+    let t = format("gone");
+    forget(t);                    // given up without being dropped
+    print("done\n");
+}                                 // e.key is dropped here
 ```
 ```text output
-5
+done
 ```
 ```text stderr
-leak check: 1 allocations outstanding (1 allocated, 0 freed)
+leak check: 3 allocations outstanding (5 allocated, 2 freed)
 ```
 
 It reports on every target, including bare metal. Use it while developing.
@@ -1001,7 +1402,8 @@ use after free
 ```
 
 The message starts, like any panic, with `panic at FILE:LINE:COL:`, and the
-program exits with 101. A checked build catches:
+program exits with 101. A panic of an automatic drop says what was being
+dropped: `double free (dropping `b`)`. A checked build catches:
 
 | Panic | Cause |
 |---|---|
@@ -1032,9 +1434,32 @@ How it works, and what it costs:
   build too; the runtime updates its table with interrupts off.
 - Programs run about 2 to 7 times slower on the PC, more for code that
   follows many pointers.
+- It also reports a **live all-zero value** of a type with a `Drop` at its
+  automatic drop, where the `Drop` is skipped (chapter 11): ``klc checked:
+  a live `Indent` is all zero (dropping `a`) at f.kl:12:1, so its `drop`
+  doesn't run``.
 
-Use it for tests and while developing, as with `--leak-check`.
+Use it for tests and while developing, as with `--leak-check`. An owner
+made from a raw pointer is dropped like any other, so this program has two
+owners of one block, and its second drop is a double free:
 
+```kl flags="--checked" exit=101
+fn main() {
+    let a = alloc(i64);
+    let r = a as *raw i64;
+    let b = unsafe { r as box i64 };     // b owns it too
+    print("two owners\n");
+}
+```
+```text output
+two owners
+```
+```text warning
+warning: `a` is dropped here, freeing the memory a raw pointer was made from
+```
+```text stderr
+double free (dropping `a`)
+```
 ## Owners in generic code
 
 A generic function (chapter 10) checks its body once, for
@@ -1057,42 +1482,69 @@ require `T: Copy`, or copy it with `clone(x)` (with `T: Clone`)
 ```
 
 A generic body can't `free` a `T` (it may own nothing, and what it owns
-is freed by the code that knows the type), but it can `drop` one: `drop(x)`
-frees whatever this `T` owns (nothing, for an integer). A body that ends
-with a `T` it hasn't moved or dropped leaks it for an owner, as the same
-code written for a String would: klc warns where that happens ("`a` (a `T`)
-is dropped here without being moved"). Give it back to the caller, `drop`
-it, or require `T: Copy`.
+is freed by the code that knows the type), but it doesn't have to: a `T` it
+hasn't moved is dropped at its scope's end, as any owner is, and each
+instance drops what its type needs. `pick<String>` drops the String it
+doesn't return, and `pick<i64>` has no code for it at all:
+
+```kl flags="--leak-check"
+fn pick<T>(a: T, b: T, first: bool) -> T {
+    if first { a } else { b }
+}
+
+fn main() {
+    print(pick(format("x"), format("y"), false), "\n");
+    print(pick(1, 2, true), "\n");
+}
+```
+```text output
+y
+1
+```
+```text stderr
+leak check: 0 allocations outstanding (2 allocated, 2 freed)
+```
+
+`drop(x)` of a `T` releases it earlier, and nothing in the instance for an
+integer.
 
 ## The rules in brief
 
 For code without `unsafe`, the compiler guarantees:
 
 - no use of an owner after it moved or was freed, and no double free;
+- every owner is given back at the end of its scope, unless it was moved,
+  freed, dropped or given to `forget`;
 - no view that outlives what it views: a local, a function's frame, the
-  elements of an array that grew, memory that was freed or replaced;
+  elements of an array that grew, memory that was freed, dropped or
+  replaced;
 - no write through a view while another view of the same place is in use,
   and no read of a place while a writable view of it is.
 
-Left to run time: leaks (`--leak-check`), null and bounds (every build),
-and `unsafe` code (`--checked`, which catches its use after free, double
-free, stale views and dead frames, except a pointer into a returned frame
-once a later call's frame has covered that memory again). Interrupt
-handlers can't use the heap at all, for a reason chapter 18 explains.
+Left to run time: leaks of what was forgotten or can't be dropped
+(`--leak-check`), null and bounds (every build), and `unsafe` code
+(`--checked`, which catches its use after free, double free, stale views and
+dead frames, except a pointer into a returned frame once a later call's frame
+has covered that memory again). Interrupt handlers can't use the heap at
+all, for a reason chapter 18 explains, and a drop that frees memory is
+refused there too.
 
 ## Exercises
 
 1. Write a function `range(n: i64) -> [dyn]i64` that returns `0..n` in a
-   `[dyn]` array. Who frees it? Run with `--leak-check` and check that you
-   get 0 outstanding.
+   `[dyn]` array. Who drops it, and where? Run with `--leak-check` and check
+   that you get 0 outstanding.
 2. Build a `String` of the first ten squares separated by commas, and print
    it. *(Hint: separate by appending `", "` before every element except the
    first.)*
-3. In the linked-list example, move `let next = p.next;` after `free(p)`.
-   What does the compiler say, and why?
+3. At the end of the linked list's `main`, write `free(head);`. Run with
+   `--leak-check` and explain why the nodes after the first are outstanding.
+   Then write `drop(head);` instead.
 4. Write `fn longest(words: [dyn]String) -> str`. What does the compiler
    say? Change it to take `words: *const [dyn]String`, and explain why
    that works.
 5. Make the arena list's `push_back` keep a `*Node` to the old tail across
    the `append`. Read the error, and say what could go wrong at run time if
    it were allowed.
+6. In the `Noisy` example, add a `defer` between two of the `let`s and
+   predict the output before you run it.

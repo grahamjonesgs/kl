@@ -67,7 +67,13 @@ after the next boot.
   `r12`, where a debugger can read it.
 - **The heap** is the C library's `malloc` over the RAM after the program.
   `--leak-check` reports at the end, as on Linux, and `--checked` works too
-  (its stack is the 64 KiB at the top of RAM, above the heap).
+  (its stack is the 64 KiB at the top of RAM, above the heap). Owners are
+  dropped here as anywhere (chapter 6); a panic or `os.exit` drops nothing.
+- **The stack is small**, and a drop that recurses uses it. A list (one
+  `box` of its own type) is dropped in a loop, however long, but a tree is
+  dropped by recursion, a frame for each level, so its depth is the tree's
+  height: a deep, unbalanced tree can overflow the stack. Keep trees
+  shallow here, or take a deep one apart yourself in a loop with `take`.
 - **Start-up** shows its progress on the LEDs (`0x1111`, `0x2222`, `0x3333`,
   `0x4444`, then `0`) before `main` runs.
 - **Every register is available**, not just the Linux whitelist, and every
@@ -139,7 +145,6 @@ use uart;
 
 fn main() {
     var line: String = [];
-    defer free(line);
     loop {
         uart.puts("> ");
         uart.read_line(&line);

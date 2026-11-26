@@ -62,7 +62,10 @@ intrinsics (`use cpu;`); and a mock whose UART, timer and cache behave
 as the board's. And milestone **N**, floating point ("Floating point
 (N)" below): `f64`, software floating point on KlaussCPU, with Rust's
 literals, operators, `as`, methods and constants, printed and parsed
-exactly on every target.
+exactly on every target. And milestone **A**, automatic drop ("Automatic drop
+(A)" below): owners are dropped where their scope ends, as in Rust (RAII);
+`free`, `drop` and `defer` release memory earlier, and `forget` gives an
+owner up without dropping it.
 
 ```
 struct Point { x: i32, y: i32 }
@@ -82,14 +85,12 @@ fn main() {
     print("sum = ", sum(nums[..]), "\n");
 
     var names: [dyn]str = [];               // growable, on the heap
-    defer free(names);
     append(&names, "ada", "bob");
     var s: String = [];
-    defer free(s);
     append(&s, names.len, " names, first ", names[0]);
     print(s, "\n");
     assert_eq(names[..], ["ada", "bob"]);
-}
+}                                           // s and names are dropped here
 
 test fn adds() {                            // `klc test` runs it
     assert_eq(add(Point { x: 1, y: 1 }, Point { x: 2, y: 3 }), Point { x: 3, y: 4 });
@@ -254,10 +255,13 @@ below.) A slice of a `let` array is a `[]const T`, which can't write it.
 
 ### Memory (K2)
 
-Memory is managed by hand, with `defer` to keep it tidy. There is no
-garbage collector. (Milestone D added ownership and borrowing rules, which
-the compiler checks: "Ownership and borrowing" below. This section says
-how things work; that one what the compiler allows.)
+There is no garbage collector. Memory was managed by hand, with `defer`
+to keep it tidy, until milestone A: now an owner is dropped, and its memory
+given back, where its scope ends ("Automatic drop (A)" below), and `free`,
+`drop` and `defer` are ways to release it earlier. (Milestone D added
+ownership and borrowing rules, which the compiler checks: "Ownership and
+borrowing" below. This section says how things work; that one what the
+compiler allows.)
 
 **Pointers.**
 - `*T` is a pointer to a T. `&place` takes the address of a variable, a
@@ -283,8 +287,9 @@ how things work; that one what the compiler allows.)
   slice header).
 - Zero means 0, false, null, empty slices and strs, and empty `[dyn]T` and
   String, so every type has a valid zero value.
-- `free(x)` frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a
-  String; `free` of null (or of an empty `[dyn]`) does nothing. Freeing a
+- An owner is dropped, and its memory given back, where its scope ends
+  (A). `free(x)` frees one early: a `box T`, a `box []T`, a `[dyn]T` or a
+  String, shallowly; `free` of null (or of an empty `[dyn]`) does nothing. Freeing a
   view is an error; freeing twice and using freed memory are compile
   errors in safe code (D), and caught by a checked build (`--checked`,
   "Checked builds" below) in `unsafe` code.
@@ -304,7 +309,7 @@ at exit time, and it can't `return` or `break`/`continue` out of itself.
 
 ```
 let buf = alloc([]u8, 4096);
-defer free(buf);
+defer free(buf);        // frees it when the block ends; buf's own drop then finds it moved
 ```
 
 **Growable arrays `[dyn]T`.**
@@ -320,7 +325,7 @@ defer free(buf);
   and can be assigned. `xs[a..b]` is a `[]T` slice. `for x in xs` visits
   the elements present when the loop starts; the loop views `xs`, so the
   body can't append to it (D: loop over the indexes for that).
-- `free(xs)` frees the elements.
+- `free(xs)` frees the elements early (an array is dropped at its scope's end).
 - `append` evaluates all its values, in order, before it appends any.
   They may come from the array itself (`append(&a, a[0])`). (A String
   appended to itself is a compile error since D: `append(&s, s)` lends `s`
@@ -339,7 +344,8 @@ formatting.
   written as `print` writes it.
 - `s[..]` or `s[a..b]` is a `str` view. `s[i]` is a byte you can read and
   write. `s.len` and `s.cap` work as for `[dyn]T`.
-- `print(s)` prints it; `free(s)` frees it.
+- `print(s)` prints it; it is dropped at the end of its scope, or `free(s)`
+  frees it earlier.
 
 I chose a separate String type over a bare `[dyn]u8` because `append` on a
 `[dyn]u8` must add one byte per u8, while a builder should format integers
@@ -351,7 +357,10 @@ msg` on stderr and exits with status 101.
 **The leak checker.** `klc build --leak-check` (or `klc run
 --leak-check`) builds the runtime counting every heap block allocated and
 freed. At exit it reports on stderr:
-`leak check: 0 allocations outstanding (12 allocated, 12 freed)`.
+`leak check: 0 allocations outstanding (12 allocated, 12 freed)`. Since A
+it finds what is not dropped: a value given to `forget`, what a shallow
+`free` left, what top-level variables hold at exit, whatever is alive at a
+panic or `os.exit`, memory behind raw pointers, cycles, and open files.
 
 **Checked builds.** `klc build --checked` (or `klc run --checked`) makes
 a run-time checking build (2026-11-22; implies `--leak-check`); the
@@ -2564,8 +2573,8 @@ fn main() {
   `f.<i64>(...)` (Rust's `::<`).
 - **Ownership**: a `T` without `Copy` moves like an owner; a type argument
   is a storable type (no view, `()` or `!`); a body that drops a `T`
-  unmoved gets a warning (it leaks for an owner, and a generic body can't
-  free it). `match` through a view binds a `T` by address; the binding
+  unmoved got a warning (it leaked for an owner, and a generic body can't
+  free it), which A replaced by the drop itself. `match` through a view binds a `T` by address; the binding
   modes are written in the typed tree, so lowering never guesses them.
 - **Limits**: no `where`, defaults, const generics or generic constants;
   no generic `extern`/`export fn`, `main`, `test fn`, union, bitfields or
@@ -2669,15 +2678,17 @@ fn main() {
   `Drop` first; a `Drop` never runs on an all-zero value (what `take` and
   `alloc` leave); a type with a `Drop` is move-only, and `Clone` only by
   its own `impl Clone`; an `impl Drop` takes no bounds and is for every
-  instance. `free` stays shallow and nothing drops at the end of a scope. The drop warning (U) gained
-  the help line "`drop(x)` frees a value and everything it owns".
+  instance. `free` stays shallow. (W dropped nothing at the end of a scope;
+  A does: "Automatic drop (A)" below.) The drop warning (U) gained the help
+  line "`drop(x)` frees a value and everything it owns", and went with A.
 - **Not there**: generic traits, associated types and constants, `dyn`,
   `impl Trait` types, `where`, blanket impls, `unsafe trait`, a trait
   method on a `str` or any view, `drop` as a function value or method.
 - **Handlers and globals**: a user `Display`, `PartialEq`, `Clone` or trait
   method runs where the operation does, so the handler (no heap) and
   global-owner (no view of a top-level owner across the call) rules follow
-  the program's `impl`s; `drop` in a handler is heap use only for a type that owns memory.
+  the program's `impl`s; `drop` in a handler (by hand or automatic, A) is
+  heap use only for a type that owns memory.
 - **Tools**: the language server (hover, go to definition and
   implementation, completion, rename, references, quick fixes for missing
   methods, `use`, `derive`), `klc doc` (a section per trait, "The prelude"),
@@ -2709,8 +2720,8 @@ as listed here.
 - `klc doc` lists under each struct and enum, "Automatic", the prelude's
   traits it has without an `impl` (equality, `Clone`, `Debug`, `Display`,
   `Copy` where structural), as the checker decides them.
-- The drop warning (U's D23) has the quick fix its help names: `drop(x);`
-  at the body's end, before a `return` or a new value (in braces with a
+- The drop warning (U's D23; gone with A, which drops the value) had the
+  quick fix its help names: `drop(x);` at the body's end, before a `return` or a new value (in braces with a
   `match` arm's body), `drop(...)` around a discarded value, `drop` for
   `free` of a box; only where the result compiles with the warning gone.
 - tests/run/traits_names: names across modules (three `Point`s, two traits
@@ -2720,6 +2731,78 @@ as listed here.
 - A breakpoint on a function's name stops after its parameters are stored
   (the stores carry no location, as clang's): `frame variable *self`
   there is right. Only `-g` IR changes.
+
+### Automatic drop (A)
+
+Milestone A (the plan's §27, the guide's chapter 6): owners are
+dropped where their scope ends, in every program, with no attribute. The
+rest is as before: `free` is shallow, `drop(x)` is the deep early release,
+`defer free(x)` and `defer drop(x)` work as they did, and a program whose
+owners were all moved on every path has the same IR.
+
+```
+struct Entry { key: String, tags: [dyn]String }
+
+fn main() {
+    var e = Entry { key: format("a"), tags: [] };
+    append(&e.tags, format("b"));
+    print(e.key, " ", e.tags.len, "\n");
+}                                  // e is dropped here: key, tags, each tag
+```
+
+- **What is dropped**: owners (`box T`, `box []T`, `[dyn]T`, String, types
+  with a user `Drop`, and structs, tuples, enums and arrays holding one),
+  deeply, a `Drop` first (unless its bytes are all zero). Not dropped:
+  views, raw pointers, top-level variables (assigning one drops the old
+  value), a value given to `forget`, anything alive at a panic, `os.exit`
+  or a `-> !` call. `os.File` has no `Drop` yet: `close` it.
+- **Where**: a block's end, a loop body's each pass, a `match` arm's end,
+  `return`, `break`, `continue`, `?` and a `let ... else`'s else block, in
+  reverse order of declaration, interleaved with `defer`s by position;
+  parameters after the locals, the last first. A move cancels the drop (no
+  code at all when moved on every path); a partial move drops the rest;
+  assignment stores the new value, then drops the old one.
+- **Temporaries** are dropped at the end of their statement, with Rust
+  2024's scopes (an `if` or `while` condition, the right operand of `&&`
+  and `||`, a block's last expression, a `match` arm body and guard). A view
+  `let` of a temporary (`let w: str = format(...)`) keeps it alive to the
+  block's end; through a call it doesn't. `let _ = e` binds nothing.
+- **`forget(x)`** (Rust's `mem::forget`) gives an owner up without dropping
+  it. Of a view or a raw pointer it is an error, of a value that owns
+  nothing a warning.
+- **Errors**: a view in use after the drop of what it views (at a block's
+  end, an arm's end, a temporary's statement, an assignment), a view of a
+  top-level variable's heap memory in use across a drop that runs a user
+  `Drop`, a part moved out of a value whose type has a `Drop` (Rust's
+  E0509: use `take` or `swap`), and in an `every` or interrupt handler an
+  automatic drop that frees memory (one the analysis removed, a moved or
+  empty value, doesn't count).
+- **Warnings**: a local dropped after a raw pointer was made from it ("`buf`
+  is dropped here, freeing the memory a raw pointer was made from", with
+  the quick fixes "insert `forget(buf);`" and "insert `drop(buf);`"; it
+  follows a pointer by how it is made, not through the loans); a raw
+  pointer kept from a temporary; a literal that can make a live all-zero
+  value of a type with a `Drop`, whose `Drop` W's rule skips
+  (`#[allow(all_zero_drop)]` on the struct or enum silences it). A checked
+  build reports a live all-zero value at its automatic drop and names what
+  a drop was dropping in its panics (`double free (dropping `b`)`).
+- **Generic code**: a `T` not moved is dropped, as each instance needs; U's
+  warnings for it are gone.
+- **Lists and trees**: a type with one `box` of its own type is dropped in
+  a loop, a tree by recursion (depth = height, which matters on bare
+  metal's small stack).
+- **C**: no owner crosses to C. Memory C allocated must never become a Kl
+  owner (`as box T`): keep it raw and give it back with `c.free`.
+- **Tooling**: hover on a local says where it is dropped ("dropped at the
+  end of its block (line 14) and at the `return` on line 9", or "moved on
+  every path: never dropped automatically"); lldb's `next` stops on a closing
+  brace that drops, and `step` there goes over klc's `drop<T>` helper into
+  the program's `Drop`; `forget` has hover, signature help and completion;
+  the VS Code extension (0.8.0) highlights `drop` and `forget`.
+- **Known limitations**: the escape warning follows views only by their
+  form; a `let` pattern of several names drops its `_` parts at the
+  block's end; W's all-zero rule (Rust's semantics are left for later); a
+  tree's drop recurses.
 
 ### Not yet
 

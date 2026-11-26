@@ -350,9 +350,11 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 - A type argument is a type that can be stored: no view (`str`, `*T`,
   `[]T`), `()` or `!`.
 - A `T` without `Copy` moves, as an owner; a body knows nothing else of a
-  `T` (no fields, methods, `match`, `as`, `free`). A body that drops a `T`
-  unmoved, or frees a `box T` without moving its value out, gets a warning
-  (it leaks for an owner); a place `take` emptied may be assigned.
+  `T` (no fields, methods, `match`, `as`, `free`). A `T` a body hasn't moved
+  is dropped at its scope's end, as each instance needs (nothing for an
+  integer). A body that frees a `box T` without moving its value out gets a
+  warning (`free` is shallow: it leaks the `T` for an owner); a place `take`
+  emptied may be assigned.
 - A struct's or enum's parameters take no bounds (an `impl` or function
   says what it needs); one may be unused. An `impl` of a generic type is
   `impl<T, U> Name<T, U>` with each parameter once, in order; its bounds
@@ -530,6 +532,83 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
   A trait is `NAME.Trait` from another module; its `impl`s are in its module
   or its type's.
 
+## Drops
+
+Chapter 6 teaches this; here are the rules.
+
+**What is dropped.** An owner (`box T`, `box []T`, `[dyn]T`, `String`, a
+type with a `Drop`, and a struct, tuple, enum or array holding one) is
+dropped where its scope ends, the way `drop(x)` drops it: its `Drop` first
+(unless its bytes are all zero), then its parts in declaration order, each
+String, `[dyn]` array and box freed. Views and raw pointers own nothing and
+aren't followed. **Not dropped**: top-level variables (assigning one drops
+its old value), views, raw pointers, a value given to `forget`, and anything
+alive when the program ends by a panic, `os.exit` or a `-> !` call (Kl
+doesn't unwind). `os.File` has no `Drop` yet: `close` it.
+
+**Drop points.** A local holding an owner (a `let`, a `var`, a parameter, a
+by-value binding of a `match`, `if let` or `while let`) is dropped on every
+way out of its scope: the end of its block, `return`, `break`, `continue`,
+`?`, the diverging `else` of a `let ... else`, the end of a `match` arm,
+the end of a loop body each pass. Order: the reverse of declaration,
+interleaved with the block's `defer`s by position (a `defer` written after
+a `let` runs before that variable's drop); parameters after the body's
+locals, the last first; with shadowing, both locals live to the scope's end.
+A value that was moved is not dropped; one moved on some paths is dropped
+on the others; after a partial move the rest is dropped. Assignment (`place
+= v`, for any place) stores `v` and then drops the old value, unless it was
+moved or is known to be empty.
+
+**Temporaries.** A value that isn't a place (a call's result, `format(...)`,
+a literal) and isn't moved anywhere is dropped at the end of its
+**temporary scope**, in reverse order of creation: the enclosing statement,
+or, as in Rust 2024, an `if` or `while` condition (right after it is
+worked out), the right operand of `&&` or `||`, a block's last expression,
+a `match` arm's body, a `match` guard. A matched temporary's parts that no
+binding took are dropped at the end of the arm. A temporary owner made into
+a raw pointer (`alloc(u8) as *raw u8`) belongs to the pointer from then on:
+it isn't dropped.
+
+**Lifetime extension.** A `let` of a view type that borrows a temporary
+directly (`let w: str = format(...);`, a slice or a field of one, inside
+a tuple or as a block's last expression) keeps the temporary to the end of
+the block. Through a call (`let w = first_word(format(...));`) it doesn't:
+the String is dropped at the `;`, and using `w` later is an error.
+
+**`let _ = e`** binds nothing: `e` is worked out, a temporary is dropped at
+once, and a place (`let _ = x;`) is not moved and stays where it is.
+
+**`forget(x)`** gives an owner up without dropping it: the memory stays (it
+is a leak, which `--leak-check` reports, unless something else gives it
+back). It resolves as `drop` does: a local, parameter, item or import
+named `forget` hides it; it can't be a function value.
+
+**`#[allow(all_zero_drop)]`** on a struct or enum silences the all-zero
+warning for the type (chapter 11).
+
+**Errors.**
+
+| Message | What to do |
+|---|---|
+| `` `s` is dropped here, at the end of its block, while a view of it is in use `` (or "at the end of its `match` arm") | declare `s` in the block where the view is used, or copy out what you need |
+| `this temporary (a `String`) is dropped at the end of the statement while a view of it is in use` | keep it in a variable (`let s = ...;`) and use a view of that |
+| `a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here` | take the view after the drop, or use an index |
+| `` cannot move `g.name` out of `g`: `G` has a `Drop` `` (E0509) | `take(&g.name)` or `swap` |
+| `` the `every` handler drops `s` when the function returns (a `String`), and that frees memory `` | `forget(s)`, move it out, or keep it out of the handler |
+
+**Warnings.**
+
+| Message | What to do |
+|---|---|
+| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` | `forget(buf);` if something still uses the pointer, `drop(buf);` before it if not (both are quick fixes) |
+| `this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory` | keep the value in a variable |
+| `` this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value `` | a field that is non-zero in every value you make, or `#[allow(all_zero_drop)]` |
+
+A checked build also reports a live all-zero value at its drop (``klc
+checked: a live `T` is all zero (dropping `a`) at f.kl:12:1, so its `drop`
+doesn't run``), and names what a drop was dropping in its panics (`double
+free (dropping `b`)`).
+
 ## Built-in functions
 
 | Call | Does |
@@ -540,8 +619,9 @@ NAME.f(x)   NAME.CONST   NAME.Type   NAME.Type { f: v }   alloc(NAME.Type)   NAM
 | `assert_eq(a, b)`, `assert_ne(a, b)` | panics if `a != b` (`a == b`), printing both: `assertion failed: left == right`, `  left: ...`, ` right: ...`; each side evaluated once, nothing moved |
 | `alloc(T)` | a `box T`, the owner of a zeroed T |
 | `alloc([]T, n)` | a `box []T`, the owner of `n` zeroed elements |
-| `free(x)` | frees an owner: a `box T`, a `box []T`, a `[dyn]T` or a String (shallow: what it holds is not freed) |
-| `drop(x)` | moves any value and frees everything it owns, deeply, running each `Drop` first (chapter 11) |
+| `free(x)` | frees an owner early: a `box T`, a `box []T`, a `[dyn]T` or a String (shallow: what it holds is not freed) |
+| `drop(x)` | moves any value and drops it now: frees everything it owns, deeply, running each `Drop` first (chapters 6 and 11) |
+| `forget(x)` | moves any owner and does nothing with it: it is never dropped (Rust's `mem::forget`); an error for a view or a raw pointer, a warning for a value that owns nothing |
 | `append(&xs, a, ...)` | adds to a `[dyn]T`, or the text of any values (as `print` writes them) to a String |
 | `take(&x)` | moves the value out of `x`, leaving the empty value (null, `[]`, 0) |
 | `swap(&a, &b)` | exchanges two values of one type |
@@ -984,6 +1064,7 @@ error: mismatched types: expected [3]i64, found [2]i64
 | `cannot free `s`, a read-only slice` | free what `alloc` gave, not a read-only view of it |
 | `` `xs` is used here after it was moved `` | an owner moved (`let`, assignment, an argument, `free`): lend a view, `clone` it, or give it a new value |
 | `` `buf` is freed twice `` / `` may have been freed `` | free it on one path only |
+| `` `s` is dropped here, at the end of its block, while a view of it is in use `` | the view outlives its owner: declare `s` where the view is used, or copy out what you need (see "Drops") |
 | `cannot move this T out of an element of an array` (or of a view's target, or a global) | `take(&xs[i])`, `swap`, or `clone` |
 | `` cannot move `x` here: a deferred statement uses it `` | drop the `defer`, or `take(&x)` |
 | `cannot append to `xs` while a view of `xs[..]` is in use` | finish with the view first, or keep an index |
@@ -1132,12 +1213,22 @@ error: mismatched types: expected [3]i64, found [2]i64
   `<T as Trait>::f`, no `unsafe trait`, no `impl Trait` in a type. **No
   closures**: functions are plain values with no captured state, so
   `Option` and `Result` have no `map` or `and_then`.
-- **Deep drop** (chapter 11): no `drop` at the end of a scope (call `drop`
-  or `free`; `--leak-check` finds what isn't), `free` is shallow, a `Drop`
-  is skipped on an all-zero value (a live value that is all zero leaks:
-  give the type a flag field, like `os.File`'s `open`), `x.drop()` and
-  `drop` as a function value are errors, a long chain of `box`es is dropped
-  by recursion, `Drop` can't be a bound, an `impl Drop` takes no bounds (it
+- **Drops** (chapters 6 and 11): `free` is shallow; a `Drop` is skipped on
+  an all-zero value (Rust runs it: a live value that is all zero has its
+  cleanup skipped, which klc warns of at the literal that can make one;
+  give the type a flag field, like `os.File`'s `open`, or
+  `#[allow(all_zero_drop)]`; Rust's semantics are left for later); `os.File`
+  has no `Drop`, so a dropped file isn't closed; a list is dropped in a
+  loop, but a tree by recursion, one frame for each level of its height
+  (small on bare metal); a `let` pattern of several names (`let (a, _) =
+  pair;`) drops its `_` parts at the block's end, not the `let`'s (Rust
+  drops them at once; observable only through a `Drop`'s order); the escape
+  warning (a raw pointer made from an owner that is then dropped) follows
+  views only by their form (a raw pointer made from a place rooted at a
+  local, from a view the `let` borrowed so, or an argument of a function
+  that returns one), not through a view passed around in other ways, and
+  its quick fixes are offered only where they compile as written; `x.drop()`
+  and `drop` as a function value are errors, `Drop` can't be a bound, an `impl Drop` takes no bounds (it
   is for every instance), a type with a `Drop` isn't `Clone` unless it has
   an `impl Clone`, and no trait method crosses to C.
   `fmt` returns nothing and has no widths or flags; no view of a
@@ -1162,11 +1253,8 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Methods** (chapter 8): no inherent methods on built-in types (`str`,
   slices, `[dyn]T`, String, integers; f64 has Rust's own; traits give them
   methods), no `impl` of another module's type, no `var self: Self` (copy
-  the value into a `var`). A
-  method called on a temporary that owns memory (`make_stack().len()`)
-  leaks it, as passing such a temporary to any function does. A method
-  nothing calls isn't in the compiled program, so a debugger can't stop in
-  it.
+  the value into a `var`). A method nothing calls isn't in the compiled
+  program, so a debugger can't stop in it.
 - **Printing has no format strings**, widths or bases (`fmt` has widths
   and bases); `<` and the other orderings compare integers, `bool`,
   strings, slices and arrays of integers, and the structs and enums that
@@ -1217,8 +1305,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   one place (`swap(&xs[i], &xs[j])` is an error: use a temporary), a view of
   a global owner can't be held across any call, `for` can't bind owning
   elements, and a view a function returns borrows all of its argument.
-- **Leaks aren't compile errors**: an owner dropped without `free` is reported
-  by `--leak-check` at exit. **`unsafe` code isn't checked** by the compiler;
+- **Leaks aren't compile errors**: what is forgotten (`forget`), freed
+  shallowly, held by a top-level variable at exit, alive at a panic or
+  `os.exit`, behind a raw pointer or in a cycle is reported by `--leak-check`
+  at exit. **`unsafe` code isn't checked** by the compiler;
   a checked build (`--checked`) checks it when it runs, except a pointer into
   a returned frame whose memory a later call's frame has taken over.
 - **Interrupt handlers** exist only on bare metal. Under Linux, only
