@@ -12497,7 +12497,9 @@ The 3,270-build comparison rerun at A18: none refused; IR as at A17
 (changed from A's only in unsafe_list and the guide's chapter 6 L869, M1:
 NB1's, M3-r's and NM1's rewrite changes no program of main); diagnostics
 A's everywhere but main's tests/checked/paths.kl (five builds), which
-gains M1-b's warning at its case 12.
+gains M1-b's warning at its case 12. Tests at A19: `cargo test`
+6053/6053 and 131 unit tests, debug and release; editors/vscode-test 62
++ 13 + 53.
 
 **Decided by Claude, for Graham to review:**
 
