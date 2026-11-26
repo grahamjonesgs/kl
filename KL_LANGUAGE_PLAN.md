@@ -10463,8 +10463,8 @@ automatic" (§25.18 WD7). Graham's decisions, fixed:
   (freed, dropped, returned, stored) on every path keeps its IR hash
   (tests/ir.sums); any other IR change must be an inserted drop fixing a
   leak, listed per program. The output and exit status of every program
-  whose leak check is clean today stay the same. (Reworded after the core verification, decided by Claude, for Graham to
-  review: the output and exit status stay the same for every program
+  whose leak check is clean today stay the same. (Reworded after the core verification, decided by Claude, approved by Graham
+  on 2026-11-26: the output and exit status stay the same for every program
   whose leak check is clean today *and* whose values with a user `Drop`
   are all moved or dropped explicitly. A `Drop` value never dropped on
   main now runs its `drop`, which is RAII's point; such a program's leak
@@ -10494,7 +10494,8 @@ scan was rerun with the review's rules modelled (§27.7). **One decision
 departs from the letter of Graham's fixed list** and is marked for his
 review rather than settled: AD3, the governing rule's second half read as
 "inserted drops only" (about 48 leak-free programs change IR by drops
-that fix nothing at run time, each listed, none changing behaviour).
+that fix nothing at run time, each listed, none changing behaviour). Graham approved
+it, with every other decision of §27, on 2026-11-26.
 
 ### 27.1 What A adds, in one program
 
@@ -11356,8 +11357,8 @@ inserted drop fixing a leak") holds for the first three kinds and the
 nothing *at run time* (the value is empty there, or the point is never
 reached), which no static analysis can tell from a leak without running
 the program. They are listed per program with their reason, and the
-behaviour (output, exit status) is unchanged for all of them (AD3, for
-Graham to review). Library code: os.File's `read_line` and `read_rest`
+behaviour (output, exit status) is unchanged for all of them (AD3, approved by Graham
+on 2026-11-26). Library code: os.File's `read_line` and `read_rest`
 assign `self.ahead = alloc(...)` when the buffer has no length, which is
 null there at run time but not provably (`.len == 0` isn't emptiness), so
 the programs that read a File by lines (os_files, os_file_empty, the
@@ -11803,7 +11804,7 @@ point, as the `free` they replace did.
   Graham to choose (§27.4.1 is A's interim).
 - Inlay hints for drop points (AD17).
 
-### 27.16 Decisions (decided by Claude, for Graham to review)
+### 27.16 Decisions (decided by Claude, approved by Graham on 2026-11-26)
 
 Revised after the design review (§27.17): AD1, AD3, AD5, AD7 and AD21
 changed; AD30–AD39 are new.
@@ -11981,7 +11982,7 @@ changed; AD30–AD39 are new.
   `drop<T>` helper into the program's `Drop` when the type has one (its
   code has lines, as a call's callee), and to the next line otherwise.
 
-Decided while building (A1–A8), by Claude, for Graham to review (each
+Decided while building (A1–A8), by Claude, approved by Graham on 2026-11-26 (each
 where the design was incomplete or the build showed a better choice):
 
 - **AD40. A `let` pattern with several names** keeps the value in the
@@ -12071,8 +12072,8 @@ and where the design changed:
   a live all-zero value of a `Drop` type, with its precise test and
   `#[allow(all_zero_drop)]`, firing on 7 programs of the repository
   (§27.4.1, AD30); and a checked-build report at the automatic drop of a
-  live all-zero value (§27.4.1, AD31). Both decided by Claude, for Graham
-  to review.
+  live all-zero value (§27.4.1, AD31). Both decided by Claude, approved by Graham
+  on 2026-11-26.
 - **M2** (a method's temporary receiver is a hidden *block* local, so
   natural code was refused and the order wasn't Rust's): **fixed**. Such
   hidden locals are temporaries of the enclosing temporary scope
@@ -12107,8 +12108,8 @@ and where the design changed:
 - **m7** (checked reports at a `}` don't say which owner): **fixed**.
   `kl_dropping` names it (§27.8, AD38).
 - **m8** (AD3 changes a fixed decision): **kept** as AD3 per the
-  supervisor's ruling, now flagged at the top of §27 as a departure for
-  Graham to review.
+  supervisor's ruling, now flagged at the top of §27 as a departure approved by Graham
+  on 2026-11-26.
 - **n1** (the cost against Rust's flags was overstated): **reworded**
   (§27.4 "Cost").
 - **n2** (`let _ = e` of a non-owning value must keep today's lowering):
@@ -12149,7 +12150,7 @@ Design written (A0, 58939f1) and revised after its review (A0b, e237454).
   section, OPEN_ITEMS. **A8**: the check below, the kits.
 
 What the build showed that the design didn't say is in §27.16 (AD40–AD50,
-for Graham to review) and below.
+approved by Graham on 2026-11-26) and below.
 
 **Tests.** `cargo test` 5841/5841 and 129 unit tests, debug and release (A4);
 editors/vscode-test 53/53. New: tests/run/autodrop_basic (every exit form;
@@ -12345,7 +12346,7 @@ are in ~/.cache/kl-autodrop-tmp/fix/ (*.rs).
   tests/run/autodrop_live_flags.kl compares the merged output of checked
   builds. (Kept when T1's rescope was reverted.)
 - **T1 (NIT), the `if let` scrutinee's temporaries**: **declined**
-  (AD55, decided by Claude, for Graham to review; the supervisor's ruling
+  (AD55, decided by Claude, approved by Graham on 2026-11-26; the supervisor's ruling
   under the governing rule). Rust 2024 drops them before the `else` block,
   and at the end of the then block; that refuses programs main accepts (a
   then value viewing one: `print(if let Some(w) = first(format(..)) { w }
@@ -12359,7 +12360,7 @@ are in ~/.cache/kl-autodrop-tmp/fix/ (*.rs).
   tests/run/autodrop_raw_temp.kl (every owner kind, kept in a local and a
   global, given back as an owner again).
 
-**Decided by Claude, for Graham to review:**
+**Decided by Claude, approved by Graham on 2026-11-26:**
 
 - **AD51. A store through a raw pointer drops no old value** (Rust's
   `*r = v` drops; its `ptr::write` doesn't): Kl's unsafe idiom writes into
@@ -12553,7 +12554,7 @@ main's, and it passed 30 of 30 when rerun on the board; a timing race in
 the test, its 5 ms timer firing before the first print. Flaky, not A's.)
 Merged 1f670af (2026-11-26).
 
-**Decided by Claude, for Graham to review:**
+**Decided by Claude, approved by Graham on 2026-11-26:**
 
 - **AD58. A warning at a writable view of owning memory made from a raw
   pointer** (Rust's rule for the view's stores kept): the alternatives
@@ -12598,8 +12599,8 @@ it was; the escape warning and the docs only).
   - A view local's owners (`view_roots`) are updated at an assignment:
     replaced when the assignment is at the depth of blocks of its `let`
     (it happens on every path from there), added to when it is in a block
-    within (on some paths: both may be viewed). *Decided by Claude, for
-    Graham to review*: a flow-insensitive approximation, as AD43's "by
+    within (on some paths: both may be viewed). *Decided by Claude, approved by Graham
+    on 2026-11-26*: a flow-insensitive approximation, as AD43's "by
     their form" is; the loans would be exact.
   - `roots_of` (borrow.rs) follows, beside the forms it had, a view local's
     owners, a block's, `if`'s or `match`'s value, and a call returning a
@@ -12611,7 +12612,7 @@ it was; the escape warning and the docs only).
     fixed point by recursion (a recursive cycle adds nothing more). A call
     of a function value returning a raw pointer is an escape of every view
     argument, as a C function's is (AD36).
-  - *Decided by Claude, for Graham to review*: what a C function or a
+  - *Decided by Claude, approved by Graham on 2026-11-26*: what a C function or a
     function value is given counts by its form only, not through a call
     that returned the view: `strdup(c.ptr(name))` (chapter 15's example)
     copies, and following `c.ptr` made it a false positive (the full suite
@@ -12677,14 +12678,14 @@ it was; the escape warning and the docs only).
   raw pointer: a double free). Each with its fix, checked against main's
   klc (edd4826, which accepts each) and this one. Lending an
   `if`/`match`/block value, accepted again by the core fix (M3), isn't
-  listed. *Decided by Claude, for Graham to review*: these refusals are
+  listed. *Decided by Claude, approved by Graham on 2026-11-26*: these refusals are
   what RAII's soundness needs; Rust refuses each.
 - **MINOR 7** (lldb `step` at a dropping brace): documented, the same in
   chapter 21, README and kl_lldb.py's comment: `step` stops in the `Drop`
   of a local whose own type has one; a `Drop` run for a part (a field, a
   payload, an element, a box's value) may be stepped over, differently on
   the PC and bare metal; a breakpoint on `Drop<T>.drop` always stops.
-  *Decided by Claude, for Graham to review*: not changed in the code. The
+  *Decided by Claude, approved by Graham on 2026-11-26*: not changed in the code. The
   helpers' debug information (no step-avoid, `artificial`, line 0) is IR
   of every `-g` build, which this branch was not to change, and lldb's
   stepping through line-0 code is its own heuristic, no surer.
@@ -12694,7 +12695,7 @@ it was; the escape warning and the docs only).
   `completion_allow_all_zero_drop`; chapter 21.
 - **NIT 10** (`alloc(T)` of a `Drop` type is all zero, silently):
   documented (`alloc`'s built-in text, chapters 6, 11, 20's Known
-  limitations, README). *Decided by Claude, for Graham to review*: no
+  limitations, README). *Decided by Claude, approved by Graham on 2026-11-26*: no
   warning, since `alloc` then a field's value is the ordinary way to fill
   a box, and a warning at each `alloc` of such a type would fire on most
   of them; Rust has no zeroed `Box::new`.
