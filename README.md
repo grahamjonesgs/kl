@@ -2761,12 +2761,18 @@ fn main() {
   reverse order of declaration, interleaved with `defer`s by position;
   parameters after the locals, the last first. A move cancels the drop (no
   code at all when moved on every path); a partial move drops the rest;
-  assignment stores the new value, then drops the old one.
+  assignment stores the new value, then drops the old one, except through
+  a raw pointer (`*r = v` drops nothing, as Rust's `ptr::write`). A value
+  moved as an operand is dropped at an exit a later operand takes (`f(x,
+  g()?)`).
 - **Temporaries** are dropped at the end of their statement, with Rust
   2024's scopes (an `if` or `while` condition, the right operand of `&&`
-  and `||`, a block's last expression, a `match` arm body and guard). A view
-  `let` of a temporary (`let w: str = format(...)`) keeps it alive to the
-  block's end; through a call it doesn't. `let _ = e` binds nothing.
+  and `||`, a block's last expression, a `match` arm body and guard, an
+  `if let`, whose scrutinee's temporaries are dropped before its `else`).
+  An owner an `if`, `match` or block lends as its value lives to the end
+  of the statement. A view `let` of a temporary (`let w: str =
+  format(...)`, also through `if`/`match`/block values) keeps it alive to
+  the block's end; through a call it doesn't. `let _ = e` binds nothing.
 - **`forget(x)`** (Rust's `mem::forget`) gives an owner up without dropping
   it. Of a view or a raw pointer it is an error, of a value that owns
   nothing a warning.
@@ -2788,9 +2794,11 @@ fn main() {
   a drop was dropping in its panics (`double free (dropping `b`)`).
 - **Generic code**: a `T` not moved is dropped, as each instance needs; U's
   warnings for it are gone.
-- **Lists and trees**: a type with one `box` of its own type is dropped in
-  a loop, a tree by recursion (depth = height, which matters on bare
-  metal's small stack).
+- **Lists and trees**: a type with one `box` of its own type (directly, or
+  through a struct, an enum's value or an `Option` in a field) is dropped in
+  a loop when that box is the last owning part of each node, which keeps
+  the declaration order; otherwise, and for a tree, by recursion (depth =
+  height or length, which matters on bare metal's small stack).
 - **C**: no owner crosses to C. Memory C allocated must never become a Kl
   owner (`as box T`): keep it raw and give it back with `c.free`.
 - **Tooling**: hover on a local says where it is dropped ("dropped at the
@@ -2802,7 +2810,8 @@ fn main() {
 - **Known limitations**: the escape warning follows views only by their
   form; a `let` pattern of several names drops its `_` parts at the
   block's end; W's all-zero rule (Rust's semantics are left for later); a
-  tree's drop recurses.
+  tree's drop recurses, and so does a list's whose box isn't its last
+  owning part.
 
 ### Not yet
 

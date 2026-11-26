@@ -552,6 +552,44 @@ Kl
 9
 ```
 
+A Kl value can live in C's memory too: `*r = v` stores it, through a raw
+pointer `r`. A store through a raw pointer (`*r = v`, `(*r).f = v`,
+`xs[i] = v` of a `[]raw T`) doesn't drop what was there before, as
+Rust's `ptr::write`: memory from `malloc` holds no value, only bytes. The
+value stored is the program's from then on: take it out (`take(&*r)`,
+which leaves the empty value) to drop it, before the memory goes back to
+C. To replace a value that is there, take the old one out first:
+`take(&*r);` alone drops it at the `;`.
+
+```kl targets=x86,linux,baremetal flags="--leak-check"
+use c;
+
+struct Entry {
+    id: i64,
+    name: String,
+}
+
+fn main() {
+    unsafe {
+        let e = c.malloc(size_of(Entry)) as *raw Entry;
+        *e = Entry { id: 1, name: format("first") };   // nothing dropped
+        print((*e).id, " ", (*e).name, "\n");
+        take(&(*e).name);                              // the old name dropped
+        (*e).name = format("second");
+        print((*e).id, " ", (*e).name, "\n");
+        take(&*e);                                     // the Entry dropped
+        c.free(e as *raw u8);
+    }
+}
+```
+```text output
+1 first
+1 second
+```
+```text stderr
+leak check: 0 allocations outstanding
+```
+
 ## C strings: `use c;`
 
 klc's library `c` (lib/c.kl) has what C strings need:

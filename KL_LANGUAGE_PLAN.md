@@ -11964,7 +11964,8 @@ changed; AD30–AD39 are new.
   copy read through a raw pointer is named in the guide, not followed.
 - **AD37. A list-shaped type drops in a loop** (exactly one
   self-referential owning part; the review's m6); trees keep W's
-  recursion, so no recorded IR changes.
+  recursion, so no recorded IR changes. **Revised** (§27.19, M2, AD52):
+  only when the loop keeps the recursion's order.
 - **AD38. Checked builds name what an automatic drop was dropping** in
   their panics (`kl_dropping`, the review's m7); checked IR only.
 - **AD39. lldb steps over the drop helpers** (kl_lldb.py's
@@ -11993,7 +11994,10 @@ where the design was incomplete or the build showed a better choice):
   borrow.rs's graph (the deferred statements before it, as the code
   runs): a returned view of a local or temporary is D4's error alone.
   Only the order of the graph's events, not of the code, which runs each
-  scope's deferred statements and drops interleaved.
+  scope's deferred statements and drops interleaved. **Revised** after
+  the core review (§27.19, B1): that order let a `defer` read a dropped
+  local; the graph now runs them interleaved, as the code does, and then
+  the returned view's use, whose duplicate is AD41's.
 - **AD43. The escape warning follows views by their form**: a raw pointer
   made from a place rooted at a local (through `&`, fields, elements,
   boxes, slices), from a view local whose `let` borrowed one so, or from
@@ -12232,3 +12236,158 @@ their form, not the loans (AD43); its fixes aren't offered before an
 assignment; the checked report doesn't test a type whose zero test needs
 a loop (AD45); a `let` pattern of several names drops its `_` parts at
 the block's end (AD40). Every other item of §27.12 is built.
+
+### 27.19 The review's fixes
+
+Two independent reviews of A as built (10edfa8), 2026-11-26: the core
+review (soundness and code generation,
+~/.cache/kl-autodrop-review/built/core.md, repros in .../core/repro/: 1
+BLOCKER, 4 MAJOR, 1 MINOR, 1 NIT) and the tools review (tooling and
+docs, .../tools.md). This part is the core review's fixes, with the
+tools review's D2 and MINOR 8 (code in the core's area); the tools
+review's other findings are fixed separately (their part follows). Each
+fix has regression tests: the review's repros, with the output of a
+Rust twin compiled by rustc (edition 2024) where Rust applies; the twins
+are in ~/.cache/kl-autodrop-tmp/fix/ (*.rs).
+
+- **B1 (BLOCKER), a `defer` reading a dropped local**: at a `return` (so
+  at `?`) and the body's end, borrow.rs ran every frame's deferred
+  statements, then the returned view's use, then every drop (AD42), while
+  the code interleaves them by position: `defer print(v); let s =
+  format(..); v = s;` was accepted and read freed memory; a view of a
+  global's heap could live across a user `Drop` the same way. **Fixed**
+  (A8): every exit runs the frames in code order (`Phase` is gone), and
+  the returned view's use comes after them all; its duplicate of D4's
+  error is dropped by AD41's rule (one error per loan), so no tests/fail
+  output changed. The review's four repros are in
+  tests/fail/autodrop_views.kl.
+- **M1 (MAJOR), `*r = v` dropping garbage**: an assignment through a raw
+  pointer dropped the old value (`Plan::Whole` for a place the analysis
+  doesn't follow), freeing garbage when the memory came from `c.malloc`
+  or was recycled; main's leak-clean programs aborted. **Fixed** (A9,
+  AD51): a store through a raw pointer (`*r = v`, `(*r).f = v`, `(*r)[i]
+  = v`, `xs[i] = v` of a `[]raw T`: every `Place::Untracked`) drops
+  nothing, as Rust's `ptr::write`. Through a view (`*p = v`, `p: *T`) the
+  old value is still dropped. The old value is dropped by hand with
+  `take(&*r);` (chapters 6, 15, 20). tests/run/autodrop_raw_store.kl.
+- **M2 (MAJOR), the list loop's order**, and the tools review's **MINOR
+  8**, a list whose box is in a field struct recursing: **fixed** (A10,
+  AD52). The loop is used only when every step from the node to its box
+  takes the last part of its struct (or variant) that owns anything, so
+  that the loop's order is the recursion's (Rust's, and main's
+  `drop(x)`); otherwise W's recursion. The way may go through fields and
+  values of other structs and enums (`link: Link` holding the box, an
+  `Option<box T>` in a field struct, an enum's value holding a struct),
+  whose `Drop`s run on the way, before their parts, as in the
+  recursion. The shapes A looped emit the same code (no recorded IR
+  changes). tests/run/autodrop_list_order.kl (each shape's order, as
+  rustc's twin prints it, every target), autodrop_list_long.kl (three
+  1,000,000-node lists through field structs, x86: A's klc overflowed
+  the stack).
+- **M3 (MAJOR), owners lent out of a branch refused**: **fixed** (A14,
+  AD53). A pass before the borrow checker (src/hoist.rs) finds each `if`,
+  `match` or block whose value lends an owner made on the way to it
+  (through block tails, `if` branches and `match` arms, at any depth) and
+  keeps the owner in a hidden local made empty before the construct:
+  `{ let lent$ = []; if c { lent$ = format(a); lent$[..] } else { "-" } }`.
+  The local is a temporary of the enclosing temporary scope (as a
+  method's receiver, `self$`); for a `let`'s value it is the block's
+  (`let$tmp`), so AD6's lifetime extension reaches through branches as
+  Rust 2024's does. A local the branch declares and lends as its value
+  (`{ let s = ...; s }`, an arm's binding) is moved into the hidden local,
+  as Rust's block moves it out. A function's returned value is left
+  alone (D4's error). This answers the tools review's D7 too (the
+  extension now reaches the branches the docs implied).
+  tests/run/autodrop_lent_branches.kl (rustc's output for its twin, every
+  target), and a statement's lent value kept past it in
+  tests/fail/autodrop_views.kl.
+- **M4 (MAJOR), a local in flight leaking**: `f(x, g()?)`, `P { a: x, b:
+  g()? }` leaked `x` (borrow.rs's `consume` ignored places). **Fixed**
+  (A11, AD54): a local's value moved as an operand is a temporary of the
+  statement from its move until what it is given to consumes it, so an
+  exit a later operand takes drops it, as in Rust. The lowering copies
+  the moved value into a slot of its own (the local may get a new value
+  before the exit); a value written back is in flight as well
+  (`H::Temp(H::MoveOut(x))`). Only programs with such an exit change.
+  tests/run/autodrop_in_flight.kl (every operand form and exit kind,
+  partial moves, a local renewed before the exit, a write-back; rustc's
+  output for its twin).
+- **N1 (MINOR), spurious live-zero reports**: **fixed** (A12, AD56). A
+  `match` binding taking the whole matched local by value clears its live
+  flag; `swap` exchanges two locals' flags, and clears a local's swapped
+  with another place (it may now hold an empty value).
+  tests/run/autodrop_live_flags.kl compares the merged output of checked
+  builds.
+- **T1 (NIT), the `if let` scrutinee's temporaries**: **fixed** (A12,
+  AD55). An `if let` is a temporary scope of its own, as Rust 2024's
+  rescope: its scrutinee's temporaries, and what its `else` arm leaves of
+  a matched temporary, are dropped before the `else` block, and at the
+  end of the then block (`hir::Arm::iflet_else`; borrow.rs and the
+  lowering run the scope's frame on each path and then drop the frame).
+  tests/run/autodrop_iflet.kl is the review's program, with rustc's
+  output.
+- **Tools D2, an owner temporary cast to a raw slice dropped**:
+  **fixed** (A13, AD57): `format(..) as []raw u8`, `mk() as []raw T` of
+  a `[dyn]` take the temporary, as `alloc(T) as *raw T` does (AD9).
+  tests/run/autodrop_raw_temp.kl (every owner kind, kept in a local and a
+  global, given back as an owner again).
+
+**Decided by Claude, for Graham to review:**
+
+- **AD51. A store through a raw pointer drops no old value** (Rust's
+  `*r = v` drops; its `ptr::write` doesn't): Kl's unsafe idiom writes into
+  C's or recycled memory, which holds no value, and main's leak-clean
+  programs must keep working; Kl has no `ptr::write` to offer instead.
+  `take(&*r);` drops an old value by hand.
+- **AD52. The list loop only where it keeps the order** (the last owning
+  part at every step), through structs, enums and `Option`s on the way;
+  recursion otherwise, so a long list whose box isn't last still recurses
+  (a limit in chapters 6 and 20). The alternative, a loop that reverses
+  the links to drop the later parts on the way back, keeps the order with
+  no stack but costs a second pass; left for later.
+- **AD53. Owners lent out of a branch live as the construct's value**, by
+  a rewrite into hidden locals rather than by coercing the construct's
+  value outside it: lending into the branches is what makes `if c { s }
+  else { t }` borrow the locals in place (main's meaning), and a branch
+  giving a view (`"lit"`) can't be coerced from outside. The hidden
+  local's empty value makes the drop a no-op on the paths that don't fill
+  it.
+- **AD54. A local's value in flight is a temporary** (AD34 for places),
+  copied into a slot of its own where an exit may drop it; `x;` as a
+  statement now drops `x` there, as Rust does.
+- **AD55. Rust 2024's `if let` rescope in full**: the scrutinee's
+  temporaries end at the then block's end too, not only before the
+  `else`. Dropping them only before the `else` would need a flag (they
+  would be dropped on one path and held on the other at the statement's
+  end). So a then block whose value views them (`print(if let Some(w) =
+  first(format(..)) { w } else { "" })`) is now an error, as in Rust
+  2024; it compiled on main (leaking) and on A. No program of the
+  repository does it (the comparison below). With no `else` block, the
+  drop on the `else` path is located at the `if let`.
+- **AD56. `swap` exchanges the live flags** of two locals and clears a
+  local's swapped with any other place (it may hold an empty value; the
+  report is only given when sure).
+- **AD57. A raw slice made from an owner temporary takes it**, as a raw
+  pointer does (AD9), for every owner.
+
+**IR.** tests/ir.sums: unsafe_list (three targets) changed in A9: its
+`unsafe { l.tail.next = n; }` no longer drops the old value (M1); every
+other recorded program's IR is unchanged; new entries for the new tests.
+
+**The comparison** (the tools review's 3,270 builds: every program of
+main, 654, with each file's flags, for x86_64-linux, klausscpu-linux and
+klausscpu-none, and checked for x86 and bare metal; main's klc, A's at
+10edfa8 and this one; ~/.cache/kl-autodrop-tmp/cmp/): **none refused**;
+the 530 builds main refuses (hardware programs for x86, the `--lib`
+ones, fail examples) are refused with main's message; 2,364 have main's
+IR and diagnostics, 361 A's (the drops A8 listed); IR changed from A's in
+15 builds of three programs only: tests/run/unsafe_list and the guide's
+chapter 6 L869 (five builds each: the raw store's drop gone, M1), and the
+guide's chapter 7 L340 (five builds: T1 moves the location of the
+`if let`'s no-`else` drop of a matched temporary's remainder to the `if
+let`, a `.loc` constant; the code is the same).
+
+**Tests.** `cargo test` 6012/6012 and 129 unit tests, debug and release
+(A15); editors/vscode-test 62 + 13 + 53, as before;
+the new run tests run on x86 (-O0, -O2, `-g`, checked), klausscpu-linux
+(built) and bare metal on klausscc (autodrop_list_long on x86 only).

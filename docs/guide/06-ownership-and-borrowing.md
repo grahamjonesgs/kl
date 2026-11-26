@@ -500,9 +500,16 @@ end
 Some temporaries end sooner, as in Rust 2024: the condition of an `if` or
 `while`, the right operand of `&&` or `||`, a block's last expression, a
 `match` arm's body and a `match` guard each end their own temporaries (a
-condition's, right after it is worked out). `let _ = e` binds nothing: `e`
+condition's, right after it is worked out), and so does an `if let`: what
+the value it matches made is dropped at the end of its block, or before
+its `else` block. `let _ = e` binds nothing: `e`
 is worked out, and a temporary is dropped at once, while a place (`let _ =
 x;`) stays where it is and isn't moved.
+
+A value moved as an operand, a variable's as well as a temporary's, is
+its statement's until what it is given to takes it: when a later operand
+leaves early (`f(x, g()?)`, `P { a: x, b: g()? }`, a `return` or `break`
+inside it), the value is dropped there, as in Rust.
 
 A view of a temporary can't be used after its statement:
 
@@ -544,9 +551,14 @@ hello 42 abc
 ```
 
 That holds for a `str` made from the String by the `let`'s type, a slice of
-it, or a field or an element of a temporary (directly, in a tuple or as a
-block's last expression), but not through a call, as `first_word` above
-shows.
+it, or a field or an element of a temporary (directly, in a tuple, or as
+the value of a block, an `if`/`else` or a `match` arm, at any depth: `let
+w: str = if c { format(...) } else { "-" };`), but not through a call, as
+`first_word` above shows. In any other statement, an owner that an `if`,
+a `match` or a block makes and lends as its value (`show(if c {
+format(...) } else { "-" })`) lives to the end of the statement, as the
+construct's value does in Rust; a variable the block declares and lends
+as its value (`{ let s = ...; s }`) is moved out, to live as long.
 
 ### What isn't dropped
 
@@ -554,6 +566,12 @@ shows.
 - **Top-level variables** are never dropped, since they live as long as the
   program (assigning one drops its old value, as for any place).
 - **A value given to `forget`**, below.
+- **The old value at a raw pointer**: storing through one (`*r = v`,
+  `(*r).f = v`, `xs[i] = v` of a `[]raw T`) doesn't drop what was there,
+  as Rust's `ptr::write`: the memory may be C's, recycled or not yet
+  written, and hold no value at all. To drop an old value, take it out
+  first: `take(&*r);` drops it at the `;` (chapter 15). Through a view
+  (`*p = v` with `p: *T`) the old value is dropped, as for any place.
 - **Anything alive when the program ends by a panic or `os.exit`**: Kl
   doesn't unwind, so nothing runs at a panic.
 - **An `os.File`**: it has no `Drop` yet, so `close` it (chapter 13).
@@ -561,10 +579,17 @@ shows.
 ### Lists and trees
 
 Dropping a list, a type with one `box` of its own type (`Node`'s `next`), is
-a loop, so a long list needs no stack. A tree, with more than one, is
-dropped by recursion: one call for each level, so its depth is the tree's
-height. That is a long chain only for a very unbalanced tree, but on bare
-metal, whose stack is small (chapter 17), it is worth knowing.
+a loop, so a long list needs no stack. The box may be reached through a
+struct, an enum's value or an `Option` in a field; it must be the last part
+of the node that owns anything (and of each struct or enum on the way), so
+that the loop drops the parts in the order they are declared. A list whose
+box comes before another owning part (`struct N { next: box N, name:
+String }`) is dropped by recursion, which keeps that order: the rest of the
+list goes before the node's `name`. So is a tree, with more than one box.
+Recursion makes one call for each level, so its depth is the tree's height
+(or such a list's length). That is a long chain only for a very unbalanced
+tree or a long list of that shape, but on bare metal, whose stack is small
+(chapter 17), it is worth knowing.
 
 ## take, swap and clone
 
@@ -1278,7 +1303,10 @@ made, from the owner or a view of it; a pointer passed around some other way
 isn't followed, so the warning is a lint, and a checked build is what finds
 the use of freed memory. A raw pointer kept from a temporary (`let p =
 format("abc")[..] as []raw u8;`) is a warning too: the temporary is dropped
-at the end of the statement.
+at the end of the statement. Made straight from the temporary owner
+(`format("abc") as []raw u8`, `alloc(T) as *raw T`), the raw pointer takes
+the memory: it isn't dropped, and giving it back is the program's (`drop(p
+as box []u8)`, in `unsafe`).
 
 The reverse conversion, `r as box T`, makes an owner, which is dropped at
 its scope's end like any other: it means "this memory is Kl's now". So a

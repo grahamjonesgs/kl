@@ -557,22 +557,33 @@ locals, the last first; with shadowing, both locals live to the scope's end.
 A value that was moved is not dropped; one moved on some paths is dropped
 on the others; after a partial move the rest is dropped. Assignment (`place
 = v`, for any place) stores `v` and then drops the old value, unless it was
-moved or is known to be empty.
+moved or is known to be empty; a store through a raw pointer (`*r = v`,
+`(*r).f = v`, `xs[i] = v` of a `[]raw T`) drops nothing (Rust's
+`ptr::write`: `take(&*r);` first drops the old value). A value moved as an
+operand (a variable's or a temporary's) is its statement's until what it
+is given to takes it: an exit taken by a later operand (`f(x, g()?)`)
+drops it.
 
 **Temporaries.** A value that isn't a place (a call's result, `format(...)`,
 a literal) and isn't moved anywhere is dropped at the end of its
 **temporary scope**, in reverse order of creation: the enclosing statement,
 or, as in Rust 2024, an `if` or `while` condition (right after it is
 worked out), the right operand of `&&` or `||`, a block's last expression,
-a `match` arm's body, a `match` guard. A matched temporary's parts that no
-binding took are dropped at the end of the arm. A temporary owner made into
-a raw pointer (`alloc(u8) as *raw u8`) belongs to the pointer from then on:
-it isn't dropped.
+a `match` arm's body, a `match` guard, an `if let` (its scrutinee's
+temporaries are dropped at the end of its block, or before its `else`
+block). A matched temporary's parts that no binding took are dropped at
+the end of the arm (before the `else` block of an `if let`). A temporary
+owner made into a raw pointer or raw slice (`alloc(u8) as *raw u8`,
+`format(...) as []raw u8`) belongs to the pointer from then on: it isn't
+dropped. An owner an `if`, `match` or block makes and lends as its value
+(`show(if c { format(...) } else { "-" })`) lives to the end of the
+enclosing temporary scope, as the construct's value; a variable the block
+declares, lent as its value, is moved out to live as long.
 
 **Lifetime extension.** A `let` of a view type that borrows a temporary
 directly (`let w: str = format(...);`, a slice or a field of one, inside
-a tuple or as a block's last expression) keeps the temporary to the end of
-the block. Through a call (`let w = first_word(format(...));`) it doesn't:
+a tuple, or as the value of a block, an `if`/`else` or a `match` arm, at
+any depth) keeps the temporary to the end of the block. Through a call (`let w = first_word(format(...));`) it doesn't:
 the String is dropped at the `;`, and using `w` later is an error.
 
 **`let _ = e`** binds nothing: `e` is worked out, a temporary is dropped at
@@ -591,7 +602,7 @@ warning for the type (chapter 11).
 | Message | What to do |
 |---|---|
 | `` `s` is dropped here, at the end of its block, while a view of it is in use `` (or "at the end of its `match` arm") | declare `s` in the block where the view is used, or copy out what you need |
-| `this temporary (a `String`) is dropped at the end of the statement while a view of it is in use` | keep it in a variable (`let s = ...;`) and use a view of that |
+| `this temporary (a `String`) is dropped at the end of the statement while a view of it is in use` (or "at the end of the `if let`", "before the `else`") | keep it in a variable (`let s = ...;`) and use a view of that |
 | `a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here` | take the view after the drop, or use an index |
 | `` cannot move `g.name` out of `g`: `G` has a `Drop` `` (E0509) | `take(&g.name)` or `swap` |
 | `` the `every` handler drops `s` when the function returns (a `String`), and that frees memory `` | `forget(s)`, move it out, or keep it out of the handler |
@@ -1219,8 +1230,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   give the type a flag field, like `os.File`'s `open`, or
   `#[allow(all_zero_drop)]`; Rust's semantics are left for later); `os.File`
   has no `Drop`, so a dropped file isn't closed; a list is dropped in a
-  loop, but a tree by recursion, one frame for each level of its height
-  (small on bare metal); a `let` pattern of several names (`let (a, _) =
+  loop when its box is the last owning part of each node (and of each
+  struct or enum on the way to it), otherwise by recursion, as a tree is,
+  one frame for each level (bare metal's stack is small); a `let` pattern of several names (`let (a, _) =
   pair;`) drops its `_` parts at the block's end, not the `let`'s (Rust
   drops them at once; observable only through a `Drop`'s order); the escape
   warning (a raw pointer made from an owner that is then dropped) follows

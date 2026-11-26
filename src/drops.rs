@@ -686,7 +686,11 @@ pub fn describe(prog: &Program, fid: usize) -> Vec<String> {
     }
     let each_block = |b: &Block, lines: &mut Vec<(u32, String)>| {
         for (_, sd) in &b.drops {
-            let what = if sd.temp { "receiver" } else { "local" };
+            let what = match (sd.temp, f.locals[sd.local].name == "lent$") {
+                (true, true) => "lent temporary",
+                (true, false) => "receiver",
+                _ => "local",
+            };
             lines.push((f.locals[sd.local].span.lo, format!("{what} `{}` {}", f.locals[sd.local].name, plans_text(&sd.plans))));
         }
         for s in &b.stmts {
@@ -738,7 +742,13 @@ pub fn dropped_types(f: &Func) -> Vec<(Type, crate::diag::Span)> {
 pub fn emitted(f: &Func) -> Vec<(Type, crate::diag::Span, String)> {
     let mut out: Vec<(Type, crate::diag::Span, String)> = Vec::new();
     let local = |id: usize, at: &str, out: &mut Vec<(Type, crate::diag::Span, String)>| {
-        let name = if f.locals[id].name.starts_with("self$") { "a method's temporary receiver".to_string() } else { format!("`{}`", f.locals[id].name) };
+        let name = if f.locals[id].name.starts_with("self$") {
+            "a method's temporary receiver".to_string()
+        } else if f.locals[id].name == "lent$" {
+            "a temporary an `if`, `match` or block lends its value from".to_string()
+        } else {
+            format!("`{}`", f.locals[id].name)
+        };
         out.push((f.locals[id].ty.clone(), f.locals[id].span, format!("{name} {at}")));
     };
     for sd in &f.param_drops {
