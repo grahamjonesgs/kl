@@ -12501,6 +12501,32 @@ gains M1-b's warning at its case 12. Tests at A19: `cargo test`
 6053/6053 and 131 unit tests, debug and release; editors/vscode-test 62
 + 13 + 53.
 
+**The second verification** (13a4254, core-verify2.md, repros in
+core-verify2/repro3/): NB1, M3-r and NM1 fixed, M1-b as designed; two new
+findings, fixed in A21:
+
+- **NG1 (MAJOR), invalid IR at a scalar instance**: NB1's hidden local in
+  generic code (`print({ let a = x; a })`, `{ let u = a; u } == { let v =
+  b; v }` with `x, a, b: T`) was given `H::Null`, which an instance at
+  `i64`, `bool`, `f64` or a C-like enum lowered to `store i64 null`:
+  clang refused the program, which main builds. The lowering now gives
+  `H::Null` of such a type its zero (main's programs have `null` only of
+  pointers: their IR is unchanged). Audited: the other empty values A
+  writes are per instance already (a write-back's `store_zero` by the
+  instance's type, `take`'s zero bytes; live flags are i1).
+  tests/run/autodrop_generic_block_values.kl: every kind of instance
+  (scalars, a struct, a tagged enum, a tuple, an array, an `Option`, a
+  box, a String), main's output, 0 outstanding, every target.
+- **NN1 (NIT)**: `&(*r).name as *raw String` makes a view only to cast
+  it back to a raw pointer; AD58's warning no longer fires there
+  (tests/run/autodrop_raw_view.kl).
+
+The comparison rerun at A21: the same as at A18 in every one of the
+3,270 builds (none refused; IR changed from A's only in unsafe_list and
+the guide's chapter 6 L869, M1; main's tests/checked/paths.kl gains
+AD58's warning). Tests at A21: `cargo test` 6064/6064 and 131 unit
+tests, debug and release; editors/vscode-test 62 + 13 + 53.
+
 **Decided by Claude, for Graham to review:**
 
 - **AD58. A warning at a writable view of owning memory made from a raw
