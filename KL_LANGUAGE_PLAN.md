@@ -10144,7 +10144,7 @@ refused (XD10).
 the built milestone, ~/.cache/kl-fixes-review/review.md: 0 BLOCKER, 0
 MAJOR, 6 MINOR, 4 NIT; each finding reproduced from its repro program
 before fixing, each fix with a regression test). The supervisor's rulings
-are marked as such; the rest is decided by Claude, for Graham to review.
+are marked as such; the rest is decided by Claude, approved by Graham on 2026-11-26.
 
 - **MINOR 1-3 (X4), X11 78cca19**: the `drop(x);` quick fix broke a
   `match` arm without braces (`None => drop(x); return`), was offered
@@ -10284,7 +10284,7 @@ test):
   had such an error (an enum `T` beside a parameter `T`, refusing its
   `W<T>`): its enum renamed `Tg`, the expectations unchanged.
 
-### 26.2 Decisions (decided by Claude, for Graham to review)
+### 26.2 Decisions (decided by Claude, approved by Graham on 2026-11-26)
 
 - **XD1.** X1 also covers enums (a trait's function of an enum as a value,
   and calls on a generic enum), which the same NIT's code refused with
@@ -10298,8 +10298,8 @@ test):
   function type returning one is refused, so a function returning one
   would make a value of a type no one can write. A function type's
   parameter `*Formatter` stays (`Display.fmt` as a value has one).
-  **XD2 reversed by the review (decided by Claude, for Graham to
-  review): the governing rule allows only types holding a `*Formatter`
+  **XD2 reversed by the review (decided by Claude, approved by Graham
+  on 2026-11-26): the governing rule allows only types holding a `*Formatter`
   to be newly refused** (X13): a function, and a function type, may
   return one again, as on main.
 - **XD3.** X3 resolves the declarations in klc doc (names::collect, errors
