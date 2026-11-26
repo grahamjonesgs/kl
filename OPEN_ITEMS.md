@@ -568,7 +568,7 @@ Graham: "fix the open items, ask me for design decisions now". His answers:
 - **Automatic drop at scope end (RAII)**: Graham wants it planned as a
   later milestone (§2), reversing W's "never automatic" (WD7) for then.
 - **Graham, 2026-11-26**: every decision X marked "decided by Claude, for
-  Graham to review" (plan §26.2, XD1–XD12) **approved** as it stands.
+  Graham to review" (plan §26.2, XD1–XD13) **approved** as it stands.
 - **`dyn Trait`** and **generic traits, associated types and constants,
   `where`**: recorded as candidate milestones (§2). Nothing built now.
 
