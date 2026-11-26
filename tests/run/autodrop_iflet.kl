@@ -1,0 +1,119 @@
+// Milestone A (AD5), the core review's T1: an `if let` is a temporary
+// scope of its own, as in Rust 2024: its scrutinee's temporaries are
+// dropped at the end of its block, or before its `else` block. A `match`
+// keeps its scrutinee's to the end of the statement; a `while let` drops
+// them at the end of each pass. The output is rustc's for the Rust twin
+// of this program (edition 2024).
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn take_d(x: D) {
+    print("took ", x.id, "\n");
+}
+
+impl D {
+    fn get(self) -> i64 {
+        self.id
+    }
+}
+impl D {
+    fn find(self) -> Option<i64> {
+        if self.id > 0 { Some(self.id) } else { None }
+    }
+
+    fn pk(self, c: bool) -> i64 {
+        if c { self.id } else { 0 }
+    }
+}
+
+fn tail_match(k: i64) -> i64 {
+    let l = d(100);
+    match d(k).find() {
+        Some(n) => {
+            let inner = d(101);
+            n
+        }
+        None => 0,
+    }
+}
+
+fn main() {
+    print("iflet\n");
+    if let Some(n) = d(1).find() {
+        let a = d(2);
+        print("then ", n, "\n");
+    } else {
+        print("else\n");
+    }
+    if let Some(n) = d(-3).find() {
+        print("then ", n, "\n");
+    } else {
+        let b = d(4);
+        print("else\n");
+    }
+    print("match stmt\n");
+    match d(5).find() {
+        Some(n) => {
+            let c = d(6);
+            print("arm ", n, "\n");
+        }
+        None => {}
+    }
+    print("tail_match\n");
+    print(tail_match(7), "\n");
+    print("let\n");
+    let v = d(8).pk(true) + d(9).pk(false);
+    print("v ", v, "\n");
+    print("while let\n");
+    var i = 10;
+    while let Some(n) = d(i).find() {
+        print("w ", n, "\n");
+        if i == 11 {
+            break;
+        }
+        i += 1;
+    }
+    print("end\n");
+}
+
+// out: iflet
+// out: then 1
+// out: drop 2
+// out: drop 1
+// out: drop -3
+// out: else
+// out: drop 4
+// out: match stmt
+// out: arm 5
+// out: drop 6
+// out: drop 5
+// out: tail_match
+// out: drop 101
+// out: drop 7
+// out: drop 100
+// out: 7
+// out: let
+// out: drop 9
+// out: drop 8
+// out: v 8
+// out: while let
+// out: w 10
+// out: drop 10
+// out: w 11
+// out: drop 11
+// out: end
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

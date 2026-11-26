@@ -1,0 +1,91 @@
+// Milestone A (AD31), the core review's N1: a checked build's live flag
+// of a local follows its value when a `match` binding takes all of it by
+// value (the local is emptied) and through `swap`: no report of a live
+// all-zero value where the value was moved away.
+
+struct T {
+    id: i64,
+}
+
+impl Drop for T {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn eat(t: T) {
+    print("ate ", t.id, "\n");
+}
+
+fn whole(c: bool) {
+    let x = T { id: 5 };
+    if c {
+        match x {
+            y => eat(y),
+        }
+    }
+    print("end whole\n");
+}
+
+fn at(c: bool) {
+    let x = T { id: 6 };
+    if c {
+        match x {
+            y @ T { id: 6 } => eat(y),
+            _ => {}
+        }
+    }
+    print("end at\n");
+}
+
+fn swapped() {
+    var x = T { id: 1 };
+    var y = take(&x);
+    swap(&x, &y);
+    print("swapped ", x.id, " ", y.id, "\n");
+}
+
+fn swapped_place() {
+    var x = T { id: 2 };
+    var xs: [dyn]T = [];
+    append(&xs, T { id: 3 });
+    swap(&x, &xs[0]);
+    print("swapped ", x.id, " ", xs[0].id, "\n");
+}
+
+fn main() {
+    whole(true);
+    whole(false);
+    at(true);
+    swapped();
+    swapped_place();
+}
+
+// merged: ate 5
+// merged: drop 5
+// merged: end whole
+// merged: end whole
+// merged: drop 5
+// merged: ate 6
+// merged: drop 6
+// merged: end at
+// merged: swapped 1 0
+// merged: drop 1
+// merged: swapped 3 2
+// merged: drop 2
+// merged: drop 3
+// out: ate 5
+// out: drop 5
+// out: end whole
+// out: end whole
+// out: drop 5
+// out: ate 6
+// out: drop 6
+// out: end at
+// out: swapped 1 0
+// out: drop 1
+// out: swapped 3 2
+// out: drop 2
+// out: drop 3
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

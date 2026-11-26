@@ -89,6 +89,9 @@ d8b89fc8f403bff2 klausscpu-linux tests/run/autodrop_generic.kl
 2085d5a37ce23fdb x86_64-linux tests/run/autodrop_handlers.kl
 38fe93223415e9fd klausscpu-linux tests/run/autodrop_handlers.kl
 6f0c3c001e754774 klausscpu-none tests/run/autodrop_handlers.kl
+783f574d04e49e55 x86_64-linux tests/run/autodrop_iflet.kl
+7456c39d8bdde187 klausscpu-linux tests/run/autodrop_iflet.kl
+f1eb3ce956fbc581 klausscpu-none tests/run/autodrop_iflet.kl
 0ca3d794fe98f45d x86_64-linux tests/run/autodrop_in_flight.kl
 5ced643b441a4877 klausscpu-linux tests/run/autodrop_in_flight.kl
 50bc48377abbb919 klausscpu-none tests/run/autodrop_in_flight.kl
@@ -98,6 +101,9 @@ c994693eed6cd34d klausscpu-none tests/run/autodrop_list_long.kl
 f086a93a4aa4c6c4 x86_64-linux tests/run/autodrop_list_order.kl
 9731bb104958e71e klausscpu-linux tests/run/autodrop_list_order.kl
 4a1a05d590d9bb4e klausscpu-none tests/run/autodrop_list_order.kl
+6f119151962350d1 x86_64-linux tests/run/autodrop_live_flags.kl
+fc25fa0e7f4ddebb klausscpu-linux tests/run/autodrop_live_flags.kl
+f408a1d047019b05 klausscpu-none tests/run/autodrop_live_flags.kl
 42ec7822a9f90c1a x86_64-linux tests/run/autodrop_moves.kl
 63c3fd5cbf80d230 klausscpu-linux tests/run/autodrop_moves.kl
 1699bb77373a7e68 klausscpu-none tests/run/autodrop_moves.kl

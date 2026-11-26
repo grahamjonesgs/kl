@@ -619,8 +619,17 @@ impl<'a> Loans<'a> {
             DropAt::Tail => "at the end of the block",
             DropAt::Cond => "after the condition",
             DropAt::Guard => "after the guard",
+            DropAt::IfLet => "at the end of the `if let`",
+            DropAt::Else => "before the `else`",
         };
         let (msg, help) = match path.root {
+            Root::Local(id) if self.f.locals[id].name == "lent$" => {
+                let ty = crate::types::TypeDisplay { ty: &self.f.locals[id].ty, defs: self.prog.defs() }.to_string();
+                (
+                    format!("this temporary ({}) is dropped {when} while a view of it is in use", crate::names::a_code(&ty)),
+                    "keep it in a variable (`let s = ...;`) and use a view of that".to_string(),
+                )
+            }
             Root::Temp(t) => {
                 let ty = self.cfg.temps.get(&t).map(|(_, ty, _)| crate::types::TypeDisplay { ty, defs: self.prog.defs() }.to_string()).unwrap_or_default();
                 (
