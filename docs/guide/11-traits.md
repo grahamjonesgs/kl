@@ -670,7 +670,9 @@ Four rules to know:
   restored. A type whose live values can be all zero gives itself a field
   that is true while it is live, so that a live value is never all zero:
   `Conn`'s `open`, as `os.File` has. klc warns at a literal that can make
-  one, and says how to fix it (below).
+  one, and says how to fix it (below). It doesn't warn at `alloc(T)`, whose
+  value is all zero until a field is given one: set the field that marks
+  it live before the box can be dropped.
 - **A type with a `Drop` is move-only**, as a type that owns memory is:
   `let b = a;` moves, and using `a` is an error. A struct holding one by
   value is move-only too. It isn't `Clone` unless you implement it (above).
@@ -735,7 +737,7 @@ never live), or, if an all-zero value *is* meant as "not live", `#[allow(all_zer
 on the struct or enum, which silences the warning for the type. A checked
 build (chapter 6) also reports the skipped drop when it happens: ``klc
 checked: a live `Indent` is all zero (dropping `a`) at f.kl:16:1, so its
-`drop` doesn't run``.
+`drop` doesn't run``. Neither looks at a value `alloc` made (above).
 
 `drop` is an ordinary name that a program may define itself (`pub fn
 drop(c: box Cell)`): a local, a parameter, the file's own items and

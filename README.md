@@ -2796,11 +2796,26 @@ fn main() {
 - **Tooling**: hover on a local says where it is dropped ("dropped at the
   end of its block (line 14) and at the `return` on line 9", or "moved on
   every path: never dropped automatically"); lldb's `next` stops on a closing
-  brace that drops, and `step` there goes over klc's `drop<T>` helper into
-  the program's `Drop`; `forget` has hover, signature help and completion;
-  the VS Code extension (0.8.0) highlights `drop` and `forget`.
+  brace that drops, and `step` there goes through klc's `drop<T>` helpers
+  into the `Drop` of a local whose own type has one (a part's `Drop` may be
+  stepped over: a breakpoint on `Drop<T>.drop` always stops); `forget` has
+  hover, signature help and completion, `#[allow(all_zero_drop)]`
+  completion; the VS Code extension (0.8.0) highlights `drop` and `forget`.
+- **Programs from before A**: none of the repository's programs is refused,
+  but a program of yours may be, where the drop would free or run
+  something still in use (Rust refuses each too; the guide's chapter 6,
+  "Programs from before automatic drop", has the fix for each): a view
+  that outlives its owner's block or `match` arm, a view of a temporary
+  kept past its statement (through a call, assigned to a `var`, of a
+  method's temporary receiver), a part moved out of a value with a `Drop`
+  (E0509), a view of a top-level owner across a drop that runs a `Drop`,
+  and a handler's drop that frees memory (`B = take(&A);` of two String
+  globals). A program that made a second owner through a raw pointer (`r
+  as box T`) now frees twice: `forget` one.
 - **Known limitations**: the escape warning follows views only by their
-  form; a `let` pattern of several names drops its `_` parts at the
+  form (through view locals and calls, but not a view stored and read
+  back); `alloc(T)` of a type with a `Drop` gives an all-zero value, which
+  no warning reports; a `let` pattern of several names drops its `_` parts at the
   block's end; W's all-zero rule (Rust's semantics are left for later); a
   tree's drop recurses.
 

@@ -31,7 +31,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "memory",
         "Memory",
-        "The owners (`box T`, `box []T`, `[dyn]T` and `String`) are made by `alloc`, `[]` and `append`, and given back by `free`; `take`, `swap` and `clone` move and copy them. The guide's chapter 6.",
+        "The owners (`box T`, `box []T`, `[dyn]T` and `String`) are made by `alloc`, `[]` and `append`, and dropped (freed, with what they own) at the end of their scope; `drop` and `free` give them back earlier, `forget` never; `take`, `swap` and `clone` move and copy them. The guide's chapter 6.",
     ),
     (
         "layout",
@@ -68,7 +68,7 @@ pub const GROUPS: &[(&str, &str, &str)] = &[
     (
         "bounds",
         "The prelude",
-        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and nothing is dropped without `drop(x)`. The guide's chapters 10 and 11.",
+        "The traits every file sees (milestone W; lib/prelude.kl): U's eight bounds, now traits (Rust's names), and `Drop`; with `Formatter` and `drop`. A generic item's type parameter may do only what its bounds allow, `fn max<T: PartialOrd + Copy>`, so that every type its callers give works. Which built-in and automatic types have each trait is decided by the operation it stands for, the same code that checks the operation on a type written out; a struct or enum may implement `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display` and `Drop` itself (`impl Display for Point { ... }`), or derive an order (`#[derive(PartialOrd, Ord)]`), and the operations then use it, inside other values too. Each line of examples below is checked against that code by klc's tests. Where Kl differs from Rust: every type is `Display` (Kl prints any value), `==` on a `box T` compares addresses (as on any pointer), `Copy` is structural (a type that owns no memory and has no `Drop` copies), and a value whose bytes are all zero isn't given to its `Drop`. The guide's chapters 10 and 11.",
     ),
 ];
 
@@ -95,11 +95,10 @@ fn main() {
         id: "fn.format",
         names: &["format"],
         sig: "fn format(values...) -> String",
-        doc: "A new String holding the values' text, as `print` would write them. It allocates, so it can't be used in a handler; `free` the String when done.
+        doc: "A new String holding the values' text, as `print` would write them. It allocates, so it can't be used in a handler. The String is dropped (freed) at the end of its scope.
 
 ```kl
 let s = format(\"x=\", 42, \" ok=\", true);
-defer free(s);
 assert_eq(s, \"x=42 ok=true\");
 ```",
     },
@@ -119,7 +118,6 @@ assert_eq(s, \"x=42 ok=true\");
 
 ```kl
 var s: String = [];
-defer free(s);
 append(&s, \"temperature \", 21, \" C\");
 assert_eq(s, \"temperature 21 C\");
 ```",
@@ -167,17 +165,15 @@ Each side is evaluated once and nothing is moved, so owners can be compared and 
         id: "fn.alloc",
         names: &["alloc"],
         sig: "fn alloc(T) -> box T\nfn alloc([]T, n: i64) -> box []T",
-        doc: "Zeroed memory on the heap: one `T`, owned by a `box T`, or `n` elements, owned by a `box []T`. The first argument is a type. `free` gives it back.
+        doc: "Zeroed memory on the heap: one `T`, owned by a `box T`, or `n` elements, owned by a `box []T`. The first argument is a type. It is dropped (freed) at the end of its scope; `free` or `drop` gives it back earlier. Of a type with a `Drop`, the new value is all zero, which its `Drop` is never given: it runs once a field holds something not zero (no warning says so, nor does a checked build).
 
 ```kl
 struct Point { x: i64, y: i64 }
 
 fn main() {
     var p = alloc(Point);
-    defer free(p);
     p.x = 3;
     var xs = alloc([]u8, 4);
-    defer free(xs);
     xs[0] = 7;
     print(p.x + xs[0] as i64, \"\\n\");
 }
@@ -199,7 +195,6 @@ fn main() {
 
 ```kl
 var xs: [dyn]i64 = [];
-defer free(xs);
 append(&xs, 1, 2, 3);
 assert_eq(xs.len, 3);
 assert_eq(xs[2], 3);
@@ -644,7 +639,7 @@ fn main() {
         id: "type.String",
         names: &["String"],
         sig: "String",
-        doc: "A growable string builder on the heap: a `[dyn]u8` whose `append` adds the text of any values. An owner: it moves, and is `free`d.",
+        doc: "A growable string builder on the heap: a `[dyn]u8` whose `append` adds the text of any values. An owner: it moves, and is dropped (freed) at the end of its scope, or earlier by `free` or `drop`.",
     },
     Builtin { group: "types", id: "type.array", names: &["[N]T"], sig: "[N]T", doc: "A fixed-size array, a value: `[1, 2, 3]` or `[0; N]`. N is a constant expression." },
     Builtin {
@@ -659,7 +654,7 @@ fn main() {
         id: "type.dyn",
         names: &["[dyn]T", "dyn"],
         sig: "[dyn]T",
-        doc: "A growable array on the heap: `[]` is the empty one, `append` adds elements, `free` frees them. An owner: it moves.",
+        doc: "A growable array on the heap: `[]` is the empty one, `append` adds elements. An owner: it moves, and is dropped at the end of its scope (each element dropped, then the memory freed), or earlier by `drop` (`free` frees the memory only).",
     },
     Builtin {
         group: "types",
@@ -673,7 +668,7 @@ fn main() {
         id: "type.box",
         names: &["box T", "box []T", "box"],
         sig: "box T   box []T",
-        doc: "The owner of a value, or of a slice, on the heap (`alloc`). It moves; `free` frees it. It lends a `*T` or `[]T` where a view is expected.",
+        doc: "The owner of a value, or of a slice, on the heap (`alloc`). It moves, and is dropped at the end of its scope (the value dropped, then the memory freed), or earlier by `drop` (`free` frees the memory only). It lends a `*T` or `[]T` where a view is expected.",
     },
     Builtin {
         group: "types",
@@ -778,7 +773,7 @@ fn main() {
     Builtin { group: "bounds", id: "bound.Ord", names: &["Ord"], sig: "T: Ord", doc: "`PartialOrd`, and the order is total: no f64 (NaN isn't ordered against anything). Adds no operation; sorting asks for it. Implies `Eq` and `PartialOrd`.\n\nExamples: `i64`, `u8`, `bool`, `String`, `[4]u8` have it; `f64`, `[2]f64` don't." },
     Builtin { group: "bounds", id: "bound.Debug", names: &["Debug"], sig: "T: Debug", doc: "A `T` printed inside another value: `print(Some(x))`, a struct holding a `T`, `assert_eq`'s values, the `Err(e)` that `unwrap` prints. Every type has it (Kl prints any value).\n\nExamples: `i64`, `String`, `Option<String>`, `[dyn]i64` have it." },
     Builtin { group: "bounds", id: "bound.Display", names: &["Display"], sig: "T: Display", doc: "A `T` printed at the top: `print(x)`, `os.eprint(x)`, `format(x)`, `append(&s, x)` to a String. Every type has it (Kl prints any value; Rust's `Option` and structs have no `Display`).\n\nExamples: `i64`, `String`, `Option<i64>` have it." },
-    Builtin { group: "bounds", id: "bound.Drop", names: &["Drop"], sig: "impl Drop for T { fn drop(var self) { ... } }", doc: "Cleanup that `drop(x)` runs first, before freeing what `x` owns: for what Kl's ownership doesn't see (memory behind a raw pointer, C's memory, a count kept elsewhere). Never run on a value whose bytes are all zero (what `take` and `alloc` leave), and never run without `drop`: `free` stays shallow, and nothing is dropped at the end of a scope. A type with a `Drop` is move-only (never `Copy`). Not a bound: every type can be given to `drop`." },
+    Builtin { group: "bounds", id: "bound.Drop", names: &["Drop"], sig: "impl Drop for T { fn drop(var self) { ... } }", doc: "Cleanup that runs when a value is dropped, before what it owns is freed: for what Kl's ownership doesn't see (memory behind a raw pointer, C's memory, a count kept elsewhere). It runs at every drop: at the end of the value's scope (or a `return`, `break` or `continue` leaving it), when an assignment replaces the value, and at `drop(x)`. Never on a value whose bytes are all zero (what `take` and `alloc` leave), never at `free` (shallow) or `forget`. A type with a `Drop` is move-only (never `Copy`). Not a bound: every type can be given to `drop`." },
     Builtin { group: "bounds", id: "fn.drop", names: &["drop"], sig: "drop(x: T)", doc: "Moves `x` in and frees everything it owns, deep, now rather than where its scope ends (where an owner is dropped by itself): each part's `Drop` first (unless its bytes are all zero), then its fields, elements and payloads in order, a String's, `[dyn]` array's or box's memory freed; nothing through a view or a raw pointer. For every type; of one that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `drop` (a function, an import, a local) hides it." },
     Builtin { group: "bounds", id: "fn.forget", names: &["forget"], sig: "forget(x: T)", doc: "Moves `x` in and does nothing with it (Rust's `mem::forget`): it is never dropped, so its `Drop` doesn't run and what it owns isn't freed. For memory something else still uses (a raw pointer kept by C or by a structure of raw pointers). Of a view or a raw pointer, an error; of a type that owns nothing and has no `Drop`, a warning (it does nothing). A program's own `forget` hides it." },
     Builtin { group: "bounds", id: "type.Formatter", names: &["Formatter"], sig: "f: *Formatter", doc: "Where `Debug`'s and `Display`'s `fmt` write: standard output or error, a String being built, a panic's message. Opaque, never a value: only behind a `*Formatter`, `fmt`'s parameter. A program's own `Formatter` hides it." },

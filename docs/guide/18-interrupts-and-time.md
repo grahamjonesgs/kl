@@ -230,7 +230,8 @@ errors, so you find out early:
   memory (a String, a `box`, a `[dyn]` array, a struct holding one). Only
   drops that still happen count: a value moved on every path, or known to
   be empty, is not dropped, so a handler may match an `Option<String>` that
-  is `None`. A type with only a `Drop` (it frees nothing) can be dropped in
+  the compiler can see is `None` (one it makes there, not one a call
+  returns). A type with only a `Drop` (it frees nothing) can be dropped in
   a handler, as by hand. The error names the place of the drop:
 
 ```kl fail

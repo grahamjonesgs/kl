@@ -62,14 +62,12 @@ fn main() {
     let big = if total > 100 { "big" } else { "small" };
     let d = Dir.East;
     var h = alloc(Point);                    // the heap: a box Point
-    defer free(h);                           // run at the end of the block
+    defer calls += 1;                        // run at the end of the block
     h.x = p.x + p.y;
     var names: [dyn]str = [];                // a growable array
-    defer free(names);
     append(&names, "a", "b");
     var s: String = [];                      // a string builder
-    defer free(s);
-    append(&s, "n=", names.len);
+    append(&s, "n=", names.len);             // h, names, s: dropped at the end
     Gadget.ctl.on = true;                    // a register field
     Board.leds ^= 1;                         // a register
     Seg7.all = bcd(42) | display.SEG_A as u32; // display's items
@@ -352,9 +350,10 @@ postfix   += "." "<" TYPE { "," TYPE } ">"       (explicit type arguments)
 - A `T` without `Copy` moves, as an owner; a body knows nothing else of a
   `T` (no fields, methods, `match`, `as`, `free`). A `T` a body hasn't moved
   is dropped at its scope's end, as each instance needs (nothing for an
-  integer). A body that frees a `box T` without moving its value out gets a
-  warning (`free` is shallow: it leaks the `T` for an owner); a place `take`
-  emptied may be assigned.
+  integer), and assigning to a place drops its old value. A body that frees
+  a `box T` without moving its value out gets a warning (`free` is shallow:
+  it leaks the `T` for an owner); `free` of a `[dyn]T` frees the array
+  only, without a warning: let it drop, or `drop` it.
 - A struct's or enum's parameters take no bounds (an `impl` or function
   says what it needs); one may be unused. An `impl` of a generic type is
   `impl<T, U> Name<T, U>` with each parameter once, in order; its bounds
@@ -470,8 +469,8 @@ attr      += "#[" "derive" "(" NAME { "," NAME } [ "," ] ")" "]"        (on a st
   the outer type's. In a handler `drop` is heap use only for a type that
   owns memory. `x.drop()`
   and `Drop.drop(&x)` are errors, `drop` is not a function value, a user
-  `fn drop` of the file or an import hides it. `free` stays shallow; no
-  drop at the end of a scope.
+  `fn drop` of the file or an import hides it. `free` stays shallow; an
+  owner is also dropped at the end of its scope (see Drops).
 - **`cmp`** (`use cmp;`, a library): `Ordering` (`Less`, `Equal`,
   `Greater`: `reverse`, `then`, `is_eq`, `is_ne`, `is_lt`, `is_gt`,
   `is_le`, `is_ge`), `cmp.max(a, b)`, `cmp.min(a, b)` for an `Ord` type,
@@ -571,9 +570,11 @@ it isn't dropped.
 
 **Lifetime extension.** A `let` of a view type that borrows a temporary
 directly (`let w: str = format(...);`, a slice or a field of one, inside
-a tuple or as a block's last expression) keeps the temporary to the end of
-the block. Through a call (`let w = first_word(format(...));`) it doesn't:
-the String is dropped at the `;`, and using `w` later is an error.
+a tuple, or as the last expression of a block, of each branch of an `if`
+or of each arm of a `match`, as in Rust 2024) keeps the temporary to the
+end of the block. Through a call (`let w = first_word(format(...));`) it
+doesn't: the String is dropped at the `;`, and using `w` later is an
+error.
 
 **`let _ = e`** binds nothing: `e` is worked out, a temporary is dropped at
 once, and a place (`let _ = x;`) is not moved and stays where it is.
@@ -586,12 +587,18 @@ named `forget` hides it; it can't be a function value.
 **`#[allow(all_zero_drop)]`** on a struct or enum silences the all-zero
 warning for the type (chapter 11).
 
+**Programs from before automatic drop.** Some programs that compiled
+before owners were dropped automatically are refused now (a view that
+outlives what it views, a part moved out of a type with a `Drop`, a
+handler's drop that frees memory, ...): chapter 6's "Programs from before
+automatic drop" lists them, each with its fix.
+
 **Errors.**
 
 | Message | What to do |
 |---|---|
 | `` `s` is dropped here, at the end of its block, while a view of it is in use `` (or "at the end of its `match` arm") | declare `s` in the block where the view is used, or copy out what you need |
-| `this temporary (a `String`) is dropped at the end of the statement while a view of it is in use` | keep it in a variable (`let s = ...;`) and use a view of that |
+| `this temporary (a `String`) is dropped at the end of the statement while a view of it is in use` (or "at the end of the block", "at the end of its `match` arm", "after the condition", "after the guard": where its temporary scope ends) | keep it in a variable (`let s = ...;`) and use a view of that |
 | `a view of `LOG`, a top-level variable that owns memory, is in use across the `impl Drop for Guard` that dropping `g` runs here` | take the view after the drop, or use an index |
 | `` cannot move `g.name` out of `g`: `G` has a `Drop` `` (E0509) | `take(&g.name)` or `swap` |
 | `` the `every` handler drops `s` when the function returns (a `String`), and that frees memory `` | `forget(s)`, move it out, or keep it out of the handler |
@@ -600,7 +607,7 @@ warning for the type (chapter 11).
 
 | Message | What to do |
 |---|---|
-| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` | `forget(buf);` if something still uses the pointer, `drop(buf);` before it if not (both are quick fixes) |
+| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (for a value that owns no memory, only a `Drop`: "`` `t` is dropped here, running its `Drop`, and a raw pointer was made from it ``") | `forget(buf);` if something still uses the pointer, `drop(buf);` before it if not (both are quick fixes where they compile as written) |
 | `this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory` | keep the value in a variable |
 | `` this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value `` | a field that is non-zero in every value you make, or `#[allow(all_zero_drop)]` |
 
@@ -1225,9 +1232,14 @@ error: mismatched types: expected [3]i64, found [2]i64
   drops them at once; observable only through a `Drop`'s order); the escape
   warning (a raw pointer made from an owner that is then dropped) follows
   views only by their form (a raw pointer made from a place rooted at a
-  local, from a view the `let` borrowed so, or an argument of a function
-  that returns one), not through a view passed around in other ways, and
-  its quick fixes are offered only where they compile as written; `x.drop()`
+  local, from a view local given such a view or one a call returned, or an
+  argument of a function that returns one made so, transitively; a C
+  function's or a function value's view arguments by their form only),
+  not through a view stored and read back, a raw pointer copied, or an
+  owner made from one, and its quick fixes are offered only where they
+  compile as written (not before an assignment, nor a `return` whose value
+  reads the owner); `alloc(T)` of a type with a `Drop` gives an all-zero
+  value, which neither the all-zero warning nor a checked build reports; `x.drop()`
   and `drop` as a function value are errors, `Drop` can't be a bound, an `impl Drop` takes no bounds (it
   is for every instance), a type with a `Drop` isn't `Clone` unless it has
   an `impl Clone`, and no trait method crosses to C.
