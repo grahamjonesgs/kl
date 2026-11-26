@@ -99,6 +99,10 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         let mut body = std::mem::replace(&mut prog.funcs[id].body, Block::new(Vec::new(), None, Type::Unit));
         m.calls_in(prog, &mut |f| walk_block_mut(&mut body, f), By::Func(id), diags);
         prog.funcs[id].body = body;
+        // The `Drop`s its automatic drops run (milestone A, the review's m1).
+        for (t, span) in crate::drops::dropped_types(&prog.funcs[id]) {
+            m.drop_impls(prog, &t, span, By::Func(id), diags);
+        }
     }
     if cfg!(debug_assertions) && !diags.has_errors() {
         recheck(prog, first, diags);

@@ -325,11 +325,16 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // `drop` in a handler's instances (milestone W, plan §25.11): heap use
     // only where the instance's type owns memory.
     handler_drops(&prog, &handler_info, diags);
+    // Automatic drops there (milestone A, plan §27.3.7).
+    handler_auto_drops(&prog, &handler_info, diags);
     if diags.has_errors() {
         return None;
     }
     // What the build reaches, which lower.rs lowers (milestone U).
     prog.reached = crate::mono::reached(&prog, opts.test);
+    // Literals that can make a live all-zero value of a type with a
+    // `Drop` (milestone A, AD30), per instance.
+    crate::drops::all_zero_warnings(&prog, diags);
     Some(prog)
 }
 
@@ -364,6 +369,91 @@ fn handler_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags:
                     _ => {}
                 }
             }, &mut |_| {});
+        }
+    }
+}
+
+/// Automatic drops in code a handler runs (milestone A, plan §27.3.7, AD16):
+/// one that frees memory (of a type that owns heap memory, in the
+/// instance) is heap use, refused as `drop` and `free` are; and the
+/// `Drop`s automatic drops run there are code the handler runs (the
+/// review's m1), whose heap use is refused too. Only drops that drop
+/// something (a plan) count.
+fn handler_auto_drops(prog: &hir::Program, handlers: &[(usize, Span, String)], diags: &mut Diags) {
+    let d = prog.defs();
+    let mi = prog.traits.defs.get(crate::types::TraitId::Drop.0).and_then(|td| td.methods.iter().position(|m| m.name == "drop"));
+    for (root, hspan, what) in handlers {
+        let mut seen = vec![false; prog.funcs.len()];
+        let mut todo = vec![(*root, None::<(String, Span)>)];
+        let mut reported = false;
+        while let Some((f, by)) = todo.pop() {
+            if f >= seen.len() || std::mem::replace(&mut seen[f], true) {
+                continue;
+            }
+            let func = &prog.funcs[f];
+            crate::own::walk_block(&func.body, &mut |e| {
+                if let H::Call(g, ..) | H::FuncRef(g, _) = &e.kind {
+                    todo.push((*g, by.clone()));
+                }
+            }, &mut |_| {});
+            for (ty, span, desc) in crate::drops::emitted(func) {
+                if !reported && crate::types::owns_heap(&ty, &d) {
+                    reported = true;
+                    let shown = crate::types::type_name(&ty, d, crate::types::Form::Shown);
+                    let mut dg = Diag::error(span, format!("{what} drops {desc} ({}), and that frees memory", crate::names::a_code(&shown)));
+                    if f != *root {
+                        dg = dg.note(Some(*hspan), format!("`{}` is called from {what}", prog.fn_shown(f)));
+                    }
+                    diags.push(
+                        dg.note(None, "the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc")
+                            .help("give the value up with `forget(...)`, or keep it out of the handler (a `shared` variable the main program empties)"),
+                    );
+                }
+                // The `Drop`s it runs: their code runs in the handler.
+                let Some(mi) = mi else { continue };
+                let mut parts = vec![ty.clone()];
+                let mut done: Vec<Type> = Vec::new();
+                while let Some(t) = parts.pop() {
+                    if done.contains(&t) {
+                        continue;
+                    }
+                    done.push(t.clone());
+                    if let Some(&g) = prog.impl_fns.get(&(crate::types::TraitId::Drop, mi, t.clone())) {
+                        todo.push((g, Some((desc.clone(), span))));
+                    }
+                    match &t {
+                        Type::Struct(id) => parts.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+                        Type::Tagged(id) => parts.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+                        Type::Array(e, _) | Type::Dyn(e) | Type::Slice(e, View::Own) | Type::Ptr(e, View::Own) => parts.push((**e).clone()),
+                        _ => {}
+                    }
+                }
+            }
+            // A `Drop` reached through an automatic drop only (the checks
+            // before monomorphization didn't follow it): its heap use.
+            if let Some((desc, dspan)) = &by
+                && !reported
+            {
+                crate::own::walk_block(&func.body, &mut |e| {
+                    let op = match &e.kind {
+                        H::Append(..) => Some("`append`"),
+                        H::Print(_, hir::PrintTo::Format) => Some("`format`"),
+                        H::Alloc(_) => Some("`alloc`"),
+                        H::Free(_) => Some("`free`"),
+                        H::Clone(x) if crate::types::owns_heap(&x.ty, &d) => Some("`clone`"),
+                        H::Drop(x) if crate::types::owns_heap(&x.ty, &d) => Some("`drop`"),
+                        _ => None,
+                    };
+                    if let (Some(op), false) = (op, reported) {
+                        reported = true;
+                        diags.push(
+                            Diag::error(e.span, format!("{op} can't be used in an interrupt or `every` handler, or in code it calls"))
+                                .note(Some(*dspan), format!("`{}` runs here, dropping {desc}, in {what}", prog.fn_shown(f)))
+                                .note(None, "the heap isn't safe there: it may interrupt the program inside malloc"),
+                        );
+                    }
+                }, &mut |_| {});
+            }
         }
     }
 }

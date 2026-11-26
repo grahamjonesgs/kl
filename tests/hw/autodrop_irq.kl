@@ -1,0 +1,39 @@
+// Milestone A, bare metal (plan §27.3.7, AD16): automatic drops in an
+// interrupt handler that free nothing: a type whose `Drop` only counts,
+// dropped at the end of the handler's block, and an `Option<String>`
+// known empty, which drops nothing.
+use board;
+
+shared var ticks: u32 = 0;
+shared var drops: u32 = 0;
+
+struct Tok {
+    id: u32,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        drops += self.id;
+    }
+}
+
+interrupt Timer.tick {
+    let t = Tok { id: 1 };
+    let none: Option<String> = None;
+    match none {
+        Some(s) => print(s),
+        None => {}
+    }
+    ticks += 1;
+}
+
+fn main() {
+    Timer.period = 2_003;
+    Timer.mask.timer = 1;
+    while ticks < 10 {}
+    Timer.mask.timer = 0;
+    print("dropped: ", drops == ticks, "\n");
+}
+
+// targets: baremetal
+// out: dropped: true

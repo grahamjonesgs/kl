@@ -1894,13 +1894,35 @@ impl Val {
     }
 }
 
+/// What runs at a scope's exits (milestone A, plan §27.8): a deferred
+/// statement, or an automatic drop of the value at `addr` (a local's slot,
+/// a temporary's memory) by its plan for the exit taken, or a matched
+/// temporary's remainder.
+#[derive(Clone)]
+enum LItem<'a> {
+    Defer(&'a Stmt),
+    /// `live`: in a checked build, for a type with a `Drop`, the slot of
+    /// the local's live flag ("true" for a temporary), tested with the
+    /// value's zero test before the drop (AD31).
+    Drop { plans: &'a hir::DropPlans, ty: Type, addr: String, span: Span, what: String, live: Option<String> },
+    Rest { plan: &'a hir::Plan, ty: Type, addr: String, span: Span },
+}
+
+/// A scope's items, in the order they were met: a block's (its deferred
+/// statements and its locals), an arm's, the parameters', or a temporary
+/// scope's (`temp`).
+struct LFrame<'a> {
+    items: Vec<LItem<'a>>,
+    temp: bool,
+}
+
 struct LoopLabels {
     continue_to: String,
     break_to: String,
     /// A reachable `break` jumps to `break_to`.
     broke: bool,
-    /// `defer_scopes.len()` outside the loop: `break` and `continue` run
-    /// the deferred statements of the scopes above it.
+    /// `frames.len()` outside the loop: `break` and `continue` run the
+    /// deferred statements and drops of the scopes above it.
     defer_depth: usize,
     /// A `loop` with a value: the slot the `break`s store it in.
     result: Option<(String, Type)>,
@@ -1927,8 +1949,18 @@ struct FnLower<'a, 'm> {
     /// The hidden result pointer when the function returns an aggregate.
     ret_ptr: Option<String>,
     loops: Vec<LoopLabels>,
-    /// Deferred statements of each block being lowered, innermost last.
-    defer_scopes: Vec<Vec<&'a Stmt>>,
+    /// What runs at each scope's exits (deferred statements, milestone
+    /// A's drops), innermost last.
+    frames: Vec<LFrame<'a>>,
+    /// The parts a `match` arm's bindings take (`BindMode::Take`, milestone
+    /// A), zeroed once the arm is chosen.
+    taken: Vec<(String, Type)>,
+    /// The matched place's address, when an arm takes the whole scalar
+    /// value (milestone A).
+    scrut_addr: Option<String>,
+    /// In a checked build, each automatically dropped local of a type with
+    /// a `Drop`: its live flag's slot (AD31).
+    live: std::collections::HashMap<usize, String>,
     /// Lowering a handler's body: its function's name, and the
     /// acknowledge to write first.
     handler: Option<(String, Option<(RegId, u64)>)>,
@@ -1962,7 +1994,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
             keep_addr: false,
             ret_ptr: None,
             loops: Vec::new(),
-            defer_scopes: Vec::new(),
+            frames: Vec::new(),
+            taken: Vec::new(),
+            scrut_addr: None,
+            live: std::collections::HashMap::new(),
             handler: None,
             scopes: Vec::new(),
             dbg: String::new(),
@@ -2409,17 +2444,26 @@ impl<'a, 'm> FnLower<'a, 'm> {
             self.reg_store(&acc, &const_int(64, value), None, span);
         }
 
+        // The parameters that own are dropped at every exit, after the
+        // body's locals (milestone A).
+        self.frames.push(LFrame { items: Vec::new(), temp: false });
+        for sd in &f.param_drops {
+            self.set_live(sd.local, true);
+            self.scope_drop(sd, f.end);
+        }
         let v = self.block(&f.body);
         if !self.terminated {
             // Falling off the end: at the closing brace.
             self.set_loc(f.end);
-            self.ret(&f.body.ty, v);
+            self.ret(&f.body.ty, v, None);
         }
         self.allocas.insert_str(0, &header);
         self.allocas.insert_str(header.len(), "entry:\n");
     }
 
-    fn ret(&mut self, ty: &Type, v: Val) {
+    /// Return `v` from the function, at the exit `exit` (None: the body's
+    /// end), after the deferred statements and drops of every scope.
+    fn ret(&mut self, ty: &Type, v: Val, exit: Option<hir::ExitId>) {
         if self.terminated {
             return; // dead code, e.g. `return return 1`
         }
@@ -2439,7 +2483,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             (None, Val::S(s)) => Some(s),
             (None, _) => None,
         };
-        self.run_defers(0);
+        self.run_defers(0, exit);
         if self.terminated {
             return; // a deferred statement panicked
         }
@@ -2479,51 +2523,205 @@ impl<'a, 'm> FnLower<'a, 'm> {
     }
 
     fn block_inner(&mut self, b: &'a hir::Block) -> Val {
-        self.defer_scopes.push(Vec::new());
-        for s in &b.stmts {
+        self.frames.push(LFrame { items: Vec::new(), temp: false });
+        let k = self.frames.len() - 1;
+        for (i, s) in b.stmts.iter().enumerate() {
             if self.terminated {
                 // A statement never completed: the rest is unreachable.
                 break;
             }
             self.stmt(s);
+            // The locals that own are dropped where the block ends
+            // (milestone A): on its list from their `let`.
+            for (_, sd) in b.drops.iter().filter(|(at, _)| *at == i) {
+                self.set_live(sd.local, true);
+                self.scope_drop(sd, b.end);
+            }
         }
+        // The last expression is a temporary scope (milestone A).
+        self.frames.push(LFrame { items: Vec::new(), temp: true });
         let mut v = match &b.tail {
             Some(t) if !self.terminated => self.expr(t),
             _ => Val::None,
         };
-        let deferred = self.defer_scopes.pop().unwrap();
-        if !deferred.is_empty() && !self.terminated {
+        if !self.terminated && (self.has_code(k, None) || self.has_code(k + 1, None)) {
             // The block's value is taken before the deferred statements
-            // run (they might free what it points to).
+            // and the drops run (they might free what it points to).
             if let Val::M(src) = &v {
                 let tmp = self.alloca(&b.ty, "blk");
                 self.copy(&b.ty, &tmp, &src.clone());
                 v = Val::M(tmp);
             }
-            for s in deferred.into_iter().rev() {
-                if self.terminated {
-                    break;
-                }
-                self.stmt(s);
-            }
         }
+        let end = if b.end == Span::default() { b.tail.as_ref().map(|t| t.span) } else { Some(b.end) };
+        self.pop_frame(end);
+        self.pop_frame(end);
         v
+    }
+
+    /// A local's automatic drop (milestone A) goes on its scope's list: a
+    /// method's temporary receiver on the temporary scope around its
+    /// hidden block (plan §27.3.5).
+    fn scope_drop(&mut self, sd: &'a hir::ScopeDrop, end: Span) {
+        let ty = self.f.locals[sd.local].ty.clone();
+        let addr = self.slots[sd.local].clone();
+        if addr.is_empty() || !crate::types::owns(&ty, &self.m.prog.defs()) {
+            return;
+        }
+        let span = if end == Span::default() { self.f.locals[sd.local].span } else { end };
+        let top = self.frames.len() - 1;
+        let at = if sd.temp { self.frames[..top].iter().rposition(|f| f.temp).unwrap_or(top) } else { top };
+        let name = &self.f.locals[sd.local].name;
+        let what = if sd.temp { "a method's temporary receiver".to_string() } else { format!("`{name}`") };
+        let live = self.live_flag(sd.local);
+        self.frames[at].items.push(LItem::Drop { plans: &sd.plans, ty, addr, span, what, live });
+    }
+
+    /// The live flag of local `id` (AD31), made on first use: in a checked
+    /// build, for a local of a type with a `Drop` that is dropped
+    /// automatically.
+    fn live_flag(&mut self, id: usize) -> Option<String> {
+        if !self.m.checked || !crate::types::has_drop(&self.f.locals[id].ty, &self.m.prog.defs()) {
+            return None;
+        }
+        if let Some(s) = self.live.get(&id) {
+            return Some(s.clone());
+        }
+        let s = self.alloca_ll("i1", "live");
+        self.live.insert(id, s.clone());
+        Some(s)
+    }
+
+    /// The local `id` gets a value (`on`), or gives its up (AD31).
+    fn set_live(&mut self, id: usize, on: bool) {
+        if self.terminated {
+            return;
+        }
+        if let Some(s) = self.live_flag(id) {
+            self.emit(format!("store i1 {on}, ptr {s}"));
+        }
+    }
+
+    /// The value of local `x` is moved out, taken or forgotten (AD31).
+    fn clear_live(&mut self, x: &hir::Expr) {
+        if let H::Local(id) = crate::borrow::strip(x).kind
+            && self.live.contains_key(&id)
+        {
+            self.set_live(id, false);
+        }
+    }
+
+    /// Before an automatic drop in a checked build (AD31): a live value of
+    /// a type with a `Drop` that is all zero is reported (W's rule skips
+    /// its `drop`).
+    fn zero_report(&mut self, live: &str, ty: &Type, addr: &str, span: Span, what: &str) {
+        // `#[allow(all_zero_drop)]`: an all-zero value is meant not live.
+        let allowed = match ty {
+            Type::Struct(id) => self.m.prog.structs[*id].allow_zero,
+            Type::Tagged(id) | Type::Enum(id) => self.m.prog.enums[*id].allow_zero,
+            _ => false,
+        };
+        if allowed {
+            return;
+        }
+        let mut g = Gen { body: String::new(), tmp: 0 };
+        let z = self.m.gen_zero_pub(&mut g, ty, addr);
+        // (Only a test without branches is spliced in: an array of a
+        // struct's would need a loop, and is left untested.)
+        if g.body.lines().any(|l| l.trim_end().ends_with(':')) {
+            return;
+        }
+        let z = self.splice(g, z);
+        let l = if live == "true" { "true".to_string() } else { self.val(format!("load i1, ptr {live}")) };
+        let both = self.val(format!("and i1 {l}, {z}"));
+        let (yes, no) = (self.new_label("zero.live"), self.new_label("zero.ok"));
+        self.cond_br(&both, &yes, &no);
+        self.start(&yes);
+        let shown = crate::types::type_name(ty, self.m.prog.defs(), crate::types::Form::Shown);
+        let msg = self.m.bytes(format!("a live `{shown}` is all zero (dropping {what})\0").as_bytes());
+        let loc = self.m.loc(span);
+        self.emit(format!("call void @kl_zero_drop(ptr {loc}, ptr {msg})"));
+        self.need_decl("declare void @kl_zero_drop(ptr, ptr)");
+        self.br(&no);
+        self.start(&no);
+    }
+
+    /// Does frame `k` have code at exit `x` (its own end: None)?
+    fn has_code(&self, k: usize, x: Option<hir::ExitId>) -> bool {
+        self.frames[k].items.iter().any(|it| match it {
+            LItem::Defer(_) => true,
+            LItem::Drop { plans, .. } => !plans.at(x).is_none(),
+            LItem::Rest { .. } => true,
+        })
+    }
+
+    /// The innermost frame ends where it is (its own end, at `span` for the
+    /// debugger): its items run, last first.
+    fn pop_frame(&mut self, span: Option<Span>) {
+        let k = self.frames.len() - 1;
+        if self.frames[k].items.iter().any(|it| !matches!(it, LItem::Defer(_)))
+            && let Some(span) = span
+        {
+            let saved = self.dbg.clone();
+            self.set_loc(span);
+            self.run_defers_at(k, None);
+            self.dbg = saved;
+        } else {
+            self.run_defers_at(k, None);
+        }
+        self.frames.pop();
     }
 
     /// Run the deferred statements of the scopes from `depth` up, innermost
     /// first (for `return`, `break` and `continue`; the scopes stay, since
     /// code after the jump in the same block is lowered as well).
-    fn run_defers(&mut self, depth: usize) {
-        let list: Vec<&'a Stmt> = self.defer_scopes[depth..].iter().rev().flat_map(|v| v.iter().rev()).copied().collect();
-        for s in list {
+    fn run_defers(&mut self, depth: usize, exit: Option<hir::ExitId>) {
+        self.run_defers_at(depth, exit);
+    }
+
+    /// The items (deferred statements, milestone A's drops by their plan
+    /// for `exit`) of the frames from `depth` up, innermost first, each
+    /// frame's last first.
+    fn run_defers_at(&mut self, depth: usize, exit: Option<hir::ExitId>) {
+        let list: Vec<LItem<'a>> = self.frames[depth..].iter().rev().flat_map(|f| f.items.iter().rev()).cloned().collect();
+        for it in list {
             if self.terminated {
                 break;
             }
-            self.stmt(s);
+            match it {
+                LItem::Defer(s) => self.stmt(s),
+                LItem::Drop { plans, ty, addr, span, what, live } => {
+                    let plan = plans.at(exit);
+                    if let Some(l) = live.filter(|_| !plan.is_none() && !self.terminated) {
+                        self.zero_report(&l, &ty, &addr, span, &what);
+                    }
+                    self.dropping(&what, |me| me.drop_plan(plan, &ty, &addr, span))
+                }
+                LItem::Rest { plan, ty, addr, span } => self.dropping("what a `match` arm leaves of a temporary", |me| me.drop_plan(plan, &ty, &addr, span)),
+            }
         }
     }
 
     fn stmt(&mut self, s: &'a Stmt) {
+        // A deferred statement goes on its block's list.
+        if let Stmt::Defer(inner) = s {
+            let k = self.frames.iter().rposition(|f| !f.temp).unwrap();
+            self.frames[k].items.push(LItem::Defer(inner));
+            return;
+        }
+        // A statement is a temporary scope (milestone A).
+        self.frames.push(LFrame { items: Vec::new(), temp: true });
+        self.stmt_located(s);
+        let span = match s {
+            Stmt::Let(id, _) => Some(self.f.locals[*id].span),
+            Stmt::Assign(p, _, _) | Stmt::CompoundAssign(_, p, _) => Some(p.span),
+            Stmt::Expr(e) => Some(e.span),
+            Stmt::Defer(_) => None,
+        };
+        self.pop_frame(span);
+    }
+
+    fn stmt_located(&mut self, s: &'a Stmt) {
         if self.scopes.is_empty() {
             return self.stmt_inner(s);
         }
@@ -2564,7 +2762,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let t = self.f.locals[*id].ty.clone();
                 self.store(&t, v, &slot);
             }
-            Stmt::Assign(place, e, _) => {
+            Stmt::Assign(place, e, plan) => {
                 // As in Rust, the value is evaluated before the place. An
                 // aggregate value may still be a variable's storage, which
                 // evaluating the place could change: take a copy first
@@ -2595,7 +2793,27 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     return;
                 }
                 let vol = self.shared_place(place);
+                // The old value is dropped after the new one is stored
+                // (milestone A, AD4): taken out first.
+                if !plan.is_none() && crate::types::owns(&place.ty, &self.m.prog.defs()) {
+                    let old = self.alloca(&place.ty, "old");
+                    if place.ty.is_aggregate() {
+                        self.copy_v(&place.ty, &old, &addr, vol);
+                    } else {
+                        let o = self.load_v(&place.ty, addr.clone(), vol);
+                        self.store(&place.ty, o, &old);
+                    }
+                    self.store_v(&place.ty, v, &addr, vol);
+                    if let H::Local(id) = place.kind {
+                        self.set_live(id, true);
+                    }
+                    self.drop_plan(plan, &place.ty, &old, place.span);
+                    return;
+                }
                 self.store_v(&place.ty, v, &addr, vol);
+                if let H::Local(id) = place.kind {
+                    self.set_live(id, true);
+                }
             }
             Stmt::CompoundAssign(op, place, e) => {
                 let rhs = self.expr(e).s();
@@ -2628,7 +2846,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let r = self.arith(*op, &place.ty, cur, rhs, &e.ty, place.span);
                 self.emit(format!("store {vol}{ll} {r}, ptr {addr}{al}"));
             }
-            Stmt::Defer(inner) => self.defer_scopes.last_mut().unwrap().push(inner),
+            Stmt::Defer(_) => unreachable!("`stmt` keeps deferred statements"),
             Stmt::Expr(e) => {
                 self.expr(e);
             }
@@ -2825,7 +3043,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     self.cond_br(&c, &bodyl, &end);
                 }
                 self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.frames.len(), result: None });
                 self.block(body);
                 self.loops.pop();
                 self.start(&step);
@@ -2906,7 +3124,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let slot = self.slots[*id].clone();
                 self.declare_var(*id);
                 self.store(&et, v, &slot);
-                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
+                self.loops.push(LoopLabels { continue_to: step.clone(), break_to: end.clone(), broke: false, defer_depth: self.frames.len(), result: None });
                 self.block(body);
                 self.loops.pop();
                 self.start(&step);
@@ -3006,7 +3224,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.start(&head);
                 let tok = self.val("call i64 @kl_irq_disable()");
                 self.c_volatile = true;
+                self.frames.push(LFrame { items: Vec::new(), temp: true });
                 let c = self.expr(cond).s();
+                self.pop_frame(Some(cond.span));
                 self.c_volatile = false;
                 self.cond_br(&c, &done, &sleep);
                 self.start(&sleep);
@@ -3161,7 +3381,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 let (head, end) = (self.new_label("wait.poll"), self.new_label("wait.done"));
                 self.start(&head);
                 self.c_volatile = true;
+                self.frames.push(LFrame { items: Vec::new(), temp: true });
                 let c = self.expr(cond).s();
+                self.pop_frame(Some(cond.span));
                 self.c_volatile = false;
                 self.cond_br(&c, &end, &head);
                 self.start(&end);
@@ -3170,10 +3392,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::While(cond, body) => {
                 let (head, bodyl, end) = (self.new_label("while.cond"), self.new_label("while.body"), self.new_label("while.end"));
                 self.start(&head);
+                self.frames.push(LFrame { items: Vec::new(), temp: true });
                 let c = self.expr(cond).s();
+                self.pop_frame(Some(cond.span));
                 self.cond_br(&c, &bodyl, &end);
                 self.start(&bodyl);
-                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: None });
+                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.frames.len(), result: None });
                 self.block(body);
                 self.loops.pop();
                 self.br(&head);
@@ -3185,7 +3409,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 // A `loop` with a value: its `break`s store it here.
                 let result = if matches!(e.ty, Type::Unit | Type::Never) { None } else { Some((self.alloca(&e.ty, "loopv"), e.ty.clone())) };
                 self.start(&head);
-                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.defer_scopes.len(), result: result.clone() });
+                self.loops.push(LoopLabels { continue_to: head.clone(), break_to: end.clone(), broke: false, defer_depth: self.frames.len(), result: result.clone() });
                 self.block(body);
                 let broke = self.loops.pop().unwrap().broke;
                 self.br(&head);
@@ -3228,13 +3452,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     _ => v,
                 }
             }
-            H::Return(v, _) => {
+            H::Return(v, x) => {
                 let val = match v {
                     Some(x) => self.expr(x),
                     None => Val::None,
                 };
                 let rt = self.f.ret.clone();
-                self.ret(&rt, val);
+                self.ret(&rt, val, Some(*x));
                 Val::None
             }
             // A `box []T` or `[]raw T` with no elements: { null, 0 }.
@@ -3247,6 +3471,9 @@ impl<'a, 'm> FnLower<'a, 'm> {
             H::Null => Val::S("null".into()),
             H::Retype(x) => self.expr(x),
             H::Take(p) => {
+                if let H::AddrOf(x) = &crate::borrow::strip(p).kind {
+                    self.clear_live(x);
+                }
                 let a = self.expr(p).s();
                 if self.terminated {
                     return Val::None;
@@ -3319,9 +3546,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // `forget(x)` (milestone A): the move is all.
             H::Forget(x) => {
                 self.expr(x);
+                self.clear_live(x);
                 Val::None
             }
-            H::Temp(x, _) | H::MoveOut(x) => self.expr(x),
+            H::Temp(x, plans) => self.temp_value(x, plans, e.span),
+            H::MoveOut(x) => self.move_out(x),
             H::Free(x) => {
                 let v = self.expr(x);
                 let p = match &x.ty {
@@ -3366,7 +3595,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 }
                 Val::M(tmp)
             }
-            H::Break(depth, value, _) => {
+            H::Break(depth, value, xid) => {
                 let k = self.loops.len() - 1 - depth;
                 // The value is computed (and stored) before the deferred
                 // statements of the scopes being left run, as for `return`.
@@ -3380,16 +3609,16 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     }
                 }
                 let l = self.loops[k].break_to.clone();
-                self.run_defers(self.loops[k].defer_depth);
+                self.run_defers(self.loops[k].defer_depth, Some(*xid));
                 if self.br(&l) {
                     self.loops[k].broke = true;
                 }
                 Val::None
             }
-            H::Continue(depth, _) => {
+            H::Continue(depth, xid) => {
                 let k = self.loops.len() - 1 - depth;
                 let l = self.loops[k].continue_to.clone();
-                self.run_defers(self.loops[k].defer_depth);
+                self.run_defers(self.loops[k].defer_depth, Some(*xid));
                 self.br(&l);
                 Val::None
             }
@@ -3988,7 +4217,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
     fn if_expr(&mut self, cond: &'a hir::Expr, then: &'a hir::Block, els: Option<&'a hir::Expr>, ty: &Type) -> Val {
         let has_value = !matches!(ty, Type::Unit | Type::Never);
         let slot = if has_value { Some(self.alloca(ty, "ifv")) } else { None };
+        // The condition is a temporary scope (milestone A).
+        self.frames.push(LFrame { items: Vec::new(), temp: true });
         let c = self.expr(cond).s();
+        self.pop_frame(Some(cond.span));
         let (tl, el, end) = (self.new_label("if.then"), self.new_label("if.else"), self.new_label("if.end"));
         self.cond_br(&c, &tl, if els.is_some() { &el } else { &end });
         // Is `end` reachable? Always without an else; otherwise only from a
@@ -4002,10 +4234,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         reach_end |= self.br(&end);
         if let Some(x) = els {
             self.start(&el);
+            // (A temporary scope of its own, as in borrow.rs.)
+            self.frames.push(LFrame { items: Vec::new(), temp: true });
             let v = self.expr(x);
             if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
                 self.store(ty, v, s);
             }
+            self.pop_frame(Some(x.span));
             reach_end |= self.br(&end);
         }
         if !reach_end {
@@ -4031,8 +4266,11 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.cond_br(&a, &end, &rhs);
             }
             self.start(&rhs);
+            // The right operand is a temporary scope (milestone A).
+            self.frames.push(LFrame { items: Vec::new(), temp: true });
             let b = self.expr(r).s();
             self.emit(format!("store i1 {b}, ptr {slot}"));
+            self.pop_frame(Some(r.span));
             self.start(&end);
             return Val::S(self.val(format!("load i1, ptr {slot}")));
         }
@@ -4589,10 +4827,29 @@ impl<'a, 'm> FnLower<'a, 'm> {
     fn match_expr(&mut self, scrut: &'a hir::Expr, arms: &'a [hir::Arm], ty: &Type, span: Span) -> Val {
         let has_value = !matches!(ty, Type::Unit | Type::Never);
         let slot = if has_value { Some(self.alloca(ty, "matchv")) } else { None };
-        let v = self.expr(scrut);
+        // An arm that takes the whole value from a place, written back
+        // (milestone A): the place's address, for a scalar (a box).
+        let take_top = arms.iter().flat_map(|a| &a.pats).any(|p| matches!(p, hir::Pat::Bind(_, hir::BindMode::Take) | hir::Pat::At(_, hir::BindMode::Take, _)));
+        let (v, scrut_addr) = if take_top && is_place(scrut) && !scrut.ty.is_aggregate() {
+            let a = self.place(scrut);
+            if self.terminated {
+                return Val::None;
+            }
+            (self.load(&scrut.ty, a.clone()), Some(a))
+        } else {
+            (self.expr(scrut), None)
+        };
         if self.terminated {
             return Val::None;
         }
+        let saved_addr = std::mem::replace(&mut self.scrut_addr, scrut_addr);
+        let r = self.match_value(scrut, arms, ty, span, v, slot);
+        self.scrut_addr = saved_addr;
+        r
+    }
+
+    /// `match_expr`, the matched value evaluated (`v`).
+    fn match_value(&mut self, scrut: &'a hir::Expr, arms: &'a [hir::Arm], ty: &Type, span: Span, v: Val, slot: Option<String>) -> Val {
         // The tag is read once, here. Bindings are copied at the start of
         // their arm, before any code of the arm runs; only a guard runs
         // code between the start and a later arm's bindings. So when a
@@ -4653,23 +4910,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             // With -g, the arm's bindings live in a lexical block of its own.
             let depth = self.scopes.len();
             self.push_scope(arm.body.span);
-            for p in &arm.pats {
-                self.bind(p, &v, &scrut.ty);
-            }
-            if let Some(g) = &arm.guard {
-                let c = self.expr(g);
-                if !self.terminated {
-                    let c = c.s();
-                    let pass = self.new_label("arm.guard");
-                    self.cond_br(&c, &pass, &next);
-                    self.start(&pass);
-                }
-            }
-            let bv = self.expr(&arm.body);
-            self.scopes.truncate(depth);
-            if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
-                self.store(ty, bv, s);
-            }
+            self.arm(arm, &v, &scrut.ty, &next, slot.as_ref(), ty, depth);
             reach_end |= self.br(&end);
             if always && arm.guard.is_none() {
                 exhausted = true; // later arms are unreachable (and rejected)
@@ -4704,6 +4945,68 @@ impl<'a, 'm> FnLower<'a, 'm> {
             Some(s) => self.load(ty, s),
             None => Val::None,
         }
+    }
+
+    /// An arm, once its pattern matched the value `v` (of type `sty`): its
+    /// bindings, its guard (a temporary scope; `next` when it fails), then
+    /// (milestone A) the parts its bindings take zeroed, its drops listed
+    /// (a matched temporary's remainder, its bindings), its body (a
+    /// temporary scope), its value stored in `slot`, and its drops run.
+    #[allow(clippy::too_many_arguments)]
+    fn arm(&mut self, arm: &'a hir::Arm, v: &Val, sty: &Type, next: &str, slot: Option<&String>, ty: &Type, depth: usize) {
+        self.taken.clear();
+        for p in &arm.pats {
+            self.bind(p, v, sty);
+        }
+        let taken = std::mem::take(&mut self.taken);
+        if let Some(g) = &arm.guard {
+            self.frames.push(LFrame { items: Vec::new(), temp: true });
+            let c = self.expr(g);
+            if !self.terminated {
+                let c = c.s();
+                self.pop_frame(Some(g.span));
+                let pass = self.new_label("arm.guard");
+                self.cond_br(&c, &pass, next);
+                self.start(&pass);
+            } else {
+                self.frames.pop();
+            }
+        }
+        let end = Span { lo: arm.body.span.hi.saturating_sub(1), hi: arm.body.span.hi };
+        if !self.terminated {
+            for (a, t) in taken {
+                self.store_zero(&t, &a);
+            }
+        }
+        self.frames.push(LFrame { items: Vec::new(), temp: false });
+        if !arm.rest.is_none() && crate::types::owns(sty, &self.m.prog.defs()) {
+            let addr = match v {
+                Val::M(a) => Some(a.clone()),
+                Val::S(s) => {
+                    let tmp = self.alloca(sty, "rest");
+                    let ll = self.llty(sty);
+                    self.emit(format!("store {ll} {s}, ptr {tmp}"));
+                    Some(tmp)
+                }
+                Val::None => None,
+            };
+            if let Some(addr) = addr {
+                let k = self.frames.len() - 1;
+                self.frames[k].items.push(LItem::Rest { plan: &arm.rest, ty: sty.clone(), addr, span: end });
+            }
+        }
+        for sd in &arm.drops {
+            self.set_live(sd.local, true);
+            self.scope_drop(sd, end);
+        }
+        self.frames.push(LFrame { items: Vec::new(), temp: true });
+        let bv = self.expr(&arm.body);
+        self.scopes.truncate(depth);
+        if let Some(s) = slot.filter(|_| !self.terminated) {
+            self.store(ty, bv, s);
+        }
+        self.pop_frame(Some(end));
+        self.pop_frame(Some(end));
     }
 
     /// An i1 that is true when the (refutable) pattern matches `tag`, the
@@ -4753,23 +5056,7 @@ impl<'a, 'm> FnLower<'a, 'm> {
             self.start(&body);
             let depth = self.scopes.len();
             self.push_scope(arm.body.span);
-            for p in &arm.pats {
-                self.bind(p, &v, &scrut.ty);
-            }
-            if let Some(g) = &arm.guard {
-                let c = self.expr(g);
-                if !self.terminated {
-                    let c = c.s();
-                    let pass = self.new_label("arm.guard");
-                    self.cond_br(&c, &pass, &next);
-                    self.start(&pass);
-                }
-            }
-            let bv = self.expr(&arm.body);
-            self.scopes.truncate(depth);
-            if let Some(s) = slot.as_ref().filter(|_| !self.terminated) {
-                self.store(ty, bv, s);
-            }
+            self.arm(arm, &v, &scrut.ty, &next, slot.as_ref(), ty, depth);
             reach_end |= self.br(&end);
             if always && arm.guard.is_none() {
                 exhausted = true;
@@ -4944,18 +5231,37 @@ impl<'a, 'm> FnLower<'a, 'm> {
     /// Copy the values a pattern binds into their locals.
     fn bind(&mut self, p: &hir::Pat, v: &Val, sty: &Type) {
         match p {
-            hir::Pat::Bind(id, _) => {
+            hir::Pat::Bind(id, mode) => {
                 let slot = self.slots[*id].clone();
                 self.declare_var(*id);
                 self.store(sty, v.clone(), &slot);
+                if *mode == hir::BindMode::Take {
+                    self.take_whole(v, sty);
+                }
             }
             // `x @ q` (milestone Q2): the whole value, as a name, then q's.
             hir::Pat::At(id, mode, q) => {
                 let addr = if let Val::M(a) = v { Some(a.clone()) } else { None };
                 self.bind_whole(*id, *mode, v, addr);
+                if *mode == hir::BindMode::Take {
+                    self.take_whole(v, sty);
+                }
                 self.bind(q, v, sty);
             }
             _ => self.bind_parts(p, v, sty),
+        }
+    }
+
+    /// A binding of the whole matched value whose place gets the empty value
+    /// once the arm is chosen (milestone A, `BindMode::Take`): its address,
+    /// in memory, or the matched place's (`scrut_addr`).
+    fn take_whole(&mut self, v: &Val, t: &Type) {
+        let a = match v {
+            Val::M(a) => Some(a.clone()),
+            _ => self.scrut_addr.clone(),
+        };
+        if let Some(a) = a.filter(|_| crate::types::owns(t, &self.m.prog.defs())) {
+            self.taken.push((a, t.clone()));
         }
     }
 
@@ -5014,7 +5320,10 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 hir::Pat::At(local, mode, inner) => {
                     let fp = part(self, i);
                     let fv = self.load(&ftys[i], fp.clone());
-                    self.bind_whole(*local, *mode, &fv, Some(fp));
+                    self.bind_whole(*local, *mode, &fv, Some(fp.clone()));
+                    if *mode == hir::BindMode::Take && crate::types::owns(&ftys[i], &self.m.prog.defs()) {
+                        self.taken.push((fp, ftys[i].clone()));
+                    }
                     self.bind(inner, &fv, &ftys[i]);
                 }
                 hir::Pat::Bind(local, mode) => {
@@ -5028,10 +5337,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
                     // through a view) is its address; otherwise the
                     // local's type is read there (the value, or the view an
                     // owner lends).
-                    let fv = if *mode == hir::BindMode::Address { Val::S(fp) } else { self.load(&ft, fp) };
+                    let fv = if *mode == hir::BindMode::Address { Val::S(fp.clone()) } else { self.load(&ft, fp.clone()) };
                     let slot = self.slots[*local].clone();
                     self.declare_var(*local);
                     self.store(&ft, fv, &slot);
+                    if *mode == hir::BindMode::Take && crate::types::owns(&ft, &self.m.prog.defs()) {
+                        self.taken.push((fp, ft));
+                    }
                 }
                 _ if q.binds().is_empty() => {}
                 _ => {

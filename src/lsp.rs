@@ -1131,7 +1131,11 @@ fn describe(a: &Analysis, def: &Def) -> String {
                 "var-else" => (format!("var {}: {ty}", l.name), "bound by `var ... else`"),
                 k => (format!("{k} {}: {ty}", l.name), "local variable"),
             };
-            format!("{}\n\n{what}", md_code(&code))
+            // Where it is dropped (milestone A).
+            match ix.drops.iter().find(|(d, _)| *d == l.decl) {
+                Some((_, t)) => format!("{}\n\n{what}\n\n{t}", md_code(&code)),
+                None => format!("{}\n\n{what}", md_code(&code)),
+            }
         }
         Def::Global(id) => {
             let Some(g) = ix.globals.get(*id) else { return String::new() };
@@ -1984,6 +1988,10 @@ fn complete(a: &Analysis, uri: &str, off: usize, target: Target) -> Vec<Json> {
     }
     if !mods.hides_prelude(mods.at(start as u32), "drop") && !crate::names::BUILTIN_FUNCS.contains(&"drop") {
         out.push(item("drop", kind::CI_FUNCTION, "built-in".into(), &builtin_doc("drop")));
+    }
+    // Milestone A.
+    if !mods.hides_prelude(mods.at(start as u32), "forget") {
+        out.push(item("forget", kind::CI_FUNCTION, "built-in".into(), &builtin_doc("forget")));
     }
     for bname in crate::names::BUILTIN_FUNCS {
         out.push(item(bname, kind::CI_FUNCTION, "built-in".into(), &builtin_doc(bname)));

@@ -757,6 +757,51 @@ fn quick_fix_let_to_var() {
     assert!(t.contains("var xs: [dyn]i64"), "{t}");
 }
 
+/// Milestone A (plan §27.6, AD10): the escape warning's two fixes, applied,
+/// leave a program without the warning; none where the local may not hold
+/// its value there, or the block gives a value.
+#[test]
+fn quick_fix_escape() {
+    let prog = "fn main() {\n    let buf = format(\"x\");\n    let p = buf[..] as []raw u8;\n}\n";
+    let t = fix1(prog, "freeing the memory a raw pointer was made from", "insert `forget(buf);`");
+    assert!(t.contains("    let p = buf[..] as []raw u8;\n    forget(buf);\n}"), "{t}");
+    let t = fix1(prog, "freeing the memory a raw pointer was made from", "insert `drop(buf);`");
+    assert!(t.contains("    drop(buf);\n}"), "{t}");
+    let ret = "fn f(c: bool) -> i64 {\n    let buf = format(\"x\");\n    let p = buf[..] as []raw u8;\n    if c {\n        return 1;\n    }\n    forget(buf);\n    2\n}\n\nfn main() {\n    print(f(true));\n}\n";
+    let t = fix1(ret, "freeing the memory a raw pointer was made from", "insert `forget(buf);`");
+    assert!(t.contains("        forget(buf);\n        return 1;"), "{t}");
+    // None: moved on some paths before the block's end.
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, "fn eat(s: String) {}\n\nfn main() {\n    let buf = format(\"x\");\n    let p = buf[..] as []raw u8;\n    if p.len > 5 {\n        eat(buf);\n    }\n}\n");
+    let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("raw pointer was made from"))).expect("the warning");
+    let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+    let actions = h.request("textDocument/codeAction", params).unwrap();
+    assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("forget("))), "{actions}");
+}
+
+/// Milestone A (plan §27.10, AD17): hover on a local that owns says where
+/// it is dropped, or that it is moved on every path; `forget` has hover,
+/// signature help and completion as `drop` has.
+#[test]
+fn hover_drops_and_forget() {
+    let text = "fn f(c: bool) -> String {\n    let a = format(\"a\");\n    let b = format(\"b\");\n    if c {\n        return b;\n    }\n    forget(a);\n    b\n}\n\nfn main() {\n    print(f(true));\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    let hover = |h: &mut Harness, line: usize, col: usize| h.request("textDocument/hover", at(FIX_MAIN, (line, col))).unwrap().to_string();
+    let a = hover(&mut h, 1, 8);
+    assert!(a.contains("dropped at the `return` on line 5"), "{a}");
+    let b = hover(&mut h, 2, 8);
+    assert!(b.contains("moved on every path: never dropped automatically"), "{b}");
+    let fg = hover(&mut h, 6, 6);
+    assert!(fg.contains("forget(x: T)") && fg.contains("never dropped"), "{fg}");
+    let sig = h.request("textDocument/signatureHelp", at(FIX_MAIN, (6, 11))).unwrap().to_string();
+    assert!(sig.contains("forget(x: T)"), "{sig}");
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, "fn main() {\n    forg\n}\n");
+    let c = h.request("textDocument/completion", at(FIX_MAIN, (1, 8))).unwrap().to_string();
+    assert!(c.contains("\"label\":\"forget\""), "{c}");
+}
+
 /// U's warning for `free` of a box of a `T` has the use-after-move error's
 /// fix, `T: Copy` (the review's N1), and `drop` for `free` (milestone X).
 /// (D23's other warnings and their `drop(x);` fixes went with milestone A,

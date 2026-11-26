@@ -122,9 +122,9 @@ fn main() {
     }
     if k == 22 { let v = unsafe { moved_str(&st) as str }; var t: String = []; append(&t, v); }  // <22> append a stale str elsewhere
     if k == 23 { let xs = freed_slice(); unsafe { let ys = xs[1..]; print(ys.len, " ", ys[0]); } }  // <23> a slice of freed memory
-    if k == 24 { var h = alloc(Holder); append(&h.items, 1, 2); let r = h as *raw Holder; print(unsafe { r.items[free_and(r, 0)] }); }  // <24> an index that frees the elements
-    if k == 25 { var h = alloc(Holder); append(&h.items, 1, 2); let r = h as *raw Holder; unsafe { for x in r.items { free(r); print(x); } } }  // <25> a loop that frees the holder
-    if k == 26 { var h = alloc(Holder); append(&h.items, 1, 2); let r = h as *raw Holder; let s = unsafe { r.items[free_and(r, 0)..] }; print(s[0]); }  // <26> a bound that frees the elements
+    if k == 24 { var h = alloc(Holder); append(&h.items, 1, 2); let r = h as *raw Holder; print(unsafe { r.items[free_and(r, 0)] }); forget(h); }  // <24> an index that frees the elements
+    if k == 25 { var h = alloc(Holder); append(&h.items, 1, 2); let r = h as *raw Holder; unsafe { for x in r.items { free(r); print(x); } } forget(h); }  // <25> a loop that frees the holder
+    if k == 26 { var h = alloc(Holder); append(&h.items, 1, 2); let r = h as *raw Holder; let s = unsafe { r.items[free_and(r, 0)..] }; print(s[0]); forget(h); }  // <26> a bound that frees the elements
     if k == 27 { let q = keep(Pair { a: 1, b: 2 }); print(unsafe { q.b }); }  // <27> a pointer to a returned parameter
     if k == 28 { let v = view([1, 2, 3, 4]); print(unsafe { v[0] }); }  // <28> a slice of a returned array parameter
     print("no panic\n");

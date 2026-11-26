@@ -1,0 +1,100 @@
+// Milestone A (plan §27.3.4, AD4): an assignment stores the new value,
+// then drops the old one, for every place form: a local, a field, an
+// element, through a pointer, a box's field, a top-level variable. A
+// `Drop` reading a global sees the new value stored. A place moved out
+// of, or known empty (`take`n, `alloc`'s zeroed target, `[]`), drops
+// nothing.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+// The value in a top-level variable, which an assignment replaces.
+var SLOT: D = D { id: 100 };
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, " (SLOT ", SLOT.id, ")\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+struct Holder {
+    a: D,
+    n: i64,
+}
+
+struct Link {
+    v: D,
+    next: box Link,
+}
+
+var G: Option<D> = None;
+
+fn through(p: *D, id: i64) {
+    *p = d(id);
+}
+
+fn field_through(h: *Holder, id: i64) {
+    h.a = d(id);
+}
+
+fn main() {
+    // The new value is stored first: the old one's `Drop` sees it.
+    SLOT = d(101);
+    var x = d(1);
+    x = d(2);
+    var h = Holder { a: d(3), n: 0 };
+    h.a = d(4);
+    var xs: [dyn]D = [];
+    append(&xs, d(5), d(6));
+    xs[1] = d(7);
+    through(&x, 8);
+    field_through(&h, 9);
+    var b = alloc(Link);
+    b.v = d(10);
+    b.v = d(11);
+    G = Some(d(12));
+    G = Some(d(13));
+    print("moved and empty\n");
+    var m = d(14);
+    let gone = m;
+    m = d(15);
+    var t = d(16);
+    let old = take(&t);
+    t = d(17);
+    var n = alloc(Link);
+    n.next = b;
+    print("end\n");
+    G = None;
+    // (A top-level variable isn't dropped: its value is given back here.)
+    let last = take(&SLOT);
+}
+
+// out: drop 100 (SLOT 101)
+// out: drop 1 (SLOT 101)
+// out: drop 3 (SLOT 101)
+// out: drop 6 (SLOT 101)
+// out: drop 2 (SLOT 101)
+// out: drop 4 (SLOT 101)
+// out: drop 10 (SLOT 101)
+// out: drop 12 (SLOT 101)
+// out: moved and empty
+// out: end
+// out: drop 13 (SLOT 101)
+// out: drop 101 (SLOT 0)
+// out: drop 11 (SLOT 0)
+// out: drop 16 (SLOT 0)
+// out: drop 17 (SLOT 0)
+// out: drop 14 (SLOT 0)
+// out: drop 15 (SLOT 0)
+// out: drop 5 (SLOT 0)
+// out: drop 7 (SLOT 0)
+// out: drop 9 (SLOT 0)
+// out: drop 8 (SLOT 0)
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

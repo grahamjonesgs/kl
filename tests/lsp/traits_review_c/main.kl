@@ -62,6 +62,7 @@ impl Display for Rect {
     }
 }
 
+#[allow(all_zero_drop)]
 struct Holder { v: [dyn]i64 }
 
 impl Drop for Holder {

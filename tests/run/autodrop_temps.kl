@@ -1,0 +1,150 @@
+// Milestone A (plan §27.3.5, AD5, AD6, AD7, AD9): a temporary that owns
+// is dropped at the end of its temporary scope, last made first: its
+// statement, an `if` or `while` condition, the right operand of `&&` and
+// `||`, a block's last expression (before the block's locals), an arm's
+// body, a guard. A matched temporary's remainder is dropped at the end of
+// the arm, after its bindings. A view `let` of a temporary keeps it to the
+// end of its block (AD6). `let _ = e` binds nothing (AD7). A raw pointer
+// made from an owning temporary takes it (AD9).
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+impl D {
+    fn get(self) -> i64 {
+        print("get ", self.id, "\n");
+        self.id
+    }
+
+    fn yes(self) -> bool {
+        print("test ", self.id, "\n");
+        true
+    }
+}
+
+fn pair() -> (D, D) {
+    (d(40), d(41))
+}
+
+fn opt(n: i64) -> Option<D> {
+    if n > 0 { Some(d(n)) } else { None }
+}
+
+struct CBuf {
+    p: *raw u8,
+}
+
+impl Drop for CBuf {
+    fn drop(var self) {
+        print("CBuf frees its bytes\n");
+        unsafe {
+            free(self.p as box u8);
+        }
+    }
+}
+
+fn main() {
+    // A statement: dropped at its end, last made first.
+    print(d(1).get() + d(2).get(), "\n");
+    print("after statement\n");
+    // A condition, and a lazy operand.
+    if d(3).yes() && d(4).yes() {
+        print("in if\n");
+    }
+    var n = 0;
+    while n < 2 && d(10 + n).yes() {
+        n += 1;
+    }
+    // A block's last expression: before the block's locals.
+    let v = {
+        let local = d(20);
+        d(21).get() + local.get()
+    };
+    print("block gave ", v, "\n");
+    // An arm's body, and a guard (run only when its arm is tried).
+    for k in 0..3 {
+        match k {
+            0 => print("arm ", d(30).get() + d(31).get(), "\n"),
+            j if d(32 + j).yes() && j == 2 => print("guard passed\n"),
+            _ => print("other\n"),
+        }
+    }
+    // A matched temporary: the arm's binding, then the remainder.
+    match pair() {
+        (a, _) => print("bound ", a.id, "\n"),
+    }
+    if let Some(x) = opt(50) {
+        print("got ", x.id, "\n");
+    } else {
+        print("none\n");
+    }
+    // Lifetime extension: the String lives to the end of the block.
+    let w: str = format("kept ", 60);
+    print(w, "\n");
+    // `let _` binds nothing: a temporary is dropped at once, a place
+    // stays.
+    let _ = d(70);
+    let p = d(71);
+    let _ = p;
+    print("p is ", p.id, "\n");
+    // A raw pointer made from an owning temporary takes it: CBuf frees.
+    let c = CBuf { p: alloc(u8) as *raw u8 };
+    print("end\n");
+}
+
+// out: get 1
+// out: get 2
+// out: 3
+// out: drop 2
+// out: drop 1
+// out: after statement
+// out: test 3
+// out: test 4
+// out: drop 4
+// out: drop 3
+// out: in if
+// out: test 10
+// out: drop 10
+// out: test 11
+// out: drop 11
+// out: get 21
+// out: get 20
+// out: drop 21
+// out: drop 20
+// out: block gave 41
+// out: arm get 30
+// out: get 31
+// out: 61
+// out: drop 31
+// out: drop 30
+// out: test 33
+// out: drop 33
+// out: other
+// out: test 34
+// out: drop 34
+// out: guard passed
+// out: bound 40
+// out: drop 40
+// out: drop 41
+// out: got 50
+// out: drop 50
+// out: kept 60
+// out: drop 70
+// out: p is 71
+// out: end
+// out: CBuf frees its bytes
+// out: drop 71
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

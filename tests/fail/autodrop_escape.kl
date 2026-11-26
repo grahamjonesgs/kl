@@ -1,0 +1,81 @@
+// Milestone A (plan §27.6, AD10, AD36): an automatic drop of a local a raw
+// pointer was made from warns, with the fixes `forget(x);` and
+// `drop(x);`: at a block's end, at a `return`, at an assignment; through
+// a function that returns a raw pointer made from its view parameter;
+// and a raw pointer kept from a temporary. None after `drop`, `forget` or
+// a move. (The use after a move at the end makes this a failing program,
+// so that its warnings are checked here.)
+
+extern fn keep_ptr(p: *raw u8);
+
+fn ptr_of(b: []const u8) -> *raw u8 {
+    &b[0] as *raw u8
+}
+
+fn at_end() {
+    let buf = format("end");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+}
+
+fn at_return(c: bool) -> i64 {
+    let buf = format("ret");
+    let p = buf[..] as []raw u8;
+    if c {
+        return 1;
+    }
+    forget(buf);
+    2
+}
+
+fn at_assign() {
+    var buf = format("old");
+    let p = &buf as *raw String;
+    buf = format("new");
+}
+
+fn through_function() {
+    let bytes = format("fn");
+    let p = ptr_of(bytes);
+}
+
+fn kept_from_temporary() {
+    let p = format("tmp")[..] as []raw u8;
+}
+
+// None: dropped, forgotten or moved after the raw pointer.
+fn fine(c: bool) -> String {
+    let a = format("a");
+    let pa = a[..] as []raw u8;
+    drop(a);
+    let b = format("b");
+    let pb = b[..] as []raw u8;
+    forget(b);
+    let s = format("s");
+    let ps = s[..] as []raw u8;
+    s
+}
+
+fn main() {
+    at_end();
+    print(at_return(false));
+    at_assign();
+    through_function();
+    kept_from_temporary();
+    let s = fine(true);
+    let t = s;
+    print(s);
+}
+
+// error: autodrop_escape.kl:18:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:17:23: note: the raw pointer is made here
+// error: = help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point
+// error: autodrop_escape.kl:24:9: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:33:5: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:39:1: warning: `bytes` is dropped here, freeing the memory a raw pointer was made from
+// error: autodrop_escape.kl:38:13: note: the raw pointer is made here
+// error: autodrop_escape.kl:42:13: warning: this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory
+// error: = help: keep the value in a variable (`let s = ...;`) and make the raw pointer from that
+// error: autodrop_escape.kl:66:11: error: `s` is used here after it was moved
+// no-error: `a` is dropped
+// no-error: `b` is dropped
+// no-error: `s` is dropped

@@ -355,19 +355,20 @@ impl Parser<'_> {
             }
             // `#[...]` attributes (milestone H), before `pub`.
             let mut attrs = self.attrs();
-            // An enum takes `#[derive(...)]` only (milestone W): any other
-            // attribute is refused as before.
+            // An enum takes `#[derive(...)]` (milestone W) and
+            // `#[allow(...)]` (milestone A) only: any other attribute is
+            // refused as before.
             let on_enum = {
                 let k = usize::from(matches!(self.peek(), Tok::Ident(p) if p == "pub"));
                 *self.peek_at(k) == Tok::Enum
             };
-            if on_enum && attrs.iter().any(|a| a.name.name != "derive") {
+            if on_enum && attrs.iter().any(|a| a.name.name != "derive" && a.name.name != "allow") {
                 let span = attrs[0].span.to(attrs[attrs.len() - 1].span);
                 self.diags.push(
                     crate::diag::Diag::error(span, "an attribute must come before a struct, a top-level variable or a function")
                         .note(None, "`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable"),
                 );
-                attrs.retain(|a| a.name.name == "derive");
+                attrs.retain(|a| a.name.name == "derive" || a.name.name == "allow");
             }
             if !attrs.is_empty() && !self.at_attr_target() {
                 let span = attrs[0].span.to(attrs[attrs.len() - 1].span);

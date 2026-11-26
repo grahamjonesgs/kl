@@ -40,6 +40,10 @@ pub struct FnDrops {
     pub temp_addr: HashMap<u32, usize>,
     pub rests: Vec<(usize, Plan)>,
     pub temp_locals: BTreeSet<usize>,
+    /// The automatic drops of a local a raw pointer was made from
+    /// (milestone A, plan §27.6): the local, the drop's span, the raw
+    /// pointer's, and whether the local surely holds its value there.
+    pub escapes: Vec<(usize, crate::diag::Span, crate::diag::Span, bool)>,
 }
 
 impl FnDrops {
@@ -58,6 +62,9 @@ struct State {
     nh: BTreeSet<Path>,
     /// The temporaries surely made (the dominance assertion, AD35).
     made: BTreeSet<u32>,
+    /// The locals a raw pointer may have been made from since their value
+    /// (plan §27.6), with where.
+    esc: BTreeMap<usize, crate::diag::Span>,
 }
 
 impl State {
@@ -67,6 +74,9 @@ impl State {
         }
         self.nh.retain(|p| o.nh.contains(p));
         self.made.retain(|t| o.made.contains(t));
+        for (l, s) in &o.esc {
+            self.esc.entry(*l).or_insert(*s);
+        }
     }
 }
 
@@ -154,7 +164,13 @@ impl An<'_> {
                 st.mv.insert(p.clone(), [*id].into_iter().collect());
                 st.nh.insert(p.clone());
             }
+            Ev::Escape { local, span } => {
+                st.esc.entry(*local).or_insert(*span);
+            }
             Ev::Init(Place::Path(p)) if Self::tracked(p) => {
+                if let (Root::Local(l), true) = (p.root, p.proj.is_empty()) {
+                    st.esc.remove(&l);
+                }
                 st.mv.retain(|q, _| !p.prefix_of(q));
                 st.nh.retain(|q| !p.prefix_of(q));
                 // A part given a value inside a value that held nothing:
@@ -172,6 +188,12 @@ impl An<'_> {
             }
             Ev::Empty(p) if Self::tracked(p) => {
                 st.nh.insert(p.clone());
+            }
+            Ev::Bound { local, from } if Self::tracked(from) => {
+                let ty = self.ty_of(from);
+                if self.dead(st, from, &ty, 0) {
+                    st.nh.insert(local.clone());
+                }
             }
             // A writable view may fill what it views.
             Ev::Borrow { place: Place::Path(p), write: true, .. } if Self::tracked(p) => {
@@ -199,6 +221,17 @@ impl An<'_> {
                     // A temporary's moves (consumed) are never written
                     // back: a plan that would need one leaks instead.
                     let (plan, wb) = if wb.iter().any(|m| matches!(self.cfg.move_sites.get(m), Some(MoveSite::Temp) | None)) { (Plan::None, Vec::new()) } else { (plan, wb) };
+                    // A local a raw pointer was made from (plan §27.6).
+                    if let Some(Path { root: Root::Local(l), proj }) = path
+                        && proj.is_empty()
+                        && !plan.is_none()
+                        && let Some(es) = st.esc.get(l)
+                    {
+                        let sure = plan == Plan::Whole && wb.is_empty() && overlap.is_empty();
+                        if let Ev::Drop { span, .. } = ev {
+                            out.escapes.push((*l, *span, *es, sure));
+                        }
+                    }
                     out.writebacks.extend(wb);
                     out.points.insert(*id, (*owner, *exit, plan, overlap));
                 }
@@ -443,6 +476,9 @@ pub fn apply(prog: &mut Program, plans: Vec<(usize, FnDrops)>) {
         if dump {
             dump_func(prog, fid);
         }
+        if crate::ide::on() {
+            hover_texts(prog, fid);
+        }
     }
 }
 
@@ -530,6 +566,76 @@ fn take_binds(p: &mut Pat, d: &Decided) {
     }
 }
 
+// ---- the language server's hover (plan §27.10, AD17) ----------------------
+
+/// For each local of function `fid` that owns, where it is dropped: "dropped
+/// at the end of its block (line 14) and at the `return` on line 9", or
+/// "moved on every path: never dropped automatically".
+fn hover_texts(prog: &Program, fid: usize) {
+    let f = &prog.funcs[fid];
+    if f.locals.is_empty() {
+        return;
+    }
+    // Each exit's kind and line.
+    let mut exits: HashMap<ExitId, (&'static str, u32)> = HashMap::new();
+    crate::own::walk_block(&f.body, &mut |e| match &e.kind {
+        H::Return(_, x) => {
+            let q = if prog.text_around(e.span.lo).1.starts_with('?') { "`?`" } else { "`return`" };
+            exits.insert(*x, (q, e.span.lo));
+        }
+        H::Break(_, _, x) => {
+            exits.insert(*x, ("`break`", e.span.lo));
+        }
+        H::Continue(_, x) => {
+            exits.insert(*x, ("`continue`", e.span.lo));
+        }
+        _ => {}
+    }, &mut |_| {});
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let mut add = |sd: &ScopeDrop, end: &str, at: u32, found: &mut Vec<(usize, String)>| {
+        let mut parts = Vec::new();
+        if !sd.plans.end.is_none() {
+            parts.push(format!("{end} (line {})", line_of(prog, at)));
+        }
+        for (x, p) in &sd.plans.exits {
+            if let (false, Some((k, lo))) = (p.is_none(), exits.get(x)) {
+                parts.push(format!("at the {k} on line {}", line_of(prog, *lo)));
+            }
+        }
+        if !parts.is_empty() {
+            found.push((sd.local, format!("dropped {}", parts.join(" and "))));
+        }
+    };
+    for sd in &f.param_drops {
+        add(sd, "when the function returns", f.end.lo, &mut found);
+    }
+    let mut blocks: Vec<&Block> = vec![&f.body];
+    let mut arms: Vec<&Arm> = Vec::new();
+    crate::own::walk_block(&f.body, &mut |e| match &e.kind {
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => blocks.push(b),
+        H::Match(_, a) => arms.extend(a.iter()),
+        _ => {}
+    }, &mut |_| {});
+    for b in blocks {
+        for (_, sd) in &b.drops {
+            add(sd, "at the end of its block", b.end.lo, &mut found);
+        }
+    }
+    for a in arms {
+        for sd in &a.drops {
+            add(sd, "at the end of its `match` arm", a.body.span.hi.saturating_sub(1), &mut found);
+        }
+    }
+    let d = prog.defs();
+    for (id, l) in f.locals.iter().enumerate() {
+        if l.name.contains('$') || !owns(&l.ty, &d) || crate::types::view_like(&l.ty, &d) {
+            continue;
+        }
+        let text = found.iter().find(|(x, _)| *x == id).map_or_else(|| "moved on every path: never dropped automatically".to_string(), |(_, t)| t.clone());
+        crate::ide::dropped(l.span, text);
+    }
+}
+
 // ---- KLC_DUMP_DROPS (AD22) -------------------------------------------------
 
 fn line_of(prog: &Program, pos: u32) -> usize {
@@ -614,3 +720,187 @@ pub fn describe(prog: &Program, fid: usize) -> Vec<String> {
 #[cfg(test)]
 #[path = "drops_tests.rs"]
 mod tests;
+
+/// The types function `f`'s automatic drops may drop (milestone A, plan
+/// §27.8): its parameters', locals' and bindings' with a plan, an
+/// assignment's place's, a temporary's, a matched temporary's (its
+/// remainder); each with where, for messages. mono.rs makes the `Drop`s
+/// they run.
+pub fn dropped_types(f: &Func) -> Vec<(Type, crate::diag::Span)> {
+    emitted(f).into_iter().map(|(t, s, _)| (t, s)).collect()
+}
+
+/// `dropped_types`, each with what is dropped and where, for messages
+/// ("`s` ... at the end of its block").
+pub fn emitted(f: &Func) -> Vec<(Type, crate::diag::Span, String)> {
+    let mut out: Vec<(Type, crate::diag::Span, String)> = Vec::new();
+    let local = |id: usize, at: &str, out: &mut Vec<(Type, crate::diag::Span, String)>| {
+        let name = if f.locals[id].name.starts_with("self$") { "a method's temporary receiver".to_string() } else { format!("`{}`", f.locals[id].name) };
+        out.push((f.locals[id].ty.clone(), f.locals[id].span, format!("{name} {at}")));
+    };
+    for sd in &f.param_drops {
+        local(sd.local, "when the function returns", &mut out);
+    }
+    let block = |b: &Block, out: &mut Vec<(Type, crate::diag::Span, String)>| {
+        for (_, sd) in &b.drops {
+            let at = if sd.temp { "at the end of its statement" } else { "at the end of its block" };
+            local(sd.local, at, out);
+        }
+        for s in &b.stmts {
+            let mut s = s;
+            while let Stmt::Defer(inner) = s {
+                s = inner;
+            }
+            if let Stmt::Assign(p, _, plan) = s
+                && !plan.is_none()
+            {
+                out.push((p.ty.clone(), p.span, "the old value here, which this assignment replaces".to_string()));
+            }
+        }
+    };
+    block(&f.body, &mut out);
+    crate::own::walk_block(&f.body, &mut |e| match &e.kind {
+        H::Block(b) | H::Loop(b) | H::While(_, b) | H::ForRange(.., b) | H::ForEach(_, _, b) | H::If(_, b, _) => block(b, &mut out),
+        H::RegWait(w) => {
+            if let Some((_, _, b)) = &w.within {
+                block(b, &mut out);
+            }
+        }
+        H::Match(s, arms) => {
+            for a in arms {
+                for sd in &a.drops {
+                    local(sd.local, "at the end of its `match` arm", &mut out);
+                }
+                if !a.rest.is_none() {
+                    out.push((s.ty.clone(), a.body.span, "what this arm leaves of the value it matched, at the arm's end".to_string()));
+                }
+            }
+        }
+        H::Temp(x, _) => out.push((x.ty.clone(), x.span, "this temporary at the end of its statement".to_string())),
+        _ => {}
+    }, &mut |_| {});
+    out
+}
+
+// ---- live values that are all zero (plan §27.4.1, AD30) --------------------
+
+use crate::diag::{Diag, Diags};
+
+/// A literal of a type with a user `Drop` that can make a value all zero
+/// while it is live (W's rule then skips its `Drop`): a warning at each,
+/// per instance, unless a field is non-zero while live (a non-zero
+/// constant, or a type never all zero while live) or the type says
+/// `#[allow(all_zero_drop)]`. After monomorphization, over the reached
+/// functions.
+pub fn all_zero_warnings(prog: &Program, diags: &mut Diags) {
+    let d = prog.defs();
+    if !prog.traits.impls.iter().any(|i| i.trait_ == crate::types::TraitId::Drop) {
+        return;
+    }
+    // Every literal of a type with a `Drop`, with its function.
+    let mut lits: Vec<(&Expr, usize)> = Vec::new();
+    for (fid, f) in prog.funcs.iter().enumerate() {
+        if !f.tparams.is_empty() || f.bodiless() || prog.reached.get(fid) == Some(&false) {
+            continue;
+        }
+        crate::own::walk_block(&f.body, &mut |e| {
+            if matches!(e.kind, H::StructLit(_) | H::Variant(..)) && crate::types::has_drop(&e.ty, &d) && !allowed(&e.ty, &d) {
+                lits.push((e, fid));
+            }
+        }, &mut |_| {});
+    }
+    let mut memo: HashMap<Type, bool> = HashMap::new();
+    let mut seen_spans: BTreeSet<u32> = BTreeSet::new();
+    for (e, _) in &lits {
+        let mut stack = Vec::new();
+        if literal_may_be_zero(e, &lits, &d, &mut memo, &mut stack) && seen_spans.insert(e.span.lo) {
+            let shown = crate::types::type_name(&e.ty, d, crate::types::Form::Shown);
+            let at = prog.traits.impls.iter().find(|i| i.trait_ == crate::types::TraitId::Drop && crate::types::user_impl_of(&e.ty, crate::types::TraitId::Drop, &d).is_some_and(|k| std::ptr::eq(&prog.traits.impls[k], *i))).map(|i| i.span);
+            let when = zero_when(e, &d);
+            let note = format!("`{shown}` has a `Drop`, which then wouldn't run{when}");
+            let help = format!("give `{shown}` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `{shown}` is meant to be \"not live\", say so with `#[allow(all_zero_drop)]` on the type");
+            diags.push(Diag::warning(e.span, format!("this `{shown}` can be all zero while it is live, and a `drop` never runs on an all-zero value")).note(at, note).help(help));
+        }
+    }
+}
+
+/// `#[allow(all_zero_drop)]` on the type (or its template).
+fn allowed(t: &Type, d: &crate::types::Defs) -> bool {
+    match t {
+        Type::Struct(id) => d.structs[*id].allow_zero,
+        Type::Tagged(id) | Type::Enum(id) => d.enums[*id].allow_zero,
+        _ => false,
+    }
+}
+
+/// "(when its `prev` is 0)": the fields a literal gives values that
+/// aren't constants.
+fn zero_when(e: &Expr, d: &crate::types::Defs) -> String {
+    let names: Vec<String> = match (&e.kind, &e.ty) {
+        (H::StructLit(fs), Type::Struct(id)) => fs.iter().filter(|(_, x)| !is_const(x)).map(|(i, _)| format!("`{}`", d.structs[*id].fields[*i].0)).collect(),
+        _ => Vec::new(),
+    };
+    match names.len() {
+        0 => String::new(),
+        1 => format!(" (when its {} is 0)", names[0]),
+        _ => format!(" (when its {} are all 0)", names.join(", ")),
+    }
+}
+
+fn is_const(e: &Expr) -> bool {
+    matches!(e.kind, H::Int(_) | H::Bool(_) | H::Float(_) | H::Str(_) | H::Null | H::EmptyGrowable)
+}
+
+/// Can this literal (of a type with a `Drop`) make an all-zero value?
+fn literal_may_be_zero(e: &Expr, lits: &[(&Expr, usize)], d: &crate::types::Defs, memo: &mut HashMap<Type, bool>, stack: &mut Vec<Type>) -> bool {
+    match &e.kind {
+        H::StructLit(fs) => !fs.iter().any(|(_, x)| nonzero_value(x, lits, d, memo, stack)),
+        H::Variant(eid, vi, xs) => {
+            let v = &d.enums[*eid].variants[*vi];
+            v.value == 0 && !xs.iter().any(|x| nonzero_value(x, lits, d, memo, stack))
+        }
+        _ => false,
+    }
+}
+
+/// Is this value non-zero while live: a non-zero constant, or of a type
+/// that never is all zero while live?
+fn nonzero_value(x: &Expr, lits: &[(&Expr, usize)], d: &crate::types::Defs, memo: &mut HashMap<Type, bool>, stack: &mut Vec<Type>) -> bool {
+    match &x.kind {
+        H::Int(n) => *n != 0,
+        H::Bool(b) => *b,
+        H::Float(b) => *b != 0,
+        H::Str(s) => !s.is_empty(),
+        // `alloc` never gives null (it panics instead).
+        H::Alloc(_) => true,
+        H::Retype(y) | H::Cast(y) => nonzero_value(y, lits, d, memo, stack),
+        H::Variant(eid, vi, _) if matches!(x.ty, Type::Enum(_)) => d.enums[*eid].variants[*vi].value != 0,
+        _ => never_zero(&x.ty, lits, d, memo, stack),
+    }
+}
+
+/// Is a live value of type `t` never all zero?
+fn never_zero(t: &Type, lits: &[(&Expr, usize)], d: &crate::types::Defs, memo: &mut HashMap<Type, bool>, stack: &mut Vec<Type>) -> bool {
+    if let Some(&m) = memo.get(t) {
+        return m;
+    }
+    if stack.contains(t) {
+        return false; // a cycle: may be zero
+    }
+    stack.push(t.clone());
+    let r = match t {
+        Type::Enum(id) => !d.enums[*id].variants.iter().any(|v| v.value == 0),
+        _ if crate::types::has_drop(t, d) => {
+            // None of its literals can make a zero value.
+            let mine: Vec<&Expr> = lits.iter().filter(|(e, _)| e.ty == *t).map(|(e, _)| *e).collect();
+            !mine.is_empty() && !mine.iter().any(|e| literal_may_be_zero(e, lits, d, memo, stack))
+        }
+        Type::Struct(id) if !d.structs[*id].union => d.structs[*id].fields.iter().any(|(_, f)| never_zero(f, lits, d, memo, stack)),
+        Type::Tagged(id) => d.enums[*id].variants.iter().all(|v| v.value != 0 || v.fields.iter().any(|f| never_zero(f, lits, d, memo, stack))),
+        Type::Array(e, n) => *n > 0 && never_zero(e, lits, d, memo, stack),
+        _ => false,
+    };
+    stack.pop();
+    memo.insert(t.clone(), r);
+    r
+}

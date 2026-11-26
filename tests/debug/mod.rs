@@ -969,6 +969,50 @@ pub fn lldb_ffi(out_dir: &Path) -> Result<(), String> {
 }
 
 /// lldb through klc's helpers (milestone W's review, T20):
+/// Milestone A (plan §27.8, AD18, AD39): `next` stops on a closing brace
+/// that drops a local, and `step` there steps over klc's drop helper
+/// (kl_lldb.py's step-avoid) into the program's `Drop`, which `bt` shows
+/// called from the helper at that brace.
+pub fn lldb_autodrop(out_dir: &Path) -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debug/autodrop");
+    let exe = out_dir.join("autodrop.lldb-pc");
+    let b = Command::new(KLC).arg("build").arg(dir.join("main.kl")).args(["-g", "--target", "x86_64-linux", "-o"]).arg(&exe).output().unwrap();
+    if !b.status.success() {
+        return Err(format!("build failed:\n{}", show(&b.stderr)));
+    }
+    let main = std::fs::read_to_string(dir.join("main.kl")).unwrap();
+    let close = line_of(&main, "the block ends");
+    let after = line_of(&main, "after the block");
+    let script = vec![
+        format!("command script import {}", formatters().display()),
+        format!("target create {}", exe.display()),
+        format!("breakpoint set --file main.kl --line {}", line_of(&main, "last in the block")),
+        "run".into(),
+        "next".into(),
+        "frame info".into(),
+        "step".into(),
+        "bt".into(),
+        "next".into(),
+        "next".into(),
+        "next".into(),
+        "frame info".into(),
+        "continue".into(),
+    ];
+    let expect: Vec<String> = [
+        "stop reason = breakpoint 1.1".to_string(),
+        format!("main.kl:{close}"),
+        "stop reason = step in".to_string(),
+        "`Drop<Tok>.drop(self=".to_string(),
+        "`drop<Tok> at main.kl".to_string(),
+        format!("`kl.main at main.kl:{close}"),
+        format!("main.kl:{after}"),
+        "exited with status = 0".to_string(),
+    ]
+    .to_vec();
+    let out = lldb(&script, out_dir, "autodrop")?;
+    in_order(&out, &expect)
+}
+
 /// tests/debug/traits_review_d/main.kl's `drop(x)` runs `Drop<Holder>.drop`
 /// from the drop function, and `<` on a derived order a field's own
 /// `partial_cmp` from the comparison function; `bt` names each helper for

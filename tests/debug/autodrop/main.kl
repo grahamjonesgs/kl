@@ -1,0 +1,19 @@
+// Milestone A: a closing brace that drops a local, for the debugger.
+struct Tok {
+    id: i64,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn main() {
+    var n = 0;
+    {
+        let t = Tok { id: 1 };
+        n += t.id; // last in the block
+    } // the block ends
+    print(n, "\n"); // after the block
+}

@@ -73,6 +73,11 @@ no npm, no build step.
   `#[derive(`, and an `impl`'s missing methods, renames a trait's method
   in the trait, every `impl` and every call, and lists traits and
   `impl`s in the outline (the guide's chapter 21).
+- **Automatic drop** (0.8.0): `drop` and `forget` are highlighted as
+  built-ins. The language server's hover on a local that owns says where
+  it is dropped (at the end of its block, at a `return`, ...) or that it
+  is moved on every path; the escape warning (a raw pointer made from a
+  local that is then dropped) offers `forget(x);` and `drop(x);`.
 - **Target** in the status bar (`x86_64-linux`, `klausscpu-linux`,
   `klausscpu-none`) while a `.kl` file is active; click it to change
   `kl.target` (in the workspace settings when a folder is open, else the

@@ -1,0 +1,96 @@
+// Milestone A: the design review's probes that must run (plan §27.17):
+// a guard's temporary, made on some passes only (B2); a method's
+// temporary receivers live to the end of their statement and are dropped
+// there, last made first (M2); owners in flight dropped at a `?` (m2); a
+// generic `impl<T> Drop` instance dropped only automatically (m1).
+
+#[allow(all_zero_drop)]
+struct Rec {
+    name: String,
+    n: i64,
+}
+
+impl Drop for Rec {
+    fn drop(var self) {
+        print("drop ", self.name, "\n");
+    }
+}
+
+impl Rec {
+    fn label(self) -> str {
+        self.name[..]
+    }
+
+    fn count(self) -> i64 {
+        self.n
+    }
+}
+
+fn make(s: str) -> Rec {
+    Rec { name: format(s), n: 3 }
+}
+
+fn show(a: str, b: i64) {
+    print(a, " ", b, "\n");
+}
+
+struct Entry {
+    key: String,
+    tags: [dyn]String,
+}
+
+fn read_tags(ok: bool) -> Option<[dyn]String> {
+    if !ok {
+        return None;
+    }
+    var t: [dyn]String = [];
+    append(&t, format("t"));
+    Some(t)
+}
+
+fn entry(ok: bool) -> Option<Entry> {
+    Some(Entry { key: format("k"), tags: read_tags(ok)? })
+}
+
+#[allow(all_zero_drop)]
+struct Wrap<T> {
+    v: T,
+}
+
+impl<T> Drop for Wrap<T> {
+    fn drop(var self) {
+        print("Wrap dropped\n");
+    }
+}
+
+fn main() {
+    // B2: the guard's String is made on some passes only.
+    for n in 0..4 {
+        match n {
+            0 => print("zero\n"),
+            k if format(k, "!") == "2!" => print("two\n"),
+            _ => print("other\n"),
+        }
+    }
+    // M2: views of temporary receivers, used in their statement.
+    print(make("one").label(), "\n");
+    show(make("two").label(), make("x").count());
+    // m2: `format("k")` in flight when `?` returns.
+    print(entry(false).is_none(), " ", entry(true).is_some(), "\n");
+    // m1: `Wrap<String>`'s `Drop`, made for the automatic drop only.
+    let w = Wrap { v: format("w") };
+}
+
+// out: zero
+// out: other
+// out: two
+// out: other
+// out: one
+// out: drop one
+// out: two 3
+// out: drop x
+// out: drop two
+// out: true true
+// out: Wrap dropped
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

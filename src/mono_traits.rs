@@ -276,6 +276,15 @@ impl Mono {
         self.need(prog, t, methods, &ty, e.span, at, diags);
     }
 
+    /// The `drop`s an automatic drop of a `ty` runs (milestone A, plan §27.8,
+    /// the review's m1), made and recorded as for `drop(x)`.
+    pub(super) fn drop_impls(&mut self, prog: &mut Program, ty: &Type, span: Span, at: By, diags: &mut Diags) {
+        if prog.traits.impls.is_empty() {
+            return;
+        }
+        self.need(prog, TraitId::Drop, &["drop"], ty, span, at, diags);
+    }
+
     /// The functions of trait `t`'s `methods` for each part of `ty` with
     /// the program's implementation of `t` (a derive: its fields'), made
     /// and recorded.
@@ -351,12 +360,18 @@ pub(super) fn recheck_drops(prog: &Program, diags: &mut Diags) {
     let d = prog.defs();
     let Some(mi) = prog.traits.defs.get(TraitId::Drop.0).and_then(|td| td.methods.iter().position(|m| m.name == "drop")) else { return };
     for f in prog.funcs.iter().filter(|f| f.tparams.is_empty()) {
+        // (Milestone A: and the types its automatic drops drop.)
+        let mut roots: Vec<(Type, Span)> = crate::drops::dropped_types(f);
         crate::own::walk_block(&f.body, &mut |e| {
-            let H::Drop(x) = &e.kind else { return };
-            if crate::types::has_param(&x.ty, &d) {
-                return;
+            if let H::Drop(x) = &e.kind {
+                roots.push((x.ty.clone(), e.span));
             }
-            let mut todo = vec![x.ty.clone()];
+        }, &mut |_| {});
+        for (ty, span) in roots {
+            if crate::types::has_param(&ty, &d) {
+                continue;
+            }
+            let mut todo = vec![ty.clone()];
             let mut seen: Vec<Type> = Vec::new();
             while let Some(t) = todo.pop() {
                 if seen.contains(&t) {
@@ -365,7 +380,7 @@ pub(super) fn recheck_drops(prog: &Program, diags: &mut Diags) {
                 seen.push(t.clone());
                 if crate::types::has_drop(&t, &d) && !prog.impl_fns.contains_key(&(TraitId::Drop, mi, t.clone())) {
                     let shown = crate::types::type_name(&t, d, Form::Shown);
-                    diags.push(Diag::error(e.span, format!("klc bug: this `drop` reaches {}, whose `Drop`'s `drop` isn't recorded", crate::names::a_code(&shown))));
+                    diags.push(Diag::error(span, format!("klc bug: this `drop` reaches {}, whose `Drop`'s `drop` isn't recorded", crate::names::a_code(&shown))));
                 }
                 match &t {
                     Type::Struct(id) => todo.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
@@ -374,6 +389,6 @@ pub(super) fn recheck_drops(prog: &Program, diags: &mut Diags) {
                     _ => {}
                 }
             }
-        }, &mut |_| {});
+        }
     }
 }

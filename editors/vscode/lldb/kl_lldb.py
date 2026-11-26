@@ -249,6 +249,10 @@ def __lldb_init_module(debugger, internal_dict):
         "type format add -p -r -w %s -f decimal i8" % CATEGORY,
         "type format add -p -r -w %s -f unsigned u8" % CATEGORY,
         "type category enable %s" % CATEGORY,
+        # Milestone A (AD39): `step` at a closing brace that drops steps over
+        # klc's drop helpers (`drop<T>`), not into them; a `Drop` is reached
+        # with a breakpoint on it (`b Drop<Lock>.drop`).
+        'settings set target.process.thread.step-avoid-regexp "^(std::|drop<)"',
     ]
     for c in cmds:
         debugger.HandleCommand(c)

@@ -804,10 +804,19 @@ _Noreturn void kl_os_exit(int64_t code)
 }
 #endif
 
+/* What an automatic drop of a checked build is dropping (milestone A,
+ * klc sets it around each drop's code), named in its panics. */
+const char *kl_dropping;
+
 _Noreturn static void panic_msg(const char *msg, const struct kl_loc *loc)
 {
 	panic_head(loc);
 	out_str(2, msg);
+	if (kl_dropping) {
+		out_str(2, " (");
+		out_str(2, kl_dropping);
+		out_str(2, ")");
+	}
 	out_str(2, "\n");
 	panic_exit();
 }
@@ -1033,6 +1042,34 @@ void kl_check_slow(const void *p, int64_t n, const void *sp, const struct kl_loc
 }
 
 /* free(p) of a pointer, a slice's data or a [dyn] array's or String's. */
+/* A live value of a type with a `Drop` is all zero where it is dropped
+ * automatically (milestone A, plan §27.4.1): its `drop` doesn't run (W's
+ * rule). Told once per place, on stderr; the program goes on. */
+void kl_zero_drop(const struct kl_loc *loc, const char *what)
+{
+	static const struct kl_loc *told[64];
+	static const char *told_what[64];
+	for (int i = 0; i < 64 && told[i]; i++)
+		if (told[i] == loc && told_what[i] == what)
+			return;
+	for (int i = 0; i < 64; i++)
+		if (!told[i]) {
+			told[i] = loc;
+			told_what[i] = what;
+			break;
+		}
+	flush_stdout();
+	out_str(2, "klc checked: ");
+	out_str(2, what);
+	out_str(2, " at ");
+	out(2, loc->file, loc->file_len);
+	out_str(2, ":");
+	out_i64(2, loc->line);
+	out_str(2, ":");
+	out_i64(2, loc->col);
+	out_str(2, ", so its `drop` doesn't run\n");
+}
+
 void kl_free_at(void *p, const struct kl_loc *loc)
 {
 	if (!p)

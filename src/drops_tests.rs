@@ -140,3 +140,36 @@ fn generic_template() {
     let d = drops("fn pick<T>(a: T, b: T, first: bool) -> T {\n    if first { a } else { b }\n}\nfn main() { print(pick(1, 2, true)); }\n", "pick");
     has(&d, &["param `a` end whole", "param `b` end whole", "write-back"]);
 }
+
+/// The diagnostics of `text`, rendered.
+fn diags(text: &str) -> String {
+    let none = |_: &std::path::Path| None;
+    let files = Files { library: &crate::driver::library, read: &none, context: &[] };
+    let f = front_end("t.kl".into(), text.to_string(), Target::X86_64Linux, Mmio::Mock, &files, false);
+    f.diags.render_all(&f.src)
+}
+
+/// The escape warning (AD10): a raw pointer made from a local, directly
+/// or through a function returning one made from its view parameter
+/// (`raw_sources_of`, AD36); none once the local has a new value.
+#[test]
+fn escapes() {
+    let d = diags("fn p(b: []const u8) -> *raw u8 { &b[0] as *raw u8 }\nfn main() {\n    let s = format(\"a\");\n    let r = p(s);\n    var t = format(\"b\");\n    let q = t[..] as []raw u8;\n    t = format(\"c\");\n}\n");
+    assert!(d.contains("t.kl:8:1: warning: `s` is dropped here, freeing the memory a raw pointer was made from"), "{d}");
+    assert!(d.contains("t.kl:7:5: warning: `t` is dropped here"), "{d}");
+    assert!(!d.contains("t.kl:8:1: warning: `t`"), "{d}");
+}
+
+/// The all-zero warning's test (AD30): a field that may be zero warns; a
+/// non-zero constant, `alloc`, a type never zero while live, or the
+/// attribute keeps it quiet.
+#[test]
+fn all_zero() {
+    let base = "struct T { n: i64 }\nimpl Drop for T { fn drop(var self) {} }\n#[allow(all_zero_drop)]\nstruct A { n: i64 }\nimpl Drop for A { fn drop(var self) {} }\nenum E { Off, On }\nstruct H { e: E, p: box i64 }\nimpl Drop for H { fn drop(var self) {} }\nenum L { Held, Free(i64) }\nimpl Drop for L { fn drop(var self) {} }\n";
+    let d = diags(&format!("{base}fn main() {{\n    let n = 0;\n    let a = T {{ n: n }};\n    let b = T {{ n: 1 }};\n    let c = A {{ n: n }};\n    let h = H {{ e: E.On, p: alloc(i64) }};\n    let l = L.Held;\n    let m = L.Free(n);\n}}\n"));
+    assert!(d.contains("t.kl:13:13: warning: this `T` can be all zero"), "{d}");
+    assert!(d.contains("t.kl:17:13: warning: this `L` can be all zero"), "{d}");
+    for quiet in ["t.kl:14:", "t.kl:15:", "t.kl:16:", "t.kl:18:"] {
+        assert!(!d.contains(quiet), "{quiet} in {d}");
+    }
+}

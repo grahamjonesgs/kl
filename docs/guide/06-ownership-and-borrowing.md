@@ -959,7 +959,7 @@ fn main() {
     var p = alloc(i64);
     *p = 5;
     print(*p, "\n");
-    // no free(p)
+    forget(p); // given up without being dropped: never freed
 }
 ```
 ```text output

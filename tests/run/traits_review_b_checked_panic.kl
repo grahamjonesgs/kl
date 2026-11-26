@@ -13,6 +13,8 @@ fn main() {
     let again = unsafe { keep as box Point };
     let other = alloc(Point);
     assert_eq(again, other);
+    // (An alias of freed memory: given up, not dropped, milestone A.)
+    forget(again);
 }
 
 // flags: --checked

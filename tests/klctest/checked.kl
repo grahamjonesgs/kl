@@ -17,5 +17,6 @@ test fn fine() {
 
 test fn leaks() {
     let b = alloc(i64);
-    let keep = b as *raw i64;
+    // (Given up without being dropped: milestone A.)
+    forget(b);
 }

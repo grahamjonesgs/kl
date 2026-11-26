@@ -81,6 +81,7 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
         // nothing calls no `Drop`.
         let fd = crate::drops::analyse(prog, f, &cfg);
         crate::loans::Loans::new(prog, f, &cfg).with_drops(fd.live()).run(&mut out);
+        escape_warnings(prog, f, &fd, &mut out);
         // (U's warning for `free` of a box of a `T`, milestone U, D23: the
         // only one left of D23's, AD19.)
         overwrites(&cfg, &rpo(&cfg), &mut out);
@@ -275,8 +276,6 @@ pub enum Ev {
     /// at the place `key` names (if it has one): the drop warning `warn`,
     /// unless `take` emptied the place.
     Overwrite { key: Option<String>, warn: Diag },
-    /// A `return` (or `?`) leaves the function here.
-    Exit(Span),
     /// Where the drop warning's `drop(x);` fix would go (milestone X's
     /// review, N1): before an assignment to a local (the place's span), a
     /// `return` (its span), or the body's end (its closing brace). No
@@ -297,6 +296,13 @@ pub enum Ev {
     /// refinements: `[]`, `null`, `take`, `alloc`'s zeroed target, a
     /// variant an arm rules out, a null test).
     Empty(Path),
+    /// A binding by value gets the part `from` of the matched place: it
+    /// holds nothing if that held nothing (milestone A).
+    Bound { local: Path, from: Path },
+    /// A raw pointer is made from the local owner (from a part of it, what
+    /// it owns, or a view of these): its later automatic drops warn
+    /// (milestone A, plan §27.6).
+    Escape { local: LocalId, span: Span },
 }
 
 pub struct Block {
@@ -396,6 +402,9 @@ struct Builder<'a> {
     cur_span: Span,
     /// The drop points so far (milestone A).
     drop_ids: u32,
+    /// The owner a view local was made from, when its `let` borrowed one
+    /// directly (milestone A, for the escape warning).
+    view_roots: HashMap<LocalId, LocalId>,
     /// Each expression's temporary root number, by address.
     temp_ids: HashMap<usize, u32>,
     temps: HashMap<u32, (usize, Type, Span)>,
@@ -462,6 +471,10 @@ fn aliases(e: &hir::Expr) -> bool {
 /// (milestone A): `[]`, `null`, a literal whose owning parts are such?
 fn empty_value(e: &hir::Expr, d: &crate::types::Defs) -> bool {
     let part = |x: &hir::Expr| !owns(&x.ty, d) || empty_value(x, d);
+    // (A value of a type with a `Drop` is never empty: its `Drop` runs.)
+    if crate::types::has_drop(&e.ty, d) {
+        return false;
+    }
     match &strip(e).kind {
         H::Null | H::EmptyGrowable => true,
         H::Variant(_, _, xs) | H::ArrayLit(xs) => xs.iter().all(part),
@@ -513,6 +526,51 @@ fn empty_paths(x: &hir::Expr, d: &crate::types::Defs, at: &mut Vec<Proj>, out: &
         }
         _ => {}
     }
+}
+
+/// Does a value of type `t` hold a raw pointer?
+fn holds_raw(t: &Type, prog: &Program) -> bool {
+    match t {
+        Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw) => true,
+        Type::Struct(id) => prog.structs[*id].fields.iter().any(|(_, f)| holds_raw(f, prog)),
+        Type::Tagged(id) => prog.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| holds_raw(f, prog))),
+        Type::Array(e, _) => holds_raw(e, prog),
+        _ => false,
+    }
+}
+
+/// The view parameters (by index) the raw pointer function `f` returns
+/// may be made from (milestone A, AD36, the review's m4): for a C
+/// function, each; for Kl's, those a raw pointer of its body is made from
+/// (by their form: `&b[0] as *raw u8`).
+pub fn raw_sources_of(prog: &Program, f: usize) -> Vec<usize> {
+    let fd = &prog.funcs[f];
+    if !holds_raw(&fd.ret, prog) {
+        return Vec::new();
+    }
+    let views: Vec<usize> = (0..fd.params.len()).filter(|&k| fd.locals[fd.params[k]].ty.is_view()).collect();
+    if fd.is_extern() {
+        return views;
+    }
+    fn root(e: &hir::Expr) -> Option<LocalId> {
+        match &strip(e).kind {
+            H::Local(id) => Some(*id),
+            H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => root(b),
+            _ => None,
+        }
+    }
+    let mut out = Vec::new();
+    crate::own::walk_block(&fd.body, &mut |e| {
+        if let H::Retype(x) | H::Cast(x) = &e.kind
+            && matches!(e.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw))
+            && let Some(l) = root(x)
+            && let Some(k) = views.iter().copied().find(|&k| fd.params[k] == l)
+            && !out.contains(&k)
+        {
+            out.push(k);
+        }
+    }, &mut |_| {});
+    out
 }
 
 /// A test of a box for null (`p == null`, `p != null`, milestone A): its
@@ -578,6 +636,7 @@ impl<'a> Builder<'a> {
             frames: Vec::new(),
             cur_span: Span::default(),
             drop_ids: 0,
+            view_roots: HashMap::new(),
             temp_ids: HashMap::new(),
             temps: HashMap::new(),
             move_sites: HashMap::new(),
@@ -915,6 +974,48 @@ impl<'a> Builder<'a> {
         None
     }
 
+    /// The local owner the place or view `x` is made from, by its form:
+    /// through `&`, fields, elements, boxes, slices, and a view local made
+    /// from one (milestone A, for the escape warning).
+    fn owner_root(&self, x: &hir::Expr) -> Option<LocalId> {
+        match &strip(x).kind {
+            H::Local(id) if self.owner_local(*id) => Some(*id),
+            H::Local(id) => self.view_roots.get(id).copied(),
+            H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::Slice(b, ..) | H::Retype(b) => self.owner_root(b),
+            _ => None,
+        }
+    }
+
+    /// A raw pointer kept (in a `let`, an assignment) that was made from a
+    /// view of a temporary that owns: the temporary is dropped at the
+    /// statement's end (milestone A, plan §27.6). (One made from the owning
+    /// temporary itself takes it, AD9.)
+    fn raw_of_temp(&mut self, x: &hir::Expr) {
+        let x = strip(x);
+        let (H::Retype(y) | H::Cast(y)) = &x.kind else { return };
+        if !matches!(x.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw)) || !matches!(strip(y).kind, H::Slice(..) | H::AddrOf(_) | H::Field(..) | H::Index(..) | H::Retype(_)) {
+            return;
+        }
+        let mut r = strip(y);
+        while let H::Slice(b, ..) | H::AddrOf(b) | H::Field(b, _) | H::Index(b, _) | H::Retype(b) | H::Deref(b) = &r.kind {
+            r = strip(b);
+        }
+        if !is_place(r) && self.owning_temp(r, Mode::Value) {
+            self.errors.push(
+                Diag::warning(x.span, "this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory")
+                    .note(Some(r.span), "the temporary")
+                    .help("keep the value in a variable (`let s = ...;`) and make the raw pointer from that"),
+            );
+        }
+    }
+
+    /// A raw pointer is made from `x` (milestone A, plan §27.6).
+    fn escape_of(&mut self, x: &hir::Expr, span: Span) {
+        if let Some(local) = self.owner_root(x) {
+            self.emit(Ev::Escape { local, span });
+        }
+    }
+
     /// Does local `id` own something it is dropped for (milestone A)?
     fn owner_local(&self, id: LocalId) -> bool {
         self.owner_type(&self.f.locals[id].ty)
@@ -1027,12 +1128,17 @@ impl<'a> Builder<'a> {
     fn stmt_inner(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Let(id, x) => {
+                self.raw_of_temp(x);
                 let v = self.expr(x, Mode::Value);
                 self.consume(x);
                 match self.local_var[*id] {
                     Some(lv) => {
                         let srcs = v.into_iter().collect();
                         self.emit(Ev::Copy { dst: lv, srcs });
+                        match self.owner_root(x) {
+                            Some(r) => self.view_roots.insert(*id, r),
+                            None => self.view_roots.remove(id),
+                        };
                     }
                     None => {
                         self.bind_local(*id);
@@ -1072,6 +1178,7 @@ impl<'a> Builder<'a> {
                 // The value was in flight while the place was worked out
                 // (milestone A: dropped at an exit there).
                 self.consume(x);
+                self.raw_of_temp(x);
                 self.write(pl.clone(), p.span, WriteKind::Assign);
                 if let Some(v) = v {
                     self.emit(Ev::Use(v, x.span));
@@ -1360,6 +1467,7 @@ impl<'a> Builder<'a> {
                     if is_place(x) {
                         let p = self.place(x);
                         self.read(p, x.span, false);
+                        self.escape_of(x, e.span);
                     } else {
                         self.expr(x, Mode::Value);
                         self.consume(x);
@@ -1381,6 +1489,9 @@ impl<'a> Builder<'a> {
                     let v = self.expr(x, Mode::Value);
                     if let Some(v) = v {
                         self.emit(Ev::Use(v, x.span));
+                    }
+                    if matches!(e.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw)) {
+                        self.escape_of(x, e.span);
                     }
                     None
                 }
@@ -1505,6 +1616,11 @@ impl<'a> Builder<'a> {
                 None
             }
             H::ArrayRepeat(x, _) | H::Unary(_, x) | H::Cast(x) | H::IrqRestore(x) | H::RegWrite(_, x) | H::RegCompound(_, _, x) => {
+                if let H::Cast(_) = e.kind
+                    && matches!(e.ty, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw))
+                {
+                    self.escape_of(x, e.span);
+                }
                 self.expr(x, Mode::Value);
                 // (A cast of an owner is to a raw pointer, which takes it:
                 // AD9.)
@@ -1581,6 +1697,13 @@ impl<'a> Builder<'a> {
                 // what any Kl function can (loans.rs `across_call`).
                 let name = if fd.is_extern() { format!("the C function `{}`", fd.name) } else { self.prog.msg_name(*f) };
                 let r = self.call(&params, &e.ty, args, &name, e.span, &sources);
+                // A raw pointer it returns made from a view argument is an
+                // escape of what that views (milestone A, the review's m4).
+                for k in raw_sources_of(self.prog, *f) {
+                    if let Some(a) = args.get(k) {
+                        self.escape_of(a, e.span);
+                    }
+                }
                 if fd.ret == Type::Never {
                     self.cur = None; // `-> !` (milestone S): nothing follows
                 }
@@ -1776,9 +1899,6 @@ impl<'a> Builder<'a> {
                 }
                 self.cur_span = e.span;
                 self.run_frames(0, Some(*xid), Some(DropAt::Return), Phase::Drops);
-                // (Where the function's locals are dropped, for the drop
-                // warning.)
-                self.emit(Ev::Exit(e.span));
                 let exit = self.exit;
                 self.goto(exit);
                 None
@@ -2177,6 +2297,9 @@ impl<'a> Builder<'a> {
             // The arm is chosen: the hold ends (before the values move).
             self.release(hold, arm.body.span);
             for (p, x, local) in moves {
+                if let Place::Path(from) = &p {
+                    self.emit(Ev::Bound { local: Path { root: Root::Local(local), proj: Vec::new() }, from: from.clone() });
+                }
                 self.mov_from(p, x, false, MoveSite::Bind(local));
             }
             // Milestone A: the arm's frame, with what it drops at its end
@@ -3041,24 +3164,69 @@ fn taken_key(p: &hir::Expr) -> Option<String> {
     }
 }
 
+/// The escape warning (milestone A, plan §27.6, AD10): an automatic drop
+/// of a local a raw pointer was made from, with the fixes `forget(x);`
+/// and `drop(x);` before the drop where they compile as written: the
+/// local surely holds its value there, its name is the local's (no other
+/// local of the function has it, nor is named `drop` or `forget`), no
+/// `defer` reads it, and at a block's end the block gives no value.
+fn escape_warnings(prog: &Program, f: &Func, fd: &crate::drops::FnDrops, out: &mut Vec<Diag>) {
+    let mut done: Vec<(usize, u32)> = Vec::new();
+    let mut deferred: BTreeSet<LocalId> = BTreeSet::new();
+    crate::own::walk_block(&f.body, &mut |_| {}, &mut |s| {
+        if let Stmt::Defer(inner) = s {
+            crate::own::walk_stmt(inner, &mut |e| {
+                if let H::Local(id) = e.kind {
+                    deferred.insert(id);
+                }
+            }, &mut |_| {});
+        }
+    });
+    for &(l, at, made, sure) in &fd.escapes {
+        if done.contains(&(l, at.lo)) {
+            continue;
+        }
+        done.push((l, at.lo));
+        let name = &f.locals[l].name;
+        let mut d = Diag::warning(at, format!("`{name}` is dropped here, freeing the memory a raw pointer was made from"))
+            .note(Some(made), "the raw pointer is made here")
+            .help(format!("if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget({name})`; if nothing does, say so with `drop({name})` before this point"));
+        let unique = f.locals.iter().filter(|x| x.name == *name).count() == 1 && !f.locals.iter().any(|x| x.name == "drop" || x.name == "forget");
+        if sure && unique && !deferred.contains(&l) && !name.contains('$') {
+            let (before, after) = prog.text_around(at.lo);
+            let fixes: Vec<DropFix> = if after.starts_with('}') {
+                // A block's end: only where the block gives no value.
+                let prev = before.trim_end();
+                if prev.ends_with(';') || prev.ends_with('{') || prev.ends_with('}') { ["forget", "drop"].iter().map(|v| call_at_end(prog, v, name, at.lo)).collect() } else { Vec::new() }
+            } else if after.starts_with("return") || after.starts_with("break") || after.starts_with("continue") {
+                ["forget", "drop"].iter().map(|v| call_before(prog, v, name, at.lo)).collect()
+            } else {
+                Vec::new()
+            };
+            for (title, edits) in fixes.into_iter().flatten() {
+                d = d.fix(title, edits);
+            }
+        }
+        out.push(d);
+    }
+}
+
 /// The drop warning's `drop(x);` fix (milestone X; the help says it):
 /// its title and edits, where `drop` is the prelude's.
 type DropFix = Option<(String, Vec<(Span, String)>)>;
 
 /// `drop(name);` inserted before the statement starting at `at` (on a
 /// line of its own when the statement starts its line).
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-fn drop_before(prog: &Program, name: &str, at: u32) -> DropFix {
+fn call_before(prog: &Program, verb: &str, name: &str, at: u32) -> DropFix {
     let (before, _) = prog.text_around(at);
     let prefix = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
-    let text = if prefix.trim().is_empty() { format!("drop({name});\n{prefix}") } else { format!("drop({name}); ") };
-    Some((format!("insert `drop({name});`"), vec![(Span { lo: at, hi: at }, text)]))
+    let text = if prefix.trim().is_empty() { format!("{verb}({name});\n{prefix}") } else { format!("{verb}({name}); ") };
+    Some((format!("insert `{verb}({name});`"), vec![(Span { lo: at, hi: at }, text)]))
 }
 
 /// `drop(name);` inserted as the last statement of a block whose closing
 /// brace is at `close`.
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-fn drop_at_end(prog: &Program, name: &str, close: u32) -> DropFix {
+fn call_at_end(prog: &Program, verb: &str, name: &str, close: u32) -> DropFix {
     let (before, _) = prog.text_around(close);
     let start = before.rfind('\n').map_or(0, |i| i + 1);
     let prefix = &before[start..];
@@ -3066,173 +3234,18 @@ fn drop_at_end(prog: &Program, name: &str, close: u32) -> DropFix {
     let (span, text) = if prefix.trim().is_empty() {
         // The brace on a line of its own.
         let lo = close - prefix.len() as u32;
-        (Span { lo, hi: lo }, format!("{indent}    drop({name});\n"))
+        (Span { lo, hi: lo }, format!("{indent}    {verb}({name});\n"))
     } else if prefix.trim_end().ends_with('{') {
         // An empty body, `{}`: the statement on a line between the braces.
         let lo = close - (prefix.len() - prefix.trim_end().len()) as u32;
-        (Span { lo, hi: close }, format!("\n{indent}    drop({name});\n{indent}"))
+        (Span { lo, hi: close }, format!("\n{indent}    {verb}({name});\n{indent}"))
     } else {
         let sp = if prefix.ends_with(char::is_whitespace) { "" } else { " " };
-        (Span { lo: close, hi: close }, format!("{sp}drop({name}); "))
+        (Span { lo: close, hi: close }, format!("{sp}{verb}({name}); "))
     };
-    Some((format!("insert `drop({name});`"), vec![(span, text)]))
+    Some((format!("insert `{verb}({name});`"), vec![(span, text)]))
 }
 
-/// Where a `drop(x);` the drop warning's fix inserts can go (milestone
-/// X's review), from the typed tree: a statement of a block (or its last
-/// expression), or a `match` arm's body, which the fix wraps in braces.
-#[derive(Clone, Copy, PartialEq)]
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-enum Pos {
-    Stmt,
-    /// A `match` arm's body, at this span (`None => return`, `A => z = x`).
-    Arm(Span),
-    Other,
-}
-
-/// The places the drop warning's fixes can use, found in the typed tree.
-#[derive(Default)]
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-struct DropSites<'a> {
-    /// Each `return` without a value: its span, the locals in scope there
-    /// (innermost last) and its position.
-    returns: Vec<(Span, Vec<LocalId>, Pos)>,
-    /// Each `local = value`: the place's span, the value, its position
-    /// and the locals in scope there.
-    assigns: Vec<(Span, &'a hir::Expr, Pos, Vec<LocalId>)>,
-    /// The locals in scope after the body's last statement.
-    end: Vec<LocalId>,
-    /// The locals a `defer` reads (dropping one before its block's end
-    /// would leave the deferred statement a moved value).
-    deferred: BTreeSet<LocalId>,
-}
-
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-impl<'a> DropSites<'a> {
-    fn of(f: &'a Func) -> Self {
-        let mut out = DropSites::default();
-        let mut scope: Vec<LocalId> = f.params.clone();
-        out.block(&f.body, &mut scope, true);
-        out
-    }
-
-    fn block(&mut self, b: &'a hir::Block, scope: &mut Vec<LocalId>, top: bool) {
-        let mark = scope.len();
-        for s in &b.stmts {
-            self.stmt(s, scope, Pos::Stmt);
-        }
-        if top {
-            self.end = scope.clone();
-        }
-        if let Some(t) = &b.tail {
-            self.expr(t, scope, Pos::Stmt);
-        }
-        scope.truncate(mark);
-    }
-
-    fn stmt(&mut self, s: &'a Stmt, scope: &mut Vec<LocalId>, pos: Pos) {
-        match s {
-            Stmt::Let(id, x) => {
-                self.expr(x, scope, Pos::Other);
-                scope.push(*id);
-            }
-            Stmt::Assign(p, x, _) => {
-                if let H::Local(_) = p.kind {
-                    self.assigns.push((p.span, x, pos, scope.clone()));
-                }
-                self.expr(p, scope, Pos::Other);
-                self.expr(x, scope, Pos::Other);
-            }
-            Stmt::CompoundAssign(_, p, x) => {
-                self.expr(p, scope, Pos::Other);
-                self.expr(x, scope, Pos::Other);
-            }
-            Stmt::Defer(inner) => {
-                crate::own::walk_stmt(inner, &mut |e| {
-                    if let H::Local(id) = e.kind {
-                        self.deferred.insert(id);
-                    }
-                }, &mut |_| {});
-                self.stmt(inner, scope, Pos::Other);
-            }
-            Stmt::Expr(x) => self.expr(x, scope, pos),
-        }
-    }
-
-    fn expr(&mut self, e: &'a hir::Expr, scope: &mut Vec<LocalId>, pos: Pos) {
-        match &e.kind {
-            H::Return(None, _) => self.returns.push((e.span, scope.clone(), pos)),
-            H::Match(x, arms) => {
-                self.expr(x, scope, Pos::Other);
-                for arm in arms {
-                    let mark = scope.len();
-                    for p in &arm.pats {
-                        scope.extend(p.binds());
-                    }
-                    if let Some(g) = &arm.guard {
-                        self.expr(g, scope, Pos::Other);
-                    }
-                    let at = Pos::Arm(arm.body.span);
-                    // An assignment as an arm's body (`A => z = x,`) is a
-                    // block the parser made around it, spanning it.
-                    match &arm.body.kind {
-                        H::Block(b) if b.tail.is_none() && matches!(&b.stmts[..], [Stmt::Assign(p, x, _)] if p.span.to(x.span) == arm.body.span) => self.stmt(&b.stmts[0], scope, at),
-                        _ => self.expr(&arm.body, scope, at),
-                    }
-                    scope.truncate(mark);
-                }
-            }
-            H::ForRange(id, lo, hi, _, b) => {
-                self.expr(lo, scope, Pos::Other);
-                self.expr(hi, scope, Pos::Other);
-                scope.push(*id);
-                self.block(b, scope, false);
-                scope.pop();
-            }
-            H::ForEach(id, s, b) => {
-                self.expr(s, scope, Pos::Other);
-                scope.push(*id);
-                self.block(b, scope, false);
-                scope.pop();
-            }
-            _ => {
-                for k in crate::own::children(e) {
-                    match k {
-                        crate::own::Child::E(x) => self.expr(x, scope, Pos::Other),
-                        crate::own::Child::B(b) => self.block(b, scope, false),
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Does `drop(name)` written where `scope` is in scope name the local
-/// `id` and the prelude's `drop` (no local shadows either)?
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-fn names_local(f: &Func, scope: &[LocalId], id: LocalId) -> bool {
-    let name = &f.locals[id].name;
-    scope.iter().rev().find(|&&l| f.locals[l].name == *name) == Some(&id) && !scope.iter().any(|&l| f.locals[l].name == "drop")
-}
-
-/// Does the expression read the local `id`?
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-fn reads_local(e: &hir::Expr, id: LocalId) -> bool {
-    let mut found = false;
-    crate::own::walk_expr(e, &mut |x| found |= matches!(x.kind, H::Local(l) if l == id), &mut |_| {});
-    found
-}
-
-/// `drop(name);` before the statement starting at `at` (`Pos::Stmt`),
-/// or, for a `match` arm's body, in braces with it (`Pos::Arm`).
-#[allow(dead_code)] // (milestone A5's escape fixes use it)
-fn drop_at(prog: &Program, name: &str, at: u32, pos: Pos) -> DropFix {
-    match pos {
-        Pos::Stmt => drop_before(prog, name, at),
-        Pos::Arm(body) => Some((format!("insert `drop({name});`"), vec![(Span { lo: body.lo, hi: body.lo }, format!("{{ drop({name}); ")), (Span { lo: body.hi, hi: body.hi }, " }".to_string())])),
-        Pos::Other => None,
-    }
-}
 
 /// The drop warning's notes, for parameter `p`, and its `drop` fix.
 fn drop_warning(prog: &Program, d: Diag, p: usize, fix: DropFix) -> Diag {
