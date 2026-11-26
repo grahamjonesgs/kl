@@ -10463,7 +10463,13 @@ automatic" (§25.18 WD7). Graham's decisions, fixed:
   (freed, dropped, returned, stored) on every path keeps its IR hash
   (tests/ir.sums); any other IR change must be an inserted drop fixing a
   leak, listed per program. The output and exit status of every program
-  whose leak check is clean today stay the same.
+  whose leak check is clean today stay the same. (Reworded after the core verification, decided by Claude, for Graham to
+  review: the output and exit status stay the same for every program
+  whose leak check is clean today *and* whose values with a user `Drop`
+  are all moved or dropped explicitly. A `Drop` value never dropped on
+  main now runs its `drop`, which is RAII's point; such a program's leak
+  check can be clean, since the value may own no memory. None in the
+  repository.)
 - **The guide teaches RAII**: chapter 6 presents automatic drop first,
   with `free`/`drop`/`defer` as early release; other examples lose
   needless `free`s where that is clearer; the test programs keep theirs.
@@ -12223,9 +12229,10 @@ tests, are 16 programs main can't build: not among main's 654.)
   (`Node.push`), linked_list (`remove_odd`, through a raw pointer),
   let_patterns, globals (`next = alloc(Point)`: null the first time),
   traits_drop (`Stack.clear`: `self.items = shrink(take(&self.items))`),
-  unsafe_list (`push_back`'s `l.head = n` and `l.tail.next = n`: null at
-  run time; on every target; missing from A8's list, added by the tools
-  review's MINOR 5).
+  unsafe_list (`push_back`'s `l.head = n`: null at run time; on every
+  target; missing from A8's list, added by the tools review's MINOR 5; A
+  dropped at `l.tail.next = n` too, a store through a raw pointer, which
+  drops nothing since §27.19's M1, AD51).
 - *Only after a panic that comes first*: alloc_len_panic, oom_panic,
   null_deref_panic, dyn_index_panic, review5_nested_null.
 
@@ -12413,6 +12420,100 @@ A's by the location of one drop; it is A's again.)
 (A17, merged); editors/vscode-test 62 + 13 + 53;
 the new run tests run on x86 (-O0, -O2, `-g`, checked), klausscpu-linux
 (built) and bare metal on klausscc (autodrop_list_long on x86 only).
+**The verification's findings** (2026-11-26, at 8d9ce5c:
+~/.cache/kl-autodrop-review/built/core-verify.md, repros in
+core-verify/repro2/, and tools-verify.md). B1, M1, M2, M4 and N1 fixed,
+M3 partly, T1 declined as recorded; new: one blocker, one major, two
+minor; tools: one minor, one nit, MINOR 5's leftovers. Fixed in A18:
+
+- **NB1 (BLOCKER), a block's local read after its drop**: the value of a
+  block, `if` or `match` that is a local declared on the way (`print({
+  let a = format("aaaa"); a })`), or a part of one or of a temporary, was
+  read in place (`print`, `format`, `os.eprint`, `==`, `!=`, `<`,
+  `clone`, a program's `Display`/`PartialEq`, `append` to a String: the
+  operands borrow.rs evaluates as reads, `aliases`) after the block had
+  dropped it: garbage, `"aaaa" == "bbbb"` true, a checked panic. hoist.rs
+  now also rewrites a construct read in place whose values are not all
+  made fresh: each value that isn't an outer place's is moved into a
+  hidden local (`lent$`, a temporary of the enclosing statement), so the
+  construct's value is read from it, as Rust's block moves the local out
+  and the statement drops it. Audited consumers: every operand borrow.rs
+  reads in place (the list above, a fixed array a `for` copies); every
+  other consumer (an argument by value or by view, a literal's field,
+  `let`, an assignment, `return`, `break`, `match` and `if let`, `.len`,
+  an index, a by-view or by-value receiver, `drop`, `forget`, `free`, a
+  raw cast) takes the value (moved, or lent and hoisted by M3), as the
+  probe shows. tests/run/autodrop_block_values.kl (every consumer, main's
+  output, 0 outstanding, every target), autodrop_block_values_os.kl
+  (`os.eprint`, x86 and linux).
+- **M3-r (MAJOR), a field of an owner temporary in a branch refused**:
+  `show(if c { mkw(1).s } else { "lit" })`, `{ mkw(2).s }`, `let v: str =
+  if c { mkw(3).s } else { "lit" }` compiled on main. hoist.rs now takes a
+  value under fields, elements and boxes of a temporary too. It moves the
+  value itself out when it can (fields and boxes of types without a
+  `Drop`: Rust's order, the rest of the temporary dropped where it was);
+  else, and for a `let`'s temporary (Rust's extension keeps the whole
+  temporary), the temporary itself. tests/run/autodrop_lent_branches.kl
+  gains the cases (rustc's output for its twin).
+- **NM1 (MINOR), a leak in `print(if c { mk().f } else { format(..) })`**:
+  the branch made fresh was never dropped when another branch's value is
+  read in place; NB1's rewrite keeps it in a hidden local too.
+- **M1-b (MINOR), a store through a view made from a raw pointer drops
+  garbage**: Rust's rule kept (a store through a view drops the old
+  value), with a warning where a writable view of a type that owns is made
+  from a raw pointer: `r as *T`, `r as []T`, `&*r`, `&(*r).f`, an element
+  of a `[]raw T`, a `var self` method called on `*r`; not for `take(&*r)`,
+  `swap` or a read-only view (AD58). It fires in the repository on
+  tests/run/autodrop_raw_store.kl (`let p: *Node = &*r;` over a valid
+  `Node`, recorded) and tests/checked/paths.kl's case 12 (`append(&r.items,
+  1)` over freed memory, the case's point, recorded), and on nothing else
+  (tests, examples, the guide's programs). A store through a raw pointer
+  at any depth (`(*r).b.name = v`, through a box the memory holds) stays
+  `ptr::write` (AD51): the old value leaks unless taken out first,
+  documented. tests/run/autodrop_raw_view.kl (the forms, their warnings).
+  Chapters 6, 15, 20.
+- **Tools N1**: tests/checked/paths.kl's two escape warnings recorded in
+  its `// warning:` lines (the suite's checked_paths now checks such
+  lines) and in §27.20's list.
+- **Tools N2**: the escape warning's "dropped here" is at the exit again
+  (the brace, the `return`, ...), with "after this deferred statement,
+  which runs first" as a note: running a deferred statement no longer
+  moves the span of the drops after it (`Ev::Drop`'s `after`).
+  tests/run/autodrop_escape_defer.kl.
+- **Tools MINOR 5's leftovers**: OPEN_ITEMS' A row takes §27.18's counts
+  and its qualified behaviour claim (main's methods_receiver_forms);
+  §27.18's unsafe_list line says only `l.head = n` drops now (AD51).
+- **The governing rule's wording** (AD59): the output and exit status stay
+  the same for programs whose leak check is clean on main *and* whose
+  values with a user `Drop` are all moved or dropped explicitly: a `Drop`
+  value never dropped on main now runs its `drop` (the verification's
+  note: `a;` of a heapless `Drop` value prints its drop, and so does every
+  automatic drop of one since 10edfa8), which is RAII's point; none in the
+  repository. Stated in §27's goals and OPEN_ITEMS.
+- **Notes, not changed**: AD52's recursing list shape still overflows on a
+  1,000,000-node list (documented); main leaked that list.
+
+The 3,270-build comparison rerun at A18: none refused; IR as at A17
+(changed from A's only in unsafe_list and the guide's chapter 6 L869, M1:
+NB1's, M3-r's and NM1's rewrite changes no program of main); diagnostics
+A's everywhere but main's tests/checked/paths.kl (five builds), which
+gains M1-b's warning at its case 12.
+
+**Decided by Claude, for Graham to review:**
+
+- **AD58. A warning at a writable view of owning memory made from a raw
+  pointer** (Rust's rule for the view's stores kept): the alternatives
+  were dropping nothing through such views too (a view that sometimes
+  doesn't drop is a hole Rust doesn't have) or saying nothing (main's
+  programs initialising C memory through a `var self` method then abort
+  with no hint).
+- **AD59. The governing rule's behaviour half** covers programs whose
+  `Drop` values are all moved or dropped explicitly on main.
+- NB1's and M3-r's rewrite moves a value out of what holds it when Rust
+  would (the rest dropped where it was), and keeps the whole holder when a
+  `Drop` or an element is in the way (E0509 would refuse the move, and the
+  program compiled on main).
+
 ### 27.20 The review's fixes: tools and docs
 
 The review of A as built (2026-11-26, ~/.cache/kl-autodrop-review/built/:
@@ -12462,6 +12563,16 @@ it was; the escape warning and the docs only).
     copies, and following `c.ptr` made it a false positive (the full suite
     found it). AD36's "every view parameter" of a C function is a guess;
     keeping it to the forms it had keeps the guess where it was.
+  - What it fires on in the repository, besides the programs §27.18 lists
+    (added after the tools verification's N1): tests/checked/paths.kl,
+    A's version, gets two warnings at `main`'s end ("`d` is dropped here,
+    ..." and the same for `st`): `moved_slice(&d)` and `moved_str(&st)`
+    return a raw slice made from their view parameter, which the summary
+    now sees, so each call is an escape. The pointers are dead long before
+    the drop (they are used only inside their cases), which the warning
+    can't see (it follows the form, not what flows); `forget` would only
+    leak them. Recorded as the program's `// warning:` lines (checked by
+    the suite's checked_paths since A18).
   - The review's NIT within it: a local whose type owns no memory, only a
     `Drop`, is told "`t` is dropped here, running its `Drop`, and a raw
     pointer was made from it", with a help to match.

@@ -572,8 +572,15 @@ as its value (`{ let s = ...; s }`) is moved out, to live as long.
   `(*r).f = v`, `xs[i] = v` of a `[]raw T`) doesn't drop what was there,
   as Rust's `ptr::write`: the memory may be C's, recycled or not yet
   written, and hold no value at all. To drop an old value, take it out
-  first: `take(&*r);` drops it at the `;` (chapter 15). Through a view
-  (`*p = v` with `p: *T`) the old value is dropped, as for any place.
+  first: `take(&*r);` drops it at the `;` (chapter 15); otherwise it
+  leaks, at any depth (`(*r).b.name = v`, through a box the memory holds,
+  too). Through a view (`*p = v` with `p: *T`) the old value is dropped, as
+  for any place, also for a view made from a raw pointer (`r as *T`, `&*r`,
+  a `var self` method called on `*r`): klc warns where a writable one is
+  made of a type that owns something ("a writable view made from a raw
+  pointer: assigning through it drops the old value, so this memory must
+  already hold a valid `T`"), since the memory must then hold valid
+  values.
 - **Anything alive when the program ends by a panic or `os.exit`**: Kl
   doesn't unwind, so nothing runs at a panic.
 - **An `os.File`**: it has no `Drop` yet, so `close` it (chapter 13).
@@ -1598,7 +1605,7 @@ make:
   `B`'s old value in `A`, for code outside the handler to drop), `forget`
   it, or do the work outside the handler (chapter 18).
 
-Two more change without an error:
+Four more change without an error:
 
 - **A raw pointer to an owner that is then dropped**: before, the owner
   stayed (leaked) and the pointer kept working; now the owner is dropped at
@@ -1609,6 +1616,14 @@ Two more change without an error:
   an owner read with `unsafe { *r }`), while the first owner is still
   there: both are dropped now, which frees the memory twice (a checked
   build panics: "double free (dropping `b`)"). `forget` one of them.
+- **A store through a view made from a raw pointer to memory that holds
+  no value** (C's `malloc`, recycled): `let v = r as *Node; v.name = s;`
+  now drops the old `name`, which is garbage there. klc warns where the
+  view is made ("a writable view made from a raw pointer ..."): store
+  through the raw pointer instead (`(*r).name = s` drops nothing).
+- **A value with a `Drop` that was never dropped** now runs its `drop` at
+  its scope's end (or at once, for a statement `x;`), which is what
+  automatic drop is for: a program whose `Drop` prints shows it.
 
 ## The rules in brief
 

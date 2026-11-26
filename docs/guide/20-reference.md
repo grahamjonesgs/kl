@@ -557,8 +557,11 @@ A value that was moved is not dropped; one moved on some paths is dropped
 on the others; after a partial move the rest is dropped. Assignment (`place
 = v`, for any place) stores `v` and then drops the old value, unless it was
 moved or is known to be empty; a store through a raw pointer (`*r = v`,
-`(*r).f = v`, `xs[i] = v` of a `[]raw T`) drops nothing (Rust's
-`ptr::write`: `take(&*r);` first drops the old value). A value moved as an
+`(*r).f = v`, `xs[i] = v` of a `[]raw T`, at any depth: `(*r).b.name = v`
+too, through a box the memory holds) drops nothing (Rust's `ptr::write`:
+`take(&*r);` first drops the old value; else it leaks). A view made from
+a raw pointer follows Rust's rule, its assignments drop the old value, so
+klc warns where a writable one of a type that owns is made. A value moved as an
 operand (a variable's or a temporary's) is its statement's until what it
 is given to takes it: an exit taken by a later operand (`f(x, g()?)`)
 drops it.
@@ -620,6 +623,7 @@ automatic drop" lists them, each with its fix.
 | `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (for a value that owns no memory, only a `Drop`: "`` `t` is dropped here, running its `Drop`, and a raw pointer was made from it ``") | `forget(buf);` if something still uses the pointer, `drop(buf);` before it if not (both are quick fixes where they compile as written) |
 | `this temporary is dropped at the end of the statement, and the raw pointer made from it would point at freed memory` | keep the value in a variable |
 | `` this `T` can be all zero while it is live, and a `drop` never runs on an all-zero value `` | a field that is non-zero in every value you make, or `#[allow(all_zero_drop)]` |
+| `` a writable view made from a raw pointer: assigning through it drops the old value, so this memory must already hold a valid `T` `` (at `r as *T`, `&*r`, `&(*r).f`, `r as []T`, a `var self` method called on `*r`, when `T` owns something) | write uninitialised memory through the raw pointer (`*r = v` drops nothing), and make the view after that; `take(&*r)` and `swap` get no warning |
 
 A checked build also reports a live all-zero value at its drop (``klc
 checked: a live `T` is all zero (dropping `a`) at f.kl:12:1, so its `drop`

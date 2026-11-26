@@ -2821,7 +2821,9 @@ fn main() {
   (E0509), a view of a top-level owner across a drop that runs a `Drop`,
   and a handler's drop that frees memory (`B = take(&A);` of two String
   globals). A program that made a second owner through a raw pointer (`r
-  as box T`) now frees twice: `forget` one.
+  as box T`) now frees twice: `forget` one; one that stores through a view
+  made from a raw pointer to C's memory drops garbage (klc warns at the
+  view: store through the raw pointer, which drops nothing).
 - **Known limitations**: the escape warning follows views only by their
   form (through view locals and calls, but not a view stored and read
   back); `alloc(T)` of a type with a `Drop` gives an all-zero value, which

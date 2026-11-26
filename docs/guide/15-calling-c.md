@@ -560,7 +560,13 @@ Rust's `ptr::write`: memory from `malloc` holds no value, only bytes. The
 value stored is the program's from then on: take it out (`take(&*r)`,
 which leaves the empty value) to drop it, before the memory goes back to
 C. To replace a value that is there, take the old one out first:
-`take(&*r);` alone drops it at the `;`.
+`take(&*r);` alone drops it at the `;` (else the old value leaks, at any
+depth: `(*r).b.name = v` drops nothing either). A view made from the raw
+pointer (`r as *T`, `&*r`, a `var self` method called on `*r`) is
+different: its assignments drop the old value, as any view's, so the
+memory must already hold a valid value there, and klc warns where a
+writable view of a type that owns something is made from a raw pointer.
+Write C's memory through the raw pointer first.
 
 ```kl targets=x86,linux,baremetal flags="--leak-check"
 use c;
