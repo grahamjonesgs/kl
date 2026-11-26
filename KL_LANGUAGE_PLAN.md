@@ -12544,7 +12544,14 @@ instance; one new finding, fixed in A23:
   all-zero value a branch does give is still reported.
 
 Tests at A23: `cargo test` 6075/6075 and 131 unit tests, debug and
-release.
+release. The board kits rebuilt from d922b91 and run on the board: Linux
+692/692 normal and checked, the board's klc 91/91, bare metal 10/11 normal
+and checked (reaction needs a person), board-check --boot 17 PASS after
+the reload from flash; /usr/bin/klc on the board updated. (An earlier run
+on 8d9ce5c's kits failed one Linux program, every_print, 679/680: its IR is
+main's, and it passed 30 of 30 when rerun on the board; a timing race in
+the test, its 5 ms timer firing before the first print. Flaky, not A's.)
+Merged 1f670af (2026-11-26).
 
 **Decided by Claude, for Graham to review:**
 
