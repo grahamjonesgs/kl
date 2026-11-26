@@ -110,6 +110,9 @@ f408a1d047019b05 klausscpu-none tests/run/autodrop_live_flags.kl
 8d6b1d4859ee1e6d x86_64-linux tests/run/autodrop_raw_store.kl
 e5b7f7ff12d86613 klausscpu-linux tests/run/autodrop_raw_store.kl
 13d89e9bb01be889 klausscpu-none tests/run/autodrop_raw_store.kl
+88524d302a614f18 x86_64-linux tests/run/autodrop_raw_temp.kl
+ff74c696a6037e8a klausscpu-linux tests/run/autodrop_raw_temp.kl
+9e588135d101b23a klausscpu-none tests/run/autodrop_raw_temp.kl
 dd50e28aae958477 x86_64-linux tests/run/autodrop_review.kl
 c041e1a4435a2079 klausscpu-linux tests/run/autodrop_review.kl
 1f774bdb86f2fbf7 klausscpu-none tests/run/autodrop_review.kl

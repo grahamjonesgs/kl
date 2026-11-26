@@ -1437,6 +1437,14 @@ impl<'a> Builder<'a> {
                         self.expr(b, Mode::Value);
                         None
                     }
+                    // `x as []raw T` of an owning temporary (a String's or
+                    // `[dyn]`'s): the raw slice takes it, as a raw pointer
+                    // does (AD9; the tools review's D2): not dropped.
+                    t if t.is_owner() && matches!(e.ty, Type::Slice(_, View::Raw)) && lo.is_none() && hi.is_none() && !is_place(strip(b)) => {
+                        self.expr(b, Mode::Value);
+                        self.consume(b);
+                        return None;
+                    }
                     t if t.is_owner() => Some(self.place_or_temp(b).with(Proj::Deref)),
                     _ => {
                         // A slice of a view views what it views. The base

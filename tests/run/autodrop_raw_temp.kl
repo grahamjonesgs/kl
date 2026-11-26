@@ -1,0 +1,43 @@
+// Milestone A (AD9), the tools review's D2: an owning temporary made into
+// a raw pointer or a raw slice belongs to it from then on, for every
+// owner: a box (`alloc(T) as *raw T`), a String or a `[dyn]` array
+// (`format(...) as []raw u8`, `mk() as []raw i64`), a `box []T`. It isn't
+// dropped at the `;`; the program gives the memory back (here by making
+// an owner of it again, in `unsafe`).
+
+var KEEP: []raw u8 = null;
+
+fn mk() -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    append(&v, 1, 2, 3);
+    v
+}
+
+fn main() {
+    let q = format("abc") as []raw u8;
+    print(unsafe { q[0] }, "\n");
+    let r = mk() as []raw i64;
+    print(unsafe { r[2] }, "\n");
+    KEEP = format("xyz") as []raw u8;
+    print(unsafe { KEEP[1] }, "\n");
+    let b = alloc([]u8, 4) as []raw u8;
+    print(b.len, "\n");
+    let p = alloc(i64) as *raw i64;
+    unsafe {
+        *p = 7;
+        print(*p, "\n");
+        drop(q as box []u8);
+        drop(r as box []i64);
+        drop(KEEP as box []u8);
+        drop(b as box []u8);
+        drop(p as box i64);
+    }
+}
+
+// out: 97
+// out: 3
+// out: 121
+// out: 4
+// out: 7
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding
