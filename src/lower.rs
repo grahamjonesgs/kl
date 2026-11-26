@@ -3489,7 +3489,18 @@ impl<'a, 'm> FnLower<'a, 'm> {
                 self.emit(format!("store {ll} zeroinitializer, ptr {tmp}"));
                 Val::M(tmp)
             }
-            H::Null => Val::S("null".into()),
+            // (A hidden local's empty value, hoist.rs, may be of a type
+            // parameter's instance that isn't a pointer: its zero, the
+            // verification's NG1.)
+            H::Null => Val::S(
+                match &e.ty {
+                    Type::Int(_) | Type::Enum(_) => "0",
+                    Type::Bool => "false",
+                    Type::F64 => "0.0",
+                    _ => "null",
+                }
+                .into(),
+            ),
             H::Retype(x) => self.expr(x),
             H::Take(p) => {
                 if let H::AddrOf(x) = &crate::borrow::strip(p).kind {

@@ -94,6 +94,9 @@ d92a515ba86fea1d klausscpu-none tests/run/autodrop_forget.kl
 5b42e7a8fdc1d740 x86_64-linux tests/run/autodrop_generic.kl
 d8b89fc8f403bff2 klausscpu-linux tests/run/autodrop_generic.kl
 4dac51a9a23fad5a klausscpu-none tests/run/autodrop_generic.kl
+e28c98407cd46667 x86_64-linux tests/run/autodrop_generic_block_values.kl
+97c3fab493682a55 klausscpu-linux tests/run/autodrop_generic_block_values.kl
+6cfad1880dd49cd7 klausscpu-none tests/run/autodrop_generic_block_values.kl
 2085d5a37ce23fdb x86_64-linux tests/run/autodrop_handlers.kl
 38fe93223415e9fd klausscpu-linux tests/run/autodrop_handlers.kl
 6f0c3c001e754774 klausscpu-none tests/run/autodrop_handlers.kl
@@ -124,9 +127,9 @@ f408a1d047019b05 klausscpu-none tests/run/autodrop_live_flags.kl
 88524d302a614f18 x86_64-linux tests/run/autodrop_raw_temp.kl
 ff74c696a6037e8a klausscpu-linux tests/run/autodrop_raw_temp.kl
 9e588135d101b23a klausscpu-none tests/run/autodrop_raw_temp.kl
-850e6ad9abb2f57d x86_64-linux tests/run/autodrop_raw_view.kl
-e476cb5228756c33 klausscpu-linux tests/run/autodrop_raw_view.kl
-ab39bf8a5f04e759 klausscpu-none tests/run/autodrop_raw_view.kl
+780df839bda4b949 x86_64-linux tests/run/autodrop_raw_view.kl
+1c38ea37b752268f klausscpu-linux tests/run/autodrop_raw_view.kl
+8d450897dda1b6fd klausscpu-none tests/run/autodrop_raw_view.kl
 dd50e28aae958477 x86_64-linux tests/run/autodrop_review.kl
 c041e1a4435a2079 klausscpu-linux tests/run/autodrop_review.kl
 1f774bdb86f2fbf7 klausscpu-none tests/run/autodrop_review.kl

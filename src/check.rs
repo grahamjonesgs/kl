@@ -81,6 +81,7 @@ impl<'a> FnChecker<'a> {
             in_global: false,
             unsafe_depth: 0,
             no_raw_view_warning: false,
+            raw_cast_operand: false,
             unsafe_used: 0,
             in_extern: false,
             bind_view: None,
@@ -910,6 +911,8 @@ struct FnChecker<'a> {
     /// Checking `take`'s or `swap`'s operands: a writable view of raw
     /// memory there gets no M1-b warning (they drop nothing).
     no_raw_view_warning: bool,
+    /// The next `&` is the operand of a cast to a raw pointer (NN1).
+    raw_cast_operand: bool,
     /// How many uses of raw pointers needed `unsafe` so far.
     unsafe_used: usize,
     /// The field access about to be checked is the place `u.f = v` writes
@@ -4214,6 +4217,7 @@ impl FnChecker<'_> {
                 }
             },
             A::AddrOf(x) => {
+                let cast_back = std::mem::take(&mut self.raw_cast_operand);
                 let hint = match expected {
                     Some(Type::Ptr(t, _)) => Some((**t).clone()),
                     _ => None,
@@ -4288,7 +4292,7 @@ impl FnChecker<'_> {
                                 return err_expr(span);
                             }
                         };
-                        if view == View::Mut && through_raw(&p) && !self.no_raw_view_warning {
+                        if view == View::Mut && through_raw(&p) && !self.no_raw_view_warning && !cast_back {
                             self.raw_view_warning(span, &p.ty);
                         }
                         let ty = Type::Ptr(Box::new(p.ty.clone()), view);
@@ -4922,7 +4926,13 @@ impl FnChecker<'_> {
             // `(BASE + 4) as *raw u32` takes u64, as a bare literal does.
             self.expr(x, Some(&Type::Int(IntTy::U64)))
         } else {
-            self.expr(x, None)
+            // `&(*r).f as *raw T`: the view is made only to be cast back to
+            // a raw pointer, nothing stores through it (no M1-b warning,
+            // the verification's NN1).
+            self.raw_cast_operand = target.is_raw() && matches!(x.kind, ast::ExprKind::AddrOf(_));
+            let v = self.expr(x, None);
+            self.raw_cast_operand = false;
+            v
         };
         // To a raw pointer (safe: it makes nothing, and moves nothing), and
         // back (`unsafe`: nothing checks what it points to).

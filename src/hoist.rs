@@ -373,7 +373,9 @@ fn leaf_is_lend(t: &Type, x: &Expr) -> bool {
     !t.is_raw() && x.ty.is_owner() && t.is_view()
 }
 
-/// The empty value of the owner type `t`: `[]` or `null`.
+/// The empty value of the owner type `t`: `[]` or `null` (for a type
+/// parameter, an instance's zero: the lowering gives `H::Null` of a
+/// scalar its zero, the verification's NG1).
 fn empty(t: &Type, span: crate::diag::Span) -> Expr {
     let kind = if t.is_growable() { H::EmptyGrowable } else { H::Null };
     Expr { kind, ty: t.clone(), span }
