@@ -20,7 +20,7 @@
 //!         os.exit(2);
 //!     }
 //!     let text = os.read_file(args[1])?;
-//!     defer free(text);
+//!     // (`text` is dropped, freeing it, at the end of `main`.)
 //!     print(text.len, " bytes\n");
 //!     Ok(())
 //! }
@@ -153,8 +153,8 @@ pub fn getenv(name: str) -> Option<str> {
 /// Ends the program now with exit status `code`, 0 to 255 (0 means
 /// success; another status panics, since the shell would see it cut to 8
 /// bits: 256 would be success). What `print` buffered is written first,
-/// and `--leak-check` reports; `defer`red statements don't run, in this
-/// function or its callers (as C's `exit`).
+/// and `--leak-check` reports; `defer`red statements don't run and owners
+/// aren't dropped, in this function or its callers (as Rust's and C's).
 pub fn exit(code: i64) -> ! {
     if code < 0 || code > 255 {
         var why: String = [];
@@ -184,7 +184,7 @@ pub fn read_line(line: *String) -> bool {
 }
 
 /// All of standard input that is left (after what `read_line` read), until
-/// its end, as a String to `free`. If it can't be read, what was read.
+/// its end, as a new String. If it can't be read, what was read.
 pub fn read_all() -> String {
     unsafe { kl_os_flush(); }
     var s: String = [];
@@ -439,7 +439,7 @@ impl File {
     }
 }
 
-/// The whole file at `path`, as a String to `free`; `Err` if it can't be opened or read.
+/// The whole file at `path`, as a new String; `Err` if it can't be opened or read.
 pub fn read_file(path: str) -> Result<String, Error> {
     var f = open(path)?;
     var s: String = [];

@@ -289,7 +289,7 @@ value moves it, a moved `T` can't be used again, and it can't be moved
 out of an element or a view (`take(&xs[i])`, `swap` and views are the
 ways, as for a String). A body knows nothing else of a `T`: no fields, no
 methods, no `match` on it, no `as`, no `free` (`free` is shallow, and a
-`T` may own nothing; the code that knows the type frees what it owns).
+`T` may own nothing; a `T` is dropped instead, as below).
 
 So a generic container of owners moves them in and out, and the caller,
 who knows the type, gets them back; the ones left in the container are
@@ -358,13 +358,14 @@ fn main() {
 b
 ```
 
-`take` leaves the empty value, so `let old = take(&p.a); p.a = v;`
-replaces a value and drops nothing, for an element too
-(`let old = take(&xs[i]); xs[i] = v;`). A `free` of a `box T` warns,
-unless its value was moved out or taken first: `free` is shallow, so it
-frees the box, not the `T` in it (`drop` frees both). (An array of `T`s
-isn't warned of: empty it with `take`, element by element, as `pop`
-above does, and give the elements back.)
+Assigning to a place drops its old value, in generic code as anywhere:
+`p.a = v;` (or `xs[i] = v;`) drops the `T` it replaces; `let old =
+take(&p.a); p.a = v;` keeps it in `old` instead. A `free` of a `box T`
+warns, unless its value was moved out or taken first: `free` is shallow,
+so it frees the box, not the `T` in it (`drop` frees both). A `free` of a
+`[dyn]T` isn't warned of, and frees the array without its elements (a
+leak for an instance whose `T` owns memory): don't `free` one, let it be
+dropped, or `drop(xs)`.
 
 ## Option, Result, and the size of a `T`
 

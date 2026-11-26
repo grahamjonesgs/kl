@@ -779,6 +779,73 @@ fn quick_fix_escape() {
     assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("forget("))), "{actions}");
 }
 
+/// Completion of `#[allow(all_zero_drop)]` (milestone A, plan §27.10; the
+/// tools review's MINOR 9): after `#[`, and its lint inside `#[allow(`.
+#[test]
+fn completion_allow_all_zero_drop() {
+    for (text, pos, want) in [
+        ("#[\nstruct T { n: i64 }\n", (0, 2), "\"label\":\"allow(all_zero_drop)\""),
+        ("#[al\nstruct T { n: i64 }\n", (0, 4), "\"label\":\"allow(all_zero_drop)\""),
+        ("#[allow(\nstruct T { n: i64 }\n", (0, 8), "\"label\":\"all_zero_drop\""),
+        ("#[allow(all\nstruct T { n: i64 }\n", (0, 11), "\"label\":\"all_zero_drop\""),
+    ] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, text);
+        let c = h.request("textDocument/completion", at(FIX_MAIN, pos)).unwrap().to_string();
+        assert!(c.contains(want), "{text}: {c}");
+        assert!(!c.contains("\"label\":\"print\""), "{text}: {c}");
+    }
+}
+
+/// Every escape fix (`forget(x);`, `drop(x);`), each applied alone, over
+/// the escape warning's tests (the tools review's MINOR 1): the program
+/// then has that warning fewer and no diagnostic it didn't have, so it
+/// still compiles. The number offered in each is pinned:
+/// tests/lsp/escape_fixes.kl says where they are, and where not.
+#[test]
+fn quick_fix_escape_applied() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cases = [("tests/lsp/escape_fixes.kl", 12), ("tests/fail/autodrop_escape.kl", 26)];
+    let messages = |h: &mut Harness, uri: &str| -> Vec<String> {
+        let mut m: Vec<String> = h.diagnostics(uri).iter().map(|d| d.get("message").str().unwrap().to_string()).collect();
+        m.sort();
+        m
+    };
+    for (file, want) in cases {
+        let path = root.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let uri = format!("file://{}", path.display());
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(&uri, &text);
+        let before = messages(&mut h, &uri);
+        let mut fixes: Vec<(String, Json)> = Vec::new();
+        for d in h.diagnostics(&uri) {
+            let params = obj(vec![("textDocument", obj(vec![("uri", s(&uri))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+            for a in h.request("textDocument/codeAction", params).unwrap().arr() {
+                let title = a.get("title").str().unwrap_or("").to_string();
+                if (title.contains("forget(") || title.contains("drop(")) && !fixes.iter().any(|(_, e)| e.to_string() == a.get("edit").to_string()) {
+                    fixes.push((title, a.get("edit").clone()));
+                }
+            }
+        }
+        assert_eq!(fixes.len(), want, "{file}: {:?}", fixes.iter().map(|(t, e)| format!("{t}: {e}")).collect::<Vec<_>>());
+        for (title, edit) in fixes {
+            let mut texts = vec![(uri.clone(), text.clone())];
+            apply_uris(&edit, &mut texts);
+            let mut h2 = Harness::new(Target::X86_64Linux);
+            h2.open(&uri, &texts[0].1);
+            let after = messages(&mut h2, &uri);
+            let mut left = before.clone();
+            for m in &after {
+                let k = left.iter().position(|x| x == m).unwrap_or_else(|| panic!("{file}: `{title}` gives a new diagnostic: {m}\n{}", texts[0].1));
+                left.remove(k);
+            }
+            assert_eq!(left.len(), 1, "{file}: `{title}` should remove one warning: {left:?}\n{}", texts[0].1);
+            assert!(left[0].contains("a raw pointer was made from"), "{file}: `{title}` removes {left:?}");
+        }
+    }
+}
+
 /// Milestone A (plan §27.10, AD17): hover on a local that owns says where
 /// it is dropped, or that it is moved on every path; `forget` has hover,
 /// signature help and completion as `drop` has.
@@ -800,6 +867,20 @@ fn hover_drops_and_forget() {
     h.open(FIX_MAIN, "fn main() {\n    forg\n}\n");
     let c = h.request("textDocument/completion", at(FIX_MAIN, (1, 8))).unwrap().to_string();
     assert!(c.contains("\"label\":\"forget\""), "{c}");
+    // The names a `let` pattern and a `let ... else` bind are dropped at
+    // their block's end (the tools review's MINOR 3); `if let` and `while
+    // let` bindings at the end of what they guard.
+    let text = "fn get(c: bool) -> Option<String> {\n    if c { Some(format(\"x\")) } else { None }\n}\n\nstruct P { a: String, b: String }\n\nfn main() {\n    let (a, _) = (format(\"1\"), format(\"2\"));\n    let (b, c) = (format(\"3\"), format(\"4\"));\n    let Some(t) = get(true) else {\n        return;\n    };\n    let P { a: pa, b: pb } = P { a: format(\"a\"), b: format(\"b\") };\n    if let Some(s) = get(true) {\n        print(s);\n    }\n    var n = 0;\n    while let Some(w) = get(n < 2) {\n        n += 1;\n        print(w);\n    }\n    print(a, b, c, t, pa, pb);\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    for (line, col) in [(7, 9), (8, 9), (8, 12), (9, 13), (12, 15), (12, 22), (21, 10)] {
+        let t = hover(&mut h, line, col);
+        assert!(t.contains("dropped at the end of its block (line 23)"), "{line}:{col}: {t}");
+    }
+    let t = hover(&mut h, 13, 16);
+    assert!(t.contains("dropped at the end of its `if let` block"), "{t}");
+    let t = hover(&mut h, 17, 19);
+    assert!(t.contains("dropped at the end of its `while let` body"), "{t}");
 }
 
 /// U's warning for `free` of a box of a `T` has the use-after-move error's

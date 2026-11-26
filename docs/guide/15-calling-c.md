@@ -519,9 +519,10 @@ to use there:
 
 Memory C allocated goes back to C: `c.free(p)` is C's `free` (Kl's own
 `free` takes only what `alloc` made), and `c.malloc(n)` is C's `malloc`.
-Keep it a raw pointer, and **never turn it into a Kl owner** (`c.malloc(n)
-as box T`, in `unsafe`): a Kl owner is dropped at its scope's end, which
-gives the memory to Kl's `free`, and that isn't C's.
+Keep it a raw pointer, and **never turn it into a Kl owner**
+(`(c.malloc(n) as *raw T) as box T`, in `unsafe`): a Kl owner is dropped
+at its scope's end, which gives the memory to Kl's `free`, and that isn't
+C's.
 
 ```kl targets=x86,linux,baremetal
 use c;
@@ -819,7 +820,7 @@ call is still checked as for a Kl call:
   is an error (declare the result `*const u8`, or `*raw u8`).
 
 The other direction needs care too. A raw pointer to a Kl owner (`buf as
-*raw u8`, `&buf[0] as *raw u8`) that C keeps past the call doesn't keep the
+[]raw u8`, `&buf[0] as *raw u8`) that C keeps past the call doesn't keep the
 owner alive: `buf` is dropped at its scope's end, and C is left with freed
 memory. klc warns where that drop is ("`buf` is dropped here, freeing the
 memory a raw pointer was made from"). Memory that C keeps a raw pointer to

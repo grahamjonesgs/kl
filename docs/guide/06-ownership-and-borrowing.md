@@ -500,9 +500,11 @@ end
 Some temporaries end sooner, as in Rust 2024: the condition of an `if` or
 `while`, the right operand of `&&` or `||`, a block's last expression, a
 `match` arm's body and a `match` guard each end their own temporaries (a
-condition's, right after it is worked out), and so does an `if let`: what
-the value it matches made is dropped at the end of its block, or before
-its `else` block. `let _ = e` binds nothing: `e`
+condition's, right after it is worked out). An `if let`'s value to match
+is not one of them: its temporaries live to the end of the statement, as
+a `match`'s do (Rust 2024 drops them before the `else` block; Kl keeps
+the order programs had before automatic drop). `let _ = e` binds nothing:
+`e`
 is worked out, and a temporary is dropped at once, while a place (`let _ =
 x;`) stays where it is and isn't moved.
 
@@ -745,7 +747,8 @@ drop(var self)` runs first, when a value of `T` is dropped (by a scope's
 end, an assignment or `drop(x)`), and then the parts are freed. Two rules,
 both explained in chapter 11: a `Drop` is never run on the *zero value* (all
 bytes zero: what `take` and `alloc` leave behind, so an element emptied with
-`take` isn't cleaned up twice), and a type with a `Drop` is an owner, so it
+`take` isn't cleaned up twice; a value from `alloc(T)` is cleaned up only
+once a field holds something that isn't zero), and a type with a `Drop` is an owner, so it
 moves, and a copy can't be dropped twice (nor is it `Clone` unless you write
 an `impl Clone`, which makes a copy its `drop` can clean up):
 
@@ -1299,9 +1302,11 @@ leak check: 0 allocations outstanding (1 allocated, 1 freed)
 
 The warning has two quick fixes in the editor ("insert `forget(buf);`" and
 "insert `drop(buf);`", chapter 21). It follows a raw pointer by how it is
-made, from the owner or a view of it; a pointer passed around some other way
-isn't followed, so the warning is a lint, and a checked build is what finds
-the use of freed memory. A raw pointer kept from a temporary (`let p =
+made: from the owner, a view of it, a view variable given one (or a view a
+function returned of it), or a function that returns a raw pointer made so
+from its argument. A pointer passed around some other way (stored and read
+back, copied) isn't followed, so the warning is a lint, and a checked build
+is what finds the use of freed memory. A raw pointer kept from a temporary (`let p =
 format("abc")[..] as []raw u8;`) is a warning too: the temporary is dropped
 at the end of the statement. Made straight from the temporary owner
 (`format("abc") as []raw u8`, `alloc(T) as *raw T`), the raw pointer takes
@@ -1368,8 +1373,9 @@ allocated and freed, and reports at exit on stderr. A program that drops
 everything it owns reports nothing outstanding. What it still finds:
 
 - a value given to `forget`, which is never dropped;
-- what a shallow `free` left behind: `free(e)` of a struct gives back its
-  block, and not the Strings inside it;
+- what a shallow `free` left behind: `free(b)` of a `box` holding a struct
+  gives back the box's block, not the Strings inside the struct, and
+  `free(xs)` of a `[dyn]String` gives back the array, not the Strings;
 - what top-level variables hold at exit (they are never dropped);
 - whatever is alive when the program ends with a panic or `os.exit`;
 - memory behind raw pointers, and owners that point at each other (a cycle
@@ -1535,6 +1541,74 @@ leak check: 0 allocations outstanding (2 allocated, 2 freed)
 
 `drop(x)` of a `T` releases it earlier, and nothing in the instance for an
 integer.
+
+## Programs from before automatic drop
+
+Before owners were dropped automatically, a program gave back its memory
+with `free` (or leaked it). Most such programs compile as they are and do
+the same: a `free` or `drop` moves the owner, so the automatic drop then
+finds nothing to do, and what was leaked is now given back. But a few
+things they could do are errors now, because the drop at the end of a
+scope would free or run something while it is still in use. Rust refuses
+each of them too, where it has the construct. Each with the change to
+make:
+
+- **A view that outlives what it views**: `kept = s[..];` inside a block
+  (or a loop body) whose `s` is used after it ends. Error: "`s` is dropped
+  here, at the end of its block, while a view of it is in use". Declare `s`
+  in the block where the view is used, or keep a copy (`clone(s)`) instead
+  of the view.
+- **A view of a `match`, `if let` or `while let` binding kept after its
+  arm**: `Some(s) => { kept = s[..]; }` of a value matched by value. Error:
+  "... at the end of its `match` arm ...". Keep the value in a variable
+  and match it through a view (`let p = &opt; match *p { Some(s) => ...
+  }`: `s` is then a view of the String in `opt`, "Matching owners" above),
+  or keep a copy.
+- **A view of a temporary kept past its statement**: through a call (`let
+  w = first_word(format(...));`), assigned to a `var` view (`v =
+  format(...)[..];`, or `v = if c { format(...) } else { "-" };`), or of a
+  method's temporary receiver (`let n = make().name();`). Error: "this temporary (a `String`) is dropped at the
+  end of the statement while a view of it is in use" (for the receiver:
+  "the temporary receiver of `W.name` is dropped here ..."). Keep the value
+  in a variable, `let s = format(...);`, and take the view of that. (A
+  `let` that takes the view directly, `let w: str = format(...);`, keeps
+  the temporary: lifetime extension, above.)
+- **A `defer` that reads a view of a variable declared after it**: `defer
+  print(v); let s = format(...); v = s;`. The `defer` runs after `s` is
+  dropped (deferred statements and drops run in the reverse order they
+  were written, at a `return` as at the block's end). Error: "`s` is
+  dropped here, at the end of its block, while a view of it is in use".
+  Declare `s` before the `defer`, or keep a copy.
+- **A part moved out of a value whose type has a `Drop`**: `let n =
+  g.name;`. Error: "cannot move `g.name` out of `g`: `Log` has a `Drop`
+  ..." (Rust's E0509). `take(&g.name)` or `swap` it: the `Drop` then sees
+  the empty value.
+- **A view of a top-level variable's heap memory in use across a drop that
+  runs a `Drop`** (a scope's end where a value with a `Drop` is dropped):
+  "a view of `LOG`, a top-level variable that owns memory, is in use across
+  the `impl Drop for Guard` that dropping `g` runs here". Take the view
+  after the drop, or use an index.
+- **An interrupt or `every` handler whose drop frees memory**: a local that
+  owns memory left to the end of its scope, or an assignment that replaces
+  an owner (`B = take(&A);` of two String globals drops `B`'s old value).
+  Error: "the `every` handler drops the old value here, which this
+  assignment replaces (a `String`), and that frees memory" (or "drops `s`
+  at the end of its block"). Move the value somewhere that lives on
+  (`swap(&A, &B);` in place of `B = take(&A);` frees nothing: it leaves
+  `B`'s old value in `A`, for code outside the handler to drop), `forget`
+  it, or do the work outside the handler (chapter 18).
+
+Two more change without an error:
+
+- **A raw pointer to an owner that is then dropped**: before, the owner
+  stayed (leaked) and the pointer kept working; now the owner is dropped at
+  its scope's end and the pointer is left pointing at freed memory. klc
+  warns at the drop ("`buf` is dropped here, freeing the memory a raw
+  pointer was made from"): `forget(buf);` if the pointer is still used.
+- **A second owner made through a raw pointer** (`r as box T`, or a copy of
+  an owner read with `unsafe { *r }`), while the first owner is still
+  there: both are dropped now, which frees the memory twice (a checked
+  build panics: "double free (dropping `b`)"). `forget` one of them.
 
 ## The rules in brief
 

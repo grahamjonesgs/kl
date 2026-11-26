@@ -11,7 +11,7 @@
 //! extern fn puts(s: *const u8) -> i32;
 //! fn main() {
 //!     let s = c.string("hello");
-//!     defer free(s);
+//!     // (`s` is dropped, freeing the copy, at the end of `main`.)
 //!     unsafe { puts(c.ptr(s)); }
 //! }
 //! ```
@@ -29,7 +29,7 @@ pub extern fn malloc(n: u64) -> *raw u8;
 pub extern fn free(p: *raw u8);
 
 /// An owned copy of `s` with a NUL byte after it: a C string for as long as
-/// the copy lives (`free` it when done). A NUL inside `s` ends the string
+/// the copy lives (dropped at the end of its scope). A NUL in `s` ends it
 /// there as C sees it.
 pub fn string(s: str) -> box []u8 {
     var b = alloc([]u8, s.len + 1);

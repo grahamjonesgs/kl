@@ -89,7 +89,8 @@ one target and wrong for another.
   type. An item's `///` doc comment comes with it.
 - **Drops** (chapter 6): hover on a local that owns memory says where it is
   dropped: "dropped at the end of its block (line 14) and at the `return` on
-  line 9", or "moved on every path: never dropped automatically". `forget`
+  line 9" (for an `if let` or `while let` binding, "at the end of its `if
+  let` block"), or "moved on every path: never dropped automatically". `forget`
   has hover, signature help and completion as `drop` has, and the editor
   extension (0.8.0) highlights both as built-ins.
 - **Go to definition** (F12) and **find references** (Shift+F12) work for
@@ -215,7 +216,7 @@ it (Ctrl+. on the problem), and the fix is a precise edit:
 | `text.parse_int` without `use text;` (a library, or a `.kl` file next to yours; not when `text` names something of the file) | add `use text;` |
 | a module's item used without its module (`area` for `shapes.area`) | write `shapes.area` |
 | another module's item that isn't `pub` | add `pub` in that module's file (not when it shows a type of its module that isn't `pub`) |
-| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (chapter 6) | ``insert `forget(buf);` `` (the memory must stay alive: something keeps the pointer) or ``insert `drop(buf);` `` (nothing does), before the closing brace, the `return`, `break` or `continue`; offered only where `buf` surely holds a value there, no `defer` reads it, its name is the variable's and the program still compiles with it |
+| `` `buf` is dropped here, freeing the memory a raw pointer was made from `` (chapter 6) | ``insert `forget(buf);` `` (the memory must stay alive: something keeps the pointer) or ``insert `drop(buf);` `` (nothing does), before the closing brace, the `return`, `break` or `continue`; offered only where `buf` surely holds a value there, no `defer` reads it, its name is the variable's and the program still compiles with it: not at the end of a block that gives a value (an `if` or `match` as a function's last expression), not before a `return` or `break` whose value reads `buf` (or a view), nor before an assignment |
 | `free` of a `box T` in generic code, which frees the box and not the `T` in it (chapter 10) | ``use `drop` ``, or add the bound `T: Copy` |
 
 "Did you mean" suggests only what fits there: a value where a value is
@@ -264,7 +265,8 @@ it lists the trait's methods and associated functions; after a type
 Trait names are offered after `T:` or `+` in a declaration's type
 parameters, after `trait Named: `, and after `impl ` (with the program's
 types, for an `impl` of a type's own); in `#[derive(` the derivable ones
-(`PartialOrd`, `Ord`, `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug`). On an
+(`PartialOrd`, `Ord`, `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug`); after
+`#[`, `allow(all_zero_drop)`, and in `#[allow(`, `all_zero_drop`. On an
 empty line inside `impl Shape for X {` (or after `fn ` there) it offers
 the trait's methods the `impl` doesn't write, each inserted whole with
 the body `panic("not implemented")`. At a statement it offers the
@@ -519,10 +521,14 @@ order), with no source line: `bt` from a `Drop`'s `drop` or a field's
 drop has no line of its own: it is attributed to the closing brace of its
 block (or to the `return`, `break` or `continue` that leaves it). So `next`
 at the end of a block stops on its closing brace when something is dropped
-there, and `step` on that line goes over klc's `drop<T>` helper (kl_lldb.py
-tells lldb to avoid stepping into those) and into the program's own `Drop`,
-if the type has one; `bt` there shows the `Drop` called from the helper at
-the brace. A block that drops nothing has no stop on its closing brace. The same rules of
+there. kl_lldb.py tells lldb to avoid stepping into klc's `drop<T>`
+helpers, so `step` on that line goes through them: it stops in the `Drop`
+of each local whose own type has one (`let t = Tok { ... };`: `Drop<Tok>.drop`),
+but a `Drop` that runs for a part of a local (a field, a payload, an
+element, what a box holds) may be stepped over, and whether it is depends
+on the helper's code and differs between the PC and bare metal. To stop in
+a `Drop` every time, set a breakpoint on it (`b Drop<Tok>.drop`); `bt`
+there shows it called from the helpers at the brace. A block that drops nothing has no stop on its closing brace. The same rules of
 names as for generics apply (no spaces, `Pair<i64,bool>`), and `frame
 variable` in a `fmt` shows `self` and the values as elsewhere; a
 `Formatter` has nothing to show.
