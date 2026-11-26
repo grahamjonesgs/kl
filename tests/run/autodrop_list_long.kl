@@ -1,0 +1,68 @@
+// Milestone A (AD37), the tools review's MINOR 8: long lists whose way
+// to the next node goes through a field struct, an `Option` in one, or
+// an enum's value, are dropped in a loop (no deeper stack than one
+// node): the recursion overflowed x86's 8 MiB stack. (x86 only: making a
+// million nodes takes long on bare metal; autodrop_list_order has
+// shorter ones.)
+
+struct LQ {
+    v: i64,
+    link: LLink,
+}
+
+struct LLink {
+    next: box LQ,
+}
+
+struct LR {
+    v: i64,
+    link: LOpt,
+}
+
+struct LOpt {
+    next: Option<box LR>,
+}
+
+struct LTail {
+    rest: box LE,
+}
+
+enum LE {
+    End,
+    More(i64, LTail),
+}
+
+fn long_lists(n: i64, m: i64) {
+    var q: box LQ = null;
+    for i in 0..n {
+        var x = alloc(LQ);
+        x.v = i;
+        x.link.next = q;
+        q = x;
+    }
+    var r: Option<box LR> = None;
+    for i in 0..m {
+        var y = alloc(LR);
+        y.v = i;
+        y.link.next = r;
+        r = Some(y);
+    }
+    var e = LE.End;
+    for i in 0..m {
+        var b = alloc(LE);
+        *b = e;
+        e = LE.More(i, LTail { rest: b });
+    }
+    print(q.v, "\n");
+}
+
+fn main() {
+    long_lists(1000000, 1000000);
+    print("done\n");
+}
+
+// out: 999999
+// out: done
+// targets: x86
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

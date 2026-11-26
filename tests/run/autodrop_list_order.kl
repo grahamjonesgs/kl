@@ -1,0 +1,288 @@
+// Milestone A (AD37), the core review's M2 and the tools review's MINOR 8:
+// a list's nodes are dropped in a loop only where that gives the
+// recursion's order, Rust's (and main's `drop(x)`): when the way to the
+// next node is the last part of each node that owns anything. The way may
+// go through fields of other structs and enums (`link: Link` holding the
+// box, an `Option<box T>` in one), and through their `Drop`s. Otherwise
+// (the box before another owning part) the recursion: each node's later
+// parts are dropped after the rest of the list.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+// The box first: recursion.
+struct N {
+    next: box N,
+    tag: D,
+}
+
+// The box between two owners: recursion.
+struct M {
+    tag: D,
+    next: box M,
+    tail: D,
+}
+
+// An enum whose box comes before an owner: recursion.
+enum L {
+    Nil,
+    Cons(box L, D),
+}
+
+// The box last: a loop.
+struct P {
+    tag: D,
+    next: box P,
+}
+
+// The box in a field struct (MINOR 8): a loop.
+struct Link {
+    next: box Q,
+}
+
+struct Q {
+    tag: D,
+    link: Link,
+}
+
+// An `Option` of the box in a field struct: a loop.
+struct OptLink {
+    next: Option<box R>,
+}
+
+struct R {
+    tag: D,
+    link: OptLink,
+}
+
+// A struct with a `Drop` on the way: its `Drop` runs before the next node.
+#[allow(all_zero_drop)]
+struct G {
+    id: i64,
+    next: box S,
+}
+
+impl Drop for G {
+    fn drop(var self) {
+        print("drop link ", self.id, "\n");
+    }
+}
+
+struct S {
+    tag: D,
+    g: G,
+}
+
+// An enum's value holding the box through a struct: a loop.
+struct Tail {
+    rest: box E,
+}
+
+enum E {
+    End,
+    More(D, Tail),
+}
+
+fn ns(n: i64) -> box N {
+    var head: box N = null;
+    for i in 1..n + 1 {
+        var x = alloc(N);
+        x.tag = d(i);
+        x.next = head;
+        head = x;
+    }
+    head
+}
+
+fn main() {
+    print("N\n");
+    {
+        let h = ns(3);
+    }
+    print("N, drop(x)\n");
+    drop(ns(3));
+    print("M\n");
+    var hm: box M = null;
+    for i in 1..3 {
+        var m = alloc(M);
+        m.tag = d(10 + i);
+        m.tail = d(20 + i);
+        m.next = hm;
+        hm = m;
+    }
+    drop(hm);
+    print("L\n");
+    {
+        var l = L.Nil;
+        for i in 1..4 {
+            var b = alloc(L);
+            *b = l;
+            l = L.Cons(b, d(30 + i));
+        }
+    }
+    print("P\n");
+    {
+        var h: box P = null;
+        for i in 1..4 {
+            var x = alloc(P);
+            x.tag = d(40 + i);
+            x.next = h;
+            h = x;
+        }
+    }
+    print("Q\n");
+    {
+        var h: box Q = null;
+        for i in 1..4 {
+            var x = alloc(Q);
+            x.tag = d(50 + i);
+            x.link.next = h;
+            h = x;
+        }
+    }
+    print("R\n");
+    {
+        var h: Option<box R> = None;
+        for i in 1..4 {
+            var x = alloc(R);
+            x.tag = d(60 + i);
+            x.link.next = h;
+            h = Some(x);
+        }
+    }
+    print("S\n");
+    {
+        var h: box S = null;
+        for i in 1..4 {
+            var x = alloc(S);
+            x.tag = d(70 + i);
+            x.g = G { id: 70 + i, next: h };
+            h = x;
+        }
+    }
+    print("E\n");
+    {
+        var e = E.End;
+        for i in 1..4 {
+            var b = alloc(E);
+            *b = e;
+            e = E.More(d(80 + i), Tail { rest: b });
+        }
+    }
+    print("long lists\n");
+    long_lists(100000, 3000);
+    print("done\n");
+}
+
+// Long lists of the shapes dropped in a loop: no deeper stack than one
+// node (the recursion overflowed x86's 8 MiB stack with the first; bare
+// metal's is smaller). The other two shapes are shorter: a checked build
+// on bare metal is slow to make their nodes.
+struct LQ {
+    v: i64,
+    link: LLink,
+}
+
+struct LLink {
+    next: box LQ,
+}
+
+struct LR {
+    v: i64,
+    link: LOpt,
+}
+
+struct LOpt {
+    next: Option<box LR>,
+}
+
+struct LTail {
+    rest: box LE,
+}
+
+enum LE {
+    End,
+    More(i64, LTail),
+}
+
+fn long_lists(n: i64, m: i64) {
+    var q: box LQ = null;
+    for i in 0..n {
+        var x = alloc(LQ);
+        x.v = i;
+        x.link.next = q;
+        q = x;
+    }
+    var r: Option<box LR> = None;
+    for i in 0..m {
+        var y = alloc(LR);
+        y.v = i;
+        y.link.next = r;
+        r = Some(y);
+    }
+    var e = LE.End;
+    for i in 0..m {
+        var b = alloc(LE);
+        *b = e;
+        e = LE.More(i, LTail { rest: b });
+    }
+    print(q.v, "\n");
+}
+
+// out: N
+// out: drop 1
+// out: drop 2
+// out: drop 3
+// out: N, drop(x)
+// out: drop 1
+// out: drop 2
+// out: drop 3
+// out: M
+// out: drop 12
+// out: drop 11
+// out: drop 21
+// out: drop 22
+// out: L
+// out: drop 31
+// out: drop 32
+// out: drop 33
+// out: P
+// out: drop 43
+// out: drop 42
+// out: drop 41
+// out: Q
+// out: drop 53
+// out: drop 52
+// out: drop 51
+// out: R
+// out: drop 63
+// out: drop 62
+// out: drop 61
+// out: S
+// out: drop 73
+// out: drop link 73
+// out: drop 72
+// out: drop link 72
+// out: drop 71
+// out: drop link 71
+// out: E
+// out: drop 83
+// out: drop 82
+// out: drop 81
+// out: long lists
+// out: 99999
+// out: done
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding
