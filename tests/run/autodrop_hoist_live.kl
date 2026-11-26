@@ -1,0 +1,57 @@
+// Milestone A, the third verification's N3: a checked build's live flag
+// (AD31) of a hidden temporary that keeps a branch's value (hoist.rs) is
+// set only where a branch fills it, so a branch not taken leaves it empty
+// and not live: no false "a live `P` is all zero" report. (A filled one
+// that is all zero is still reported.)
+
+struct P {
+    x: i64,
+}
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        f.write("P", self.x);
+    }
+}
+
+impl Drop for P {
+    fn drop(var self) {
+        print("dropP ", self.x, "\n");
+    }
+}
+
+fn show<T: Display>(c: bool, y: T, z: T) {
+    print("[", if c { let b = y; b } else { z }, "]\n");
+}
+
+fn main() {
+    let c = true;
+    let y = P { x: 2 };
+    print("[", if c { let b = y; b } else { P { x: 3 } }, "]\n");
+    print("[", if !c { P { x: 4 } } else { let k = P { x: 5 }; k }, "]\n");
+    show(true, P { x: 6 }, P { x: 7 });
+    show(false, P { x: 8 }, P { x: 9 });
+}
+
+// merged: [P2]
+// merged: dropP 2
+// merged: [P5]
+// merged: dropP 5
+// merged: [P6]
+// merged: dropP 6
+// merged: dropP 7
+// merged: [P9]
+// merged: dropP 9
+// merged: dropP 8
+// out: [P2]
+// out: dropP 2
+// out: [P5]
+// out: dropP 5
+// out: [P6]
+// out: dropP 6
+// out: dropP 7
+// out: [P9]
+// out: dropP 9
+// out: dropP 8
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding

@@ -2541,8 +2541,12 @@ impl<'a, 'm> FnLower<'a, 'm> {
             self.stmt(s);
             // The locals that own are dropped where the block ends
             // (milestone A): on its list from their `let`.
+            // A `let` of the empty value (hoist.rs's hidden temporaries,
+            // which a branch may fill) isn't live until it gets a value (an
+            // assignment sets the flag: the third verification's N3).
+            let empty = matches!(s, Stmt::Let(_, x) if matches!(crate::borrow::strip(x).kind, H::Null | H::EmptyGrowable));
             for (_, sd) in b.drops.iter().filter(|(at, _)| *at == i) {
-                self.set_live(sd.local, true);
+                self.set_live(sd.local, !empty);
                 self.scope_drop(sd, b.end);
             }
         }
@@ -2580,7 +2584,13 @@ impl<'a, 'm> FnLower<'a, 'm> {
         let top = self.frames.len() - 1;
         let at = if sd.temp { self.frames[..top].iter().rposition(|f| f.temp).unwrap_or(top) } else { top };
         let name = &self.f.locals[sd.local].name;
-        let what = if sd.temp { "a method's temporary receiver".to_string() } else { format!("`{name}`") };
+        let what = if name == "lent$" {
+            "a temporary".to_string()
+        } else if sd.temp {
+            "a method's temporary receiver".to_string()
+        } else {
+            format!("`{name}`")
+        };
         let live = self.live_flag(sd.local);
         self.frames[at].items.push(LItem::Drop { plans: &sd.plans, ty, addr, span, what, live });
     }

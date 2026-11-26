@@ -12527,6 +12527,25 @@ the guide's chapter 6 L869, M1; main's tests/checked/paths.kl gains
 AD58's warning). Tests at A21: `cargo test` 6064/6064 and 131 unit
 tests, debug and release; editors/vscode-test 62 + 13 + 53.
 
+**The third verification** (de9bb7c, core-verify3.md): NG1 and NN1
+fixed; generic read-in-place and write-backs checked at every kind of
+instance; one new finding, fixed in A23:
+
+- **N3 (MINOR), a false checked report**: hoist.rs's hidden temporaries
+  were live from their `let` (of the empty value) in checked builds, so a
+  branch not taken left one all zero and live, and AD31 reported "a live
+  `P` is all zero (dropping a method's temporary receiver)" at the
+  statement's end. A `let` of the empty value (`null`, `[]`) now leaves
+  the live flag clear; the assignment that fills it sets it, as any
+  assignment of a whole local does. The report names it "a temporary".
+  Checked builds only (no recorded IR changes).
+  tests/run/autodrop_hoist_live.kl checks the merged output (no report)
+  on every target; 13a4254's klc gave three false reports there. An
+  all-zero value a branch does give is still reported.
+
+Tests at A23: `cargo test` 6075/6075 and 131 unit tests, debug and
+release.
+
 **Decided by Claude, for Graham to review:**
 
 - **AD58. A warning at a writable view of owning memory made from a raw

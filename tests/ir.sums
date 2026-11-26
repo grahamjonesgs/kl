@@ -100,6 +100,9 @@ e28c98407cd46667 x86_64-linux tests/run/autodrop_generic_block_values.kl
 2085d5a37ce23fdb x86_64-linux tests/run/autodrop_handlers.kl
 38fe93223415e9fd klausscpu-linux tests/run/autodrop_handlers.kl
 6f0c3c001e754774 klausscpu-none tests/run/autodrop_handlers.kl
+f76a8e3221ac971f x86_64-linux tests/run/autodrop_hoist_live.kl
+c2ffde87e1f997b1 klausscpu-linux tests/run/autodrop_hoist_live.kl
+3fbc9adceea8c2ff klausscpu-none tests/run/autodrop_hoist_live.kl
 da1addd3262106db x86_64-linux tests/run/autodrop_iflet.kl
 a81cfa8b2fa88359 klausscpu-linux tests/run/autodrop_iflet.kl
 50b6af0f3f858da3 klausscpu-none tests/run/autodrop_iflet.kl
