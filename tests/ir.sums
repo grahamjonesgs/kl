@@ -92,6 +92,9 @@ d8b89fc8f403bff2 klausscpu-linux tests/run/autodrop_generic.kl
 42ec7822a9f90c1a x86_64-linux tests/run/autodrop_moves.kl
 63c3fd5cbf80d230 klausscpu-linux tests/run/autodrop_moves.kl
 1699bb77373a7e68 klausscpu-none tests/run/autodrop_moves.kl
+8d6b1d4859ee1e6d x86_64-linux tests/run/autodrop_raw_store.kl
+e5b7f7ff12d86613 klausscpu-linux tests/run/autodrop_raw_store.kl
+13d89e9bb01be889 klausscpu-none tests/run/autodrop_raw_store.kl
 dd50e28aae958477 x86_64-linux tests/run/autodrop_review.kl
 c041e1a4435a2079 klausscpu-linux tests/run/autodrop_review.kl
 1f774bdb86f2fbf7 klausscpu-none tests/run/autodrop_review.kl
@@ -876,9 +879,9 @@ f733f4c5c3e6b0ca klausscpu-none tests/run/unit.kl
 dbb8c7655b134b6e x86_64-linux tests/run/unsafe_fn/main.kl
 c4c183e18e4bb668 klausscpu-linux tests/run/unsafe_fn/main.kl
 852c1e31e79415e4 klausscpu-none tests/run/unsafe_fn/main.kl
-b6255b6dc39fa6f2 x86_64-linux tests/run/unsafe_list.kl
-8ce41280ab4fc18c klausscpu-linux tests/run/unsafe_list.kl
-ff24eefe88f884f0 klausscpu-none tests/run/unsafe_list.kl
+41472d9e6de8f37e x86_64-linux tests/run/unsafe_list.kl
+bc999385309d143c klausscpu-linux tests/run/unsafe_list.kl
+7426293bbaf7ec24 klausscpu-none tests/run/unsafe_list.kl
 95d21cd7e2e7c255 x86_64-linux tests/run/unwrap_err_ok_value.kl
 b729eae3d4a8b1c7 klausscpu-linux tests/run/unwrap_err_ok_value.kl
 0a6174a36edda0f1 klausscpu-none tests/run/unwrap_err_ok_value.kl

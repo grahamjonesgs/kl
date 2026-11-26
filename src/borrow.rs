@@ -1175,7 +1175,12 @@ impl<'a> Builder<'a> {
                 }
                 // The old value is dropped (milestone A, plan §27.3.4): after
                 // the new one is stored, which the graph needn't tell apart.
-                if self.owner_type(&p.ty) && self.cur.is_some() {
+                // Not through a raw pointer (`*r = v`, `(*r).f = v`,
+                // `xs[i] = v` of a `[]raw T`): a store into memory the
+                // program manages, as Rust's `ptr::write` (the core review's
+                // M1, decided by Claude): C's, recycled or not yet
+                // initialized memory holds no value to drop.
+                if self.owner_type(&p.ty) && self.cur.is_some() && !matches!(pl, Place::Untracked) {
                     let path = match &pl {
                         Place::Path(q) if matches!(q.root, Root::Local(_) | Root::Temp(_)) => Some(q.clone()),
                         _ => None,

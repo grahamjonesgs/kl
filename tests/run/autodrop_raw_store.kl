@@ -1,0 +1,89 @@
+// The core review's M1 (milestone A): a store through a raw pointer
+// (`*r = v`, `(*r).f = v`, `(*r)[i] = v`, `xs[i] = v` of a `[]raw T`) doesn't drop the
+// old value, as Rust's `ptr::write`: the memory is the program's (C's,
+// recycled, not yet written), and what it held may be garbage. Through a
+// view (`*p = v`, `p: *T`) the old value is dropped, as for any place.
+// To drop the old value through a raw pointer, take it out first:
+// `take(&*r);` (the taken value is a temporary, dropped at the `;`).
+
+use c;
+
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+struct Node {
+    v: i64,
+    name: String,
+    d: D,
+}
+
+// A block of C memory holding bytes no Kl value has: what recycled
+// memory would hold.
+fn garbage(n: u64) -> *raw u8 {
+    unsafe {
+        let p = c.malloc(n) as *raw u8;
+        let bytes = p[..n];
+        for i in 0..n {
+            bytes[i] = 0xAB;
+        }
+        p
+    }
+}
+
+fn main() {
+    unsafe {
+        // A whole value into garbage: nothing dropped.
+        let r = garbage(size_of(Node)) as *raw Node;
+        *r = Node { v: 1, name: format("x"), d: D { id: 1 } };
+        print((*r).v, " ", (*r).name, " ", (*r).d.id, "\n");
+        // A field through the raw pointer: the old one isn't dropped
+        // either (it is taken out by hand first: dropped at the `;`).
+        take(&(*r).name);
+        (*r).name = format("y");
+        take(&(*r).d);
+        (*r).d = D { id: 2 };
+        print((*r).name, " ", (*r).d.id, "\n");
+        // The whole value again: the old one taken out and dropped first.
+        take(&*r);
+        *r = Node { v: 3, name: format("z"), d: D { id: 3 } };
+        print((*r).v, " ", (*r).name, "\n");
+        // Through a view made from the raw pointer, the old value is
+        // dropped by the assignment, as through any `*T`.
+        let p: *Node = &*r;
+        *p = Node { v: 4, name: format("w"), d: D { id: 4 } };
+        print((*r).v, " ", (*r).name, "\n");
+        take(&*r);
+        c.free(r as *raw u8);
+        // The elements of a raw slice: garbage, then values.
+        let xs = garbage(3 * size_of(String)) as *raw [3]String;
+        for i in 0..3 {
+            (*xs)[i] = format("s", i);
+        }
+        print((*xs)[0], (*xs)[1], (*xs)[2], "\n");
+        for i in 0..3 {
+            take(&(*xs)[i]);
+        }
+        c.free(xs as *raw u8);
+    }
+    print("done\n");
+}
+
+// out: 1 x 1
+// out: drop 1
+// out: y 2
+// out: drop 2
+// out: 3 z
+// out: drop 3
+// out: 4 w
+// out: drop 4
+// out: s0s1s2
+// out: done
+// flags: --leak-check
+// stderr: leak check: 0 allocations outstanding
